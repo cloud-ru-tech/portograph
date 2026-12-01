@@ -82,20 +82,28 @@ non-random layout).
 Also reported: `overlaps`, `bundledLength`, `barCross`, `labelHits`, `labelsOmitted`, `stubs`, `removedLinks`,
 `groupLinks`, `lanesUsed`, `inversions`, `fallbackUsed`, `deadlineHit`, canvas size, and (outside
 the snapshot block) layout time per stage. Five scene-defect counters (`src/score/scene.ts`, field-2026-12
-ticket 08) read the final layout model (the same geometry SVG and draw.io emit) and report in
-`snapshot.counters`, with the offending element-id pairs in `snapshot.advisories` (`target: 0, relation: '<='`)
-whenever a counter is above zero:
-- `linkOverForeignPill`: drawn links (routed or overlay, excluding stubs, removed links and mesh-bus members)
-  whose path intersects a port pill (`port.pill.bounds`) of a node that is not one of the link's own two ends.
-- `linkOverForeignName`: drawn links whose path intersects the measured name box (`role: 'node'`) of a node
-  that is not one of the link's own two ends. Group titles and link labels are excluded (a straight diagonal
-  may cross them with a halo).
+ticket 08) read the final layout model and report in `snapshot.counters`, with the offending element-id
+pairs in `snapshot.advisories` (`target: 0, relation: '<='`) whenever a counter is above zero:
+- `linkOverForeignPill`: visible drawn links (routed or overlay, under `linkVisible`, excluding stubs,
+  removed links, zero-width strokes and logical mesh-bus members) and drawn mesh-bus pieces (bar, stubs,
+  riser and trunk joins, read once per bus) whose painted stroke (`linkStrokeWidth / 2`, plus
+  `DEFAULT_STROKE_WIDTHS.pill / 2` for the pill outline) meets a non-incident node's port pill
+  (`port.pill.bounds`). Own end nodes of a link and nodes holding a member port on a mesh bus are exempt.
+- `linkOverForeignName`: the same visible wires whose painted stroke (`linkStrokeWidth / 2`) meets a
+  non-incident node's measured name box (`role: 'node'`). Group titles, link labels and node descriptions
+  are excluded (a straight diagonal may cross titles and link labels with a halo).
 - `pillOverNodeName`: rendered port pills overlapping a visible node name box (their own node or another).
 - `pillOverPill`: unordered pairs of distinct rendered port pills whose boxes overlap.
 - `nodeOutsideFrame`: nodes whose rectangle is not contained inside the drawn frame of their group
   (`Frame.box` for a rank cell, `LayoutGroup.bounds` for a plain group).
 
-No gate reads these five counters, and they do not change `passed` or `Q`.
+Counters 1 and 2 measure a geometric crossing of a visible wire with the target box **before SVG masking**:
+the SVG renderer masks an overlay line under a crossed node body while draw.io draws the overlay layer on
+top of nodes, and the crossing chord is a defect in both. They count unique `(logical link or bus id,
+target)` pairs, not individual drawn marks (for example, a counted merge trunk painted once in SVG and per
+member in draw.io is counted per logical member link). Advisory link ids use the stable authored/endpoint id
+(`linkIds(document)[sourceIndex]`), matching draw.io, and mesh-bus hits carry the bus id. No gate reads
+these five counters, and they do not change `passed` or `Q`.
 
 `labelBorderCrossings` counts the pairs of a visible link
 label and a drawn group or frame box whose border the label lies across (a turned label by its turned

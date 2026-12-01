@@ -9,7 +9,7 @@ import { isOriented } from '../geometry/oriented.js';
 import { orderedNodeIds } from '../model/model.js';
 import { iconKey, iconPath } from '../profiles/network/icons.js';
 import { EPS, right } from '../geometry/planar.js';
-import { effectiveLayer, labelArea, validate } from '../score/model.js';
+import { effectiveLayer, labelArea, linkVisible, meshBusRuns, validate } from '../score/model.js';
 import { visibleEnd } from '../layout/path-end.js';
 import { FONT_FAMILY, measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOINT_RADIUS, anonymousDotRadius, linkStrokeWidth } from '../theme/geometry.js';
@@ -24,7 +24,7 @@ import { boxClasses, frameTitled, groupLabelClasses, iconGlyphBox, legendSwatchC
 import { legendLineOverlay } from '../layout/legend.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 
-export { OVERLAY_ENDPOINT_RADIUS };
+export { OVERLAY_ENDPOINT_RADIUS, linkVisible };
 const MASK_ID = 'pg-overlay-mask';
 /** The mask of one line that a text cuts (ticket 162; it replaced the routed layer's one mask of ticket 16). */
 const LINE_MASK_ID = 'pg-line-mask';
@@ -53,22 +53,6 @@ const centre = (box: Rect): Point => ({ x: box.x + box.width / 2, y: box.y + box
 
 /** `node.port#ordinal` for a named port; anonymous ports draw nothing and need no identity. */
 const portId = (node: string, name: string, ordinal: number): string => `${node}.${name}#${ordinal}`;
-
-/** The authored class exactly as the document holds it; `document.overlays` is keyed by this. */
-function documentClass(model: LayoutModel, link: LayoutLink): string | undefined {
-  const value = model.document.links[link.sourceIndex]?.class;
-  return value === '' ? undefined : value;
-}
-
-
-/** The effective visibility rule ticket 17's `--layers` consumes. */
-export function linkVisible(model: LayoutModel, link: LayoutLink, options: RenderOptions): boolean {
-  const layer = effectiveLayer(link);
-  if (options.layers) return options.layers.includes(layer);
-  if (layer !== 'overlay') return true;
-  const authored = documentClass(model, link);
-  return authored === undefined || model.document.overlays?.[authored] !== 'hidden';
-}
 
 /** `d` for one chain of segments: one subpath per run (`pathRuns`), so a new one starts wherever the model's chain breaks. */
 function pathData(segments: readonly PathSegment[]): string {
@@ -421,8 +405,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     // The trunk of a three-row join is one line per pair of neighbouring bars, in the head bus's group (mesh-bus.md, section 12.7).
     const joins = bus.trunk?.joins ?? [];
     const trunk = joins.slice(1).map((point, index) => line(joins[index]!, point, 'trunk')).join('');
-    const runs = [bus.bar!, ...bus.stubs!, ...(bus.riser?.from !== undefined && bus.riser.to !== undefined ? [{ from: bus.riser.from, to: bus.riser.to }] : []),
-      ...joins.slice(1).map((point, index) => ({ from: joins[index]!, to: point }))];
+    const runs = meshBusRuns(bus);
     return element('g', { class: svgClass.meshBus(authored), 'data-id': bus.id, 'data-members': bus.members.join(' '),
       ...(bus.joined !== undefined ? { 'data-joined': bus.joined } : {}), ...(bus.mesh !== undefined ? { 'data-mesh': bus.mesh } : {}),
       ...lineMask(crossedTextCutouts(layout, runs, linkStrokeWidth(first) / 2, undefined, visible)) },

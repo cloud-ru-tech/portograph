@@ -26,11 +26,11 @@
  *            because it is better on the whole sheet (`moveBeforeGrowRun.choice`, the growth choice, dense-16x9 ticket 60); else 0. A choice is
  *            no fallback, and `gate:compare` does not judge it by itself.
  *   hash     12 hex of sha256 of the layout JSON without runtime stages (what portograph render writes)
- *   linkPill the scorer's linkOverForeignPill counter: drawn links over a foreign node's port pill (0 when absent)
- *   linkName the scorer's linkOverForeignName counter: drawn links over a foreign node's name (0 when absent)
- *   pillName the scorer's pillOverNodeName counter: port pills overlapping a node name, own or foreign (0 when absent)
- *   pillPill the scorer's pillOverPill counter: overlapping pairs of distinct port pills (0 when absent)
- *   nodeFrame the scorer's nodeOutsideFrame counter: nodes outside the drawn frame of their group (0 when absent)
+ *   linkPill the scorer's linkOverForeignPill counter: visible drawn links/buses over a foreign node's port pill (`-` when unavailable)
+ *   linkName the scorer's linkOverForeignName counter: visible drawn links/buses over a foreign node's name (`-` when unavailable)
+ *   pillName the scorer's pillOverNodeName counter: port pills overlapping a node name, own or foreign (`-` when unavailable)
+ *   pillPill the scorer's pillOverPill counter: overlapping pairs of distinct port pills (`-` when unavailable)
+ *   nodeFrame the scorer's nodeOutsideFrame counter: nodes outside the drawn frame of their group (`-` when unavailable)
  *
  * Every geometry number is the scorer's (`score().snapshot`: `metrics`, `counts`, `counters`,
  * `canvas`, `gates`); this script counts nothing of its own. A sheet that fails to lay out gets the
@@ -38,12 +38,15 @@
  * seconds, default 120) gets `<file>\tTIMEOUT after <n> s` and the run goes on.
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 import { COLUMNS, ROOT, elapsed, failure, layoutHash, openPipeline, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
 
+const sceneCell = (value) => (value === undefined ? '-' : String(value));
+
 /** One corpus row from a laid-out model and its score snapshot. */
-function row(file, model, snapshot, hash) {
+export function row(file, model, snapshot, hash) {
   const diagnostics = (code) => model.diagnostics.filter((d) => d.code === code).length;
   const failed = (severity) => Object.keys(snapshot.gates).filter((id) => snapshot.gates[id].severity === severity && snapshot.gates[id].violations.length > 0).join(',') || '-';
   const { routed, overlay } = snapshot.counts;
@@ -68,11 +71,11 @@ function row(file, model, snapshot, hash) {
     String(model.moveBeforeGrowRun?.failure !== undefined ? 1 : 0),
     String(model.moveBeforeGrowRun?.choice !== undefined ? 1 : 0),
     hash,
-    String(snapshot.counters.linkOverForeignPill ?? 0),
-    String(snapshot.counters.linkOverForeignName ?? 0),
-    String(snapshot.counters.pillOverNodeName ?? 0),
-    String(snapshot.counters.pillOverPill ?? 0),
-    String(snapshot.counters.nodeOutsideFrame ?? 0),
+    sceneCell(snapshot.counters.linkOverForeignPill),
+    sceneCell(snapshot.counters.linkOverForeignName),
+    sceneCell(snapshot.counters.pillOverNodeName),
+    sceneCell(snapshot.counters.pillOverPill),
+    sceneCell(snapshot.counters.nodeOutsideFrame),
   ].join('\t');
 }
 
@@ -144,10 +147,12 @@ async function main(argv) {
   }
 }
 
-withGateLock(() => main(process.argv.slice(2))).then(
-  () => { process.exitCode = 0; },
-  (error) => {
-    process.stderr.write(`corpus: ${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 2;
-  },
-);
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  withGateLock(() => main(process.argv.slice(2))).then(
+    () => { process.exitCode = 0; },
+    (error) => {
+      process.stderr.write(`corpus: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 2;
+    },
+  );
+}

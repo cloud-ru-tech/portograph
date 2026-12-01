@@ -21,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 import { COLUMNS, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK, COLUMNS_BEFORE_SCENE, ROOT } from './gate-lib.mjs';
 import { changedSheets, newRemovals, worseRows } from './gate-rows.mjs';
 
@@ -58,8 +59,8 @@ function failingTests(output) {
   return names.length > 0 ? names.join('\n') : tail(output);
 }
 
-// A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` compares only columns both files have.
-const hasHeader = (path) => existsSync(path) && [COLUMNS.join('\t'), COLUMNS_BEFORE_SCENE.join('\t'), COLUMNS_BEFORE_CHOICE.join('\t'), COLUMNS_BEFORE_FALLBACK.join('\t')].includes(readFileSync(path, 'utf8').split('\n')[0]);
+// A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` treats missing and `-` scene cells identically as unavailable.
+export const hasHeader = (path) => existsSync(path) && [COLUMNS.join('\t'), COLUMNS_BEFORE_SCENE.join('\t'), COLUMNS_BEFORE_CHOICE.join('\t'), COLUMNS_BEFORE_FALLBACK.join('\t')].includes(readFileSync(path, 'utf8').split('\n')[0]);
 
 /** Measure `cwd` into `tsv` and `sweep` (or only `only`), through a partial name so a failed run leaves no reusable file. */
 function measure(cwd, tsv, sweep, only) {
@@ -217,14 +218,16 @@ function main(argv) {
   return reasons;
 }
 
-try {
-  const reasons = main(process.argv.slice(2));
-  say(reasons.length === 0 ? 'GATE PASS' : `GATE FAIL: ${reasons.join('; ')}`);
-  process.exitCode = reasons.length === 0 ? 0 : 1;
-} catch (error) {
-  if (!(error instanceof Stop)) throw error;
-  const [verdict, ...detail] = error.message.split('\n');
-  if (detail.length > 0) process.stderr.write(`${detail.join('\n')}\n`);
-  say(`GATE FAIL: ${verdict}`);
-  process.exitCode = 1;
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    const reasons = main(process.argv.slice(2));
+    say(reasons.length === 0 ? 'GATE PASS' : `GATE FAIL: ${reasons.join('; ')}`);
+    process.exitCode = reasons.length === 0 ? 0 : 1;
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    const [verdict, ...detail] = error.message.split('\n');
+    if (detail.length > 0) process.stderr.write(`${detail.join('\n')}\n`);
+    say(`GATE FAIL: ${verdict}`);
+    process.exitCode = 1;
+  }
 }

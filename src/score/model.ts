@@ -1,4 +1,4 @@
-import type { Junction, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutPort, PathSegment, PortRef, Rect } from '../model/index.js';
+import type { Junction, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutPort, MeshBus, PathSegment, PortRef, Rect } from '../model/index.js';
 import { type Area, areaInside, areaOverlap, isOriented } from '../geometry/oriented.js';
 import { frameSubtreeCells } from '../model/index.js';
 import { readCache } from '../model/read-cache.js';
@@ -150,6 +150,34 @@ export function linkPort(model: LayoutModel, link: LayoutLink, end: 'from' | 'to
 }
 export function effectiveLayer(link: LayoutLink): Layer {
   return link.layer ?? (link.technique !== undefined ? link.technique === 'overlay' ? 'overlay' : 'routed' : link.family ?? link.path?.layer ?? 'routed');
+}
+/**
+ * Whether a link is drawn under the document's `overlays` visibility map and an optional layer filter
+ * (shared by SVG, draw.io and the scene counters, R1). When `options.layers` is omitted, routed links
+ * are always visible and an overlay link is visible unless its authored class is `hidden` in `document.overlays`.
+ */
+export function linkVisible(model: LayoutModel, link: LayoutLink, options: { layers?: readonly Layer[] } = {}): boolean {
+  const layer = effectiveLayer(link);
+  if (options.layers) return options.layers.includes(layer);
+  if (layer !== 'overlay') return true;
+  const authored = model.document.links[link.sourceIndex]?.class;
+  const key = authored === '' ? undefined : authored;
+  return key === undefined || model.document.overlays?.[key] !== 'hidden';
+}
+/**
+ * Every drawn straight piece of a mesh bus: its bar, each member stub, its riser (when joined) and each
+ * trunk piece between neighbouring bars (when trunk-joined). Shared by the SVG renderer and the scene counters (R1).
+ */
+export function meshBusRuns(bus: MeshBus): PathSegment[] {
+  if (bus.bar === undefined || bus.stubs === undefined) return [];
+  const owner = { ...bus.owner };
+  const joins = bus.trunk?.joins ?? [];
+  return [
+    { from: bus.bar.from, to: bus.bar.to, owner },
+    ...bus.stubs.map(stub => ({ from: stub.from, to: stub.to, owner })),
+    ...(bus.riser?.from !== undefined && bus.riser.to !== undefined ? [{ from: bus.riser.from, to: bus.riser.to, owner }] : []),
+    ...joins.slice(1).map((point, index) => ({ from: joins[index]!, to: point, owner })),
+  ];
 }
 export const routed = (link: LayoutLink): boolean => effectiveLayer(link) === 'routed' && link.technique !== 'stub' && link.removed !== true;
 export function segments(model: LayoutModel): Segment[] {

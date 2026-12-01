@@ -202,8 +202,11 @@ export function readCorpusTsv(path) {
     const cells = Object.fromEntries(columns.map((column, position) => [column, fields[position]]));
     if ('fallback' in cells && !/^[01]$/.test(cells.fallback)) throw new CorpusTsvError(`${path}:${index + 2}: fallback is not 0 or 1: ${cells.fallback}`);
     if ('choice' in cells && !/^[01]$/.test(cells.choice)) throw new CorpusTsvError(`${path}:${index + 2}: choice is not 0 or 1: ${cells.choice}`);
-    for (const column of ['bends', 'removed', 'X', 'Xf', 'labelBorder', 'track', ...SCENE_COLUMNS]) {
+    for (const column of ['bends', 'removed', 'X', 'Xf', 'labelBorder', 'track']) {
       if (column in cells && !/^\d+$/.test(cells[column])) throw new CorpusTsvError(`${path}:${index + 2}: ${column} is not a count: ${cells[column]}`);
+    }
+    for (const column of SCENE_COLUMNS) {
+      if (column in cells && cells[column] !== '-' && !/^\d+$/.test(cells[column])) throw new CorpusTsvError(`${path}:${index + 2}: ${column} is not a count or -: ${cells[column]}`);
     }
     if ('W' in cells && cells.W !== '-' && !/^\d+x\d+$/.test(cells.W)) throw new CorpusTsvError(`${path}:${index + 2}: W is not <width>x<height> or -: ${cells.W}`);
     rows.set(file, { cells });

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, score } from '../../src/index.js';
+import { drawio, layout, parse, render, score } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { placePortPill } from '../../src/geometry/index.js';
+import { reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { empty, link, node } from './fixtures.js';
@@ -13,14 +14,18 @@ const run = (yaml: string): Promise<LayoutModel> =>
 const fixture = (name: string): string =>
   readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
 
+const fiveCounts = (model: LayoutModel): [number, number, number, number, number] => {
+  const c = score(model).snapshot.counters;
+  return [c.linkOverForeignPill, c.linkOverForeignName, c.pillOverNodeName, c.pillOverPill, c.nodeOutsideFrame];
+};
+
 describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () => {
   it('counts linkOverForeignPill on scene-counter-link-over-foreign-pill', async () => {
     const clean = await run(fixture('scene-counter-link-over-foreign-pill'));
     const cleanReport = score(clean).snapshot;
     expect(cleanReport.passed).toBe(true);
     expect(cleanReport.counters.removedLinks).toBe(0);
-    expect(cleanReport.counters.linkOverForeignPill).toBe(0);
-    expect(cleanReport.counters.linkOverForeignName).toBe(0);
+    expect(fiveCounts(clean)).toEqual([0, 0, 0, 0, 0]);
 
     // Put the overlay link on its straight face-to-face chord across transit's top port pill (above transit's name).
     const straight = structuredClone(clean);
@@ -31,40 +36,42 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     const report = score(straight).snapshot;
     expect(report.passed).toBe(true);
     expect(report.Q).toBe(cleanReport.Q);
-    expect(report.counters.linkOverForeignPill).toBe(1);
-    expect(report.counters.linkOverForeignName).toBe(0);
-    expect(report.counters.pillOverNodeName).toBe(0);
-    expect(report.counters.pillOverPill).toBe(0);
-    expect(report.counters.nodeOutsideFrame).toBe(0);
-    const advisory = report.advisories.find(item => item.metric === 'linkOverForeignPill');
-    expect(advisory).toEqual({
+    expect(fiveCounts(straight)).toEqual([1, 0, 0, 0, 0]);
+    expect(report.advisories.find(item => item.metric === 'linkOverForeignPill')).toEqual({
       metric: 'linkOverForeignPill',
       actual: 1,
       target: 0,
       relation: '<=',
-      elements: [[overlay.id, 'transit.uplink-port-01#1']],
+      elements: [['edge-a->edge-c', 'transit.uplink-port-01#1']],
     });
     expect(report.advisories.some(item => item.metric === 'linkOverForeignName')).toBe(false);
   });
 
-  it('counts linkOverForeignName on scene-counter-link-over-foreign-name', async () => {
+  it('counts linkOverForeignName on scene-counter-link-over-foreign-name and distinguishes SVG mask from draw.io overlay', async () => {
     const model = await run(fixture('scene-counter-link-over-foreign-name'));
     const report = score(model).snapshot;
     expect(report.passed).toBe(true);
     expect(report.counters.removedLinks).toBe(0);
-    expect(report.counters.linkOverForeignName).toBe(1);
-    expect(report.counters.linkOverForeignPill).toBe(0);
-    expect(report.counters.pillOverNodeName).toBe(0);
-    expect(report.counters.pillOverPill).toBe(0);
-    expect(report.counters.nodeOutsideFrame).toBe(0);
-    const advisory = report.advisories.find(item => item.metric === 'linkOverForeignName');
-    expect(advisory).toEqual({
+    expect(fiveCounts(model)).toEqual([0, 1, 0, 0, 0]);
+    expect(report.advisories.find(item => item.metric === 'linkOverForeignName')).toEqual({
       metric: 'linkOverForeignName',
       actual: 1,
       target: 0,
       relation: '<=',
-      elements: [[expect.any(String), 'transit']],
+      elements: [['edge-a->edge-c', 'transit']],
     });
+
+    // Geometric crossing before SVG masking: SVG masks the overlay under crossed node bodies while
+    // draw.io places the overlay layer above the diagram layer without masking; both still count as 1.
+    const svg = render(model);
+    expect(svg).toMatch(/<mask id="pg-overlay-mask[^"]*"/);
+    expect(svg).toMatch(/mask="url\(#pg-overlay-mask[^"]*\)"/);
+    const xml = drawio(model);
+    expect(xml).toContain('pg-id="edge-a-&gt;edge-c"');
+    const diagramLayer = xml.indexOf('value="Diagram"');
+    const overlayLayer = xml.indexOf('value="Overlay"');
+    expect(diagramLayer).toBeGreaterThan(-1);
+    expect(overlayLayer).toBeGreaterThan(diagramLayer);
   });
 
   it('counts pillOverNodeName (own node and foreign node) on scene-counter-pill-over-node-name', async () => {
@@ -166,94 +173,293 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
   });
 });
 
-describe('scene counter semantics and exclusions', () => {
-  it('excludes own end nodes, group titles, link labels, descriptions, stubs, removed links and mesh-bus members', () => {
-    const model = empty();
-    node(model, 'a', { x: 0, y: 0, width: 100, height: 60 }, 0);
-    node(model, 'b', { x: 200, y: 0, width: 100, height: 60 }, 0);
-    // Add own node names and own pills that straddle the node face without touching the name text box.
-    model.labels.push(
-      { id: 'node:"a":node', owner: { kind: 'node', id: 'a' }, layer: 'routed', role: 'node', text: 'A', bounds: { x: 40, y: 24, width: 20, height: 12 } },
-      { id: 'node:"b":node', owner: { kind: 'node', id: 'b' }, layer: 'routed', role: 'node', text: 'B', bounds: { x: 240, y: 24, width: 20, height: 12 } },
-      // Group title, link label and node description sitting directly on the link line: never counted in counters 1-3.
-      { id: 'group:g-a', owner: { kind: 'group', id: 'g-a' }, layer: 'routed', role: 'group', text: 'Group A', bounds: { x: 120, y: 20, width: 50, height: 20 } },
-      { id: 'link:ab', owner: { kind: 'link', id: 'ab' }, layer: 'routed', role: 'link', text: '10G', bounds: { x: 130, y: 24, width: 30, height: 12 } },
-      { id: 'node:"a":description', owner: { kind: 'node', id: 'a' }, layer: 'routed', role: 'description', text: 'desc', bounds: { x: 92, y: 24, width: 10, height: 12 } },
-    );
-    link(model, 'ab', 'a', 'b', [{ x: 100, y: 30 }, { x: 200, y: 30 }], ['right', 'left']);
-    // Attach pills on both endpoints of `ab` straddling the node edges; the link touches its own end pills and never counts.
-    const portA = model.nodes.a!.ports[0]!;
-    const portB = model.nodes.b!.ports[0]!;
-    const pillA = placePortPill(model.nodes.a!.bounds!, 'right', 30, { width: 24, height: 12 });
-    const pillB = placePortPill(model.nodes.b!.bounds!, 'left', 30, { width: 24, height: 12 });
-    portA.pill = { size: pillA.size, bounds: pillA.bounds, textRotation: pillA.textRotation, radius: pillA.radius, owner: { kind: 'node', id: 'a' }, layer: 'routed' };
-    portB.pill = { size: pillB.size, bounds: pillB.bounds, textRotation: pillB.textRotation, radius: pillB.radius, owner: { kind: 'node', id: 'b' }, layer: 'routed' };
+describe('stroke width, visibility, mesh buses, natural positives and advisory stability', () => {
+  it('counts painted stroke width on the three-node bar sheet with a weight-10 link', async () => {
+    const yaml = [
+      'portograph: 2',
+      'profile: network',
+      'groups:',
+      '  upper: { tier: 0, label: Upper }',
+      '  bars: { tier: 1, shape: bar, label: Bars }',
+      'nodes:',
+      '  src: { group: upper, label: Src, ports: [{ name: a, side: bottom }, { name: b, side: bottom }] }',
+      '  first: { group: bars, label: Transit, ports: [{ name: probe, side: top }] }',
+      '  second: { group: bars, label: Second, ports: [{ name: target, side: top }, { name: shared, side: top }] }',
+      'links:',
+      '  - [src.a, first.probe]',
+      '  - [src.a, second.shared]',
+      '  - { id: link-3, from: src.b, to: second.target, weight: 10 }',
+    ].join('\n');
+    const model = await run(yaml);
+    const report = score(model).snapshot;
+    const advisory = report.advisories.find(item => item.metric === 'linkOverForeignName');
+    expect(advisory?.elements).toContainEqual(['link-3', 'first']);
+    expect(advisory?.elements).toContainEqual(['src:a->second:shared', 'first']);
+  });
 
-    // Add a third node `c` whose name and pill are crossed only by a mesh-bus member and a removed link.
-    node(model, 'c', { x: 100, y: 120, width: 100, height: 60 }, 1);
-    model.labels.push({ id: 'node:"c":node', owner: { kind: 'node', id: 'c' }, layer: 'routed', role: 'node', text: 'C', bounds: { x: 140, y: 144, width: 20, height: 12 } });
-    const pillC = placePortPill(model.nodes.c!.bounds!, 'top', 50, { width: 24, height: 12 });
+  it('counts a thick weight-5 overlay chord passing 1.93 px from a foreign pill (natural gate-clean sheet)', async () => {
+    const yaml = [
+      'portograph: 2',
+      'profile: network',
+      'layout:',
+      '  overlayOverBodies: true',
+      'css: ".link-line.sync { stroke-dasharray: none; }"',
+      'groups:',
+      '  upper: { tier: 0, label: Upper }',
+      '  lower: { tier: 1, label: Lower }',
+      'nodes:',
+      '  edge-a: { group: upper, label: Edge A, size: { width: 60, height: 50 } }',
+      '  transit: { group: upper, label: Transit, ports: [{ name: uplink-port-01, side: top }] }',
+      '  edge-c: { group: upper, label: Edge C, size: { width: 60, height: 102 } }',
+      '  leaf-a: { group: lower, label: Leaf A }',
+      '  leaf-c: { group: lower, label: Leaf C }',
+      'links:',
+      '  - [edge-a, leaf-a]',
+      '  - [transit, leaf-a]',
+      '  - [transit, leaf-c]',
+      '  - [edge-c, leaf-c]',
+      '  - { id: chord, from: edge-a, to: edge-c, class: sync, weight: 5 }',
+    ].join('\n');
+    const model = await run(yaml);
+    const report = score(model).snapshot;
+    expect(report.passed).toBe(true);
+    expect(report.counters.linkOverForeignPill).toBe(1);
+    expect(report.counters.linkOverForeignName).toBe(1);
+    expect(report.advisories.find(item => item.metric === 'linkOverForeignPill')?.elements).toEqual([
+      ['chord', 'transit.uplink-port-01#1'],
+    ]);
+    expect(report.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([
+      ['chord', 'transit'],
+    ]);
+  });
+
+  it('skips hidden overlays and zero-width strokes, matching SVG and draw.io visibility', async () => {
+    const visibleYaml = fixture('scene-counter-link-over-foreign-name');
+    const visibleModel = await run(visibleYaml);
+    expect(score(visibleModel).snapshot.counters.linkOverForeignName).toBe(1);
+    expect(render(visibleModel)).toContain('class="link overlay');
+    expect(drawio(visibleModel)).toContain('pg-id="edge-a-&gt;edge-c"');
+
+    const hiddenModel = await run(`${visibleYaml}\noverlays:\n  sync: hidden\n`);
+    expect(score(hiddenModel).snapshot.counters.linkOverForeignName).toBe(0);
+    expect(score(hiddenModel).snapshot.advisories.some(item => item.metric === 'linkOverForeignName')).toBe(false);
+    expect(render(hiddenModel)).not.toContain('class="link overlay');
+    expect(drawio(hiddenModel)).not.toContain('pg-id="edge-a-&gt;edge-c"');
+
+    const zeroWeightYaml = visibleYaml.replace('{ from: edge-a, to: edge-c, class: sync }', '{ from: edge-a, to: edge-c, class: sync, weight: 0 }');
+    const zeroWeightModel = await run(zeroWeightYaml);
+    expect(score(zeroWeightModel).snapshot.counters.linkOverForeignName).toBe(0);
+  });
+
+  it('counts drawn mesh-bus pieces attributed to bus.id and exempts member nodes', async () => {
+    const clean = await run(fixture('a-foreign-node-stays-out-of-a-bus-row'));
+    expect(score(clean).snapshot.counters.linkOverForeignName).toBe(0);
+    expect(score(clean).snapshot.counters.linkOverForeignPill).toBe(0);
+
+    const moved = structuredClone(clean);
+    const bus = moved.meshBuses![0]!;
+    const midX = (bus.bar!.from.x + bus.bar!.to.x) / 2;
+    const midY = (bus.bar!.from.y + bus.bar!.to.y) / 2;
+    const foreignNode = moved.nodes.f1!;
+    const foreignLabel = moved.labels.find(item => item.role === 'node' && item.owner.kind === 'node' && item.owner.id === 'f1')!;
+    const dx = midX - (foreignLabel.bounds!.x + foreignLabel.bounds!.width / 2);
+    const dy = midY - (foreignLabel.bounds!.y + foreignLabel.bounds!.height / 2);
+    foreignNode.bounds!.x += dx;
+    foreignNode.bounds!.y += dy;
+    foreignLabel.bounds!.x += dx;
+    foreignLabel.bounds!.y += dy;
+    // Also place a pill on foreign node f1 touching the bus bar.
+    const pill = placePortPill(foreignNode.bounds!, 'top', foreignNode.bounds!.width / 2, { width: 24, height: 12 });
+    pill.bounds = { x: midX - 12, y: midY - 6, width: 24, height: 12 };
+    foreignNode.ports.push({
+      ref: { node: 'f1', name: 'eth0', ordinal: 1 }, side: 'top', anchor: pill.anchor,
+      owner: { kind: 'node', id: 'f1' }, layer: 'routed',
+      pill: { size: pill.size, bounds: pill.bounds, textRotation: pill.textRotation, radius: pill.radius, owner: { kind: 'node', id: 'f1' }, layer: 'routed' },
+    });
+    const movedReport = score(moved).snapshot;
+    expect(movedReport.counters.linkOverForeignName).toBe(1);
+    expect(movedReport.counters.linkOverForeignPill).toBe(1);
+    expect(movedReport.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([[bus.id, 'f1']]);
+    expect(movedReport.advisories.find(item => item.metric === 'linkOverForeignPill')?.elements).toEqual([[bus.id, 'f1.eth0#1']]);
+
+    // Hiding the bus's overlay class hides the bus in renderers and clears its hits.
+    const hiddenBus = structuredClone(moved);
+    hiddenBus.document.overlays = { ...(hiddenBus.document.overlays ?? {}), [bus.class!]: 'hidden' };
+    expect(score(hiddenBus).snapshot.counters.linkOverForeignName).toBe(0);
+    expect(score(hiddenBus).snapshot.counters.linkOverForeignPill).toBe(0);
+
+    // Moving a bus member's own name label onto its bus bar is exempt (member port is incident).
+    const ownMember = structuredClone(clean);
+    const memberId = bus.ports[0]!.node;
+    const memberLabel = ownMember.labels.find(item => item.role === 'node' && item.owner.kind === 'node' && item.owner.id === memberId)!;
+    memberLabel.bounds!.x = midX - memberLabel.bounds!.width / 2;
+    memberLabel.bounds!.y = midY - memberLabel.bounds!.height / 2;
+    expect(score(ownMember).snapshot.counters.linkOverForeignName).toBe(0);
+  });
+
+  it('reproduces natural multi-counter positives on the three-node bar variant (long vs short port name)', async () => {
+    const barSheet = (targetPort: string): string => [
+      'portograph: 2',
+      'profile: network',
+      'groups:',
+      '  upper: { tier: 0, label: Upper }',
+      '  bars: { tier: 1, shape: bar, label: Bars }',
+      'nodes:',
+      '  src: { group: upper, label: Src, ports: [{ name: a, side: bottom }] }',
+      '  first: { group: bars, label: Transit, ports: [{ name: probe, side: top }] }',
+      `  second: { group: bars, label: Second, ports: [{ name: ${targetPort}, side: top }] }`,
+      'links:',
+      '  - [src.a, first.probe]',
+      `  - [src.a, second.${targetPort}]`,
+    ].join('\n');
+
+    const longPort = 'long-port-name-'.repeat(7);
+    expect(fiveCounts(await run(barSheet(longPort)))).toEqual([2, 1, 1, 1, 0]);
+    expect(fiveCounts(await run(barSheet('target')))).toEqual([1, 1, 0, 0, 0]);
+  });
+
+  it('keeps advisory link id stable under node reversal when using linkIds(document)', async () => {
+    const yaml = [
+      'portograph: 2',
+      'profile: network',
+      'layout:',
+      '  overlayOverBodies: true',
+      'groups:',
+      '  upper: { tier: 0, label: Upper }',
+      '  lower: { tier: 1, label: Lower }',
+      'nodes:',
+      '  idle: { group: upper, label: Idle }',
+      '  spare: { group: lower, label: Spare }',
+      '  edge-a: { group: upper, label: Edge A }',
+      '  transit: { group: upper, label: Transit }',
+      '  edge-c: { group: upper, label: Edge C }',
+      '  leaf-a: { group: lower, label: Leaf A }',
+      '  leaf-b: { group: lower, label: Leaf B }',
+      '  leaf-c: { group: lower, label: Leaf C }',
+      'links:',
+      '  - [idle, spare]',
+      '  - [edge-a, leaf-a]',
+      '  - [transit, leaf-b]',
+      '  - [edge-c, leaf-c]',
+      '  - { id: peer, from: edge-a, to: edge-c, class: sync }',
+    ].join('\n');
+    const written = score(await run(yaml)).snapshot;
+    const rev = score(await run(reversed(yaml, 'nodes'))).snapshot;
+    expect(written.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['peer', 'transit']]);
+    expect(rev.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['peer', 'transit']]);
+  });
+});
+
+describe('single-reason exclusions and counter invariants', () => {
+  /** Base scene with link `ab` from `a` to `b` crossing foreign node `c`'s pill and name. */
+  function crossingScene(): LayoutModel {
+    const model = empty();
+    node(model, 'a', { x: 0, y: 0, width: 80, height: 60 }, 0);
+    node(model, 'b', { x: 300, y: 0, width: 80, height: 60 }, 0);
+    node(model, 'c', { x: 140, y: 0, width: 100, height: 60 }, 0);
+    model.labels.push({
+      id: 'node:"c":node', owner: { kind: 'node', id: 'c' }, layer: 'routed', role: 'node', text: 'C',
+      bounds: { x: 180, y: 24, width: 20, height: 12 },
+    });
+    const pillC = placePortPill(model.nodes.c!.bounds!, 'left', 30, { width: 24, height: 12 });
     model.nodes.c!.ports.push({
-      ref: { node: 'c', name: 'eth0', ordinal: 1 }, side: 'top', anchor: pillC.anchor,
+      ref: { node: 'c', name: 'eth0', ordinal: 1 }, side: 'left', anchor: pillC.anchor,
       owner: { kind: 'node', id: 'c' }, layer: 'routed',
       pill: { size: pillC.size, bounds: pillC.bounds, textRotation: pillC.textRotation, radius: pillC.radius, owner: { kind: 'node', id: 'c' }, layer: 'routed' },
     });
-    // Mesh-bus member link whose undrawn path crosses c's pill and name: must not be counted.
-    link(model, 'bus-member', 'a', 'b', [{ x: 100, y: 45 }, { x: 150, y: 120 }, { x: 150, y: 150 }, { x: 200, y: 45 }], ['right', 'left']);
-    const busLink = model.links.find(item => item.id === 'bus-member')!;
-    busLink.layer = 'overlay';
-    busLink.path!.layer = 'overlay';
-    busLink.meshBus = 'bus-1';
-    // Removed link: must not be counted.
-    model.links.push({
-      id: 'removed-link', sourceIndex: model.links.length, owner: { kind: 'link', id: 'removed-link' },
-      from: portA.ref, to: portB.ref, family: 'routed', layer: 'routed', technique: 'orthogonal', removed: true,
-    });
+    link(model, 'ab', 'a', 'b', [{ x: 80, y: 30 }, { x: 300, y: 30 }], ['right', 'left']);
+    return model;
+  }
 
-    const snapshot = score(model).snapshot;
-    expect(snapshot.counters.linkOverForeignPill).toBe(0);
-    expect(snapshot.counters.linkOverForeignName).toBe(0);
-    expect(snapshot.counters.pillOverNodeName).toBe(0);
-    expect(snapshot.counters.pillOverPill).toBe(0);
-    expect(snapshot.counters.nodeOutsideFrame).toBe(0);
+  it('excludes a real stub (toggling technique flips 0 to 1)', () => {
+    const model = crossingScene();
+    model.links[0]!.technique = 'stub';
+    expect(score(model).snapshot.counters.linkOverForeignPill).toBe(0);
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(0);
+
+    model.links[0]!.technique = 'orthogonal';
+    expect(score(model).snapshot.counters.linkOverForeignPill).toBe(1);
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(1);
   });
 
-  it('does not count edge-touching pills as pillOverPill and does not alter passed or Q', () => {
+  it('excludes a removed link even when it still carries a path (clearing removed flips 0 to 1)', () => {
+    const model = crossingScene();
+    model.links[0]!.removed = true;
+    expect(score(model).snapshot.counters.linkOverForeignPill).toBe(0);
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(0);
+
+    delete model.links[0]!.removed;
+    expect(score(model).snapshot.counters.linkOverForeignPill).toBe(1);
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(1);
+  });
+
+  it('excludes a foreign node description (toggling role to node flips 0 to 1)', () => {
+    const model = crossingScene();
+    model.labels[0]!.role = 'description';
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(0);
+
+    model.labels[0]!.role = 'node';
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(1);
+  });
+
+  it('excludes logical mesh-bus member paths (clearing meshBus flips 0 to 1)', () => {
+    const model = crossingScene();
+    model.links[0]!.layer = 'overlay';
+    model.links[0]!.path!.layer = 'overlay';
+    model.links[0]!.meshBus = 'bus-1';
+    expect(score(model).snapshot.counters.linkOverForeignPill).toBe(0);
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(0);
+
+    delete model.links[0]!.meshBus;
+    expect(score(model).snapshot.counters.linkOverForeignPill).toBe(1);
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(1);
+  });
+
+  it('excludes own end nodes, group titles and link labels, and keeps edge-touching pills at 0 without changing Q', () => {
     const model = empty();
     node(model, 'a', { x: 0, y: 0, width: 100, height: 80 }, 0);
+    node(model, 'b', { x: 200, y: 0, width: 100, height: 80 }, 0);
+    model.labels.push(
+      { id: 'node:"a":node', owner: { kind: 'node', id: 'a' }, layer: 'routed', role: 'node', text: 'A', bounds: { x: 40, y: 34, width: 20, height: 12 } },
+      { id: 'node:"b":node', owner: { kind: 'node', id: 'b' }, layer: 'routed', role: 'node', text: 'B', bounds: { x: 240, y: 34, width: 20, height: 12 } },
+      { id: 'group:g-a', owner: { kind: 'group', id: 'g-a' }, layer: 'routed', role: 'group', text: 'Group A', bounds: { x: 120, y: 30, width: 50, height: 20 } },
+      { id: 'link:ab', owner: { kind: 'link', id: 'ab' }, layer: 'routed', role: 'link', text: '10G', bounds: { x: 130, y: 34, width: 30, height: 12 } },
+    );
     const p1 = placePortPill(model.nodes.a!.bounds!, 'bottom', 30, { width: 20, height: 12 });
-    // Adjacent pill touching p1's right edge exactly (30 + 6 = 36, 42 - 6 = 36): 0 px overlap.
     const p2 = placePortPill(model.nodes.a!.bounds!, 'bottom', 42, { width: 20, height: 12 });
     model.nodes.a!.ports.push(
       { ref: { node: 'a', name: 'p1', ordinal: 1 }, side: 'bottom', anchor: p1.anchor, owner: { kind: 'node', id: 'a' }, layer: 'routed', pill: { size: p1.size, bounds: p1.bounds, textRotation: p1.textRotation, radius: p1.radius, owner: { kind: 'node', id: 'a' }, layer: 'routed' } },
       { ref: { node: 'a', name: 'p2', ordinal: 1 }, side: 'bottom', anchor: p2.anchor, owner: { kind: 'node', id: 'a' }, layer: 'routed', pill: { size: p2.size, bounds: p2.bounds, textRotation: p2.textRotation, radius: p2.radius, owner: { kind: 'node', id: 'a' }, layer: 'routed' } },
     );
-    const before = score(model).snapshot;
-    expect(before.passed).toBe(true);
-    expect(before.counters.pillOverPill).toBe(0);
-
-    // Add an overlay link crossing a foreign pill: counter increases, while `passed` and `Q` stay identical.
-    node(model, 'b', { x: 200, y: 0, width: 100, height: 80 }, 0);
-    node(model, 'c', { x: 400, y: 0, width: 100, height: 80 }, 0);
+    link(model, 'ab', 'a', 'b', [{ x: 100, y: 40 }, { x: 200, y: 40 }], ['right', 'left']);
     const clean = score(model).snapshot;
-    const withOverlay = structuredClone(model);
-    const pb = placePortPill(withOverlay.nodes.b!.bounds!, 'top', 50, { width: 20, height: 12 });
-    withOverlay.nodes.b!.ports.push({
+    expect(fiveCounts(model)).toEqual([0, 0, 0, 0, 0]);
+    expect(clean.counters.linkOverForeignName).toBe(0);
+
+    // Adding an overlay link crossing a foreign node's pill and name leaves `passed` and `Q` unchanged.
+    const base = empty();
+    node(base, 'a', { x: 0, y: 0, width: 100, height: 80 }, 0);
+    node(base, 'b', { x: 200, y: 0, width: 100, height: 80 }, 0);
+    node(base, 'c', { x: 400, y: 0, width: 100, height: 80 }, 0);
+    base.labels.push({ id: 'node:"b":node', owner: { kind: 'node', id: 'b' }, layer: 'routed', role: 'node', text: 'B', bounds: { x: 240, y: 34, width: 20, height: 12 } });
+    const pb = placePortPill(base.nodes.b!.bounds!, 'top', 50, { width: 20, height: 12 });
+    base.nodes.b!.ports.push({
       ref: { node: 'b', name: 'eth0', ordinal: 1 }, side: 'top', anchor: pb.anchor, owner: { kind: 'node', id: 'b' }, layer: 'routed',
       pill: { size: pb.size, bounds: pb.bounds, textRotation: pb.textRotation, radius: pb.radius, owner: { kind: 'node', id: 'b' }, layer: 'routed' },
     });
-    withOverlay.labels.push({ id: 'node:"b":node', owner: { kind: 'node', id: 'b' }, layer: 'routed', role: 'node', text: 'B', bounds: { x: 240, y: 34, width: 20, height: 12 } });
-    // Overlay link from a to c passing through b's top pill AND b's name (multi-segment path hitting the same pill twice counts once).
+    const beforeOverlay = score(base).snapshot;
+    expect(beforeOverlay.passed).toBe(true);
+    const withOverlay = structuredClone(base);
     link(withOverlay, 'ov', 'a', 'c', [{ x: 100, y: 0 }, { x: 250, y: 0 }, { x: 250, y: 40 }, { x: 400, y: 40 }], ['right', 'left']);
     const ov = withOverlay.links.at(-1)!;
     ov.layer = 'overlay';
     ov.family = 'overlay';
     ov.technique = 'overlay';
     ov.path!.layer = 'overlay';
-    const after = score(withOverlay).snapshot;
-    expect(after.counters.linkOverForeignPill).toBe(1);
-    expect(after.counters.linkOverForeignName).toBe(1);
-    expect(after.passed).toBe(clean.passed);
-    expect(after.Q).toBe(clean.Q);
+    const afterOverlay = score(withOverlay).snapshot;
+    expect(afterOverlay.counters.linkOverForeignPill).toBe(1);
+    expect(afterOverlay.counters.linkOverForeignName).toBe(1);
+    expect(afterOverlay.passed).toBe(true);
+    expect(afterOverlay.Q).toBe(beforeOverlay.Q);
   });
 });

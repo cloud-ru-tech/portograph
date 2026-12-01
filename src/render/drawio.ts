@@ -71,7 +71,7 @@ import type { ThemeMode } from '../profiles/network/theme.js';
 import { washAssignment, washClass } from '../profiles/network/theme.js';
 import { legendKeyRadius, themeById } from '../profiles/network/themes.js';
 import type { Theme } from '../profiles/network/themes.js';
-import { effectiveLayer, validate } from '../score/model.js';
+import { effectiveLayer, linkVisible, validate } from '../score/model.js';
 import { visibleEnd } from '../layout/path-end.js';
 import { endPitch } from '../layout/pair-pitch.js';
 import { FONT_FAMILY, measureText } from '../text/index.js';
@@ -79,7 +79,6 @@ import { ANONYMOUS_DOT_SIZE, CORNER_RADII, DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOI
 import { boxesBehind, groupShapes } from './frame-order.js';
 import { backdropColour } from '../profiles/network/theme.js';
 import { checkOptions } from './check-options.js';
-import { linkVisible } from './index.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 import { authorClass, classes, element, num } from './svg.js';
 import {
