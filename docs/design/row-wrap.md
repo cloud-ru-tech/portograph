@@ -211,13 +211,15 @@ last-line end toward the bottom, are **facing ends** and get nothing from this s
   the crossing.
 
 **3.4 The order of rows and tracks.** Take the ends of one unit that go to one corridor. The end
-nearest the corridor takes the row nearest its unit, and the next end the next row. In the
-corridor, the ends of the line nearest the mouth take the tracks nearest their own column, and
-the ends of each later line the next tracks toward the middle. Within one line the end nearest the
-corridor takes the track nearest its column. With this order no two wrap courses of one row cross
-(proof: a run ends on its track; a track between the run's start and its end belongs to an end of
-the same unit with a nearer row, or to a nearer line, and by the order above neither stands
-there).
+nearest the corridor takes the row nearest its unit, and each next end the next row. In the
+corridor, the ends of the line nearest the mouth take the tracks nearest their own column, and the
+ends of each later line take the next tracks toward the middle of the corridor. Within one unit the
+end nearest the corridor takes the track farthest from its column. With this order no two wrap
+courses of one row cross. Proof, for one run on its row: (1) a stem that it passes belongs to an
+end of the same unit nearer the corridor, and that stem stops on a nearer row; (2) a track between
+its own track and its column belongs to an end of the same unit farther from the corridor, whose
+track starts on a farther row, or to a line nearer the mouth, whose track starts in a later gap
+toward the mouth; (3) every other track of that side of the corridor stands beyond its own track.
 
 **3.5 The sizes.** `p` is the pitch of two parallel runs of the links concerned (the lane pitch of
 a routed link; the overlay track pitch, 5.5 px at the default stroke, for an overlay link). `c` is
@@ -558,6 +560,11 @@ Each has a recommendation and the consequence of each answer.
 
 ## Renders
 
-Before renders for the owner (0.4.0, main 4dc6d6e2). The sheets are in `/tmp/field12-10/`; the
-generator command is in each file's first line or in the ticket report. After renders need RW-04
-(routed) and RW-07 (overlay); RW-10 makes the pairs.
+The ticket asks for before and after renders. None is in this spec.
+
+- Before: four input sheets are ready (4 hubs, 24 nodes): the generator's iBGP sheet, and three
+  hand-written sheets with the hubs as bars and `layout.maxWidth: 1600` (routed links, overlay
+  links, and overlay links with `shape: grid`). The render lane was held by another job for the
+  whole design session, so no sheet was rendered. The ticket report gives the paths and the
+  command.
+- After: needs RW-04 (routed) and RW-07 (overlay). RW-10 makes the before and after pairs.
