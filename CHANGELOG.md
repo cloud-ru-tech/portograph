@@ -18,6 +18,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **Scene-defect counters in `score()`** (`snapshot.counters` and `snapshot.advisories`): five counters computed on the final layout model — `linkOverForeignPill`, `linkOverForeignName`, `pillOverNodeName`, `pillOverPill` and `nodeOutsideFrame` — using painted stroke reach (`linkStrokeWidth`), `linkVisible` visibility, drawn mesh-bus pieces (bar, stubs, riser, trunk joins) and stable advisory link ids (`linkIds`). Counters only: no gate, no change of `passed`, `Q` or layout geometry. Added as trailing printed-only columns (`linkPill`, `linkName`, `pillName`, `pillPill`, `nodeFrame`) to the corpus TSV and `gate:compare` (`-` when unavailable on an older base).
 - The parser accepts `lines: auto` or a decoded positive safe integer on `row` and `ranked` tier groups and stores the authored `lines` value. The key has no effect on layout before 0.5.0.
 
+### Changed
+
+- Stage 7f uses a sorted index to find duplicate chord step candidates. The candidate order and drawings stay the same.
+
 ### Fixed
 
 - Overlay course lanes yield to routed growth and alignment. If a batch makes the routed layer worse, the round can retry with one offer left out. A dropped offer gives an `OVERLAY_COURSE_DROPPED` diagnostic with the link and the reason.
@@ -34,6 +38,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **`createNodeWarmElkFactory()`** in `portograph/node`: one warm ELK worker for a batch of layouts in one Node process. Pass it as `createElkAttempt` to each `layout()` call and call `close()` at the end. Each layout is the same as with a cold worker. See the README, "Library". No layout change.
 
 ### Changed
+
 
 - A `label` (group, node, link) that YAML reads as a finite number, such as `label: 008`, is now shown as the text of that number (`8`) and gives the warning `LABEL_COERCED` at the key (in the compact link form `[a, b, {label: 8}]`, at `[2].label`). Before, it was `INVALID_TYPE`. The leading zeros are lost in the parser, so quote the label to keep the text. A boolean or null label, and every id and reference, stay strict. No layout change.
 - **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
