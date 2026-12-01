@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { COLUMNS, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK, CorpusTsvError, readCorpusTsv } from './gate-lib.mjs';
+import { COLUMNS, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK, COLUMNS_BEFORE_SCENE, CorpusTsvError, readCorpusTsv } from './gate-lib.mjs';
 
 const BASE_LOCK = '/tmp/portograph-gate-base.lock';
-const CORPUS_HEADERS = [COLUMNS, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK].map((columns) => columns.join('\t'));
+export const CORPUS_HEADERS = [COLUMNS, COLUMNS_BEFORE_SCENE, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK].map((columns) => columns.join('\t'));
 
 function completeCorpus(path, expectedSheets) {
   if (!existsSync(path)) return false;

@@ -21,7 +21,8 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
-import { ensureBase, measure, startBaseBuild } from './gate-base.mjs';
+import { pathToFileURL } from 'node:url';
+import { CORPUS_HEADERS, ensureBase, measure, startBaseBuild } from './gate-base.mjs';
 import { isCorpusSheet, ROOT, withGateLock } from './gate-lib.mjs';
 import { changedSheets, newRemovals, worseRows } from './gate-rows.mjs';
 
@@ -58,6 +59,9 @@ function failingTests(output) {
   const names = [...new Set(output.split('\n').filter((line) => /^\s*(FAIL|×|✗)\s/.test(line)).map((line) => line.trim()))];
   return names.length > 0 ? names.join('\n') : tail(output);
 }
+
+// A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` treats missing and `-` scene cells identically as unavailable.
+export const hasHeader = (path) => existsSync(path) && CORPUS_HEADERS.includes(readFileSync(path, 'utf8').split('\n')[0]);
 
 function writeMeasurement(cwd, script, partial, target) {
   say(`gate:branch: ${script} in ${cwd} -> ${target}`);
@@ -215,22 +219,24 @@ async function main(argv) {
   return reasons;
 }
 
-const [mode, ...baseArgs] = process.argv.slice(2);
-try {
-  if (mode === '--build-base') {
-    await withGateLock(() => buildBase(...baseArgs));
-  } else {
-    const reasons = await main(process.argv.slice(2));
-    say(reasons.length === 0 ? 'GATE PASS' : `GATE FAIL: ${reasons.join('; ')}`);
-    process.exitCode = reasons.length === 0 ? 0 : 1;
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const [mode, ...baseArgs] = process.argv.slice(2);
+  try {
+    if (mode === '--build-base') {
+      await withGateLock(() => buildBase(...baseArgs));
+    } else {
+      const reasons = await main(process.argv.slice(2));
+      say(reasons.length === 0 ? 'GATE PASS' : `GATE FAIL: ${reasons.join('; ')}`);
+      process.exitCode = reasons.length === 0 ? 0 : 1;
+    }
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    if (mode === '--build-base') process.stderr.write(`${error.message}\n`);
+    else {
+      const [verdict, ...detail] = error.message.split('\n');
+      if (detail.length > 0) process.stderr.write(`${detail.join('\n')}\n`);
+      say(`GATE FAIL: ${verdict}`);
+    }
+    process.exitCode = 1;
   }
-} catch (error) {
-  if (!(error instanceof Stop)) throw error;
-  if (mode === '--build-base') process.stderr.write(`${error.message}\n`);
-  else {
-    const [verdict, ...detail] = error.message.split('\n');
-    if (detail.length > 0) process.stderr.write(`${detail.join('\n')}\n`);
-    say(`GATE FAIL: ${verdict}`);
-  }
-  process.exitCode = 1;
 }

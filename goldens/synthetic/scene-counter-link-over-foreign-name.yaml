@@ -1,0 +1,23 @@
+# Expected (field-2026-12 ticket 08): under `layout.overlayOverBodies`, an overlay chord from `edge-a`
+# to `edge-c` runs straight across the name box of `transit` (not one of its ends). Every gate G1-G9 passes,
+# `linkOverForeignName` is 1 and `linkOverForeignPill` is 0.
+# Test-only input; test/score/scene-counters.test.ts reads it.
+portograph: 2
+profile: network
+layout:
+  overlayOverBodies: true
+groups:
+  upper: { tier: 0, label: Upper }
+  lower: { tier: 1, label: Lower }
+nodes:
+  edge-a: { group: upper, label: Edge A }
+  transit: { group: upper, label: Transit }
+  edge-c: { group: upper, label: Edge C }
+  leaf-a: { group: lower, label: Leaf A }
+  leaf-b: { group: lower, label: Leaf B }
+  leaf-c: { group: lower, label: Leaf C }
+links:
+  - [edge-a, leaf-a]
+  - [transit, leaf-b]
+  - [edge-c, leaf-c]
+  - { from: edge-a, to: edge-c, class: sync }

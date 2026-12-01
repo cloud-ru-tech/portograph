@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { row as corpusRow } from '../../scripts/corpus.mjs';
+import { hasHeader } from '../../scripts/gate-branch.mjs';
 
 const compareScript = resolve(__dirname, '../../scripts/gate-compare.mjs');
 const HEADER = ['file', 'Q', 'X', 'Xf', 'W', 'gates', 'warn', 'routed', 'fb', 'edge', 'ob', 'bends', 'side', 'removed', 'labelBorder', 'hash'];
@@ -219,4 +221,107 @@ it('refuses a choice cell that is not 0 or 1 (dense-16x9 ticket 60)', () => {
   const { status, err } = compareChoice(choiceRow('0'), choiceRow('off'));
   expect(status).toBe(2);
   expect(err).toContain('choice is not 0 or 1');
+});
+
+const SCENE_COLUMNS = ['linkPill', 'linkName', 'pillName', 'pillPill', 'nodeFrame'];
+const WITH_SCENE = [...WITH_CHOICE, ...SCENE_COLUMNS];
+function sceneRow(overrides: Record<string, string> = {}): string {
+  const cells: Record<string, string> = {
+    file: 'goldens/a.yaml', Q: '0.5', X: '0', Xf: '0', W: '100x100', gates: '-', warn: '-', routed: '1/1', fb: '0', edge: '0', ob: '0/0',
+    bends: '0', side: '0', removed: '0', labelBorder: '0', fallback: '0', choice: '0', hash: 'aaaaaaaaaaaa',
+    linkPill: '0', linkName: '0', pillName: '0', pillPill: '0', nodeFrame: '0', ...overrides,
+  };
+  return WITH_SCENE.map(column => cells[column]).join('\t');
+}
+function compareScene(base: string, head: string, baseHeader = WITH_SCENE): { status: number | null; out: string; err: string } {
+  dir = mkdtempSync(join(tmpdir(), 'pg-compare-'));
+  writeFileSync(join(dir, 'base.tsv'), `${baseHeader.join('\t')}\n${base}\n`);
+  writeFileSync(join(dir, 'head.tsv'), `${WITH_SCENE.join('\t')}\n${head}\n`);
+  const result = spawnSync('node', [compareScript, join(dir, 'base.tsv'), join(dir, 'head.tsv')], { encoding: 'utf8' });
+  return { status: result.status, out: String(result.stdout), err: String(result.stderr) };
+}
+
+it('prints changes in the five scene counter columns without judging them worse (field-2026-12 ticket 08)', () => {
+  const { status, out } = compareScene(
+    sceneRow(),
+    sceneRow({ linkPill: '3', linkName: '2', pillName: '1', pillPill: '4', nodeFrame: '1' }),
+  );
+  expect(status).toBe(0);
+  expect(out).toMatch(/linkPill\s+0\s+3\s*$/m);
+  expect(out).toMatch(/linkName\s+0\s+2\s*$/m);
+  expect(out).toMatch(/pillName\s+0\s+1\s*$/m);
+  expect(out).toMatch(/pillPill\s+0\s+4\s*$/m);
+  expect(out).toMatch(/nodeFrame\s+0\s+1\s*$/m);
+  expect(out).not.toContain('WORSE');
+  expect(out).toContain('worse: none');
+  expect(out.trimEnd().split('\n').at(-1)).toBe('0 sheets with a geometry change (hash)');
+});
+
+it('prints non-zero head scene counters against a warm legacy base without judging them (field-2026-12 ticket 08)', () => {
+  const { status, out } = compareScene(choiceRow('0'), sceneRow({ linkPill: '5', linkName: '2' }), WITH_CHOICE);
+  expect(status).toBe(0);
+  expect(out).toMatch(/linkPill\s+-\s+5\s*$/m);
+  expect(out).toMatch(/linkName\s+-\s+2\s*$/m);
+  expect(out).not.toContain('WORSE');
+  expect(out).toContain('worse: none');
+  expect(out.trimEnd().split('\n').at(-1)).toBe('0 sheets with a geometry change (hash)');
+  // Zero head counters against an unavailable base stay silent.
+  expect(compareScene(choiceRow('0'), sceneRow(), WITH_CHOICE).out).toContain('no change');
+});
+
+it('writes unavailable (-) from corpus.mjs for an uninstrumented scorer and matches warm and cold base caches in gate:branch + gate:compare', () => {
+  const model = { diagnostics: [], moveBeforeGrowRun: undefined };
+  const baseSnapshot = {
+    Q: 0.5,
+    metrics: { crossings: { count: 0, faint: 0 } },
+    canvas: { width: 100, height: 100 },
+    gates: { G1: { severity: 'error', violations: [] } },
+    counts: { routed: { links: 1, bent: 0, turns: 0 }, overlay: { links: 0, bent: 0, turns: 0 } },
+    counters: { removedLinks: 0, labelBorderCrossings: 0, overlayTrackShares: 0 },
+  };
+  // Old main's scorer lacks the five scene counter fields: corpus.mjs must write `-`, never `0`.
+  const coldBaseLine = corpusRow('goldens/a.yaml', model, baseSnapshot, 'aaaaaaaaaaaa');
+  expect(coldBaseLine.split('\t').slice(-5)).toEqual(['-', '-', '-', '-', '-']);
+
+  const headSnapshot = {
+    ...baseSnapshot,
+    counters: {
+      ...baseSnapshot.counters,
+      linkOverForeignPill: 3, linkOverForeignName: 0, pillOverNodeName: 1, pillOverPill: 0, nodeOutsideFrame: 0,
+    },
+  };
+  const headLine = corpusRow('goldens/a.yaml', model, headSnapshot, 'aaaaaaaaaaaa');
+  expect(headLine.split('\t').slice(-5)).toEqual(['3', '0', '1', '0', '0']);
+
+  const fullHeader = ['file', 'Q', 'X', 'Xf', 'W', 'gates', 'warn', 'routed', 'fb', 'edge', 'ob', 'bends', 'side', 'removed', 'labelBorder', 'track', 'fallback', 'choice', 'hash', ...SCENE_COLUMNS];
+  const warmHeader = fullHeader.slice(0, -5);
+  const warmBaseLine = coldBaseLine.split('\t').slice(0, -5).join('\t');
+
+  dir = mkdtempSync(join(tmpdir(), 'pg-compare-'));
+  const coldBasePath = join(dir, 'cold-base.tsv');
+  const warmBasePath = join(dir, 'warm-base.tsv');
+  const headPath = join(dir, 'head.tsv');
+  writeFileSync(coldBasePath, `${fullHeader.join('\t')}\n${coldBaseLine}\n`);
+  writeFileSync(warmBasePath, `${warmHeader.join('\t')}\n${warmBaseLine}\n`);
+  writeFileSync(headPath, `${fullHeader.join('\t')}\n${headLine}\n`);
+
+  // gate-branch.mjs accepts both warm legacy headers and cold new headers with `-`.
+  expect(hasHeader(warmBasePath)).toBe(true);
+  expect(hasHeader(coldBasePath)).toBe(true);
+
+  const cold = spawnSync('node', [compareScript, coldBasePath, headPath], { encoding: 'utf8' });
+  const warm = spawnSync('node', [compareScript, warmBasePath, headPath], { encoding: 'utf8' });
+  expect(cold.status).toBe(0);
+  expect(warm.status).toBe(0);
+  expect(String(cold.stdout)).toBe(String(warm.stdout));
+  expect(String(cold.stdout)).toMatch(/linkPill\s+-\s+3\s*$/m);
+  expect(String(cold.stdout)).toMatch(/pillName\s+-\s+1\s*$/m);
+  expect(String(cold.stdout)).not.toContain('WORSE');
+  expect(String(cold.stdout)).not.toContain('no change');
+});
+
+it('refuses a non-count value in a scene counter column (field-2026-12 ticket 08)', () => {
+  const { status, err } = compareScene(sceneRow(), sceneRow({ linkPill: '-1' }));
+  expect(status).toBe(2);
+  expect(err).toContain('linkPill is not a count or -');
 });

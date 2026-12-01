@@ -9,8 +9,11 @@ import { linkStrokeWidth } from '../theme/geometry.js';
 import type { ScoreAssertion, ScoreCounters, ScoreOptions, ScoreReport } from './types.js';
 import { riserCrossings } from '../layout/bus.js';
 import { routedTrunkCrossings } from '../layout/trunk.js';
+import { sceneAdvisories, sceneCounters } from './scene.js';
 
 export type { GateId, GateResult, GateViolation, ScoreAdvisory, ScoreAssertion, ScoreCounters, ScoreCounts, ScoreMetrics, ScoreOptions, ScoreReport, ScoreSnapshot } from './types.js';
+export { pillId, sceneAdvisories, sceneCounters, SCENE_COUNTER_KEYS } from './scene.js';
+export type { SceneCounterFindings } from './scene.js';
 
 /** Validate and score final model geometry. Timings never participate in the snapshot or Q. */
 export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreReport {
@@ -26,11 +29,17 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
   const overlayTrackShares = sharedTrackPairs(layout.links
     .filter(link => effectiveLayer(link) === 'overlay' && link.removed !== true && link.meshBus === undefined && link.path !== undefined && link.path.segments.length > 0)
     .map(link => ({ points: [link.path!.segments[0]!.from, ...link.path!.segments.map(segment => segment.to)], strokeWidth: linkStrokeWidth(link) }))).length;
+  const scene = sceneCounters(layout);
   const removedLinkIds = layout.links.filter(l => l.removed === true).map(l => l.id);
   const counters: ScoreCounters = {
     overlaps: 0, bundledLength: 0, barCross: 0, labelHits: 0, labelsOmitted: layout.labels.filter(l => l.omitted).length,
     stubs: layout.links.filter(l => l.technique === 'stub').length, removedLinks: removedLinkIds.length, removedLinkIds, groupLinks: layout.groupLinks.length, lanesUsed: 0,
     inversions: layout.bundles.reduce((sum, b) => sum + (b.inversions ?? 0), 0), fallbackUsed: layout.fallbackUsed ?? false, deadlineHit: layout.deadlineHit ?? false,
+    linkOverForeignPill: scene.linkOverForeignPill.length,
+    linkOverForeignName: scene.linkOverForeignName.length,
+    pillOverNodeName: scene.pillOverNodeName.length,
+    pillOverPill: scene.pillOverPill.length,
+    nodeOutsideFrame: scene.nodeOutsideFrame.length,
     ...(labelBorderCrossings ? { labelBorderCrossings } : {}),
     ...(overlayTrackShares ? { overlayTrackShares } : {}),
     ...(layout.meshBuses?.length ? { meshBuses: layout.meshBuses.length } : {}),
@@ -45,7 +54,7 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
   if (options.golden) assertions.push({ code: 'golden-crossings', passed: values.crossings.count === 0, actual: values.crossings.count, expected: 0, tolerance: 0 });
   if (options.baseline !== undefined) assertions.push({ code: 'baseline', passed: Math.abs(Q - options.baseline) <= 0.05 + EPS, actual: Q, expected: options.baseline, tolerance: 0.05 });
   return {
-    snapshot: { Q, passed: Object.values(gateResults).every(g => g.passed || g.severity === 'warning') && assertions.every(a => a.passed), nodeCount, gates: gateResults, metrics: values, counters, counts: counts(layout, values.crossings.count), canvas: layout.canvas ? { ...layout.canvas } : null, advisories: advisories(values, nodeCount), assertions },
+    snapshot: { Q, passed: Object.values(gateResults).every(g => g.passed || g.severity === 'warning') && assertions.every(a => a.passed), nodeCount, gates: gateResults, metrics: values, counters, counts: counts(layout, values.crossings.count), canvas: layout.canvas ? { ...layout.canvas } : null, advisories: [...advisories(values, nodeCount), ...sceneAdvisories(scene)], assertions },
     runtime: { ...(layout.runtime.totalMs !== undefined ? { totalMs: layout.runtime.totalMs } : {}), stages: layout.runtime.stages.map(s => ({ ...s })) },
   };
 }

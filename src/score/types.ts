@@ -21,6 +21,16 @@ export interface ScoreCounters {
   inversions: number; fallbackUsed: boolean; deadlineHit: boolean;
   /** The ids of the links stage 8 removed, in the order of `links`: the list behind `removedLinks` (its length). Always present; empty when no link is removed. */
   removedLinkIds: string[];
+  /** Drawn links (routed or overlay) crossing a port pill of a node that is not one of their ends (field-2026-12 ticket 08); no gate reads it. */
+  linkOverForeignPill: number;
+  /** Drawn links (routed or overlay) crossing the name box of a node that is not one of their ends (field-2026-12 ticket 08); no gate reads it. */
+  linkOverForeignName: number;
+  /** Rendered port pills overlapping a node name box, own node or foreign (field-2026-12 ticket 08); no gate reads it. */
+  pillOverNodeName: number;
+  /** Unordered pairs of distinct rendered port pills whose boxes overlap (field-2026-12 ticket 08); no gate reads it. */
+  pillOverPill: number;
+  /** Nodes whose rectangle is not contained inside the drawn frame of their group (field-2026-12 ticket 08); no gate reads it. */
+  nodeOutsideFrame: number;
   /** Link-label and group-or-frame-box pairs where the label lies across the box's border (`labelCrossesBorder`); present only when one does. No gate reads it. */
   labelBorderCrossings?: number;
   /** Pairs of runs of two overlay paths that share a track (`sharedTrackPairs`, architecture-2 ticket 23): collinear, nearer than the overlay track pitch, overlapping or meeting end to end. Mesh-bus members are left out (their bar is shared by design). Present only when one pair is; no gate reads it. */
@@ -47,7 +57,14 @@ export interface ScoreCounts {
     meshBusLinks: number;
   };
 }
-export interface ScoreAdvisory { metric: string; actual: number; target: number; relation: '<=' | '>=' }
+export interface ScoreAdvisory {
+  metric: string;
+  actual: number;
+  target: number;
+  relation: '<=' | '>=';
+  /** Offending element-id tuples for scene-counter advisories; absent on metric threshold advisories. */
+  elements?: string[][];
+}
 export interface ScoreAssertion { code: 'golden-crossings' | 'baseline'; passed: boolean; actual: number; expected: number; tolerance: number }
 export interface ScoreOptions { force?: boolean; golden?: boolean; baseline?: number }
 export interface ScoreSnapshot {

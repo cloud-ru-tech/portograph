@@ -1,25 +1,8 @@
-import type { Frame, LayoutLink, LayoutModel, LayoutNode, PathSegment, Rect } from '../model/index.js';
+import type { Frame, LayoutLink, LayoutModel, LayoutNode, PathSegment } from '../model/index.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE } from '../theme/geometry.js';
-import { EPS, belowClearance, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, right, samePoint, segmentRect, segmentRectDistance, vertical, visibleClearance } from './geometry.js';
-
-/** A rejection box kept by its far edges; see `gates`. `measurable` is false beyond `REJECT_LIMIT`. */
-interface Span { x: number; y: number; right: number; bottom: number; measurable: boolean }
-
-/**
- * Coordinate magnitude beyond which a pair is measured instead of rejected.
- *
- * The measured tests build parametric slabs and projections from differences of coordinates. Two
- * coordinates further apart than this cancel, and the test can then report a contact that is not
- * there. A rejection bound cannot reproduce such an answer, so a pair that reaches this magnitude
- * skips the reject and is measured, exactly as it was before. Below it one subtraction is accurate
- * to 2^-27 px, which the reject's own one-pixel margin covers many times over. No diagram this
- * pipeline lays out comes near the limit.
- */
-const REJECT_LIMIT = 2 ** 26;
-const measurable = (x: number, y: number, right: number, bottom: number): boolean =>
-  x > -REJECT_LIMIT && y > -REJECT_LIMIT && right < REJECT_LIMIT && bottom < REJECT_LIMIT;
+import { EPS, apart, belowClearance, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, rectSpan, right, samePoint, segmentRect, segmentRectDistance, segmentSpan, segmentWithinReach, span, vertical, visibleClearance } from './geometry.js';
 import { anchorOnBoundary, barContact, bundlePair, endpoints, fanCrossings, groupBoxes, groupConsumers, incident, junctionFan, labelArea, linkPort, mergedRun, outward, port, refEqual, sharedStem, stemCopy } from './model.js';
-import { areaDistance, areaOverlap, areaSegment, areaSegmentDistance } from '../geometry/oriented.js';
+import { areaDistance, areaOverlap, areaSegment } from '../geometry/oriented.js';
 import { pathEnd } from '../layout/path-end.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
 import { diagonalMayCross, linkFreeMargin } from '../layout/diagonal-text.js';
@@ -217,15 +200,7 @@ export function gates(model: LayoutModel, routed: Segment[], counters: ScoreCoun
   // the edge the far endpoint really has, and a reject computed from it could drop a pair the
   // exact test would have failed. A rectangle's far edge is `right()` and `bottom()`, which is
   // what the exact tests read; a segment's is the larger of its two endpoints.
-  const span = (x: number, y: number, far: number, low: number): Span =>
-    ({ x, y, right: far, bottom: low, measurable: measurable(x, y, far, low) });
-  const rectSpan = (box: Rect): Span => span(box.x, box.y, right(box), bottom(box));
-  const segmentSpan = (item: PathSegment): Span => span(
-    Math.min(item.from.x, item.to.x), Math.min(item.from.y, item.to.y),
-    Math.max(item.from.x, item.to.x), Math.max(item.from.y, item.to.y));
   const segmentSpans = routed.map(item => segmentSpan(item.segment));
-  const apart = (a: Span, b: Span, reach: number): boolean => a.measurable && b.measurable
-    && (a.x - b.right > reach || b.x - a.right > reach || a.y - b.bottom > reach || b.y - a.bottom > reach);
   const nodeSpans = nodes.map(node => rectSpan(node.bounds!));
   let widestNodeStroke: number = DEFAULT_STROKE_WIDTHS.node;
   for (const node of nodes) { const width = nodeStroke(node); if (width > widestNodeStroke) widestNodeStroke = width; }
@@ -372,7 +347,7 @@ export function gates(model: LayoutModel, routed: Segment[], counters: ScoreCoun
       const support = label.support;
       if (support?.kind === 'link-segment' && label.owner.kind === 'link' && label.owner.id === support.link
         && support.link === s.link.id && s.index >= support.segment && s.index <= (support.through ?? support.segment)) continue;
-      if (areaSegmentDistance(s.segment, area) < s.stroke / 2 + margin - EPS) hit(s.link.id);
+      if (segmentWithinReach(s.segment, area, s.stroke / 2 + margin)) hit(s.link.id);
     }
   }
   collinearSweep(routed, (a, b, overlap) => {

@@ -19,17 +19,21 @@
  * have; more crossings; a larger canvas area; more label border crossings; more overlay run pairs on one track; a fallback to the option-off run
  * of `layout.moveBeforeGrow` on a sheet `FALLBACK_SHEETS` does not list (dense-16x9 ticket 56, `unlistedFallback`), whatever the base: a
  * changed row, a row that recovers from a base error, and a head-only row alike. A base with no `fallback` column reads as 0. The `choice`
- * column (the growth choice of dense-16x9 ticket 60) is printed when it changes and judged by nothing: a choice is no fallback, and the sheet is
- * judged on its geometry columns as any other.
+ * column (the growth choice of dense-16x9 ticket 60) and the scene-counter columns (`linkPill`, `linkName`, `pillName`, `pillPill`,
+ * `nodeFrame`; field-2026-12 ticket 08) are printed when they change and judged by nothing. A base written before the scene columns or measured
+ * by a scorer that lacks them marks those cells unavailable (`-`): a non-zero head value against an unavailable base is printed (`- -> N`) and
+ * never judged, so a warm legacy cache and a cold uninstrumented base cache produce identical output.
  */
 import process from 'node:process';
-import { COLUMNS, CorpusTsvError, readCorpusTsv, unlistedFallback, worseFlags } from './gate-lib.mjs';
+import { COLUMNS, CorpusTsvError, SCENE_COLUMNS, readCorpusTsv, unlistedFallback, worseFlags } from './gate-lib.mjs';
 
 const JUDGED = ['bends', 'removed', 'gates', 'crossings', 'canvas', 'labelBorder', 'track', 'fallback'];
 /** The flag of a sheet that only the head has, judged on its own. */
 const NEW_FAIL = 'new-fail';
 /** The columns in print order: the judged ones first, in judgement order, then the rest as the TSV has them. */
 const PRINT_ORDER = ['bends', 'removed', 'gates', 'X', 'W', 'labelBorder', 'track', 'fallback', ...COLUMNS.filter((column) => !['file', 'bends', 'removed', 'gates', 'X', 'W', 'labelBorder', 'track', 'fallback'].includes(column))];
+const SCENE_SET = new Set(SCENE_COLUMNS);
+const sceneAvailable = (cells, column) => column in cells && cells[column] !== '-';
 
 /** What fails on a head-only sheet, as `[column, value]` cells; empty when it is clean. */
 function newFailures(row, file) {
@@ -43,7 +47,8 @@ function newFailures(row, file) {
 
 function compare(base, head) {
   const files = [...new Set([...base.rows.keys(), ...head.rows.keys()])].sort();
-  const columns = PRINT_ORDER.filter((column) => base.columns.includes(column) && head.columns.includes(column));
+  const columns = PRINT_ORDER.filter((column) => !SCENE_SET.has(column) && base.columns.includes(column) && head.columns.includes(column));
+  const sceneColumns = PRINT_ORDER.filter((column) => SCENE_SET.has(column) && (base.columns.includes(column) || head.columns.includes(column)));
   const lines = []; // [file, column, base, head, flag]
   const counts = Object.fromEntries(['error', NEW_FAIL, ...JUDGED].map((flag) => [flag, 0]));
   let changed = 0;
@@ -67,6 +72,16 @@ function compare(base, head) {
       if (h.error === undefined && unlistedFallback(file, h.cells.fallback)) { cells.push(['fallback', '-', h.cells.fallback]); sheetFlags = ['fallback']; }
     } else {
       cells = columns.filter((column) => b.cells[column] !== h.cells[column]).map((column) => [column, b.cells[column], h.cells[column]]);
+      for (const column of sceneColumns) {
+        const bAvail = sceneAvailable(b.cells, column), hAvail = sceneAvailable(h.cells, column);
+        if (bAvail && hAvail) {
+          if (b.cells[column] !== h.cells[column]) cells.push([column, b.cells[column], h.cells[column]]);
+        } else if (!bAvail && hAvail && Number(h.cells[column]) > 0) {
+          cells.push([column, '-', h.cells[column]]);
+        } else if (bAvail && !hAvail && Number(b.cells[column]) > 0) {
+          cells.push([column, b.cells[column], '-']);
+        }
+      }
       // The head's fallback is judged before an unchanged row is skipped (review 2 of ticket 56): an unlisted fallback shows as a cell even when the
       // base has it too, or has no column (read as 0).
       sheetFlags = worseFlags(b.cells, h.cells, file);
