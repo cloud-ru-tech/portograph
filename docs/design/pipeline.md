@@ -195,6 +195,8 @@ The content interior reserves, on each side, the larger of the 10 px content pad
 largest named pill's inward half-extent plus 4 px. Anonymous ports add no such inset. Store those
 content insets so placement centres the icon/text blocks in the remaining interior, which may be
 asymmetric; a long port name can therefore grow the normal node dimension without changing pitch.
+This is how a node reserves its name box against its own pills (field-2026-12 ticket 11): a rule with no author option, and the
+draw.io export draws the name in the same box (`test/layout/name-box.test.ts`).
 Author `size:` is a floor. Undecided ports count on their most likely side. Bars are sized in 7d.
 
 **Content style** (ticket 159). A node's content stands as `card` or `stacked`. The document field `layout: { nodeContent: card | stacked }` picks
@@ -1772,6 +1774,11 @@ is read once, and each gap grows by what it lacks; it trims each node body to it
 ticket 68) and closes a group up toward its sibling by the width the trim freed (the close-up, ticket 69); and, last, it places every group title once (`placeGroupTitles`, architecture-2 ticket 54). The corridor move is after the rounds because every centring replay before it — 7c's own and the label bands' — reads lane x
 as that feed's authoritative x and chases a corridor that has moved. It reserves no room itself: the solve after it grows the gap for the
 new row (§ 7a states the whole condition).
+
+`chordStepCandidates` looks up each edge in a coordinate index. An edge within `PLACEMENT_EPS` of any earlier edge
+in the candidate list yields to that edge, even if the earlier edge cannot take the move. The lookup includes exact
+tolerance contacts. The step tries the feasible candidates in order of distance from the mover, with the smaller
+x first at equal distance.
 
 Same-row link-label room was reserved in stages 5–6. `reserveLinkLabelRoom` leaves it untouched unless a later border cuts its window.
 Cross-group same-tier runs, hinted overlay L runs, room across a run and tier-gap label deficits remain 7f responsibilities.
