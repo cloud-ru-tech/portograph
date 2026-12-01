@@ -4,6 +4,7 @@ import type { PortRef } from '../model/document.js';
 import type { LabelBand, LabelPaddingEntry, LayoutGroup, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, LayoutPort, Owner, PathSegment } from '../model/layout.js';
 import { readCache } from '../model/read-cache.js';
 import { equal } from '../model/json-equality.js';
+import { length } from '../geometry/planar.js';
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 import { frameSubtreeCells, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { measureText } from '../text/index.js';
@@ -27,6 +28,7 @@ import { bandHeldBy, bottom, fitRegionGroup, GROUP_PADDING, groupPadding, placem
 import { withLayoutMutation } from './mutation.js';
 import { effectiveLayer } from '../score/model.js';
 import { LINK_LABEL_GEOMETRY, besideRunLabelBox, describedLink, labelBorders, linkLabelSize, haloSize, isDiagonalRun, labelWindowDeficit, labelYieldsFault, longestRun, overlayLabelsSuppressed, recordLabelYields, reservedLinkRuns, labelGrowth } from './link-labels.js';
+import { authoredJunctions } from './authored-junction.js';
 import { overlayPath, overlayTrackRuns, straightChord } from './overlay-paths.js';
 import { paddingOf, trackLabelHeight, trackLabelRoom, trackRoomNeed } from './overlay-tracks.js';
 import { chordKind, crossingRect, frozenLevelChordsFault, isRoutedChord, levelChordPartners } from './frame-paths.js';
@@ -1023,7 +1025,7 @@ const unitId = (group: LayoutGroup): string => group.frame ?? group.id;
 function linkedGroupPairs(model: LayoutModel): LinkedPair[] {
   const seen = new Set<string>(), result: LinkedPair[] = [];
   for (const link of model.links) {
-    if (link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
+    if (link.junctionEnd !== undefined || link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
     const from = findPort(model, link.attachments.from), to = findPort(model, link.attachments.to);
     const a = model.groups[model.document.nodes[link.attachments.from.node]!.group]!;
     const b = model.groups[model.document.nodes[link.attachments.to.node]!.group]!;
@@ -1597,6 +1599,8 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
   // label window is read on its run.
   if (only !== 'rows' && reserveAcrossRunRoom(model, settle, shortfalls, riddenRun, 'tracks')) changed = true;
   const unsettled = new Set(model.labelRoomUnsettled ?? []);
+  const chords = new Map(authoredJunctions(model).flatMap(junction =>
+    junction.members.map(member => [member.link.id, member.chord] as const)));
   for (const link of model.links) {
     // A bus member's label goes to the bus tooltip (mesh-bus.md, section 6): it asks for no room.
     if (!describedLink(model, link, suppressed) || !link.attachments) continue;
@@ -1621,6 +1625,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     // and the overlay case needs no allowance of its own. It did while the run started a stub beyond
     // each face (synthetics review ticket 01's reading of ADR-0014); there is no stub now.
     const required = measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin;
+    const junctionChord = chords.get(link.id);
     if (fromGroup.tier !== toGroup.tier) {
       const [upper, lower, upperPort, lowerPort] = fromNode.bounds!.y <= toNode.bounds!.y ? [fromNode, toNode, from, to] : [toNode, fromNode, to, from];
       const upperTier = model.groups[model.document.nodes[upper.id]!.group]!.tier!;
@@ -1670,7 +1675,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
         || (overlay && (from.sideHint === true || to.sideHint === true)); // an overlay L's vertical run ends at the lateral anchor too (review L1)
       const upperEdge = laned && upperPort.side !== 'bottom' ? upperPort.anchor!.y : Math.max(bottom(upper.bounds!), bottom(outer(upperPort, upper)));
       const lowerEdge = laned && lowerPort.side !== 'top' ? lowerPort.anchor!.y : Math.min(lower.bounds!.y, outer(lowerPort, lower).y);
-      const room = 2 * Math.min(mid - upperEdge, lowerEdge - mid);
+      const room = junctionChord === undefined ? 2 * Math.min(mid - upperEdge, lowerEdge - mid) : length(junctionChord);
       // A label stays in one region: one window of the run it rides, between the drawn borders the run crosses, must hold it
       // (`labelWindowDeficit`). The run is the overlay path's longest run, the side lane's vertical run (at the lane's x, down to the
       // lateral port's y), or the straight drop between two level anchors; a routed drop between anchors that are not level bends,
@@ -1680,14 +1685,14 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
       // read from the anchors as they stand now (`straightChord`, geometry only), as stage 9 draws it, not from a path an earlier pass stored.
       const anchored = !overlay && isRoutedChord(model, link) ? straightChord(model, link, undefined, true) : undefined;
       const chord: PathSegment | undefined = anchored === undefined ? undefined : { from: anchored.from, to: anchored.to, owner: { ...link.owner } };
-      const longest = overlay ? overlayLongestRun(model, link) : chord;
+      const longest = overlay ? overlayLongestRun(model, link) : junctionChord ?? chord;
       // A diagonal run carries its label on the line, turned (ticket 20): its windows read the turned box's height.
       const diagonal = longest !== undefined && isDiagonalRun(longest);
       const x = lane !== undefined ? lane.x : Math.abs(lowerPort.anchor!.x - upperPort.anchor!.x) <= PLACEMENT_EPS ? upperPort.anchor!.x : undefined;
-      const ridden: PathSegment | undefined = overlay || diagonal
+      const ridden: PathSegment | undefined = junctionChord ?? (overlay || diagonal
         ? (longest !== undefined && (diagonal || Math.abs(longest.to.x - longest.from.x) <= PLACEMENT_EPS) ? longest : undefined)
         : x === undefined || lowerEdge - upperEdge <= PLACEMENT_EPS ? undefined
-          : { from: { x, y: upperEdge }, to: { x, y: lowerEdge }, owner: { ...link.owner } };
+          : { from: { x, y: upperEdge }, to: { x, y: lowerEdge }, owner: { ...link.owner } });
       const growth = labelGrowth(model, link), split = growth.split;
       // Stage 9 tries the longest run first: a side lane's side run that is longer than its vertical run, and has a window that holds
       // the label now, carries the label, and the vertical run needs no window. The lengths here are the anchor runs, not the pieces

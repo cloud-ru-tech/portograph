@@ -28,7 +28,7 @@ export function flankPair(model: LayoutModel, link: LayoutLink): FlankPair | und
 }
 export function flankPathCandidate(model: LayoutModel, link: LayoutLink): boolean {
   const route = model.document.links[link.sourceIndex]?.route;
-  return !link.bundle && !link.groupLink && (route === undefined || route === 'straight' || route === 'orthogonal') && flankPair(model, link) !== undefined;
+  return link.junctionEnd === undefined && !link.bundle && !link.groupLink && (route === undefined || route === 'straight' || route === 'orthogonal') && flankPair(model, link) !== undefined;
 }
 export function expectedFlankPath(model: LayoutModel, link: LayoutLink): LayoutPath | undefined {
   if (!flankPathCandidate(model, link)) return undefined;

@@ -65,7 +65,8 @@ export function detectSolidBlocks(model: LayoutModel, excluded: ReadonlyMap<stri
     const reason = cohort.links.some(link => {
       const source = model.document.links[link.sourceIndex]!;
       return source.route !== undefined && source.route !== 'straight' || source.from.group !== undefined || source.to.group !== undefined;
-    }) ? 'authored-route' : cohort.links.some(link => link.bundle !== undefined || link.meshBus !== undefined) ? 'bundle-or-bus'
+    }) ? 'authored-route' : cohort.links.some(link => link.junctionEnd !== undefined) ? 'authored-junction'
+      : cohort.links.some(link => link.bundle !== undefined || link.meshBus !== undefined) ? 'bundle-or-bus'
       : cohort.links.some(link => model.document.links[link.sourceIndex]!.label !== undefined) ? 'labelled-member'
       : cohort.links.some(link => Object.values(link.attachments!).some(ref => (shared.get(portId(ref)) ?? 0) > 1)) ? 'shared-port'
       : groups.some(id => model.groups[id]!.flank !== undefined || groupShape(model, id) !== 'row') ? 'non-row'

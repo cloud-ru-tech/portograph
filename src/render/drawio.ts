@@ -65,6 +65,7 @@ import { dotEnds } from './anonymous-end.js';
 import { endpointId, linkIds } from '../model/link-ids.js';
 import { orderedNodeIds } from '../model/model.js';
 import { isDirect } from '../layout/link-labels.js';
+import { authoredChord, junctionDotRadius } from '../layout/authored-junction.js';
 import { legendLineOverlay, nodeSymbolIds } from '../layout/legend.js';
 import { iconKey, iconPath } from '../profiles/network/icons.js';
 import type { ThemeMode } from '../profiles/network/theme.js';
@@ -730,6 +731,11 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   // so reordering the links does not move a binding; the layout model keeps its positional ids.
   const stableIds = linkIds(document);
   const stableId = (link: LayoutLink): string => stableIds[link.sourceIndex] ?? link.id;
+  const memberCell = (kind: 'link' | 'linkLabel', link: LayoutLink, ...parts: string[]): string => {
+    // An expanded authored link still has one binding, with a different cell for each concrete member.
+    const expanded = link.junctionEnd !== undefined && (link.from.group !== undefined || link.to.group !== undefined);
+    return cellId(kind, stableId(link), ...(expanded ? ['member', link.id] : []), ...parts);
+  };
   const linkBinding = (link: LayoutLink, run?: { index: number; count: number }, own?: LayoutLabel): Binding => {
     const source = document.links[link.sourceIndex];
     // Text the link carries and does not draw: an omitted label, a group-link's members, and the full text of a shortened label.
@@ -1222,6 +1228,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
    * tangential edge, and is pinned there. The reserved waypoints are untouched; only a stem-built
    * endpoint moves, by the pill's half depth, onto the point the diagram already showed.
    */
+  const fixedTerminal = (end: 'exit' | 'entry', fraction: Point): Readonly<Record<string, StyleValue>> =>
+    ({ [`${end}X`]: fraction.x, [`${end}Y`]: fraction.y, [`${end}Dx`]: 0, [`${end}Dy`]: 0, [`${end}Perimeter`]: 0 });
   const terminal = (end: 'exit' | 'entry', ref: { node: string; name?: string; ordinal: number }, seen: Point | undefined):
   { cell: string; style: Readonly<Record<string, StyleValue>>; at: Point; anonymous?: true } | undefined => {
     const node = layout.nodes[ref.node];
@@ -1231,15 +1239,13 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const at = seen ?? port.anchor;
     // Both fractions must be present or draw.io drops the constraint entirely, and `exitPerimeter`
     // defaults to 1, which would project the point onto the perimeter instead of using it.
-    const fix = (fraction: Point): Readonly<Record<string, StyleValue>> =>
-      ({ [`${end}X`]: fraction.x, [`${end}Y`]: fraction.y, [`${end}Dx`]: 0, [`${end}Dy`]: 0, [`${end}Perimeter`]: 0 });
     // `at` is where draw.io really puts the endpoint: the constraint fraction resolved against the
     // terminal cell's own box. The exported waypoints do not hold it, and an edge label is stated
     // relative to the whole drawn polyline, terminals included, so it has to be known here.
     if (port.pill && port.ref.anonymous !== true && port.side) {
-      return { cell: cellId('port', ref.node, ref.name!, String(ref.ordinal)), style: fix(fractionIn(port.pill.bounds, at)), at: shift(at) };
+      return { cell: cellId('port', ref.node, ref.name!, String(ref.ordinal)), style: fixedTerminal(end, fractionIn(port.pill.bounds, at)), at: shift(at) };
     }
-    return { cell: cellId('node', ref.node), style: fix(fractionIn(node.bounds, at)), at: shift(at),
+    return { cell: cellId('node', ref.node), style: fixedTerminal(end, fractionIn(node.bounds, at)), at: shift(at),
       ...(port.ref.anonymous === true ? { anonymous: true as const } : {}) };
   };
 
@@ -1298,6 +1304,31 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
 
   // A mesh bus member is not a connector of its own: the bus is a bar and its stubs, exported below (mesh-bus.md, section 6).
   const drawn = layout.links.filter(link => link.technique !== 'stub' && link.path && link.meshBus === undefined && visible(link));
+  const jointTerms = new Map<string, { cell: string; at: Point }>();
+  const centrePin = (end: 'exit' | 'entry'): Readonly<Record<string, StyleValue>> =>
+    fixedTerminal(end, { x: 0.5, y: 0.5 });
+  for (const junction of layout.junctions) {
+    if (junction.authored !== true || junction.point === undefined || junction.strokeWidth === undefined) continue;
+    const member = drawn.find(link => junction.links.includes(link.id));
+    if (member === undefined) continue;
+    const ref = junction.port, host = markHost(ref);
+    const stub = terminal('exit', ref, visibleEnd(layout, member, member.junctionEnd!));
+    if (host === undefined || stub === undefined) throw new Error(`The junction ${junction.id} has no port cell`);
+    const at = shift(junction.point), cell = cellId('junction', ref.node, ref.name!, String(ref.ordinal));
+    const radius = junctionDotRadius(junction.strokeWidth);
+    const stroke = colour(paintPath.linkLine(root, undefined, false), 'stroke');
+    vertex(cell, host.cell, styleString(['ellipse'], {
+      fillColor: junction.strokeWidth === 0 ? 'none' : stroke, strokeColor: 'none', points: '[]', ...FIXED, ...UNDELETABLE,
+    }), relative({ x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2 }, host.box));
+    const style = styleString([], {
+      edgeStyle: 'none', rounded: 0, startArrow: 'none', endArrow: 'none',
+      strokeColor: stroke, strokeWidth: junction.strokeWidth, ...stub.style, ...centrePin('entry'),
+    });
+    edgeCell(cellId('junctionStem', ref.node, ref.name!, String(ref.ordinal)), layerId('links'), style, [stub.at, at], {
+      source: stub.cell, target: cell,
+    });
+    for (const id of junction.links) jointTerms.set(id, { cell, at });
+  }
   /** Every connector a link became, with the polyline draw.io will really draw for each. */
   const edgeRuns = new Map<string, Connector[]>();
 
@@ -1424,7 +1455,12 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const overlay = effectiveLayer(link) === 'overlay';
     // An overlay link of a class the theme names (`signal`) takes that class's stroke and dash, as the SVG's
     // `.link-line.<class>` rule beats `.overlay-line`; sync, flow and unknown classes keep the overlay stroke.
-    const runs = polylines(link.path!.segments);
+    const branch = authoredChord(link), joint = jointTerms.get(link.id);
+    const runs = polylines(branch === undefined ? link.path!.segments : [branch]);
+    if (branch !== undefined && link.junctionEnd === 'from') for (const run of runs) {
+      run.first += 1;
+      run.last += 1;
+    }
     const linePath = paintPath.linkLine(root, authored, overlay);
     const lineStroke = colour(linePath, 'stroke');
     // A bare end's dot is drawn in the connector's own stroke; the SVG dot takes its `.link-line` rules, so a rule that gives the
@@ -1447,8 +1483,10 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const from = link.attachments?.from, to = link.attachments?.to;
     // Where the stroke is seen to end (`visibleEnd`, D-Q7): every pin and every end mark reads it.
     const seenFrom = visibleEnd(layout, link, 'from'), seenTo = visibleEnd(layout, link, 'to');
-    const head = from ? terminal('exit', from, seenFrom) : undefined;
-    const tail = to ? terminal('entry', to, seenTo) : undefined;
+    const head = joint !== undefined && link.junctionEnd === 'from' ? { ...joint, style: centrePin('exit') }
+      : from ? terminal('exit', from, seenFrom) : undefined;
+    const tail = joint !== undefined && link.junctionEnd === 'to' ? { ...joint, style: centrePin('entry') }
+      : to ? terminal('entry', to, seenTo) : undefined;
     const headHost = overlay && from ? markHost(from) : undefined;
     const tailHost = overlay && to ? markHost(to) : undefined;
     // What draw.io draws is not what the model holds: a pinned end sits on its visible point, on the
@@ -1459,7 +1497,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       if (index === 0 && head) points[0] = head.at;
       if (index === runs.length - 1 && tail) points[points.length - 1] = tail.at;
       return {
-        id: runs.length === 1 ? cellId('link', stableId(link)) : cellId('link', stableId(link), String(index)),
+        id: memberCell('link', link, ...(runs.length === 1 ? [] : [String(index)])),
         points, first: run.first, last: run.last,
       };
     });
@@ -1766,7 +1804,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const run = ids[runFor(label, link, ids)]!;
     const at = labelPoint(label, link);
     const relativeAt = edgeLabel(run.points, at, supportIn(label, link, run));
-    const labelId = label.owner.kind === 'barCross' ? cellId('linkLabel', stableId(link), label.owner.node) : cellId('linkLabel', stableId(link));
+    const labelId = memberCell('linkLabel', link, ...(label.owner.kind === 'barCross' ? [label.owner.node] : []));
     cells.push(cellElement({
       id: claim(labelId), value: plainText(labelLines(label)),
       style: styleString(['edgeLabel'], {

@@ -10,6 +10,7 @@ import { effectiveLayer } from '../score/model.js';
 import { DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOINT_RADIUS, linkStrokeWidth } from '../theme/geometry.js';
 import { LEGEND_GEOMETRY as theme } from '../theme/legend.js';
 import { LEGEND_FIT_EPS } from './tolerance.js';
+import { junctionDotRadius } from './authored-junction.js';
 
 const OWNER = { kind: 'legend', id: 'legend' } as const;
 
@@ -99,6 +100,10 @@ export function drawnBoxes(model: LayoutModel, includeLegend: boolean): Rect[] {
     for (const port of node.ports) if (port.pill) boxes.push(inflate(port.pill.bounds, DEFAULT_STROKE_WIDTHS.pill / 2));
   }
   for (const lane of model.lanes) boxes.push(lane.bounds);
+  for (const junction of model.junctions) {
+    if (junction.authored !== true || !junction.strokeWidth || junction.point === undefined) continue;
+    boxes.push(inflate({ ...junction.point, width: 0, height: 0 }, junctionDotRadius(junction.strokeWidth)));
+  }
   for (const link of model.links) {
     if (link.technique === 'stub') continue;
     const stroke = linkStrokeWidth(link);

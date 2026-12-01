@@ -20,6 +20,7 @@ export { LABEL_BORDER_REACH, labelRunWindows, type LinkRun, LINK_CUT_HAIR, longe
 import { LABEL_BORDER_REACH, OVERLAY_LABEL_DENSITY, candidateBox, cutWindows, describedLink, isDiagonalRun, labelRunWindows, longestRun, overlayDensity, overlayLabelsSuppressed, runCentre, segmentLength, windowHolds } from './run-label-box.js';
 import type { LinkRun } from './run-label-box.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
+import { authoredChord } from './authored-junction.js';
 import { rowLabelSplit } from './row-label-room.js';
 import { isRoutedChord } from './frame-paths.js';
 import { type CrossedText, diagonalMayCross, LINK_LABEL } from './diagonal-text.js';
@@ -74,7 +75,8 @@ function labelledLines(model: LayoutModel): LabelledLine[] {
   for (const link of model.links) {
     if (!describedLink(model, link, suppressed)) continue;
     // A held routed chord (ticket 22) carries its label on its one line, as a diagonal overlay line does: its line takes part in the yields.
-    const chord = held.has(link.id) && effectiveLayer(link) === 'routed' ? straightChord(model, link, undefined, true) : undefined;
+    const chord = authoredChord(link)
+      ?? (held.has(link.id) && effectiveLayer(link) === 'routed' ? straightChord(model, link, undefined, true) : undefined);
     if (effectiveLayer(link) !== 'overlay' && chord === undefined) continue;
     const line = chord !== undefined ? { from: chord.from, to: chord.to, owner: { ...link.owner } }
       : longestRun(overlayPath(model, link, blockers ??= sharedBlockers(model)).segments);
@@ -412,6 +414,8 @@ interface Placement {
   text: string; lines: string[]; lineHeight: number;
 }
 interface Supported {
+  /** An authored junction tries the side of its chord before it uses the text halo on the line. */
+  besideChord?: true;
   segments: PathSegment[]; half: number; support: (index: number) => LabelSupport | undefined;
   /** The label placed: whether a diagonal may cross it (`diagonalMayCross`) reads its role and owner. */
   text: CrossedText;
@@ -516,7 +520,8 @@ function shorten(widths: ReturnType<typeof prefixWidths>, limit: number): string
  * the label takes the midpoint and borders are not read.
  */
 function placeLabel(index: ObstacleIndex, supported: Supported, text: string, shortenable: boolean,
-  shortened: boolean, overlayCounts: boolean, borders: readonly Rect[] | undefined, refusal: { border: boolean } = { border: false }): Placement | undefined {
+  shortened: boolean, overlayCounts: boolean, borders: readonly Rect[] | undefined, refusal: { border: boolean } = { border: false },
+  onLineAllowed = true): Placement | undefined {
   const ordered = supported.segments
     .map((segment, at) => ({ segment, at, length: segmentLength(segment) }))
     .filter(item => item.length > EPS)
@@ -536,7 +541,7 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
       // side pass tries. A line too short for the text on it, or crowded along its whole length, falls
       // back to the rule that held before: the box beside the line, at the line's angle when it is a
       // declared straight member, on the dominant axis otherwise.
-      if (isDirect(segment) && !second) {
+      if (onLineAllowed && isDirect(segment) && !second) {
         // With borders, a line a border cuts offers only its windows (ticket 20): a shortened text fits the longest one.
         const lineWindows = borders === undefined ? undefined : cutWindows(borders, segment, haloSize(measure(text)).height, supported.links);
         const longestOn = lineWindows === undefined ? Infinity : Math.max(0, ...lineWindows.map(window => window.to - window.from));
@@ -695,9 +700,13 @@ export function produceLinkLabels(model: LayoutModel): void {
   const borders = groupBoxes(model);
   const walls = borders.map(item => item.bounds);
   const emit = (label: LayoutLabel, supported: Supported | undefined, shortenable: boolean): void => {
-    const rung = (shortened: boolean, overlayCounts: boolean, bordersCount: boolean, refusal?: { border: boolean }): Placement | undefined =>
-      supported && supported.segments.length
-        ? placeLabel(index, supported, label.text, shortenable, shortened, overlayCounts, bordersCount ? walls : undefined, refusal) : undefined;
+    const rung = (shortened: boolean, overlayCounts: boolean, bordersCount: boolean, refusal?: { border: boolean }): Placement | undefined => {
+      if (!supported?.segments.length) return undefined;
+      const borders = bordersCount ? walls : undefined;
+      const beside = supported.besideChord === true
+        ? placeLabel(index, supported, label.text, shortenable, shortened, overlayCounts, borders, refusal, false) : undefined;
+      return beside ?? placeLabel(index, supported, label.text, shortenable, shortened, overlayCounts, borders, refusal);
+    };
     // Without a border cut or a border refusal the rungs without walls offer the same candidates again: they are skipped.
     const text = (shortened: boolean): Placement | undefined => {
       const refusal = { border: false };
@@ -745,8 +754,12 @@ export function produceLinkLabels(model: LayoutModel): void {
     if (layer === 'overlay' && suppressOverlay) { suppressed.push(link.id); continue; }
     const label = baseLabel(`label:link:${link.id}`, link.owner, layer, text);
     const drawable = link.technique !== 'stub' && link.path !== undefined;
-    const runs = drawable ? labelRuns(link.path!.segments) : [];
+    const branch = authoredChord(link);
+    const branchIndex = link.junctionEnd === 'from' ? 1 : 0;
+    const runs = branch !== undefined ? [{ segment: branch, first: branchIndex, last: branchIndex }]
+      : drawable ? labelRuns(link.path!.segments) : [];
     emit(label, drawable ? { segments: runs.map(run => run.segment), half: halfStroke(link.path), text: label,
+      ...(branch === undefined ? {} : { besideChord: true }),
       support: at => ({ kind: 'link-segment', link: link.id, segment: runs[at]!.first,
         ...(runs[at]!.last > runs[at]!.first ? { through: runs[at]!.last } : {}) }),
       ...(runs.some(run => isDirect(run.segment)) ? linkRunsOf(link.id) : {}) } : undefined, true);

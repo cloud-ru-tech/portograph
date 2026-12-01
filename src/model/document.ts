@@ -34,7 +34,7 @@ export type Endpoint = PortRef | GroupRef;
 export type Meta = Record<string, string | number | boolean>;
 
 /** `class` is the port's author tokens: a profile role, a status, or anything a `css:` rule names. */
-export type NormalisedPort = PortIdentity & { side?: Side; order?: number; class?: string; meta?: Meta };
+export type NormalisedPort = PortIdentity & { side?: Side; order?: number; class?: string; meta?: Meta; junction?: true };
 
 export interface GroupContent {
   /**

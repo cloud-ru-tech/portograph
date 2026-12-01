@@ -5,6 +5,7 @@ import { anchorOnBoundary, barContact, bundlePair, endpoints, fanCrossings, grou
 import { areaDistance, areaOverlap, areaSegment } from '../geometry/oriented.js';
 import { pathEnd } from '../layout/path-end.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
+import { junctionBranch } from '../layout/authored-junction.js';
 import { diagonalMayCross, linkFreeMargin } from '../layout/diagonal-text.js';
 import { turnRecordFaults } from '../layout/turn-order.js';
 import { farAnchorIndex, farEndDecisions, readFace } from '../layout/far-end-faults.js';
@@ -386,10 +387,14 @@ export function gates(model: LayoutModel, routed: Segment[], counters: ScoreCoun
     if (!routedLinks.has(link)) continue;
     // A straight link inside one frame is one segment between two faces: it has no stem and may be a diagonal.
     const framed = isRoutedChord(model, link);
-    if (!framed && (!outward(from, path![0]!, true) || !outward(to, path!.at(-1)!, false) || length(path![0]!) < 15 - EPS || length(path!.at(-1)!) < 15 - EPS)) fail('G5', 'port-stem', [link.id], 'Port stems must exit perpendicular and extend at least 15 px');
+    const first = path![0]!, last = path!.at(-1)!;
+    if (!framed && ((!junctionBranch(model, link, first) && (!outward(from, first, true) || length(first) < 15 - EPS))
+      || (!junctionBranch(model, link, last) && (!outward(to, last, false) || length(last) < 15 - EPS)))) {
+      fail('G5', 'port-stem', [link.id], 'Port stems must exit perpendicular and extend at least 15 px');
+    }
     // A declared diagonal is legal only on a member of a bundle that owns the segment (ADR-0017);
     // anywhere else `straight: true` is an unowned claim and the gate treats it as a bent path.
-    const straightOk = (s: PathSegment): boolean => s.straight === true && (framed || link.bundle !== undefined
+    const straightOk = (s: PathSegment): boolean => s.straight === true && (framed || junctionBranch(model, link, s) || link.bundle !== undefined
       && s.owner.kind === 'bundle' && s.owner.id === link.bundle
       && model.bundles.some(item => item.id === link.bundle && item.owner.kind === 'bundle'
         && item.owner.id === item.id && item.members.includes(link.id)));

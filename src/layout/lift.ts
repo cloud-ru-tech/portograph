@@ -178,7 +178,7 @@ export function floatComponents(model: LayoutModel): (FloatComponent & { bound: 
     let bound = Math.min(...groups.map(bandOf));
     for (const link of routedAll) for (const [x, y] of [[link.a, link.b], [link.b, link.a]] as const) {
       if (!set.has(x) || set.has(y) || units.get(y)!.tier >= units.get(x)!.tier) continue;
-      const item = byId.get(link.id)!, plain = item.technique === 'stub' || item.bundle !== undefined || item.meshBus !== undefined;
+      const item = byId.get(link.id)!, plain = item.junctionEnd !== undefined || item.technique === 'stub' || item.bundle !== undefined || item.meshBus !== undefined;
       if (side && !plain) {
         const nodeGroups = linkEnds(item).map(node => model.document.nodes[node ?? '']?.group ?? '');
         const fedGroup = nodeGroups.find(id => unitOf.get(id) === x), feederGroup = nodeGroups.find(id => unitOf.get(id) === y);

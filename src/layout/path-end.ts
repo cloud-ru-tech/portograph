@@ -31,7 +31,8 @@ export const chordBuilt = (model: LayoutModel, link: LayoutLink): boolean =>
 export function pathEnd(model: LayoutModel, link: LayoutLink, end: 'from' | 'to'): Point | undefined {
   const port = linkPort(model, link, end);
   if (port?.anchor === undefined) return undefined;
-  return (chordBuilt(model, link) ? overlayEndpoint(model.nodes[port.ref.node], port) : undefined) ?? port.anchor;
+  const junctionFar = link.junctionEnd !== undefined && link.junctionEnd !== end;
+  return (junctionFar || chordBuilt(model, link) ? overlayEndpoint(model.nodes[port.ref.node], port) : undefined) ?? port.anchor;
 }
 
 /**

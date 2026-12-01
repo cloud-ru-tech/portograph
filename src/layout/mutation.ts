@@ -5,6 +5,7 @@ import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
 import { equal } from '../model/json-equality.js';
+import { verifyAuthoredJunctions } from './authored-junction.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot } from '../model/layout.js';
@@ -159,7 +160,7 @@ function protect(model: LayoutModel, baseline: LayoutModel, intermediate = false
 }
 function semantics(model: LayoutModel) {
   return {
-    links: model.links.map(link => pick(link, ['id', 'sourceIndex', 'owner', 'from', 'to', 'attachments', 'family', 'layer', 'bundle', 'groupLink', 'meshBus', 'fanFamily', 'solidBlock', 'strokeWidth'])),
+    links: model.links.map(link => pick(link, ['id', 'sourceIndex', 'owner', 'from', 'to', 'attachments', 'family', 'layer', 'bundle', 'groupLink', 'meshBus', 'fanFamily', 'solidBlock', 'strokeWidth', 'junctionEnd'])),
     bundles: model.bundles.map(bundle => pick(bundle, ['id', 'owner', 'layer', 'nodes', 'members'])),
     groupLinks: model.groupLinks.map(group => pick(group, ['id', 'owner', 'layer', 'groups', 'members'])),
     meshBuses: (model.meshBuses ?? []).map(bus => pick(bus, ['id', 'owner', 'layer', 'class', 'row', 'placement', 'frames', 'nodes', 'ports', 'members', 'dissolved', 'joined', 'cross', 'meshNodes', 'mesh', 'labelled'])),
@@ -503,7 +504,7 @@ function validateRegionClaims(model: LayoutModel, intermediate = false): void {
   if (bundleStage) {
     rebuildBundlePaths(expected);
     same(model.bundles, expected.bundles, 'Bundle reservations contradict final paths');
-    same(model.junctions, expected.junctions, 'Junctions contradict shared incidence');
+    same(model.junctions.filter(item => item.authored !== true), expected.junctions, 'Junctions contradict shared incidence');
     same(model.links.map(l => l.sharedRuns), expected.links.map(l => l.sharedRuns), 'Shared runs contradict port incidence');
     same(model.groupExits, expected.groupExits, 'Group exits contradict shared runs');
     for (const [index, link] of model.links.entries()) if (link.bundle) same(link.path, expected.links[index]!.path, `Bundle path on ${link.id} contradicts final anchors`);
@@ -515,7 +516,10 @@ function validateRegionClaims(model: LayoutModel, intermediate = false): void {
   // `fixed` means "a region rule produced this", so only a rule that really pinned this link may
   // set it. Without this check a forged fixed path would skip the whole stage-8 contract,
   // reservation avoidance included. Every rule below rebuilds its own paths into `expected`.
+  const junctionStage = stages.indexOf(model.stage) >= stages.indexOf('bands');
+  if (junctionStage) verifyAuthoredJunctions(model);
   const ruleOwned = (link: LayoutModel['links'][number]): boolean => link.bundle !== undefined
+    || (junctionStage && link.junctionEnd !== undefined)
     || rowPathCandidate(model, link) || (flankStage && flankPathCandidate(model, link))
     || (barStage && barLink(model, link) !== undefined);
   if (routeStage) for (const [index, link] of model.links.entries()) {
@@ -860,11 +864,12 @@ function hasUnsupportedClaims(model: LayoutModel): boolean {
   const labelStage = stages.indexOf(model.stage) >= stages.indexOf('link-labels');
   const nonNodeLabels = claims(model).labels;
   return model.links.some(link => (link.path !== undefined && !(routeStage || (rowStage && rowPathCandidate(model, link)) || (flankStage && flankPathCandidate(model, link))
-      || (barStage && barLink(model, link) !== undefined) || (bundleStage && link.bundle !== undefined)))
+      || (barStage && barLink(model, link) !== undefined) || (bundleStage && link.bundle !== undefined)
+      || (bandsStage && link.junctionEnd !== undefined)))
       || (link.stubCandidate !== undefined && !routeStage)
       || (link.fixedSegments !== undefined && !laneStage) || (link.sharedRuns !== undefined && !bundleStage))
     || (!laneStage && (model.lanes.length > 0 || model.regions.length > 0)) || (!barStage && model.barDrops.length > 0)
-    || (!bundleStage && model.junctions.length > 0)
+    || (!bundleStage && model.junctions.length > 0) || (!bandsStage && model.junctions.some(item => item.authored))
     || (!bundleStage && model.bundles.some(b => b.rows !== undefined || b.centreline !== undefined || b.envelope !== undefined || b.envelopeParts !== undefined || b.memberGap !== undefined || b.inversions !== undefined || b.memberPitch !== undefined || b.mergeRuns !== undefined || b.lead !== undefined || b.straight !== undefined))
     || model.obstacles.length > 0 || (!bandsStage && model.labelBands.length > 0)
     || (!labelStage && model.legend !== undefined)

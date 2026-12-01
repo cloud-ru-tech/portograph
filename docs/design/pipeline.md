@@ -2377,6 +2377,13 @@ idempotent: a second call moves nothing.
 
 ## Stage 8 — route (remainder)
 
+An authored junction already holds its full paths. Stage 7f records one root in `junctions` and
+one fixed path per member. Each path holds the shared stem and a single chord to the far port's
+outward face. Placement can move the far group along its tier to clear a body or foreign frame.
+It tries whole-group moves on copies and keeps a move only when it preserves the other claims
+and clears the member. The router receives none of these links as remainders. Restore checks
+the recorded stem, each member's exact traversal and the cleared chord corridor.
+
 **A mesh bus member's path is the path along the bus** (ticket 84; `docs/design/mesh-bus.md`, section 5). Stage 8 states nothing of its own for
 a member: its path is stub, bar run, stub, three orthogonal segments on the overlay layer, read off the geometry 7f published on the bus
 (`bus.stubs`, `bus.bar`; `busMemberPath` in `overlay-paths.ts`, which `overlayPath` answers for a member). `route/validate` re-derives it with the

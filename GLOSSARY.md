@@ -287,6 +287,7 @@ It is an intermediate arrangement, not the complete layout.
 
 **Junction**:
 A branch point in a tree of shared runs at one port.
+An authored junction uses `junction: true` on a named port. It has one shared stem and one straight chord per member.
 
 **Bundle**:
 Two or more routed links between the same pair of nodes, passing through a shared channel and fanning out to ports.

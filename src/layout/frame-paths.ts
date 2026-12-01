@@ -198,7 +198,7 @@ export function rankBandBetween(model: LayoutModel, link: LayoutLink): boolean {
  * hint or side is read here: the topology part that `chordKindOf` and `siblingFrameLink` share.
  */
 function chordGroups(model: LayoutModel, link: LayoutLink): [string, string] | undefined {
-  if (link.layer !== 'routed' || !link.attachments || link.bundle !== undefined) return undefined;
+  if (link.junctionEnd !== undefined || link.layer !== 'routed' || !link.attachments || link.bundle !== undefined) return undefined;
   if (link.technique === 'stub' || effectiveLayer(link) !== 'routed') return undefined;
   const route = model.document.links[link.sourceIndex]?.route;
   if (route !== undefined && route !== 'straight') return undefined;

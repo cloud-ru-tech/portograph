@@ -28,7 +28,7 @@ export function cellTier(model: LayoutModel, cell: string): number {
  * consecutive document tiers (`rankBandBetween`) all read it.
  */
 export function transitTiers(model: LayoutModel, link: LayoutLink): number[] {
-  if (link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) return [];
+  if (link.junctionEnd !== undefined || link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) return [];
   const a = nodeTier(model, link.attachments.from.node), b = nodeTier(model, link.attachments.to.node);
   return model.tierBands.map(band => band.tier).filter(tier => tier > Math.min(a, b) && tier < Math.max(a, b)).sort((u, v) => a < b ? u - v : v - u);
 }
