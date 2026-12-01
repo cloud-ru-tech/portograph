@@ -19,6 +19,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **`--progress`** (`layout`, `render` of a YAML input; a layout JSON, `score` and `migrate` refuse it): the same output as `PORTOGRAPH_PROGRESS=1`. Each stage line now also gives the attempt number and the elapsed time, for example `(attempt 1, 0.1 s elapsed)`. With `--diagnostics json`, the progress lines are JSON objects.
 - A text output with a code that occurs more than once ends with one summary line for that code, for example `portograph: summary: ROUTE_TITLE_DETOUR occurred 14 times`. Every diagnostic line stays. `--diagnostics json` has no summary line.
 - README: the library form of the deadline, `createBudget` and `LayoutOptions.budget`.
+- **`counters.removedLinkIds`** in the score JSON: the ids of the links the router removed, in the order of `links`. `counters.removedLinks` stays and is the length of the list. The key is always present; the corpus columns do not change. No layout change.
+- **`createNodeWarmElkFactory()`** in `portograph/node`: one warm ELK worker for a batch of layouts in one Node process. Pass it as `createElkAttempt` to each `layout()` call and call `close()` at the end. Each layout is the same as with a cold worker. See the README, "Library". No layout change.
 
 ## [0.4.0] - 2026-11-22
 

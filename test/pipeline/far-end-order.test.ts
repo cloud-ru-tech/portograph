@@ -30,6 +30,7 @@ describe.each(FIXTURES)('%s', name => {
     expect(codes(on)).toContain('FAR_END_ORDER_TAKEN');
     expect(score(on).snapshot.counts.routed.crossings).toBeLessThanOrEqual(score(off).snapshot.counts.routed.crossings);
     expect(score(on).snapshot.counters.removedLinks).toBe(0);
+    expect(score(on).snapshot.counters.removedLinkIds).toEqual([]);
   });
 
   it('records the seated faces, which are no turn-ordered faces, and restores', async () => {

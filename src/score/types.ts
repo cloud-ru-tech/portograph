@@ -19,6 +19,8 @@ export interface ScoreCounters {
   overlaps: number; bundledLength: number; barCross: number; labelHits: number;
   labelsOmitted: number; stubs: number; removedLinks: number; groupLinks: number; lanesUsed: number;
   inversions: number; fallbackUsed: boolean; deadlineHit: boolean;
+  /** The ids of the links stage 8 removed, in the order of `links`: the list behind `removedLinks` (its length). Always present; empty when no link is removed. */
+  removedLinkIds: string[];
   /** Link-label and group-or-frame-box pairs where the label lies across the box's border (`labelCrossesBorder`); present only when one does. No gate reads it. */
   labelBorderCrossings?: number;
   /** Pairs of runs of two overlay paths that share a track (`sharedTrackPairs`, architecture-2 ticket 23): collinear, nearer than the overlay track pitch, overlapping or meeting end to end. Mesh-bus members are left out (their bar is shared by design). Present only when one pair is; no gate reads it. */
