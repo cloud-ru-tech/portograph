@@ -152,7 +152,7 @@ The score counts them in `counters.removedLinks` and lists their ids in `counter
 `--allow-gate-failures`. A library caller reads the same fact from `score(model).snapshot.counters.removedLinks` and `removedLinkIds`
 or `model.removedLinks`, with no flag.
 
-`--progress` (or `PORTOGRAPH_PROGRESS=1`) writes the stage timings on stderr. Each stage line ends with the attempt number and the elapsed time, so you can tell a slow command from a stuck one. With `--diagnostics json`, the progress lines are JSON objects (`"kind": "progress"`) with the fields `attempt` and `elapsedMs`:
+`--progress` (or `PORTOGRAPH_PROGRESS=1`) writes the stage timings on stderr. Each stage line ends with the attempt number and the elapsed time, so you can tell a slow command from a stuck one. With `--diagnostics json`, the progress lines are JSON objects with `"kind": "progress"`. A stage object and the `elk-worker-started` object carry `attempt` and `elapsedMs`. The `compute-process` object carries only `kind`, `event` and `pid`. The output of a compute process that crashed comes as objects with `"kind": "child-output"`, so every line of stderr parses:
 
 ```text
 portograph: size took 41 ms, 119955 ms left (attempt 1, 0.1 s elapsed)
@@ -175,7 +175,9 @@ import { createBudget, layout } from 'portograph';
 const model = await layout(parsed.document, { /* ... */ budget: createBudget(120_000) });
 ```
 
-A stage or a solver call that goes over the budget, or over its own limit, throws `CommandDeadlineError`, `ElkDeadlineError` or `RouteDeadlineError`. One exception: when the optional second run of the growth choice goes over the budget, `layout` returns the first run, with the warning `MOVE_BEFORE_GROW_TRIAL_SKIPPED`.
+The budget is checked at the boundary of each stage, and a solver call has its own limit. A stage that starts with no time left, and a solver call that goes over its limit, throw `CommandDeadlineError`, `ElkDeadlineError` or `RouteDeadlineError`. A run can still return its model when the budget runs out inside its last stage. One exception: when the optional second run of the growth choice goes over the budget, `layout` returns the first run, with the diagnostic `MOVE_BEFORE_GROW_TRIAL_SKIPPED` (severity `info`).
+
+The deadline bounds the computation of the command. It does not bound the delivery of the output to a slow reader of stdout. The CLI checks the deadline again before it writes any file.
 
 ## Library
 

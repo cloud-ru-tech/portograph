@@ -398,13 +398,85 @@ links:
     expect(result.code, result.stderr).toBe(3);
     expect(result.stderr).toContain('COMMAND_DEADLINE: the command did not finish within 1 ms;');
     expect(result.stdout).toBe('');
-    const match = /compute process (\d+)/.exec(result.stderr);
-    expect(match).not.toBeNull();
-    expect(() => process.kill(Number(match![1]), 0)).toThrow();
+    // The library load had already used the 1 ms: no compute process starts for a command with no time left.
+    expect(result.stderr).not.toContain('compute process');
     expect(readdirSync(temp).filter(name => name.startsWith('early.'))).toEqual([]);
     const unknown = await command(['render', golden, '--output', output], { PORTOGRAPH_COMMAND_DEADLINE_FROM: 'start' });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain('PORTOGRAPH_COMMAND_DEADLINE_FROM must be elk-worker');
+  });
+
+  /** A scratch preload for the compute child only (it has an IPC channel): `mode` picks what the child does. */
+  function scratchChild(mode: 'descendant' | 'busy' | 'crash'): Record<string, string> {
+    const preload = join(temp, `scratch-${mode}.mjs`);
+    writeFileSync(preload, [
+      "import { spawn } from 'node:child_process';",
+      'if (process.send) {',
+      mode === 'crash'
+        ? "  process.on('message', () => { process.stderr.write('crash marker\\n'); process.exit(23); });"
+        : "  spawn('sleep', ['6'], { stdio: ['ignore', 'ignore', 'inherit'], detached: true }).unref();",
+      mode === 'busy' ? "  process.on('message', () => { for (;;) { /* busy */ } });" : '',
+      '}', ''].join('\n'));
+    return { NODE_OPTIONS: `--import ${preload}` };
+  }
+
+  it('ends at the deadline when a descendant of the compute process keeps its stderr open, on time and busy', async () => {
+    const legacy = join(root, 'test/fixtures/migration/legacy.yaml');
+    const started = Date.now();
+    const onTime = await command(['migrate', legacy, '--output', join(temp, 'desc.yaml'), '--deadline', '2'], scratchChild('descendant'));
+    expect(onTime.code, onTime.stderr).toBe(0);
+    expect(readFileSync(join(temp, 'desc.yaml'), 'utf8')).toContain('portograph: 2');
+    expect(Date.now() - started).toBeLessThan(4000);
+    const busyStarted = Date.now();
+    const busy = await command(['migrate', legacy, '--output', join(temp, 'busy.yaml'), '--deadline', '0.8'], scratchChild('busy'));
+    expect(busy.code, busy.stderr).toBe(3);
+    expect(busy.stderr).toContain('COMMAND_DEADLINE');
+    expect(readdirSync(temp).filter(name => name === 'busy.yaml')).toEqual([]);
+    expect(Date.now() - busyStarted).toBeLessThan(3500);
+  });
+
+  it('writes the output of a crashing compute process as JSON records under --diagnostics json', async () => {
+    const result = await command(['migrate', join(root, 'test/fixtures/migration/legacy.yaml'), '--diagnostics', 'json'], scratchChild('crash'));
+    expect(result.code, result.stderr).toBe(3);
+    const records = result.stderr.trim().split('\n').map(line => JSON.parse(line) as { kind: string; stream?: string; text?: string });
+    expect(records.some(item => item.kind === 'child-output' && item.stream === 'stderr' && item.text!.includes('crash marker'))).toBe(true);
+    const text = await command(['migrate', join(root, 'test/fixtures/migration/legacy.yaml')], scratchChild('crash'));
+    expect(text.stderr).toContain('crash marker');
+  });
+
+  it('takes a stdin that says exactly deadline as a document, not as the timer', async () => {
+    const result = await new Promise<{ code: number | null; stderr: string }>(resolve => {
+      const child = spawn(process.execPath, [cli, 'layout', '-', '--deadline', '8'], { cwd: temp, env: { ...process.env, PORTOGRAPH_FONT_DIRS: join(temp, 'fonts') } });
+      let stderr = '';
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      child.on('close', code => resolve({ code, stderr }));
+      child.stdin.end('deadline');
+    });
+    expect(result.code, result.stderr).toBe(2);
+    expect(result.stderr).not.toContain('COMMAND_DEADLINE');
+  });
+
+  it('counts a warning of the parent and the same code of the child in one summary', async () => {
+    const stored = JSON.parse(readFileSync(jsonPath, 'utf8')) as { diagnostics: Record<string, unknown>[] };
+    stored.diagnostics = [{ stage: 'parse', severity: 'warning', code: 'FONT_MISSING', message: 'a stored font warning' }];
+    const path = join(temp, 'stored-font.layout.json');
+    writeFileSync(path, JSON.stringify(stored));
+    const empty = join(temp, 'no-fonts-stored');
+    mkdirSync(empty, { recursive: true });
+    const result = await command(['render', path, '--output', join(temp, 'stored-font.svg')], { PORTOGRAPH_FONT_DIRS: empty });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr.split('\n').filter(line => line.includes('warning: FONT_MISSING'))).toHaveLength(2);
+    expect(result.stderr.trim().split('\n').at(-1)).toBe('portograph: summary: FONT_MISSING occurred 2 times');
+  });
+
+  it('reports the time left to the watchdog deadline under the ELK test hook', async () => {
+    const result = await command(['layout', golden, '--progress', '--deadline', '300', '--output', join(temp, 'hook.json')], { PORTOGRAPH_COMMAND_DEADLINE_FROM: 'elk-worker' });
+    expect(result.code, result.stderr).toBe(0);
+    const lefts = [...result.stderr.matchAll(/took \d+ ms, (\d+) ms left/g)].map(match => Number(match[1]));
+    expect(lefts.length).toBeGreaterThan(3);
+    expect(Math.max(...lefts)).toBeLessThanOrEqual(300000);
+    // The stages before the ELK worker run under the 120 s startup watchdog.
+    expect(lefts[0]!).toBeLessThanOrEqual(120000);
   });
 
   it('writes the same bytes on two runs, and keeps the stage timings only on request', async () => {
