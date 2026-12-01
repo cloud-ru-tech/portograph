@@ -39,4 +39,7 @@ A group can request `titleSide: top` or `titleSide: bottom`. Placement uses this
 title edge rule. The automatic rule above applies when the key is absent. If the requested edge of
 a rank-cell frame has no cell of its own to hold the band, placement uses the automatic rule and
 saves `GROUP_TITLE_SIDE_UNHOSTED` with the layout. The sub-tier can hold a canton's band on either edge.
+The stage-5 freeze stores the authored outcome and its host. Later stages and restore read it.
+Two facing title bands with overlapping x spans reserve room for both owners and one group margin
+between them when at least one band uses its authored side.
 

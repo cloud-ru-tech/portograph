@@ -821,8 +821,8 @@ room or decides the split again.
 
 Group titles in stage 6 (D7, decision review 2026-11-07, ruling V3). A group whose label is empty or white space has no title or band.
 A usable `titleSide` sets the title edge. The automatic rule takes the edge with fewer incident link ports on their natural sides (ADR-0011).
-Placement reserves the height and places the title at the end of 7f (`placeGroupTitles`). An axis-aligned link never runs under a title
-or label by placement. A diagonal may cross a title or its own label, with a halo and a `crossedBy` record (ADR-0023).
+Placement reserves the height and places the title at the end of 7f (`placeGroupTitles`). If no free span fits, a vertical drop
+or diagonal may cross a title with a halo and a `crossedBy` record. A horizontal segment through the text still fails G3 (ADR-0023).
 No placement step bends a link to clear a title.
 
 Per tier: all unstaggered `row`-shape nodes share one top y. A reserved stagger keeps both lines and its pitch; each line is a row to later horizontal repacks. Repack horizontally again if the flattening
@@ -831,8 +831,11 @@ again: each band starts one `tierGapMin` under the band above, or `gapBandDemand
 icons move by one vertical shift (flanks, bars and grids with it). `tierGapMin` serves the boundary
 between sub-tiers and between document tiers. `gapBandDemand(above, below)` is the height that the bands in the gap ask: a canton title
 band on the edge of the gap asks 20 + title height + `bandExtra` + 20, and an across-frames mesh bus band asks 20 + band + 20. Two bus
-bands that face each other in the gap add: 20 + upper band + lower band + 20. A canton band and a bus band on one edge add too. The tier-gap
-plan reads the same figure as its floor. So a band that ELK layered deeper than its sub-tier
+bands that face each other in the gap add: 20 + upper band + lower band + 20. A canton band and a bus band on one edge add too.
+Two facing title bands with overlapping x spans hold the outward reach of both compared boxes plus one group margin when at least
+one band uses its authored side. A shared enclosing frame contributes no reach between its own bands. The title room inside
+the tier's boxes is already held, including groups, flanks and rank cells. Disjoint spans add no pair room. The tier-gap plan reads
+the same floor in 7f after horizontal placement. So a band that ELK layered deeper than its sub-tier
 needed does not keep the extra height as gap. Room that stage 7 allocates is added on top: the solve at the end of 7f adds the rows of
 the parts and the room of the link labels, once. For each same-tier pair with facing east/west
 ports: level the facing ports (move the ports on the node with fewer on that side) and, if
@@ -1814,8 +1817,11 @@ overlay links straight, or that puts a frame inside a band it was not in: the gr
 
 **Titles last: a group title yields to its links** (architecture-2 ticket 54, ADR-0023 amendment, user 2026-11-02). Stage 5 fixes the
 title edge and the width floor (`ownTitleFloor`). The start of 7f reserves the band height on the y axis (`topUpBandClearance`).
-`LabelBand.side` stores the edge for publication and restore. If a rank-cell frame has no own host on its requested edge,
-the band producer saves `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic choice. No placement reader
+`freeze.titleSides` records each titled group's authored outcome at stage 5. It holds the side and host, if the band has one.
+A refused request records its fallback side or a null side when neither edge has an own host. The band producer reads that
+decision and saves `GROUP_TITLE_SIDE_UNHOSTED`. Restore checks the record against the input, the host's eligibility and the band
+geometry. An earlier published layout can supply that record from its stored bands. The existing automatic rule for groups without
+the author key still replays. No placement reader
 sees a title: no chord is refused for one, no fan or direct member is refused or crowded by one, and the gap plan, the leg clearance
 (`legClear`), the corridor (`straightCorridorClear`) and the lane corridor keep no clearance from one. No box grows and no link bends for a
 title. At the end of 7f, after the last move of a box, a lane or a port (`nestOverlayPorts`), `placeGroupTitles` places each title once,

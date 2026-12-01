@@ -3,6 +3,7 @@ import type { LayoutModel } from '../model/layout.js';
 import { EPS } from '../geometry/planar.js';
 import { centreViolations } from './centre.js';
 import { cantonTiers, gridPairsApart, reserveLinkLabelRoom, tierGapShortfall, type LinkLabelShortfall } from './bands.js';
+import { facingTitleGapsHold } from './gap-band.js';
 import { chordGapNotes, tierGapPlans, type GapPlan, type ResidualReason } from './gap-plan.js';
 import type { TierGap } from './gap-runs.js';
 import { rebuildLaneExtents } from './lanes.js';
@@ -200,10 +201,18 @@ export function solveTierGaps(model: LayoutModel, rebuild: (model: LayoutModel, 
     // The linkless step and the centring replay are one mover under the judge of a move after the freeze (dense-16x9 ticket 31): one that would
     // take a block member off its reservation is refused whole, and the x check below reads the coordinates the growth left.
     const replayed = judgedMove(model, 'centring replay after the tier-gap growth', () => {
+      const saved = model.freeze?.titleSides?.length ? JSON.stringify(model) : undefined;
       const stepped = afterGrowth(model);
       if (!stepped && (model.diagnostics.some(item => item.code === 'PLACEMENT_NON_CONVERGENCE') || centreViolations(model).length === 0)) return undefined;
       // The centring replay may move x: its grid holds nothing.
       timed('solve-rebuild', () => { rebuildRegionGeometry(model, undefined, undefined, true, true); rebuild(model, new Set()); });
+      if (saved !== undefined && !facingTitleGapsHold(model)) {
+        const beforeReplay = JSON.parse(saved) as Record<string, unknown>, draft = model as unknown as Record<string, unknown>;
+        for (const key of Object.keys(draft)) if (!Object.hasOwn(beforeReplay, key)) delete draft[key];
+        Object.assign(draft, beforeReplay);
+        placementWarning(model, 'TITLE_GAP_REPLAY_REFUSED', 'The centring replay would leave facing title bands short of their tier-gap room.', []);
+        return undefined;
+      }
       placementWarning(model, 'TIER_GAP_CENTRING_REPLAYED', stepped
         ? 'a group with no links stepped out of a held chord after the tier gaps grew; the centring was replayed once.'
         : 'the tier gaps grew and an alignment the centring must reach stood off its feed; the centring was replayed once.', []);

@@ -8,7 +8,7 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 import { frameSubtreeCells, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { measureText } from '../text/index.js';
 import { sidePillTextReach } from './pill-reach.js';
-import { frameHost, frameTitleChoice, GROUP_LABEL_GEOMETRY, LABEL_CLEARANCE_STEP, measureTitle } from './title-room.js';
+import { frameTitleChoice, GROUP_LABEL_GEOMETRY, LABEL_CLEARANCE_STEP, measureTitle } from './title-room.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_LABEL_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { createCentreBudget, type CentreBudget } from './centre.js';
 import { isSideLane, rebuildLaneExtents, riserKeepOutBreaches } from './lanes.js';
@@ -45,6 +45,7 @@ import { groupTitleEdge } from './read/title-edge.js';
 import { straightOverlaysAsDrawn as straightOverlays } from './read/overlay-straight.js';
 import { straightFell, tapVerdict } from './objective.js';
 import { rowLabelNeed, rowLabelSplit } from './row-label-room.js';
+import { facingTitleGapsHold } from './gap-band.js';
 
 export { GROUP_LABEL_GEOMETRY } from './title-room.js';
 const OUTWARD: Record<Side, Point> = {
@@ -93,7 +94,9 @@ function titleText(model: LayoutModel, band: LabelBand): string {
 /** Whether `side` of this group's box carries a title: its own, or the frame title its cell hosts. A group or frame with no label carries none. */
 export function carriesTitle(model: LayoutModel, group: LayoutGroup, side: 'top' | 'bottom'): boolean {
   if (group.frame === undefined) return model.document.groups[group.id]!.label !== undefined && bandSide(model, group) === side;
-  return model.document.frames![group.frame]!.label !== undefined && frameSide(model, group.frame) === side && frameHost(model, group.frame, side) === group.id;
+  if (model.document.frames![group.frame]!.label === undefined) return false;
+  const title = frameTitleChoice(model, group.frame);
+  return title.side === side && title.host === group.id;
 }
 
 /**
@@ -154,9 +157,10 @@ export function cantonTiers(model: LayoutModel, id: string): { first: number; la
 function titles(model: LayoutModel): Title[] {
   const frames = model.document.frames ?? {}, hosted = new Map<string, Title>();
   for (const id of Object.keys(frames)) {
-    const side = frameSide(model, id), label = frames[id]!.label;
-    if (side === undefined || label === undefined) continue;
-    const host = frameHost(model, id, side)!;
+    const label = frames[id]!.label;
+    if (label === undefined || isCantonFrame(model, id)) continue;
+    const { side, host } = frameTitleChoice(model, id);
+    if (side === undefined || host === undefined) continue;
     hosted.set(host, { id, host, frame: id, label, side });
   }
   return orderedGroupIds(model.document).flatMap((id): Title[] => {
@@ -373,22 +377,27 @@ function cantonBandFor(title: CantonTitle, box: Rect): LabelBand {
     clearance: GROUP_PADDING };
 }
 
-function bandFor(model: LayoutModel, title: Title, entries: RouterEntryPoint[]): LabelBand {
+function bandFor(model: LayoutModel, title: Title, entries: RouterEntryPoint[] | undefined): LabelBand {
   const group = model.groups[title.host]!, measured = measurement(title.label), side = title.side;
   const height = measured.height + GROUP_LABEL_GEOMETRY.bandExtra;
   return { id: `label-band:${title.id}`, group: title.id, ...(title.frame !== undefined ? { host: title.host } : {}),
     owner: { ...group.owner }, layer: 'routed', side,
     bounds: { x: group.bounds!.x, y: side === 'top' ? group.bounds!.y : bottom(group.bounds!) - height,
       width: group.bounds!.width, height },
-    clearance: clearanceFor(model, group, entries, side) };
+    clearance: entries === undefined ? 0 : clearanceFor(model, group, entries, side) };
 }
 
 
 /** Every band the current geometry calls for: the titles of groups and cells, then the canton titles. */
-function expectedBands(model: LayoutModel, entries: RouterEntryPoint[]): LabelBand[] {
+function expectedBands(model: LayoutModel, entries?: RouterEntryPoint[]): LabelBand[] {
   const cantons = cantonTitles(model), boxes = cantons.length ? cantonBoxes(model) : new Map<string, Rect>();
   return [...titles(model).map(title => bandFor(model, title, entries)),
     ...cantons.filter(title => boxes.has(title.id)).map(title => cantonBandFor(title, boxes.get(title.id)!))];
+}
+
+/** Band footprints on the current boxes, including before 7f reserves their clearance. */
+export function titleBandFootprints(model: LayoutModel): LabelBand[] {
+  return expectedBands(model);
 }
 
 /**
@@ -1925,6 +1934,7 @@ export function validateGroupLabelBands(model: LayoutModel): void {
   }
   const entries = routerEntryPoints(model);
   if (!equal(model.labelBands, expectedBands(model, entries))) throw new Error('Group label bands contradict final group geometry');
+  if (!facingTitleGapsHold(model)) throw new Error('Facing group title bands have insufficient tier-gap room');
   // The bus bands and the bar and stubs of every bus are read off the settled row and frames; the side is fixed at the freeze (mesh-bus.md, section 4).
   if (!equal(model.busBands ?? [], expectedBusBands(model))) throw new Error('Bus bands contradict final group geometry');
   for (const bus of model.meshBuses ?? []) {

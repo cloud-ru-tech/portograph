@@ -35,7 +35,9 @@ function countPorts(model: LayoutModel, members: ReadonlySet<string>, crossingOn
 
 /** Mode `all ports`: the edge of a group's title, before any title is moved. */
 export function groupTitleEdge(model: LayoutModel, group: LayoutGroup): GroupTitleSide {
-  return model.document.groups[group.id]?.titleSide ?? countPorts(model, new Set(group.nodes), false);
+  const requested = model.document.groups[group.id]?.titleSide;
+  if (requested !== undefined) return model.freeze?.titleSides?.find(title => title.group === group.id)?.side ?? requested;
+  return countPorts(model, new Set(group.nodes), false);
 }
 
 /** Mode `boundary-crossing ports`: the edge of a frame's title, before any title is moved. Reads every node of the frame's cells and child frames. */

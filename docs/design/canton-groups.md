@@ -264,7 +264,9 @@ with no own cell: the union of its member frames grown by 20 px, plus the label 
   member frames. A title wider than the canton grows the widest cell on the title edge (`growthPlan`) and the
   frame follows. The canton band is an O5 obstacle to the tier-gap row plan, anchored to the band on its
   edge, with the group-edge margin (`tier-gap-rows.md`, O5).
-  *Timing (amended by architecture-2 ticket 57).* The gap is seated in stage 6, so 7f moves no tier for a canton band.
+  *Timing (amended by architecture-2 ticket 57 and field-2026-12 ticket 12).* Stage 6 seats the gap. If two title bands
+  face one another and their x spans meet, their owners need one group margin between them when either band uses its authored side.
+  The tier-gap solve in 7f reads the same floor on the final x spans.
   `produceGroupLabelBands` calls `topUpBandClearance` at the start of `bands`, before the rounds and the solve of the
   tier gaps (`solveTierGaps`). It reserves the heights of the other bands on the y axis only. Before ticket 57, the
   bottom-edge push was the shift loop inside `reserveInitialSpace` (`bands.ts:689-695`), which

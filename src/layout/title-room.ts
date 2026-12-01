@@ -1,4 +1,4 @@
-import type { LayoutGroup, LayoutModel } from '../model/layout.js';
+import type { AuthoredTitleSide, LayoutGroup, LayoutModel } from '../model/layout.js';
 import type { GroupTitleSide } from '../model/document.js';
 import { FONT_FAMILY, measureText, type TextMeasurement } from '../text/index.js';
 import { GROUP_LABEL_LINK_CLEARANCE } from '../theme/geometry.js';
@@ -64,15 +64,74 @@ export function frameHost(model: LayoutModel, frame: string, side: 'top' | 'bott
  */
 export function frameTitleChoice(model: LayoutModel, frame: string): {
   side: GroupTitleSide | undefined;
+  host?: string;
   refused?: GroupTitleSide;
 } {
   const requested = model.document.frames![frame]!.titleSide;
+  const held = requested === undefined ? undefined : model.freeze?.titleSides?.find(title => title.group === frame);
+  if (held !== undefined) return { side: held.side ?? undefined, ...(held.host === undefined ? {} : { host: held.host }),
+    ...(held.refused === true ? { refused: requested! } : {}) };
   if (isCantonFrame(model, frame)) return { side: requested ?? automaticFrameTitleEdge(model, frame) };
-  if (requested !== undefined && frameHost(model, frame, requested) !== undefined) return { side: requested };
+  if (requested !== undefined) {
+    const host = frameHost(model, frame, requested);
+    if (host !== undefined) return { side: requested, host };
+  }
   const automatic = automaticFrameTitleEdge(model, frame), other = automatic === 'top' ? 'bottom' : 'top';
-  const side = frameHost(model, frame, automatic) !== undefined ? automatic
-    : frameHost(model, frame, other) !== undefined ? other : undefined;
-  return requested === undefined ? { side } : { side, refused: requested };
+  const preferred = frameHost(model, frame, automatic), host = preferred ?? frameHost(model, frame, other);
+  const side = preferred !== undefined ? automatic : host !== undefined ? other : undefined;
+  return { side, ...(host === undefined ? {} : { host }), ...(requested === undefined ? {} : { refused: requested }) };
+}
+
+function titleRequests(model: LayoutModel): { group: string; side: GroupTitleSide; frame: boolean }[] {
+  return [model.document.groups, model.document.frames ?? {}].flatMap((entries, index) =>
+    Object.entries(entries).flatMap(([group, item]) => item.label !== undefined && item.titleSide !== undefined
+      ? [{ group, side: item.titleSide, frame: index === 1 }] : []));
+}
+
+/** Freeze the decision once the sides and the frame hosts are final. */
+export function freezeTitleSides(model: LayoutModel): AuthoredTitleSide[] {
+  return titleRequests(model).map(({ group, side, frame }) => {
+    if (!frame) return { group, side };
+    const choice = frameTitleChoice(model, group);
+    return { group, side: choice.side ?? null, ...(choice.host === undefined ? {} : { host: choice.host }),
+      ...(choice.refused === undefined ? {} : { refused: true }) };
+  });
+}
+
+/** An earlier published layout already stores its side and host in the band. Keep that decision on restore. */
+export function titleSidesFromBands(model: LayoutModel): AuthoredTitleSide[] {
+  return titleRequests(model).map(({ group, side: requested }) => {
+    const band = model.labelBands.find(item => item.group === group);
+    return { group, side: band?.side ?? null, ...(band?.host === undefined ? {} : { host: band.host }),
+      ...(band?.side === requested ? {} : { refused: true }) };
+  });
+}
+
+/** Check the record against the request and actual eligible hosts without a port vote. */
+export function validateTitleSides(model: LayoutModel): void {
+  const requests = titleRequests(model), records = model.freeze!.titleSides;
+  if (!requests.length && records === undefined) return;
+  if (!Array.isArray(records) || records.length !== requests.length || !requests.length) throw new Error('Invalid frozen title side records');
+  for (const [index, request] of requests.entries()) {
+    const { group, side: requested, frame } = request;
+    const record = records[index];
+    const fail = (): never => { throw new Error(`Invalid frozen title side of ${group}`); };
+    if (!record || record.group !== group || (requested !== 'top' && requested !== 'bottom')) fail();
+    const { side, host, refused } = record!;
+    if (!frame || isCantonFrame(model, group)) {
+      if (side !== requested || host !== undefined || refused !== undefined) fail();
+      continue;
+    }
+    const askedHost = frameHost(model, group, requested);
+    if (askedHost !== undefined) {
+      if (side !== requested || host !== askedHost || refused !== undefined) fail();
+      continue;
+    }
+    if (refused !== true || side === requested) fail();
+    if (side === null) {
+      if (host !== undefined || frameHost(model, group, requested === 'top' ? 'bottom' : 'top') !== undefined) fail();
+    } else if ((side !== 'top' && side !== 'bottom') || host === undefined || frameHost(model, group, side) !== host) fail();
+  }
 }
 
 /**
@@ -87,6 +146,6 @@ export function ownTitleFloor(model: LayoutModel, group: LayoutGroup): number {
     const label = model.document.groups[group.id]?.label;
     return label ? titleRoom(label) : 0;
   }
-  const label = model.document.frames?.[group.frame]?.label, side = frameTitleChoice(model, group.frame).side;
-  return label && side !== undefined && frameHost(model, group.frame, side) === group.id ? titleRoom(label) : 0;
+  const label = model.document.frames?.[group.frame]?.label;
+  return label && frameTitleChoice(model, group.frame).host === group.id ? titleRoom(label) : 0;
 }

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LayoutModel, Rect } from '../../src/index.js';
 import { drawio, layout, parse, render, score } from '../../src/index.js';
 import { restoreFinalLayout } from '../../src/internal.js';
+import * as titleEdge from '../../src/layout/read/title-edge.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { flatCells } from '../render/drawio-cells.js';
 import { createAvoidAttempt } from '../route/fixture.js';
@@ -87,5 +88,49 @@ describe('authored group title sides', () => {
         message: expect.stringMatching(/bend.*bottom.*no own cell/),
       }),
     ]);
+  });
+
+  it('restores a refused request without running its automatic selector again', async () => {
+    const model = await run(sheet('a-child-occupies-the-requested-title-edge'));
+    const select = vi.spyOn(titleEdge, 'automaticFrameTitleEdge');
+    try {
+      const restored = restoreFinalLayout(JSON.stringify(model));
+      expect(select.mock.calls.map(([, id]) => id)).not.toContain('bend');
+      expect(restored.freeze?.titleSides).toContainEqual({ group: 'bend', side: 'top', host: 'bend#0', refused: true });
+    } finally {
+      select.mockRestore();
+    }
+  });
+
+  it('restores an earlier final layout using its stored band when it lacks the side record', async () => {
+    const model = structuredClone(await run(sheet('a-child-occupies-the-requested-title-edge')));
+    delete model.freeze!.titleSides;
+    const select = vi.spyOn(titleEdge, 'automaticFrameTitleEdge');
+    try {
+      const restored = restoreFinalLayout(JSON.stringify(model));
+      expect(select.mock.calls.map(([, id]) => id)).not.toContain('bend');
+      expect(restored.freeze?.titleSides).toContainEqual({ group: 'bend', side: 'top', host: 'bend#0', refused: true });
+      expect(restored.labelBands).toEqual(model.labelBands);
+    } finally {
+      select.mockRestore();
+    }
+  });
+
+  it.each([
+    { group: 'bend', side: 'bottom', host: 'isle#1' },
+    { group: 'bend', side: 'top', host: 'isle#1', refused: true },
+    { group: 'bend', side: null, refused: true },
+  ])('refuses a frozen title decision with side $side and host $host when it cannot hold', async (decision) => {
+    const model = structuredClone(await run(sheet('a-child-occupies-the-requested-title-edge')));
+    const restoredInput = { ...model, freeze: { ...model.freeze!, titleSides: [decision] } };
+    expect(() => restoreFinalLayout(JSON.stringify(restoredInput))).toThrow(/title side.*bend/i);
+  });
+
+  it('rejects a stored band moved to the opposite edge even if the placement copy agrees', async () => {
+    const model = structuredClone(await run(sheet('a-flank-authors-a-bottom-title')));
+    for (const bands of [model.labelBands, model.freeze!.placement!.labelBands]) {
+      bands.find(band => band.group === 'vale')!.side = 'top';
+    }
+    expect(() => restoreFinalLayout(JSON.stringify(model))).toThrow('Group label bands contradict final group geometry');
   });
 });
