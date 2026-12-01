@@ -52,6 +52,14 @@ describe('overlay detour hull', () => {
 
   it('includes exact EPS contacts and follows a body-to-pill chain in both query sources', () => {
     const seed = { left: 0, top: 0, right: 10, bottom: 10 }, step = 2;
+    const fixedBody = { x: 11, y: 1, width: 4, height: 2 };
+    const shiftedPill = { x: 16, y: 1, width: 4, height: 2, pill: true as const };
+    const firstPass = { ...seed };
+    const blockers = withMovingBlockers(sharedBlockers(modelOf([fixedBody])), [shiftedPill]);
+    // The fixed body extends the hull on this pass. The pill is in reach on the next pass.
+    blockers.extendHull({ left: -2, top: -2, right: 12, bottom: 12 }, firstPass);
+    expect(firstPass.right).toBe(15);
+
     for (const delta of [0, EPS / 2, EPS, EPS * 2]) {
       const body = { x: 12 - delta, y: 1, width: 5, height: 2 };
       const pill = { x: 18 - delta, y: 2, width: 7, height: 1, pill: true as const };
