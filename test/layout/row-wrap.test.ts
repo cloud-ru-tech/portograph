@@ -1,0 +1,343 @@
+import { describe, expect, it } from 'vitest';
+import { chooseLines, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
+import type { WrapPlanInput, WrapPort, WrapUnit } from '../../src/layout/row-wrap.js';
+import { measureWrapClearance } from './row-wrap-oracle.js';
+import type { OracleAnchor, OracleUnit } from './row-wrap-oracle.js';
+
+const NODE_GAP = 21.5;
+
+function cluster(offsets: readonly number[], stroke = 1.5, node = 'leaf'): WrapPort[] {
+  return offsets.map((offset, index) => ({ offset, stroke, node, link: `${node}-${index + 1}` }));
+}
+
+function unit(width: number, extra: Partial<WrapUnit> = {}): WrapUnit {
+  return {
+    width, height: 40, baselineTop: 0, lo: -11.5, hi: width + 11.5,
+    up: [], down: [], topReach: 0, bottomReach: 0, ...extra,
+  };
+}
+
+function row(units: readonly WrapUnit[], lines: number): WrapPlanInput {
+  return {
+    units, lines,
+    nodeGaps: units.map(() => units.map(() => NODE_GAP)),
+    rowGaps: units.map(() => NODE_GAP),
+  };
+}
+
+function repeated(count: number, sample: WrapUnit): WrapUnit[] {
+  return Array.from({ length: count }, () => sample);
+}
+
+function equal(width: number, upCount: number, pitch = 12): WrapUnit {
+  const inset = 10 + pitch / 2;
+  const offsets = Array.from({ length: upCount }, (_, at) => width - inset - (upCount - 1 - at) * pitch);
+  return unit(width, { up: cluster(offsets) });
+}
+
+function expectPlan(input: WrapPlanInput) {
+  const plan = wrapPlan(input);
+  if (plan.state !== 'placed') throw new Error(JSON.stringify(plan));
+  // The row order is an input. Reversing the declarations within each face keeps that order.
+  const reversed = input.units.map(item => ({ ...item, up: [...item.up].reverse(), down: [...item.down].reverse() }));
+  expect(wrapPlan({ ...input, units: reversed })).toEqual(plan);
+  return plan;
+}
+
+describe('row wrap fill', () => {
+  it.each([
+    { count: 6, key: 4, lines: [1, 2, 3, 4, 1, 2], periods: [1, 1, 1, 1, 2, 2], lineCount: 4 },
+    { count: 5, key: 4, lines: [1, 2, 3, 4, 1], periods: [1, 1, 1, 1, 2], lineCount: 4 },
+    { count: 3, key: 4, lines: [1, 2, 3], periods: [1, 1, 1], lineCount: 3 },
+    { count: 7, key: 8, lines: [1, 2, 3, 4, 5, 6, 7], periods: [1, 1, 1, 1, 1, 1, 1], lineCount: 7 },
+  ])('fills $count units with the key $key', ({ count, key, lines, periods, lineCount }) => {
+    expect(wrapFill(count, key)).toEqual({
+      lineCount, positions: lines.map((line, at) => ({ line, period: periods[at] })),
+    });
+  });
+});
+
+describe('row wrap lines in y', () => {
+  it.each([
+    { baselines: [0, 0, 20, 0], lines: 2, translations: [0, 81.5], tops: [0, 81.5, 20, 81.5] },
+    { baselines: [0, 0, 0, 0], lines: 2, translations: [0, 61.5], tops: [0, 61.5, 0, 61.5] },
+    { baselines: [0, 0, 0, 0, 0, 0], lines: 3, translations: [0, 61.5, 123], tops: [0, 61.5, 123, 0, 61.5, 123] },
+  ])('keeps the baseline tops $baselines on $lines lines', ({ baselines, lines, translations, tops }) => {
+    const units = baselines.map(baselineTop => unit(110, { baselineTop }));
+    expect(wrapLinesY(units, wrapFill(units.length, lines), NODE_GAP)).toEqual({ translations, tops });
+    expect(expectPlan(row(units, lines))).toMatchObject({ translations, tops });
+  });
+
+  it('uses the greatest node gap and the facing pill reaches of the two lines', () => {
+    const units = [
+      unit(110, { baselineTop: 5, bottomReach: 7 }),
+      unit(110, { baselineTop: 10, topReach: 12 }),
+      unit(110, { bottomReach: 12 }),
+      unit(110, { baselineTop: 20, topReach: 4 }),
+    ];
+    const input = {
+      ...row(units, 2),
+      nodeGaps: [[0, 21.5, 21.5, 24.5], [0, 0, 21.5, 21.5], [0, 0, 0, 21.5], []],
+    };
+    const result = { translations: [0, 83.5], tops: [5, 93.5, 0, 103.5] };
+    expect(wrapLinesY(units, wrapFill(units.length, 2), 24.5)).toEqual(result);
+    expect(expectPlan(input)).toMatchObject({ ...result, envelope: { x: 0, y: 0, width: 244.5, height: 143.5 } });
+  });
+});
+
+describe('row wrap sweep', () => {
+  it.each([
+    { widths: [100, 400, 100], lines: 2, offsets: [0, 0, 421.5], envelope: 521.5 },
+    { widths: [100, 100, 400, 400, 100, 100], lines: 2, offsets: [0, 0, 121.5, 121.5, 543, 543], envelope: 643 },
+    { widths: [100, 100, 400, 400, 100, 100], lines: 3, offsets: [0, 0, 0, 421.5, 421.5, 421.5], envelope: 821.5 },
+  ])('stands the unlinked widths $widths at common columns on $lines lines', ({ widths, lines, offsets, envelope }) => {
+    const plan = expectPlan(row(widths.map(width => unit(width)), lines));
+    expect(plan.offsets).toEqual(offsets);
+    expect(plan.envelope.width).toBe(envelope);
+  });
+
+  it('uses both kinds of measured gap when moving a whole period', () => {
+    const input = row([100, 400, 100, 100, 100, 100].map(width => unit(width)), 2);
+    const nodeGaps = input.nodeGaps.map(gaps => [...gaps]);
+    nodeGaps[1]![2] = 45;
+    expect(expectPlan({ ...input, nodeGaps, rowGaps: [0, 0, 33, 21.5, 50, 21.5] }).offsets)
+      .toEqual([0, 0, 445, 445, 595, 595]);
+  });
+
+  it('includes a preceding period in the envelope when the last unit ends earlier', () => {
+    const sample = unit(130, { up: cluster([22.5]) });
+    const plan = expectPlan(row(repeated(3, sample), 2));
+    expect(plan.offsets).toEqual([0, 119, 153]);
+    // Let the last unit's width fall while its cluster stays still.
+    const short = expectPlan(row([sample, sample, unit(50, { up: cluster([22.5]) })], 2));
+    expect(short.offsets).toEqual([0, 119, 153]);
+    expect(short.envelope.width).toBe(249);
+  });
+
+  it.each([
+    { ends: 1, offsets: [0, 27.5, 133, 160.5] },
+    { ends: 4, offsets: [0, 63.5, 169, 232.5] },
+  ])('stands an echelon with $ends up ends per unit', ({ ends, offsets }) => {
+    expect(expectPlan(row(repeated(4, equal(110, ends)), 2)).offsets).toEqual(offsets);
+  });
+
+  it('stands an echelon with two ends each way', () => {
+    const sample = unit(110, { up: cluster([82, 94]), down: cluster([16, 28]) });
+    expect(expectPlan(row(repeated(4, sample), 2)).offsets).toEqual([0, 39.5, 145, 184.5]);
+  });
+
+  it('lets a wide unit stand directly under the unit before it', () => {
+    const units = [110, 110, 300, 110, 110, 110].map(width => equal(width, 1));
+    const plan = expectPlan(row(units, 3));
+    expect(plan.offsets).toEqual([0, 27.5, 27.5, 323, 350.5, 378]);
+    expect(plan.envelope.width).toBe(488);
+  });
+
+  it.each([94, 92.75])('reserves 46 px between two stroke-36 stems at offset %s', offset => {
+    const sample = unit(110, { lo: -28.75, hi: 138.75, up: cluster([offset], 36) });
+    const plan = expectPlan(row(repeated(3, sample), 3));
+    expect(plan.offsets).toEqual([0, 46, 92]);
+    const bodyStep = sample.hi - offset;
+    expect([0, bodyStep, 2 * bodyStep]).toEqual(offset === 94 ? [0, 44.75, 89.5] : [0, 46, 92]);
+    expect(bodyStep - 36).toBe(offset === 94 ? 8.75 : 10);
+  });
+
+  it.each([
+    { face: 'a skipped port', up: [70, 94], down: [], hi: 121.5, offsets: [0, 51.5, 157, 208.5] },
+    { face: 'an inset of 30 px', up: [80], down: [], hi: 121.5, offsets: [0, 41.5, 133, 174.5] },
+    { face: 'unequal pitches', up: [82, 94], down: [17.5, 47.5], hi: 121.5, offsets: [0, 59, 164.5, 223.5] },
+    { face: 'a lateral pill', up: [94], down: [], hi: 135.25, offsets: [0, 41.25, 146.75, 188] },
+  ])('uses the measured offsets for $face', ({ up, down, hi, offsets }) => {
+    const sample = unit(110, { hi, up: cluster(up), down: cluster(down) });
+    expect(expectPlan(row(repeated(4, sample), 2)).offsets).toEqual(offsets);
+  });
+
+  it.each(['up', 'down'] as const)('refuses inadequate %s face pitch with both links', direction => {
+    const ports = cluster([82, 94], 3);
+    const result = {
+      state: 'refused', reason: 'face-pitch', unit: 0, side: direction === 'up' ? 'top' : 'bottom',
+      ports, pitch: 12, requiredPitch: 13,
+    };
+    expect(wrapPlan(row([unit(110, { [direction]: ports }), unit(110)], 2))).toEqual(result);
+    expect(wrapPlan(row([unit(110, { [direction]: [...ports].reverse() }), unit(110)], 2))).toEqual(result);
+  });
+
+  it('leaves the measured input in its original order', () => {
+    const sample = unit(110, { up: cluster([94, 70, 82]) });
+    const input = row(repeated(4, sample), 2);
+    const snapshot = structuredClone(input);
+    Object.freeze(sample.up);
+    expect(expectPlan(input).offsets).toEqual([0, 51.5, 157, 208.5]);
+    expect(input).toEqual(snapshot);
+  });
+
+  it.each([{ pitch: 12, stroke: 1.5 }, { pitch: 13, stroke: 3 }])('keeps a $pitch px face pitch at stroke $stroke', ({ pitch, stroke }) => {
+    const sample = unit(110, { up: cluster([94 - pitch, 94], stroke) });
+    expect(expectPlan(row(repeated(2, sample), 2)).state).toBe('placed');
+  });
+
+  it.each([
+    { lines: 2, offsets: [0, 119, 153, 272], width: 402 },
+    { lines: 4, offsets: [0, 119, 238, 357], width: 487 },
+  ])('uses the actual inset even when $lines lines give width $width', ({ lines, offsets, width }) => {
+    const plan = expectPlan(row(repeated(4, unit(130, { up: cluster([22.5]) })), lines));
+    expect(plan.offsets).toEqual(offsets);
+    expect(plan.envelope.width).toBe(width);
+  });
+});
+
+const singleWidths = [
+  { label: 'four uplinks', sample: equal(110, 4), widths: [6088.5, 5332.5, 5080.5, 4954.5, 4618.5] },
+  { label: 'one uplink', sample: equal(110, 1), widths: [4792.5, 3388.5, 2920.5, 2686.5, 2062.5] },
+  { label: 'two bundles', sample: equal(110, 4, 17.5), widths: [6685.25, 6325.25, 6205.25, 6145.25, 5985.25] },
+  { label: 'one bundle', sample: equal(110, 2, 17.5), widths: [5425.25, 4435.25, 4105.25, 3940.25] },
+  { label: 'overlay', sample: equal(110, 0), widths: [4712.5, 2345.5, 1556.5, 1162, 110] },
+];
+
+function pair(ends: number): WrapUnit {
+  const west = equal(110, ends).up;
+  const east = west.map(port => ({ ...port, node: 'right-leaf', link: `right-${port.link}`, offset: port.offset + 131.5 }));
+  return unit(241.5, { up: [...west, ...east] });
+}
+
+describe('the width tables', () => {
+  it.each([
+    ...singleWidths.map(entry => ({ ...entry, count: 72 })),
+    { label: 'pairs with four uplinks each', sample: pair(4), count: 36, widths: [7780.5, 7402.5, 7276.5, 7234.5] },
+    { label: 'pairs with one uplink each', sample: pair(1), count: 36, widths: [7132.5, 6430.5, 6196.5, 6118.5] },
+    { label: 'pairs with overlay', sample: pair(0), count: 36, widths: [4712.5, 2345.5, 1556.5, 1293.5] },
+  ])('gives the table widths for $label', ({ count, sample, widths }) => {
+    expect(count * sample.width + (count - 1) * NODE_GAP).toBe(9446.5);
+    for (const [at, width] of widths.entries()) {
+      const lines = [2, 4, 6, 8, count][at]!;
+      expect(expectPlan(row(repeated(count, sample), lines)).envelope.width, `${lines} lines`).toBe(width);
+    }
+  });
+
+  it('uses the bundle pitch and inset for four uplinks', () => {
+    const plan = expectPlan(row(repeated(4, equal(110, 4, 17.5)), 2));
+    expect(plan.offsets).toEqual([0, 82.75, 185.5, 268.25]);
+  });
+
+  it('keeps the named top pills above each line', () => {
+    const named = { ...equal(110, 4, 15), topReach: 12 };
+    const plan = expectPlan(row(repeated(72, named), 8));
+    expect(plan.envelope.width).toBe(5604);
+    expect(plan.translations[1]).toBe(73.5);
+  });
+
+  it.each([
+    { ends: 1, slant: 192.5, width: 646.5 },
+    { ends: 4, slant: 444.5 },
+    { ends: 2, width: 742.5 },
+  ])('reproduces the sketches and slant for $ends uplinks', ({ ends, slant, width }) => {
+    if (slant !== undefined) expect(expectPlan(row(repeated(72, equal(110, ends)), 8)).offsets[7]).toBe(slant);
+    if (width !== undefined) expect(expectPlan(row(repeated(12, equal(110, ends)), 3)).envelope.width).toBe(width);
+  });
+
+  it.each([
+    { ends: 1, pitch: 12 },
+    { ends: 4, pitch: 12 },
+    { ends: 4, pitch: 17.5 },
+    { ends: 2, pitch: 17.5 },
+  ])('agrees with the closed forms for $ends ports at pitch $pitch', ({ ends, pitch }) => {
+    const width = 110;
+    const inset = 10 + pitch / 2;
+    const shift = inset + (ends - 1) * pitch + 11.5;
+    const sample = equal(width, ends, pitch);
+    for (const count of [72, 70, 7]) for (const key of [2, 3, 4, 6, 8]) {
+      const lines = Math.min(count, key);
+      const periods = Math.ceil(count / lines);
+      const last = count - (periods - 1) * lines;
+      const step = Math.max((lines - 1) * shift + width + 11.5 - inset, width + NODE_GAP);
+      const lastRight = (periods - 1) * step + (last - 1) * shift + width;
+      const precedingRight = periods > 1 ? (periods - 2) * step + (lines - 1) * shift + width : 0;
+      const actual = expectPlan(row(repeated(count, sample), key)).envelope.width;
+      expect(actual, `${count} units, ${key} lines`).toBe(Math.max(lastRight, precedingRight));
+      expect(actual).toBe(width + (count - 1) * shift + (periods - 1) * (width - inset + 11.5 - shift));
+    }
+  });
+});
+
+describe('auto line count', () => {
+  it.each([
+    { widths: [900, 600, 650, 500], allowance: 620, lines: 2 },
+    { widths: [900, 700, 720, 500], allowance: 550, lines: 4 },
+    { widths: [1000, 700, 600, 560, 555], allowance: 100, lines: 3 },
+    { widths: [1000, 928.5], allowance: 100, lines: 1 },
+    { widths: [1000, 700, 700, 300], allowance: 100, lines: 2 },
+    { widths: [1000, 700, 750, 300], allowance: 100, lines: 2 },
+    { widths: [300], allowance: 100, lines: 1 },
+    { widths: [620, 550], allowance: 620, lines: 1 },
+  ])('chooses $lines lines for widths $widths with an allowance of $allowance', ({ widths, allowance, lines }) => {
+    const heights = [90, 161.5, 233, 304.5, 376];
+    const [first, ...later] = widths.map((width, at) => ({ width, height: heights[at]! }));
+    expect(chooseLines([undefined, first!, ...later], allowance)).toBe(lines);
+  });
+});
+
+function seededRow(seed: number) {
+  let state = Math.imul(seed + 1, 0x9e3779b9);
+  const draw = (min: number, max: number): number => {
+    state = Math.imul(state, 1664525) + 1013904223;
+    return min + Math.floor(((state >>> 0) / 2 ** 32) * (max - min + 1));
+  };
+  const count = draw(8, 18);
+  const lines = draw(2, 8);
+  const baselines = Array.from({ length: count }, (_, at) => at === 0 ? 0 : draw(0, 30));
+  const raw: OracleUnit[] = baselines.map(() => {
+    const width = draw(50, 400), height = draw(40, 92);
+    const body = { rect: { x: 0, y: 0, width, height }, stroke: 1.5 };
+    const anchors: OracleAnchor[] = [];
+    const pills: OracleUnit['pills'] = [];
+    for (const side of ['top', 'bottom'] as const) {
+      const pitch = [12, 13, 15, 20][draw(0, 3)]!;
+      const inset = 10 + pitch / 2;
+      const ends = Math.min(draw(0, 6), Math.floor((width - 2 * inset) / pitch) + 1);
+      if (seed % 4 === 0 && side === 'top' || seed % 4 === 1 && side === 'bottom') continue;
+      for (let at = 0; at < ends; at++) {
+        const x = side === 'top' ? width - inset - at * pitch : inset + at * pitch;
+        const y = side === 'top' ? 0 : height;
+        anchors.push({ x, y, side, stroke: draw(0, 1) ? 1.5 : 3 });
+        if (pitch >= 15) pills.push({ rect: { x: x - 5.5, y: y - 12, width: 11, height: 24 }, stroke: 1 });
+      }
+    }
+    if (draw(0, 1)) {
+      const x = draw(0, 1) ? -12 : width - 12;
+      pills.push({ rect: { x, y: height / 2 - 5.5, width: 24, height: 11 }, stroke: 1 });
+    }
+    return { body, anchors, pills };
+  });
+  const widest = Math.max(1.5, ...raw.flatMap(item => item.anchors.map(anchor => anchor.stroke)));
+  const units = raw.map(({ body, anchors, pills }, at) => {
+    const { width, height } = body.rect;
+    const reach = 10 + (body.stroke + widest) / 2;
+    const ports = (side: OracleAnchor['side']): WrapPort[] => anchors.filter(anchor => anchor.side === side)
+      .map(({ x, stroke }, port) => ({ offset: x, stroke, node: `leaf-${at + 1}`, link: `${side}-${at + 1}-${port + 1}` }));
+    return unit(width, {
+      height, baselineTop: baselines[at]!, up: ports('top'), down: ports('bottom'),
+      lo: Math.min(-reach, ...pills.map(({ rect, stroke }) => rect.x - (stroke + widest) / 2)),
+      hi: Math.max(width + reach, ...pills.map(({ rect, stroke }) => rect.x + rect.width + (stroke + widest) / 2)),
+      topReach: Math.max(0, ...pills.map(({ rect }) => -rect.y)),
+      bottomReach: Math.max(0, ...pills.map(({ rect }) => rect.y + rect.height - height)),
+    });
+  });
+  return { raw, input: { ...row(units, lines), rowGaps: units.map(() => NODE_GAP + draw(0, 9)) } };
+}
+
+describe('row wrap uses clear stem corridors', () => {
+  it.each(Array.from({ length: 200 }, (_, seed) => seed))('passes the clearance oracle or refuses face pitch for seed %s', seed => {
+    const { raw, input } = seededRow(seed);
+    const result = wrapPlan(input);
+    if (result.state === 'refused') {
+      expect(result.reason).toBe('face-pitch');
+      const { unit: at, side } = result;
+      const probe = { ...raw[at]!, anchors: raw[at]!.anchors.filter(anchor => anchor.side === side) };
+      expect(measureWrapClearance([probe], [{ left: 0, top: 0, line: 1 }], [0]))
+        .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'stems' })]));
+      return;
+    }
+    const positions = result.positions.map(({ line }, at) => ({ line, left: result.offsets[at]!, top: result.tops[at]! }));
+    expect(measureWrapClearance(raw, positions, input.rowGaps)).toEqual([]);
+  });
+});
