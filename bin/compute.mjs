@@ -43,9 +43,13 @@ async function run(request, emit) {
     const place = location === undefined ? undefined : { source: label, ...location };
     emit({ type: 'diagnostic', text: (request.command.diagnostics === 'json' ? formatDiagnosticJson : formatDiagnostic)(diagnostic, place) });
   };
-  const progress = process.env.PORTOGRAPH_PROGRESS === '1'
+  // Progress lines carry the attempt number (ELK attempts made so far, at least 1) and the time since the command started, so a caller can tell slow from stuck.
+  let attempts = 0;
+  const startedAt = request.startedAt ?? Date.now();
+  const where = () => `attempt ${Math.max(1, attempts)}, ${((Date.now() - startedAt) / 1000).toFixed(1)} s elapsed`;
+  const progress = request.command.progress || process.env.PORTOGRAPH_PROGRESS === '1'
     ? (event) => emit({ type: 'progress',
-      text: `portograph: ${event.stage} took ${Math.round(event.durationMs)} ms, ${Number.isFinite(event.remainingMs) ? `${Math.round(event.remainingMs)} ms left` : 'no deadline'}` })
+      text: `portograph: ${event.stage} took ${Math.round(event.durationMs)} ms, ${Number.isFinite(event.remainingMs) ? `${Math.round(event.remainingMs)} ms left` : 'no deadline'} (${where()})` })
     : undefined;
 
   const label = request.command.input === '-' ? '<stdin>' : request.command.input;
@@ -137,9 +141,10 @@ async function run(request, emit) {
       diagnostics: parsed.diagnostics,
       createElkAttempt: () => {
         const attempt = elk.attempt();
+        attempts += 1;
         // The test hook of the parent (`PORTOGRAPH_COMMAND_DEADLINE_FROM`) starts its deadline clock here, before the progress line.
         if (process.env.PORTOGRAPH_COMMAND_DEADLINE_FROM === 'elk-worker') emit({ type: 'elk-worker' });
-        if (progress) emit({ type: 'progress', text: 'portograph: ELK worker started' });
+        if (progress) emit({ type: 'progress', text: `portograph: ELK worker started (${where()})` });
         return attempt;
       },
       createRouteAttempt: router,
@@ -174,6 +179,6 @@ process.on('message', (message) => {
     // Flush the result before exiting, so the parent can never see the exit without the answer.
     process.send?.({ type: 'result', value }, () => { process.exit(0); });
   };
-  run({ command: message.request, deadlineAt: message.deadlineAt, inputText: message.inputText }, emit)
+  run({ command: message.request, deadlineAt: message.deadlineAt, startedAt: message.startedAt, inputText: message.inputText }, emit)
     .then(send, (error) => send(failure('processing', `internal error: ${error && error.stack ? error.stack : String(error)}`, 'INTERNAL')));
 });

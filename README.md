@@ -106,6 +106,8 @@ after the file.
 | `--labels on-run\|measured` | `render` | Sets where draw.io puts link labels: on the link (default) or in the box that the layout calculated. |
 | `--icons cisco19\|profile` | `render` | Sets the draw.io glyphs: the Cisco shapes of draw.io (default), or an image embedded in the file. |
 | `--timings` | `layout`, `render`, `score` | Keeps the stage timings in the JSON. Without it, two runs on one input write the same bytes. |
+| `--deadline <s>` | all | Sets the command deadline in seconds. The default is 120. A command that goes over it stops with exit code 3 and writes no file. A value that is not a positive number is a usage error. It wins over `PORTOGRAPH_COMMAND_DEADLINE_MS`, which is a test hook. |
+| `--progress` | all | Writes one progress line per stage on stderr. Each line gives the attempt number and the time since the command started. |
 | `--allow-gate-failures` | `render`, `score` | Reports a failed gate, but exits with 0. |
 | `--fail-on-removed` | `layout`, `render`, `score` | Exits with 1 when the router removed a link. The command still writes all its files. See below. |
 | `--force` | all | Lays out a document with more than 1,000 nodes. |
@@ -150,7 +152,22 @@ The score counts them in `removedLinks`, and the layout model lists them in `rem
 `--allow-gate-failures`. A library caller reads the same fact from `score(model).snapshot.counters.removedLinks`
 or `model.removedLinks`, with no flag.
 
-Set `PORTOGRAPH_PROGRESS=1` to see the stage timings on stderr.
+`--progress` (or `PORTOGRAPH_PROGRESS=1`) writes the stage timings on stderr. Each line ends with the attempt number and the elapsed time, so you can tell a slow command from a stuck one:
+
+```text
+portograph: size took 41 ms, 119955 ms left (attempt 1, 0.1 s elapsed)
+portograph: ELK worker started (attempt 2, 3.8 s elapsed)
+```
+
+In the library, the deadline is a budget. Make one with `createBudget(ms)` and pass it as `LayoutOptions.budget`. All the solver calls of that layout share it:
+
+```js
+import { createBudget, layout } from 'portograph';
+
+const model = await layout(parsed.document, { /* ... */ budget: createBudget(120_000) });
+```
+
+A layout that goes over the budget throws `CommandDeadlineError`, `ElkDeadlineError` or `RouteDeadlineError`.
 
 ## Library
 

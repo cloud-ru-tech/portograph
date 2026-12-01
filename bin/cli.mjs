@@ -41,7 +41,8 @@ async function readAll(stream) {
 
 /** The deadline a command really gets. The environment override exists so tests can prove the
  * termination path with real computational work instead of waiting a minute. */
-function deadlineMs(fallback) {
+function deadlineMs(fallback, flagMs) {
+  if (flagMs !== undefined) return flagMs;
   const raw = process.env.PORTOGRAPH_COMMAND_DEADLINE_MS;
   if (raw === undefined) return fallback;
   const value = Number(raw);
@@ -54,8 +55,8 @@ function deadlineMs(fallback) {
  * starts the `PORTOGRAPH_COMMAND_DEADLINE_MS` clock when the first ELK worker starts, so a test can
  * prove the kill during real ELK work on a host of any speed. Until then, the shipped deadline holds.
  */
-function deadlinePlan(fallback) {
-  const limitMs = deadlineMs(fallback);
+function deadlinePlan(fallback, flagMs) {
+  const limitMs = deadlineMs(fallback, flagMs);
   const from = process.env.PORTOGRAPH_COMMAND_DEADLINE_FROM;
   if (from === undefined) return { startMs: limitMs };
   if (from !== 'elk-worker') throw new Error(`portograph: PORTOGRAPH_COMMAND_DEADLINE_FROM must be elk-worker`);
@@ -72,7 +73,7 @@ function deadlinePlan(fallback) {
 function compute(request, io, plan, inputText) {
   return new Promise((resolve) => {
     // The child's own budget always counts from the start. The test hook moves only this process's deadline.
-    const commandDeadlineAt = Date.now() + plan.startMs;
+    const startedAt = Date.now(), commandDeadlineAt = startedAt + plan.startMs;
     let deadlineAt = commandDeadlineAt, limitText = `${plan.startMs} ms`, timer, elkArmed = false;
     let child;
     try {
@@ -85,7 +86,7 @@ function compute(request, io, plan, inputText) {
     // worker crash is visible without being able to pollute the primary artifact on stdout.
     for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => io.err.write(chunk));
 
-    if (process.env.PORTOGRAPH_PROGRESS === '1') io.err.write(`portograph: compute process ${child.pid}\n`);
+    if (request.progress || process.env.PORTOGRAPH_PROGRESS === '1') io.err.write(`portograph: compute process ${child.pid}\n`);
     let settled = false;
     const finish = (value) => {
       if (settled) return;
@@ -123,7 +124,7 @@ function compute(request, io, plan, inputText) {
     // that follows a successful send is not mistaken for a silent death.
     child.on('exit', (code, signal) => setImmediate(() => finish({ ok: false, kind: 'processing',
       message: `compute process ended without a result (${signal ? `signal ${signal}` : `exit code ${code}`})` })));
-    child.send({ type: 'run', request, inputText, deadlineAt: commandDeadlineAt });
+    child.send({ type: 'run', request, inputText, deadlineAt: commandDeadlineAt, startedAt });
   });
 }
 
@@ -234,7 +235,7 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
 
   let plan;
   try {
-    plan = deadlinePlan(COMMAND_DEADLINE_MS);
+    plan = deadlinePlan(COMMAND_DEADLINE_MS, command.deadlineMs);
   } catch (error) {
     io.err.write(`${error.message}\n`);
     return EXIT.inputError;

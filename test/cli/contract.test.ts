@@ -18,7 +18,7 @@ describe('CLI contract', () => {
   it('help documents every option, the file position rule and all four exit codes', () => {
     const help = helpText();
     for (const option of ['--output', '--force', '--allow-gate-failures', '--fail-on-removed', '--layers', '--format',
-      '--theme', '--labels', '--icons', '-h, --help', '-V, --version']) {
+      '--theme', '--labels', '--icons', '--deadline', '--progress', '-h, --help', '-V, --version']) {
       expect(help).toContain(option);
     }
     expect(help).toContain('Options may come before or after the file');
@@ -39,6 +39,18 @@ describe('CLI contract', () => {
 });
 
 describe('parseCommand', () => {
+  it('reads --deadline as seconds and --progress as a flag, and refuses a bad deadline', () => {
+    expect(parseCommand('layout', ['a.yaml', '--deadline', '2.5', '--progress'])).toMatchObject({ deadlineMs: 2500, progress: true });
+    expect(parseCommand('render', ['--deadline=600', 'a.yaml']).deadlineMs).toBe(600000);
+    expect(parseCommand('layout', ['a.yaml']).deadlineMs).toBeUndefined();
+    expect(parseCommand('layout', ['a.yaml']).progress).toBeUndefined();
+    for (const bad of ['0', '-3', 'abc', '', 'Infinity', '1e9']) {
+      expect(() => parseCommand('layout', ['a.yaml', `--deadline=${bad}`]), bad).toThrow(/--deadline needs a positive number of seconds/);
+    }
+    expect(() => parseCommand('layout', ['a.yaml', '--deadline'])).toThrow(/needs a value/);
+    expect(() => parseCommand('layout', ['a.yaml', '--progress=1'])).toThrow(/takes no value/);
+  });
+
   it('accepts options before and after the file, in both spellings', () => {
     const after = parseCommand('render', ['a.yaml', '--output', 'b.svg', '--force']);
     const before = parseCommand('render', ['--force', '--output=b.svg', 'a.yaml']);

@@ -283,6 +283,29 @@ links:
     expect(readdirSync(temp).filter(name => /^deadline\.(svg|layout\.json|score\.json)$/.test(name))).toEqual([]);
   });
 
+  it('takes --deadline over the environment hook, and refuses a bad value as a usage error', async () => {
+    const output = join(temp, 'flag.svg');
+    const flagged = await command(['render', golden, '--output', output, '--deadline', '0.001'], { PORTOGRAPH_COMMAND_DEADLINE_MS: '600000' });
+    expect(flagged.code, flagged.stderr).toBe(3);
+    expect(flagged.stderr).toContain('COMMAND_DEADLINE: the command did not finish within 1 ms;');
+    const bad = await command(['render', golden, '--output', output, '--deadline', 'soon']);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('--deadline needs a positive number of seconds');
+    expect(readdirSync(temp).filter(name => name.startsWith('flag.'))).toEqual([]);
+  });
+
+  it('--progress prints the stage lines with the attempt number and the elapsed time, as the environment variable does', async () => {
+    const flagged = await command(['layout', golden, '--progress']);
+    expect(flagged.code, flagged.stderr).toBe(0);
+    expect(flagged.stderr).toMatch(/portograph: compute process \d+/);
+    expect(flagged.stderr).toMatch(/portograph: size took \d+ ms, \d+ ms left \(attempt 1, \d+\.\d s elapsed\)/);
+    expect(flagged.stderr).toMatch(/portograph: ELK worker started \(attempt 1, \d+\.\d s elapsed\)/);
+    const quiet = await command(['layout', golden]);
+    expect(quiet.stderr).not.toContain('took');
+    const env = await command(['layout', golden], { PORTOGRAPH_PROGRESS: '1' });
+    expect(env.stderr).toMatch(/portograph: size took .*\(attempt 1, /);
+  });
+
   it('counts the command deadline from the command start without the test hook, and refuses an unknown hook value', async () => {
     const output = join(temp, 'early.svg');
     const result = await command(['render', golden, '--output', output], { PORTOGRAPH_COMMAND_DEADLINE_MS: '1', PORTOGRAPH_PROGRESS: '1' });
