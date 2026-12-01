@@ -66,6 +66,14 @@ npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict]
 
 It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it runs typecheck, lint and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed. It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
 
+The branch gate takes its lane lock first, then takes `/tmp/portograph-gate-base.lock` for the base.
+This second lock protects the cache check and the shared `.claude/worktrees/gate-main` worktree across all lanes.
+The base measurements run under the base lock and never wait for a lane lock.
+Once the first gate finishes the base build, the next gate can reuse it.
+The gate rebuilds the corpus cache if its header is invalid or a sheet from the base commit is missing.
+It writes the corpus, its timings and the sweep to temporary files in the output directory.
+It renames each file after its measurement completes.
+
 It fails on any `WORSE` row (a row that only changes the canvas passes unless `--strict`), on any link that the sweep removes and `main` keeps, on an R3 `links` difference, on an R3 `FALLBACK` line of any order, and on a typecheck, lint or test failure. Use `--skip-tests` for a change that touches only documents.
 
 ## Measure a branch by hand
@@ -73,13 +81,13 @@ It fails on any `WORSE` row (a row that only changes the canvas passes unless `-
 Lay out `main` from a second worktree, so the branch stays in place:
 
 ```sh
-git worktree add --detach .claude/worktrees/gate-main main
-(cd .claude/worktrees/gate-main && npm run corpus -- /tmp/pg-main.tsv && npm run sweep -- /tmp/pg-main-sweep.txt)
+git worktree add --detach .claude/worktrees/gate-manual main
+(cd .claude/worktrees/gate-manual && npm run corpus -- /tmp/pg-main.tsv && npm run sweep -- /tmp/pg-main-sweep.txt)
 npm run corpus -- /tmp/pg-head.tsv
 npm run sweep -- /tmp/pg-head-sweep.txt
 npm run gate:compare -- /tmp/pg-main.tsv /tmp/pg-head.tsv
 diff /tmp/pg-main-sweep.txt /tmp/pg-head-sweep.txt
-git worktree remove .claude/worktrees/gate-main
+git worktree remove .claude/worktrees/gate-manual
 ```
 
 Merge `main` into the branch first, so the two differ by the branch alone. Keep the base worktree inside the repository checkout: it finds `node_modules` by walking up. Never symlink or commit `node_modules`.
