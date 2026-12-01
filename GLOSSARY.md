@@ -154,6 +154,10 @@ Links onto a bar are vertical drops.
 The arrangement of a node's icon, title and description inside its body.
 Stacked content uses one centred column; card content places an icon tile left of a left-aligned text block.
 
+**Name box**:
+The measured box of a node's name inside its body.
+The node reserves it against its own port pills: each face keeps a content inset of at least half its widest named pill plus the content gap, so no own pill covers the name.
+
 **Width budget**:
 A requested upper bound for the published canvas width, measured in pixels.
 It is a placement constraint, not a scale factor.

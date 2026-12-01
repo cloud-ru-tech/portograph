@@ -192,6 +192,8 @@ The content interior reserves, on each side, the larger of the 10 px content pad
 largest named pill's inward half-extent plus 4 px. Anonymous ports add no such inset. Store those
 content insets so placement centres the icon/text blocks in the remaining interior, which may be
 asymmetric; a long port name can therefore grow the normal node dimension without changing pitch.
+This is how a node reserves its name box against its own pills (field-2026-12 ticket 11): a rule with no author option, and the
+draw.io export draws the name in the same box (`test/layout/name-box.test.ts`).
 Author `size:` is a floor. Undecided ports count on their most likely side. Bars are sized in 7d.
 
 **Content style** (ticket 159). A node's content stands as `card` or `stacked`. The document field `layout: { nodeContent: card | stacked }` picks
