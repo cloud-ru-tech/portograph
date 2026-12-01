@@ -111,7 +111,7 @@ async function run(request, emit) {
   let assetError;
   try {
     nodeRuntime = require('../dist/node.cjs');
-    // The warm worker is internal to the CLI: it is built here on the worker file of the installed `elkjs`, not exported by `portograph/node`.
+    // The CLI builds its own warm worker on the worker file of the installed `elkjs`; library callers get the same one from `createNodeWarmElkFactory` of `portograph/node`.
     const Worker = require('web-worker');
     const workerUrl = require.resolve('elkjs/lib/elk-worker.min.js');
     elk = require('../dist/warm-elk.cjs').createWarmElk(api.createWorkerElkAttempt, () => new Worker(workerUrl));

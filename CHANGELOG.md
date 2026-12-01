@@ -13,9 +13,14 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Added
+
+- **`counters.removedLinkIds`** in the score JSON: the ids of the links the router removed, in the order of `links`. `counters.removedLinks` stays and is the length of the list. The key is always present; the corpus columns do not change. No layout change.
+- **`createNodeWarmElkFactory()`** in `portograph/node`: one warm ELK worker for a batch of layouts in one Node process. Pass it as `createElkAttempt` to each `layout()` call and call `close()` at the end. Each layout is the same as with a cold worker. See the README, "Library". No layout change.
+
 ### Fixed
 
-- The draw.io export no longer gives a false `DRAWIO_CSS_UNMAPPED` warning for a `css:` dash on a link class (`.link-line.stub { stroke-dasharray: 2 3 }`) when a link of that class ends on a bare node. The connector always had the dash. The dot at the bare end is solid in the SVG and in draw.io, so the rule is carried. An `!important` dash on the dot itself still gives the warning, because it dashes the SVG dot; `stroke-dasharray: none !important` on the dot gives no warning. In the default adaptive export, a dark-only rule that gives the dot its own stroke or dash now gives the warning.
+- The draw.io export no longer gives a false `DRAWIO_CSS_UNMAPPED` warning for a `css:` dash on a link class (`.link-line.stub { stroke-dasharray: 2 3 }`) when a link of that class ends on a bare node. The connector always had the dash. The dot at the bare end is solid in the SVG and in draw.io, so the rule is carried. An `!important` dash on the dot itself still gives the warning, because it dashes the SVG dot; `stroke-dasharray: none !important` or a list of zeros only on the dot gives no warning. A stroke opacity on the dot that the connector's `opacity` shows gives no warning. In the default adaptive export, a dark-only rule that gives the dot its own stroke, opacity or dash now gives the warning.
 
 ## [0.4.0] - 2026-11-22
 
