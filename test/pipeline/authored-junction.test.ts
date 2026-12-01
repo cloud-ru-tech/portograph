@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { drawio, layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
+import { reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 
 const fixture = (count: 'two' | 'three' | 'blocked') => readFileSync(`goldens/synthetic/authored-junction-${count}.yaml`, 'utf8');
@@ -37,6 +38,12 @@ describe('authored junction placement', () => {
     }));
     expect(score(model).snapshot.gates.G2.passed).toBe(true);
     expect(model.links[2]?.path?.segments).toHaveLength(2);
+  });
+
+  it.each(['three', 'blocked'] as const)('keeps straight chords for reversed node order in the %s fixture', async name => {
+    const model = await layout(parse(reversed(fixture(name), 'nodes')), { createElkAttempt: createAttempt });
+    expect(score(model).snapshot.passed).toBe(true);
+    expect(model.links.every(link => link.path?.fixed && link.path.segments.length === 2)).toBe(true);
   });
 
   it('refuses a restored member with an altered chord', async () => {

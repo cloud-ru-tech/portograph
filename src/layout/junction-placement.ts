@@ -1,7 +1,7 @@
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel, PathSegment } from '../model/layout.js';
 import { frameSubtreeCells } from '../model/model.js';
-import { bottom, right } from '../geometry/planar.js';
+import { bottom, EPS, right } from '../geometry/planar.js';
 import { portOrder } from '../score/gates.js';
 import { routed } from '../score/model.js';
 import { authoredJunctions, chordWalls, junctionFaults, type JunctionFault } from './authored-junction.js';
@@ -23,15 +23,17 @@ import { PLACEMENT_EPS } from './tolerance.js';
  */
 function wallEdges(chord: PathSegment, wall: Rect): number[] {
   const { from, to } = chord, dy = to.y - from.y;
-  if (Math.abs(dy) <= PLACEMENT_EPS) return [wall.x, right(wall)];
-  const fractions = [(wall.y - from.y) / dy, (bottom(wall) - from.y) / dy];
+  // The wall check expands every edge by planar EPS. Project that margin on the wall first.
+  const leftEdge = wall.x - EPS, rightEdge = right(wall) + EPS;
+  if (Math.abs(dy) <= PLACEMENT_EPS) return [leftEdge, rightEdge];
+  const fractions = [(wall.y - EPS - from.y) / dy, (bottom(wall) + EPS - from.y) / dy];
   const low = Math.max(0, Math.min(...fractions)), high = Math.min(1, Math.max(...fractions));
   if (high <= 0 || low > high) return [];
   const project = (edge: number, t: number): number => from.x + (edge - from.x) / t;
-  const left = project(wall.x, high), rightEdge = project(right(wall), high);
+  const leftAtFar = project(leftEdge, high), rightAtFar = project(rightEdge, high);
   return [
-    low === 0 ? (wall.x < from.x ? -Infinity : left) : Math.min(left, project(wall.x, low)),
-    low === 0 ? (right(wall) > from.x ? Infinity : rightEdge) : Math.max(rightEdge, project(right(wall), low)),
+    low === 0 ? (leftEdge < from.x ? -Infinity : leftAtFar) : Math.min(leftAtFar, project(leftEdge, low)),
+    low === 0 ? (rightEdge > from.x ? Infinity : rightAtFar) : Math.max(rightAtFar, project(rightEdge, low)),
   ];
 }
 
