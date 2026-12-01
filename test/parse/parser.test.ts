@@ -135,6 +135,20 @@ describe('schema normalisation', () => {
     expect(quiet).not.toContain('GROUP_LAYOUT_IGNORED');
   });
 
+  it('reads a number label as text with the warning LABEL_COERCED, and keeps other types and ids strict (field ticket 01)', () => {
+    const found: { code: string; path?: string; severity: string }[] = [];
+    const doc = parse(source({ groups: { g: { tier: 0, label: 8 } }, nodes: { n: { group: 'g', label: 1.5, ports: ['p'] }, m: { group: 'g', ports: ['q'] } }, links: [['n.p', 'm.q', { label: 100 }]] }), { onDiagnostic: d => found.push(d as never) });
+    expect(found.filter(d => d.code === 'LABEL_COERCED').map(d => [d.path, d.severity])).toEqual([['$.groups.g.label', 'warning'], ['$.nodes.n.label', 'warning'], ['$.links[0].label', 'warning']]);
+    expect(doc.groups.g!.label).toBe('8');
+    expect(doc.nodes.n!.label).toBe('1.5');
+    expect(found.filter(d => d.severity === 'error')).toEqual([]);
+    for (const bad of [true, null]) expect(() => parse(source({ groups: { g: { tier: 0, label: bad } } }))).toThrow(ParseError);
+    expect(() => parse(source({ nodes: { a: { group: 8 } } }))).toThrow(ParseError);
+    const quiet: string[] = [];
+    parse(source({ groups: { g: { tier: 0, label: '008' } } }), { onDiagnostic: d => quiet.push(d.code) });
+    expect(quiet).not.toContain('LABEL_COERCED');
+  });
+
   it('exposes warnings without adding authored keys and errors without accidental exceptions', () => {
     const warnings: string[] = [];
     const doc = parse(source({ groups: { g: { collapsed: true } } }), { onDiagnostic: d => warnings.push(d.code) });

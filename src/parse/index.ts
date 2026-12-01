@@ -33,6 +33,16 @@ function optionalStrings<T extends object, K extends keyof T & string>(input: Ma
   }
 }
 
+/** A `label` is display text. YAML reads `008` as the number 8; a finite number becomes its string and the author gets a warning. A boolean or null stays `INVALID_TYPE`. */
+function labelText(value: unknown, path: string, v: Validation): string | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const text = String(value);
+    v.report('LABEL_COERCED', path, `label was read as the number ${text} and is shown as the text "${text}"; digits the number dropped (such as leading zeros) are lost; quote the label to keep the text`, 'warning', 'model');
+    return text;
+  }
+  return v.string(value, path);
+}
+
 /** `meta:` on the root, a group, a node, a port or a link: a flat map of scalars that only the draw.io export reads. */
 function meta(value: unknown, path: string, v: Validation): Meta | undefined {
   const result: Meta = {};
@@ -59,7 +69,8 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const fields = v.map(value, path);
     v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'shape', 'class', 'collapsed', 'layout', 'meta'], path);
     const content: GroupContent = { label: id, shape: 'ranked' };
-    optionalStrings(fields, content, ['label', 'class'], path, v);
+    optionalStrings(fields, content, ['class'], path, v);
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) content.label = label; }
     // A canton, a member, a child group and a flank take `meta:` like a node does; the draw.io export writes it on the group cell.
     const data = fields.has('meta') ? meta(fields.get('meta'), `${path}.meta`, v) : undefined;
     if (data !== undefined) content.meta = data;
@@ -184,7 +195,8 @@ function nodes(input: Map<string, unknown>, doc: NormalisedDocument, v: Validati
     if (group === undefined) continue;
     if (own(doc.groups, group) === undefined) v.report('UNKNOWN_REFERENCE', `${path}.group`, `Unknown group ${group}`);
     const node: NormalisedNode = { group, label: id, ports: fields.has('ports') ? ports(fields.get('ports'), `${path}.ports`, v) : [] };
-    optionalStrings(fields, node, ['label', 'class', 'description', 'icon'], path, v);
+    optionalStrings(fields, node, ['class', 'description', 'icon'], path, v);
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) node.label = label; }
     if (fields.has('size')) {
       const size = v.map(fields.get('size'), `${path}.size`);
       v.keys(size, ['width', 'height'], `${path}.size`);
@@ -350,7 +362,8 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): void {
       if (id !== undefined && ids.has(id)) v.report('DUPLICATE_LINK_ID', `${path}.id`, `Another link already has the id ${id}`);
       else if (id !== undefined) { ids.add(id); options.id = id; }
     }
-    optionalStrings(fields, options, ['class', 'label'], path, v);
+    optionalStrings(fields, options, ['class'], path, v);
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) options.label = label; }
     let route: NormalisedLink['route'];
     if (fields.has('route')) {
       route = v.choice(fields.get('route'), routes, `${path}.route`);
