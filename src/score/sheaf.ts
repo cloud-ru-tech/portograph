@@ -1,5 +1,5 @@
 import type { LayoutLink, LayoutModel, PathSegment, Point } from '../model/index.js';
-import { EPS, segmentDistance } from './geometry.js';
+import { EPS, segmentDistance, visibleClearance } from './geometry.js';
 import { chordEnds } from '../layout/overlay-paths.js';
 
 /** One run that the G6 clearance reads: its segment, its link and the stroke it is drawn with. */
@@ -41,7 +41,7 @@ function chordEnd(model: LayoutModel, link: LayoutLink, segment: PathSegment, no
  * fixed point) and every reader of `parallelClearance` read it.
  */
 export function runClearance(model: LayoutModel, a: ClearanceRun, b: ClearanceRun): number {
-  const strokes = (a.stroke + b.stroke) / 2, whole = segmentDistance(a.segment, b.segment) - strokes;
+  const strokes = (a.stroke + b.stroke) / 2, whole = visibleClearance(segmentDistance(a.segment, b.segment), strokes);
   const shared = sheafNode(model, a.link, b.link);
   if (shared === undefined) return whole;
   const startA = chordEnd(model, a.link, a.segment, shared), startB = chordEnd(model, b.link, b.segment, shared);
@@ -54,7 +54,8 @@ export function runClearance(model: LayoutModel, a: ClearanceRun, b: ClearanceRu
   if (Math.abs(da.x * db.y - da.y * db.x) <= EPS) return whole;
   const body = model.nodes[shared]!.bounds!;
   const zone = Math.min(Math.max(body.width, body.height), lengthA / 2, lengthB / 2);
-  return Math.min(segmentDistance(remainder(a.segment, startA, zone), b.segment), segmentDistance(remainder(b.segment, startB, zone), a.segment)) - strokes;
+  return visibleClearance(Math.min(segmentDistance(remainder(a.segment, startA, zone), b.segment),
+    segmentDistance(remainder(b.segment, startB, zone), a.segment)), strokes);
 }
 
 /** The node two links of one complete solid block share, or undefined: no sheaf. Two members of one block share at most one node. */

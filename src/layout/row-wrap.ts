@@ -1,6 +1,6 @@
-import { EPS, boundingBox } from '../geometry/planar.js';
+import { belowClearance, boundingBox, nextUp, segmentDistance, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
-import type { Rect } from '../model/index.js';
+import type { PathSegment, Rect } from '../model/index.js';
 import { GROUP_LABEL_GEOMETRY } from './title-room.js';
 
 export type WrapPort = {
@@ -60,7 +60,18 @@ type StemPairRefusal = {
   requiredDistance: number;
 };
 
-export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | FacePitchRefusal | StemPairRefusal;
+type StemBlockedRefusal = {
+  state: 'refused';
+  reason: 'stem-blocked';
+  unit: number;
+  blocker: number;
+  port: WrapPort;
+  distance: number;
+  requiredDistance: number;
+};
+
+type WrapPlanRefusal = FacePitchRefusal | StemPairRefusal | StemBlockedRefusal;
+export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | WrapPlanRefusal;
 
 /** Give each unit its one-based line and period in row order. */
 export function wrapFill(unitCount: number, requestedLines: number): Fill {
@@ -97,15 +108,17 @@ export function wrapLinesY(units: readonly WrapUnitY[], fill: Fill, maxNodeGap: 
 type Side = 'top' | 'bottom';
 type Span = { low: number; high: number };
 type Footprint = { x: Span; y: Span; stroke: number };
-type Stem = Footprint & { kind: 'stem'; port: WrapPort; face: Side };
-type Obstacle = Footprint & { kind: 'body' | 'pill' };
+type Stem = Footprint & { kind: 'stem'; port: WrapPort; face: Side; segment: PathSegment };
+type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect };
 type Primitive = Stem | Obstacle;
-type Clearance = { start: number; vertical: number; required: number };
-type MoveConstraint = { earlier: number; later: number; lowerBound: number; clearances: Clearance[] };
+type Clearance = { minimum: number; halfStrokes: number };
+type MoveConstraint = { earlier: number; later: number; lowerBound: number };
 type MeasuredUnit = { line: number; unit: WrapUnit; primitives: Primitive[] };
 
 const VISIBLE_CLEARANCE = GROUP_LABEL_GEOMETRY.nodeClearance;
 const END_CLEARANCE_STEP = 0.25;
+// Rounding inside a period can recur at the next origin. Try at most four further positions.
+const MAX_ORIGIN_RETRIES = 4;
 
 function compareId(a: string, b: string): number { return a < b ? -1 : a > b ? 1 : 0; }
 
@@ -114,6 +127,7 @@ function stemOf(port: WrapPort, face: Side, anchor: number, rowEdge: number): St
     kind: 'stem', port, face, stroke: port.stroke,
     x: { low: port.offset, high: port.offset },
     y: { low: Math.min(anchor, rowEdge), high: Math.max(anchor, rowEdge) },
+    segment: { from: { x: port.offset, y: anchor }, to: { x: port.offset, y: rowEdge }, owner: { kind: 'link', id: port.link } },
   };
 }
 
@@ -132,54 +146,78 @@ function stemsOf(unit: WrapUnit, top: number, rowTop: number, rowBottom: number)
 function obstaclesOf(unit: WrapUnit, top: number): Obstacle[] {
   const body: Obstacle = {
     kind: 'body', x: { low: 0, high: unit.width }, y: { low: top, high: top + unit.height },
-    stroke: unit.bodyStroke ?? DEFAULT_STROKE_WIDTHS.node,
+    stroke: unit.bodyStroke ?? DEFAULT_STROKE_WIDTHS.node, rect: { x: 0, y: top, width: unit.width, height: unit.height },
   };
   return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke }): Obstacle => ({
     kind: 'pill', x: { low: rect.x, high: rect.x + rect.width },
-    y: { low: top + rect.y, high: top + rect.y + rect.height }, stroke,
+    y: { low: top + rect.y, high: top + rect.y + rect.height }, stroke, rect: { ...rect, y: top + rect.y },
   }))];
 }
 
-/** Axis gaps between a vertical segment and another segment or rectangle give their Euclidean distance. */
+/** All stem pairs and all stem-to-foreign-obstacle pairs, once each. */
+function* primitivePairs(earlier: readonly Primitive[], later: readonly Primitive[]): Generator<[Primitive, Primitive]> {
+  const same = earlier === later;
+  for (const [at, first] of earlier.entries()) for (let next = same ? at + 1 : 0; next < later.length; next++) {
+    const second = later[next]!;
+    if (same ? first.kind === 'stem' && second.kind === 'stem' : first.kind === 'stem' || second.kind === 'stem') {
+      yield [first, second];
+    }
+  }
+}
+
 function clearanceBetween(earlier: Primitive, later: Primitive): Clearance {
   return {
-    start: earlier.x.high - later.x.low,
-    vertical: Math.max(0, earlier.y.low - later.y.high, later.y.low - earlier.y.high),
-    required: (earlier.kind === 'pill' || later.kind === 'pill' ? 0 : VISIBLE_CLEARANCE)
-      + (earlier.stroke + later.stroke) / 2,
+    minimum: earlier.kind === 'pill' || later.kind === 'pill' ? 0 : VISIBLE_CLEARANCE,
+    halfStrokes: (earlier.stroke + later.stroke) / 2,
   };
 }
 
-function clears(horizontal: number, pair: Clearance): boolean {
-  return Math.hypot(horizontal, pair.vertical) >= pair.required - EPS;
+function clears(distance: number, { minimum, halfStrokes }: Clearance): boolean {
+  return distance >= 0 && !belowClearance(visibleClearance(distance, halfStrokes), minimum);
 }
 
-function intrinsicRefusal(unit: number, stems: readonly Stem[]): FacePitchRefusal | StemPairRefusal | undefined {
-  for (const [at, earlier] of stems.entries()) for (let next = at + 1; next < stems.length; next++) {
-    const later = stems[next]!;
-    const pair = clearanceBetween(earlier, later);
-    const horizontal = Math.abs(pair.start);
-    if (clears(horizontal, pair)) continue;
-    const ports = [earlier.port, later.port] as const;
-    if (earlier.face === later.face) return {
-      state: 'refused', reason: 'face-pitch', unit, side: earlier.face,
-      ports, pitch: horizontal, requiredPitch: pair.required,
-    };
-    return {
-      state: 'refused', reason: 'stem-pair', unit, faces: [earlier.face, later.face],
-      ports, distance: Math.hypot(horizontal, pair.vertical), requiredDistance: pair.required,
+function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[], a: number, b: number): WrapPlanRefusal | undefined {
+  for (const [first, second] of primitivePairs(earlier, later)) {
+    const clearance = clearanceBetween(first, second);
+    // Half the installed horizontal gap is a conservative lower bound. Measure pairs near the threshold.
+    const horizontal = Math.max(first.x.low - second.x.high, second.x.low - first.x.high);
+    if (clears(horizontal / 2, clearance)) continue;
+    const requiredDistance = clearance.minimum + clearance.halfStrokes;
+    if (first.kind === 'stem' && second.kind === 'stem') {
+      const distance = segmentDistance(first.segment, second.segment);
+      if (clears(distance, clearance)) continue;
+      const ports = [first.port, second.port] as const;
+      if (a === b && first.face === second.face) return {
+        state: 'refused', reason: 'face-pitch', unit: a, side: first.face,
+        ports, pitch: distance, requiredPitch: requiredDistance,
+      };
+      return {
+        state: 'refused', reason: 'stem-pair', unit: a, faces: [first.face, second.face],
+        ports, distance, requiredDistance,
+      };
+    }
+    const stem = first.kind === 'stem' ? first : second;
+    const obstacle = first.kind === 'stem' ? second : first;
+    if (stem.kind !== 'stem' || obstacle.kind === 'stem') throw new Error('row wrap expected a stem and a foreign obstacle');
+    const distance = segmentRectDistance(stem.segment, obstacle.rect);
+    if (!clears(distance, clearance)) return {
+      state: 'refused', reason: 'stem-blocked', unit: first.kind === 'stem' ? a : b,
+      blocker: first.kind === 'stem' ? b : a, port: stem.port, distance, requiredDistance,
     };
   }
   return undefined;
 }
 
 /** Find the first horizontal grid allowance that satisfies the same distance test as placement. */
-function horizontalRoom(pair: Clearance): number {
-  if (clears(0, pair)) return -Infinity;
-  if (pair.vertical === 0) return pair.required;
-  const projected = Math.sqrt((pair.required - pair.vertical) * (pair.required + pair.vertical));
+function horizontalRoom(earlier: Primitive, later: Primitive): number {
+  const clearance = clearanceBetween(earlier, later);
+  const required = clearance.minimum + clearance.halfStrokes;
+  const vertical = Math.max(0, earlier.y.low - later.y.high, later.y.low - earlier.y.high);
+  if (clears(vertical, clearance)) return -Infinity;
+  if (vertical === 0) return required;
+  const projected = Math.sqrt(Math.max(0, (required - vertical) * (required + vertical)));
   const lower = Math.floor(projected / END_CLEARANCE_STEP) * END_CLEARANCE_STEP;
-  return clears(lower, pair) ? lower : lower + END_CLEARANCE_STEP;
+  return clears(Math.hypot(lower, vertical), clearance) ? lower : lower + END_CLEARANCE_STEP;
 }
 
 function columnRoom(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number): number {
@@ -201,18 +239,10 @@ function moveConstraint(earlier: number, later: number, measured: readonly Measu
   const a = measured[earlier]!, b = measured[later]!;
   const rowGap = later - earlier === lineCount ? input.rowGaps[later]! : -Infinity;
   let lowerBound = columnRoom(a, b, samePeriod, input.nodeGaps[earlier]![later]!, rowGap);
-  const clearances: Clearance[] = [];
-  // This is the complete cross-unit list: all pairs of primitives with at least one stem.
-  // All stem pairs in one unit were checked before the sweep, since a move cannot change them.
-  for (const first of a.primitives) for (const second of b.primitives) {
-    if (first.kind !== 'stem' && second.kind !== 'stem') continue;
-    const pair = clearanceBetween(first, second);
-    const room = horizontalRoom(pair);
-    if (room === -Infinity) continue; // The pair is feasible for every x.
-    clearances.push(pair);
-    lowerBound = Math.max(lowerBound, pair.start + room);
+  for (const [first, second] of primitivePairs(a.primitives, b.primitives)) {
+    lowerBound = Math.max(lowerBound, first.x.high - second.x.low + horizontalRoom(first, second));
   }
-  return { earlier, later, lowerBound, clearances };
+  return { earlier, later, lowerBound };
 }
 
 function leastMove(pairs: readonly MoveConstraint[], offsets: readonly number[]): number {
@@ -220,12 +250,26 @@ function leastMove(pairs: readonly MoveConstraint[], offsets: readonly number[])
   for (const { earlier, later, lowerBound } of pairs) {
     shift = Math.max(shift, offsets[earlier]! + lowerBound - offsets[later]!);
   }
-  // Check every pair affected by this candidate. Within a translated period, relative positions keep their prior proof.
-  for (const { earlier, later, clearances } of pairs) for (const pair of clearances) {
-    const horizontal = (offsets[later]! + shift) - offsets[earlier]! - pair.start;
-    if (horizontal < 0 || !clears(horizontal, pair)) throw new Error('row wrap move failed its finite clearance check');
-  }
   return shift;
+}
+
+function translated(primitive: Primitive, left: number): Primitive {
+  if (primitive.kind === 'stem') {
+    const { segment } = primitive;
+    const x = left + segment.from.x;
+    return { ...primitive, x: { low: x, high: x }, segment: { ...segment, from: { ...segment.from, x }, to: { ...segment.to, x } } };
+  }
+  const rect = { ...primitive.rect, x: left + primitive.rect.x };
+  return { ...primitive, x: { low: rect.x, high: rect.x + rect.width }, rect };
+}
+
+function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number): WrapPlanRefusal | undefined {
+  // Every relevant pair includes a unit in the candidate period. Check it even when both primitives moved together.
+  for (let later = first; later < end; later++) for (let earlier = 0; earlier <= later; earlier++) {
+    const refusal = pairRefusal(installed[earlier]!, installed[later]!, earlier, later);
+    if (refusal !== undefined) return refusal;
+  }
+  return undefined;
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
@@ -250,12 +294,13 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
   for (const [at, unit] of units.entries()) {
     const top = placements.tops[at]!;
     const stems = stemsOf(unit, top, rowTop, rowBottom);
-    const refusal = intrinsicRefusal(at, stems);
+    const refusal = pairRefusal(stems, stems, at, at);
     if (refusal !== undefined) return refusal;
     measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
   }
 
   const offsets = units.map(() => 0);
+  const installed: Primitive[][] = [];
   for (let first = 0; first < units.length; first += lineCount) {
     const end = Math.min(first + lineCount, units.length);
     const outside: MoveConstraint[] = [];
@@ -270,7 +315,17 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
         outside.push(moveConstraint(earlier, later, measured, input, lineCount, false));
       }
     }
-    const origin = leastMove(outside, offsets);
+    let origin = leastMove(outside, offsets);
+    for (let retry = 0; ; retry++) {
+      for (let at = first; at < end; at++) {
+        installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, offsets[at]! + origin));
+      }
+      const refusal = installedRefusal(installed, first, end);
+      if (refusal === undefined) break;
+      if (retry === MAX_ORIGIN_RETRIES) return refusal;
+      // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.
+      origin = nextUp(origin + END_CLEARANCE_STEP);
+    }
     for (let at = first; at < end; at++) offsets[at] = offsets[at]! + origin;
   }
 

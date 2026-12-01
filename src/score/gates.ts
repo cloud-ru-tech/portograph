@@ -1,6 +1,6 @@
 import type { Frame, LayoutLink, LayoutModel, LayoutNode, PathSegment, Rect } from '../model/index.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE } from '../theme/geometry.js';
-import { EPS, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, right, samePoint, segmentRect, segmentRectDistance, vertical } from './geometry.js';
+import { EPS, belowClearance, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, right, samePoint, segmentRect, segmentRectDistance, vertical, visibleClearance } from './geometry.js';
 
 /** A rejection box kept by its far edges; see `gates`. `measurable` is false beyond `REJECT_LIMIT`. */
 interface Span { x: number; y: number; right: number; bottom: number; measurable: boolean }
@@ -190,7 +190,7 @@ export function parallelClearance(model: LayoutModel, routed: Segment[], fail: (
     const min = bundle ? model.bundles.find(item => item.id === a.link.bundle)!.memberGap ?? 16 : 10;
     // Two chords of one solid block that share a node are measured past the sheaf zone (`runClearance`).
     const distance = runClearance(model, a, b);
-    if (distance < min - EPS) fail('G6', bundle ? 'bundle-member-gap' : 'parallel-clearance', [a.link.id, b.link.id], `Parallel clearance is below ${min} px`);
+    if (belowClearance(distance, min)) fail('G6', bundle ? 'bundle-member-gap' : 'parallel-clearance', [a.link.id, b.link.id], `Parallel clearance is below ${min} px`);
   }
 }
 
@@ -285,7 +285,7 @@ export function gates(model: LayoutModel, routed: Segment[], counters: ScoreCoun
       if (bar && distance <= EPS) crossedBars.add(`${s.link.id}:${node.id}`);
       if (!owned && !bar) {
         if (segmentRect(s.segment, node.bounds!)) fail('G2', 'through-node', [s.link.id, node.id], 'Routed segment touches a foreign node');
-        if (distance - (s.stroke + nodeStroke(node)) / 2 < 10 - EPS) fail('G6', 'segment-node-clearance', [s.link.id, node.id], 'Routed segment clearance to a foreign node is below 10 px');
+        if (belowClearance(visibleClearance(distance, (s.stroke + nodeStroke(node)) / 2), 10)) fail('G6', 'segment-node-clearance', [s.link.id, node.id], 'Routed segment clearance to a foreign node is below 10 px');
       }
     }
   }

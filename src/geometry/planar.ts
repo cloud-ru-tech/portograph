@@ -9,6 +9,19 @@ import type { PathSegment, Point, Rect } from '../model/index.js';
  * trap stress ticket 19 named: two numbers answering two questions, not two opinions about one.
  */
 export const EPS = 1e-7;
+/** G6 measures visible clearance by subtracting the two half strokes from the centre distance. */
+export const visibleClearance = (centreDistance: number, halfStrokes: number): number => centreDistance - halfStrokes;
+export const belowClearance = (visibleDistance: number, minimum: number): boolean => visibleDistance < minimum - EPS;
+
+const floatBits = new DataView(new ArrayBuffer(8));
+/** The next double above a finite nonzero value. Zero and non-finite values stay unchanged. */
+export function nextUp(value: number): number {
+  if (!Number.isFinite(value) || value === 0) return value;
+  floatBits.setFloat64(0, value);
+  floatBits.setBigUint64(0, floatBits.getBigUint64(0) + (value > 0 ? 1n : -1n));
+  return floatBits.getFloat64(0);
+}
+
 export const near = (a: number, b: number): boolean => Math.abs(a - b) <= EPS;
 export const samePoint = (a: Point, b: Point): boolean => near(a.x, b.x) && near(a.y, b.y);
 export const right = (r: Rect): number => r.x + r.width;

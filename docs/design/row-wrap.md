@@ -334,9 +334,16 @@ Use the finite segment, including the distance from its anchor to a rectangle be
 For either finite distance, let `d` be the gap between the y ranges and `c` the required centre
 distance. If the ranges meet, reserve `c` in x. If the vertical gap alone satisfies the distance,
 the pair needs no room in x. Otherwise project `sqrt(c² - d²)` onto the quarter-pixel grid. Test
-the lower grid value and advance one quarter pixel if it fails. Both tests read the planar
-`EPS` used by G6. The sweep checks every candidate against the same distance test for all
-pairs that the move affects. Translating an entire period preserves the distances inside it.
+the lower grid value and advance one quarter pixel if it fails. The plan compares the visible
+distance to the required visible clearance less `EPS`, as G6 does. It subtracts the half
+strokes from the measured centre distance before it compares.
+
+After each period gets an origin, check all its affected pairs from the installed coordinates.
+This includes pairs that moved together because translation can change their floating-point
+distance. If the check fails, advance the origin by a quarter pixel and round outward by one
+representable step. Try up to four advances because a later origin can repeat the residue.
+If all four fail, return the pair's refusal. A stem pair gives `face-pitch` or `stem-pair`.
+A stem beside a foreign rectangle gives `stem-blocked`.
 With default strokes the body rule gives more (27.5 px against 11.5).
 Three leaves of 110 px with one uplink of `weight: 24` each (36 px) on
 three lines stand at 0, 46, 92. The body rule alone gives 0, 44.75, 89.5, and two stems 8.75 px apart.

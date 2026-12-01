@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { EPS } from '../../src/geometry/planar.js';
 import { chooseLines, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
 import type { WrapPlanInput, WrapPlanResult, WrapPort, WrapUnit } from '../../src/layout/row-wrap.js';
+import { createLayoutModel } from '../../src/model/model.js';
+import { parallelClearance } from '../../src/score/gates.js';
+import type { Segment } from '../../src/score/model.js';
 import { measureWrapClearance } from './row-wrap-oracle.js';
 import type { OracleAnchor, OracleUnit } from './row-wrap-oracle.js';
 
@@ -289,6 +292,22 @@ function positions(plan: ReturnType<typeof expectPlan>) {
   return plan.positions.map(({ line }, at) => ({ line, left: plan.offsets[at]!, top: plan.tops[at]! }));
 }
 
+function g6StemFaults(raw: readonly OracleUnit[], placed: ReturnType<typeof positions>): string[] {
+  const top = Math.min(...placed.map(item => item.top)) - 100;
+  const bottom = Math.max(...raw.map(({ body }, at) => placed[at]!.top + body.rect.height)) + 100;
+  const model = createLayoutModel({ portograph: 2, profile: 'network', groups: {}, nodes: {}, links: [] });
+  const stems: Segment[] = raw.flatMap(({ anchors }, at) => anchors.map(({ x, y, side, stroke }, anchor) => {
+    const id = `stem-${at}-${anchor}`, owner = { kind: 'link' as const, id };
+    const from = { x: placed[at]!.left + x, y: placed[at]!.top + y };
+    const link = { id, owner, sourceIndex: anchor, from: { group: `unit-${at}` }, to: { group: `feed-${id}` } };
+    return { link, index: 0, stroke, segment: { owner, from, to: { x: from.x, y: side === 'top' ? top : bottom } } };
+  }));
+  model.links = stems.map(stem => stem.link);
+  const faults: string[] = [];
+  parallelClearance(model, stems, (_gate, code) => faults.push(code));
+  return faults;
+}
+
 describe('finite stem clearance', () => {
   const fiveWidths = [50, 110, 50, 50, 110];
   const pill = { rect: { x: -40, y: 14.5, width: 80, height: 11 }, stroke: 1 };
@@ -393,6 +412,49 @@ describe('finite stem clearance', () => {
     const input = { ...row(units, 3), rowGaps: [0, 0, 0, 21.5, 40.5] };
     expect(expectPlan(input).offsets).toEqual([0, 0, 0, 150.5, 150.5]);
   });
+
+  it.each([
+    { height: 45.99999989, refused: true },
+    { height: 45.9999999, refused: true },
+    { height: 45.99999991, refused: false },
+  ])('agrees with G6 at centre distance $height', ({ height, refused }) => {
+    const up = cluster([88], 36, 'top-stem');
+    const down = cluster([88], 36, 'bottom-stem');
+    const units = [unit(104, { height, up, down, lo: -28.75, hi: 132.75 }),
+      unit(110, { lo: -28.75, hi: 138.75 })];
+    const raw: OracleUnit[] = [{
+      body: { rect: { x: 0, y: 0, width: 104, height }, stroke: 1.5 },
+      pills: [],
+      anchors: [{ x: 88, y: 0, side: 'top', stroke: 36 }, { x: 88, y: height, side: 'bottom', stroke: 36 }],
+    }, { body: { rect: { x: 0, y: 0, width: 110, height: 40 }, stroke: 1.5 }, pills: [], anchors: [] }];
+    expect(g6StemFaults(raw, [{ left: 0, top: 0, line: 1 }, { left: 116.75, top: height + 21.5, line: 2 }]))
+      .toEqual(refused ? ['parallel-clearance'] : []);
+    const result = wrapPlan(row(units, 2));
+    if (refused) expect(result).toMatchObject({ state: 'refused', reason: 'stem-pair', unit: 0, ports: [up[0], down[0]] });
+    else {
+      if (result.state !== 'placed') throw new Error(JSON.stringify(result));
+      expect(g6StemFaults(raw, positions(result))).toEqual([]);
+    }
+  });
+
+  it('rechecks the absolute same-face pitch after translating the period', () => {
+    const stroke = 1.3333334 * 1.5;
+    const reach = 10 + (1.5 + stroke) / 2;
+    const widths = [50, 50, 72.58];
+    const input = row(widths.map((width, at) => unit(width, {
+      lo: -reach, hi: width + reach, up: at === 2 ? cluster([44.58, 56.58], stroke) : [],
+    })), 2);
+    const raw: OracleUnit[] = widths.map((width, at) => ({
+      body: { rect: { x: 0, y: 0, width, height: 40 }, stroke: 1.5 }, pills: [],
+      anchors: at === 2 ? [44.58, 56.58].map(x => ({ x, y: 0, side: 'top', stroke })) : [],
+    }));
+    const result = expectPlan(input);
+    const placed = positions(result);
+    expect(g6StemFaults(raw, placed)).toEqual([]);
+    expect(measureWrapClearance(raw, placed, input.rowGaps)).toEqual([]);
+    expect(result.offsets.slice(0, 2)).toEqual([0, 0]);
+    expect(result.offsets[2]).toBeCloseTo(71.75, 12);
+  });
 });
 
 function seededRow(seed: number, validPitches = false) {
@@ -460,6 +522,7 @@ function seededRow(seed: number, validPitches = false) {
 }
 
 function expectRefusedPair(raw: ReturnType<typeof seededRow>['raw'], refusal: Extract<WrapPlanResult, { state: 'refused' }>) {
+  if (refusal.reason === 'stem-blocked') throw new Error(JSON.stringify(refusal));
   const { unit: at, ports } = refusal;
   const sameFace = refusal.reason === 'face-pitch';
   expect(new Set(ports.map(port => port.link)).size).toBe(2);
@@ -498,6 +561,7 @@ describe('row wrap uses clear stem corridors', () => {
         if (raw.some(({ anchors, body }) => anchors.some(anchor => anchor.side === 'top')
           && anchors.some(anchor => anchor.side === 'bottom' && anchor.y < body.rect.height))) totals.unequalHeights++;
         expect(measureWrapClearance(raw, positions(result), input.rowGaps), `seed ${seed}`).toEqual([]);
+        expect(g6StemFaults(raw, positions(result)), `seed ${seed}`).toEqual([]);
       }
     }
     expect(totals).toEqual(expected);
@@ -506,7 +570,7 @@ describe('row wrap uses clear stem corridors', () => {
   it('rejects a wrong link in a refusal even when the reported face has a bad pair', () => {
     const { raw, input } = seededRow(0);
     const result = wrapPlan(input);
-    if (result.state !== 'refused') throw new Error('Expected the bad pitch in seed 0');
+    if (result.state !== 'refused' || result.reason !== 'face-pitch') throw new Error('Expected the bad pitch in seed 0');
     expectRefusedPair(raw, result);
     expect(() => expectRefusedPair(raw, {
       ...result, ports: [result.ports[0], { ...result.ports[1], link: 'bottom-6-3' }],
