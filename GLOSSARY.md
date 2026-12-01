@@ -154,6 +154,10 @@ Links onto a bar are vertical drops.
 The arrangement of a node's icon, title and description inside its body.
 Stacked content uses one centred column; card content places an icon tile left of a left-aligned text block.
 
+**Name box**:
+The measured box of a node's name inside its body.
+The node reserves it against its own port pills: each face keeps a content inset of at least half its widest named pill plus the content gap, so no own pill covers the name.
+
 **Width budget**:
 A requested upper bound for the published canvas width, measured in pixels.
 It is a placement constraint, not a scale factor.
@@ -309,6 +313,11 @@ Solid links form no family, and dashed and dotted family members cross at the 0.
 **Overlay**:
 A link family drawn thin and translucent beneath routed links, with paths derived from placement rather than routed.
 Overlay links normally take a straight path, with orthogonal detours for blocked or unsuitable port exits.
+
+**Detour hull**:
+The rectangle that starts around an overlay link's end boxes and cleared points.
+It grows to include each body and pill within the overlay port clearance, until no edge moves.
+The outside detour candidates run one clearance beyond its edges.
 
 **Mesh bus**:
 A shared bar, member stubs and label representing a full mesh of same-class overlay links among at least three nodes of one row.

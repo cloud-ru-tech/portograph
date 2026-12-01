@@ -290,8 +290,9 @@ path), else an orthogonal path, and two or more parallel links between two nodes
 - `route: orthogonal`: never a bundle member, and never a diagonal chord: a link the engine would
   draw as one diagonal segment is drawn with two bends. A vertical or level straight path stays.
 - `route: overlay`: the link moves to the overlay layer (like a `flow` or `sync` class) and is no
-  bundle member. It is drawn as a straight chord between its two nodes where no body stands on it,
-  else bent around the bodies (see `layout.overlayOverBodies`).
+  bundle member. It takes a straight chord between the port faces when the chord leaves both ports
+  outward and clears bodies and foreign pills. Otherwise it tries orthogonal detours around those
+  shapes at the link's overlay port clearance (see `layout.overlayOverBodies`).
 
 ```yaml
 links:

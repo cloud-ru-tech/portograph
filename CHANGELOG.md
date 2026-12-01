@@ -23,6 +23,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Changed
 
 - Stage 7f uses a sorted index to find duplicate chord step candidates. The candidate order and drawings stay the same.
+- Overlay detour hull queries skip covered blockers and read the extent of fully matching subtrees.
 
 ## [0.4.1] - 2026-12-01
 
