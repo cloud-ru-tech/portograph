@@ -100,7 +100,7 @@ export function drawnBoxes(model: LayoutModel, includeLegend: boolean): Rect[] {
     for (const port of node.ports) if (port.pill) boxes.push(inflate(port.pill.bounds, DEFAULT_STROKE_WIDTHS.pill / 2));
   }
   for (const lane of model.lanes) boxes.push(lane.bounds);
-  for (const junction of model.junctions) {
+  for (const junction of model.junctions ?? []) {
     if (junction.authored !== true || !junction.strokeWidth || junction.point === undefined) continue;
     boxes.push(inflate({ ...junction.point, width: 0, height: 0 }, junctionDotRadius(junction.strokeWidth)));
   }
