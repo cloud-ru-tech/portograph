@@ -22,6 +22,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Changed
 
+- A `label` (group, node, link) that YAML reads as a finite number, such as `label: 008`, is now shown as the text of that number (`8`) and gives the warning `LABEL_COERCED` at the key (in the compact link form `[a, b, {label: 8}]`, at `[2].label`). Before, it was `INVALID_TYPE`. The leading zeros are lost in the parser, so quote the label to keep the text. A boolean or null label, and every id and reference, stay strict. No layout change.
+
 - **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
 
 ### Fixed

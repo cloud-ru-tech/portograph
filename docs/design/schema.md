@@ -81,7 +81,7 @@ pipeline. Labels are free text; ids are not.
 | `of` | group id | required with `align`; **must name a tier group** (not a flank, not itself). At most one flank per side per tier group; a second is an error |
 | `parent` | group id | makes the group a **child group** of that group; see **Nested groups** below. Excludes `tier`, `shape`, `lines`, `align` and `of` |
 | `canton` | group id | makes the group a **member** of that **canton**; see **Nested groups** below. Excludes `parent` and `align` |
-| `label` | string | default: id. An empty or white-space label (`''`, `'  '`) is no label: the group (a canton too) draws no title and reserves no title band |
+| `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE`. An empty or white-space label (`''`, `'  '`) is no label: the group (a canton too) draws no title and reserves no title band |
 | `shape` | `ranked` \| `row` \| `bar` \| `grid` | default `ranked` (ADR-0019); `ring` and `free` are named in the parser and refused with `UNSUPPORTED_SHAPE` (audit m-21, D17, 2026-11-07). `bar` nodes stack in declaration order |
 | `lines` | `auto` \| decoded YAML number that is a positive safe integer | authored value for a **row wrap** on a `row` or `ranked` tier group. Omission leaves the field absent. |
 | `class` | string | |
@@ -207,12 +207,14 @@ with a warning. Inference is logged as an info message.
 |---|---|---|
 | `group` | group id | required |
 | `class` | string | |
-| `label` | string | default: id |
+| `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE` |
 | `description` | string | |
 | `icon` | string | from the profile icon set |
 | `ports` | list \| map | list of `string` or `{ name, side?, order?, class?, meta? }`; or `{ side: <side>, list: [...] }` |
 | `size` | `{ width, height }` | a floor; the engine may grow, never shrink |
 | `meta` | map | metadata for the draw.io export; see **Meta** below |
+
+A port has no `label`: its pill shows its name, an identifier, so no YAML number reaches it and a port name is never coerced.
 
 Per-port keys: `side` fixes the side; `order` (int) fixes the position on that side among
 author-ordered ports (engine-ordered ports fill the gaps by far-end position). Declaration order
@@ -255,7 +257,7 @@ Options:
 | Key | Type | Notes |
 |---|---|---|
 | `class` | string | CSS class; decides **family** via the profile (`physical` → routed; `flow`, `sync`, `signal` → overlay) |
-| `label` | string | |
+| `label` | string | a finite number is read as its text with the warning `LABEL_COERCED`, as on a node. In the compact form `[a, b, {label: 8}]` the warning points at `[2].label` |
 | `route` | `orthogonal` \| `straight` \| `bundle` \| `merge` \| `overlay` \| `stub` \| `group-link` | override. `merge` is selected first and validated at model time after bundle grouping; it requires membership in a bundle of ≥ 2. `group-link` requires group endpoints. M1: `stub` and `group-link` warn and fall back to routed |
 | `weight` | number | line-weight multiplier |
 | `id` | identifier | the link's own id; unique among links (`DUPLICATE_LINK_ID`). Without it the id is derived from the two ends (docs/drawio-binding-contract.md) |
