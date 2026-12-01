@@ -103,6 +103,10 @@ the added lines against your own list of terms that must not go into the reposit
 reads the list from `$PORTOGRAPH_DENYLIST`, or from `~/.config/portograph/denylist`. Without a
 list, it skips that check.
 
+Each line of the list is one term. The hook ignores case. A line that starts with `re:` is an
+extended regular expression, for example `re:(^|[^[:alnum:]])site[0-9]+([^[:alnum:]]|$)`. A line that
+starts with `#` is a comment.
+
 ## Fixtures and personal data
 
 Do not put real host names, IP addresses, site names or other personal data in a fixture, a test
