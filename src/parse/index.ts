@@ -33,6 +33,16 @@ function optionalStrings<T extends object, K extends keyof T & string>(input: Ma
   }
 }
 
+/** A `label` is display text. YAML reads `008` as the number 8; a finite number becomes its string and the author gets a warning. A boolean or null stays `INVALID_TYPE`. */
+function labelText(value: unknown, path: string, v: Validation): string | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const text = String(value);
+    v.report('LABEL_COERCED', path, `label was read as the number ${text} and is shown as the text "${text}"; digits the number dropped (such as leading zeros) are lost; quote the label to keep the text`, 'warning', 'model');
+    return text;
+  }
+  return v.string(value, path);
+}
+
 /** `meta:` on the root, a group, a node, a port or a link: a flat map of scalars that only the draw.io export reads. */
 function meta(value: unknown, path: string, v: Validation): Meta | undefined {
   const result: Meta = {};
@@ -73,7 +83,8 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const fields = v.map(value, path);
     v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'shape', 'lines', 'class', 'collapsed', 'layout', 'meta'], path);
     const content: GroupContent = { label: id, shape: 'ranked' };
-    optionalStrings(fields, content, ['label', 'class'], path, v);
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) content.label = label; }
+    optionalStrings(fields, content, ['class'], path, v);
     // An empty or white-space label is no label (field-2026-12 ticket 19): the group has no title and no band. Stored as an absent
     // `label`: the title, band and mesh-bus readers read the absence, not the text. Without the key the title is the id.
     if (content.label?.trim() === '') delete content.label;
@@ -204,7 +215,8 @@ function nodes(input: Map<string, unknown>, doc: NormalisedDocument, v: Validati
     if (group === undefined) continue;
     if (own(doc.groups, group) === undefined) v.report('UNKNOWN_REFERENCE', `${path}.group`, `Unknown group ${group}`);
     const node: NormalisedNode = { group, label: id, ports: fields.has('ports') ? ports(fields.get('ports'), `${path}.ports`, v) : [] };
-    optionalStrings(fields, node, ['label', 'class', 'description', 'icon'], path, v);
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) node.label = label; }
+    optionalStrings(fields, node, ['class', 'description', 'icon'], path, v);
     if (fields.has('size')) {
       const size = v.map(fields.get('size'), `${path}.size`);
       v.keys(size, ['width', 'height'], `${path}.size`);
@@ -343,10 +355,38 @@ function endpoint(value: unknown, path: string, doc: NormalisedDocument, used: M
   return port.anonymous ? { node: nodeId, anonymous: true, ordinal: port.ordinal } : { node: nodeId, name: port.name, ordinal: port.ordinal };
 }
 
+/** What orders a link's `LABEL_COERCED`: its two ends as text, sorted, then its label text, then its canonical rank as the last tie-break. */
+interface LinkCoercionKey { ends: string; label: string; rank: number }
+
+const endText = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+const compare = (x: string | number, y: string | number): number => x < y ? -1 : x > y ? 1 : 0;
+
+/** The sort key of a `LABEL_COERCED` path: groups by id, then nodes by id, then links by content. The order of the input is not a signal (R3). */
+function coercionKey(path: string, keys: ReadonlyMap<number, LinkCoercionKey>): [number, string, string, number] {
+  const named = /^\$\.(groups|nodes)\.([^.]+)\.label$/.exec(path);
+  if (named !== null) return [named[1] === 'groups' ? 0 : 1, named[2]!, '', 0];
+  const index = Number(/^\$\.links\[(\d+)\]/.exec(path)?.[1]);
+  const key = keys.get(index);
+  return [2, key?.ends ?? '', key?.label ?? '', key?.rank ?? index];
+}
+
+/** The `LABEL_COERCED` warnings leave the list and return as one block at its end, in the order of identity. The other diagnostics keep their relative order, and each warning keeps its own path. */
+function orderCoercions(v: Validation, keys: ReadonlyMap<number, LinkCoercionKey>): void {
+  const coerced = v.diagnostics.filter(d => d.code === 'LABEL_COERCED');
+  if (coerced.length === 0) return;
+  const rest = v.diagnostics.filter(d => d.code !== 'LABEL_COERCED');
+  coerced.sort((x, y) => {
+    const a = coercionKey(x.path ?? '', keys), b = coercionKey(y.path ?? '', keys);
+    return compare(a[0], b[0]) || compare(a[1], b[1]) || compare(a[2], b[2]) || compare(a[3], b[3]);
+  });
+  v.diagnostics.splice(0, v.diagnostics.length, ...rest, ...coerced);
+}
+
 /** One authored link before its endpoints are resolved: the fields are read in the author's order, the endpoints in the canonical order. */
 interface LinkRecord { index: number; path: string; fromValue: unknown; toValue: unknown; options: Partial<NormalisedLink>; route?: NormalisedLink['route'] }
 
-function links(value: unknown, doc: NormalisedDocument, v: Validation): void {
+/** Returns what orders each authored link's `LABEL_COERCED`, by its index in `links`. */
+function links(value: unknown, doc: NormalisedDocument, v: Validation): Map<number, LinkCoercionKey> {
   const used = new Map<NormalisedPort, Set<number>>();
   const ids = new Set<string>();
   const records: LinkRecord[] = [];
@@ -370,7 +410,8 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): void {
       if (id !== undefined && ids.has(id)) v.report('DUPLICATE_LINK_ID', `${path}.id`, `Another link already has the id ${id}`);
       else if (id !== undefined) { ids.add(id); options.id = id; }
     }
-    optionalStrings(fields, options, ['class', 'label'], path, v);
+    optionalStrings(fields, options, ['class'], path, v);
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${Array.isArray(item) ? `${path}[2]` : path}.label`, v); if (label !== undefined) options.label = label; }
     let route: NormalisedLink['route'];
     if (fields.has('route')) {
       route = v.choice(fields.get('route'), routes, `${path}.route`);
@@ -408,6 +449,7 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): void {
     // Bundle cardinality for merge is owned by stage 1, after grouping.
     if (from !== undefined && to !== undefined) doc.links.push({ ...options, from, to });
   }
+  return new Map(ordered.map((record, rank) => [record.index, { ends: [endText(record.fromValue), endText(record.toValue)].sort(compare).join('\n'), label: record.options.label ?? '', rank }]));
 }
 
 function limits(doc: NormalisedDocument, inputLinkCount: number, options: ParseOptions, v: Validation): void {
@@ -513,8 +555,9 @@ export function parseWithDiagnostics(text: string, options: ParseOptions = {}): 
   if (JSON.stringify(nodeOrder) !== JSON.stringify(Object.keys(doc.nodes))) doc.nodeOrder = nodeOrder;
   inferTiers(doc, ranks, v);
   cantons(doc, v);
-  if (root.has('links')) links(root.get('links'), doc, v);
+  const linkRanks = root.has('links') ? links(root.get('links'), doc, v) : new Map<number, LinkCoercionKey>();
   const linkInput = root.get('links');
+  orderCoercions(v, linkRanks);
   limits(doc, Array.isArray(linkInput) ? linkInput.length : 0, options, v);
   for (const diagnostic of v.diagnostics) options.onDiagnostic?.(diagnostic, v.locate(diagnostic));
   return withLocate(v.failed ? { ok: false, diagnostics: v.diagnostics } : { ok: true, document: doc, diagnostics: v.diagnostics }, v.locate);
