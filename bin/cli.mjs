@@ -70,10 +70,10 @@ function deadlinePlan(fallback, flagMs) {
  * `input` or `processing`. Progress and diagnostics reach `io.err` while the child still runs, so
  * a long command is not silent.
  */
-function compute(request, io, plan, inputText, counts) {
+function compute(request, io, plan, inputText, counts, startedAt) {
   return new Promise((resolve) => {
     // The child's own budget always counts from the start. The test hook moves only this process's deadline.
-    const startedAt = Date.now(), commandDeadlineAt = startedAt + plan.startMs;
+    const commandDeadlineAt = startedAt + plan.startMs;
     let deadlineAt = commandDeadlineAt, limitText = `${plan.startMs} ms`, timer, elkArmed = false;
     let child;
     try {
@@ -84,10 +84,14 @@ function compute(request, io, plan, inputText, counts) {
     }
     // Nothing the child writes to its own streams is ever an artifact. Forward both to stderr so a
     // worker crash is visible without being able to pollute the primary artifact on stdout.
-    for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => io.err.write(chunk));
+    // Nothing a child writes after the command settled is printed: the summary line is the last line, and it counts what was printed.
+    for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => { if (!settled) io.err.write(chunk); });
 
-    if (request.progress || process.env.PORTOGRAPH_PROGRESS === '1') io.err.write(`portograph: compute process ${child.pid}\n`);
-    let settled = false;
+    let settled = false, closed = false;
+    child.once('close', () => { closed = true; });
+    if (request.progress || process.env.PORTOGRAPH_PROGRESS === '1') {
+      io.err.write(`${request.diagnostics === 'json' ? JSON.stringify({ kind: 'progress', event: 'compute-process', pid: child.pid }) : `portograph: compute process ${child.pid}`}\n`);
+    }
     const finish = (value) => {
       if (settled) return;
       if (value.ok && Date.now() >= deadlineAt) value = { ok: false, kind: 'processing', code: 'COMMAND_DEADLINE',
@@ -96,9 +100,11 @@ function compute(request, io, plan, inputText, counts) {
       clearTimeout(timer);
       // Whatever the outcome, this process tree stops here: SIGKILL cannot be caught or delayed,
       // and it takes the child's ELK and libavoid worker threads with it.
-      if (child.exitCode !== null || child.signalCode !== null) { resolve(value); return; }
-      child.once('exit', () => resolve(value));
+      // Resolve on `close`, not `exit`: the child's streams are then drained, and nothing it wrote comes after the caller's last line.
+      const done = () => (closed ? resolve(value) : child.once('close', () => resolve(value)));
+      if (child.exitCode !== null || child.signalCode !== null) { done(); return; }
       child.kill('SIGKILL');
+      done();
     };
     const arm = () => {
       clearTimeout(timer);
@@ -110,6 +116,7 @@ function compute(request, io, plan, inputText, counts) {
     arm();
 
     child.on('message', (message) => {
+      if (settled) return;
       if (message.type === 'diagnostic' || message.type === 'progress') {
         io.err.write(`${message.text}\n`);
         if (message.type === 'diagnostic' && message.code !== undefined) counts.set(message.code, (counts.get(message.code) ?? 0) + 1);
@@ -127,7 +134,7 @@ function compute(request, io, plan, inputText, counts) {
     // that follows a successful send is not mistaken for a silent death.
     child.on('exit', (code, signal) => setImmediate(() => finish({ ok: false, kind: 'processing',
       message: `compute process ended without a result (${signal ? `signal ${signal}` : `exit code ${code}`})` })));
-    child.send({ type: 'run', request, inputText, deadlineAt: commandDeadlineAt, startedAt });
+    child.send({ type: 'run', request, inputText, deadlineAt: commandDeadlineAt + (plan.elkMs ?? 0), startedAt });
   });
 }
 
@@ -204,6 +211,8 @@ function writeArtifacts(command, result, io, library) {
  * Writes to `io.out` / `io.err` and returns the process exit code.
  */
 export async function main(argv, io = { out: process.stdout, err: process.stderr, in: process.stdin }) {
+  // The command clock starts here: the library load, the stdin read and the font scan count against the deadline.
+  const startedAt = Date.now();
   const library = await loadLibrary();
   const { COMMAND_DEADLINE_MS, EXIT, formatDiagnosticSummary, formatStatus, helpText, isVerb, parseCommand } = library;
   const [verb, ...rest] = argv;
@@ -244,13 +253,32 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     return EXIT.inputError;
   }
 
+  // Codes of the diagnostics the child printed; a code seen twice or more gets a summary line at the very end of the text output.
+  const counts = new Map();
+  const finished = (code) => {
+    if (command.diagnostics !== 'json') for (const line of formatDiagnosticSummary(counts)) io.err.write(`${line}\n`);
+    return code;
+  };
+
   let inputText;
   if (command.input === '-') {
+    // The stdin read is bounded by the same deadline as the rest of the command; a producer that never closes stops here with exit code 3.
+    let timer;
+    const overdue = new Promise((resolve) => { timer = setTimeout(resolve, Math.max(1, startedAt + plan.startMs - Date.now()), 'deadline'); });
     try {
-      inputText = await readAll(io.in);
+      const read = readAll(io.in);
+      read.catch(() => {});
+      if ((await Promise.race([read, overdue])) === 'deadline') {
+        io.in.destroy?.();
+        io.err.write(`${formatStatus(command.diagnostics, 'error', 'COMMAND_DEADLINE', `the command did not finish within ${plan.startMs} ms; stdin was not complete in time, no layout, score or gate result was produced`, true)}\n`);
+        return finished(EXIT.processingFailure);
+      }
+      inputText = await read;
     } catch (error) {
       io.err.write(`${formatStatus(command.diagnostics, 'error', 'STDIN_FAILED', `cannot read stdin: ${error.message}`)}\n`);
       return EXIT.inputError;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -259,13 +287,7 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     io.err.write(`${formatStatus(command.diagnostics, 'warning', 'FONT_MISSING', VERDANA_WARNING, true)}\n`);
   }
 
-  // Codes of the diagnostics the child printed; a code seen twice or more gets a summary line at the very end of the text output.
-  const counts = new Map();
-  const finished = (code) => {
-    if (command.diagnostics !== 'json') for (const line of formatDiagnosticSummary(counts)) io.err.write(`${line}\n`);
-    return code;
-  };
-  const outcome = await compute(command, io, plan, inputText, counts);
+  const outcome = await compute(command, io, plan, inputText, counts, startedAt);
   if (outcome.ok) return finished(writeArtifacts(command, outcome.result, io, library));
   io.err.write(`${formatStatus(command.diagnostics, 'error', outcome.code ?? (outcome.kind === 'input' ? 'INVALID_INPUT' : 'FAILED'), outcome.message, Boolean(outcome.code))}\n`);
   return finished(outcome.kind === 'input' ? EXIT.inputError : EXIT.processingFailure);

@@ -44,12 +44,20 @@ async function run(request, emit) {
     emit({ type: 'diagnostic', code: diagnostic.code, text: (request.command.diagnostics === 'json' ? formatDiagnosticJson : formatDiagnostic)(diagnostic, place) });
   };
   // Progress lines carry the attempt number (ELK attempts made so far, at least 1) and the time since the command started, so a caller can tell slow from stuck.
-  let attempts = 0;
+  // A placement run starts with its `resolve` stage; the run's first ELK call belongs to that run and does not count again. A later ELK call of the same run (a tier fallback) is a further attempt.
+  let attempts = 0, awaitingElk = false;
   const startedAt = request.startedAt ?? Date.now();
-  const where = () => `attempt ${Math.max(1, attempts)}, ${((Date.now() - startedAt) / 1000).toFixed(1)} s elapsed`;
+  const elapsedMs = () => Date.now() - startedAt;
+  const where = () => `attempt ${Math.max(1, attempts)}, ${(elapsedMs() / 1000).toFixed(1)} s elapsed`;
+  const asJson = request.command.diagnostics === 'json';
   const progress = request.command.progress || process.env.PORTOGRAPH_PROGRESS === '1'
-    ? (event) => emit({ type: 'progress',
-      text: `portograph: ${event.stage} took ${Math.round(event.durationMs)} ms, ${Number.isFinite(event.remainingMs) ? `${Math.round(event.remainingMs)} ms left` : 'no deadline'} (${where()})` })
+    ? (event) => {
+      if (event.stage === 'resolve') { attempts += 1; awaitingElk = true; }
+      emit({ type: 'progress', text: asJson
+        ? JSON.stringify({ kind: 'progress', stage: event.stage, ...(event.trial ? { trial: true } : {}), durationMs: Math.round(event.durationMs),
+          remainingMs: Number.isFinite(event.remainingMs) ? Math.round(event.remainingMs) : null, attempt: Math.max(1, attempts), elapsedMs: elapsedMs() })
+        : `portograph: ${event.stage} took ${Math.round(event.durationMs)} ms, ${Number.isFinite(event.remainingMs) ? `${Math.round(event.remainingMs)} ms left` : 'no deadline'} (${where()})` });
+    }
     : undefined;
 
   const label = request.command.input === '-' ? '<stdin>' : request.command.input;
@@ -89,6 +97,8 @@ async function run(request, emit) {
     } catch { /* Authored YAML, or an input error for the schema parser to explain. */ }
   }
   if (serializedLayout) {
+    // A layout JSON has no stages to report; a flag that cannot do its work is refused, as an option a verb does not accept is.
+    if (request.command.progress) return failure('input', '--progress applies to a YAML input; a layout JSON has no stages to report');
     let model;
     try {
       model = restoreFinalLayout(source.text);
@@ -141,10 +151,11 @@ async function run(request, emit) {
       diagnostics: parsed.diagnostics,
       createElkAttempt: () => {
         const attempt = elk.attempt();
-        attempts += 1;
+        if (!awaitingElk) attempts += 1;
+        awaitingElk = false;
         // The test hook of the parent (`PORTOGRAPH_COMMAND_DEADLINE_FROM`) starts its deadline clock here, before the progress line.
         if (process.env.PORTOGRAPH_COMMAND_DEADLINE_FROM === 'elk-worker') emit({ type: 'elk-worker' });
-        if (progress) emit({ type: 'progress', text: `portograph: ELK worker started (${where()})` });
+        if (progress) emit({ type: 'progress', text: asJson ? JSON.stringify({ kind: 'progress', event: 'elk-worker-started', attempt: Math.max(1, attempts), elapsedMs: elapsedMs() }) : `portograph: ELK worker started (${where()})` });
         return attempt;
       },
       createRouteAttempt: router,

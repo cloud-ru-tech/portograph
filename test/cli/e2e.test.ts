@@ -31,6 +31,17 @@ async function command(args: string[], env: Record<string, string> = {}) {
   }
 }
 
+/** A sheet whose two groups each carry an ignored `layout:` key: two GROUP_LAYOUT_IGNORED warnings. */
+function repeatSheet(): string {
+  const sheet = join(temp, 'repeat.yaml');
+  writeFileSync(sheet, [
+    'portograph: 2', 'profile: network', 'groups:',
+    '  a: { tier: 0, layout: {} }', '  b: { tier: 1, layout: {} }',
+    'nodes:', '  x: { group: a, class: router, ports: [100G] }', '  y: { group: b, class: router, ports: [100G] }',
+    'links:', '  - [x.100G, y.100G]', ''].join('\n'));
+  return sheet;
+}
+
 beforeAll(async () => {
   // A stand-in Verdana file, so the output of these tests does not depend on the fonts of the machine.
   mkdirSync(join(temp, 'fonts'));
@@ -306,13 +317,71 @@ links:
     expect(env.stderr).toMatch(/portograph: size took .*\(attempt 1, /);
   });
 
+  it('numbers the attempt of every placement run, also before its first ELK call', async () => {
+    // The growth choice lays the sheet out a second time, so a second `resolve` and a second ELK worker start follow the first.
+    const sheet = join(root, 'goldens/synthetic/a-child-under-two-parents-grows-when-the-whole-sheet-is-better.yaml');
+    const result = await command(['layout', sheet, '--progress', '--output', join(temp, 'attempts.json')]);
+    expect(result.code, result.stderr).toBe(0);
+    const lines = result.stderr.split('\n');
+    const resolves = lines.filter(line => line.startsWith('portograph: resolve took'));
+    expect(resolves.length).toBeGreaterThanOrEqual(2);
+    expect(resolves[0]).toMatch(/\(attempt 1, /);
+    expect(resolves[1]).toMatch(/\(attempt 2, /);
+    expect(lines.filter(line => line.startsWith('portograph: ELK worker started')).slice(0, 2).map(line => /attempt (\d+)/.exec(line)![1])).toEqual(['1', '2']);
+  });
+
+  it('writes --progress as JSON lines under --diagnostics json, and refuses it where no stage is reported', async () => {
+    const json = await command(['layout', golden, '--progress', '--diagnostics', 'json', '--output', join(temp, 'pj.json')]);
+    expect(json.code, json.stderr).toBe(0);
+    const objects = json.stderr.trim().split('\n').map(line => JSON.parse(line) as { kind: string; stage?: string; attempt?: number });
+    expect(objects.some(item => item.kind === 'progress' && item.stage === 'size' && item.attempt === 1)).toBe(true);
+    const score = await command(['score', jsonPath, '--progress']);
+    expect(score.code).toBe(2);
+    expect(score.stderr).toContain('does not accept --progress');
+    const restored = await command(['render', jsonPath, '--progress', '--output', join(temp, 'pj.svg')]);
+    expect(restored.code).toBe(2);
+    expect(restored.stderr).toContain('--progress applies to a YAML input');
+  });
+
+  it('bounds the stdin read by --deadline and counts it in the command time', async () => {
+    const result = await new Promise<{ code: number | null; stderr: string; ms: number }>(resolve => {
+      const started = Date.now();
+      const child = spawn(process.execPath, [cli, 'layout', '-', '--deadline', '0.5'], { cwd: temp, env: { ...process.env, PORTOGRAPH_FONT_DIRS: join(temp, 'fonts') } });
+      let stderr = '';
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      // The pipe is never closed: only the deadline can end the command.
+      child.on('close', code => resolve({ code, stderr, ms: Date.now() - started }));
+    });
+    expect(result.code, result.stderr).toBe(3);
+    expect(result.stderr).toContain('COMMAND_DEADLINE: the command did not finish within 500 ms; stdin was not complete');
+    expect(result.ms).toBeLessThan(10000);
+  });
+
+  it('prints nothing of a diagnostic after COMMAND_DEADLINE, and the summary counts what was printed', async () => {
+    const sheet = repeatSheet();
+    for (let round = 0; round < 3; round += 1) {
+      const result = await command(['layout', sheet, '--deadline', '0.02']);
+      expect(result.code, result.stderr).toBe(3);
+      const lines = result.stderr.trim().split('\n');
+      const at = lines.findIndex(line => line.includes('COMMAND_DEADLINE'));
+      expect(at).toBeGreaterThanOrEqual(0);
+      const after = lines.slice(at + 1);
+      const printed = lines.slice(0, at).filter(line => line.includes('GROUP_LAYOUT_IGNORED at')).length;
+      expect(after).toEqual(printed > 1 ? [`portograph: summary: GROUP_LAYOUT_IGNORED occurred ${printed} times`] : []);
+    }
+  });
+
+  it('ends the text output of a failed command with the summary line too', async () => {
+    const sheet = join(temp, 'unknown.yaml');
+    writeFileSync(sheet, ['portograph: 2', 'profile: network', 'colour: red', 'shade: dark', 'groups:', '  a: { tier: 0 }',
+      'nodes:', '  x: { group: a, class: router, ports: [100G] }', 'links: []', ''].join('\n'));
+    const result = await command(['layout', sheet]);
+    expect(result.code, result.stderr).toBe(2);
+    expect(result.stderr.trim().split('\n').at(-1)).toBe('portograph: summary: UNKNOWN_KEY occurred 2 times');
+  });
+
   it('ends the text output with one summary line per repeated code, and keeps every line and the JSON items', async () => {
-    const sheet = join(temp, 'repeat.yaml');
-    writeFileSync(sheet, [
-      'portograph: 2', 'profile: network', 'groups:',
-      '  a: { tier: 0, layout: {} }', '  b: { tier: 1, layout: {} }',
-      'nodes:', '  x: { group: a, class: router, ports: [100G] }', '  y: { group: b, class: router, ports: [100G] }',
-      'links:', '  - [x.100G, y.100G]', ''].join('\n'));
+    const sheet = repeatSheet();
     const text = await command(['layout', sheet, '--output', join(temp, 'repeat.json')]);
     expect(text.code, text.stderr).toBe(0);
     const lines = text.stderr.trim().split('\n');

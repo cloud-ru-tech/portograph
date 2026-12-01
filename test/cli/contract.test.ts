@@ -48,6 +48,12 @@ describe('parseCommand', () => {
       expect(() => parseCommand('layout', ['a.yaml', `--deadline=${bad}`]), bad).toThrow(/--deadline needs a positive number of seconds/);
     }
     expect(() => parseCommand('layout', ['a.yaml', '--deadline'])).toThrow(/needs a value/);
+    // A tiny value still gives a deadline of 1 ms, never 0; the next step up rounds to the nearest millisecond.
+    expect(parseCommand('layout', ['a.yaml', '--deadline', '0.0001']).deadlineMs).toBe(1);
+    expect(parseCommand('layout', ['a.yaml', '--deadline', '0.0016']).deadlineMs).toBe(2);
+    // --progress needs stages to report: layout and render only.
+    for (const verb of ['score', 'migrate'] as const) expect(() => parseCommand(verb, ['a.yaml', '--progress'])).toThrow(/does not accept --progress/);
+    expect(parseCommand('render', ['a.yaml', '--progress']).progress).toBe(true);
     expect(() => parseCommand('layout', ['a.yaml', '--progress=1'])).toThrow(/takes no value/);
   });
 

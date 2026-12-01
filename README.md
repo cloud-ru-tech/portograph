@@ -106,8 +106,8 @@ after the file.
 | `--labels on-run\|measured` | `render` | Sets where draw.io puts link labels: on the link (default) or in the box that the layout calculated. |
 | `--icons cisco19\|profile` | `render` | Sets the draw.io glyphs: the Cisco shapes of draw.io (default), or an image embedded in the file. |
 | `--timings` | `layout`, `render`, `score` | Keeps the stage timings in the JSON. Without it, two runs on one input write the same bytes. |
-| `--deadline <s>` | all | Sets the command deadline in seconds. The default is 120. A command that goes over it stops with exit code 3 and writes no file. A value that is not a positive number is a usage error. It wins over `PORTOGRAPH_COMMAND_DEADLINE_MS`, which is a test hook. |
-| `--progress` | all | Writes one progress line per stage on stderr. Each line gives the attempt number and the time since the command started. |
+| `--deadline <s>` | all | Sets the command deadline in seconds. The default is 120. The time counts from the start of the command, and also covers the read of stdin. A command that goes over it stops with exit code 3 and writes no file. A value that is not a positive number, or is more than 2147483, is a usage error. It wins over `PORTOGRAPH_COMMAND_DEADLINE_MS`, which is a test hook. |
+| `--progress` | `layout`, `render` | Writes one progress line per stage on stderr. Each stage line gives the attempt number and the time since the command started. It needs a YAML input: `render` of a layout JSON refuses it with exit code 2. |
 | `--allow-gate-failures` | `render`, `score` | Reports a failed gate, but exits with 0. |
 | `--fail-on-removed` | `layout`, `render`, `score` | Exits with 1 when the router removed a link. The command still writes all its files. See below. |
 | `--force` | all | Lays out a document with more than 1,000 nodes. |
@@ -136,7 +136,7 @@ Exit codes:
 | 0 | The command succeeded. |
 | 1 | A hard gate failed (not with `--allow-gate-failures`), or `--fail-on-removed` found a removed link. The command still writes all its files. |
 | 2 | An input error: usage, a file it cannot read, invalid YAML or JSON, or the node limit. |
-| 3 | A processing failure: the 120-second command deadline, a missing worker file, or an internal error. |
+| 3 | A processing failure: the command deadline (120 seconds, or the value of `--deadline`), a missing worker file, or an internal error. |
 
 A removed link: when the router gives an answer that the layout cannot use, stage 8 removes that link. The
 drawing then lacks the link, and the exit code stays 0. Each removed link gives one warning
@@ -152,7 +152,7 @@ The score counts them in `removedLinks`, and the layout model lists them in `rem
 `--allow-gate-failures`. A library caller reads the same fact from `score(model).snapshot.counters.removedLinks`
 or `model.removedLinks`, with no flag.
 
-`--progress` (or `PORTOGRAPH_PROGRESS=1`) writes the stage timings on stderr. Each line ends with the attempt number and the elapsed time, so you can tell a slow command from a stuck one:
+`--progress` (or `PORTOGRAPH_PROGRESS=1`) writes the stage timings on stderr. Each stage line ends with the attempt number and the elapsed time, so you can tell a slow command from a stuck one. With `--diagnostics json`, the progress lines are JSON objects (`"kind": "progress"`) with the fields `attempt` and `elapsedMs`:
 
 ```text
 portograph: size took 41 ms, 119955 ms left (attempt 1, 0.1 s elapsed)
@@ -175,7 +175,7 @@ import { createBudget, layout } from 'portograph';
 const model = await layout(parsed.document, { /* ... */ budget: createBudget(120_000) });
 ```
 
-A layout that goes over the budget throws `CommandDeadlineError`, `ElkDeadlineError` or `RouteDeadlineError`.
+A stage or a solver call that goes over the budget, or over its own limit, throws `CommandDeadlineError`, `ElkDeadlineError` or `RouteDeadlineError`. One exception: when the optional second run of the growth choice goes over the budget, `layout` returns the first run, with the warning `MOVE_BEFORE_GROW_TRIAL_SKIPPED`.
 
 ## Library
 

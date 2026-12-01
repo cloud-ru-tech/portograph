@@ -95,7 +95,7 @@ const OPTIONS: Record<string, OptionSpec> = {
   '--fail-on-removed': { verbs: ['layout', 'render', 'score'], value: false, summary: 'Exit with 1 when the router removed a link (the artifacts are still written)' },
   '--timings': { verbs: ['layout', 'render', 'score'], value: false, summary: 'Keep the wall-clock stage timings in the layout and score JSON (default: left out, so two runs write the same bytes)' },
   '--deadline': { value: true, summary: `Command deadline in seconds (default ${COMMAND_DEADLINE_MS / 1000}); a command over it stops with exit code 3 and writes no artifact` },
-  '--progress': { value: false, summary: 'Print one progress line per stage on stderr, with the attempt number and the elapsed time (the same as PORTOGRAPH_PROGRESS=1)' },
+  '--progress': { verbs: ['layout', 'render'], value: false, summary: 'Print one progress line per stage on stderr, with the attempt number and the elapsed time (the same as PORTOGRAPH_PROGRESS=1); a YAML input only, not a layout JSON' },
   '--layers': { verbs: ['render'], value: true, summary: 'Draw only these link families: routed, overlay (comma separated)' },
   '--format': { verbs: ['render'], value: true, summary: 'Primary artifact format: svg (default) or drawio' },
   '--theme': { verbs: ['render'], value: true, summary: 'draw.io palette: auto (default, light and dark in one file), light, dark or print' },
