@@ -267,8 +267,8 @@ describe('fixture drawio-author-css', async () => {
 describe('a dash rule on a link with a bare end (field 2026-12 ticket 18)', () => {
   // The field case: a document dash on a class of overlay links whose ends are bare. The SVG dot of a bare end states
   // `stroke-dasharray:none` inline, which beats every normal rule, and draw.io never dashes the connector's end oval: the dot is
-  // solid in both, so the normal rule is carried by the connector alone. An important rule beats the inline style and dashes the
-  // SVG dot only, so it is named.
+  // solid in both, so the normal rule is carried by the connector alone. An important declaration on the dot beats the inline
+  // style; it is named when it dashes the SVG dot, and carried when it is `none`.
   const sheet = async (css: readonly string[]): Promise<LayoutModel> => {
     const model = await placed([
       'portograph: 2',
@@ -302,5 +302,26 @@ describe('a dash rule on a link with a bare end (field 2026-12 ticket 18)', () =
     const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3 !important; }']));
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('.link-line.stub { stroke-dasharray: 2 3 } on link-line');
+  }, 60000);
+
+  it('names nothing for an important `none` on the dot: both renderers draw it solid', async () => {
+    const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3; }', '.link-dot.stub { stroke-dasharray: none !important; }']));
+    expect(warnings).toEqual([]);
+  }, 60000);
+
+  it('names an important `inherit` on the dot, which takes the parent dash over the inline style; a parent dash alone it does not', async () => {
+    const inherited = exported(await sheet(['.overlay-marks { stroke-dasharray: 1 4; }', '.link-dot.stub { stroke-dasharray: inherit !important; }']));
+    expect(inherited.warnings).toHaveLength(1);
+    expect(inherited.warnings[0]).toContain('.overlay-marks { stroke-dasharray: 1 4 } on link-line');
+    // An important dash on the parent reaches the dot by inheritance only, and the dot's inline `none` beats it.
+    expect(exported(await sheet(['.overlay-marks { stroke-dasharray: 1 4 !important; }'])).warnings).toEqual([]);
+  }, 60000);
+
+  it('names a dark-only stroke and dash on the dot in an adaptive export', async () => {
+    const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3; }',
+      '@media (prefers-color-scheme: dark) { .link-dot.stub { stroke: red; stroke-dasharray: 1 4 !important } }']));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('.link-dot.stub { stroke: #ff0000 } on link-line');
+    expect(warnings[0]).toContain('.link-dot.stub { stroke-dasharray: 1 4 } on link-line');
   }, 60000);
 });

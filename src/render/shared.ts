@@ -140,7 +140,12 @@ export const paintPath = {
 } as const;
 
 /** A computed property: its value and the rule that gave it (for an inherited value, the ancestor's rule). */
-export interface Resolved { readonly value: string; readonly rule: PaintRule }
+export interface Resolved {
+  readonly value: string;
+  readonly rule: PaintRule;
+  /** The rule on the element whose declaration won (for `inherit`, not the rule that gave the value); absent for a value inherited by default. */
+  readonly by?: PaintRule;
+}
 
 /** The properties an element takes from its parent when no rule states them for it (SVG 1.1, property index); `opacity` is not one. */
 const INHERITED: ReadonlySet<string> = new Set(['fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin']);
@@ -179,12 +184,14 @@ export function computePaint(rules: readonly PaintRule[], path: PaintPath): Map<
       // Last key: sheet order, the CSS tie-break between rules of equal importance and specificity.
       .sort((a, b) => Number(a.paintRule.important === true) - Number(b.paintRule.important === true)
         || specificity(a.paintRule) - specificity(b.paintRule) || a.order - b.order);
-    const own = new Map<string, Resolved>([...parent].filter(([property]) => INHERITED.has(property)));
+    // A value the element inherits by default states no declaration of its own (`by`).
+    const own = new Map<string, Resolved>([...parent].filter(([property]) => INHERITED.has(property))
+      .map(([property, { value, rule }]) => [property, { value, rule }]));
     for (const { paintRule } of applied) {
       for (const [property, value] of paintRule.declarations) {
         const text = String(value);
-        if (text !== 'inherit') own.set(property, { value: text, rule: paintRule });
-        else if (parent.has(property)) own.set(property, parent.get(property)!);
+        if (text !== 'inherit') own.set(property, { value: text, rule: paintRule, by: paintRule });
+        else if (parent.has(property)) own.set(property, { value: parent.get(property)!.value, rule: parent.get(property)!.rule, by: paintRule });
         else own.delete(property);
       }
     }
@@ -211,11 +218,12 @@ export interface ElementPaint {
   /** The opacity the element is seen at: the product of `opacity` along its path, as the SVG composites a faded group. */
   opacity(): number;
   /**
-   * The element states `property` in its own `style` attribute, which beats every normal rule and every inherited value: none of
-   * them reaches the element, so the property is read. An important rule on the element beats the inline value, so it stays unread
-   * and is named.
+   * For an element whose SVG states `stroke-dasharray:none` in its own `style` attribute, and whose draw.io cell draws it solid (the
+   * connector's end oval): the dash is read when the SVG draws the element solid too. The inline value beats every normal rule and
+   * every inherited value; an important declaration on the element itself (`inherit` included) beats it, and is carried only when
+   * its value is `none`. Only the dash has this form: an opacity inline on the element is still faded by its ancestors.
    */
-  inline(property: string): void;
+  inlineSolidDash(): void;
 }
 
 /**
@@ -274,10 +282,10 @@ export class PaintSheet {
     return {
       get: property => { read.add(property); return leaf.get(property)?.value; },
       opacity: () => { read.add('opacity'); return fadedBy(entry.chain).reduce((product, resolved) => product * Number(resolved.value), 1); },
-      // An inherited value is the parent's own object (`computePaint`), and an inline value beats it whatever its importance.
-      inline: property => {
-        const own = leaf.get(property);
-        if (own?.rule.important !== true || entry.chain.at(-2)?.get(property) === own) read.add(property);
+      inlineSolidDash: () => {
+        const own = leaf.get('stroke-dasharray');
+        // Only an important declaration on the element itself beats the inline `none`; its value is then what the SVG draws.
+        if (own?.by?.important !== true || own.value === 'none') read.add('stroke-dasharray');
       },
     };
   }
