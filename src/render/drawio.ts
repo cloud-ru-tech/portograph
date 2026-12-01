@@ -1427,11 +1427,13 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const linePath = paintPath.linkLine(root, authored, overlay);
     const lineStroke = colour(linePath, 'stroke');
     // A bare end's dot is drawn in the connector's own stroke; the SVG dot takes its `.link-line` rules, so a rule that gives the
-    // dot alone another stroke (`.link-dot`) is not carried and is named in the warning.
+    // dot alone another stroke (`.link-dot`) is not carried and is named in the warning. The SVG dot states `stroke-dasharray:none`
+    // inline and draw.io draws the end oval solid, so a dash the dot's rules give it is carried (field 2026-12 ticket 18).
     if (dotEnds(layout.document, link).length) {
       const dot = paintPath.linkDot(root, authored, overlay);
-      if (dual(of => sheet.peek(of, dot).get('stroke') ?? initial('stroke')) === lineStroke) colour(dot, 'stroke');
-      else sheet.at(mode, dot);
+      const same = dual(of => sheet.peek(of, dot).get('stroke') ?? initial('stroke')) === lineStroke;
+      if (same) colour(dot, 'stroke');
+      for (const of of same && adaptive ? ['light', 'dark'] as const : [mode]) sheet.at(of, dot).inline('stroke-dasharray');
     }
     const from = link.attachments?.from, to = link.attachments?.to;
     // Where the stroke is seen to end (`visibleEnd`, D-Q7): every pin and every end mark reads it.

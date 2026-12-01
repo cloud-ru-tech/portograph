@@ -263,3 +263,44 @@ describe('fixture drawio-author-css', async () => {
     expect([swatch['strokeColor'], swatch['opacity']]).toEqual(['light-dark(#008080,#008080)', '50']);
   });
 });
+
+describe('a dash rule on a link with a bare end (field 2026-12 ticket 18)', () => {
+  // The field case: a document dash on a class of overlay links whose ends are bare. The SVG dot of a bare end states
+  // `stroke-dasharray:none` inline, which beats every normal rule, and draw.io never dashes the connector's end oval: the dot is
+  // solid in both, so the normal rule is carried by the connector alone. An important rule beats the inline style and dashes the
+  // SVG dot only, so it is named.
+  const sheet = async (css: readonly string[]): Promise<LayoutModel> => {
+    const model = await placed([
+      'portograph: 2',
+      'groups: {top: {tier: 0}, low: {tier: 1}}',
+      'nodes: {a: {group: top}, b: {group: top}, c: {group: low}}',
+      'links:',
+      '- [a, b, {class: stub, route: overlay}]',
+      '- [b, c, {class: stub, route: overlay}]',
+      '- [a, c, {class: stub}]',
+      'css: |',
+      ...css.map(line => `  ${line}`),
+    ].join('\n'));
+    return linkLabels(await route(bands(bundles(bars(centre(flanks(lanes(rows(model))))))), { createAttempt: createAvoidAttempt }));
+  };
+  const exported = (model: LayoutModel): { xml: string; warnings: string[] } => {
+    const warnings: string[] = [];
+    return { xml: drawio(model, { onDiagnostic: diagnostic => warnings.push(diagnostic.message) }), warnings };
+  };
+
+  it('dashes the connectors and names nothing for a normal rule', async () => {
+    const model = await sheet(['.link-line.unverified { stroke-dasharray: 6 4; }', '.link-line.stub { stroke-dasharray: 2 3; }']);
+    const { xml, warnings } = exported(model);
+    expect(warnings).toEqual([]);
+    const edges = flatCells(xml).match(/<mxCell id="pg-link~[^"]*"[^>]*>/g) ?? [];
+    expect(edges).toHaveLength(3);
+    for (const edge of edges) expect(edge).toContain('dashed=1;fixDash=1;dashPattern=2 3;');
+    expect(render(model)).toMatch(/<circle class="link-line overlay-line link-dot stub[^"]*" style="stroke-dasharray:none"/);
+  }, 60000);
+
+  it('names an important rule, which dashes the SVG dot that draw.io draws solid', async () => {
+    const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3 !important; }']));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('.link-line.stub { stroke-dasharray: 2 3 } on link-line');
+  }, 60000);
+});

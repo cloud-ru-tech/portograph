@@ -210,6 +210,12 @@ export interface ElementPaint {
   get(property: string): string | undefined;
   /** The opacity the element is seen at: the product of `opacity` along its path, as the SVG composites a faded group. */
   opacity(): number;
+  /**
+   * The element states `property` in its own `style` attribute, which beats every normal rule and every inherited value: none of
+   * them reaches the element, so the property is read. An important rule on the element beats the inline value, so it stays unread
+   * and is named.
+   */
+  inline(property: string): void;
 }
 
 /**
@@ -268,6 +274,11 @@ export class PaintSheet {
     return {
       get: property => { read.add(property); return leaf.get(property)?.value; },
       opacity: () => { read.add('opacity'); return fadedBy(entry.chain).reduce((product, resolved) => product * Number(resolved.value), 1); },
+      // An inherited value is the parent's own object (`computePaint`), and an inline value beats it whatever its importance.
+      inline: property => {
+        const own = leaf.get(property);
+        if (own?.rule.important !== true || entry.chain.at(-2)?.get(property) === own) read.add(property);
+      },
     };
   }
 
