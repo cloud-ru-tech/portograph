@@ -1,5 +1,6 @@
 import type { AuthoredTitleSide, LayoutGroup, LayoutModel } from '../model/layout.js';
 import type { GroupTitleSide } from '../model/document.js';
+import { orderedGroupIds } from '../model/model.js';
 import { FONT_FAMILY, measureText, type TextMeasurement } from '../text/index.js';
 import { GROUP_LABEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { PLACEMENT_EPS } from './tolerance.js';
@@ -83,8 +84,10 @@ export function frameTitleChoice(model: LayoutModel, frame: string): {
 }
 
 function titleRequests(model: LayoutModel): { group: string; side: GroupTitleSide; frame: boolean }[] {
-  return [model.document.groups, model.document.frames ?? {}].flatMap((entries, index) =>
-    Object.entries(entries).flatMap(([group, item]) => item.label !== undefined && item.titleSide !== undefined
+  const { document } = model;
+  const groups = orderedGroupIds(document).map(id => [id, document.groups[id]!] as const);
+  return [groups, Object.entries(document.frames ?? {})].flatMap((entries, index) =>
+    entries.flatMap(([group, item]) => item.label !== undefined && item.titleSide !== undefined
       ? [{ group, side: item.titleSide, frame: index === 1 }] : []));
 }
 
@@ -107,17 +110,26 @@ export function titleSidesFromBands(model: LayoutModel): AuthoredTitleSide[] {
   });
 }
 
-/** Check the record against the request and actual eligible hosts without a port vote. */
+/** Match records by group ID, then check the request and eligible hosts without a port vote. */
 export function validateTitleSides(model: LayoutModel): void {
   const requests = titleRequests(model), records = model.freeze!.titleSides;
   if (!requests.length && records === undefined) return;
-  if (!Array.isArray(records) || records.length !== requests.length || !requests.length) throw new Error('Invalid frozen title side records');
-  for (const [index, request] of requests.entries()) {
-    const { group, side: requested, frame } = request;
-    const record = records[index];
+  if (!Array.isArray(records) || (!requests.length && !records.length)) throw new Error('Invalid frozen title side records');
+  const requestedIds = new Set(requests.map(request => request.group));
+  const byGroup = new Map<string, AuthoredTitleSide>();
+  for (const record of records) {
+    const group = record?.group;
+    if (typeof group !== 'string') throw new Error('Invalid frozen title side group ID');
+    if (!requestedIds.has(group)) throw new Error(`Unexpected frozen title side of ${group}`);
+    if (byGroup.has(group)) throw new Error(`Duplicate frozen title side of ${group}`);
+    byGroup.set(group, record);
+  }
+  for (const { group, side: requested, frame } of requests) {
+    const record = byGroup.get(group);
+    if (record === undefined) throw new Error(`Missing frozen title side of ${group}`);
     const fail = (): never => { throw new Error(`Invalid frozen title side of ${group}`); };
-    if (!record || record.group !== group || (requested !== 'top' && requested !== 'bottom')) fail();
-    const { side, host, refused } = record!;
+    if (requested !== 'top' && requested !== 'bottom') fail();
+    const { side, host, refused } = record;
     if (!frame || isCantonFrame(model, group)) {
       if (side !== requested || host !== undefined || refused !== undefined) fail();
       continue;

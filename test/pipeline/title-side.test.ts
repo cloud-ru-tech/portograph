@@ -14,6 +14,24 @@ const automatic = (source: string): string => source.replaceAll('titleSide: bott
 const bandOf = (model: LayoutModel, id: string) => model.labelBands.find(band => band.group === id);
 const bottom = (box: Rect): number => box.y + box.height;
 
+// The numeric group ID makes the parser retain explicit semantic group order.
+const orderedTitles = `portograph: 2
+groups:
+  z: { tier: 0, titleSide: bottom }
+  a: { tier: 1, titleSide: top }
+  '3': { tier: 2, label: '' }
+nodes:
+  i: { group: z }
+  j: { group: a }
+  k: { group: '3' }
+links: []
+`;
+
+const sortKeys = (_key: string, value: unknown): unknown =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : value;
+
 function expectBottomTitle(model: LayoutModel, id: string, svg: string, xml: string): void {
   const band = bandOf(model, id)!;
   expect(band.side, id).toBe('bottom');
@@ -132,5 +150,36 @@ describe('authored group title sides', () => {
       bands.find(band => band.group === 'vale')!.side = 'top';
     }
     expect(() => restoreFinalLayout(JSON.stringify(model))).toThrow('Group label bands contradict final group geometry');
+  });
+
+  it('restores a snapshot with sorted object keys or a reordered title decision array', async () => {
+    const model = structuredClone(await run(orderedTitles));
+    expect(model.document.groupOrder).toEqual(['z', 'a', '3']);
+    expect(model.freeze?.titleSides?.map(record => record.group)).toEqual(['z', 'a']);
+    const svg = render(model);
+    const sorted = restoreFinalLayout(JSON.stringify(model, sortKeys));
+    expect(render(sorted)).toBe(svg);
+    expect(score(sorted).snapshot).toEqual(score(model).snapshot);
+    model.freeze!.titleSides!.reverse();
+    expect(render(restoreFinalLayout(JSON.stringify(model)))).toBe(svg);
+  });
+
+  it('refuses a missing frozen title decision', async () => {
+    const model = structuredClone(await run(orderedTitles));
+    model.freeze!.titleSides!.pop();
+    expect(() => restoreFinalLayout(JSON.stringify(model))).toThrow('Missing frozen title side of a');
+  });
+
+  it('refuses a duplicate frozen title decision', async () => {
+    const model = structuredClone(await run(orderedTitles));
+    const records = model.freeze!.titleSides!;
+    records[1] = { ...records[0]! };
+    expect(() => restoreFinalLayout(JSON.stringify(model))).toThrow('Duplicate frozen title side of z');
+  });
+
+  it('refuses an unexpected frozen title decision', async () => {
+    const model = structuredClone(await run(orderedTitles));
+    model.freeze!.titleSides![1]!.group = '3';
+    expect(() => restoreFinalLayout(JSON.stringify(model))).toThrow('Unexpected frozen title side of 3');
   });
 });
