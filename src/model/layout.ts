@@ -371,13 +371,15 @@ export interface Lane extends OwnedElement {
   span?: { top: number; bottom: number };
   /** A perimeter lane only: the ring index, 0 nearest the drawing. The id, owner, side and ring are immutable; `x` is derived from the outermost box on the span. */
   ring?: number;
+  /** An overlay perimeter lane: the arm's reserved offset from the gap midpoint, toward the natural port. */
+  overlayArmOffset?: number;
   /** A side or gap lane: the lateral port the lane serves. `tier` is that end's sub-tier, `side` the port's side, `group` its group. */
   port?: PortRef;
   /**
    * A side lane: 7a seated the lane on the far port's x (`chosen === farX`), so its part is a drop. A lane that centring (7c) seated is recorded by `SIDE_LANE_SEATED`.
-   * `SIDE_SHAPE_LOST` reads both. A perimeter lane: its course has a natural end, and the lane promises that end a drop with no turn. 7a records the promise,
-   * not where the lane stood then: the natural end is a feed of 7c under the lane's x (`read/feeds.ts`), so centring brings the end under the lane and each
-   * replay of the lane (`courseGeometry`) stands it on that end's x. `wallBeside` reads this flag for routed perimeter lanes.
+   * `SIDE_SHAPE_LOST` reads both. A perimeter lane with a natural end can align to its far port.
+   * For a routed course, 7c can use the lane x as a feed. For an overlay course, replay uses the port x
+   * only where the lane can reach it and keep its clearance. The flag alone does not certify a straight drop.
    */
   aligned?: true;
   group: string;

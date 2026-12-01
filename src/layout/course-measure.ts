@@ -17,6 +17,8 @@ import { EDGE_MARGIN, RING_PITCH, paddingRows, rowsInset } from './course-rows.j
 import { added as namesAdded, constraintFindings, gateFindings, separationWorse, spanBlockedNew } from './trial-findings.js';
 import { portKey } from './sides-one.js';
 import type { ScoreCounts } from '../score/types.js';
+import { routed as scoredRouted, segments as scoredSegments } from '../score/model.js';
+import { routedCrossingCounts } from '../score/metrics.js';
 import { portId } from './skeleton-graph.js';
 import { overlayChordAdmitted } from './frame-paths.js';
 import { PLACEMENT_EPS } from './tolerance.js';
@@ -534,22 +536,42 @@ export function measureOverlayCourses(base: LayoutModel, routedBase: LayoutModel
   return offer;
 }
 
+/** The owners of routed pairs that cross at more points in the trial. */
+function newRoutedCrossingOwners(base: LayoutModel, trial: LayoutModel): string[] {
+  const left = new Map<string, number>(), affected = new Set<string>();
+  routedCrossingCounts(base, scoredSegments(base), links => {
+    const key = JSON.stringify(links);
+    left.set(key, (left.get(key) ?? 0) + 1);
+  });
+  routedCrossingCounts(trial, scoredSegments(trial), links => {
+    const key = JSON.stringify(links), count = left.get(key) ?? 0;
+    if (count > 0) left.set(key, count - 1);
+    else for (const id of links) affected.add(id);
+  });
+  return [...affected];
+}
+
 export interface OverlayVerdict extends CourseVerdict {
-  /** The trial lost a route, blocked a routed span or worsened the routed layer by the unified order. */
-  routedWorse: boolean;
+  /** The routed links that lost a path, blocked a span or worsened by the unified order. */
+  routedLinks?: readonly string[];
 }
 
 /**
  * Keep a trial when the routed layer and the unified reading of both layers do not get worse.
  * The trial must also keep all routes, promises, gates, constraints, separations and the canvas limit.
  */
-export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer): OverlayVerdict {
+export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer, preserveAlignment = true): OverlayVerdict {
   const base = routedBends(routedBase), trial = routedBends(routedTrial);
   const removed = [...base.keys()].filter(id => !trial.has(id));
-  const verdict = (kept: boolean, reason: string, routedWorse = false): OverlayVerdict => ({ kept, reason, removed, worse: [], routedWorse });
-  if (removed.length > 0) return verdict(false, `the trial's route removes ${removed.join(', ')}, which the baseline's route keeps`, true);
+  const verdict = (kept: boolean, reason: string, routedLinks?: readonly string[]): OverlayVerdict =>
+    ({ kept, reason, removed, worse: [], ...(routedLinks === undefined ? {} : { routedLinks }) });
+  if (removed.length > 0) {
+    const affected = routedBase.links.filter(link => scoredRouted(link) && removed.includes(link.id)).map(link => link.id);
+    return verdict(false, `the trial's route removes ${removed.join(', ')}, which the baseline's route keeps`,
+      affected.length > 0 ? affected : undefined);
+  }
   const blocked = spanBlockedNew(routedBase, routedTrial);
-  if (blocked.length > 0) return verdict(false, `a move put a wall in the corridor of a spanning chord (${blocked.join(', ')})`, true);
+  if (blocked.length > 0) return verdict(false, `a move put a wall in the corridor of a spanning chord (${blocked.join(', ')})`, blocked);
   const gatesNow = gateFindings(routedTrial), gatesThen = gateFindings(routedBase);
   if (gatesNow === undefined || gatesThen === undefined) return verdict(false, 'the routed trial does not score');
   // The counts are the score's own, read on the published result (published paths, the effective layer, the routed crossings Q counts plus the overlay crossing
@@ -561,7 +583,18 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   const routedOnly = (counts: ScoreCounts): Reading => reading({ routed: family(counts.routed.bent, counts.routed.turns), crossings: lazyCount(() => counts.routed.crossings), crossingMode: 'pairs', tie: [] });
   const routedNow = routedOnly(gatesNow.counts), routedThen = routedOnly(gatesThen.counts);
   if (compare(routedNow, routedThen, courseProfile) > 0) {
-    return verdict(false, `the routed layer is worse by the unified order (${routedNow.routed.bent} bent links, ${routedNow.routed.turns} turns, ${routedNow.crossings()} crossings, against ${routedThen.routed.bent}, ${routedThen.routed.turns} and ${routedThen.crossings()})`, true);
+    const worsened = routedTrial.links.filter(link => scoredRouted(link)
+      && (trial.get(link.id) ?? 0) > (base.get(link.id) ?? Infinity)).map(link => link.id);
+    const affected = worsened.length > 0 ? worsened : newRoutedCrossingOwners(routedBase, routedTrial);
+    return verdict(false, `the routed layer is worse by the unified order (${routedNow.routed.bent} bent links, ${routedNow.routed.turns} turns, ${routedNow.crossings()} crossings, against ${routedThen.routed.bent}, ${routedThen.routed.turns} and ${routedThen.crossings()})`, affected);
+  }
+  if (gatesNow.overlayTrackShares > gatesThen.overlayTrackShares) {
+    return verdict(false, `the overlay trial shares more tracks (${gatesThen.overlayTrackShares} to ${gatesNow.overlayTrackShares})`);
+  }
+  if (!preserveAlignment && (gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs
+    || gatesNow.counts.overlay.crossings.points > gatesThen.counts.overlay.crossings.points
+    || gatesNow.counts.overlay.turns > gatesThen.counts.overlay.turns)) {
+    return verdict(false, 'the overlay trial increases overlay crossings or turns');
   }
   const lost = [...offer.promised].filter(([id, item]) => {
     const link = routedTrial.links.find(candidate => candidate.id === id), got = link === undefined ? undefined : pathBends(link);

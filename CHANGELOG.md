@@ -24,7 +24,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
-- Overlay course lanes yield to routed growth and alignment. If a batch makes the routed layer worse, the round can retry with one offer left out. A dropped offer gives an `OVERLAY_COURSE_DROPPED` diagnostic with the link and the reason.
+- Overlay course lanes can yield to straight routed feeds. Placement reserves separate rows for competing overlay arms. The round checks for shared tracks and can retry a batch when a routed link bends or a routed reservation fails. Diagnostics name the affected routed links and the omitted offer or the unresolved batch.
 
 ## [0.4.1] - 2026-12-01
 

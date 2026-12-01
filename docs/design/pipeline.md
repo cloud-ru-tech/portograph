@@ -1218,19 +1218,30 @@ groups before allocation, group boxes and canvas. *Re-validate:* existing row pa
 #### Overlay course round
 
 The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
-reserves their lanes. An overlay link lane yields to routed growth and alignment.
-Placement replays its geometry from the resulting boxes. It still reserves the full lane width.
-A mesh bus riser holds its own fixed lane across the sub-tier.
+reserves the full lane width. Natural end arms in the same gap and margin take separate
+rows in port order. Each lane stores its row offset for replay. The first placement tries
+the existing lane alignment. It keeps
+that placement only when the routed reservations and the trial judge both pass. If an aligned
+lane obstructs the straight feed of a single routed link named by the judge, the round can place
+those courses again with the overlay lanes free to move. The reservation records that choice,
+and placement replays the lane geometry from the resulting boxes. A mesh bus riser holds its
+own fixed lane across the sub-tier.
 
-If the trial makes the routed layer worse, the round tries the original offers with one course
-left out. It tries the smallest promised turn gain first. The link ID breaks a tie. Every retry
-uses the same baseline and passes the same checks as the first trial. The round keeps the first
-retry that passes and reports `OVERLAY_COURSE_DROPPED` with the omitted link and the reason.
-The same diagnostic names a refused single offer when it makes the routed layer worse.
+The judge refuses any increase in shared overlay tracks. A trial with free overlay lanes must
+also keep or reduce overlay turns, crossing pairs and crossing points. It still passes the
+usual checks for the routed layer, the unified order, the canvas and the reservations.
+
+If a trial harms the routed layer, including a failed routed reservation at stage 7e, the round
+can try the offers with one course left out. It tries courses with changed ends on the affected
+routed nodes first. For a failed reservation, it then prefers courses that change more ends.
+The smaller promised turn gain and the link ID break ties. Each retry starts from the same
+baseline. `OVERLAY_COURSE_DROPPED` names the omitted link, the affected routed links and the
+reason when a retry passes or when the only offer fails the routed check.
 
 The round takes at most two retries per placement pipeline. Each uses one start from the shared
-`MAX_RERUNS` count. No retry tests the same omission twice. If the limit stops the search,
-`OVERLAY_COURSE_RETRY_BOUND` reports it. If no trial passes, the baseline stands.
+`MAX_RERUNS` count. Each omission is tried once. If the limit stops the search,
+`OVERLAY_COURSE_RETRY_BOUND` names the offers and the routed failure. If all tried omissions
+fail, `OVERLAY_COURSE_RETRY_REFUSED` records that failure. In both cases the baseline stands.
 
 ### 7b — flank align
 
@@ -1261,7 +1272,7 @@ links on the peer.
 the first parent port where that port stands now, and chooses nothing; every wanted port the seat leaves more than `SEAT_STANDS_EPS` off its
 feed is unresolved by the step's own rule, so the invariant excuses it and the passes do not try it again (dense-16x9 ticket 38, R1); the cell box covers the interval (`fitRegionGroup` reads the entry,
 so no fit gives that room back). The step only translates the row: the anchor tier does not move, and the row stays in the window of its
-frame column (`columnWindow`), on its side of every lane of its tier, and adds no band error. The parent spread leaves the members and
+frame column (`columnWindow`), on its side of each lane that holds its alignment, and adds no band error. The parent spread leaves the members and
 parents of a set where they stand. A far end of a standing set moves only with its set (dense-16x9 ticket 36a, ruling 3): the set translates
 as a whole, as stage 6 placed it, and only as far as the box of the seated row (its interval and its cell box) stays in the window of its
 frame column (`columnWindow`). One reader gives the range of a move (`seatFarEndRange`; `farEndRange` in 7c, `farEndRangeOutside` for the

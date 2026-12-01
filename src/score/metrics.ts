@@ -11,8 +11,8 @@ const compactness = (rects: Rect[]): number => {
   return !box ? 1 : box.width > 0 && box.height > 0 ? clamp(rects.reduce((sum, r) => sum + (r.width / box.width) * (r.height / box.height), 0)) : 0;
 };
 
-export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
-  const links = [...new Set(routed.map(s => s.link))], nodes = Object.values(model.nodes);
+/** Read distinct routed crossing points. The optional visitor receives the two sorted link IDs for each point. */
+export function routedCrossingCounts(model: LayoutModel, routed: Segment[], visit?: (links: readonly string[]) => void): { count: number; faint: number } {
   const crossings = new Set<string>(), faint = new Set<string>();
   for (let i = 0; i < routed.length; i++) for (const b of routed.slice(i + 1)) {
     const a = routed[i]!;
@@ -23,13 +23,21 @@ export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
     if (atEnd(a) && atEnd(b) || junctionFan(model, a, b)) continue;
     const extent = { from: p, to: p, owner: a.segment.owner };
     if (bundlePair(model, a, b, extent)) continue;
-    const key = JSON.stringify([[a.link.id, b.link.id].sort(), p.x, p.y]);
+    const links = [a.link.id, b.link.id].sort();
+    const key = JSON.stringify([links, p.x, p.y]);
+    if (visit !== undefined && !crossings.has(key)) visit(links);
     crossings.add(key);
     if (faintPair(a.link, b.link)) faint.add(key);
   }
+  return { count: crossings.size, faint: faint.size };
+}
+
+export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
+  const links = [...new Set(routed.map(s => s.link))], nodes = Object.values(model.nodes);
+  const crossings = routedCrossingCounts(model, routed);
   // A crossing of two members of one fan family is faint (architecture-2 ticket 40, Q123, Q126): it costs the product of their saliences, 0.09.
   // The raw count stays `count`; `faint` is present only on a sheet with a fan family, so every other score keeps its bytes.
-  const weighted = crossings.size - faint.size + FAINT_SALIENCE * FAINT_SALIENCE * faint.size;
+  const weighted = crossings.count - crossings.faint + FAINT_SALIENCE * FAINT_SALIENCE * crossings.faint;
   const bendCounts: number[] = [];
   let eligible = 0, alternating = 0;
   for (const link of links) {
@@ -71,7 +79,7 @@ export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
     && Math.abs(other.bounds!.y + other.bounds!.height / 2 - n.bounds!.y - n.bounds!.height / 2) <= 4 + EPS
     && Math.abs(other.bounds!.width - n.bounds!.width) <= 4 + EPS && Math.abs(other.bounds!.height - n.bounds!.height) <= 4 + EPS)).length;
   return {
-    crossings: { value: links.length ? 1 - Math.min(1, weighted / links.length) : 1, count: crossings.size, ...(model.fanFamilies !== undefined ? { faint: faint.size } : {}), routedLinks: links.length, ratio: links.length ? crossings.size / links.length : 0 },
+    crossings: { value: links.length ? 1 - Math.min(1, weighted / links.length) : 1, count: crossings.count, ...(model.fanFamilies !== undefined ? { faint: crossings.faint } : {}), routedLinks: links.length, ratio: links.length ? crossings.count / links.length : 0 },
     bends: { value: 1 - Math.min(1, meanBends / 3), mean: meanBends, max: bendCounts.length ? Math.max(...bendCounts) : 0, total: bendCounts.reduce((sum, n) => sum + n, 0) },
     continuity: { value: eligible ? alternating / eligible : 1, eligible, alternating },
     compactness: { value: mean([global, ...Object.values(groups)]), global, groups },

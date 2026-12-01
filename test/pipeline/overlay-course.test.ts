@@ -154,7 +154,9 @@ describe('the round', () => {
     expect(model.courses?.map(course => course.link)).toEqual(['link-4']);
     expect(pathBends(link(model, 4))).toBe(2);
     expect(model.diagnostics.filter(item => item.code === 'OVERLAY_COURSE_DROPPED')).toEqual([
-      expect.objectContaining({ owners: [{ kind: 'link', id: 'link-2' }], message: expect.stringContaining('the routed layer is worse') }),
+      expect.objectContaining({ owners: [
+        { kind: 'link', id: 'link-2' }, { kind: 'link', id: 'link-5' }, { kind: 'link', id: 'link-6' },
+      ], message: expect.stringContaining('the routed layer is worse') }),
     ]);
   }, 60000);
 
@@ -185,5 +187,104 @@ describe('the judge of the overlay trial', () => {
     const verdict = judgeOverlayTrial(kept, plain, { courses: [], promised: new Map() });
     expect(verdict.kept).toBe(false);
     expect(verdict.reason).toContain('routed layer is worse');
+  }, 60000);
+});
+
+describe('the overlay review inputs', () => {
+  const review = (name: string, extra?: Parameters<typeof layout>[1]) => layout(parse(readFileSync(
+    new URL(`../fixtures/overlay-courses/${name}.yaml`, import.meta.url), 'utf8')),
+  { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, ...extra });
+
+  it('keeps the conflicting natural end arms of ab-41 off one track', async () => {
+    const model = await review('ab-41', { testOverlayAlignment: false });
+    const { counters, counts } = score(model).snapshot;
+    expect(counters.overlayTrackShares ?? 0).toBe(0);
+    expect(counts.overlay.turns).toBeLessThanOrEqual(12);
+    expect(counts.overlay.crossings.pairs).toBeLessThanOrEqual(2);
+  }, 60000);
+
+  it('reserves separate rows and keeps both natural end arms when the courses improve the layout', async () => {
+    const model = await review('case-16');
+    const lanes = model.lanes.filter(lane => lane.kind === 'perimeter' && lane.overlayArmOffset !== undefined);
+    expect(lanes.map(lane => lane.id).sort()).toEqual(['perimeter:link-2', 'perimeter:link-3']);
+    expect(new Set(lanes.map(lane => lane.overlayArmOffset)).size).toBe(2);
+    const restored = restoreLayoutModel(JSON.stringify(model));
+    expect(restored.lanes).toEqual(model.lanes);
+    const { counters, counts } = score(restored).snapshot;
+    expect(counters.overlayTrackShares ?? 0).toBe(0);
+    expect(counts.overlay).toMatchObject({ turns: 8, crossings: { pairs: 1, points: 1 } });
+  }, 60000);
+
+  it('refuses a published trial when two arms still share a track', async () => {
+    const base = await review('case-16'), trial = structuredClone(base);
+    const first = link(trial, 2).path!.segments, second = link(trial, 3).path!.segments;
+    const y = first[2]!.from.y;
+    second[1]!.to.y = second[2]!.from.y = second[2]!.to.y = second[3]!.from.y = y;
+    expect(judgeOverlayTrial(base, trial, { courses: [], promised: new Map() })).toMatchObject({
+      kept: false, reason: 'the overlay trial shares more tracks (0 to 1)',
+    });
+  }, 60000);
+
+  it('keeps the legal placement of a batch whose free placement loses a routed chord', async () => {
+    const model = await review('ab-58');
+    expect(model.courses?.map(course => course.link)).toEqual(['link-5', 'link-6']);
+    expect(routedTurns(model)).toEqual([0, 0, 0, 0]);
+    expect(score(model).snapshot.counts.overlay).toMatchObject({ turns: 5, crossings: { pairs: 0 } });
+  }, 60000);
+
+  it('names the refused 7e chord and drops the offer that harms it in a free trial', async () => {
+    const failures: Record<string, unknown>[] = [];
+    const model = await review('ab-58', {
+      testOverlayAlignment: false,
+      testMaxReruns: 4,
+      testSideTrace(event) { if (event.ev === 'overlay-refused') failures.push(event); },
+    });
+    expect(failures[0]).toMatchObject({ routedLinks: ['link-7'], why: expect.stringContaining('stage 7e') });
+    expect(model.courses?.map(course => course.link)).toEqual(['link-5']);
+    expect(model.diagnostics.find(item => item.code === 'OVERLAY_COURSE_DROPPED')).toMatchObject({
+      owners: [{ kind: 'link', id: 'link-6' }, { kind: 'link', id: 'link-7' }],
+    });
+  }, 60000);
+
+  it('tests an end on affected routed geometry before the smallest turn gain', async () => {
+    const trials: LayoutModel[] = [];
+    const selected = new Set(['link-2', 'link-3', 'link-5']);
+    const model = await review('case-128', {
+      testSideTrace(event) {
+        if (event.ev === 'overlay-courses') {
+          const offer = event.offer as ReturnType<typeof measureOverlayCourses>;
+          offer.courses = offer.courses.filter(course => selected.has(course.link));
+          for (const id of offer.promised.keys()) if (!selected.has(id)) offer.promised.delete(id);
+        }
+        if (event.ev === 'overlay-trial') trials.push(event.routedTrial as LayoutModel);
+      },
+    });
+    expect(trials[0]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-5', 'link-2']);
+    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
+    expect(model.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
+    expect(routedTurns(model)).toEqual([0, 0, 0, 0, 0, 0]);
+  }, 60000);
+
+  it('orders the largest gain first when it affects a routed end and names the bound', async () => {
+    const omissions: unknown[] = [];
+    const model = await review('case-157', {
+      testSideTrace(event) { if (event.ev === 'overlay-skipped' && event.omitted !== undefined) omissions.push(event.omitted); },
+    });
+    expect(omissions[0]).toBe('link-7');
+    expect(model.diagnostics.find(item => item.code === 'OVERLAY_COURSE_RETRY_BOUND')).toMatchObject({
+      owners: expect.arrayContaining(['link-2', 'link-3', 'link-7', 'link-12'].map(id => ({ kind: 'link', id }))),
+      message: expect.stringContaining('the routed layer is worse'),
+    });
+    expect(score(model).snapshot.counts.overlay).toMatchObject({ turns: 13, crossings: { pairs: 3 } });
+  }, 60000);
+
+  it('keeps the card fixture at its lower overlay crossing count', async () => {
+    const input = readFileSync(new URL('../../goldens/synthetic/a-refused-close-up-of-card-nodes-keeps-the-node-labels-in-order.yaml',
+      import.meta.url), 'utf8');
+    const model = await layout(parse(input), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const { counters, counts } = score(model).snapshot;
+    expect(counts.routed).toMatchObject({ bent: 6, turns: 12, crossings: 3 });
+    expect(counts.overlay).toMatchObject({ turns: 30, crossings: { pairs: 85, points: 90 } });
+    expect(counters.overlayTrackShares ?? 0).toBe(0);
   }, 60000);
 });

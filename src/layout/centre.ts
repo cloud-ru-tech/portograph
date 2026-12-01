@@ -581,7 +581,7 @@ export function centreContext(model: LayoutModel, anchor: number, columns: reado
   for (const group of Object.values(model.groups)) {
     let low = -Infinity, high = Infinity;
     for (const lane of model.lanes) {
-      if (lane.tier !== group.tier || !canWallAlignment(lane)) continue;
+      if (lane.tier !== group.tier || !canWallAlignment(model, lane)) continue;
       if (group.bounds!.x >= lane.x) low = Math.max(low, right(lane.bounds)); else high = Math.min(high, lane.bounds.x);
     }
     limits.set(group.id, { low, high });

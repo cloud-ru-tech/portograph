@@ -102,7 +102,7 @@ export function ringsOf(lanes: readonly Lane[]): Map<string, { ring: number; sid
 }
 
 /** `keepX` with `x`: read the polyline of a lane that already stands (the overlay path of a course), not the x the boxes derive. */
-export interface LaneDraft { id: string; side: 'left' | 'right'; ring?: number; aligned?: true; x?: number; keepX?: true }
+export interface LaneDraft { id: string; side: 'left' | 'right'; ring?: number; aligned?: true; x?: number; keepX?: true; overlayArmOffset?: number }
 
 /** The geometry of a course lane on the model as it stands, or `undefined` when the faces of the course cannot join one lane. */
 export function courseGeometry(model: LayoutModel, link: LayoutLink, course: Course, lane: LaneDraft, occ: Occupied, rings: ReadonlyMap<string, { ring: number; side: 'left' | 'right' }>, peers: readonly Lane[] = []): CourseGeometry | undefined {
@@ -163,14 +163,23 @@ export function courseGeometry(model: LayoutModel, link: LayoutLink, course: Cou
   // What the course promises: the reserved runs, and the part from the port to the mouth of a natural end (a drop when the port stands on the lane, else a step).
   const polyline: Point[] = [...reserved];
   const first = ends[0], last = ends[1];
-  const mid = (a: number, b: number): number => (a + b) / 2;
+  const arm = (end: CourseEndFacts, mouth: Point): Point[] | undefined => {
+    const anchor = end.port.anchor;
+    if (Math.abs(mouth.x - anchor.x) <= PLACEMENT_EPS) return [{ ...anchor }];
+    const offset = lane.overlayArmOffset ?? 0;
+    if (offset !== 0 && Math.abs(offset) >= Math.abs(anchor.y - mouth.y) / 2 - PLACEMENT_EPS) return undefined;
+    const y = (anchor.y + mouth.y) / 2 + Math.sign(anchor.y - mouth.y) * offset;
+    return [{ ...anchor }, { x: anchor.x, y }, { x: mouth.x, y }];
+  };
   if (first.mode === 'natural') {
-    const mouth = polyline[0]!, anchor = first.port.anchor;
-    polyline.unshift(...(Math.abs(mouth.x - anchor.x) <= PLACEMENT_EPS ? [{ ...anchor }] : [{ ...anchor }, { x: anchor.x, y: mid(anchor.y, mouth.y) }, { x: mouth.x, y: mid(anchor.y, mouth.y) }]));
+    const points = arm(first, polyline[0]!);
+    if (points === undefined) return undefined;
+    polyline.unshift(...points);
   }
   if (last.mode === 'natural') {
-    const mouth = polyline.at(-1)!, anchor = last.port.anchor;
-    polyline.push(...(Math.abs(mouth.x - anchor.x) <= PLACEMENT_EPS ? [{ ...anchor }] : [{ x: mouth.x, y: mid(anchor.y, mouth.y) }, { x: anchor.x, y: mid(anchor.y, mouth.y) }, { ...anchor }]));
+    const points = arm(last, polyline.at(-1)!);
+    if (points === undefined) return undefined;
+    polyline.push(...points.reverse());
   }
   const spanTiers = tiers.filter(tier => meets(bandBox(model, tier)));
   const span = spanTiers.length ? { top: Math.min(...spanTiers), bottom: Math.max(...spanTiers) } : { top: upper.tier, bottom: lower.tier };

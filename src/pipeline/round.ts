@@ -27,6 +27,8 @@ export interface Refusal {
   detail?: string;
   /** The ids of the reservations that did not hold (a refusal at the final 7e). */
   reservationIds?: readonly string[];
+  /** Routed links that the overlay trial harms. Present even when a whole-layer measure cannot name a link. */
+  routedLinks?: readonly string[];
   /** A note that a refusal publishes as it is (the fan round's dropped note). */
   note?: Diagnostic;
 }

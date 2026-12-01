@@ -1207,7 +1207,7 @@ export function overlayCoursePoints(model: LayoutModel, link: LayoutLink): Point
   const course = model.courses?.find(item => item.link === link.id && item.kind === 'overlay');
   const lane = course === undefined ? undefined : model.lanes.find(item => item.kind === 'perimeter' && item.owner.kind === 'link' && item.owner.id === link.id);
   if (course === undefined || lane === undefined || link.attachments === undefined) return undefined;
-  const geometry = courseGeometry(model, link, course, { id: lane.id, side: lane.side, ring: lane.ring ?? 0, ...(lane.aligned === true ? { aligned: true as const } : {}), x: lane.x, keepX: true },
+  const geometry = courseGeometry(model, link, course, { ...lane, keepX: true },
     group => group.bounds!, ringsOf(model.lanes));
   if (geometry === undefined) return undefined;
   const faces = [link.attachments.from, link.attachments.to].map(ref => {

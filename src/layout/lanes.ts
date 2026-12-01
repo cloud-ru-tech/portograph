@@ -4,7 +4,7 @@ import { readCache } from '../model/read-cache.js';
 import type { Rect } from '../model/geometry.js';
 import type { Course, Diagnostic, Lane, LayoutGroup, LayoutLink, LayoutModel, MeshBus, PathSegment } from '../model/layout.js';
 import type { PortRef } from '../model/document.js';
-import { DEFAULT_STROKE_WIDTHS as stroke, linkStrokeWidth, routedStrokeWidth } from '../theme/geometry.js';
+import { DEFAULT_STROKE_WIDTHS as stroke, linkStrokeWidth, overlayTrackPitch, routedStrokeWidth } from '../theme/geometry.js';
 import { segmentRect, segmentRectDistance } from '../geometry/planar.js';
 import { findPort } from './row-paths.js';
 import { CourseRefusal, isCourseLane, uTurnFacesGap, uTurnNoGap, validateCourseLane } from './courses.js';
@@ -163,21 +163,24 @@ export function rightWallReach(model: LayoutModel, group: LayoutGroup): number {
  * that the guard then forbids the group after it to give back (ticket DR-04: an aligned perimeter lane of another tier walled a group the window left free).
  */
 export function laneWallsBeside(model: LayoutModel, group: LayoutGroup): Lane[] {
-  return model.lanes.filter(lane => wallBeside(lane, group.tier!) && !(lane.group === group.id && bypassLane(model, lane)));
+  return model.lanes.filter(lane => wallBeside(model, lane, group.tier!) && !(lane.group === group.id && bypassLane(model, lane)));
 }
-/** An overlay link lane yields to routed alignment. A mesh bus riser holds its reserved x. */
-export function canWallAlignment(lane: Lane): boolean {
-  return lane.layer !== 'overlay' || lane.owner.kind !== 'link';
+/** Read the alignment preference of the overlay trial. A mesh bus riser always holds its reserved x. */
+export function canWallAlignment(model: LayoutModel, lane: Lane): boolean {
+  if (lane.layer !== 'overlay' || lane.owner.kind !== 'link') return true;
+  const link = lane.owner.id;
+  return !model.reservations?.some(entry => entry.kind === 'course' && entry.payload.course.link === link
+    && entry.payload.yieldAlignment === true);
 }
 /**
  * Whether a lane is a wall beside the groups of a sub-tier. A perimeter lane stands beside the sub-tiers of its span: its `tier` is the one of its upper end's
  * group, which the lane need not reach (a course that leaves the bottom face of a node drops through the tier gap first). Its x is derived from the outermost
- * box on that span (`rebuildLaneExtents`), so a box that widens takes the lane out with it; only an aligned lane, which stands on its far port's x, is a wall.
- * `aligned` is the promise 7a records (`Lane.aligned`): the far natural end is a feed of 7c under the lane, so the lane stands on it from centring on.
- * Every other lane keeps its x and stands in its own sub-tier.
+ * box on that span (`rebuildLaneExtents`), so a box that widens takes the lane out with it. An aligned perimeter lane can act as a wall.
+ * A routed natural end can take the lane x as a feed in 7c. An overlay natural end uses its own x only when the lane can reach it.
+ * A lane that yields to alignment has no wall. Other fixed lanes stand in their own sub-tier.
  */
-function wallBeside(lane: Lane, tier: number): boolean {
-  if (!canWallAlignment(lane)) return false;
+function wallBeside(model: LayoutModel, lane: Lane, tier: number): boolean {
+  if (!canWallAlignment(model, lane)) return false;
   if (lane.kind !== 'perimeter') return lane.tier === tier;
   return lane.aligned === true && lane.span !== undefined && lane.span.top <= tier && tier <= lane.span.bottom;
 }
@@ -1876,13 +1879,42 @@ function reserveSideLanes(model: LayoutModel, pending: Lane[], occ: (group: Layo
     pending.push(buildSideLane(model, link, port, picked.x));
   }
 }
+/** Place competing natural ends in port order, with one row per arm in their gap. */
+function overlayArmRows(model: LayoutModel, courses: Course[]): Map<string, number> {
+  type Arm = { slot: number; course: Course; x: number; stroke: number };
+  const gaps = new Map<string, Arm[]>(), offsets = new Map<string, number>();
+  for (const [slot, course] of courses.entries()) {
+    if (course.kind !== 'overlay' || course.side === undefined) continue;
+    const which = (['from', 'to'] as const).find(end => endMode(course, end) === 'natural');
+    const link = model.links.find(item => item.id === course.link);
+    const ref = which === undefined ? undefined : link?.attachments?.[which];
+    const anchor = ref === undefined ? undefined : findPort(model, ref)?.anchor;
+    if (which === undefined || ref === undefined || anchor === undefined || link === undefined) continue;
+    const key = `${nodeTier(model, ref.node)}:${course[which].face}:${course.side}`;
+    const arms = gaps.get(key) ?? [];
+    arms.push({ slot, course, x: course.side === 'right' ? anchor.x : -anchor.x, stroke: linkStrokeWidth(link) });
+    gaps.set(key, arms);
+  }
+  for (const arms of gaps.values()) {
+    if (arms.length < 2) continue;
+    const wide = Math.max(...arms.map(arm => arm.stroke)), pitch = overlayTrackPitch(wide, wide);
+    const sorted = [...arms].sort((a, b) => a.x - b.x || compareId(a.course.link, b.course.link));
+    for (const [index, { course }] of sorted.entries()) {
+      courses[arms[index]!.slot] = course;
+      offsets.set(course.link, (index - (arms.length - 1) / 2) * pitch);
+    }
+  }
+  return offsets;
+}
+
 /**
  * Stage 7a, after the side lanes: the perimeter lane of each course (ticket 15). The id, owner, side, ring and span are fixed here; the x is derived at the
  * replay that follows (`rebuildLaneExtents`). Rings are taken in course order: a lane stands one ring outside the outermost earlier lane of its side whose extent it meets.
  */
 function reserveCourseLanes(model: LayoutModel, pending: Lane[], occ: (group: LayoutGroup, link?: LayoutLink) => Rect): void {
-  const placed: Lane[] = [];
-  for (const course of model.courses ?? []) {
+  const placed: Lane[] = [], courses = [...(model.courses ?? [])];
+  const rows = overlayArmRows(model, courses);
+  for (const course of courses) {
     if (isUTurnCourse(course)) {
       // A U part needs the tier gap its face looks at; on the outer edge the padding row would serve it, and that row is not built (dense-16x9 ticket 06, slice A).
       if (!uTurnFacesGap(model, course.link, course.from.face)) throw new CourseRefusal(uTurnNoGap(course), { owners: [{ kind: 'link', id: course.link }] });
@@ -1891,7 +1923,9 @@ function reserveCourseLanes(model: LayoutModel, pending: Lane[], occ: (group: La
     if (isGapCourse(course) || isApproachCourse(course) || isBypassCourse(course)) continue;
     const link = model.links.find(item => item.id === course.link);
     if (link?.attachments === undefined || course.side === undefined) throw new Error(`Course on ${course.link} cannot reserve a perimeter lane`);
-    const draft: LaneDraft = { id: perimeterLaneId(link.id), side: course.side, ring: 0, ...(endHasNaturalFace(course) ? { aligned: true as const } : {}) };
+    const overlayArmOffset = rows.get(link.id);
+    const arm = overlayArmOffset === undefined ? {} : { overlayArmOffset };
+    const draft: LaneDraft = { id: perimeterLaneId(link.id), side: course.side, ring: 0, ...(endHasNaturalFace(course) ? { aligned: true as const } : {}), ...arm };
     const geometry = (ring: number) => courseGeometry(model, link, course, { ...draft, ring }, (group, item) => occ(group, item), ringsOf(placed), placed);
     const first = geometry(0);
     if (first === undefined) throw new CourseRefusal(`The course of ${link.id} cannot join one lane`);
@@ -1902,7 +1936,7 @@ function reserveCourseLanes(model: LayoutModel, pending: Lane[], occ: (group: La
     const used = ring === 0 ? first : geometry(ring)!;
     const host = model.groups[model.document.nodes[used.upper.ref.node]!.group]!;
     const lane: Lane = { id: draft.id, kind: 'perimeter', owner: { kind: 'link', id: link.id }, layer: link.layer === 'overlay' ? 'overlay' : 'routed', group: host.id, tier: host.tier!, side: course.side,
-      span: used.span, ring, ...(draft.aligned === true ? { aligned: true as const } : {}), x: used.x, bounds: { ...used.bounds } };
+      span: used.span, ring, ...(draft.aligned === true ? { aligned: true as const } : {}), ...arm, x: used.x, bounds: { ...used.bounds } };
     placed.push(lane);
     pending.push(lane);
   }
