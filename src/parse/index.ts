@@ -335,29 +335,38 @@ function endpoint(value: unknown, path: string, doc: NormalisedDocument, used: M
   return port.anonymous ? { node: nodeId, anonymous: true, ordinal: port.ordinal } : { node: nodeId, name: port.name, ordinal: port.ordinal };
 }
 
-/** The sort key of a `LABEL_COERCED` path: groups by id, then nodes by id, then links by canonical position (R3: the order of the input is not a signal). */
-function coercionKey(path: string, ranks: ReadonlyMap<number, number>): [number, string | number] {
+/** What orders a link's `LABEL_COERCED`: its two ends as text, sorted, then its label text, then its canonical rank as the last tie-break. */
+interface LinkCoercionKey { ends: string; label: string; rank: number }
+
+const endText = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+const compare = (x: string | number, y: string | number): number => x < y ? -1 : x > y ? 1 : 0;
+
+/** The sort key of a `LABEL_COERCED` path: groups by id, then nodes by id, then links by content. The order of the input is not a signal (R3). */
+function coercionKey(path: string, keys: ReadonlyMap<number, LinkCoercionKey>): [number, string, string, number] {
   const named = /^\$\.(groups|nodes)\.([^.]+)\.label$/.exec(path);
-  if (named !== null) return [named[1] === 'groups' ? 0 : 1, named[2]!];
+  if (named !== null) return [named[1] === 'groups' ? 0 : 1, named[2]!, '', 0];
   const index = Number(/^\$\.links\[(\d+)\]/.exec(path)?.[1]);
-  return [2, ranks.get(index) ?? index];
+  const key = keys.get(index);
+  return [2, key?.ends ?? '', key?.label ?? '', key?.rank ?? index];
 }
 
-/** The `LABEL_COERCED` warnings fill the slots they already take in the list, in the order of identity, not of declaration. Each keeps its own path. */
-function orderCoercions(v: Validation, ranks: ReadonlyMap<number, number>): void {
-  const slots = v.diagnostics.flatMap((d, i) => d.code === 'LABEL_COERCED' ? [i] : []);
-  const sorted = slots.map(i => v.diagnostics[i]!).sort((x, y) => {
-    const [kx, ix] = coercionKey(x.path ?? '', ranks), [ky, iy] = coercionKey(y.path ?? '', ranks);
-    return kx !== ky ? kx - ky : ix < iy ? -1 : ix > iy ? 1 : 0;
+/** The `LABEL_COERCED` warnings leave the list and return as one block at its end, in the order of identity. The other diagnostics keep their relative order, and each warning keeps its own path. */
+function orderCoercions(v: Validation, keys: ReadonlyMap<number, LinkCoercionKey>): void {
+  const coerced = v.diagnostics.filter(d => d.code === 'LABEL_COERCED');
+  if (coerced.length === 0) return;
+  const rest = v.diagnostics.filter(d => d.code !== 'LABEL_COERCED');
+  coerced.sort((x, y) => {
+    const a = coercionKey(x.path ?? '', keys), b = coercionKey(y.path ?? '', keys);
+    return compare(a[0], b[0]) || compare(a[1], b[1]) || compare(a[2], b[2]) || compare(a[3], b[3]);
   });
-  slots.forEach((slot, n) => { v.diagnostics[slot] = sorted[n]!; });
+  v.diagnostics.splice(0, v.diagnostics.length, ...rest, ...coerced);
 }
 
 /** One authored link before its endpoints are resolved: the fields are read in the author's order, the endpoints in the canonical order. */
 interface LinkRecord { index: number; path: string; fromValue: unknown; toValue: unknown; options: Partial<NormalisedLink>; route?: NormalisedLink['route'] }
 
-/** Returns the canonical position of each authored link, by its index in `links`. */
-function links(value: unknown, doc: NormalisedDocument, v: Validation): Map<number, number> {
+/** Returns what orders each authored link's `LABEL_COERCED`, by its index in `links`. */
+function links(value: unknown, doc: NormalisedDocument, v: Validation): Map<number, LinkCoercionKey> {
   const used = new Map<NormalisedPort, Set<number>>();
   const ids = new Set<string>();
   const records: LinkRecord[] = [];
@@ -420,7 +429,7 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): Map<numb
     // Bundle cardinality for merge is owned by stage 1, after grouping.
     if (from !== undefined && to !== undefined) doc.links.push({ ...options, from, to });
   }
-  return new Map(ordered.map((record, rank) => [record.index, rank]));
+  return new Map(ordered.map((record, rank) => [record.index, { ends: [endText(record.fromValue), endText(record.toValue)].sort(compare).join('\n'), label: record.options.label ?? '', rank }]));
 }
 
 function limits(doc: NormalisedDocument, inputLinkCount: number, options: ParseOptions, v: Validation): void {
@@ -526,7 +535,7 @@ export function parseWithDiagnostics(text: string, options: ParseOptions = {}): 
   if (JSON.stringify(nodeOrder) !== JSON.stringify(Object.keys(doc.nodes))) doc.nodeOrder = nodeOrder;
   inferTiers(doc, ranks, v);
   cantons(doc, v);
-  const linkRanks = root.has('links') ? links(root.get('links'), doc, v) : new Map<number, number>();
+  const linkRanks = root.has('links') ? links(root.get('links'), doc, v) : new Map<number, LinkCoercionKey>();
   const linkInput = root.get('links');
   orderCoercions(v, linkRanks);
   limits(doc, Array.isArray(linkInput) ? linkInput.length : 0, options, v);
