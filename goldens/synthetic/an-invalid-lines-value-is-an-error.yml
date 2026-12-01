@@ -1,0 +1,20 @@
+# Expected (RW-01): each lines value gives INVALID_TYPE.
+portograph: 2
+groups:
+  zero: { tier: 0, lines: 0 }
+  negative: { tier: 0, lines: -1 }
+  fraction: { tier: 0, lines: 1.5 }
+  unsafe: { tier: 0, lines: 9007199254740992 }
+  infinite: { tier: 0, lines: .inf }
+  nan: { tier: 0, lines: .nan }
+  numeric-string: { tier: 0, lines: '2' }
+  other-string: { tier: 0, lines: Auto }
+  empty-string: { tier: 0, lines: '' }
+  boolean: { tier: 0, lines: true }
+  null: { tier: 0, lines: null }
+  blank: { tier: 0, lines: }
+  map: { tier: 0, lines: { count: 2 } }
+  list: { tier: 0, lines: [2] }
+nodes:
+  a: { group: zero, size: { width: 110, height: 40 } }
+  b: { group: negative, size: { width: 110, height: 40 } }

@@ -1,0 +1,8 @@
+# Expected (RW-01): bar and grid each give LINES_SHAPE at lines.
+portograph: 2
+groups:
+  bar: { tier: 0, shape: bar, lines: 2 }
+  grid: { tier: 0, shape: grid, lines: auto }
+nodes:
+  a: { group: bar, size: { width: 110, height: 40 } }
+  b: { group: grid, size: { width: 110, height: 40 } }

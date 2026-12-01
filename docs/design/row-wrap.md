@@ -111,7 +111,7 @@ groups:
 |---|---|
 | absent | Today's behaviour, byte for byte. The stagger rules stay as they are. |
 | `auto` | The fewest lines whose row fits the width budget (`layout.maxWidth`); when no count fits, the selector of 3.10. With no budget the row keeps one line, with the info note `ROW_WRAP_NO_BUDGET`. |
-| integer `N`, 2 or more | Exactly `min(n, N)` lines, where `n` is the number of wrap units. The budget does not change `N`; an unmet budget is reported as today. |
+| decoded YAML number `N`, a safe integer of 2 or more | Exactly `min(n, N)` lines, where `n` is the number of wrap units. The budget does not change `N`; an unmet budget is reported as today. |
 | `1` | One line. The row is also no stagger candidate and no column candidate. |
 
 Rules of the key:
@@ -124,7 +124,7 @@ Rules of the key:
 | a flank (`align`) | error `LINES_FLANK` |
 | a canton, or a child group (`parent`) | error `LINES_GROUP` |
 | a member of a canton | allowed (Section 9) |
-| a value that is not `auto` or a positive integer (0, a negative number, a fraction, another string, a boolean) | error `INVALID_TYPE` |
+| a value other than `auto` or a decoded YAML number that is a positive safe integer | error `INVALID_TYPE` |
 
 - The key is stored as `NormalisedDocument.groups[id].lines`. The group key list is
   `src/parse/index.ts:60`.

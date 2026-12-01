@@ -148,6 +148,22 @@ the expected JSON from implementation output.
 
 ## Synthetic inputs
 
+### Row wrap parser fixtures
+
+`test/parse/lines.test.ts` checks each fixture as written and with group and node declarations
+reversed. The `.yml` suffix is for negative parser data only. The corpus scans `.yaml` files.
+
+| Fixture | Stage | Expected behaviour |
+|---|---|---|
+| [a-row-without-the-key-keeps-its-bytes](synthetic/a-row-without-the-key-keeps-its-bytes.yaml) | 0, layout | Store `auto`, `1` and `N` on eligible tier groups. Omit the field where the key is absent. The corpus reports this new sheet as head-only. |
+| [a-lines-key-on-a-bar-is-an-error](synthetic/a-lines-key-on-a-bar-is-an-error.yml) | 0 | `LINES_SHAPE` at `lines` on a `bar` or `grid`. |
+| [a-lines-key-on-an-unsupported-shape-adds-no-error](synthetic/a-lines-key-on-an-unsupported-shape-adds-no-error.yml) | 0 | `ring` and `free` give only `UNSUPPORTED_SHAPE` at `shape`, including with an invalid `lines` value or a flank. |
+| [a-lines-key-on-a-flank-is-an-error](synthetic/a-lines-key-on-a-flank-is-an-error.yml) | 0 | `LINES_FLANK` at `lines` on a flank. |
+| [a-lines-key-on-a-canton-or-child-is-an-error](synthetic/a-lines-key-on-a-canton-or-child-is-an-error.yml) | 0 | `LINES_GROUP` at `lines` on a canton or child group. |
+| [an-invalid-lines-value-is-an-error](synthetic/an-invalid-lines-value-is-an-error.yml) | 0 | `INVALID_TYPE` for values outside `auto` and positive safe integers. |
+
+### Sheets
+
 Each diagram starts with a one-line `Expected` comment. Every file in the table
 is a standalone schema-v2 document. `stage-inputs.yaml` is separate test data.
 

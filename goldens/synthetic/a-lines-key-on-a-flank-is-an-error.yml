@@ -1,0 +1,8 @@
+# Expected (RW-01): a flank gives LINES_FLANK at lines.
+portograph: 2
+groups:
+  main: { tier: 0 }
+  flank: { align: left, of: main, lines: 1 }
+nodes:
+  a: { group: main, size: { width: 110, height: 40 } }
+  b: { group: flank, size: { width: 110, height: 40 } }

@@ -1,0 +1,9 @@
+# Expected (RW-01): a canton and a child group each give LINES_GROUP at lines.
+portograph: 2
+groups:
+  canton: { label: Canton, lines: auto }
+  member: { tier: 0, canton: canton }
+  child: { parent: member, lines: 2 }
+nodes:
+  a: { group: member, size: { width: 110, height: 40 } }
+  b: { group: child, size: { width: 110, height: 40 } }
