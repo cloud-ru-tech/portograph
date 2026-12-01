@@ -1,15 +1,18 @@
 # Row wrap (design)
 
-Status: ruled again, 2026-12-01 (field-2026-12 ticket 10). The owner ruled Q2 twice on that day.
-The second ruling is option B: a far-line end keeps its facing face, and its link is one straight
-vertical. This spec is the contract for B. The first design (lateral faces, corridors) is not in
-this text; Section 14 says why it was rejected and where it is.
+Status: revised 2026-12-01 (field-2026-12 ticket 10). The owner ruled Q2 twice on that day; the
+second ruling is option B: a far-line end keeps its facing face, and its link is one straight
+vertical. This revision carries the second review of the B spec (Appendix A) and four more owner
+rulings (Section 14, R1 to R4). The first design (lateral faces, corridors) is not in this text;
+Section 14 says why it was rejected and where it is.
 
 No code yet, apart from the parser key (ticket 20, in work). Section 13 lists the tickets (20 to
-31). Section 15 holds four new owner questions.
+32). Tickets 21 to 24 leave no decision to the builder. Tickets 25 and later keep open points; each
+open point names the ticket that owns it and what that ticket measures first.
 
-Code references are to `main` at 4dc6d6e2 (the same source as `dev-0.5.0` at 4e70ae5f). The
-lines were read; nothing in this spec was run.
+Code references are to `main` at 4dc6d6e2 (the same source as `dev-0.5.0` at 4e70ae5f). The lines
+were read. One thing was run: a sheet of three nodes for Appendix A, finding 2. Every width in this
+spec is computed, not measured (Section 11).
 
 ## Problem
 
@@ -40,8 +43,8 @@ could have been reserved during placement.
 ## The picture
 
 One tier group of many nodes stands as several lines. Each further line stands one shift to the
-right of the line before it: an echelon. The ports of every node stand at the right end of its top
-face. A link from a far line runs straight up, past the right edges of the nearer lines.
+right of the line before it: an echelon. The routed ports of every node stand at the right end of
+its top face. A link from a far line runs straight up, past the right edges of the nearer lines.
 
 ```
         ====================== S1 (bar) =======================
@@ -58,11 +61,15 @@ line 3          | L03 |             | L06 |             | L09 |
         |<----- one period ------->|
 ```
 
+A row with no routed link out of it has no shift: the units of a period share their left edge, and
+the row is a block of columns (ruling Q3).
+
 Sketches to scale, with one and with two uplinks for each node, are in `/tmp/field12/q2/`
 (`b-straight-1up.png`, `b-straight-2up.png`, `index.html`; `a-lateral-*.png` show the rejected
 option). They are hand-made mock geometry on the constants of Section 2, not pipeline output, and
 they stand outside the repository. Ticket 31 makes the real renders. The sketches and the memo
-call the shift "step" and the stem corridor "channel".
+call the shift "step" and the stem corridor "channel". The numbers of this revision come from
+`/tmp/field12/rev2/plan.py`, a reference of the rules of Section 3, also outside the repository.
 
 ## Vocabulary (to be added to `GLOSSARY.md` and `CONTEXT.md` by ticket 20)
 
@@ -72,17 +79,20 @@ call the shift "step" and the stem corridor "channel".
 
 | Term | Definition |
 |---|---|
-| **row wrap** | A reserved arrangement of one row in two or more lines, in echelon. The author asks for it; stage 5 reserves it. _Avoid_: stagger (two lines, alternate members, chosen by stage 5 or the budget), fan wrap, grid. |
+| **row wrap** | A reserved arrangement of one row in two or more lines. The author asks for it; stage 5 reserves it. _Avoid_: stagger (two lines, alternate members, chosen by stage 5 or the budget), fan wrap, grid. |
 | **line** | One level of the nodes of a wrapped or staggered row. Line 1 is the top line. |
 | **wrap unit** | The smallest thing the fill does not split: one node, or one pair (ticket 13). |
-| **period** | `N` consecutive wrap units of the row order, one on each line. The last period may be short. |
+| **period** | `L` consecutive wrap units of the row order, one on each line. The last period may be short. |
 | **shift** | The distance in x from a unit to the next unit of its period. |
-| **cluster** | The ports of one face of a member that carry a drawn end out of the row, from the first to the last. The up cluster stands on the top face; the down cluster on the bottom face. |
-| **far-line end** | A drawn link end on a member that has one or more lines of its row between it and the tier its link goes to. |
-| **facing end** | A drawn link end with no such line: an end up from line 1, an end down from the last line. |
-| **far-line stem** | The vertical of a far-line end from its port to the edge of the row. It is the first part of the link's one vertical. |
-| **stem corridor** | The reserved strip that holds the far-line stems of one cluster: from the cluster to the row edge, the span of the cluster plus one clearance on each side. |
+| **cluster** | The ports of one face of a member that carry a routed end out of the row, from the first to the last. The up cluster stands on the top face; the down cluster on the bottom face. |
+| **held face** | A top or bottom face of a member that has a cluster. Stage 5 stands its ports at the face end; no later rule orders, slots or centres it again. |
+| **far-line end** | A routed link end on a member that has one or more lines of its row between it and the tier its link goes to. |
+| **facing end** | A routed link end with no such line: an end up from line 1, an end down from the last line. |
+| **far-line stem** | The vertical of a far-line end from its port to the edge of the group box. It is the first part of the link's one vertical. |
+| **stem corridor** | The reserved strip that holds the far-line stems of one cluster: from the cluster to the box edge, the span of the cluster plus one clearance on each side. |
 | **line gap** | The reserved space between two lines of one row. No link runs along it. |
+| **wrap request** | What resolve says about one keyed group for one placement run: one line (with why), declined, refused, or to be wrapped in `L` lines. |
+| **placed wrap** | What stage 5 records for a wrap request that is to be wrapped: the units in row order, their offsets and the lines. |
 
 ## Section 1: The author surface
 
@@ -99,9 +109,9 @@ groups:
 | Value | Meaning |
 |---|---|
 | absent | Today's behaviour, byte for byte. The stagger rules stay as they are. |
-| `auto` | The fewest lines whose row fits the width budget (`layout.maxWidth`). With no budget the row keeps one line, with the info note `ROW_WRAP_NO_BUDGET`. |
+| `auto` | The fewest lines whose row fits the width budget (`layout.maxWidth`); when no count fits, the selector of 3.10. With no budget the row keeps one line, with the info note `ROW_WRAP_NO_BUDGET`. |
 | integer `N`, 2 or more | Exactly `min(n, N)` lines, where `n` is the number of wrap units. The budget does not change `N`; an unmet budget is reported as today. |
-| `1` | One line. The row is also no stagger candidate. |
+| `1` | One line. The row is also no stagger candidate and no column candidate. |
 
 Rules of the key:
 
@@ -117,11 +127,24 @@ Rules of the key:
 
 - The key is stored as `NormalisedDocument.groups[id].lines`. The group key list is
   `src/parse/index.ts:60`.
-- The key applies when the group stands as one row: one rank, no child group. Else the row is
+- The key applies when the group stands as one row: one rank cell, no child group. Else the row is
   declined (`ranks`, Section 10); that is no parse error.
-- A group that writes `lines` is authored: stage 5 chooses no stagger and no column for it.
+- A group that writes `lines` is authored: stage 5 chooses no stagger and no column for it, and the
+  group lift does not move it, in every state of its wrap request.
 - `layout.autoArrange: false` does not switch the key off.
 - The unit of the wrap is a node (later a pair) of one row group. The groups of a tier do not wrap.
+
+**The order of the decisions** (stage 1; the first that holds is the state of the wrap request,
+and no later one is read or reported):
+
+1. `lines: 1`: one line. No note.
+2. `lines: auto` and the command has no width budget: one line, `ROW_WRAP_NO_BUDGET`.
+3. A decline of Section 10, in the order of that table. A group with no node or one node is the
+   decline `one-unit`.
+4. A temporary decline of Section 13 (a case no shipped ticket builds yet).
+5. The command's input refuses the group (Section 7): one line, `ROW_WRAP_REFUSED`.
+6. The command's input says the retries are spent (Section 7): one line, `ROW_WRAP_REFUSED`.
+7. Else the row is to be wrapped in `L = min(n, N)` lines. (`auto`: ticket 29.)
 
 Relation to the shapes and to the stagger:
 
@@ -139,435 +162,749 @@ ticket 20):
 
 1. Nothing in the parser: the key, its values, the four errors and the stored field are as before.
 2. Nothing in the errors or their codes.
-3. The meaning of an integer is now exact: `min(n, N)` lines. This is stage 5; the parser reads
+3. The meaning of an integer is exact: `min(n, N)` lines. This is stage 5; the parser reads
    nothing of it.
 4. The words for `GLOSSARY.md` and `CONTEXT.md` change. Out: wrap column, wrap corridor, wrap
    track, wrap face, wrap course, and the new sense of mouth and side run. In: period, shift,
-   cluster, far-line stem, stem corridor. Kept: row wrap, line, wrap unit, line gap, facing end,
-   far-line end (with the definition above).
+   cluster, held face, far-line stem, stem corridor, wrap request, placed wrap. Kept: row wrap,
+   line, wrap unit, line gap, facing end, far-line end (with the definition above).
 5. The row "row wrap" of the table above, for `docs/design/schema.md`: the order and the last
    column.
-6. A clarification from the reviews, not from B (astra finding 20): `shape: ranked` written out is
-   allowed, as the default is; `ring` and `free` give no second error. The table above is the
-   whole acceptance table.
+6. `shape: ranked` written out is allowed, as the default is; `ring` and `free` give no second
+   error. The table above is the whole acceptance table.
+7. Ticket 20 ships the key before any stage reads it. Until ticket 22 the key changes no layout:
+   `schema.md` says so in one sentence ("accepted; no effect before 0.5.0"), and ticket 22 removes
+   the sentence.
 
 ## Section 2: Constants
 
-Every number of this spec is computed from these. Ports are anonymous unless a line says "named".
+Every number of this spec is computed from these. Ports are anonymous and strokes are the default
+unless a line says otherwise.
 
 | Constant | Value | Source |
 |---|---|---|
-| Stroke of a link and of a node | 1.5 px | `src/theme/geometry.ts:5-13` |
-| `c`: routed centre line to a foreign body | 10 + 1.5 = 11.5 px | `nodeObstacleReach`, `src/layout/bands.ts:206-209`; G6, `src/score/gates.ts:288` |
-| Routed centre line to a foreign pill | pill edge + 1.25 px | `src/route/obstacles.ts:51-57` |
-| Routed parallel pitch | 10 + 1.5 = 11.5 px | `nudgingDistance`, `bands.ts:218-220`; G6 `parallel-clearance` |
+| Stroke of a link and of a node | 1.5 px; a link with `weight: k` is `1.5 k` px | `src/theme/geometry.ts:5-13`; `strokeWidth`, `src/resolve/index.ts:56-61` |
+| G6, a routed segment to a foreign body | 10 px **visible**: centre distance `10 + (s + node stroke) / 2` | `src/score/gates.ts:279-289` |
+| G6, two parallel routed runs | 10 px **visible**: centre distance `10 + (s + t) / 2` | `parallelClearance`, `gates.ts:161-193`; `runClearance`, `src/score/sheaf.ts:43-44` |
+| G6, two members of one bundle | 16 px visible: centre distance `16 + (s + t) / 2` | `gates.ts:190`; `MEMBER_GAP`, `src/layout/bundle-geometry.ts:20` |
+| `c`: the hull reach of a body | `10 + (node stroke + widest routed stroke of the sheet) / 2` = 11.5 px | `nodeObstacleReach`, `src/layout/bands.ts:206-209` |
+| Hull reach of a routed pill | pill edge + 1.25 px | `src/route/obstacles.ts:51-57` |
 | Stem minimum | 15 px | `src/route/validate.ts:391`; `gates.ts:414`; `src/layout/title-room.ts:17` |
-| `q`: face pitch, anonymous / named | 12 / 15 px | `src/geometry/index.ts:46-53`; pill 24 x 11 px, `src/text/index.ts:87-90` |
-| `a`: end inset of a face (padding 10 + q/2) | 16 / 17.5 px | `portEndInsets`, `src/layout/port-insets.ts:41-51` |
+| `q`: face pitch, anonymous / named | 12 / 15 px; no rule reads a stroke | `portPitch`, `src/geometry/index.ts:46-53`; pill 24 x 11 px, `src/text/index.ts:87-90` |
+| Face pitch of a face with a bundle member | `16 + widest member stroke` = 17.5 px, for every port of the face | `src/layout/sides-two.ts:1104-1113` |
+| `a`: end inset of a face (padding 10 + pitch / 2) | 16 / 17.5 px; 18.75 px at the bundle pitch; more at a reserved corner | `portEndInsets`, `src/layout/port-insets.ts:41-51` |
 | Least slot gap of a bar face | 12 px | `src/layout/bars.ts:112` |
 | Pill reach out of a face | 12 px (24 px pill) | pill width / 2, `geometry/index.ts:34-43` |
-| Node gap: row gap floor and line gap floor | 20 + 1.5 = 21.5 px | `nodeGap`, `src/layout/skeleton-graph.ts:8,25-28` |
+| Node gap: row gap floor, line gap floor and column gap | 20 + 1.5 = 21.5 px | `nodeGap`, `src/layout/skeleton-graph.ts:8,25-28` |
 | Group padding | 20 px | `src/layout/group-padding.ts:6` |
 | Overlay clearance / overlay track pitch | 7.75 / 5.5 px | `src/theme/geometry.ts:65,71` |
 
-A builder reads each value through its function, never as a number: the obstacle of a member
-through `obstacleX` (`stagger.ts:44-50`, to be exported), the pitch through `neighbourPitch`
+A builder reads each value through its function, never as a number: the hull of a member through
+`obstacleX` (`stagger.ts:44-50`, to be exported), the pitch through `neighbourPitch`
 (`src/layout/pair-pitch.ts`), the inset through `portEndInsets`, the row gap through `rowGap`
-(`src/layout/sides-two.ts:684`).
+(`src/layout/sides-two.ts:684`), the group box through `contentBox`
+(`src/layout/regions.ts:114-118`).
 
 ## Section 3: The geometry
 
-Inputs, all known at stage 5 after `sizeNodes` and `orderFace`: the wrap units in row order
-(`rowOrder`, stage 4), the box of each node, the ports with their final sides, order and pitches,
-and the drawn links.
+Section 3 is the contract of ticket 21, a pure function. It reads no model. Stage 5 (ticket 23)
+measures its input and installs its output.
 
-**3.1 Drawn ends and their way.** A link is drawn when the route plan draws it (`drawn`,
-`src/route/plan.ts:137`), read after resolution. So a requested stub that falls back to a routed
-link, and each member of a group-link, count as they are drawn (astra finding 7). A drawn end of a
-member whose far node stands outside the row goes **up** when the far node stands in a tier above,
-**down** when below. A routed end is a routed drop. An overlay end reserves nothing (Section 5).
+**3.1 The input of the plan.** For each wrap unit, in the row order of stage 4 (`rowOrder`):
 
-**3.2 The fill.** With `n` units and the key `N`: `L = min(n, N)` lines. Unit `i` (from 1) stands
+- the width and the height of its box;
+- its hull: `lo` and `hi`, the offsets of `obstacleX` from the left edge of the box (the body with
+  `c`, each routed pill with 1.25 px). A pill of a lateral face reaches beyond the body, so `lo`
+  can be less than `-c` and `hi` more than `w + c`;
+- its up cluster and its down cluster: for each cluster port, the offset of the anchor from the
+  left edge of the box and the stroke of its link. A unit can have none, one or both;
+- the top reach and the bottom reach of its pills (for the line gap).
+
+And for the row: the line count `L`; the node gap of each pair of units (`nodeGap`); the row gap
+of each two units that are neighbours on one line (`rowGap`, see 3.6).
+
+The plan gives: the line and the period of each unit, the left edge of each unit, the top of each
+line, the envelope of the boxes, and a refusal by name when a face cannot hold its own cluster
+(3.4). It gives no group box; that is `contentBox` on the installed nodes (3.6).
+
+**3.2 The ends and their way.** Stage 1 puts every link end on a member of a keyed row into one
+class, from the resolved attachments before a mesh bus rewrites them (Section 7):
+
+| Class | The link |
+|---|---|
+| inside a unit | both ends on nodes of one wrap unit (the peer link of a pair, ticket 13) |
+| between units | the ends on two units of the row |
+| level | the far node stands in the row's own sub-tier outside the row, or in a flank of the row |
+| up / down | the far node stands in a sub-tier above / below, after the rank expansion and the group lifts |
+
+The layer of a link is its resolved layer (`link.layer`, `src/resolve/index.ts:131-139`). A stub
+resolves to a routed link there, and a member of a group-link keeps the layer of its class; each
+counts as the end it resolves to. Whether
+the router removes a link later is not known at stage 1 and is not read: `drawn`
+(`src/route/plan.ts:137`) is no input of the wrap. A routed up or down end is a routed drop: it
+joins the cluster of its face. An overlay end joins no cluster and reserves nothing (Section 5).
+
+**3.3 The fill.** With `n` units and the key `N`: `L = min(n, N)` lines. Unit `i` (from 1) stands
 on line `((i - 1) mod L) + 1`, in period `ceil(i / L)`. Every line holds a unit. Only the last
 period may be short; its units stand on lines 1 to `m`. A break falls only between two wrap units.
-The row order in x is the row order of stage 4: the fill never changes it.
+The row order in x is the row order of stage 4: the fill never changes it. The plan is not called
+for `n < 2` or `L < 2` (Section 1, the order of the decisions).
 
-**3.3 The cluster at the face end.** Stage 5 stands the ports of each member again, after the
-slots of `orderFace`:
+| Units, key | Lines of the units |
+|---|---|
+| 6 units, `lines: 4` | 1, 2, 3, 4, 1, 2 |
+| 5 units, `lines: 4` | 1, 2, 3, 4, 1 |
+| 3 units, `lines: 4` | 1, 2, 3 (`L = 3`) |
 
-- the run of ports of the **top** face moves as one, so that its last port stands
+**3.4 The held face and its cluster.** Stage 5 stands the ports of each held face again, after
+the slots of `orderFace` and before the hulls are read:
+
+- the run of **all** ports of a held **top** face moves as one, so that its last port stands
   `portEndInsets(node, 'top').high` from the right edge;
-- the run of ports of the **bottom** face moves as one, so that its first port stands
+- the run of all ports of a held **bottom** face moves as one, so that its first port stands
   `portEndInsets(node, 'bottom').low` from the left edge.
 
-The order (`engineOrder`) and every neighbour pitch stay. Every member follows the rule, also on
-line 1 and also with no far-line end, so all nodes of the row look alike. The up cluster of a
-member runs from its first to its last top port with a routed up end: `xu1 .. xu2`. The down
-cluster likewise on the bottom face: `xd1 .. xd2`. For `k` ports at the pitch `q` the span is
-`S = (k - 1) q`.
+The order (`engineOrder`) and every neighbour pitch stay, so the move is a translation and the
+face holds the run as before (`portSideCapacity`). A face with no cluster is not moved: its ports
+keep the slots of `orderFace`. So a row of overlay links only, or of unlinked nodes, has the faces
+it has on one line. Every member with a cluster follows the rule, also on line 1 and also with no
+far-line end, so all nodes of the row look alike. After the move stage 5 rebuilds the pills from
+the anchors (`rebuildNodeGeometry(..., 'current')`), then reads the hulls.
 
-**3.4 The clearances.** Take two units `i` before `j` in the row order. `lo(u)` and `hi(u)` are
-the obstacle extent of a unit (`obstacleX`: the body with `c`, the routed pills with 1.25 px).
+The cluster of a face runs from its first to its last port with a routed end out of the row:
+`xu1 .. xu2` on the top face, `xd1 .. xd2` on the bottom face. These are the actual anchors. An
+overlay port or an unused port that stands beyond the cluster is part of the run and not of the
+cluster, so the distance of the cluster from the face end is the inset plus those slots. For `k`
+cluster ports at the pitch `q` with nothing between them the span is `S = (k - 1) q`.
 
-| Relation | Rule |
+**The face must hold its own cluster.** Two stems of one cluster run side by side from the face to
+the box edge. For every two ports `i`, `j` of one cluster the plan requires
+
+`|x(i) - x(j)| >= 10 + (s(i) + s(j)) / 2`.
+
+With default strokes that is 11.5 px, and every face pitch holds it. Two links of `weight: 2` on
+anonymous ports stand 12 px apart and need 13 px. The plan then refuses the row by name
+(`face-pitch`, with the node, the face and the two links). The wrap gives no face a wider pitch:
+no node of a wrapped row changes its size (ruling N1). The same two links fail G6 on one line
+today (Appendix A, finding 2), so the refusal loses nothing. Two members of one bundle are ticket
+32.
+
+**3.5 The pair rules.** Take two units `i` before `j` in the row order. `left`, `right` are the
+edges of the box; `lo(u)`, `hi(u)` the hull; `xu1(u) .. xu2(u)`, `xd1(u) .. xd2(u)` the clusters,
+all in row coordinates.
+
+| Relation of `i` and `j` | Rule |
 |---|---|
-| `i` and `j` on one line, neighbours on it | `left(j) >= right(i) + rowGap(i, j)` |
-| `j` on a lower line | the up stems of `j` pass `i`: `xu1(j) >= hi(i)`. The down stems of `i` pass `j`: `lo(j) >= xd2(i)`. |
-| `j` on a higher line (a later period) | the up stems of `i` pass `j`: `lo(j) >= xu2(i)`. The down stems of `j` pass `i`: `xd1(j) >= hi(i)`. |
+| on one line, and neighbours on it | `left(j) >= right(i) + rowGap(i, j)` |
+| `j` on a lower line | **Stems:** the up stems of `j` pass `i`: `xu1(j) >= hi(i)`. The down stems of `i` pass `j`: `lo(j) >= xd2(i)`. **When neither binds** (`j` has no up cluster and `i` has no down cluster): in one period `left(j) >= left(i)`; in different periods `left(j) >= right(i) + nodeGap(i, j)`. |
+| `j` on a higher line (always a later period) | **Stems:** the up stems of `i` pass `j`: `lo(j) >= xu2(i)`. The down stems of `j` pass `i`: `xd1(j) >= hi(i)`. **When neither binds:** `left(j) >= right(i) + nodeGap(i, j)`. |
+| in one period, always | `left(j) >= left(i)`: no unit stands left of a unit before it in its period |
 
-A rule with no cluster on its side binds nothing. Under these rules no stem stands nearer than
-`a + c` to a stem of another unit, so the parallel pitch holds; the validator checks it.
+The rule "when neither binds" is the **column rule**. Where a stem passes between two units, the
+stem rule sets their distance and the later unit may stand partly over or under the earlier one.
+Where no stem passes, the later period stands wholly right of the earlier unit, a node gap away.
+A row with no cluster therefore stands on shared columns (ruling Q3), and a row of equal units
+with clusters stands in echelon. Nothing in the rules asks which of the two the row is.
 
-**3.5 The sweep (mixed widths).** Two levels, one pass in row order.
+**3.6 The sweep and the box.** Two levels, one pass in row order.
 
 1. **Inside a period.** The first unit has the offset 0. Each next unit takes the least offset
-   that is 0 or more and keeps the rules of 3.4 against the units before it in the period.
-2. **The period.** The whole period moves as one block to the least x that keeps the rules of 3.4
-   between each of its units and every unit of the periods before it. The first period stands at
-   the left edge of the row.
+   that keeps the rules of 3.5 against every unit before it in the period.
+2. **The period.** The whole period moves as one block to the least x that keeps the rules of 3.5
+   between each of its units and every unit of every period before it. The first period stands at
+   x 0.
 
-A unit never stands left of the first unit of its period. No shared column exists; a wide node
-wastes no width of another line. With no cluster in the row every offset is 0: the units of a
-period share their left edge, and the pitch of the periods is the widest unit of each period and
-the row gap. That is the case "shared columns" of ruling Q3.
+The origin of a period is therefore one number, and it is defined once: the least x of step 2. For
+a row with no cluster it is the greatest right edge of **all** units of the periods before it,
+plus the node gap (or the row gap of two neighbours of a line, when that is more), also when the
+period is the short last one.
 
-**3.6 Equal units, one way.** For units of the width `w` with `k` routed up ends each:
+The **envelope** is the union of all the boxes as placed: its width is the greatest right edge
+less 0. It is not the right edge of the last unit: a full period before a short last period can
+reach further right. The **group box** is `contentBox` on the installed nodes: the envelope, the
+group insets and the title floor (`regions.ts:91-118`). `fitRegionGroup` fits the group to it.
+Every width that the wrap compares with a budget or an allowance is the width of this box.
 
-- `shift = a + S + c` (27.5 px for one end, 63.5 px for four)
-- `period = max((L - 1) shift + w - a + c, w + rowGap)`
-- row width `W(L) = (K - 1) period + (m - 1) shift + w`, with `K = ceil(n / L)` periods and `m`
-  units in the last period; the group box adds the group insets (40 px with no named pill)
-- the floor, for many lines: `n (a + S + c)`
+The row gap of two neighbours on one line is `rowGap(model, i, j)`. It reads the y of both nodes
+and the far anchors of their lateral ports (`sides-two.ts:704-721`). So stage 5 writes the y of
+every line first (3.8), then reads the row gaps, then calls the plan. It reads them with
+`labelDetours = false`, as every reader before the freeze does (`sides-two.ts:684`).
 
-Two lines give `period = w + 2c`: the pitch of today's stagger (`stagger.ts:105-139`).
+No theorem says that more lines give less width. Three examples with mixed widths, all unlinked
+units with the gap 21.5 px, each a test of ticket 21:
 
-**3.7 Links both ways.** The rules of 3.3 and 3.4 are point-symmetric: up clusters stand top
-right, down clusters bottom left, and one shift serves both. `shift = a + max(S_up, S_down) + c`
-for equal units. Every stem is vertical and every two stems stand on different x, so no two links
-of the row cross inside it.
+| Units (widths), key | Left edges | Envelope |
+|---|---|---|
+| 100, 400, 100, `lines: 2` | 0, 0, 421.5 | 521.5 |
+| 100, 100, 400, 400, 100, 100, `lines: 2` | 0, 0, 121.5, 121.5, 543, 543 | 643 |
+| the same six, `lines: 3` | 0, 0, 0, 421.5, 421.5, 421.5 | 821.5 |
 
-**3.8 The lines in y.** Line 1 keeps the y of the row. The height of a line is its tallest unit.
-The line gap between two lines is the largest `nodeGap` of the row, plus the reach of the bottom
-pills of the upper line, plus the reach of the top pills of the lower line: 21.5 px with anonymous
-ports, 33.5 px with named top pills. This is the rule of the stagger's line step
-(`stagger.ts:132-138`), for each pair of lines. No node changes its size: neither the width nor
-the height.
+And one echelon with a wide unit (each unit one up end, 16 px from its right edge; widths 110,
+110, 300, 110, 110, 110; `lines: 3`): left edges 0, 27.5, 27.5, 323, 350.5, 378; envelope 488.
+The wide unit stands under the unit before it, and its stem at x 311.5 clears both.
 
-**3.9 The stem corridor.** For each cluster with a far-line end, the strip from the cluster to
-the row edge, from `x1 - c` to `x2 + c`, is reserved. 3.4 keeps the units of the row out of it.
-The proof of Section 4 keeps everything else out of it.
+**3.7 Equal units.** For units of the width `w`, each with the same clusters. `aT` is the distance
+of the last up port from the right edge, `aB` that of the first down port from the left edge, `S`
+the span of a cluster.
 
-**3.10 The line count for `auto`.** Stage 5 computes the row box for `L = 1 .. n` with the sweep
-(each in `O(n L)` rule tests) and takes the least `L` whose box is within the **row allowance**
-(Section 8). `W(L)` falls with every line until one period holds the whole row, so "the least
-width" is no rule for a row that cannot fit: see owner question OQ1. Until it is ruled, the rule
-is the recommendation there.
+- `shift = max(aT + S_up + c, aB + S_down + c)`, over the clusters the units have. One way, with
+  `a = aT`: `shift = a + S + c`, 27.5 px for one end and 63.5 px for four.
+- `period = max((L - 1) shift + w + c - a*, w + rowGap)`, where `a*` is the smaller of `aT` and
+  `aB` over the clusters the units have.
+- the envelope, with `K = ceil(n / L)` periods and `m` units in the last one:
+  `W = (K - 1) period + (L - 1) shift + w` when the last period is full or `K = 1` (then `L = n`);
+  with a short last period
+  `W = max((K - 1) period + (m - 1) shift + w, (K - 2) period + (L - 1) shift + w)`.
+- when the stem rule sets the period, `W = w + (n - 1) shift + (K - 1)(w - a* + c - shift)`. `L`
+  enters only through `K`: two line counts with the same number of periods give the same width.
+- the least width, one period for the whole row: `w + (n - 1) shift`.
+
+Two lines give `period = max(w + S + 2c, w + rowGap)`: 133 px with one end, 169 px with four. Four
+units of 110 px on two lines stand at 0, 27.5, 133, 160.5 with one end and at 0, 63.5, 169, 232.5
+with four. This is not the pitch of today's stagger, which measures centres
+(`stagger.ts:105-139`); the two share no code.
+
+Both ways: the rules of 3.4 and 3.5 are point-symmetric. Up clusters stand top right, down
+clusters bottom left. Four units of 110 px with two up ends and two down ends each stand at 0,
+39.5, 145, 184.5 on two lines. Inside the row no two far-line stems of different units cross, and
+each stem keeps the hull of every other unit; ruling N2 claims no more than that.
+
+**3.8 The lines in y.** Line 1 keeps the y of the row. Each node keeps the y offset it has inside
+its row on one line; a line moves as one. The height of a line is its tallest unit. The line gap
+between two lines is the largest `nodeGap` of the row, plus the greatest bottom pill reach of the
+upper line, plus the greatest top pill reach of the lower line: 21.5 px with anonymous ports, 33.5
+px with named top pills. This is the rule of the stagger's line step (`stagger.ts:132-138`, which
+reads the pill bounds and adds no half stroke), for each pair of lines. No node changes its size.
+
+**3.9 The stem interval.** Each far-line end owns one interval: its link, its port, the x of the
+port, and the y range from the port to the edge of the group box on the side it leaves by. The
+stem corridor is that interval widened by the hull rule: 3.5 keeps the units of the row out of it.
+The interval is an obligation on the **published** path, not only a strip at stage 5:
+
+- the published path of the link covers the whole interval as one vertical run at that x, in the
+  direction away from the port, with no turn inside it;
+- no body, pill or label of another object, and no path of another link, stands in the corridor
+  at less than its own G6 distance, on the final geometry.
+
+Who proves it: ticket 25 for a bar drop, ticket 27 for a link to a plain hub (Section 4). A row of
+ticket 23 or 24 has no far-line end and no interval.
+
+**3.10 The line count for `auto` (the selector).** The selector is one pure function apart from
+the plan: `chooseLines(boxes, allowance)`, where `boxes[L]` is the width and the height of the
+group box at `L` lines, for `L = 1 .. n`, each computed by the plan. Its tests give it boxes as
+numbers and call no geometry.
+
+1. If one or more `L` have `width(L) <= allowance`: the least such `L`. All counts are read,
+   because the width does not fall with every line.
+2. Else, **a line must pay for itself** (ruling R1). Start at `L = 1`. While `L < n` and
+   `width(L) - width(L + 1) > height(L + 1) - height(L)`, take `L + 1`. The result is the first
+   `L` whose next line saves no more width than the height it adds.
+
+Rule 2 looks one line ahead and no further. It stops at a **plateau** (3.7: two counts with the
+same number of periods have the same width) and at a rise (mixed widths), and it does not see a
+later count that would save more. Example, 72 nodes of 110 x 50 px, nothing fits:
+
+| Row | Rule 2 gives | Box there | The least width + height |
+|---|---|---|---|
+| routed, 4 uplinks | 6 lines | 5120.5 x 447.5 | the same |
+| routed, 1 uplink | 9 lines | 2648.5 x 662 | the same |
+| overlay, shared columns | 9 lines (10 lines have the same 8 columns) | 1070.5 x 662 | 12 lines, 807.5 x 876.5 |
+
+This is the ruled selector, stated as it is. The author who wants the later count writes it as an
+integer. Owner question NQ1 (Section 15) asks whether the plateau should be looked over.
 
 ## Section 4: Bars, plain hubs, and the proof
 
-**A bar.** 7d takes the x of a bar slot from the member's port (`desiredX`, `bars.ts:68`), builds
-the path from that anchor (`physicalPath`, `bars.ts:364-400`) and pushes two slots apart to the
-bar's pitch (`bars.ts:112`). A far-line port keeps its facing face, so 7d needs no change: the
-link is one vertical from the port to the bar. Two things can break that, and stage 5 proves both:
+This section is the contract of tickets 25 to 27. Its open points are listed at the end, each with
+its owner.
 
-- two drawn ends of the row on one bar port: one of the drops cannot be straight;
-- two slots of one bar face nearer than the bar's pitch. Slots of different members stand a shift
-  apart, 27.5 px or more. Two ends of one member to one bar are a bundle and decline the row
-  (Section 10), so this binds only where a named bar port gives a wider pitch than the members'.
+**A bar.** 7d takes the wanted x of a bar slot from the member's port, but that is not the whole
+rule. `desiredX` first takes the adjacent lane the link owns, then the mean of **all** links on
+the bar port (`src/layout/bars.ts:59-68`). The slots of both faces of a bar are spread jointly to
+the least gap of 12 px, idle ports included, and an authored order ranks above the wanted x
+(`bars.ts:69-124`). 7d then installs the anchor, builds the path and rebuilds the drops; a body in
+the way gives a warning and leaves the path (`bars.ts:337-349`, `434-469`). So "7d needs no change"
+is true only for the plain case: one link on the bar port, the slot free at the stem's x, the bar
+in the next band on that side. The contract:
 
-Either case refuses the row by name (`bar-slot`). The centring feed of a bar into a wrapped row
-is skipped, as for a stagger row (`src/layout/read/feeds.ts:50`).
+- A far-line end to a bar is accepted when, **after the last bar rebuild of the placement run**,
+  the installed bar slot stands at the x of the stem interval, the bar port faces the row, the
+  path is one vertical from the port to the bar, and the corridor is clear (3.9). Stage 5 predicts
+  it with the slot producer of 7d (one shared function, R1); 7d checks it on what it installed.
+- Any other outcome refuses the row by name (`bar-slot`): the slot pushed off the x by a slot of
+  the other face, by an idle or authored port, or by a second link on the bar port; a lane or a
+  bypass in the path.
+- A link that 7d does not draw as a bar link (`barLink` leaves out a member of a group-link,
+  `bars.ts:48-55`) has no bar proof: the row is declined at stage 1 (`group-link`).
+- The centring feed of a bar into a wrapped row is skipped, as for a stagger row
+  (`src/layout/read/feeds.ts:50`).
 
 **A plain hub.** A wrapped row widens no hub.
 
 - The wrap never calls `seatFeeds` (`stagger.ts:191-269`), which widens an ordinary parent over
   its drops. No hub is moved or sized by stage 5 for a wrap.
-- 7c may move a hub over the stems as over any ports; the feed readers read the real port
-  (`read/feeds.ts:55`). 7c grows no hub for a feed from a wrapped row. The reading of the 7c seat
-  for that rule is the first step of ticket 27 (Section 12).
-- A far-line end whose hub port does not stand over it takes a **stepped part** in the tier gap:
-  the gap plan takes any top or bottom port as a tip (`src/layout/gap-plan.ts:1234-1237`). The
-  upper or lower leg of the part is the far-line stem, prolonged. Two bends.
+- A far-line end whose hub port does not stand over it takes a **stepped part** in the tier gap.
+  The gap plan takes a top or bottom port as a tip (`src/layout/gap-plan.ts:1234-1237`), at
+  `anchor.y +- stemPlan.depth`, which for a far line lies inside the band. That gives no promise
+  of two bends: a small offset is a jogged drop, a cycle or a foreign shared run leaves a residual
+  for the router, a Z has more turns (`gap-plan.ts:805-809`, `872-877`, `1333-1348`). Ticket 27
+  accepts the row on the **installed** plan: the allowed shapes are the straight drop and the
+  stepped part whose leg at the member is the stem interval, whole. Every other shape (a residual,
+  a jog inside the row, a Z, a transit lane) refuses the row by name (`stem-shape`).
 - A direct family, a fan family and a complete solid block whose row is wrapped are declined
-  whole, by name (ruling Q6; Section 7).
+  whole, by name (ruling Q6). A single chord or span to an owned far-line end is no candidate
+  either (`spanCandidate`, `src/layout/frame-paths.ts:165-170`; `span-measure.ts:65-69`).
 - A complete fabric on plain hubs gets a tall gap, by the formula of `tier-gap-rows.md`. The bar
   is the shape for a hub that feeds a whole row.
 
 **The proof at stage 5** (`proveWrap`, each refusal by name, R6). After the lines stand:
 
-1. The far port of every far-line end stands on the horizontal face that looks at the row
+1. Each cluster holds its own stems (`face-pitch`, 3.4).
+2. The far port of every far-line end stands on the horizontal face that looks at the row
    (`far-face`).
-2. Every far-line stem, from its port to the row edge, is clear at the clearances of a straight
-   corridor (`straightCorridorClear`, `src/layout/row-paths.ts:130`): no foreign body, pill, title
-   or group box (`stem-blocked`).
-3. The bar rule above (`bar-slot`).
-4. The bands are valid after `stackBands` (`validateSkeletonBands`; `bands`).
+3. Every stem interval is clear on the stage-5 geometry: no foreign body, pill or group box
+   (`stem-blocked`). `straightCorridorClear` (`src/layout/row-paths.ts:168-225`) is the reader; it
+   leaves out group titles by design. A title on the row's own box is the title rule of Section 9,
+   not a block.
+4. The bar rule above, as a prediction (`bar-slot`).
+5. The bands are valid after `stackBands` (`validateSkeletonBands`; `bands`).
+
+The proof at stage 5 is a preflight. The obligation of 3.9 is checked again where the path exists:
+7d for a bar drop, the gap plan and the publication check for a stepped part.
+
+**Open points of this section:**
+
+| Open point | Owner | First step of the owner: measure and report |
+|---|---|---|
+| The slot producer of 7d as a prediction at stage 5; bars of one bar group that a drop crosses (`barDrops.barCross`) | 25 | On `a-far-line-node-under-a-bar-drops-straight` with two and with four bars: the predicted and the installed x of every slot, and every `bar-slot` cause that occurs. |
+| A stem between two hulls that touch (open width 0) | 25, 27 | A bar drop is a fixed path and needs no router channel. For a stepped part: whether the planned leg is fixed before a connector exists. Report the count of connectors of far-line links; the aim is 0. |
+| The deep tip, the height solve, the shapes | 27 | A deep tip with an x offset of 0, of less than the nudging pitch, and of more; with a foreign lane and with a taller neighbour. Report the shape, whether the stem stayed straight to the box edge, and the connector count. |
+| What a hub is owed for a feed from a wrapped row (`seatOwes`, `spreadPlans`, `spreadParent`, `src/layout/centre.ts:365-398`, `994-1015`, `1081-1152`) | 27 | A hub that feeds a wrapped row and an unwrapped row; a hub that may spread. Report every move and every growth of the hub and of a member. |
+| The hub face order when a hub feeds two rows (G5 reads the far anchors of each pair of free ports, `src/layout/far-end-faults.ts:29-72`) | 27 | The same fixture: the G5 result, and whether the lane turn (`turn-order.ts:354-410`) or the far-end round (`far-end-order.ts:59-133`) offers a face order that moves a held port. |
 
 ## Section 5: Overlay links
 
 | | The rule |
 |---|---|
-| `layout.overlayOverBodies: true` | Ruling Q3. An overlay end reserves nothing: no cluster, no shift, no corridor. A row with no routed drop stands on shared columns (3.5). Each link is drawn by today's rule (`publishedOverlayPath`, `src/layout/overlay-paths.ts:598`): one straight segment when it meets bodies only. |
-| the option off | The row is **declined** (`overlay-option-off`) when it has a drawn overlay link with an end on a member and the other end outside that member's unit. It stands on one line. The note names the option. |
+| `layout.overlayOverBodies: true` | Ruling Q3. An overlay end reserves nothing: no cluster, no shift, no stem interval. A row with no routed end out of it stands on shared columns (3.5). Each link is drawn by today's rule (`publishedOverlayPath`, `src/layout/overlay-paths.ts:598-604`): one straight segment when it meets bodies only. |
+| the option off | Ruling R2. The row is **declined** (`overlay-option-off`) when it has an overlay link with one end on a member and the other end outside that member's unit. It stands on one line. The note names the option. |
 
-Why a decline with the option off (owner question OQ2). A straight overlay segment may cross no
-body (`straightBetween`, `overlay-paths.ts:508-530`). From a far line that holds only when the hub
-port stands over the stem corridor. Otherwise the link would fall to the derived detour at
-routing, round the bodies of its own row: a discovery. The other answer is a reserved stem and a
-chord from the row edge. It needs a new overlay course (astra finding 14), stands its ports at the
-face pitch 12 and not at the track pitch 5.5, and gives a row up to 1.9 times as wide as the
-rejected option. The field's overlay sheets use the option.
+Why a decline with the option off: a straight overlay segment may cross no body (`straightBetween`,
+`overlay-paths.ts:508-530`). From a far line the link would fall to the derived detour at routing,
+round the bodies of its own row: a discovery. A reserved stem with a chord from the box edge is a
+new overlay course and a row up to 1.9 times as wide as the rejected option.
 
-With the option on:
+With the option on, these are the decisions (the contract of ticket 24):
 
-- **Where a chord meets the hub is not decided here.** That is ticket 15. Ticket 24 changes no
-  hub. It counts the overlay links of wrapped rows that are published bent, once for each link,
-  and gives each the info note `ROW_WRAP_CHORD_BENT` with the reason the overlay rule gives (an
-  inward exit, a ridden face, an end body or a foreign pill: `overlay-paths.ts:508-530`,
-  `560-575`) and the blocker when there is one.
-- **7f reads the published rule.** The side round, the overlay-course round and the label room
-  read `overlayPath`, which is not the rule under the option (`src/layout/side-measure.ts:39`,
-  `149`; `src/pipeline/rounds.ts:541`; `src/layout/link-labels.ts:80`; `bands.ts:1625`, `1678`;
-  carbon F-07, not read again). A link with an end in a wrapped row is no candidate of the two
-  rounds, and its label reads the published path. First step of ticket 24: read those call sites.
-- An overlay link between two units of the row is drawn like any other overlay link.
-- A mesh bus on a wrapped row is declined (`MESH_BUS_DECLINED`, new reason `wrapped-row`); its
-  members are overlay links between units (Section 7).
+- **Where the overlay ports stand.** On a face with no cluster they keep the slots of `orderFace`
+  (3.4), so the inward-exit and ridden-face tests of an overlay link read what they read on one
+  line. On a held face they move with the run.
+- **The port trade of 7f is legal.** `nestOverlayPorts` exchanges the slots of two free overlay
+  ports of one face and one pill size (`src/layout/overlay-nest.ts:37-41`, `125-142`). A port with
+  a routed link is not free, so the trade moves no cluster port and no anchor of a held run leaves
+  its slot. The placed wrap records the cluster ports only (Section 7), so a trade changes nothing
+  that the validator compares.
+- **The row order.** The overlay pass of 7c orders the nodes of a row that has no routed link by
+  their overlay partners and packs them again on one line (`orderNodes`,
+  `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap: the row order is
+  stage 4's. Every other writer of that file moves a whole group (`moveGroup`,
+  `overlay-place.ts:426`, `629`, `664`), which is legal.
+- **No course and no side hint.** A link with an end on a member of a placed wrap is no candidate
+  of the overlay-course round (the filter `eligible`, `src/layout/course-measure.ts:491-498`, and
+  `refused`, `course-measure.ts:76-85`), and its ports take no side hint (`hintRefusal`,
+  `src/layout/side-hints.ts:24`). The two filters are separate; each gets the test.
+- **An authored `side` on an overlay end is honoured**, as today. The decline `end-face` reads
+  routed ends only (ruling N3).
+- **An overlay link between two units of the row** is drawn like any other overlay link. Under the
+  option it may pass over the bodies of its own row. Ruling N2 does not count it.
+- **A mesh bus.** `detectMeshBuses` gets the layout groups whose wrap request says "wrap". A mesh
+  whose row is one of them forms no bus: it is declined where its candidates are read
+  (`src/resolve/mesh-bus.ts:202`), with `MESH_BUS_DECLINED` and the new reason `wrapped-row`,
+  before any attachment is rewritten (`attach`, `mesh-bus.ts:527-546`). Its links stay overlay
+  links. A trunk can join only buses that exist, so a mesh of two rows of which one is wrapped
+  keeps the bus of the other row, and the cross links stay overlay links. A row on one line
+  (one line, declined or refused) keeps its bus.
+- **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
+  published path has more than one segment, once for each link, and gives each the info note
+  `ROW_WRAP_CHORD_BENT`. The note names the link and gives no reason: `publishedOverlayPath`
+  returns a path and no cause, and where a chord meets a hub is ticket 15.
+
+**Open point: the label of an overlay link of a wrapped row.** The label room (`bands.ts:1250`,
+`1625`) and the label yields (`src/layout/link-labels.ts:80`) read `overlayPath`, which is not the
+published path under the option. That is today's behaviour for every link under the option. A
+wrapped row adds links that pass over bodies. First step of ticket 24, on a fixture with a
+labelled overlay link from each line: report, for the row on one line and wrapped, each label that
+is unplaced, that stands on a body, or that stands on another label. The outcome is fixed here:
+if the wrapped row has one such label more than the one-line row, ticket 24 ships the temporary
+decline `unbuilt-label` (a row with a labelled overlay link out of a unit keeps one line) and
+ticket 28 owns the rule. Else ticket 24 ships no decline and ticket 28 has nothing to do for
+overlay labels.
 
 ## Section 6: The wrap unit (the contract for ticket 13)
 
 A wrap unit is what the fill counts and what a stem corridor never enters.
 
-1. **Adjacent.** The nodes of a unit are adjacent in the row order of stage 4. The wrap refuses a
-   unit that is not one run.
-2. **One box.** A unit has one box at stage 5: its nodes on one line and what it reserves between
-   them. The wrap moves it as one and never looks inside. Its obstacle extent is that of the box.
-3. **Clusters.** Each node of the unit follows 3.3. The up cluster of the unit runs from the first
+1. **Membership is stage 1.** `wrapUnits(model, group)` is the one function that lists the units,
+   from the topology. Today it returns each node. Ticket 13 adds the pair there, and nowhere else.
+   The wrap request carries the units as sets.
+2. **Adjacency is stage 4.** The nodes of a unit must be one run of the row order. Stage 5 checks
+   it and refuses the row by name when a unit is not one run (`unit-apart`). Stage 1 cannot
+   promise it: the order does not exist there (`src/pipeline/place.ts:96-120`).
+3. **One box, with its producer.** A unit has one box at stage 5: its nodes on one line and what it
+   reserves between them. For a pair that is the strip of its peer link, the pills of the two
+   facing lateral faces, the levelled ports (`src/layout/rows.ts:192-234`) and the least straight
+   stem. Ticket 13 gives the function that measures that box and the predicate that restore uses
+   for it. The wrap moves the box as one and never looks inside.
+4. **Clusters.** Each node of the unit follows 3.4. The up cluster of the unit runs from the first
    to the last top port with a routed up end, over all its nodes.
-4. **Inner links are the unit's.** A link between two nodes of one unit is drawn inside the box
-   by the unit's own rule. It is no link inside the row for the wrap.
-5. **No size change.** The wrap changes no node of a unit. (The old rule 5 on height is gone.)
-6. **Decided at stage 1.** `wrapUnits(model, group)` is the one function that lists the units.
-   Today it returns each node. Ticket 13 adds the pair there, and nowhere else.
+5. **Inner links are the unit's.** A link between two nodes of one unit is drawn inside the box by
+   the unit's own rule, and ticket 13 proves it on the final geometry. It is no link between units
+   and no end out of the row: the declines `link-inside` and `end-face` do not read it.
+6. **No size change.** The wrap changes no node of a unit.
 
-**Finding the pairs is ticket 13's.** A single routed link between two nodes is no bundle, so
-the bundle neighbours rule does not stand them side by side today (`lateralPairs`,
-`src/layout/bundle-ends.ts:44-51`; carbon F-12, not read again). A chain of three or more nodes is
-no pair: it declines the row (`link-inside`).
+**Finding the pairs is ticket 13's.** A single routed link between two nodes is no bundle, so the
+bundle neighbours rule does not stand them side by side today (`lateralPairs`,
+`src/layout/bundle-ends.ts:44-51`). A chain of three or more nodes is no pair: it declines the row
+(`link-inside`).
 
-**What a pair gets.** A pair of two nodes of 110 px with a peer link between their facing lateral
-faces is one unit of 241.5 px (strip 21.5 px, anonymous ports). Its left node's cluster stands in
-the middle of the unit. The next line must clear that cluster, so
-`shift = w + strip + a + S + c`: 159 px with one uplink for each node, 195 px with four. No link
-crosses another: ruling N2 has nothing to count.
+**What a pair gets (ruling R3: side by side in 0.5.0).** A pair of two nodes of 110 px with a peer
+link between their facing lateral faces is one unit of 241.5 px (strip 21.5 px, anonymous ports).
+Its left node's cluster stands in the middle of the unit. The next line must clear that cluster,
+so `shift = w + strip + a + S + c`: 159 px with one uplink for each node, 195 px with four.
 
-| 36 pairs of 110 px nodes | 1 line | 2 lines | 4 lines | 6 lines | 8 lines |
+| 36 pairs of 110 px nodes, envelope in px | 1 line | 2 lines | 4 lines | 6 lines | 8 lines |
 |---|---|---|---|---|---|
-| routed, 4 uplinks each node | 9446 | 7780 | 7402 | 7276 | 7234 |
-| routed, 1 uplink each node | 9446 | 7132 | 6430 | 6196 | 6118 |
-| overlay under `overlayOverBodies: true` | 9446 | 4712 | 2346 | 1556 | 1294 |
-| for comparison: 72 single nodes, routed, 4 uplinks | 9446 | 6088 | 5332 | 5080 | 4954 |
-| for comparison: 72 single nodes, routed, 1 uplink | 9446 | 4792 | 3388 | 2920 | 2686 |
+| routed, 4 uplinks each node | 9446.5 | 7780.5 | 7402.5 | 7276.5 | 7234.5 |
+| routed, 1 uplink each node | 9446.5 | 7132.5 | 6430.5 | 6196.5 | 6118.5 |
+| overlay under `overlayOverBodies: true` | 9446.5 | 4712.5 | 2345.5 | 1556.5 | 1293.5 |
+| for comparison: 72 single nodes, routed, 4 uplinks | 9446.5 | 6088.5 | 5332.5 | 5080.5 | 4954.5 |
+| for comparison: 72 single nodes, routed, 1 uplink | 9446.5 | 4792.5 | 3388.5 | 2920.5 | 2686.5 |
 
-- With overlay uplinks under the option, a pair row wraps as well as a row of single nodes. This
-  needs tickets 20 to 24 and ticket 13, nothing more.
+- With overlay uplinks under the option, a pair row wraps as well as a row of single nodes.
 - With routed uplinks the gain is 18 to 23 percent for four uplinks and 25 to 35 percent for one,
-  and it almost stops after two lines. The rejected option gave about 48 percent at four lines.
+  and it almost stops after two lines. These are computed examples, not field coverage. The
+  coordinator asks the field which layer its leaf uplinks use (ruling R3).
 - The wrap does **not** decline a pair row: a unit is a body, and the rule is the same for every
-  body. The `auto` rule of OQ1 keeps such a row at few lines.
-- A **stacked pair** would give the pair the widths of single nodes: the two nodes on two
-  consecutive lines of one period, the peer link one vertical in the line gap. The two bodies
-  overlap by `w - shift - 2a` in x: 50.5 px with one uplink, 14.5 px with four, so one peer port
-  fits and a peer bundle of two does not at four uplinks. It is another picture of a pair and a
-  change of ticket 13. It is not designed here: owner question OQ3.
+  body. The selector of 3.10 keeps such a row at few lines.
+- The stacked pair (the two nodes on two consecutive lines) is not designed and not in 0.5.0.
 
-## Section 7: The record, resolve, and today's stagger
+## Section 7: The request, the placed wrap, resolve, and today's stagger
 
-**A second record, one reader.** The stagger is not generalised in place. `StaggerRow`
+**Two records and one input.** The stagger is not generalised in place. `StaggerRow`
 (`src/model/layout.ts:1078`), `seatStaggerRows`, `validateStaggerRows` and the search of the width
-budget keep their code and their bytes (ruling Q11). The wrap has its own record,
-`LayoutModel.rowWraps`. The modules that ask "does this group stand in stage-5 lines" ask one new
-reader, `src/layout/read/lines.ts`:
+budget keep their code and their bytes (ruling Q11). The wrap has three things of its own, each
+with one writer:
 
-- `rowLines(model, groupId)`: the lines of a stagger row (near, far) or of a placed wrap, top to
-  bottom; `undefined` for any other group;
-- `standsInLines(model, groupId)`: whether it has them.
-
-| Reader today | Line | Change |
+| On the model | Writer | What it is |
 |---|---|---|
-| `validatePlacementStructure` | `src/layout/mutation.ts:288-296` | A stagger row: as today (centres). A wrapped row: x rises in row order **inside each line** of `packRowsOf`, and the lines stand in y order. |
-| the freeze | `mutation.ts:665`, `717` | `rowWraps` is copied and compared like `staggerRows`. |
-| `packRowsOf` | `src/layout/grid.ts:522-530` | Returns `rowLines`. So `rowNeighbour` (`sides-two.ts:93-103`) and `parentSpread` read no neighbour across a line break. |
-| stage 6, flatten and repack | `src/layout/rows.ts:42`, `105` | Skip a group that `standsInLines`. |
-| 7c, `movable` | `src/layout/centre.ts:398`, `1000` | `standsInLines`. A member of a wrap also gets no seat at all (Section 9). |
-| the seat set | `src/layout/seat-set.ts:93` | `standsInLines`; reason "a wrapped row". |
-| the free slots | `src/layout/free-slots.ts:44` | The same. |
-| the bar feed | `src/layout/read/feeds.ts:50` | `standsInLines`. |
-| the feed split | `src/layout/feed-split.ts:182` | Also runs `validateRowWraps`. |
-| the ledger checks | `src/layout/reservations.ts:568`, `613` | The cell move check reads `standsInLines`. |
-| the stagger candidates | `stagger.ts:91-97`, `795-798`, `803` | A group that writes `lines` is no candidate and no row of the wrap gate, in every state of its record. |
-
-A sheet with no `lines` key has no `rowWraps`, the reader returns what the stagger test returned,
-and resolve gets no wrap input. Such a sheet keeps its layout hash. Every ticket proves it:
-`npm run gate:branch` with zero changed rows.
-
-**The record** (R1, R5). One entry for each group that writes `lines`, in the order of
-`orderedGroupIds(model.document)` (R3). The field is absent exactly when no group writes the key.
+| `wrapInput` | the command (`env`), copied by resolve | What no document says: the rows that earlier attempts refused, and whether the retries are spent. An input of the run, never a result of it (R5). |
+| `wrapRequests` | resolve (stage 1) | One wrap request for each keyed group: the state of Section 1. A function of the document and `wrapInput`. |
+| `rowWraps` | stage 5 | One placed wrap for each request in the state `wrap`. |
 
 ```ts
-type RowWrap =
-  | { group: string; source: string; requested: 'auto' | number; state: 'single'; why: 'one' | 'no-budget' | 'fits' }
-  | { group: string; source: string; requested: 'auto' | number; state: 'declined'; reason: WrapDecline; owners: string[] }
-  | { group: string; source: string; requested: 'auto' | number; state: 'refused'; refusal: WrapRefusal; text: string }
-  | { group: string; source: string; requested: 'auto' | number; state: 'placed';
-      lines: number;            // L, the decision (the key, or the choice of 3.10)
-      units: string[][];        // row order; the node ids of each wrap unit
-      offsets: number[];        // the left edge of each unit, relative to the first unit
-      tops: number[];           // the top of each line, relative to line 1
-    };
+interface WrapInput {
+  refused: { source: string; refusal: WrapRefusal; text: string }[];   // sorted by source id
+  spent: boolean;                                                      // the last run the budget allows
+  // ticket 29 adds the line counts chosen for `auto` rows and the budget context
+}
+
+type WrapRequest = { source: string; requested: 'auto' | number; cells: string[] } & (
+  | { state: 'one-line'; why: 'key' | 'no-budget' | 'spent' }          // ticket 29 adds 'fits'
+  | { state: 'declined'; reason: WrapDecline; owners: Owner[] }        // Section 10; the temporary reasons too
+  | { state: 'refused'; refusal: WrapRefusal; text: string }           // copied from wrapInput
+  | { state: 'wrap'; group: string; lines: number; units: string[][] });
+
+interface PlacedWrap {
+  group: string;        // the layout group; equal to the request's
+  lines: number;        // L; equal to the request's
+  units: string[][];    // the wrap units in the row order of stage 4, each with its nodes in row order
+  widths: number[];     // the box width of each unit
+  offsets: number[];    // the left edge of each unit, less the least left edge
+  tops: number[];       // the least node top of each line, less that of line 1
+  held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];   // each cluster: its ports in face order, their offsets from the node's left edge
+  stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];    // each far-line end (3.9)
+}
 ```
 
-- `group` is the layout group (the rank cell of a canton member, `id#0`); `source` is the authored
-  group.
-- The decisions are `state`, `lines` and `units`. The first stage 5 that places the row decides
-  them; every later placement run of the command reads them and places the same lines.
-- `offsets` and `tops` are measured by each run on its own boxes, as `StaggerRow.pitches` is
-  (`stagger.ts:105-139`). They are relative, so a move of the whole group keeps them.
-- `validateRowWraps` (publication and every restore) trusts the record and the geometry only: the
-  entries match the keyed groups; `units` is the row order; each unit stands at its offset and
-  its line; the rules of 3.3, 3.4 and 3.8 hold on the geometry; no two stems stand nearer than the
-  parallel pitch. It does not run the sweep again. A diagnostic grants no exception.
-- Restore accepts `single` only with its `why`, and `refused` only with its refusal. A keyed group
-  with no entry, or an entry for a group without the key, is refused. `rowWraps` is registered in
-  `FIELD_CHECKS` (`src/layout/reservations.ts:1112`).
+- `source` is the authored group. `cells` are the layout groups it became: itself, or its rank
+  cells. `group` is the one layout group that holds the row (`cells` has one entry then).
+- The requests are sorted by `source` (`compareId`), the units of a request by their first node
+  id, the nodes of such a unit by id (R3). A request's units are sets; the placed wrap has the
+  order.
+- `wrapRequests` is absent exactly when no group writes the key. `rowWraps` is absent when no
+  request is in the state `wrap`. `wrapInput` is absent when it would be empty and not spent.
+- A row of tickets 23 and 24 has no cluster and no far-line end: `held` and `stems` are empty.
+  Ticket 25 writes them.
 
-**Resolve against stage 5** (carbon F-06, astra finding 13). Mesh buses, fan families and solid
-blocks are found in resolve (`src/resolve/index.ts:406-409`), and every stage checks the model
-against a fresh resolve (`validateDocument`, `mutation.ts:242-251`). A bus rewrites attachments
-and removes ports, so stage 5 cannot undo it. So the wrap is an **input of resolve**, like
-`declinedSolidBlocks` (`resolve/index.ts:19-22`):
+**Selected, not yet placed.** From stage 1 to stage 4 a request in the state `wrap` has no placed
+wrap. That is the selected state: resolve has already declined the mesh bus of the row, stage 2
+already refuses a side hint on its ports, and no stagger or column is chosen for it. From stage 5
+on, every request in the state `wrap` has exactly one placed wrap, or the run ended in a refusal.
 
-- `ResolveOptions.wraps`: for each keyed group, the line count to try (the integer, or the choice
-  the command made for `auto`), and the groups a former attempt refused.
-- Resolve computes the **wrapped groups** once, before `detectMeshBuses`: the keyed groups with
-  two or more lines to try, less the refused, less those a stage-1 decline keeps on one line
-  (Section 10). It writes the `single`, `declined` and `refused` entries of `rowWraps`; stage 5
-  writes `placed`.
-- A mesh bus on a wrapped group is declined (`wrapped-row`). A fan family or a solid block with a
-  member in a wrapped group is declined whole, by name, before any block pitch is reserved
-  (`reserveBlockPitch`, `sides-two.ts:1120`). `planDirectFamilies`
-  (`src/layout/direct-families.ts:407`) declines by `rowWraps` in 7f.
-- A group on one line (`single`, `declined`, `refused`) keeps its bus, its families and its
-  blocks, as with no key.
-- Restore passes the same input, read from `rowWraps`, so the fresh resolve agrees.
-- **A canton member.** `expandRankedGroups` drops the key on a rank cell (`withStyle`,
-  `src/layout/rank-cells.ts:136-139`). It copies `lines` when the plan has exactly one cell. A
-  plan with more cells is the decline `ranks`.
+**The key survives the rank expansion.** A group with two or more ranks, and every member of a
+canton, is replaced by a frame and rank cells (`expandRankedGroups`,
+`src/layout/rank-cells.ts:43-48`, `118-148`), and the expanded document is the input of every
+replay: it is not expanded again. `withStyle` copies no `lines` to a cell (`rank-cells.ts:136-139`).
+So the expansion writes the key on the **frame** of the source (`NormalisedFrame.lines`, a new
+optional field), never on a cell. Resolve reads the keyed sources from two places: the groups that
+write `lines`, and the frames that carry it. For a frame, `cells` is `frames[source].cells`. One
+cell and no child frame: the row is that cell. Else the decline `ranks`, and the request still
+names the source, so restore can check it.
 
-**Refusal and retry.** A refusal of stage 5 or later (`ROW_WRAP_REFUSED`) ends the attempt. The
-next attempt gives resolve the refused groups, so the row stands on one line with its bus and its
-families. Each attempt refuses one group or more, so the attempts end; they share `MAX_RERUNS`
-(`src/pipeline/limits.ts:13`), as a refused stagger does (`src/pipeline/initial.ts:70-80`). The
-snapshot of a failed trial restores the wrap input with the other fields (`initial.ts:95-104`).
-So an integer `N` adds no run **unless the row is refused**; a refused row adds one.
+**Where resolve decides.** In `resolve` (`src/resolve/index.ts:400-411`), after the second
+`resolveBeforeExpansion` and `applyLifts`, and before `detectMeshBuses`: one new step,
+`planWraps(final, options.wraps)`. At that point the attachments are the resolved ones and no bus
+has rewritten them (a bus re-attaches its members and removes anonymous ports, `mesh-bus.ts:527-546`);
+the bundles exist (`groupBundles`, `resolve/index.ts:284-320`); the sub-tiers are final.
+`planWraps` writes `wrapInput` and `wrapRequests`. It throws when the input refuses a group that
+no rule would wrap (a refusal of an unkeyed, declined or `lines: 1` group is a forged input).
+
+- `ResolveOptions.wraps` is the `WrapInput`. `place` passes `env.wrapInput`
+  (`src/pipeline/place.ts:42`, beside `declinedSolidBlocks`).
+- `detectMeshBuses` gets the groups in the state `wrap` (Section 5). `detectFanFamilies` and
+  `detectSolidBlocks` get them from ticket 27 on; before ticket 27 a row with a routed end to a
+  plain hub is declined (`unbuilt-plain-hub`), so no family meets a wrapped row.
+- A group on one line (`one-line`, `declined`, `refused`) keeps its bus, its families and its
+  blocks, as with no key. Ticket 22 puts no request in the state `wrap`, so it declines no bus.
+
+**Restore** (R5). Both paths of `restoreLayoutModel` call resolve again with the recorded input,
+and compare what resolve says with what the model says:
+
+| Path | Today | With the wrap |
+|---|---|---|
+| a model before stage 5 (`src/layout/mutation.ts:767-780`) | `resolve(model.document)`, result dropped | `resolve(model.document, { wraps: model.wrapInput })`; the fresh `wrapRequests` equal the model's; the model has no `rowWraps` |
+| a frozen model (`validateDocument`, `mutation.ts:242-251`) | resolve with the recorded declines, `semantics` compared | the same call gets `wraps: model.wrapInput`; `wrapRequests` is part of the comparison; then `validateRowWraps` |
+
+- A decline is computed again from the document, so a forged decline of an eligible row, a
+  missing request and a request for an unkeyed group all fail the comparison.
+- `wrapInput` is registered in `FIELD_CHECKS` (`src/layout/reservations.ts:1113-1118`; early and
+  final; no round writes it) with the predicate `wrapInputFault`: the shape, the order, a known
+  refusal code, and each refused source keyed. `wrapRequests` and `rowWraps` are not placement
+  inputs and are not in that table.
+- A refusal cannot be proved again: the geometry that refused the row is gone. Restore trusts it
+  as it trusts a declined solid block today (`mutation.ts:246`): the input must have the right
+  shape and name an eligible row, and the row must stand on one line. A forged refusal gives the
+  one-line drawing, never a wrong one.
+- `validateRowWraps(model)` (from stage 5 on; at publication, at every restore, and wherever
+  `validateStaggerRows` runs on a trial, `feed-split.ts:182` among them) reads the request, the
+  placed wrap and the geometry:
+  1. each request in the state `wrap` has one placed wrap with its `group` and `lines`; no other
+     placed wrap exists; `lines = min(n, N)`;
+  2. `units`, flattened, is exactly `group.rowOrder`; as sets the units are the request's;
+  3. unit `i` stands on line `((i - 1) mod L) + 1`: `tops` and `offsets`, measured again on the
+     boxes, equal the record; `widths` equal the boxes; all are finite;
+  4. the lines do not meet: each node of line `l + 1` starts at or below the lowest bottom of line
+     `l` plus the line gap of 3.8;
+  5. the pair rules of 3.5 hold for every two units, on the geometry (not by a second sweep);
+  6. each `held` cluster stands at its recorded offsets, in its recorded order, at the face end
+     (3.4), and keeps the pitch rule of 3.4;
+  7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists.
+  A failure is an error with the name `lost-lines` and the first rule that failed. It is a defect
+  of a writer guard below, not a refusal: no retry follows it, as for a stagger record that does
+  not hold.
+
+**The readers.** There is no common reader "stands in lines". Each caller asks its own question,
+and each old branch for a stagger or a column stays as it is. `src/layout/read/lines.ts` gives five
+answers:
+
+| Function | Answer | From |
+|---|---|---|
+| `wrapRequestOf(model, group)` | the request whose `cells` hold this layout group, in any state | stage 1 |
+| `selectedWrap(model, group)` | that request when its state is `wrap` | stage 1 |
+| `placedWrapOf(model, group)`, `wrapLines(placed)` | the placed wrap; its lines top to bottom, each in x order | stage 5 |
+| `inPlacedWrap(model, node)`, `heldFace(model, node, side)` | whether a node is a member of a placed wrap; whether a face is held | stage 5 |
+| `stemOf(model, link, end)` | the stem interval of a far-line end (3.9) | stage 5, ticket 25 |
+
+**The writers and readers on `main`, and what each does.** Verified lines carry no mark. A line
+marked (r) is from the second review's inventory and was not read again; the ticket that owns it
+reads it first.
+
+| Reader or writer | Question it asks | Change | Ticket |
+|---|---|---|---|
+| `staggerCandidates`, `rowReason`, `wrapGateOwns` (`stagger.ts:91-97`, `795-827`) | may this row stagger | No, when `wrapRequestOf` answers: "the author set the lines". | 22 |
+| `admit` (`src/layout/column-arrangement.ts:51`) | may this group be a column | The same reason, before the other tests. `reserveColumns` runs before the wrap is placed (`sides-two.ts:1126`), so the test reads the request, not the placed wrap. | 22 |
+| `liftUnits` (`src/layout/lift.ts:77-106`) | may this unit rise | A unit with a keyed group is out of scope ("a keyed row"), as a bar is. | 22 |
+| `packRowsOf` (`src/layout/grid.ts:522-530`) | the rows a repack walks | A new first branch: `wrapLines` of a placed wrap. The stagger branch stays; it returns near then far, and near is the lower line of a stagger that exits downward (`stagger.ts:598-614`), so it is no "top to bottom" answer and is not replaced. Readers: `centre.ts:1149`, `1709`. | 23 |
+| `rowNeighbour` (`sides-two.ts:93-103`) | the next node on the row | It indexes `rowOrder`, so `packRowsOf` does not change it. For a group with `selectedWrap`: the node `L` places before or after in `rowOrder`, when the row has it. The fill is a function of the row order and `L`, so the answer holds before and after stage 5. | 23 |
+| `validatePlacementStructure` (`mutation.ts:288-296`) | does x follow the row order | A new branch for a placed wrap: left edges rise in row order **inside each line**. The stagger and column branch (centres) stays. | 23 |
+| the freeze and its comparison (`mutation.ts:665`, `683-688`, `708-718`) | did a frozen record change | `wrapInput`, `wrapRequests` and `rowWraps` are copied and compared like `staggerRows`. | 22, 23 |
+| stage 6: flatten and repack (`src/layout/rows.ts:42`, `105`); the pair levelling and the second repack (`rows.ts:192-234`) (r) | may the row be packed on one line | Skip a placed wrap. A move of the whole group stays legal. | 23 |
+| the seat set, solve and replay (`src/layout/seat-set.ts:93`, `353-355`, `543`) (r); the free slots (`src/layout/free-slots.ts:42-45`, `66-75`) (r); `closedSlotsFault` (`reservations.ts:613`) | may the members be seated or sorted again | No for a placed wrap, with the reason "a wrapped row". `staggerDeclineFailure` (`reservations.ts:565-571`) is the predicate of a declined stagger and is **not** changed. | 23 |
+| 7c: `seatNode`, the default mode, `alignmentAllowance`, `giveBackGrowth` (`centre.ts:285-294`, `398`, `1006-1015`; `size.ts:202-205`) | may this node slide, grow or align a port | No for `inPlacedWrap`. A whole group still moves. | 23 (no member moves), 25 (ports), 27 (feeds) |
+| 7c overlay pass: `orderNodes` (`overlay-place.ts:492-519`) | the best order of a row without routed links | Returns for a placed wrap. | 24 |
+| 7e: `block` (`bundle-geometry.ts:569-664`) | where the members of a bundle stand | It writes member anchors and may grow a node. Until ticket 32 no bundle has an end on a wrapped row. | 32 |
+| 7f: the label room cut (`insertRoomAt`, `bands.ts:1317-1353`; callers `1524`, `1650`, `1758`) | which nodes move right of a split | The preflight below. | 23 |
+| 7f: the chord clearance, one node inside its group (`src/layout/chord-clear.ts:351-410`) | may one node step out of a chord | It sorts the row by x and reads the two x-neighbours, which in a wrap stand on other lines. Skip the node move for `inPlacedWrap`. The group move (`:340-348`) and the slide of a whole row in a cell (`:355-378`) stay. | 23 |
+| 7f: the end trim (`trimmedBody`, `src/layout/end-trim.ts:40-71`) | may this body lose slack | It compares the width with a floor and does not ask whether 7c grew the node. Skip `inPlacedWrap`. | 23 |
+| 7f: the group close-up (`src/layout/close-up.ts:106`, `134`, `152`) (r) | may the group close up | A whole-group move: legal. The owner reads the three lines and reports a node-level move as a defect. | 23 |
+| 7f: `nestOverlayPorts` (`overlay-nest.ts:42`) | may two overlay ports trade | Legal (Section 5). No change. | 24 |
+| the side round, the course rounds, the span round (`side-hints.ts:24`, `side-lanes.ts:49` (r), `course-measure.ts:76-85`, `491-498`, `span-measure.ts:65-69` (r)) | may this port or link take a hint, a course, a span | No for a port of a member of a selected wrap, and for a link with an end on one. Also when the hint, course or span comes from a replay ledger (`place.ts:61-85`). | 24 (overlay), 25 (routed) |
+| the flat-order readers of a link (`row-label-room.ts:46`, `read/courses.ts:57`, `150`, `course-bypass.ts:64`) (r) | the neighbours of a link's end on its row | Not reached for a wrapped row while its links are no course candidates. The owner checks that, and uses `rowNeighbour` where one is reached. | 25 |
+| 7a transit lanes (`src/layout/lanes.ts:2084-2085`) (r) | a lane for a link that skips a sub-tier | A far-line end whose link owns a transit lane refuses the row (`stem-shape`). | 25, 27 |
+| the lane turn and the far-end round (`turn-order.ts:354-410`, `far-end-order.ts:59-133`) (r) | a new order of a whole face | No proposal for a held face, and none that moves the far port of a far-line end. | 25, 27 |
+| the bar feed (`read/feeds.ts:50`) | does a bar centre over this row | Skip a placed wrap. | 25 |
+| the pipeline (`place.ts:32-53`, `initial.ts:51-109`, `round.ts:105-109`, `width-budget.ts:41-53`) | the trial state | Below. `straightDrops` (`width-budget.ts:20-28`) and the stagger acceptance gate stay stagger-only. | 23 |
+
+**The guard for a node.** One sentence holds from stage 5 to stage 11: no member of a placed wrap
+moves, grows or loses width alone, and no port of a held face changes its offset. A move of the
+whole group is legal. Each row of the table is one place where the sentence could break.
+`validateRowWraps` is the net under them.
+
+**The label room cut** (`insertRoomAt`). It moves the lanes and the mesh risers beyond the split
+first, then the nodes, and its three callers record the room and set `changed` whatever it
+returns. So the test comes before the call, and the cut has an outcome:
+
+- `movesWithCut(group, node, split, ownTier)` is the rule of `bands.ts:1345-1346`, taken out as
+  one function (R1): in the link's own tier a node moves when it starts at or beyond the split, in
+  another tier when any part of it lies beyond.
+- `roomCutBlocked(model, split, ownTier)` returns the first placed wrap (by group id) of which
+  some nodes would move and some would not. A wrap of which all nodes move, or none, is not
+  blocked: that is a whole move.
+- Each caller asks it first. When it answers, the caller makes no cut, records no room and leaves
+  `changed`; it reports the label by the path that exists, `LINK_LABEL_ROOM_UNRESERVED`
+  (`bands.ts:1609`), with the text "the room would split the wrapped row G". The label placement
+  of stage 9 then decides, as for every unreserved label today.
+- The cost: a label that needs room at an x inside the span of a wrapped row of another tier gets
+  none. A cut between two periods would be legal geometry, but it changes the recorded offsets; it
+  is not built. Ticket 28 may add it.
+
+**Refusal, retry, and the drawing that always exists** (ruling Q5). A refusal is raised only
+inside a placement run (`place`, stages 1 to 7e): by the proof of stage 5, by the canton rule of
+stage 6, by 7d for a bar slot. It is a `PlacementRefusal` of the kind `wrap` with the refused
+source groups as owners. 7f raises none: a cut is not offered (above), and a record that does not
+hold is an error.
+
+| Where the refusal arrives | What follows |
+|---|---|
+| the first run of a pipeline run (`placeOnce`, `initial.ts:51-88`) | The owners that are not yet refused join `env.wrapInput.refused`, and the placement starts again. If every owner is refused already, the error stands (a refused row was wrapped again: a defect). The failed start is a **wrap probe**: it is counted in `env.wrapProbes` and stands outside the placement cap, as a block probe does (`place.ts:39`, `env.blockProbes`). |
+| after `WRAP_PROBES = 2` failed probes, or when the run is the last the budget allows (`env.reruns >= env.maxReruns`, `initial.ts:55-59`) | `env.wrapInput.spent` is set. Resolve then gives every request that would be `wrap` the state `one-line`, `spent`, with `ROW_WRAP_REFUSED` and the refusal `retries-spent`. No row is wrapped in that run, so no wrap refusal can end it. |
+| a trial of a round (`open`, `round.ts:150-162`) | `withdraws` (`round.ts:105-109`) holds for a wrap refusal at `place`: the trial is refused and the baseline stays, with its placed wraps. No probe, no change of `wrapInput`. |
+| a stagger trial of the width budget (`width-budget.ts:49-58`) | Each trial is a pipeline run of its own. It starts from the refused set of the run it is compared with (`LayoutOptions.fixedWraps`, passed as `fixedLifts` is, `width-budget.ts:42`), so a refused row is not probed again. |
+
+What this proves:
+
+- The wrap takes no placement start from the cap: at most two failed starts for each pipeline run
+  are the wrap's, and they are credited.
+- The refused set only grows inside a pipeline run, and each probe adds one group or more.
+  `snapshotEnv` and `restoreEnv` (`initial.ts:95-109`) carry `wrapInput` and `wrapProbes` with the
+  other fields; a restored snapshot is followed by no probe of a row it already refused, because
+  the probes are counted, not the set.
+- The last attempt of the first run has no wrapped row. So the first run of a sheet with keyed
+  rows ends where the same sheet with every keyed row on `lines: 1` ends: Q5's drawing exists
+  whenever today's pipeline gives one.
+- Cost: an integer adds no placement start unless a row is refused; refusals add two at most for
+  each pipeline run. The growth choice (`src/pipeline/index.ts:54-69`) and the lift trials are
+  pipeline runs and have that bound each. The lift trials are not seeded (`decideLifts` was not
+  read); a keyed row is out of the lift's scope, and ticket 29 reads that driver for `auto`.
+
+A test option drives it: `LayoutOptions.testWrapRefusals` names groups that stage 5 refuses with
+the refusal `test`, as `testSideHints` gives hints today.
 
 ## Section 8: `lines: auto` and the width budget
 
+This section is the contract of ticket 29. Until it ships, a row with `lines: auto` and a budget
+is declined (`unbuilt-auto`) and stands on one line; with no budget it is `one-line`, `no-budget`.
+
 The driver is `fitWidthBudget` (`src/pipeline/width-budget.ts`). It strips `maxWidth` before the
-first run (`width-budget.ts:30-39`), so the command tells resolve apart "no budget" (then
-`single`, `no-budget`, with `ROW_WRAP_NO_BUDGET`) and "a budget, first run" (then `single`,
-`fits`, with no note).
+first run (`width-budget.ts:34-36`), so the command tells resolve the budget context in
+`wrapInput`: no budget, the first run of a budget, or a fit. A request says `fits` only on that
+record, never from a stripped document.
 
 1. The first run has every `auto` row on one line. When its canvas fits the budget, it is
    published.
-2. Else, **for each tier band** `t` that holds an `auto` row and is wider than its room:
-   `room(t) = budget - (canvas width - the width of the widest band)`,
-   `fixed(t) = band width(t) - the sum of the one-line boxes of its auto rows`,
-   and each `auto` row `g` of the band gets
-   `allowance(g) = (room(t) - fixed(t)) x box1(g) / sum of box1 over the auto rows of t`.
-   The box is the group box, with its insets and its title floor; 3.10 compares the same box.
-3. One run places the sheet with the line counts of 3.10. If the canvas is still over the budget,
-   each band lowers its room by its own overshoot, shares it in the same way, and one more run
-   follows. That is the last wrap run (`WRAP_FITS = 2`, R4).
-4. The command keeps the narrowest valid result of the runs so far, the first run included.
-5. The stagger search then runs as today for the other rows, with the chosen line counts as input
-   of every trial. No keyed row is a stagger candidate.
-6. The growth choice of `moveBeforeGrow` (`src/pipeline/index.ts:54-69`) runs the command again;
-   that run takes the line counts already chosen and makes no wrap fit of its own.
+2. Else each `auto` row gets an **allowance**: an estimate, used only to pick the counts to try.
+   For each tier band `t` that holds an `auto` row,
+   `room(t) = budget - (canvas width - band width(t))`, `fixed(t) = band width(t) - the sum of
+   the one-line boxes of its auto rows`, and each row `g` of the band gets
+   `allowance(g) = (room(t) - fixed(t)) x box1(g) / the sum of box1`. A row of a band with no
+   positive room gets the allowance 0, so rule 2 of 3.10 chooses its count.
+3. One run places the sheet. In it, stage 5 calls the selector of 3.10 for each `auto` row, on
+   boxes that the plan computes from the row as that run resolved it: selected, so with its mesh
+   bus declined and its real ports. A count of 1 from the selector is a refusal of the kind
+   `wrap` (`no-gain`), so the next attempt has the row on one line with its bus.
+4. If the published canvas is still over the budget, each band lowers its room by the overshoot
+   of the canvas, and one more fit run follows. That is the last (`WRAP_FITS = 2`, R4).
+5. The command keeps the narrowest **published valid** result of the runs so far, the first run
+   included, and `WIDTH_BUDGET_UNMET` names its width when it is over the budget (ruling Q9). A
+   one-line first run that is narrower than every wrapped trial stays, with the requests it had;
+   `fits` is written only for a run that met the budget.
+6. The stagger search then runs as today for the other rows, with the chosen counts as input of
+   every trial. No keyed row is a stagger candidate.
 
-A budget below the floor of 3.6 is reported by `WIDTH_BUDGET_UNMET` (ruling Q9).
+Open points of ticket 29, to be read or measured before it builds:
+
+| Open point | First step |
+|---|---|
+| The allowance when bands share x in a canton or a frame, when only the legend or a band without an `auto` row sets the canvas width, and at a tie | Read `skeleton-geometry.ts:262-276` and the carry of the publication fit (`width-budget.ts:61-82`). Fixtures: a plateau, a one-line first run kept over the budget, a wide band that cannot shrink. |
+| Which run owns the two fits when `moveBeforeGrow` runs the command twice (`pipeline/index.ts:54-69`), and the lift trials (`decideLifts`) | Read both drivers. Fixture: the growth-choice run changes the width; say which counts win. |
+| The cost of the selector for a long row: one plan is `O(n^2)` pair tests as written and `O(n L)` with a running maximum for each line; all counts are `O(n^3)` and `O(n^2)` times the mean `L` | Count the pair tests for rows of 72, 300 and 1,000 units. Propose a bound only with those numbers. |
 
 ## Section 9: The stages, and the rules that keep the row whole
 
 | Stage | Change |
 |---|---|
 | 0 parse | The key and its errors (ticket 20). |
-| 1 resolve | `wrapUnits`; the stage-1 declines; the wrap input; the rank cell keeps the key (Section 7). |
-| 2 sides, 3 size, 4 skeleton | No change. Stage 4 sees one row and gives the row order. |
-| 5 sides two | Places the lines where the stagger is seated (`sides-two.ts:1203`): the clusters (3.3), the sweep (3.5), the lines (3.8), `fitRegionGroup`, the tier closed up as `seatOnce` does (`stagger.ts:620-626`), `stackBands`, the proof (Section 4), the record. No node is sized again. |
-| 6 rows | A wrapped row is not flattened or repacked (reader). A canton member: ticket 30. |
+| 1 resolve | `wrapUnits`; the classes of 3.2; `planWraps`; the key on the frame (Section 7). |
+| 2 sides, 3 size, 4 skeleton | No change. Stage 4 sees one row and gives the row order. A port of a member of a selected wrap takes no side hint (`hintRefusal`). |
+| 5 sides two | Places the wraps after the last `rebuildNodeGeometry(..., 'current')` and before `arrangeGroups` (`sides-two.ts:1198-1202`), so a stagger draft is judged on a model that has them. For each selected wrap: the held faces (3.4), the y of the lines (3.8), the row gaps, the plan (3.6), the install, `fitRegionGroup`. Then once: the tier closed up as `seatOnce` does (`stagger.ts:620-626`), `stackBands`, the proof (Section 4), the placed wraps. No node is sized. |
+| 6 rows | A placed wrap is not flattened or repacked. A canton member: ticket 30. |
 | 7a lanes | No change. A far-line stem is no lane. |
 | 7c centring | The row moves only as one box. A member gets no seat: no slide, no growth, no alignment of a port inside its body. |
-| 7d bars | No change (to be confirmed by ticket 25 before it builds). |
-| 7e bundles | A bundle with an end in the row declines the row. |
-| 7f bands, gaps, rounds | The label room cut never splits a wrapped row. No side hint on a member's port or on the far port of a far-line end. No course for a link with an end in the row. The gap plan reads the far-line port as a tip. |
+| 7d bars | The check of Section 4 after the last bar rebuild (ticket 25). |
+| 7e bundles | Until ticket 32 a bundle with an end out of the row declines the row. |
+| 7f bands, gaps, rounds | The label room cut never splits a placed wrap. No node of one steps out of a chord or is trimmed alone. No side hint, course or span for its ports and links. |
 | 8 route | No change for a bar drop or a planned part. |
-| 9 labels | The label of a far-line link stands outside the box of the row. |
+| 9 labels | Section 5 (overlay) and ticket 28 (routed). |
 | 10 validate | `validateRowWraps` at publication and restore. |
 | 11 emit | No change. |
 
-The rules, each with its reference:
+More rules, each with its reference and its owner:
 
-- **7c grows a stage-5 body in place today** (`centre.ts:398`: "it aligns inside the width it may
-  grow to"). A grown body of a nearer line closes a stem corridor, and an aligned port leaves the
-  face end. So `seatNode` returns no seat for a member of a placed wrap, and the default mode
-  (`centre.ts:1006-1015`) keeps no target for it. `alignmentAllowance`
-  (`src/layout/size.ts:202-205`) returns the member's width, as for a node of a feeding chain.
-  A member never grows, so `giveBackGrowth` (`centre.ts:285-294`) never stands its ports on
-  centred slots again, and the end trim leaves it (`src/layout/end-trim.ts:63`).
-- **The label room cut** (`insertRoomAt`, `bands.ts:1317-1353`) moves the nodes of a group that
-  stand beyond a split. For a wrapped row it moves the whole group when the group starts at or
-  beyond the split, and nothing of it otherwise. A split inside the box of a wrapped row is
-  refused before any node moves (R2). First step of ticket 23: read the callers and say what the
-  refused room costs the label.
-- **The side rounds.** `hintRefusal` (`src/layout/side-hints.ts:24`) refuses a port of a member
-  of a wrapped row, and the far port of a far-line end ("the port stands in a wrapped row"). The
-  side-lane probe, the side judge and the course rounds read that reader; `refused`
-  (`src/layout/course-measure.ts:76`) refuses a link with an end in a wrapped row. A straight
-  stem has no planned bend, so `plannedBends` needs no change.
-- **The lift.** A unit of `liftUnits` (`src/layout/lift.ts:77`) that holds a keyed group is out
-  of scope ("a wrapped row"), as a bar is.
-- **Titles** (astra finding 17). The title leg reader takes every routed port on a top or bottom
-  face of a member, on every line (`legRectsFor`, `bands.ts:567-581`). The title slides to a span
-  free of legs; with no free span it stands across them with its halo and records them, by the
-  rule that exists (`bands.ts:545-558`). No new rule.
-- **Link labels.** Stage 9 offers every run of a path (`labelRuns`,
-  `src/layout/link-labels.ts:748`). A far-line link is one vertical, most of it inside the row.
-  The part inside the group box of the row is no label support; label room planning, stage 9 and
-  restore read the same interval. Ticket 28 reads stage 9 first.
-- **Feed order and G5.** The clusters keep the row order in x (3.4), so the order that `orderFace`
-  gave a hub face on one line (`sides-two.ts:1181-1203`) is the final order, and G5 reads the far
-  anchor, which is the stem (`src/layout/far-end-faults.ts:29-41`). No change.
+- **`stackBands` has no two-line limit.** It moves every group of a band by one amount and reads
+  the band height that results (`src/layout/skeleton-geometry.ts:262-270`). Checked by the second
+  review.
+- **Titles** (ticket 28). The title leg reader takes every routed port on a top or bottom face of
+  a member, on every line (`legRectsFor`, `bands.ts:567-581`). The title slides to a span free of
+  legs; with no free span it stands across them with its halo and records them, by the rule that
+  exists (`bands.ts:545-558`). So a stem may cross the title band of its own row; the proof of
+  Section 4 does not call that a block.
+- **Routed link labels** (ticket 28). Stage 9 offers every run of a path (`labelRuns`,
+  `src/layout/link-labels.ts:748`), and it may join runs and keep the first index
+  (`link-labels.ts:691-721`). A far-line link is one vertical, most of it inside the row. The part
+  inside the group box of the row is no label support; the label room, stage 9 and restore read
+  the same interval. Until ticket 28 a row with a labelled routed link out of a unit is declined
+  (`unbuilt-label`), so tickets 25 to 27 and 32 ship no label on a far-line link.
+- **Feed order and G5** (tickets 25 and 27). The clusters keep the row order in x, so the far
+  anchors of one wrapped row keep the order they have on one line. That says nothing about a hub
+  that also feeds another row, or about a face order that a later round proposes (Section 4, open
+  points).
+- **A stagger beside a wrap** (ticket 25). `seatFeeds` widens the ordinary parent of a stagger row
+  (`stagger.ts:191-269`). A row whose parent is a member of a selected wrap is no stagger
+  candidate ("its parent stands in a wrapped row"). A row of tickets 23 and 24 has no routed link,
+  so no member of it is a parent.
 - **R3.** The wrap adds no order of its own: the row order is stage 4's, the face order stage 5's.
-  The entries of `rowWraps` follow `orderedGroupIds`; the owners of a decline are sorted by id.
-  Every fixture of Section 13 has a twin test with the nodes, groups and links declared in
-  reverse.
-- **Cantons.** A member of a canton may write `lines`. If the canton band seat of stage 6 cannot
-  hold the taller member, the row is refused by name (`canton-seat`).
+  The records are sorted by id (Section 7). Every fixture of Section 13 has a twin with the nodes,
+  the groups and the links declared in reverse; the twin is compared by the projections that the
+  R3 gate reads (`npm run r3`), not by its bytes.
+- **Cantons** (ticket 30). A member of a canton may write `lines`. A canton is out of the seat-set
+  solver already (`seat-set.ts:89-97`), and its band reads `gapBandDemand` (`rows.ts:64-75`).
+  Ticket 30 finds the predicate that fails when a taller member does not fit (the band, the frame
+  containment or the separation of two frames) and names the refusal `canton-seat` after it.
 - **`moveBeforeGrow`.** The rules above hold in both modes.
 
 **The known problems of B, and the rule for each:**
 
 | Problem | Rule |
 |---|---|
-| The row is wider than with option A | Accepted with the ruling. The floor is `n (a + S + c)` (3.6); `WIDTH_BUDGET_UNMET` reports a budget below it (Q9). |
-| The picture slants, and reads in x | Accepted with the ruling. The fill is 3.2; `auto` adds no line that does not pay (OQ1). |
-| The pair gains little side by side | Section 6: placed, not declined; the gain is stated; OQ3. |
-| No straight way for an overlay link with the option off | The decline `overlay-option-off` (Section 5, OQ2). |
-| A plain hub cannot stand over every stem | No hub is widened; the link takes a stepped part (Section 4). |
-| The cluster must stay at the face end | 7c gives a member no seat; no rule sorts or centres its face again (`seat-set.ts:93`, `free-slots.ts:44`, `centre.ts:285-294`); the validator checks the end of each face and each stem (`lost-lines`). |
-| The freeze reads a stagger row by centres, and mixed widths can turn two centres round | A wrapped row is read line by line (Section 7). |
-| A grown body or a label cut closes a stem corridor | The rules above for 7c and `insertRoomAt`. |
+| The row is wider than with option A | Accepted with the ruling. The least width is `w + (n - 1) shift` (3.7); `WIDTH_BUDGET_UNMET` reports a budget that no count meets (Q9). |
+| The picture slants, and reads in x | Accepted with the ruling. The fill is 3.3; the selector adds no line that does not pay (R1). |
+| The pair gains little side by side | Section 6: placed, not declined; the gain is stated (R3). |
+| No straight way for an overlay link with the option off | The decline `overlay-option-off` (R2). |
+| A plain hub cannot stand over every stem | No hub is widened; the link takes a stepped part or the row is refused (Section 4, ticket 27). |
+| The cluster must stay at the face end | The node guard of Section 7; `held` in the placed wrap; the validator. |
+| The freeze reads a stagger row by centres | A placed wrap is read line by line (Section 7). |
+| A grown body, a trimmed body or a label cut closes a stem corridor | The node guard and the cut preflight of Section 7. |
+| A face too tight for wide strokes | The refusal `face-pitch` (3.4). |
 
 ## Section 10: Failure and diagnostics
 
@@ -576,172 +913,332 @@ No wrap is dropped in silence (R6).
 | When | Code | Severity | Result |
 |---|---|---|---|
 | parse | `LINES_SHAPE`, `LINES_FLANK`, `LINES_GROUP`, `INVALID_TYPE` | error | no layout |
-| stage 1, a rule keeps the row on one line | `ROW_WRAP_DECLINED`, with the reason | warning | one line, no stagger, no further run |
-| stage 5 to 7f, the placed wrap cannot stand | `ROW_WRAP_REFUSED`, with the refusal | warning | the next attempt has the row on one line |
+| stage 1, a rule keeps the row on one line | `ROW_WRAP_DECLINED`, with the reason and the owners | warning | one line, no stagger, no further run |
+| a placement run cannot keep the wrap | `ROW_WRAP_REFUSED`, with the refusal, in the run that has the row on one line | warning | one line |
 | `auto` with no budget | `ROW_WRAP_NO_BUDGET` | info | one line |
-| the budget is not met | `WIDTH_BUDGET_UNMET` (today's code) | warning | the narrowest result |
-| an overlay link of a wrapped row is published bent | `ROW_WRAP_CHORD_BENT` | info | today's path |
+| the budget is not met | `WIDTH_BUDGET_UNMET` (today's code) | warning | the narrowest published result |
+| an overlay link of a wrapped row is published with a bend | `ROW_WRAP_CHORD_BENT` | info | today's path |
+| a label room would split a wrapped row | `LINK_LABEL_ROOM_UNRESERVED` (today's code) | warning | no room; stage 9 decides |
 
-Reasons of `ROW_WRAP_DECLINED`, decided in stage 1 from the document and the resolved links, in
-this order; the first that holds is the reason:
+`lines: 1` gives no note. A request reports one thing: the first decision of Section 1 that holds.
 
-| Reason | The rule |
-|---|---|
-| `ranks` | The group has two or more ranks, or a child group. |
-| `one-unit` | Fewer than two wrap units. |
-| `link-inside` | A routed link joins two units of the row (ruling N4). |
-| `end-face` | A drawn routed end of a member has an authored `side` that is not the horizontal face toward its far node (ruling N3). |
-| `same-tier-link` | A drawn routed end of a member goes to a node of its own tier outside the row, or to a flank of its group. Such an end has no facing face (astra finding 19). |
-| `shared-port` | A port of a member carries two or more drawn routed ends out of the row (astra finding 2). One port has one stem. |
-| `bundle` | A bundle has an end on a member and its other end outside that member's unit. The member pitch and 7e were not read for a stem (carbon F-11). |
-| `overlay-option-off` | Section 5. |
+**Declines** (`ROW_WRAP_DECLINED`), decided in stage 1 by `planWraps` from the expanded document
+and the resolved links before any bus. The first that holds is the reason. A ticket that ships a
+case removes its temporary reason and changes no other row of this table, so an input that a
+shipped ticket declines keeps its reason.
 
-Refusals of `ROW_WRAP_REFUSED`: `far-face`, `stem-blocked`, `bar-slot`, `bands` (Section 4),
-`canton-seat`, and `lost-lines` (the validator found the lines, a cluster or a stem corridor
-changed after stage 5).
+| # | Reason | The object and the rule | Owners named |
+|---|---|---|---|
+| 1 | `ranks` | The source became two or more rank cells, or has a child frame. | the source |
+| 2 | `one-unit` | Fewer than two wrap units. | the source |
+| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). The peer link of a pair is "inside a unit" and is not read. | the links |
+| 4 | `same-tier-link` | A routed end of the class "level". Such an end has no facing face. | the links |
+| 5 | `end-face` | A routed up or down end with an authored `side` that is not the horizontal face toward its far node: `top` for up, `bottom` for down (ruling N3). Also the far end of such a link, when its authored `side` does not look at the row. An overlay end is not read. | the ports |
+| 6 | `shared-port` | A port of a member carries two or more routed ends out of the row, or the far port of a routed end out of the row carries a second link, of this row or of another (7d takes the mean of all links on a bar port, Section 4). One port has one stem, at both ends. | the port and its links |
+| 7 | `group-link` | A routed end out of the row is a member of a group-link (7d draws it as no bar link). | the links |
+| 8 | `overlay-option-off` | `overlayOverBodies` is not `true`, and an overlay link has one end on a member and the other outside that member's unit. | the links |
+| 9 | `unbuilt-bundle` (until ticket 32) | A bundle (`link.bundle`) has an end on a member and its other end outside the row. A bundle between two units is `link-inside`. Two links with `route: straight` or `route: orthogonal` form no bundle (`groupBundles`, `resolve/index.ts:284-320`) and are not read here. | the bundle |
+| 10 | `unbuilt-label` (until ticket 28; for overlay links only by the outcome of ticket 24's first step) | A link with a label has one end on a member and the other outside that member's unit. | the links |
+| 11 | `unbuilt-canton` (until ticket 30) | The row is a rank cell of a frame. | the source |
+| 12 | `unbuilt-auto` (until ticket 29) | `lines: auto` with a budget. | the source |
+| 13 | `unbuilt-overlay` (until ticket 24) | An overlay link has one end on a member and the other outside that member's unit. | the links |
+| 14 | `unbuilt-routed-end` (until ticket 25) | A routed up or down end. | the links |
+| 15 | `unbuilt-plain-hub` (until ticket 27) | A routed up or down end whose far node is in no bar group. | the links |
+| 16 | `unbuilt-both-ways` (until ticket 26) | Routed up ends and routed down ends in one row. | the source |
+| 17 | `unbuilt-placement` (ticket 22 only) | Every request that would be `wrap`. Ticket 23 removes it. | the source |
+
+**Refusals** (`ROW_WRAP_REFUSED`), raised from stage 5 on, each with the row and the thing that
+failed:
+
+| Refusal | Stage | Names | Ticket |
+|---|---|---|---|
+| `bands` | 5 | the band and the predicate of `validateSkeletonBands` | 23 |
+| `unit-apart` | 5 | the unit and the node between its nodes | 13 |
+| `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | 25 |
+| `far-face` | 5 | the link and the far port | 25 |
+| `stem-blocked` | 5 | the link and the blocker | 25 |
+| `bar-slot` | 5 (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | 25 |
+| `stem-shape` | 7a, 7f | the link and the shape or the lane | 27 |
+| `bundle-bent` | 7e | the bundle and the end that did not reach its members | 32 |
+| `canton-seat` | 6 | the frame and the predicate | 30 |
+| `no-gain` | 5 | the row (`auto` chose one line) | 29 |
+| `retries-spent` | 1 | the row | 23 |
+| `test` | 5 | the row (`testWrapRefusals`) | 23 |
+
+A refusal of 7f (`stem-shape` from the gap plan) is ticket 27's open point: 7f runs after `place`,
+and ticket 27 says how that refusal reaches the first run.
+
+`lost-lines` is no refusal. It is the error of `validateRowWraps` (Section 7).
 
 A declined or refused authored key is a warning and a drawing, not an error (ruling Q5).
 
-Counters for ticket 08: wrapped rows, lines, far-line ends, bent overlay links of wrapped rows.
+Counters for ticket 08: wrapped rows, lines, far-line ends, bent overlay links of wrapped rows,
+wrap probes.
 
 ## Section 11: Width
 
-72 nodes of 110 x 50 px, anonymous ports, one way. The envelope of the bodies in px; the group box
-adds 40. **Computed** from Section 2 by the formulas of 3.6 (`/tmp/field12/q2/gen.py`). No number
-is measured on a run. Ticket 21 computes the tables again from the code as a unit test.
+72 nodes of 110 x 50 px, anonymous ports, default strokes, one way. The envelope of the bodies in
+px; the group box adds 40. **Computed** from Section 2 by the rules of Section 3
+(`/tmp/field12/rev2/plan.py`; the closed form of 3.7 agrees with the sweep for 72, 70 and 7 units
+on 2, 3, 4, 6 and 8 lines). No number is measured on a run. Ticket 21 computes the tables again
+from the code as a unit test, with these exact values.
 
-| 72 nodes, 110 px | 1 line | 2 lines | 4 lines | 6 lines | 8 lines |
-|---|---|---|---|---|---|
-| routed, 4 uplinks | 9446 | 6088 | 5332 | 5080 | 4954 |
-| routed, 1 uplink | 9446 | 4792 | 3388 | 2920 | 2686 |
-| overlay under `overlayOverBodies: true` | 9446 | 4712 | 2346 | 1556 | 1162 |
-| rejected option A, routed, 4 uplinks | 9446 | 6324 | 4884 | 4404 | 4164 |
-| rejected option A, routed, 1 uplink | 9446 | 4902 | 2878 | 2202 | 1865 |
+| 72 nodes, 110 px | 1 line | 2 lines | 4 lines | 6 lines | 8 lines | one period (72 lines) |
+|---|---|---|---|---|---|---|
+| routed, 4 uplinks to 4 hubs | 9446.5 | 6088.5 | 5332.5 | 5080.5 | 4954.5 | 4618.5 |
+| routed, 1 uplink | 9446.5 | 4792.5 | 3388.5 | 2920.5 | 2686.5 | 2062.5 |
+| routed, 2 x 2 bundled uplinks (2 hubs, a bundle of 2 to each; ticket 32) | 9446.5 | 6685.25 | 6325.25 | 6205.25 | 6145.25 | 5985.25 |
+| routed, 1 x 2 bundled uplinks (1 hub, one bundle of 2; ticket 32) | 9446.5 | 5425.25 | 4435.25 | 4105.25 | 3940.25 | - |
+| overlay under `overlayOverBodies: true` | 9446.5 | 4712.5 | 2345.5 | 1556.5 | 1162 | 110 |
+| rejected option A, routed, 4 uplinks | 9446 | 6324 | 4884 | 4404 | 4164 | - |
+| rejected option A, routed, 1 uplink | 9446 | 4902 | 2878 | 2202 | 1865 | - |
 
-- The floor for 72 x 4 routed links is 72 x 63.5 = 4572 px. A budget of 1600 px is not reachable
-  with drawn routed links. With overlay links under the option the row is 1556 px at 6 lines.
+- **The bundle rows.** A face with a bundle member stands every port at the member pitch, 17.5
+  px, and its end inset is 18.75 px (Section 2). Four ports: `S = 52.5`, `shift = 18.75 + 52.5 +
+  11.5 = 82.75`, against 63.5 for four single uplinks. Four units on two lines stand at 0, 82.75,
+  185.5, 268.25. The row with 2 x 2 bundles is 10 to 24 percent wider than the row with four
+  single uplinks at 2 to 8 lines, and it gains 29 to 35 percent on its one line.
+- The least width for 72 x 4 routed links is 110 + 71 x 63.5 = 4618.5 px. A budget of 1600 px is
+  not reachable with routed links out of every node. With overlay links under the option the row
+  is 1556.5 px at 6 lines.
 - B is 9 to 19 percent wider than the rejected option at 4 to 8 lines with four uplinks, and 18
   to 44 percent with one. The owner accepted that with the ruling.
 - With named ports (24 px pills, `q = 15`, `a = 17.5`): 5604 px at 8 lines with four uplinks, and
   12 px more for each line gap.
-- The slant: at 8 lines the last line stands 192 px right of the first with one uplink and 444 px
-  with four. The group box has two empty corners.
-- The sketches: 12 nodes on 3 lines, row width 646.5 px with one uplink and 742.5 px with two.
+- The slant: at 8 lines the last line stands 192.5 px right of the first with one uplink and
+  444.5 px with four. The group box has two empty corners.
+- The sketches: 12 nodes on 3 lines, envelope 646.5 px with one uplink and 742.5 px with two.
 - The pair: Section 6.
 
-## Section 12: Not verified by a run
+## Section 12: Which field shapes wrap, and after which ticket
 
-Each ticket named here starts with the reading or the probe, and reports a conflict with this
-spec before it builds.
-
-| What | Read so far | Ticket that verifies first |
+| Field shape | Wraps after | What it needs, and what keeps it on one line until then |
 |---|---|---|
-| 7d on a drop that passes a body of a nearer line | `bars.ts:54-124`, `364-400` | 25 |
-| The gap plan with a tip deep inside the band; the height solve | `gap-plan.ts:1227-1247`; not `stemPlan`, not `gap-room.ts` | 27 |
-| The 7c seat and what a hub is owed for a feed from a wrapped row | `centre.ts:385-432`, `992-1028`; not `seatOwes` | 27 |
-| A routed remainder in a stem corridor that is exactly `2c` wide (the stem reach adds 0.25 px, `title-room.ts:21`) | not run | 27 |
-| Stage 9 on a vertical that passes the row | `link-labels.ts:735-753` | 28 |
-| 7e bundle geometry with a stem | not read | none in this split: bundles decline. A later ticket reads 7e first. |
-| The 7f readers of `overlayPath` under the option | from carbon F-07 only | 24 |
-| The callers of `insertRoomAt` | `bands.ts:1317-1353` | 23 |
-| `stackBands` and the band checks with more than two lines | `stagger.ts:598-659` | 23 |
-| The lift, the side rounds, the course rounds | `side-hints.ts:20-34`, `lift.ts:72-96`, `course-measure.ts:70-88` | 25 |
-| The canton band seat of stage 6 | not read | 30 |
-| The growth choice run and the wrap input | `pipeline/index.ts:50-70` | 29 |
+| Single leaves with routed uplinks under bars | **25**, when each leaf has one link to each bar. **32** when a leaf has two or more parallel links to one bar (a bundle, ruling R4). | A port of its own for each end, at both ends; the slot of each bar at the stem's x (Section 4). Before 25: `unbuilt-routed-end`. Before 32: `unbuilt-bundle`, and one leaf with a bundle is enough to keep the whole row on one line. Links with labels: **28** (`unbuilt-label`). Links down to hosts in the same row: **26**. Hosts under plain leaves (a row of hosts, each with one uplink to its leaf): **27**. |
+| Leaf pairs (a routed peer link between two leaves) | **13**, and the ticket of the pair's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the peer link joins two units: `link-inside`. After it the pair is one unit, side by side (ruling R3). Routed uplinks gain 18 to 35 percent (Section 6); overlay uplinks gain as single nodes do. |
+| Overlay-only sheets with `overlayOverBodies: true` | **24**, for a row group that is no canton member. | Nothing is reserved; the row stands on shared columns. A labelled overlay link: by the outcome of ticket 24's first step, 24 or **28**. A mesh among the members is drawn as overlay links, with no bus. With the option off the row is declined (`overlay-option-off`, ruling R2), in every ticket. |
+| The generator's iBGP leaf row (`scripts/gen-fabric.mjs:47-51`: `leafs` is a member of the canton `as65000`) | **30**, and with it: 24 for the sessions; 25 for the physical links if the spines are bars (`--bars`, ticket 31), else 27; 28 for the label that every session carries (`gen-fabric.mjs:68`); 26 or 27 for the host links. | Before 30: `unbuilt-canton`. The sheet has a routed link and an overlay session between each spine and leaf, so it is no overlay-only sheet. In `--mode ebgp` every leaf is a group of its own and no leaf row exists; only `hosts` is a row. |
 
-`dev-0.5.0` at 4e70ae5f has the same `src` and `scripts` as `main` at 4dc6d6e2, so the line
-numbers hold on both. A builder on a later base checks them.
+What no ticket of this split gives: a row with a routed link between two of its units that is no
+pair; a row with overlay links out of it with the option off; a row whose links leave by a lateral
+face or go to its own tier.
 
 ## Section 13: The tickets
 
-Each is one review step. Each keeps every sheet without the key on its layout hash; the gate
-proves it. Tickets 21 to 29 of the first split are void. The order follows the field's need: the
-lines of a row with no routed far-line end, then overlay chords over bodies, then straight drops
-under a bar, then the rest. Ticket 13 (the pair) can start after ticket 23.
+Each is one review step. Each keeps every sheet without the key on its layout hash. **The proof of
+that is an explicit count:** the compare of the branch against its base (`npm run gate:compare`,
+`scripts/gate-compare.mjs:77-94`) reports zero changed hashes for the sheets that the base has,
+and the ticket's comments record that count. A green `npm run gate:branch` is not enough: it fails
+only on a worse or a newly failing row (`scripts/gate-branch.mjs:205-209`).
 
-Until a ticket ships its case, a row of that case is declined by a named temporary reason
-(`unbuilt-routed-end`, `unbuilt-overlay`, `unbuilt-both-ways`, `unbuilt-plain-hub`, `unbuilt-auto`,
-`unbuilt-canton`); the ticket that ships the case removes the reason.
+Every fixture stands in `goldens/synthetic/` and has a twin with the declarations reversed (R3,
+Section 9). A fixture gives its nodes an authored `size`, so the numbers below are exact.
 
-| # | Ticket | Scope | Accept (fixtures of `goldens/synthetic/`; each with a reversed-declaration twin) |
-|---|---|---|---|
-| 20 | **The key and the words** | Parser, errors, `schema.md`, `GLOSSARY.md`, `CONTEXT.md` (Section 1 and the vocabulary). | `a-lines-key-on-a-bar-is-an-error` (a table test of Section 1); zero changed rows. |
-| 21 | **The wrap plan, a pure function** | `src/layout/row-wrap.ts`: the fill, the clusters, the rules of 3.4, the sweep, the lines, `W(L)`, the box, the `auto` choice. Input: unit boxes, obstacle extents, cluster ends, row gaps. No model write. | Unit tests: 3.2 with 6 units on 4 lines, 5 on 4, 3 on 4; the formulas of 3.6; the tables of Sections 6 and 11; random rows of mixed widths and ways keep every rule of 3.4 and the parallel pitch; a unit of two nodes. |
-| 22 | **Stage 1: units, declines, the resolve input, the record** | `wrapUnits`; the declines of Section 10 that need no geometry; `ResolveOptions.wraps`; the rank cell keeps the key; `rowWraps` with `single` and `declined`; restore and `FIELD_CHECKS`. No row is placed yet. | `a-row-without-the-key-keeps-its-bytes` (also three existing goldens); `a-group-with-one-line-does-not-stagger`; `a-ranked-group-with-two-ranks-keeps-one-line`; `a-row-with-a-link-inside-keeps-one-line`; `a-row-of-one-unit-keeps-one-line`; a restore test: a missing entry, a forged decline. |
-| 23 | **Stage 5 places a row with no routed drop** | Integer `N`. The placement at `sides-two.ts:1203`; `read/lines.ts` and the readers of Section 7; the freeze; `validateRowWraps`; `ROW_WRAP_REFUSED` and the retry; the rules of Section 9 for 7c and the label room cut; the lift and stagger exclusions. Rows of unlinked members only. First step: Section 12. | `a-row-of-unlinked-nodes-stands-in-three-lines`; `a-short-last-period-stands-at-the-start-of-its-lines`; `a-row-of-three-nodes-with-lines-four-stands-in-three-lines`; `a-wide-node-sets-the-pitch-of-its-period`; `a-label-room-cut-never-splits-a-wrapped-row`; restore tests: a swapped line, a moved unit, a changed record. Adversarial review. |
-| 24 | **Overlay links** | Section 5: nothing reserved under the option; the decline with the option off; the bus decline; the 7f readers; the counter and `ROW_WRAP_CHORD_BENT`. First step: Section 12. | `an-overlay-link-over-bodies-reserves-nothing`; `a-wrapped-row-with-overlay-links-only` (no link goes to the router); `an-overlay-chord-that-is-bent-is-counted` (one with no foreign pill); `an-overlay-link-with-the-option-off-keeps-the-row-on-one-line`; `a-mesh-bus-on-a-wrapped-row-is-declined`; `a-declined-wrap-keeps-its-mesh-bus`. |
-| 25 | **Routed drops under a bar, one way** | 3.3, 3.4, 3.9; the proof of Section 4; the validator rules for clusters and stems; the bar feed reader; `hintRefusal`, the course refusal, the lift scope; the declines `end-face`, `same-tier-link`, `shared-port`, `bundle`. First step: 7d (Section 12). | `a-far-line-node-under-a-bar-drops-straight`; `a-node-with-four-uplinks-keeps-its-ports-at-the-face-end` (one, two and four ends in one row); `a-wide-node-in-an-echelon-clears-every-stem`; `named-ports-widen-the-line-gap`; `two-ends-on-one-bar-port-refuse-the-row`; `a-port-of-a-wrapped-row-takes-no-side-hint`; `a-bundle-to-a-hub-keeps-the-row-on-one-line`; `a-stub-on-a-far-line-has-its-stem-corridor`; `an-authored-side-away-from-the-hub-keeps-one-line`. No link of them goes to the router; zero bends; zero crossings in the row. |
-| 26 | **Links both ways** | 3.7: the down clusters; a bar above and a bar below. | `a-row-between-two-bars-drops-straight-both-ways`; `a-port-with-links-both-ways-keeps-the-row-on-one-line`. |
-| 27 | **Plain hubs** | Section 4: no hub widened; the stepped part; the declined families and blocks; the hub face order. First step: Section 12 (three rows). | `a-far-line-node-under-a-plain-hub-takes-a-stepped-part` (the gap height by the formula); `a-wrapped-row-widens-no-hub` (both modes of `moveBeforeGrow`); `a-complete-block-into-a-wrapped-row-is-declined`; `a-hub-face-keeps-its-one-line-order`. |
-| 28 | **Titles and link labels** | Section 9: the label support of a far-line link; the title on a strip that every stem crosses. First step: stage 9. | `a-title-stands-on-a-span-free-of-stems`; `a-title-with-no-free-span-takes-its-halo`; `a-label-of-a-far-line-link-stands-outside-the-row`. |
-| 29 | **`lines: auto` and the budget** | Section 8 and 3.10 (with the ruling on OQ1). | `a-row-wraps-to-the-width-budget`; `a-sheet-inside-its-budget-is-not-wrapped`; `a-budget-below-the-floor-is-unmet`; `a-wrapped-row-with-no-budget-keeps-one-line`; `two-auto-rows-of-one-tier-share-the-allowance`; `two-tiers-each-take-their-own-allowance`; a worse second fit keeps the first; a budgeted `lines: 1` fan does not stagger. |
-| 30 | **Cantons, the cost guard, the counters** | The wrapped member of a canton; the cost test of Section 16; the counters for ticket 08. First step: the canton band seat. | `a-wrapped-member-of-a-canton` and its sibling. |
-| 31 | **The generator and the owner's renders** | `scripts/gen-fabric.mjs` gets `--bars`, `--lines` and `--overlay`. In `--mode ibgp` the row `leafs` is a canton member; in `--mode ebgp` each leaf is its own group, so only `hosts` is a row (`gen-fabric.mjs:47-56`, carbon F-13). Before and after pairs (`npm run gate:pairs`) for 4 x 24 and 4 x 72, routed and overlay with the option on. `pipeline.md` Stage 5; ADR-0028 "A row wraps into lines in echelon". | The owner reads the pairs. |
+A row of a case that no shipped ticket builds is declined by a temporary reason (Section 10, rows
+9 to 17); the ticket that ships the case removes the reason.
 
-Order: 20, 21, 22, 23, 24, 25, then 26, 27 and 28 in any order, then 29, 30, 31. The field has its
-overlay sheets after 24 and its bar sheets after 25.
+| # | Ticket | Scope | First step: measure and report | Accept |
+|---|---|---|---|---|
+| 20 | **The key and the words** | Parser, errors, `schema.md` (with the sentence "no effect before 0.5.0"), `GLOSSARY.md`, `CONTEXT.md` (Section 1 and the vocabulary). | - | `a-lines-key-on-a-bar-is-an-error`: a table test of Section 1, every row. Zero changed hashes. |
+| 21 | **The plan, a pure function** | `src/layout/row-wrap.ts`: `wrapFill` (3.3), `wrapPlan` (3.4 pitch rule, 3.5, 3.6, 3.8) and, apart from it, `chooseLines` (3.10). Input as 3.1. No model read, no model write. An **oracle** in the test folder, written without the plan's inequalities: for placed boxes and stems it measures every stem against every other unit's body and pills (visible 10 px, pill 1.25 px), every two stems that run side by side (visible 10 px), and every two neighbours of a line (the row gap). | - | **Fill:** the table of 3.3. **Unlinked:** the three rows of the table of 3.6. **Echelon:** 0, 27.5, 133, 160.5 and 0, 63.5, 169, 232.5 (3.7); both ways 0, 39.5, 145, 184.5; the wide unit 0, 27.5, 27.5, 323, 350.5, 378 with envelope 488. **Face offsets:** a cluster at 70 and 94 with another port between: 0, 51.5, 157, 208.5; a last port 30 px from the edge: 0, 41.5, 133, 174.5; up 82 to 94 and down 17.5 to 47.5 (unequal pitches): 0, 59, 164.5, 223.5; a hull of 135.25 on a body of 110 (a lateral pill): 0, 41.25, 146.75, 188. **Pitch:** two cluster ports 12 px apart with strokes 3 and 3 refuse `face-pitch`; with strokes 1.5 and 1.5 they pass; 13 px apart with 3 and 3 they pass. **Tables:** Sections 6 and 11, every cell, to the quarter pixel; the closed form of 3.7 for 72, 70 and 7 units on 2, 3, 4, 6 and 8 lines. **Lines:** heights 40, anonymous: tops 0, 61.5, 123. **Random:** 200 seeded rows (widths 50 to 400, 0 to 6 cluster ports each way, strokes 1.5 and 3, 2 to 8 lines): the oracle passes or the plan refused `face-pitch`. **Selector:** on boxes given as numbers: the three rows of the table of 3.10; the least fitting count when a later count is wider; a plateau stops rule 2; one unit. |
+| 22 | **Stage 1: units, requests, the input, restore** | `wrapUnits`; the classes of 3.2; `planWraps` with the order of Section 1 and the reasons of Section 10; `WrapInput`, `ResolveOptions.wraps`, `env.wrapInput`; `NormalisedFrame.lines`; `wrapRequests`; both restore paths; `FIELD_CHECKS`; the freeze; the exclusions from the stagger, the column and the lift. Every request that would be `wrap` is declined (`unbuilt-placement`): no row is placed, no bus is declined. | - | A table test on resolve, one sheet for each of the reasons 1 to 17, with the reason and the owners; two reasons on one row give the first. `a-group-with-lines-one-does-not-stagger` (a budgeted fan that staggers without the key); `a-keyed-row-is-no-column` (a row that `admit` takes today); `a-keyed-row-does-not-rise` (the lift). `a-ranked-group-with-two-ranks-keeps-one-line`: the request names the source and two cells. `an-empty-keyed-group` and `a-keyed-group-of-one-node`: `one-unit`. `a-row-with-lines-three-waits-for-its-ticket`: `unbuilt-placement`, and the row keeps its mesh bus. `auto` with no budget: `ROW_WRAP_NO_BUDGET`; with a budget: `unbuilt-auto`. **Restore**, each on a model before stage 5 and on a frozen model: a missing request; a request for an unkeyed group; a decline of an eligible row; a changed reason; a `wrapInput` that refuses an unkeyed group; a `wrapInput` and requests that agree with each other and not with the document; a two-rank source after one save and load. Zero changed hashes. |
+| 23 | **Stage 5 places a row with no link out of it** | Integer `N`, rows of unlinked members (every other row has a decline). The placement of Section 9, stage 5; `PlacedWrap`; the readers and writers of Section 7 marked 23; `validateRowWraps` rules 1 to 5; the cut preflight; the refusal `bands`; the probes, `spent`, `withdraws`, `fixedWraps`, `testWrapRefusals`. Adversarial review. | (a) Read the lines marked (r) and 23 in Section 7 and list each writer as "skips a placed wrap", "moves the whole group" or "defect". (b) Lay out 200 seeded sheets with keyed unlinked rows of mixed sizes, titles, other tiers with links and labels, in both modes of `moveBeforeGrow`: report the count of `lost-lines` (the aim is 0) and of blocked cuts. (c) Whether the nodes of a row on one line share their top (3.8 keeps each node's offset either way). | `a-wide-node-sets-the-pitch-of-its-period` (100, 400, 100, `lines: 2`: 0, 0, 421.5; box 561.5 with no title floor); the six-unit row on 2 and on 3 lines (643, 821.5); `a-short-last-period-stands-at-the-start-of-its-lines` (5 nodes, `lines: 4`); `a-row-of-three-nodes-with-lines-four-stands-in-three-lines`; tops 0, 61.5, 123 for heights 40. `a-keyed-row-beside-a-legacy-stagger`: a stagger that exits downward keeps the geometry it has with the key removed. `a-named-side-pill-on-an-unlinked-row`: the pill clears the next unit of its line. `a-label-room-cut-never-splits-a-wrapped-row`: a cut from another tier with a lane and a mesh riser beyond the split: `LINK_LABEL_ROOM_UNRESERVED` names the row; no node, lane or riser moved. `a-label-room-cut-left-of-a-wrapped-row-moves-it-whole`. `a-node-of-a-wrapped-row-does-not-step-out-of-a-chord`. **Retry:** one refused row: one probe, one line, `ROW_WRAP_REFUSED`; three keyed rows refused one after the other: two probes, the third `retries-spent`, the placement cap not touched; `testMaxReruns: 0`: no wrapped row and no probe; a round trial whose placement refuses the wrap: the trial is refused and the baseline keeps its placed wrap; a stagger trial of the budget does not probe a refused row again. **Restore**, early and frozen: a swapped line, a moved unit, a grown member, a changed `offsets`, `tops`, `widths`. Zero changed hashes. |
+| 24 | **Overlay links** | Section 5: the option on (nothing reserved, the faces not moved); the decline with the option off; the bus decline in `detectMeshBuses`; `orderNodes`; the two course filters and `hintRefusal`; the count and `ROW_WRAP_CHORD_BENT`. Removes `unbuilt-overlay`: a row is wrapped when its only links out of a unit are overlay links. | (a) The label step of Section 5, with its fixed outcome. (b) Read the writers of `overlay-place.ts` (`place`, `sweep`, `sweepMembers`, `stepOutOfChords`, `standLinklessBeside`, `orderNodes`) and list each as in ticket 23. | `a-wrapped-row-with-overlay-links-only`: 12 nodes of 110 px, `lines: 3`: left edges 0, 0, 0, 131.5 (x3), 263 (x3), 394.5 (x3); envelope 504.5; the port offsets of every member equal those of the same sheet with `lines: 1`; no link goes to the router. `an-overlay-chord-that-is-bent-is-counted` (one bent link, one note). `an-overlay-link-with-the-option-off-keeps-the-row-on-one-line`. `a-mesh-bus-on-a-wrapped-row-is-declined`; `a-mesh-of-two-rows-keeps-the-bus-of-the-unwrapped-row`; `a-declined-wrap-keeps-its-mesh-bus`. `a-wide-title-does-not-reorder-an-overlay-row` (the box has room; `rowOrder` stays). `an-authored-lateral-side-on-an-overlay-end-is-kept`. `a-port-trade-keeps-a-wrapped-row-valid`. `an-overlay-link-of-a-wrapped-row-takes-no-course` (one test for each filter) and no side hint. |
+| 25 | **Routed drops under a bar, one way** | 3.4 (held faces), 3.9, Section 4 (bar), `held` and `stems`, validator rules 6 and 7, the node guard for ports, the bar feed, the hint and course refusals for routed links, the stagger parent rule, the refusals `face-pitch`, `far-face`, `stem-blocked`, `bar-slot`. Open points: Section 4. | The first two rows of the open points of Section 4. | `a-far-line-node-under-a-bar-drops-straight`; `a-node-with-four-uplinks-keeps-its-ports-at-the-face-end` (one, two and four ends in one row); `a-wide-node-in-an-echelon-clears-every-stem`; `named-ports-widen-the-line-gap`; `a-mixed-face-with-an-unused-end-slot`; `two-weight-two-links-refuse-the-row` (`face-pitch`); `two-ends-on-one-bar-port-keep-the-row-on-one-line` and `a-bar-port-shared-with-another-row` (`shared-port`); `two-bar-faces-want-one-x`, `a-reversed-bar-order`, `an-idle-bar-port-pushes-a-slot` (`bar-slot`); `a-stem-between-two-bodies-at-the-least-distance` and 0.5 px less (`stem-blocked`); `a-long-side-pill-beside-a-stem`; `a-port-of-a-wrapped-row-takes-no-side-hint`; `a-stub-on-a-far-line-has-its-stem`; `an-authored-side-away-from-the-hub-keeps-one-line`. No far-line link goes to the router; zero bends; each stem interval covered by the published path. |
+| 32 | **Bundles keep whole in one cluster** (ruling R4) | Below. Removes `unbuilt-bundle`. | Below. | Below. |
+| 26 | **Links both ways** | The down clusters; a bar above and a bar below. Only bars on both sides. Removes `unbuilt-both-ways`; the row with a plain hub on one side belongs to the later of tickets 26 and 27. | - | `a-row-between-two-bars-drops-straight-both-ways` (0, 39.5, 145, 184.5 for 110 px nodes with two ends each way); two ports of one member, one up and one down, at unequal pitches (0, 59, 164.5, 223.5); `a-port-with-links-both-ways-keeps-the-row-on-one-line` (`shared-port`). |
+| 27 | **Plain hubs** | Section 4 (plain hub): the allowed shapes, `stem-shape`, how a 7f refusal reaches the first run, the hub's seat and growth, the families and blocks declined by resolve, the chord and span candidates, G5 on a hub that feeds two rows, a row that is itself a parent. | The last three rows of the open points of Section 4. | `a-far-line-node-under-a-plain-hub-takes-a-stepped-part` (the gap height by the formula); `a-wrapped-row-widens-no-hub` (both modes of `moveBeforeGrow`); `a-complete-block-into-a-wrapped-row-is-declined`; `a-hub-that-feeds-a-wrapped-and-an-unwrapped-row`; `a-wrapped-row-that-is-a-parent`; `a-residual-refuses-the-row`. |
+| 28 | **Titles and labels of routed far-line links** | Section 9: the label support of a far-line link outside the group box, also when the link is one segment and when the part outside is too short; the title on a strip that every stem crosses. Removes `unbuilt-label`. It is no first protection: tickets 24 to 27 and 32 ship no label on a link of a wrapped row before it. | Stage 9 on a vertical that passes the row (`link-labels.ts:691-752`): where the label of a far-line link stands today. | `a-title-stands-on-a-span-free-of-stems`; `a-title-with-no-free-span-takes-its-halo`; `a-label-of-a-far-line-link-stands-outside-the-row`; `a-far-line-link-too-short-outside-the-row`. |
+| 29 | **`lines: auto` and the budget** | Section 8, with `chooseLines` of ticket 21. Removes `unbuilt-auto`. | The open points of Section 8. | `a-row-wraps-to-the-width-budget`; `a-sheet-inside-its-budget-is-not-wrapped`; `a-budget-that-no-count-meets-is-unmet`; `a-wrapped-row-with-no-budget-keeps-one-line`; `two-auto-rows-of-one-tier-share-the-allowance`; `two-tiers-each-take-their-own-allowance`; a plateau; a one-line first run kept over the budget; a wide band that cannot shrink; the growth-choice run; an `auto` row with a mesh bus that chooses one line keeps its bus. |
+| 30 | **Cantons, the cost guard, the counters** | The wrapped member of a canton, with `canton-seat` named after the predicate that fails. The cost test of Section 16, on a sheet made by a helper of the test (not by ticket 31's generator). The counters for ticket 08. Removes `unbuilt-canton`. | The band and the frame checks of stage 6 for a member that became taller (`rows.ts:64-77`). | `a-wrapped-member-of-a-canton` and its sibling; `a-canton-that-cannot-hold-a-taller-member`; the cost test. |
+| 31 | **The generator and the owner's renders** | `scripts/gen-fabric.mjs` gets `--bars`, `--lines`, `--overlay-only`, `--lag` and `--pairs`, so that each row of Section 12 has a sheet. Before and after pairs (`npm run gate:pairs`) for 4 x 24 and 4 x 72 in each mode; the before sheet has no key, so the base accepts it. `pipeline.md` Stage 5; ADR-0028 "A row wraps into lines in echelon". | - | The owner reads the pairs. |
 
-Not in this split, each a later ticket with its own ruling: a bundle on a wrapped row; overlay
-links with the option off (OQ2); the stacked pair (OQ3).
+Order: 20, 21, 22, 23, 24, 25, 32; then 26, 27, 28 and 30 in any order; then 29; then 31. Ticket 13
+(the pair) can start after ticket 23; its fixture with uplinks needs the ticket of those uplinks.
+Section 12 says which field sheet has its row after which ticket.
+
+**Ticket 32: bundles keep whole in one cluster** (ruling R4: two parallel routed uplinks from one
+node to one hub must wrap in 0.5.0).
+
+What was read: the pitch of a face with a bundle member (`sides-two.ts:1100-1113`); the bundle
+order (`orderDistinct`, `src/layout/bundle-geometry.ts:96-119`; `orderBundles`, `:529-535`); the
+block of a facing bundle (`block` in `prepareBundleGeometry`, `:569-664`); the lateral pairs
+(`src/layout/bundle-ends.ts:44-51`); the tied components (`tiedPortComponents`,
+`src/layout/sides-one.ts:39`); G6 `bundle-member-gap` (`gates.ts:190`).
+
+What the code does today for a facing bundle between a member and a hub:
+
+- Resolve forms a bundle of every two or more routed links of one node pair that leave on one
+  side (`groupBundles`, `resolve/index.ts:284-320`). All ports of the bundle at a node are one
+  tied component and take one side.
+- Stage 5 raises the pitch of **every face that holds a member port** to
+  `16 + widest member stroke` (17.5 px), for all ports of the face, before the nodes are sized.
+- 7e orders the members, then stands the block at both ends from one **common start**: the
+  greater of the two nodes' low face ends (after the ports that lead the block). It writes the
+  member anchors at both ends and may grow either node to hold them. Where a limit stops that, the
+  bundle stays bent.
+
+So 7e is a second writer of the anchors of a held face, and it can grow a member. The rule of the
+ticket:
+
+1. **The block is part of the cluster.** The member ports of each bundle stand next to each
+   other, in the order 7e gives them, at the member pitch. Two bundles of one face stand side by
+   side in face order. The face has that pitch already (stage 5), so the wrap adds no pitch.
+2. **The wrap owns the member end.** Stage 5 stands the held run at the face end (3.4). For a
+   bundle with a member port on a held face, 7e reads those anchors as the start of the block,
+   records the member as the lead (`Bundle.lead`), and neither moves a port of the member nor
+   sizes the member.
+3. **The hub end follows or the row is refused.** A bar: the slots of the members stand at the
+   members' x, by the bar rule of Section 4, at the member pitch. A plain hub: the block of the
+   hub reaches the members' x inside the limits 7e reads, or the bundle would stay bent; a bent
+   bundle with an end on a far line refuses the row (`bundle-bent`).
+4. **The pitch rule of 3.4.** Two members of one bundle need `16 + (s + t) / 2`, which the member
+   pitch gives. A member and a port of another link, or of another bundle, need `10 + (s + t) / 2`,
+   which the same face pitch gives.
+5. **The decline that stays.** A bundle between two units is `link-inside`. A bundle inside a pair
+   is ticket 13's. A bundle to a node of the row's own tier is `same-tier-link`.
+
+What it changes in the formulas: nothing in their form. The rules of 3.5 read the actual cluster,
+and the equal-unit formulas of 3.7 hold with `a = 10 + p / 2` and `S = (k - 1) p`, where `p` is
+the member pitch and `k` counts **all** cluster ports of the face. For 2 x 2 bundles: `a = 18.75`,
+`S = 52.5`, `shift = 82.75`; two lines: `period = 110 + 52.5 + 23 = 185.5`. The width table has
+the two bundle rows (Section 11). One thing does change against a row of single links: a single
+link on a face that also holds a bundle stands at the member pitch too, so one bundle on a face
+widens the whole cluster of that face.
+
+First step (measure and report, before building): on `a-leaf-with-two-links-to-one-bar` on one
+line and on a far line, read from the model after 7e: the anchors of the member ports at both
+ends, which end 7e took as the lead, whether a node grew, the bar slots that 7d gave, and whether
+the members are straight. Then the same with two bundles on one face and with a plain hub. If 7e
+cannot be made to read the held anchors without a change of the block order rule
+(`applyBundleOrder`), report that before building.
+
+Accept: `a-leaf-with-two-links-to-one-bar-wraps`; `two-bundles-on-one-face-stand-side-by-side`
+(four units of 110 px on two lines: 0, 82.75, 185.5, 268.25); `a-bundle-and-a-single-link-on-one-face`;
+`a-bundle-to-a-plain-hub-that-stays-bent-refuses-the-row` (after ticket 27; before it the row has
+`unbuilt-plain-hub`); G6 `bundle-member-gap` and `parallel-clearance` hold; no member grew; the
+width table row of Section 11 as a unit test of ticket 21's plan.
 
 ## Section 14: Rulings (owner, 2026-12-01)
 
 | # | State | Ruling |
 |---|---|---|
 | Q1 | stands | The key is `lines: auto \| N`. |
-| Q2 | **changed**, second ruling of 2026-12-01 | A far-line end keeps its facing face. Its link is one straight vertical through a reserved stem corridor. The lines stand in echelon; the ports stand at the end of the face. |
+| Q2 | **changed**, second ruling of 2026-12-01 | A far-line end keeps its facing face. Its link is one straight vertical through a reserved stem corridor. The lines stand in echelon; the routed ports stand at the end of the face. |
 | Q3 | stands | Overlay links under `overlayOverBodies: true` are chords over bodies; nothing is reserved, and the row stands on shared columns. |
 | Q4 | stands | `auto` with no `maxWidth`: one line and an info note. |
-| Q5 | stands | A declined authored key is a warning and one line. |
+| Q5 | stands | A declined or refused authored key is a warning and one line. Section 7 says why that drawing always exists. |
 | Q6 | stands | A chord family or a complete solid block into a wrapped row is declined whole. |
 | Q7 | **falls away** | The fill is by periods. Only the last period may be short, and it stands at the start of its lines. No line is centred. |
 | Q8 | stands | The unit is a node (later a pair) in one row group. No wrap of the groups of a tier in 0.5.0. |
-| Q9 | stands, new floor | The width floor is accepted: `n (a + S + c)`. `WIDTH_BUDGET_UNMET` reports it. |
+| Q9 | stands, corrected | The width floor is accepted. For equal units it is `w + (n - 1)(a + S + c)`; in general it is the least box over all line counts. `WIDTH_BUDGET_UNMET` reports the narrowest published result. |
 | Q10 | stands | `lines: 1` is allowed and keeps the group off the stagger. |
-| Q11 | **changed** | The stagger is unchanged: its record, its rules and its bytes. The row wrap is a second record behind one reader. Every line of a wrap is straight. |
-| N1 | **falls away** | No node of a wrapped row changes its size. There is no height cap. |
-| N2 | **falls away** | No two links cross inside a wrapped row, with a pair or without. Nothing is counted. |
-| N3 | **changed** | An authored `side` on a drawn end of a member that is not the horizontal face toward its far node declines the row (`end-face`). No side hint is honoured on a port of a member, or on the far port of a far-line end. |
+| Q11 | **changed** | The stagger is unchanged: its record, its rules and its bytes. The row wrap has its own records. Every far-line link of a wrap is straight. |
+| N1 | stands as "no size change" | No node of a wrapped row changes its size. There is no height cap. A face too tight for its strokes refuses the row; the wrap widens no face. |
+| N2 | **falls away** | Inside a wrapped row no two far-line stems cross, with a pair or without. Nothing is counted. An overlay chord under the option is not a stem. |
+| N3 | **changed** | An authored `side` on a routed end of a member that is not the horizontal face toward its far node declines the row (`end-face`). An overlay end is not read. No side hint is honoured on a port of a member, or on the far port of a far-line end. |
 | N4 | stands | Every routed link between two units of the row declines the row (`link-inside`). A peer link is modelled as a pair (ticket 13). |
+| R1 | **new** (was OQ1) | `auto` when no count fits: a line must pay for itself. The selector is 3.10, rule 2, stated exactly and tested apart from the geometry. |
+| R2 | **new** (was OQ2) | Overlay links with `overlayOverBodies` off: the named decline `overlay-option-off`. |
+| R3 | **new** (was OQ3) | The pair stands side by side in 0.5.0. The coordinator asks the field which layer its leaf uplinks use. |
+| R4 | **new** (was OQ4; not the recommendation) | Bundles are in 0.5.0: two parallel routed uplinks from one node to one hub must wrap. Ticket 32. Until it lands, a row with such a bundle is declined by name (`unbuilt-bundle`). |
 
 **Rejected: option A**, the first ruling of Q2 (a lateral face, one bend, a wrap corridor between
 shared columns). Two reviews found 13 blockers and 22 major findings in it. Most came from two of
 its properties: ports change their face after sizing, and a new course runs inside the row that
 stages 7a, 7c, 7d, 7f and 8, the validators, G5 and restore do not know. It also bends every
 far-line link, grows nodes, and gives the lines different faces. Its advantage is width (Section
-11) and the pair (Section 6). Under B, 6 of the 13 blockers do not arise and 6 are smaller.
+11) and the pair (Section 6).
 
 Also rejected, as before: the top face with a jog in the line gap (two bends, link rows in every
-line gap); `wrap: N` and `rowMax: K` as the key; a tier wrap in 0.5.0.
+line gap); `wrap: N` and `rowMax: K` as the key; a tier wrap in 0.5.0; the stacked pair.
 
-Papers, outside the repository: the reviews `/tmp/field12/spec-review-astra.md` and
-`/tmp/field12/spec-review-carbon.md`; the memo `/tmp/field12/q2/memo.md`, which marks every
-finding for B. The text of option A is this file at commit 4e70ae5f.
+Papers, outside the repository: the reviews `/tmp/field12/spec-review-astra.md`,
+`/tmp/field12/spec-review-carbon.md` (option A) and `/tmp/field12/spec-review-b-astra.md` (this
+option, Appendix A); the memo `/tmp/field12/q2/memo.md`. The text of option A is this file at
+commit 4e70ae5f; the B spec before this revision is commit 593e8fb2.
 
 ## Section 15: Owner questions
 
-| # | Question | Recommendation | The other choices |
+| # | Question | Recommendation | The other choice |
 |---|---|---|---|
-| OQ1 | **`auto` when no line count fits.** Under B the row gets narrower with every line, down to one period that holds the whole row. "The least width" would give a staircase of `n` lines. | **A line must pay for itself:** when no `L` fits, take the least `L` at which one more line saves less width than it adds height. For 72 nodes that is 6 lines with four uplinks and 9 with one. No constant. | A fixed cap (8 lines): simple, but a number with no measure behind it. One line when nothing fits: the author who sets a low budget gets no wrap at all. |
-| OQ2 | **Overlay links with `overlayOverBodies` off.** | **Decline the row** (`overlay-option-off`). The author sets the option, or draws the links routed. | A reserved stem and a chord from the row edge: one bend, a new overlay course (the findings astra 14 and carbon F-07 return), and a row up to 1.9 times as wide as option A's. Worth a ticket only if the field has such sheets. |
-| OQ3 | **The pair with routed uplinks.** Side by side, a pair row gains 18 to 35 percent (Section 6). The field's leaf pairs are this case if their uplinks are routed. | **Side by side in 0.5.0**, and ask the field which layer its uplinks use. With overlay uplinks under the option there is nothing to solve. | The stacked pair: the widths of single nodes, the peer link one short vertical; a new picture of a pair, a change of ticket 13, and no room for a peer bundle at four uplinks. Needs a sketch and a ruling first. Or decline a pair row: no gain at all, and a special case. |
-| OQ4 | **Two parallel uplinks to one hub** are a bundle, and a bundle declines the row. A leaf with a LAG to each spine is that case. | **Decline in 0.5.0**; one later ticket that reads 7e first and gives a bundle its stems at the member pitch. | Build it now: 7e was not read, and the ticket split grows by one unread stage before the field has its first rows. |
+| NQ1 | **The plateau in `auto`.** Rule 2 of 3.10 stops at the first line that does not pay. For 72 overlay nodes that is 9 lines (1070.5 x 662), because 10 lines have the same 8 columns; 12 lines give 807.5 x 876.5. | **Keep the rule as ruled.** It needs no constant, and the author who wants 12 lines writes `lines: 12`. | Take the least width + height over all counts (12 lines here). It looks over a plateau, and it gives a taller row than a reader of "a line must pay" expects. |
+| NQ2 | **Wide strokes on anonymous ports.** Two links of `weight: 2` on neighbour ports at the pitch 12 fail G6 today on one line (measured, Appendix A). The wrap refuses such a row (`face-pitch`). | **One ticket outside this split:** the face pitch reads the strokes of its links (`10 + stroke`, as the bundle pitch does). The wrap then takes such rows with no change. | Leave it: weighted links wrap only with named ports (pitch 15). |
+| NQ3 | **Labels on overlay sessions.** The generator's sessions all carry a label. If ticket 24's first step finds a label worse on a wrapped row, such rows wait for ticket 28. | **Move ticket 28 before 26 and 27** if the field's overlay sheets carry labels. The coordinator can ask with the question of R3. | Keep the order; labelled overlay rows wrap later. |
 
 ## Section 16: The cost
 
 The field's concern: more lines must not cost more time.
 
-- **What grows with the line count:** the sweep, `O(n^2)` rule tests for `n` units at worst; the
-  `auto` choice, `n` sweeps; one clearance test for each far-line stem in the proof and in the
-  validator. All inside one stage 5 and one validator pass.
-- **What must not grow:** placement runs (an integer adds none unless refused; `auto` adds two at
-  most); tiers, bands and regions (a wrapped row is one group in one sub-tier); the ELK graph;
-  the lanes of 7a; the links sent to the router (a bar drop is built by 7d, a part by the gap
-  plan); side-round and stagger trials (the row is no candidate).
-- **The acceptance test** (ticket 30): one generated sheet at 2 lines and at 6 lines, the same
-  topology. Equal counts of fit trials, placement starts, ELK runs, router connectors and
-  batches, and wrap refusals (`attempt-counters.ts`; astra finding 21). The wall time is recorded
-  as a benchmark beside them, not asserted.
+- **What grows with the row:** one plan is `O(n^2)` pair tests for `n` units as the sweep is
+  written, and `O(n L)` when each line keeps the running maximum of each bound (every bound of 3.5
+  is "a number of `i`" less "a number of `j`"). `validateRowWraps` rule 5 has the same cost, and
+  it runs at each protected boundary (`mutation.ts:393-403`). The proof and rule 7 read the model
+  once for each far-line stem (`straightCorridorClear` scans nodes, ports, labels, lanes and
+  bundles, `row-paths.ts:171-225`). `auto` adds one plan for each line count (Section 8).
+- **What must not grow:** tiers, bands and regions (a wrapped row is one group in one sub-tier);
+  the ELK graph; the lanes of 7a; the links sent to the router (a bar drop is built by 7d, a part
+  by the gap plan); side-round and stagger trials (the row is no candidate). Placement starts: an
+  integer adds none unless a row is refused, then two at most for each pipeline run (Section 7);
+  `auto` adds two fit runs at most.
+- **The acceptance test** (ticket 30): one sheet at 2 lines and at 6 lines, the same topology.
+  Equal counts of fit trials, placement starts, wrap probes, ELK runs, router connectors and
+  batches (`attempt-counters.ts`). The pair tests of the plan and of the validator are counted
+  and reported. The wall time is recorded beside them, not asserted. Equal counts on one topology
+  are a regression guard, not a proof of equal cost.
 
 The cost of a sheet with 400 overlay links and nodes of 24 to 46 ports is ticket 09's question.
 The wrap removes only the cost of the holder tiers.
+
+## Section 17: Not verified
+
+Nothing in this spec was run, apart from one sheet of three nodes (Appendix A, finding 2). Each
+open point has an owner ticket and a first step in the section named.
+
+| What | Read so far | Owner |
+|---|---|---|
+| 7d as a prediction; drops that cross bars of one bar group | `bars.ts:48-124`, `337-349`, `434-469` | 25 (Section 4) |
+| The gap plan with a deep tip; the shapes; a 7f refusal and the first run | `gap-plan.ts:1227-1247`; not `stemPlan`, not `gap-room.ts` | 27 (Section 4) |
+| The 7c seat and spread for a hub that feeds a wrapped row | `centre.ts:285-294`, `385-432`, `992-1028` | 27 (Section 4) |
+| A router channel between two hulls that touch | not run | 27 (Section 4) |
+| The label of an overlay link under the option | `overlay-paths.ts:598-604`, `link-labels.ts:74-84`, `bands.ts:1609` | 24 (Section 5) |
+| Stage 9 on a vertical that passes the row | `link-labels.ts:735-753` | 28 |
+| 7e with a held face | `bundle-geometry.ts:80-119`, `529-664`; not `applyBundleOrder`, not `bundle-paths.ts` | 32 (Section 13) |
+| The writers marked (r) in Section 7 | the second review's inventory | 23, 25, 27, as marked |
+| Whether the nodes of a row on one line share their top | not read | 23 |
+| `decideLifts`, the growth choice and the budget fits | `pipeline/index.ts:50-70`, `210-228`, `width-budget.ts:14-84` | 29 (Section 8) |
+| The canton band and frame checks of stage 6 | `seat-set.ts:84-100`, `rows.ts:36-50` | 30 |
+| `overlayEndFixed` and the other tests of the overlay-course filter | `course-measure.ts:484-500` | 24 |
+
+`dev-0.5.0` at 4e70ae5f has the same `src` and `scripts` as `main` at 4dc6d6e2, so the line
+numbers hold on both. A builder on a later base checks them.
+
+## Appendix A: Review dispositions (second review, `/tmp/field12/spec-review-b-astra.md`)
+
+Each claim was checked in the code before it was taken. "Taken" means the smallest change of the
+finding is in the section named.
+
+| # | Finding | Disposition | Evidence, and where it is now |
+|---|---|---|---|
+| 1 | The sweep, shared columns and `auto` give different boxes; no theorem that more lines are narrower | **Taken**, with one difference. | 100, 400, 100 on two lines gave 400 by the old sweep and 521.5 by the old text; both kept the old rules. Now one definition: the pair rules of 3.5 with the column rule, the two-level sweep, the envelope as a union, the box as `contentBox` (`regions.ts:114-118`). The three examples are tests (3.6). The floor and the width formula are corrected (3.7, Q9). The difference: the review asks for the origin of a period by the greatest width of the whole period before it. That holds where no stem passes between two units. In an echelon the next period stands `a - c` (4.5 px) under the last unit of the period before it, which is what the stem rule allows and what the tables of the ruling were computed with; the column rule is therefore a rule of a pair, not of the row. |
+| 2 | A face pitch can be too small for its own cluster once strokes count | **Taken**, the refusal; **not taken**, a wider pitch. | G6 is 10 px visible (`gates.ts:190-193`, `sheaf.ts:43-44`); `portPitch` reads pills only (`geometry/index.ts:46-53`). Measured on `main`: one leaf with two links of `weight: 2` and `route: orthogonal` to one bar, on one line, gets top ports at x 51 and 63 and fails G6 `parallel-clearance` (`/tmp/field12/rev2/w2.yaml`). So the pair is a defect of the face pitch on one line, not of the wrap. The plan checks every two stems of a cluster and refuses (`face-pitch`, 3.4); the wrap widens no face (N1). Owner question NQ2. Also taken: the two-line period is `w + S + 2c` (169 px for four ends); both end insets; actual face offsets; the claim "every two stems stand on different x" is gone (3.7). |
+| 3 | The resolve input cannot be recovered at the stages that need it | **Taken.** One point **not taken**. | Early restore is `resolve(model.document)` with no option (`mutation.ts:770`); `withStyle` drops the key (`rank-cells.ts:136-139`); the expanded document is not expanded again (`rank-cells.ts:46-47`). Now: `WrapInput`, `WrapRequest` with the selected state, `PlacedWrap`; the key on the frame; `planWraps` before any bus; both restore paths (Section 7). Not taken: a proof of a refusal at restore. The geometry that refused the row is gone; the refusal is trusted as a declined solid block is (`mutation.ts:246`), and it can only give the one-line drawing. |
+| 4 | Finite retries do not give the promised one-line drawing | **Taken.** | `MAX_RERUNS = 3` is shared and the cap is checked before resolve (`limits.ts:13`, `place.ts:39`). Now: wrap probes outside the cap, two at most; the last run has no wrapped row; a trial refusal withdraws the trial (Section 7). |
+| 5 | The common reader does not guard the writers | **Taken.** | `rowNeighbour` indexes `rowOrder` (`sides-two.ts:98-101`); `admit` reads no key and runs before the placement (`column-arrangement.ts:51`, `sides-two.ts:1126`); `orderNodes` packs an overlay row on one line (`overlay-place.ts:492-519`); `insertRoomAt` moves lanes and risers first and its callers record whatever it returns (`bands.ts:1321-1339`, `1524-1529`, `1650-1654`, `1758-1762`); the chord clearance moves one node between its x-neighbours (`chord-clear.ts:351-410`). Now: five answers in place of one reader, the table of writers, the cut preflight (Section 7). |
+| 6 | "Reserves nothing" needs decisions on overlay ports and their order | **Taken**, with two choices of this spec. | Faces with no cluster are not moved (3.4). The port trade is legal, because a port with a routed link is not free (`overlay-nest.ts:37-41`, `125-142`). N3 reads routed ends only. The bus is declined on the membership before a bus exists (`mesh-bus.ts:202`). Choice 1: the bent count carries no reason; `publishedOverlayPath` returns no cause (`overlay-paths.ts:598-604`), and a new reason type is not needed for a count. Choice 2: the label path is a first step of ticket 24 with a fixed outcome, because only a run can show whether the wrapped row is worse than the one-line row (Section 5). |
+| 7 | 7d does more than read one far port | **Taken** as the contract and the open points of ticket 25. | `desiredX` and the joint slots (`bars.ts:59-124`); `barLink` (`bars.ts:48-55`). Section 4; the declines `shared-port` and `group-link`. |
+| 8 | The corridor is no route reservation | **Taken.** | `straightCorridorClear` leaves out titles (`row-paths.ts:168-225`). The stem interval is an obligation on the published path (3.9); the title claim of the proof is corrected (Section 4). |
+| 9 | A deep tip gives no two-bend promise | **Taken** as the contract and the open points of ticket 27. | Section 4: the allowed shapes, `stem-shape`. |
+| 10 | The cluster identity and the far order are not protected | **Taken.** | `trimmedBody` does not ask whether a node grew (`end-trim.ts:40-71`). `held` in the placed wrap, the node guard, the open points of Section 4, the stagger parent rule (Section 9). |
+| 11 | Define each decline on the right object and stage | **Taken.** | The classes of 3.2; the table of Section 10 with objects, owners and one order; the temporary reasons in the same order; `drawn` is no input (`route/plan.ts:137`). |
+| 12 | The budget needs observable inputs and outputs | **Taken** as the contract and the open points of ticket 29. | The driver strips the budget (`width-budget.ts:34-36`). Section 8; the cost bounds in Section 16. |
+| 13 | The pair box and the label owner were split from their first users | **Taken.** | Section 6 (membership at stage 1, adjacency at stage 5, the box producer with ticket 13); `unbuilt-label` until ticket 28 (Sections 5, 9, 10). |
+| 14 | Hashes, R3 and the reference generator need exact conditions | **Taken.** | `packRowsOf` returns near then far for a stagger (`grid.ts:523-524`), so no common "top to bottom" reader replaces it (Section 7). The count of changed hashes (Section 13). Exact values in every table (Sections 6, 11); the closed form with a short last period (3.7). |
+
+The review's table "Which field shapes still wrap" is answered in Section 12. One row of it no
+longer holds: the review says that two parallel uplinks to one spine keep the whole row on one
+line. Ruling R4 makes that ticket 32.
+
+Its section "Previous review dispositions" is taken as it stands: under B only the exact fill is
+closed with no condition; the other five findings that the memo called absent return as findings
+2 and 7 to 10 of this table.
