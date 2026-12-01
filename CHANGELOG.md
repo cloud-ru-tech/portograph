@@ -19,6 +19,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **`counters.removedLinkIds`** in the score JSON: the ids of the links the router removed, in the order of `links`. `counters.removedLinks` stays and is the length of the list. The key is always present; the corpus columns do not change. No layout change.
 - **`createNodeWarmElkFactory()`** in `portograph/node`: one warm ELK worker for a batch of layouts in one Node process. Pass it as `createElkAttempt` to each `layout()` call and call `close()` at the end. Each layout is the same as with a cold worker. See the README, "Library". No layout change.
 
+### Changed
+
+- **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
+
 ## [0.4.0] - 2026-11-22
 
 ### Added

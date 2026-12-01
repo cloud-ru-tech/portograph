@@ -1939,6 +1939,12 @@ describe('a sheet class wash reads the same in the SVG and in draw.io (ticket 09
     const children = crossedIds.filter(owner => awsCells.has(id('groupTitle', owner)));
     expect(children.length, 'a crossed title in the text-child form').toBeGreaterThan(0);
     for (const owner of children) expect(awsCells.get(id('groupTitle', owner))!.parent).toBe(id('group', owner));
+    // The text-child title is bound to its group (contract section 3.1).
+    const awsXml = drawio(aws);
+    for (const owner of children) {
+      expect(awsXml).toContain(`<object id="${id('groupTitle', owner)}" label="`);
+      expect(new RegExp(`<object id="${id('groupTitle', owner)}"[^>]* pg-kind="group-title" pg-of="${owner}"`).test(awsXml), owner).toBe(true);
+    }
     const labelled = fixture('a-full-mesh-on-one-row-draws-as-one-bus').replace(/class: sync \}/g, 'class: sync, label: Sync }');
     const model = await pipeline(labelled);
     const all = cells(drawio(model));
