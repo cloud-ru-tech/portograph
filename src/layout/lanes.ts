@@ -134,7 +134,7 @@ export function laneSidesHold(model: LayoutModel, proposed: ProposedBox[], repor
   // From 7f on a straight link is a wall like a lane (ticket 34): the move is refused for that unit.
   if (!chordsHold(model, proposed, report)) return false;
   return proposed.every(({ group, bounds }) => {
-    // A lane of either kind keeps the side of every group of a sub-tier it stands beside.
+    // A lane that acts as a wall keeps the side of each group it stands beside.
     const sameTier = laneWallsBeside(model, group).every(lane => {
       const box = occupiedAt(model, group, bounds, laneLink(model, lane));
       return group.bounds!.x >= lane.x ? box.x >= right(lane.bounds) - PLACEMENT_EPS : right(box) <= lane.bounds.x + PLACEMENT_EPS;
@@ -158,12 +158,16 @@ export function rightWallReach(model: LayoutModel, group: LayoutGroup): number {
   return reach;
 }
 /**
- * The lanes that keep the side of `group`: every lane that is a wall beside its sub-tier (`wallBeside`), but a bypass stem in the group's own gaps. One
- * reader for the move guard (`laneSidesHold`) and for the windows the centre rule reserves before it moves (`centreContext`), so a step never takes room
+ * The lanes that keep the side of `group`: every lane that is a wall beside its sub-tier (`wallBeside`), except a bypass stem in the group's own gaps. One
+ * reader for the move guard (`laneSidesHold`) and for the right edge the centre rule reserves (`rightWallReach`), so a step never takes room
  * that the guard then forbids the group after it to give back (ticket DR-04: an aligned perimeter lane of another tier walled a group the window left free).
  */
 export function laneWallsBeside(model: LayoutModel, group: LayoutGroup): Lane[] {
   return model.lanes.filter(lane => wallBeside(lane, group.tier!) && !(lane.group === group.id && bypassLane(model, lane)));
+}
+/** A lane of the overlay layer yields to routed alignment. */
+export function canWallAlignment(lane: Lane): boolean {
+  return lane.layer !== 'overlay';
 }
 /**
  * Whether a lane is a wall beside the groups of a sub-tier. A perimeter lane stands beside the sub-tiers of its span: its `tier` is the one of its upper end's
@@ -173,6 +177,7 @@ export function laneWallsBeside(model: LayoutModel, group: LayoutGroup): Lane[] 
  * Every other lane keeps its x and stands in its own sub-tier.
  */
 function wallBeside(lane: Lane, tier: number): boolean {
+  if (!canWallAlignment(lane)) return false;
   if (lane.kind !== 'perimeter') return lane.tier === tier;
   return lane.aligned === true && lane.span !== undefined && lane.span.top <= tier && tier <= lane.span.bottom;
 }

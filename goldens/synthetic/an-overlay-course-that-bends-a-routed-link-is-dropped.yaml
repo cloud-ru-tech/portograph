@@ -1,0 +1,24 @@
+# Field ticket 43. One of two overlay offers bends routed links.
+# Expected: The round drops that offer and keeps the other one. All routed links stay straight.
+portograph: 2
+profile: network
+groups:
+  gateway: {tier: 0, label: Gateway}
+  middle: {tier: 1, label: ''}
+  terminal-a: {tier: 2, label: Terminal A}
+  terminal-b: {tier: 2, label: Terminal B}
+  terminal-c: {tier: 2, label: Terminal C}
+nodes:
+  tern: {group: gateway, label: Tern, class: route-server, icon: server}
+  pool: {group: middle, label: Relay Pool, class: cloud, icon: cloud}
+  ash: {group: terminal-a, label: Ash, class: router, icon: router, ports: [alpha-link]}
+  birch: {group: terminal-b, label: Birch, class: router, icon: router}
+  cedar: {group: terminal-c, label: Cedar, class: router, icon: router}
+links:
+  - [tern, pool]
+  - [ash, pool]
+  - [birch, pool]
+  - [cedar, pool]
+  - [tern, ash.alpha-link, {class: flow, label: Sync}]
+  - [tern, birch, {class: flow, label: Sync}]
+  - [tern, cedar, {class: flow, label: Sync}]

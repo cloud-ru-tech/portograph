@@ -7,6 +7,8 @@ import { overlayChordAdmitted } from '../../src/layout/frame-paths.js';
 import { judgeOverlayTrial, measureOverlayCourses } from '../../src/layout/course-measure.js';
 import { overlayEndpoint } from '../../src/layout/overlay-paths.js';
 import { findPort } from '../../src/layout/row-paths.js';
+import { laneWallsBeside } from '../../src/layout/lanes.js';
+import { pathBends } from '../../src/layout/objective.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -20,6 +22,8 @@ const SHEETS = {
   rank: 'a-lower-rank-under-the-chord-takes-side-faces',
   straight: 'an-overlay-chord-that-a-routed-chord-would-take-stays-straight',
   port: 'a-port-with-two-peers-in-two-directions-takes-a-side-per-link',
+  yields: 'an-overlay-course-lane-yields-to-routed-alignment',
+  drops: 'an-overlay-course-that-bends-a-routed-link-is-dropped',
 } as const;
 const run = (name: string, extra: Parameters<typeof layout>[1] = {}): Promise<LayoutModel> =>
   layout(parse(source(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, ...extra });
@@ -27,6 +31,7 @@ const run = (name: string, extra: Parameters<typeof layout>[1] = {}): Promise<La
 const before = (name: string): Promise<LayoutModel> => run(name, { testOverlayCourses: false });
 const link = (model: LayoutModel, n: number): LayoutLink => model.links.find(item => item.id === `link-${n}`)!;
 const overlays = (model: LayoutModel): LayoutLink[] => model.links.filter(item => item.layer === 'overlay');
+const routedTurns = (model: LayoutModel) => model.links.filter(item => item.layer === 'routed').map(pathBends);
 const turnsOf = (item: LayoutLink): number => {
   const segments = item.path!.segments, horizontal = (s: { from: { y: number }; to: { y: number } }): boolean => Math.abs(s.from.y - s.to.y) < 1e-6;
   return segments.slice(1).filter((s, i) => horizontal(s) !== horizontal(segments[i]!)).length;
@@ -122,6 +127,35 @@ describe('the round', () => {
     expect(turnsOf(link(await run(SHEETS.chord), 2))).toBe(2);
     const straight = await run(SHEETS.straight);
     expect(pure(straight)).toBe(pure(await before(SHEETS.straight)));
+  }, 60000);
+
+  it('lets a routed node grow past an aligned overlay lane', async () => {
+    const model = await run(SHEETS.yields);
+    const lane = model.lanes.find(item => item.id === 'perimeter:link-2');
+    expect(lane).toMatchObject({ aligned: true, layer: 'overlay', span: { top: 0, bottom: 1 } });
+    expect(laneWallsBeside(model, model.groups.middle!)).not.toContain(lane);
+    expect(model.nodes.pool!.bounds!.width).toBeGreaterThan(model.nodes.pool!.contentSize!.width);
+    expect(routedTurns(model)).toEqual([0, 0, 0, 0]);
+    expect(model.courses?.map(course => course.link)).toEqual(['link-2', 'link-3']);
+  }, 60000);
+
+  it('drops the offer that bends routed links and keeps the other offer', async () => {
+    const trials: LayoutModel[] = [];
+    const model = await run(SHEETS.drops, {
+      testSideTrace(event) {
+        if (event.ev === 'overlay-trial') trials.push(event.routedTrial as LayoutModel);
+      },
+    });
+    expect(trials[0]?.courses?.map(course => course.link)).toEqual(['link-2', 'link-4']);
+    expect(routedTurns(trials[0]!)).toEqual([0, 2, 2, 0]);
+    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-4']);
+    expect(routedTurns(trials[1]!)).toEqual([0, 0, 0, 0]);
+    expect(routedTurns(model)).toEqual([0, 0, 0, 0]);
+    expect(model.courses?.map(course => course.link)).toEqual(['link-4']);
+    expect(pathBends(link(model, 4))).toBe(2);
+    expect(model.diagnostics.filter(item => item.code === 'OVERLAY_COURSE_DROPPED')).toEqual([
+      expect.objectContaining({ owners: [{ kind: 'link', id: 'link-2' }], message: expect.stringContaining('the routed layer is worse') }),
+    ]);
   }, 60000);
 
   it('names each course it takes, and loses no promise', async () => {

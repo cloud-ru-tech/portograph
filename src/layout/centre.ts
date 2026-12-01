@@ -6,7 +6,7 @@ import { faceExcess, facePairPitches } from './pair-pitch.js';
 import type { AlignedExtentEdge, AlignmentDeclineReason, Diagnostic, LayoutGroup, LayoutLink, LayoutModel, LayoutNode, LayoutPort, LayoutStage, ParentSpread } from '../model/layout.js';
 import type { Rect, Side } from '../model/geometry.js';
 import { portAnchor } from '../geometry/index.js';
-import { laneSidesHold, rightWallReach, spanBreaches, recordSeatedSideLanes, occupiedOverhang, riserAvoidance, riserKeepOutAfterMove, riserNoDeeper, riserPenetrations, selectAnchorTier } from './lanes.js';
+import { canWallAlignment, laneSidesHold, rightWallReach, spanBreaches, recordSeatedSideLanes, occupiedOverhang, riserAvoidance, riserKeepOutAfterMove, riserNoDeeper, riserPenetrations, selectAnchorTier } from './lanes.js';
 import { holdsMove, holdsNodeMove, resizeEvidence, resizeHolds, seatRefusal, type ResizeEvidence } from './move-reservations.js';
 import { rowRoomKeptByStep } from './label-room-guard.js';
 import { cellReach, deriveFrames, frameDepth } from './frames.js';
@@ -580,7 +580,8 @@ export function centreContext(model: LayoutModel, anchor: number, columns: reado
   const limits = new Map<string, { low: number; high: number }>();
   for (const group of Object.values(model.groups)) {
     let low = -Infinity, high = Infinity;
-    for (const lane of model.lanes.filter(lane => lane.tier === group.tier)) {
+    for (const lane of model.lanes) {
+      if (lane.tier !== group.tier || !canWallAlignment(lane)) continue;
       if (group.bounds!.x >= lane.x) low = Math.max(low, right(lane.bounds)); else high = Math.min(high, lane.bounds.x);
     }
     limits.set(group.id, { low, high });

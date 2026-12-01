@@ -75,6 +75,8 @@ export interface Round<O> {
   tolerates(error: unknown, phase: 'place' | 'bands'): boolean;
   /** The offer on the kept baseline, or `undefined` when the round has none. */
   measure(env: Env, s: State): Promise<O | undefined>;
+  /** Other offers to try on the same baseline after the first trial is refused. Each takes a visit and a placement start. */
+  alternates?(env: Env, s: State, first: O, refusal: Refusal): Iterable<O>;
   /** The ledger the trial is placed with: what `s.kept` keeps, plus what the offer reserves. */
   reserve(env: Env, s: State, o: O): Reservations;
   /** What the ledger and the round's own promises require at the final 7e, before 7f and the route. */

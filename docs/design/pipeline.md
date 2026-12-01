@@ -1213,6 +1213,22 @@ live in `fixedSegments`; they may be disconnected. `path` always means a complet
 Bundle members carry lanes only until 7e. *Moves:* horizontal translation of occupied intermediate
 groups before allocation, group boxes and canvas. *Re-validate:* existing row paths and every lane.
 
+#### Overlay course round
+
+The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
+reserves their lanes. A lane of the overlay layer yields to routed growth and alignment.
+Placement replays its geometry from the resulting boxes. It still reserves the full lane width.
+
+If the trial makes the routed layer worse, the round tries the original offers with one course
+left out. It tries the smallest promised turn gain first. The link ID breaks a tie. Every retry
+uses the same baseline and passes the same checks as the first trial. The round keeps the first
+retry that passes and reports `OVERLAY_COURSE_DROPPED` with the omitted link and the reason.
+The same diagnostic names a refused single offer when it makes the routed layer worse.
+
+The round takes at most two retries per placement pipeline. Each uses one start from the shared
+`MAX_RERUNS` count. No retry tests the same omission twice. If the limit stops the search,
+`OVERLAY_COURSE_RETRY_BOUND` reports it. If no trial passes, the baseline stands.
+
 ### 7b — flank align
 
 For each flank, consume the stored primary peer selected and packed at the end of stage 4. It must
