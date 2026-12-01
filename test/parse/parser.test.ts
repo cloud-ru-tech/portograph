@@ -136,17 +136,41 @@ describe('schema normalisation', () => {
   });
 
   it('reads a number label as text with the warning LABEL_COERCED, and keeps other types and ids strict (field ticket 01)', () => {
-    const found: { code: string; path?: string; severity: string }[] = [];
-    const doc = parse(source({ groups: { g: { tier: 0, label: 8 } }, nodes: { n: { group: 'g', label: 1.5, ports: ['p'] }, m: { group: 'g', ports: ['q'] } }, links: [['n.p', 'm.q', { label: 100 }]] }), { onDiagnostic: d => found.push(d as never) });
-    expect(found.filter(d => d.code === 'LABEL_COERCED').map(d => [d.path, d.severity])).toEqual([['$.groups.g.label', 'warning'], ['$.nodes.n.label', 'warning'], ['$.links[0].label', 'warning']]);
-    expect(doc.groups.g!.label).toBe('8');
-    expect(doc.nodes.n!.label).toBe('1.5');
-    expect(found.filter(d => d.severity === 'error')).toEqual([]);
+    const text = readFileSync('goldens/synthetic/a-number-label-is-read-as-text.yaml', 'utf8');
+    const result = parseWithDiagnostics(text);
+    const warned = result.diagnostics.filter(d => d.code === 'LABEL_COERCED');
+    expect(warned.map(d => [d.path, d.severity, d.stage])).toEqual([['$.groups.edge.label', 'warning', 'model'], ['$.nodes.a.label', 'warning', 'model'], ['$.links[0][2].label', 'warning', 'model'], ['$.links[1].label', 'warning', 'model']]);
+    expect(warned.map(d => result.locate(d))).toEqual([{ line: 9, column: 20 }, { line: 12, column: 21 }, { line: 15, column: 18 }, { line: 16, column: 27 }]);
+    expect(warned[0]!.message).toBe('label was read as the number 8 and is shown as the text "8"; digits the number dropped (such as leading zeros) are lost; quote the label to keep the text');
+    const doc = parse(text);
+    expect([doc.groups.edge!.label, doc.groups.core!.label, doc.nodes.a!.label]).toEqual(['8', '008', '7']);
+    expect(doc.links.map(link => link.label).sort()).toEqual(['10', '9']);
+    expect(result.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    // A boolean and null stay a type error, and the label is checked before the class, as before the ticket.
     for (const bad of [true, null]) expect(() => parse(source({ groups: { g: { tier: 0, label: bad } } }))).toThrow(ParseError);
-    expect(() => parse(source({ nodes: { a: { group: 8 } } }))).toThrow(ParseError);
+    expect(() => parse(source({ groups: { g: { tier: 0, label: false, class: 3 } } }))).toThrow(/\$\.groups\.g\.label/);
+    expect(() => parse(source({ nodes: { a: { group: 'g', label: false, class: 3 } } }))).toThrow(/\$\.nodes\.a\.label/);
+    // A reference is not coerced, even when the group "8" exists.
+    expect(codes(source({ groups: { g: { tier: 0 }, 8: { tier: 1 } }, nodes: { a: { group: 8 } } }))).toContain('BAD_IDENTIFIER');
     const quiet: string[] = [];
     parse(source({ groups: { g: { tier: 0, label: '008' } } }), { onDiagnostic: d => quiet.push(d.code) });
     expect(quiet).not.toContain('LABEL_COERCED');
+  });
+
+  it('orders the LABEL_COERCED warnings by identity, not by the order of the input (R3)', () => {
+    const warnings = (value: Record<string, unknown>) => parseWithDiagnostics(source(value)).diagnostics.filter(d => d.code === 'LABEL_COERCED');
+    const groups = { g: { tier: 0 }, h: { tier: 1 } };
+    const nodes = { a: { group: 'g', label: 10 }, b: { group: 'h', label: 20 } };
+    expect(warnings({ groups, nodes }).map(d => d.path)).toEqual(['$.nodes.a.label', '$.nodes.b.label']);
+    expect(warnings({ groups, nodes: { b: nodes.b, a: nodes.a } }).map(d => d.path)).toEqual(['$.nodes.a.label', '$.nodes.b.label']);
+    const ported = { a: { group: 'g', ports: ['p', 'q'] }, b: { group: 'h', ports: ['p', 'q'] } };
+    const forward = warnings({ groups, nodes: ported, links: [['a.p', 'b.p', { label: 1 }], ['a.q', 'b.q', { label: 2 }]] });
+    const swapped = warnings({ groups, nodes: ported, links: [['a.q', 'b.q', { label: 2 }], ['a.p', 'b.p', { label: 1 }]] });
+    const number = (d: { message: string }) => d.message.match(/number (\d+)/)![1];
+    expect(forward.map(number)).toEqual(['1', '2']);
+    expect(swapped.map(number)).toEqual(['1', '2']);
+    // Each warning keeps the path of its own authored position.
+    expect(swapped.map(d => [number(d), d.path])).toEqual([['1', '$.links[1][2].label'], ['2', '$.links[0][2].label']]);
   });
 
   it('exposes warnings without adding authored keys and errors without accidental exceptions', () => {

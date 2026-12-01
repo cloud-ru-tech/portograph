@@ -69,8 +69,8 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const fields = v.map(value, path);
     v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'shape', 'class', 'collapsed', 'layout', 'meta'], path);
     const content: GroupContent = { label: id, shape: 'ranked' };
-    optionalStrings(fields, content, ['class'], path, v);
     if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) content.label = label; }
+    optionalStrings(fields, content, ['class'], path, v);
     // A canton, a member, a child group and a flank take `meta:` like a node does; the draw.io export writes it on the group cell.
     const data = fields.has('meta') ? meta(fields.get('meta'), `${path}.meta`, v) : undefined;
     if (data !== undefined) content.meta = data;
@@ -195,8 +195,8 @@ function nodes(input: Map<string, unknown>, doc: NormalisedDocument, v: Validati
     if (group === undefined) continue;
     if (own(doc.groups, group) === undefined) v.report('UNKNOWN_REFERENCE', `${path}.group`, `Unknown group ${group}`);
     const node: NormalisedNode = { group, label: id, ports: fields.has('ports') ? ports(fields.get('ports'), `${path}.ports`, v) : [] };
-    optionalStrings(fields, node, ['class', 'description', 'icon'], path, v);
     if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) node.label = label; }
+    optionalStrings(fields, node, ['class', 'description', 'icon'], path, v);
     if (fields.has('size')) {
       const size = v.map(fields.get('size'), `${path}.size`);
       v.keys(size, ['width', 'height'], `${path}.size`);
@@ -335,6 +335,27 @@ function endpoint(value: unknown, path: string, doc: NormalisedDocument, used: M
   return port.anonymous ? { node: nodeId, anonymous: true, ordinal: port.ordinal } : { node: nodeId, name: port.name, ordinal: port.ordinal };
 }
 
+/** The canonical position of each authored link, by its index in `links`; `orderCoercions` reads it. */
+const linkRanks = new WeakMap<Validation, Map<number, number>>();
+
+/** The sort key of a `LABEL_COERCED` path: groups by id, then nodes by id, then links by canonical position (R3: the order of the input is not a signal). */
+function coercionKey(path: string, v: Validation): [number, string | number] {
+  const named = /^\$\.(groups|nodes)\.([^.]+)\.label$/.exec(path);
+  if (named !== null) return [named[1] === 'groups' ? 0 : 1, named[2]!];
+  const index = Number(/^\$\.links\[(\d+)\]/.exec(path)?.[1]);
+  return [2, linkRanks.get(v)?.get(index) ?? index];
+}
+
+/** The `LABEL_COERCED` warnings fill the slots they already take in the list, in the order of identity, not of declaration. Each keeps its own path. */
+function orderCoercions(v: Validation): void {
+  const slots = v.diagnostics.flatMap((d, i) => d.code === 'LABEL_COERCED' ? [i] : []);
+  const sorted = slots.map(i => v.diagnostics[i]!).sort((x, y) => {
+    const [kx, ix] = coercionKey(x.path ?? '', v), [ky, iy] = coercionKey(y.path ?? '', v);
+    return kx !== ky ? kx - ky : ix < iy ? -1 : ix > iy ? 1 : 0;
+  });
+  slots.forEach((slot, n) => { v.diagnostics[slot] = sorted[n]!; });
+}
+
 /** One authored link before its endpoints are resolved: the fields are read in the author's order, the endpoints in the canonical order. */
 interface LinkRecord { index: number; path: string; fromValue: unknown; toValue: unknown; options: Partial<NormalisedLink>; route?: NormalisedLink['route'] }
 
@@ -363,7 +384,7 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): void {
       else if (id !== undefined) { ids.add(id); options.id = id; }
     }
     optionalStrings(fields, options, ['class'], path, v);
-    if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) options.label = label; }
+    if (fields.has('label')) { const label = labelText(fields.get('label'), `${Array.isArray(item) ? `${path}[2]` : path}.label`, v); if (label !== undefined) options.label = label; }
     let route: NormalisedLink['route'];
     if (fields.has('route')) {
       route = v.choice(fields.get('route'), routes, `${path}.route`);
@@ -384,6 +405,7 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): void {
   // The ends are allocated in four passes, each in the canonical order (`endPass`): numbered ports, unnumbered names, wildcards, bare
   // ends. So a port an end names is claimed before a wildcard runs, and `n.*` never takes a port another link names (ADR-0002 r1).
   const ordered = canonicalLinkOrder(doc, records);
+  linkRanks.set(v, new Map(ordered.map((record, rank) => [record.index, rank])));
   const ends = new Map<LinkRecord, { from?: Endpoint | undefined; to?: Endpoint | undefined }>(ordered.map(record => [record, {}]));
   for (const pass of [0, 1, 2, 3] as const) {
     for (const record of ordered) {
@@ -508,6 +530,7 @@ export function parseWithDiagnostics(text: string, options: ParseOptions = {}): 
   cantons(doc, v);
   if (root.has('links')) links(root.get('links'), doc, v);
   const linkInput = root.get('links');
+  orderCoercions(v);
   limits(doc, Array.isArray(linkInput) ? linkInput.length : 0, options, v);
   for (const diagnostic of v.diagnostics) options.onDiagnostic?.(diagnostic, v.locate(diagnostic));
   return withLocate(v.failed ? { ok: false, diagnostics: v.diagnostics } : { ok: true, document: doc, diagnostics: v.diagnostics }, v.locate);

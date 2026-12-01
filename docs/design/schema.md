@@ -197,6 +197,8 @@ with a warning. Inference is logged as an info message.
 | `size` | `{ width, height }` | a floor; the engine may grow, never shrink |
 | `meta` | map | metadata for the draw.io export; see **Meta** below |
 
+A port has no `label`: its pill shows its name, an identifier, so no YAML number reaches it and a port name is never coerced.
+
 Per-port keys: `side` fixes the side; `order` (int) fixes the position on that side among
 author-ordered ports (engine-ordered ports fill the gaps by far-end position). Declaration order
 is **not** an order constraint unless `order` is given. `class` (string, space-separated tokens)
@@ -238,7 +240,7 @@ Options:
 | Key | Type | Notes |
 |---|---|---|
 | `class` | string | CSS class; decides **family** via the profile (`physical` → routed; `flow`, `sync`, `signal` → overlay) |
-| `label` | string | a finite number is read as its text with the warning `LABEL_COERCED`, as on a node |
+| `label` | string | a finite number is read as its text with the warning `LABEL_COERCED`, as on a node. In the compact form `[a, b, {label: 8}]` the warning points at `[2].label` |
 | `route` | `orthogonal` \| `straight` \| `bundle` \| `merge` \| `overlay` \| `stub` \| `group-link` | override. `merge` is selected first and validated at model time after bundle grouping; it requires membership in a bundle of ≥ 2. `group-link` requires group endpoints. M1: `stub` and `group-link` warn and fall back to routed |
 | `weight` | number | line-weight multiplier |
 | `id` | identifier | the link's own id; unique among links (`DUPLICATE_LINK_ID`). Without it the id is derived from the two ends (docs/drawio-binding-contract.md) |
