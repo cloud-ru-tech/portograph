@@ -15,9 +15,24 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
+- **`--deadline <s>`** (all verbs): sets the command deadline in seconds. The default stays 120. The time counts from the start of the command, and also covers the read of stdin. It wins over the `PORTOGRAPH_COMMAND_DEADLINE_MS` test hook. A value that is not a positive number, or is more than 2147483, is a usage error.
+- **`--progress`** (`layout`, `render` of a YAML input; a layout JSON, `score` and `migrate` refuse it): the same output as `PORTOGRAPH_PROGRESS=1`. Each stage line now also gives the attempt number and the elapsed time, for example `(attempt 1, 0.1 s elapsed)`. With `--diagnostics json`, the progress lines are JSON objects, and the output of a crashed compute process comes as `child-output` objects. The deadline also stops a command whose compute process leaves a descendant with an open stderr, and a command that has no time left after the library load does not start a compute process.
+- A text output with a code that occurs more than once ends with one summary line for that code, for example `portograph: summary: ROUTE_TITLE_DETOUR occurred 14 times`. Every diagnostic line stays. `--diagnostics json` has no summary line.
+- README: the library form of the deadline, `createBudget` and `LayoutOptions.budget`.
 - **`counters.removedLinkIds`** in the score JSON: the ids of the links the router removed, in the order of `links`. `counters.removedLinks` stays and is the length of the list. The key is always present; the corpus columns do not change. No layout change.
 - **`createNodeWarmElkFactory()`** in `portograph/node`: one warm ELK worker for a batch of layouts in one Node process. Pass it as `createElkAttempt` to each `layout()` call and call `close()` at the end. Each layout is the same as with a cold worker. See the README, "Library". No layout change.
 - The parser accepts `lines: auto` or a decoded positive safe integer on `row` and `ranked` tier groups and stores the authored `lines` value. The key has no effect on layout before 0.5.0.
+
+### Changed
+
+- A `label` (group, node, link) that YAML reads as a finite number, such as `label: 008`, is now shown as the text of that number (`8`) and gives the warning `LABEL_COERCED` at the key (in the compact link form `[a, b, {label: 8}]`, at `[2].label`). Before, it was `INVALID_TYPE`. The leading zeros are lost in the parser, so quote the label to keep the text. A boolean or null label, and every id and reference, stay strict. No layout change.
+
+- **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
+
+### Fixed
+
+- A group with an empty or white-space label (`label: ''`, `label: '  '`) draws no title and reserves no title band; a canton too. Before, `''` kept a band of 8 px with an empty title (in draw.io a swimlane with `startSize=8`), and white space kept a full band of 23 px. A group without the `label:` key still takes its id as the title. Such a group gives no title vote to a mesh bus, so on a tie the bus takes the bottom. Only sheets with such a label change their layout.
+- The draw.io export no longer gives a false `DRAWIO_CSS_UNMAPPED` warning for a `css:` dash on a link class (`.link-line.stub { stroke-dasharray: 2 3 }`) when a link of that class ends on a bare node. The connector always had the dash. The dot at the bare end is solid in the SVG and in draw.io, so the rule is carried. An `!important` dash on the dot itself still gives the warning, because it dashes the SVG dot; `stroke-dasharray: none !important` or a list of zeros only on the dot gives no warning. A stroke opacity on the dot that the connector's `opacity` shows gives no warning. In the default adaptive export, a dark-only rule that gives the dot its own stroke, opacity or dash now gives the warning.
 
 ## [0.4.0] - 2026-11-22
 

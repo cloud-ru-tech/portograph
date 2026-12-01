@@ -30,10 +30,12 @@ function edgeNeeds(model: LayoutModel): { below: Map<number, number>; above: Map
   const busBelow = new Set<number>(), busAbove = new Set<number>();
   const frames = model.document.frames ?? {};
   for (const id of Object.keys(frames)) {
-    if (!isCantonFrame(model, id)) continue;
+    // A canton with no label has no band (field-2026-12 ticket 19).
+    const label = frames[id]!.label;
+    if (!isCantonFrame(model, id) || label === undefined) continue;
     const side = frameTitleEdge(model, id), tiers = frameSubtreeCells(frames, id).map(cell => model.groups[cell]!.tier!);
     const tier = side === 'top' ? Math.min(...tiers) : Math.max(...tiers);
-    const need = GROUP_PADDING + measureTitle(frames[id]!.label).height + GROUP_LABEL_GEOMETRY.bandExtra + GROUP_PADDING;
+    const need = GROUP_PADDING + measureTitle(label).height + GROUP_LABEL_GEOMETRY.bandExtra + GROUP_PADDING;
     const map = side === 'top' ? above : below;
     map.set(tier, Math.max(map.get(tier) ?? 0, need));
   }
