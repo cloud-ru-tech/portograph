@@ -37,7 +37,11 @@ export type Meta = Record<string, string | number | boolean>;
 export type NormalisedPort = PortIdentity & { side?: Side; order?: number; class?: string; meta?: Meta };
 
 export interface GroupContent {
-  label: string;
+  /**
+   * The title text. Absent when the author wrote an empty or white-space label (field-2026-12 ticket 19): the group has no title and
+   * reserves no band. Without a `label:` key the parser sets the group id.
+   */
+  label?: string;
   shape: GroupShape;
   class?: string;
   /** Author metadata of the group, carried and never read; the draw.io export writes it on the group cell. Present only when the author wrote `meta:`. */
@@ -74,7 +78,8 @@ export type NormalisedGroup = GroupContent & (
  * from the top of the parent, so a child's cells carry the parent's rank numbers).
  */
 export interface NormalisedFrame {
-  label: string;
+  /** The document group's `label`; absent when that group has none: the frame has no title and no band. */
+  label?: string;
   class?: string;
   /** The `meta:` of the document group this frame stands for; the rank cells carry none (the frame is the drawn group). */
   meta?: Meta;

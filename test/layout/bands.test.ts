@@ -116,7 +116,7 @@ describe('group label bands', () => {
     for (const id of groupIds) {
       const group = model.groups[id]!, band = model.labelBands.find(item => item.group === id)!;
       const label = model.labels.find(item => item.id === `label:group:${id}`)!;
-      const measured = measureText(model.document.groups[id]!.label, { fontSize: 12, weight: 700 });
+      const measured = measureText(model.document.groups[id]!.label!, { fontSize: 12, weight: 700 });
       const side = expectedSide(model, id), height = measured.height + 8;
       expect(band).toEqual({ id: `label-band:${id}`, group: id, owner: group.owner, layer: 'routed', side,
         bounds: { x: group.bounds!.x, y: side === 'top' ? group.bounds!.y : bottom(group.bounds!) - height, width: group.bounds!.width, height },
@@ -217,7 +217,7 @@ links:
     const laneIdentity = before.lanes.map(lane => [lane.id, lane.owner, lane.x, lane.bounds.width]);
     const model = run(before), label = model.labels.find(item => item.id === 'label:group:blocked')!;
 
-    expect(blockedWidth).toBeCloseTo(titleRoom(model.document.groups.blocked!.label), 6);
+    expect(blockedWidth).toBeCloseTo(titleRoom(model.document.groups.blocked!.label!), 6);
     expect(model.groups.blocked!.bounds!.width).toBeCloseTo(blockedWidth, 6);
     expect(model.groups.neighbour!.bounds!.x).toBeCloseTo(neighbourX, 6);
     expect(model.lanes.map(lane => [lane.id, lane.owner, lane.x, lane.bounds.width])).toEqual(laneIdentity);

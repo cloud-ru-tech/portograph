@@ -71,6 +71,9 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const content: GroupContent = { label: id, shape: 'ranked' };
     if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) content.label = label; }
     optionalStrings(fields, content, ['class'], path, v);
+    // An empty or white-space label is no label (field-2026-12 ticket 19): the group has no title and no band. Stored as an absent
+    // `label`: the title, band and mesh-bus readers read the absence, not the text. Without the key the title is the id.
+    if (content.label?.trim() === '') delete content.label;
     // A canton, a member, a child group and a flank take `meta:` like a node does; the draw.io export writes it on the group cell.
     const data = fields.has('meta') ? meta(fields.get('meta'), `${path}.meta`, v) : undefined;
     if (data !== undefined) content.meta = data;

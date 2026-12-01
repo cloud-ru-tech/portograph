@@ -91,7 +91,9 @@ describe('schema normalisation', () => {
     }, links: [['a.p#2', 'b', { class: 'flow', route: 'merge', label: 'sync', weight: 2 }]] }));
     expect(doc.nodes.a).toEqual({ group: 'g', label: '', description: 'Any / text', icon: 'router', size: { width: 80, height: 45 }, ports: [{ name: 'p', ordinal: 1, side: 'left' }, { name: 'p', ordinal: 2, side: 'bottom', order: -1 }] });
     expect(doc.links[0]).toMatchObject({ route: 'merge', class: 'flow', label: 'sync', weight: 2 });
-    expect(doc.groups.g).toMatchObject({ tier: 0, shape: 'bar', label: '', layout: { 'elk.spacing': 40 } });
+    expect(doc.groups.g).toMatchObject({ tier: 0, shape: 'bar', layout: { 'elk.spacing': 40 } });
+    // An empty group label is no label (field-2026-12 ticket 19); an empty node label stays.
+    expect(doc.groups.g).not.toHaveProperty('label');
     expect(doc.overlays).toEqual({ flow: 'hidden' });
   });
 

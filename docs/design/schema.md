@@ -81,7 +81,7 @@ pipeline. Labels are free text; ids are not.
 | `of` | group id | required with `align`; **must name a tier group** (not a flank, not itself). At most one flank per side per tier group; a second is an error |
 | `parent` | group id | makes the group a **child group** of that group; see **Nested groups** below. Excludes `tier`, `shape`, `align` and `of` |
 | `canton` | group id | makes the group a **member** of that **canton**; see **Nested groups** below. Excludes `parent` and `align` |
-| `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE` |
+| `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE`. An empty or white-space label (`''`, `'  '`) is no label: the group (a canton too) draws no title and reserves no title band |
 | `shape` | `ranked` \| `row` \| `bar` \| `grid` | default `ranked` (ADR-0019); `ring` and `free` are named in the parser and refused with `UNSUPPORTED_SHAPE` (audit m-21, D17, 2026-11-07). `bar` nodes stack in declaration order |
 | `class` | string | |
 | `meta` | map | metadata for the draw.io export, on the group cell (a canton, a member, a child group and a flank too); see **Meta** below |
