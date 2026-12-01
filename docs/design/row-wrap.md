@@ -215,12 +215,16 @@ measures its input and installs its output.
 **3.1 The input of the plan.** For each wrap unit, in the row order of stage 4 (`rowOrder`):
 
 - the width and the height of its box, and its baseline top (3.8);
+- the stroke of the body (default 1.5 px), and each routed pill's rectangle relative to the box and its
+  stroke, for clearance at a finite stem end;
 - its hull: `lo` and `hi`, the offsets of `obstacleX` from the left edge of the box: the body with
   `c`, each routed pill with `(widest routed stroke + pill stroke) / 2` (1.25 px by default). A
   pill of a lateral face reaches beyond the body, so `lo` can be less than `-c` and `hi` more than
   `w + c`;
-- its up cluster and its down cluster: for each cluster port, the offset of the anchor from the
-  left edge of the box and the stroke of its link. A unit can have none, one or both;
+- its up cluster and its down cluster: for each cluster port, the anchor offsets from the left
+  and top of the unit and the stroke of its link. A single-node unit gets the local y from its face.
+  A unit with two members gives the actual local y of each anchor. A unit can have neither, one
+  or both clusters;
 - the top reach and the bottom reach of its pills (for the line gap).
 
 And for the row: the line count `L`; the node gap of each pair of units (`nodeGap`); the row gap
@@ -228,8 +232,8 @@ of each two units that are neighbours on one line (`rowGap`, see 3.6).
 
 The plan gives: the line and the period of each unit, the left edge of each unit, the translation
 of each line and the installed top of each unit (3.8), the envelope of the boxes, and a refusal by
-name when a face cannot hold its own cluster (3.4). It gives no group box; that is `contentBox` on
-the installed nodes (3.6).
+name when a face or a unit cannot hold its own stems (3.4, 3.5). Use `contentBox` on the installed
+nodes for the group box (3.6).
 
 **3.2 The ends and their way.** Stage 1 puts every link end on a member of a keyed row into one
 class, from the resolved attachments before a mesh bus rewrites them (Section 7):
@@ -251,8 +255,9 @@ joins the cluster of its face. An overlay end joins no cluster and reserves noth
 **3.3 The fill.** With `n` units and the key `N`: `L = min(n, N)` lines. Unit `i` (from 1) stands
 on line `((i - 1) mod L) + 1`, in period `ceil(i / L)`. Every line holds a unit. Only the last
 period may be short; its units stand on lines 1 to `m`. A break falls only between two wrap units.
-The row order in x is the row order of stage 4: the fill never changes it. The plan is not called
-for `n < 2` or `L < 2` (Section 1, the order of the decisions).
+The fill keeps the row order of stage 4. Left edges are nondecreasing within each period, and each
+line keeps the row order. A later period may start left of the last unit of the preceding period.
+The plan is not called for `n < 2` or `L < 2` (Section 1, the order of the decisions).
 
 | Units, key | Lines of the units |
 |---|---|
@@ -303,7 +308,8 @@ all in row coordinates.
 | `j` on a lower line | **Stems:** the up stems of `j` pass `i`: `xu1(j) >= hi(i)`. The down stems of `i` pass `j`: `lo(j) >= xd2(i)`. **When neither binds** (`j` has no up cluster and `i` has no down cluster): in one period `left(j) >= left(i)`; in different periods `left(j) >= right(i) + nodeGap(i, j)`. |
 | `j` on a higher line (always a later period) | **Stems:** the up stems of `i` pass `j`: `lo(j) >= xu2(i)`. The down stems of `j` pass `i`: `xd1(j) >= hi(i)`. **When neither binds:** `left(j) >= right(i) + nodeGap(i, j)`. |
 | in one period, always | `left(j) >= left(i)`: no unit stands left of a unit before it in its period |
-| any two units: a stem of `i` and a stem of `j` that run side by side | `x(stem of j) - x(stem of i) >= 10 + (s + t) / 2`, with the strokes `s`, `t` of the two links |
+| every pair of finite stems | Apply the finite stem distance below, including pairs of one unit. For distinct units the stem of `i` stands to the left when the distance needs more room in x. |
+| every finite stem and obstacle rectangle of another unit | Apply the finite obstacle distance below. The earlier unit's stem or rectangle takes the left side when the distance needs more room in x. |
 
 The rule "when neither binds" is the **column rule**. Where a stem passes between two units, the
 stem rule sets their distance and the later unit may stand partly over or under the earlier one.
@@ -311,15 +317,36 @@ Where no stem passes, the later period stands wholly right of the earlier unit, 
 A row with no cluster therefore stands on shared columns (ruling Q3), and a row of equal units
 with clusters stands in echelon. Nothing in the rules asks which of the two the row is.
 
-**Stems of two units.** Two stems run side by side when they share a y range: two up stems always
-(both reach the top edge of the box), two down stems always, and an up stem with a down stem when
-the unit of the up stem stands on a lower line. The other rules already put the stems of `j` right
-of the stems of `i`, so the rule is one inequality for each such pair of ports. It is part of the
-sweep and no refusal: the distance is room that placement can reserve, it changes no size (N1),
-and a refusal would keep a row on one line for want of a few px. With default strokes the body
-rule gives more (27.5 px against 11.5). Three leaves of 110 px with one uplink of `weight: 24`
-each (36 px) on three lines stand at 0, 46, 92; the body rule alone gives 0, 44.75, 89.5, and two
-stems 8.75 px apart.
+**Finite stem distance.** Use the installed tops from 3.8 and each anchor's local y. Each stem
+starts at its anchor and extends to the row box edge on its side. A pair needs the G6 centre distance
+`10 + (s + t) / 2` for link strokes `s` and `t`. Two up stems share a y range, as do two down
+stems. For opposite stems, their anchor heights determine the vertical gap. Baseline offsets
+can make opposite stems of the same line overlap. Disjoint ranges still need clearance when
+their endpoints stand close, as in `parallelClearance` (`src/score/gates.ts`). A pair within a unit
+keeps its distance under a translation. Check all such pairs before the sweep and refuse an
+insufficient distance. Use `face-pitch` for one face and `stem-pair` for opposite faces.
+
+**Finite obstacle distance.** The passing rules above keep the other line's hull clear. Measure
+against every body and routed pill rectangle of another unit. The centre distance to a body
+must reach `10 + (s + body stroke) / 2`. To a routed pill it must reach `(s + pill stroke) / 2`.
+Use the finite segment, including the distance from its anchor to a rectangle behind it.
+
+For either finite distance, let `d` be the gap between the y ranges and `c` the required centre
+distance. If the ranges meet, reserve `c` in x. If the vertical gap alone satisfies the distance,
+the pair needs no room in x. Otherwise project `sqrt(c² - d²)` onto the quarter-pixel grid. Test
+the lower grid value and advance one quarter pixel if it fails. The plan compares the visible
+distance to the required visible clearance less `EPS`, as G6 does. It subtracts the half
+strokes from the measured centre distance before it compares.
+
+After each period gets an origin, check all its affected pairs from the installed coordinates.
+This includes pairs that moved together because translation can change their floating-point
+distance. If the check fails, advance the origin by a quarter pixel and round outward by one
+representable step. Try up to four advances because a later origin can repeat the residue.
+If all four fail, return the pair's refusal. A stem pair gives `face-pitch` or `stem-pair`.
+A stem beside a foreign rectangle gives `stem-blocked`.
+With default strokes the body rule gives more (27.5 px against 11.5).
+Three leaves of 110 px with one uplink of `weight: 24` each (36 px) on
+three lines stand at 0, 46, 92. The body rule alone gives 0, 44.75, 89.5, and two stems 8.75 px apart.
 
 **3.6 The sweep and the box.** Two levels, one pass in row order.
 
@@ -394,7 +421,7 @@ with four. This is not the pitch of today's stagger, which measures centres
 Both ways: the rules of 3.4 and 3.5 are point-symmetric. Up clusters stand top right, down
 clusters bottom left. Four units of 110 px with two up ends and two down ends each stand at 0,
 39.5, 145, 184.5 on two lines. Inside the row no two far-line stems of different units cross, and
-each stem keeps the hull of every other unit; ruling N2 claims no more than that.
+each stem keeps the required clearance to other units.
 
 **3.8 The lines in y.** The input is the baseline top `t(u)` of each unit (the y of its box on
 one line, less the least y of the row) and its height `h(u)`. The units of a row need not share
@@ -413,14 +440,15 @@ the repack of stage 5 keeps it (`sides-two.ts:1140-1151`), and only the rows sta
   with named top pills. This is the rule of the stagger's line step (`stagger.ts:132-138`, which
   reads the pill bounds and adds no half stroke).
 
-One function, `wrapLinesY`, gives the translations and the installed tops. `wrapPlan` calls it,
-and stage 5 calls the same function first, because `rowGap` reads the y of both nodes
+One function, `wrapLinesY`, gives the translations and the installed tops. `wrapPlan` calls it
+before the x sweep for the finite distance checks in 3.5. Stage 5 calls the same function first
+because `rowGap` reads the y of both nodes
 (`sides-two.ts:704-721`). Four bodies 40 px high on two lines: the baseline tops 0, 0, 20, 0 put
 line 2 at 81.5; the baseline tops 0, 0, 0, 0 put it at 61.5. No node changes its size.
 
 **3.9 The stem interval.** Each far-line end owns one interval: its link, its port, the x of the
 port, and the y range from the port to the edge of the group box on the side it leaves by. The
-stem corridor is that interval widened by the hull rule: 3.5 keeps the units of the row out of it.
+stem corridor is that interval widened by the applicable clearance in 3.5.
 The interval is an obligation on the **published** path, not only a strip at stage 5:
 
 - the published path of the link covers the whole interval as one vertical run at that x, in the
@@ -442,9 +470,12 @@ numbers and call no geometry.
    `width(L) - width(L + 1) > height(L + 1) - height(L)`, take `L + 1`. The result is the first
    `L` whose next line saves no more width than the height it adds.
 
-Rule 2 looks one line ahead and no further. It stops at a **plateau** (3.7: two counts with the
-same number of periods have the same width) and at a rise (mixed widths), and it does not see a
-later count that would save more. Example, 72 nodes of 110 x 50 px, nothing fits:
+Rule 2 looks one line ahead. With nondecreasing heights, it stops at a width **plateau** (3.7:
+two counts with the same number of periods have the same width) or a rise (mixed widths).
+When the next box is shorter, rule 2 can take it at a plateau. Four unlinked bodies of width
+110 and heights 200, 40, 40, 200 produce group boxes of 544.5 x 240, 281.5 x 461.5,
+281.5 x 363, and 150 x 584.5. With an allowance of 100 px, rule 2 takes three lines.
+For 72 nodes of 110 x 50 px where no count fits:
 
 | Row | Rule 2 gives | Box there | The least width + height |
 |---|---|---|---|
@@ -501,11 +532,12 @@ in the next band on that side. The contract:
 
 **The proof at stage 5** (`proveWrap`, each refusal by name, R6). After the lines stand:
 
-1. Each cluster holds its own stems (`face-pitch`, 3.4).
+1. Each cluster holds its own stems (`face-pitch`, 3.4). The stems of both faces of each unit
+   also hold their finite clearance (`stem-pair`, 3.5), using the actual anchors.
 2. The far port of every far-line end stands on the horizontal face that looks at the row
    (`far-face`).
 3. Every stem interval is clear on the stage-5 geometry: no foreign body, pill or group box
-   (`stem-blocked`). `straightCorridorClear` (`src/layout/row-paths.ts:168-225`) is the reader; it
+   (`stem-blocked`). Only routed pills are obstacles. `straightCorridorClear` (`src/layout/row-paths.ts:168-225`) is the reader; it
    leaves out group titles by design. A title on the row's own box is the title rule of Section 9,
    not a block.
 4. The bar rule above, as a prediction (`bar-slot`).
@@ -775,9 +807,12 @@ inputs, and compare what resolve says with what the model says:
      boxes, equal the record; `widths` and `heights` equal the boxes; all are finite;
   4. the lines do not meet: each node of line `l + 1` starts at or below the lowest bottom of line
      `l` plus the line gap of 3.8;
-  5. the pair rules of 3.5 hold for every two units, on the geometry (not by a second sweep);
+  5. the pair rules of 3.5 hold on the installed geometry. Check all finite stems against
+     foreign bodies and routed pills and all finite stem pairs, including those of a single
+     unit. Use the actual anchor heights and the same distance test as placement;
   6. each `held` cluster stands at its recorded offsets, in its recorded order, at the face end
-     (3.4), and keeps the pitch rule of 3.4;
+     (3.4), and keeps the pitch rule of 3.4. The two faces of one unit keep the finite distance
+     of 3.5 using their actual anchors;
   7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists;
   8. `held` and `stems` hold exactly the clusters and the far-line ends that the links give. In
      tickets 23 and 24 that is none: the lists are empty, and no member has a routed end out of
@@ -1074,6 +1109,7 @@ failed:
 | `bands` | 5 | every selected wrap of the failing band, sorted, and the predicate of `validateSkeletonBands` | is selected | 23 |
 | `unit-apart` | 5 | the unit and the node between its nodes | has a unit of two nodes | 13 |
 | `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | has a routed up or down end | 25 |
+| `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has a unit with routed up and down ends | 26 |
 | `far-face` | 5 | the link and the far port | has a routed up or down end | 25 |
 | `stem-blocked` | 5 | the link and the blocker | has a routed up or down end | 25 |
 | `bar-slot` | 5 (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has a routed end to a node of a bar group | 25 |
@@ -1082,6 +1118,9 @@ failed:
 | `canton-seat` | 6 | the frame and the predicate | is a cell of a frame | 30 |
 | `no-gain` | 5 | the row (`auto` chose one line) | writes `lines: auto` | 29 |
 | `test` | 5 | the row (`testWrapRefusals`) | is selected, and only inside a run with that test option (Section 7) | 23 |
+
+For `stem-pair` the message names both links and faces and gives their measured and required
+distances. Restore checks that the source has a unit with routed ends on opposite faces (Section 7).
 
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.
@@ -1161,7 +1200,7 @@ A row of a case that no shipped ticket builds is declined by a temporary reason 
 | # | Ticket | Scope | First step: measure and report | Accept |
 |---|---|---|---|---|
 | 20 | **The key and the words** | Parser, errors, `schema.md` (with the sentence "no effect before 0.5.0"), `GLOSSARY.md`, `CONTEXT.md` (Section 1 and the vocabulary). | - | `a-lines-key-on-a-bar-is-an-error`: a table test of Section 1, every row. Zero changed hashes. |
-| 21 | **The plan, a pure function** | `src/layout/row-wrap.ts`: `wrapFill` (3.3), `wrapLinesY` (3.8), `wrapPlan` (the pitch rule of 3.4, the rules of 3.5 with the stem rule, 3.6) and, apart from them, `chooseLines` (3.10). Input as 3.1. No model read, no model write. `wrapPlan` is not called for one line. | - | **Fill:** the table of 3.3; seven units with `N = 8` give `L = 7`. **Y:** four bodies 40 high on two lines: baseline tops 0, 0, 20, 0 give the translations 0, 81.5 and the tops 0, 81.5, 20, 81.5; baseline tops 0, 0, 0, 0 give 0, 61.5; equal bodies on three lines give 0, 61.5, 123. **Unlinked x:** the three rows of the table of 3.6. **Echelon:** 0, 27.5, 133, 160.5 and 0, 63.5, 169, 232.5 (3.7); both ways 0, 39.5, 145, 184.5; the wide unit 0, 27.5, 27.5, 323, 350.5, 378 with envelope 488. **Stems of two units:** three units of 110 px, one up end at the offset 94 with the stroke 36 (`weight: 24`), hull reach 28.75, three lines: 0, 46, 92 (the body rule alone gives 0, 44.75, 89.5 and 8.75 px visible between two stems); the same with the end at the offset 92.75: 0, 46, 92, where the body rule and the stem rule are equal. **Face offsets:** a cluster at 70 and 94 with another port between: 0, 51.5, 157, 208.5; a last port 30 px from the edge: 0, 41.5, 133, 174.5; up 82 to 94 and down 17.5 to 47.5 (unequal pitches): 0, 59, 164.5, 223.5; a hull of 135.25 on a body of 110 (a lateral pill): 0, 41.25, 146.75, 188. **Pitch:** two cluster ports 12 px apart with strokes 3 and 3 refuse `face-pitch`; with strokes 1.5 and 1.5 they pass; 13 px apart with 3 and 3 they pass. **No floor:** four units of 130 px with one up end at the offset 22.5: two lines 0, 119, 153, 272 (envelope 402); four lines 0, 119, 238, 357 (487). **Tables:** the rows of Sections 6 and 11 that B computes (not the two rows of option A, not a dash cell), at 2, 4, 6 and 8 lines and the one-period column, to the quarter pixel; the 1-line column is the test's own sum of widths and gaps, outside `wrapPlan`; the closed form of 3.7 for 72, 70 and 7 units on 2, 3, 4, 6 and 8 lines. **Oracle:** a test helper written without the plan's inequalities and without its hulls. The generator of the test keeps, for each unit, the raw rectangle of the body with its stroke, the raw rectangle of each pill with its stroke, the anchors of the cluster ports with the strokes of their links, and a row box padded by a constant of the test. The oracle stands these at the plan's left edges and tops, makes each stem a finite vertical segment from its anchor to the edge of that box, and measures segment to rectangle and segment to segment: a stem to a body of another unit, 10 px visible (`10 + (s + body stroke) / 2` from the centre line); a stem to a pill of another unit, `(s + pill stroke) / 2`; two stems that share a y range, `10 + (s + t) / 2`; two neighbours of a line, the given row gap. A stem is not measured against the body and the pills of its own unit. **The oracle is tested alone:** a passing placement with one unit moved 0.5 px across an equality (the 133 of the one-end echelon, the 46 of the stroke-36 row, the row gap of a line) is rejected by the oracle with no call of the plan. **Random:** 200 seeded rows (widths 50 to 400, baseline tops 0 to 30, 0 to 6 cluster ports each way, link strokes 1.5 and 3, pill strokes 1, 2 to 8 lines): the oracle passes or the plan refused `face-pitch`. The stroke-36 row is the case outside that range. **Selector** (`chooseLines` on literal boxes; heights 90, 161.5, 233, 304.5, 376 for 1 to 5 lines): widths 900, 600, 650, 500 with the allowance 620 give 2 (the least count that fits); 900, 700, 720, 500 with 550 give 4 (a later fit); 1000, 700, 600, 560, 555 with 100 give 3 (a line must pay); 1000, 928.5 with 100 give 1 (a tie: the line saves the 71.5 px it adds); 1000, 700, 700, 300 with 100 give 2 (a plateau); 1000, 700, 750, 300 with 100 give 2 (a rise); one box of 300 with 100 gives 1. |
+| 21 | **The plan, a pure function** | `src/layout/row-wrap.ts`: `wrapFill` (3.3), `wrapLinesY` (3.8), `wrapPlan` (the pitch rule of 3.4, the rules of 3.5 with the stem rule, 3.6) and, apart from them, `chooseLines` (3.10). Input as 3.1. No model read, no model write. `wrapPlan` is not called for one line. | - | **Fill:** the table of 3.3; seven units with `N = 8` give `L = 7`. **Y:** four bodies 40 high on two lines: baseline tops 0, 0, 20, 0 give the translations 0, 81.5 and the tops 0, 81.5, 20, 81.5; baseline tops 0, 0, 0, 0 give 0, 61.5; equal bodies on three lines give 0, 61.5, 123. **Unlinked x:** the three rows of the table of 3.6. **Echelon:** 0, 27.5, 133, 160.5 and 0, 63.5, 169, 232.5 (3.7); both ways 0, 39.5, 145, 184.5; the wide unit 0, 27.5, 27.5, 323, 350.5, 378 with envelope 488. **Stems of two units:** three units of 110 px, one up end at the offset 94 with the stroke 36 (`weight: 24`), hull reach 28.75, three lines: 0, 46, 92 (the body rule alone gives 0, 44.75, 89.5 and 8.75 px visible between two stems); the same with the end at the offset 92.75: 0, 46, 92, where the body rule and the stem rule are equal. **Face offsets:** a cluster at 70 and 94 with another port between: 0, 51.5, 157, 208.5; a last port 30 px from the edge: 0, 41.5, 133, 174.5; up 82 to 94 and down 17.5 to 47.5 (unequal pitches): 0, 59, 164.5, 223.5; a hull of 135.25 on a body of 110 (a lateral pill): 0, 41.25, 146.75, 188. **Pitch:** two cluster ports 12 px apart with strokes 3 and 3 refuse `face-pitch`; with strokes 1.5 and 1.5 they pass; 13 px apart with 3 and 3 they pass. **No floor:** four units of 130 px with one up end at the offset 22.5: two lines 0, 119, 153, 272 (envelope 402); four lines 0, 119, 238, 357 (487). **Tables:** the rows of Sections 6 and 11 that B computes (not the two rows of option A, not a dash cell), at 2, 4, 6 and 8 lines and the one-period column, to the quarter pixel; the 1-line column is the test's own sum of widths and gaps, outside `wrapPlan`; the closed form of 3.7 for 72, 70 and 7 units on 2, 3, 4, 6 and 8 lines. **Oracle:** a test helper written without the plan's inequalities and without its hulls. The generator of the test keeps, for each unit, the raw rectangle of the body with its stroke, the raw rectangle of each routed pill with its stroke, the anchors of the cluster ports with the strokes of their links, and a row box padded by a constant of the test. The oracle stands these at the plan's left edges and tops, makes each stem a finite vertical segment from its anchor to the edge of that box, and measures segment to rectangle and segment to segment: a stem to a body of another unit, 10 px visible (`10 + (s + body stroke) / 2` from the centre line); a stem to a pill of another unit, `(s + pill stroke) / 2`; two finite stems (also with disjoint y ranges), `10 + (s + t) / 2`; two neighbours of a line, the given row gap. A stem is not measured against the body and the pills of its own unit. **The oracle is tested alone:** a passing placement with one unit moved 0.5 px across an equality (the 133 of the one-end echelon, the 46 of the stroke-36 row, the row gap of a line) is rejected by the oracle with no call of the plan. A disjoint-range stem pair with a vertical gap of 0.25 px passes at 55 px horizontal clearance and fails at 54.5 px. **Random:** 200 seeded rows (widths 50 to 400, baseline tops 0 to 30, 0 to 6 cluster ports each way, link strokes 1.5 and 3, pill strokes 1, 2 to 8 lines): the oracle passes or the plan refuses the exact two links with insufficient pitch. Pin 183 refusals, 17 placements, and 1 placement with stems both ways. Another 200 rows with valid face pitches give 25 `stem-pair` refusals and 175 placements, including 75 with both directions and 25 with both ends on the shorter member of a unit. **Selector** (`chooseLines` on literal boxes; heights 90, 161.5, 233, 304.5, 376 for 1 to 5 lines): widths 900, 600, 650, 500 with the allowance 620 give 2 (the least count that fits); 900, 700, 720, 500 with 550 give 4 (a later fit); 1000, 700, 600, 560, 555 with 100 give 3 (a line must pay); 1000, 928.5 with 100 give 1 (a tie: the line saves the 71.5 px it adds); 1000, 700, 700, 300 with 100 give 2 (a plateau); 1000, 700, 750, 300 with 100 give 2 (a rise); one box of 300 with 100 gives 1; 1000, 800 with 100 gives 2; the falling-height plateau of 3.10 gives 3. **Finite clearance:** widths 50, 110, 50, 50, 110 on three lines, baseline tops 0, 20, 0, 0, 0, stroke 36 and a same-line left pill: the second period moves from 150.5 to 152.5 px. Widths 110, 50, 110 on two lines with a stroke-54 up stem: the last unit stands at 131.75 px. The opposite stroke-45 stems on three lines with baseline tops 0, 50, 0, 0, 0 and with 39.75 in place of 50 take the second period at 133 px. Widths 50, 110, 110 on three lines with a stroke-108 up stem on unit 2: unit 3 stands at 135.25 px. **Order:** widths 104, 104, 104, 260 on three lines with down offsets 88, 88, none, 244 give 0, 99.5, 199, 125.5. **All pairs:** three 50 x 40 units with stroke-36 up and down stems on the middle unit refuse `stem-pair` (43.86 px versus 46). In the five-unit row whose last unit contains 40 px and 100 px members, the local down anchor y of 40 puts period 2 at 133 px. At the 74.98 px vertical equality the lower unit stays at 0. Baselines 0.01, 0, 3.26 give 0, 0, 158.75. The diagonal equality gives 119.75, and a shortfall beyond `EPS` takes the next quarter pixel. The stroke-36 lateral pill on the overlay layer gives 150.5 px. |
 | 22 | **Stage 1: units, requests, the input, restore** | `wrapUnits`; the classes of 3.2; `planWraps` with the order of Section 1 and the reasons of Section 10; `WrapInput` with the budget bit and its way through the driver, `ResolveOptions.wraps`, `env.wrapInput`; `NormalisedFrame.lines`; `wrapRequests`; both restore paths with the stage-1 projection and the one-line predicate; `wrapInputFault`; the freeze; the exclusions from the stagger, the column and the lift. Every request that would be `wrap` is declined (`unbuilt-placement`): no row is placed, no bus is declined. | - | **Reasons:** a table test on resolve with one sheet for each reason that can be first in this ticket: 1 to 14 and 17, with the reason and the owners; two reasons on one row give the first. The sheet of 17 is an unlinked row. The sheet of 13 is an anonymous overlay triangle of one class with the option on, and it keeps its mesh bus. Reasons 15 and 16 cannot be first while 14 matches every routed end: their predicates are tested alone here, and their sheets are fixtures of ticket 25. **Exclusions:** `a-group-with-lines-one-does-not-stagger` (a budgeted fan that staggers without the key); `a-keyed-row-is-no-column` (a row that `admit` takes today); `a-keyed-row-does-not-rise` (the lift). **Requests:** `a-ranked-group-with-two-ranks-keeps-one-line` (the request names the source and two cells); `an-empty-keyed-group` and `a-keyed-group-of-one-node` (`one-unit`). **Budget bit:** two unlinked nodes with `lines: auto`: with `layout.maxWidth: 500` the request is `unbuilt-auto`, without it `one-line`, `no-budget` with `ROW_WRAP_NO_BUDGET`. Each through `fitWidthBudget` itself, in a stagger trial of it, on a model saved before stage 5 and on a frozen model. **Restore**, each on a model before stage 5 and on a frozen model: a missing request; a request for an unkeyed group; a decline of an eligible row; a changed reason; a `wrapInput` that refuses an unkeyed group; a `wrapInput` and requests that agree with each other and not with the document; a two-rank source after one save and load. Before stage 5 also: a changed attachment of a link, and a mesh bus that the fresh resolve does not give. Frozen also: two nodes of a declined row at (0, 0) and (0, 61.5) are rejected by the one-line predicate. **No key:** an unkeyed sheet on its last allowed run (`testMaxReruns: 0`) and under a width budget has no `wrapInput`. Zero changed hashes. |
 | 23 | **Stage 5 places a row with no link out of it** | Integer `N`, rows of unlinked members (every other row has a decline). The placement of Section 9, stage 5, in the order of the sorted requests; `PlacedWrap`; the readers and writers of Section 7 marked 23; `validateRowWraps` rules 1 to 5 and 8; the attainable refusals; the cut preflight with one reporting function; the refusal `bands` with all its owners; the baseline search with its two probes, `spent`, the comparisons, `withdraws`, `fixedWraps`, `testWrapRefusals`. Adversarial review. | (a) Read the lines marked (r) and 23 in Section 7 and list each writer as "skips a placed wrap", "moves the whole group" or "defect". (b) Lay out 200 seeded sheets with keyed unlinked rows of mixed sizes, titles, other tiers with links and labels, in both modes of `moveBeforeGrow`: report the count of `lost-lines` (the aim is 0) and of blocked cuts. | **Placement** (the installed model against the plan's numbers): `a-wide-node-sets-the-pitch-of-its-period` (100, 400, 100, `lines: 2`: 0, 0, 421.5; box 561.5 with no title floor); the six-unit row on 2 and on 3 lines (643, 821.5); `a-short-last-period-stands-at-the-start-of-its-lines` (5 nodes, `lines: 4`); `a-row-of-three-nodes-with-lines-four-stands-in-three-lines`; tops 0, 61.5, 123 for heights 40. `a-keyed-row-beside-a-legacy-stagger`: a stagger that exits downward keeps the geometry it has with the key removed. `a-named-side-pill-on-an-unlinked-row`: the pill clears the next unit of its line. **Cut:** `a-label-room-cut-never-splits-a-wrapped-row`, once for each of the three callers, from another tier with a lane and a mesh riser beyond the split: `LINK_LABEL_ROOM_UNRESERVED` names the row; no node, lane or riser moved. `a-label-room-cut-left-of-a-wrapped-row-moves-it-whole`. `a-node-of-a-wrapped-row-does-not-step-out-of-a-chord`. **Retry**, each also with the declarations reversed, with the same map from source to outcome and the same counters: one row refused at start 1: one probe, one line, `ROW_WRAP_REFUSED`; rows A, B and C all refused at start 1: one probe, all three `test`; A refused at start 1, B at start 2, C at start 3: two probes, start 3 wraps no row, C is `one-line`, `spent` with `retries-spent`, and the cap is not touched; `testMaxReruns: 0`: no wrapped row and no probe. **Comparisons:** a refusal only in a placement of the stagger gate: that comparison is rejected and the baseline keeps its placed wrap and its `wrapInput`; three such comparisons: `wrapProbes` 0, `wrapStarts` 3, and `placements - gateRuns - wrapProbes` as on the run without the hook (no start credited twice). A round trial whose placement refuses the wrap: the trial is refused and the baseline stays. A stagger trial of the budget starts with the refused rows and the `spent` of its baseline, and a wrap refusal in it ends the trial. An unkeyed sheet on its last allowed run has no `wrapInput`. **Restore**, frozen: a swapped line; a moved unit; a changed `offsets` or `tops`; a member grown from 100 to 130 px wide with the record as it was (rule 3, `widths`), and with `widths` changed in both copies (rule 5: its neighbour of the line stands 121.5 from its left edge); a member grown from 40 to 70 px high (rule 3, `heights`), and with `heights` changed (rule 4: line 2 stands at 61.5 and needs 91.5); a `held` or `stems` entry on an unlinked row (rule 8). Two nodes at (0, 0) and (0, 61.5) with `wrapInput`, its frozen copy and both requests changed to a refusal `bands` and no placed wrap: rejected by the one-line predicate. A refusal `bar-slot` of an unlinked row; the refusal `test` outside a test run; an owner named twice; an unkeyed owner: each rejected. The third unit of 100, 400, 100 at 461.5 with the record and the boxes changed to match: **accepted** (valid reserved geometry). **Restore**, before stage 5: a selected request with any placed wrap is rejected. Zero changed hashes. |
 | 24 | **Overlay links** | Section 5: the option on (nothing reserved, the faces not moved); the decline with the option off; the clique rule in `detectMeshBuses` with `canBeBus`; `orderNodes`; the two course filters and `hintRefusal`; the port trade and the end seat left as they are; the count and `ROW_WRAP_CHORD_BENT`. Removes `unbuilt-overlay`: a row is wrapped when its only links out of a unit are overlay links. | (a) The label step of Section 5, with its fixed outcome. (b) Read the writers of `overlay-place.ts` (`place`, `sweep`, `sweepMembers`, `stepOutOfChords`, `standLinklessBeside`, `orderNodes`) and list each as in ticket 23. | `a-wrapped-row-with-overlay-links-only`: 12 nodes of 110 px, `lines: 3`: left edges 0, 0, 0, 131.5 (x3), 263 (x3), 394.5 (x3); envelope 504.5; the slots of every member face **at the end of stage 5** equal those of the same sheet with `lines: 1`; the final port offsets are also equal, and the test asserts that no trade and no seat fired on this sheet; no link goes to the router. `an-overlay-end-seat-on-a-wrapped-row`: two bent overlay links share an end track after the wrap; the seat moves a free port; the row stays valid. `a-port-trade-keeps-a-wrapped-row-valid`. `an-overlay-chord-that-is-bent-is-counted` (one bent link, one note). `an-overlay-link-with-the-option-off-keeps-the-row-on-one-line`. **Mesh:** `a-mesh-bus-on-a-wrapped-row-is-declined`; `a-clique-across-a-wrapped-and-an-unwrapped-group` (A and B in the keyed group G, C in the unkeyed group H of the same sub-tier, one triangle: no bus, `wrapped-row`, the attachments and the anonymous ports of A, B and C as before any bus); `a-disjoint-mesh-of-the-tier-keeps-its-bus` (the same sheet with a second triangle in H); `a-named-bus-port-with-a-link-to-an-excluded-clique` (the near mesh is declined, `shared-port`); `a-mesh-of-two-rows-keeps-the-bus-of-the-unwrapped-row`; `a-declined-wrap-keeps-its-mesh-bus`. **Restore**, before stage 5: the triangle of one keyed group with a selected request and the bus, the bus ports and the attachments of its one-line resolution: rejected. `a-wide-title-does-not-reorder-an-overlay-row` (the box has room; `rowOrder` stays). `an-authored-lateral-side-on-an-overlay-end-is-kept`. `an-overlay-link-of-a-wrapped-row-takes-no-course` (one test for each filter) and no side hint. |
