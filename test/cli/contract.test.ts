@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMMAND_DEADLINE_MS, EXIT, UsageError, VERBS, formatDiagnostic, formatDiagnosticJson, formatStatus, helpText, isVerb, parseCommand, sidecarPaths } from '../../src/internal.js';
+import { COMMAND_DEADLINE_MS, EXIT, UsageError, VERBS, formatDiagnostic, formatDiagnosticJson, formatStatus, formatDiagnosticSummary, helpText, isVerb, parseCommand, sidecarPaths } from '../../src/internal.js';
 
 describe('CLI contract', () => {
   it('help lists the four verbs in pipeline order and each one is a recognised verb', () => {
@@ -18,7 +18,7 @@ describe('CLI contract', () => {
   it('help documents every option, the file position rule and all four exit codes', () => {
     const help = helpText();
     for (const option of ['--output', '--force', '--allow-gate-failures', '--fail-on-removed', '--layers', '--format',
-      '--theme', '--labels', '--icons', '-h, --help', '-V, --version']) {
+      '--theme', '--labels', '--icons', '--deadline', '--progress', '-h, --help', '-V, --version']) {
       expect(help).toContain(option);
     }
     expect(help).toContain('Options may come before or after the file');
@@ -39,6 +39,33 @@ describe('CLI contract', () => {
 });
 
 describe('parseCommand', () => {
+  it('reads --deadline as seconds and --progress as a flag, and refuses a bad deadline', () => {
+    expect(parseCommand('layout', ['a.yaml', '--deadline', '2.5', '--progress'])).toMatchObject({ deadlineMs: 2500, progress: true });
+    expect(parseCommand('render', ['--deadline=600', 'a.yaml']).deadlineMs).toBe(600000);
+    expect(parseCommand('layout', ['a.yaml']).deadlineMs).toBeUndefined();
+    expect(parseCommand('layout', ['a.yaml']).progress).toBeUndefined();
+    for (const bad of ['0', '-3', 'abc', '', 'Infinity', '1e9']) {
+      expect(() => parseCommand('layout', ['a.yaml', `--deadline=${bad}`]), bad).toThrow(/--deadline needs a positive number of seconds/);
+    }
+    expect(() => parseCommand('layout', ['a.yaml', '--deadline'])).toThrow(/needs a value/);
+    // A tiny value still gives a deadline of 1 ms, never 0; the next step up rounds to the nearest millisecond.
+    expect(parseCommand('layout', ['a.yaml', '--deadline', '0.0001']).deadlineMs).toBe(1);
+    expect(parseCommand('layout', ['a.yaml', '--deadline', '0.0016']).deadlineMs).toBe(2);
+    // --progress needs stages to report: layout and render only.
+    for (const verb of ['score', 'migrate'] as const) expect(() => parseCommand(verb, ['a.yaml', '--progress'])).toThrow(/does not accept --progress/);
+    expect(parseCommand('render', ['a.yaml', '--progress']).progress).toBe(true);
+    expect(() => parseCommand('layout', ['a.yaml', '--progress=1'])).toThrow(/takes no value/);
+  });
+
+  it('gives one summary line per code that occurred more than once, in first-seen order', () => {
+    const counts = new Map([['B_CODE', 3], ['ONCE', 1], ['A_CODE', 2]]);
+    expect(formatDiagnosticSummary(counts)).toEqual([
+      'portograph: summary: B_CODE occurred 3 times',
+      'portograph: summary: A_CODE occurred 2 times',
+    ]);
+    expect(formatDiagnosticSummary(new Map([['ONCE', 1]]))).toEqual([]);
+  });
+
   it('accepts options before and after the file, in both spellings', () => {
     const after = parseCommand('render', ['a.yaml', '--output', 'b.svg', '--force']);
     const before = parseCommand('render', ['--force', '--output=b.svg', 'a.yaml']);

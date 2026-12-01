@@ -31,6 +31,17 @@ async function command(args: string[], env: Record<string, string> = {}) {
   }
 }
 
+/** A sheet whose two groups each carry an ignored `layout:` key: two GROUP_LAYOUT_IGNORED warnings. */
+function repeatSheet(): string {
+  const sheet = join(temp, 'repeat.yaml');
+  writeFileSync(sheet, [
+    'portograph: 2', 'profile: network', 'groups:',
+    '  a: { tier: 0, layout: {} }', '  b: { tier: 1, layout: {} }',
+    'nodes:', '  x: { group: a, class: router, ports: [100G] }', '  y: { group: b, class: router, ports: [100G] }',
+    'links:', '  - [x.100G, y.100G]', ''].join('\n'));
+  return sheet;
+}
+
 beforeAll(async () => {
   // A stand-in Verdana file, so the output of these tests does not depend on the fonts of the machine.
   mkdirSync(join(temp, 'fonts'));
@@ -283,19 +294,189 @@ links:
     expect(readdirSync(temp).filter(name => /^deadline\.(svg|layout\.json|score\.json)$/.test(name))).toEqual([]);
   });
 
+  it('takes --deadline over the environment hook, and refuses a bad value as a usage error', async () => {
+    const output = join(temp, 'flag.svg');
+    const flagged = await command(['render', golden, '--output', output, '--deadline', '0.001'], { PORTOGRAPH_COMMAND_DEADLINE_MS: '600000' });
+    expect(flagged.code, flagged.stderr).toBe(3);
+    expect(flagged.stderr).toContain('COMMAND_DEADLINE: the command did not finish within 1 ms;');
+    const bad = await command(['render', golden, '--output', output, '--deadline', 'soon']);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('--deadline needs a positive number of seconds');
+    expect(readdirSync(temp).filter(name => name.startsWith('flag.'))).toEqual([]);
+  });
+
+  it('--progress prints the stage lines with the attempt number and the elapsed time, as the environment variable does', async () => {
+    const flagged = await command(['layout', golden, '--progress']);
+    expect(flagged.code, flagged.stderr).toBe(0);
+    expect(flagged.stderr).toMatch(/portograph: compute process \d+/);
+    expect(flagged.stderr).toMatch(/portograph: size took \d+ ms, \d+ ms left \(attempt 1, \d+\.\d s elapsed\)/);
+    expect(flagged.stderr).toMatch(/portograph: ELK worker started \(attempt 1, \d+\.\d s elapsed\)/);
+    const quiet = await command(['layout', golden]);
+    expect(quiet.stderr).not.toContain('took');
+    const env = await command(['layout', golden], { PORTOGRAPH_PROGRESS: '1' });
+    expect(env.stderr).toMatch(/portograph: size took .*\(attempt 1, /);
+  });
+
+  it('numbers the attempt of every placement run, also before its first ELK call', async () => {
+    // The growth choice lays the sheet out a second time, so a second `resolve` and a second ELK worker start follow the first.
+    const sheet = join(root, 'goldens/synthetic/a-child-under-two-parents-grows-when-the-whole-sheet-is-better.yaml');
+    const result = await command(['layout', sheet, '--progress', '--output', join(temp, 'attempts.json')]);
+    expect(result.code, result.stderr).toBe(0);
+    const lines = result.stderr.split('\n');
+    const resolves = lines.filter(line => line.startsWith('portograph: resolve took'));
+    expect(resolves.length).toBeGreaterThanOrEqual(2);
+    expect(resolves[0]).toMatch(/\(attempt 1, /);
+    expect(resolves[1]).toMatch(/\(attempt 2, /);
+    expect(lines.filter(line => line.startsWith('portograph: ELK worker started')).slice(0, 2).map(line => /attempt (\d+)/.exec(line)![1])).toEqual(['1', '2']);
+  });
+
+  it('writes --progress as JSON lines under --diagnostics json, and refuses it where no stage is reported', async () => {
+    const json = await command(['layout', golden, '--progress', '--diagnostics', 'json', '--output', join(temp, 'pj.json')]);
+    expect(json.code, json.stderr).toBe(0);
+    const objects = json.stderr.trim().split('\n').map(line => JSON.parse(line) as { kind: string; stage?: string; attempt?: number });
+    expect(objects.some(item => item.kind === 'progress' && item.stage === 'size' && item.attempt === 1)).toBe(true);
+    const score = await command(['score', jsonPath, '--progress']);
+    expect(score.code).toBe(2);
+    expect(score.stderr).toContain('does not accept --progress');
+    const restored = await command(['render', jsonPath, '--progress', '--output', join(temp, 'pj.svg')]);
+    expect(restored.code).toBe(2);
+    expect(restored.stderr).toContain('--progress applies to a YAML input');
+  });
+
+  it('bounds the stdin read by --deadline and counts it in the command time', async () => {
+    const result = await new Promise<{ code: number | null; stderr: string; ms: number }>(resolve => {
+      const started = Date.now();
+      const child = spawn(process.execPath, [cli, 'layout', '-', '--deadline', '0.5'], { cwd: temp, env: { ...process.env, PORTOGRAPH_FONT_DIRS: join(temp, 'fonts') } });
+      let stderr = '';
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      // The pipe is never closed: only the deadline can end the command.
+      child.on('close', code => resolve({ code, stderr, ms: Date.now() - started }));
+    });
+    expect(result.code, result.stderr).toBe(3);
+    expect(result.stderr).toContain('COMMAND_DEADLINE: the command did not finish within 500 ms; stdin was not complete');
+    expect(result.ms).toBeLessThan(10000);
+  });
+
+  it('prints nothing of a diagnostic after COMMAND_DEADLINE, and the summary counts what was printed', async () => {
+    const sheet = repeatSheet();
+    for (let round = 0; round < 3; round += 1) {
+      const result = await command(['layout', sheet, '--deadline', '0.02']);
+      expect(result.code, result.stderr).toBe(3);
+      const lines = result.stderr.trim().split('\n');
+      const at = lines.findIndex(line => line.includes('COMMAND_DEADLINE'));
+      expect(at).toBeGreaterThanOrEqual(0);
+      const after = lines.slice(at + 1);
+      const printed = lines.slice(0, at).filter(line => line.includes('GROUP_LAYOUT_IGNORED at')).length;
+      expect(after).toEqual(printed > 1 ? [`portograph: summary: GROUP_LAYOUT_IGNORED occurred ${printed} times`] : []);
+    }
+  });
+
+  it('ends the text output of a failed command with the summary line too', async () => {
+    const sheet = join(temp, 'unknown.yaml');
+    writeFileSync(sheet, ['portograph: 2', 'profile: network', 'colour: red', 'shade: dark', 'groups:', '  a: { tier: 0 }',
+      'nodes:', '  x: { group: a, class: router, ports: [100G] }', 'links: []', ''].join('\n'));
+    const result = await command(['layout', sheet]);
+    expect(result.code, result.stderr).toBe(2);
+    expect(result.stderr.trim().split('\n').at(-1)).toBe('portograph: summary: UNKNOWN_KEY occurred 2 times');
+  });
+
+  it('ends the text output with one summary line per repeated code, and keeps every line and the JSON items', async () => {
+    const sheet = repeatSheet();
+    const text = await command(['layout', sheet, '--output', join(temp, 'repeat.json')]);
+    expect(text.code, text.stderr).toBe(0);
+    const lines = text.stderr.trim().split('\n');
+    expect(lines.filter(line => line.includes('GROUP_LAYOUT_IGNORED at'))).toHaveLength(2);
+    expect(lines.at(-1)).toBe('portograph: summary: GROUP_LAYOUT_IGNORED occurred 2 times');
+    const json = await command(['layout', sheet, '--output', join(temp, 'repeat2.json'), '--diagnostics', 'json']);
+    expect(json.stderr).not.toContain('summary');
+    expect(json.stderr.trim().split('\n').filter(line => line.includes('GROUP_LAYOUT_IGNORED'))).toHaveLength(2);
+  });
+
   it('counts the command deadline from the command start without the test hook, and refuses an unknown hook value', async () => {
     const output = join(temp, 'early.svg');
     const result = await command(['render', golden, '--output', output], { PORTOGRAPH_COMMAND_DEADLINE_MS: '1', PORTOGRAPH_PROGRESS: '1' });
     expect(result.code, result.stderr).toBe(3);
     expect(result.stderr).toContain('COMMAND_DEADLINE: the command did not finish within 1 ms;');
     expect(result.stdout).toBe('');
-    const match = /compute process (\d+)/.exec(result.stderr);
-    expect(match).not.toBeNull();
-    expect(() => process.kill(Number(match![1]), 0)).toThrow();
+    // The library load had already used the 1 ms: no compute process starts for a command with no time left.
+    expect(result.stderr).not.toContain('compute process');
     expect(readdirSync(temp).filter(name => name.startsWith('early.'))).toEqual([]);
     const unknown = await command(['render', golden, '--output', output], { PORTOGRAPH_COMMAND_DEADLINE_FROM: 'start' });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain('PORTOGRAPH_COMMAND_DEADLINE_FROM must be elk-worker');
+  });
+
+  /** A scratch preload for the compute child only (it has an IPC channel): `mode` picks what the child does. */
+  function scratchChild(mode: 'descendant' | 'busy' | 'crash'): Record<string, string> {
+    const preload = join(temp, `scratch-${mode}.mjs`);
+    writeFileSync(preload, [
+      "import { spawn } from 'node:child_process';",
+      'if (process.send) {',
+      mode === 'crash'
+        ? "  process.on('message', () => { process.stderr.write('crash marker\\n'); process.exit(23); });"
+        : "  spawn('sleep', ['6'], { stdio: ['ignore', 'ignore', 'inherit'], detached: true }).unref();",
+      mode === 'busy' ? "  process.on('message', () => { for (;;) { /* busy */ } });" : '',
+      '}', ''].join('\n'));
+    return { NODE_OPTIONS: `--import ${preload}` };
+  }
+
+  it('ends at the deadline when a descendant of the compute process keeps its stderr open, on time and busy', async () => {
+    const legacy = join(root, 'test/fixtures/migration/legacy.yaml');
+    const started = Date.now();
+    const onTime = await command(['migrate', legacy, '--output', join(temp, 'desc.yaml'), '--deadline', '2'], scratchChild('descendant'));
+    expect(onTime.code, onTime.stderr).toBe(0);
+    expect(readFileSync(join(temp, 'desc.yaml'), 'utf8')).toContain('portograph: 2');
+    expect(Date.now() - started).toBeLessThan(4000);
+    const busyStarted = Date.now();
+    const busy = await command(['migrate', legacy, '--output', join(temp, 'busy.yaml'), '--deadline', '0.8'], scratchChild('busy'));
+    expect(busy.code, busy.stderr).toBe(3);
+    expect(busy.stderr).toContain('COMMAND_DEADLINE');
+    expect(readdirSync(temp).filter(name => name === 'busy.yaml')).toEqual([]);
+    expect(Date.now() - busyStarted).toBeLessThan(3500);
+  });
+
+  it('writes the output of a crashing compute process as JSON records under --diagnostics json', async () => {
+    const result = await command(['migrate', join(root, 'test/fixtures/migration/legacy.yaml'), '--diagnostics', 'json'], scratchChild('crash'));
+    expect(result.code, result.stderr).toBe(3);
+    const records = result.stderr.trim().split('\n').map(line => JSON.parse(line) as { kind: string; stream?: string; text?: string });
+    expect(records.some(item => item.kind === 'child-output' && item.stream === 'stderr' && item.text!.includes('crash marker'))).toBe(true);
+    const text = await command(['migrate', join(root, 'test/fixtures/migration/legacy.yaml')], scratchChild('crash'));
+    expect(text.stderr).toContain('crash marker');
+  });
+
+  it('takes a stdin that says exactly deadline as a document, not as the timer', async () => {
+    const result = await new Promise<{ code: number | null; stderr: string }>(resolve => {
+      const child = spawn(process.execPath, [cli, 'layout', '-', '--deadline', '8'], { cwd: temp, env: { ...process.env, PORTOGRAPH_FONT_DIRS: join(temp, 'fonts') } });
+      let stderr = '';
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      child.on('close', code => resolve({ code, stderr }));
+      child.stdin.end('deadline');
+    });
+    expect(result.code, result.stderr).toBe(2);
+    expect(result.stderr).not.toContain('COMMAND_DEADLINE');
+  });
+
+  it('counts a warning of the parent and the same code of the child in one summary', async () => {
+    const stored = JSON.parse(readFileSync(jsonPath, 'utf8')) as { diagnostics: Record<string, unknown>[] };
+    stored.diagnostics = [{ stage: 'parse', severity: 'warning', code: 'FONT_MISSING', message: 'a stored font warning' }];
+    const path = join(temp, 'stored-font.layout.json');
+    writeFileSync(path, JSON.stringify(stored));
+    const empty = join(temp, 'no-fonts-stored');
+    mkdirSync(empty, { recursive: true });
+    const result = await command(['render', path, '--output', join(temp, 'stored-font.svg')], { PORTOGRAPH_FONT_DIRS: empty });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr.split('\n').filter(line => line.includes('warning: FONT_MISSING'))).toHaveLength(2);
+    expect(result.stderr.trim().split('\n').at(-1)).toBe('portograph: summary: FONT_MISSING occurred 2 times');
+  });
+
+  it('reports the time left to the watchdog deadline under the ELK test hook', async () => {
+    const result = await command(['layout', golden, '--progress', '--deadline', '300', '--output', join(temp, 'hook.json')], { PORTOGRAPH_COMMAND_DEADLINE_FROM: 'elk-worker' });
+    expect(result.code, result.stderr).toBe(0);
+    const lefts = [...result.stderr.matchAll(/took \d+ ms, (\d+) ms left/g)].map(match => Number(match[1]));
+    expect(lefts.length).toBeGreaterThan(3);
+    expect(Math.max(...lefts)).toBeLessThanOrEqual(300000);
+    // The stages before the ELK worker run under the 120 s startup watchdog.
+    expect(lefts[0]!).toBeLessThanOrEqual(120000);
   });
 
   it('writes the same bytes on two runs, and keeps the stage timings only on request', async () => {
