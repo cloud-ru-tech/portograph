@@ -1,0 +1,16 @@
+# Expected: YAML reads an unquoted `008` as the number 8, so a label written that way is shown as
+# the text `8` and the parser gives the warning `LABEL_COERCED` at the label's key: on the group
+# `edge`, on the node `a`, and on the two links (the compact form points at `$.links[0][2].label`,
+# the mapping form at `$.links[1].label`). The quoted label "008" keeps its text and gives no
+# warning. The diagram is produced; the layout equals the one with the labels `8`, `7`, `9`, `10`.
+# An id and a reference stay strict: `group: 8` is not read as the group "8".
+portograph: 2
+groups:
+  edge: { tier: 0, label: 008 }
+  core: { tier: 1, label: "008" }
+nodes:
+  a: { group: edge, label: 007, ports: [p, q] }
+  b: { group: core, ports: [p, q] }
+links:
+  - [a.p, b.p, { label: 009 }]
+  - { from: a.q, to: b.q, label: 10 }
