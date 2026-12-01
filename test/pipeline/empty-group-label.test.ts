@@ -58,7 +58,8 @@ describe('an empty group label reserves no band (field-2026-12 ticket 19)', () =
   it('draw.io writes a group with no label as a plain container, not a swimlane', async () => {
     const xml = drawio(await run(fixture));
     for (const id of ['blank', 'spaces', 'zone']) {
-      const cell = new RegExp(`<mxCell id="pg-group~${id}"[^>]*style="([^"]*)"`).exec(xml);
+      // A bound group is an `<object>` around its `<mxCell>`: the first style after the id is the group cell's.
+      const cell = new RegExp(`id="pg-group~${id}"[^>]*>(?:\\s*<mxCell)?[^>]*style="([^"]*)"`).exec(xml);
       expect(cell, id).not.toBeNull();
       expect(cell![1], id).not.toContain('swimlane');
     }

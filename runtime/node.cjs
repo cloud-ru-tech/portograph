@@ -23,6 +23,28 @@ exports.createNodeElkFactory = function createNodeElkFactory() {
 };
 
 /**
+ * Create one warm ELK worker for many layouts. Pass the result to `layout()` as `createElkAttempt` for each document of a batch, then call `close()`.
+ * The worker boots at the call and is kept between attempts and between layouts (`warm-elk.cjs`); the layout of a document is the same as with a cold worker.
+ * One factory serves one `layout()` call at a time: await a call before the next. `close()` (or `[Symbol.dispose]()`) ends the worker, and a later
+ * attempt on a closed factory throws. A caller that never closes keeps the process alive, as any live worker does.
+ */
+exports.createNodeWarmElkFactory = function createNodeWarmElkFactory() {
+  const workerUrl = solverFile('elkjs/lib/elk-worker.min.js', 'ELK worker');
+  const { createWorkerElkAttempt } = require('./portograph.umd.cjs');
+  const warm = require('./warm-elk.cjs').createWarmElk(createWorkerElkAttempt, () => new Worker(workerUrl));
+  let closed = false;
+  const factory = () => {
+    if (closed) throw new Error('portograph warm ELK factory is closed');
+    return warm.attempt();
+  };
+  const close = () => { closed = true; warm.close(); };
+  factory.close = close;
+  factory[Symbol.dispose] = close;
+  warm.warm();
+  return factory;
+};
+
+/**
  * Create the router factory for Node. The worker ships beside this file; the libavoid module and its
  * WASM are the Node entry of the installed `libavoid-js` and its sibling `libavoid.wasm`.
  */
