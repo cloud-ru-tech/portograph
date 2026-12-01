@@ -165,9 +165,9 @@ export function rightWallReach(model: LayoutModel, group: LayoutGroup): number {
 export function laneWallsBeside(model: LayoutModel, group: LayoutGroup): Lane[] {
   return model.lanes.filter(lane => wallBeside(lane, group.tier!) && !(lane.group === group.id && bypassLane(model, lane)));
 }
-/** A lane of the overlay layer yields to routed alignment. */
+/** An overlay link lane yields to routed alignment. A mesh bus riser holds its reserved x. */
 export function canWallAlignment(lane: Lane): boolean {
-  return lane.layer !== 'overlay';
+  return lane.layer !== 'overlay' || lane.owner.kind !== 'link';
 }
 /**
  * Whether a lane is a wall beside the groups of a sub-tier. A perimeter lane stands beside the sub-tiers of its span: its `tier` is the one of its upper end's

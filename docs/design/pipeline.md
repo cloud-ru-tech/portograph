@@ -1216,8 +1216,9 @@ groups before allocation, group boxes and canvas. *Re-validate:* existing row pa
 #### Overlay course round
 
 The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
-reserves their lanes. A lane of the overlay layer yields to routed growth and alignment.
+reserves their lanes. An overlay link lane yields to routed growth and alignment.
 Placement replays its geometry from the resulting boxes. It still reserves the full lane width.
+A mesh bus riser holds its own fixed lane across the sub-tier.
 
 If the trial makes the routed layer worse, the round tries the original offers with one course
 left out. It tries the smallest promised turn gain first. The link ID breaks a tie. Every retry
