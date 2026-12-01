@@ -19,6 +19,8 @@ export interface ScoreCounters {
   overlaps: number; bundledLength: number; barCross: number; labelHits: number;
   labelsOmitted: number; stubs: number; removedLinks: number; groupLinks: number; lanesUsed: number;
   inversions: number; fallbackUsed: boolean; deadlineHit: boolean;
+  /** The ids of the links stage 8 removed, in the order of `links`: the list behind `removedLinks` (its length). Always present; empty when no link is removed. */
+  removedLinkIds: string[];
   /** Drawn links (routed or overlay) crossing a port pill of a node that is not one of their ends (field-2026-12 ticket 08); no gate reads it. */
   linkOverForeignPill: number;
   /** Drawn links (routed or overlay) crossing the name box of a node that is not one of their ends (field-2026-12 ticket 08); no gate reads it. */

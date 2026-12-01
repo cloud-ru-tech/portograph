@@ -83,6 +83,7 @@ describe('a route that skips a required checkpoint removes its link and not the 
 
     // The score report counts them beside the other counters, and the sheet still renders and restores.
     expect(score(model).snapshot.counters.removedLinks).toBe(removed.length);
+    expect(score(model).snapshot.counters.removedLinkIds).toEqual(model.removedLinks);
     expect(render(model)).toContain('<svg');
     expect(restoreFinalLayout(JSON.stringify(model)).removedLinks).toEqual(removed);
   }, 120000);

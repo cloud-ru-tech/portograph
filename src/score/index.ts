@@ -30,9 +30,10 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
     .filter(link => effectiveLayer(link) === 'overlay' && link.removed !== true && link.meshBus === undefined && link.path !== undefined && link.path.segments.length > 0)
     .map(link => ({ points: [link.path!.segments[0]!.from, ...link.path!.segments.map(segment => segment.to)], strokeWidth: linkStrokeWidth(link) }))).length;
   const scene = sceneCounters(layout);
+  const removedLinkIds = layout.links.filter(l => l.removed === true).map(l => l.id);
   const counters: ScoreCounters = {
     overlaps: 0, bundledLength: 0, barCross: 0, labelHits: 0, labelsOmitted: layout.labels.filter(l => l.omitted).length,
-    stubs: layout.links.filter(l => l.technique === 'stub').length, removedLinks: layout.links.filter(l => l.removed === true).length, groupLinks: layout.groupLinks.length, lanesUsed: 0,
+    stubs: layout.links.filter(l => l.technique === 'stub').length, removedLinks: removedLinkIds.length, removedLinkIds, groupLinks: layout.groupLinks.length, lanesUsed: 0,
     inversions: layout.bundles.reduce((sum, b) => sum + (b.inversions ?? 0), 0), fallbackUsed: layout.fallbackUsed ?? false, deadlineHit: layout.deadlineHit ?? false,
     linkOverForeignPill: scene.linkOverForeignPill.length,
     linkOverForeignName: scene.linkOverForeignName.length,
