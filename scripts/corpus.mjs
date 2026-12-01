@@ -35,7 +35,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { COLUMNS, ROOT, elapsed, failure, layoutHash, openPipeline, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
+import { COLUMNS, ROOT, elapsed, failure, isCorpusSheet, layoutHash, openPipeline, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
 
 /** One corpus row from a laid-out model and its score snapshot. */
 function row(file, model, snapshot, hash) {
@@ -71,8 +71,7 @@ const TIMING_COLUMNS = ['file', 'totalMs', 'parseMs', 'layoutMs', 'scoreMs', 'st
 async function main(argv) {
   const out = outputArgument(argv, 'npm run corpus -- <out.tsv>');
   const timingsOut = `${out}.timings.tsv`;
-  // goldens/synthetic/stage-inputs.yaml is test data, not a sheet (goldens/README.md).
-  const files = sheets(join(ROOT, 'goldens')).filter((file) => file !== 'goldens/synthetic/stage-inputs.yaml');
+  const files = sheets(join(ROOT, 'goldens')).filter(isCorpusSheet);
   const start = performance.now();
   const pipeline = await openPipeline();
   writeFileSync(out, `${COLUMNS.join('\t')}\n`);

@@ -263,3 +263,84 @@ describe('fixture drawio-author-css', async () => {
     expect([swatch['strokeColor'], swatch['opacity']]).toEqual(['light-dark(#008080,#008080)', '50']);
   });
 });
+
+describe('a dash rule on a link with a bare end (field 2026-12 ticket 18)', () => {
+  // The field case: a document dash on a class of overlay links whose ends are bare. The SVG dot of a bare end states
+  // `stroke-dasharray:none` inline, which beats every normal rule, and draw.io never dashes the connector's end oval: the dot is
+  // solid in both, so the normal rule is carried by the connector alone. An important declaration on the dot beats the inline
+  // style; it is named when it dashes the SVG dot, and carried when it is `none`.
+  const sheet = async (css: readonly string[]): Promise<LayoutModel> => {
+    const model = await placed([
+      'portograph: 2',
+      'groups: {top: {tier: 0}, low: {tier: 1}}',
+      'nodes: {a: {group: top}, b: {group: top}, c: {group: low}}',
+      'links:',
+      '- [a, b, {class: stub, route: overlay}]',
+      '- [b, c, {class: stub, route: overlay}]',
+      '- [a, c, {class: stub}]',
+      'css: |',
+      ...css.map(line => `  ${line}`),
+    ].join('\n'));
+    return linkLabels(await route(bands(bundles(bars(centre(flanks(lanes(rows(model))))))), { createAttempt: createAvoidAttempt }));
+  };
+  const exported = (model: LayoutModel): { xml: string; warnings: string[] } => {
+    const warnings: string[] = [];
+    return { xml: drawio(model, { onDiagnostic: diagnostic => warnings.push(diagnostic.message) }), warnings };
+  };
+
+  it('dashes the connectors and names nothing for a normal rule', async () => {
+    const model = await sheet(['.link-line.unverified { stroke-dasharray: 6 4; }', '.link-line.stub { stroke-dasharray: 2 3; }']);
+    const { xml, warnings } = exported(model);
+    expect(warnings).toEqual([]);
+    const edges = flatCells(xml).match(/<mxCell id="pg-link~[^"]*"[^>]*>/g) ?? [];
+    expect(edges).toHaveLength(3);
+    for (const edge of edges) expect(edge).toContain('dashed=1;fixDash=1;dashPattern=2 3;');
+    expect(render(model)).toMatch(/<circle class="link-line overlay-line link-dot stub[^"]*" style="stroke-dasharray:none"/);
+  }, 60000);
+
+  it('names an important rule, which dashes the SVG dot that draw.io draws solid', async () => {
+    const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3 !important; }']));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('.link-line.stub { stroke-dasharray: 2 3 } on link-line');
+  }, 60000);
+
+  it('names nothing for an important `none` on the dot: both renderers draw it solid', async () => {
+    const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3; }', '.link-dot.stub { stroke-dasharray: none !important; }']));
+    expect(warnings).toEqual([]);
+  }, 60000);
+
+  it('names an important `inherit` on the dot, which takes the parent dash over the inline style; a parent dash alone it does not', async () => {
+    const inherited = exported(await sheet(['.overlay-marks { stroke-dasharray: 1 4; }', '.link-dot.stub { stroke-dasharray: inherit !important; }']));
+    expect(inherited.warnings).toHaveLength(1);
+    expect(inherited.warnings[0]).toContain('.overlay-marks { stroke-dasharray: 1 4 } on link-line');
+    // An important dash on the parent reaches the dot by inheritance only, and the dot's inline `none` beats it.
+    expect(exported(await sheet(['.overlay-marks { stroke-dasharray: 1 4 !important; }'])).warnings).toEqual([]);
+  }, 60000);
+
+  it('names a dark-only stroke and dash on the dot in an adaptive export', async () => {
+    const { warnings } = exported(await sheet(['.link-line.stub { stroke-dasharray: 2 3; }',
+      '@media (prefers-color-scheme: dark) { .link-dot.stub { stroke: red; stroke-dasharray: 1 4 !important } }']));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('.link-dot.stub { stroke: #ff0000 } on link-line');
+    expect(warnings[0]).toContain('.link-dot.stub { stroke-dasharray: 1 4 } on link-line');
+  }, 60000);
+
+  it('names nothing for an important all-zero dash on the dot (a solid stroke), and names a list with a gap', async () => {
+    expect(exported(await sheet(['.link-dot.stub { stroke-dasharray: 0 0 !important; }'])).warnings).toEqual([]);
+    const gap = exported(await sheet(['.link-dot.stub { stroke-dasharray: 0 2 !important; }'])).warnings;
+    expect(gap).toHaveLength(1);
+    expect(gap[0]).toContain('.link-dot.stub { stroke-dasharray: 0 2 } on link-line');
+  }, 60000);
+
+  it('carries a dark stroke opacity on the dot that the connector states, and names one it does not', async () => {
+    // The overlay connector states `opacity=70`, the overlay's own stroke opacity, so the dot's 0.7 is carried; its red is not.
+    const same = exported(await sheet(['@media (prefers-color-scheme: dark) { .overlay-marks .link-dot.stub { stroke: red; stroke-opacity: 0.7 } }']));
+    expect(same.xml).toContain('opacity=70;');
+    expect(same.warnings).toHaveLength(1);
+    expect(same.warnings[0]).toContain('1 part(s)');
+    expect(same.warnings[0]).toContain('.overlay-marks .link-dot.stub { stroke: #ff0000 } on link-line');
+    const other = exported(await sheet(['@media (prefers-color-scheme: dark) { .overlay-marks .link-dot.stub { stroke-opacity: 0.3 } }']));
+    expect(other.warnings).toHaveLength(1);
+    expect(other.warnings[0]).toContain('.overlay-marks .link-dot.stub { stroke-opacity: 0.3 } on link-line');
+  }, 60000);
+});
