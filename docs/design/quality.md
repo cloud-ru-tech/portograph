@@ -283,8 +283,8 @@ limits, not a quality or workability claim (D11, decision review 2026-11-07).
 3. Ports leave perpendicular; parallel links bundled or evenly spaced.
 4. Redundant pairs sit side by side.
 5. Every group that has a label is labelled; a group with an empty or white-space label draws no title and no band (field-2026-12
-   ticket 19). Labels never sit on links. The title edge is fixed from natural sides: the horizontal edge with fewer
-   incident link ports gives the title the longest free span (ADR-0011; ruling V3, 2026-11-07). Its height is reserved and the title is
+   ticket 19). Labels never sit on links. A usable `titleSide` sets the title edge. The automatic rule counts incident link ports on
+   their natural sides and takes the edge with fewer ports (ADR-0011). Placement reserves the band's height. The title is
    placed at the end of 7f. An axis-aligned link never runs under a title or label by placement; a diagonal may cross a title or its own
    label, with a halo and a `crossedBy` record (ADR-0023). No placement step bends a link to clear a title (D7).
 6. Colour encodes role or link property; the diagram survives removal of colour.

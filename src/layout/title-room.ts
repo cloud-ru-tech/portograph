@@ -1,9 +1,10 @@
 import type { LayoutGroup, LayoutModel } from '../model/layout.js';
+import type { GroupTitleSide } from '../model/document.js';
 import { FONT_FAMILY, measureText, type TextMeasurement } from '../text/index.js';
 import { GROUP_LABEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { isCantonFrame } from './read/canton.js';
-import { frameTitleEdge } from './read/title-edge.js';
+import { automaticFrameTitleEdge } from './read/title-edge.js';
 
 /** The group title type and the margins round it. `bands.ts` re-exports it; this leaf module lets `regions.ts` read it without an import cycle. */
 export const GROUP_LABEL_GEOMETRY = {
@@ -57,18 +58,26 @@ export function frameHost(model: LayoutModel, frame: string, side: 'top' | 'bott
 }
 
 /**
- * ADR-0011's edge of a frame's title, read on natural sides from stage 5 on: `frameTitleEdge`, or the other edge when no own cell holds the
- * preferred one; `undefined` for a canton (its band is held by the sub-tier) and for a frame with an own cell on neither edge.
+ * The authored side wins when the frame can host it. A canton can use either side because the sub-tier holds its band.
+ * For other frames, if no own cell holds the requested edge, record the refusal and use ADR-0011's automatic choice.
+ * The automatic choice tries the edge with fewer routed ends, then the other edge. Neither edge may have a host.
  */
-export function frameTitleSide(model: LayoutModel, frame: string): 'top' | 'bottom' | undefined {
-  if (isCantonFrame(model, frame)) return undefined;
-  const side = frameTitleEdge(model, frame), other = side === 'top' ? 'bottom' : 'top';
-  return frameHost(model, frame, side) !== undefined ? side : frameHost(model, frame, other) !== undefined ? other : undefined;
+export function frameTitleChoice(model: LayoutModel, frame: string): {
+  side: GroupTitleSide | undefined;
+  refused?: GroupTitleSide;
+} {
+  const requested = model.document.frames![frame]!.titleSide;
+  if (isCantonFrame(model, frame)) return { side: requested ?? automaticFrameTitleEdge(model, frame) };
+  if (requested !== undefined && frameHost(model, frame, requested) !== undefined) return { side: requested };
+  const automatic = automaticFrameTitleEdge(model, frame), other = automatic === 'top' ? 'bottom' : 'top';
+  const side = frameHost(model, frame, automatic) !== undefined ? automatic
+    : frameHost(model, frame, other) !== undefined ? other : undefined;
+  return requested === undefined ? { side } : { side, refused: requested };
 }
 
 /**
  * The width floor a title sets on the box that holds it (snack-theme ticket 157; architecture-2 ticket 54): a free group's own title, and
- * the title of a frame on the rank cell that hosts it (`frameHost`, on the edge `frameTitleSide` reads). Group sizing reads it (`contentBox`)
+ * the title of a frame on the rank cell that hosts it (`frameHost`, on the edge `frameTitleChoice` reads). Group sizing reads it (`contentBox`)
  * from stage 5 on, so 7a reserves its lanes beside a box that already holds the title, and 7f only places it: no stage widens a box for a
  * title. A cell that hosts no title and a group without nodes have no floor (0). A canton's floor is its union's (`contentBox`).
  */
@@ -78,6 +87,6 @@ export function ownTitleFloor(model: LayoutModel, group: LayoutGroup): number {
     const label = model.document.groups[group.id]?.label;
     return label ? titleRoom(label) : 0;
   }
-  const label = model.document.frames?.[group.frame]?.label, side = frameTitleSide(model, group.frame);
+  const label = model.document.frames?.[group.frame]?.label, side = frameTitleChoice(model, group.frame).side;
   return label && side !== undefined && frameHost(model, group.frame, side) === group.id ? titleRoom(label) : 0;
 }

@@ -27,9 +27,16 @@ conflict "before it exists" is history: since ticket 54 a title yields to its li
 
 ## Amendment (architecture-2 ticket 54, 2026-11-02)
 
-The edge is read on natural sides from stage 5 on (`groupTitleEdge`, `frameTitleSide`) and never changes after. The edge flip for a
+The edge is read on natural sides from stage 5 on (`groupTitleEdge`, `frameTitleChoice`) and never changes after. The edge flip for a
 mesh-bus stub (`titleMoves`, `MESH_BUS_TITLE_MOVED`, `MESH_BUS_TITLE_ON_STUB`) is gone: a stub is one more span the title slides off,
 and with no free span the title takes the halo (ADR-0023). The title's width floor holds its host from stage 5 on (`ownTitleFloor`:
 a free group, the rank cell that hosts a frame's title; a canton's union, held by its widest cell on the title edge). The x of a title
 is chosen once, at the end of 7f (`placeGroupTitles`); no stage widens a box or bends a link for a title.
+
+## Amendment (field-2026-12 ticket 12)
+
+A group can request `titleSide: top` or `titleSide: bottom`. Placement uses this request in the same
+title edge rule. The automatic rule above applies when the key is absent. If the requested edge of
+a rank-cell frame has no cell of its own to hold the band, placement uses the automatic rule and
+saves `GROUP_TITLE_SIDE_UNHOSTED` with the layout. The sub-tier can hold a canton's band on either edge.
 

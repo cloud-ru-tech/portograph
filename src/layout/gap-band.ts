@@ -3,8 +3,7 @@ import { frameSubtreeCells } from '../model/model.js';
 import { busBandHeight } from './bus-room.js';
 import { GROUP_PADDING } from './group-padding.js';
 import { isCantonFrame } from './read/canton.js';
-import { frameTitleEdge } from './read/title-edge.js';
-import { GROUP_LABEL_GEOMETRY, measureTitle } from './title-room.js';
+import { frameTitleChoice, GROUP_LABEL_GEOMETRY, measureTitle } from './title-room.js';
 
 /**
  * The height the bands that stand in one tier gap ask of it (architecture-2 ticket 57): a canton title band on the gap's edge and an
@@ -33,7 +32,7 @@ function edgeNeeds(model: LayoutModel): { below: Map<number, number>; above: Map
     // A canton with no label has no band (field-2026-12 ticket 19).
     const label = frames[id]!.label;
     if (!isCantonFrame(model, id) || label === undefined) continue;
-    const side = frameTitleEdge(model, id), tiers = frameSubtreeCells(frames, id).map(cell => model.groups[cell]!.tier!);
+    const side = frameTitleChoice(model, id).side!, tiers = frameSubtreeCells(frames, id).map(cell => model.groups[cell]!.tier!);
     const tier = side === 'top' ? Math.min(...tiers) : Math.max(...tiers);
     const need = GROUP_PADDING + measureTitle(label).height + GROUP_LABEL_GEOMETRY.bandExtra + GROUP_PADDING;
     const map = side === 'top' ? above : below;

@@ -1,0 +1,91 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { LayoutModel, Rect } from '../../src/index.js';
+import { drawio, layout, parse, render, score } from '../../src/index.js';
+import { restoreFinalLayout } from '../../src/internal.js';
+import { createAttempt } from '../layout/phase-two-fixture.js';
+import { flatCells } from '../render/drawio-cells.js';
+import { createAvoidAttempt } from '../route/fixture.js';
+
+const sheet = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
+const run = (source: string) => layout(parse(source), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const automatic = (source: string): string => source.replaceAll('titleSide: bottom, ', '');
+const bandOf = (model: LayoutModel, id: string) => model.labelBands.find(band => band.group === id);
+const bottom = (box: Rect): number => box.y + box.height;
+
+function expectBottomTitle(model: LayoutModel, id: string, svg: string, xml: string): void {
+  const band = bandOf(model, id)!;
+  expect(band.side, id).toBe('bottom');
+  const owner = band.host ?? id;
+  const title = model.labels.find(label => label.role === 'group' && label.owner.kind === 'group' && label.owner.id === owner)!;
+  expect(title.bounds!.y, id).toBeGreaterThanOrEqual(band.bounds.y);
+  expect(bottom(title.bounds!), id).toBeLessThanOrEqual(bottom(band.bounds));
+
+  const text = svg.match(new RegExp(`<text class="group-label[^"]*" data-owner="${id}"[^>]*><tspan [^>]* y="([^"]*)"[^>]*>${title.text}</tspan>`));
+  expect(text, id).not.toBeNull();
+  expect(Number(text![1]), id).toBeGreaterThan(band.bounds.y);
+  expect(Number(text![1]), id).toBeLessThan(bottom(band.bounds));
+
+  const box = model.frames?.find(frame => frame.id === id)?.box ?? model.groups[id]!.bounds!;
+  const groupCell = xml.match(new RegExp(`<mxCell id="pg-group~${id}"[^>]* style="([^"]*)"`));
+  expect(groupCell, id).not.toBeNull();
+  if (groupCell![1]!.split(';').includes('swimlane')) {
+    expect(groupCell![1], id).toContain('flipV=1');
+    expect(bottom(band.bounds), id).toBeCloseTo(bottom(box));
+  } else {
+    const textCell = xml.match(new RegExp(`<mxCell id="pg-groupTitle~${id}"[^>]*>[\\s\\S]*?<mxGeometry x="[^"]*" y="([^"]*)"`));
+    expect(textCell, id).not.toBeNull();
+    expect(Number(textCell![1]), id).toBeCloseTo(title.bounds!.y - box.y);
+  }
+}
+
+describe('authored group title sides', () => {
+  it.each([
+    ['a-fed-group-authors-a-bottom-title', ['cedar']],
+    ['a-canton-authors-a-bottom-title', ['grove']],
+    ['a-member-and-child-author-bottom-titles', ['branch', 'twig']],
+    ['a-flank-authors-a-bottom-title', ['vale']],
+  ] as const)('%s keeps its band, SVG and draw.io title on the bottom after restore', async (name, ids) => {
+    const source = sheet(name);
+    const before = await run(automatic(source));
+    const model = await run(source);
+    const restored = restoreFinalLayout(JSON.stringify(model));
+    const svg = render(restored), xml = flatCells(drawio(restored));
+    expect(restored.labelBands).toEqual(model.labelBands);
+    expect(render(model)).toBe(svg);
+    expect(flatCells(drawio(model))).toBe(xml);
+    expect(model.removedLinks ?? []).toEqual([]);
+    for (const [id, gate] of Object.entries(score(model).snapshot.gates)) if (gate.severity !== 'warning') expect(gate.passed, id).toBe(true);
+    for (const id of ids) {
+      expect(bandOf(before, id)?.side, id).toBe('top');
+      expectBottomTitle(restored, id, svg, xml);
+    }
+    if (name === 'a-fed-group-authors-a-bottom-title') {
+      expect(model.nodes.relay!.ports.map(port => port.side)).toEqual(expect.arrayContaining(['top', 'bottom']));
+    }
+  });
+
+  it('uses the top on request when the automatic side is below the feed', async () => {
+    const source = sheet('a-fed-group-authors-a-bottom-title').replace('  - [relay, sink]\n', '');
+    expect(bandOf(await run(automatic(source)), 'cedar')?.side).toBe('bottom');
+    const model = await run(source.replace('titleSide: bottom', 'titleSide: top'));
+    expect(bandOf(model, 'cedar')?.side).toBe('top');
+  });
+
+  it('keeps the automatic band and stores one warning when only a child holds the requested edge', async () => {
+    const source = sheet('a-child-occupies-the-requested-title-edge');
+    const before = await run(automatic(source));
+    const model = await run(source);
+    const restored = restoreFinalLayout(JSON.stringify(model));
+    expect(model.groups['isle#1']!.tier).toBeGreaterThan(model.groups['bend#0']!.tier!);
+    expect(bandOf(restored, 'bend')).toMatchObject({ side: 'top', host: 'bend#0' });
+    expect(restored.labelBands).toEqual(before.labelBands);
+    expect(render(restored)).toBe(render(before));
+    expect(restored.diagnostics.filter(item => item.code === 'GROUP_TITLE_SIDE_UNHOSTED')).toEqual([
+      expect.objectContaining({
+        stage: 'placement', severity: 'warning', owners: [{ kind: 'group', id: 'bend' }],
+        message: expect.stringMatching(/bend.*bottom.*no own cell/),
+      }),
+    ]);
+  });
+});

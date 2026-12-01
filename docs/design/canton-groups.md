@@ -51,8 +51,7 @@ to one canton. A canton holds tier groups of consecutive tiers and belongs to no
 ## Section 1 — Schema and validation (`src/parse/index.ts`)
 
 **Declaration.** A member names its canton: `site-a: { tier: 4, canton: west }`. The canton is a
-group entry with `label` and optional `class` and `meta` only: `west: { label: West }`. Nothing else declares
-it. `canton` joins the key list at `index.ts:37`.
+group entry such as `west: { label: West }`. It takes `label`, `titleSide`, `class` and `meta`.
 
 Two forms were considered and rejected. (a) `parent:` on the tier group. Today `parent` means a
 rank span without a tier (`index.ts:59-63`). A reader would need the parent's declaration to know
@@ -432,4 +431,4 @@ the Frames section (the canton frame, the title host), G9.
   `syncBands` re-derives the band from the members, so the two cannot disagree.
 - An overlay link may cross the band and its title (pre-existing for member bands; `crossingSide` counts routed links only). **Decided in ticket 60:** it may. A title is not an overlay blocker and does not move for a chord: the render already masks the overlay layer out of every group title (`maskedBoxes`, `src/render/index.ts`), so the line is cut under the text. Fixture `an-overlay-chord-runs-under-a-title`, test `test/pipeline/overlay-under-title.test.ts`. In the draw.io export there is no cutout: mxGraph has no mask and the Overlay layer paints above the Diagram layer, so there the chord is drawn over the title (documented paint order, accepted).
 - The canton band and its margin are an O5 obstacle to the tier-gap row plan, anchored to the band on the canton's title edge (see `tier-gap-rows.md`, O5).
-- A member port whose x lies within the canton's title text plus or minus 8 px on the title edge becomes a `leg-blocked` residual, and the router detours around the label, never through the text. By ADR-0011 the title edge is the one with fewer ports.
+- A member port whose x lies within the canton's title text plus or minus 8 px on the title edge becomes a `leg-blocked` residual, and the router detours around the label, never through the text. Without `titleSide`, ADR-0011 selects the edge with fewer ports.

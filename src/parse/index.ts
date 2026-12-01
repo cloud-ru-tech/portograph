@@ -81,13 +81,17 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const path = `$.groups.${id}`;
     if (v.identifier(id, path) === undefined) continue;
     const fields = v.map(value, path);
-    v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'shape', 'lines', 'class', 'collapsed', 'layout', 'meta'], path);
+    v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'titleSide', 'shape', 'lines', 'class', 'collapsed', 'layout', 'meta'], path);
     const content: GroupContent = { label: id, shape: 'ranked' };
     if (fields.has('label')) { const label = labelText(fields.get('label'), `${path}.label`, v); if (label !== undefined) content.label = label; }
     optionalStrings(fields, content, ['class'], path, v);
     // An empty or white-space label is no label (field-2026-12 ticket 19): the group has no title and no band. Stored as an absent
     // `label`: the title, band and mesh-bus readers read the absence, not the text. Without the key the title is the id.
     if (content.label?.trim() === '') delete content.label;
+    if (fields.has('titleSide')) {
+      const side = v.choice(fields.get('titleSide'), ['top', 'bottom'], `${path}.titleSide`);
+      if (side !== undefined) content.titleSide = side;
+    }
     const isCanton = cantonNames.has(id);
     const lines = groupLines(fields, isCanton, `${path}.lines`, v);
     if (lines !== undefined) content.lines = lines;
@@ -95,7 +99,7 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const data = fields.has('meta') ? meta(fields.get('meta'), `${path}.meta`, v) : undefined;
     if (data !== undefined) content.meta = data;
     if (isCanton) {
-      for (const key of ['tier', 'align', 'of', 'parent', 'shape', 'layout', 'collapsed']) if (fields.has(key)) v.report('CANTON_KEYS', `${path}.${key}`, `A canton takes a label, a class and a meta only, not ${key}`);
+      for (const key of ['tier', 'align', 'of', 'parent', 'shape', 'layout', 'collapsed']) if (fields.has(key)) v.report('CANTON_KEYS', `${path}.${key}`, `A canton takes only label, titleSide, class and meta. Remove ${key}`);
       if (fields.has('canton')) v.report('CANTON_NESTED', `${path}.canton`, 'A canton is not a member of a canton; the depth is canton, member, child');
       put(doc.groups, id, { ...content, members: [] });
       continue;

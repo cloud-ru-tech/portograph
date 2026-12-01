@@ -1,3 +1,4 @@
+import type { GroupTitleSide } from '../../model/document.js';
 import type { LayoutGroup, LayoutModel } from '../../model/layout.js';
 import { frameNodes } from '../frames.js';
 import { findPort } from '../row-paths.js';
@@ -7,18 +8,17 @@ import { findPort } from '../row-paths.js';
  * the links that enter it. Ties keep the top. Two modes count different ports, and a frame title and a cell title can land on
  * different edges for the same ports when a link runs inside the frame:
  *
- * - `groupTitleEdge` counts every routed port of the group's nodes. Read for a group's own title, and by the mesh bus.
- * - `frameTitleEdge` counts only the ports of links that cross the frame's boundary: a link between two cells of one frame is
- *   inside it and asks nothing of the title. Read for the title of a frame and of a canton.
+ * - `groupTitleEdge` first reads the authored side, then counts every routed port of the group's nodes.
+ *   Read for a group's own title and by the mesh bus.
+ * - `automaticFrameTitleEdge` counts only the ports of links that cross the frame's boundary. A link between two cells of one
+ *   frame is inside it and asks nothing of the title. The frame title resolver reads this when the author supplied no usable side.
  *
  * Both read frozen port topology (`naturalSide` first), so placement, publication and restore agree. A stub draws no path and
  * is not counted.
  */
 
-type Edge = 'top' | 'bottom';
-
 /** The count of top and bottom ports of `members`, over the routed links; `crossingOnly` keeps only the links with one end outside `members`. */
-function countPorts(model: LayoutModel, members: ReadonlySet<string>, crossingOnly: boolean): Edge {
+function countPorts(model: LayoutModel, members: ReadonlySet<string>, crossingOnly: boolean): GroupTitleSide {
   const counts = { top: 0, bottom: 0 };
   for (const link of model.links) {
     if (link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
@@ -34,11 +34,11 @@ function countPorts(model: LayoutModel, members: ReadonlySet<string>, crossingOn
 }
 
 /** Mode `all ports`: the edge of a group's title, before any title is moved. */
-export function groupTitleEdge(model: LayoutModel, group: LayoutGroup): Edge {
-  return countPorts(model, new Set(group.nodes), false);
+export function groupTitleEdge(model: LayoutModel, group: LayoutGroup): GroupTitleSide {
+  return model.document.groups[group.id]?.titleSide ?? countPorts(model, new Set(group.nodes), false);
 }
 
 /** Mode `boundary-crossing ports`: the edge of a frame's title, before any title is moved. Reads every node of the frame's cells and child frames. */
-export function frameTitleEdge(model: LayoutModel, frame: string): Edge {
+export function automaticFrameTitleEdge(model: LayoutModel, frame: string): GroupTitleSide {
   return countPorts(model, new Set(frameNodes(model, frame)), true);
 }

@@ -15,6 +15,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
+- **Group `titleSide`** puts the title band on the requested `top` or `bottom` edge in SVG and draw.io. If a rank-cell frame has no own cell on that edge, placement gives `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic side.
+
 - **`--deadline <s>`** (all verbs): sets the command deadline in seconds. The default stays 120. The time counts from the start of the command, and also covers the read of stdin. It wins over the `PORTOGRAPH_COMMAND_DEADLINE_MS` test hook. A value that is not a positive number, or is more than 2147483, is a usage error.
 - **`--progress`** (`layout`, `render` of a YAML input; a layout JSON, `score` and `migrate` refuse it): the same output as `PORTOGRAPH_PROGRESS=1`. Each stage line now also gives the attempt number and the elapsed time, for example `(attempt 1, 0.1 s elapsed)`. With `--diagnostics json`, the progress lines are JSON objects, and the output of a crashed compute process comes as `child-output` objects. The deadline also stops a command whose compute process leaves a descendant with an open stderr, and a command that has no time left after the library load does not start a compute process.
 - A text output with a code that occurs more than once ends with one summary line for that code, for example `portograph: summary: ROUTE_TITLE_DETOUR occurred 14 times`. Every diagnostic line stays. `--diagnostics json` has no summary line.

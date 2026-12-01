@@ -44,6 +44,8 @@ structure, identifiers), **model-time** (after normalisation: tier inference, fa
 port allocation), **placement-time** (capacity, facing ports — see stage 7b) and **final-geometry**
 (gates). A diagnostic is never emitted before its inputs exist.
 
+The parser accepts `titleSide: top` or `titleSide: bottom` on any group, including a canton, a member, a child group and a flank.
+
 Link order is never input (ticket DR-04, ADR-0002 r1). The parser lists the links in the canonical link order
 (`src/parse/link-order.ts`): the smaller declared rank of the two ends, then the larger (a node by the declaration
 order of its group, then by its own declaration order inside the group; group ends after every node), then the rank
@@ -126,6 +128,7 @@ replaces each group of more than one rank with cells `G#0..G#k-1`. A cell is a `
 2–8 learn no new concept: they run on cells. A group of one rank stays as it is. When no group has
 more than one rank, the document is unchanged. **Idempotence guard:** a document that already
 carries `frames` is never expanded again, because a second expansion would split the cells.
+An authored `titleSide` follows its group into the frame record when the group expands. The rank cells carry no copy.
 A rank inside a child span becomes cell `child#r` (`frame: child`), not `G#r`. The parent has no
 cell at that rank, unless the child is a leaf child.
 
@@ -710,7 +713,7 @@ beyond each (`ownTitleFloor`, `titleRoom`, `title-room.ts`, the same geometry 7f
 there because a lane stands on the box edge, its link-free margin to the title is the inset itself, and 7f refuses a title x within one
 tolerance of that margin. 7a therefore stands its lanes beside a box that already
 holds the title, and 7f only places it. The same floor holds the rank cell that hosts a frame's title (`frameHost`, on the edge
-`frameTitleSide` reads), and a canton's title holds its union through the widest cell of its title-edge sub-tier (`cantonTitleFloor`,
+`frameTitleChoice` reads), and a canton's title holds its union through the widest cell of its title-edge sub-tier (`cantonTitleFloor`,
 `regions.ts`: the title room less the other cells of that sub-tier and the two margins). No stage widens a box for a title
 (architecture-2 ticket 54).
 
@@ -816,7 +819,11 @@ room or decides the split again.
 
 ## Stage 6 — rows
 
-Group titles in stage 6 (D7, decision review 2026-11-07; ruling V3): every group that has a label is labelled. A group whose label is empty or white space has none after the parser, and it has no title and no band (field-2026-12 ticket 19). The title edge is fixed from natural sides (the edge with fewer incident link ports, ADR-0011), and its height is reserved; the title itself is placed at the end of 7f (`placeGroupTitles`). An axis-aligned link never runs under a title or label by placement. A diagonal may cross a title or its own label, with a halo and a `crossedBy` record (ADR-0023). No placement step bends a link to clear a title.
+Group titles in stage 6 (D7, decision review 2026-11-07, ruling V3). A group whose label is empty or white space has no title or band.
+A usable `titleSide` sets the title edge. The automatic rule takes the edge with fewer incident link ports on their natural sides (ADR-0011).
+Placement reserves the height and places the title at the end of 7f (`placeGroupTitles`). An axis-aligned link never runs under a title
+or label by placement. A diagonal may cross a title or its own label, with a halo and a `crossedBy` record (ADR-0023).
+No placement step bends a link to clear a title.
 
 Per tier: all unstaggered `row`-shape nodes share one top y. A reserved stagger keeps both lines and its pitch; each line is a row to later horizontal repacks. Repack horizontally again if the flattening
 created overlap (nodes ELK stacked at one x). After `flattenRows`, `reseatBands` seats the bands
@@ -1806,8 +1813,9 @@ The rule applies to a frame and to a one-rank row group. A canton keeps its band
 overlay links straight, or that puts a frame inside a band it was not in: the group stays where it stood.
 
 **Titles last: a group title yields to its links** (architecture-2 ticket 54, ADR-0023 amendment, user 2026-11-02). Stage 5 fixes the
-title edge (ADR-0011) and the width floor (`ownTitleFloor`); the start of 7f reserves the band height, on the y axis only
-(`topUpBandClearance`; ticket 57). No placement reader
+title edge and the width floor (`ownTitleFloor`). The start of 7f reserves the band height on the y axis (`topUpBandClearance`).
+`LabelBand.side` stores the edge for publication and restore. If a rank-cell frame has no own host on its requested edge,
+the band producer saves `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic choice. No placement reader
 sees a title: no chord is refused for one, no fan or direct member is refused or crowded by one, and the gap plan, the leg clearance
 (`legClear`), the corridor (`straightCorridorClear`) and the lane corridor keep no clearance from one. No box grows and no link bends for a
 title. At the end of 7f, after the last move of a box, a lane or a port (`nestOverlayPorts`), `placeGroupTitles` places each title once,
@@ -1956,10 +1964,9 @@ diagram does not need. The solve is after the last move in x, so its plan is the
 titles are placed after it and move no box. The plan is recomputed at consumption as a check, and a part that then does not fit is residual
 with `TIER_GAP_PART_UNFIT`, never a silent discovery.
 
-For every group that has a label (field-2026-12 ticket 19): band height = label height + 8, inside the padding of the **title edge**: the
-horizontal edge with fewer incident routed link ports, so a group fed from above carries its title
-at the bottom, where the title has the longest free span (it may still be crossed and then yields with a halo, `crossedBy`; D7, D16, ruling V3 2026-11-07); ties, including groups linked only sideways, keep the
-top (ADR-0011). A bottom band grows the group downward. Every group's nodes move down by the largest
+For every titled group, the band height is the label height plus 8 px. The band sits inside the padding of the **title edge**.
+The automatic rule takes the edge with fewer incident routed link ports (ADR-0011). A group fed only from above takes the bottom.
+Ties, including groups linked only sideways, take the top. A bottom band grows the group downward. Every group's nodes move down by the largest
 top-band shift of their tier, so mixed title edges and unequal clearances keep the tier's node row
 level and flanks stay level with their peers. The label is placed last (`placeGroupTitles`, above): centred when
 its measured box is clear, otherwise at the nearest free position within the horizontal
