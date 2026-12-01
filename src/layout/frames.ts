@@ -128,7 +128,7 @@ export function deriveFrames(model: LayoutModel, withBands = true): Frame[] | un
       const room = band.bounds.height;
       box = band.side === 'top' ? { ...box, y: box.y - room, height: box.height + room } : { ...box, height: box.height + room };
     }
-    const frame: Frame = { id, label: source.label, ...(source.class !== undefined ? { class: source.class } : {}),
+    const frame: Frame = { id, ...(source.label !== undefined ? { label: source.label } : {}), ...(source.class !== undefined ? { class: source.class } : {}),
       ...(source.kind !== undefined ? { kind: source.kind } : {}), ...(source.parent !== undefined ? { parent: source.parent } : {}), cells: [...source.cells],
       box, tier: Math.min(...tiers) };
     derived.set(id, frame);
