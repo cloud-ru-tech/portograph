@@ -1763,6 +1763,11 @@ ticket 68) and closes a group up toward its sibling by the width the trim freed 
 as that feed's authoritative x and chases a corridor that has moved. It reserves no room itself: the solve after it grows the gap for the
 new row (§ 7a states the whole condition).
 
+`chordStepCandidates` looks up each edge in a coordinate index. An edge within `PLACEMENT_EPS` of any earlier edge
+in the candidate list yields to that edge, even if the earlier edge cannot take the move. The lookup includes exact
+tolerance contacts. The step tries the feasible candidates in order of distance from the mover, with the smaller
+x first at equal distance.
+
 Same-row link-label room was reserved in stages 5–6. `reserveLinkLabelRoom` leaves it untouched unless a later border cuts its window.
 Cross-group same-tier runs, hinted overlay L runs, room across a run and tier-gap label deficits remain 7f responsibilities.
 The yield ranking and the window producer read one growth split: x between pill faces for a same-tier held chord, y at the tier-gap
