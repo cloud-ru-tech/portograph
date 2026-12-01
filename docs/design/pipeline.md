@@ -816,7 +816,7 @@ room or decides the split again.
 
 ## Stage 6 — rows
 
-Group titles in stage 6 (D7, decision review 2026-11-07; ruling V3): every group is labelled. The title edge is fixed from natural sides (the edge with fewer incident link ports, ADR-0011), and its height is reserved; the title itself is placed at the end of 7f (`placeGroupTitles`). An axis-aligned link never runs under a title or label by placement. A diagonal may cross a title or its own label, with a halo and a `crossedBy` record (ADR-0023). No placement step bends a link to clear a title.
+Group titles in stage 6 (D7, decision review 2026-11-07; ruling V3): every group that has a label is labelled. A group whose label is empty or white space has none after the parser, and it has no title and no band (field-2026-12 ticket 19). The title edge is fixed from natural sides (the edge with fewer incident link ports, ADR-0011), and its height is reserved; the title itself is placed at the end of 7f (`placeGroupTitles`). An axis-aligned link never runs under a title or label by placement. A diagonal may cross a title or its own label, with a halo and a `crossedBy` record (ADR-0023). No placement step bends a link to clear a title.
 
 Per tier: all unstaggered `row`-shape nodes share one top y. A reserved stagger keeps both lines and its pitch; each line is a row to later horizontal repacks. Repack horizontally again if the flattening
 created overlap (nodes ELK stacked at one x). After `flattenRows`, `reseatBands` seats the bands
@@ -1956,7 +1956,7 @@ diagram does not need. The solve is after the last move in x, so its plan is the
 titles are placed after it and move no box. The plan is recomputed at consumption as a check, and a part that then does not fit is residual
 with `TIER_GAP_PART_UNFIT`, never a silent discovery.
 
-For every group: band height = label height + 8, inside the padding of the **title edge**: the
+For every group that has a label (field-2026-12 ticket 19): band height = label height + 8, inside the padding of the **title edge**: the
 horizontal edge with fewer incident routed link ports, so a group fed from above carries its title
 at the bottom, where the title has the longest free span (it may still be crossed and then yields with a halo, `crossedBy`; D7, D16, ruling V3 2026-11-07); ties, including groups linked only sideways, keep the
 top (ADR-0011). A bottom band grows the group downward. Every group's nodes move down by the largest

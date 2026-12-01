@@ -257,7 +257,8 @@ limits, not a quality or workability claim (D11, decision review 2026-11-07).
    angle (items 12 and 13). A mixed segment flags nothing (D6, decision review 2026-11-07).
 3. Ports leave perpendicular; parallel links bundled or evenly spaced.
 4. Redundant pairs sit side by side.
-5. Every group is labelled; labels never sit on links. The title edge is fixed from natural sides: the horizontal edge with fewer
+5. Every group that has a label is labelled; a group with an empty or white-space label draws no title and no band (field-2026-12
+   ticket 19). Labels never sit on links. The title edge is fixed from natural sides: the horizontal edge with fewer
    incident link ports gives the title the longest free span (ADR-0011; ruling V3, 2026-11-07). Its height is reserved and the title is
    placed at the end of 7f. An axis-aligned link never runs under a title or label by placement; a diagonal may cross a title or its own
    label, with a halo and a `crossedBy` record (ADR-0023). No placement step bends a link to clear a title (D7).

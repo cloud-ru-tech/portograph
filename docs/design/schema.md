@@ -81,7 +81,7 @@ pipeline. Labels are free text; ids are not.
 | `of` | group id | required with `align`; **must name a tier group** (not a flank, not itself). At most one flank per side per tier group; a second is an error |
 | `parent` | group id | makes the group a **child group** of that group; see **Nested groups** below. Excludes `tier`, `shape`, `lines`, `align` and `of` |
 | `canton` | group id | makes the group a **member** of that **canton**; see **Nested groups** below. Excludes `parent` and `align` |
-| `label` | string | default: id |
+| `label` | string | default: id. An empty or white-space label (`''`, `'  '`) is no label: the group (a canton too) draws no title and reserves no title band |
 | `shape` | `ranked` \| `row` \| `bar` \| `grid` | default `ranked` (ADR-0019); `ring` and `free` are named in the parser and refused with `UNSUPPORTED_SHAPE` (audit m-21, D17, 2026-11-07). `bar` nodes stack in declaration order |
 | `lines` | `auto` \| decoded YAML number that is a positive safe integer | authored value for a **row wrap** on a `row` or `ranked` tier group. Omission leaves the field absent. |
 | `class` | string | |

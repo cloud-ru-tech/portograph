@@ -568,7 +568,7 @@ function validateGeometry(model: LayoutModel): void {
     if (!box || !node.size || !node.sizeFloor || box.width <= 0 || box.height <= 0) throw new Error(`Missing positive geometry on ${id}`);
     if (stages.indexOf(model.stage) >= stages.indexOf('bars') && model.document.groups[model.document.nodes[id]!.group]!.shape === 'bar') {
       const group = model.document.groups[model.document.nodes[id]!.group]!;
-      const text = node.ports.length ? model.document.nodes[id]!.label : group.label;
+      const text = node.ports.length ? model.document.nodes[id]!.label : group.label ?? '';
       const label = measureText(text, { fontSize: NODE_CONTENT_GEOMETRY.labelFontSize, weight: NODE_CONTENT_GEOMETRY.labelFontWeight });
       if (box.width < label.width + 60 - PLACEMENT_EPS) throw new Error(`Bar ${id} violates label-plus-60 floor: width ${box.width} < ${label.width + 60}`);
     }

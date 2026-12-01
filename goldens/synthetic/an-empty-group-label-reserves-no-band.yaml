@@ -1,0 +1,26 @@
+# Expected: an empty or white-space group label is no label (field-2026-12 ticket 19). `blank` (label '') and `spaces`
+# (label '  ') draw no title and reserve no title band, the same as each other; `named` has no label key and takes its id
+# as the title, with a band. The canton `zone` has an empty label: no canton band, and its members keep their own titles.
+# No GROUP_LABEL_GAP_INFEASIBLE. Test-only input owned by field-2026-12 ticket 19; test/pipeline/empty-group-label.test.ts reads it.
+portograph: 2
+groups:
+  upper: { tier: 0, label: Upper }
+  blank: { tier: 1, label: '' }
+  spaces: { tier: 1, label: '  ' }
+  named: { tier: 1 }
+  zone: { label: '' }
+  east: { tier: 2, canton: zone, label: East }
+  west: { tier: 2, canton: zone, label: West }
+nodes:
+  a: { group: upper, class: router, label: Alpha }
+  b: { group: blank, class: server, label: Beta }
+  c: { group: spaces, class: server, label: Gamma }
+  d: { group: named, class: server, label: Delta }
+  e: { group: east, class: server, label: Epsilon }
+  f: { group: west, class: server, label: Zeta }
+links:
+  - [a, b]
+  - [a, c]
+  - [a, d]
+  - [b, e]
+  - [c, f]
