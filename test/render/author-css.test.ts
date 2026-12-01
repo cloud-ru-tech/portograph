@@ -324,4 +324,23 @@ describe('a dash rule on a link with a bare end (field 2026-12 ticket 18)', () =
     expect(warnings[0]).toContain('.link-dot.stub { stroke: #ff0000 } on link-line');
     expect(warnings[0]).toContain('.link-dot.stub { stroke-dasharray: 1 4 } on link-line');
   }, 60000);
+
+  it('names nothing for an important all-zero dash on the dot (a solid stroke), and names a list with a gap', async () => {
+    expect(exported(await sheet(['.link-dot.stub { stroke-dasharray: 0 0 !important; }'])).warnings).toEqual([]);
+    const gap = exported(await sheet(['.link-dot.stub { stroke-dasharray: 0 2 !important; }'])).warnings;
+    expect(gap).toHaveLength(1);
+    expect(gap[0]).toContain('.link-dot.stub { stroke-dasharray: 0 2 } on link-line');
+  }, 60000);
+
+  it('carries a dark stroke opacity on the dot that the connector states, and names one it does not', async () => {
+    // The overlay connector states `opacity=70`, the overlay's own stroke opacity, so the dot's 0.7 is carried; its red is not.
+    const same = exported(await sheet(['@media (prefers-color-scheme: dark) { .overlay-marks .link-dot.stub { stroke: red; stroke-opacity: 0.7 } }']));
+    expect(same.xml).toContain('opacity=70;');
+    expect(same.warnings).toHaveLength(1);
+    expect(same.warnings[0]).toContain('1 part(s)');
+    expect(same.warnings[0]).toContain('.overlay-marks .link-dot.stub { stroke: #ff0000 } on link-line');
+    const other = exported(await sheet(['@media (prefers-color-scheme: dark) { .overlay-marks .link-dot.stub { stroke-opacity: 0.3 } }']));
+    expect(other.warnings).toHaveLength(1);
+    expect(other.warnings[0]).toContain('.overlay-marks .link-dot.stub { stroke-opacity: 0.3 } on link-line');
+  }, 60000);
 });

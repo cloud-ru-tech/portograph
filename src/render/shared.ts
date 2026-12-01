@@ -221,7 +221,7 @@ export interface ElementPaint {
    * For an element whose SVG states `stroke-dasharray:none` in its own `style` attribute, and whose draw.io cell draws it solid (the
    * connector's end oval): the dash is read when the SVG draws the element solid too. The inline value beats every normal rule and
    * every inherited value; an important declaration on the element itself (`inherit` included) beats it, and is carried only when
-   * its value is `none`. Only the dash has this form: an opacity inline on the element is still faded by its ancestors.
+   * its value is `none` or a list of zeros only. Only the dash has this form: an opacity inline on the element is still faded by its ancestors.
    */
   inlineSolidDash(): void;
 }
@@ -285,7 +285,9 @@ export class PaintSheet {
       inlineSolidDash: () => {
         const own = leaf.get('stroke-dasharray');
         // Only an important declaration on the element itself beats the inline `none`; its value is then what the SVG draws.
-        if (own?.by?.important !== true || own.value === 'none') read.add('stroke-dasharray');
+        // A list of zeros only is a solid stroke too (SVG 2, stroke dashing).
+        const solid = own?.value === 'none' || own?.value.split(' ').every(entry => Number(entry) === 0) === true;
+        if (own?.by?.important !== true || solid) read.add('stroke-dasharray');
       },
     };
   }
