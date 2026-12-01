@@ -79,14 +79,23 @@ pipeline. Labels are free text; ids are not.
 | `tier` | int ≥ 0 | 0 = top. Omitted → inferred (below). Mutually exclusive with `align` |
 | `align` | `left` \| `right` | makes the group a **flank** |
 | `of` | group id | required with `align`; **must name a tier group** (not a flank, not itself). At most one flank per side per tier group; a second is an error |
-| `parent` | group id | makes the group a **child group** of that group; see **Nested groups** below. Excludes `tier`, `shape`, `align` and `of` |
+| `parent` | group id | makes the group a **child group** of that group; see **Nested groups** below. Excludes `tier`, `shape`, `lines`, `align` and `of` |
 | `canton` | group id | makes the group a **member** of that **canton**; see **Nested groups** below. Excludes `parent` and `align` |
 | `label` | string | default: id |
 | `shape` | `ranked` \| `row` \| `bar` \| `grid` | default `ranked` (ADR-0019); `ring` and `free` are named in the parser and refused with `UNSUPPORTED_SHAPE` (audit m-21, D17, 2026-11-07). `bar` nodes stack in declaration order |
+| `lines` | `auto` \| positive safe integer | authored **row wrap** request for a `row` or `ranked` tier group. Omission leaves the field absent. The parser stores the request and placement does not read it in RW-01 |
 | `class` | string | |
 | `meta` | map | metadata for the draw.io export, on the group cell (a canton, a member, a child group and a flank too); see **Meta** below |
 | `collapsed` | bool | M1: warning, ignored |
 | `layout` | map | accepted and stored as ELK scalar options, and ignored: no stage passes it to ELK for the group's own algorithm (audit M-6, D17, 2026-11-07). The parser gives the warning `GROUP_LAYOUT_IGNORED` at `$.groups.<id>.layout` for every group that has the key, and the layout does not change. A value that is not a scalar is `INVALID_TYPE`. Whether it becomes a real pass-through is open (PQ-6, ticket T-06) |
+
+**Row wrap.** The parser accepts `lines` on `row` and `ranked` tier groups, including the default
+shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
+and `LINES_GROUP` for a canton or a child group. Other values give `INVALID_TYPE` on an eligible
+group. The [row wrap design](row-wrap.md#section-1-the-author-surface) defines how later placement
+uses the request when the group has one rank and no child group. In that design, `auto` asks for the
+fewest lines that fit the width budget, `N` asks for up to `N` lines, and `1` asks for one line and
+keeps the group off the stagger.
 
 **Nested groups.** Groups nest in two ways, and the deepest structure is canton, member, child.
 A flank (`align` with `of`) stands beside a tier group; it is not nesting.
@@ -95,7 +104,7 @@ A flank (`align` with `of`) stands beside a tier group; it is not nesting.
   of the parent.
   - It nests one level: a parent cannot have a parent (`NESTED_CHILD`).
   - The child takes the tier of its parent, so it takes no `tier` (`CHILD_TIER`), no `shape`
-    (`CHILD_SHAPE`) and no `align` or `of` (`CHILD_FLANK`).
+    (`CHILD_SHAPE`), no `lines` (`LINES_GROUP`) and no `align` or `of` (`CHILD_FLANK`).
   - The parent is a `ranked` tier group (`PARENT_SHAPE`), not a flank (`PARENT_FLANK`) and not a
     canton (`CANTON_KEYS`).
 - **Canton** (`canton: <group id>` on each member). A canton is a group that another group names

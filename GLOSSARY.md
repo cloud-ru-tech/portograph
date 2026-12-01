@@ -167,6 +167,45 @@ A reserved two-line arrangement of at least three nodes whose routed links all l
 Alternate members stand away from their feeds while preserving horizontal feed order and clear vertical drops.
 A width budget asks for it; without one, stage 5 chooses it for a wide leaf row on a sheet wider than the aspect aim, only toward it (`groupArrangements`).
 
+### Row wrap
+
+**Row wrap**:
+A reserved arrangement of one row in two or more lines, in row order, on shared columns.
+The author asks for it with `lines`. Stage 5 reserves it in the [row wrap design](docs/design/row-wrap.md).
+RW-01 stores the request in the normalised document.
+_Avoid_: Stagger, fan wrap, grid.
+
+**Line**:
+One level of the nodes of a wrapped or staggered row. Line 1 is the top line.
+
+**Wrap unit**:
+The smallest thing a line break cannot split. It is one node or one pair and stands in one wrap column of one line.
+
+**Wrap column**:
+The vertical strip that holds one wrap unit of each line. Its width is the width of its widest unit.
+
+**Wrap corridor**:
+The reserved vertical strip between two wrap columns or beside the first or the last. It holds the wrap tracks.
+
+**Wrap track**:
+One reserved vertical in a wrap corridor for one link end, from the height of its port to the edge of the row.
+
+**Line gap**:
+The reserved space between two lines of one row. No link runs along it.
+
+**Facing end**:
+A link end on a node that has no line between it and the tier its link goes to. It keeps its horizontal face.
+
+**Far-line end**:
+A link end on a node that has one or more lines between it and the tier its link goes to. Its port stands on a lateral face.
+
+**Wrap face**:
+The lateral face that stage 5 gives the port of a far-line end.
+
+**Wrap course**:
+The reserved path of a far-line end inside its row.
+A side run joins the wrap face to a wrap track, and the track reaches the edge of the row. The course has one bend.
+
 ### Reserved space and paths
 
 **Region**:
@@ -186,7 +225,11 @@ _Avoid_: Channel as a substitute for lane.
 A lane through an endpoint's own sub-tier band, outside its frame on the side its lateral port faces.
 
 **Side run**:
-The fixed horizontal segment between a side lane and a lateral port's face, at the port's height.
+The fixed horizontal segment at a lateral port's height.
+It joins the side lane to the port's face or, in a row wrap, the wrap face to the wrap track.
+
+**Mouth**:
+The point where a lane meets a tier gap. The end of a wrap track at the edge of the row is also a mouth.
 
 **Perimeter lane**:
 A lane on the left or right of the drawing, beyond every unit, frame and lane along its span.

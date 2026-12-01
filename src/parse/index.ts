@@ -45,6 +45,19 @@ function meta(value: unknown, path: string, v: Validation): Meta | undefined {
   return Object.keys(result).length ? result : undefined;
 }
 
+function groupLines(fields: Map<string, unknown>, isCanton: boolean, path: string, v: Validation): GroupContent['lines'] {
+  if (!fields.has('lines')) return undefined;
+  const shape = fields.get('shape');
+  if (isCanton || fields.has('parent')) v.report('LINES_GROUP', path, 'A canton or child group takes no lines');
+  else if (fields.has('align')) v.report('LINES_FLANK', path, 'A flank takes no lines');
+  else if (shape === 'bar' || shape === 'grid') v.report('LINES_SHAPE', path, `A ${shape} group takes no lines`);
+  else {
+    const value = fields.get('lines');
+    return value === 'auto' ? value : v.number(value, path, true, 1);
+  }
+  return undefined;
+}
+
 function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validation): Map<string, number | undefined> {
   const ranks = new Map<string, number | undefined>();
   // A canton is any existing group that a member names in `canton:`.
@@ -57,13 +70,16 @@ function groups(input: Map<string, unknown>, doc: NormalisedDocument, v: Validat
     const path = `$.groups.${id}`;
     if (v.identifier(id, path) === undefined) continue;
     const fields = v.map(value, path);
-    v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'shape', 'class', 'collapsed', 'layout', 'meta'], path);
+    v.keys(fields, ['tier', 'align', 'of', 'parent', 'canton', 'label', 'shape', 'lines', 'class', 'collapsed', 'layout', 'meta'], path);
     const content: GroupContent = { label: id, shape: 'ranked' };
     optionalStrings(fields, content, ['label', 'class'], path, v);
+    const isCanton = cantonNames.has(id);
+    const lines = groupLines(fields, isCanton, `${path}.lines`, v);
+    if (lines !== undefined) content.lines = lines;
     // A canton, a member, a child group and a flank take `meta:` like a node does; the draw.io export writes it on the group cell.
     const data = fields.has('meta') ? meta(fields.get('meta'), `${path}.meta`, v) : undefined;
     if (data !== undefined) content.meta = data;
-    if (cantonNames.has(id)) {
+    if (isCanton) {
       for (const key of ['tier', 'align', 'of', 'parent', 'shape', 'layout', 'collapsed']) if (fields.has(key)) v.report('CANTON_KEYS', `${path}.${key}`, `A canton takes a label, a class and a meta only, not ${key}`);
       if (fields.has('canton')) v.report('CANTON_NESTED', `${path}.canton`, 'A canton is not a member of a canton; the depth is canton, member, child');
       put(doc.groups, id, { ...content, members: [] });

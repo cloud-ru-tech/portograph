@@ -1,0 +1,20 @@
+# Expected (RW-01): stage 0 stores auto, 1 and N and omits the field on a group without it.
+portograph: 2
+groups:
+  hub: { tier: 0, shape: bar }
+  inferred: { lines: auto }
+  ranked: { tier: 1, shape: ranked, lines: 1 }
+  row: { tier: 1, shape: row, lines: 3 }
+  canton: { label: Canton }
+  member: { tier: 1, canton: canton, lines: 'auto' }
+  parent: { tier: 1, lines: 2 }
+  child: { parent: parent }
+  maximum: { tier: 1, lines: 9007199254740991 }
+nodes:
+  h: { group: hub }
+  a: { group: inferred, class: server }
+  b: { group: ranked }
+  c: { group: row }
+  d: { group: member }
+  e: { group: child }
+  f: { group: maximum }

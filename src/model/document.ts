@@ -39,6 +39,8 @@ export type NormalisedPort = PortIdentity & { side?: Side; order?: number; class
 export interface GroupContent {
   label: string;
   shape: GroupShape;
+  /** Authored row wrap request, present only when the author wrote `lines:` (RW-01). */
+  lines?: 'auto' | number;
   class?: string;
   /** Author metadata of the group, carried and never read; the draw.io export writes it on the group cell. Present only when the author wrote `meta:`. */
   meta?: Meta;
