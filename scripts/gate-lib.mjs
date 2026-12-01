@@ -133,6 +133,11 @@ export function sheets(directory) {
     .sort();
 }
 
+/** Corpus sheets exclude the stage inputs used by tests (goldens/README.md). */
+export function isCorpusSheet(file) {
+  return file.endsWith('.yaml') && file !== 'goldens/synthetic/stage-inputs.yaml';
+}
+
 /** The one output path argument of a gate script, or a usage error. */
 export function outputArgument(argv, usage) {
   const [out, ...rest] = argv;
