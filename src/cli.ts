@@ -64,6 +64,10 @@ export interface Command {
   failOnRemoved?: true;
   /** Keep the wall-clock stage timings in the layout and score JSON. Absent means they are left out, so two runs write the same bytes. */
   timings: boolean;
+  /** The command deadline in milliseconds, from `--deadline <s>`. Absent means the environment hook, then `COMMAND_DEADLINE_MS`. */
+  deadlineMs?: number;
+  /** Print a progress line per stage on stderr, as `PORTOGRAPH_PROGRESS=1` does. Absent means only the environment asks. */
+  progress?: true;
   /** `render` only. Absent means both families draw and `document.overlays` applies. */
   layers?: Layer[];
   /** `render` only. Absent means SVG. */
@@ -90,6 +94,8 @@ const OPTIONS: Record<string, OptionSpec> = {
   '--allow-gate-failures': { verbs: ['render', 'score'], value: false, summary: 'Report a failed gate but exit 0' },
   '--fail-on-removed': { verbs: ['layout', 'render', 'score'], value: false, summary: 'Exit with 1 when the router removed a link (the artifacts are still written)' },
   '--timings': { verbs: ['layout', 'render', 'score'], value: false, summary: 'Keep the wall-clock stage timings in the layout and score JSON (default: left out, so two runs write the same bytes)' },
+  '--deadline': { value: true, summary: `Command deadline in seconds (default ${COMMAND_DEADLINE_MS / 1000}); a command over it stops with exit code 3 and writes no artifact` },
+  '--progress': { verbs: ['layout', 'render'], value: false, summary: 'Print one progress line per stage on stderr, with the attempt number and the elapsed time (the same as PORTOGRAPH_PROGRESS=1); a YAML input only, not a layout JSON' },
   '--layers': { verbs: ['render'], value: true, summary: 'Draw only these link families: routed, overlay (comma separated)' },
   '--format': { verbs: ['render'], value: true, summary: 'Primary artifact format: svg (default) or drawio' },
   '--theme': { verbs: ['render'], value: true, summary: 'draw.io palette: auto (default, light and dark in one file), light, dark or print' },
@@ -153,6 +159,17 @@ export type LabelPlacement = (typeof LABEL_PLACEMENTS)[number];
 /** Which glyphs a draw.io export draws; see `DrawioOptions.icons`. */
 export const ICON_SETS = ['cisco19', 'profile'] as const;
 export type IconSet = (typeof ICON_SETS)[number];
+
+/** The largest delay a Node timer holds; a longer one fires at once, so a longer deadline would end the command at 1 ms. */
+const MAX_DEADLINE_SECONDS = 2147483;
+
+function parseDeadline(value: string): number {
+  const seconds = value.trim() === '' ? Number.NaN : Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_DEADLINE_SECONDS) {
+    throw new UsageError(`--deadline needs a positive number of seconds, at most ${MAX_DEADLINE_SECONDS}; got '${value}'`);
+  }
+  return Math.max(1, Math.round(seconds * 1000));
+}
 
 function parseIcons(value: string): IconSet {
   if (!ICON_SETS.includes(value as IconSet)) throw new UsageError(`--icons does not know '${value}'; use cisco19 or profile`);
@@ -222,6 +239,7 @@ export function parseCommand(verb: Verb, args: readonly string[]): Command {
   if (diagnostics !== undefined && !DIAGNOSTIC_FORMATS.includes(diagnostics as DiagnosticFormat)) {
     throw new UsageError(`--diagnostics does not know '${diagnostics}'; use text or json`);
   }
+  const deadline = values.get('--deadline');
   const layers = values.get('--layers');
   const format = values.get('--format');
   const theme = values.get('--theme');
@@ -247,6 +265,8 @@ export function parseCommand(verb: Verb, args: readonly string[]): Command {
     allowGateFailures: seen.has('--allow-gate-failures'),
     ...(seen.has('--fail-on-removed') ? { failOnRemoved: true as const } : {}),
     timings: seen.has('--timings'),
+    ...(deadline === undefined ? {} : { deadlineMs: parseDeadline(deadline) }),
+    ...(seen.has('--progress') ? { progress: true as const } : {}),
     ...(layers === undefined ? {} : { layers: parseLayers(layers) }),
     ...(format === undefined ? {} : { format: parseFormat(format) }),
     ...(theme === undefined ? {} : { theme: parseTheme(theme) }),
@@ -303,4 +323,13 @@ export function formatDiagnosticJson(diagnostic: Diagnostic & { path?: string },
  */
 export function formatStatus(format: DiagnosticFormat | undefined, severity: 'info' | 'warning' | 'error', code: string, message: string, showCode = false): string {
   return format === 'json' ? JSON.stringify({ kind: 'status', severity, code, message }) : `portograph: ${showCode ? `${severity}: ${code}: ` : ''}${message}`;
+}
+
+/**
+ * The summary lines for the end of the text output: one per code that more than one diagnostic
+ * carried, in the order the codes first appeared. A code that occurred once gets none, and the
+ * diagnostic lines themselves are never folded.
+ */
+export function formatDiagnosticSummary(counts: ReadonlyMap<string, number>): string[] {
+  return [...counts].filter(([, count]) => count > 1).map(([code, count]) => `portograph: summary: ${code} occurred ${count} times`);
 }

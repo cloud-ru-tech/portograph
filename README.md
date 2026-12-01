@@ -106,6 +106,8 @@ after the file.
 | `--labels on-run\|measured` | `render` | Sets where draw.io puts link labels: on the link (default) or in the box that the layout calculated. |
 | `--icons cisco19\|profile` | `render` | Sets the draw.io glyphs: the Cisco shapes of draw.io (default), or an image embedded in the file. |
 | `--timings` | `layout`, `render`, `score` | Keeps the stage timings in the JSON. Without it, two runs on one input write the same bytes. |
+| `--deadline <s>` | all | Sets the command deadline in seconds. The default is 120. The time counts from the start of the command, and also covers the read of stdin. A command that goes over it stops with exit code 3 and writes no file. A value that is not a positive number, or is more than 2147483, is a usage error. It wins over `PORTOGRAPH_COMMAND_DEADLINE_MS`, which is a test hook. |
+| `--progress` | `layout`, `render` | Writes one progress line per stage on stderr. Each stage line gives the attempt number and the time since the command started. It needs a YAML input: `render` of a layout JSON refuses it with exit code 2. |
 | `--allow-gate-failures` | `render`, `score` | Reports a failed gate, but exits with 0. |
 | `--fail-on-removed` | `layout`, `render`, `score` | Exits with 1 when the router removed a link. The command still writes all its files. See below. |
 | `--force` | all | Lays out a document with more than 1,000 nodes. |
@@ -134,7 +136,7 @@ Exit codes:
 | 0 | The command succeeded. |
 | 1 | A hard gate failed (not with `--allow-gate-failures`), or `--fail-on-removed` found a removed link. The command still writes all its files. |
 | 2 | An input error: usage, a file it cannot read, invalid YAML or JSON, or the node limit. |
-| 3 | A processing failure: the 120-second command deadline, a missing worker file, or an internal error. |
+| 3 | A processing failure: the command deadline (120 seconds, or the value of `--deadline`), a missing worker file, or an internal error. |
 
 A removed link: when the router gives an answer that the layout cannot use, stage 8 removes that link. The
 drawing then lacks the link, and the exit code stays 0. Each removed link gives one warning
@@ -150,7 +152,32 @@ The score counts them in `counters.removedLinks` and lists their ids in `counter
 `--allow-gate-failures`. A library caller reads the same fact from `score(model).snapshot.counters.removedLinks` and `removedLinkIds`
 or `model.removedLinks`, with no flag.
 
-Set `PORTOGRAPH_PROGRESS=1` to see the stage timings on stderr.
+`--progress` (or `PORTOGRAPH_PROGRESS=1`) writes the stage timings on stderr. Each stage line ends with the attempt number and the elapsed time, so you can tell a slow command from a stuck one. With `--diagnostics json`, the progress lines are JSON objects with `"kind": "progress"`. A stage object and the `elk-worker-started` object carry `attempt` and `elapsedMs`. The `compute-process` object carries only `kind`, `event` and `pid`. The output of a compute process that crashed comes as objects with `"kind": "child-output"`, so every line of stderr parses:
+
+```text
+portograph: size took 41 ms, 119955 ms left (attempt 1, 0.1 s elapsed)
+portograph: ELK worker started (attempt 2, 3.8 s elapsed)
+```
+
+A text diagnostic still has one line per case. When a code occurs more than once, one summary line per code comes at the end of the stderr output:
+
+```text
+portograph: summary: ROUTE_TITLE_DETOUR occurred 14 times
+```
+
+`--diagnostics json` has no summary line. It keeps one object for each diagnostic.
+
+In the library, the deadline is a budget. Make one with `createBudget(ms)` and pass it as `LayoutOptions.budget`. All the solver calls of that layout share it:
+
+```js
+import { createBudget, layout } from 'portograph';
+
+const model = await layout(parsed.document, { /* ... */ budget: createBudget(120_000) });
+```
+
+The budget is checked at the boundary of each stage, and a solver call has its own limit. A stage that starts with no time left, and a solver call that goes over its limit, throw `CommandDeadlineError`, `ElkDeadlineError` or `RouteDeadlineError`. A run can still return its model when the budget runs out inside its last stage. One exception: when the optional second run of the growth choice goes over the budget, `layout` returns the first run, with the diagnostic `MOVE_BEFORE_GROW_TRIAL_SKIPPED` (severity `info`).
+
+The deadline bounds the computation of the command. It does not bound the delivery of the output to a slow reader of stdout. The CLI checks the deadline again before it writes any file.
 
 ## Library
 

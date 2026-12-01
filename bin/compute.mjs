@@ -41,11 +41,30 @@ async function run(request, emit) {
     if (printed.has(key)) return;
     printed.add(key);
     const place = location === undefined ? undefined : { source: label, ...location };
-    emit({ type: 'diagnostic', text: (request.command.diagnostics === 'json' ? formatDiagnosticJson : formatDiagnostic)(diagnostic, place) });
+    emit({ type: 'diagnostic', code: diagnostic.code, text: (request.command.diagnostics === 'json' ? formatDiagnosticJson : formatDiagnostic)(diagnostic, place) });
   };
-  const progress = process.env.PORTOGRAPH_PROGRESS === '1'
-    ? (event) => emit({ type: 'progress',
-      text: `portograph: ${event.stage} took ${Math.round(event.durationMs)} ms, ${Number.isFinite(event.remainingMs) ? `${Math.round(event.remainingMs)} ms left` : 'no deadline'}` })
+  // Progress lines carry the attempt number (ELK attempts made so far, at least 1) and the time since the command started, so a caller can tell slow from stuck.
+  // A placement run starts with its `resolve` stage; the run's first ELK call belongs to that run and does not count again. A later ELK call of the same run (a tier fallback) is a further attempt.
+  let attempts = 0, awaitingElk = false;
+  const startedAt = request.startedAt ?? Date.now();
+  const elapsedMs = () => Date.now() - startedAt;
+  // Under the test hook of the parent the budget is padded; progress reports the time left to the deadline the watchdog really holds.
+  const watchdog = request.watchdog;
+  let elkStartedAt;
+  const leftMs = (event) => {
+    if (watchdog?.elkMs === undefined) return event.remainingMs;
+    return (elkStartedAt === undefined ? startedAt + watchdog.startMs : elkStartedAt + watchdog.elkMs) - Date.now();
+  };
+  const where = () => `attempt ${Math.max(1, attempts)}, ${(elapsedMs() / 1000).toFixed(1)} s elapsed`;
+  const asJson = request.command.diagnostics === 'json';
+  const progress = request.command.progress || process.env.PORTOGRAPH_PROGRESS === '1'
+    ? (event) => {
+      if (event.stage === 'resolve') { attempts += 1; awaitingElk = true; }
+      emit({ type: 'progress', text: asJson
+        ? JSON.stringify({ kind: 'progress', stage: event.stage, ...(event.trial ? { trial: true } : {}), durationMs: Math.round(event.durationMs),
+          remainingMs: Number.isFinite(leftMs(event)) ? Math.round(leftMs(event)) : null, attempt: Math.max(1, attempts), elapsedMs: elapsedMs() })
+        : `portograph: ${event.stage} took ${Math.round(event.durationMs)} ms, ${Number.isFinite(leftMs(event)) ? `${Math.round(leftMs(event))} ms left` : 'no deadline'} (${where()})` });
+    }
     : undefined;
 
   const label = request.command.input === '-' ? '<stdin>' : request.command.input;
@@ -85,6 +104,8 @@ async function run(request, emit) {
     } catch { /* Authored YAML, or an input error for the schema parser to explain. */ }
   }
   if (serializedLayout) {
+    // A layout JSON has no stages to report; a flag that cannot do its work is refused, as an option a verb does not accept is.
+    if (request.command.progress) return failure('input', '--progress applies to a YAML input; a layout JSON has no stages to report');
     let model;
     try {
       model = restoreFinalLayout(source.text);
@@ -107,15 +128,12 @@ async function run(request, emit) {
   // One ELK worker serves every attempt of this command. It boots on its own thread while the parser runs; a worker that fails to start
   // is reported after the parse, as before, so an input error is never hidden behind an asset error.
   let nodeRuntime;
-  let elk;
+  let warmElk;
   let assetError;
   try {
     nodeRuntime = require('../dist/node.cjs');
-    // The CLI builds its own warm worker on the worker file of the installed `elkjs`; library callers get the same one from `createNodeWarmElkFactory` of `portograph/node`.
-    const Worker = require('web-worker');
-    const workerUrl = require.resolve('elkjs/lib/elk-worker.min.js');
-    elk = require('../dist/warm-elk.cjs').createWarmElk(api.createWorkerElkAttempt, () => new Worker(workerUrl));
-    elk.warm();
+    // The warm worker of `portograph/node` serves every attempt of this command; the child owns its lifetime and ends with it.
+    warmElk = nodeRuntime.createNodeWarmElkFactory();
   } catch (error) {
     assetError = error;
   }
@@ -136,10 +154,12 @@ async function run(request, emit) {
     model = await layout(parsed.document, {
       diagnostics: parsed.diagnostics,
       createElkAttempt: () => {
-        const attempt = elk.attempt();
+        const attempt = warmElk();
+        if (!awaitingElk) attempts += 1;
+        awaitingElk = false;
         // The test hook of the parent (`PORTOGRAPH_COMMAND_DEADLINE_FROM`) starts its deadline clock here, before the progress line.
-        if (process.env.PORTOGRAPH_COMMAND_DEADLINE_FROM === 'elk-worker') emit({ type: 'elk-worker' });
-        if (progress) emit({ type: 'progress', text: 'portograph: ELK worker started' });
+        if (process.env.PORTOGRAPH_COMMAND_DEADLINE_FROM === 'elk-worker') { elkStartedAt ??= Date.now(); emit({ type: 'elk-worker' }); }
+        if (progress) emit({ type: 'progress', text: asJson ? JSON.stringify({ kind: 'progress', event: 'elk-worker-started', attempt: Math.max(1, attempts), elapsedMs: elapsedMs() }) : `portograph: ELK worker started (${where()})` });
         return attempt;
       },
       createRouteAttempt: router,
@@ -174,6 +194,6 @@ process.on('message', (message) => {
     // Flush the result before exiting, so the parent can never see the exit without the answer.
     process.send?.({ type: 'result', value }, () => { process.exit(0); });
   };
-  run({ command: message.request, deadlineAt: message.deadlineAt, inputText: message.inputText }, emit)
+  run({ command: message.request, deadlineAt: message.deadlineAt, startedAt: message.startedAt, watchdog: message.watchdog, inputText: message.inputText }, emit)
     .then(send, (error) => send(failure('processing', `internal error: ${error && error.stack ? error.stack : String(error)}`, 'INTERNAL')));
 });
