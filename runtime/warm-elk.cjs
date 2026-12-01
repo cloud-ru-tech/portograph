@@ -1,6 +1,6 @@
 'use strict';
 /**
- * One ELK worker for the attempts of one command (internal: `node.cjs` is the only caller, and no package export names this file).
+ * One ELK worker for the attempts of one command (`createNodeWarmElkFactory` of `node.cjs` wraps it for callers; no package export names this file).
  *
  * Starting a worker costs a script load and a cold engine, and a command asks for several layouts. ELK does keep state between layouts: the identity counter
  * `$H` of the compiled Java, pooled providers and cached processors. portograph reads only the selected geometry of a reply, with a fixed seed, so a warm

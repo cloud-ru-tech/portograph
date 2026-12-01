@@ -304,7 +304,9 @@ export function validateRoutedPaths(model: LayoutModel, requireComplete = false)
   let blockers: ShapeQuery | undefined;
   // A link stage 8 removed has no path, and the model lists exactly those links.
   const removed = model.links.filter(link => link.removed === true).map(link => link.id);
-  if (removed.join('|') !== (model.removedLinks ?? []).join('|')) throw new Error('removedLinks does not list the removed links');
+  // Length and each id by index: absence is the empty list, a stored value must be an array, and a joined string would equate `['']` with `[]` (R1, R6).
+  const listed: unknown = model.removedLinks ?? [];
+  if (!Array.isArray(listed) || removed.length !== listed.length || removed.some((id, index) => id !== listed[index])) throw new Error('removedLinks does not list the removed links');
   for (const link of model.links) {
     if (link.removed === true && link.path) throw new Error(`Removed link ${link.id} must not carry a path`);
     if (link.removed !== true && link.rejectedRoute !== undefined) throw new Error(`Link ${link.id} stores a rejected router answer but is not removed`);
