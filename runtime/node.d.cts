@@ -4,3 +4,12 @@ import type { CreateRouteAttempt } from './route/worker.js' with { 'resolution-m
 export declare function createNodeElkFactory(): CreateElkAttempt;
 /** Create a real terminable Node router worker. Pass this factory to route(). */
 export declare function createNodeRouteFactory(): CreateRouteAttempt;
+/** A warm ELK worker factory: pass it as `createElkAttempt` to `layout()`, one call at a time, and `close()` it when the batch is done. */
+export interface WarmElkFactory {
+  (): ReturnType<CreateElkAttempt>;
+  /** End the worker. A later attempt throws. */
+  close(): void;
+  [Symbol.dispose](): void;
+}
+/** Create one warm ELK worker for many layouts. The caller owns it and must close it. */
+export declare function createNodeWarmElkFactory(): WarmElkFactory;

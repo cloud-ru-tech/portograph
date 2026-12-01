@@ -145,9 +145,9 @@ place in `links`:
 portograph: warning: ROUTE_GAP_REJECTED at link link-10: link-10 was removed (r1.100G#3 to leaf-a.100G#1, document link 9): its route was rejected (...).
 ```
 
-The score counts them in `removedLinks`, and the layout model lists them in `removedLinks`. With
+The score counts them in `counters.removedLinks` and lists their ids in `counters.removedLinkIds`, and the layout model lists them in `removedLinks`. With
 `--fail-on-removed`, the command also prints a `LINKS_REMOVED` error and exits with 1, even with
-`--allow-gate-failures`. A library caller reads the same fact from `score(model).snapshot.counters.removedLinks`
+`--allow-gate-failures`. A library caller reads the same fact from `score(model).snapshot.counters.removedLinks` and `removedLinkIds`
 or `model.removedLinks`, with no flag.
 
 Set `PORTOGRAPH_PROGRESS=1` to see the stage timings on stderr.
@@ -171,6 +171,26 @@ const report = score(model);
 const svg = render(model);
 ```
 
+To lay out many documents in one Node process, make one warm ELK worker, pass it to each `layout()` call, and close it at the end:
+
+```js
+import { createNodeWarmElkFactory, createNodeRouteFactory } from 'portograph/node';
+
+const elk = createNodeWarmElkFactory(); // starts one worker now
+try {
+  for (const document of documents) {   // await each layout() before the next
+    const model = await layout(document, { createElkAttempt: elk, createRouteAttempt: createNodeRouteFactory() });
+    svgs.push(render(model));
+  }
+} finally {
+  elk.close(); // ends the worker
+}
+```
+
+The worker lives from `createNodeWarmElkFactory()` to `close()` (`elk[Symbol.dispose]()` does the same, so `using elk = ...` works).
+Each layout is the same as with a cold worker per attempt. One factory serves one `layout()` call at a time; for parallel layouts, make one factory for
+each. After `close()`, an attempt throws. A process that never closes the factory stays alive while the worker runs. There is no server and no batch command.
+
 The package root exports these functions:
 
 | Export | What it does |
@@ -188,7 +208,8 @@ The package root exports these functions:
 
 The root also exports the error classes `ParseError`, `ResolveError`, `CommandDeadlineError`,
 `ElkDeadlineError` and `RouteDeadlineError`, and the types. `portograph/node` exports
-`createNodeElkFactory` and `createNodeRouteFactory`, which make the solver workers in Node.js.
+`createNodeElkFactory` and `createNodeRouteFactory`, which make the solver workers in Node.js, and
+`createNodeWarmElkFactory`, which makes one ELK worker for a batch (above).
 
 `portograph/internal` exports the stage functions and the tables. It can change in any release.
 
