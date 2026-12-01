@@ -26,6 +26,11 @@
  *            because it is better on the whole sheet (`moveBeforeGrowRun.choice`, the growth choice, dense-16x9 ticket 60); else 0. A choice is
  *            no fallback, and `gate:compare` does not judge it by itself.
  *   hash     12 hex of sha256 of the layout JSON without runtime stages (what portograph render writes)
+ *   linkPill the scorer's linkOverForeignPill counter: drawn links over a foreign node's port pill (0 when absent)
+ *   linkName the scorer's linkOverForeignName counter: drawn links over a foreign node's name (0 when absent)
+ *   pillName the scorer's pillOverNodeName counter: port pills overlapping a node name, own or foreign (0 when absent)
+ *   pillPill the scorer's pillOverPill counter: overlapping pairs of distinct port pills (0 when absent)
+ *   nodeFrame the scorer's nodeOutsideFrame counter: nodes outside the drawn frame of their group (0 when absent)
  *
  * Every geometry number is the scorer's (`score().snapshot`: `metrics`, `counts`, `counters`,
  * `canvas`, `gates`); this script counts nothing of its own. A sheet that fails to lay out gets the
@@ -63,6 +68,11 @@ function row(file, model, snapshot, hash) {
     String(model.moveBeforeGrowRun?.failure !== undefined ? 1 : 0),
     String(model.moveBeforeGrowRun?.choice !== undefined ? 1 : 0),
     hash,
+    String(snapshot.counters.linkOverForeignPill ?? 0),
+    String(snapshot.counters.linkOverForeignName ?? 0),
+    String(snapshot.counters.pillOverNodeName ?? 0),
+    String(snapshot.counters.pillOverPill ?? 0),
+    String(snapshot.counters.nodeOutsideFrame ?? 0),
   ].join('\t');
 }
 

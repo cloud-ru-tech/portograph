@@ -81,7 +81,23 @@ non-random layout).
 
 Also reported: `overlaps`, `bundledLength`, `barCross`, `labelHits`, `labelsOmitted`, `stubs`, `removedLinks`,
 `groupLinks`, `lanesUsed`, `inversions`, `fallbackUsed`, `deadlineHit`, canvas size, and (outside
-the snapshot block) layout time per stage. `labelBorderCrossings` counts the pairs of a visible link
+the snapshot block) layout time per stage. Five scene-defect counters (`src/score/scene.ts`, field-2026-12
+ticket 08) read the final layout model (the same geometry SVG and draw.io emit) and report in
+`snapshot.counters`, with the offending element-id pairs in `snapshot.advisories` (`target: 0, relation: '<='`)
+whenever a counter is above zero:
+- `linkOverForeignPill`: drawn links (routed or overlay, excluding stubs, removed links and mesh-bus members)
+  whose path intersects a port pill (`port.pill.bounds`) of a node that is not one of the link's own two ends.
+- `linkOverForeignName`: drawn links whose path intersects the measured name box (`role: 'node'`) of a node
+  that is not one of the link's own two ends. Group titles and link labels are excluded (a straight diagonal
+  may cross them with a halo).
+- `pillOverNodeName`: rendered port pills overlapping a visible node name box (their own node or another).
+- `pillOverPill`: unordered pairs of distinct rendered port pills whose boxes overlap.
+- `nodeOutsideFrame`: nodes whose rectangle is not contained inside the drawn frame of their group
+  (`Frame.box` for a rank cell, `LayoutGroup.bounds` for a plain group).
+
+No gate reads these five counters, and they do not change `passed` or `Q`.
+
+`labelBorderCrossings` counts the pairs of a visible link
 label and a drawn group or frame box whose border the label lies across (a turned label by its turned
 rectangle); it is present only when
 one does, and no gate reads it yet (stage 9 reports each such label as `LINK_LABEL_ON_BORDER`).

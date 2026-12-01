@@ -1,0 +1,25 @@
+# Expected (field-2026-12 ticket 08): synthetic fixture for `linkOverForeignPill`. `transit` carries a top
+# port pill `uplink-port-01` whose inner half sits directly on the horizontal line between `edge-a` and
+# `edge-c`, above `transit`'s node name. The clean layout detours around the pill (`linkOverForeignPill` = 0,
+# all gates G1-G9 pass), and the scorer test checks the straight face-to-face overlay chord across the pill
+# (`linkOverForeignPill` = 1, `linkOverForeignName` = 0, `passed` unchanged).
+# Test-only input; test/score/scene-counters.test.ts reads it.
+portograph: 2
+profile: network
+layout:
+  overlayOverBodies: true
+groups:
+  upper: { tier: 0, label: Upper }
+  lower: { tier: 1, label: Lower }
+nodes:
+  edge-a: { group: upper, label: Edge A }
+  transit: { group: upper, label: Transit, ports: [{ name: uplink-port-01, side: top }] }
+  edge-c: { group: upper, label: Edge C }
+  leaf-a: { group: lower, label: Leaf A }
+  leaf-c: { group: lower, label: Leaf C }
+links:
+  - [edge-a, leaf-a]
+  - [transit, leaf-a]
+  - [transit, leaf-c]
+  - [edge-c, leaf-c]
+  - { from: edge-a, to: edge-c, class: sync }

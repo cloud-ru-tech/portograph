@@ -16,18 +16,25 @@ import { heldLock } from './test-runner-lib.mjs';
 
 const require = createRequire(import.meta.url);
 
+/** The scene-defect counter columns added at the end of a corpus TSV (field-2026-12 ticket 08): printed by `gate:compare`, never judged. */
+export const SCENE_COLUMNS = ['linkPill', 'linkName', 'pillName', 'pillPill', 'nodeFrame'];
 /** The columns of a corpus TSV, in order; `corpus.mjs` writes them and `gate-compare.mjs` reads them. */
-export const COLUMNS = ['file', 'Q', 'X', 'Xf', 'W', 'gates', 'warn', 'routed', 'fb', 'edge', 'ob', 'bends', 'side', 'removed', 'labelBorder', 'track', 'fallback', 'choice', 'hash'];
+export const COLUMNS = ['file', 'Q', 'X', 'Xf', 'W', 'gates', 'warn', 'routed', 'fb', 'edge', 'ob', 'bends', 'side', 'removed', 'labelBorder', 'track', 'fallback', 'choice', 'hash', ...SCENE_COLUMNS];
 /**
- * The columns of a corpus TSV written before `fallback` (dense-16x9 ticket 56). `gate:branch` reuses such a base: the fallback of a default-on
- * sheet is new in the head, so a missing base column reads as 0.
+ * The columns of a corpus TSV written before the scene counters (field-2026-12 ticket 08). `gate:branch` reuses such a base: `gate:compare`
+ * compares only the columns both files have, and the scene counters are printed, never judged.
  */
-export const COLUMNS_BEFORE_FALLBACK = COLUMNS.filter((column) => column !== 'fallback' && column !== 'choice');
+export const COLUMNS_BEFORE_SCENE = COLUMNS.filter((column) => !SCENE_COLUMNS.includes(column));
 /**
  * The columns of a corpus TSV written before `choice` (dense-16x9 ticket 60). `gate:branch` reuses such a base too: `gate:compare` compares only
  * the columns both files have, and a choice is no worse row by itself.
  */
-export const COLUMNS_BEFORE_CHOICE = COLUMNS.filter((column) => column !== 'choice');
+export const COLUMNS_BEFORE_CHOICE = COLUMNS_BEFORE_SCENE.filter((column) => column !== 'choice');
+/**
+ * The columns of a corpus TSV written before `fallback` (dense-16x9 ticket 56). `gate:branch` reuses such a base: the fallback of a default-on
+ * sheet is new in the head, so a missing base column reads as 0.
+ */
+export const COLUMNS_BEFORE_FALLBACK = COLUMNS_BEFORE_CHOICE.filter((column) => column !== 'fallback');
 /**
  * The sheets that may fall back to the option-off run of `layout.moveBeforeGrow` (dense-16x9 ticket 56), each with its reason: a corpus sheet by
  * its path, a sweep sheet by its name. A sheet that falls back and is not listed fails the gate on every path (`unlistedFallback`), so a new class
@@ -166,7 +173,7 @@ export class CorpusTsvError extends Error {}
 
 /**
  * `{ columns, rows: Map<file, { cells } | { error }> }` from one corpus TSV, or a `CorpusTsvError`. The one reader of the gate scripts: a file in
- * an older column format (`COLUMNS_BEFORE_FALLBACK`, `COLUMNS_BEFORE_CHOICE`) reads with the columns it has.
+ * an older column format (`COLUMNS_BEFORE_FALLBACK`, `COLUMNS_BEFORE_CHOICE`, `COLUMNS_BEFORE_SCENE`) reads with the columns it has.
  */
 export function readCorpusTsv(path) {
   let text;
@@ -195,7 +202,7 @@ export function readCorpusTsv(path) {
     const cells = Object.fromEntries(columns.map((column, position) => [column, fields[position]]));
     if ('fallback' in cells && !/^[01]$/.test(cells.fallback)) throw new CorpusTsvError(`${path}:${index + 2}: fallback is not 0 or 1: ${cells.fallback}`);
     if ('choice' in cells && !/^[01]$/.test(cells.choice)) throw new CorpusTsvError(`${path}:${index + 2}: choice is not 0 or 1: ${cells.choice}`);
-    for (const column of ['bends', 'removed', 'X', 'Xf', 'labelBorder', 'track']) {
+    for (const column of ['bends', 'removed', 'X', 'Xf', 'labelBorder', 'track', ...SCENE_COLUMNS]) {
       if (column in cells && !/^\d+$/.test(cells[column])) throw new CorpusTsvError(`${path}:${index + 2}: ${column} is not a count: ${cells[column]}`);
     }
     if ('W' in cells && cells.W !== '-' && !/^\d+x\d+$/.test(cells.W)) throw new CorpusTsvError(`${path}:${index + 2}: W is not <width>x<height> or -: ${cells.W}`);

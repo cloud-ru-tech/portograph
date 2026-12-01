@@ -19,8 +19,8 @@
  * have; more crossings; a larger canvas area; more label border crossings; more overlay run pairs on one track; a fallback to the option-off run
  * of `layout.moveBeforeGrow` on a sheet `FALLBACK_SHEETS` does not list (dense-16x9 ticket 56, `unlistedFallback`), whatever the base: a
  * changed row, a row that recovers from a base error, and a head-only row alike. A base with no `fallback` column reads as 0. The `choice`
- * column (the growth choice of dense-16x9 ticket 60) is printed when it changes and judged by nothing: a choice is no fallback, and the sheet is
- * judged on its geometry columns as any other.
+ * column (the growth choice of dense-16x9 ticket 60) and the scene-counter columns (`linkPill`, `linkName`, `pillName`, `pillPill`,
+ * `nodeFrame`; field-2026-12 ticket 08) are printed when they change and judged by nothing: a base without them still compares.
  */
 import process from 'node:process';
 import { COLUMNS, CorpusTsvError, readCorpusTsv, unlistedFallback, worseFlags } from './gate-lib.mjs';

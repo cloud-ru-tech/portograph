@@ -220,3 +220,49 @@ it('refuses a choice cell that is not 0 or 1 (dense-16x9 ticket 60)', () => {
   expect(status).toBe(2);
   expect(err).toContain('choice is not 0 or 1');
 });
+
+const SCENE_COLUMNS = ['linkPill', 'linkName', 'pillName', 'pillPill', 'nodeFrame'];
+const WITH_SCENE = [...WITH_CHOICE, ...SCENE_COLUMNS];
+function sceneRow(overrides: Record<string, string> = {}): string {
+  const cells: Record<string, string> = {
+    file: 'goldens/a.yaml', Q: '0.5', X: '0', Xf: '0', W: '100x100', gates: '-', warn: '-', routed: '1/1', fb: '0', edge: '0', ob: '0/0',
+    bends: '0', side: '0', removed: '0', labelBorder: '0', fallback: '0', choice: '0', hash: 'aaaaaaaaaaaa',
+    linkPill: '0', linkName: '0', pillName: '0', pillPill: '0', nodeFrame: '0', ...overrides,
+  };
+  return WITH_SCENE.map(column => cells[column]).join('\t');
+}
+function compareScene(base: string, head: string, baseHeader = WITH_SCENE): { status: number | null; out: string; err: string } {
+  dir = mkdtempSync(join(tmpdir(), 'pg-compare-'));
+  writeFileSync(join(dir, 'base.tsv'), `${baseHeader.join('\t')}\n${base}\n`);
+  writeFileSync(join(dir, 'head.tsv'), `${WITH_SCENE.join('\t')}\n${head}\n`);
+  const result = spawnSync('node', [compareScript, join(dir, 'base.tsv'), join(dir, 'head.tsv')], { encoding: 'utf8' });
+  return { status: result.status, out: String(result.stdout), err: String(result.stderr) };
+}
+
+it('prints changes in the five scene counter columns without judging them worse (field-2026-12 ticket 08)', () => {
+  const { status, out } = compareScene(
+    sceneRow(),
+    sceneRow({ linkPill: '3', linkName: '2', pillName: '1', pillPill: '4', nodeFrame: '1' }),
+  );
+  expect(status).toBe(0);
+  expect(out).toMatch(/linkPill\s+0\s+3\s*$/m);
+  expect(out).toMatch(/linkName\s+0\s+2\s*$/m);
+  expect(out).toMatch(/pillName\s+0\s+1\s*$/m);
+  expect(out).toMatch(/pillPill\s+0\s+4\s*$/m);
+  expect(out).toMatch(/nodeFrame\s+0\s+1\s*$/m);
+  expect(out).not.toContain('WORSE');
+  expect(out).toContain('worse: none');
+  expect(out.trimEnd().split('\n').at(-1)).toBe('0 sheets with a geometry change (hash)');
+});
+
+it('compares against a base TSV written before the scene counter columns (field-2026-12 ticket 08)', () => {
+  const { status, out } = compareScene(choiceRow('0'), sceneRow({ linkPill: '5', linkName: '2' }), WITH_CHOICE);
+  expect(status).toBe(0);
+  expect(out).toContain('no change');
+});
+
+it('refuses a non-count value in a scene counter column (field-2026-12 ticket 08)', () => {
+  const { status, err } = compareScene(sceneRow(), sceneRow({ linkPill: '-1' }));
+  expect(status).toBe(2);
+  expect(err).toContain('linkPill is not a count');
+});

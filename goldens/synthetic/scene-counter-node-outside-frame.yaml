@@ -1,0 +1,17 @@
+# Expected (field-2026-12 ticket 08): synthetic fixture for `nodeOutsideFrame`. `edge` is a plain group
+# and `zone` is a two-rank group drawn as a frame; the clean layout passes G1-G9 with `nodeOutsideFrame` = 0,
+# and the scorer test checks nodes shifted outside both a drawn frame (`Frame.box`) and a plain group box
+# (`LayoutGroup.bounds`) on clones of this laid-out scene.
+# Test-only input; test/score/scene-counters.test.ts reads it.
+portograph: 2
+profile: network
+groups:
+  edge: { tier: 0, label: Edge }
+  zone: { tier: 1, label: Zone }
+nodes:
+  gw-1: { group: edge, class: router, label: Gateway }
+  agg-1: { group: zone, class: router, label: Aggregation }
+  leaf-1: { group: zone, class: switch, label: Leaf }
+links:
+  - [gw-1, agg-1]
+  - [agg-1, leaf-1]
