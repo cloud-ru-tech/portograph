@@ -188,7 +188,7 @@ try {
 ```
 
 The worker starts at `createNodeWarmElkFactory()` and ends at `close()` (`elk[Symbol.dispose]()` does the same, so `using elk = ...` works).
-The worker also ends early when a layout fails (for example ELK rejects a graph) or a deadline stops a layout that is running; the next attempt then starts a replacement worker, and the factory stays usable until `close()`.
+The worker also ends early when an ELK attempt fails (for example ELK rejects a graph) or a deadline hits while ELK runs; the next attempt then starts a replacement worker, and the factory stays usable until `close()`. A failure in the route stage leaves the worker in place.
 Each layout is the same as with a cold worker per attempt. One factory serves one `layout()` call at a time; for parallel layouts, make one factory for
 each. After `close()`, an attempt throws. A process that never closes the factory stays alive while the worker runs. There is no server and no batch command.
 

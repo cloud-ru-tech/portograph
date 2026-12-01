@@ -44,8 +44,8 @@ describe('portograph/node: the warm ELK factory for a batch', () => {
     const post = Worker.prototype.postMessage;
     const postSpy = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (this: unknown, ...args: unknown[]) { started.add(this); return post.apply(this, args); });
     const terminateSpy = vi.spyOn(Worker.prototype, 'terminate');
+    const elk = node.createNodeWarmElkFactory();
     try {
-      const elk = node.createNodeWarmElkFactory();
       const graph = { id: 'root', children: [{ id: 'n', width: 50, height: 35 }] };
       for (let run = 0; run < 3; run++) {
         const result = await internal.runElkAttempt(graph, elk, 5000);
@@ -58,6 +58,7 @@ describe('portograph/node: the warm ELK factory for a batch', () => {
       expect(terminateSpy).toHaveBeenCalledTimes(1);
       expect(started.size).toBe(1);
     } finally {
+      elk.close();
       postSpy.mockRestore();
       terminateSpy.mockRestore();
     }

@@ -26,7 +26,7 @@ try {
   const bootstrap = spawnSync(process.execPath, ['bootstrap.cjs'], { cwd: temp, encoding: 'utf8', timeout: 3000 });
   if (bootstrap.status !== 0 || !bootstrap.stderr.includes('injected bootstrap failure')) throw new Error('Expected Node bootstrap failure was not captured');
   console.log(bootstrap.stdout.trim());
-  writeFileSync(path.join(temp, 'types.mts'), `import { skeleton, type CreateElkAttempt } from 'portograph/internal';\nimport { createNodeElkFactory, createNodeWarmElkFactory } from 'portograph/node';\nconst factory: CreateElkAttempt = createNodeElkFactory();\nconst warm: CreateElkAttempt = createNodeWarmElkFactory();\nvoid skeleton; void factory; void warm;\n`);
+  writeFileSync(path.join(temp, 'types.mts'), `import { skeleton, type CreateElkAttempt } from 'portograph/internal';\nimport { createNodeElkFactory, createNodeWarmElkFactory } from 'portograph/node';\nconst factory: CreateElkAttempt = createNodeElkFactory();\nconst warm: CreateElkAttempt = createNodeWarmElkFactory();\nvoid skeleton; void factory; void warm;\n{ using disposable = createNodeWarmElkFactory(); void disposable; }\n`);
   writeFileSync(path.join(temp, 'types.cts'), `import adapter = require('portograph/node');\nconst attempt = adapter.createNodeElkFactory()();\nattempt.terminateWorker();\nadapter.createNodeWarmElkFactory().close();\n`);
   execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--noEmit', '--strict', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--target', 'ES2022', 'types.mts', 'types.cts'], { cwd: temp, stdio: 'pipe' });
   // No --skipLibCheck and no ambient types: the declarations of the package must compile on their own under the ES2022 lib.
