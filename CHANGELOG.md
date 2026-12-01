@@ -13,6 +13,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
 ### Added
 
 - **`--deadline <s>`** (all verbs): sets the command deadline in seconds. The default stays 120. The time counts from the start of the command, and also covers the read of stdin. It wins over the `PORTOGRAPH_COMMAND_DEADLINE_MS` test hook. A value that is not a positive number, or is more than 2147483, is a usage error.
@@ -27,7 +29,6 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Changed
 
 - A `label` (group, node, link) that YAML reads as a finite number, such as `label: 008`, is now shown as the text of that number (`8`) and gives the warning `LABEL_COERCED` at the key (in the compact link form `[a, b, {label: 8}]`, at `[2].label`). Before, it was `INVALID_TYPE`. The leading zeros are lost in the parser, so quote the label to keep the text. A boolean or null label, and every id and reference, stay strict. No layout change.
-
 - **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
 
 ### Fixed
@@ -152,7 +153,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: the `pg-*` attributes on the cells, stable ids, and the `meta:` of the author as attributes. Themes (light, dark, print) and the Cisco glyphs of draw.io are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/simnv/portograph/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/simnv/portograph/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/simnv/portograph/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/simnv/portograph/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/simnv/portograph/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/simnv/portograph/compare/v0.2.1...v0.2.2
