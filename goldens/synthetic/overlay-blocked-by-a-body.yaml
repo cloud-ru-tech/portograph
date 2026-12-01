@@ -1,18 +1,8 @@
-# Expected: An overlay link that cannot go round every shape. Both loopback ports face left, so the
-# straight segment of the 2026-09-16 rule (stress ticket 20) — now from (32.5, 258.5) to
-# (118.5, 255.5), face to face, since stress ticket 30 removed that branch's stub — runs through both
-# node bodies and through the target's own pill, which it must turn back into because that port faces
-# away from its partner. It is refused and the link is
-# routed orthogonally. Border B's own body then lies between the two ports, so none of the eight ways
-# the two pill boxes offer clears every node and pill. Since ticket 86 the branch also tries runs
-# one clearance outside every shape in the hull of the pair, and the shortest of those clears every
-# body: out of each pill face by the clearance, down and across below Border B, and back up. The
-# whole path is (32.5, 258.5) (28.5, 258.5) (28.5, 289) (114.5, 289) (114.5, 255.5) (118.5, 255.5),
-# beginning and ending on the two pill faces, where the endpoint marks are drawn. The 4 px at each
-# end is `OVERLAY_PILL_CLEARANCE`, which this branch keeps because it has to step outward before it
-# can turn (stress ticket 30). Before ticket 86 the run crossed Border B at y 246.5 and the SVG mask
-# kept that body readable.
-# Every gate passes; Q is 0.8401068126850539, the same as before ticket 86 (the canvas did not move).
+# Expected: Both loopback ports face left. The straight segment would enter the target's own pill
+# and body. The eight ways from the two pill boxes also fail to clear every shape. The detour hull
+# supplies a way one overlay port clearance outside the blockers (ticket 86). It clears every body
+# and starts and ends on the pill faces, where the endpoint marks are drawn. Every gate passes.
+# Field ticket 35 uses this fixture to check that the indexed hull gives the same detour.
 # Test-only input owned by synthetics-review ticket 01; the whole pipeline runs, so no stage
 # precondition is needed.
 portograph: 2

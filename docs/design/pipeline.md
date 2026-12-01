@@ -1348,7 +1348,8 @@ reported only when the last pass still changes geometry, or when the geometry st
 that publication runs (`centreViolations`, run on a context built where the model now stands) still finds a
 port the step would move. On non-convergence keep the last state and report. A run that stands at a
 fixed point of a context built earlier is run again on a fresh context. The windows of the overlay barycentre are placed once
-after the passes (ticket 143). A window that moves a partner moves the ends of its overlay chords, and a chord is an overlay
+after the passes (ticket 143). Each candidate indexes its translated bodies and pills on the first detour hull query (field ticket 35).
+A window that moves a partner moves the ends of its overlay chords, and a chord is an overlay
 stop of the alignment: it can free a growth the passes declined, or stop one they kept. A window can also move a group that
 walled another, and the step of its sibling then has room. So after the windows the publication check runs again. While it
 finds an alignment off its feed and budget is left, the passes run again, then the parent ports, the seated faces and the
@@ -2692,12 +2693,18 @@ segment against **every node body, the link's own two included, and every other 
 and the face test above reads every shape, the own pills included. Nothing else blocks: not another overlay line, which is drawn thin and translucent
 precisely so that overlays may cross each other and is exempt from the clearance gates, and not a
 group box, a lane, a routed path or a label. A blocked segment is answered by the orthogonal
-derivation: the shortest of eight ways read off the two end boxes — two single turns, four ways
-right round the pair one clearance outside its own extent, two down the middle of the gap the pair leaves
-— that enters no node body and no pill, with ties going to the single turn that carries on the way
-the source faces, and with no candidate that walks back along a run it already drew. When every way
-is blocked the shortest that clears the link's own two end boxes is taken, and the renderer's mask
-carries the body it then crosses. The clearance is the **overlay port clearance** of the link's stroke
+derivation. Eight ways come from the end boxes: two single turns, four ways one clearance outside the
+pair, and two through the middle of the gap. Four more run one clearance outside the detour hull
+(ticket 86). The hull starts at the end boxes and cleared points. Each pass adds the extent of the
+bodies and pills it meets within one clearance, at the same inclusive `EPS` thresholds. The loop
+stops when no edge moves. The rectangle index skips subtrees already inside the hull and reads the
+extent of a subtree when every rectangle in it meets the query (field ticket 35).
+
+The shortest way clear of every body and pill wins. A tie goes to the first in the listed order,
+starting with the single turn that continues in the direction the source faces. A candidate that
+retraces a run is refused. When every way is blocked, the derivation first tries to clear the pills
+and both end boxes, then just the end boxes. The renderer's mask carries the bodies the path crosses.
+The clearance is the **overlay port clearance** of the link's stroke
 (`overlayPortClearance`: the bare-end dot, stroke + 6 px across, plus `OVERLAY_GAP` 4 px; 7.75 px at
 1.5 px), on every face, for the turn out of each face and for the margins of the ways round (ticket 23;
 it was 4 px, and the turn read as lying on the face).
