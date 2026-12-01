@@ -324,3 +324,12 @@ export function formatDiagnosticJson(diagnostic: Diagnostic & { path?: string },
 export function formatStatus(format: DiagnosticFormat | undefined, severity: 'info' | 'warning' | 'error', code: string, message: string, showCode = false): string {
   return format === 'json' ? JSON.stringify({ kind: 'status', severity, code, message }) : `portograph: ${showCode ? `${severity}: ${code}: ` : ''}${message}`;
 }
+
+/**
+ * The summary lines for the end of the text output: one per code that more than one diagnostic
+ * carried, in the order the codes first appeared. A code that occurred once gets none, and the
+ * diagnostic lines themselves are never folded.
+ */
+export function formatDiagnosticSummary(counts: ReadonlyMap<string, number>): string[] {
+  return [...counts].filter(([, count]) => count > 1).map(([code, count]) => `portograph: summary: ${code} occurred ${count} times`);
+}

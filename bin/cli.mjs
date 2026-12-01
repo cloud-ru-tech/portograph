@@ -70,7 +70,7 @@ function deadlinePlan(fallback, flagMs) {
  * `input` or `processing`. Progress and diagnostics reach `io.err` while the child still runs, so
  * a long command is not silent.
  */
-function compute(request, io, plan, inputText) {
+function compute(request, io, plan, inputText, counts) {
   return new Promise((resolve) => {
     // The child's own budget always counts from the start. The test hook moves only this process's deadline.
     const startedAt = Date.now(), commandDeadlineAt = startedAt + plan.startMs;
@@ -110,7 +110,10 @@ function compute(request, io, plan, inputText) {
     arm();
 
     child.on('message', (message) => {
-      if (message.type === 'diagnostic' || message.type === 'progress') io.err.write(`${message.text}\n`);
+      if (message.type === 'diagnostic' || message.type === 'progress') {
+        io.err.write(`${message.text}\n`);
+        if (message.type === 'diagnostic' && message.code !== undefined) counts.set(message.code, (counts.get(message.code) ?? 0) + 1);
+      }
       else if (message.type === 'result') finish(message.value);
       else if (message.type === 'elk-worker' && plan.elkMs !== undefined && !elkArmed && !settled) {
         elkArmed = true;
@@ -202,7 +205,7 @@ function writeArtifacts(command, result, io, library) {
  */
 export async function main(argv, io = { out: process.stdout, err: process.stderr, in: process.stdin }) {
   const library = await loadLibrary();
-  const { COMMAND_DEADLINE_MS, EXIT, formatStatus, helpText, isVerb, parseCommand } = library;
+  const { COMMAND_DEADLINE_MS, EXIT, formatDiagnosticSummary, formatStatus, helpText, isVerb, parseCommand } = library;
   const [verb, ...rest] = argv;
 
   if (verb === undefined || verb === '--help' || verb === '-h') {
@@ -256,8 +259,14 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     io.err.write(`${formatStatus(command.diagnostics, 'warning', 'FONT_MISSING', VERDANA_WARNING, true)}\n`);
   }
 
-  const outcome = await compute(command, io, plan, inputText);
-  if (outcome.ok) return writeArtifacts(command, outcome.result, io, library);
+  // Codes of the diagnostics the child printed; a code seen twice or more gets a summary line at the very end of the text output.
+  const counts = new Map();
+  const finished = (code) => {
+    if (command.diagnostics !== 'json') for (const line of formatDiagnosticSummary(counts)) io.err.write(`${line}\n`);
+    return code;
+  };
+  const outcome = await compute(command, io, plan, inputText, counts);
+  if (outcome.ok) return finished(writeArtifacts(command, outcome.result, io, library));
   io.err.write(`${formatStatus(command.diagnostics, 'error', outcome.code ?? (outcome.kind === 'input' ? 'INVALID_INPUT' : 'FAILED'), outcome.message, Boolean(outcome.code))}\n`);
-  return outcome.kind === 'input' ? EXIT.inputError : EXIT.processingFailure;
+  return finished(outcome.kind === 'input' ? EXIT.inputError : EXIT.processingFailure);
 }

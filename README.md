@@ -159,6 +159,14 @@ portograph: size took 41 ms, 119955 ms left (attempt 1, 0.1 s elapsed)
 portograph: ELK worker started (attempt 2, 3.8 s elapsed)
 ```
 
+A text diagnostic still has one line per case. When a code occurs more than once, one summary line per code comes at the end of the stderr output:
+
+```text
+portograph: summary: ROUTE_TITLE_DETOUR occurred 14 times
+```
+
+`--diagnostics json` has no summary line. It keeps one object for each diagnostic.
+
 In the library, the deadline is a budget. Make one with `createBudget(ms)` and pass it as `LayoutOptions.budget`. All the solver calls of that layout share it:
 
 ```js

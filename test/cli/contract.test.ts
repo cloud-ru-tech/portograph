@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMMAND_DEADLINE_MS, EXIT, UsageError, VERBS, formatDiagnostic, formatDiagnosticJson, formatStatus, helpText, isVerb, parseCommand, sidecarPaths } from '../../src/internal.js';
+import { COMMAND_DEADLINE_MS, EXIT, UsageError, VERBS, formatDiagnostic, formatDiagnosticJson, formatStatus, formatDiagnosticSummary, helpText, isVerb, parseCommand, sidecarPaths } from '../../src/internal.js';
 
 describe('CLI contract', () => {
   it('help lists the four verbs in pipeline order and each one is a recognised verb', () => {
@@ -49,6 +49,15 @@ describe('parseCommand', () => {
     }
     expect(() => parseCommand('layout', ['a.yaml', '--deadline'])).toThrow(/needs a value/);
     expect(() => parseCommand('layout', ['a.yaml', '--progress=1'])).toThrow(/takes no value/);
+  });
+
+  it('gives one summary line per code that occurred more than once, in first-seen order', () => {
+    const counts = new Map([['B_CODE', 3], ['ONCE', 1], ['A_CODE', 2]]);
+    expect(formatDiagnosticSummary(counts)).toEqual([
+      'portograph: summary: B_CODE occurred 3 times',
+      'portograph: summary: A_CODE occurred 2 times',
+    ]);
+    expect(formatDiagnosticSummary(new Map([['ONCE', 1]]))).toEqual([]);
   });
 
   it('accepts options before and after the file, in both spellings', () => {

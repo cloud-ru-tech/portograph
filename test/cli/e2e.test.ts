@@ -306,6 +306,23 @@ links:
     expect(env.stderr).toMatch(/portograph: size took .*\(attempt 1, /);
   });
 
+  it('ends the text output with one summary line per repeated code, and keeps every line and the JSON items', async () => {
+    const sheet = join(temp, 'repeat.yaml');
+    writeFileSync(sheet, [
+      'portograph: 2', 'profile: network', 'groups:',
+      '  a: { tier: 0, layout: {} }', '  b: { tier: 1, layout: {} }',
+      'nodes:', '  x: { group: a, class: router, ports: [100G] }', '  y: { group: b, class: router, ports: [100G] }',
+      'links:', '  - [x.100G, y.100G]', ''].join('\n'));
+    const text = await command(['layout', sheet, '--output', join(temp, 'repeat.json')]);
+    expect(text.code, text.stderr).toBe(0);
+    const lines = text.stderr.trim().split('\n');
+    expect(lines.filter(line => line.includes('GROUP_LAYOUT_IGNORED at'))).toHaveLength(2);
+    expect(lines.at(-1)).toBe('portograph: summary: GROUP_LAYOUT_IGNORED occurred 2 times');
+    const json = await command(['layout', sheet, '--output', join(temp, 'repeat2.json'), '--diagnostics', 'json']);
+    expect(json.stderr).not.toContain('summary');
+    expect(json.stderr.trim().split('\n').filter(line => line.includes('GROUP_LAYOUT_IGNORED'))).toHaveLength(2);
+  });
+
   it('counts the command deadline from the command start without the test hook, and refuses an unknown hook value', async () => {
     const output = join(temp, 'early.svg');
     const result = await command(['render', golden, '--output', output], { PORTOGRAPH_COMMAND_DEADLINE_MS: '1', PORTOGRAPH_PROGRESS: '1' });

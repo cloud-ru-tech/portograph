@@ -17,6 +17,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - **`--deadline <s>`** (all verbs): sets the command deadline in seconds. The default stays 120. It wins over the `PORTOGRAPH_COMMAND_DEADLINE_MS` test hook. A value that is not a positive number is a usage error.
 - **`--progress`** (all verbs): the same output as `PORTOGRAPH_PROGRESS=1`. Each progress line now also gives the attempt number and the elapsed time, for example `(attempt 1, 0.1 s elapsed)`.
+- A text output with a code that occurs more than once ends with one summary line for that code, for example `portograph: summary: ROUTE_TITLE_DETOUR occurred 14 times`. Every diagnostic line stays. `--diagnostics json` has no summary line.
 - README: the library form of the deadline, `createBudget` and `LayoutOptions.budget`.
 
 ## [0.4.0] - 2026-11-22

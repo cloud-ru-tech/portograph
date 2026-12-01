@@ -41,7 +41,7 @@ async function run(request, emit) {
     if (printed.has(key)) return;
     printed.add(key);
     const place = location === undefined ? undefined : { source: label, ...location };
-    emit({ type: 'diagnostic', text: (request.command.diagnostics === 'json' ? formatDiagnosticJson : formatDiagnostic)(diagnostic, place) });
+    emit({ type: 'diagnostic', code: diagnostic.code, text: (request.command.diagnostics === 'json' ? formatDiagnosticJson : formatDiagnostic)(diagnostic, place) });
   };
   // Progress lines carry the attempt number (ELK attempts made so far, at least 1) and the time since the command started, so a caller can tell slow from stuck.
   let attempts = 0;
