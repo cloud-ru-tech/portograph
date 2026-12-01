@@ -34,7 +34,7 @@ describe('a group title is placed last and yields to its links (architecture-2 t
     for (const id of ['core', 'servers']) { expect(title(model, id).crossedBy).toEqual([]); expect(title(model, id).yield).toBeUndefined(); }
     expect(g3(model)).toEqual([]);
     // No box grows for the title: the box is the title room (the stage-5 floor) and no wider than its content asks.
-    expect(model.groups.access!.bounds!.width).toBeCloseTo(titleRoom(model.document.groups.access!.label), 6);
+    expect(model.groups.access!.bounds!.width).toBeCloseTo(titleRoom(model.document.groups.access!.label!), 6);
   }, 120000);
 
   it('slides to the free span beside the one drop and records no crossing', async () => {
@@ -52,7 +52,7 @@ describe('a group title is placed last and yields to its links (architecture-2 t
   it('a frame title sets its host cell width at stage 5, and 7f widens nothing for it', async () => {
     const yaml = fixture('a-frame-title-sets-its-host-width');
     const stage5 = await placed(yaml);
-    const room = titleRoom(stage5.document.frames!.site!.label);
+    const room = titleRoom(stage5.document.frames!.site!.label!);
     const before = stage5.groups['site#0']!.bounds!;
     // The premise: the title is wider than the host's body and padding.
     const body = stage5.nodes.gw!.bounds!;

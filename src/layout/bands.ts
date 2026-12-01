@@ -89,15 +89,17 @@ export function rawFrameSide(model: LayoutModel, frame: string): 'top' | 'bottom
   return frameTitleSide(model, frame);
 }
 
-/** The text a band's title reads: its frame's or canton's label, or its group's own. */
+/** The text a band's title reads: its frame's or canton's label, or its group's own. A band of a group with no label is a stale record: it throws. */
 function titleText(model: LayoutModel, band: LabelBand): string {
-  return band.host !== undefined || isCantonFrame(model, band.group) ? model.document.frames![band.group]!.label : model.document.groups[band.group]!.label;
+  const text = band.host !== undefined || isCantonFrame(model, band.group) ? model.document.frames![band.group]!.label : model.document.groups[band.group]!.label;
+  if (text === undefined) throw new Error(`Label band ${band.id} stands on ${band.group}, which has no label`);
+  return text;
 }
 
-/** Whether `side` of this group's box carries a title: its own, or the frame title its cell hosts. */
+/** Whether `side` of this group's box carries a title: its own, or the frame title its cell hosts. A group or frame with no label carries none. */
 export function carriesTitle(model: LayoutModel, group: LayoutGroup, side: 'top' | 'bottom'): boolean {
-  if (group.frame === undefined) return bandSide(model, group) === side;
-  return frameSide(model, group.frame) === side && frameHost(model, group.frame, side) === group.id;
+  if (group.frame === undefined) return model.document.groups[group.id]!.label !== undefined && bandSide(model, group) === side;
+  return model.document.frames![group.frame]!.label !== undefined && frameSide(model, group.frame) === side && frameHost(model, group.frame, side) === group.id;
 }
 
 /**
@@ -106,7 +108,10 @@ export function carriesTitle(model: LayoutModel, group: LayoutGroup, side: 'top'
  */
 function cantonTitles(model: LayoutModel): CantonTitle[] {
   const frames = model.document.frames ?? {};
-  return Object.keys(frames).filter(id => isCantonFrame(model, id)).map(id => ({ id, label: frames[id]!.label, side: frameTitleEdge(model, id) }));
+  return Object.keys(frames).flatMap(id => {
+    const label = frames[id]!.label;
+    return isCantonFrame(model, id) && label !== undefined ? [{ id, label, side: frameTitleEdge(model, id) }] : [];
+  });
 }
 
 /** The canton frames as their members stand, before the title band is added to them. */
@@ -156,14 +161,14 @@ export function cantonTiers(model: LayoutModel, id: string): { first: number; la
 function titles(model: LayoutModel): Title[] {
   const frames = model.document.frames ?? {}, hosted = new Map<string, Title>();
   for (const id of Object.keys(frames)) {
-    const side = frameSide(model, id);
-    if (side === undefined) continue;
+    const side = frameSide(model, id), label = frames[id]!.label;
+    if (side === undefined || label === undefined) continue;
     const host = frameHost(model, id, side)!;
-    hosted.set(host, { id, host, frame: id, label: frames[id]!.label, side });
+    hosted.set(host, { id, host, frame: id, label, side });
   }
   return orderedGroupIds(model.document).flatMap((id): Title[] => {
-    const group = model.groups[id]!;
-    if (group.frame === undefined) return [{ id, host: id, label: model.document.groups[id]!.label, side: bandSide(model, group) }];
+    const group = model.groups[id]!, label = model.document.groups[id]!.label;
+    if (group.frame === undefined) return label === undefined ? [] : [{ id, host: id, label, side: bandSide(model, group) }];
     const title = hosted.get(id);
     return title === undefined ? [] : [title];
   });
@@ -1786,7 +1791,8 @@ function produceGroupLabelBandsRaw(model: LayoutModel): void {
   // title. It draws none, and says so.
   for (const id of Object.keys(model.document.frames ?? {})) {
     // A canton's title is held by the sub-tier, not by a cell, so it is never unhosted.
-    if (isCantonFrame(model, id)) continue;
+    // A frame with no label has no title to host.
+    if (isCantonFrame(model, id) || model.document.frames![id]!.label === undefined) continue;
     if (frameSide(model, id) === undefined) {
       placementWarning(model, 'FRAME_TITLE_UNHOSTED', `Frame ${id} has no own cell on its top or bottom edge; its title is not drawn.`, [id], 'group');
     }

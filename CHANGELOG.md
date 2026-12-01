@@ -13,6 +13,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Fixed
+
+- A group with an empty or white-space label (`label: ''`, `label: '  '`) draws no title and reserves no title band; a canton too. Before, `''` kept a band of 8 px with an empty title (in draw.io a swimlane with `startSize=8`), and white space kept a full band of 23 px. A group without the `label:` key still takes its id as the title. Only sheets with such a label change their layout.
+
 ## [0.4.0] - 2026-11-22
 
 ### Added

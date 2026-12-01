@@ -188,7 +188,8 @@ export interface RowOrderDecision {
  */
 export interface Frame {
   id: string;
-  label: string;
+  /** Absent when the document group has no label (field-2026-12 ticket 19). */
+  label?: string;
   class?: string;
   /** `canton` for the frame of a canton: no cell of its own, its box holds its member frames. */
   kind?: 'canton';
