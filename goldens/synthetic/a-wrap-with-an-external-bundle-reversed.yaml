@@ -1,0 +1,13 @@
+# Expected (ticket 22): The external bundle declines unbuilt-bundle.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  lower: { tier: 2 }
+  row: { tier: 1, shape: row, lines: 2 }
+nodes:
+  z: { group: lower }
+  b: { group: row }
+  a: { group: row }
+links:
+  - [a, z]
+  - [a, z]

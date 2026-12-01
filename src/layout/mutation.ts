@@ -239,24 +239,40 @@ function validateDocumentCss(model: LayoutModel): void {
   throw new Error(`Document css is not normalised: ${codes}`);
 }
 
-function validateDocument(model: LayoutModel): LayoutModel {
+/** Both restore paths resolve the saved document with the inputs of its run. */
+function resolveSavedDocument(model: LayoutModel): LayoutModel {
   validateDocumentCss(model);
-  const resolved = resolve(model.document, {
+  return resolve(model.document, {
+    ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
     ...(Array.isArray(model.groupLifts) ? { groupLifts: model.groupLifts } : {}),
   });
+}
+
+const portIdentities = (node: LayoutModel['nodes'][string]) => node.ports.map(port =>
+  pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused']));
+
+function validateResolvedRecords(model: LayoutModel, resolved: LayoutModel): void {
+  if (model.rowWraps !== undefined) throw new Error('rowWraps is not available in this release');
+  same(model.wrapRequests, resolved.wrapRequests, 'Wrap requests differ from document');
   same(semantics(model), semantics(resolved), 'Resolved semantics differ from document');
   same(Object.keys(model.nodes).sort(), Object.keys(resolved.nodes).sort(), 'Node membership differs from document');
-  same(Object.keys(model.groups).sort(), Object.keys(resolved.groups).sort(), 'Group membership differs from document');
+  for (const id of orderedNodeIds(model.document)) {
+    same(portIdentities(model.nodes[id]!), portIdentities(resolved.nodes[id]!), 'Port identity differs from document');
+  }
+}
+
+function validateDocument(model: LayoutModel): LayoutModel {
+  const resolved = resolveSavedDocument(model);
   const predicted = sidesOne(resolved);
+  validateResolvedRecords(model, predicted);
+  same(Object.keys(model.groups).sort(), Object.keys(resolved.groups).sort(), 'Group membership differs from document');
   validateSideHints(model, resolved);
   for (const id of orderedNodeIds(model.document)) {
     const node = model.nodes[id]!, original = predicted.nodes[id]!;
     same(pick(node, ['id', 'owner', 'layer']), pick(original, ['id', 'owner', 'layer']), 'Node identity differs from document');
-    same(node.ports.map(port => pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused'])),
-      original.ports.map(port => pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused'])), 'Port identity differs from document');
     // A hinted port stands on the hinted side; the side the document gives is its natural side (ADR-0022).
     original.ports.forEach((port, index) => {
       const stored = node.ports[index]!;
@@ -390,9 +406,28 @@ function validateJoins(model: LayoutModel): void {
     }
   }
 }
+/** A cell with a request on one line has disjoint adjacent bodies in row order. */
+function validateOneLineRequests(model: LayoutModel): void {
+  for (const request of model.wrapRequests ?? []) {
+    if (request.state === 'wrap') continue;
+    for (const cell of request.cells) {
+      const row = model.groups[cell]?.rowOrder;
+      if (row === undefined) throw new Error('Missing row order for one line in ' + cell);
+      for (let i = 1; i < row.length; i++) {
+        const previous = model.nodes[row[i - 1]!]?.bounds;
+        const next = model.nodes[row[i]!]?.bounds;
+        if (previous === undefined || next === undefined || next.x < previous.x + previous.width) {
+          throw new Error('The members of ' + cell + ' do not stand on one line in row order');
+        }
+      }
+    }
+  }
+}
+
 /** Every protected result passes this same boundary, including direct freeze and restore. */
 function validatePublication(model: LayoutModel, baseline: LayoutModel, intermediate = false): void {
   verifyJsonValue(model);
+  validateOneLineRequests(model);
   validateStaggerRows(model);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
@@ -662,6 +697,9 @@ function validateSpans(model: LayoutModel, frozen: readonly string[] | undefined
 function validateFreeze(model: LayoutModel): void {
   const freeze = model.freeze;
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
+  same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
+  same(model.wrapRequests, freeze.wrapRequests, 'Frozen wrap requests changed');
+  if (model.rowWraps !== undefined || freeze.rowWraps !== undefined) throw new Error('Frozen rowWraps is not available in this release');
   same(model.staggerRows, freeze.staggerRows, 'Frozen stagger reservation changed');
   same(model.feedSplits, freeze.feedSplits, 'Frozen feed splits changed');
   validateFeedSplits(model);
@@ -714,6 +752,8 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
     floors: orderedNodeIds(model.document).map(id => ({ node: id, size: { ...model.nodes[id]!.sizeFloor! } })) };
   const floored = orderedNodeIds(model.document).filter(id => nodeFloors?.has(id));
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
+  if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
+  if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -766,8 +806,9 @@ export function restoreLayoutModel(json: string): LayoutModel {
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
-    validateDocumentCss(model);
-    resolve(model.document);
+    const resolved = resolveSavedDocument(model);
+    if (model.stage !== 'normalised') validateResolvedRecords(model, model.stage === 'resolve' ? resolved : sidesOne(resolved));
+    else if (model.wrapInput !== undefined || model.wrapRequests !== undefined || model.rowWraps !== undefined) throw new Error('Wrap records require stage 1');
     validateEarlyPitches(model);
     validateMoveBeforeGrowRun(model);
     // The order reservations stage 4 wrote hold on the stage-4 model (ticket 18 review): the stages before the freeze check them here.

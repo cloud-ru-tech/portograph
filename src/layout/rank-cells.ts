@@ -139,7 +139,7 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
     };
     for (const owner of [id, ...plan.children]) {
       const item = source.groups[owner]!;
-      frames[owner] = { ...(item.label !== undefined ? { label: item.label } : {}), ...(item.class !== undefined ? { class: item.class } : {}), ...(item.meta !== undefined ? { meta: item.meta } : {}), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
+      frames[owner] = { ...(item.label !== undefined ? { label: item.label } : {}), ...(item.class !== undefined ? { class: item.class } : {}), ...(item.meta !== undefined ? { meta: item.meta } : {}), ...(item.lines !== undefined ? { lines: item.lines } : {}), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
     }
     for (const cell of plan.cells) {
       put(cell.id, { ...withStyle(cell.frame), tier: base(id) + cell.rank, frame: cell.frame, documentTier: source.groups[id]!.tier! } as NormalisedGroup);

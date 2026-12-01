@@ -1,0 +1,10 @@
+# Expected (ticket 22): The unlinked row declines unbuilt-placement.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  row: { tier: 1, shape: row, lines: 2 }
+  upper: { tier: 0 }
+nodes:
+  b: { group: row }
+  a: { group: row }
+  h: { group: upper }

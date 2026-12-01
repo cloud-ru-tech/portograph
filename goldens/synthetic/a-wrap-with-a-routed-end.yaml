@@ -1,0 +1,12 @@
+# Expected (ticket 22): The bar end declines unbuilt-routed-end.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0, shape: bar }
+  row: { tier: 1, shape: row, lines: 2 }
+nodes:
+  h: { group: upper }
+  a: { group: row }
+  b: { group: row }
+links:
+  - [h, a]

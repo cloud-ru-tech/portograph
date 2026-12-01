@@ -1,0 +1,12 @@
+# Expected (ticket 22): The member and far ports decline end-face.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0, shape: bar }
+  row: { tier: 1, shape: row, lines: 2 }
+nodes:
+  h: { group: upper, ports: [{ name: feed, side: top }] }
+  a: { group: row, ports: [{ name: feed, side: bottom }] }
+  b: { group: row }
+links:
+  - [h.feed, a.feed]

@@ -1,0 +1,209 @@
+import type { PortRef } from '../model/document.js';
+import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
+import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
+import { hasAutoWrap } from '../layout/read/lines.js';
+
+type Requested = WrapRequest['requested'];
+type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
+type Decline = Pick<Extract<WrapRequest, { state: 'declined' }>, 'state' | 'reason' | 'owners'>;
+type WrapWay = 'inside-unit' | 'between-units' | 'level' | 'up' | 'down';
+type WrapEnd = { link: LayoutLink; own: PortRef; far: PortRef; way: WrapWay };
+
+function wrapSources(model: LayoutModel): WrapSource[] {
+  const { groups, frames = {} } = model.document;
+  const sources: WrapSource[] = [];
+  for (const [source, group] of Object.entries(groups)) if (group.lines !== undefined) {
+    sources.push({ source, requested: group.lines, cells: [source], framed: false, hasChild: false });
+  }
+  for (const [source, frame] of Object.entries(frames)) if (frame.lines !== undefined) {
+    sources.push({ source, requested: frame.lines, cells: [...frame.cells], framed: true, hasChild: false });
+  }
+  if (sources.length === 0) return sources;
+  const parents = new Set([...Object.values(groups), ...Object.values(frames)].map(item => item.parent));
+  // Source id is the total order. A source exists once, as a group or a frame.
+  return sources.sort((a, b) => compareId(a.source, b.source))
+    .map(source => ({ ...source, hasChild: parents.has(source.source) }));
+}
+
+/** Stage 1 counts nodes. The pair rule changes membership here when it ships. */
+export function wrapUnits(_model: LayoutModel, group: LayoutGroup): string[][] {
+  return [...group.nodes].sort(compareId).map(id => [id]);
+}
+
+type LinkEnd = Omit<WrapEnd, 'way'>;
+
+function indexEnds(model: LayoutModel) {
+  const groups = new Map<string, LinkEnd[]>();
+  const portLinks = new Map<string, Set<string>>();
+  const sides = new Map(Object.values(model.nodes).flatMap(node => node.ports.map(port => [portId(port.ref), port.side] as const)));
+  for (const link of model.links) {
+    const { from, to } = link.attachments!;
+    for (const [own, far] of [[from, to], [to, from]] as const) {
+      const group = model.document.nodes[own.node]!.group, id = portId(own);
+      const ends = groups.get(group) ?? [];
+      ends.push({ link, own, far });
+      groups.set(group, ends);
+      const links = portLinks.get(id) ?? new Set<string>();
+      links.add(link.id);
+      portLinks.set(id, links);
+    }
+  }
+  return { groups, portLinks, sides };
+}
+
+function classify(model: LayoutModel, group: LayoutGroup, units: readonly string[][], ends: readonly LinkEnd[]): WrapEnd[] {
+  const membership = new Map(units.flatMap((unit, i) => unit.map(node => [node, i] as const)));
+  return ends.map(end => {
+    const farUnit = membership.get(end.far.node);
+    if (farUnit !== undefined) return { ...end, way: farUnit === membership.get(end.own.node) ? 'inside-unit' : 'between-units' };
+    const far = model.groups[model.document.nodes[end.far.node]!.group]!;
+    if (far.tier === group.tier || far.flank?.of === group.id) return { ...end, way: 'level' };
+    return { ...end, way: far.tier! < group.tier! ? 'up' : 'down' };
+  });
+}
+
+function dropsOf(ends: readonly WrapEnd[]): WrapEnd[] {
+  return ends.filter(end => end.link.layer === 'routed' && (end.way === 'up' || end.way === 'down'));
+}
+
+/** Only routed drops to a node outside a bar match this rule. */
+export function plainHubEnds(model: LayoutModel, ends: readonly WrapEnd[]): WrapEnd[] {
+  return dropsOf(ends).filter(end => model.document.groups[model.document.nodes[end.far.node]!.group]!.shape !== 'bar');
+}
+
+export function dropsBothWays(ends: readonly WrapEnd[]): boolean {
+  const drops = dropsOf(ends);
+  return drops.some(end => end.way === 'up') && drops.some(end => end.way === 'down');
+}
+
+function ownersOf(kind: 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
+  return [...new Set(ids)].sort(compareId).map(id => ({ kind, id }));
+}
+
+const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => end.link.id));
+
+function endFaceOwners(drops: readonly WrapEnd[], sides: ReturnType<typeof indexEnds>['sides']): Owner[] {
+  const wrong: string[] = [];
+  for (const { own, far, way } of drops) {
+    const face = way === 'up' ? 'top' : 'bottom';
+    const ownId = portId(own), farId = portId(far);
+    const ownSide = sides.get(ownId), farSide = sides.get(farId);
+    if (ownSide !== undefined && ownSide !== face) wrong.push(ownId);
+    if (farSide !== undefined && farSide !== (face === 'top' ? 'bottom' : 'top')) wrong.push(farId);
+  }
+  return ownersOf('port', wrong);
+}
+
+function sharedPortOwners(drops: readonly WrapEnd[], portLinks: ReturnType<typeof indexEnds>['portLinks']): Owner[] {
+  const ownLinks = new Map<string, Set<string>>();
+  const shared = new Map<string, Set<string>>();
+  for (const { link, own, far } of drops) {
+    const ownId = portId(own), farId = portId(far);
+    const links = ownLinks.get(ownId) ?? new Set<string>();
+    links.add(link.id);
+    ownLinks.set(ownId, links);
+    if (links.size > 1) shared.set(ownId, links);
+    const farLinks = portLinks.get(farId)!;
+    if (farLinks.size > 1) shared.set(farId, farLinks);
+  }
+  const seen = new Set<string>();
+  const owners: Owner[] = [];
+  for (const id of [...shared.keys()].sort(compareId)) {
+    owners.push({ kind: 'port', id });
+    for (const link of [...shared.get(id)!].sort(compareId)) if (!seen.has(link)) {
+      owners.push({ kind: 'link', id: link });
+      seen.add(link);
+    }
+  }
+  return owners;
+}
+
+function decline(model: LayoutModel, source: WrapSource, readIndex: () => ReturnType<typeof indexEnds>): Decline {
+  const sourceOwners: Owner[] = [{ kind: 'group', id: source.source }];
+  if (source.cells.length !== 1 || source.hasChild) return { state: 'declined', reason: 'ranks', owners: sourceOwners };
+  const group = model.groups[source.cells[0]!]!;
+  const units = wrapUnits(model, group);
+  if (units.length < 2) return { state: 'declined', reason: 'one-unit', owners: sourceOwners };
+  const index = readIndex();
+  const ends = classify(model, group, units, index.groups.get(group.id) ?? []);
+  const outsideUnit = ends.filter(end => end.way !== 'inside-unit');
+  const overlay = outsideUnit.filter(end => end.link.layer === 'overlay');
+  const drops = dropsOf(ends);
+  // Section 10 in order. Each rule reads its own links or ports.
+  const rules: readonly [WrapDecline, () => Owner[]][] = [
+    ['link-inside', () => linkOwners(ends.filter(end => end.way === 'between-units' && end.link.layer === 'routed'))],
+    ['same-tier-link', () => linkOwners(ends.filter(end => end.way === 'level' && end.link.layer === 'routed'))],
+    ['end-face', () => endFaceOwners(drops, index.sides)],
+    ['shared-port', () => sharedPortOwners(drops, index.portLinks)],
+    ['group-link', () => linkOwners(drops.filter(end => end.link.groupLink !== undefined))],
+    ['overlay-option-off', () => model.document.layout?.overlayOverBodies === true ? [] : linkOwners(overlay)],
+    ['unbuilt-bundle', () => ownersOf('bundle', drops.flatMap(end => end.link.bundle === undefined ? [] : [end.link.bundle]))],
+    ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
+    ['unbuilt-canton', () => source.framed ? sourceOwners : []],
+    ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
+    ['unbuilt-overlay', () => linkOwners(overlay)],
+    ['unbuilt-routed-end', () => linkOwners(drops)],
+    ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
+    ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],
+  ];
+  for (const [reason, readOwners] of rules) {
+    const owners = readOwners();
+    if (owners.length > 0) return { state: 'declined', reason, owners };
+  }
+  return { state: 'declined', reason: 'unbuilt-placement', owners: sourceOwners };
+}
+
+const refusalNames: ReadonlySet<string> = new Set([
+  'bands', 'unit-apart', 'face-pitch', 'stem-pair', 'far-face', 'stem-blocked', 'bar-slot',
+  'stem-shape', 'bundle-bent', 'canton-seat', 'no-gain', 'test',
+]);
+
+/** This ticket ships no placement that can raise a refusal or spend a wrap retry. */
+export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined = model.wrapInput): string | undefined {
+  if (input === undefined) return undefined;
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return 'expected a record';
+  if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget')) return 'unknown field';
+  if (Object.hasOwn(input, 'refused')) {
+    if (!Array.isArray(input.refused) || input.refused.length === 0) return 'refused must be a nonempty list';
+    const sources = new Set(wrapSources(model).map(source => source.source));
+    let previous: string | undefined;
+    for (const entry of input.refused) {
+      if (entry === null || typeof entry !== 'object' || Object.keys(entry).length !== 3
+        || typeof entry.source !== 'string' || typeof entry.text !== 'string' || entry.text.length === 0
+        || !refusalNames.has(entry.refusal)) return 'malformed refusal';
+      if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order';
+      if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
+      previous = entry.source;
+    }
+    return 'source ' + input.refused[0]!.source + ' cannot wrap in this release';
+  }
+  if (Object.hasOwn(input, 'spent')) return 'no wrap can spend retries in this release';
+  if (input.budget !== true || !hasAutoWrap(model.document)) return 'budget must be true and name a sheet with lines: auto';
+  return undefined;
+}
+
+/** Stage 1 owns the requests. Read the attachments before any mesh bus rewrites them. */
+export function planWraps(model: LayoutModel, input?: WrapInput): void {
+  const fault = wrapInputFault(model, input);
+  if (fault !== undefined) throw new Error('Invalid wrapInput: ' + fault);
+  if (input?.budget === true) model.wrapInput = { budget: true };
+  const sources = wrapSources(model);
+  if (sources.length === 0) return;
+  let index: ReturnType<typeof indexEnds> | undefined;
+  model.wrapRequests = sources.map(source => {
+    const { source: id, requested, cells } = source;
+    const request = { source: id, requested, cells };
+    if (requested === 1) return { ...request, state: 'one-line', why: 'key' };
+    if (requested === 'auto' && input?.budget !== true) {
+      model.diagnostics.push({ stage: 'model', severity: 'info', code: 'ROW_WRAP_NO_BUDGET',
+        owners: [{ kind: 'group', id }], message: id + ' keeps one line because the command has no width budget.' });
+      return { ...request, state: 'one-line', why: 'no-budget' };
+    }
+    const result = decline(model, source, () => index ??= indexEnds(model));
+    const names = result.owners.map(owner => owner.kind === 'port' ? portIdName(owner.id) : 'id' in owner ? owner.id : owner.node);
+    const detail = result.reason === 'overlay-option-off' ? ' (layout.overlayOverBodies is off)' : '';
+    model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_DECLINED', owners: result.owners,
+      message: id + ' keeps one line. Reason ' + result.reason + detail + '. Owners ' + names.join(', ') + '.' });
+    return { ...request, ...result };
+  });
+}

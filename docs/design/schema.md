@@ -89,7 +89,7 @@ pipeline. Labels are free text; ids are not.
 | `collapsed` | bool | M1: warning, ignored |
 | `layout` | map | accepted and stored as ELK scalar options, and ignored: no stage passes it to ELK for the group's own algorithm (audit M-6, D17, 2026-11-07). The parser gives the warning `GROUP_LAYOUT_IGNORED` at `$.groups.<id>.layout` for every group that has the key, and the layout does not change. A value that is not a scalar is `INVALID_TYPE`. Whether it becomes a real pass-through is open (PQ-6, ticket T-06) |
 
-**Row wrap.** The parser accepts `lines`; it has no effect on layout before 0.5.0.
+**Row wrap.** Stage 1 records a request for each group that sets `lines`. The group keeps one line until the placement rule is available.
 The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
 and `LINES_GROUP` for a canton or a child group. For `ring` or `free`, the existing `UNSUPPORTED_SHAPE`

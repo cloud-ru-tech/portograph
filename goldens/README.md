@@ -526,3 +526,30 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | `synthetic/scene-counter-pill-over-node-name.yaml` | Clean layout for `pillOverNodeName` (`router-a` with a vertical named pill and `switch-a` with a named pill): all gates pass with `pillOverNodeName` = 0, and `test/score/scene-counters.test.ts` checks own-node and foreign-node pill-over-name overlaps on clones (field-2026-12 ticket 08). |
 | `synthetic/scene-counter-pill-over-pill.yaml` | Clean layout for `pillOverPill` (`router-a` with two named ports beside `router-b` with one): all gates pass with `pillOverPill` = 0, and `test/score/scene-counters.test.ts` checks same-node and cross-node pill overlaps on clones (field-2026-12 ticket 08). |
 | `synthetic/scene-counter-node-outside-frame.yaml` | Clean layout for `nodeOutsideFrame` (a two-rank framed group `zone` and a plain group `edge`): all gates pass with `nodeOutsideFrame` = 0, and `test/score/scene-counters.test.ts` checks nodes outside both `Frame.box` and `LayoutGroup.bounds` on clones (field-2026-12 ticket 08). |
+
+### Row wrap requests (ticket 22)
+
+| Fixture | Expected |
+|---|---|
+| [a-ranked-group-with-two-ranks-keeps-one-line](synthetic/a-ranked-group-with-two-ranks-keeps-one-line.yaml), [reversed](synthetic/a-ranked-group-with-two-ranks-keeps-one-line-reversed.yaml) | The source declines ranks and names both cells. |
+| [an-empty-keyed-group](synthetic/an-empty-keyed-group.yaml), [reversed](synthetic/an-empty-keyed-group-reversed.yaml) | The empty source declines one-unit. |
+| [a-keyed-group-of-one-node](synthetic/a-keyed-group-of-one-node.yaml), [reversed](synthetic/a-keyed-group-of-one-node-reversed.yaml) | The source with one node declines one-unit. |
+| [a-keyed-parent-with-one-rank-and-a-child](synthetic/a-keyed-parent-with-one-rank-and-a-child.yaml), [reversed](synthetic/a-keyed-parent-with-one-rank-and-a-child-reversed.yaml) | The source with a child group declines ranks. |
+| [a-wrap-with-a-link-between-units](synthetic/a-wrap-with-a-link-between-units.yaml), [reversed](synthetic/a-wrap-with-a-link-between-units-reversed.yaml) | The routed link between units declines link-inside. |
+| [a-wrap-with-a-level-routed-end](synthetic/a-wrap-with-a-level-routed-end.yaml), [reversed](synthetic/a-wrap-with-a-level-routed-end-reversed.yaml) | The level routed end declines same-tier-link. |
+| [a-wrap-with-a-fixed-end-on-the-wrong-face](synthetic/a-wrap-with-a-fixed-end-on-the-wrong-face.yaml), [reversed](synthetic/a-wrap-with-a-fixed-end-on-the-wrong-face-reversed.yaml) | The member and far ports decline end-face. |
+| [a-wrap-with-a-shared-port](synthetic/a-wrap-with-a-shared-port.yaml), [reversed](synthetic/a-wrap-with-a-shared-port-reversed.yaml) | The shared far port and its links decline shared-port. |
+| [a-wrap-with-a-group-link](synthetic/a-wrap-with-a-group-link.yaml), [reversed](synthetic/a-wrap-with-a-group-link-reversed.yaml) | The routed group-link members decline group-link. |
+| [a-wrap-with-overlay-over-bodies-off](synthetic/a-wrap-with-overlay-over-bodies-off.yaml), [reversed](synthetic/a-wrap-with-overlay-over-bodies-off-reversed.yaml) | The overlay link declines overlay-option-off. |
+| [a-wrap-with-an-external-bundle](synthetic/a-wrap-with-an-external-bundle.yaml), [reversed](synthetic/a-wrap-with-an-external-bundle-reversed.yaml) | The external bundle declines unbuilt-bundle. |
+| [a-wrap-with-a-link-label](synthetic/a-wrap-with-a-link-label.yaml), [reversed](synthetic/a-wrap-with-a-link-label-reversed.yaml) | The label on the link declines unbuilt-label. |
+| [a-wrap-in-a-canton](synthetic/a-wrap-in-a-canton.yaml), [reversed](synthetic/a-wrap-in-a-canton-reversed.yaml) | The canton member declines unbuilt-canton. |
+| [an-auto-wrap-with-a-budget](synthetic/an-auto-wrap-with-a-budget.yaml), [reversed](synthetic/an-auto-wrap-with-a-budget-reversed.yaml) | The budgeted row declines unbuilt-auto. |
+| [an-auto-wrap-without-a-budget](synthetic/an-auto-wrap-without-a-budget.yaml), [reversed](synthetic/an-auto-wrap-without-a-budget-reversed.yaml) | The row stays on one line and reports no budget. |
+| [an-overlay-triangle-keeps-its-mesh-bus](synthetic/an-overlay-triangle-keeps-its-mesh-bus.yaml), [reversed](synthetic/an-overlay-triangle-keeps-its-mesh-bus-reversed.yaml) | The row declines unbuilt-overlay and keeps its mesh bus. |
+| [a-wrap-with-a-routed-end](synthetic/a-wrap-with-a-routed-end.yaml), [reversed](synthetic/a-wrap-with-a-routed-end-reversed.yaml) | The bar end declines unbuilt-routed-end. |
+| [an-unlinked-row-keeps-one-line](synthetic/an-unlinked-row-keeps-one-line.yaml), [reversed](synthetic/an-unlinked-row-keeps-one-line-reversed.yaml) | The unlinked row declines unbuilt-placement. |
+| [a-wrap-with-two-decline-reasons](synthetic/a-wrap-with-two-decline-reasons.yaml), [reversed](synthetic/a-wrap-with-two-decline-reasons-reversed.yaml) | The first reason is link-inside, before overlay-option-off. |
+| [a-group-with-lines-one-does-not-stagger](synthetic/a-group-with-lines-one-does-not-stagger.yaml), [reversed](synthetic/a-group-with-lines-one-does-not-stagger-reversed.yaml) | The budgeted fan keeps one line. |
+| [a-keyed-row-is-no-column](synthetic/a-keyed-row-is-no-column.yaml), [reversed](synthetic/a-keyed-row-is-no-column-reversed.yaml) | The keyed tier group rejects a column beside its flank. |
+| [a-keyed-row-does-not-rise](synthetic/a-keyed-row-does-not-rise.yaml), [reversed](synthetic/a-keyed-row-does-not-rise-reversed.yaml) | A keyed group keeps its float component in its bands. |

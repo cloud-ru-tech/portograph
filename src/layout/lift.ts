@@ -26,6 +26,7 @@ import { PlacementRefusal } from './placement-refusal.js';
 import { GROUP_PADDING } from './group-padding.js';
 import { hintRefusal } from './side-hints.js';
 import { groupShape } from './grid.js';
+import { wrapRequestOf } from './read/lines.js';
 import { NO_MOVE_EPS, SIGN_EPS } from './tolerance.js';
 
 /**
@@ -87,7 +88,8 @@ export function liftUnits(model: LayoutModel): { units: Map<string, LiftUnit>; u
       if (frames[frame]?.parent !== undefined) scope = 'a canton member';
       id = frame;
     } else if (source?.parent !== undefined) id = source.parent;
-    if (source?.shape === 'bar') scope = 'a bar';
+    if (wrapRequestOf(model, group.id) !== undefined) scope = 'a keyed row';
+    else if (source?.shape === 'bar') scope = 'a bar';
     // A group that is not a row (grid, ring, free) may not move in x inside the rows rule, where `holdLifts` runs: out of the first slice, so
     // no trial run is spent on a lift the rows guard refuses.
     else if (groupShape(model, group.id) !== 'row' && scope === undefined) scope = `a ${groupShape(model, group.id)} group`;
@@ -95,7 +97,7 @@ export function liftUnits(model: LayoutModel): { units: Map<string, LiftUnit>; u
     const unit = units.get(id) ?? { id, groups: [], tier };
     unit.groups.push(group.id);
     unit.tier = Math.min(unit.tier, tier);
-    if (scope !== undefined && unit.scope === undefined) unit.scope = scope;
+    if (scope !== undefined && (unit.scope === undefined || scope === 'a keyed row')) unit.scope = scope;
     units.set(id, unit);
     unitOf.set(group.id, id);
   }
