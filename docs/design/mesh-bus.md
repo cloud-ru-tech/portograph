@@ -182,7 +182,7 @@ is the edge on which more of the member frames carry their title, read by ADR-00
 routed ports; when as many carry it on each edge, or none has one, the bottom. A canton's title is
 the canton's and does not count. A group or frame with no label (an empty or white-space label, field-2026-12
 ticket 19) carries no title: it gives no vote, so an in-frame bus in it, or an across-frames bus whose members
-have none, takes the bottom. `busSide` (`bands.ts`) reads the counts; the answer is one of
+have none, takes the bottom on a tie. `busSide` (`bus.ts`) reads the counts; the answer is one of
 `top` and `bottom`, never `left` or `right`.
 
 ADR-0011 is not changed: the title edge is still read from routed ports, and `bandSide` and
