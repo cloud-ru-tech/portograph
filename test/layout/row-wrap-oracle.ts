@@ -2,12 +2,13 @@ import { EPS, bottom, boundingBox, right, segmentDistance, segmentRectDistance }
 import type { PathSegment, Point, Rect } from '../../src/model/index.js';
 
 type StrokedRect = { rect: Rect; stroke: number };
+type OraclePill = StrokedRect & { layer?: 'routed' | 'overlay' };
 type Position = { left: number; top: number; line: number };
 type Stem = { unit: number; segment: PathSegment; stroke: number };
 type Finding = { kind: 'body' | 'pill' | 'stems' | 'row-gap'; units: [number, number]; distance: number; required: number };
 
 export type OracleAnchor = Point & { side: 'top' | 'bottom'; stroke: number };
-export type OracleUnit = { body: StrokedRect; pills: StrokedRect[]; anchors: OracleAnchor[] };
+export type OracleUnit = { body: StrokedRect; pills: OraclePill[]; anchors: OracleAnchor[] };
 
 const BOX_PADDING = 60;
 const VISIBLE_CLEARANCE = 10;
@@ -17,12 +18,12 @@ function move(box: StrokedRect, position: Position): StrokedRect {
   return { rect: { ...rect, x: rect.x + position.left, y: rect.y + position.top }, stroke };
 }
 
-/** Measure the raw rectangles and finite stems in the placed row. */
+/** Measure the raw body and routed pill rectangles and finite stems in the placed row. */
 export function measureWrapClearance(units: readonly OracleUnit[], positions: readonly Position[],
   rowGaps: readonly number[]): Finding[] {
   const placed = units.map(({ body, pills }, at) => {
     const position = positions[at]!;
-    return { body: move(body, position), pills: pills.map(pill => move(pill, position)) };
+    return { body: move(body, position), pills: pills.filter(pill => pill.layer !== 'overlay').map(pill => move(pill, position)) };
   });
   const box = boundingBox(placed.flatMap(({ body, pills }) => [body.rect, ...pills.map(pill => pill.rect)]))!;
   const stems: Stem[] = units.flatMap(({ anchors }, unit) => {

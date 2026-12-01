@@ -80,4 +80,12 @@ describe('row wrap clearance oracle', () => {
     placement[1]!.top = -61.5;
     expect(measureWrapClearance(units, placement, [0, 0])).toEqual([]);
   });
+
+  it('skips an overlay pill in the routed stem corridor', () => {
+    const [upper, lower] = row(2, 1.5);
+    const overlay = { rect: { x: 109, y: 14, width: 13, height: 12 }, stroke: 1, layer: 'overlay' as const };
+    const units = [{ ...upper!, anchors: [], pills: [overlay] }, lower!];
+    const placement = [{ left: 0, top: 0, line: 1 }, { left: 28.75, top: 61.5, line: 2 }];
+    expect(measureWrapClearance(units, placement, [0, 0])).toEqual([]);
+  });
 });

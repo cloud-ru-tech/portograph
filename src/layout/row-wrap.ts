@@ -5,6 +5,7 @@ import { GROUP_LABEL_GEOMETRY } from './title-room.js';
 
 export type WrapPort = {
   readonly offset: number;
+  readonly y?: number;
   readonly stroke: number;
   readonly node: string;
   readonly link: string;
@@ -24,7 +25,8 @@ export type WrapUnit = WrapUnitY & {
   readonly up: readonly WrapPort[];
   readonly down: readonly WrapPort[];
   readonly bodyStroke?: number;
-  readonly pills?: readonly { rect: Rect; stroke: number }[];
+  /** Routed pills in unit coordinates. A tagged overlay pill takes no clearance. */
+  readonly pills?: readonly { rect: Rect; stroke: number; layer?: 'routed' | 'overlay' }[];
 };
 
 export type WrapPlanInput = {
@@ -48,7 +50,17 @@ type FacePitchRefusal = {
   requiredPitch: number;
 };
 
-export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | FacePitchRefusal;
+type StemPairRefusal = {
+  state: 'refused';
+  reason: 'stem-pair';
+  unit: number;
+  faces: readonly [Side, Side];
+  ports: readonly [WrapPort, WrapPort];
+  distance: number;
+  requiredDistance: number;
+};
+
+export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | FacePitchRefusal | StemPairRefusal;
 
 /** Give each unit its one-based line and period in row order. */
 export function wrapFill(unitCount: number, requestedLines: number): Fill {
@@ -82,127 +94,143 @@ export function wrapLinesY(units: readonly WrapUnitY[], fill: Fill, maxNodeGap: 
   return { translations, tops };
 }
 
-type Face = {
-  firstOffset: number;
-  lastOffset: number;
-  leftStrokeEdge: number;
-  rightStrokeEdge: number;
-  ports: readonly WrapPort[];
-};
-type Obstacle = { left: number; right: number; top: number; bottom: number; stroke: number; clearance: number };
-type MeasuredUnit = {
-  line: number;
-  unit: WrapUnit;
-  top: number;
-  bottom: number;
-  up: Face | undefined;
-  down: Face | undefined;
-  obstacles: readonly Obstacle[];
-};
+type Side = 'top' | 'bottom';
+type Span = { low: number; high: number };
+type Footprint = { x: Span; y: Span; stroke: number };
+type Stem = Footprint & { kind: 'stem'; port: WrapPort; face: Side };
+type Obstacle = Footprint & { kind: 'body' | 'pill' };
+type Primitive = Stem | Obstacle;
+type Clearance = { start: number; vertical: number; required: number };
+type MoveConstraint = { earlier: number; later: number; lowerBound: number; clearances: Clearance[] };
+type MeasuredUnit = { line: number; unit: WrapUnit; primitives: Primitive[] };
 
 const VISIBLE_CLEARANCE = GROUP_LABEL_GEOMETRY.nodeClearance;
 const END_CLEARANCE_STEP = 0.25;
 
 function compareId(a: string, b: string): number { return a < b ? -1 : a > b ? 1 : 0; }
 
-function measureFace(ports: readonly WrapPort[], unit: number, side: 'top' | 'bottom'): Face | FacePitchRefusal | undefined {
-  if (ports.length === 0) return undefined;
-  // Physical order, then stroke and owner. Link id is the last tie-break (R3).
-  const ordered = [...ports].sort((a, b) => a.offset - b.offset || a.stroke - b.stroke
-    || compareId(a.node, b.node) || compareId(a.link, b.link));
-  let leftStrokeEdge = Infinity, rightStrokeEdge = -Infinity;
-  for (const [at, port] of ordered.entries()) {
-    leftStrokeEdge = Math.min(leftStrokeEdge, port.offset - port.stroke / 2);
-    rightStrokeEdge = Math.max(rightStrokeEdge, port.offset + port.stroke / 2);
-    for (let next = at + 1; next < ordered.length; next++) {
-      const peer = ordered[next]!;
-      const pitch = peer.offset - port.offset;
-      const requiredPitch = VISIBLE_CLEARANCE + (port.stroke + peer.stroke) / 2;
-      if (pitch < requiredPitch - EPS) return { state: 'refused', reason: 'face-pitch', unit, side, ports: [port, peer], pitch, requiredPitch };
-    }
-  }
-  return { firstOffset: ordered[0]!.offset, lastOffset: ordered.at(-1)!.offset, leftStrokeEdge, rightStrokeEdge, ports: ordered };
+function stemOf(port: WrapPort, face: Side, anchor: number, rowEdge: number): Stem {
+  return {
+    kind: 'stem', port, face, stroke: port.stroke,
+    x: { low: port.offset, high: port.offset },
+    y: { low: Math.min(anchor, rowEdge), high: Math.max(anchor, rowEdge) },
+  };
 }
 
-/** Least offset that clears every pair of stems between these two faces. */
-function stemRoom(earlier: Face | undefined, later: Face | undefined): number {
-  if (earlier === undefined || later === undefined) return -Infinity;
-  return earlier.rightStrokeEdge - later.leftStrokeEdge + VISIBLE_CLEARANCE;
-}
-
-/** Horizontal clearance for two finite y ranges. Round the projection of a diagonal gap up to a quarter pixel. */
-function horizontalRoom(verticalGap: number, clearance: number): number {
-  if (verticalGap >= clearance) return -Infinity;
-  if (verticalGap <= 0) return clearance;
-  const projected = Math.sqrt((clearance - verticalGap) * (clearance + verticalGap));
-  return Math.ceil(projected / END_CLEARANCE_STEP) * END_CLEARANCE_STEP;
-}
-
-function opposingStemRoom(earlier: Face | undefined, later: Face | undefined, verticalGap: number): number {
-  if (earlier === undefined || later === undefined) return -Infinity;
-  if (verticalGap <= 0) return stemRoom(earlier, later);
-  let room = -Infinity;
-  for (const a of earlier.ports) for (const b of later.ports) {
-    const horizontal = horizontalRoom(verticalGap, VISIBLE_CLEARANCE + (a.stroke + b.stroke) / 2);
-    room = Math.max(room, a.offset - b.offset + horizontal);
-  }
-  return room;
+function stemsOf(unit: WrapUnit, top: number, rowTop: number, rowBottom: number): Stem[] {
+  // The face supplies y for a single node. A composite supplies each member's local anchor y.
+  const stems = [
+    ...unit.up.map(port => stemOf(port, 'top', top + (port.y ?? 0), rowTop)),
+    ...unit.down.map(port => stemOf(port, 'bottom', top + (port.y ?? unit.height), rowBottom)),
+  ];
+  // Link id is the last tie-break (R3).
+  return stems.sort((a, b) => compareId(b.face, a.face) || a.port.offset - b.port.offset
+    || (a.port.y ?? 0) - (b.port.y ?? 0) || a.stroke - b.stroke
+    || compareId(a.port.node, b.port.node) || compareId(a.port.link, b.port.link));
 }
 
 function obstaclesOf(unit: WrapUnit, top: number): Obstacle[] {
-  return [
-    { left: 0, right: unit.width, top, bottom: top + unit.height,
-      stroke: unit.bodyStroke ?? DEFAULT_STROKE_WIDTHS.node, clearance: VISIBLE_CLEARANCE },
-    ...(unit.pills ?? []).map(({ rect, stroke }) => ({
-      left: rect.x, right: rect.x + rect.width, top: top + rect.y, bottom: top + rect.y + rect.height,
-      stroke, clearance: 0,
-    })),
-  ];
+  const body: Obstacle = {
+    kind: 'body', x: { low: 0, high: unit.width }, y: { low: top, high: top + unit.height },
+    stroke: unit.bodyStroke ?? DEFAULT_STROKE_WIDTHS.node,
+  };
+  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke }): Obstacle => ({
+    kind: 'pill', x: { low: rect.x, high: rect.x + rect.width },
+    y: { low: top + rect.y, high: top + rect.y + rect.height }, stroke,
+  }))];
 }
 
-/** Extra room for stems by a same-line obstacle or an obstacle behind the anchor. */
-function stemObstacleRoom(source: MeasuredUnit, target: MeasuredUnit, sourceIsEarlier: boolean): number {
-  // The passing hull already covers stems that pass a unit on another line.
-  const up = source.line <= target.line ? source.up : undefined;
-  const down = source.line >= target.line ? source.down : undefined;
-  let room = -Infinity;
-  for (const obstacle of target.obstacles) {
-    for (const [face, verticalGap] of [[up, obstacle.top - source.top],
-      [down, source.bottom - obstacle.bottom]] as const) {
-      if (face === undefined) continue;
-      for (const port of face.ports) {
-        const horizontal = horizontalRoom(verticalGap, obstacle.clearance + (port.stroke + obstacle.stroke) / 2);
-        const offset = sourceIsEarlier ? port.offset - obstacle.left : obstacle.right - port.offset;
-        room = Math.max(room, offset + horizontal);
-      }
-    }
+/** Axis gaps between a vertical segment and another segment or rectangle give their Euclidean distance. */
+function clearanceBetween(earlier: Primitive, later: Primitive): Clearance {
+  return {
+    start: earlier.x.high - later.x.low,
+    vertical: Math.max(0, earlier.y.low - later.y.high, later.y.low - earlier.y.high),
+    required: (earlier.kind === 'pill' || later.kind === 'pill' ? 0 : VISIBLE_CLEARANCE)
+      + (earlier.stroke + later.stroke) / 2,
+  };
+}
+
+function clears(horizontal: number, pair: Clearance): boolean {
+  return Math.hypot(horizontal, pair.vertical) >= pair.required - EPS;
+}
+
+function intrinsicRefusal(unit: number, stems: readonly Stem[]): FacePitchRefusal | StemPairRefusal | undefined {
+  for (const [at, earlier] of stems.entries()) for (let next = at + 1; next < stems.length; next++) {
+    const later = stems[next]!;
+    const pair = clearanceBetween(earlier, later);
+    const horizontal = Math.abs(pair.start);
+    if (clears(horizontal, pair)) continue;
+    const ports = [earlier.port, later.port] as const;
+    if (earlier.face === later.face) return {
+      state: 'refused', reason: 'face-pitch', unit, side: earlier.face,
+      ports, pitch: horizontal, requiredPitch: pair.required,
+    };
+    return {
+      state: 'refused', reason: 'stem-pair', unit, faces: [earlier.face, later.face],
+      ports, distance: Math.hypot(horizontal, pair.vertical), requiredDistance: pair.required,
+    };
   }
+  return undefined;
+}
+
+/** Find the first horizontal grid allowance that satisfies the same distance test as placement. */
+function horizontalRoom(pair: Clearance): number {
+  if (clears(0, pair)) return -Infinity;
+  if (pair.vertical === 0) return pair.required;
+  const projected = Math.sqrt((pair.required - pair.vertical) * (pair.required + pair.vertical));
+  const lower = Math.floor(projected / END_CLEARANCE_STEP) * END_CLEARANCE_STEP;
+  return clears(lower, pair) ? lower : lower + END_CLEARANCE_STEP;
+}
+
+function columnRoom(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number): number {
+  if (earlier.line === later.line) return earlier.unit.width + rowGap;
+  const laterIsLower = later.line > earlier.line;
+  const pastEarlier = laterIsLower ? later.unit.up : later.unit.down;
+  const pastLater = laterIsLower ? earlier.unit.down : earlier.unit.up;
+  let room = samePeriod ? 0 : -Infinity;
+  if (pastEarlier.length === 0 && pastLater.length === 0) {
+    return samePeriod ? 0 : earlier.unit.width + nodeGap;
+  }
+  for (const port of pastEarlier) room = Math.max(room, earlier.unit.hi - port.offset);
+  for (const port of pastLater) room = Math.max(room, port.offset - later.unit.lo);
   return room;
 }
 
-/** Least value of left(later) - left(earlier), from the pair rules in Section 3.5. */
-function pairRoom(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number): number {
-  const finite = Math.max(
-    stemRoom(earlier.up, later.up), stemRoom(earlier.down, later.down),
-    opposingStemRoom(earlier.up, later.down, later.bottom - earlier.top),
-    opposingStemRoom(earlier.down, later.up, earlier.bottom - later.top),
-    stemObstacleRoom(earlier, later, true), stemObstacleRoom(later, earlier, false),
-  );
-  if (earlier.line === later.line) return Math.max(earlier.unit.width + rowGap, finite);
+function moveConstraint(earlier: number, later: number, measured: readonly MeasuredUnit[], input: WrapPlanInput,
+  lineCount: number, samePeriod: boolean): MoveConstraint {
+  const a = measured[earlier]!, b = measured[later]!;
+  const rowGap = later - earlier === lineCount ? input.rowGaps[later]! : -Infinity;
+  let lowerBound = columnRoom(a, b, samePeriod, input.nodeGaps[earlier]![later]!, rowGap);
+  const clearances: Clearance[] = [];
+  // This is the complete cross-unit list: all pairs of primitives with at least one stem.
+  // All stem pairs in one unit were checked before the sweep, since a move cannot change them.
+  for (const first of a.primitives) for (const second of b.primitives) {
+    if (first.kind !== 'stem' && second.kind !== 'stem') continue;
+    const pair = clearanceBetween(first, second);
+    const room = horizontalRoom(pair);
+    if (room === -Infinity) continue; // The pair is feasible for every x.
+    clearances.push(pair);
+    lowerBound = Math.max(lowerBound, pair.start + room);
+  }
+  return { earlier, later, lowerBound, clearances };
+}
 
-  const laterIsLower = later.line > earlier.line;
-  const pastEarlier = laterIsLower ? later.up : later.down;
-  const pastLater = laterIsLower ? earlier.down : earlier.up;
-  const crossesAStem = pastEarlier !== undefined || pastLater !== undefined;
-  const column = samePeriod ? 0 : crossesAStem ? -Infinity : earlier.unit.width + nodeGap;
-  return Math.max(column, finite,
-    pastEarlier === undefined ? -Infinity : earlier.unit.hi - pastEarlier.firstOffset,
-    pastLater === undefined ? -Infinity : pastLater.lastOffset - later.unit.lo);
+function leastMove(pairs: readonly MoveConstraint[], offsets: readonly number[]): number {
+  let shift = 0;
+  for (const { earlier, later, lowerBound } of pairs) {
+    shift = Math.max(shift, offsets[earlier]! + lowerBound - offsets[later]!);
+  }
+  // Check every pair affected by this candidate. Within a translated period, relative positions keep their prior proof.
+  for (const { earlier, later, clearances } of pairs) for (const pair of clearances) {
+    const horizontal = (offsets[later]! + shift) - offsets[earlier]! - pair.start;
+    if (horizontal < 0 || !clears(horizontal, pair)) throw new Error('row wrap move failed its finite clearance check');
+  }
+  return shift;
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
 export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
-  const { units, nodeGaps, rowGaps } = input;
+  const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
   if (!Number.isInteger(lineCount) || lineCount < 2) throw new RangeError('wrapPlan needs at least two filled lines');
@@ -211,40 +239,38 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
     return max;
   }, 0);
   const placements = wrapLinesY(units, fill, maxNodeGap);
+  // Extending the row edges past its contents does not change any pair distance.
+  let rowTop = Infinity, rowBottom = -Infinity;
+  for (const [at, unit] of units.entries()) {
+    const top = placements.tops[at]!;
+    rowTop = Math.min(rowTop, top - unit.topReach);
+    rowBottom = Math.max(rowBottom, top + unit.height + unit.bottomReach);
+  }
   const measured: MeasuredUnit[] = [];
   for (const [at, unit] of units.entries()) {
-    const up = measureFace(unit.up, at, 'top');
-    if (up !== undefined && 'reason' in up) return up;
-    const down = measureFace(unit.down, at, 'bottom');
-    if (down !== undefined && 'reason' in down) return down;
     const top = placements.tops[at]!;
-    measured.push({ line: positions[at]!.line, unit, top, bottom: top + unit.height, up, down, obstacles: obstaclesOf(unit, top) });
+    const stems = stemsOf(unit, top, rowTop, rowBottom);
+    const refusal = intrinsicRefusal(at, stems);
+    if (refusal !== undefined) return refusal;
+    measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
   }
 
-  const room = (earlier: number, later: number, samePeriod: boolean): number => {
-    const nodeGap = nodeGaps[earlier]![later]!;
-    // Consecutive units on one line are one period apart.
-    const rowGap = later - earlier === lineCount ? rowGaps[later]! : -Infinity;
-    return pairRoom(measured[earlier]!, measured[later]!, samePeriod, nodeGap, rowGap);
-  };
-  const offsets: number[] = [];
+  const offsets = units.map(() => 0);
   for (let first = 0; first < units.length; first += lineCount) {
     const end = Math.min(first + lineCount, units.length);
-    // Keep these offsets relative to the period until every unit in it has an offset.
+    const outside: MoveConstraint[] = [];
+    // First place each unit relative to the period. Then move the whole period.
     for (let later = first; later < end; later++) {
-      let offset = 0;
+      const inside: MoveConstraint[] = [];
       for (let earlier = first; earlier < later; earlier++) {
-        offset = Math.max(offset, offsets[earlier]! + room(earlier, later, true));
+        inside.push(moveConstraint(earlier, later, measured, input, lineCount, true));
       }
-      offsets.push(offset);
-    }
-
-    let origin = 0;
-    for (let later = first; later < end; later++) {
+      offsets[later] = leastMove(inside, offsets);
       for (let earlier = 0; earlier < first; earlier++) {
-        origin = Math.max(origin, offsets[earlier]! + room(earlier, later, false) - offsets[later]!);
+        outside.push(moveConstraint(earlier, later, measured, input, lineCount, false));
       }
     }
+    const origin = leastMove(outside, offsets);
     for (let at = first; at < end; at++) offsets[at] = offsets[at]! + origin;
   }
 
