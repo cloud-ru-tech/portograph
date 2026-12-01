@@ -103,7 +103,7 @@ export function carriesTitle(model: LayoutModel, group: LayoutGroup, side: 'top'
 }
 
 /**
- * The canton titles, one per canton frame, on the edge ADR-0011 picks for the whole canton (`frameTitleEdge`
+ * The canton titles, one per canton frame that has a label, on the edge ADR-0011 picks for the whole canton (`frameTitleEdge`
  * reads every node of the members). Empty while a cell has no box: the band is measured from the members.
  */
 function cantonTitles(model: LayoutModel): CantonTitle[] {
@@ -155,8 +155,8 @@ export function cantonTiers(model: LayoutModel, id: string): { first: number; la
 }
 
 /**
- * Every title in the diagram, in group order: one per group that is not a rank cell, and one per
- * frame that has a title edge, at the own cell that holds it. A cell owns no title of its own.
+ * Every title in the diagram, in group order: one per group that is not a rank cell and has a label, and one per
+ * frame that has a label and a title edge, at the own cell that holds it. A cell owns no title of its own.
  */
 function titles(model: LayoutModel): Title[] {
   const frames = model.document.frames ?? {}, hosted = new Map<string, Title>();

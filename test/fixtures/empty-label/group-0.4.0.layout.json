@@ -1,0 +1,1365 @@
+{
+  "document": {
+    "portograph": 2,
+    "profile": "network",
+    "groups": {
+      "upper": {
+        "label": "Upper",
+        "shape": "ranked",
+        "tier": 0
+      },
+      "lower": {
+        "label": "",
+        "shape": "ranked",
+        "tier": 1
+      }
+    },
+    "nodes": {
+      "a": {
+        "group": "upper",
+        "label": "Alpha",
+        "ports": [
+          {
+            "anonymous": true,
+            "ordinal": 1
+          },
+          {
+            "anonymous": true,
+            "ordinal": 2
+          }
+        ],
+        "class": "router"
+      },
+      "b": {
+        "group": "lower",
+        "label": "Beta",
+        "ports": [
+          {
+            "anonymous": true,
+            "ordinal": 1
+          }
+        ],
+        "class": "server"
+      },
+      "c": {
+        "group": "lower",
+        "label": "Gamma",
+        "ports": [
+          {
+            "anonymous": true,
+            "ordinal": 1
+          }
+        ],
+        "class": "server"
+      }
+    },
+    "links": [
+      {
+        "from": {
+          "node": "a",
+          "anonymous": true,
+          "ordinal": 1
+        },
+        "to": {
+          "node": "b",
+          "anonymous": true,
+          "ordinal": 1
+        }
+      },
+      {
+        "from": {
+          "node": "a",
+          "anonymous": true,
+          "ordinal": 2
+        },
+        "to": {
+          "node": "c",
+          "anonymous": true,
+          "ordinal": 1
+        }
+      }
+    ],
+    "layout": {
+      "moveBeforeGrow": true
+    }
+  },
+  "stage": "link-labels",
+  "groups": {
+    "upper": {
+      "id": "upper",
+      "owner": {
+        "kind": "group",
+        "id": "upper"
+      },
+      "layer": "routed",
+      "nodes": [
+        "a"
+      ],
+      "tier": 0,
+      "bounds": {
+        "x": 12,
+        "y": 12,
+        "width": 169.86865234375,
+        "height": 110
+      },
+      "rowOrder": [
+        "a"
+      ]
+    },
+    "lower": {
+      "id": "lower",
+      "owner": {
+        "kind": "group",
+        "id": "lower"
+      },
+      "layer": "routed",
+      "nodes": [
+        "b",
+        "c"
+      ],
+      "tier": 1,
+      "bounds": {
+        "x": 12,
+        "y": 182,
+        "width": 169.86865234375,
+        "height": 83
+      },
+      "rowOrder": [
+        "b",
+        "c"
+      ],
+      "rowOrderDecision": {
+        "rule": "kept",
+        "before": [
+          "b",
+          "c"
+        ],
+        "after": [
+          "b",
+          "c"
+        ]
+      }
+    }
+  },
+  "nodes": {
+    "a": {
+      "id": "a",
+      "owner": {
+        "kind": "group",
+        "id": "upper"
+      },
+      "layer": "routed",
+      "ports": [
+        {
+          "ref": {
+            "node": "a",
+            "anonymous": true,
+            "ordinal": 1
+          },
+          "owner": {
+            "kind": "node",
+            "id": "a"
+          },
+          "layer": "routed",
+          "side": "bottom",
+          "anchor": {
+            "x": 57,
+            "y": 102
+          },
+          "engineOrder": 0
+        },
+        {
+          "ref": {
+            "node": "a",
+            "anonymous": true,
+            "ordinal": 2
+          },
+          "owner": {
+            "kind": "node",
+            "id": "a"
+          },
+          "layer": "routed",
+          "side": "bottom",
+          "anchor": {
+            "x": 132.684326171875,
+            "y": 102
+          },
+          "engineOrder": 1
+        }
+      ],
+      "sidePitch": {
+        "bottom": 12,
+        "right": 12,
+        "top": 12,
+        "left": 12
+      },
+      "contentInsets": {
+        "top": 10,
+        "right": 10,
+        "bottom": 10,
+        "left": 10
+      },
+      "contentSize": {
+        "width": 48.77978515625,
+        "height": 47
+      },
+      "sizeFloor": {
+        "width": 50,
+        "height": 47
+      },
+      "size": {
+        "width": 107.684326171875,
+        "height": 47
+      },
+      "bounds": {
+        "x": 41,
+        "y": 55,
+        "width": 107.684326171875,
+        "height": 47
+      },
+      "icon": {
+        "icon": "router",
+        "bounds": {
+          "x": 88.8421630859375,
+          "y": 65,
+          "width": 12,
+          "height": 12
+        }
+      }
+    },
+    "b": {
+      "id": "b",
+      "owner": {
+        "kind": "group",
+        "id": "lower"
+      },
+      "layer": "routed",
+      "ports": [
+        {
+          "ref": {
+            "node": "b",
+            "anonymous": true,
+            "ordinal": 1
+          },
+          "owner": {
+            "kind": "node",
+            "id": "b"
+          },
+          "layer": "routed",
+          "side": "top",
+          "anchor": {
+            "x": 57,
+            "y": 202
+          },
+          "engineOrder": 0
+        }
+      ],
+      "sidePitch": {
+        "bottom": 12,
+        "right": 12,
+        "top": 12,
+        "left": 12
+      },
+      "contentInsets": {
+        "top": 10,
+        "right": 10,
+        "bottom": 10,
+        "left": 10
+      },
+      "contentSize": {
+        "width": 42.94384765625,
+        "height": 31
+      },
+      "sizeFloor": {
+        "width": 50,
+        "height": 35
+      },
+      "size": {
+        "width": 50,
+        "height": 35
+      },
+      "bounds": {
+        "x": 32,
+        "y": 202,
+        "width": 50,
+        "height": 35
+      }
+    },
+    "c": {
+      "id": "c",
+      "owner": {
+        "kind": "group",
+        "id": "lower"
+      },
+      "layer": "routed",
+      "ports": [
+        {
+          "ref": {
+            "node": "c",
+            "anonymous": true,
+            "ordinal": 1
+          },
+          "owner": {
+            "kind": "node",
+            "id": "c"
+          },
+          "layer": "routed",
+          "side": "top",
+          "anchor": {
+            "x": 132.684326171875,
+            "y": 202
+          },
+          "engineOrder": 0
+        }
+      ],
+      "sidePitch": {
+        "bottom": 12,
+        "right": 12,
+        "top": 12,
+        "left": 12
+      },
+      "contentInsets": {
+        "top": 10,
+        "right": 10,
+        "bottom": 10,
+        "left": 10
+      },
+      "contentSize": {
+        "width": 58.36865234375,
+        "height": 31
+      },
+      "sizeFloor": {
+        "width": 58.36865234375,
+        "height": 35
+      },
+      "size": {
+        "width": 58.36865234375,
+        "height": 35
+      },
+      "bounds": {
+        "x": 103.5,
+        "y": 202,
+        "width": 58.36865234375,
+        "height": 35
+      }
+    }
+  },
+  "links": [
+    {
+      "id": "link-1",
+      "sourceIndex": 0,
+      "owner": {
+        "kind": "link",
+        "id": "link-1"
+      },
+      "from": {
+        "node": "a",
+        "anonymous": true,
+        "ordinal": 1
+      },
+      "to": {
+        "node": "b",
+        "anonymous": true,
+        "ordinal": 1
+      },
+      "family": "routed",
+      "layer": "routed",
+      "attachments": {
+        "from": {
+          "node": "a",
+          "anonymous": true,
+          "ordinal": 1
+        },
+        "to": {
+          "node": "b",
+          "anonymous": true,
+          "ordinal": 1
+        }
+      },
+      "technique": "straight",
+      "path": {
+        "owner": {
+          "kind": "link",
+          "id": "link-1"
+        },
+        "layer": "routed",
+        "fixed": true,
+        "segments": [
+          {
+            "from": {
+              "x": 57,
+              "y": 102
+            },
+            "to": {
+              "x": 57,
+              "y": 202
+            },
+            "owner": {
+              "kind": "link",
+              "id": "link-1"
+            },
+            "straight": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "link-2",
+      "sourceIndex": 1,
+      "owner": {
+        "kind": "link",
+        "id": "link-2"
+      },
+      "from": {
+        "node": "a",
+        "anonymous": true,
+        "ordinal": 2
+      },
+      "to": {
+        "node": "c",
+        "anonymous": true,
+        "ordinal": 1
+      },
+      "family": "routed",
+      "layer": "routed",
+      "attachments": {
+        "from": {
+          "node": "a",
+          "anonymous": true,
+          "ordinal": 2
+        },
+        "to": {
+          "node": "c",
+          "anonymous": true,
+          "ordinal": 1
+        }
+      },
+      "technique": "straight",
+      "path": {
+        "owner": {
+          "kind": "link",
+          "id": "link-2"
+        },
+        "layer": "routed",
+        "fixed": true,
+        "segments": [
+          {
+            "from": {
+              "x": 132.684326171875,
+              "y": 102
+            },
+            "to": {
+              "x": 132.684326171875,
+              "y": 202
+            },
+            "owner": {
+              "kind": "link",
+              "id": "link-2"
+            },
+            "straight": true
+          }
+        ]
+      }
+    }
+  ],
+  "tierBands": [
+    {
+      "tier": 0,
+      "groups": [
+        "upper"
+      ],
+      "bounds": {
+        "x": 12,
+        "y": 12,
+        "width": 169.86865234375,
+        "height": 110
+      }
+    },
+    {
+      "tier": 1,
+      "groups": [
+        "lower"
+      ],
+      "bounds": {
+        "x": 12,
+        "y": 182,
+        "width": 169.86865234375,
+        "height": 83
+      }
+    }
+  ],
+  "regions": [
+    {
+      "id": "tiers:0:1",
+      "kind": "tiers",
+      "upperTier": 0,
+      "lowerTier": 1,
+      "bounds": {
+        "x": 12,
+        "y": 122,
+        "width": 169.86865234375,
+        "height": 60
+      }
+    }
+  ],
+  "labels": [
+    {
+      "id": "node:\"a\":node",
+      "owner": {
+        "kind": "node",
+        "id": "a"
+      },
+      "layer": "routed",
+      "role": "node",
+      "bounds": {
+        "x": 80.4522705078125,
+        "y": 81,
+        "width": 28.77978515625,
+        "height": 11
+      },
+      "text": "Alpha",
+      "lines": [
+        "Alpha"
+      ],
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 9,
+      "fontWeight": 700,
+      "lineHeight": 11
+    },
+    {
+      "id": "node:\"b\":node",
+      "owner": {
+        "kind": "node",
+        "id": "b"
+      },
+      "layer": "routed",
+      "role": "node",
+      "bounds": {
+        "x": 45.528076171875,
+        "y": 214,
+        "width": 22.94384765625,
+        "height": 11
+      },
+      "text": "Beta",
+      "lines": [
+        "Beta"
+      ],
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 9,
+      "fontWeight": 700,
+      "lineHeight": 11
+    },
+    {
+      "id": "node:\"c\":node",
+      "owner": {
+        "kind": "node",
+        "id": "c"
+      },
+      "layer": "routed",
+      "role": "node",
+      "bounds": {
+        "x": 113.5,
+        "y": 214,
+        "width": 38.36865234375,
+        "height": 11
+      },
+      "text": "Gamma",
+      "lines": [
+        "Gamma"
+      ],
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 9,
+      "fontWeight": 700,
+      "lineHeight": 11
+    },
+    {
+      "id": "label:group:upper",
+      "owner": {
+        "kind": "group",
+        "id": "upper"
+      },
+      "layer": "routed",
+      "role": "group",
+      "text": "Upper",
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 12,
+      "fontWeight": 700,
+      "lineHeight": 15,
+      "lines": [
+        "Upper"
+      ],
+      "textRotation": 0,
+      "bounds": {
+        "x": 76.704833984375,
+        "y": 16,
+        "width": 40.458984375,
+        "height": 15
+      },
+      "crossedBy": []
+    },
+    {
+      "id": "label:group:lower",
+      "owner": {
+        "kind": "group",
+        "id": "lower"
+      },
+      "layer": "routed",
+      "role": "group",
+      "text": "",
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 12,
+      "fontWeight": 700,
+      "lineHeight": 15,
+      "lines": [],
+      "textRotation": 0,
+      "bounds": {
+        "x": 96.934326171875,
+        "y": 261,
+        "width": 0,
+        "height": 0
+      },
+      "crossedBy": []
+    },
+    {
+      "id": "label:legend:symbol:router",
+      "owner": {
+        "kind": "legend",
+        "id": "legend"
+      },
+      "layer": "routed",
+      "role": "legend",
+      "text": "Router",
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 9,
+      "fontWeight": 400,
+      "lineHeight": 11,
+      "lines": [
+        "Router"
+      ],
+      "textRotation": 0,
+      "bounds": {
+        "x": 29.5,
+        "y": 286.5,
+        "width": 30.1640625,
+        "height": 11
+      }
+    },
+    {
+      "id": "label:legend:symbol:server",
+      "owner": {
+        "kind": "legend",
+        "id": "legend"
+      },
+      "layer": "routed",
+      "role": "legend",
+      "text": "server",
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 9,
+      "fontWeight": 400,
+      "lineHeight": 11,
+      "lines": [
+        "server"
+      ],
+      "textRotation": 0,
+      "bounds": {
+        "x": 95.6640625,
+        "y": 286.5,
+        "width": 28.41943359375,
+        "height": 11
+      }
+    },
+    {
+      "id": "label:legend:line:default",
+      "owner": {
+        "kind": "legend",
+        "id": "legend"
+      },
+      "layer": "routed",
+      "role": "legend",
+      "text": "Default link",
+      "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+      "fontSize": 9,
+      "fontWeight": 400,
+      "lineHeight": 11,
+      "lines": [
+        "Default link"
+      ],
+      "textRotation": 0,
+      "bounds": {
+        "x": 41.5,
+        "y": 304,
+        "width": 51.70166015625,
+        "height": 11
+      }
+    }
+  ],
+  "lanes": [],
+  "bundles": [],
+  "junctions": [],
+  "labelBands": [
+    {
+      "id": "label-band:upper",
+      "group": "upper",
+      "owner": {
+        "kind": "group",
+        "id": "upper"
+      },
+      "layer": "routed",
+      "side": "top",
+      "bounds": {
+        "x": 12,
+        "y": 12,
+        "width": 169.86865234375,
+        "height": 23
+      },
+      "clearance": 20
+    },
+    {
+      "id": "label-band:lower",
+      "group": "lower",
+      "owner": {
+        "kind": "group",
+        "id": "lower"
+      },
+      "layer": "routed",
+      "side": "bottom",
+      "bounds": {
+        "x": 12,
+        "y": 257,
+        "width": 169.86865234375,
+        "height": 8
+      },
+      "clearance": 20
+    }
+  ],
+  "barDrops": [],
+  "groupLinks": [],
+  "obstacles": [],
+  "diagnostics": [],
+  "runtime": {
+    "stages": []
+  },
+  "groupLifts": [
+    {
+      "units": [
+        "lower"
+      ],
+      "members": [
+        "lower"
+      ],
+      "tiers": [
+        1
+      ],
+      "from": [
+        1
+      ],
+      "to": [
+        1
+      ],
+      "offset": 0,
+      "side": "left",
+      "straight": [],
+      "reason": "the band estimate gives no area drop of 1 % or more at any rise"
+    }
+  ],
+  "moveBeforeGrowRun": {
+    "requested": "default",
+    "effective": "on"
+  },
+  "reservations": [],
+  "canvas": {
+    "x": -1.25,
+    "y": -0.5,
+    "width": 195.61865234375,
+    "height": 327.5
+  },
+  "feedSplits": [],
+  "freeze": {
+    "version": 1,
+    "topology": [
+      {
+        "node": "a",
+        "ports": [
+          {
+            "ref": {
+              "node": "a",
+              "anonymous": true,
+              "ordinal": 1
+            },
+            "side": "bottom"
+          },
+          {
+            "ref": {
+              "node": "a",
+              "anonymous": true,
+              "ordinal": 2
+            },
+            "side": "bottom"
+          }
+        ]
+      },
+      {
+        "node": "b",
+        "ports": [
+          {
+            "ref": {
+              "node": "b",
+              "anonymous": true,
+              "ordinal": 1
+            },
+            "side": "top"
+          }
+        ]
+      },
+      {
+        "node": "c",
+        "ports": [
+          {
+            "ref": {
+              "node": "c",
+              "anonymous": true,
+              "ordinal": 1
+            },
+            "side": "top"
+          }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "node": "a",
+        "size": {
+          "width": 50,
+          "height": 47
+        }
+      },
+      {
+        "node": "b",
+        "size": {
+          "width": 50,
+          "height": 35
+        }
+      },
+      {
+        "node": "c",
+        "size": {
+          "width": 58.36865234375,
+          "height": 35
+        }
+      }
+    ],
+    "feedSplits": [],
+    "placement": {
+      "nodes": {
+        "a": {
+          "bounds": {
+            "x": 41,
+            "y": 55,
+            "width": 107.684326171875,
+            "height": 47
+          },
+          "size": {
+            "width": 107.684326171875,
+            "height": 47
+          },
+          "sizeFloor": {
+            "width": 50,
+            "height": 47
+          },
+          "contentSize": {
+            "width": 48.77978515625,
+            "height": 47
+          },
+          "contentInsets": {
+            "top": 10,
+            "right": 10,
+            "bottom": 10,
+            "left": 10
+          },
+          "sidePitch": {
+            "bottom": 12,
+            "right": 12,
+            "top": 12,
+            "left": 12
+          },
+          "ports": [
+            {
+              "ref": {
+                "node": "a",
+                "anonymous": true,
+                "ordinal": 1
+              },
+              "owner": {
+                "kind": "node",
+                "id": "a"
+              },
+              "layer": "routed",
+              "side": "bottom",
+              "anchor": {
+                "x": 57,
+                "y": 102
+              },
+              "engineOrder": 0
+            },
+            {
+              "ref": {
+                "node": "a",
+                "anonymous": true,
+                "ordinal": 2
+              },
+              "owner": {
+                "kind": "node",
+                "id": "a"
+              },
+              "layer": "routed",
+              "side": "bottom",
+              "anchor": {
+                "x": 132.684326171875,
+                "y": 102
+              },
+              "engineOrder": 1
+            }
+          ],
+          "icon": {
+            "icon": "router",
+            "bounds": {
+              "x": 88.8421630859375,
+              "y": 65,
+              "width": 12,
+              "height": 12
+            }
+          }
+        },
+        "b": {
+          "bounds": {
+            "x": 32,
+            "y": 202,
+            "width": 50,
+            "height": 35
+          },
+          "size": {
+            "width": 50,
+            "height": 35
+          },
+          "sizeFloor": {
+            "width": 50,
+            "height": 35
+          },
+          "contentSize": {
+            "width": 42.94384765625,
+            "height": 31
+          },
+          "contentInsets": {
+            "top": 10,
+            "right": 10,
+            "bottom": 10,
+            "left": 10
+          },
+          "sidePitch": {
+            "bottom": 12,
+            "right": 12,
+            "top": 12,
+            "left": 12
+          },
+          "ports": [
+            {
+              "ref": {
+                "node": "b",
+                "anonymous": true,
+                "ordinal": 1
+              },
+              "owner": {
+                "kind": "node",
+                "id": "b"
+              },
+              "layer": "routed",
+              "side": "top",
+              "anchor": {
+                "x": 57,
+                "y": 202
+              },
+              "engineOrder": 0
+            }
+          ]
+        },
+        "c": {
+          "bounds": {
+            "x": 103.5,
+            "y": 202,
+            "width": 58.36865234375,
+            "height": 35
+          },
+          "size": {
+            "width": 58.36865234375,
+            "height": 35
+          },
+          "sizeFloor": {
+            "width": 58.36865234375,
+            "height": 35
+          },
+          "contentSize": {
+            "width": 58.36865234375,
+            "height": 31
+          },
+          "contentInsets": {
+            "top": 10,
+            "right": 10,
+            "bottom": 10,
+            "left": 10
+          },
+          "sidePitch": {
+            "bottom": 12,
+            "right": 12,
+            "top": 12,
+            "left": 12
+          },
+          "ports": [
+            {
+              "ref": {
+                "node": "c",
+                "anonymous": true,
+                "ordinal": 1
+              },
+              "owner": {
+                "kind": "node",
+                "id": "c"
+              },
+              "layer": "routed",
+              "side": "top",
+              "anchor": {
+                "x": 132.684326171875,
+                "y": 202
+              },
+              "engineOrder": 0
+            }
+          ]
+        }
+      },
+      "groups": {
+        "upper": {
+          "bounds": {
+            "x": 12,
+            "y": 12,
+            "width": 169.86865234375,
+            "height": 110
+          },
+          "rowOrder": [
+            "a"
+          ],
+          "nodes": [
+            "a"
+          ],
+          "tier": 0
+        },
+        "lower": {
+          "bounds": {
+            "x": 12,
+            "y": 182,
+            "width": 169.86865234375,
+            "height": 83
+          },
+          "rowOrder": [
+            "b",
+            "c"
+          ],
+          "nodes": [
+            "b",
+            "c"
+          ],
+          "tier": 1
+        }
+      },
+      "tierBands": [
+        {
+          "tier": 0,
+          "groups": [
+            "upper"
+          ],
+          "bounds": {
+            "x": 12,
+            "y": 12,
+            "width": 169.86865234375,
+            "height": 110
+          }
+        },
+        {
+          "tier": 1,
+          "groups": [
+            "lower"
+          ],
+          "bounds": {
+            "x": 12,
+            "y": 182,
+            "width": 169.86865234375,
+            "height": 83
+          }
+        }
+      ],
+      "regions": [
+        {
+          "id": "tiers:0:1",
+          "kind": "tiers",
+          "upperTier": 0,
+          "lowerTier": 1,
+          "bounds": {
+            "x": 12,
+            "y": 122,
+            "width": 169.86865234375,
+            "height": 60
+          }
+        }
+      ],
+      "lanes": [],
+      "labelBands": [
+        {
+          "id": "label-band:upper",
+          "group": "upper",
+          "owner": {
+            "kind": "group",
+            "id": "upper"
+          },
+          "layer": "routed",
+          "side": "top",
+          "bounds": {
+            "x": 12,
+            "y": 12,
+            "width": 169.86865234375,
+            "height": 23
+          },
+          "clearance": 20
+        },
+        {
+          "id": "label-band:lower",
+          "group": "lower",
+          "owner": {
+            "kind": "group",
+            "id": "lower"
+          },
+          "layer": "routed",
+          "side": "bottom",
+          "bounds": {
+            "x": 12,
+            "y": 257,
+            "width": 169.86865234375,
+            "height": 8
+          },
+          "clearance": 20
+        }
+      ],
+      "sharedRuns": [],
+      "fixedSegments": [],
+      "labels": [
+        {
+          "id": "node:\"a\":node",
+          "owner": {
+            "kind": "node",
+            "id": "a"
+          },
+          "layer": "routed",
+          "role": "node",
+          "bounds": {
+            "x": 80.4522705078125,
+            "y": 81,
+            "width": 28.77978515625,
+            "height": 11
+          },
+          "text": "Alpha",
+          "lines": [
+            "Alpha"
+          ],
+          "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+          "fontSize": 9,
+          "fontWeight": 700,
+          "lineHeight": 11
+        },
+        {
+          "id": "node:\"b\":node",
+          "owner": {
+            "kind": "node",
+            "id": "b"
+          },
+          "layer": "routed",
+          "role": "node",
+          "bounds": {
+            "x": 45.528076171875,
+            "y": 214,
+            "width": 22.94384765625,
+            "height": 11
+          },
+          "text": "Beta",
+          "lines": [
+            "Beta"
+          ],
+          "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+          "fontSize": 9,
+          "fontWeight": 700,
+          "lineHeight": 11
+        },
+        {
+          "id": "node:\"c\":node",
+          "owner": {
+            "kind": "node",
+            "id": "c"
+          },
+          "layer": "routed",
+          "role": "node",
+          "bounds": {
+            "x": 113.5,
+            "y": 214,
+            "width": 38.36865234375,
+            "height": 11
+          },
+          "text": "Gamma",
+          "lines": [
+            "Gamma"
+          ],
+          "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+          "fontSize": 9,
+          "fontWeight": 700,
+          "lineHeight": 11
+        },
+        {
+          "id": "label:group:upper",
+          "owner": {
+            "kind": "group",
+            "id": "upper"
+          },
+          "layer": "routed",
+          "role": "group",
+          "text": "Upper",
+          "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+          "fontSize": 12,
+          "fontWeight": 700,
+          "lineHeight": 15,
+          "lines": [
+            "Upper"
+          ],
+          "textRotation": 0,
+          "bounds": {
+            "x": 76.704833984375,
+            "y": 16,
+            "width": 40.458984375,
+            "height": 15
+          },
+          "crossedBy": []
+        },
+        {
+          "id": "label:group:lower",
+          "owner": {
+            "kind": "group",
+            "id": "lower"
+          },
+          "layer": "routed",
+          "role": "group",
+          "text": "",
+          "fontFamily": "Verdana, DejaVu Sans, sans-serif",
+          "fontSize": 12,
+          "fontWeight": 700,
+          "lineHeight": 15,
+          "lines": [],
+          "textRotation": 0,
+          "bounds": {
+            "x": 96.934326171875,
+            "y": 261,
+            "width": 0,
+            "height": 0
+          },
+          "crossedBy": []
+        }
+      ]
+    }
+  },
+  "alignmentTargets": {
+    "a|bottom": [
+      {
+        "port": "port:[\"a\",true,null,1]",
+        "link": "link-1",
+        "far": "port:[\"b\",true,null,1]",
+        "owes": "any",
+        "pass": 1,
+        "state": "kept"
+      },
+      {
+        "port": "port:[\"a\",true,null,2]",
+        "link": "link-2",
+        "far": "port:[\"c\",true,null,1]",
+        "owes": "any",
+        "pass": 1,
+        "state": "kept"
+      }
+    ]
+  },
+  "alignmentSeats": {
+    "a": {
+      "dx": 0,
+      "from": 50,
+      "at": 28.8421630859375,
+      "width": 107.684326171875,
+      "ports": [
+        "port:[\"a\",true,null,1]",
+        "port:[\"a\",true,null,2]"
+      ],
+      "pass": 1
+    }
+  },
+  "anchorTier": 1,
+  "frozenChords": [
+    "link-1",
+    "link-2"
+  ],
+  "stemDepths": [],
+  "legend": {
+    "id": "legend",
+    "owner": {
+      "kind": "legend",
+      "id": "legend"
+    },
+    "layer": "routed",
+    "bounds": {
+      "x": 10.75,
+      "y": 285.5,
+      "width": 113.33349609375,
+      "height": 29.5
+    },
+    "entries": [
+      {
+        "id": "symbol:router",
+        "kind": "symbol",
+        "key": "router",
+        "icon": "router",
+        "swatch": {
+          "x": 11.5,
+          "y": 286,
+          "width": 12,
+          "height": 12
+        },
+        "label": "label:legend:symbol:router"
+      },
+      {
+        "id": "symbol:server",
+        "kind": "symbol",
+        "key": "server",
+        "swatch": {
+          "x": 77.6640625,
+          "y": 286,
+          "width": 12,
+          "height": 12
+        },
+        "label": "label:legend:symbol:server"
+      },
+      {
+        "id": "line:default",
+        "kind": "line",
+        "key": "default",
+        "strokeWidth": 1.5,
+        "swatch": {
+          "x": 11.5,
+          "y": 308.5,
+          "width": 24,
+          "height": 2
+        },
+        "label": "label:legend:line:default"
+      }
+    ]
+  }
+}
