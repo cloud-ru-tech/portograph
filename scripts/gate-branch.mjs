@@ -14,15 +14,16 @@
  * whose hash changed: a `links` line that is not SAME or SKIP fails the gate (link order is never input, ticket DR-04), and so does a
  * `nodes` line that refuses the sheet (decision review D-Q1); another `nodes` difference is a report only.
  * The base files `/tmp/pg-main-<sha>.tsv` and `/tmp/pg-main-<sha>-sweep.txt` are reused when
- * they exist; otherwise they are built in a detached worktree `.claude/worktrees/gate-main` under
- * the main checkout. See docs/gates.md.
+ * complete. The base lock protects the detached worktree `.claude/worktrees/gate-main`
+ * and the base files across lanes. See docs/gates.md.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readFileSync, renameSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { COLUMNS, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK, COLUMNS_BEFORE_SCENE, ROOT } from './gate-lib.mjs';
+import { CORPUS_HEADERS, ensureBase, measure, startBaseBuild } from './gate-base.mjs';
+import { isCorpusSheet, ROOT, withGateLock } from './gate-lib.mjs';
 import { changedSheets, newRemovals, worseRows } from './gate-rows.mjs';
 
 /** At most this many changed sheets get the R3 report; each takes three layouts. */
@@ -60,28 +61,15 @@ function failingTests(output) {
 }
 
 // A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` treats missing and `-` scene cells identically as unavailable.
-export const hasHeader = (path) => existsSync(path) && [COLUMNS.join('\t'), COLUMNS_BEFORE_SCENE.join('\t'), COLUMNS_BEFORE_CHOICE.join('\t'), COLUMNS_BEFORE_FALLBACK.join('\t')].includes(readFileSync(path, 'utf8').split('\n')[0]);
+export const hasHeader = (path) => existsSync(path) && CORPUS_HEADERS.includes(readFileSync(path, 'utf8').split('\n')[0]);
 
-/** Measure `cwd` into `tsv` and `sweep` (or only `only`), through a partial name so a failed run leaves no reusable file. */
-function measure(cwd, tsv, sweep, only) {
-  for (const [script, target] of [['corpus', tsv], ['sweep', sweep]]) {
-    if (only !== undefined && only !== script) continue;
-    say(`gate:branch: ${script} in ${cwd} -> ${target}`);
-    const partial = `${target}.partial`;
-    const result = run('npm', ['run', script, '--silent', '--', partial], cwd);
-    if (!result.ok) throw new Stop(`${script} failed in ${cwd}\n${tail(result.out)}`);
-    renameSync(partial, target);
-    if (existsSync(`${partial}.timings.tsv`)) renameSync(`${partial}.timings.tsv`, `${target}.timings.tsv`);
-  }
+function writeMeasurement(cwd, script, partial, target) {
+  say(`gate:branch: ${script} in ${cwd} -> ${target}`);
+  const result = run('npm', ['run', script, '--silent', '--', partial], cwd);
+  if (!result.ok) throw new Stop(`${script} failed in ${cwd}\n${tail(result.out)}`);
 }
 
-function ensureBase(sha, baseTsv, baseSweep) {
-  const needTsv = !hasHeader(baseTsv);
-  const needSweep = !existsSync(baseSweep);
-  if (!needTsv && !needSweep) {
-    say(`gate:branch: base reused (${baseTsv})`);
-    return;
-  }
+function prepareBase(sha) {
   const common = resolve(ROOT, git('rev-parse', '--git-common-dir').stdout.trim());
   const worktree = join(dirname(common), '.claude', 'worktrees', 'gate-main');
   const prepared = existsSync(worktree)
@@ -90,7 +78,15 @@ function ensureBase(sha, baseTsv, baseSweep) {
   if (!prepared.ok) throw new Stop(`cannot prepare the base worktree ${worktree}\n${tail(prepared.out)}`);
   // The base is measured with this branch's gate scripts, so both sides write the same columns even when main's scripts are older.
   for (const file of ['corpus.mjs', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
-  measure(worktree, baseTsv, baseSweep, needTsv && needSweep ? undefined : needTsv ? 'corpus' : 'sweep');
+  return worktree;
+}
+
+async function buildBase(sha, tsv, sweep) {
+  const tree = git('ls-tree', '-r', '-z', '--name-only', sha, '--', 'goldens');
+  if (!tree.ok) throw new Stop(`cannot list the base corpus sheets\n${tail(tree.out)}`);
+  const expectedSheets = tree.stdout.split('\0').filter(isCorpusSheet);
+  const reused = await ensureBase({ tsv, sweep, expectedSheets, prepare: () => prepareBase(sha), write: writeMeasurement });
+  if (reused) say(`gate:branch: base reused (${tsv})`);
 }
 
 /**
@@ -159,7 +155,7 @@ function checkCachesCanary() {
   say(`gate:branch: ${result.stdout.trim()}`);
 }
 
-function main(argv) {
+async function main(argv) {
   const { skipTests, strict } = parseArguments(argv);
   const reasons = [];
   if (git('status', '--porcelain').stdout.trim() !== '') throw new Stop('the working tree is dirty; commit or discard first');
@@ -192,13 +188,18 @@ function main(argv) {
   const sha = git('rev-parse', '--short', 'main').stdout.trim();
   const baseTsv = `/tmp/pg-main-${sha}.tsv`;
   const baseSweep = `/tmp/pg-main-${sha}-sweep.txt`;
-  ensureBase(sha, baseTsv, baseSweep);
+  const base = startBaseBuild([join(ROOT, 'scripts', 'gate-branch.mjs'), '--build-base', sha, baseTsv, baseSweep]);
+  const baseStatus = await new Promise((resolve, reject) => {
+    base.on('close', resolve);
+    base.on('error', reject);
+  });
+  if (baseStatus !== 0) throw new Stop('base build failed');
 
   const head = git('rev-parse', '--short', 'HEAD').stdout.trim();
   const slug = branch.replace(/[^\w.-]+/g, '-');
   const headTsv = `/tmp/pg-${slug}-${head}.tsv`;
   const headSweep = `/tmp/pg-${slug}-${head}-sweep.txt`;
-  measure(ROOT, headTsv, headSweep);
+  await measure(ROOT, headTsv, headSweep, writeMeasurement);
 
   const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
   if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);
@@ -219,15 +220,23 @@ function main(argv) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const [mode, ...baseArgs] = process.argv.slice(2);
   try {
-    const reasons = main(process.argv.slice(2));
-    say(reasons.length === 0 ? 'GATE PASS' : `GATE FAIL: ${reasons.join('; ')}`);
-    process.exitCode = reasons.length === 0 ? 0 : 1;
+    if (mode === '--build-base') {
+      await withGateLock(() => buildBase(...baseArgs));
+    } else {
+      const reasons = await main(process.argv.slice(2));
+      say(reasons.length === 0 ? 'GATE PASS' : `GATE FAIL: ${reasons.join('; ')}`);
+      process.exitCode = reasons.length === 0 ? 0 : 1;
+    }
   } catch (error) {
     if (!(error instanceof Stop)) throw error;
-    const [verdict, ...detail] = error.message.split('\n');
-    if (detail.length > 0) process.stderr.write(`${detail.join('\n')}\n`);
-    say(`GATE FAIL: ${verdict}`);
+    if (mode === '--build-base') process.stderr.write(`${error.message}\n`);
+    else {
+      const [verdict, ...detail] = error.message.split('\n');
+      if (detail.length > 0) process.stderr.write(`${detail.join('\n')}\n`);
+      say(`GATE FAIL: ${verdict}`);
+    }
     process.exitCode = 1;
   }
 }

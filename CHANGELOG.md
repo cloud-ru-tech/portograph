@@ -29,6 +29,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Fixed
 
 - A group with an empty or white-space label (`label: ''`, `label: '  '`) draws no title and reserves no title band; a canton too. Before, `''` kept a band of 8 px with an empty title (in draw.io a swimlane with `startSize=8`), and white space kept a full band of 23 px. A group without the `label:` key still takes its id as the title. Such a group gives no title vote to a mesh bus, so on a tie the bus takes the bottom. Only sheets with such a label change their layout.
+- The draw.io export no longer gives a false `DRAWIO_CSS_UNMAPPED` warning for a `css:` dash on a link class (`.link-line.stub { stroke-dasharray: 2 3 }`) when a link of that class ends on a bare node. The connector always had the dash. The dot at the bare end is solid in the SVG and in draw.io, so the rule is carried. An `!important` dash on the dot itself still gives the warning, because it dashes the SVG dot; `stroke-dasharray: none !important` or a list of zeros only on the dot gives no warning. A stroke opacity on the dot that the connector's `opacity` shows gives no warning. In the default adaptive export, a dark-only rule that gives the dot its own stroke, opacity or dash now gives the warning.
 
 ## [0.4.0] - 2026-11-22
 
