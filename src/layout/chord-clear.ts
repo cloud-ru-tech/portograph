@@ -26,6 +26,35 @@ import { clampFarEndShift, nameFarEndClamp } from './seat-set.js';
 /** The decision loop lives in `decide.ts`; these are re-exported for the callers and the tests that name them here. */
 export { overlayCrossings, pickRankMove, spent, type AdoptedCopy, type RankMove } from './decide.js';
 
+/** Read the feasible chord step candidates, nearest first and with the smaller coordinate first on a tie. */
+export function chordStepCandidates(edges: readonly number[], at: number, ok: (x: number) => boolean): number[] {
+  const byCoordinate: number[] = [];
+  edges.forEach((x, index) => {
+    if (Number.isFinite(x)) byCoordinate.push(index);
+  });
+  // Use the source index as the last key when coordinates coincide.
+  byCoordinate.sort((a, b) => edges[a]! - edges[b]! || a - b);
+
+  // An edge yields to any earlier source index within tolerance, even when that earlier edge cannot move.
+  // The stack keeps increasing source indices in coordinate order. Each pop finds the nearest earlier
+  // index to its right. The top after the pops is the nearest earlier index to the left of the current edge.
+  const stack: number[] = [];
+  const duplicate = new Uint8Array(edges.length);
+  for (const index of byCoordinate) {
+    const x = edges[index]!;
+    let left = stack.at(-1);
+    while (left !== undefined && left > index) {
+      if (x - edges[left]! <= PLACEMENT_EPS) duplicate[left] = 1;
+      stack.pop();
+      left = stack.at(-1);
+    }
+    if (left !== undefined && x - edges[left]! <= PLACEMENT_EPS) duplicate[index] = 1;
+    stack.push(index);
+  }
+
+  return edges.filter((x, index) => ok(x) && Math.abs(x - at) > PLACEMENT_EPS && Number.isFinite(x) && duplicate[index] === 0)
+    .sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b);
+}
 
 /**
  * A straight overlay chord between two tiers is a reservation for the tiers between them (ticket 77, Q64). Run in 7f, after the
@@ -99,10 +128,6 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
       return chord ? [chord] : [];
     });
   };
-  const nearest = (edges: readonly number[], at: number, ok: (x: number) => boolean): number[] => edges
-    .filter((x, index, list) => ok(x) && Math.abs(x - at) > PLACEMENT_EPS && list.findIndex(other => Math.abs(other - x) <= PLACEMENT_EPS) === index)
-    .sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b);
-
   const outward = (before: Rect, now: Rect): number => Math.max(0, before.x - now.x) + Math.max(0, now.x + now.width - (before.x + before.width));
   /** Whether a cell stands in a frame of a canton: only there may its frame edge move out (the decision covers member frames and cantons). */
   const mayGrow = (group: LayoutGroup, before: Rect, now: Rect): boolean => {
@@ -168,7 +193,7 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
     if (walls.some(wall => wall.low < -PLACEMENT_EPS && wall.high > PLACEMENT_EPS)) continue;
     low = Math.max(low, ...walls.filter(wall => wall.high <= PLACEMENT_EPS).map(wall => wall.high));
     high = Math.min(high, ...walls.filter(wall => wall.low >= -PLACEMENT_EPS).map(wall => wall.low));
-    const candidates = nearest(banned.flatMap(({ low: from, high: to }) => [from, to]), 0, dx => dx >= low - PLACEMENT_EPS && dx <= high + PLACEMENT_EPS);
+    const candidates = chordStepCandidates(banned.flatMap(({ low: from, high: to }) => [from, to]), 0, dx => dx >= low - PLACEMENT_EPS && dx <= high + PLACEMENT_EPS);
     if (!candidates.length) continue;
     const undo = saveGroups(model, cells);
     let refusal: { group: LayoutGroup; bounds: Rect }[] | undefined;
@@ -321,9 +346,9 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
           const edges = lower ? banned.flatMap(({ low, high }) => [box.x + low - PLACEMENT_EPS, box.x + high + PLACEMENT_EPS])
             : [...banned.flatMap(({ low, high }) => [box.x + low, box.x + high]), ...walls.flatMap(({ low, high }) => [low, high])];
           // The clamp: the edges of the set's room are candidates too, and a nearest edge past them is named.
-          const candidates = nearest(range === undefined ? edges : [...edges, inside.low, inside.high], box.x, feasible);
+          const candidates = chordStepCandidates(range === undefined ? edges : [...edges, inside.low, inside.high], box.x, feasible);
           if (range !== undefined) {
-            const asked = nearest(edges, box.x, within(open))[0];
+            const asked = chordStepCandidates(edges, box.x, within(open))[0];
             if (asked !== undefined && !feasible(asked)) nameFarEndClamp(model, 'the step over chords', group.id, asked - box.x, clampFarEndShift(range, asked - box.x).dx, range.why);
           }
           const undo = saveGroups(model, [group]);
@@ -358,7 +383,7 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
         if (own.some(({ low, high }) => low < -PLACEMENT_EPS && high > PLACEMENT_EPS)) {
           const bodies = ids.map(id => model.nodes[id]!.bounds!);
           const room = { low: group.bounds!.x + inset.left - Math.min(...bodies.map(body => body.x)), high: group.bounds!.x + group.bounds!.width - inset.right - Math.max(...bodies.map(body => body.x + body.width)) };
-          const candidates = nearest(own.flatMap(({ low, high }) => [low, high]), 0, dx => dx >= room.low - PLACEMENT_EPS && dx <= room.high + PLACEMENT_EPS);
+          const candidates = chordStepCandidates(own.flatMap(({ low, high }) => [low, high]), 0, dx => dx >= room.low - PLACEMENT_EPS && dx <= room.high + PLACEMENT_EPS);
           const before = cellReach(model, group.id);
           const undo = saveGroups(model, [group]);
           const slide = (dx: number): void => {
@@ -391,7 +416,7 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
           : model.nodes[order[index + 1]!]!.bounds!.x - rowGap(model, id, order[index + 1]!) - body.width;
         if (highest - lowest < PLACEMENT_EPS) continue;
         const pad = lowerCell ? PLACEMENT_EPS : 0;
-        const candidates = nearest(own.flatMap(({ low, high }) => [body.x + low - pad, body.x + high + pad]), body.x, x => x >= lowest - PLACEMENT_EPS && x <= highest + PLACEMENT_EPS);
+        const candidates = chordStepCandidates(own.flatMap(({ low, high }) => [body.x + low - pad, body.x + high + pad]), body.x, x => x >= lowest - PLACEMENT_EPS && x <= highest + PLACEMENT_EPS);
         const undo = saveGroups(model, [group]);
         // The box of a lower rank cell hugs its bodies as it did before the move: it follows a node that leaves it.
         const bodies = group.nodes.map(node => model.nodes[node]!.bounds!);
