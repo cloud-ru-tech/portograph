@@ -5,5 +5,5 @@ groups:
   member: { tier: 0, canton: canton }
   child: { parent: member, lines: 2 }
 nodes:
-  a: { group: member }
-  b: { group: child }
+  a: { group: member, size: { width: 110, height: 40 } }
+  b: { group: child, size: { width: 110, height: 40 } }

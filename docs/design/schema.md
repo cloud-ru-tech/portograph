@@ -83,22 +83,20 @@ pipeline. Labels are free text; ids are not.
 | `canton` | group id | makes the group a **member** of that **canton**; see **Nested groups** below. Excludes `parent` and `align` |
 | `label` | string | default: id |
 | `shape` | `ranked` \| `row` \| `bar` \| `grid` | default `ranked` (ADR-0019); `ring` and `free` are named in the parser and refused with `UNSUPPORTED_SHAPE` (audit m-21, D17, 2026-11-07). `bar` nodes stack in declaration order |
-| `lines` | `auto` \| positive safe integer | authored **row wrap** request for a `row` or `ranked` tier group. Omission leaves the field absent. The parser stores the request and placement does not read it in RW-01 |
+| `lines` | `auto` \| decoded YAML number that is a positive safe integer | authored value for a **row wrap** on a `row` or `ranked` tier group. Omission leaves the field absent. |
 | `class` | string | |
 | `meta` | map | metadata for the draw.io export, on the group cell (a canton, a member, a child group and a flank too); see **Meta** below |
 | `collapsed` | bool | M1: warning, ignored |
 | `layout` | map | accepted and stored as ELK scalar options, and ignored: no stage passes it to ELK for the group's own algorithm (audit M-6, D17, 2026-11-07). The parser gives the warning `GROUP_LAYOUT_IGNORED` at `$.groups.<id>.layout` for every group that has the key, and the layout does not change. A value that is not a scalar is `INVALID_TYPE`. Whether it becomes a real pass-through is open (PQ-6, ticket T-06) |
 
-**Row wrap.** The parser accepts `lines` on `row` and `ranked` tier groups, including the default
+**Row wrap.** The parser accepts `lines`; it has no effect on layout before 0.5.0.
+The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
-and `LINES_GROUP` for a canton or a child group. With `ring` or `free`, an otherwise valid request
-gives `UNSUPPORTED_SHAPE`. An invalid `lines` value gives `INVALID_TYPE` on an eligible group.
+and `LINES_GROUP` for a canton or a child group. For `ring` or `free`, the existing `UNSUPPORTED_SHAPE`
+diagnostic covers the shape and the parser skips validation of `lines`. An invalid `lines` value on
+an eligible group gives `INVALID_TYPE`.
 
-The parser stores the authored `N`. In the [row wrap design](row-wrap.md#section-1-the-author-surface),
-stage 5 uses exactly `min(n, N)` lines, where `n` is the number of wrap units. `auto` asks for the fewest
-lines that fit the width budget. Without a budget, `auto` keeps one line and emits `ROW_WRAP_NO_BUDGET`.
-`1` keeps one line and keeps the group off the stagger. These placement rules apply to groups with one
-rank and no child group.
+The comparison below includes the planned [row wrap](row-wrap.md#section-1-the-author-surface).
 
 | Arrangement | Lines | Who decides | Order | Links to the far lines |
 |---|---|---|---|---|

@@ -1,8 +1,14 @@
-# Expected (RW-01): ring and free give only UNSUPPORTED_SHAPE, at shape.
+# Expected (RW-01): ring and free give only UNSUPPORTED_SHAPE, even with invalid lines values or a flank.
 portograph: 2
 groups:
   ring: { tier: 0, shape: ring, lines: auto }
   free: { tier: 0, shape: free, lines: 2 }
+  ring-zero: { tier: 0, shape: ring, lines: 0 }
+  free-list: { tier: 0, shape: free, lines: [2] }
+  ring-flank: { align: left, of: ring, shape: ring, lines: 1 }
 nodes:
-  a: { group: ring }
-  b: { group: free }
+  a: { group: ring, size: { width: 110, height: 40 } }
+  b: { group: free, size: { width: 110, height: 40 } }
+  c: { group: ring-zero, size: { width: 110, height: 40 } }
+  d: { group: free-list, size: { width: 110, height: 40 } }
+  e: { group: ring-flank, size: { width: 110, height: 40 } }

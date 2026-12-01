@@ -1,13 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { layout, parse, parseWithDiagnostics, serializeLayoutModel } from '../../src/index.js';
+import { comparable, firstDifference, reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
 const fixture = (name: string) => readFileSync(new URL(`../../goldens/synthetic/${name}`, import.meta.url), 'utf8');
+const validFixture = 'a-row-without-the-key-keeps-its-bytes.yaml';
+// These parser fixtures have no links to reverse.
+const reverseDeclarations = (source: string) => reversed(reversed(source, 'groups'), 'nodes');
+const run = (source: string) => layout(parse(source), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
 
-it('stores the authored lines request on eligible tier groups', () => {
-  const { groups } = parse(fixture('a-row-without-the-key-keeps-its-bytes.yml'));
+it('stores the authored lines value on eligible tier groups in either declaration order', () => {
+  const source = fixture(validFixture);
+  const { groups, nodes } = parse(source);
   expect(groups.hub).not.toHaveProperty('lines');
   expect(groups.inferred).toMatchObject({ shape: 'ranked', lines: 'auto' });
   expect(groups.inferred).not.toHaveProperty('shapeAuthored');
@@ -16,49 +22,67 @@ it('stores the authored lines request on eligible tier groups', () => {
   expect(groups.member).toMatchObject({ canton: 'canton', lines: 'auto' });
   expect(groups.parent).toMatchObject({ shape: 'ranked', lines: 2 });
   expect(groups.maximum?.lines).toBe(Number.MAX_SAFE_INTEGER);
+  expect(groups.rounded?.lines).toBe(1);
+  const twin = parse(reverseDeclarations(source));
+  expect(twin.groups).toEqual(groups);
+  expect(twin.nodes).toEqual(nodes);
+});
+
+it('allows lines on a ranked parent with a child in either declaration order', () => {
+  const source = fixture('a-lines-key-on-a-canton-or-child-is-an-error.yml')
+    .replace(', lines: auto', '')
+    .replace('parent: member, lines: 2', 'parent: member')
+    .replace('tier: 0, canton: canton', 'tier: 0, canton: canton, lines: 2');
+  const { groups } = parse(source);
+  expect(groups.member).toMatchObject({ shape: 'ranked', lines: 2 });
+  expect(groups.child).toMatchObject({ parent: 'member' });
+  expect(parse(reverseDeclarations(source)).groups).toEqual(groups);
 });
 
 it.each([
-  ['a-lines-key-on-a-bar-is-an-error', 'LINES_SHAPE', ['bar', 'grid']],
-  ['a-lines-key-on-a-flank-is-an-error', 'LINES_FLANK', ['flank']],
-  ['a-lines-key-on-a-canton-or-child-is-an-error', 'LINES_GROUP', ['canton', 'child']],
-  ['an-invalid-lines-value-is-an-error', 'INVALID_TYPE', [
+  ['a-lines-key-on-a-bar-is-an-error', 'lines', 'LINES_SHAPE', ['bar', 'grid']],
+  ['a-lines-key-on-a-flank-is-an-error', 'lines', 'LINES_FLANK', ['flank']],
+  ['a-lines-key-on-a-canton-or-child-is-an-error', 'lines', 'LINES_GROUP', ['canton', 'child']],
+  ['a-lines-key-on-an-unsupported-shape-adds-no-error', 'shape', 'UNSUPPORTED_SHAPE', [
+    'ring', 'free', 'ring-zero', 'free-list', 'ring-flank',
+  ]],
+  ['an-invalid-lines-value-is-an-error', 'lines', 'INVALID_TYPE', [
     'zero', 'negative', 'fraction', 'unsafe', 'infinite', 'nan', 'numeric-string', 'other-string',
     'empty-string', 'boolean', 'null', 'blank', 'map', 'list',
   ]],
-] as const)('refuses %s at the authored key', (name, code, groups) => {
+] as const)('refuses %s in either declaration order', (name, key, code, groups) => {
   const source = fixture(`${name}.yml`);
-  const result = parseWithDiagnostics(source);
-  expect(result.ok).toBe(false);
-  const errors = result.diagnostics.filter(diagnostic => diagnostic.severity === 'error');
-  expect(errors.map(({ path, code, stage }) => ({ path, code, stage }))).toEqual(groups.map(group => ({
-    path: `$.groups.${group}.lines`, code, stage: 'parse',
-  })));
-  for (const diagnostic of errors) {
-    const location = result.locate(diagnostic);
-    expect(location).toBeDefined();
-    expect(source.split('\n')[location!.line - 1]?.slice(location!.column - 1)).toMatch(/^lines:/);
+  const expected = groups.map(group => ({ path: `$.groups.${group}.${key}`, code, stage: 'parse', severity: 'error' }));
+  for (const text of [source, reverseDeclarations(source)]) {
+    const result = parseWithDiagnostics(text);
+    expect(result.ok).toBe(false);
+    const errors = result.diagnostics.map(({ path, code, stage, severity }) => ({ path, code, stage, severity }));
+    expect(errors).toHaveLength(expected.length);
+    expect(errors).toEqual(expect.arrayContaining(expected));
+    const lines = text.split('\n');
+    for (const diagnostic of result.diagnostics) {
+      const location = result.locate(diagnostic);
+      expect(location).toBeDefined();
+      expect(lines[location!.line - 1]?.slice(location!.column - 1).startsWith(`${key}:`)).toBe(true);
+    }
   }
 });
 
-it('preserves the original error for ring and free', () => {
-  const result = parseWithDiagnostics(fixture('a-lines-key-on-an-unsupported-shape-adds-no-error.yml'));
-  expect(result.ok).toBe(false);
-  expect(result.diagnostics.map(({ path, code, stage, severity }) => ({ path, code, stage, severity }))).toEqual([
-    { path: '$.groups.ring.shape', code: 'UNSUPPORTED_SHAPE', stage: 'parse', severity: 'error' },
-    { path: '$.groups.free.shape', code: 'UNSUPPORTED_SHAPE', stage: 'parse', severity: 'error' },
-  ]);
+it('keeps the valid fixture layout when group and node declarations are reversed (R3)', async () => {
+  const source = fixture(validFixture), api = { serializeLayoutModel };
+  const written = comparable(api, await run(source));
+  const twin = comparable(api, await run(reverseDeclarations(source)));
+  expect(firstDifference(written, twin)).toBeUndefined();
 });
 
 it('publishes the same layout for an absent key and each authored lines form', async () => {
   const source = fixture('a-wide-row-staggers-at-the-default-aim.yaml');
-  const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
-  const baseline = await layout(parse(source), options);
+  const baseline = await run(source);
   expect(baseline.groupArrangements?.leaves?.chosen).toBe('stagger');
   const expected = serializeLayoutModel({ ...baseline, runtime: { stages: [] } });
   for (const lines of ['auto', 1, 3] as const) {
     const authored = source.replace('leaves: { tier: 1 }', `leaves: { tier: 1, lines: ${lines} }`);
-    const model = await layout(parse(authored), options);
+    const model = await run(authored);
     const leaves = { ...model.document.groups.leaves! };
     expect(leaves.lines).toBe(lines);
     delete leaves.lines;

@@ -10,7 +10,7 @@ const isBlank = (line) => line.trim() === '';
 const isComment = (line) => line.trimStart().startsWith('#');
 
 /**
- * The YAML with the entries of the top-level block `key:` (`links` or `nodes`) in the reverse order.
+ * The YAML with the entries of the top-level block `key:` (`links`, `nodes` or `groups`) in the reverse order.
  * A block (`links:` alone on its line, or with a comment) is reversed in the text: an entry is a line at the
  * block's own indent with the deeper lines under it, so a record that spans lines moves whole. Comment lines
  * before the first entry stay in place; later ones go with the entry above them. A flow block

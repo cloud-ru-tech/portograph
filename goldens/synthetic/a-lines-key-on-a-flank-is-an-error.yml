@@ -4,5 +4,5 @@ groups:
   main: { tier: 0 }
   flank: { align: left, of: main, lines: 1 }
 nodes:
-  a: { group: main }
-  b: { group: flank }
+  a: { group: main, size: { width: 110, height: 40 } }
+  b: { group: flank, size: { width: 110, height: 40 } }

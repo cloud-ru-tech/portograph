@@ -16,4 +16,5 @@ groups:
   map: { tier: 0, lines: { count: 2 } }
   list: { tier: 0, lines: [2] }
 nodes:
-  a: { group: zero }
+  a: { group: zero, size: { width: 110, height: 40 } }
+  b: { group: negative, size: { width: 110, height: 40 } }

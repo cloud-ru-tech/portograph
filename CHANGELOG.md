@@ -15,7 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
-- The parser accepts `lines: auto` or a positive integer on `row` and `ranked` tier groups and stores the authored row wrap request. RW-01 leaves placement and routing unchanged.
+- The parser accepts `lines: auto` or a decoded positive safe integer on `row` and `ranked` tier groups and stores the authored `lines` value. The key has no effect on layout before 0.5.0.
 
 ## [0.4.0] - 2026-11-22
 

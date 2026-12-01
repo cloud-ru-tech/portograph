@@ -170,9 +170,9 @@ A width budget asks for it; without one, stage 5 chooses it for a wide leaf row 
 ### Row wrap
 
 **Row wrap**:
-A reserved arrangement of one row in two or more lines, in echelon.
+A reserved arrangement of one row in two or more lines.
 The author asks for it with `lines`. Stage 5 reserves it in the [row wrap design](docs/design/row-wrap.md).
-RW-01 stores the request in the normalised document.
+The parser stores the authored `lines` value in the normalised document.
 _Avoid_: Stagger, fan wrap, grid.
 
 **Line**:
@@ -182,32 +182,44 @@ One level of the nodes of a wrapped or staggered row. Line 1 is the top line.
 The smallest thing the fill does not split. It is one node or one pair.
 
 **Period**:
-`N` consecutive wrap units of the row order, one on each line. The last period may be short.
+`L` consecutive wrap units of the row order, one on each of the actual `L` lines. The last period may be short.
 
 **Shift**:
 The distance in x from a unit to the next unit of its period.
 
 **Cluster**:
-The ports of one face of a member that carry a drawn end out of the row, from the first to the last.
+The ports of one face of a member that carry a routed end out of the row, from the first to the last.
 The up cluster stands on the top face, and the down cluster stands on the bottom face.
 
+**Held face**:
+A top or bottom face of a member with a cluster.
+Stage 5 stands its ports at the face end and gives them their final order, slots and centres.
+
 **Far-line end**:
-A drawn link end on a member that has one or more lines of its row between it and the tier its link goes to.
+A routed link end on a member that has one or more lines of its row between it and the tier its link goes to.
 
 **Facing end**:
-A drawn link end with no line of its row between it and the tier its link goes to.
+A routed link end with no line of its row between it and the tier its link goes to.
 It goes up from line 1 or down from the last line.
 
 **Far-line stem**:
-The vertical of a far-line end from its port to the edge of the row.
+The vertical of a far-line end from its port to the edge of the group box.
 It is the first part of the link's one vertical.
 
 **Stem corridor**:
 The reserved strip that holds the far-line stems of one cluster.
-It extends from the cluster to the row edge and spans the cluster plus one clearance on each side.
+It extends from the cluster to the edge of the group box and spans the cluster plus one clearance on each side.
 
 **Line gap**:
 The reserved space between two lines of one row. No link runs along it.
+
+**Wrap request**:
+The state resolve gives one keyed group for one placement run.
+The group is one line with a reason, declined, refused, or to be wrapped in `L` lines.
+
+**Placed wrap**:
+What stage 5 records for a wrap request that is to be wrapped.
+It records the units in row order, their offsets and the lines.
 
 ### Reserved space and paths
 

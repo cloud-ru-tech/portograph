@@ -1,0 +1,23 @@
+# Expected (RW-01): stage 0 stores auto, 1 and N and omits the field on a group without it.
+portograph: 2
+# Keep each unlinked group on its tier instead of letting the group lift pick between them.
+layout: { autoArrange: false }
+groups:
+  hub: { tier: 0, shape: bar }
+  inferred: { lines: auto }
+  ranked: { tier: 1, shape: ranked, lines: 1 }
+  row: { tier: 2, shape: row, lines: 3 }
+  canton: { label: Canton }
+  member: { tier: 3, canton: canton, lines: 'auto' }
+  parent: { tier: 4, lines: 2 }
+  maximum: { tier: 5, lines: 9007199254740991 }
+  rounded: { tier: 6, lines: 1.0000000000000001 }
+nodes:
+  h: { group: hub, size: { width: 110, height: 40 } }
+  a: { group: inferred, class: server, size: { width: 110, height: 40 } }
+  b: { group: ranked, size: { width: 110, height: 40 } }
+  c: { group: row, size: { width: 110, height: 40 } }
+  d: { group: member, size: { width: 110, height: 40 } }
+  e: { group: parent, size: { width: 110, height: 40 } }
+  f: { group: maximum, size: { width: 110, height: 40 } }
+  g: { group: rounded, size: { width: 110, height: 40 } }

@@ -48,6 +48,7 @@ function meta(value: unknown, path: string, v: Validation): Meta | undefined {
 function groupLines(fields: Map<string, unknown>, isCanton: boolean, path: string, v: Validation): GroupContent['lines'] {
   if (!fields.has('lines')) return undefined;
   const shape = fields.get('shape');
+  if (shape === 'ring' || shape === 'free') return undefined;
   if (isCanton || fields.has('parent')) v.report('LINES_GROUP', path, 'A canton or child group takes no lines');
   else if (fields.has('align')) v.report('LINES_FLANK', path, 'A flank takes no lines');
   else if (shape === 'bar' || shape === 'grid') v.report('LINES_SHAPE', path, `A ${shape} group takes no lines`);
