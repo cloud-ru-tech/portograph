@@ -266,7 +266,7 @@ export function sizeNodes(model: LayoutModel): LayoutModel {
     // From phase two on, a bar is as wide as the one bar rule asks at least (`bar-width.ts`); a bar with no ports reads the group label. Stage 3's estimate does not
     // carry it, so ELK's input stays as it was; centring reserves the span 7d will give the bar, where it first knows it.
     const bar = model.stage !== 'sides-one' && model.document.groups[authored.group]?.shape === 'bar'
-      ? Math.max(barLabelFloor(node.ports.length ? authored.label : model.document.groups[authored.group]!.label),
+      ? Math.max(barLabelFloor(node.ports.length ? authored.label : model.document.groups[authored.group]!.label ?? ''),
         ...(['top', 'bottom'] as const).map(side => barPortsFloor(sides[side].count, pitch[side]) + pairExcess(node, side, sides[side].count, pitch[side]))) : 0;
     node.size = {
       width: Math.max(node.sizeFloor.width, node.size?.width ?? 0, capacity('top'), capacity('bottom'), bar),

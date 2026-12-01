@@ -18,9 +18,9 @@ describe('a group is as wide as its title before its lanes (snack-theme ticket 1
     const lanes = model.lanes.filter(lane => lane.tier === model.groups.relay!.tier);
     expect(lanes.length).toBeGreaterThan(0);
     const nodes = model.groups.relay!.nodes.map(id => model.nodes[id]!.bounds!);
-    expect(titleRoom(model.document.groups.relay!.label)).toBeGreaterThan(Math.max(...nodes.map(right)) - Math.min(...nodes.map(box => box.x)) + 40);
+    expect(titleRoom(model.document.groups.relay!.label!)).toBeGreaterThan(Math.max(...nodes.map(right)) - Math.min(...nodes.map(box => box.x)) + 40);
     // The rule: the box holds the title and both insets, and every lane stands beside that box.
-    expect(relay.width).toBeGreaterThanOrEqual(titleRoom(model.document.groups.relay!.label) - 1e-6);
+    expect(relay.width).toBeGreaterThanOrEqual(titleRoom(model.document.groups.relay!.label!) - 1e-6);
     for (const lane of lanes) expect(lane.bounds.x >= right(relay) - 1e-6 || right(lane.bounds) <= relay.x + 1e-6, lane.id).toBe(true);
     expect(model.diagnostics.filter(item => item.code === 'GROUP_LABEL_GAP_INFEASIBLE')).toEqual([]);
     expect(label.x).toBeGreaterThanOrEqual(relay.x + inset - 1e-6);

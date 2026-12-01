@@ -74,12 +74,17 @@ const sideOf = (port: LayoutPort): string | undefined => naturalSideOf(port);
 const centreX = (node: LayoutNode): number | undefined => node.bounds === undefined ? undefined : node.bounds.x + node.bounds.width / 2;
 const portX = (node: LayoutNode, port: LayoutPort): number | undefined => port.anchor?.x ?? centreX(node);
 
-/** The edge whose title the bus takes on a tie (mesh-bus.md, section 4, *Side*). */
+/**
+ * The edge whose title the bus takes on a tie (mesh-bus.md, section 4, *Side*). A frame or group with no stored label draws no title
+ * (field-2026-12 ticket 19) and gives no vote; a stored label, an empty string of an older snapshot too, votes with its raw edge.
+ */
 export function busTitleEdge(model: LayoutModel, bus: MeshBus): Edge {
   const own = (entry: string): Edge | undefined => {
-    if (model.document.frames?.[entry] !== undefined) return rawFrameSide(model, entry);
-    const group = model.groups[entry];
-    return group === undefined ? undefined : rawBandSide(model, group);
+    const frame = model.document.frames?.[entry];
+    if (frame !== undefined) return frame.label === undefined ? undefined : rawFrameSide(model, entry);
+    const group = model.groups[entry], authored = model.document.groups[entry];
+    if (group === undefined || (authored !== undefined && authored.label === undefined)) return undefined;
+    return rawBandSide(model, group);
   };
   if (bus.placement === 'in-frame') return own(bus.frames[0]!) ?? 'bottom';
   const counts = { top: 0, bottom: 0 };

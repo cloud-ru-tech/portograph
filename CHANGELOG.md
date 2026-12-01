@@ -26,6 +26,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
 
+### Fixed
+
+- A group with an empty or white-space label (`label: ''`, `label: '  '`) draws no title and reserves no title band; a canton too. Before, `''` kept a band of 8 px with an empty title (in draw.io a swimlane with `startSize=8`), and white space kept a full band of 23 px. A group without the `label:` key still takes its id as the title. Such a group gives no title vote to a mesh bus, so on a tie the bus takes the bottom. Only sheets with such a label change their layout.
+
 ## [0.4.0] - 2026-11-22
 
 ### Added

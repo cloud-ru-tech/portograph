@@ -179,7 +179,7 @@ function barSpanPlan(model: LayoutModel, group: LayoutModel['groups'][string], a
     const nodeSlots = slotsForNode(model, node, allLinks.filter(item => item.bar.id === node.id));
     slots.set(node.id, nodeSlots);
     const xs = nodeSlots.map(item => item.slot);
-    const labelText = node.ports.length ? model.document.nodes[node.id]!.label : model.document.groups[group.id]!.label;
+    const labelText = node.ports.length ? model.document.nodes[node.id]!.label : model.document.groups[group.id]!.label ?? '';
     const capacity = horizontalCapacity(node);
     const floor = Math.max(node.sizeFloor!.width, barLabelFloor(labelText), capacity);
     const centre = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : node.bounds!.x + node.bounds!.width / 2;

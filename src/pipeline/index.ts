@@ -43,6 +43,10 @@ export type { LayoutOptions, LayoutProgress } from './options.js';
  * the order ELK reads the edges. A document built in code is order-free only when its links are in the canonical order; build it with
  * `parse`, or list the links as `parse` would. The canonical key reads the authored ends (a `*` ranks before a numbered port), which a
  * normalised document no longer holds, so the order cannot be derived again here.
+ *
+ * Group titles (field-2026-12 ticket 19): a group or frame with no `label` property has no title and reserves no title band. `parse`
+ * removes an empty or white-space label. A document built in code that keeps an explicit `label: ''` still gets an empty title and its
+ * 8 px band, as 0.4.0 drew it; leave the property out for a group without a title.
  */
 export async function layout(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
   // The record of a default-mode run is the command's to write (dense-16x9 ticket 56): a caller's value is removed.

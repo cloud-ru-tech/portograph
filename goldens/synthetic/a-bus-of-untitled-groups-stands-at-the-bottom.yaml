@@ -1,0 +1,18 @@
+# Expected: a mesh bus counts only the titles that are drawn (field-2026-12 ticket 19, review 1). Three nodes, three pairwise
+# `sync` links and no routed link: the leg counts tie, so the bus takes the title edge (mesh-bus.md, section 4, tie rule).
+# The three groups have an empty label, so none carries a title and none votes: the bus stands at the bottom.
+# Before the fix, the edge ADR-0011 would give each group (the top, with no routed port) voted for a title nobody draws.
+# Test-only input owned by field-2026-12 ticket 19; test/pipeline/empty-group-label.test.ts reads it.
+portograph: 2
+groups:
+  first: { tier: 0, label: '' }
+  second: { tier: 0, label: '' }
+  third: { tier: 0, label: '' }
+nodes:
+  a: { group: first, class: router, label: Alpha }
+  b: { group: second, class: router, label: Beta }
+  c: { group: third, class: router, label: Gamma }
+links:
+  - { from: a, to: b, class: sync }
+  - { from: b, to: c, class: sync }
+  - { from: a, to: c, class: sync }
