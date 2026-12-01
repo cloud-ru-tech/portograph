@@ -279,20 +279,24 @@ describe('draw.io group meta (field ticket 07)', () => {
 describe('draw.io group, group title and port side (field 2026-12 ticket 02)', () => {
   const yaml = readFileSync(new URL('../../goldens/synthetic/drawio-binding-metadata.yaml', import.meta.url), 'utf8');
 
-  it('binds every group, gives each port its pg-side and binds the title cell of a group with a text title', async () => {
+  it('binds every group, gives each port its model side and leaves a swimlane title to the group label', async () => {
     const xml = await render(yaml);
     const all = objects(xml);
     const groupCells = allIds(xml).filter(id => id.startsWith('pg-group~'));
     expect(all.filter(item => item.attributes['pg-kind'] === 'group').map(item => item.attributes.id).sort()).toEqual([...groupCells].sort());
     const ports = all.filter(item => item.attributes['pg-kind'] === 'port');
     expect(ports.length).toBeGreaterThan(0);
-    for (const item of ports) expect(['top', 'bottom', 'left', 'right']).toContain(item.attributes['pg-side']);
-    const titles = all.filter(item => item.attributes['pg-kind'] === 'group-title');
-    for (const item of titles) {
-      expect(item.attributes.id).toBe(`pg-groupTitle~${item.attributes['pg-of']}`);
-      expect(groupCells).toContain(`pg-group~${item.attributes['pg-of']}`);
+    const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    for (const item of ports) {
+      const ordinal = Number(item.attributes.id!.split('~').at(-1));
+      const port = model.nodes[item.attributes['pg-node']!]!.ports.find(p => p.ref.name === item.attributes['pg-port'] && p.ref.ordinal === ordinal)!;
+      expect(item.attributes['pg-side'], item.attributes['pg-id']).toBe(port.side);
     }
-    expect(allIds(xml).filter(id => id.startsWith('pg-groupTitle~')).length).toBe(titles.length);
+    expect(new Set(ports.map(item => item.attributes['pg-side'])).size).toBeGreaterThan(1);
+    // The fixture draws its titles as swimlane labels: no separate cell, so the group object's label is the title.
+    expect(all.filter(item => item.attributes['pg-kind'] === 'group-title')).toEqual([]);
+    expect(allIds(xml).some(id => id.startsWith('pg-groupTitle~'))).toBe(false);
+    expect(all.find(item => item.attributes.id === 'pg-group~top')!.attributes.label).toBe('top');
   }, 60000);
 });
 
@@ -428,8 +432,7 @@ describe('draw.io split link', () => {
     }
   });
 
-  it('keeps the example file equal to the export in every bound attribute', () => {
-    const bound = (xml: string): Record<string, string>[] => objects(xml).map(item => item.attributes);
-    expect(bound(readFileSync(example, 'utf8'))).toEqual(bound(fresh));
+  it('keeps the example file equal to the export, byte for byte', () => {
+    expect(readFileSync(example, 'utf8')).toEqual(fresh);
   });
 });

@@ -1,6 +1,6 @@
 # Expected: `meta:` on a group reaches the draw.io export (field ticket 07, binding contract section 4). A canton, a member, a
 # child group, a flank and a plain tier group each carry `meta:`; each gets a bound cell with pg-kind="group" and pg-id (the group
-# id) and the meta keys after them in sorted order. A group with no `meta:` stays a bare cell. The meta changes no geometry.
+# id) and the meta keys after them in sorted order. A group with no `meta:` is a bound cell too, with `pg-kind="group"` and `pg-id` only. The meta changes no geometry.
 # Test `drawio-binding.test.ts` (draw.io group meta); the parse of the keys is in `test/parse/meta.test.ts`.
 portograph: 2
 groups:

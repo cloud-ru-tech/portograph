@@ -1187,7 +1187,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         return binding({
           'pg-kind': 'port', 'pg-id': endpointId({ node: id, name: port.ref.name!, ordinal: port.ref.ordinal }),
           'pg-node': id, 'pg-port': port.ref.name!,
-          ...(port.side === undefined ? {} : { 'pg-side': port.side }),
+          // `validate` refuses a final model whose port has no side, so every port cell has its resolved face.
+          'pg-side': port.side!,
           ...classBinding(written?.class),
         }, written?.meta);
       })());
