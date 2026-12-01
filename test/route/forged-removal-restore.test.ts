@@ -124,6 +124,18 @@ describe('restore refuses a forged link removal (decision-review ticket 14)', ()
     for (const id of await gaps()) expect(seen.has(id), id).toBe(true);
   }, 120000);
 
+  it('refuses a removal list that is not the removed links, though both join to the same string (R1, R6)', async () => {
+    const model = await drawn();
+    for (const list of [[''], ['', ''], [LINK]]) {
+      const copy = clone(model);
+      copy.removedLinks = list;
+      expect(() => restore(copy), JSON.stringify(list)).toThrow('removedLinks does not list the removed links');
+    }
+    const empty = clone(model);
+    empty.removedLinks = [];
+    expect(() => restore(empty)).not.toThrow();
+  }, 120000);
+
   it('refuses a removal with no stored answer, though the warning names it (R5)', async () => {
     const model = await drawn();
     expect(() => restore(forged(model))).toThrow(`Removed link ${LINK} carries no rejected router answer (a layout written before decision-review ticket 14 stores none`);
