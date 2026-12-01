@@ -91,11 +91,21 @@ pipeline. Labels are free text; ids are not.
 
 **Row wrap.** The parser accepts `lines` on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
-and `LINES_GROUP` for a canton or a child group. Other values give `INVALID_TYPE` on an eligible
-group. The [row wrap design](row-wrap.md#section-1-the-author-surface) defines how later placement
-uses the request when the group has one rank and no child group. In that design, `auto` asks for the
-fewest lines that fit the width budget, `N` asks for up to `N` lines, and `1` asks for one line and
-keeps the group off the stagger.
+and `LINES_GROUP` for a canton or a child group. With `ring` or `free`, an otherwise valid request
+gives `UNSUPPORTED_SHAPE`. An invalid `lines` value gives `INVALID_TYPE` on an eligible group.
+
+The parser stores the authored `N`. In the [row wrap design](row-wrap.md#section-1-the-author-surface),
+stage 5 uses exactly `min(n, N)` lines, where `n` is the number of wrap units. `auto` asks for the fewest
+lines that fit the width budget. Without a budget, `auto` keeps one line and emits `ROW_WRAP_NO_BUDGET`.
+`1` keeps one line and keeps the group off the stagger. These placement rules apply to groups with one
+rank and no child group.
+
+| Arrangement | Lines | Who decides | Order | Links to the far lines |
+|---|---|---|---|---|
+| `row` | 1 | - | row order | - |
+| stagger | 2 | stage 5 or the budget search | alternate members | straight drops, ports centred |
+| `grid` | many | the aspect aim | by exit rank | none: a column is a corridor |
+| row wrap | many | the author (`lines`) | row order in x, period by period | straight far-line stems, ports at the face end |
 
 **Nested groups.** Groups nest in two ways, and the deepest structure is canton, member, child.
 A flank (`align` with `of`) stands beside a tier group; it is not nesting.

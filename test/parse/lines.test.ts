@@ -41,6 +41,15 @@ it.each([
   }
 });
 
+it('preserves the original error for ring and free', () => {
+  const result = parseWithDiagnostics(fixture('a-lines-key-on-an-unsupported-shape-adds-no-error.yml'));
+  expect(result.ok).toBe(false);
+  expect(result.diagnostics.map(({ path, code, stage, severity }) => ({ path, code, stage, severity }))).toEqual([
+    { path: '$.groups.ring.shape', code: 'UNSUPPORTED_SHAPE', stage: 'parse', severity: 'error' },
+    { path: '$.groups.free.shape', code: 'UNSUPPORTED_SHAPE', stage: 'parse', severity: 'error' },
+  ]);
+});
+
 it('publishes the same layout for an absent key and each authored lines form', async () => {
   const source = fixture('a-wide-row-staggers-at-the-default-aim.yaml');
   const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };

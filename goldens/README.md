@@ -156,6 +156,7 @@ These `.yml` files are read by `test/parse/lines.test.ts`. The corpus scans `.ya
 |---|---|---|
 | [a-row-without-the-key-keeps-its-bytes](synthetic/a-row-without-the-key-keeps-its-bytes.yml) | 0 | Store `auto`, `1` and `N` on eligible tier groups. Omit the field where the key is absent. |
 | [a-lines-key-on-a-bar-is-an-error](synthetic/a-lines-key-on-a-bar-is-an-error.yml) | 0 | `LINES_SHAPE` at `lines` on a `bar` or `grid`. |
+| [a-lines-key-on-an-unsupported-shape-adds-no-error](synthetic/a-lines-key-on-an-unsupported-shape-adds-no-error.yml) | 0 | `ring` and `free` give only `UNSUPPORTED_SHAPE` at `shape`. |
 | [a-lines-key-on-a-flank-is-an-error](synthetic/a-lines-key-on-a-flank-is-an-error.yml) | 0 | `LINES_FLANK` at `lines` on a flank. |
 | [a-lines-key-on-a-canton-or-child-is-an-error](synthetic/a-lines-key-on-a-canton-or-child-is-an-error.yml) | 0 | `LINES_GROUP` at `lines` on a canton or child group. |
 | [an-invalid-lines-value-is-an-error](synthetic/an-invalid-lines-value-is-an-error.yml) | 0 | `INVALID_TYPE` for values outside `auto` and positive safe integers. |

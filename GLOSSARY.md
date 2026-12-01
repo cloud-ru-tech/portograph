@@ -170,7 +170,7 @@ A width budget asks for it; without one, stage 5 chooses it for a wide leaf row 
 ### Row wrap
 
 **Row wrap**:
-A reserved arrangement of one row in two or more lines, in row order, on shared columns.
+A reserved arrangement of one row in two or more lines, in echelon.
 The author asks for it with `lines`. Stage 5 reserves it in the [row wrap design](docs/design/row-wrap.md).
 RW-01 stores the request in the normalised document.
 _Avoid_: Stagger, fan wrap, grid.
@@ -179,32 +179,35 @@ _Avoid_: Stagger, fan wrap, grid.
 One level of the nodes of a wrapped or staggered row. Line 1 is the top line.
 
 **Wrap unit**:
-The smallest thing a line break cannot split. It is one node or one pair and stands in one wrap column of one line.
+The smallest thing the fill does not split. It is one node or one pair.
 
-**Wrap column**:
-The vertical strip that holds one wrap unit of each line. Its width is the width of its widest unit.
+**Period**:
+`N` consecutive wrap units of the row order, one on each line. The last period may be short.
 
-**Wrap corridor**:
-The reserved vertical strip between two wrap columns or beside the first or the last. It holds the wrap tracks.
+**Shift**:
+The distance in x from a unit to the next unit of its period.
 
-**Wrap track**:
-One reserved vertical in a wrap corridor for one link end, from the height of its port to the edge of the row.
+**Cluster**:
+The ports of one face of a member that carry a drawn end out of the row, from the first to the last.
+The up cluster stands on the top face, and the down cluster stands on the bottom face.
+
+**Far-line end**:
+A drawn link end on a member that has one or more lines of its row between it and the tier its link goes to.
+
+**Facing end**:
+A drawn link end with no line of its row between it and the tier its link goes to.
+It goes up from line 1 or down from the last line.
+
+**Far-line stem**:
+The vertical of a far-line end from its port to the edge of the row.
+It is the first part of the link's one vertical.
+
+**Stem corridor**:
+The reserved strip that holds the far-line stems of one cluster.
+It extends from the cluster to the row edge and spans the cluster plus one clearance on each side.
 
 **Line gap**:
 The reserved space between two lines of one row. No link runs along it.
-
-**Facing end**:
-A link end on a node that has no line between it and the tier its link goes to. It keeps its horizontal face.
-
-**Far-line end**:
-A link end on a node that has one or more lines between it and the tier its link goes to. Its port stands on a lateral face.
-
-**Wrap face**:
-The lateral face that stage 5 gives the port of a far-line end.
-
-**Wrap course**:
-The reserved path of a far-line end inside its row.
-A side run joins the wrap face to a wrap track, and the track reaches the edge of the row. The course has one bend.
 
 ### Reserved space and paths
 
@@ -225,11 +228,7 @@ _Avoid_: Channel as a substitute for lane.
 A lane through an endpoint's own sub-tier band, outside its frame on the side its lateral port faces.
 
 **Side run**:
-The fixed horizontal segment at a lateral port's height.
-It joins the side lane to the port's face or, in a row wrap, the wrap face to the wrap track.
-
-**Mouth**:
-The point where a lane meets a tier gap. The end of a wrap track at the edge of the row is also a mouth.
+The fixed horizontal segment between a side lane and a lateral port's face, at the port's height.
 
 **Perimeter lane**:
 A lane on the left or right of the drawing, beyond every unit, frame and lane along its span.

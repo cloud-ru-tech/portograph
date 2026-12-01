@@ -1,0 +1,8 @@
+# Expected (RW-01): ring and free give only UNSUPPORTED_SHAPE, at shape.
+portograph: 2
+groups:
+  ring: { tier: 0, shape: ring, lines: auto }
+  free: { tier: 0, shape: free, lines: 2 }
+nodes:
+  a: { group: ring }
+  b: { group: free }
