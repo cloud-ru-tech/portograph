@@ -17,12 +17,6 @@ function move(box: StrokedRect, position: Position): StrokedRect {
   return { rect: { ...rect, x: rect.x + position.left, y: rect.y + position.top }, stroke };
 }
 
-function shareY(a: PathSegment, b: PathSegment): boolean {
-  const low = Math.max(Math.min(a.from.y, a.to.y), Math.min(b.from.y, b.to.y));
-  const high = Math.min(Math.max(a.from.y, a.to.y), Math.max(b.from.y, b.to.y));
-  return low <= high;
-}
-
 /** Measure the raw rectangles and finite stems in the placed row. */
 export function measureWrapClearance(units: readonly OracleUnit[], positions: readonly Position[],
   rowGaps: readonly number[]): Finding[] {
@@ -56,10 +50,8 @@ export function measureWrapClearance(units: readonly OracleUnit[], positions: re
     }
     for (let before = 0; before < at; before++) {
       const other = stems[before]!;
-      if (shareY(stem.segment, other.segment)) {
-        check('stems', other.unit, stem.unit, segmentDistance(stem.segment, other.segment),
-          VISIBLE_CLEARANCE + (other.stroke + stem.stroke) / 2);
-      }
+      check('stems', other.unit, stem.unit, segmentDistance(stem.segment, other.segment),
+        VISIBLE_CLEARANCE + (other.stroke + stem.stroke) / 2);
     }
   }
 

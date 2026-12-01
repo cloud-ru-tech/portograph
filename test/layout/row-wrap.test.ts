@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chooseLines, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
-import type { WrapPlanInput, WrapPort, WrapUnit } from '../../src/layout/row-wrap.js';
+import type { WrapPlanInput, WrapPlanResult, WrapPort, WrapUnit } from '../../src/layout/row-wrap.js';
 import { measureWrapClearance } from './row-wrap-oracle.js';
 import type { OracleAnchor, OracleUnit } from './row-wrap-oracle.js';
 
@@ -269,14 +269,70 @@ describe('auto line count', () => {
     { widths: [1000, 700, 750, 300], allowance: 100, lines: 2 },
     { widths: [300], allowance: 100, lines: 1 },
     { widths: [620, 550], allowance: 620, lines: 1 },
+    { widths: [1000, 800], allowance: 100, lines: 2 },
   ])('chooses $lines lines for widths $widths with an allowance of $allowance', ({ widths, allowance, lines }) => {
     const heights = [90, 161.5, 233, 304.5, 376];
     const [first, ...later] = widths.map((width, at) => ({ width, height: heights[at]! }));
     expect(chooseLines([undefined, first!, ...later], allowance)).toBe(lines);
   });
+
+  it('takes a narrower-height box on a width plateau', () => {
+    expect(chooseLines([
+      undefined, { width: 544.5, height: 240 }, { width: 281.5, height: 461.5 },
+      { width: 281.5, height: 363 }, { width: 150, height: 584.5 },
+    ], 100)).toBe(3);
+  });
 });
 
-function seededRow(seed: number) {
+function positions(plan: ReturnType<typeof expectPlan>) {
+  return plan.positions.map(({ line }, at) => ({ line, left: plan.offsets[at]!, top: plan.tops[at]! }));
+}
+
+describe('finite stem clearance', () => {
+  const fiveWidths = [50, 110, 50, 50, 110];
+  const pill = { rect: { x: -40, y: 14.5, width: 80, height: 11 }, stroke: 1 };
+  it.each([
+    { name: 'same-line lateral pill', widths: fiveWidths, lines: 3, tops: [0, 20, 0, 0, 0], stroke: 36,
+      up: 1, pillAt: 4, rowGap: 40.5, offsets: [0, 0, 0, 152.5, 152.5] },
+    { name: 'same-line body', widths: [110, 50, 110], lines: 2, tops: [0, 0, 0], stroke: 54,
+      up: 0, offsets: [0, 0, 131.75] },
+    { name: 'overlapping opposite stems', widths: fiveWidths, lines: 3, tops: [0, 50, 0, 0, 0], stroke: 45,
+      up: 1, down: 4, offsets: [0, 0, 0, 133, 133] },
+    { name: 'disjoint opposite stems', widths: fiveWidths, lines: 3, tops: [0, 39.75, 0, 0, 0], stroke: 45,
+      up: 1, down: 4, offsets: [0, 0, 0, 133, 133] },
+    { name: 'body behind a stem endpoint', widths: [50, 110, 110], lines: 3, tops: [0, 0, 0], stroke: 108,
+      up: 1, offsets: [0, 20.75, 135.25] },
+  ])('clears the $name', ({ widths, lines, tops, stroke, up, down, pillAt, rowGap, offsets }) => {
+    const raw: OracleUnit[] = widths.map((width, at) => ({
+      body: { rect: { x: 0, y: 0, width, height: 40 }, stroke: 1.5 },
+      pills: at === pillAt ? [pill] : [],
+      anchors: at === up ? [{ x: 94, y: 0, side: 'top', stroke }]
+        : at === down ? [{ x: 16, y: 40, side: 'bottom', stroke }] : [],
+    }));
+    const reach = 10 + (1.5 + stroke) / 2;
+    const units = raw.map(({ body, pills }, at) => ({
+      ...unit(body.rect.width, {
+        baselineTop: tops[at]!, lo: at === pillAt ? -58.5 : -reach, hi: body.rect.width + reach,
+        up: at === up ? cluster([94], stroke) : [], down: at === down ? cluster([16], stroke) : [],
+      }),
+      bodyStroke: body.stroke, pills,
+    }));
+    const input = row(units, lines);
+    const rowGaps = input.rowGaps.map((gap, at) => at === pillAt ? rowGap! : gap);
+    const plan = expectPlan({ ...input, rowGaps });
+    expect(plan.offsets).toEqual(offsets);
+    expect(measureWrapClearance(raw, positions(plan), rowGaps)).toEqual([]);
+  });
+
+  it('keeps the order within each period and each line', () => {
+    const units = [104, 104, 104, 260].map((width, at) => unit(width, {
+      down: at === 2 ? [] : cluster([width - 16]),
+    }));
+    expect(expectPlan(row(units, 3)).offsets).toEqual([0, 99.5, 199, 125.5]);
+  });
+});
+
+function seededRow(seed: number, validPitches = false) {
   let state = Math.imul(seed + 1, 0x9e3779b9);
   const draw = (min: number, max: number): number => {
     state = Math.imul(state, 1664525) + 1013904223;
@@ -285,20 +341,21 @@ function seededRow(seed: number) {
   const count = draw(8, 18);
   const lines = draw(2, 8);
   const baselines = Array.from({ length: count }, (_, at) => at === 0 ? 0 : draw(0, 30));
-  const raw: OracleUnit[] = baselines.map(() => {
+  const raw = baselines.map((_, unitIndex) => {
     const width = draw(50, 400), height = draw(40, 92);
     const body = { rect: { x: 0, y: 0, width, height }, stroke: 1.5 };
-    const anchors: OracleAnchor[] = [];
+    const anchors: (OracleAnchor & { link: string })[] = [];
     const pills: OracleUnit['pills'] = [];
     for (const side of ['top', 'bottom'] as const) {
-      const pitch = [12, 13, 15, 20][draw(0, 3)]!;
+      const drawnPitch = [12, 13, 15, 20][draw(0, 3)]!;
+      const pitch = validPitches ? Math.max(13, drawnPitch) : drawnPitch;
       const inset = 10 + pitch / 2;
       const ends = Math.min(draw(0, 6), Math.floor((width - 2 * inset) / pitch) + 1);
       if (seed % 4 === 0 && side === 'top' || seed % 4 === 1 && side === 'bottom') continue;
       for (let at = 0; at < ends; at++) {
         const x = side === 'top' ? width - inset - at * pitch : inset + at * pitch;
         const y = side === 'top' ? 0 : height;
-        anchors.push({ x, y, side, stroke: draw(0, 1) ? 1.5 : 3 });
+        anchors.push({ x, y, side, stroke: draw(0, 1) ? 1.5 : 3, link: `${side}-${unitIndex + 1}-${at + 1}` });
         if (pitch >= 15) pills.push({ rect: { x: x - 5.5, y: y - 12, width: 11, height: 24 }, stroke: 1 });
       }
     }
@@ -313,31 +370,64 @@ function seededRow(seed: number) {
     const { width, height } = body.rect;
     const reach = 10 + (body.stroke + widest) / 2;
     const ports = (side: OracleAnchor['side']): WrapPort[] => anchors.filter(anchor => anchor.side === side)
-      .map(({ x, stroke }, port) => ({ offset: x, stroke, node: `leaf-${at + 1}`, link: `${side}-${at + 1}-${port + 1}` }));
-    return unit(width, {
-      height, baselineTop: baselines[at]!, up: ports('top'), down: ports('bottom'),
-      lo: Math.min(-reach, ...pills.map(({ rect, stroke }) => rect.x - (stroke + widest) / 2)),
-      hi: Math.max(width + reach, ...pills.map(({ rect, stroke }) => rect.x + rect.width + (stroke + widest) / 2)),
-      topReach: Math.max(0, ...pills.map(({ rect }) => -rect.y)),
-      bottomReach: Math.max(0, ...pills.map(({ rect }) => rect.y + rect.height - height)),
-    });
+      .map(({ x, stroke, link }) => ({ offset: x, stroke, node: `leaf-${at + 1}`, link }));
+    return {
+      ...unit(width, {
+        height, baselineTop: baselines[at]!, up: ports('top'), down: ports('bottom'),
+        lo: Math.min(-reach, ...pills.map(({ rect, stroke }) => rect.x - (stroke + widest) / 2)),
+        hi: Math.max(width + reach, ...pills.map(({ rect, stroke }) => rect.x + rect.width + (stroke + widest) / 2)),
+        topReach: Math.max(0, ...pills.map(({ rect }) => -rect.y)),
+        bottomReach: Math.max(0, ...pills.map(({ rect }) => rect.y + rect.height - height)),
+      }),
+      bodyStroke: body.stroke, pills,
+    };
   });
   return { raw, input: { ...row(units, lines), rowGaps: units.map(() => NODE_GAP + draw(0, 9)) } };
 }
 
+function expectRefusedPair(raw: ReturnType<typeof seededRow>['raw'], refusal: Extract<WrapPlanResult, { state: 'refused' }>) {
+  const { unit: at, side, ports, pitch, requiredPitch } = refusal;
+  expect(refusal.reason).toBe('face-pitch');
+  expect(new Set(ports.map(port => port.link)).size).toBe(2);
+  const unit = raw[at]!;
+  const anchors = ports.map(({ link }) => {
+    const anchor = unit.anchors.find(item => item.side === side && item.link === link);
+    if (anchor === undefined) throw new Error(`Missing ${side} anchor for ${link}`);
+    return anchor;
+  });
+  const findings = measureWrapClearance([{ ...unit, anchors }], [{ left: 0, top: 0, line: 1 }], [0]);
+  expect(findings).toEqual([{ kind: 'stems', units: [0, 0], distance: pitch, required: requiredPitch }]);
+}
+
 describe('row wrap uses clear stem corridors', () => {
-  it.each(Array.from({ length: 200 }, (_, seed) => seed))('passes the clearance oracle or refuses face pitch for seed %s', seed => {
-    const { raw, input } = seededRow(seed);
-    const result = wrapPlan(input);
-    if (result.state === 'refused') {
-      expect(result.reason).toBe('face-pitch');
-      const { unit: at, side } = result;
-      const probe = { ...raw[at]!, anchors: raw[at]!.anchors.filter(anchor => anchor.side === side) };
-      expect(measureWrapClearance([probe], [{ left: 0, top: 0, line: 1 }], [0]))
-        .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'stems' })]));
-      return;
+  it.each([
+    { label: 'mixed pitches', validPitches: false, refused: 183, placed: 17, bothWays: 1 },
+    { label: 'valid pitches', validPitches: true, refused: 0, placed: 200, bothWays: 100 },
+  ])('checks 200 rows with $label and preserves the coverage counts', ({ validPitches, refused, placed, bothWays }) => {
+    const totals = { refused: 0, placed: 0, bothWays: 0 };
+    for (let seed = 0; seed < 200; seed++) {
+      const { raw, input } = seededRow(seed, validPitches);
+      const result = wrapPlan(input);
+      if (result.state === 'refused') {
+        totals.refused++;
+        expectRefusedPair(raw, result);
+      } else {
+        totals.placed++;
+        const faces = new Set(raw.flatMap(item => item.anchors.map(anchor => anchor.side)));
+        if (faces.size === 2) totals.bothWays++;
+        expect(measureWrapClearance(raw, positions(result), input.rowGaps), `seed ${seed}`).toEqual([]);
+      }
     }
-    const positions = result.positions.map(({ line }, at) => ({ line, left: result.offsets[at]!, top: result.tops[at]! }));
-    expect(measureWrapClearance(raw, positions, input.rowGaps)).toEqual([]);
+    expect(totals).toEqual({ refused, placed, bothWays });
+  });
+
+  it('rejects a wrong link in a refusal even when the reported face has a bad pair', () => {
+    const { raw, input } = seededRow(0);
+    const result = wrapPlan(input);
+    if (result.state !== 'refused') throw new Error('Expected the bad pitch in seed 0');
+    expectRefusedPair(raw, result);
+    expect(() => expectRefusedPair(raw, {
+      ...result, ports: [result.ports[0], { ...result.ports[1], link: 'bottom-6-3' }],
+    })).toThrow();
   });
 });

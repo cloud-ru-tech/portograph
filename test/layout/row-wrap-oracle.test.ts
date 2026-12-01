@@ -40,6 +40,18 @@ describe('row wrap clearance oracle', () => {
     ]);
   });
 
+  it('finds close endpoints on disjoint stem ranges', () => {
+    const units = row(2);
+    units[0]!.anchors = [{ x: 94, y: 0, side: 'top', stroke: 45 }];
+    units[1]!.anchors = [{ x: 16, y: 40, side: 'bottom', stroke: 45 }];
+    const placement = [{ left: 0, top: 101.25, line: 1 }, { left: 133, top: 61.5, line: 1 }];
+    expect(measureWrapClearance(units, placement, [0, 21.5])).toEqual([]);
+    placement[1]!.left -= 0.5;
+    expect(measureWrapClearance(units, placement, [0, 21.5])).toContainEqual({
+      kind: 'stems', units: [0, 1], distance: Math.hypot(54.5, 0.25), required: 55,
+    });
+  });
+
   it('finds two neighbours of one line 0.5 px too close', () => {
     const units = row(3);
     const placement = [
