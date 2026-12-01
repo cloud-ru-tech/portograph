@@ -8,7 +8,7 @@ import { deriveFrames, rebuildFrames } from './frames.js';
 import { seatLifts } from './lift.js';
 import { packFrameColumns, type Column } from './columns.js';
 import { GROUP_PADDING } from './regions.js';
-import { bottom, contains as rectContains, EPS, rectOverlap, right } from '../geometry/planar.js';
+import { bottom, contains as rectContains, EPS, nextUp, rectOverlap, right } from '../geometry/planar.js';
 
 /**
  * The same comparators the published gates use, at the same tolerance. `gates.ts:107` has always
@@ -35,14 +35,6 @@ import { bottom, contains as rectContains, EPS, rectOverlap, right } from '../ge
  */
 const contains = rectContains, overlaps = rectOverlap;
 const validRect = (r: Rect | undefined): r is Rect => r !== undefined && Object.values(r).every(Number.isFinite) && r.width > 0 && r.height > 0;
-const bits = new DataView(new ArrayBuffer(8));
-/** The next double above `value`; `value` itself when there is none (zero and the infinities). */
-function nextUp(value: number): number {
-  if (!Number.isFinite(value) || value === 0) return value;
-  bits.setFloat64(0, value);
-  bits.setBigUint64(0, bits.getBigUint64(0) + (value > 0 ? 1n : -1n));
-  return bits.getFloat64(0);
-}
 /**
  * The width a box at `x` needs to reach `edge`. `edge - x` is not always it: a rectangle kept as
  * `x` and `width` is read back through `x + width`, and the difference of two absolute edges can
