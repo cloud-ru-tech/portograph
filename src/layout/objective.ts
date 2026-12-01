@@ -33,6 +33,14 @@ export function tapVerdict(name: string, value: () => string): void {
   if (verdictTap.sink !== undefined) verdictTap.sink(name, value());
 }
 
+/** Record verdicts when a test listens. With `forward` off, store them without calling the listener. */
+export function recordTaps<T>(into: [string, string][] | undefined, forward: boolean, run: () => T): T {
+  const sink = verdictTap.sink;
+  if (into === undefined || sink === undefined) return run();
+  verdictTap.sink = (name, value) => { into.push([name, value]); if (forward) sink(name, value); };
+  try { return run(); } finally { verdictTap.sink = sink; }
+}
+
 /** What one link family (routed, or overlay) shows. A judge fills what it reads; a field it does not read is 0 or absent. */
 export interface Family {
   /**
