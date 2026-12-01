@@ -18,6 +18,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **Scene-defect counters in `score()`** (`snapshot.counters` and `snapshot.advisories`): five counters computed on the final layout model — `linkOverForeignPill`, `linkOverForeignName`, `pillOverNodeName`, `pillOverPill` and `nodeOutsideFrame` — using painted stroke reach (`linkStrokeWidth`), `linkVisible` visibility, drawn mesh-bus pieces (bar, stubs, riser, trunk joins) and stable advisory link ids (`linkIds`). Counters only: no gate, no change of `passed`, `Q` or layout geometry. Added as trailing printed-only columns (`linkPill`, `linkName`, `pillName`, `pillPill`, `nodeFrame`) to the corpus TSV and `gate:compare` (`-` when unavailable on an older base).
 - The parser accepts `lines: auto` or a decoded positive safe integer on `row` and `ranked` tier groups and stores the authored `lines` value. The key has no effect on layout before 0.5.0.
 
+### Fixed
+
+- Overlay course lanes yield to routed growth and alignment. If a batch makes the routed layer worse, the round can retry with one offer left out. A dropped offer gives an `OVERLAY_COURSE_DROPPED` diagnostic with the link and the reason.
+
 ## [0.4.1] - 2026-12-01
 
 ### Added
@@ -35,8 +39,6 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
 
 ### Fixed
-
-- Overlay course lanes yield to routed growth and alignment. If a batch makes the routed layer worse, the round can retry with one offer left out. A dropped offer gives an `OVERLAY_COURSE_DROPPED` diagnostic with the link and the reason.
 
 - A group with an empty or white-space label (`label: ''`, `label: '  '`) draws no title and reserves no title band; a canton too. Before, `''` kept a band of 8 px with an empty title (in draw.io a swimlane with `startSize=8`), and white space kept a full band of 23 px. A group without the `label:` key still takes its id as the title. Such a group gives no title vote to a mesh bus, so on a tie the bus takes the bottom. Only sheets with such a label change their layout.
 - The draw.io export no longer gives a false `DRAWIO_CSS_UNMAPPED` warning for a `css:` dash on a link class (`.link-line.stub { stroke-dasharray: 2 3 }`) when a link of that class ends on a bare node. The connector always had the dash. The dot at the bare end is solid in the SVG and in draw.io, so the rule is carried. An `!important` dash on the dot itself still gives the warning, because it dashes the SVG dot; `stroke-dasharray: none !important` or a list of zeros only on the dot gives no warning. A stroke opacity on the dot that the connector's `opacity` shows gives no warning. In the default adaptive export, a dark-only rule that gives the dot its own stroke, opacity or dash now gives the warning.
