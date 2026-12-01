@@ -1,7 +1,7 @@
 # Row wrap (design)
 
 Status: ruled, 2026-12-01 (field-2026-12 ticket 10; owner rulings of 2026-12-01 are in Section 12).
-No code yet. Section 11 lists the tickets, Section 13 the questions that the rulings open. Ticket 13
+No code yet. Section 11 lists the tickets (field-2026-12 tickets 20 to 29). No owner question is open. Ticket 13
 (the pair) builds on Section 6.
 
 ## Problem
@@ -261,7 +261,7 @@ columns of all lines agree.
 
 The owner's rule is "no stretched nodes". A stretch is a growth for an alignment. This growth is
 what the ports of the node need, as stage 3 gives a node the width that its top ports need. The
-limit: the height is at most `WRAP_HEIGHT_CAP` times the own height (proposed 3, Section 13, N1).
+limit: the height is at most `WRAP_HEIGHT_CAP` times the own height (3, ruling N1).
 Past the limit the row is declined by name (`ROW_WRAP_DECLINED`, reason `face-height`, with the
 node) and stands on one line. No port moves to another face to stay under the limit.
 
@@ -460,9 +460,12 @@ node `B` have `b`.
   line `j` and a track up of a later line `k`, in one half, cross once: one of them stands between
   the other and its column where the other's side run passes. The count for one half is
   `sum over j < k of down(j) x up(k)`. The crossings are right angles between a side run and a
-  track. They are counted, and stage 5 places the tracks up nearest the column so that the count
-  is that sum and no more. Whether a pair in such a row is accepted with that count or declined is
-  ticket 13's question (Section 13, N2).
+  track. Stage 5 places the tracks up nearest the column so that the count is that sum and no
+  more. The pair is accepted with these crossings (ruling N2). The score counts them with the
+  existing counter `counters.routed.crossings` (`src/score/counts.ts:23`), which reads the
+  published routed paths; a wrap course is part of such a path, so no new counter is needed. The
+  fixture of ticket 13 asserts that the counter equals the sum. Overlay courses are not counted,
+  as no overlay path is.
 
 A frame and a title of a pair are inside the box (rule 2). Ticket 13 decides them without a change
 here.
@@ -600,26 +603,28 @@ One fixture for each rule, named by the rule.
 
 Each is one review step. Each keeps every sheet without the key byte-identical; the gate proves it.
 
+RW-01 to RW-10 are field-2026-12 tickets 20 to 29, in that order.
+
 "Rests on" says what part of this spec the ticket depends on. **Read** is what the code of this
 spec was read for; **unread** is a stage this spec knows from `pipeline.md` only. A ticket with an
 unread part starts with that reading and reports any conflict with this spec before it builds.
 
-1. **RW-01: the key and the words.** Parser, errors, `NormalisedDocument`, `schema.md`,
+1. **RW-01 (ticket 20): the key and the words.** Parser, errors, `NormalisedDocument`, `schema.md`,
    `GLOSSARY.md`, `CONTEXT.md`. No stage reads the key. Rests on: read (parser). Accept: fixture
    25; `gate:branch` with zero changed rows.
-2. **RW-02: the wrap plan as a pure function.** `src/layout/row-wrap.ts`: `wrapUnits` with
+2. **RW-02 (ticket 21): the wrap plan as a pure function.** `src/layout/row-wrap.ts`: `wrapUnits` with
    `freeFaces`, the fill, `wrapFace`, the face order, the tracks, the heights and the limit, the
    sizes, `W(N)`, the `auto` choice. Input: unit boxes, free faces, end lists, constants. No model
    write. Rests on: read (`port-insets.ts`). Accept: unit tests for 3.1 to 3.9; the zero-crossing
    claim of 3.6 on random rows; the crossing count of Section 6 for one free face; the table of
    Section 2 from the real constants.
-3. **RW-03: stage 5 seats a wrapped row that has no far-line end.** Integer `N` only. `rowWraps`,
+3. **RW-03 (ticket 22): stage 5 seats a wrapped row that has no far-line end.** Integer `N` only. `rowWraps`,
    the seat, `stackBands`, `validateRowWraps`, `ROW_WRAP_DECLINED` with its reasons (a row with a
    far-line end is declined with a reason that RW-04 removes), `ROW_WRAP_REFUSED` and the one-line
    retry, the exclusions (stagger, column, lift, seats). Rests on: read (`stagger.ts` seat,
    `centre.ts:397-398`, `place.ts`, `initial.ts:70-72`). Accept: fixtures 1 to 3, 23, 24, 28;
    adversarial review.
-4. **RW-04: the wrap face and the wrap course of a routed link under a bar.** Stage 5 moves the
+4. **RW-04 (ticket 23): the wrap face and the wrap course of a routed link under a bar.** Stage 5 moves the
    port to its wrap face, sizes the node (3.7), writes the course of kind `wrap`; `feedPoint`; 7d
    reads the mouth; stage 8 takes the fixed segments; the side round, the turn round and the
    far-end round skip the port; the validator checks face, height and course. Rests on: **unread**:
@@ -629,24 +634,24 @@ unread part starts with that reading and reports any conflict with this spec bef
    of a side lane is stored, so the wrap course uses the same pieces. Accept: fixtures 4 to 8, 10,
    11, 29; no link of them goes to the router; zero crossings inside the row; one bend for each
    far-line link.
-5. **RW-05: a plain hub.** 7c seats a hub over the mouths, the tier-gap plan takes the mouths, the
+5. **RW-05 (ticket 24): a plain hub.** 7c seats a hub over the mouths, the tier-gap plan takes the mouths, the
    far-end order reads them, the chord families decline. Rests on: **unread**: 7c (`centre.ts`
    beyond the two lines named, `seat-set.ts`), 7f (`gap-plan.ts`, `gap-room.ts`), the family
    admission (`direct-families.ts`, `fan-admission.ts`, `solid-blocks.ts`). First step: that
    reading. Accept: fixtures 12 to 14, 27.
-6. **RW-06: links both ways.** 3.3 rule 3; a middle line with ends up and down. Rests on: RW-04.
+6. **RW-06 (ticket 25): links both ways.** 3.3 rule 3; a middle line with ends up and down. Rests on: RW-04.
    Accept: fixture 9.
-7. **RW-07: overlay links.** Option off: the overlay course, the segment from the mouth, the track
+7. **RW-07 (ticket 26): overlay links.** Option off: the overlay course, the segment from the mouth, the track
    nest holds the course. Option on: the ends are facing ends, nothing is reserved, the bent
    chords are counted and noted. The mesh-bus decline. Rests on: **unread**: `overlay-paths.ts`
    (`overlayCoursePoints`, `overlayTracks`), `overlay-nest.ts`, the mesh-bus decline in stage 1.
    First step: that reading. No change of a hub's ports (ticket 15). Accept: fixtures 15 to 18.
-8. **RW-08: `lines: auto` and the budget.** The row allowance, `WRAP_FITS`, the order with the
+8. **RW-08 (ticket 27): `lines: auto` and the budget.** The row allowance, `WRAP_FITS`, the order with the
    stagger search, `ROW_WRAP_NO_BUDGET`. Rests on: read (`width-budget.ts`). Accept: fixtures 19
    to 22.
-9. **RW-09: cantons and the cost guard.** Fixture 26; the cost test of Section 9; the counters
+9. **RW-09 (ticket 28): cantons and the cost guard.** Fixture 26; the cost test of Section 9; the counters
    for ticket 08. Rests on: **unread**: the canton band seat of stage 6 (`canton-groups.md`).
-10. **RW-10: the generator and the owner's renders.** `scripts/gen-fabric.mjs` gets `--bars`,
+10. **RW-10 (ticket 29): the generator and the owner's renders.** `scripts/gen-fabric.mjs` gets `--bars`,
     `--lines` and `--overlay`; before and after pairs (`npm run gate:pairs`) for 4 x 24 and
     4 x 72, routed, overlay with the option off and overlay with the option on; `pipeline.md`
     Stage 5; ADR-0028 "A row wraps into lines on shared columns". Rests on: read (generator).
@@ -673,30 +678,17 @@ Not dependent on any unread stage: RW-01, RW-02, RW-03, RW-08, RW-10.
 | Q10 | `lines: 1` is allowed and keeps the group off the stagger. | Refusing the value. |
 | Q11 | The stagger is unchanged. No straight last line inside a wrap. | The stagger's geometry for the last line of a wrap. |
 
+| N1 | `WRAP_HEIGHT_CAP` is 3 times the node's own height. Past it the row is declined (`face-height`) and stands on one line. | No limit (a node with 24 uplinks as a column 12 ports tall); a limit in ports for each face. |
+| N2 | A pair in a row with links up and down is accepted. Its right-angle crossings in the corridor are counted by `counters.routed.crossings` (Section 6). | Declining the row: no wrap for the most common leaf pair. |
+| N3 | An authored `side` that differs from the wrap face declines the row. No side hint is honoured on a facing end of a wrapped row. | A hint on line 1 with a wider corridor. |
+| N4 | Every routed link between two units of the row declines the row (`link-inside`). A peer link is modelled as a pair (ticket 13). | A level link between two neighbours, with counted crossings. |
+
 Also not a design of this ticket: the hub tier between the lines (bars in the middle, leaves above
 and below). An author can write that today with two groups on two tiers.
 
-## Section 13: Questions that the rulings open
+## Section 13: Open questions
 
-- **N1. The height limit of a far-line node (3.7).** (a) `WRAP_HEIGHT_CAP = 3` times the own
-  height, then the row is declined (recommended): a leaf with a few uplinks wraps, also as a
-  pair node with all of them on one face; a node with 24 uplinks keeps its row on one line, by
-  name. RW-02 lists, from the real constants, how many ports a face holds under the limit. (b) No limit: every row wraps, and a node with 24 uplinks is a column 12 ports tall beside
-  nodes of one line height. (c) A limit in ports for each face: plain to explain, but it does not
-  follow the node's own size. The value is a number that is a decision; it goes into `CONTEXT.md`.
-- **N2. A pair in a row with links up and down (Section 6).** For ticket 13. (a) Accepted, with
-  the counted right-angle crossings `sum over j < k of down(j) x up(k)` in each half-corridor
-  (recommended): the picture the field needs has leaves with uplinks and host links. (b) Declined
-  (`ROW_WRAP_DECLINED`): no crossing, and no wrap for the most common leaf pair.
-- **N3. A facing end and the side round.** Section 7 says that a node of a wrapped row takes no
-  lateral side hint for a facing end, because its lateral faces look into corridors.
-  (a) So (recommended). (b) Allow the hint on line 1 and widen the corridor for it: one more user
-  of the corridor, for a case no report asks for.
-- **N4. In-row links.** The first spec kept a level routed link between two neighbours of one
-  line. Under the ruling the corridor between them holds lateral pills and side runs, so Section 8
-  declines every routed link between two units (`link-inside`). (a) So (recommended); the pair of
-  ticket 13 is the way to hold a peer link. (b) Keep the level link and count its crossings with
-  the tracks.
+None. The owner ruled on Q1 to Q11 and N1 to N4 on 2026-12-01 (Section 12).
 
 ## Renders
 
