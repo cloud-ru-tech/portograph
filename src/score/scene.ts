@@ -37,7 +37,7 @@ export const SCENE_COUNTER_KEYS = [
 ] as const;
 
 interface DrawnWire {
-  /** Stable advisory identity: `linkIds(document)[sourceIndex]` (falling back to `link.id`) for links, or `bus.id` for mesh buses. */
+  /** Stable advisory identity: `linkIds(document)[sourceIndex]` (falling back to `link.id`) for links, or `bus:<bus.id>` (score-only namespace) for mesh buses. */
   id: string;
   /** Nodes incident to this wire (own end nodes for a link; nodes with a member port on a mesh bus). */
   incident: ReadonlySet<string>;
@@ -112,7 +112,7 @@ export function sceneCounters(model: LayoutModel): SceneCounterFindings {
     const stroke = linkStrokeWidth(linkById.get(bus.members[0]!) ?? visibleMember);
     if (stroke <= 0) continue;
     wires.push({
-      id: bus.id,
+      id: `bus:${bus.id}`,
       incident: new Set(bus.ports.map(port => port.node)),
       segments: runs,
       stroke,

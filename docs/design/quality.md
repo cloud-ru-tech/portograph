@@ -101,9 +101,10 @@ Counters 1 and 2 measure a geometric crossing of a visible wire with the target 
 the SVG renderer masks an overlay line under a crossed node body while draw.io draws the overlay layer on
 top of nodes, and the crossing chord is a defect in both. They count unique `(logical link or bus id,
 target)` pairs, not individual drawn marks (for example, a counted merge trunk painted once in SVG and per
-member in draw.io is counted per logical member link). Advisory link ids use the stable authored/endpoint id
-(`linkIds(document)[sourceIndex]`), matching draw.io, and mesh-bus hits carry the bus id. No gate reads
-these five counters, and they do not change `passed` or `Q`.
+member in draw.io is counted per logical member link). Advisory link ids use the stable authored/endpoint id (`linkIds(document)[sourceIndex]`), matching draw.io;
+mesh-bus hits carry a score-only `bus:<id>` namespace (for example `bus:mesh-bus-1`) so a generated bus id
+cannot collide with an authored link id of the same name. No gate reads these five counters, and they do not
+change `passed` or `Q`.
 
 `labelBorderCrossings` counts the pairs of a visible link
 label and a drawn group or frame box whose border the label lies across (a turned label by its turned

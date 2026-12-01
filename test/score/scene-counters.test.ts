@@ -251,7 +251,7 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
     expect(score(zeroWeightModel).snapshot.counters.linkOverForeignName).toBe(0);
   });
 
-  it('counts drawn mesh-bus pieces attributed to bus.id and exempts member nodes', async () => {
+  it('counts drawn mesh-bus pieces attributed to bus:<id> and exempts member nodes', async () => {
     const clean = await run(fixture('a-foreign-node-stays-out-of-a-bus-row'));
     expect(score(clean).snapshot.counters.linkOverForeignName).toBe(0);
     expect(score(clean).snapshot.counters.linkOverForeignPill).toBe(0);
@@ -279,8 +279,8 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
     const movedReport = score(moved).snapshot;
     expect(movedReport.counters.linkOverForeignName).toBe(1);
     expect(movedReport.counters.linkOverForeignPill).toBe(1);
-    expect(movedReport.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([[bus.id, 'f1']]);
-    expect(movedReport.advisories.find(item => item.metric === 'linkOverForeignPill')?.elements).toEqual([[bus.id, 'f1.eth0#1']]);
+    expect(movedReport.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([[`bus:${bus.id}`, 'f1']]);
+    expect(movedReport.advisories.find(item => item.metric === 'linkOverForeignPill')?.elements).toEqual([[`bus:${bus.id}`, 'f1.eth0#1']]);
 
     // Hiding the bus's overlay class hides the bus in renderers and clears its hits.
     const hiddenBus = structuredClone(moved);
@@ -295,6 +295,62 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
     memberLabel.bounds!.x = midX - memberLabel.bounds!.width / 2;
     memberLabel.bounds!.y = midY - memberLabel.bounds!.height / 2;
     expect(score(ownMember).snapshot.counters.linkOverForeignName).toBe(0);
+  });
+
+  it('namespaces mesh-bus advisory ids with bus: so a colliding authored link id stays distinct', async () => {
+    const meshNodes = ['m1', 'm2', 'm3', 'm4', 'm5'];
+    const meshLinks: string[] = [];
+    for (let i = 0; i < meshNodes.length; i++) {
+      for (let j = i + 1; j < meshNodes.length; j++) {
+        meshLinks.push(`  - { from: ${meshNodes[i]}, to: ${meshNodes[j]}, class: sync }`);
+      }
+    }
+    const yaml = [
+      'portograph: 2',
+      'profile: network',
+      'layout:',
+      '  overlayOverBodies: true',
+      'groups:',
+      '  upper: { tier: 0, label: Upper }',
+      '  lower: { tier: 1, label: Lower }',
+      '  mesh: { tier: 2, label: Mesh }',
+      'nodes:',
+      '  edge-a: { group: upper, label: Edge A }',
+      '  transit: { group: upper, label: Transit }',
+      '  edge-c: { group: upper, label: Edge C }',
+      '  leaf-a: { group: lower, label: Leaf A }',
+      '  leaf-b: { group: lower, label: Leaf B }',
+      '  leaf-c: { group: lower, label: Leaf C }',
+      ...meshNodes.map(id => `  ${id}: { group: mesh, label: ${id.toUpperCase()} }`),
+      'links:',
+      '  - [edge-a, leaf-a]',
+      '  - [transit, leaf-b]',
+      '  - [edge-c, leaf-c]',
+      '  - { id: mesh-bus-1, from: edge-a, to: edge-c, class: sync }',
+      ...meshLinks,
+    ].join('\n');
+
+    const model = await run(yaml);
+    const cleanReport = score(model).snapshot;
+    expect(cleanReport.passed).toBe(true);
+    expect(model.meshBuses?.some(bus => bus.id === 'mesh-bus-1')).toBe(true);
+    expect(cleanReport.counters.linkOverForeignName).toBe(1);
+    expect(cleanReport.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([
+      ['mesh-bus-1', 'transit'],
+    ]);
+
+    // Move the bus bar across transit's name box on a clone: both wires hit transit, with distinct tuples.
+    const both = structuredClone(model);
+    const bus = both.meshBuses!.find(item => item.id === 'mesh-bus-1')!;
+    const transitName = both.labels.find(item => item.role === 'node' && item.owner.kind === 'node' && item.owner.id === 'transit')!.bounds!;
+    const midY = transitName.y + transitName.height / 2;
+    bus.bar = { from: { x: transitName.x - 20, y: midY }, to: { x: transitName.x + transitName.width + 20, y: midY } };
+    const bothReport = score(both).snapshot;
+    expect(bothReport.counters.linkOverForeignName).toBe(2);
+    expect(bothReport.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([
+      ['bus:mesh-bus-1', 'transit'],
+      ['mesh-bus-1', 'transit'],
+    ]);
   });
 
   it('reproduces natural multi-counter positives on the three-node bar variant (long vs short port name)', async () => {
