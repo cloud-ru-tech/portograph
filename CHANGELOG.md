@@ -13,6 +13,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- **draw.io binding, all additive (schema version 1):** every group is now a bound cell, `pg-kind="group"` with `pg-id`, also with no `meta:` (before, only a group with `meta:` was; a reader had to handle two forms). A port cell has `pg-side` (`top`, `bottom`, `left` or `right`). The separate title cell of a non-swimlane group has `pg-kind="group-title"` and `pg-of` (the group id). No geometry, style or layout change.
+
 ## [0.4.0] - 2026-11-22
 
 ### Added

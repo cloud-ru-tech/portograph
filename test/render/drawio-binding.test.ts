@@ -236,11 +236,11 @@ describe('draw.io group meta (field ticket 07)', () => {
   const yaml = readFileSync(new URL('../../goldens/synthetic/drawio-group-meta.yaml', import.meta.url), 'utf8');
   const withoutMeta = yaml.replace(/, meta: \{[^}]*\}/g, '');
 
-  it('binds a plain group, a flank, a canton, a member and a child group that carry meta, and leaves the others bare', async () => {
+  it('binds a plain group, a flank, a canton, a member and a child group that carry meta, and binds the others without meta', async () => {
     const xml = await render(yaml);
     const groups = objects(xml).filter(item => item.attributes['pg-kind'] === 'group');
-    expect(groups.map(item => item.attributes['pg-id']).sort()).toEqual(['annex', 'pod-1', 'site', 'upstream', 'west']);
-    for (const item of groups) {
+    expect(groups.map(item => item.attributes['pg-id']).sort()).toEqual(['annex', 'clients', 'pod-1', 'site', 'upstream', 'west']);
+    for (const item of groups.filter(item => item.attributes['pg-id'] !== 'clients')) {
       expect(item.attributes.id).toBe(`pg-group~${item.attributes['pg-id']}`);
       expect(item.attributes.map).toBe(`${item.attributes['pg-id']}-map`);
       expect(attributesOf(/<mxCell\b([^>]*)/.exec(item.body)![1]!).vertex).toBe('1');
@@ -249,31 +249,50 @@ describe('draw.io group meta (field ticket 07)', () => {
     expect(groups.find(item => item.attributes['pg-id'] === 'west')!.attributes).toMatchObject({ level: '1' });
     // The pg- keys come first, then the meta keys in sorted order.
     expect(Object.keys(groups.find(item => item.attributes['pg-id'] === 'west')!.attributes)).toEqual(['id', 'label', 'pg-kind', 'pg-id', 'level', 'map']);
-    // `clients` has no meta: its cell is a bare mxCell, as before.
-    expect(allIds(xml)).toContain('pg-group~clients');
-    expect(objects(xml).some(item => item.attributes.id === 'pg-group~clients')).toBe(false);
+    // `clients` has no meta: its cell is bound all the same, with the pg- keys only.
+    expect(Object.keys(groups.find(item => item.attributes['pg-id'] === 'clients')!.attributes)).toEqual(['id', 'label', 'pg-kind', 'pg-id']);
     // A child group nests in its parent frame, and the frame in its canton, as without meta.
     expect(attributesOf(/<mxCell\b([^>]*)/.exec(groups.find(item => item.attributes['pg-id'] === 'pod-1')!.body)![1]!).parent).toBe('pg-group~site');
   }, 60000);
 
-  it('leaves a group with an empty meta map a bare cell, from YAML and from an edited layout JSON (contract section 4)', async () => {
+  it('binds a group with an empty meta map with no meta keys, from YAML and from an edited layout JSON (contract section 4)', async () => {
     const fromYaml = await render(yaml.replace('meta: { map: west-map, level: 1 }', 'meta: {}'));
     expect(allIds(fromYaml)).toContain('pg-group~west');
-    expect(objects(fromYaml).some(item => item.attributes.id === 'pg-group~west')).toBe(false);
+    expect(objects(fromYaml).find(item => item.attributes.id === 'pg-group~west')!.attributes['pg-kind']).toBe('group');
     const model = JSON.parse(serializeLayoutModel(await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt }))) as
       { document: { frames: Record<string, { meta?: object }> } };
     model.document.frames['west']!.meta = {};
     const fromJson = drawio(restoreFinalLayout(JSON.stringify(model)));
-    expect(objects(fromJson).some(item => item.attributes.id === 'pg-group~west')).toBe(false);
+    expect(Object.keys(objects(fromJson).find(item => item.attributes.id === 'pg-group~west')!.attributes)).toEqual(['id', 'label', 'pg-kind', 'pg-id']);
     expect(objects(fromJson).some(item => item.attributes.id === 'pg-group~site')).toBe(true);
   }, 60000);
 
   it('draws the same cells and boxes as the sheet with no meta; the only difference is the group objects', async () => {
     const [bound, bare] = [await render(yaml), await render(withoutMeta)];
-    expect(objects(bare).some(item => item.attributes['pg-kind'] === 'group')).toBe(false);
+    expect(objects(bare).filter(item => item.attributes['pg-kind'] === 'group').every(item => Object.keys(item.attributes).length === 4)).toBe(true);
     const geometry = (xml: string): string[] => [...xml.matchAll(/<mxGeometry\b[^>]*>/g)].map(match => match[0]);
     expect(geometry(bound)).toEqual(geometry(bare));
     expect(allIds(bound)).toEqual(allIds(bare));
+  }, 60000);
+});
+
+describe('draw.io group, group title and port side (field 2026-12 ticket 02)', () => {
+  const yaml = readFileSync(new URL('../../goldens/synthetic/drawio-binding-metadata.yaml', import.meta.url), 'utf8');
+
+  it('binds every group, gives each port its pg-side and binds the title cell of a group with a text title', async () => {
+    const xml = await render(yaml);
+    const all = objects(xml);
+    const groupCells = allIds(xml).filter(id => id.startsWith('pg-group~'));
+    expect(all.filter(item => item.attributes['pg-kind'] === 'group').map(item => item.attributes.id).sort()).toEqual([...groupCells].sort());
+    const ports = all.filter(item => item.attributes['pg-kind'] === 'port');
+    expect(ports.length).toBeGreaterThan(0);
+    for (const item of ports) expect(['top', 'bottom', 'left', 'right']).toContain(item.attributes['pg-side']);
+    const titles = all.filter(item => item.attributes['pg-kind'] === 'group-title');
+    for (const item of titles) {
+      expect(item.attributes.id).toBe(`pg-groupTitle~${item.attributes['pg-of']}`);
+      expect(groupCells).toContain(`pg-group~${item.attributes['pg-of']}`);
+    }
+    expect(allIds(xml).filter(id => id.startsWith('pg-groupTitle~')).length).toBe(titles.length);
   }, 60000);
 });
 

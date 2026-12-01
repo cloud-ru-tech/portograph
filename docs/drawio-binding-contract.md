@@ -13,7 +13,7 @@ rule in this document. A change to a rule increments the schema version.
 - A bound cell is an `<object>` element around an `<mxCell>`. The `<object>` holds the cell `id`,
   the `label` (the old `value`) and the binding attributes. The inner `<mxCell>` holds `style`,
   `vertex` or `edge`, `parent`, `source`, `target` and the geometry. It has no `id` and no `value`.
-- All other cells (a group with no or an empty `meta:`, icon tiles, legend, overlay marks, layers) are bare `<mxCell>`
+- All other cells (icon tiles, legend, overlay marks, layers) are bare `<mxCell>`
   elements, as before. A mesh bus piece and a text cell that only needs a `tooltip` are an `<object>`
   with `tooltip` and no `pg-kind`. Such an `<object>` is not a binding; a reader keys on `pg-kind`.
 
@@ -47,7 +47,8 @@ keeps `pg-id`. The cell `id` follows from `pg-id` and is for convenience only.
 | node | the YAML node id: `sw1` | `pg-node~sw1` |
 | port | `<node>:<port>`: `sw1:eth2`; `<node>:<port>#<n>` for the n-th port of one name, n > 1 | `pg-port~sw1~eth2~1` |
 | link | see section 2.1 | `pg-link~<link id>`; `pg-link~<link id>~<i>` for run i of a split link |
-| group | the YAML group id: `west`. Only a group with a nonempty `meta:` map is bound; see section 4 | `pg-group~west` |
+| group | the YAML group id: `west`. Every group is bound | `pg-group~west` |
+| group title | — (the cell has `pg-of`) | `pg-groupTitle~<group id>` |
 | link label | — (the cell has `pg-of`) | `pg-linkLabel~<link id>` |
 | node icon | — (the cell has `pg-of`) | `pg-icon~<node>` |
 
@@ -88,7 +89,7 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon` or `group` |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group` or `group-title` |
 | `pg-id` | node, port, link, group | the id from section 2 |
 | `pg-node` | port | the node id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
@@ -97,7 +98,8 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | `pg-class` | node, port, link, only when the YAML gives it a `class:` | the class tokens of the author, see section 3.2. Optional: it does not change the schema version |
 | `pg-run` | link, split into runs only | the index of this run, from `0`. See section 3.3 |
 | `pg-runs` | link, split into runs only | the number of runs |
-| `pg-of` | link label, node icon | the `pg-id` of the link that owns the label, or of the node that owns the icon |
+| `pg-side` | port | the face of the node that holds the port: `top`, `bottom`, `left` or `right`. Not written when the port has no stated face. The geometry of a pill that is off centre on a side face has `y=0` or `y=1` (or `x`) by design, so read the face here, not from the geometry. Optional: it does not change the schema version |
+| `pg-of` | link label, node icon, group title | the `pg-id` of the link that owns the label, of the node that owns the icon, or of the group that owns the title |
 | `pg-symbol` | node, only when the node has a class | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that the legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A node has the attribute also when the sheet draws no legend. A node with no class has none. Optional: it does not change the schema version |
 | `pg-rules` | root cell `id="0"` | reserved, not written in version 1. It will hold binding rules as one YAML or JSON string, versioned with `pg-schema` |
 
@@ -138,6 +140,13 @@ Label placement is a render option (`--labels`). `on-run`, the default, centres 
 segment that supports it and fills the label with the backdrop. It moves a label only, never a route.
 `measured` keeps the box stage 9 placed, beside its run, as the SVG draws it. Use `measured` to verify
 an export against the layout model: every label then decodes to its measured centre.
+
+A group title has two forms. A *swimlane* group has no separate cell: the title is the `label` of the
+group `<object>` itself. Any other group (a title off the centre of its band) has a separate text
+cell, a child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a group, look for a
+`group-title` cell with its `pg-of` first. If there is none, use the `label` of the group object (empty when the group draws no title).
+
+A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 
 A node's `label` is its name only. Plain text has one font per cell, so a node's description is a
 separate, unbound text cell (`pg-nodeDescription~<node>`), a child of the node cell.
@@ -236,9 +245,8 @@ Rules:
   cell also has an author `meta.tooltip`, the author text comes first, then a new line, then the
   generated text. A reader that binds by `pg-kind` ignores a
   cell with no `pg-kind`.
-- A group is a bound cell (`pg-kind="group"`, `pg-id` = the group id) only when its `meta:` map has at least one key. This
-  holds for a plain tier group, a flank, a canton, a canton member and a child group. A group with no `meta:`, or with an empty
-  map (`meta: {}`), stays a bare cell, so a file of a sheet with no group meta does not change. A frame (a canton, a member, a child group) has the meta of its document
+- Every group is a bound cell (`pg-kind="group"`, `pg-id` = the group id), with its `meta:` keys when it has any. This
+  holds for a plain tier group, a flank, a canton, a canton member and a child group. A frame (a canton, a member, a child group) has the meta of its document
   group. A reader can use it to lead a frame to its own map. The cell of a group holds the nodes and the child frames inside it.
 - No cell inherits the root `meta:`. A reader can use it as a default for every cell.
 
@@ -298,7 +306,6 @@ links:
 
 These cells have no binding attributes:
 
-- group and frame boxes whose `meta:` map is empty or absent (a group with at least one meta key is bound: section 4),
 - mesh bus bars, stubs, joints and risers. A mesh bus member link has no link cell. Its `class:` forms the bus and is not written. Its `meta:` is dropped from the file, and the export reports
   this: when a member has a `meta:`, it raises the warning `DRAWIO_BUS_MEMBER_DROPPED` once, with the ids of those links. Put binding meta on the member ports. One stub stands for all the member links of its node, so no
   bus cell is one link. A named port of a member has its cell and its meta,

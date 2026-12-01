@@ -745,7 +745,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
 
   /** A text cell placed at exactly the box stage 9 measured, so no label is re-flowed on open. */
   const textCell = (id: string, parent: string, label: LayoutLabel, box: Rect | Anchored, paint: Readonly<Record<string, StyleValue>>,
-    size = labelSize(label), backdrop?: string, onEdge?: EdgeLabel): void => {
+    size = labelSize(label), backdrop?: string, onEdge?: EdgeLabel, bound?: Binding): void => {
     // draw.io turns a cell's own rectangle about its centre. A turned label (ticket 20) records its
     // text rectangle (`turnedSize`), so the cell is that rectangle about the box centre, and draw.io
     // turns the rectangle the text really occupies. Any other label's `bounds` is its box: a quarter
@@ -764,7 +764,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       rotation: label.textRotation ? label.textRotation : undefined,
       labelBackgroundColor: backdrop,
     });
-    const tip = shortenedText(label) === undefined ? undefined : withTooltip({}, shortenedText(label));
+    const tip = bound === undefined && shortenedText(label) === undefined ? undefined : withTooltip(bound ?? {}, shortenedText(label));
     if (onEdge === undefined) {
       vertex(id, parent, style, turnedCell(label, box), plainText(labelLines(label)), {}, tip);
       return;
@@ -966,12 +966,12 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const holder = frame ? frameParent.get(id) : undefined;
     vertex(cellId('group', id), holder === undefined ? layerId('diagram') : cellId('group', holder), style,
       holder === undefined ? box : relative(box, frameBox.get(holder)!), swimlane ? plainText(labelLines(title!)) : undefined, {},
-      // A group is a bound cell only when it has a nonempty `meta:` map (a frame, a canton, a member or a child group alike); a group
-      // with none, or an empty map, stays a bare cell, so a file of a sheet with no group meta is the same as before.
-      Object.keys(groupMeta(id) ?? {}).length === 0 ? undefined : binding({ 'pg-kind': 'group', 'pg-id': id }, groupMeta(id)));
+      // A group is always a bound cell (a frame, a canton, a member or a child group alike), with its `meta:` keys when it has any.
+      binding({ 'pg-kind': 'group', 'pg-id': id }, groupMeta(id)));
     if (title && !swimlane) {
       textCell(cellId('groupTitle', id), cellId('group', id), title,
-        relative(shiftRect(title.bounds!), box), titlePaint);
+        relative(shiftRect(title.bounds!), box), titlePaint, undefined, undefined, undefined,
+        { 'pg-kind': 'group-title', 'pg-of': id });
     }
   }
 
@@ -1187,6 +1187,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         return binding({
           'pg-kind': 'port', 'pg-id': endpointId({ node: id, name: port.ref.name!, ordinal: port.ref.ordinal }),
           'pg-node': id, 'pg-port': port.ref.name!,
+          ...(port.side === undefined ? {} : { 'pg-side': port.side }),
           ...classBinding(written?.class),
         }, written?.meta);
       })());
