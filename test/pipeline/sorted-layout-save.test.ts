@@ -65,6 +65,35 @@ it.each(witnesses.slice(0, 2))('uses the saved %s pair in an older resolve file'
   expect(replayed.bundles).toEqual(original.bundles);
 });
 
+it('records nonalphabetic node declarations even when parse omits nodeOrder', () => {
+  const document = read(witnesses[0][1]);
+  const declared = ['z', 'a', 'b', 'y'];
+  expect(document.nodeOrder).toBeUndefined();
+  expect(Object.keys(document.nodes)).toEqual(declared);
+  const saved = sortKeys(serializeLayoutModel(resolve(document)));
+  const wire = JSON.parse(saved) as SavedLayout;
+  expect(Object.keys(wire.document.nodes)).toEqual(['a', 'b', 'y', 'z']);
+  expect(wire.declarationOrder?.nodes).toEqual(declared);
+  expect(orderedNodeIds(restoreLayoutModel(saved).document)).toEqual(declared);
+});
+
+it.each(['legacy', 'current'] as const)('keeps the original pill ID when only one port ref is sorted in a %s save', kind => {
+  const snapshot = new URL('../../goldens/m1-sip-edge.layout.json', import.meta.url);
+  const saved = JSON.parse(readFileSync(snapshot, 'utf8')) as LayoutModel;
+  saved.runtime = { stages: [] };
+  const before = kind === 'legacy' ? JSON.stringify(saved) : serializeLayoutModel(saved);
+  const original = restoreFinalLayout(before);
+  const edited = JSON.parse(before) as SavedLayout;
+  const port = edited.nodes['provider-1']!.ports[0]!;
+  expect(Object.keys(port.ref)).toEqual(['node', 'name', 'ordinal']);
+  port.ref = JSON.parse(sortKeys(JSON.stringify(port.ref))) as typeof port.ref;
+  expect(Object.keys(port.ref)).toEqual(['name', 'node', 'ordinal']);
+  const restored = restoreFinalLayout(JSON.stringify(edited));
+  expect(restored.labels).toEqual(saved.labels);
+  expect(score(restored)).toEqual(score(original));
+  expect(render(restored)).toBe(render(original));
+});
+
 it.each([
   [['upper'], 'omits ID tray'],
   [['upper', 'tray', 'upper'], 'repeats ID upper'],
