@@ -54,7 +54,7 @@ export function seatBundleNeighbours(model: LayoutModel): void {
   const byGroup = new Map<string, { id: string; pair: Pair }[]>();
   for (const [id, duo] of keptDuoEntries(model)) {
     const group = duoSeatGroup(model, duo);
-    if (group === undefined) { refuse(id, 'both nodes do not stand in one eligible row'); continue; }
+    if (group === undefined) { refuse(id, 'both nodes must stand in one free row without a flank or in one frame cell'); continue; }
     const own = byGroup.get(group.id) ?? [];
     own.push({ id, pair: [duo.left, duo.right] });
     byGroup.set(group.id, own);
@@ -76,7 +76,12 @@ export function seatBundleNeighbours(model: LayoutModel): void {
       reservation('duoSeat', { kind: 'duo', id }, '', 'skeleton', 0, { group: group.id, left, right }));
     if (splitPair(all, next) !== undefined) throw new Error(`Neighbours of ${group.id} cannot stand side by side`);
     const needsSeat = next.some((node, i) => node !== order[i]) || seats.some(entry => duoSeatFailure(entry, model) !== undefined);
-    if (needsSeat && !reseatRow(model, group, next, group.frame === undefined ? true : 'column')) {
+    // The pair takes its higher top. Moving up stays within the cell that already contained both bodies.
+    const tops = duos.length ? new Map(duos.flatMap(({ pair: [left, right] }) => {
+      const top = Math.min(model.nodes[left]!.bounds!.y, model.nodes[right]!.bounds!.y);
+      return [[left, top], [right, top]] as const;
+    })) : undefined;
+    if (needsSeat && !reseatRow(model, group, next, group.frame === undefined ? true : 'column', tops)) {
       if (duos.length) {
         for (const { id } of duos) refuse(id, `the row ${group.id} cannot seat the pair within its available room`);
         continue;
@@ -87,7 +92,11 @@ export function seatBundleNeighbours(model: LayoutModel): void {
       continue;
     }
     if (pairs.length) entries.push(reservation('bundleNeighbours', { kind: 'group', id: group.id }, '', 'skeleton', 0, { group: group.id, pairs }));
-    entries.push(...seats);
+    for (const entry of seats) {
+      const fault = duoSeatFailure(entry, model);
+      if (fault === undefined) entries.push(entry);
+      else if (entry.owner.kind === 'duo') refuse(entry.owner.id, fault);
+    }
   }
   if (refused.length) throw new DuoSeatRefusal(refused.sort((a, b) => compareId(a.id, b.id)));
   if (entries.length) model.reservations = [...(model.reservations ?? []), ...entries];

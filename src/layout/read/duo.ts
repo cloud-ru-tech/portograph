@@ -3,6 +3,7 @@ import type { LayoutGroup, LayoutModel } from '../../model/layout.js';
 import { keptDuoLinkIds, keptDuos } from '../../resolve/duos.js';
 import { groupShape } from '../grid.js';
 import { portId } from '../skeleton-graph.js';
+import { orderTools } from './row-order.js';
 
 type Facing = 'left' | 'right';
 type Duo = ReturnType<typeof keptDuos>[number];
@@ -34,13 +35,15 @@ export function duoNaturalSide(facing: Facing | undefined, side: Side): Side {
   return facing === side ? 'top' : side;
 }
 
-/** The kept duo may bypass `freeRow` only within its own single row or frame cell. */
+/** A duo needs a free row or the one authored frame cell that holds both nodes. */
 export function duoSeatGroup(model: LayoutModel, duo: Duo): LayoutGroup | undefined {
   const id = model.document.nodes[duo.left]?.group;
   if (id === undefined || model.document.nodes[duo.right]?.group !== id) return undefined;
   const group = model.groups[id];
-  return group !== undefined && group.flank === undefined && groupShape(model, id) === 'row'
-    && group.nodes.includes(duo.left) && group.nodes.includes(duo.right) ? group : undefined;
+  if (group === undefined || group.flank !== undefined || groupShape(model, id) !== 'row'
+    || !group.nodes.includes(duo.left) || !group.nodes.includes(duo.right)) return undefined;
+  if (group.frame === undefined) return orderTools(model).freeRow(group) ? group : undefined;
+  return model.document.groups[id]?.frame === group.frame && model.document.frames?.[group.frame]?.cells.includes(id) ? group : undefined;
 }
 
 export function duoGroups(model: LayoutModel): ReadonlySet<string> {

@@ -204,7 +204,8 @@ Stage 5 replaces provisional choices after final sides and pitches, before the t
 All later face installers consume the stored insets; publication and restore guard the chosen axis,
 including after body growth. An unoccupied corner has no record. Routing discovers no corner room (ticket 156).
 A duo face holds the `duo` neighbour-pair pitches, including 15 px between two labelled links.
-The face capacity adds their span to the end insets. It increases height only (ticket 13, D3).
+Both faces use the larger pill pitch for the same stack span. Each face adds its own end insets.
+The capacity increases height only. Early restore checks the measured pitch and capacity (ticket 13, D3).
 The content interior reserves, on each side, the larger of the 10 px content padding and the
 largest named pill's inward half-extent plus 4 px. Anonymous ports add no such inset. Store those
 content insets so placement centres the icon/text blocks in the remaining interior, which may be
@@ -320,11 +321,12 @@ and not left for a later stage to discover.
    Fixture: `a-row-seats-the-two-ends-of-a-bundle-side-by-side`. Two faults, and **two different answers**, because the measurements give two
    different answers.
 
-   **A duo can also take a seat in a frame cell.** The same writer fixes the pair within its
-   row without moving any cell or canton member out of order. An enclosed bundle in a free row
-   yields a seat that the duo owns. A ring of the remaining pairs or lack of room refuses the duo
-   by name (`seat`). The ledger holds each `duoSeat` by duo id. Later row orders and restore
-   check the seat. The row does not offer a stagger or a column.
+   **A duo can also take a seat in the one frame cell that holds both nodes.** Outside a cell it
+   needs a free row. The same writer puts the pair side by side at the same top without moving any
+   cell, canton member or flank out of order. An enclosed bundle in a free row yields a seat that
+   the duo owns. A ring of the remaining pairs or lack of room refuses the duo by name (`seat`).
+   The ledger holds each `duoSeat` by duo id. Later row orders and restore check the same seat.
+   The row does not offer a stagger or a column.
 
    **A bundle: decide its direction before the rows are stacked** (architecture ticket 23, Q117). Its
    members turn in a **channel**, the space between the two endpoint bodies along the bundle's own

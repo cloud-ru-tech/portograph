@@ -881,8 +881,12 @@ function validateEarlyPitches(model: LayoutModel): void {
     if (node.size === undefined || node.sidePitch === undefined) throw new Error(`Missing size on ${node.id}`);
     for (const side of ['top', 'bottom', ...([facing.get(node.id)].filter(side => side !== undefined))] as const) {
       const count = node.ports.filter(port => (port.side ?? port.sizingSide) === side).length;
+      if (!count) continue;
       const length = side === 'top' || side === 'bottom' ? node.size.width : node.size.height;
-      if (count && length + PLACEMENT_EPS < portSideCapacity(node, side, count)) throw new Error(`Port capacity exceeds ${node.id}.${side}`);
+      const capacity = portSideCapacity(node, side, count);
+      const box = side === facing.get(node.id) ? node.bounds?.height : undefined;
+      if (!Number.isFinite(length) || length + PLACEMENT_EPS < capacity
+        || (box !== undefined && Number.isFinite(box) && box + PLACEMENT_EPS < capacity)) throw new Error(`Port capacity exceeds ${node.id}.${side}`);
     }
   }
 }
@@ -932,6 +936,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     }
     const hints = sideHintsOf(ledger);
     if (model.stage === 'normalised' || model.stage === 'resolve') checkSideHints(resolved, hints);
+    if (model.stage === 'resolve' && resolved.duos !== undefined) coursePortFaces(resolved, [...model.courses ?? [], ...pendingCourses]);
     if (model.stage !== 'normalised') {
       const produced = model.stage === 'resolve' ? resolved
         : sidesOne(resolved, hints, laneKeysOf(ledger), coursePortFaces(resolved, pendingCourses));

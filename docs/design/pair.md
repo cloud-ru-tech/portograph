@@ -192,7 +192,7 @@ and checks the same tie-break at each step.
 **Pitch.** For two neighbours, `i` above `j`, with strokes `s` and `t`:
 
 ```
-pitch(i, j) = max( q,                         face pitch: 12 px anonymous, 15 px named (portPitch)
+pitch(i, j) = max( q,                         the larger pill pitch of the two faces (portPitch)
                    10 + (s + t) / 2,          G6, two parallel routed runs
                    11 + 2 * 2 )               only when both neighbours have an on-line label
 ```
@@ -203,10 +203,11 @@ If a later stage must move a label above its link, the pitch term becomes
 That fallback belongs to D4 (Section 16, Q1).
 
 **Sizing** (stage 3). The pitches are known from the document: strokes, labels, pills. Stage 3
-reads the stack span plus the end insets as the floor of the facing face. A node
+reads one stack span for both faces. Each face adds its own two end insets. A node
 can grow taller for its stack; it never grows wider for it (owner, 2026-11-03: "no stretched
 nodes"). Each facing face carries `duo` pair pitches. Stage 3 reserves each possible neighbour
 pair before the seat order exists. Readers use `neighbourPitch` (R1).
+Early restore checks the measured face pitch and stack capacity before resuming layout.
 
 **Position.** Stage 5 stands the stack once, on both faces, centred on the common span of the two
 faces (the two nodes share the row's top; with unequal heights the common span is the shorter
@@ -318,7 +319,7 @@ refused duo, all in one batch (R4).
 
 | Reason | When |
 |---|---|
-| `seat` | stage 4 cannot seat the two nodes side by side (`reseatRow` has no room, or the duo and the kept bundle pairs close a ring) |
+| `seat` | stage 4 cannot seat the two nodes side by side in a free row or in their one frame cell. A plain flanked row, a flank that would split the pair, a ring of kept neighbour pairs, and lack of room all refuse the seat. |
 | `strip` | at stage 5 something that stage 5 must keep stands in the gap between the two nodes: a fixed lane, a fan row of a lateral port of a third node, or a flank |
 
 ## Section 9: The records and the validator
@@ -328,9 +329,12 @@ R1: each decision is stored once; every later reader reads the record.
 | Record | Writer | Content |
 |---|---|---|
 | `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
-| `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side |
+| `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side at the same top |
 | `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, the common span `y0`, `y1`), each link with its `y` and the pitch to the next, the frame box and the title side when the duo has a label |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
+
+The seat writer and restore read the same check. The row order must list every member once.
+The members must have finite, positive boxes. The two tops must agree within `PLACEMENT_EPS`.
 
 **`validateDuos`** runs at publication and at every restore (early and after the freeze). It reads
 the records and the geometry, never a diagnostic (R5). It refuses by name when:
@@ -443,8 +447,9 @@ Each question is a visual judgment. The pictures are pairs of the same sheet.
 - No code was written. The widths of Sections 3 and 7 are computed from the constants of
   `row-wrap.md` Section 2 and from measured text (`measureText`, 9 px). The "after" pictures are
   composed geometry, not pipeline output.
-- D3 checks a rank cell and a canton member. The writer bypasses `freeRow` only for a row
-  with a kept duo. A frame cell uses column mode before the pack.
+- D3 checks a rank cell and a canton member. The writer bypasses `freeRow` only in the one
+  frame cell that owns both duo nodes. A plain flanked row refuses the seat. A frame cell
+  uses column mode before the pack. The cells, canton members and flanks keep their order.
 - The gap between a duo frame and its neighbour is taken as the node gap. The tier band gap between
   frames may apply instead; D5 measures it.
 - The brief of this ticket says that row wrap gives a pair node "only its outer lateral face"

@@ -428,6 +428,11 @@ export function duoSeatIdsFault(model: LayoutModel, placed: boolean): string | u
   for (const id of expected) return `Missing duoSeat for ${id}`;
 }
 
+function readableSeatBox(box: Rect | undefined): box is Rect {
+  return box != null && [box.x, box.y, box.width, box.height, box.x + box.width, box.y + box.height].every(Number.isFinite)
+    && box.width > 0 && box.height > 0;
+}
+
 /** One check of the seat's owner, row order and geometry (R5). */
 export function duoSeatFailure(item: Reservation, model: LayoutModel): string | undefined {
   if (item.kind !== 'duoSeat') return undefined;
@@ -438,14 +443,27 @@ export function duoSeatFailure(item: Reservation, model: LayoutModel): string | 
     || item.id !== `duoSeat:duo:${owner.id}:` || item.producer !== 'skeleton') return `invalid seat record for duo ${owner.id}`;
   const group = duoSeatGroup(model, duo);
   if (group === undefined || group.id !== groupId) return `duo ${owner.id} does not own one row in ${groupId}`;
-  if (splitPair([[left, right]], group.rowOrder ?? []) !== undefined) return `${left} does not stand immediately left of ${right} in ${groupId}`;
+  const order = group.rowOrder;
+  if (!Array.isArray(order)) return `row ${groupId} has no readable order`;
+  const members = new Set(group.nodes), seen = new Set<string>();
+  for (const id of order) {
+    if (!members.has(id)) return `row ${groupId} has a member not in the group: ${id}`;
+    if (seen.has(id)) return `row ${groupId} repeats ${id}`;
+    seen.add(id);
+  }
+  for (const id of members) if (!seen.has(id)) return `row ${groupId} is missing ${id}`;
+  if (splitPair([[left, right]], order) !== undefined) return `${left} does not stand immediately left of ${right} in ${groupId}`;
   const a = model.nodes[left]?.bounds, b = model.nodes[right]?.bounds;
-  if (a === undefined || b === undefined || a.x + a.width > b.x + PLACEMENT_EPS) return `${left} and ${right} have no side-by-side boxes`;
+  if (!readableSeatBox(a)) return `${left} has no readable box in ${groupId}`;
+  if (!readableSeatBox(b)) return `${right} has no readable box in ${groupId}`;
+  if (Math.abs(a.y - b.y) > PLACEMENT_EPS) return `${left} and ${right} do not share the row top in ${groupId}`;
+  if (a.x + a.width > b.x + PLACEMENT_EPS) return `${left} and ${right} have no side-by-side boxes`;
   for (const id of group.nodes) {
     if (id === left || id === right) continue;
     const body = model.nodes[id]?.bounds;
-    if (body === undefined || (body.x < b.x - PLACEMENT_EPS && body.x + body.width > a.x + a.width + PLACEMENT_EPS)) {
-      return `${id} has no box or stands between ${left} and ${right}`;
+    if (!readableSeatBox(body)) return `${id} has no readable box in ${groupId}`;
+    if (body.x < b.x - PLACEMENT_EPS && body.x + body.width > a.x + a.width + PLACEMENT_EPS) {
+      return `${id} stands between ${left} and ${right}`;
     }
   }
 }

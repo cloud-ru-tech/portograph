@@ -18,6 +18,7 @@ import { rowLabelGap } from './row-label-room.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { seatRowsAndColumns } from './seat-set.js';
 import { moveBeforeGrow } from './read/move-before-grow.js';
+import { duoFaces } from './read/duo.js';
 
 const right = (rect: Rect): number => rect.x + rect.width;
 const overlaps = (a: Rect, b: Rect): boolean => a.x < right(b) && b.x < right(a) && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -193,7 +194,9 @@ function levelSide(node: LayoutNode, side: Side, targets: SideTarget[]): void {
  * and each reads the peer's current anchors, so later pairs level against already-moved ports.
  */
 function levelFacingPorts(draft: LayoutModel): void {
+  const fixed = duoFaces(draft);
   const pairs = draft.links.map(link => facingPair(draft, link)).filter((pair): pair is FacingPair => pair !== undefined
+    && fixed.get(pair.left.node.id) !== 'right' && fixed.get(pair.right.node.id) !== 'left'
     && !inPlacedWrap(draft, pair.left.node.id) && !inPlacedWrap(draft, pair.right.node.id));
   const byNodes = new Map<string, FacingPair[]>();
   for (const pair of pairs) {

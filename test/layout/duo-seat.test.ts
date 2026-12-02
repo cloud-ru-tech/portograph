@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, restoreFinalLayout, serializeLayoutModel } from '../../src/index.js';
+import { layout, parse, render, restoreFinalLayout, serializeLayoutModel } from '../../src/index.js';
 import { restoreLayoutModel } from '../../src/layout/mutation.js';
 import { hintRefusal } from '../../src/layout/side-hints.js';
 import { portKey, sidesOne } from '../../src/layout/sides-one.js';
 import { bundlesBesideDuos } from '../../src/layout/bundle-neighbours.js';
-import { entryFailure } from '../../src/layout/reservations.js';
+import { entryFailure, reservation } from '../../src/layout/reservations.js';
 import { sizeNodes } from '../../src/layout/size.js';
 import { skeleton } from '../../src/layout/skeleton.js';
 import { resolve } from '../../src/resolve/index.js';
@@ -19,6 +19,19 @@ const plain = row.replace(/^duos:\n {2}ridge-pair: [^\n]+\n/m, '');
 const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 const sized = (text: string) => sizeNodes(sidesOne(resolve(parse(text))));
 const seat = (text: string) => skeleton(sized(text), { createAttempt });
+const mixed = `portograph: 2
+groups: {ridge: {tier: 0, shape: row}}
+nodes: {elm: {group: ridge}, yew: {group: ridge}}
+duos: {pair: {nodes: [elm, yew]}}
+links:
+  - [elm, yew, {id: first, label: A}]
+  - [elm, yew, {id: second, label: B, route: overlay}]
+`;
+const mixedPills = mixed.replace('elm: {group: ridge}', 'elm: {group: ridge, ports: [a, b, c, d]}')
+  .replace(/links:[\s\S]*$/, 'links: [[elm.a, yew], [elm.b, yew], [elm.c, yew], [elm.d, yew]]\n');
+const flanked = row.replace('  ridge: {tier: 0, shape: row}', '  ridge: {tier: 0, shape: row}\n  relay: {align: right, of: ridge}')
+  .replace('  larch: {group: ridge}', '  larch: {group: ridge}\n  pole: {group: relay}')
+  .replace('[cedar, larch]}', '[larch, cedar]}') + '  - [alder, pole]\n';
 const atCedar = (model: LayoutModel, id: string) => {
   const ref = model.links.find(link => model.document.links[link.sourceIndex]?.id === id)!.attachments!.from;
   return model.nodes.cedar!.ports.find(port => portKey(port.ref) === portKey(ref))!;
@@ -45,6 +58,82 @@ function sortedKeys(json: string): string {
 }
 
 describe('duo stages 2 to 4', () => {
+  it('publishes the installed 15 px pitch of a mixed routed and overlay duo', async () => {
+    const model = await layout(parse(mixed), options);
+    for (const id of ['elm', 'yew']) {
+      const ys = model.nodes[id]!.ports.map(port => port.anchor!.y).sort((a, b) => a - b);
+      expect(ys[1]! - ys[0]!).toBeCloseTo(15, 5);
+    }
+    expect(model.links.map(link => link.layer).sort()).toEqual(['overlay', 'routed']);
+    expect(model.links.every(link => link.path !== undefined && link.removed !== true)).toBe(true);
+    expect(render(model)).toContain('<svg');
+  });
+
+  it('creates a stage-4 seat with one top and rejects disjoint bodies at final restore', async () => {
+    const skeletonModel = await seat(row);
+    const text = row.replace('  alder: {group: ridge}', '  alder: {group: ridge, size: {width: 50, height: 180}}')
+      .replace(/links:[\s\S]*$/, 'links: []\n');
+    const final = JSON.parse(serializeLayoutModel(await layout(parse(text), options))) as LayoutModel;
+    final.nodes.larch!.bounds!.y += 90;
+    final.freeze!.placement!.nodes.larch!.bounds!.y += 90;
+    for (const labels of [final.labels, final.freeze!.placement!.labels]) for (const label of labels) {
+      if (label.owner.kind === 'node' && label.owner.id === 'larch' && label.bounds !== undefined) label.bounds.y += 90;
+    }
+    expect.soft(skeletonModel.nodes.larch!.bounds!.y).toBe(skeletonModel.nodes.cedar!.bounds!.y);
+    expect(() => restoreFinalLayout(JSON.stringify(final))).toThrow(/ridge-pair.*row top/);
+  });
+
+  it('reserves the same 45 px stack span on named and anonymous faces', () => {
+    const model = sized(mixedPills);
+    expect(model.nodes.elm!.size!.height).toBe(80);
+    expect(model.nodes.yew!.size!.height).toBe(77);
+    for (const [id, side] of [['elm', 'right'], ['yew', 'left']] as const) {
+      expect(model.nodes[id]!.pairPitch?.[side]?.map(pair => pair.min)).toEqual(Array<number>(6).fill(15));
+    }
+  });
+
+  it('refuses a seat in a plain flanked row and keeps the control drawing', async () => {
+    const control = await layout(parse(flanked.replace(/^duos:\n {2}ridge-pair: [^\n]+\n/m, '')), options);
+    const model = await layout(parse(flanked), options);
+    expect(model.duoInput?.refused).toEqual([expect.objectContaining({ id: 'ridge-pair', reason: 'seat' })]);
+    expect(model.reservations?.some(entry => entry.kind === 'duoSeat')).toBe(false);
+    expect(model.groups.ridge!.rowOrder).toEqual(control.groups.ridge!.rowOrder);
+    expect(render(model)).toBe(render(control));
+  });
+
+  it('refuses an early forged pill pitch and an undersized common stack', () => {
+    const forged = sized(mixedPills);
+    expect(() => restoreLayoutModel(serializeLayoutModel(forged))).not.toThrow();
+    forged.nodes.elm!.sidePitch!.right = 1;
+    forged.nodes.elm!.size!.height = 56;
+    expect.soft(() => restoreLayoutModel(serializeLayoutModel(forged))).toThrow(/pitch.*elm\.right/i);
+    const short = sized(mixedPills);
+    short.nodes.yew!.size!.height = 76;
+    expect(() => restoreLayoutModel(serializeLayoutModel(short))).toThrow(/capacity.*yew\.left/i);
+  });
+
+  it('refuses a pending course into the facing face at resolve restore', () => {
+    const model = resolve(parse(row + '  - [cedar, alder, {id: foreign}]\n'));
+    const link = model.links.find(item => model.document.links[item.sourceIndex]?.id === 'foreign')!;
+    const course = { link: link.id, kind: 'skirt', from: { face: 'right' }, to: { face: 'top' }, runs: ['gap', 'u'] } as const;
+    model.reservations = [reservation('course', link.owner, '', 'course', 1, {
+      course: { ...course, runs: [...course.runs] },
+    })];
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow(/Course face.*refused: duo/);
+  });
+
+  it.each([
+    ['unreadable box', (model: LayoutModel) => { Reflect.deleteProperty(model.nodes.larch!.bounds!, 'x'); }, /ridge-pair.*larch.*box/],
+    ['repeated row members', (model: LayoutModel) => { model.groups.ridge!.rowOrder!.push('cedar', 'larch'); }, /ridge-pair.*repeat.*cedar/],
+  ] as const)('refuses %s at early restore by duo id', async (_case, forge, error) => {
+    const model = await seat(row);
+    // Keep this setup valid independently of the test for the writer's common top.
+    model.nodes.larch!.bounds!.y = model.nodes.cedar!.bounds!.y;
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).not.toThrow();
+    forge(model);
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow(error);
+  });
+
   it('fixes facing ports and moves a same-tier foreign end off the facing face', async () => {
     const text = row + '  - [cedar, alder, {id: foreign}]\n';
     const model = sidesOne(resolve(parse(text))), first = atCedar(model, 'peer');

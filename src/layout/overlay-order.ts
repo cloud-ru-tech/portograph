@@ -18,6 +18,8 @@ import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
 import { isCantonUnit } from './read/canton.js';
 import { overlayCourse } from './courses.js';
 import { seatedNeighboursOf, feedingRowsOf, rowOrderOf, splitPair } from './reservations.js';
+import { orderTools } from './read/row-order.js';
+export { orderTools };
 
 /** Two placed nodes that a link joins, and the link. */
 export interface Pair { from: string; to: string; link: LayoutLink }
@@ -270,7 +272,7 @@ export function readDraft(model: LayoutModel) {
  * column pack lays (a rank cell before the frame columns are packed, the feed order, ticket 25), and only a flank is a wall.
  * Returns whether the row was seated.
  */
-export function reseatRow(model: LayoutModel, group: LayoutGroup, next: string[], grow: boolean | 'column'): boolean {
+export function reseatRow(model: LayoutModel, group: LayoutGroup, next: string[], grow: boolean | 'column', tops?: ReadonlyMap<string, number>): boolean {
   // The ends of a duo or an enclosed bundle stay side by side (R2).
   if (splitPair(seatedNeighboursOf(model.reservations, group.id), next) !== undefined) return false;
   const order = group.rowOrder ?? group.nodes;
@@ -293,9 +295,14 @@ export function reseatRow(model: LayoutModel, group: LayoutGroup, next: string[]
   let x = left;
   for (const [i, node] of next.entries()) {
     if (i) x += nodeGap(model, next[i - 1]!, node);
-    const body = model.nodes[node]!, dx = x - body.bounds!.x;
+    const body = model.nodes[node]!, dx = x - body.bounds!.x, y = tops?.get(node);
     body.bounds!.x = x;
-    for (const port of body.ports) if (port.anchor) port.anchor.x += dx;
+    const dy = y === undefined ? undefined : y - body.bounds!.y;
+    if (y !== undefined) body.bounds!.y = y;
+    for (const port of body.ports) if (port.anchor) {
+      port.anchor.x += dx;
+      if (dy !== undefined) port.anchor.y += dy;
+    }
     x += body.bounds!.width;
   }
   group.rowOrder = next;
@@ -430,21 +437,6 @@ function rowTools(model: LayoutModel, draft: NonNullable<ReturnType<typeof readD
  * A tier that no overlay link touches keeps ELK's order, so an input with no overlay link is
  * untouched.
  */
-/**
- * Which groups a stage-4 order may move. `movable`: a group with nodes that is no flank, no frame cell, no bar, and has no parent
- * group and no child group. `freeRow`: a movable `row` group that no flank stands beside, so no rule but the order places its nodes.
- * `orderByOverlay` and `orderByCorridors` (ticket 17) read these two, so the two orders agree on what is free.
- */
-export function orderTools(model: LayoutModel): { movable: (group: LayoutGroup) => boolean; freeRow: (group: LayoutGroup) => boolean } {
-  const parents = new Set(Object.values(model.document.groups).flatMap(group => group.parent === undefined ? [] : [group.parent]));
-  const flanked = new Set(Object.values(model.groups).flatMap(group => group.flank ? [group.flank.of] : []));
-  const movable = (group: LayoutGroup): boolean => group.bounds !== undefined && group.nodes.length > 0 && !group.flank
-    && group.frame === undefined && !parents.has(group.id) && model.document.groups[group.id]?.parent === undefined
-    && model.document.groups[group.id]?.shape !== 'bar';
-  const freeRow = (group: LayoutGroup): boolean => movable(group) && !flanked.has(group.id) && groupShape(model, group.id) === 'row';
-  return { movable, freeRow };
-}
-
 export function orderByOverlay(model: LayoutModel): void {
   const draft = readDraft(model);
   if (draft === undefined) return;
