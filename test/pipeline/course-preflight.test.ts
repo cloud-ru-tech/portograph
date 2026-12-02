@@ -21,7 +21,7 @@ const spineLeafYaml = readFileSync(new URL('../../goldens/real/private-datacente
 const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 
 const layoutHash = (model: LayoutModel): string => {
-  const json = `${serializeLayoutModel({ ...model, runtime: { stages: [] } })}\n`;
+  const json = `${JSON.stringify({ ...model, runtime: { stages: [] } }, null, 2)}\n`;
   return createHash('sha256').update(json).digest('hex').slice(0, 12);
 };
 

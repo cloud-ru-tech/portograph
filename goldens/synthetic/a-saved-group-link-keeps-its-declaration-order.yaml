@@ -1,0 +1,14 @@
+# Expected: Save and restore keep the group-link and its members in declaration order, even when
+# every JSON object has sorted keys. The node declarations of the two groups are interleaved.
+portograph: 2
+layout: { autoArrange: false, moveBeforeGrow: false }
+groups:
+  upper: { tier: 0, shape: row }
+  tray: { tier: 1, shape: row }
+nodes:
+  z: { group: upper }
+  a: { group: tray }
+  b: { group: tray }
+  y: { group: upper }
+links:
+  - [upper, tray, { route: group-link }]
