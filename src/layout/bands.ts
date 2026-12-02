@@ -3,7 +3,7 @@ import { stemCache, stemDepth, stemDepthsFault } from './sides-two.js';
 import type { PortRef } from '../model/document.js';
 import type { LabelBand, LabelPaddingEntry, LayoutGroup, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, LayoutPort, Owner, PathSegment } from '../model/layout.js';
 import { readCache } from '../model/read-cache.js';
-import { equal } from '../model/json-equality.js';
+import { assertSameRecords, equal } from '../model/json-equality.js';
 import { length } from '../geometry/planar.js';
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 import { frameSubtreeCells, orderedGroupIds, orderedNodeIds } from '../model/model.js';
@@ -1940,10 +1940,10 @@ export function validateGroupLabelBands(model: LayoutModel): void {
     throw new Error(`Linked groups do not share the grid their links require: ${moved.join('; ')}`);
   }
   const entries = routerEntryPoints(model);
-  if (!equal(model.labelBands, expectedBands(model, entries))) throw new Error('Group label bands contradict final group geometry');
+  assertSameRecords(model.labelBands, expectedBands(model, entries), band => band.id, 'Group label bands contradict final group geometry');
   if (!facingTitleGapsHold(model)) throw new Error('Facing group title bands have insufficient tier-gap room');
   // The bus bands and the bar and stubs of every bus are read off the settled row and frames; the side is fixed at the freeze (mesh-bus.md, section 4).
-  if (!equal(model.busBands ?? [], expectedBusBands(model))) throw new Error('Bus bands contradict final group geometry');
+  assertSameRecords(model.busBands ?? [], expectedBusBands(model), band => band.id, 'Bus bands contradict final group geometry');
   for (const bus of model.meshBuses ?? []) {
     for (const ref of bus.ports) if (findPort(model, ref)?.side !== bus.side) throw new Error(`Bus port of ${ref.node} does not stand on the side ${bus.id} was fixed on`);
     const geometry = busGeometry(model, bus);

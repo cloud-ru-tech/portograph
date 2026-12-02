@@ -36,6 +36,7 @@ import { straightChord } from './overlay-paths.js';
 import { columnUnitId } from './read/chain.js';
 import { standsBySeatMove } from './alignment-targets.js';
 import { lineOf } from './read/stagger.js';
+import { wrapRequestOf } from './read/lines.js';
 
 export { lineOf };
 export const staggerOf = (model: LayoutModel, group: string): StaggerRow | undefined => model.staggerRows?.find(row => row.group === group);
@@ -68,7 +69,7 @@ function refuse(plan: StaggerRow, message: string): never {
 
 /** All members have routed links, all exit through the same horizontal face, none stay inside the row. */
 function exitSide(model: LayoutModel, group: LayoutGroup): 'top' | 'bottom' | undefined {
-  if (group.flank || groupShape(model, group.id) !== 'row' || group.nodes.length < 3) return undefined;
+  if (wrapRequestOf(model, group.id) !== undefined || group.flank || groupShape(model, group.id) !== 'row' || group.nodes.length < 3) return undefined;
   let side: 'top' | 'bottom' | undefined;
   for (const id of group.nodes) {
     const links = memberLinks(model, id);
@@ -799,6 +800,7 @@ export function wrapGateOwns(model: LayoutModel, group: LayoutGroup): boolean {
 
 /** The first rule that keeps `group` one row before any draft (ticket 51), or undefined when stage 5 may try it. */
 function rowReason(model: LayoutModel, group: LayoutGroup, candidate: boolean): string | undefined {
+  if (wrapRequestOf(model, group.id) !== undefined) return 'the author set the lines';
   const source = model.document.groups[group.id];
   if (source?.shapeAuthored) return 'the author set the shape';
   if (group.flank) return 'a flank group';

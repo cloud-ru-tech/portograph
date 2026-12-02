@@ -1,0 +1,36 @@
+# Expected (ticket 22): A keyed group keeps its float component in its bands.
+portograph: 2
+layout: { moveBeforeGrow: false }
+groups:
+  lab-floor: { tier: 2, label: Lab floor }
+  campus-zone: { parent: campus, label: Campus zone }
+  campus: { tier: 2, label: Campus }
+  lab: { tier: 1, lines: 1, label: Lab }
+  dist: { tier: 1, label: Distribution }
+  core: { tier: 0, label: Core }
+nodes:
+  floor-2: { group: lab-floor, class: access, label: Floor two }
+  floor-1: { group: lab-floor, class: switch, label: Floor one }
+  campus-a6: { group: campus-zone, class: access, label: Access 6 }
+  campus-a5: { group: campus-zone, class: access, label: Access 5 }
+  campus-a4: { group: campus-zone, class: access, label: Access 4 }
+  campus-a3: { group: campus-zone, class: access, label: Access 3 }
+  campus-a2: { group: campus-zone, class: access, label: Access 2 }
+  campus-a1: { group: campus-zone, class: access, label: Access 1 }
+  campus-sw: { group: campus-zone, class: switch, label: Campus switch }
+  campus-gw: { group: campus, class: router, label: Campus gateway }
+  lab-1: { group: lab, class: router, label: Lab one }
+  dist-1: { group: dist, class: router, label: Dist one }
+  core-1: { group: core, class: router, label: Core one }
+links:
+  - [lab-1, floor-2]
+  - [lab-1, floor-1]
+  - [campus-sw, campus-a6]
+  - [campus-sw, campus-a5]
+  - [campus-sw, campus-a4]
+  - [campus-sw, campus-a3]
+  - [campus-sw, campus-a2]
+  - [campus-sw, campus-a1]
+  - [campus-gw, campus-sw]
+  - [dist-1, campus-gw]
+  - [core-1, dist-1]

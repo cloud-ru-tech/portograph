@@ -95,7 +95,7 @@ honours the request when it has an own cell on that edge. Otherwise placement gi
 `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic rule. A canton can use either side because
 its sub-tier holds the band. A group with no label has no title band on either side.
 
-**Row wrap.** The parser accepts `lines`; it has no effect on layout before 0.5.0.
+**Row wrap.** Stage 1 records a request for each group that sets `lines`. The group keeps one line until the placement rule is available.
 The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
 and `LINES_GROUP` for a canton or a child group. For `ring` or `free`, the existing `UNSUPPORTED_SHAPE`
