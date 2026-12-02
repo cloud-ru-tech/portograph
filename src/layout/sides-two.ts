@@ -3,6 +3,7 @@ import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
 import { reserveBlockPitch, seatBlockFollowers } from './solid-blocks.js';
 import type { PortRef } from '../model/document.js';
+import { equal } from '../model/json-equality.js';
 import { reserveFeedSplits } from './feed-split.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutGroup, LayoutLink, LayoutModel, LayoutPort, PathSegment, StemDepth } from '../model/layout.js';
@@ -525,7 +526,7 @@ export function stemDepthsFault(model: LayoutModel): string | undefined {
   if (record === undefined) return undefined;
   if (!Array.isArray(record)) return 'the record is not a list';
   const derived = derivedStemDepths(model);
-  if (JSON.stringify(record) === JSON.stringify(derived)) return undefined;
+  if (equal(record, derived)) return undefined;
   const name = (items: readonly StemDepth[]): string => items.map(item => `${item.node} ${item.side} [${item.ports.map(port => `${key(port.port)}:${port.depth}`).join(', ')}]`).join('; ') || 'none';
   return `it names ${name(record)}, and the geometry nests ${name(derived)}`;
 }

@@ -10,7 +10,8 @@ import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
-import { orderedNodeIds, orderedGroupIds } from '../model/model.js';
+import { orderedNodeIds, orderedGroupIds, type SavedLayout } from '../model/model.js';
+import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { Validation } from '../parse/validation.js';
@@ -761,9 +762,10 @@ function validateEarlyPitches(model: LayoutModel): void {
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
 export function restoreLayoutModel(json: string): LayoutModel {
-  const model = JSON.parse(json) as LayoutModel;
+  const model = JSON.parse(json) as SavedLayout;
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
+  restoreDeclarationOrder(model);
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);

@@ -9,6 +9,7 @@ import {
   type LayoutModel,
   type NormalisedDocument,
 } from '../../src/model';
+import type { SavedLayout } from '../../src/model/model.js';
 
 const document: NormalisedDocument = {
   portograph: 2,
@@ -132,7 +133,8 @@ describe('layout model', () => {
 
   it('round-trips owned geometry, reservations, ordered segments and diagnostics through JSON', () => {
     const model = handBuiltModel();
-    const restored: LayoutModel = JSON.parse(serializeLayoutModel(model));
+    const { declarationOrder, ...restored } = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+    expect(declarationOrder).toEqual({ groups: ['upper', 'lower', 'flank'], nodes: ['a', 'b'], frames: [] });
     expect(restored).toEqual(model);
     expect(restored.links[0]?.path?.segments[1]?.barCross).toEqual(['bar-upper']);
     expect(restored.labels[1]?.layer).toBe('overlay');

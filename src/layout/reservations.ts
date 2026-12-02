@@ -10,6 +10,7 @@ import type { Course, GroupExit, LayoutGroup, LayoutModel, LayoutStage, Owner, P
 import type { PlacementInputField } from '../model/layout.js';
 import type { PairPitch } from '../model/layout.js';
 import { LAYOUT_STAGES, stageReached } from '../model/layout.js';
+import { equal as same } from '../model/json-equality.js';
 import { portKey } from './sides-one.js';
 import { portId } from './skeleton-graph.js';
 import { equationEnds, equationKind } from './read/seat-equation.js';
@@ -229,8 +230,6 @@ export function reservation<K extends ReservationKind>(kind: K, owner: Reservati
   payload: ReservationPayload[K]): ReservationOf<K> {
   return { id: `${kind}:${ownerKey(owner)}:${detail}`, kind, owner, producer, revision, activeFrom: ACTIVE_FROM[kind], payload: clone(payload) } as unknown as ReservationOf<K>;
 }
-
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The ledger with `entries` added, in declaration order. Floors merge by componentwise maximum, spans, turn links and declines by union; a
@@ -967,7 +966,7 @@ function shapeFailure(entry: unknown): string | undefined {
     case 'refusedChord': return isString(payload['link']) ? undefined : bad;
     case 'farEndOrder': {
       const ports = payload['ports'];
-      return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(item => JSON.stringify(item))).size === ports.length ? undefined : bad;
+      return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(portKey)).size === ports.length ? undefined : bad;
     }
     case 'farEndDecision': {
       const ports = payload['ports'], pairs = payload['pairs'], tallies = payload['tallies'], binding = payload['binding'];
@@ -976,7 +975,7 @@ function shapeFailure(entry: unknown): string | undefined {
       const tally = (value: unknown): boolean => isObject(value) && layer(value['routed']) && layer(value['overlay']) && count(value['crossings']);
       const face = (value: unknown): boolean => isObject(value) && isString(value['node']) && sides.includes(value['side'] as string) && Array.isArray(value['ports']) && value['ports'].every(isPort);
       return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort)
-        && new Set(ports.map(item => JSON.stringify(item))).size === ports.length
+        && new Set(ports.map(portKey)).size === ports.length
         && Array.isArray(pairs) && pairs.length > 0 && pairs.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isString) && pair[0] !== pair[1])
         && (FAR_END_DECLINE_REASONS as readonly unknown[]).includes(payload['reason']) && isString(payload['why'])
         && (tallies === undefined || (isObject(tallies) && tally(tallies['base']) && tally(tallies['trial'])))

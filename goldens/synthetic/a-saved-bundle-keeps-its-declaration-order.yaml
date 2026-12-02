@@ -1,0 +1,14 @@
+# Expected: Save and restore keep the bundle's endpoint pair in declaration order, even when
+# every JSON object has sorted keys. The bundle joins nodes in different groups.
+portograph: 2
+layout: { autoArrange: false, moveBeforeGrow: false }
+groups:
+  upper: { tier: 0, shape: row }
+  tray: { tier: 1, shape: row }
+nodes:
+  z: { group: upper }
+  a: { group: tray }
+  b: { group: tray }
+links:
+  - [z, a]
+  - [z, a]
