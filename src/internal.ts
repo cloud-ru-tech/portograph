@@ -46,6 +46,7 @@ export type { SkeletonOptions } from './layout/skeleton.js';
 export { createWorkerElkAttempt, createBrowserElkFactory, runElkAttempt, elkDeadlineMs, ElkDeadlineError } from './layout/elk-worker.js';
 export type { ElkAttempt, CreateElkAttempt, ElkWorker, ElkClock } from './layout/elk-worker.js';
 export { sidesTwo } from './layout/sides-two.js';
+export { straightFaceMatches } from './layout/read/face-crossings.js';
 export { rebuildNodeGeometry } from './layout/node-geometry.js';
 export { freezePortTopology, restoreLayoutModel, restoreFinalLayout, withLayoutMutation, FINAL_STAGES } from './layout/mutation.js';
 export type { PlacementRule } from './layout/mutation.js';

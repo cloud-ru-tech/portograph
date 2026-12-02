@@ -654,7 +654,7 @@ no second sorter exists.
 
 **That order is provisional, and a ledger entry can replace it** (dense-16x9 ticket 07). The far ends move after this sort: 7c centres and grows, the close-up and 7f move boxes, and
 a face sorted here can stand the wrong way round at publication (G5 fails it). Stage 5 stays the one place that seats a face. The **far-end round** (`farEnd`, `rounds.ts`; the last
-round of the command) reads the final positions of a completed placement, and for every face that fails G5 and that no other owner holds (a recorded first-turn face, a bar, a bundle
+placement round in each run) reads the final positions of a completed placement, and for every face that fails G5 and that no other owner holds (a recorded first-turn face, a bar, a bundle
 member, a mesh-bus port, a solid-block face) proposes a sequence (`proposeFarEndOrder`, `far-end-order.ts`). Top and bottom faces read x, lateral faces read y. G5 fails a pair
 whose far-end ranges are strictly separated and whose ports stand the other way round, so those pairs are a partial order (an interval order); ranges that overlap impose nothing, and a
 port with no routed far end imposes nothing. Among the ports ready to go next, the one with the lowest key goes first: the mean of its routed far ends, the shared key of a facing pair
@@ -698,6 +698,26 @@ model (`measuredTally`, review 2), or whose proposal does not name the face once
 recorded pair the other way round (`proposalFault`), or whose proposal is not the one the round generates from the saved model: the reader computes the first proposal again with the round's own generator (`proposeFarEndOrder`, with the decisions of a lower revision) and requires that the recorded proposal equals it or one of its split groups (`proposalGroups`), every face and every order (`generatedProposalFault`, review 3). The reader reads both checks, and the round writes a decision only when both pass. The publication filters with the same check. The rule is the same
 with `layout.moveBeforeGrow` off and on. No 7c rule may re-order a port: the
 permission stays as it is.
+
+**Straight links on a settled face** (field ticket 46). The command reads the published layout, after all placement and
+route stages. It looks for straight links on distinct ports of one face. They must cross strictly before the exchange and
+stop crossing when their ports exchange slots. The test keeps each drawn end's offset from its anchor and uses the same
+strict crossing predicate as the geometry reader. It reads routed and overlay links together.
+
+`proposeFaceOrders` makes at most one order per face. An authored or shared port keeps its slot. A bundle, flank,
+bar, corridor, course, wrapped seat, or far-end reservation keeps its order. The proposal keeps the same slots and
+does not add a G5 fault. A new complete placement run reads the order as a `farEndOrder` ledger entry from the
+`faceOrder` producer. Stage 5 uses the usual sort and seats the entry through the existing face installer. Placement
+rebuilds the claims that depend on the face. Routing does not move a port. Restore checks the seated entry by face
+and port identity (R11). It does not choose the order again.
+
+Both trials use the same published baseline (R4). The complete run must keep the size and slots of each offered
+face and remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
+more bends, bent links, crossings, G5 findings or scene counter hits, a removed link, a new error gate finding, or a
+canvas wider than `layout.maxWidth`. Mixed crossings are checked on each common face and elsewhere. If the batch
+fails, a second trial can omit the faces whose links got worse. The command keeps the baseline if it cannot keep a
+trial. It makes no trial above the lift size limit. `FACE_ORDER_TAKEN`, `FACE_ORDER_DECLINED`, and
+`FACE_ORDER_CAPPED` name the affected nodes (R6).
 
 **The U of a sibling row (dense-16x9 ticket 06, slice C).** Once the sides are voted, and before the nodes are sized, each outer
 link of each `siblingRows` record takes a `u-turn` course (`planSiblingUTurns`): both ports move to one horizontal face of the

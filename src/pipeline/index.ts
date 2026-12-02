@@ -28,6 +28,7 @@ import { serializeLayoutModel } from '../model/model.js';
 import { qualifyingRefusal, type PlacementRefusal } from '../layout/placement-refusal.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
 import { pathBends } from '../layout/objective.js';
+import { decideFaceOrder } from './face-order-round.js';
 
 export { MAX_RERUNS, PlacementBudgetExceeded } from './limits.js';
 export { CommandDeadlineError, createBudget, UNBOUNDED_BUDGET } from './budget.js';
@@ -52,28 +53,37 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   // The record of a default-mode run is the command's to write (dense-16x9 ticket 56): a caller's value is removed.
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
+  delete given.faceOrderInput;
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
   const close = openRowReadingMemo();
   try {
-    if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return await command(document, given);
-    // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
-    // The caller's notes with a code the growth trigger reads stay apart from the run (ticket 60, review 2, P2), so the trigger reads what the
-    // placement of this run wrote; they publish ahead of the run's notes (`withHeld`).
-    const held = (given.diagnostics ?? []).filter(heldFromRun), run: LayoutOptions = held.length === 0 ? given
-      : { ...given, diagnostics: (given.diagnostics ?? []).filter(note => !heldFromRun(note)) };
-    let on: LayoutModel;
-    try {
-      on = await command(withMoveBeforeGrow(document, true), { ...run, moveBeforeGrowRun: { requested: 'default', effective: 'on' } });
-    } catch (error) {
-      if (!fallsBack(error, given.budget ?? UNBOUNDED_BUDGET)) throw error;
-      // One terminal retry of the whole input with the option off, on what is left of the command budget: a fresh ledger, the ordinary pipeline
-      // (the width and lift selection too), and its own validation. It names the first failure (R6); its own failure propagates.
-      const failure = { code: error.code, message: error.message };
-      const warning: Diagnostic = { stage: FALLBACK_STAGE, severity: 'warning', code: MOVE_BEFORE_GROW_FALLBACK, message: fallbackMessage(failure), owners: [...error.owners] };
-      return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
-    }
-    return await growthChoice(document, run, on, held);
+    const baseline = await defaultCommand(document, given);
+    const result = await decideFaceOrder(document, baseline, faces =>
+      defaultCommand(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
+    return withHeld(result.model, result.notes);
   } finally { close(); }
+}
+
+/** Complete publication without the terminal face order round. Its trials cannot call that round again. */
+async function defaultCommand(document: NormalisedDocument, given: LayoutOptions): Promise<LayoutModel> {
+  if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return command(document, given);
+  // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
+  // The caller's notes with a code the growth trigger reads stay apart from the run (ticket 60, review 2, P2), so the trigger reads what the
+  // placement of this run wrote; they publish ahead of the run's notes (`withHeld`).
+  const held = (given.diagnostics ?? []).filter(heldFromRun), run: LayoutOptions = held.length === 0 ? given
+    : { ...given, diagnostics: (given.diagnostics ?? []).filter(note => !heldFromRun(note)) };
+  let on: LayoutModel;
+  try {
+    on = await command(withMoveBeforeGrow(document, true), { ...run, moveBeforeGrowRun: { requested: 'default', effective: 'on' } });
+  } catch (error) {
+    if (!fallsBack(error, given.budget ?? UNBOUNDED_BUDGET)) throw error;
+    // One terminal retry of the whole input with the option off, on what is left of the command budget: a fresh ledger, the ordinary pipeline
+    // (the width and lift selection too), and its own validation. It names the first failure (R6); its own failure propagates.
+    const failure = { code: error.code, message: error.message };
+    const warning: Diagnostic = { stage: FALLBACK_STAGE, severity: 'warning', code: MOVE_BEFORE_GROW_FALLBACK, message: fallbackMessage(failure), owners: [...error.owners] };
+    return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
+  }
+  return growthChoice(document, run, on, held);
 }
 
 /**

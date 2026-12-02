@@ -18,7 +18,11 @@ export interface LayoutProgress {
   remainingMs: number;
 }
 
+import type { FarEndFace } from '../layout/far-end-order.js';
+
 export interface LayoutOptions {
+  /** Internal, field ticket 46. The face orders reserved for a complete trial. The public entry removes caller inputs. */
+  faceOrderInput?: readonly FarEndFace[];
   /** The width driver sets this on every run after it removes maxWidth from the document. */
   wrapBudget?: true;
   /**

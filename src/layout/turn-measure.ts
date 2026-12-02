@@ -142,7 +142,7 @@ export function guardRoutedTrialKind(routedBase: LayoutModel, routedTrial: Layou
  * decision stores it for both sides (`farEndDecision.tallies`), so the restore check compares them with the judge's own comparator (`unifiedCompare`, R1).
  */
 export interface UnifiedTally { routed: { bent: number; turns: number }; overlay: { bent: number; turns: number }; crossings: number }
-const tallyOf = (counts: ScoreCounts): UnifiedTally => ({ routed: { bent: counts.routed.bent, turns: counts.routed.turns }, overlay: { bent: counts.overlay.bent, turns: counts.overlay.turns },
+export const tallyOf = (counts: ScoreCounts): UnifiedTally => ({ routed: { bent: counts.routed.bent, turns: counts.routed.turns }, overlay: { bent: counts.overlay.bent, turns: counts.overlay.turns },
   crossings: counts.routed.crossings + counts.overlay.crossings.pairs });
 /** The two layers of a tally summed, as a note names them. */
 export const countOfTally = (tally: UnifiedTally): Count => ({ bent: tally.routed.bent + tally.overlay.bent, turns: tally.routed.turns + tally.overlay.turns, crossings: tally.crossings });

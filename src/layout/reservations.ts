@@ -16,7 +16,7 @@ import { equationEnds, equationKind } from './read/seat-equation.js';
 import { openMemberFault, openSlotHeld } from './read/open-member.js';
 import { chainBlockOf } from './read/chain.js';
 import { belowReader } from './feed-order.js';
-import { staleThrough } from './far-end-order.js';
+import { faceOrderRecordsFailure, staleThrough } from './far-end-order.js';
 import { decisionStale, facePositions, farAnchorIndex, routedLinksOf, wrongPairs } from './far-end-faults.js';
 import { measuredTally, unifiedCompare, type UnifiedTally } from './turn-measure.js';
 import { formsChains, lateralPairs } from './bundle-ends.js';
@@ -31,7 +31,7 @@ import { blockBoxPadsFault, blockRowGapsFault, flatBlockGapsFault, steepBlocksFa
  */
 export const STAGGER_DECLINE_CLAUSES = ['area', 'aspect', 'held-straight', 'separation', 'planned-bends', 'placement', 'trial', 'later-placement'] as const;
 export type StaggerDeclineClause = typeof STAGGER_DECLINE_CLAUSES[number];
-export type RoundId = 'initial' | 'fan' | 'span' | 'course' | 'side' | 'turn' | 'overlay' | 'farEnd';
+export type RoundId = 'initial' | 'fan' | 'span' | 'course' | 'side' | 'turn' | 'overlay' | 'farEnd' | 'faceOrder';
 /** A model owner, or the command (a reservation no single element owns: the turn order of every face, a budget decline of every trunk). */
 export type ReservationOwner = Owner | { kind: 'command'; id: string };
 
@@ -917,7 +917,7 @@ const feedsShape = (feeds: unknown): boolean => Array.isArray(feeds) && feeds.le
   && feeds.every(feed => isObject(feed) && isString(feed['row']) && Array.isArray(feed['order']) && (feed['order'] as unknown[]).every(isString));
 const orderShape = (order: unknown): boolean => Array.isArray(order) && order.length > 1 && order.every(isString) && new Set(order).size === order.length;
 const STORED_KINDS: ReadonlySet<string> = new Set(['pitchFloor', 'pairFloor', 'nodeFloor', 'sideFace', 'laneOwner', 'course', 'spanChord', 'turnOrder', 'farEndOrder', 'farEndDecision', 'trunkDeclined', 'staggerDeclined', 'seatSet', 'seatSetDeclined', 'refusedChord', 'rowOrder', 'groupOrder', 'corridorSide', 'bundleNeighbours']);
-const PRODUCERS: ReadonlySet<string> = new Set(['initial', 'fan', 'span', 'course', 'side', 'turn', 'overlay', 'farEnd', 'skeleton', 'sides-two', 'rows', 'lanes', 'bands', 'publish']);
+const PRODUCERS: ReadonlySet<string> = new Set(['initial', 'fan', 'span', 'course', 'side', 'turn', 'overlay', 'farEnd', 'faceOrder', 'skeleton', 'sides-two', 'rows', 'lanes', 'bands', 'publish']);
 
 /** Why a stored entry is not the shape its kind has, or undefined. Restore reads JSON a hand may have written. */
 function shapeFailure(entry: unknown): string | undefined {
@@ -968,6 +968,9 @@ function shapeFailure(entry: unknown): string | undefined {
     case 'refusedChord': return isString(payload['link']) ? undefined : bad;
     case 'farEndOrder': {
       const ports = payload['ports'];
+      const node = payload['node'], side = payload['side'];
+      if (producer === 'faceOrder' && (owner['kind'] !== 'node' || owner['id'] !== node || id !== `farEndOrder:node:${String(node)}:${String(side)}`))
+        return `${id} does not name the ${String(side)} face of ${String(node)}`;
       return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(item => JSON.stringify(item))).size === ports.length ? undefined : bad;
     }
     case 'farEndDecision': {
@@ -1199,7 +1202,8 @@ export function validateReservations(model: LayoutModel): void {
   if (((model.farEndOrder?.length ?? 0) > 0 || (model.freeze?.farEndOrder?.length ?? 0) > 0) && model.reservations === undefined) throw new Error('The far-end order of the model has no reservation ledger');
   if (model.reservations !== undefined) {
     // The far-end orders of the ledger are the far-end orders of the model, face for face.
-    if (!same(farEndOrderOf(ledger), model.farEndOrder ?? [])) throw new Error('The reserved far-end orders differ from the far-end orders of the model');
+    const fault = faceOrderRecordsFailure(model.farEndOrder ?? [], farEndOrderOf(ledger));
+    if (fault !== undefined) throw new Error(`The reserved far-end orders differ from the model: ${fault}`);
   }
   // A model that carries the turn order must carry the ledger that reserved it: without one the checks below would pass on whatever the model says.
   if (model.turnOrder === true && model.reservations === undefined) throw new Error('The turn order of the model has no reservation ledger');
