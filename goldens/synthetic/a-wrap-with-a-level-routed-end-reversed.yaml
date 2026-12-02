@@ -1,0 +1,12 @@
+# Expected (ticket 22): The level routed end declines same-tier-link.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 1 }
+  row: { tier: 1, shape: row, lines: 2 }
+nodes:
+  b: { group: row }
+  a: { group: row }
+  h: { group: upper }
+links:
+  - [h, a]

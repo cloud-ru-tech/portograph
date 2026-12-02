@@ -1,0 +1,38 @@
+portograph: 2
+layout:
+  autoArrange: false
+  moveBeforeGrow: false
+  overlayOverBodies: true
+groups:
+  north:
+    tier: 0
+    shape: row
+  rack:
+    tier: 1
+    shape: row
+    lines: 3
+  bench:
+    tier: 1
+    shape: row
+  south:
+    tier: 2
+    shape: row
+nodes:
+  head:
+    group: north
+  spare:
+    group: north
+  fern:
+    group: rack
+  moss:
+    group: rack
+  jade:
+    group: rack
+  side:
+    group: bench
+  toe:
+    group: south
+links:
+  - - north
+    - rack
+    - route: group-link

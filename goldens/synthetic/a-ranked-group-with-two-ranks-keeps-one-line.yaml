@@ -1,0 +1,13 @@
+# Expected (ticket 22): The source declines ranks and names both cells.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0 }
+  row: { tier: 1, lines: 2 }
+nodes:
+  h: { group: upper }
+  a: { group: row }
+  b: { group: row }
+links:
+  - [h, a]
+  - [a, b]

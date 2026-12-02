@@ -83,6 +83,8 @@ export type NormalisedGroup = GroupContent & (
  * from the top of the parent, so a child's cells carry the parent's rank numbers).
  */
 export interface NormalisedFrame {
+  /** The source's authored lines value. Its rank cells carry no key. */
+  lines?: GroupContent['lines'];
   /** The document group's `label`; absent when that group has none: the frame has no title and no band. */
   label?: string;
   /** The document group's `titleSide`; the rank cells carry none. */

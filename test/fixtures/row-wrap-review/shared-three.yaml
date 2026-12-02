@@ -1,0 +1,30 @@
+portograph: 2
+groups:
+  north:
+    tier: 0
+    shape: row
+  tray:
+    tier: 1
+    lines: 2
+    shape: row
+nodes:
+  u:
+    group: north
+  v:
+    group: north
+  w:
+    group: north
+  a:
+    group: tray
+    ports:
+      - p
+  b:
+    group: tray
+links:
+  - - u
+    - a.p
+  - - v
+    - a.p
+  - - w
+    - a.p
+    - class: sync
