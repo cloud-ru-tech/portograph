@@ -4,7 +4,9 @@ import { layout, parse, render, serializeLayoutModel } from '../../src/index.js'
 import { restoreFinalLayout } from '../../src/internal.js';
 import type { LayoutModel } from '../../src/index.js';
 import type { LayoutOptions } from '../../src/pipeline/index.js';
-import { CHORD_ROOM_DECLINED, CHORD_ROOM_TAKEN, drawnMixedCrossings, impossibleTally, roomGuards, takenMessage } from '../../src/layout/read/chord-room.js';
+import { CHORD_ROOM_DECLINED, CHORD_ROOM_TAKEN, CHORD_ROOM_TRIAL_SKIPPED, drawnMixedCrossings, impossibleTally, roomChoiceTest, roomGuards, takenMessage } from '../../src/layout/read/chord-room.js';
+import { roomAsked } from '../../src/layout/chord-clear.js';
+import { drawnTally, measuredTally } from '../../src/layout/turn-measure.js';
 import { mixedCrossings } from '../../src/layout/lift-judge.js';
 import { drawnWires, paintedWires } from '../../src/score/model.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
@@ -62,14 +64,20 @@ describe('the drawn wires are one set for the renderer and the room guard (re-ch
 });
 
 describe('the room judge reads the drawn crossings (re-check 1)', () => {
-  it('with every session hidden the guard reads 0 against 0, and the choice is decided by the other counts', async () => {
-    const without = await off(HIDDEN), model = await run(HIDDEN);
-    expect(drawnMixedCrossings(without)).toBe(0);
+  it('with every session hidden no drawn chord asks for room: no trial, and the sheet is the one without room', async () => {
+    let trials = 0;
+    roomChoiceTest.beforeTrial = () => { trials++; };
+    const model = await layout(parse(fixture(HIDDEN)), factories);
+    delete roomChoiceTest.beforeTrial;
+    const without = await off(HIDDEN);
+    expect(trials).toBe(0);
+    expect(roomAsked(without)).toEqual([]);
     expect(drawnMixedCrossings(model)).toBe(0);
-    // The decline of the visible sheet (`a-room-that-crosses-a-routed-link-is-declined`) named the mixed crossings; here no note names them.
-    for (const note of notes(model, CHORD_ROOM_DECLINED)) expect(note.message).not.toMatch(/crossings of an overlay link and a routed link/);
-    expect(notes(model, CHORD_ROOM_TAKEN).length + notes(model, CHORD_ROOM_DECLINED).length).toBe(1);
-    if (model.chordRoom?.choice !== undefined) expect(model.chordRoom.choice.guards).toMatchObject({ without: { mixedCrossings: 0 }, with: { mixedCrossings: 0 } });
+    // The hidden sessions bend; the drawn tally does not count them, so no room is bought for them.
+    expect(measuredTally(model)!.overlay.bent).toBeGreaterThan(0);
+    expect(drawnTally(model)!.overlay.bent).toBe(0);
+    for (const code of [CHORD_ROOM_TAKEN, CHORD_ROOM_DECLINED, CHORD_ROOM_TRIAL_SKIPPED]) expect(notes(model, code), code).toEqual([]);
+    expect(model.canvas!.width).toBe(without.canvas!.width);
     const visible = await run(WALL);
     expect(notes(visible, CHORD_ROOM_DECLINED).map(note => note.message)).toEqual([expect.stringMatching(/crossings of an overlay link and a routed link rises/)]);
   }, 180000);
@@ -80,7 +88,13 @@ describe('the room judge reads the drawn crossings (re-check 1)', () => {
     expect(drawnMixedCrossings(without)).toBe(0);
     expect(drawnMixedCrossings(model)).toBe(0);
     for (const note of notes(model, CHORD_ROOM_DECLINED)) expect(note.message).not.toMatch(/crossings of an overlay link and a routed link/);
-    if (choice !== undefined) expect(choice.guards.with.mixedCrossings).toBe(0);
+    // The judge and the record read the drawn tally: the two hidden sessions are not in it.
+    expect(drawnTally(without)!.overlay.bent).toBeLessThan(measuredTally(without)!.overlay.bent);
+    if (choice !== undefined) {
+      expect(choice.guards.with.mixedCrossings).toBe(0);
+      expect(choice.without).toEqual(drawnTally(without));
+      expect(choice.with).toEqual(drawnTally(model));
+    }
   }, 180000);
 });
 

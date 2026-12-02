@@ -11,10 +11,11 @@ import type { ScoreCounts } from './types.js';
  * `overlayCrossingPairs` and `overlayCrossingPoints` for the overlay crossings, and the routed crossings that Q already counts
  * (`routedCrossings`).
  * The overlay family is the attached overlay links (by `effectiveLayer`, as the routed family) that carry a path, are not removed and are no mesh-bus member. Mesh-bus overlay links are counted apart
- * (`meshBusLinks`, by the same test) and take no part in the overlay bent, turns or crossings.
+ * (`meshBusLinks`, by the same test) and take no part in the overlay bent, turns or crossings. `visible` keeps the overlay links a reader
+ * counts: all of them for the score, the drawn ones for the room choice (`drawnTally`, field-2026-12 ticket 45); a routed link is always drawn.
  */
-export function counts(model: LayoutModel, routedCrossings: number): ScoreCounts {
-  const overlayLink = (link: LayoutLink): boolean => effectiveLayer(link) === 'overlay' && link.attachments !== undefined && link.path !== undefined && link.removed !== true;
+export function counts(model: LayoutModel, routedCrossings: number, visible: (link: LayoutLink) => boolean = () => true): ScoreCounts {
+  const overlayLink = (link: LayoutLink): boolean => effectiveLayer(link) === 'overlay' && link.attachments !== undefined && link.path !== undefined && link.removed !== true && visible(link);
   const overlays = model.links.filter(link => overlayLink(link) && link.meshBus === undefined).map(link => ({ link, segments: link.path!.segments, turns: pathBends(link) ?? 0 }));
   const kept = new Set(model.links.filter(routed).map(link => link.id));
   const family = routedFamily(new Map([...routedBends(model)].filter(([id]) => kept.has(id))));

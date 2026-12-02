@@ -1,7 +1,7 @@
 # Expected: The room guard counts the crossings the sheet draws, not the stored paths (field-2026-12 ticket 45, re-check 1).
-# The sheet of `a-room-that-crosses-a-routed-link-is-declined` with the class `flow` hidden: no overlay link is drawn. The run with room
-# would put two sessions across the routed link of `observer`, but neither sheet draws them, so the drawn crossings of an overlay wire
-# and a routed wire are 0 on both sides and the guard does not refuse. The run with room has fewer bent sessions and publishes.
+# The sheet of `a-room-that-crosses-a-routed-link-is-declined` with the class `flow` hidden: no overlay link is drawn. A hidden chord asks
+# for no width: no drawn chord stands on `access`, so the room choice has no trigger and runs no trial. The hidden sessions bend, but the
+# drawn tally does not count them, and the drawn crossings of an overlay wire and a routed wire are 0. The sheet is the one without room.
 # Test-only input owned by field-2026-12 ticket 45; test/pipeline/chord-room-review.test.ts reads the layout.
 portograph: 2
 profile: network

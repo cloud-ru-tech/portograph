@@ -2921,14 +2921,16 @@ model (`offerRoom`); the offer follows the model through the fit and the wrapper
 once (`takeRoom`). The two runs of a growth choice offer a trial each and make none (R4). The steps:
 
 1. The trigger (`roomAsked`): on the sheet without room, a plain group with no routed link out (`roomyGroups`; a group with no link
-   too) still stands, body or named pill, in the paint of an overlay chord that is straight without it. No such group: no trial, and
+   too) still stands, body or named pill, in the paint of a drawn overlay chord that is straight without it. A chord of a hidden overlay
+   class asks for no width: the trigger, the move with room and the settled check read the drawn chords only (`drawnChords`). No such group: no trial, and
    the sheet is the one the command had before this rule, byte for byte.
 2. The trial: the pipeline runs once more with room (`LayoutOptions.chordRoom`; the same document, the lift record and the stagger rows of
    the run that publishes), with its own flat-gap fit inside the width limit of the choice.
 3. The judge reads the two published sheets. The run with room is kept only when all of these hold. A tie keeps the run without room.
    - It draws every link the other run draws.
-   - It is better by the unified order (fewer bent links over both layers, then fewer turns, then fewer crossings). The pairs of
-     overlay links that cross are under this order: a room that straightens a link may add such a pair.
+   - It is better by the unified order (fewer bent links over both layers, then fewer turns, then fewer crossings), read on the links
+     the sheet draws (`drawnTally`: the overlay links of a hidden class are left out). The pairs of overlay links that cross are under
+     this order: a room that straightens a link may add such a pair.
    - It has no error-gate finding the other run does not have.
    - None of its guards is higher (`roomGuards`, `guardRise`): the five scene counters of the score (a link over a foreign pill, a
      link over a foreign node name, a pill over a node name, a pill over a pill, a node outside its frame) and the pairs of one drawn

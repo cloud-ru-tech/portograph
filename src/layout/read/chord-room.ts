@@ -6,7 +6,7 @@ import { overlayCrossingPairs } from './crossings.js';
 import { compareId } from '../skeleton-graph.js';
 import { DEFAULT_STROKE_WIDTHS } from '../../theme/geometry.js';
 import type { Rect } from '../../model/geometry.js';
-import { measuredTally, unifiedCompare, countOfTally, removedLinks } from '../turn-measure.js';
+import { drawnTally, unifiedCompare, countOfTally, removedLinks } from '../turn-measure.js';
 import { added, gateFindings } from '../trial-findings.js';
 import { FINAL_STAGES } from '../mutation.js';
 import { PLACEMENT_EPS } from '../tolerance.js';
@@ -121,7 +121,7 @@ const counts = (tally: RunTally): string => { const count = countOfTally(tally);
  * A tie keeps the run without room, and so does a run that does not score.
  */
 export function judgeRoomChoice(without: LayoutModel, room: LayoutModel, limits: { maxWidth?: number } = {}): RoomChoice {
-  const base = measuredTally(without), trial = measuredTally(room);
+  const base = drawnTally(without), trial = drawnTally(room);
   if (base === undefined || trial === undefined) return { keep: false, reason: 'one of the two runs does not score' };
   const tallies = { without: base, with: trial };
   const removed = removedLinks(without, room);
@@ -189,7 +189,7 @@ const isGuards = (value: unknown): value is RoomGuards => typeof value === 'obje
  *   layout (`unjudgedRoom`).
  * - A record with `choice`: exactly the shape `roomChoice` writes, on a final layout. Its `groups` are found by id (R11): each is a group of the
  *   sheet that the rule may move (`roomyGroups`), none twice, and the one taken note names the same ids as its owners, in any order. The `with`
- *   tally is the one the judge's measure (`measuredTally`) reads on the published model now, and it is better than the `without` tally by the
+ *   tally is the one the judge's measure (`drawnTally`) reads on the published model now, and it is better than the `without` tally by the
  *   judge's comparator (`unifiedCompare`). The `with` guards are the counts of the published model (`roomGuards`), and none is higher than its
  *   `without` count. The `without` tally and guards are evidence only. The record excuses no gate.
  */
@@ -231,7 +231,7 @@ export function chordRoomFault(model: Pick<LayoutModel, 'diagnostics' | 'chordRo
     if (!movers.has(id)) return `the choice names the group ${id}, which is no plain group without a routed link out`;
   }
   if (!(unifiedCompare(without, kept) < 0)) return 'a choice whose tally with the room is not better than its tally without it by the unified order';
-  const measured = measuredTally(sheet);
+  const measured = drawnTally(sheet);
   if (measured === undefined || !sameTally(measured, kept)) return 'a choice whose tally with the room is not the tally of the published model';
   const now = roomGuards(sheet), held = (guards as { with: RoomGuards; without: RoomGuards });
   if (ROOM_GUARD_KEYS.some(key => now[key] !== held.with[key])) return 'a choice whose guards with the room are not the counts of the published model';

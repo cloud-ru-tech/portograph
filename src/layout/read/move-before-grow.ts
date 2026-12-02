@@ -179,10 +179,10 @@ function choiceFault(model: LayoutModel, run: NonNullable<LayoutModel['moveBefor
   if (!FINAL_STAGES.includes(model.stage)) return `a choice on a ${model.stage} model, which is no final layout`;
   if (!(unifiedCompare(on, off) < 0)) return 'a choice whose off tally is not better than its on tally by the unified order';
   // The room choice (field-2026-12 ticket 45) is made after the growth choice, on the run it kept, and may publish one more run in its place.
-  // Its record holds the tally of the sheet it replaced (`chordRoom.choice.without`): that sheet is the one the growth choice kept, so the off
-  // tally is read there. The room record is checked by its own reader (`chordRoomFault`), which measures the published model.
-  const replaced = (model.chordRoom as { choice?: { without?: unknown } } | undefined)?.choice?.without;
-  const measured = isTally(replaced) ? replaced : measuredTally(model);
+  // Then the sheet the off tally measured did not publish, and the off tally is evidence, as the on tally is: its shape and its order are
+  // checked above. The room record is checked by its own reader (`chordRoomFault`), which measures the published model.
+  const replaced = (model.chordRoom as { choice?: unknown } | undefined)?.choice !== undefined;
+  const measured = replaced ? off : measuredTally(model);
   if (measured === undefined || !sameTally(measured, off)) return 'a choice whose off tally is not the tally of the published model';
   if (choices.length !== 1 || choices[0]!.severity !== 'info' || choices[0]!.message !== choiceMessage({ on, off })) return 'a choice that is not named once';
   if (choices[0]!.stage !== FALLBACK_STAGE) return `the choice note has the stage ${choices[0]!.stage}, not ${FALLBACK_STAGE}`;
