@@ -3,6 +3,7 @@ import type { Course, CourseEnd, CourseKind, CourseRun, Lane, LayoutLink, Layout
 import type { PortRef } from '../model/document.js';
 import { nodeTier } from './read/tier.js';
 import { findPort } from './row-paths.js';
+import { endMode } from './course-rows.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import type { RefusalDetail } from './placement-refusal.js';
 export { isGapRun, laneRunKind } from './lane-kind.js';
@@ -133,7 +134,12 @@ export function validateCourseLane(model: LayoutModel, lane: Lane): void {
   if (lane.owner.kind === 'mesh-bus') { validateTrunkLane(model, lane); return; }
   const owner = lane.owner.kind === 'link' ? lane.owner.id : undefined;
   if (owner === undefined || !model.links.some(link => link.id === owner)) throw new Error(`Lane ${lane.id} has no link owner`);
-  if (!(model.courses ?? []).some(course => course.link === owner)) throw new Error(`Lane ${lane.id} belongs to a link with no course`);
+  const course = model.courses?.find(item => item.link === owner);
+  if (course === undefined) throw new Error(`Lane ${lane.id} belongs to a link with no course`);
+  if (lane.overlayArmOffset !== undefined && (course.kind !== 'overlay' || lane.kind !== 'perimeter'
+    || !Number.isFinite(lane.overlayArmOffset) || !(['from', 'to'] as const).some(end => endMode(course, end) === 'natural'))) {
+    throw new Error(`Lane ${lane.id} has an invalid overlay arm offset`);
+  }
   const ownerLink = model.links.find(link => link.id === owner)!;
   if (lane.layer !== undefined && lane.layer !== (ownerLink.layer === 'overlay' ? 'overlay' : 'routed')) throw new Error(`Lane ${lane.id} is on the ${lane.layer} layer and its link on the ${ownerLink.layer} layer`);
   const prefix = lane.kind === 'perimeter' ? `perimeter:${owner}` : `gap-lane:${owner}:`;

@@ -9,7 +9,14 @@ import type { SideOffer } from '../layout/side-measure.js';
 import type { FarEndFace } from '../layout/far-end-order.js';
 import type { SheetSize } from '../layout/flat-gap-choice.js';
 
+export interface OverlayAlternative {
+  candidate?: LayoutModel;
+  notes: Diagnostic[];
+}
+
 export interface State {
+  /** The optional no-wall trial of this run, deferred until the reference publication wins. */
+  overlayAlternative?: (label: (state: State) => Promise<LayoutModel>) => Promise<OverlayAlternative>;
   /** The kept result of stages 1 to 7e: the model a measure reads, and the key of the stage-3 sizes. */
   kept7e: LayoutModel;
   /** Set on a trial's tentative state (the span's fans): the model whose ELK fallback a re-run is compared with. */
