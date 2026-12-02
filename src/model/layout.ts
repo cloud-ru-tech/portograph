@@ -1188,7 +1188,7 @@ export interface SiblingRow {
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'unbuilt-bundle' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
-  | 'unbuilt-overlay' | 'unbuilt-routed-end' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
+  | 'unbuilt-routed-end' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'stem-shape' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';

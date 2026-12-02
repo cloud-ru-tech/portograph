@@ -1,0 +1,71 @@
+# Expected (ticket 24): Both lines stay, and the two horizontal tracks separate within the gap.
+portograph: 2
+layout:
+  overlayOverBodies: true
+  autoArrange: false
+  moveBeforeGrow: false
+groups:
+  top:
+    tier: 0
+    shape: row
+  row:
+    tier: 1
+    lines: 2
+    shape: row
+  far:
+    tier: 3
+    shape: row
+  mid:
+    tier: 4
+    shape: row
+nodes:
+  top0:
+    group: top
+  top1:
+    group: top
+    size:
+      width: 150
+      height: 86
+  row0:
+    group: row
+    size:
+      width: 100
+      height: 40
+  row1:
+    group: row
+    size:
+      width: 75
+      height: 63
+    ports:
+      - name: dock
+        side: right
+  far0:
+    group: far
+    ports:
+      - name: dock
+        side: bottom
+  far1:
+    group: far
+  mid0:
+    group: mid
+  mid1:
+    group: mid
+links:
+  - - row0
+    - row1
+    - class: sync
+  - - row1
+    - mid1
+    - class: sync
+  - - row0
+    - top0
+    - class: sync
+  - - row1
+    - far1
+    - class: sync
+  - - row0
+    - row1
+    - class: sync
+  - - row0
+    - far1
+    - class: sync

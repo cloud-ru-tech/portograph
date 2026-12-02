@@ -214,9 +214,9 @@ describe('layout model', () => {
     { nodeOrder: ['a', 'constructor'] },
   ])('rejects order metadata that is not a permutation of own IDs: %j', metadata => {
     const invalid = { ...document, ...metadata };
-    expect(() => createLayoutModel(invalid)).toThrow(/permutation/);
-    if ('groupOrder' in metadata) expect(() => orderedGroupIds(invalid)).toThrow(/permutation/);
-    if ('nodeOrder' in metadata) expect(() => orderedNodeIds(invalid)).toThrow(/permutation/);
+    expect(() => createLayoutModel(invalid)).toThrow(/omits ID|repeats ID|names an unexpected ID/);
+    if ('groupOrder' in metadata) expect(() => orderedGroupIds(invalid)).toThrow(/omits ID|repeats ID|names an unexpected ID/);
+    if ('nodeOrder' in metadata) expect(() => orderedNodeIds(invalid)).toThrow(/omits ID|repeats ID|names an unexpected ID/);
   });
 
   it('checks group membership against own keys, including the legal constructor ID', () => {

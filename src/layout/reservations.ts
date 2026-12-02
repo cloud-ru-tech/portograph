@@ -852,7 +852,7 @@ export function rowOrderFailure(item: Reservation, model: LayoutModel): string |
   const frames = model.document.frames ?? {};
   if (frames[payload.frame] === undefined) return `${payload.frame} is no frame`;
   const cellsOf = (unit: string): string[] | undefined => unit === payload.frame ? frames[unit]!.cells
-    : frames[unit]?.parent === payload.frame ? frameSubtreeCells(frames, unit) : undefined;
+    : frames[unit]?.parent === payload.frame ? frameSubtreeCells(model.document, unit) : undefined;
   const units = payload.order.map(cellsOf);
   if (units.some(cells => cells === undefined)) return `the feed order of ${payload.frame} names a unit that is not its own`;
   for (const [i, left] of units.entries()) for (const right of units.slice(i + 1)) for (const a of left!) for (const b of right!) {

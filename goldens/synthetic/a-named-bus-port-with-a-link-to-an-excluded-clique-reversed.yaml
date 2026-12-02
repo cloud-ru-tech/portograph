@@ -1,0 +1,21 @@
+# Expected (ticket 24): The named port has a foreign link, so neither triangle takes a bus.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+  far: { tier: 1, shape: row }
+nodes:
+  f: { group: far, size: { width: 110, height: 40 } }
+  e: { group: far, size: { width: 110, height: 40 } }
+  d: { group: far, size: { width: 110, height: 40 }, ports: [sync] }
+  c: { group: row, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 } }
+links:
+  - [a, d.sync, { class: sync }]
+  - [e, f, { class: sync }]
+  - [d.sync, f, { class: sync }]
+  - [d.sync, e, { class: sync }]
+  - [b, c, { class: sync }]
+  - [a, c, { class: sync }]
+  - [a, b, { class: sync }]

@@ -9,6 +9,7 @@ import { checkSideHints, NO_SIDE_HINTS, type SideHints } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import { liftFaces } from './lift.js';
 import { movesPort } from './course-rows.js';
+import { courseWrapRefusal } from './courses.js';
 
 /** Complete tie priority for direction votes and unused-port allocation. */
 export const SIDE_TIE_ORDER: readonly Side[] = ['bottom', 'right', 'top', 'left'];
@@ -24,6 +25,8 @@ export function coursePortFaces(model: LayoutModel, courses: readonly Course[]):
   const links = new Map(model.links.map(link => [link.id, link]));
   for (const course of courses) {
     const link = links.get(course.link);
+    const refusal = link === undefined ? undefined : courseWrapRefusal(model, link);
+    if (refusal !== undefined) throw refusal;
     for (const end of ['from', 'to'] as const) {
       const ref = link?.attachments?.[end] ?? link?.[end];
       if (ref !== undefined && 'ordinal' in ref && movesPort(course, end)) faces.set(portKey(ref), course[end].face);

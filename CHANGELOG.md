@@ -18,7 +18,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - A named port can declare `junction: true`. Its routed links share one stem past the source frame and each takes a straight chord to its far port. Placement holds the chord clearances and label room. SVG and draw.io keep each chord's weight and label. Draw.io binds each chord to the joint and its far endpoint, with stable cell IDs for expanded members.
 - **Group `titleSide`** puts the title band on the requested `top` or `bottom` edge in SVG and draw.io. If a rank-cell frame has no own cell on that edge, placement gives `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic side.
 - **Scene-defect counters in `score()`** (`snapshot.counters` and `snapshot.advisories`): five counters computed on the final layout model — `linkOverForeignPill`, `linkOverForeignName`, `pillOverNodeName`, `pillOverPill` and `nodeOutsideFrame` — using painted stroke reach (`linkStrokeWidth`), `linkVisible` visibility, drawn mesh-bus pieces (bar, stubs, riser, trunk joins) and stable advisory link ids (`linkIds`). Counters only: no gate, no change of `passed`, `Q` or layout geometry. Added as trailing printed-only columns (`linkPill`, `linkName`, `pillName`, `pillPill`, `nodeFrame`) to the corpus TSV and `gate:compare` (`-` when unavailable on an older base).
-- **Group `lines: N`** places unlinked row members on up to `N` lines. A row with a link out keeps one line and gets a warning that names the reason.
+- **Group `lines: N`** places row members on up to `N` lines. With `layout.overlayOverBodies: true`, unlabelled overlay links can leave a wrapped member and take no course or side hint. A mesh that includes a wrapped member keeps its individual links. A row that cannot wrap keeps one line, with a warning that names the reason.
 
 ### Changed
 
@@ -33,6 +33,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - Placement reserves 10 px of visible clearance between routed ends on the same face. Sizing uses the stroke floor before the skeleton when the sides are known. Restore checks the pitch even after a route removal.
 - Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.
+- Stage 1 also uses the stored order when it reads the saved document alone. Invalid order records name the missing, duplicate or unexpected ID.
+- Early layout saves keep canton member order after JSON key sorting, including frames with numeric IDs.
 - The overlay course round keeps the reference wall publication unless a separately bounded no-wall trial beats it. The no-wall trial and its omission retry use one judge and one baseline. Placement reserves separate rows for competing overlay arms in that trial, and restore checks the recorded rows. Diagnostics name the affected routed links and the omitted offer or unresolved batch.
 
 ## [0.4.1] - 2026-12-01

@@ -1,3 +1,4 @@
+import { orderedFrameIds } from '../model/declaration-order.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
@@ -17,7 +18,9 @@ function wrapSources(model: LayoutModel): WrapSource[] {
   for (const [source, group] of Object.entries(groups)) if (group.lines !== undefined) {
     sources.push({ source, requested: group.lines, cells: [source], framed: false, hasChild: false });
   }
-  for (const [source, frame] of Object.entries(frames)) if (frame.lines !== undefined) {
+  for (const source of orderedFrameIds(model.document)) {
+    const frame = frames[source]!;
+    if (frame.lines === undefined) continue;
     sources.push({ source, requested: frame.lines, cells: [...frame.cells], framed: true, hasChild: false });
   }
   if (sources.length === 0) return sources;
@@ -180,10 +183,10 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     ['group-link', () => linkOwners(drops.filter(end => end.link.groupLink !== undefined))],
     ['overlay-option-off', () => model.document.layout?.overlayOverBodies === true ? [] : linkOwners(overlay)],
     ['unbuilt-bundle', () => ownersOf('bundle', drops.flatMap(end => end.link.bundle === undefined ? [] : [index.bundleOwnerIds.get(end.link.bundle)!]))],
+    // Ticket 28 must reserve label room before a labelled overlay can leave a unit of a placed wrap.
     ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
-    ['unbuilt-overlay', () => linkOwners(overlay)],
     ['unbuilt-routed-end', () => linkOwners(drops)],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
     ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],

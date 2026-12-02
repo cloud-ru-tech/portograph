@@ -1,3 +1,4 @@
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import type { LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
 import type { Point } from '../model/geometry.js';
 import { besideGap, frameColumns, overlayFreeGroups, type FrameColumn } from './columns.js';
@@ -20,6 +21,7 @@ import { attemptCounters } from './attempt-counters.js';
 import { chooseStep } from './decide.js';
 import { drawnOverlays, gains, holds, lazyCount, profiles, read, reading, straightOf, tapVerdict, type Reading } from './objective.js';
 import { overlayCourse } from './courses.js';
+import { placedWrapOf } from './read/lines.js';
 import { memberRoom } from './read/canton.js';
 
 /** A free group stands where its overlay chords are straight and not at the mean of its partners (ticket 143, info). */
@@ -40,7 +42,7 @@ export const OVERLAY_WINDOW_TAKEN = 'OVERLAY_WINDOW_TAKEN';
  *   cluster rule of Abacus), so two groups with one target stand either side of it.
  * - **A free node** of a group in which no node has a routed link is ordered inside its group by the
  *   same key, and the row is repacked from its left edge with `rowGap`. Only the order changes; a
- *   group whose new row would not fit its old box keeps its order.
+ *   group whose new row would not fit its old box keeps its order. A placed wrap keeps its stage-4 order.
  *
  * Routed geometry never moves for it. A group that has any routed link to another group is a
  * fixed wall for the sweep, so are a flank, a bar, the column of a frame (a rank cell is walled by
@@ -490,6 +492,7 @@ export function stepOutOfChords(model: LayoutModel, tiers: readonly number[], fr
 
 /** Order the nodes of a group in which no node has a routed link by `key`; unkeyed nodes keep their slot. */
 function orderNodes(model: LayoutModel, group: LayoutGroup, key: (node: string) => number | undefined, routed: ReadonlySet<string>): void {
+  if (placedWrapOf(model, group.id) !== undefined) return;
   const order = group.rowOrder ?? group.nodes;
   if (order.length < 2 || groupShape(model, group.id) !== 'row' || order.some(node => routed.has(node))) return;
   const keys = new Map(order.map(node => [node, key(node)]));
@@ -547,10 +550,10 @@ function memberSpace(model: LayoutModel, column: FrameColumn, tier: number, move
   const frames = model.document.frames!, derived = deriveFrames(model)!;
   const box = new Map(derived.map(frame => [frame.id, frame.box]));
   const gap = FRAME_TO_FRAME_GAP;
-  const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...Object.keys(frames).filter(child => frames[child]!.parent === id).flatMap(cellsOf)];
+  const cellsOf = (id: string): string[] => frameSubtreeCells(model.document, id);
   const own = new Set(moverIds.filter(id => column.cells.has(id)).map(id => model.groups[id]!.frame!));
   const walls = [
-    ...Object.keys(frames).filter(id => frames[id]!.parent === column.id && !own.has(id) && cellsOf(id).some(cell => model.groups[cell]!.tier === tier))
+    ...orderedFrameIds(model.document).filter(id => frames[id]!.parent === column.id && !own.has(id) && cellsOf(id).some(cell => model.groups[cell]!.tier === tier))
       .map(id => ({ low: box.get(id)!.x, high: box.get(id)!.x + box.get(id)!.width, gap })),
     ...model.lanes.filter(lane => lane.tier === tier).map(lane => ({ low: lane.bounds.x, high: lane.bounds.x + lane.bounds.width, gap: 0 })),
   ].sort((a, b) => a.low - b.low);

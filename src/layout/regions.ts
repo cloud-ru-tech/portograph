@@ -8,7 +8,7 @@ import { rebuildBands, union } from './skeleton-geometry.js';
 import { heldBusRoom } from './bus-room.js';
 import { paddingRows, rowsInset, rowsInsetUnderTitle } from './course-rows.js';
 import { frameTitleChoice, ownTitleFloor, titleRoom } from './title-room.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { readCache } from '../model/read-cache.js';
 import { isCantonFrame } from './read/canton.js';
 
@@ -55,7 +55,7 @@ function frameTierSpan(model: LayoutModel, group: LayoutGroup): { lowest: number
 function computeTierSpan(model: LayoutModel, group: LayoutGroup): { span: { lowest: number; highest: number }; complete: boolean } {
   const frames = model.document.frames!, frame = group.frame!;
   let lowest = Infinity, highest = -Infinity, complete = true;
-  for (const id in frames) {
+  for (const id of orderedFrameIds(model.document)) {
     const item = frames[id]!;
     if (id !== frame && item.parent !== frame) continue;
     for (const cell of item.cells) {
@@ -132,7 +132,7 @@ function cantonTitleFloor(model: LayoutModel, group: LayoutGroup): number {
   while (id !== undefined && !isCantonFrame(model, id)) id = frames[id]?.parent;
   const label = id === undefined ? undefined : frames[id]!.label;
   if (id === undefined || !label) return 0;
-  const cells = frameSubtreeCells(frames, id).map(cell => model.groups[cell]!).filter(cell => cell.nodes.length && cell.tier !== undefined);
+  const cells = frameSubtreeCells(model.document, id).map(cell => model.groups[cell]!).filter(cell => cell.nodes.length && cell.tier !== undefined);
   const tiers = cells.map(cell => cell.tier!), edge = frameTitleChoice(model, id).side === 'top' ? Math.min(...tiers) : Math.max(...tiers);
   const row = cells.filter(cell => cell.tier === edge).map(cell => ({ id: cell.id, width: bareWidth(model, cell) }))
     .sort((a, b) => b.width - a.width || a.id.localeCompare(b.id));

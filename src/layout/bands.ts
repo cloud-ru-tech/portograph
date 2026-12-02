@@ -7,7 +7,7 @@ import { readCache } from '../model/read-cache.js';
 import { assertSameRecords, equal } from '../model/json-equality.js';
 import { length } from '../geometry/planar.js';
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-import { frameSubtreeCells, orderedGroupIds, orderedNodeIds } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { measureText } from '../text/index.js';
 import { sidePillTextReach } from './pill-reach.js';
 import { frameTitleChoice, GROUP_LABEL_GEOMETRY, LABEL_CLEARANCE_STEP, measureTitle } from './title-room.js';
@@ -107,7 +107,7 @@ export function carriesTitle(model: LayoutModel, group: LayoutGroup, side: 'top'
  */
 function cantonTitles(model: LayoutModel): CantonTitle[] {
   const frames = model.document.frames ?? {};
-  return Object.keys(frames).flatMap(id => {
+  return orderedFrameIds(model.document).flatMap(id => {
     const label = frames[id]!.label;
     return isCantonFrame(model, id) && label !== undefined ? [{ id, label, side: frameTitleChoice(model, id).side! }] : [];
   });
@@ -126,7 +126,8 @@ function cantonBoxes(model: LayoutModel): Map<string, Rect> {
  */
 export function frameTierSpans(model: LayoutModel): Map<string, { first: number; last: number }> {
   const frames = model.document.frames ?? {}, childrenOf = new Map<string, string[]>(), spans = new Map<string, { first: number; last: number }>();
-  for (const child in frames) {
+  const ids = orderedFrameIds(model.document);
+  for (const child of ids) {
     const parent = frames[child]!.parent;
     if (parent === undefined) continue;
     const list = childrenOf.get(parent);
@@ -143,13 +144,13 @@ export function frameTierSpans(model: LayoutModel): Map<string, { first: number;
     spans.set(id, result);
     return result;
   };
-  for (const id in frames) span(id);
+  for (const id of ids) span(id);
   return spans;
 }
 
 /** The first and the last sub-tier a canton spans. */
 export function cantonTiers(model: LayoutModel, id: string): { first: number; last: number } {
-  const tiers = frameSubtreeCells(model.document.frames ?? {}, id).map(cell => model.groups[cell]!.tier!);
+  const tiers = frameSubtreeCells(model.document, id).map(cell => model.groups[cell]!.tier!);
   return { first: Math.min(...tiers), last: Math.max(...tiers) };
 }
 
@@ -159,7 +160,7 @@ export function cantonTiers(model: LayoutModel, id: string): { first: number; la
  */
 function titles(model: LayoutModel): Title[] {
   const frames = model.document.frames ?? {}, hosted = new Map<string, Title>();
-  for (const id of Object.keys(frames)) {
+  for (const id of orderedFrameIds(model.document)) {
     const label = frames[id]!.label;
     if (label === undefined || isCantonFrame(model, id)) continue;
     const { side, host } = frameTitleChoice(model, id);
@@ -556,12 +557,11 @@ function feedCorridorRects(model: LayoutModel, link: LayoutModel['links'][number
  * is, it stands across them with its halo and records their links (`placeGroupTitles`, architecture-2 ticket 54).
  */
 function legRects(model: LayoutModel): ForbiddenRect[] {
-  const frames = model.document.frames ?? {};
   // A canton band stands under its last sub-tier (over its first): only the members of that edge tier draw a leg through it.
   const membersOf = (band: LabelBand): Set<string> => {
     if (!isCantonFrame(model, band.group)) return new Set(model.groups[band.host ?? band.group]?.nodes ?? []);
     const tiers = cantonTiers(model, band.group), edge = band.side === 'top' ? tiers.first : tiers.last;
-    return new Set(frameSubtreeCells(frames, band.group).filter(cell => model.groups[cell]?.tier === edge).flatMap(cell => model.groups[cell]!.nodes));
+    return new Set(frameSubtreeCells(model.document, band.group).filter(cell => model.groups[cell]?.tier === edge).flatMap(cell => model.groups[cell]!.nodes));
   };
   return legRectsFor(model, model.labelBands.map(band => ({ id: band.group, bounds: band.bounds, side: band.side, members: membersOf(band) })));
 }
@@ -1839,7 +1839,7 @@ export function produceGroupLabelBands(model: LayoutModel): void {
 function produceGroupLabelBandsRaw(model: LayoutModel): void {
   // A frame whose extreme sub-tiers both belong to child frames has no cell of its own to hold a
   // title. It draws none, and says so.
-  for (const id of Object.keys(model.document.frames ?? {})) {
+  for (const id of orderedFrameIds(model.document)) {
     // A canton's title is held by the sub-tier, not by a cell, so it is never unhosted.
     // A frame with no label has no title to host.
     if (isCantonFrame(model, id) || model.document.frames![id]!.label === undefined) continue;

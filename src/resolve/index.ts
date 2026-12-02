@@ -2,7 +2,7 @@ import { detectSolidBlocks } from './solid-blocks.js';
 import { keptDuoLinkIds, resolveDuos, restoreDuos } from './duos.js';
 import { planWraps } from './wrap-requests.js';
 import {
-  createLayoutModel, groupNodeIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
+  createLayoutModel, groupNodeIds, orderedFrameIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
   type Diagnostic, type Endpoint, type Layer, type LayoutLink, type LayoutModel,
   type NormalisedDocument, type Owner, type PortRef, type GroupLift, type MoveBeforeGrowRun, type WrapInput,
 } from '../model/index.js';
@@ -409,7 +409,8 @@ function resolveAttachments(input: NormalisedDocument, options: ResolveOptions):
     if (group?.flank !== undefined) group.tier = model.groups[group.flank.of]!.tier!;
   }
   // A frame stands where its first cell stands, so a link between two frames orders like their cells.
-  for (const [frame, { cells }] of Object.entries(model.document.frames ?? {})) {
+  for (const frame of orderedFrameIds(model.document)) {
+    const { cells } = model.document.frames![frame]!;
     const first = Math.min(...cells.map(cell => groupOrder.get(cell) ?? Infinity));
     if (!groupOrder.has(frame) && Number.isFinite(first)) groupOrder.set(frame, first);
   }
@@ -464,7 +465,8 @@ function resolveDocument(input: NormalisedDocument, options: ResolveOptions, rea
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
   planWraps(final, options.wraps, options.allowTestWrapRefusals);
-  detectMeshBuses(final, options.declinedTrunks, duoLinks);
+  const wrapped = new Set(final.wrapRequests?.flatMap(request => request.state === 'wrap' ? [request.group] : []));
+  detectMeshBuses(final, options.declinedTrunks, wrapped, duoLinks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);
   detectSolidBlocks(final, options.declinedSolidBlocks);

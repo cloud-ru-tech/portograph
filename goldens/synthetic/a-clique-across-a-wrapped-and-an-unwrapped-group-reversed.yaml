@@ -1,0 +1,14 @@
+# Expected (ticket 24): The full triangle is excluded, without changing its ports.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+  far: { tier: 0, shape: row }
+nodes:
+  c: { group: far, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 } }
+links:
+  - [b, c, { class: sync }]
+  - [a, c, { class: sync }]
+  - [a, b, { class: sync }]

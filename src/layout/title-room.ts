@@ -1,6 +1,6 @@
 import type { AuthoredTitleSide, LayoutGroup, LayoutModel } from '../model/layout.js';
 import type { GroupTitleSide } from '../model/document.js';
-import { orderedGroupIds } from '../model/model.js';
+import { orderedFrameIds, orderedGroupIds } from '../model/model.js';
 import { FONT_FAMILY, measureText, type TextMeasurement } from '../text/index.js';
 import { GROUP_LABEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { PLACEMENT_EPS } from './tolerance.js';
@@ -53,7 +53,7 @@ export function titleRoom(label: string): number {
 export function frameHost(model: LayoutModel, frame: string, side: 'top' | 'bottom'): string | undefined {
   const frames = model.document.frames!;
   const tier = (cell: string): number => model.groups[cell]!.tier!;
-  const all = Object.entries(frames).filter(([id, item]) => id === frame || item.parent === frame).flatMap(([, item]) => item.cells);
+  const all = orderedFrameIds(model.document).filter(id => id === frame || frames[id]!.parent === frame).flatMap(id => frames[id]!.cells);
   const extreme = (side === 'top' ? Math.min : Math.max)(...all.map(tier));
   return frames[frame]!.cells.find(cell => tier(cell) === extreme);
 }
@@ -86,7 +86,8 @@ export function frameTitleChoice(model: LayoutModel, frame: string): {
 function titleRequests(model: LayoutModel): { group: string; side: GroupTitleSide; frame: boolean }[] {
   const { document } = model;
   const groups = orderedGroupIds(document).map(id => [id, document.groups[id]!] as const);
-  return [groups, Object.entries(document.frames ?? {})].flatMap((entries, index) =>
+  const frames = orderedFrameIds(document).map(id => [id, document.frames![id]!] as const);
+  return [groups, frames].flatMap((entries, index) =>
     entries.flatMap(([group, item]) => item.label !== undefined && item.titleSide !== undefined
       ? [{ group, side: item.titleSide, frame: index === 1 }] : []));
 }

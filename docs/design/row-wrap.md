@@ -586,15 +586,26 @@ With the option on, these are the decisions (the contract of ticket 24):
   port, and members of a wrap are not left out of it. Both the trade and the seat may change the
   final offset of an overlay port, so a test compares the slots of a face with no cluster at the
   end of stage 5, and final offsets only where neither fired.
+- **A separated track uses existing 7f room.** A vertical middle run in the side padding
+  of a placed wrap can ask for more padding after the other detours take their tracks.
+  Stage 7f keeps that need with `trackRoomPadding`. The stage-8 reader uses only the
+  padding the box holds. This is room for the track, not a reservation on either end.
+  A horizontal middle run can take a free track in the existing interline gap. The
+  separation also tries one pitch from the track it shares, so a run already part of a pitch
+  away does not have to move a full pitch. It keeps both faces and does not grow the gap.
 - **The row order.** The overlay pass of 7c orders the nodes of a row that has no routed link by
   their overlay partners and packs them again on one line (`orderNodes`,
   `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap: the row order is
   stage 4's. Every other writer of that file moves a whole group (`moveGroup`,
   `overlay-place.ts:426`, `629`, `664`), which is legal.
 - **No course and no side hint.** A link with an end on a member of a placed wrap is no candidate
-  of the overlay-course round (the filter `eligible`, `src/layout/course-measure.ts:491-498`, and
-  `refused`, `course-measure.ts:76-85`), and its ports take no side hint (`hintRefusal`,
-  `src/layout/side-hints.ts:24`). The two filters are separate; each gets the test.
+  of the overlay-course round (the filter `eligible` in `src/layout/course-measure.ts`). The
+  routed-course filter `refused` also excludes that link. It has a predicate test in ticket 24
+  and needs a real-sheet test when ticket 25 places routed ends. Neither end of an overlay
+  link to a selected wrap takes a side hint (`hintRefusal` in `src/layout/side-hints.ts`).
+  Placement and restore refuse a course on either end of a selected wrap before using
+  the course's faces. Early restore checks both the saved courses and the active course
+  ledger against the resolved document. It also checks the stored hints and active side-face ledger.
 - **An authored `side` on an overlay end is honoured**, as today. The decline `end-face` reads
   routed ends only (ruling N3).
 - **An overlay link between two units of the row** is drawn like any other overlay link. Under the
@@ -607,9 +618,11 @@ With the option on, these are the decisions (the contract of ticket 24):
   `mesh-bus.ts:77-78`, meet the selected groups). An excluded clique is declined whole, with
   `MESH_BUS_DECLINED` and the new reason `wrapped-row`, at the place of the decline `shape`
   (`mesh-bus.ts:211-212`): before `busPorts` and `attach` (`mesh-bus.ts:215-222`, `527-546`), so no
-  attachment and no anonymous port of a member changes. It takes no bus: the loop goes on, and a
-  clique of the sub-tier with no member in a selected group becomes the bus by today's precedence.
-  `canBeBus` (`mesh-bus.ts:99-108`) counts only cliques that are not excluded. So `mayCross`
+  attachment and no anonymous port of a member changes. Collect the excluded links before
+  choosing any bus. A clique that shares an excluded link declines as `wrapped-row-overlap`
+  and names the protected links. The note does not say where the candidate's other links draw.
+  A clique that does not use any excluded link can take the bus by
+  today's precedence. `canBeBus` counts only cliques that can take the bus under both rules. So `mayCross`
   (`mesh-bus.ts:111-118`) takes a link to a node that stands only in an excluded clique as a
   foreign link, and a named bus port that carries such a link gives the near mesh the decline that
   exists, `shared-port`: no trunk will join the two, so the link is a foreign link on that port.
@@ -617,8 +630,9 @@ With the option on, these are the decisions (the contract of ticket 24):
   bus.
 - **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
   published path has more than one segment, once for each link, and gives each the info note
-  `ROW_WRAP_CHORD_BENT`. The note names the link and gives no reason: `publishedOverlayPath`
-  returns a path and no cause, and where a chord meets a hub is ticket 15.
+  `ROW_WRAP_CHORD_BENT`. Stage 9 reads the selected route, including a reused ordinary route.
+  The note names the link and gives no reason, because the path does not record a cause.
+  A chord that meets a hub is ticket 15.
 
 **Open point: the label of an overlay link of a wrapped row.** The label room (`bands.ts:1250`,
 `1625`) and the label yields (`src/layout/link-labels.ts:80`) read `overlayPath`, which is not the
@@ -630,6 +644,11 @@ if the wrapped row has one such label more than the one-line row, ticket 24 ship
 decline `unbuilt-label` (a row with a labelled overlay link out of a unit keeps one line) and
 ticket 28 owns the rule. Else ticket 24 ships no decline and ticket 28 has nothing to do for
 overlay labels.
+
+Ticket 24 result: the one-line probe places Aster, Birch and Cedar without overlap. With the
+full course and side-hint guards, the wrapped probe omits Birch, and the other two labels do not
+overlap. The row declines with `unbuilt-label` and names all three links. Ticket 28 owns label
+room for overlay wraps.
 
 ## Section 6: The wrap unit (the contract for ticket 13)
 
@@ -1103,10 +1122,9 @@ shipped ticket declines keeps its reason.
 | 7 | `group-link` | A routed end out of the row is a member of a group-link (7d draws it as no bar link). | the links |
 | 8 | `overlay-option-off` | `overlayOverBodies` is not `true`, and an overlay link has one end on a member and the other outside that member's unit. | the links |
 | 9 | `unbuilt-bundle` (until ticket 32) | A bundle (`link.bundle`) has an end on a member and its other end outside the row. A bundle between two units is `link-inside`. Two links with `route: straight` or `route: orthogonal` form no bundle (`groupBundles`, `resolve/index.ts:284-320`) and are not read here. | the bundle |
-| 10 | `unbuilt-label` (until ticket 28; for overlay links only by the outcome of ticket 24's first step) | A link with a label has one end on a member and the other outside that member's unit. | the links |
+| 10 | `unbuilt-label` (until ticket 28, for routed and overlay links) | A link with a label has one end on a member and the other outside that member's unit. | the links |
 | 11 | `unbuilt-canton` (until ticket 30) | The row is a rank cell of a frame. | the source |
 | 12 | `unbuilt-auto` (until ticket 29) | `lines: auto` with a budget. | the source |
-| 13 | `unbuilt-overlay` (until ticket 24) | An overlay link has one end on a member and the other outside that member's unit. | the links |
 | 14 | `unbuilt-routed-end` (until ticket 25) | A routed up or down end. | the links |
 | 15 | `unbuilt-plain-hub` (until ticket 27) | A routed up or down end whose far node is in no bar group. | the links |
 | 16 | `unbuilt-both-ways` (until ticket 26) | Routed up ends and routed down ends in one row. | the source |
@@ -1187,7 +1205,7 @@ from the code as a unit test, with these exact values.
 |---|---|---|
 | Single leaves with routed uplinks under bars | **25**, when each leaf has one link to each bar. **32** when a leaf has two or more parallel links to one bar (a bundle, ruling R4). | A port of its own for each end, at both ends; the slot of each bar at the stem's x (Section 4). Before 25: `unbuilt-routed-end`. Before 32: `unbuilt-bundle`, and one leaf with a bundle is enough to keep the whole row on one line. Links with labels: **28** (`unbuilt-label`). Links down to hosts in the same row: **26**. Hosts under plain leaves (a row of hosts, each with one uplink to its leaf): **27**. |
 | Leaf duos (a routed duo link between two leaves) | **13**, and the ticket of the duo's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the link joins two units: `link-inside`. After it the duo is one unit, side by side (ruling R3). Routed uplinks gain 20 to 36 percent (Section 6). With overlay uplinks the units stand on shared columns. |
-| Overlay-only sheets with `overlayOverBodies: true` | **24**, for a row group that is no canton member. | Nothing is reserved; the row stands on shared columns. A labelled overlay link: by the outcome of ticket 24's first step, 24 or **28**. A mesh among the members is drawn as overlay links, with no bus. With the option off the row is declined (`overlay-option-off`, ruling R2), in every ticket. |
+| Overlay-only sheets with `overlayOverBodies: true` | **24**, for a row group that is no canton member. | Nothing is reserved; the row stands on shared columns. A labelled overlay link: **28**. A mesh among the members is drawn as overlay links, with no bus. With the option off the row is declined (`overlay-option-off`, ruling R2), in every ticket. |
 | The generator's iBGP leaf row (`scripts/gen-fabric.mjs:47-51`: `leafs` is a member of the canton `as65000`) | **30**, and with it: 24 for the sessions; 25 for the physical links if the spines are bars (`--bars`, ticket 31), else 27; 28 for the label that every session carries (`gen-fabric.mjs:68`); 26 or 27 for the host links. | Before 30: `unbuilt-canton`. The sheet has a routed link and an overlay session between each spine and leaf, so it is no overlay-only sheet. In `--mode ebgp` every leaf is a group of its own and no leaf row exists; only `hosts` is a row. |
 
 What no ticket of this split gives: a row with a routed link between two of its units that is outside a

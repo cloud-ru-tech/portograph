@@ -1,5 +1,5 @@
 import type { LayoutGroup, LayoutModel, RowOrderDecision } from '../model/layout.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { groupShape } from './grid.js';
 import { besideRows, tierRange } from './columns.js';
 import { withdrawPullsAcrossFlips } from './corridor-order.js';
@@ -482,7 +482,7 @@ function reader(model: LayoutModel) {
   const nodesAt = (cells: readonly string[], tier: number): string[] => cells.filter(cell => cellTier(model, cell) === tier).flatMap(cell => model.groups[cell]!.nodes);
   const tools = {
     /** The frames with children, by id; a canton is author-fixed (D1). */
-    frames: (): string[] => Object.keys(frames).filter(id => frames[id]!.kind !== 'canton' && Object.values(frames).some(frame => frame.parent === id)).sort(compareId),
+    frames: (): string[] => orderedFrameIds(model.document).filter(id => frames[id]!.kind !== 'canton' && Object.values(frames).some(frame => frame.parent === id)).sort(compareId),
     /**
      * The free rows the feeds below may order (dense-16x9 ticket 20): a free row of two or more nodes that no row above feeds and that the
      * corridor step could not judge (`frame-columns`: its turn changes a region with a frame cell; or no record: no anchor tier), with no
@@ -510,13 +510,13 @@ function reader(model: LayoutModel) {
     },
     frame: (id: string): Decision | undefined => {
       const tierOf = (cell: string): number => cellTier(model, cell);
-      const blocks = Object.keys(frames).filter(child => frames[child]!.parent === id).map(child => { const [low, high] = tierRange(model, child); return { child, low, high }; });
+      const blocks = orderedFrameIds(model.document).filter(child => frames[child]!.parent === id).map(child => { const [low, high] = tierRange(model, child); return { child, low, high }; });
       const { own, rows } = besideRows(frames[id]!.cells, tierOf, blocks, block => [block.low, block.high]);
-      const lines: Unit[][] = rows.map(row => row.map(block => ({ id: block.child, top: block.low, nodes: nodesAt(frameSubtreeCells(frames, block.child), block.low) })));
+      const lines: Unit[][] = rows.map(row => row.map(block => ({ id: block.child, top: block.low, nodes: nodesAt(frameSubtreeCells(model.document, block.child), block.low) })));
       if (own.length) {
         const standing = frames[id]!.cells.filter(cell => own.some(block => tierOf(cell) >= block.low && tierOf(cell) <= block.high));
         const top = Math.min(...standing.map(tierOf));
-        lines.unshift([{ id, top, nodes: nodesAt(standing, top) }, ...own.map(block => ({ id: block.child, top: block.low, nodes: nodesAt(frameSubtreeCells(frames, block.child), block.low) }))]);
+        lines.unshift([{ id, top, nodes: nodesAt(standing, top) }, ...own.map(block => ({ id: block.child, top: block.low, nodes: nodesAt(frameSubtreeCells(model.document, block.child), block.low) }))]);
       }
       const order: string[] = [], feeds: RowFeed[] = [];
       for (const line of lines) {
