@@ -3,7 +3,9 @@ import { expect, it } from 'vitest';
 import { layout, parse } from '../../src/index.js';
 import type { Diagnostic, LayoutModel } from '../../src/model/layout.js';
 import { restoreLayoutModel, withLayoutMutation } from '../../src/internal.js';
+import { republishLayoutModel } from '../../src/layout/mutation.js';
 import { rebuildNodeGeometry } from '../../src/layout/node-geometry.js';
+import { NO_MOVE_EPS } from '../../src/layout/tolerance.js';
 import { moveGroup } from '../../src/layout/skeleton-geometry.js';
 import { withdrawSeatSet } from '../../src/layout/seat-set.js';
 import { createEnv } from '../../src/pipeline/env.js';
@@ -22,8 +24,8 @@ nodes:
   c: {group: shelf, size: {width: 100, height: 40}}
 `;
 const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
-const shiftMember = (model: LayoutModel): void => {
-  model.nodes.c!.bounds!.y += 35;
+const shiftMember = (model: LayoutModel, distance = 35): void => {
+  model.nodes.c!.bounds!.y += distance;
   rebuildNodeGeometry(model, ['c'], 'current');
 };
 const golden = (name: string): string => readFileSync(new URL('../../goldens/synthetic/' + name + '.yaml', import.meta.url), 'utf8');
@@ -48,6 +50,26 @@ it('lets a checked writer move the whole wrapped row without changing its reserv
   const moved = withLayoutMutation(model, 'rows', draft => moveGroup(draft, draft.groups.shelf!, 0, 35));
   expect(moved.rowWraps).toEqual(model.rowWraps);
   for (const id of ['a', 'b', 'c']) expect(moved.nodes[id]!.bounds!.y - model.nodes[id]!.bounds!.y).toBe(35);
+});
+
+it.each([
+  { name: 'just below the no-move edge', distance: NO_MOVE_EPS * .75, held: true },
+  { name: 'just above the no-move edge', distance: NO_MOVE_EPS * 1.25, held: false },
+  { name: 'the reviewer’s subpixel move', distance: NO_MOVE_EPS * 500, held: false },
+])('checks $name in the writer and the saved record', async ({ distance, held }) => {
+  const model = await placed(vertical);
+  expect(model.rowWraps?.[0]?.yOffsets).toEqual([0, 0, 45]);
+  const changed = structuredClone(model);
+  shiftMember(changed, distance);
+  const write = () => withLayoutMutation(model, 'rows', draft => shiftMember(draft, distance));
+  const read = () => restoreLayoutModel(JSON.stringify(sorted(changed)));
+  if (held) {
+    expect(write().nodes.c!.bounds!.y).toBe(changed.nodes.c!.bounds!.y);
+    expect(read().nodes.c!.bounds!.y).toBe(changed.nodes.c!.bounds!.y);
+  } else {
+    expect(write).toThrow(/wrapped row shelf.*c/i);
+    expect(read).toThrow(/lost-lines.*shelf.*rule 3.*yOffsets/i);
+  }
 });
 
 it.each(['sides-two', 'final'] as const)('rejects a sorted %s restore with a moved member inside the same line', async stage => {
@@ -118,15 +140,47 @@ it('rejects the same test refusal before, during and after an unrelated layout w
   expect(restore).toThrow(/wrapInput.*test/i);
 });
 
-it('republishes the live command’s test refusal but not a different saved refusal', async () => {
+it('republishes the live command’s test refusal with only the allowed updates', async () => {
   const model = await layout(parse(vertical), { ...options, testWrapRefusals: [{ at: 1, group: 'shelf' }] });
-  const restore = (input: LayoutModel, source: LayoutModel): LayoutModel => restoreLayoutModel(JSON.stringify(sorted(input)), source);
+  const notes: Diagnostic[] = [...model.diagnostics, { stage: 'placement', code: 'TEST_REPUBLISH', severity: 'info', message: 'A new note.' }];
+  const published = republishLayoutModel(model, { diagnostics: notes });
   expect(model.wrapInput?.refused?.[0]).toMatchObject({ refusal: 'test', source: 'shelf' });
-  expect(restore(model, model).wrapInput).toEqual(model.wrapInput);
-  expect(() => restore(model, structuredClone(model))).toThrow(/wrapInput.*test/i);
-  const draft = structuredClone(model);
-  draft.wrapInput!.refused![0]!.text = 'a different refusal';
-  expect(() => restore(draft, model)).toThrow(/wrapInput.*test/i);
+  expect(published).toEqual({ ...model, diagnostics: notes });
+  expect(() => restoreLayoutModel(JSON.stringify(published))).toThrow(/wrapInput.*test/i);
+  expect(() => republishLayoutModel(structuredClone(model), { diagnostics: notes })).toThrow(/wrapInput.*test/i);
+  const doc = parse(vertical.replace('Reserve shelf', 'Separate call'));
+  expect(() => Reflect.apply(republishLayoutModel, undefined, [model, { document: doc }])).toThrow(/republish.*document/i);
+  expect(() => Reflect.apply(republishLayoutModel, undefined, [model, { wrapInput: {} }])).toThrow(/republish.*wrapInput/i);
+});
+
+it('does not let a live test snapshot authorize JSON of another document or command', async () => {
+  const first = parse(vertical);
+  const second = parse(vertical.replace('Reserve shelf', 'Separate call') + '  z: {group: shelf}\n');
+  const hooks = { ...options, testWrapRefusals: [{ at: 1, group: 'shelf' }] };
+  const [a, b, sameDocument] = await Promise.all([layout(first, hooks), layout(second, hooks), layout(first, hooks)]);
+  expect(a.document).not.toEqual(b.document);
+  expect(a.document).toEqual(sameDocument.document);
+  expect(a.wrapInput).toEqual(b.wrapInput);
+  expect(a.wrapInput).toEqual(sameDocument.wrapInput);
+  expect(a.wrapInput?.refused?.[0]).toMatchObject({ refusal: 'test', source: 'shelf' });
+  // Exercise the previous JavaScript call form even after the typed API stops taking a donor.
+  const readWithDonor = (saved: LayoutModel) => Reflect.apply(restoreLayoutModel, undefined, [JSON.stringify(saved), a]);
+  expect(() => readWithDonor(b)).toThrow(/wrapInput.*test/i);
+  expect(() => readWithDonor(sameDocument)).toThrow(/wrapInput.*test/i);
+  expect(() => readWithDonor(a)).toThrow(/wrapInput.*test/i);
+});
+
+it('does not let a live test snapshot authorize a forged refusal on an ordinary layout', async () => {
+  const donor = await layout(parse(vertical), { ...options, testWrapRefusals: [{ at: 1, group: 'shelf' }] });
+  const second = parse(vertical.replace('Reserve shelf', 'Separate call') + '  z: {group: shelf}\n');
+  const ordinary = await layout(second, { ...options, fixedWraps: { refused: [{ source: 'shelf', refusal: 'bands', text: 'failed band' }] } });
+  const forged = structuredClone(ordinary);
+  for (const copy of [forged, forged.freeze!]) {
+    copy.wrapInput = structuredClone(donor.wrapInput!);
+    copy.wrapRequests = structuredClone(donor.wrapRequests!);
+  }
+  expect(ordinary.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'bands' });
+  expect(() => Reflect.apply(restoreLayoutModel, undefined, [JSON.stringify(forged), donor])).toThrow(/wrapInput.*test/i);
 });
 
 it('catalogs both orders of the ticket 23 fixtures with their current expectations', () => {

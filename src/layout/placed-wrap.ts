@@ -10,7 +10,7 @@ import { wrapFill, wrapLinesY, wrapPlan } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
-import { PLACEMENT_EPS } from './tolerance.js';
+import { NO_MOVE_EPS, PLACEMENT_EPS } from './tolerance.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
 
@@ -49,7 +49,8 @@ function lineTops(tops: readonly number[], lines: number): number[] {
   return least;
 }
 
-const near = (a: number, b: number): boolean => Math.abs(a - b) <= PLACEMENT_EPS;
+const nearSize = (a: number, b: number): boolean => Math.abs(a - b) <= PLACEMENT_EPS;
+const nearPosition = (a: number, b: number): boolean => Math.abs(a - b) <= NO_MOVE_EPS;
 
 /** A later rule may move a wrapped row, but not one member without the rest (R2). */
 export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule: string): void {
@@ -59,10 +60,10 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
     const dx = next.x - old.x, dy = next.y - old.y;
     for (const id of members) {
       const a = before.nodes[id]!.bounds!, b = after.nodes[id]!.bounds!;
-      if (!near(b.width, a.width) || !near(b.height, a.height)) {
+      if (!nearSize(b.width, a.width) || !nearSize(b.height, a.height)) {
         throw new Error(rule + ' cannot resize member ' + id + ' of wrapped row ' + wrap.group);
       }
-      if (!near(b.x - a.x, dx) || !near(b.y - a.y, dy)) {
+      if (!nearPosition(b.x - a.x, dx) || !nearPosition(b.y - a.y, dy)) {
         throw new Error(rule + ' cannot move wrapped row ' + wrap.group + ' members ' + first + ' and ' + id + ' independently');
       }
     }
@@ -163,12 +164,12 @@ export function validateRowWraps(model: LayoutModel): void {
     const measured = boxes as NonNullable<(typeof boxes)[number]>[];
     const x = Math.min(...measured.map(box => box.x));
     const top = lineTops(measured.map(box => box.y), lines);
-    for (const [field, stored, actual] of [
-      ['widths', widths, measured.map(box => box.width)],
-      ['heights', heights, measured.map(box => box.height)],
-      ['offsets', offsets, measured.map(box => box.x - x)],
-      ['tops', tops, top.map(y => y - top[0]!)],
-      ['yOffsets', yOffsets, measured.map((box, at) => box.y - top[at % lines]!)],
+    for (const [field, stored, actual, near] of [
+      ['widths', widths, measured.map(box => box.width), nearSize],
+      ['heights', heights, measured.map(box => box.height), nearSize],
+      ['offsets', offsets, measured.map(box => box.x - x), nearPosition],
+      ['tops', tops, top.map(y => y - top[0]!), nearPosition],
+      ['yOffsets', yOffsets, measured.map((box, at) => box.y - top[at % lines]!), nearPosition],
     ] as const) {
       if (!Array.isArray(stored) || stored.length !== actual.length
         || !stored.every((value, at) => Number.isFinite(value) && near(value, actual[at]!))) fail(3, field);

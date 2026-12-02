@@ -916,16 +916,30 @@ function validateEarlyPitches(model: LayoutModel): void {
 }
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
-export function restoreLayoutModel(json: string, source?: LayoutModel): LayoutModel {
-  const model = JSON.parse(json) as LayoutModel;
+export function restoreLayoutModel(json: string): LayoutModel {
+  return verifyRestoredModel(JSON.parse(json) as LayoutModel);
+}
+
+const republicationFields = ['diagnostics', 'groupLifts', 'moveBeforeGrowRun', 'reservations'] as const;
+type Republication = Partial<Pick<LayoutModel, typeof republicationFields[number]>>;
+
+/** Republish a live command snapshot with its own document, geometry and wrap policy. Never authorize supplied JSON. */
+export function republishLayoutModel(source: LayoutModel, updates: Republication): LayoutModel {
+  for (const field of Object.keys(updates)) {
+    if (!republicationFields.some(allowed => allowed === field)) throw new Error('Cannot republish layout field ' + field);
+  }
+  const model = clone({ ...source, ...pick(updates, republicationFields) });
+  if (protectedModels.has(source)) inheritTestWrapRefusals(source, model);
+  return verifyRestoredModel(model);
+}
+
+function verifyRestoredModel(model: LayoutModel): LayoutModel {
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
-  // Internal republication may retain only the same refusal input from its own live source.
-  if (source !== undefined && acceptsTestWrapRefusals(source) && equal(source.wrapInput, model.wrapInput)) inheritTestWrapRefusals(source, model);
   restoreDeclaredNodeOrder(model);
   restoreResolveGroupOrder(model);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {

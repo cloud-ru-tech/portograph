@@ -4,7 +4,7 @@ import type { NormalisedDocument } from '../model/document.js';
 import type { LayoutOptions } from './options.js';
 import { score } from '../score/index.js';
 import { staggerCandidates } from '../layout/stagger.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { pathBends } from '../layout/objective.js';
 import { isDeadlineError } from './deadline.js';
@@ -79,7 +79,7 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
     message: `The narrowest valid result tried is ${model.canvas!.width.toFixed(2)} px wide; the width budget is ${budget} px.` }] : [];
   const decorate = (model: LayoutModel): LayoutModel => {
     const extra = [...notes, ...unmet(model)];
-    return extra.length === 0 ? model : restoreLayoutModel(JSON.stringify({ ...model, diagnostics: [...model.diagnostics, ...extra] }), model);
+    return extra.length === 0 ? model : republishLayoutModel(model, { diagnostics: [...model.diagnostics, ...extra] });
   };
   return carryFit(best, decorate(best), decorate, { maxWidth: Math.max(budget, best.canvas!.width) });
 }

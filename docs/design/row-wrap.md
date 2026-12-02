@@ -805,7 +805,8 @@ inputs, and compare what resolve says with what the model says:
      placed wrap exists; `lines = min(n, N)`;
   2. `units`, flattened, is exactly `group.rowOrder`; as sets the units are the request's;
   3. unit `i` stands on line `((i - 1) mod L) + 1`: `tops`, `yOffsets` and `offsets`,
-     measured again on the boxes, equal the record; `widths` and `heights` equal the boxes; all are finite;
+     measured again on the boxes, equal the record within `NO_MOVE_EPS`; `widths` and `heights`
+     equal the boxes within `PLACEMENT_EPS`; all are finite;
   4. the lines do not meet: each node of line `l + 1` starts at or below the lowest bottom of line
      `l` plus the line gap of 3.8;
   5. the pair rules of 3.5 hold on the installed geometry. Check all finite stems against
@@ -867,7 +868,8 @@ reads it first.
 **The guard for a node.** One sentence holds from stage 5 to stage 11: no member of a placed wrap
 moves, grows or loses width alone, and no port of a held face changes its offset. A move of the
 whole group is legal. Each row of the table is one place where the sentence could break.
-The checked writer compares the movement of each member with the movement of the row.
+The checked writer compares the movement of each member with the movement of the row
+using `NO_MOVE_EPS`, the same tolerance as the validator uses for relative positions.
 `validateRowWraps` is the net under the writers and reads the saved geometry.
 
 **The label room cut** (`insertRoomAt`). It moves the lanes and the mesh risers beyond the split
@@ -954,9 +956,10 @@ What this proves:
 A test option drives it: `LayoutOptions.testWrapRefusals: { group: string; at: number }[]`. Stage 5
 refuses `group` with the refusal `test` in the placement start number `at` (the count of
 `env.placements`). So a test can refuse in the baseline search, or only in a comparison or a trial.
-The command passes permission to resolve. Its live test snapshots can keep the same refusal
-input when they publish again. This permission is not saved. A standalone restore rejects a
-saved refusal `test`, even while another command uses the hook.
+The command passes permission to resolve. Republication starts from the owning live snapshot,
+keeps its document and refusal input, and only updates named fields. Permission never comes from
+another snapshot or from JSON. A restore from JSON rejects a saved refusal `test`, even while
+another command uses the hook.
 
 ## Section 8: `lines: auto` and the width budget
 

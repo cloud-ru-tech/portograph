@@ -20,7 +20,7 @@ import { PostconditionRefusal } from '../layout/placement-refusal.js';
 import type { Diagnostic } from '../model/index.js';
 import { nodeFloors as floorEntries, reserve as addReservations, courseEntries, declinedTrunksOf, declineStagger, declineTrunk, sideFaces, spanEntries, turnEntries, type Reservations } from '../layout/reservations.js';
 import type { Env } from './env.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import type { State } from './state.js';
 
 /** A 7f trial that ran on a placement: the placement and what the trial gave (a refusal is an `Error`). */
@@ -248,7 +248,7 @@ if (chosen.length) {
   const entries = declines.flatMap(({ id, decline }) => declineStagger(id, decline.text, decline.clause, 'initial', env.placements, decline.links));
   if (entries.length) {
     kept = addReservations(kept, entries);
-    first = restoreLayoutModel(JSON.stringify({ ...best.model, reservations: addReservations(best.model.reservations ?? [], entries) }), best.model);
+    first = republishLayoutModel(best.model, { reservations: addReservations(best.model.reservations ?? [], entries) });
     // The stage-3 sizes are keyed by the placed model object (`movedFloor`): the copy keys the same sizes, or a round's floors would read none.
     const sizes = env.stage3Sizes.get(best.model);
     if (sizes !== undefined) env.stage3Sizes.set(first, sizes);

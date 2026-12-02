@@ -22,9 +22,8 @@ import { floatComponents } from '../layout/lift.js';
 import { resolve } from '../resolve/index.js';
 import type { Diagnostic, Owner, StaggerRow } from '../model/layout.js';
 import { choiceMessage, defaultMeansOn, FALLBACK_STAGE, fallbackMessage, growthChoiceTest, judgeGrowthChoice, MOVE_BEFORE_GROW_CHOICE, MOVE_BEFORE_GROW_FALLBACK, MOVE_BEFORE_GROW_TRIAL_SKIPPED, moveBeforeGrowMode, trialSkippedMessage } from '../layout/read/move-before-grow.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import { SEAT_SET_DECLINED } from '../layout/seat-set.js';
-import { serializeLayoutModel } from '../model/model.js';
 import { qualifyingRefusal, type PlacementRefusal } from '../layout/placement-refusal.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
 import { pathBends } from '../layout/objective.js';
@@ -114,8 +113,8 @@ export function growthShort(model: LayoutModel): boolean {
  * The growth choice of a default-on sheet (dense-16x9 ticket 60, ADR-0027 amendment): move before grow is the first choice and the growth the
  * second. When the option-on run left a seat short (`growthShort`) and the command budget has time left, the whole input runs once more with the
  * option off, on what is left of the same budget, and the run that `judgeGrowthChoice` keeps publishes. A tie keeps the on run. A kept off run
- * carries its record (`moveBeforeGrowRun.choice`, both tallies) and one info note (`MOVE_BEFORE_GROW_CHOICE`), and publishes again through
- * `restoreLayoutModel`, so the record check of every restore (`moveBeforeGrowRunFault`) has judged it once already.
+ * carries its record (`moveBeforeGrowRun.choice`, both tallies) and one info note (`MOVE_BEFORE_GROW_CHOICE`). Republication uses the same
+ * record check as a restore (`moveBeforeGrowRunFault`).
  *
  * The trial decides nothing when the budget has no time left before it starts, once it returns (review 1, P3: an expired trial is not judged)
  * or right before an off run is committed (review 2), or when it throws for any reason. The on run then publishes with one `MOVE_BEFORE_GROW_TRIAL_SKIPPED` note that names the cause (review 1, P5,
@@ -142,10 +141,8 @@ async function growthChoice(document: NormalisedDocument, run: LayoutOptions, on
   // The time is read once more on the winning path, right before the choice is committed (review 2, P2): the judge scores both runs.
   if (!(budget.remainingMs() > 0)) return spent('ran out while the trial was judged');
   const tallies = verdict.tallies;
-  return withHeld(off, held, kept => {
-    kept.moveBeforeGrowRun = { requested: 'default', effective: 'off', choice: tallies };
-    kept.diagnostics = [...kept.diagnostics, { stage: FALLBACK_STAGE, severity: 'info', code: MOVE_BEFORE_GROW_CHOICE, message: choiceMessage(tallies) }];
-  });
+  return withHeld(off, held, { stage: FALLBACK_STAGE, severity: 'info', code: MOVE_BEFORE_GROW_CHOICE, message: choiceMessage(tallies) },
+    { requested: 'default', effective: 'off', choice: tallies });
 }
 
 /**
@@ -173,23 +170,21 @@ function describeThrown(error: unknown): { code: string; message: string } {
 
 /**
  * A model of the growth choice as it publishes: the caller's notes that `layout` kept apart from the run come first, where `resolve` puts the
- * caller's notes, and `edit` writes the record and note of a choice. With neither, the model publishes as the run published it; else it
- * publishes again through `restoreLayoutModel`, so the record check of every restore (`moveBeforeGrowRunFault`) has judged it once already.
+ * caller's notes, and the extra record and note name a choice. With none, the original model stands. Otherwise republication uses the same
+ * record check as a restore (`moveBeforeGrowRunFault`).
  */
-function withHeld(model: LayoutModel, held: readonly Diagnostic[], edit?: (json: LayoutModel) => void): LayoutModel {
-  if (held.length === 0 && edit === undefined) return model;
-  const json = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
-  edit?.(json);
-  json.diagnostics = [...JSON.parse(JSON.stringify(held)) as Diagnostic[], ...json.diagnostics];
-  return restoreLayoutModel(JSON.stringify(json), model);
+function withHeld(model: LayoutModel, held: readonly Diagnostic[], note?: Diagnostic, choice?: LayoutModel['moveBeforeGrowRun']): LayoutModel {
+  if (held.length === 0 && note === undefined && choice === undefined) return model;
+  return republishLayoutModel(model, {
+    diagnostics: [...held, ...model.diagnostics, ...(note === undefined ? [] : [note])],
+    ...(choice === undefined ? {} : { moveBeforeGrowRun: choice }),
+  });
 }
 
 /** The on run of a growth choice whose trial decided nothing, published with the note that names the cause (`MOVE_BEFORE_GROW_TRIAL_SKIPPED`). */
 function trialSkipped(on: LayoutModel, held: readonly Diagnostic[], severity: 'info' | 'warning', cause: { code: string; message: string }, owners: readonly Owner[] = []): LayoutModel {
-  return withHeld(on, held, kept => {
-    kept.diagnostics = [...kept.diagnostics, { stage: FALLBACK_STAGE, severity, code: MOVE_BEFORE_GROW_TRIAL_SKIPPED, message: trialSkippedMessage(cause),
-      ...(owners.length ? { owners: [...owners] } : {}) }];
-  });
+  return withHeld(on, held, { stage: FALLBACK_STAGE, severity, code: MOVE_BEFORE_GROW_TRIAL_SKIPPED, message: trialSkippedMessage(cause),
+    ...(owners.length ? { owners: [...owners] } : {}) });
 }
 
 /** One whole run of the command: the width and lift selection, then the publication fit (the final flat-gap choice, dense-16x9 ticket 42) once, on the run it publishes (`fitPublication`). */

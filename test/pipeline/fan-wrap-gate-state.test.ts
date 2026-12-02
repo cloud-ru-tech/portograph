@@ -11,7 +11,7 @@ import { declinedStaggersOf, declinedTrunksOf, ofKind } from '../../src/layout/r
 vi.mock('../../src/layout/stagger.js', async original => ({ ...(await original<typeof import('../../src/layout/stagger.js')>()), wrapGateDecline: vi.fn(() => undefined) }));
 // The stub models are no layout models: the copy that carries the gate's declines is read back as plain JSON, frozen as a restore freezes it.
 vi.mock('../../src/layout/mutation.js', async original => ({ ...(await original<typeof import('../../src/layout/mutation.js')>()),
-  restoreLayoutModel: vi.fn((json: string) => Object.freeze(JSON.parse(json) as LayoutModel)) }));
+  republishLayoutModel: vi.fn((model: LayoutModel, updates: { reservations?: LayoutModel['reservations'] }) => Object.freeze({ ...model, ...updates })) }));
 const { firstState } = await import('../../src/pipeline/initial.js');
 const { wrapGateDecline } = await import('../../src/layout/stagger.js');
 
