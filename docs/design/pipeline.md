@@ -44,6 +44,8 @@ structure, identifiers), **model-time** (after normalisation: tier inference, fa
 port allocation), **placement-time** (capacity, facing ports — see stage 7b) and **final-geometry**
 (gates). A diagnostic is never emitted before its inputs exist.
 
+The parser accepts `titleSide: top` or `titleSide: bottom` on any group, including a canton, a member, a child group and a flank.
+
 Link order is never input (ticket DR-04, ADR-0002 r1). The parser lists the links in the canonical link order
 (`src/parse/link-order.ts`): the smaller declared rank of the two ends, then the larger (a node by the declaration
 order of its group, then by its own declaration order inside the group; group ends after every node), then the rank
@@ -126,6 +128,7 @@ replaces each group of more than one rank with cells `G#0..G#k-1`. A cell is a `
 2–8 learn no new concept: they run on cells. A group of one rank stays as it is. When no group has
 more than one rank, the document is unchanged. **Idempotence guard:** a document that already
 carries `frames` is never expanded again, because a second expansion would split the cells.
+An authored `titleSide` follows its group into the frame record when the group expands. The rank cells carry no copy.
 A rank inside a child span becomes cell `child#r` (`frame: child`), not `G#r`. The parent has no
 cell at that rank, unless the child is a leaf child.
 
@@ -712,7 +715,7 @@ beyond each (`ownTitleFloor`, `titleRoom`, `title-room.ts`, the same geometry 7f
 there because a lane stands on the box edge, its link-free margin to the title is the inset itself, and 7f refuses a title x within one
 tolerance of that margin. 7a therefore stands its lanes beside a box that already
 holds the title, and 7f only places it. The same floor holds the rank cell that hosts a frame's title (`frameHost`, on the edge
-`frameTitleSide` reads), and a canton's title holds its union through the widest cell of its title-edge sub-tier (`cantonTitleFloor`,
+`frameTitleChoice` reads), and a canton's title holds its union through the widest cell of its title-edge sub-tier (`cantonTitleFloor`,
 `regions.ts`: the title room less the other cells of that sub-tier and the two margins). No stage widens a box for a title
 (architecture-2 ticket 54).
 
@@ -818,7 +821,11 @@ room or decides the split again.
 
 ## Stage 6 — rows
 
-Group titles in stage 6 (D7, decision review 2026-11-07; ruling V3): every group that has a label is labelled. A group whose label is empty or white space has none after the parser, and it has no title and no band (field-2026-12 ticket 19). The title edge is fixed from natural sides (the edge with fewer incident link ports, ADR-0011), and its height is reserved; the title itself is placed at the end of 7f (`placeGroupTitles`). An axis-aligned link never runs under a title or label by placement. A diagonal may cross a title or its own label, with a halo and a `crossedBy` record (ADR-0023). No placement step bends a link to clear a title.
+Group titles in stage 6 (D7, decision review 2026-11-07, ruling V3). A group whose label is empty or white space has no title or band.
+A usable `titleSide` sets the title edge. The automatic rule takes the edge with fewer incident link ports on their natural sides (ADR-0011).
+Placement reserves the height and places the title at the end of 7f (`placeGroupTitles`). If no free span fits, a vertical drop
+or diagonal may cross a title with a halo and a `crossedBy` record. A horizontal segment through the text still fails G3 (ADR-0023).
+No placement step bends a link to clear a title.
 
 Per tier: all unstaggered `row`-shape nodes share one top y. A reserved stagger keeps both lines and its pitch; each line is a row to later horizontal repacks. Repack horizontally again if the flattening
 created overlap (nodes ELK stacked at one x). After `flattenRows`, `reseatBands` seats the bands
@@ -826,8 +833,11 @@ again: each band starts one `tierGapMin` under the band above, or `gapBandDemand
 icons move by one vertical shift (flanks, bars and grids with it). `tierGapMin` serves the boundary
 between sub-tiers and between document tiers. `gapBandDemand(above, below)` is the height that the bands in the gap ask: a canton title
 band on the edge of the gap asks 20 + title height + `bandExtra` + 20, and an across-frames mesh bus band asks 20 + band + 20. Two bus
-bands that face each other in the gap add: 20 + upper band + lower band + 20. A canton band and a bus band on one edge add too. The tier-gap
-plan reads the same figure as its floor. So a band that ELK layered deeper than its sub-tier
+bands that face each other in the gap add: 20 + upper band + lower band + 20. A canton band and a bus band on one edge add too.
+Two facing title bands with overlapping x spans hold the outward reach of both compared boxes plus one group margin when at least
+one band uses its authored side. A shared enclosing frame contributes no reach between its own bands. The title room inside
+the tier's boxes is already held, including groups, flanks and rank cells. Disjoint spans add no pair room. The tier-gap plan reads
+the same floor in 7f after horizontal placement. So a band that ELK layered deeper than its sub-tier
 needed does not keep the extra height as gap. Room that stage 7 allocates is added on top: the solve at the end of 7f adds the rows of
 the parts and the room of the link labels, once. For each same-tier pair with facing east/west
 ports: level the facing ports (move the ports on the node with fewer on that side) and, if
@@ -1350,7 +1360,8 @@ reported only when the last pass still changes geometry, or when the geometry st
 that publication runs (`centreViolations`, run on a context built where the model now stands) still finds a
 port the step would move. On non-convergence keep the last state and report. A run that stands at a
 fixed point of a context built earlier is run again on a fresh context. The windows of the overlay barycentre are placed once
-after the passes (ticket 143). A window that moves a partner moves the ends of its overlay chords, and a chord is an overlay
+after the passes (ticket 143). Each candidate indexes its translated bodies and pills on the first detour hull query (field ticket 35).
+A window that moves a partner moves the ends of its overlay chords, and a chord is an overlay
 stop of the alignment: it can free a growth the passes declined, or stop one they kept. A window can also move a group that
 walled another, and the step of its sibling then has room. So after the windows the publication check runs again. While it
 finds an alignment off its feed and budget is left, the passes run again, then the parent ports, the seated faces and the
@@ -1813,8 +1824,12 @@ The rule applies to a frame and to a one-rank row group. A canton keeps its band
 overlay links straight, or that puts a frame inside a band it was not in: the group stays where it stood.
 
 **Titles last: a group title yields to its links** (architecture-2 ticket 54, ADR-0023 amendment, user 2026-11-02). Stage 5 fixes the
-title edge (ADR-0011) and the width floor (`ownTitleFloor`); the start of 7f reserves the band height, on the y axis only
-(`topUpBandClearance`; ticket 57). No placement reader
+title edge and the width floor (`ownTitleFloor`). The start of 7f reserves the band height on the y axis (`topUpBandClearance`).
+`freeze.titleSides` records each titled group's authored outcome at stage 5. It holds the side and host, if the band has one.
+A refused request records its fallback side or a null side when neither edge has an own host. The band producer reads that
+decision and saves `GROUP_TITLE_SIDE_UNHOSTED`. Restore checks the record against the input, the host's eligibility and the band
+geometry. An earlier published layout can supply that record from its stored bands. The existing automatic rule for groups without
+the author key still replays. No placement reader
 sees a title: no chord is refused for one, no fan or direct member is refused or crowded by one, and the gap plan, the leg clearance
 (`legClear`), the corridor (`straightCorridorClear`) and the lane corridor keep no clearance from one. No box grows and no link bends for a
 title. At the end of 7f, after the last move of a box, a lane or a port (`nestOverlayPorts`), `placeGroupTitles` places each title once,
@@ -1963,10 +1978,9 @@ diagram does not need. The solve is after the last move in x, so its plan is the
 titles are placed after it and move no box. The plan is recomputed at consumption as a check, and a part that then does not fit is residual
 with `TIER_GAP_PART_UNFIT`, never a silent discovery.
 
-For every group that has a label (field-2026-12 ticket 19): band height = label height + 8, inside the padding of the **title edge**: the
-horizontal edge with fewer incident routed link ports, so a group fed from above carries its title
-at the bottom, where the title has the longest free span (it may still be crossed and then yields with a halo, `crossedBy`; D7, D16, ruling V3 2026-11-07); ties, including groups linked only sideways, keep the
-top (ADR-0011). A bottom band grows the group downward. Every group's nodes move down by the largest
+For every titled group, the band height is the label height plus 8 px. The band sits inside the padding of the **title edge**.
+The automatic rule takes the edge with fewer incident routed link ports (ADR-0011). A group fed only from above takes the bottom.
+Ties, including groups linked only sideways, take the top. A bottom band grows the group downward. Every group's nodes move down by the largest
 top-band shift of their tier, so mixed title edges and unequal clearances keep the tier's node row
 level and flanks stay level with their peers. The label is placed last (`placeGroupTitles`, above): centred when
 its measured box is clear, otherwise at the nearest free position within the horizontal
@@ -2699,12 +2713,18 @@ segment against **every node body, the link's own two included, and every other 
 and the face test above reads every shape, the own pills included. Nothing else blocks: not another overlay line, which is drawn thin and translucent
 precisely so that overlays may cross each other and is exempt from the clearance gates, and not a
 group box, a lane, a routed path or a label. A blocked segment is answered by the orthogonal
-derivation: the shortest of eight ways read off the two end boxes — two single turns, four ways
-right round the pair one clearance outside its own extent, two down the middle of the gap the pair leaves
-— that enters no node body and no pill, with ties going to the single turn that carries on the way
-the source faces, and with no candidate that walks back along a run it already drew. When every way
-is blocked the shortest that clears the link's own two end boxes is taken, and the renderer's mask
-carries the body it then crosses. The clearance is the **overlay port clearance** of the link's stroke
+derivation. Eight ways come from the end boxes: two single turns, four ways one clearance outside the
+pair, and two through the middle of the gap. Four more run one clearance outside the detour hull
+(ticket 86). The hull starts at the end boxes and cleared points. Each pass adds the extent of the
+bodies and pills it meets within one clearance, at the same inclusive `EPS` thresholds. The loop
+stops when no edge moves. The rectangle index skips subtrees already inside the hull and reads the
+extent of a subtree when every rectangle in it meets the query (field ticket 35).
+
+The shortest way clear of every body and pill wins. A tie goes to the first in the listed order,
+starting with the single turn that continues in the direction the source faces. A candidate that
+retraces a run is refused. When every way is blocked, the derivation first tries to clear the pills
+and both end boxes, then just the end boxes. The renderer's mask carries the bodies the path crosses.
+The clearance is the **overlay port clearance** of the link's stroke
 (`overlayPortClearance`: the bare-end dot, stroke + 6 px across, plus `OVERLAY_GAP` 4 px; 7.75 px at
 1.5 px), on every face, for the turn out of each face and for the margins of the ways round (ticket 23;
 it was 4 px, and the turn read as lying on the face).

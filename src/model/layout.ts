@@ -445,9 +445,7 @@ export interface LabelBand extends OwnedElement {
   /** The rank cell that holds a frame's band: its top cell for a top title, its bottom cell for a bottom one. */
   host?: string;
   /**
-   * The horizontal group edge the title occupies: the one with fewer incident link ports, so a
-   * group fed from above carries its title at the bottom and no link has to route around it.
-   * Ties, including groups linked only sideways, keep the top.
+   * The horizontal group edge that holds the title. An authored side may override the automatic rule.
    */
   side: 'top' | 'bottom';
   bounds: Rect;
@@ -1154,7 +1152,17 @@ export type WrapRequest = { source: string; requested: 'auto' | number; cells: s
   | { state: 'wrap'; group: string; lines: number; units: string[][] }
 );
 
+/** An authored title request as placement settled it. A null side means that neither edge has an own host. */
+export interface AuthoredTitleSide {
+  group: string;
+  side: 'top' | 'bottom' | null;
+  host?: string;
+  refused?: true;
+}
+
 export interface LayoutFreeze {
+  /** Stage-5 decisions for titled groups with an authored side. Absent when there are no such requests. */
+  titleSides?: AuthoredTitleSide[];
   wrapInput?: WrapInput;
   wrapRequests?: WrapRequest[];
   rowWraps?: never;

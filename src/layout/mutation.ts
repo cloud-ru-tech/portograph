@@ -4,6 +4,7 @@ import { validateStaggerRows } from './stagger.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
+import { freezeTitleSides, titleSidesFromBands, validateTitleSides } from './title-room.js';
 import { assertSameRecords, equal } from '../model/json-equality.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
@@ -736,6 +737,7 @@ function validateSpans(model: LayoutModel, frozen: readonly string[] | undefined
 function validateFreeze(model: LayoutModel): void {
   const freeze = model.freeze;
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
+  validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
   same(model.wrapRequests, freeze.wrapRequests, 'Frozen wrap requests changed');
   if (model.rowWraps !== undefined || freeze.rowWraps !== undefined) throw new Error('Frozen rowWraps is not available in this release');
@@ -789,6 +791,8 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   const result = clone(model);
   result.freeze = { version: 1, topology: clone(topology(model)),
     floors: orderedNodeIds(model.document).map(id => ({ node: id, size: { ...model.nodes[id]!.sizeFloor! } })) };
+  const titleSides = freezeTitleSides(model);
+  if (titleSides.length) result.freeze.titleSides = titleSides;
   const floored = orderedNodeIds(model.document).filter(id => nodeFloors?.has(id));
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
   if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
@@ -863,6 +867,10 @@ export function restoreLayoutModel(json: string): LayoutModel {
     return model;
   }
   const baseline = validateDocument(model);
+  if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
+    const titleSides = titleSidesFromBands(model);
+    if (titleSides.length) model.freeze.titleSides = titleSides;
+  }
   return protect(model, baseline);
 }
 

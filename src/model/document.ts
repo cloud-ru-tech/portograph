@@ -4,6 +4,7 @@ import type { Side, Size } from './geometry.js';
 export type NodeContentStyle = 'card' | 'stacked';
 
 export type GroupShape = 'ranked' | 'row' | 'bar' | 'grid' | 'ring' | 'free';
+export type GroupTitleSide = 'top' | 'bottom';
 export type Route = 'orthogonal' | 'straight' | 'bundle' | 'merge' | 'overlay' | 'stub' | 'group-link';
 
 export interface NamedPortIdentity {
@@ -42,6 +43,8 @@ export interface GroupContent {
    * reserves no band. Without a `label:` key the parser sets the group id.
    */
   label?: string;
+  /** The author's side for the label band, when present. */
+  titleSide?: GroupTitleSide;
   shape: GroupShape;
   /** The authored `lines` value, present only when the group declares it. */
   lines?: 'auto' | number;
@@ -84,6 +87,8 @@ export interface NormalisedFrame {
   lines?: GroupContent['lines'];
   /** The document group's `label`; absent when that group has none: the frame has no title and no band. */
   label?: string;
+  /** The document group's `titleSide`; the rank cells carry none. */
+  titleSide?: GroupTitleSide;
   class?: string;
   /** The `meta:` of the document group this frame stands for; the rank cells carry none (the frame is the drawn group). */
   meta?: Meta;

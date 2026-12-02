@@ -1,0 +1,10 @@
+# Expected: the flank's title goes below. The routed link still joins the facing lateral ports.
+portograph: 2
+groups:
+  ridge: { tier: 0, label: Ridge }
+  vale: { align: left, of: ridge, titleSide: bottom, label: Vale }
+nodes:
+  summit: { group: ridge, class: router, label: Summit }
+  creek: { group: vale, class: server, label: Creek }
+links:
+  - [creek, summit]

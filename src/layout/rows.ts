@@ -64,10 +64,12 @@ function flattenRows(draft: LayoutModel): void {
 function reseatBands(draft: LayoutModel): void {
   rebuildBands(draft);
   const gap = tierGapMin(draft);
+  const demands = draft.tierBands.map((band, index) =>
+    index === 0 ? 0 : gapBandDemand(draft, draft.tierBands[index - 1]!.tier, band.tier));
   let y = draft.tierBands[0]?.bounds!.y ?? 0;
   for (const [index, band] of draft.tierBands.entries()) {
     // A canton title band or an across-frames bus band in the gap above seats the gap at its height (architecture-2 ticket 57).
-    if (index) y += Math.max(gap, gapBandDemand(draft, draft.tierBands[index - 1]!.tier, band.tier));
+    if (index) y += Math.max(gap, demands[index]!);
     const dy = y - band.bounds!.y;
     if (Math.abs(dy) > PLACEMENT_EPS) {
       for (const id of band.groups) moveGroup(draft, draft.groups[id]!, 0, dy);
