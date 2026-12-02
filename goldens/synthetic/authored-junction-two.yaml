@@ -1,0 +1,25 @@
+# Expected: two links keep one shared stem and one straight chord each.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  head: { tier: 0, shape: row, label: "" }
+  near: { tier: 1, shape: row, label: Near peers }
+nodes:
+  alder:
+    group: head
+    label: Alder
+    class: router
+    ports: [{ name: bond0, side: bottom, class: lag, junction: true }]
+  birch:
+    group: near
+    label: Birch
+    class: tbr
+    ports: [{ name: port1, side: top }]
+  cedar:
+    group: near
+    label: Cedar
+    class: tbr
+    ports: [{ name: port1, side: top }]
+links:
+  - [alder.bond0, birch.port1, { id: birch-feed, label: 10G, weight: 1.6 }]
+  - [cedar.port1, alder.bond0, { id: cedar-feed, label: 10G, weight: 1.6 }]

@@ -1752,7 +1752,7 @@ const onMeshBus = (model: LayoutModel, ref: PortRef): boolean => (model.meshBuse
  * link alone, the other on the facing top or bottom side of another sub-tier; neither end in a bar group or a flank, the lateral node not in a grid.
  */
 export function sideLaneCandidate(model: LayoutModel, link: LayoutLink): PortRef | undefined {
-  if (link.layer !== 'routed' || link.technique === 'stub' || link.bundle !== undefined || link.meshBus !== undefined
+  if (link.junctionEnd !== undefined || link.layer !== 'routed' || link.technique === 'stub' || link.bundle !== undefined || link.meshBus !== undefined
     || link.groupLink !== undefined || !link.attachments || transitTiers(model, link).length || courseOf(model, link.id) !== undefined) return undefined;
   const ends = [link.attachments.from, link.attachments.to] as const;
   if (ends[0].node === ends[1].node) return undefined;

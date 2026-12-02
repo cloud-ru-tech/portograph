@@ -1,0 +1,100 @@
+portograph: 2
+layout:
+  autoArrange: false
+groups:
+  head:
+    tier: 0
+    shape: row
+    label: ""
+  near:
+    tier: 1
+    shape: row
+    label: ""
+nodes:
+  hub:
+    group: head
+    ports:
+      - name: bond
+        side: bottom
+        junction: true
+  p1:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p2:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p3:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p4:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p5:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p6:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p7:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p8:
+    group: near
+    ports:
+      - name: up
+        side: top
+links:
+  - - hub.bond
+    - p1.up
+    - id: feed-1
+      weight: 1.6
+      label: L1
+  - - hub.bond
+    - p2.up
+    - id: feed-2
+      weight: 2.4000000000000004
+      label: L2
+  - - hub.bond
+    - p3.up
+    - id: feed-3
+      weight: 3.2
+      label: L3
+  - - hub.bond
+    - p4.up
+    - id: feed-4
+      weight: 0.8
+      label: L4
+  - - hub.bond
+    - p5.up
+    - id: feed-5
+      weight: 1.6
+      label: L5
+  - - hub.bond
+    - p6.up
+    - id: feed-6
+      weight: 2.4000000000000004
+      label: L6
+  - - hub.bond
+    - p7.up
+    - id: feed-7
+      weight: 3.2
+      label: L7
+  - - hub.bond
+    - p8.up
+    - id: feed-8
+      weight: 0.8
+      label: L8

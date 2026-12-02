@@ -203,6 +203,17 @@ with the path of the link `uplink` cut in two and the class `trunk` on that link
 (`test/render/drawio-binding.test.ts`, "draw.io split link"). Its link `uplink` has two runs, each
 with `pg-class="trunk"`, and the label `10G` is a `link-label` child of run 1.
 
+### 3.4 An authored junction
+
+The shared stem has the pill as its source and a locked joint cell as its target.
+The joint is a child of the pill. Each member is one connector with both ends bound.
+The junction end binds to the joint cell. The far end binds to its pill or, for an anonymous
+port, its node. The member carries its original YAML direction, `pg-id`, `pg-from`, `pg-to`,
+class, metadata and label. The shared stem and joint carry no logical link binding.
+When one authored group endpoint expands into several members, their connector and label
+cell IDs use the authored binding and the two concrete endpoint identities. Reordering peer
+nodes keeps those IDs bound to the same peers.
+
 ## 4. Author metadata
 
 The YAML `meta:` map on a group, on a node, on a port (map form) and on a link becomes attributes of that

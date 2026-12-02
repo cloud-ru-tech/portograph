@@ -4,6 +4,7 @@ import { frameSubtreeCells } from '../model/index.js';
 import { readCache } from '../model/read-cache.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
 import { pathEnd } from '../layout/path-end.js';
+import { junctionBranch } from '../layout/authored-junction.js';
 import { endPort } from '../layout/approach.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { EPS, bottom, contains, horizontal, length, near, pointRect, right, samePoint, vertical } from './geometry.js';
@@ -181,7 +182,12 @@ export function meshBusRuns(bus: MeshBus): PathSegment[] {
 }
 export const routed = (link: LayoutLink): boolean => effectiveLayer(link) === 'routed' && link.technique !== 'stub' && link.removed !== true;
 export function segments(model: LayoutModel): Segment[] {
-  return model.links.filter(routed).flatMap(link => link.path!.segments.map((segment, index) => ({ segment, link, index, stroke: linkStrokeWidth(link) })));
+  const stems = new Map(model.junctions.filter(item => item.authored === true).map(item => [item.id, item.strokeWidth]));
+  return model.links.filter(routed).flatMap(link => link.path!.segments.map((segment, index) => ({
+    segment, link, index, stroke: link.junctionEnd !== undefined && segment.owner.kind === 'shared-stem'
+      ? stems.get(segment.owner.id) ?? linkStrokeWidth(link)
+      : linkStrokeWidth(link),
+  })));
 }
 export function validate(model: LayoutModel): void {
   const finite = (value: unknown, at: string): void => {
@@ -236,7 +242,8 @@ export function incident(model: LayoutModel, s: Segment, node: string): boolean 
   const ends = endpoints(s.link);
   return ([['from', 0, true], ['to', s.link.path!.segments.length - 1, false]] as const).some(([end, index, first]) => {
     const p = linkPort(model, s.link, end);
-    if (p !== undefined && ends[end].node === node && s.index === index && isRoutedChord(model, s.link)) {
+    if (p !== undefined && ends[end].node === node && s.index === index
+      && (isRoutedChord(model, s.link) || junctionBranch(model, s.link, s.segment))) {
       // A straight link inside one frame leaves the port's own face at any angle (ticket 34).
       const face = pathEnd(model, s.link, end);
       return face !== undefined && samePoint(first ? s.segment.from : s.segment.to, face);
@@ -351,6 +358,7 @@ export function junctionFan(model: LayoutModel, a: Segment, b: Segment): boolean
       if (position !== 1) return false;
       const ends = endpoints(s.link), start = refEqual(ends.from, j.port) ? s.segment.from : s.segment.to;
       if (!samePoint(start, j.point!)) return false;
+      if (j.authored === true) return junctionBranch(model, s.link, s.segment);
       if (claimed(s, 'shared-stem', j.id)) return true;
       return model.junctions.some(child => child.parent === j.id && child.links.includes(s.link.id)
         && claimed(s, 'shared-stem', child.id) && junctionChain(model, child) !== undefined);

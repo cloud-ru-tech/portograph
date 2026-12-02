@@ -1,10 +1,11 @@
 import type { Frame, LayoutLink, LayoutModel, LayoutNode, PathSegment } from '../model/index.js';
-import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE } from '../theme/geometry.js';
+import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { EPS, apart, belowClearance, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, rectSpan, right, samePoint, segmentRect, segmentRectDistance, segmentSpan, segmentWithinReach, span, vertical, visibleClearance } from './geometry.js';
 import { anchorOnBoundary, barContact, bundlePair, endpoints, fanCrossings, groupBoxes, groupConsumers, incident, junctionFan, labelArea, linkPort, mergedRun, outward, port, refEqual, sharedStem, stemCopy } from './model.js';
 import { areaDistance, areaOverlap, areaSegment } from '../geometry/oriented.js';
 import { pathEnd } from '../layout/path-end.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
+import { junctionBranch, junctionClearance } from '../layout/authored-junction.js';
 import { diagonalMayCross, linkFreeMargin } from '../layout/diagonal-text.js';
 import { turnRecordFaults } from '../layout/turn-order.js';
 import { farAnchorIndex, farEndDecisions, readFace } from '../layout/far-end-faults.js';
@@ -136,6 +137,9 @@ export function portOrder(model: LayoutModel, nodes: readonly LayoutNode[], rout
 const identities = new WeakMap<GateViolation, string>();
 export const violationIdentity = (violation: GateViolation): string | undefined => identities.get(violation);
 
+const awayFromJoint = ({ link, segment }: Segment): PathSegment =>
+  link.junctionEnd === 'from' ? segment : { ...segment, from: segment.to, to: segment.from };
+
 /**
  * G6 `parallel-clearance` / `bundle-member-gap` over the routed segments: every pair that stands closer than its clearance and is
  * not excused. The gate reads it, and so does placement, which asks it of a model it has not routed (ticket 77): one predicate.
@@ -166,13 +170,16 @@ export function parallelClearance(model: LayoutModel, routed: Segment[], fail: (
     };
     if (own(a, b) || own(b, a)) continue;
     const overlap = overlapSegment(a.segment, b.segment);
-    if (overlap && sharedStem(model, a, b, overlap) || junctionFan(model, a, b)) continue;
+    if (overlap && sharedStem(model, a, b, overlap)) continue;
+    const fan = junctionFan(model, a, b);
+    const departure = fan && junctionBranch(model, a.link, a.segment) && junctionBranch(model, b.link, b.segment);
+    if (fan && !departure) continue;
     const bundle = bundlePair(model, a, b);
     // Merged members intentionally share one rendered run. Other bundle runs retain memberGap.
     if (overlap && mergedRun(model, a, b, overlap)) continue;
-    const min = bundle ? model.bundles.find(item => item.id === a.link.bundle)!.memberGap ?? 16 : 10;
+    const min = bundle ? model.bundles.find(item => item.id === a.link.bundle)!.memberGap ?? 16 : PARALLEL_LINK_CLEARANCE;
     // Two chords of one solid block that share a node are measured past the sheaf zone (`runClearance`).
-    const distance = runClearance(model, a, b);
+    const distance = departure ? junctionClearance(awayFromJoint(a), awayFromJoint(b), (a.stroke + b.stroke) / 2) : runClearance(model, a, b);
     if (belowClearance(distance, min)) fail('G6', bundle ? 'bundle-member-gap' : 'parallel-clearance', [a.link.id, b.link.id], `Parallel clearance is below ${min} px`);
   }
 }
@@ -386,10 +393,14 @@ export function gates(model: LayoutModel, routed: Segment[], counters: ScoreCoun
     if (!routedLinks.has(link)) continue;
     // A straight link inside one frame is one segment between two faces: it has no stem and may be a diagonal.
     const framed = isRoutedChord(model, link);
-    if (!framed && (!outward(from, path![0]!, true) || !outward(to, path!.at(-1)!, false) || length(path![0]!) < 15 - EPS || length(path!.at(-1)!) < 15 - EPS)) fail('G5', 'port-stem', [link.id], 'Port stems must exit perpendicular and extend at least 15 px');
+    const first = path![0]!, last = path!.at(-1)!;
+    if (!framed && ((!junctionBranch(model, link, first) && (!outward(from, first, true) || length(first) < 15 - EPS))
+      || (!junctionBranch(model, link, last) && (!outward(to, last, false) || length(last) < 15 - EPS)))) {
+      fail('G5', 'port-stem', [link.id], 'Port stems must exit perpendicular and extend at least 15 px');
+    }
     // A declared diagonal is legal only on a member of a bundle that owns the segment (ADR-0017);
     // anywhere else `straight: true` is an unowned claim and the gate treats it as a bent path.
-    const straightOk = (s: PathSegment): boolean => s.straight === true && (framed || link.bundle !== undefined
+    const straightOk = (s: PathSegment): boolean => s.straight === true && (framed || junctionBranch(model, link, s) || link.bundle !== undefined
       && s.owner.kind === 'bundle' && s.owner.id === link.bundle
       && model.bundles.some(item => item.id === link.bundle && item.owner.kind === 'bundle'
         && item.owner.id === item.id && item.members.includes(link.id)));

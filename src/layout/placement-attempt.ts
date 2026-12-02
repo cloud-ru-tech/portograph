@@ -21,6 +21,7 @@ import { recordLabelYields } from './link-labels.js';
 import { holdColumnAxes, refreshHeldWarnings } from './columns.js';
 import { solveTierGaps } from './gap-room.js';
 import { trimBodies } from './end-trim.js';
+import { placeAuthoredJunctions, reserveAuthoredLabelGaps } from './junction-placement.js';
 import { holds } from './reservation-checks.js';
 import { candidateCopy, chooseReseat, saveChordState, shortGaps } from './decide.js';
 import { attemptCounters, lastAttempt } from './attempt-counters.js';
@@ -446,26 +447,24 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   // Two overlay end runs of different nodes that would stand on one track (ticket 26): a free port of the two takes a seat on its face one
   // track pitch from the other run, under the same guard as the nest, so the track is reserved where the ports are seated.
   seatOverlayEnds(draft, portsHold);
-  // The tier gaps are solved once, after the last move in x and before the titles (architecture-2 ticket 57): the stem depths are
-  // recorded, every plan and every label room across a gap is read once, the gaps grow, and the claims a move in y changes are rebuilt.
-  // After a growth the linkless step runs once more, as a round did after a growth before (ticket 76 review): a held chord whose slope the
-  // growth changed may now cross a group with no links.
-  timed('solve-tier-gaps', () => solveTierGaps(draft, (model, hold) => replayGridAndBands(model, hold), model => moves && stepLinklessOutOfChords(model)));
-  note('solve-tier-gaps', 'done');
-  // The end trim (architecture-2 ticket 68): after the last move in x, each body is trimmed to its ports and its content, and the boxes, the grid
-  // and the bands are derived again. No node or port moves inside its group. Then a group may close up toward its sibling by the width the trim
-  // freed (ticket 69, `closeUpSiblings`), with the lanes that follow its ports. The titles below are placed on the final boxes.
-  // The draft before the trim and the close-up, for a test: the replay must build this geometry again from the record (R1, ticket 69).
-  tapTarget('beforeEndTrim', () => JSON.stringify(draft));
-  trimBodies(draft);
-  note('end-trim', draft.bodyTrims === undefined ? 'none' : String(Object.keys(draft.bodyTrims.nodes).length));
-  // The group titles are placed once, on the geometry that publishes, after the last move of a box, a lane or a port (architecture-2 ticket 54,
-  // "titles last"): a title yields to every link, and nothing placed before reads it. The validator reads the record.
-  placeGroupTitles(draft);
-  note('group-titles', 'placed');
-  // A pair of labels on diagonal lines whose bands first meet on the geometry that publishes is decided here, once; a pair decided
-  // earlier keeps its direction (`recordLabelYields`). Stage 9 and the validator read the record.
-  recordLabelYields(draft, labelBorders(draft));
+  reserveAuthoredLabelGaps(draft, demand => {
+    // Solve the gaps after the last ordinary move in x and before the titles (architecture-2 ticket 57). After growth, a held chord
+    // whose slope changed may cross a group with no links, so the linkless step runs once more (ticket 76).
+    timed('solve-tier-gaps', () => solveTierGaps(draft, replayGridAndBands, model => moves && stepLinklessOutOfChords(model), demand));
+    note('solve-tier-gaps', 'done');
+    // Trim each body to its ports and its content, so sibling groups can close up to fill the freed width (architecture-2 tickets 68 and 69).
+    // The test tap records what the replay must build again from the stored trim and close-up (R1).
+    tapTarget('beforeEndTrim', () => JSON.stringify(draft));
+    trimBodies(draft);
+    note('end-trim', draft.bodyTrims === undefined ? 'none' : String(Object.keys(draft.bodyTrims.nodes).length));
+    placeAuthoredJunctions(draft);
+    // Titles yield to every link, after the last move of a box, lane or port. The validator reads the record (architecture-2 ticket 54).
+    placeGroupTitles(draft);
+    note('group-titles', 'placed');
+    // A pair of labels on diagonal lines that first meet here gets a yield. A pair decided earlier keeps its direction.
+    // Stage 9 and the validator read the record.
+    recordLabelYields(draft, labelBorders(draft));
+  }, abortAt);
   // The alignments the publication will find off their feeds are named by the centre emitter, after the last move (DR-15).
   nameOpenCentring(draft);
   // A move 7f cannot refuse (a title band's room, a tier gap's rows) may still leave a body on a held chord.

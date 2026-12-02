@@ -290,6 +290,8 @@ export interface LayoutLink {
   fanFamily?: string;
   /** Ticket 83: solid members keep full crossing weight. */
   solidBlock?: true;
+  /** The end at an active authored junction, after stage 1 counts the incident members. */
+  junctionEnd?: 'from' | 'to';
   /** Routing must first resolve group endpoints to concrete port refs. */
   attachments?: { from: PortRef; to: PortRef };
   path?: LayoutPath;
@@ -433,6 +435,10 @@ export interface Junction extends OwnedElement {
   links: string[];
   point?: Point;
   stem?: PathSegment;
+  /** Stage 7f owns the single stem of an opted-in port. */
+  authored?: true;
+  /** The maximum stroke width of an authored junction's members. */
+  strokeWidth?: number;
   /**
    * The edge keeper that parts here (architecture-2 ticket 18): the link that turns past the margin of the boxes it leaves, and the
    * depth of this junction out of the port's side, which is where it turns.

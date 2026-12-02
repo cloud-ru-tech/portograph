@@ -329,6 +329,6 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     io.err.write(`${formatStatus(command.diagnostics, 'error', 'COMMAND_DEADLINE', `the command did not finish within ${outcome.limitText}; no artifacts were published`, true)}\n`);
     return finished(EXIT.processingFailure);
   }
-  io.err.write(`${formatStatus(command.diagnostics, 'error', outcome.code ?? (outcome.kind === 'input' ? 'INVALID_INPUT' : 'FAILED'), outcome.message, Boolean(outcome.code))}\n`);
+  io.err.write(`${formatStatus(command.diagnostics, 'error', outcome.code ?? (outcome.kind === 'input' ? 'INVALID_INPUT' : 'FAILED'), outcome.message, Boolean(outcome.code), outcome.owners)}\n`);
   return finished(outcome.kind === 'input' ? EXIT.inputError : EXIT.processingFailure);
 }

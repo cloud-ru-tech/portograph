@@ -492,7 +492,7 @@ export function measureOverlayCourses(base: LayoutModel, routedBase: LayoutModel
   const nodes = { ...base.nodes };
   const eligible = base.links.filter(link => {
     const found = facts.get(link.id);
-    if (found === undefined || !planned.has(link.id)) return false;
+    if (link.junctionEnd !== undefined || found === undefined || !planned.has(link.id)) return false;
     const route = base.document.links[link.sourceIndex]?.route;
     if (link.groupLink !== undefined || (route !== undefined && route !== 'straight') || overlayEndFixed(base, link, 'from') || overlayEndFixed(base, link, 'to')) return false;
     if ([found.from.group, found.to.group].some(group => ['grid', 'bar'].includes(groupShape(base, group)))) return false;
@@ -539,12 +539,12 @@ export function measureOverlayCourses(base: LayoutModel, routedBase: LayoutModel
 /** The owners of routed pairs that cross at more points in the trial. */
 function newRoutedCrossingOwners(base: LayoutModel, trial: LayoutModel): string[] {
   const left = new Map<string, number>(), affected = new Set<string>();
-  routedCrossingCounts(base, scoredSegments(base), links => {
-    const key = JSON.stringify(links);
+  routedCrossingCounts(base, scoredSegments(base), drawn => {
+    const key = JSON.stringify(drawn);
     left.set(key, (left.get(key) ?? 0) + 1);
   });
-  routedCrossingCounts(trial, scoredSegments(trial), links => {
-    const key = JSON.stringify(links), count = left.get(key) ?? 0;
+  routedCrossingCounts(trial, scoredSegments(trial), (drawn, links) => {
+    const key = JSON.stringify(drawn), count = left.get(key) ?? 0;
     if (count > 0) left.set(key, count - 1);
     else for (const id of links) affected.add(id);
   });

@@ -4,6 +4,7 @@ import type { PortRef } from '../model/document.js';
 import type { LabelBand, LabelPaddingEntry, LayoutGroup, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, LayoutPort, Owner, PathSegment } from '../model/layout.js';
 import { readCache } from '../model/read-cache.js';
 import { assertSameRecords, equal } from '../model/json-equality.js';
+import { length } from '../geometry/planar.js';
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 import { frameSubtreeCells, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { measureText } from '../text/index.js';
@@ -27,7 +28,8 @@ import { bandHeldBy, bottom, fitRegionGroup, GROUP_PADDING, groupPadding, placem
 import { withLayoutMutation } from './mutation.js';
 import { effectiveLayer } from '../score/model.js';
 import { LINK_LABEL_GEOMETRY, besideRunLabelBox, describedLink, labelBorders, linkLabelSize, haloSize, isDiagonalRun, labelWindowDeficit, labelYieldsFault, longestRun, overlayLabelsSuppressed, recordLabelYields, reservedLinkRuns, labelGrowth } from './link-labels.js';
-import { overlayPath, overlayTrackRuns, straightChord } from './overlay-paths.js';
+import { junctionChords } from './authored-junction.js';
+import { createOverlayTrackRunReader, overlayPath, overlayTrackRuns, straightChord, type OverlayTrackRunReader } from './overlay-paths.js';
 import { paddingOf, trackLabelHeight, trackLabelRoom, trackRoomNeed } from './overlay-tracks.js';
 import { chordKind, crossingRect, frozenLevelChordsFault, isRoutedChord, levelChordPartners } from './frame-paths.js';
 import { diagonalMayCross, GROUP_TITLE } from './diagonal-text.js';
@@ -1023,7 +1025,7 @@ const unitId = (group: LayoutGroup): string => group.frame ?? group.id;
 function linkedGroupPairs(model: LayoutModel): LinkedPair[] {
   const seen = new Set<string>(), result: LinkedPair[] = [];
   for (const link of model.links) {
-    if (link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
+    if (link.junctionEnd !== undefined || link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
     const from = findPort(model, link.attachments.from), to = findPort(model, link.attachments.to);
     const a = model.groups[model.document.nodes[link.attachments.from.node]!.group]!;
     const b = model.groups[model.document.nodes[link.attachments.to.node]!.group]!;
@@ -1420,26 +1422,29 @@ const roomGrain = (room: number): number => Math.ceil(room / LABEL_PADDING_GRAIN
  * need may not flip with it. A track in a side padding holds its label room the same way; a reserved lane beyond that edge moves out
  * with the room (`insertRoomAt`).
  */
-export function trackRoomPadding(model: LayoutModel, link: LayoutLink, labelHeight?: number): AcrossRunRoom[] {
+export function trackRoomPadding(model: LayoutModel, link: LayoutLink, labelHeight?: number, read?: OverlayTrackRunReader): AcrossRunRoom[] {
   const stroke = linkStrokeWidth(link);
   const label = labelHeight === undefined ? undefined : trackLabelRoom(stroke, labelHeight);
-  return overlayTrackRuns(model, link).flatMap(({ base, drawn }) => {
+  const runs = read === undefined ? overlayTrackRuns(model, link) : read(link);
+  return runs.flatMap(({ base, drawn }) => {
     const room = trackRoomNeed(model, base, drawn, stroke, label, roomGrain);
     return room === undefined ? [] : [{ ...room, track: true as const }];
   });
 }
 /** The track rooms of a drawn overlay link (`trackRoomPadding`), with its label when it shows one: 7f and the validator read this (R1). */
-const trackRooms = (model: LayoutModel, link: LayoutLink): AcrossRunRoom[] =>
+const trackRooms = (model: LayoutModel, link: LayoutLink, read: OverlayTrackRunReader | undefined): AcrossRunRoom[] =>
   effectiveLayer(link) === 'overlay' && link.meshBus === undefined && link.attachments !== undefined
-    ? trackRoomPadding(model, link, trackLabelHeight(model, link)) : [];
+    ? trackRoomPadding(model, link, trackLabelHeight(model, link), read) : [];
 /** The padding a group's box holds on one edge, from its node bodies to the box edge. */
 function heldEdge(model: LayoutModel, group: string, side: Side): number {
   const box = model.groups[group]!.bounds!, bodies = union(model.groups[group]!.nodes.map(node => model.nodes[node]!.bounds!));
   return side === 'top' ? bodies.y - box.y : side === 'bottom' ? bottom(box) - bottom(bodies) : side === 'left' ? bodies.x - box.x : right(box) - right(bodies);
 }
 /** Whether a separated overlay track needs more room than its edge holds now (`trackRooms`): what `reserveAcrossRunRoom` would grow (ticket 23). */
-export const trackRoomShort = (model: LayoutModel): boolean =>
-  model.links.some(link => trackRooms(model, link).some(room => room.padding - heldEdge(model, room.group, room.side) > PLACEMENT_EPS));
+export function trackRoomShort(model: LayoutModel): boolean {
+  const read = createOverlayTrackRunReader(model);
+  return model.links.some(link => trackRooms(model, link, read).some(room => room.padding - heldEdge(model, room.group, room.side) > PLACEMENT_EPS));
+}
 
 /**
  * The checks a validator makes on `model.labelPadding` (R5). Every entry names a plain group (not a rank cell), one of its edges, a
@@ -1453,6 +1458,7 @@ export const trackRoomShort = (model: LayoutModel): boolean =>
 export function labelPaddingFault(model: LayoutModel): string | undefined {
   const record = model.labelPadding;
   if (record === undefined) return undefined;
+  const read = createOverlayTrackRunReader(model);
   const borders = labelBorders(model), suppressed = overlayLabelsSuppressed(model), byId = new Map(model.links.map(link => [link.id, link]));
   const unsettled = new Set(model.labelRoomUnsettled ?? []);
   for (const [id, sides] of Object.entries(record)) {
@@ -1468,7 +1474,7 @@ export function labelPaddingFault(model: LayoutModel): string | undefined {
         if (unsettled.has(name)) continue;
         const run = describedLink(model, link, suppressed) ? riddenRun(model, link) : undefined;
         const label = run === undefined ? undefined : acrossRunPadding(model, borders, run, labelSize(model, link), linkStrokeWidth(link) / 2);
-        const tracks = trackRooms(model, link);
+        const tracks = trackRooms(model, link, read);
         for (const need of [label, ...tracks]) {
           if (need !== undefined && need.group === id && need.side === side && need.padding > entry.room + PLACEMENT_EPS) {
             return `${id} ${side} records ${entry.room} px and ${name} needs ${need.padding} px`;
@@ -1502,12 +1508,14 @@ export function reserveAcrossRunRoom(model: LayoutModel, settle: (nodes: string[
   // A label's room across its run (ticket 21), then the room of the link's separated overlay tracks (ticket 23); each is read on the
   // model as the growth before it left it. `only: 'tracks'` reads the tracks alone.
   const unsettled = new Set(model.labelRoomUnsettled ?? []);
+  // An injected run reader need not leave the geometry fixed. Read each link afresh on that path.
+  let read = runOf === riddenRun ? createOverlayTrackRunReader(model) : undefined;
   const roomsOf = (link: LayoutLink): (AcrossRunRoom | undefined)[] => {
     // A room 7f gave up (ticket 27, `labelRoomUnsettled`) asks for nothing across its run either.
     if (unsettled.has(link.id)) return [];
     const run = only === undefined && describedLink(model, link, suppressed) ? runOf(model, link) : undefined;
     const label = run === undefined ? undefined : acrossRunPadding(model, labelBorders(model), run, labelSize(model, link), linkStrokeWidth(link) / 2);
-    return [label, ...trackRooms(model, link)];
+    return [label, ...trackRooms(model, link, read)];
   };
   for (const link of model.links) for (const room of roomsOf(link)) {
     if (room === undefined) continue;
@@ -1534,6 +1542,8 @@ export function reserveAcrossRunRoom(model: LayoutModel, settle: (nodes: string[
     sides[room.side] = { room: Math.max(prior?.room ?? 0, room.padding),
       links: [...new Set([...(prior?.links ?? []), link.id])].sort((x, y) => order.get(x)! - order.get(y)!) };
     fitRegionGroup(model, group);
+    // The next link reads the geometry after this growth.
+    if (read !== undefined) read = createOverlayTrackRunReader(model);
     shortfalls.push({ link: link.id, axis: room.track ? `overlay track in the ${room.side} padding of ${room.group}` : `${room.side} padding of ${room.group}`, required: room.padding, room: held });
     changed = true;
   }
@@ -1597,6 +1607,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
   // label window is read on its run.
   if (only !== 'rows' && reserveAcrossRunRoom(model, settle, shortfalls, riddenRun, 'tracks')) changed = true;
   const unsettled = new Set(model.labelRoomUnsettled ?? []);
+  let chords = junctionChords(model);
   for (const link of model.links) {
     // A bus member's label goes to the bus tooltip (mesh-bus.md, section 6): it asks for no room.
     if (!describedLink(model, link, suppressed) || !link.attachments) continue;
@@ -1621,6 +1632,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     // and the overlay case needs no allowance of its own. It did while the run started a stub beyond
     // each face (synthetics review ticket 01's reading of ADR-0014); there is no stub now.
     const required = measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin;
+    const junctionChord = chords.get(link.id);
     if (fromGroup.tier !== toGroup.tier) {
       const [upper, lower, upperPort, lowerPort] = fromNode.bounds!.y <= toNode.bounds!.y ? [fromNode, toNode, from, to] : [toNode, fromNode, to, from];
       const upperTier = model.groups[model.document.nodes[upper.id]!.group]!.tier!;
@@ -1670,7 +1682,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
         || (overlay && (from.sideHint === true || to.sideHint === true)); // an overlay L's vertical run ends at the lateral anchor too (review L1)
       const upperEdge = laned && upperPort.side !== 'bottom' ? upperPort.anchor!.y : Math.max(bottom(upper.bounds!), bottom(outer(upperPort, upper)));
       const lowerEdge = laned && lowerPort.side !== 'top' ? lowerPort.anchor!.y : Math.min(lower.bounds!.y, outer(lowerPort, lower).y);
-      const room = 2 * Math.min(mid - upperEdge, lowerEdge - mid);
+      const room = junctionChord === undefined ? 2 * Math.min(mid - upperEdge, lowerEdge - mid) : length(junctionChord);
       // A label stays in one region: one window of the run it rides, between the drawn borders the run crosses, must hold it
       // (`labelWindowDeficit`). The run is the overlay path's longest run, the side lane's vertical run (at the lane's x, down to the
       // lateral port's y), or the straight drop between two level anchors; a routed drop between anchors that are not level bends,
@@ -1680,14 +1692,14 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
       // read from the anchors as they stand now (`straightChord`, geometry only), as stage 9 draws it, not from a path an earlier pass stored.
       const anchored = !overlay && isRoutedChord(model, link) ? straightChord(model, link, undefined, true) : undefined;
       const chord: PathSegment | undefined = anchored === undefined ? undefined : { from: anchored.from, to: anchored.to, owner: { ...link.owner } };
-      const longest = overlay ? overlayLongestRun(model, link) : chord;
+      const longest = overlay ? overlayLongestRun(model, link) : junctionChord ?? chord;
       // A diagonal run carries its label on the line, turned (ticket 20): its windows read the turned box's height.
       const diagonal = longest !== undefined && isDiagonalRun(longest);
       const x = lane !== undefined ? lane.x : Math.abs(lowerPort.anchor!.x - upperPort.anchor!.x) <= PLACEMENT_EPS ? upperPort.anchor!.x : undefined;
-      const ridden: PathSegment | undefined = overlay || diagonal
+      const ridden: PathSegment | undefined = junctionChord ?? (overlay || diagonal
         ? (longest !== undefined && (diagonal || Math.abs(longest.to.x - longest.from.x) <= PLACEMENT_EPS) ? longest : undefined)
         : x === undefined || lowerEdge - upperEdge <= PLACEMENT_EPS ? undefined
-          : { from: { x, y: upperEdge }, to: { x, y: lowerEdge }, owner: { ...link.owner } };
+          : { from: { x, y: upperEdge }, to: { x, y: lowerEdge }, owner: { ...link.owner } });
       const growth = labelGrowth(model, link), split = growth.split;
       // Stage 9 tries the longest run first: a side lane's side run that is longer than its vertical run, and has a window that holds
       // the label now, carries the label, and the vertical run needs no window. The lengths here are the anchor runs, not the pieces
@@ -1729,15 +1741,17 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     // lanes, fixed runs and bundle rows and envelopes that pins row paths and reserves corridors
     // (`straightCorridorClear`).
     const straight: PathSegment = { from: { ...leftPort.anchor! }, to: { ...rightPort.anchor! }, owner: { ...link.owner } };
-    const heldChord = !overlay && isRoutedChord(model, link);
-    const anchored = heldChord ? straightChord(model, link, undefined, true) : undefined;
+    const heldChord = junctionChord !== undefined || !overlay && isRoutedChord(model, link);
+    const anchored = junctionChord ?? (heldChord ? straightChord(model, link, undefined, true) : undefined);
     if (heldChord && anchored === undefined) { unreserved('cannot read the ends of its held chord'); continue; }
     const detour = !overlay && !heldChord
       && (Math.abs(leftPort.anchor!.y - rightPort.anchor!.y) > PLACEMENT_EPS || !straightCorridorClear(model, link, straight));
-    const room = 2 * Math.min(mid - Math.max(right(leftNode.bounds!), right(outer(leftPort, leftNode))), Math.min(rightNode.bounds!.x, outer(rightPort, rightNode).x) - mid);
+    const room = junctionChord === undefined
+      ? 2 * Math.min(mid - Math.max(right(leftNode.bounds!), right(outer(leftPort, leftNode))), Math.min(rightNode.bounds!.x, outer(rightPort, rightNode).x) - mid)
+      : length(junctionChord);
     // A detour's long run ends at an anchor on one side and at a turn on the other, so its midpoint is
     // not the pill-face midpoint: the label centred there must clear the pill on the anchor side.
-    const wanted = rowLabelNeed(model, link, leftPort, rightPort, detour).wanted;
+    const wanted = junctionChord === undefined ? rowLabelNeed(model, link, leftPort, rightPort, detour).wanted : required;
     // Insert the room at the gap itself: everything at or right of the split — in every tier — moves
     // right together, and a group straddling the split shifts only its nodes beyond it. Alignments,
     // flank sides and bar-to-source slots all survive because both ends of each of them move alike;
@@ -1751,10 +1765,10 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     const chord: PathSegment | undefined = anchored === undefined ? undefined : { from: anchored.from, to: anchored.to, owner: { ...link.owner } };
     const longest = overlay ? overlayLongestRun(model, link) : chord;
     const diagonal = chord !== undefined && isDiagonalRun(chord);
-    const ridden: PathSegment | undefined = overlay || diagonal
+    const ridden: PathSegment | undefined = junctionChord ?? (overlay || diagonal
       ? (longest !== undefined && (diagonal || Math.abs(longest.to.y - longest.from.y) <= PLACEMENT_EPS) ? longest : undefined)
       : detour || faceRight - faceLeft <= PLACEMENT_EPS ? undefined
-        : { from: { x: faceLeft, y: leftPort.anchor!.y }, to: { x: faceRight, y: leftPort.anchor!.y }, owner: { ...link.owner } };
+        : { from: { x: faceLeft, y: leftPort.anchor!.y }, to: { x: faceRight, y: leftPort.anchor!.y }, owner: { ...link.owner } });
     const windowed = labelWindowRoom(model, ridden, measured.width, heldChord ? growth.split : split, heldChord ? growth.farEndMoves : false,
       diagonal ? { across: haloSize(measured).height, axis: growth.axis, link } : undefined);
     if (windowed === undefined) unreserved('crosses a drawn box in its row; no window between borders can be reserved for its label');
@@ -1762,6 +1776,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     if (deficit <= PLACEMENT_EPS) continue;
     const moved = insertRoomAt(model, split, deficit, fromGroup.tier!);
     settle(moved);
+    if (moved.length && chords.size) chords = junctionChords(model);
     // The record names the figure that drove the growth, as in the tier gap.
     if ((windowed ?? 0) > wanted - room) record(link, 'row window', measured.width, measured.width - windowed!);
     else record(link, 'row', wanted, room);

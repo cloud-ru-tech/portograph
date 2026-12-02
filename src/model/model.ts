@@ -129,9 +129,26 @@ export function createLayoutModel(input: NormalisedDocument): LayoutModel {
   return model;
 }
 
-/** Preserve declaration order, optional-field omission and the full runtime block. */
+/** Orders in the file only. The live model and its layout snapshot do not carry this record. */
+export interface DeclarationOrder {
+  groups: string[];
+  nodes: string[];
+  frames: string[];
+}
+
+export type SavedLayout = LayoutModel & {
+  declarationOrder?: DeclarationOrder;
+  document: NormalisedDocument & { savedOrder?: DeclarationOrder };
+};
+
+/** Preserve declaration order even when a JSON writer sorts the object keys. */
 export function serializeLayoutModel(model: LayoutModel): string {
-  return serialize(model);
+  const { document } = model;
+  const declarationOrder: DeclarationOrder = {
+    groups: orderedGroupIds(document), nodes: orderedNodeIds(document), frames: Object.keys(document.frames ?? {}),
+  };
+  // The document keeps its own witness. Restore checks the separate file record against it.
+  return serialize({ ...model, document: { ...document, savedOrder: declarationOrder }, declarationOrder });
 }
 
 /** Snapshot only reproducible model data; timings remain available in full layout JSON. */

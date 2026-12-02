@@ -3,6 +3,7 @@ import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
 import { reserveBlockPitch, seatBlockFollowers } from './solid-blocks.js';
 import type { PortRef } from '../model/document.js';
+import { equal } from '../model/json-equality.js';
 import { reserveFeedSplits } from './feed-split.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutGroup, LayoutLink, LayoutModel, LayoutPort, PathSegment, StemDepth } from '../model/layout.js';
@@ -389,7 +390,7 @@ export function sidePlan(model: LayoutModel, node: string, side: 'top' | 'bottom
       // every link carries one, and a guard on that would make this plan answer differently on the
       // re-derivation `checkedLayoutMutation` compares against — which is `validateGroupLabelBands`
       // at every stage from `bands` on, and the bands it re-derives would then contradict the model.
-      if (link.path?.fixed === true || link.fixedSegments?.length
+      if (link.junctionEnd !== undefined || link.path?.fixed === true || link.fixedSegments?.length
         || link.sharedRuns?.from?.length || link.sharedRuns?.to?.length) continue;
       const far = findPort(model, item.peer);
       // A leg is reserved only where placement knows its whole shape: it leaves this side and
@@ -525,7 +526,7 @@ export function stemDepthsFault(model: LayoutModel): string | undefined {
   if (record === undefined) return undefined;
   if (!Array.isArray(record)) return 'the record is not a list';
   const derived = derivedStemDepths(model);
-  if (JSON.stringify(record) === JSON.stringify(derived)) return undefined;
+  if (equal(record, derived)) return undefined;
   const name = (items: readonly StemDepth[]): string => items.map(item => `${item.node} ${item.side} [${item.ports.map(port => `${key(port.port)}:${port.depth}`).join(', ')}]`).join('; ') || 'none';
   return `it names ${name(record)}, and the geometry nests ${name(derived)}`;
 }

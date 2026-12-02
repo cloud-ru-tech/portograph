@@ -1,0 +1,51 @@
+portograph: 2
+layout:
+  autoArrange: false
+groups:
+  head:
+    tier: 0
+    shape: row
+    label: ""
+  near:
+    tier: 1
+    shape: row
+    label: ""
+nodes:
+  hub:
+    group: head
+    ports:
+      - name: bond
+        side: bottom
+        junction: true
+      - name: bond2
+        side: bottom
+        junction: true
+  p1:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p2:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p3:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p4:
+    group: near
+    ports:
+      - name: up
+        side: top
+links:
+  - - hub.bond
+    - p1.up
+  - - hub.bond
+    - p2.up
+  - - hub.bond2
+    - p3.up
+  - - hub.bond2
+    - p4.up

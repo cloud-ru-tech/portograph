@@ -9,6 +9,7 @@ import {
   type LayoutModel,
   type NormalisedDocument,
 } from '../../src/model';
+import type { SavedLayout } from '../../src/model/model.js';
 
 const document: NormalisedDocument = {
   portograph: 2,
@@ -123,7 +124,10 @@ describe('layout model', () => {
   it('preserves the approved golden document projection and declaration order', () => {
     const expected: NormalisedDocument = JSON.parse(readFileSync(new URL('../../goldens/m1-sip-edge.expected.json', import.meta.url), 'utf8'));
     const model = createLayoutModel(expected);
-    expect(JSON.parse(serializeLayoutModel(model)).document).toEqual(expected);
+    const saved = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+    const { savedOrder, ...document } = saved.document;
+    expect(document).toEqual(expected);
+    expect(savedOrder).toEqual(saved.declarationOrder);
     expect(Object.keys(model.nodes)).toEqual(Object.keys(expected.nodes));
     expect(model.links.map(link => link.sourceIndex)).toEqual(expected.links.map((_, index) => index));
     expect(model.document).not.toHaveProperty('title');
@@ -132,7 +136,11 @@ describe('layout model', () => {
 
   it('round-trips owned geometry, reservations, ordered segments and diagnostics through JSON', () => {
     const model = handBuiltModel();
-    const restored: LayoutModel = JSON.parse(serializeLayoutModel(model));
+    const { declarationOrder, ...restored } = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+    const { savedOrder, ...document } = restored.document;
+    restored.document = document;
+    expect(declarationOrder).toEqual({ groups: ['upper', 'lower', 'flank'], nodes: ['a', 'b'], frames: [] });
+    expect(savedOrder).toEqual(declarationOrder);
     expect(restored).toEqual(model);
     expect(restored.links[0]?.path?.segments[1]?.barCross).toEqual(['bar-upper']);
     expect(restored.labels[1]?.layer).toBe('overlay');
