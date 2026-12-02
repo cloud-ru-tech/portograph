@@ -1,0 +1,11 @@
+# Expected: North's bottom title and South's automatic top title hold separate room in one tier gap.
+portograph: 2
+groups:
+  north: { titleSide: bottom, label: N }
+  fern: { tier: 0, canton: north, label: Fern }
+  south: { label: S }
+  moss: { tier: 1, canton: south, label: Moss }
+nodes:
+  leaf: { group: fern }
+  root: { group: moss }
+links: []
