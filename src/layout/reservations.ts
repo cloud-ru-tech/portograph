@@ -1,3 +1,4 @@
+import { placedWrapOf } from './read/lines.js';
 /**
  * The reservation ledger (architecture 2, ticket 03): what placement is told to keep, as one immutable value.
  *
@@ -611,6 +612,7 @@ function closedSlotsFault(model: LayoutModel, payload: { cell: string; order: re
   if (now.length !== payload.order.length || !payload.order.every(id => now.includes(id)) || !same(fixed(now), fixed(payload.order))) return `${payload.cell} does not stand in the order its feeds give`;
   if (!stageReached(model.stage, 'rows')) return `${payload.cell} moves its open members on a ${model.stage} model, before the rows rule closes them`;
   // Stage 5 decides the stagger rows and their feeding chains after stage 4 recorded the open members: such a row closes no slot (review 1 of slice 3).
+  if (placedWrapOf(model, payload.cell) !== undefined) return `${payload.cell} moves its open members, and it is a wrapped row`;
   if (model.staggerRows?.some(row => row.group === payload.cell)) return `${payload.cell} moves its open members, and it is a stagger row`;
   const chain = model.groups[payload.cell]!.nodes.find(node => chainBlockOf(model, node) !== undefined);
   if (chain !== undefined) return `${payload.cell} moves its open members, and it stands in a feeding chain`;

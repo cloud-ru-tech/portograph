@@ -1,3 +1,4 @@
+import { selectedWrap } from './read/lines.js';
 import type { PortRef } from '../model/document.js';
 import type { Side } from '../model/geometry.js';
 import type { Diagnostic, LayoutModel, LayoutPort } from '../model/layout.js';
@@ -40,6 +41,7 @@ export function hintRefusal(model: LayoutModel, ref: PortRef): string | undefine
   if (route !== undefined && route !== 'straight') return `the link has an author route override (${route})`;
   if (authoredSide(model, ref) !== undefined) return 'the port has an author side';
   const group = model.document.nodes[ref.node]!.group;
+  if (selectedWrap(model, group) !== undefined) return 'the node stands in a selected wrap';
   const shape = groupShape(model, group);
   if (shape === 'grid' || shape === 'bar') return `the node is in a ${shape} group`;
   if (model.groups[group]?.flank !== undefined) return 'the node is in a flank';

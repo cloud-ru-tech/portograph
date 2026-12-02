@@ -1,3 +1,4 @@
+import { openWrapRefusalTests } from '../layout/read/lines.js';
 /**
  * The pipeline seam: one normalised document in, one final layout model out.
  *
@@ -53,7 +54,7 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
-  const close = openRowReadingMemo();
+  const close = openRowReadingMemo(), closeWrapTests = openWrapRefusalTests(given.testWrapRefusals !== undefined);
   try {
     if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return await command(document, given);
     // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
@@ -73,7 +74,7 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
       return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
     }
     return await growthChoice(document, run, on, held);
-  } finally { close(); }
+  } finally { closeWrapTests(); close(); }
 }
 
 /**

@@ -17,7 +17,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - **Group `titleSide`** puts the title band on the requested `top` or `bottom` edge in SVG and draw.io. If a rank-cell frame has no own cell on that edge, placement gives `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic side.
 - **Scene-defect counters in `score()`** (`snapshot.counters` and `snapshot.advisories`): five counters computed on the final layout model — `linkOverForeignPill`, `linkOverForeignName`, `pillOverNodeName`, `pillOverPill` and `nodeOutsideFrame` — using painted stroke reach (`linkStrokeWidth`), `linkVisible` visibility, drawn mesh-bus pieces (bar, stubs, riser, trunk joins) and stable advisory link ids (`linkIds`). Counters only: no gate, no change of `passed`, `Q` or layout geometry. Added as trailing printed-only columns (`linkPill`, `linkName`, `pillName`, `pillPill`, `nodeFrame`) to the corpus TSV and `gate:compare` (`-` when unavailable on an older base).
-- The parser accepts `lines: auto` or a decoded positive safe integer on `row` and `ranked` tier groups and stores the authored `lines` value. The key has no effect on layout before 0.5.0.
+- **Group `lines: N`** places unlinked row members on up to `N` lines. A row with a link out keeps one line and gets a warning that names the reason.
 
 ### Changed
 

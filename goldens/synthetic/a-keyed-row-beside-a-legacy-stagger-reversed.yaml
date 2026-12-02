@@ -1,0 +1,18 @@
+portograph: 2
+layout: {maxWidth: 430, nodeContent: card, autoArrange: false, moveBeforeGrow: false}
+groups:
+  wrap: {tier: 0, lines: 3, label: Ivara}
+  target: {tier: 1, shape: bar, label: Orben}
+  legacy: {tier: 0, label: Belnar}
+nodes:
+  w3: {group: wrap, size: {width: 90, height: 55}}
+  w2: {group: wrap, size: {width: 65, height: 50}}
+  w1: {group: wrap, size: {width: 84, height: 40}}
+  z: {group: target}
+  c: {group: legacy, size: {width: 180, height: 50}}
+  b: {group: legacy, size: {width: 180, height: 50}}
+  a: {group: legacy, size: {width: 180, height: 50}}
+links:
+  - [c, z]
+  - [b, z]
+  - [a, z]

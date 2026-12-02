@@ -1,6 +1,8 @@
 import { validateEarlyReservations, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
+import { validateRowWraps } from './placed-wrap.js';
+import { placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
@@ -351,7 +353,8 @@ function restoreWrapRequestOrder(model: LayoutModel, produced: LayoutModel): voi
 }
 
 function validateResolvedRecords(model: LayoutModel, resolved: LayoutModel): void {
-  if (model.rowWraps !== undefined) throw new Error('rowWraps is not available in this release');
+  if (stages.indexOf(model.stage) < stages.indexOf('sides-two') && model.rowWraps !== undefined) throw new Error('Premature rowWraps before stage 5');
+  same(model.wrapInput, resolved.wrapInput, 'Wrap input differs from document');
   validateWrapRequests(model.wrapRequests, resolved.wrapRequests, 'Wrap requests differ from document');
   const actual = semantics(model), expected = semantics(resolved);
   const mismatch = 'Resolved semantics differ from document';
@@ -409,8 +412,11 @@ function validatePlacementStructure(model: LayoutModel): void {
         const box = model.nodes[id]!.bounds!;
         return box.x + (model.staggerRows?.some(row => row.group === group.id) || columnOf(model, group.id) ? box.width / 2 : 0);
       };
-      for (let i = 1; i < group.rowOrder!.length; i++) {
-        if (position(group.rowOrder![i - 1]!) > position(group.rowOrder![i]!) + PLACEMENT_EPS) throw new Error('Physical row order contradicts rowOrder');
+      const placed = placedWrapOf(model, group.id);
+      for (const line of placed === undefined ? [group.rowOrder!] : wrapLines(placed)) {
+        for (let i = 1; i < line.length; i++) {
+          if (position(line[i - 1]!) > position(line[i]!) + PLACEMENT_EPS) throw new Error('Physical row order contradicts rowOrder');
+        }
       }
     }
     if (group.flank) {
@@ -535,6 +541,7 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   verifyJsonValue(model);
   validateOneLineRequests(model);
   validateStaggerRows(model);
+  validateRowWraps(model);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
   if (hasUnsupportedClaims(model)) throw new Error('Claim validator is not implemented');
@@ -806,7 +813,8 @@ function validateFreeze(model: LayoutModel): void {
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
   validateWrapRequests(freeze.wrapRequests, model.wrapRequests, 'Frozen wrap requests changed');
-  if (model.rowWraps !== undefined || freeze.rowWraps !== undefined) throw new Error('Frozen rowWraps is not available in this release');
+  assertSameRecords(freeze.rowWraps ?? [], model.rowWraps ?? [], wrap => wrap.group, 'Frozen row wraps changed');
+  if ((model.rowWraps === undefined) !== (freeze.rowWraps === undefined)) throw new Error('Frozen row wraps changed');
   same(model.staggerRows, freeze.staggerRows, 'Frozen stagger reservation changed');
   same(model.feedSplits, freeze.feedSplits, 'Frozen feed splits changed');
   validateFeedSplits(model);
@@ -863,6 +871,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
   if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
+  if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -942,6 +951,14 @@ export function restoreLayoutModel(json: string): LayoutModel {
   }
   const baseline = validateDocument(model);
   restoreWrapRequestOrder(model, baseline);
+  // Check membership and both copies before returning the producer's request order.
+  validateRowWraps(model);
+  if (model.rowWraps !== undefined && model.freeze !== undefined) {
+    const records = new Map(model.rowWraps.map(wrap => [wrap.group, wrap]));
+    assertSameRecords(model.freeze.rowWraps ?? [], model.rowWraps, wrap => wrap.group, 'Frozen row wraps changed');
+    model.rowWraps = model.wrapRequests!.flatMap(request => request.state === 'wrap' ? [records.get(request.group)!] : []);
+    model.freeze.rowWraps = clone(model.rowWraps);
+  }
   if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;

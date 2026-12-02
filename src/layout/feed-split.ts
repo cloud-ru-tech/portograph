@@ -1,3 +1,4 @@
+import { validateRowWraps } from './placed-wrap.js';
 /**
  * The feed split (architecture-2 ticket 73, stage 5): the room two sibling groups need to stand under their feeds is made in the feeding
  * tiers, once, on final sides and sizes, before stage 6 seats the rows and 7a reserves the lanes.
@@ -194,7 +195,10 @@ export function reserveFeedSplits(model: LayoutModel): void {
           else if (deficit > PLACEMENT_EPS) refusal = `${split.pair.join('|')} would lack ${deficit.toFixed(2)} px of its room`;
           if (refusal !== undefined) break;
         }
-        if (refusal === undefined) validateStaggerRows(model);
+        if (refusal === undefined) {
+          validateStaggerRows(model);
+          validateRowWraps(model);
+        }
       } catch (error) {
         if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError) throw error;
         refusal = error instanceof Error ? error.message : String(error);

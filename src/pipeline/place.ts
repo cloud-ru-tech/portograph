@@ -1,3 +1,4 @@
+import { WrapPlacementRefusal } from '../layout/placed-wrap.js';
 /**
  * Stages 1 to 7e: one placement run. Its one input is the reservation ledger; its one assertion is the placement budget.
  */
@@ -36,7 +37,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   // A placement of an exempt trial stands outside the cap: it is credited as it starts, before the check (`env.exemptPlacing`).
   if (env.exemptPlacing) env.gateRuns++;
   // The placements of the fan-wrap acceptance gate's comparison run are outside the cap as well (`env.gateRuns`).
-  if (env.placements - env.blockProbes - env.gateRuns - env.farEndRuns > env.placeCap) throw new PlacementBudgetExceeded(env.placements - 1);
+  if (env.placements - env.blockProbes - env.gateRuns - env.farEndRuns - env.wrapProbes > env.placeCap) throw new PlacementBudgetExceeded(env.placements - 1);
   const stepIn = <T>(stage: LayoutStage, run: () => T): T => { abort?.(stage); return env.step(stage, run); };
   // The trunk joins a placement run found blocked (mesh-bus.md, section 12.4) are declined in the next: the ledger names them, or all of them once the budget is spent.
   const declinedTrunks = declinedTrunksOf(reservations);
@@ -117,7 +118,15 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const ledger = ledgerOn(env.options.attemptTrace !== undefined);
   env.arrangedRows = [];
   const arrange: Arrange = env.arranged ? { mode: 'keep' } : { mode: 'decide', declined: env.declinedArrangements ?? new Map() };
-  let model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange));
+  const hook = env.options.testWrapRefusals;
+  const refused = hook === undefined ? undefined : new Set(hook.filter(item => item.at === env.placements).map(item => item.group));
+  let model: LayoutModel;
+  try {
+    model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused));
+  } catch (error) {
+    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+    throw error;
+  }
   // The groups stage 5 of this run chose itself (tickets 51 and 52): its staggers (not rows the width-budget search gave) and its columns.
   env.arrangedRows = arrange.mode === 'decide' && model.groupArrangements !== undefined
     ? [...(env.staggerRows?.length ? [] : (model.staggerRows ?? []).map(row => row.group)),

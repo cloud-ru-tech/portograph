@@ -1,3 +1,4 @@
+import { placedWrapOf, wrapLines } from './read/lines.js';
 import type { GroupShape } from '../model/document.js';
 import { columnOf } from './read/arrangement.js';
 import { lineOf } from './read/stagger.js';
@@ -520,6 +521,8 @@ export function gridCells(model: LayoutModel, group: LayoutGroup): GridCells {
  * clear of the last node of the row above it — they do not share a line.
  */
 export function packRowsOf(model: LayoutModel, group: LayoutGroup): string[][] {
+  const placed = placedWrapOf(model, group.id);
+  if (placed !== undefined) return wrapLines(placed);
   const stagger = model.staggerRows?.find(row => row.group === group.id);
   if (stagger !== undefined) return [stagger.order.filter(id => lineOf(stagger, id) === 'near'), stagger.order.filter(id => lineOf(stagger, id) === 'far')];
   // A column (ticket 52) stands one member on each line.

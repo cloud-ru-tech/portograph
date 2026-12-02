@@ -1,0 +1,7 @@
+portograph: 2
+layout: {autoArrange: false}
+groups: {row: {tier: 0, lines: 2}}
+nodes:
+  a: {group: row, size: {width: 100, height: 40}, ports: [{name: SideIndicator, side: right}, {name: ReturnSignal, side: left}]}
+  b: {group: row, size: {width: 100, height: 40}, ports: [{name: SideIndicator, side: right}, {name: ReturnSignal, side: left}]}
+  c: {group: row, size: {width: 100, height: 40}, ports: [{name: SideIndicator, side: right}, {name: ReturnSignal, side: left}]}

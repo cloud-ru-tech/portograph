@@ -2,7 +2,7 @@ import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
-import { hasAutoWrap } from '../layout/read/lines.js';
+import { acceptsTestWrapRefusals, hasAutoWrap } from '../layout/read/lines.js';
 
 type Requested = WrapRequest['requested'];
 type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
@@ -148,7 +148,7 @@ function sharedPortOwners(drops: readonly WrapEnd[], portLinks: ReturnType<typeo
   return owners;
 }
 
-function decline(model: LayoutModel, source: WrapSource, readIndex: () => ReturnType<typeof indexEnds>): Decline {
+function decline(model: LayoutModel, source: WrapSource, readIndex: () => ReturnType<typeof indexEnds>): Decline | undefined {
   const sourceOwners: Owner[] = [{ kind: 'group', id: source.source }];
   if (source.cells.length !== 1 || source.hasChild) return { state: 'declined', reason: 'ranks', owners: sourceOwners };
   const group = model.groups[source.cells[0]!]!;
@@ -162,7 +162,7 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
   const drops = dropsOf(ends);
   // Section 10 in order. Each rule reads its own links or ports.
   const rules: readonly [WrapDecline, () => Owner[]][] = [
-    ['link-inside', () => linkOwners(ends.filter(end => end.way === 'between-units' && end.link.layer === 'routed'))],
+    ['link-inside', () => linkOwners(ends.filter(end => (end.way === 'between-units' || end.own.node === end.far.node) && end.link.layer === 'routed'))],
     ['same-tier-link', () => linkOwners(ends.filter(end => end.way === 'level' && end.link.layer === 'routed'))],
     ['end-face', () => endFaceOwners(drops, index.sides)],
     ['shared-port', () => sharedPortOwners(drops, index.portLinks)],
@@ -181,60 +181,99 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     const owners = readOwners();
     if (owners.length > 0) return { state: 'declined', reason, owners };
   }
-  return { state: 'declined', reason: 'unbuilt-placement', owners: sourceOwners };
+  return undefined;
 }
 
-const refusalNames: ReadonlySet<string> = new Set([
-  'bands', 'unit-apart', 'face-pitch', 'stem-pair', 'far-face', 'stem-blocked', 'bar-slot',
-  'stem-shape', 'bundle-bent', 'canton-seat', 'no-gain', 'test',
-]);
+/** Stage 1 decides eligibility before the command's refusal or spent bit takes effect. */
+function requestsOf(model: LayoutModel, budget: boolean): WrapRequest[] {
+  let index: ReturnType<typeof indexEnds> | undefined;
+  return wrapSources(model).map(source => {
+    const { source: id, requested, cells } = source;
+    const request = { source: id, requested, cells };
+    if (requested === 1) return { ...request, state: 'one-line', why: 'key' };
+    if (requested === 'auto' && !budget) return { ...request, state: 'one-line', why: 'no-budget' };
+    const result = decline(model, source, () => index ??= indexEnds(model));
+    if (result !== undefined) return { ...request, ...result };
+    const group = cells[0]!, units = wrapUnits(model, model.groups[group]!);
+    return { ...request, state: 'wrap', group, lines: Math.min(units.length, Number(requested)), units };
+  });
+}
 
-/** This ticket ships no placement that can raise a refusal or spend a wrap retry. */
-export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined = model.wrapInput): string | undefined {
-  if (input === undefined) return undefined;
+function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean): string | undefined {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return 'expected a record';
   if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget')) return 'unknown field';
+  if (Object.hasOwn(input, 'budget') && (input.budget !== true || !requests.some(request => request.requested === 'auto'))) {
+    return 'budget must be true and name a sheet with lines: auto';
+  }
+  const eligible = new Set(requests.filter(request => request.state === 'wrap').map(request => request.source));
+  const sources = new Set(requests.map(request => request.source));
   if (Object.hasOwn(input, 'refused')) {
     if (!Array.isArray(input.refused) || input.refused.length === 0) return 'refused must be a nonempty list';
-    const sources = new Set(wrapSources(model).map(source => source.source));
     let previous: string | undefined;
     for (const entry of input.refused) {
       if (entry === null || typeof entry !== 'object' || Object.keys(entry).length !== 3
         || typeof entry.source !== 'string' || typeof entry.text !== 'string' || entry.text.length === 0
-        || !refusalNames.has(entry.refusal)) return 'malformed refusal';
-      if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order';
+        || typeof entry.refusal !== 'string') return 'malformed refusal';
+      if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order at ' + entry.source;
       if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
+      if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
+      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && acceptsTestWrapRefusals())) {
+        return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal;
+      }
       previous = entry.source;
     }
-    return 'source ' + input.refused[0]!.source + ' cannot wrap in this release';
   }
-  if (Object.hasOwn(input, 'spent')) return 'no wrap can spend retries in this release';
-  if (input.budget !== true || !hasAutoWrap(model.document)) return 'budget must be true and name a sheet with lines: auto';
+  if (Object.hasOwn(input, 'spent') && (input.spent !== true || (!allowUnusedSpent && !eligible.size))) {
+    return 'spent must be true and stop at least one wrap';
+  }
+  if (!allowUnusedSpent && !Object.keys(input).length) return 'empty input';
   return undefined;
+}
+
+export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined = model.wrapInput): string | undefined {
+  if (input === undefined) return undefined;
+  // Only an auto request reads a budget-only record. Other inputs must prove source eligibility.
+  if (input?.budget === true && Object.keys(input).length === 1 && hasAutoWrap(model.document)) return undefined;
+  return inputFault(input, requestsOf(model, input?.budget === true), false);
 }
 
 /** Stage 1 owns the requests. Read the attachments before any mesh bus rewrites them. */
 export function planWraps(model: LayoutModel, input?: WrapInput): void {
-  const fault = wrapInputFault(model, input);
-  if (fault !== undefined) throw new Error('Invalid wrapInput: ' + fault);
-  if (input?.budget === true) model.wrapInput = { budget: true };
-  const sources = wrapSources(model);
-  if (sources.length === 0) return;
-  let index: ReturnType<typeof indexEnds> | undefined;
-  model.wrapRequests = sources.map(source => {
-    const { source: id, requested, cells } = source;
-    const request = { source: id, requested, cells };
-    if (requested === 1) return { ...request, state: 'one-line', why: 'key' };
-    if (requested === 'auto' && input?.budget !== true) {
+  const requests = requestsOf(model, input?.budget === true);
+  if (input !== undefined) {
+    const fault = inputFault(input, requests, true);
+    if (fault !== undefined) throw new Error('Invalid wrapInput: ' + fault);
+  }
+  if (!requests.length) return;
+  const refused = new Map(input?.refused?.map(entry => [entry.source, entry]));
+  let spent = false;
+  model.wrapRequests = requests.map(request => {
+    const { source, requested, cells } = request;
+    const owner: Owner[] = [{ kind: 'group', id: source }];
+    if (request.state === 'one-line' && request.why === 'no-budget') {
       model.diagnostics.push({ stage: 'model', severity: 'info', code: 'ROW_WRAP_NO_BUDGET',
-        owners: [{ kind: 'group', id }], message: id + ' keeps one line because the command has no width budget.' });
-      return { ...request, state: 'one-line', why: 'no-budget' };
+        owners: owner, message: source + ' keeps one line because the command has no width budget.' });
     }
-    const result = decline(model, source, () => index ??= indexEnds(model));
-    const names = result.owners.map(owner => owner.kind === 'port' ? portIdName(owner.id) : 'id' in owner ? owner.id : owner.node);
-    const detail = result.reason === 'overlay-option-off' ? ' (layout.overlayOverBodies is off)' : '';
-    model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_DECLINED', owners: result.owners,
-      message: id + ' keeps one line. Reason ' + result.reason + detail + '. Owners ' + names.join(', ') + '.' });
-    return { ...request, ...result };
+    if (request.state === 'declined') {
+      const names = request.owners.map(item => item.kind === 'port' ? portIdName(item.id) : 'id' in item ? item.id : item.node);
+      const detail = request.reason === 'overlay-option-off' ? ' (layout.overlayOverBodies is off)' : '';
+      model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_DECLINED', owners: request.owners,
+        message: source + ' keeps one line. Reason ' + request.reason + detail + '. Owners ' + names.join(', ') + '.' });
+    }
+    if (request.state !== 'wrap') return request;
+    const entry = refused.get(source);
+    if (entry === undefined && input?.spent !== true) return request;
+    const reason = entry?.refusal ?? 'retries-spent';
+    model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_REFUSED', owners: owner,
+      message: source + ' keeps one line. Refusal ' + reason + (entry === undefined ? '.' : '. ' + entry.text) });
+    if (entry !== undefined) return { source, requested, cells, state: 'refused', refusal: entry.refusal, text: entry.text };
+    spent = true;
+    return { source, requested, cells, state: 'one-line', why: 'spent' };
   });
+  const held: WrapInput = {
+    ...(input?.budget === true ? { budget: true } : {}),
+    ...(input?.refused !== undefined ? { refused: input.refused.map(entry => ({ ...entry })) } : {}),
+    ...(spent ? { spent: true } : {}),
+  };
+  if (Object.keys(held).length) model.wrapInput = held;
 }

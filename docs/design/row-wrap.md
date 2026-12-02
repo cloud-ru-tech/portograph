@@ -1085,7 +1085,7 @@ shipped ticket declines keeps its reason.
 |---|---|---|---|
 | 1 | `ranks` | The source became two or more rank cells, or has a child frame. | the source |
 | 2 | `one-unit` | Fewer than two wrap units. | the source |
-| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). The peer link of a pair is "inside a unit" and is not read. | the links |
+| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). A routed self-link also declines the row because its loop needs room. The peer link of a pair is "inside a unit" and is not read. | the links |
 | 4 | `same-tier-link` | A routed end of the class "level". Such an end has no facing face. | the links |
 | 5 | `end-face` | A routed up or down end with an authored `side` that is not the horizontal face toward its far node: `top` for up, `bottom` for down (ruling N3). Also the far end of such a link, when its authored `side` does not look at the row. An overlay end is not read. | the ports |
 | 6 | `shared-port` | A port of a member carries two or more routed ends out of the row, or the far port of a routed end out of the row carries a second link, of this row or of another (7d takes the mean of all links on a bar port, Section 4). One port has one stem, at both ends. | the port and its links |
