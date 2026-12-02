@@ -17,7 +17,7 @@ import { chooseFlatGapsAgain, drive, refuseCrowdedChords } from './driver.js';
 import { publish } from './publish.js';
 import { carryOverlayTrial, carryRoom, fitPublication, offerFit, offerOverlayTrial, offerRoom, selectOverlayTrial, takeRoom, type FitLimits } from './publication-fit.js';
 import { fitWidthBudget } from './width-budget.js';
-import { decideLifts } from './lift-round.js';
+import { decideLifts, keptLiftNotes } from './lift-round.js';
 import { floatComponents, liftSize } from '../layout/lift.js';
 import { resolve } from '../resolve/index.js';
 import type { Diagnostic, Owner, StaggerRow } from '../model/layout.js';
@@ -29,6 +29,9 @@ import { SEAT_SET_DECLINED } from '../layout/seat-set.js';
 import { qualifyingRefusal, type PlacementRefusal } from '../layout/placement-refusal.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
 import { pathBends } from '../layout/objective.js';
+import { decideFaceOrder } from './face-order-round.js';
+import { roomFaceOrderFault } from '../layout/settled-face-judge.js';
+import type { FaceOrderOffer } from '../layout/settled-face-order.js';
 
 export { MAX_RERUNS, PlacementBudgetExceeded } from './limits.js';
 export { CommandDeadlineError, createBudget, UNBOUNDED_BUDGET } from './budget.js';
@@ -49,23 +52,45 @@ export type { LayoutOptions, LayoutProgress } from './options.js';
  * removes an empty or white-space label. A document built in code that keeps an explicit `label: ''` still gets an empty title and its
  * 8 px band, as 0.4.0 drew it; leave the property out for a group without a title.
  */
-export async function layout(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
+export function layout(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
+  return layoutCommand(document, options, true);
+}
+
+/** Test seam for rules whose observations end before the face-order trials. No public option. */
+export function layoutBeforeFaceOrderForTest(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
+  return layoutCommand(document, options, false);
+}
+
+async function layoutCommand(document: NormalisedDocument, options: LayoutOptions, settleFaces: boolean): Promise<LayoutModel> {
   // The record of a default-mode run is the command's to write (dense-16x9 ticket 56): a caller's value is removed.
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
-  // So is the room record (field-2026-12 ticket 45): only the room choice starts a run with room.
+  // The face order and the room record are the command's to write.
+  delete given.faceOrderInput;
   delete given.chordRoom;
-  // The row reading memo lives while the command runs (dense-16x9 ticket 21).
   const close = openRowReadingMemo();
-  // The room choice (field-2026-12 ticket 45) is made here, once for each call, on the sheet the call would publish (review 1, R4): after the
-  // width and lift selection of the command, the growth choice (whose two runs offer a trial each and make none) and the no-wall overlay
-  // trial (field-2026-12 ticket 43), which hands the offer to the sheet it keeps.
-  try { return await roomChoice(await selectOverlayTrial(await referenceLayout(document, given), given), document.layout?.maxWidth, given); } finally { close(); }
+  try {
+    const baseline = await settledOverlayLayout(document, given);
+    if (!settleFaces) return baseline;
+    const result = await decideFaceOrder(document, baseline, faces =>
+      settledOverlayLayout(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
+    // A re-run uses the published lift record, so it does not produce the notes of that decision a second time.
+    const liftNotes = result.model === baseline ? [] : keptLiftNotes(baseline, result.model);
+    const ordered = withHeld(result.model, [...liftNotes, ...result.notes]);
+    // One room choice, on the face-order winner. Its offer carries the winning placement inputs,
+    // including the face order if kept. The run with room does not choose another face order.
+    return await roomChoice(ordered, document.layout?.maxWidth, given, result.kept ?? []);
+  } finally { close(); }
 }
 
-/** Run the dev path, including every full-sheet selection, before considering the no-wall trial. */
+/** Finish ticket 43 on the publication the face-order round is about to read or judge. */
+async function settledOverlayLayout(document: NormalisedDocument, options: LayoutOptions): Promise<LayoutModel> {
+  return selectOverlayTrial(await referenceLayout(document, options), options);
+}
+
+/** Run the reference path, including every full-sheet selection, before considering the no-wall trial. */
 async function referenceLayout(document: NormalisedDocument, given: LayoutOptions): Promise<LayoutModel> {
-  if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return await command(document, given);
+  if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return command(document, given);
   // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
   // The caller's notes with a code the growth trigger reads stay apart from the run (ticket 60, review 2, P2), so the trigger reads what the
   // placement of this run wrote; they publish ahead of the run's notes (`withHeld`).
@@ -82,7 +107,7 @@ async function referenceLayout(document: NormalisedDocument, given: LayoutOption
     const warning: Diagnostic = { stage: FALLBACK_STAGE, severity: 'warning', code: MOVE_BEFORE_GROW_FALLBACK, message: fallbackMessage(failure), owners: [...error.owners] };
     return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
   }
-  return await growthChoice(document, run, on, held);
+  return growthChoice(document, run, on, held);
 }
 
 /**
@@ -173,10 +198,9 @@ export function roomWidthLimit(budget: number | undefined, published: number): F
 /**
  * The room choice of a `layout()` call (field-2026-12 ticket 45, owner ruling 2026-12-02 "Room in x"): a whole-sheet choice, as the growth
  * choice is. A straight overlay chord between two tiers keeps the tiers between free of nodes; the room that needs is width of the sheet.
- * `without` is the sheet the call would publish, after its fit and its growth choice. When a plain group with no routed link out still stands
- * in the paint of a chord that is straight without it (`roomAsked`, the trigger), the pipeline runs once more with room (the offer of
- * `without`: the same document, lift record and stagger rows, `LayoutOptions.chordRoom`), and the run that `judgeRoomChoice` keeps publishes.
- * A tie keeps the run without room.
+ * `without` is the sheet the call would publish after its fit, growth, overlay and face-order choices. A plain group still in the paint of a
+ * straight chord triggers one trial (`roomAsked`). The trial adds `LayoutOptions.chordRoom` to the winning run's inputs, including any
+ * face order. It must keep that order and the crossings it cleared before `judgeRoomChoice` compares the two runs. A tie keeps `without`.
  *
  * A kept run carries its record (`chordRoom.choice`: the groups that asked, both tallies, the guards of both runs) and one info note
  * (`CHORD_ROOM_TAKEN`); a declined trial leaves one info note with the reason (`CHORD_ROOM_DECLINED`). Both publish again through
@@ -193,7 +217,7 @@ export function roomWidthLimit(budget: number | undefined, published: number): F
  * `CHORD_ROOM_TRIAL_SKIPPED` note that names the cause (R6). A deadline in the trial is caught here and never ends the command: the sheet
  * without room is complete and valid, and the note says that the sheet a slower run would publish may differ.
  */
-async function roomChoice(without: LayoutModel, maxWidth: number | undefined, given: LayoutOptions): Promise<LayoutModel> {
+async function roomChoice(without: LayoutModel, maxWidth: number | undefined, given: LayoutOptions, faces: readonly FaceOrderOffer[]): Promise<LayoutModel> {
   const offer = takeRoom(without), budget = given.budget ?? UNBOUNDED_BUDGET;
   // No offer: the caller's sheet is itself a run with room, or the test switch is on.
   if (offer === undefined) return without;
@@ -223,6 +247,8 @@ async function roomChoice(without: LayoutModel, maxWidth: number | undefined, gi
     return skipped('warning', describeThrown(error));
   }
   if (!(budget.remainingMs() > 0)) return spent('ran out during the trial');
+  const lostOrder = roomFaceOrderFault(without, room, faces);
+  if (lostOrder !== undefined) return noted('info', CHORD_ROOM_DECLINED, declinedMessage(lostOrder));
   const verdict = judgeRoomChoice(without, room, limits);
   if (!verdict.keep || verdict.tallies === undefined || verdict.guards === undefined) return noted('info', CHORD_ROOM_DECLINED, declinedMessage(verdict.reason ?? 'the judge gave no reason'));
   if (!(budget.remainingMs() > 0)) return spent('ran out while the trial was judged');

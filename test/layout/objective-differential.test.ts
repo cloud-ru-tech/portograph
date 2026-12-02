@@ -2,15 +2,15 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
+import { parse } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { verdictTap } from '../../src/layout/objective.js';
 import { createAttempt } from './phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { withMoveBeforeGrow } from './move-before-grow.js';
 // One run of the command (dense-16x9 tickets 45 and 60): this file counts what one run does, and the growth choice of the default runs a
 // sheet that leaves a seat short a second time, with the option off. The sheets write the option, which is the first run of the default.
-// The room choice (field-2026-12 ticket 45) is off for the same reason: with the lift off, two of the sheets ask for room, and the trial is a
-// second run of the pipeline whose verdicts the tap would count too. `chord-room.test.ts` tests the room.
+// The observation ends before the face-order and room choices. Their trials would add verdicts to this stream.
 
 /**
  * Architecture ticket 04: every judge (window, rank, side, fan, close-up, pull, keep-out, step-out, centre step) reads its verdict from the
@@ -88,7 +88,7 @@ async function record(source: string): Promise<string[]> {
   verdictTap.sink = (name, value) => { lines.push(`${name} ${value}`); };
   // The group lift (ticket 08) is off: the digests pin the judges of one command, and each lift trial is one more whole command run whose
   // judges would join the stream. The lift's own judge is tested in `lift.test.ts`.
-  try { await layout(withMoveBeforeGrow(parse(source)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testCourses: [], testLiftOff: true, testRoomOff: true }); } finally { delete verdictTap.sink; }
+  try { await layoutBeforeFaceOrderForTest(withMoveBeforeGrow(parse(source)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testCourses: [], testLiftOff: true }); } finally { delete verdictTap.sink; }
   return lines;
 }
 

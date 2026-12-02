@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, Rect } from '../../src/index.js';
-import { layout, parse, score } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
+import { parse, score } from '../../src/index.js';
 import { deriveFrames } from '../../src/layout/frames.js';
 import { centreDraft, createCentreBudget } from '../../src/layout/centre.js';
 import { flanks } from '../../src/layout/flanks.js';
@@ -16,12 +17,10 @@ import { createAttempt, placed } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 // The group lift (ticket 08) is off in these tests: with it, the client group the windows place (`lower-clients`, `shared-clients`)
 // rises one band out of the chords the windows read. `lift.test.ts` tests the lift.
-// The room choice (field-2026-12 ticket 45) is off too, for the same reason: with the lift off, a client group still stands on a straight
-// chord, the trial with room moves it past the box of the sheet for fewer bent links, and the canvas and the crossings these tests pin for
-// the window rule change. In a command the lift decides first and no group asks for room here. `chord-room.test.ts` tests the room.
+// The observation ends before the face-order and room choices. Both can change the geometry that this test pins for the window rule.
 
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (name: string) => layout(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true, testRoomOff: true });
+const run = (name: string) => layoutBeforeFaceOrderForTest(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
 const cachedLayouts = new Map<string, Promise<LayoutModel>>();
 const baseRun = (name: string): Promise<LayoutModel> => {
   let pending = cachedLayouts.get(name);

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
+import { parse } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { overlayCrossings, spent, stepOverChords } from '../../src/layout/chord-clear.js';
 import { rebuildNodeGeometry } from '../../src/layout/node-geometry.js';
@@ -14,7 +15,7 @@ import { createAvoidAttempt } from '../route/fixture.js';
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
 const run = (yaml: string): Promise<LayoutModel> =>
   // The group lift (ticket 08) is off: it lifts the mover of these sheets out of the chord band, which removes the subject of the step.
-  layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
+  layoutBeforeFaceOrderForTest(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
 const cachedLayouts = new Map<string, Promise<LayoutModel>>();
 const baseRun = (yaml: string): Promise<LayoutModel> => {
   let pending = cachedLayouts.get(yaml);
@@ -271,7 +272,7 @@ describe('the slide paths of a frame, judged and capped (ticket 80)', () => {
   it('a slide the column rules would undo is refused in a real layout (three-canton-groups-close-up-to-a-band-gap)', async () => {
     // DR-04: the copy that declares canton `b` first (the cantons stand b, a, c, as ELK placed them before canton order followed the
     // declaration), with the groups declared so that the canonical link order is near the written one.
-    const model = await layout(parse(fixture('three-canton-groups-close-up-to-a-band-gap-canton-b-first')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testOverlayCourses: false });
+    const model = await layoutBeforeFaceOrderForTest(parse(fixture('three-canton-groups-close-up-to-a-band-gap-canton-b-first')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testOverlayCourses: false });
     // A slide of a member frame by 63 px straightened two chords in an earlier build and left the finished layout off the fixed point of the
     // column rules: `packBesideRows` moved it back. The published layout is their fixed point: asked again on a copy (as `drift` in decide.ts
     // asks them), they move no group. The canvas is the one of main under Verdana (1996.2; 1921.3 under Arial), not one widened by such a
@@ -289,7 +290,7 @@ describe('the mover takes the position that clears the most chords (ticket 110)'
   const copy = (model: LayoutModel): LayoutModel => JSON.parse(JSON.stringify(model)) as LayoutModel;
 
   it('a group that stands on two close chords goes to the edge that clears both, not the nearest edge that clears one', async () => {
-    const model = copy(await layout(parse(fixture("a-mover-takes-the-position-that-clears-most-chords")), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testOverlayCourses: false, testLiftOff: true }));
+    const model = copy(await layoutBeforeFaceOrderForTest(parse(fixture("a-mover-takes-the-position-that-clears-most-chords")), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testOverlayCourses: false, testLiftOff: true }));
     const chords = model.links.filter(link => link.layer === 'overlay' && link.attachments!.from.node.startsWith('src-'));
     expect(chords).toHaveLength(2);
     const group = model.groups['middle']!, node = model.nodes['mid']!;

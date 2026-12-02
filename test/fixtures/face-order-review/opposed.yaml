@@ -1,0 +1,132 @@
+portograph: 2
+profile: network
+title: Pine exchange
+groups:
+  as-65000:
+    tier: 0
+    label: "IXP: AS 65000"
+  medium:
+    tier: 1
+    label: ""
+  as-65100:
+    tier: 2
+    label: AS 65100
+  as-65103:
+    tier: 2
+    label: AS 65103
+  as-65107:
+    tier: 2
+    label: AS 65107
+  s-as-65000:
+    tier: 4
+    label: "IXP: AS 65000"
+  s-medium:
+    tier: 3
+    label: ""
+  s-as-65100:
+    tier: 2
+    label: AS 65100
+  s-as-65103:
+    tier: 2
+    label: AS 65103
+nodes:
+  relay:
+    group: as-65000
+    label: SR
+    class: route-server
+    icon: server
+  patch:
+    group: medium
+    label: XIP LAN
+    class: cloud
+    icon: cloud
+  fir-a:
+    group: as-65100
+    label: SIP1
+    class: router
+    icon: router
+  fir-b:
+    group: as-65103
+    label: SIP2
+    class: router
+    icon: router
+  fir-c:
+    group: as-65107
+    label: SIP3
+    class: router
+    icon: router
+  s-relay:
+    group: s-as-65000
+    label: SR
+    class: route-server
+    icon: server
+  s-patch:
+    group: s-medium
+    label: XIP LAN
+    class: cloud
+    icon: cloud
+  s-fir-a:
+    group: s-as-65100
+    label: SIP1
+    class: router
+    icon: router
+  s-fir-b:
+    group: s-as-65103
+    label: SIP2
+    class: router
+    icon: router
+links:
+  - id: src-link-001-leg-01
+    from: relay
+    to: patch
+  - id: src-link-001-leg-02
+    from: fir-a
+    to: patch
+  - id: src-link-001-leg-03
+    from: fir-b
+    to: patch
+  - id: src-link-001-leg-04
+    from: fir-c
+    to: patch
+  - id: ses-01
+    from: relay
+    to: fir-a
+    class: flow
+    label: BEPG
+  - id: ses-02
+    from: relay
+    to: fir-b
+    class: flow
+    label: BEPG
+  - id: ses-03
+    from: relay
+    to: fir-c
+    class: flow
+    label: BEPG
+  - id: s-src-link-001-leg-01
+    from: s-relay
+    to: s-patch
+  - id: s-src-link-001-leg-02
+    from: s-fir-a
+    to: s-patch
+  - id: s-src-link-001-leg-03
+    from: s-fir-b
+    to: s-patch
+  - id: s-src-link-001-leg-04
+    from: fir-c
+    to: s-patch
+  - id: s-ses-01
+    from: s-relay
+    to: s-fir-a
+    class: flow
+    label: BEPG
+  - id: s-ses-02
+    from: s-relay
+    to: s-fir-b
+    class: flow
+    label: BEPG
+  - id: s-ses-03
+    from: s-relay
+    to: fir-c
+    class: flow
+    label: BEPG
