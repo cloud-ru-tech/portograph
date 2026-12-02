@@ -260,7 +260,7 @@ Write each duo under its own id. The duo id has its own namespace. `duos: {}` is
 | Key | Type | Notes |
 |---|---|---|
 | `nodes` | list of two node ids | required. Write the left node first. Use two distinct ids of known nodes (`DUO_NODES`). A node can belong to only one duo (`DUO_MEMBER`). Both nodes must be in the same group. A `bar`, `grid` or flank cannot hold a duo (`DUO_GROUP`) |
-| `label` | string | optional. The title of the duo frame. Empty or white-space text is no label. A finite number becomes text and the parser gives `LABEL_COERCED`, as for a group label |
+| `label` | string | optional. Gives the duo frame a title. Empty or white-space text leaves the frame without a title. A finite number becomes text and the parser gives `LABEL_COERCED`, as for a group label |
 | `titleSide` | `top` \| `bottom` | optional with a label. The edge of the title |
 | `meta` | map | optional with a label. Metadata for the duo cell in the draw.io export. See **Meta** below |
 

@@ -46,7 +46,7 @@ This document keeps the detailed vocabulary, invariants and geometry rules.
 | **duo link** | A link with one end on each node of a duo. It runs straight across the duo strip. | *peer link* (a rank term) |
 | **duo strip** | The reserved space between the facing lateral faces of a duo. It holds only the duo links, their pills and their labels. | |
 | **duo stack** | The duo links of one duo, one above the other, in the same order on both faces. | |
-| **duo frame** | The box around a duo with a label. It carries the label as its title. | *group* |
+| **duo frame** | The box around a duo. It carries a title only when the duo has a label. | *group* |
 | **wrap unit** | The smallest thing the fill does not split. It is one node or one duo. | |
 | **period** | `L` consecutive wrap units of the row order, one on each of the actual `L` lines. The last period may be short. | |
 | **shift** | The distance in x from a unit to the next unit of its period. | |

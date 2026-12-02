@@ -72,7 +72,7 @@ The reserved space between the facing lateral faces of a duo. It holds only the 
 The duo links of one duo, one above the other, in the same order on both faces.
 
 **Duo frame**:
-The box around a duo with a label. It carries the label as its title. A duo frame is not a group.
+The box around a duo. It carries a title only when the duo has a label. A duo frame is not a group.
 
 **Family**:
 The routed or overlay classification of a link, determined by its class through the profile.
