@@ -1,4 +1,6 @@
-import type { LayoutLink, LayoutModel, LayoutPort, PortRef, Side } from '../model/index.js';
+import type { LayoutLink, LayoutModel, LayoutNode, LayoutPort, PortRef, Rect, Side } from '../model/index.js';
+import { portPitch } from '../geometry/index.js';
+import { portEndInsets } from './port-insets.js';
 import { facePairPitches } from './pair-pitch.js';
 import { facingPairs, parallelSets } from './parallel-sets.js';
 import { compareId, portId } from './skeleton-graph.js';
@@ -119,9 +121,25 @@ export function proposeFaceOrders(model: LayoutModel, matches: readonly FaceCros
 
 const unchanged = (a: number, b: number): boolean => Math.abs(a - b) <= PLACEMENT_EPS;
 
-/** Every body retains its size. A port protected in the baseline retains its position in that body. */
-export function faceOrderGeometryFaults(base: LayoutModel, trial: LayoutModel): { node: string; links: string[]; reason: string }[] {
-  const locked = protection(base), faults: { node: string; links: string[]; reason: string }[] = [];
+/** Owner ruling, 2026-12-03: at most one base port pitch of room for the settled seats. */
+export const FACE_ORDER_GROWTH_LIMIT = portPitch([]);
+
+interface GeometryChange { node: string; links: string[]; reason: string }
+export interface FaceOrderGrowth { node: string; links: string[]; width: number; height: number }
+
+/** The settled anchor plus the face end inset would not fit in the old extent at this body position. */
+function needsPortRoom(node: LayoutNode, bounds: Rect, axis: 'x' | 'y', oldExtent: number): boolean {
+  return node.ports.some(port => {
+    const { anchor, side } = port;
+    if (anchor === undefined || side === undefined || alongOf(side) !== axis) return false;
+    const pitch = node.sidePitch?.[side];
+    return pitch !== undefined && anchor[axis] - bounds[axis] + portEndInsets(node, side, pitch).high > oldExtent + PLACEMENT_EPS;
+  });
+}
+
+/** Read body changes and protected positions by identity. The offered faces still keep their own slots. */
+export function readFaceOrderGeometry(base: LayoutModel, trial: LayoutModel): { faults: GeometryChange[]; growth: FaceOrderGrowth[] } {
+  const locked = protection(base), faults: GeometryChange[] = [], growth: FaceOrderGrowth[] = [];
   const incident = (ports: readonly LayoutPort[]) =>
     [...new Set(ports.flatMap(port => (locked.attached.get(portId(port.ref)) ?? []).map(link => link.id)))].sort(compareId);
   for (const old of Object.values(base.nodes).sort((a, b) => compareId(a.id, b.id))) {
@@ -130,8 +148,19 @@ export function faceOrderGeometryFaults(base: LayoutModel, trial: LayoutModel): 
       faults.push({ node: old.id, links: incident(old.ports), reason: `does not keep the body of ${old.id}` });
       continue;
     }
-    if (!unchanged(a.width, b.width) || !unchanged(a.height, b.height))
-      faults.push({ node: old.id, links: incident(old.ports), reason: `resizes ${old.id} from ${a.width} by ${a.height} to ${b.width} by ${b.height}` });
+    const delta = { width: 0, height: 0 };
+    for (const [dimension, axis] of [['width', 'x'], ['height', 'y']] as const) {
+      if (unchanged(a[dimension], b[dimension])) continue;
+      const change = b[dimension] - a[dimension];
+      const fault = (reason: string): void => { faults.push({ node: old.id, links: incident(old.ports), reason }); };
+      if (change < 0) fault(`shrinks ${old.id} ${dimension} from ${a[dimension]} to ${b[dimension]}`);
+      else if (change > FACE_ORDER_GROWTH_LIMIT + PLACEMENT_EPS)
+        fault(`grows ${old.id} ${dimension} by ${change} px, past one port pitch (${FACE_ORDER_GROWTH_LIMIT} px)`);
+      else if (!needsPortRoom(next, b, axis, a[dimension]))
+        fault(`grows ${old.id} ${dimension} without a port that needs the extra room`);
+      else delta[dimension] = change;
+    }
+    if (delta.width > 0 || delta.height > 0) growth.push({ node: old.id, links: incident(old.ports), ...delta });
     const newPorts = new Map(next.ports.map(port => [portId(port.ref), port] as const));
     for (const port of [...old.ports].sort((a, b) => compareId(portId(a.ref), portId(b.ref)))) {
       if (port.side === undefined || (locked.whole(old.id, port.side) ?? locked.port(port)) === undefined) continue;
@@ -143,7 +172,7 @@ export function faceOrderGeometryFaults(base: LayoutModel, trial: LayoutModel): 
   }
   for (const node of Object.keys(trial.nodes).sort(compareId)) if (base.nodes[node] === undefined)
     faults.push({ node, links: [], reason: `adds a body for ${node}` });
-  return faults;
+  return { faults, growth };
 }
 
 /** The trial must seat the recorded order in the same relative slots, on a body of the same size. */

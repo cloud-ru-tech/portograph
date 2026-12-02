@@ -6,7 +6,7 @@ import { linkVisible } from '../score/model.js';
 import { SIDE_TIE_ORDER } from '../layout/sides-one.js';
 import { faceKey } from '../layout/turn-order.js';
 import { straightFaceMatches } from '../layout/read/face-crossings.js';
-import { proposeFaceOrders, type FaceOrderOffer, type FaceOrderSubject } from '../layout/settled-face-order.js';
+import { FACE_ORDER_GROWTH_LIMIT, proposeFaceOrders, type FaceOrderOffer, type FaceOrderSubject } from '../layout/settled-face-order.js';
 import { judgeFaceOrder, readFaceOrderTrial, type FaceOrderVerdict } from '../layout/settled-face-judge.js';
 import { isDeadlineError } from './deadline.js';
 
@@ -19,7 +19,7 @@ export async function decideFaceOrder(document: NormalisedDocument, base: Layout
   const notes: Diagnostic[] = [];
   if (!matches.length) return { model: base, notes };
   const label = (face: FaceOrderSubject) => `${face.node} ${face.side} (${face.links.join(', ')})`;
-  const note = (code: string, message: string, faces: readonly FaceOrderSubject[], severity: Diagnostic['severity'] = 'info'): void => {
+  const note = (code: string, message: string, faces: readonly Pick<FaceOrderSubject, 'node' | 'links'>[], severity: Diagnostic['severity'] = 'info'): void => {
     const owners = [
       ...[...new Set(faces.map(face => face.node))].map(id => ({ kind: 'node' as const, id })),
       ...[...new Set(faces.flatMap(face => face.links))].map(id => ({ kind: 'link' as const, id })),
@@ -44,7 +44,12 @@ export async function decideFaceOrder(document: NormalisedDocument, base: Layout
       const trial = await run(offered);
       verdict = judgeFaceOrder(base, trial, before, readFaceOrderTrial(trial), offered, document.layout?.maxWidth);
       if (verdict.reasons.length === 0) {
-        note('FACE_ORDER_TAKEN', `Placement held the new order of ${offered.map(label).join(', ')} without a regression.`, offered);
+        const grown = verdict.growth.map(({ node, width, height }) => {
+          const dimensions = [[width, 'width'], [height, 'height']] as const;
+          return `${node} grows by ${dimensions.filter(([value]) => value > 0).map(([value, name]) => `${+value.toFixed(3)} px in ${name}`).join(' and ')}`;
+        });
+        const room = grown.length ? ` To fit the ports, ${grown.join(', ')}. The limit is one port pitch (${FACE_ORDER_GROWTH_LIMIT} px).` : '';
+        note('FACE_ORDER_TAKEN', `Placement held the new order of ${offered.map(label).join(', ')} without a regression.${room}`, [...offered, ...verdict.growth]);
         return { model: trial, notes };
       }
     } catch (error) {
@@ -63,7 +68,7 @@ export async function decideFaceOrder(document: NormalisedDocument, base: Layout
       const worse = new Set(owners.flatMap(owner => 'id' in owner && (owner.kind !== 'node'
         || !SIDE_TIE_ORDER.some(side => namesFace(owner.id, side))) ? [owner.id] : []));
       const message = error instanceof Error ? error.message : String(error);
-      verdict = { reasons: [`could not be published (${message})`], worse, worseFaces: new Set(exact.map(face => faceKey(face.node, face.side))) };
+      verdict = { reasons: [`could not be published (${message})`], worse, worseFaces: new Set(exact.map(face => faceKey(face.node, face.side))), growth: [] };
     }
     note('FACE_ORDER_DECLINED', `The face order trial of ${offered.map(label).join(', ')} ${verdict.reasons.join(', ')}.`, offered, severity);
     const kept: FaceOrderOffer[] = [], dropped: { face: FaceOrderOffer; reason: string }[] = [];

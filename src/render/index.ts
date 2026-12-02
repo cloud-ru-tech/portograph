@@ -4,13 +4,14 @@ import type {
   Bundle, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, PathSegment,
 } from '../model/layout.js';
 import { isDirect } from '../layout/link-labels.js';
-import { authoredChord, junctionDotRadius } from '../layout/authored-junction.js';
+import { junctionDotRadius } from '../layout/authored-junction.js';
 import { crossableText, isDiagonal } from '../layout/diagonal-text.js';
 import { isOriented } from '../geometry/oriented.js';
 import { orderedNodeIds } from '../model/model.js';
 import { iconKey, iconPath } from '../profiles/network/icons.js';
-import { EPS, right } from '../geometry/planar.js';
+import { right } from '../geometry/planar.js';
 import { effectiveLayer, labelArea, linkVisible, meshBusRuns, validate } from '../score/model.js';
+import { paintedLinkSegments, paintedMergeRuns, paintsOwnLink } from '../layout/read/drawn-link-pieces.js';
 import { visibleEnd } from '../layout/path-end.js';
 import { FONT_FAMILY, measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOINT_RADIUS, anonymousDotRadius, linkStrokeWidth } from '../theme/geometry.js';
@@ -63,50 +64,6 @@ function pathData(segments: readonly PathSegment[]): string {
     for (const segment of segments.slice(run.first, run.last + 1)) parts.push(`L${num(segment.to.x)} ${num(segment.to.y)}`);
   }
   return parts.join(' ');
-}
-
-/** Merge runs of a bundle that really contain this member, as collinear intervals to remove. */
-function trunkIntervals(bundle: Bundle | undefined, link: LayoutLink): PathSegment[] {
-  if (!bundle?.mergeRuns) return [];
-  return bundle.mergeRuns.filter(run => run.members.includes(link.id)).flatMap(run => run.path.segments);
-}
-
-/**
- * A member of a counted merge run keeps the shared trunk in its logical path, but the trunk is
- * painted once by its bundle. Subtract exactly the covered collinear intervals, so the member's own
- * approach and departure still draw and nothing is emitted twice.
- */
-function withoutTrunks(link: LayoutLink, trunks: readonly PathSegment[]): PathSegment[] {
-  if (!trunks.length) return [...(link.path?.segments ?? [])];
-  const result: PathSegment[] = [];
-  for (const segment of link.path?.segments ?? []) {
-    const vertical = Math.abs(segment.to.x - segment.from.x) <= EPS;
-    const horizontal = Math.abs(segment.to.y - segment.from.y) <= EPS;
-    const at = (point: Point): number => vertical ? point.y : point.x;
-    const fixed = (point: Point): number => vertical ? point.x : point.y;
-    const covers = (!vertical && !horizontal) ? [] : trunks.filter(trunk =>
-      (vertical ? Math.abs(trunk.to.x - trunk.from.x) <= EPS : Math.abs(trunk.to.y - trunk.from.y) <= EPS)
-      && Math.abs(fixed(trunk.from) - fixed(segment.from)) <= EPS)
-      .map(trunk => [Math.min(at(trunk.from), at(trunk.to)), Math.max(at(trunk.from), at(trunk.to))] as const)
-      .sort((a, b) => a[0] - b[0]);
-    if (!covers.length) { result.push(segment); continue; }
-    const forward = at(segment.to) >= at(segment.from);
-    const low = Math.min(at(segment.from), at(segment.to)), high = Math.max(at(segment.from), at(segment.to));
-    const point = (value: number): Point => vertical ? { x: fixed(segment.from), y: value } : { x: value, y: fixed(segment.from) };
-    let cursor = low;
-    const keep: [number, number][] = [];
-    for (const [start, end] of covers) {
-      if (start > cursor + EPS) keep.push([cursor, Math.min(start, high)]);
-      cursor = Math.max(cursor, end);
-      if (cursor >= high - EPS) break;
-    }
-    if (cursor < high - EPS) keep.push([cursor, high]);
-    for (const [start, end] of keep) {
-      if (end - start <= EPS) continue;
-      result.push({ ...segment, from: point(forward ? start : end), to: point(forward ? end : start) });
-    }
-  }
-  return result;
 }
 
 /** First baseline of a measured label; the font table supplies the ascent, the model the box. */
@@ -381,8 +338,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   const linkElement = (link: LayoutLink, bundle: Bundle | undefined): string => {
     const authored = linkClassToken(layout, link);
     const layer = effectiveLayer(link);
-    const branch = authoredChord(link);
-    const segments = branch === undefined ? withoutTrunks(link, trunkIntervals(bundle, link)) : [branch];
+    const segments = paintedLinkSegments(link, bundle);
     const data = pathData(segments);
     if (!data) return '';
     noteCrossings(segments);
@@ -394,7 +350,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   };
 
   // A mesh bus member draws no line of its own: the bus draws one bar and one stub per member port (mesh-bus.md, section 6).
-  const drawn = layout.links.filter(link => link.technique !== 'stub' && link.path && link.meshBus === undefined && visible(link));
+  const drawn = layout.links.filter(link => paintsOwnLink(link) && visible(link));
   const visibleIds = new Set(drawn.map(link => link.id));
   const junctionStems = layout.junctions.flatMap(junction => {
     const { stem, point, strokeWidth } = junction;
@@ -430,16 +386,14 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   const routedPaths = drawn.filter(link => effectiveLayer(link) === 'routed')
     .map(link => linkElement(link, link.bundle ? bundleOf.get(link.bundle) : undefined)).join('');
   // One counted merge trunk is painted once by its bundle, never once per member.
-  const trunks = layout.bundles.flatMap(bundle => (bundle.mergeRuns ?? []).flatMap(run => {
-    const members = run.members.map(id => byId.get(id)).filter((link): link is LayoutLink => link !== undefined);
-    if (!members.length || !members.some(visible)) return [];
+  const trunks = paintedMergeRuns(layout.bundles, byId, visible).map(({ bundle, run, members }) => {
     noteCrossings(run.path.segments);
     const shared = new Set(members.map(member => linkClassToken(layout, member)));
     const authored = shared.size === 1 ? [...shared][0] : undefined;
-    return [element('g', { class: classes('merge-run', authored), 'data-id': run.id, 'data-owner': bundle.id },
+    return element('g', { class: classes('merge-run', authored), 'data-id': run.id, 'data-owner': bundle.id },
       element('path', { class: classes('link-line', authored, locks.stroke(run.path.strokeWidth ?? DEFAULT_STROKE_WIDTHS.path)),
-        d: pathData(run.path.segments) }))];
-  })).join('');
+        d: pathData(run.path.segments) }));
+  }).join('');
 
   // Bodies detached to the layer beneath the links, in node order; see `crossedBars`.
   const crossedBodies: string[] = [];

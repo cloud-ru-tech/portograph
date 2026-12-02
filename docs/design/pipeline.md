@@ -712,10 +712,14 @@ rebuilds the claims that depend on the face. Routing does not move a port. Resto
 and port identity (R11). It does not choose the order again.
 
 Both trials use the same published baseline (R4). They use its lift record and keep its lift decision notes.
-The complete run must keep every body size, each protected port's position in its body, and the slots of each
-offered face. It must remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
+The complete run must keep each protected port's position in its body and the size and slots of each
+offered face. No face shrinks. A different body can grow by at most one base port pitch (12 px) in a
+dimension if a settled port and its face end inset do not fit in the old extent. The taken note names
+the growth and the limit (owner ruling, 2026-12-03). It must remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
 more bends, bent links, crossings, G5 findings or scene counter hits, a removed link, a new error gate finding, or a
-canvas wider than `layout.maxWidth`. The crossing guard reads all drawn strokes, including a mesh bus's runs and the one shared stem of each authored junction.
+canvas wider than `layout.maxWidth`. The crossing guard reads all drawn strokes, including a mesh bus's runs
+and each authored stem or counted merge trunk once. Member segments exclude their shared trunk intervals,
+using the same reader as the SVG renderer.
 It checks both the default drawing and all layers, on the whole sheet and on each shared face. If the batch
 fails, a second trial can omit the affected faces. A reservation id names one face, not the opposite face of its
 node. The command keeps the baseline if it cannot keep a trial. It makes no trial above the lift size limit.

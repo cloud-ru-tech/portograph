@@ -26,7 +26,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Overlay detour hull queries skip covered blockers and read the extent of fully matching subtrees.
 - Overlay track-room scans reuse separated tracks until placement changes. Drawings stay the same.
 - Settled chord trials reuse overlay window reads when their geometry inputs match exactly.
-- Placement can exchange two existing port slots to remove a crossing between straight links, including across routed and overlay layers. It keeps the exchange only when the drawing adds no crossings, including mesh bus strokes, and retains every body size and protected port seat.
+- Placement can exchange two existing port slots to remove a crossing between straight links, including across routed and overlay layers. It keeps the exchange only when the drawing adds no crossings, including mesh buses and drawn merge trunks, and retains protected port seats. A different body can grow by at most one port pitch (12 px) to fit its ports.
 
 ### Fixed
 

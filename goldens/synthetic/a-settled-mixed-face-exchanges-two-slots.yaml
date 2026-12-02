@@ -1,4 +1,4 @@
-# Field ticket 46. Expected: refuse the fir-c exchange when it grows patch.
+# Field ticket 46. Expected: exchange the fir-c slots, with less than one port pitch of growth at patch.
 portograph: 2
 profile: network
 title: Pine exchange

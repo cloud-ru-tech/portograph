@@ -2,7 +2,7 @@ import { linkIds, type LayoutModel, type Side, type Layer, type PortRef } from '
 import { score, SCENE_COUNTER_KEYS } from '../score/index.js';
 import { effectiveLayer, endpoints, linkVisible, meshBusRuns } from '../score/model.js';
 import type { Piece } from '../geometry/planar.js';
-import { authoredChord } from './authored-junction.js';
+import { paintedLinkSegments, paintedMergeRuns, paintsOwnLink } from './read/drawn-link-pieces.js';
 import { gateFindingOwners } from './trial-findings.js';
 import { pathBends } from './objective.js';
 import { findPort } from './row-paths.js';
@@ -11,7 +11,7 @@ import { faceKey } from './turn-order.js';
 import { tallyOf, unifiedCompare } from './turn-measure.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { strictCrossing } from './read/crossings.js';
-import { faceOrderGeometryFaults, faceOrderSeatHolds, type FaceOrderOffer } from './settled-face-order.js';
+import { readFaceOrderGeometry, faceOrderSeatHolds, type FaceOrderGrowth, type FaceOrderOffer } from './settled-face-order.js';
 
 interface Wire {
   id: string;
@@ -24,25 +24,30 @@ interface Wire {
 interface Crossing { links: string[]; kind: 'routed' | 'mixed' | 'overlay'; faces: string[]; points: number; visible: boolean }
 const pairId = (a: string, b: string): string => JSON.stringify([a, b].sort(compareId));
 
-/** The strokes in the drawing. A mesh bus and an authored junction's shared stem each draw once. */
+/** The strokes in the drawing. A shared merge run, bus or authored junction stem draws once. */
 function drawingWires(model: LayoutModel): Wire[] {
   const links = new Map(model.links.map(link => [link.id, link] as const));
   const wires: Wire[] = [], shown = new Set<string>();
+  const bundles = new Map(model.bundles.map(bundle => [bundle.id, bundle] as const));
   const facesAt = (...refs: PortRef[]): Set<string> => new Set(refs.flatMap(ref => {
     const side = findPort(model, ref)?.side;
     return side === undefined ? [] : [faceKey(ref.node, side)];
   }));
   for (const link of model.links) {
-    if (link.removed || link.technique === 'stub' || link.meshBus !== undefined || !link.path?.segments.length) continue;
-    const { from, to } = endpoints(link), branch = authoredChord(link), visible = linkVisible(model, link);
+    if (!paintsOwnLink(link)) continue;
+    const { from, to } = endpoints(link), layer = effectiveLayer(link), visible = linkVisible(model, link);
+    const pieces = paintedLinkSegments(link, layer === 'routed' && link.bundle !== undefined ? bundles.get(link.bundle) : undefined);
     if (visible) shown.add(link.id);
-    wires.push({ id: link.id, layer: effectiveLayer(link), visible, faces: facesAt(from, to),
-      pieces: branch === undefined ? link.path.segments : [branch], links: [link.id] });
+    wires.push({ id: link.id, layer, visible, faces: facesAt(from, to), pieces, links: [link.id] });
   }
   for (const junction of model.junctions) {
     if (junction.authored !== true || !junction.stem || !junction.point || !junction.strokeWidth) continue;
     wires.push({ id: `junction:${junction.id}`, layer: 'routed', visible: junction.links.some(id => shown.has(id)),
       faces: facesAt(junction.port), pieces: [junction.stem], links: junction.links });
+  }
+  for (const { bundle, run, members } of paintedMergeRuns(model.bundles, links, () => true)) {
+    wires.push({ id: `merge:${JSON.stringify([bundle.id, run.id])}`, layer: 'routed',
+      visible: members.some(link => linkVisible(model, link)), faces: new Set(), pieces: run.path.segments, links: run.members });
   }
   for (const bus of model.meshBuses ?? []) {
     const pieces = meshBusRuns(bus);
@@ -96,7 +101,7 @@ export function readFaceOrderTrial(model: LayoutModel) {
 }
 
 type Trial = ReturnType<typeof readFaceOrderTrial>;
-export interface FaceOrderVerdict { reasons: string[]; worse: Set<string>; worseFaces: Set<string> }
+export interface FaceOrderVerdict { reasons: string[]; worse: Set<string>; worseFaces: Set<string>; growth: FaceOrderGrowth[] }
 
 export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Trial, after: Trial, faces: readonly FaceOrderOffer[],
   maxWidth: number | undefined): FaceOrderVerdict {
@@ -124,7 +129,8 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
       if (count[key] > prior) worseFaces.add(face);
     }
   }
-  for (const fault of faceOrderGeometryFaults(base, trial)) {
+  const { faults, growth } = readFaceOrderGeometry(base, trial);
+  for (const fault of faults) {
     reasons.push(fault.reason);
     if (fault.links.length === 0) worse.add(fault.node);
     fault.links.forEach(id => worse.add(id));
@@ -171,5 +177,5 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
       }
     }
   }
-  return { reasons, worse, worseFaces };
+  return { reasons, worse, worseFaces, growth };
 }

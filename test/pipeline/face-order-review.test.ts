@@ -48,7 +48,7 @@ it('keeps the remote body and the authored slot of the review layout', async () 
   expect(result.nodes.patch!.bounds!.width).toBeCloseTo(base.nodes.patch!.bounds!.width, 8);
   expect(relativePin(result)).toBeCloseTo(relativePin(base), 8);
   expect(result.diagnostics).toContainEqual(expect.objectContaining({
-    code: 'FACE_ORDER_DECLINED', message: expect.stringMatching(/resizes patch.*moves protected port patch\.pin/),
+    code: 'FACE_ORDER_DECLINED', message: expect.stringMatching(/moves protected port patch\.pin/),
   }));
 });
 
