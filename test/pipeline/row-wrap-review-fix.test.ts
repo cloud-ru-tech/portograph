@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
+import { layout, parse, render, restoreFinalLayout, serializeLayoutModel } from '../../src/index.js';
 import type { Diagnostic, LayoutModel } from '../../src/model/layout.js';
+import { orderedGroupIds, orderedNodeIds, type SavedLayout } from '../../src/model/model.js';
 import { restoreLayoutModel, withLayoutMutation } from '../../src/internal.js';
 import { republishLayoutModel } from '../../src/layout/mutation.js';
 import { rebuildNodeGeometry } from '../../src/layout/node-geometry.js';
@@ -82,6 +83,35 @@ it.each(['sides-two', 'final'] as const)('rejects a sorted %s restore with a mov
     snapshot.labels = model.labels.filter(item => ['node', 'description', 'pill', 'group'].includes(item.role ?? ''));
   }
   expect(() => restoreLayoutModel(JSON.stringify(sorted(model)))).toThrow(/lost-lines.*shelf.*rule 3.*yOffsets/i);
+});
+
+it('restores declaration order and placed wraps after sorting the saved JSON keys', async () => {
+  const model = await layout(parse(`portograph: 2
+layout: {autoArrange: false, moveBeforeGrow: false}
+groups:
+  west: {tier: 0, lines: 2, label: West reserve}
+  east: {tier: 1, lines: 2, label: East reserve}
+nodes:
+  z: {group: west}
+  m: {group: east}
+  a: {group: west}
+  b: {group: east}
+  c: {group: west}
+`), options);
+  expect(model.rowWraps?.map(item => [item.group, item.units])).toEqual([
+    ['east', [['m'], ['b']]], ['west', [['z'], ['a'], ['c']]],
+  ]);
+  const saved = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+  expect(saved.declarationOrder).toEqual({ groups: ['west', 'east'], nodes: ['z', 'm', 'a', 'b', 'c'], frames: [] });
+  // Arrays are matched by group ID even when the two copies have different record orders.
+  saved.freeze!.rowWraps!.reverse();
+  const restored = restoreFinalLayout(JSON.stringify(sorted(saved)));
+  expect(orderedGroupIds(restored.document)).toEqual(['west', 'east']);
+  expect(orderedNodeIds(restored.document)).toEqual(['z', 'm', 'a', 'b', 'c']);
+  expect(restored.groups.west!.rowOrder).toEqual(['z', 'a', 'c']);
+  expect(restored.rowWraps).toEqual(model.rowWraps);
+  expect(restored.freeze!.rowWraps).toEqual(model.rowWraps);
+  expect(render(restored)).toBe(render(model));
 });
 
 it('keeps the previous placement and names all owners when a seat-set retry refuses a wrap', async () => {
