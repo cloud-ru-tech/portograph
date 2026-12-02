@@ -235,6 +235,10 @@ _Avoid_: Group as a substitute for region.
 Reserved horizontal space with a vertical extent.
 A tier band holds a tier; a label band holds a group label.
 
+**Title side**:
+The top or bottom edge of a group where its label band sits.
+The YAML key `titleSide` names that edge.
+
 **Lane**:
 A reserved vertical corridor beside a group for a link crossing a tier where it does not end.
 A riser lane instead belongs to a joined mesh bus.

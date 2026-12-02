@@ -107,11 +107,16 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
   const frames: Record<string, NormalisedFrame> = {};
   const order: string[] = [];
   const put = (id: string, group: NormalisedGroup): void => { groups[id] = group; order.push(id); };
+  const frameContent = ({ label, titleSide, class: className, meta }: NormalisedGroup): Omit<NormalisedFrame, 'cells'> => ({
+    ...(label !== undefined ? { label } : {}),
+    ...(titleSide !== undefined ? { titleSide } : {}),
+    ...(className !== undefined ? { class: className } : {}),
+    ...(meta !== undefined ? { meta } : {}),
+  });
   // A canton is a frame with no cell; its members' frames name it as their parent. One with no framed member has none.
   const cantons = ids.filter(id => isCanton(id) && source.groups[id]!.members!.some(member => plans.get(member)?.expands));
   for (const id of cantons) {
-    const item = source.groups[id]!;
-    frames[id] = { ...(item.label !== undefined ? { label: item.label } : {}), ...(item.class !== undefined ? { class: item.class } : {}), ...(item.meta !== undefined ? { meta: item.meta } : {}), kind: 'canton', cells: [] };
+    frames[id] = { ...frameContent(source.groups[id]!), kind: 'canton', cells: [] };
   }
   const firstCell = (id: string): string => plans.get(id)?.expands ? plans.get(id)!.cells.find(cell => cell.frame === id)?.id ?? id : id;
   for (const id of ids) {
@@ -138,8 +143,7 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
       return { ...(item.label !== undefined ? { label: item.label } : {}), shape: 'row' as const, ...(item.shapeAuthored ? { shapeAuthored: true as const } : {}), ...(item.class !== undefined ? { class: item.class } : {}), ...(item.layout !== undefined ? { layout: item.layout } : {}) };
     };
     for (const owner of [id, ...plan.children]) {
-      const item = source.groups[owner]!;
-      frames[owner] = { ...(item.label !== undefined ? { label: item.label } : {}), ...(item.class !== undefined ? { class: item.class } : {}), ...(item.meta !== undefined ? { meta: item.meta } : {}), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
+      frames[owner] = { ...frameContent(source.groups[owner]!), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
     }
     for (const cell of plan.cells) {
       put(cell.id, { ...withStyle(cell.frame), tier: base(id) + cell.rank, frame: cell.frame, documentTier: source.groups[id]!.tier! } as NormalisedGroup);

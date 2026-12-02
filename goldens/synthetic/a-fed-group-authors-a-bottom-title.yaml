@@ -1,0 +1,13 @@
+# Expected: the group's ports have one link above and one below. The title goes below on request.
+portograph: 2
+groups:
+  upper: { tier: 0, label: '' }
+  cedar: { tier: 1, titleSide: bottom, label: Cedar }
+  lower: { tier: 2, label: '' }
+nodes:
+  source: { group: upper, class: provider, label: Source }
+  relay: { group: cedar, class: router, label: Relay gateway }
+  sink: { group: lower, class: server, label: Sink }
+links:
+  - [source, relay]
+  - [relay, sink]

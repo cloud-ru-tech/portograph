@@ -1,0 +1,11 @@
+# Expected: the member and child frames each hold their authored bottom band in an own cell.
+portograph: 2
+groups:
+  orchard: { label: Orchard }
+  branch: { tier: 0, canton: orchard, titleSide: bottom, label: Branch }
+  twig: { parent: branch, titleSide: bottom, label: Twig }
+nodes:
+  knot: { group: branch, class: router, label: Knot }
+  bud: { group: twig, class: server, label: Bud }
+links:
+  - { from: knot, to: bud, class: flow }

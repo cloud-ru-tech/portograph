@@ -122,6 +122,14 @@ Evidence: audit 2026-11 P-08 (62 unowned literals, a 1e-3 fraction that dropped 
 (two no-move thresholds in one guard set); stress tickets 13 and 19.
 Check: `test/lint/tolerance-literals.test.ts` refuses a raw literal outside the two owner files and the named exceptions it lists.
 
+### R11. Match a stored record by its id, never by its position.
+
+A restore reader finds each record by the id of its owner. It does not read the n-th record for the n-th item, and it does not enumerate an object in key order where the order has a meaning: use the order the document stores (for example `orderedGroupIds`).
+It rejects a missing, a duplicate and an unexpected id by name. A layout file whose JSON keys are sorted restores to the same drawing.
+
+Evidence: field-2026-12 tickets 12 (frozen title decisions matched by array index; `score` failed on a sorted file) and 22 (wrap requests).
+Check: a test that sorts the keys of a saved layout and restores it; one test each for a missing, a duplicate and an unexpected record.
+
 ## Tests
 
 A rule-level ticket adds a fixture in `goldens/synthetic/`, a `goldens/README.md` row, and a test that loads the fixture. Corpus tests scan that directory for invariants.
@@ -129,6 +137,6 @@ Never change the golden to make a test pass. The maintainer approves a new golde
 
 ## Checklist (rule ids)
 
-R1 R2 R3 R4 R5 R6 R7 R8 R9 R10
+R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11
 
 When a review finds a defect class a second time, add it here as a new R-id.
