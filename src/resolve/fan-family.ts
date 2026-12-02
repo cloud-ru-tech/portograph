@@ -59,7 +59,7 @@ interface Cohort { group: string; klass: string; links: { link: LayoutLink; hub:
 
 /** Whether the link is a candidate, apart from its orientation: what the two ends must both satisfy. */
 function candidate(model: LayoutModel, link: LayoutLink, shared: ReadonlyMap<string, number>): boolean {
-  if (link.layer !== 'routed' || link.family !== 'routed' || !link.attachments || link.bundle !== undefined || link.groupLink !== undefined || link.meshBus !== undefined) return false;
+  if (link.junctionEnd !== undefined || link.layer !== 'routed' || link.family !== 'routed' || !link.attachments || link.bundle !== undefined || link.groupLink !== undefined || link.meshBus !== undefined) return false;
   const source = model.document.links[link.sourceIndex];
   if (source === undefined || !faintLinkClass(source.class)) return false;
   if (source.route !== undefined && source.route !== 'straight') return false;

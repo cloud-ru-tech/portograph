@@ -216,7 +216,7 @@ with a warning. Inference is logged as an info message.
 | `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE` |
 | `description` | string | |
 | `icon` | string | from the profile icon set |
-| `ports` | list \| map | list of `string` or `{ name, side?, order?, class?, meta? }`; or `{ side: <side>, list: [...] }` |
+| `ports` | list \| map | list of `string` or `{ name, side?, order?, class?, meta?, junction? }`; or `{ side: <side>, list: [...] }` |
 | `size` | `{ width, height }` | a floor; the engine may grow, never shrink |
 | `meta` | map | metadata for the draw.io export; see **Meta** below |
 
@@ -231,6 +231,23 @@ is appended to the pill, its label and the port group like any author class: a p
 fill and the text — or, for `unused`, fades the whole port; any
 other token is kept for a `css:` rule and listed in the legend as a role by first use. A class
 never changes geometry: the pill is measured from its label text alone.
+
+Set `junction: true` on a named port that intentionally shares two or more routed links.
+The links share one stem and take separate straight chords from the joint. The stem takes the
+greatest member weight. Each chord keeps its class, weight and label. The setting suppresses
+`SHARED_PORT` for that port ordinal. An omitted or false setting keeps ordinary behavior.
+
+```yaml
+ports:
+  - { name: bond0, junction: true }
+```
+
+An active junction refuses overlay members (`JUNCTION_OVERLAY`), a member end on a bar
+(`JUNCTION_BAR`), a request for `bundle` or `merge` (`JUNCTION_BUNDLE`), other route overrides
+besides `straight`, or a link with two active junction ends (`JUNCTION_ROUTE`). Active members
+remain individual links. When placement cannot clear the straight chord, it reports
+`JUNCTION_NO_ROOM` with the port and member. The same refusal names a member whose far port
+must also serve an ordinary routed arrival, or whose label or departure clearance has no room.
 
 ## Link
 

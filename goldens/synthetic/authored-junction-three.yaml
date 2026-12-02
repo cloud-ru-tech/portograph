@@ -1,0 +1,32 @@
+# Expected: three weighted chords share one stem and keep their own labels across two tiers.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  head: { tier: 0, shape: row, label: "" }
+  near: { tier: 1, shape: row, label: Near peers }
+  far: { tier: 2, shape: row, label: Far peer }
+nodes:
+  alder:
+    group: head
+    label: Alder
+    class: router
+    ports: [{ name: bond0, side: bottom, class: lag, junction: true }]
+  birch:
+    group: near
+    label: Birch
+    class: tbr
+    ports: [{ name: port1, side: top }]
+  cedar:
+    group: near
+    label: Cedar
+    class: tbr
+    ports: [{ name: port1, side: top }]
+  larch:
+    group: far
+    label: Larch
+    class: tbr
+    ports: [{ name: port1, side: top }]
+links:
+  - [alder.bond0, birch.port1, { id: birch-feed, label: 40G, weight: 2.5 }]
+  - [cedar.port1, alder.bond0, { id: cedar-feed, label: 10G, weight: 1.6 }]
+  - [alder.bond0, larch.port1, { id: larch-feed, label: 1G }]

@@ -90,6 +90,9 @@ export const GROUP_LABEL_LINK_CLEARANCE = 8;
  */
 export const GROUP_EDGE_LINK_CLEARANCE = 10;
 
+/** Minimum painted distance between routed runs that do not cross. */
+export const PARALLEL_LINK_CLEARANCE = 10;
+
 /**
  * The widest routed stroke a placement must keep clear; reservations may not assume less.
  *

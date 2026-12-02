@@ -490,7 +490,7 @@ export function measureOverlayCourses(base: LayoutModel, routedBase: LayoutModel
   const nodes = { ...base.nodes };
   const eligible = base.links.filter(link => {
     const found = facts.get(link.id);
-    if (found === undefined || !planned.has(link.id)) return false;
+    if (link.junctionEnd !== undefined || found === undefined || !planned.has(link.id)) return false;
     const route = base.document.links[link.sourceIndex]?.route;
     if (link.groupLink !== undefined || (route !== undefined && route !== 'straight') || overlayEndFixed(base, link, 'from') || overlayEndFixed(base, link, 'to')) return false;
     if ([found.from.group, found.to.group].some(group => ['grid', 'bar'].includes(groupShape(base, group)))) return false;
