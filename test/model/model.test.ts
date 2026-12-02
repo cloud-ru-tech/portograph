@@ -136,14 +136,16 @@ describe('layout model', () => {
 
   it('round-trips owned geometry, reservations, ordered segments and diagnostics through JSON', () => {
     const model = handBuiltModel();
-    const { declarationOrder, document: { savedOrder, ...document }, ...restored } = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+    const { declarationOrder, ...restored } = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+    const { savedOrder, ...document } = restored.document;
+    restored.document = document;
     expect(declarationOrder).toEqual({ groups: ['upper', 'lower', 'flank'], nodes: ['a', 'b'], frames: [] });
     expect(savedOrder).toEqual(declarationOrder);
-    expect({ ...restored, document }).toEqual(model);
+    expect(restored).toEqual(model);
     expect(restored.links[0]?.path?.segments[1]?.barCross).toEqual(['bar-upper']);
     expect(restored.labels[1]?.layer).toBe('overlay');
     expect(restored.labels[1]?.tooltip).toBe('Full label');
-    expect(serializeLayoutModel({ ...restored, document })).toBe(serializeLayoutModel(model));
+    expect(serializeLayoutModel(restored)).toBe(serializeLayoutModel(model));
   });
 
   it('omits runtime only from snapshots without mutating the layout model', () => {
