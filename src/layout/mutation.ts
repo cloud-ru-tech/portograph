@@ -5,10 +5,10 @@ import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
 import { freezeTitleSides, titleSidesFromBands, validateTitleSides } from './title-room.js';
-import { equal } from '../model/json-equality.js';
+import { assertSameRecords, equal } from '../model/json-equality.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
-import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot } from '../model/layout.js';
+import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds } from '../model/model.js';
 import { resolve } from '../resolve/index.js';
@@ -240,38 +240,156 @@ function validateDocumentCss(model: LayoutModel): void {
   throw new Error(`Document css is not normalised: ${codes}`);
 }
 
-function validateDocument(model: LayoutModel): LayoutModel {
+/**
+ * The old JSON omits explicit node order when it follows the map. A sorted map loses that order.
+ * The freeze records the whole declaration order. Earlier saves record it within each group,
+ * which is the order that expands links to a group's own members.
+ */
+function restoreDeclaredNodeOrder(model: LayoutModel): void {
+  if (model.document.nodeOrder !== undefined || model.stage === 'normalised') return;
+  const declared = orderedNodeIds(model.document);
+  let order: string[];
+  if (Array.isArray(model.freeze?.floors)) {
+    order = model.freeze.floors.map(floor => floor.node);
+  } else {
+    const next = new Map<string, number>();
+    order = declared.map(node => {
+      const group = model.document.nodes[node]!.group, at = next.get(group) ?? 0;
+      next.set(group, at + 1);
+      const member = model.groups[group]?.nodes[at];
+      if (member === undefined || model.document.nodes[member]?.group !== group) throw new Error('Group identity differs from document. Invalid member of ' + group);
+      return member;
+    });
+  }
+  if (model.stage === 'resolve' && model.bundles.length) {
+    const sameGroup = Object.values(model.groups).flatMap(group => group.nodes.slice(1).map((id, i) => [group.nodes[i]!, id]));
+    order = restoreResolveOrder(order, [...sameGroup, ...model.bundles.map(bundle => bundle.nodes)], 'node order');
+  }
+  if (!equal(declared, order)) {
+    model.document.nodeOrder = order;
+    orderedNodeIds(model.document);
+  }
+}
+
+/**
+ * At resolve, the producer's ordered endpoint pairs retain some declaration order that a key
+ * sort can erase. Use only those constraints and the existing member order. Validation still
+ * checks that every recovered pair and its members are what resolve gives.
+ */
+function restoreResolveOrder(ids: string[], pairs: readonly (readonly string[])[], field: string): string[] {
+  const index = new Map(ids.map((id, i) => [id, i]));
+  const before = new Map<string, Set<string>>();
+  let conflict = false;
+  for (const [first, second] of pairs) {
+    if (first === undefined || second === undefined || !index.has(first) || !index.has(second)) continue;
+    if (first === second) continue; // An ordered pair between a node and itself requires no order.
+    conflict ||= index.get(first)! > index.get(second)!;
+    const parents = before.get(second) ?? new Set<string>();
+    parents.add(first);
+    before.set(second, parents);
+  }
+  if (!conflict) return ids;
+  const order: string[] = [], active = new Set<string>(), done = new Set<string>();
+  for (const root of ids) {
+    const pending = [{ id: root, expanded: false }];
+    while (pending.length) {
+      const { id, expanded } = pending.pop()!;
+      if (done.has(id)) continue;
+      if (expanded) {
+        active.delete(id);
+        done.add(id);
+        order.push(id);
+      } else {
+        if (active.has(id)) throw new Error('Conflicting ' + field + ' at ' + id);
+        active.add(id);
+        pending.push({ id, expanded: true });
+        // Prefer the saved map's remaining order where the pairs do not constrain it.
+        const parents = [...(before.get(id) ?? [])].sort((a, b) => index.get(b)! - index.get(a)!);
+        for (const parent of parents) pending.push({ id: parent, expanded: false });
+      }
+    }
+  }
+  return order;
+}
+
+function restoreResolveGroupOrder(model: LayoutModel): void {
+  if (model.document.groupOrder !== undefined || model.stage !== 'resolve') return;
+  const ids = orderedGroupIds(model.document);
+  const order = restoreResolveOrder(ids, model.groupLinks.map(link => link.groups), 'group order');
+  if (ids !== order) model.document.groupOrder = order;
+}
+
+/** Both restore paths resolve the saved document with the inputs of its run. */
+function resolveSavedDocument(model: LayoutModel): LayoutModel {
   validateDocumentCss(model);
-  const resolved = resolve(model.document, {
+  if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
+  return resolve(model.document, {
+    ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
     ...(Array.isArray(model.groupLifts) ? { groupLifts: model.groupLifts } : {}),
   });
-  same(semantics(model), semantics(resolved), 'Resolved semantics differ from document');
-  same(Object.keys(model.nodes).sort(), Object.keys(resolved.nodes).sort(), 'Node membership differs from document');
-  same(Object.keys(model.groups).sort(), Object.keys(resolved.groups).sort(), 'Group membership differs from document');
-  const predicted = sidesOne(resolved);
-  validateSideHints(model, resolved);
-  for (const id of orderedNodeIds(model.document)) {
-    const node = model.nodes[id]!, original = predicted.nodes[id]!;
-    same(pick(node, ['id', 'owner', 'layer']), pick(original, ['id', 'owner', 'layer']), 'Node identity differs from document');
-    same(node.ports.map(port => pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused'])),
-      original.ports.map(port => pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused'])), 'Port identity differs from document');
-    // A hinted port stands on the hinted side; the side the document gives is its natural side (ADR-0022).
-    original.ports.forEach((port, index) => {
-      const stored = node.ports[index]!;
-      if (port.side) same(stored.sideHint === true || stored.courseHint === true ? stored.naturalSide : stored.side, port.side, 'Semantic or authored side differs from document');
-    });
+}
+
+const portIdentities = (node: LayoutModel['nodes'][string]) => node.ports.map(port =>
+  pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused']));
+
+function validateWrapRequests(stored: WrapRequest[] | undefined, produced: WrapRequest[] | undefined, message: string): void {
+  assertSameRecords(stored ?? [], produced ?? [], request => request.source, message);
+  if ((stored === undefined) !== (produced === undefined)) throw new Error(message);
+}
+
+/** Restore the producer's source order only after both stored copies have been checked. */
+function restoreWrapRequestOrder(model: LayoutModel, produced: LayoutModel): void {
+  const requests = produced.wrapRequests;
+  if (model.freeze !== undefined) {
+    validateWrapRequests(model.freeze.wrapRequests, requests, 'Frozen wrap requests changed');
+    if (requests !== undefined) model.freeze.wrapRequests = clone(requests);
   }
+  if (requests !== undefined) model.wrapRequests = requests;
+}
+
+function validateResolvedRecords(model: LayoutModel, resolved: LayoutModel): void {
+  if (model.rowWraps !== undefined) throw new Error('rowWraps is not available in this release');
+  validateWrapRequests(model.wrapRequests, resolved.wrapRequests, 'Wrap requests differ from document');
+  const actual = semantics(model), expected = semantics(resolved);
+  const mismatch = 'Resolved semantics differ from document';
+  assertSameRecords(actual.links, expected.links, link => link.id, mismatch);
+  assertSameRecords(actual.bundles, expected.bundles, bundle => bundle.id, mismatch);
+  assertSameRecords(actual.groupLinks, expected.groupLinks, group => group.id, mismatch);
+  assertSameRecords(actual.meshBuses, expected.meshBuses, bus => bus.id, mismatch);
+  assertSameRecords(actual.fanFamilies, expected.fanFamilies, family => family.id, mismatch);
+  assertSameRecords(actual.declinedSolidBlocks, expected.declinedSolidBlocks, block => block.family, mismatch);
+  same(Object.keys(model.nodes).sort(), Object.keys(resolved.nodes).sort(), 'Node membership differs from document');
+  for (const id of orderedNodeIds(model.document)) {
+    assertSameRecords(portIdentities(model.nodes[id]!), portIdentities(resolved.nodes[id]!), port => portKey(port.ref), 'Port identity differs from document on ' + id);
+  }
+  same(Object.keys(model.groups).sort(), Object.keys(resolved.groups).sort(), 'Group membership differs from document');
   for (const id of orderedGroupIds(model.document)) {
-    const group = model.groups[id]!, original = predicted.groups[id]!;
-    same(pick(group, ['id', 'owner', 'layer', 'nodes', 'tier', 'frame']), pick(original, ['id', 'owner', 'layer', 'nodes', 'tier', 'frame']), 'Group identity differs from document');
+    const group = model.groups[id]!, original = resolved.groups[id]!;
+    same(pick(group, ['id', 'owner', 'layer', 'nodes', 'tier', 'frame']), pick(original, ['id', 'owner', 'layer', 'nodes', 'tier', 'frame']), 'Group identity differs from document for ' + id);
     if (original.flank) {
       if (!group.flank) throw new Error('Missing flank');
       same(pick(group.flank, ['align', 'of']), pick(original.flank, ['align', 'of']), 'Flank differs from document');
       for (const peer of [group.flank.primaryPeer, group.flank.proxyPeer]) if (peer !== undefined && !model.groups[group.flank.of]!.nodes.includes(peer)) throw new Error('Invalid flank peer');
     } else if (group.flank) throw new Error('Unexpected flank');
+  }
+}
+
+function validateDocument(model: LayoutModel): LayoutModel {
+  const resolved = sidesOne(resolveSavedDocument(model));
+  validateResolvedRecords(model, resolved);
+  validateSideHints(model, resolved);
+  for (const id of orderedNodeIds(model.document)) {
+    const node = model.nodes[id]!, original = resolved.nodes[id]!;
+    same(pick(node, ['id', 'owner', 'layer']), pick(original, ['id', 'owner', 'layer']), 'Node identity differs from document');
+    const stored = new Map(node.ports.map(port => [portKey(port.ref), port]));
+    // A hinted port stands on the hinted side; the side the document gives is its natural side (ADR-0022).
+    for (const port of original.ports) if (port.side) {
+      const actual = stored.get(portKey(port.ref))!;
+      same(actual.sideHint === true || actual.courseHint === true ? actual.naturalSide : actual.side, port.side, 'Semantic or authored side differs from document');
+    }
   }
   return resolved;
 }
@@ -334,8 +452,11 @@ function validateSideHints(model: LayoutModel, resolved: LayoutModel): void {
   }
 }
 function validateTechniques(model: LayoutModel, baseline: LayoutModel): void {
-  for (const [index, link] of model.links.entries()) {
-    const expected = baseline.links[index]!.technique;
+  const byId = new Map(baseline.links.map(link => [link.id, link]));
+  for (const link of model.links) {
+    const prior = byId.get(link.id);
+    if (prior === undefined) throw new Error('Missing baseline link ' + link.id);
+    const expected = prior.technique;
     const authored = model.document.links[link.sourceIndex]!.route;
     // Only a rule with a landed validator may select a technique; today that is the rows rule for its candidates.
     const geometrySelected = authored === undefined && link.layer === 'routed' && !link.bundle
@@ -344,7 +465,7 @@ function validateTechniques(model: LayoutModel, baseline: LayoutModel): void {
         || (stages.indexOf(model.stage) >= stages.indexOf('bars') && barLink(model, link) !== undefined))
       && (expected === undefined || expected === 'straight' || expected === 'orthogonal')
       && (link.technique === 'straight' || link.technique === 'orthogonal');
-    if (!geometrySelected) same(pick(link, ['technique']), pick(baseline.links[index]!, ['technique']), 'Link technique contradicts authored route, effective layer or M1 fallback');
+    if (!geometrySelected) same(pick(link, ['technique']), pick(prior, ['technique']), 'Link technique contradicts authored route, effective layer or M1 fallback');
   }
 }
 /** A trunk join (mesh-bus.md, section 12): three buses or more of one class on as many rows, named by the head bus, which lists the cross links. */
@@ -391,9 +512,28 @@ function validateJoins(model: LayoutModel): void {
     }
   }
 }
+/** A cell with a request on one line has disjoint adjacent bodies in row order. */
+function validateOneLineRequests(model: LayoutModel): void {
+  for (const request of model.wrapRequests ?? []) {
+    if (request.state === 'wrap') continue;
+    for (const cell of request.cells) {
+      const row = model.groups[cell]?.rowOrder;
+      if (row === undefined) throw new Error('Missing row order for one line in ' + cell);
+      for (let i = 1; i < row.length; i++) {
+        const previous = model.nodes[row[i - 1]!]?.bounds;
+        const next = model.nodes[row[i]!]?.bounds;
+        if (previous === undefined || next === undefined || next.x < previous.x + previous.width) {
+          throw new Error('The members of ' + cell + ' do not stand on one line in row order');
+        }
+      }
+    }
+  }
+}
+
 /** Every protected result passes this same boundary, including direct freeze and restore. */
 function validatePublication(model: LayoutModel, baseline: LayoutModel, intermediate = false): void {
   verifyJsonValue(model);
+  validateOneLineRequests(model);
   validateStaggerRows(model);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
@@ -614,7 +754,7 @@ function validateGeometry(model: LayoutModel): void {
     }
   }
   rebuildNodeGeometry(expected, orderedNodeIds(model.document), 'current');
-  same(nodeLabels(model), nodeLabels(expected), 'Node labels must match measured geometry');
+  assertSameRecords(nodeLabels(model), nodeLabels(expected), label => label.id, 'Node labels must match measured geometry');
   for (const id of orderedNodeIds(model.document)) {
     same(model.nodes[id]!.icon, expected.nodes[id]!.icon, 'Icon bounds must match measured geometry');
     same(model.nodes[id]!.ports, expected.nodes[id]!.ports, 'Pills must match measured geometry');
@@ -664,13 +804,16 @@ function validateFreeze(model: LayoutModel): void {
   const freeze = model.freeze;
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
   validateTitleSides(model);
+  same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
+  validateWrapRequests(freeze.wrapRequests, model.wrapRequests, 'Frozen wrap requests changed');
+  if (model.rowWraps !== undefined || freeze.rowWraps !== undefined) throw new Error('Frozen rowWraps is not available in this release');
   same(model.staggerRows, freeze.staggerRows, 'Frozen stagger reservation changed');
   same(model.feedSplits, freeze.feedSplits, 'Frozen feed splits changed');
   validateFeedSplits(model);
   same(model.siblingRows, freeze.siblingRows, 'Frozen sibling rows changed');
   const sibling = siblingRowsFault(model);
   if (sibling !== undefined) throw new Error(`The sibling rows do not hold: ${sibling}`);
-  same(topology(model), freeze.topology, 'Frozen port topology changed');
+  assertSameRecords(freeze.topology, topology(model), item => item.node, 'Frozen port topology changed');
   if (!sameCourses(model.courses, freeze.courses)) throw new Error('Frozen courses changed');
   validateSpans(model, freeze.spans);
   // The record of the turn round, in the order the ports stand (engine order here; G5 reads the anchors at publication).
@@ -718,6 +861,8 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (titleSides.length) result.freeze.titleSides = titleSides;
   const floored = orderedNodeIds(model.document).filter(id => nodeFloors?.has(id));
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
+  if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
+  if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -768,10 +913,22 @@ export function restoreLayoutModel(json: string): LayoutModel {
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
+  restoreDeclaredNodeOrder(model);
+  restoreResolveGroupOrder(model);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
-    validateDocumentCss(model);
-    resolve(model.document);
+    const resolved = resolveSavedDocument(model);
+    if (model.stage !== 'normalised') {
+      const produced = model.stage === 'resolve' ? resolved : sidesOne(resolved);
+      validateResolvedRecords(model, produced);
+      restoreWrapRequestOrder(model, produced);
+      for (const id of orderedNodeIds(model.document)) {
+        const node = model.nodes[id]!, stored = new Map(node.ports.map(port => [portKey(port.ref), port]));
+        // Stage 2 distributes unused ports in declaration order. Keep the matched stored records.
+        node.ports = produced.nodes[id]!.ports.map(port => stored.get(portKey(port.ref))!);
+      }
+      validateGroupLifts(resolved);
+    } else if (model.wrapInput !== undefined || model.wrapRequests !== undefined || model.rowWraps !== undefined) throw new Error('Wrap records require stage 1');
     validateEarlyPitches(model);
     validateMoveBeforeGrowRun(model);
     // The order reservations stage 4 wrote hold on the stage-4 model (ticket 18 review): the stages before the freeze check them here.
@@ -784,6 +941,7 @@ export function restoreLayoutModel(json: string): LayoutModel {
     return model;
   }
   const baseline = validateDocument(model);
+  restoreWrapRequestOrder(model, baseline);
   if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;

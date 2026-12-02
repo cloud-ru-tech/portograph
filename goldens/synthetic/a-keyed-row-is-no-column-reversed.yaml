@@ -1,0 +1,13 @@
+# Expected (ticket 22): The keyed tier group rejects a column beside its flank.
+portograph: 2
+layout: { moveBeforeGrow: false }
+groups:
+  upper: { align: left, of: row }
+  row: { tier: 0, lines: 1 }
+nodes:
+  b: { group: row }
+  a: { group: row }
+  h: { group: upper }
+links:
+  - [h, b]
+  - [h, a]

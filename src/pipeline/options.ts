@@ -19,6 +19,8 @@ export interface LayoutProgress {
 }
 
 export interface LayoutOptions {
+  /** The width driver sets this on every run after it removes maxWidth from the document. */
+  wrapBudget?: true;
   /**
    * Parse diagnostics, passed straight to `resolve`. Omitting them silently drops every source
    * path and warning the parser produced, so a CLI or any other orchestrator must pass them.

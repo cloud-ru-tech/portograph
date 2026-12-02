@@ -1,0 +1,13 @@
+# Expected (ticket 22): The first reason is link-inside, before overlay-option-off.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0 }
+  row: { tier: 1, shape: row, lines: 2 }
+nodes:
+  h: { group: upper }
+  a: { group: row }
+  b: { group: row }
+links:
+  - [a, b]
+  - [a, b, { class: sync }]

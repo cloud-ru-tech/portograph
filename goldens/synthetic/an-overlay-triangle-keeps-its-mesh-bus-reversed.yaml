@@ -1,0 +1,15 @@
+# Expected (ticket 22): The row declines unbuilt-overlay and keeps its mesh bus.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false }
+groups:
+  row: { tier: 1, shape: row, lines: 2 }
+  upper: { tier: 0 }
+nodes:
+  c: { group: row }
+  b: { group: row }
+  a: { group: row }
+  h: { group: upper }
+links:
+  - [a, c, { class: sync }]
+  - [b, c, { class: sync }]
+  - [a, b, { class: sync }]
