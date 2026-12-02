@@ -10,6 +10,7 @@ import { createAvoidAttempt } from '../route/fixture.js';
 import { withMoveBeforeGrow } from './move-before-grow.js';
 // One run of the command (dense-16x9 tickets 45 and 60): this file counts what one run does, and the growth choice of the default runs a
 // sheet that leaves a seat short a second time, with the option off. The sheets write the option, which is the first run of the default.
+// The observation ends before the face-order and room choices. Their trials would add verdicts to this stream.
 
 /**
  * Architecture ticket 04: every judge (window, rank, side, fan, close-up, pull, keep-out, step-out, centre step) reads its verdict from the

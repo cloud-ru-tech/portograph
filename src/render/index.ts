@@ -10,8 +10,7 @@ import { isOriented } from '../geometry/oriented.js';
 import { orderedNodeIds } from '../model/model.js';
 import { iconKey, iconPath } from '../profiles/network/icons.js';
 import { right } from '../geometry/planar.js';
-import { effectiveLayer, labelArea, linkVisible, meshBusRuns, validate } from '../score/model.js';
-import { paintedLinkSegments, paintedMergeRuns, paintsOwnLink } from '../layout/read/drawn-link-pieces.js';
+import { drawnWires, effectiveLayer, labelArea, linkVisible, meshBusRuns, paintedLinkSegments, validate } from '../score/model.js';
 import { visibleEnd } from '../layout/path-end.js';
 import { FONT_FAMILY, measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOINT_RADIUS, anonymousDotRadius, linkStrokeWidth } from '../theme/geometry.js';
@@ -349,21 +348,20 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
       + element('path', { class: classes(svgClass.linkLine(authored, layer === 'overlay'), locks.stroke(linkStrokeWidth(link))), d: data }));
   };
 
-  // A mesh bus member draws no line of its own: the bus draws one bar and one stub per member port (mesh-bus.md, section 6).
-  const drawn = layout.links.filter(link => paintsOwnLink(link) && visible(link));
-  const visibleIds = new Set(drawn.map(link => link.id));
-  const junctionStems = layout.junctions.flatMap(junction => {
+  // A mesh bus member draws no line of its own: the bus draws one bar and one stub per member port (mesh-bus.md, section 6). The drawn wires
+  // are read by one function (`drawnWires`), which the room guard of field-2026-12 ticket 45 reads too (R1).
+  const wires = drawnWires(layout, visible);
+  const drawn = wires.links;
+  const junctionStems = wires.junctions.map(junction => {
     const { stem, point, strokeWidth } = junction;
-    if (junction.authored !== true || !stem || !point || !strokeWidth || !junction.links.some(id => visibleIds.has(id))) return [];
     const radius = junctionDotRadius(strokeWidth);
-    return [element('g', { class: 'authored-junction', 'data-id': junction.id },
+    return element('g', { class: 'authored-junction', 'data-id': junction.id },
       element('path', { class: classes(svgClass.linkLine(undefined, false), locks.stroke(strokeWidth)), d: pathData([stem]) })
       + element('circle', { class: classes(svgClass.linkDot(undefined, false), locks.stroke(radius)),
-        style: 'stroke-dasharray:none', cx: point.x, cy: point.y, r: radius / 2 }))];
+        style: 'stroke-dasharray:none', cx: point.x, cy: point.y, r: radius / 2 }));
   }).join('');
   const memberOf = (id: string): LayoutLink | undefined => layout.links.find(link => link.id === id);
-  const buses = (layout.meshBuses ?? []).filter(bus => bus.bar !== undefined && bus.stubs !== undefined
-    && bus.members.some(id => { const link = memberOf(id); return link !== undefined && visible(link); }));
+  const buses = wires.buses;
   const busElements = buses.map(bus => {
     const first = memberOf(bus.members[0]!)!, authored = linkClassToken(layout, first);
     const line = (from: Point, to: Point, extra?: string): string => element('path', { class: classes(svgClass.linkLine(authored, true, extra), locks.stroke(linkStrokeWidth(first))),
@@ -386,13 +384,13 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   const routedPaths = drawn.filter(link => effectiveLayer(link) === 'routed')
     .map(link => linkElement(link, link.bundle ? bundleOf.get(link.bundle) : undefined)).join('');
   // One counted merge trunk is painted once by its bundle, never once per member.
-  const trunks = paintedMergeRuns(layout.bundles, byId, visible).map(({ bundle, run, members }) => {
+  const trunks = wires.trunks.flatMap(({ bundle, run, members }) => {
     noteCrossings(run.path.segments);
     const shared = new Set(members.map(member => linkClassToken(layout, member)));
     const authored = shared.size === 1 ? [...shared][0] : undefined;
-    return element('g', { class: classes('merge-run', authored), 'data-id': run.id, 'data-owner': bundle.id },
+    return [element('g', { class: classes('merge-run', authored), 'data-id': run.id, 'data-owner': bundle.id },
       element('path', { class: classes('link-line', authored, locks.stroke(run.path.strokeWidth ?? DEFAULT_STROKE_WIDTHS.path)),
-        d: pathData(run.path.segments) }));
+        d: pathData(run.path.segments) }))];
   }).join('');
 
   // Bodies detached to the layer beneath the links, in node order; see `crossedBars`.

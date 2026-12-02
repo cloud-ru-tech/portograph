@@ -98,6 +98,13 @@ export interface LayoutOptions {
    * (`LayoutModel.moveBeforeGrowRun`). `layout` sets it on each such run and removes a caller's value.
    */
   moveBeforeGrowRun?: MoveBeforeGrowRun;
+  /**
+   * Internal (field-2026-12 ticket 45): the run takes room in x for its straight overlay chords, and stage 1 writes the record on the model
+   * (`LayoutModel.chordRoom`). The room choice of the command sets it on its one trial run (`chooseRoom`); `layout` removes a caller's value.
+   */
+  chordRoom?: boolean;
+  /** Test only (field-2026-12 ticket 45): no room choice; every run places without room (the drawing of a sheet without the rule). */
+  testRoomOff?: boolean;
   /** Test only (D-Q5): no lift decision; the record stays absent (the no-lift drawing of a sheet). */
   testLiftOff?: boolean;
   /** Test only (D-Q5): each lift trial, with the published baseline and the published trial (undefined when the run refused it). */

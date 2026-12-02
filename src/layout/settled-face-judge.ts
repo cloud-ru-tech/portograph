@@ -1,8 +1,7 @@
 import { linkIds, type LayoutModel, type Side, type Layer, type PortRef } from '../model/index.js';
 import { score, SCENE_COUNTER_KEYS } from '../score/index.js';
-import { effectiveLayer, endpoints, linkVisible, meshBusRuns } from '../score/model.js';
+import { paintedWires } from '../score/model.js';
 import type { Piece } from '../geometry/planar.js';
-import { paintedLinkSegments, paintedMergeRuns, paintsOwnLink } from './read/drawn-link-pieces.js';
 import { gateFindingOwners } from './trial-findings.js';
 import { pathBends } from './objective.js';
 import { findPort } from './row-paths.js';
@@ -24,38 +23,15 @@ interface Wire {
 interface Crossing { links: string[]; kind: 'routed' | 'mixed' | 'overlay'; faces: string[]; points: number; visible: boolean }
 const pairId = (a: string, b: string): string => JSON.stringify([a, b].sort(compareId));
 
-/** The strokes in the drawing. A shared merge run, bus or authored junction stem draws once. */
+/** Add face membership to the wires the painter reads, without deciding what to paint. */
 function drawingWires(model: LayoutModel): Wire[] {
-  const links = new Map(model.links.map(link => [link.id, link] as const));
-  const wires: Wire[] = [], shown = new Set<string>();
-  const bundles = new Map(model.bundles.map(bundle => [bundle.id, bundle] as const));
-  const facesAt = (...refs: PortRef[]): Set<string> => new Set(refs.flatMap(ref => {
+  const shown = new Set(paintedWires(model).map(wire => wire.key));
+  const facesAt = (refs: readonly PortRef[]): Set<string> => new Set(refs.flatMap(ref => {
     const side = findPort(model, ref)?.side;
     return side === undefined ? [] : [faceKey(ref.node, side)];
   }));
-  for (const link of model.links) {
-    if (!paintsOwnLink(link)) continue;
-    const { from, to } = endpoints(link), layer = effectiveLayer(link), visible = linkVisible(model, link);
-    const pieces = paintedLinkSegments(link, layer === 'routed' && link.bundle !== undefined ? bundles.get(link.bundle) : undefined);
-    if (visible) shown.add(link.id);
-    wires.push({ id: link.id, layer, visible, faces: facesAt(from, to), pieces, links: [link.id] });
-  }
-  for (const junction of model.junctions) {
-    if (junction.authored !== true || !junction.stem || !junction.point || !junction.strokeWidth) continue;
-    wires.push({ id: `junction:${junction.id}`, layer: 'routed', visible: junction.links.some(id => shown.has(id)),
-      faces: facesAt(junction.port), pieces: [junction.stem], links: junction.links });
-  }
-  for (const { bundle, run, members } of paintedMergeRuns(model.bundles, links, () => true)) {
-    wires.push({ id: `merge:${JSON.stringify([bundle.id, run.id])}`, layer: 'routed',
-      visible: members.some(link => linkVisible(model, link)), faces: new Set(), pieces: run.path.segments, links: run.members });
-  }
-  for (const bus of model.meshBuses ?? []) {
-    const pieces = meshBusRuns(bus);
-    if (!pieces.length) continue;
-    const visible = bus.members.some(id => { const link = links.get(id); return link !== undefined && linkVisible(model, link); });
-    wires.push({ id: `bus:${bus.id}`, layer: 'overlay', visible, faces: new Set(), pieces, links: bus.members });
-  }
-  return wires;
+  return paintedWires(model, () => true).map(wire => ({ id: wire.key, layer: wire.layer, visible: shown.has(wire.key),
+    faces: facesAt(wire.ports), pieces: wire.segments, links: wire.links }));
 }
 
 function readCrossings(model: LayoutModel): Map<string, Crossing> {
@@ -103,6 +79,30 @@ export function readFaceOrderTrial(model: LayoutModel) {
 type Trial = ReturnType<typeof readFaceOrderTrial>;
 export interface FaceOrderVerdict { reasons: string[]; worse: Set<string>; worseFaces: Set<string>; growth: FaceOrderGrowth[] }
 
+const faceOrderByFace = (model: LayoutModel) => new Map((model.reservations ?? []).flatMap(item => item.kind === 'farEndOrder' && item.producer === 'faceOrder'
+  ? [[faceKey(item.payload.node, item.payload.side), item.payload.ports] as const] : []));
+
+function keepsFaceOrder(base: LayoutModel, trial: LayoutModel, face: FaceOrderOffer, rows: ReturnType<typeof faceOrderByFace>): boolean {
+  const row = rows.get(faceKey(face.node, face.side));
+  return row?.map(portId).join('\0') === face.ports.map(portId).join('\0') && faceOrderSeatHolds(base, trial, face);
+}
+
+/** A later room trial must keep the seats and the straight crossings the accepted exchange cleared. */
+export function roomFaceOrderFault(base: LayoutModel, room: LayoutModel, faces: readonly FaceOrderOffer[]): string | undefined {
+  if (faces.length === 0) return undefined;
+  const rows = faceOrderByFace(room);
+  for (const face of faces) if (!keepsFaceOrder(base, room, face, rows)) return `the run with room does not keep the slots and body of ${face.node} ${face.side}`;
+  const before = readCrossings(base), after = readCrossings(room);
+  const links = new Map(room.links.map(link => [link.id, link]));
+  for (const face of faces) for (const match of face.matches) {
+    const [, , one, two] = JSON.parse(match) as [string, Side, string, string];
+    const a = links.get(one), b = links.get(two), key = pairId(one, two);
+    if (!a || !b || pathBends(a) !== 0 || pathBends(b) !== 0) return `the run with room does not keep ${one} and ${two} straight`;
+    if (!before.has(key) && after.has(key)) return `the run with room crosses ${one} and ${two} again on ${face.node} ${face.side}`;
+  }
+  return undefined;
+}
+
 export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Trial, after: Trial, faces: readonly FaceOrderOffer[],
   maxWidth: number | undefined): FaceOrderVerdict {
   const reasons: string[] = [], worse = new Set<string>(), worseFaces = new Set<string>();
@@ -144,11 +144,9 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
   if (maxWidth !== undefined && (b.canvas?.width ?? Infinity) > maxWidth + PLACEMENT_EPS) reasons.push('exceeds the published width budget');
   if (unifiedCompare(before.tally, after.tally) > 0) reasons.push('is worse by the unified order');
   let cleared = false;
-  const kept = new Map((trial.reservations ?? []).flatMap(item => item.kind === 'farEndOrder' && item.producer === 'faceOrder'
-    ? [[faceKey(item.payload.node, item.payload.side), item.payload.ports] as const] : []));
+  const kept = faceOrderByFace(trial);
   for (const face of faces) {
-    const row = kept.get(faceKey(face.node, face.side));
-    if (row?.map(portId).join('\0') !== face.ports.map(portId).join('\0') || !faceOrderSeatHolds(base, trial, face)) {
+    if (!keepsFaceOrder(base, trial, face, kept)) {
       reasons.push(`does not keep the slots and body of ${face.node} ${face.side}`);
       worseFaces.add(faceKey(face.node, face.side));
     }

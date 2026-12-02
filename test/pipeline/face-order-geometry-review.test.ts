@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { layout, parse, type LayoutModel } from '../../src/index.js';
 import { layoutBeforeFaceOrderForTest, type LayoutOptions } from '../../src/pipeline/index.js';
+import { CHORD_ROOM_DECLINED, drawnMixedCrossings, roomChoiceTest } from '../../src/layout/read/chord-room.js';
 import { straightFaceMatches } from '../../src/layout/read/face-crossings.js';
 import { readFaceOrderTrial, judgeFaceOrder } from '../../src/layout/settled-face-judge.js';
 import { proposeFaceOrders, readFaceOrderGeometry } from '../../src/layout/settled-face-order.js';
@@ -82,6 +84,7 @@ it('refuses the reviewed trial that trades a drawn merge-trunk crossing for two 
   expect(judgeFaceOrder(base, trial, before, after, offers, undefined).reasons)
     .toContain('visible mixed strict crossing pairs increases from 2 to 3');
   expect([before.visible.points.mixed, after.visible.points.mixed]).toEqual([2, 3]);
+  expect([drawnMixedCrossings(base), drawnMixedCrossings(trial)]).toEqual([2, 3]);
 });
 
 it('takes the ISP3 exchange after the no-wall overlay publication, with no new crossing at RS', async () => {
@@ -106,6 +109,30 @@ it('takes the ISP3 exchange after the no-wall overlay publication, with no new c
     code: 'FACE_ORDER_TAKEN',
     owners: expect.arrayContaining([{ kind: 'node', id: 'isp3' }]),
   }));
+});
+
+it('passes the kept face order to the one run with room', async () => {
+  const fixture = (name: string) => parseYaml(readFileSync(new URL('../../goldens/synthetic/' + name + '.yaml', import.meta.url), 'utf8')) as {
+    groups: Record<string, { tier: number }>;
+    nodes: Record<string, unknown>;
+    links: unknown[];
+  };
+  const face = fixture('a-settled-mixed-face-exchanges-two-slots');
+  const room = fixture('a-row-between-two-tiers-takes-room-in-x-past-the-sheet');
+  for (const group of Object.values(room.groups)) group.tier += 3;
+  const doc = parse(JSON.stringify({ portograph: 2, profile: 'network', groups: { ...face.groups, ...room.groups },
+    nodes: { ...face.nodes, ...room.nodes }, links: [...face.links, ...room.links] }));
+  const trials: LayoutModel[] = [];
+  roomChoiceTest.afterTrial = trial => { trials.push(trial); };
+  let result: LayoutModel;
+  try { result = await layout(doc, options); } finally { delete roomChoiceTest.afterTrial; }
+  expect(trials).toHaveLength(1);
+  const takenFace = expect.objectContaining({ producer: 'faceOrder', payload: expect.objectContaining({ node: 'fir-b', side: 'top' }) });
+  expect(trials[0]!.reservations).toContainEqual(takenFace);
+  expect(result.reservations).toContainEqual(takenFace);
+  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'FACE_ORDER_TAKEN' }));
+  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: CHORD_ROOM_DECLINED, message: expect.stringContaining('not better with the room') }));
+  expect(straightFaceMatches(result).filter(pair => pair.node === 'fir-b')).toHaveLength(0);
 });
 
 it('does not offer an exchange on a member named by a placed wrap', async () => {

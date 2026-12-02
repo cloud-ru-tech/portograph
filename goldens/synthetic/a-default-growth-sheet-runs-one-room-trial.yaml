@@ -1,0 +1,47 @@
+# Expected: One room trial for each `layout()` call, on the sheet chosen for publication (field-2026-12 ticket 45, review blocker 4, R4).
+# The canvas fixture above a short-seat block (`top`, `low`): the default mode of `layout.moveBeforeGrow` leaves a seat short, so the
+# growth choice runs the whole input once more with the option off. The room choice is made once, after the growth choice, on the run
+# that publishes. Before the fix each of the two runs of the growth choice made its own room trial.
+# Test-only input owned by field-2026-12 ticket 45; test/pipeline/chord-room-review.test.ts reads the layout.
+portograph: 2
+profile: network
+groups:
+  reflectors: { tier: 0, label: Reflectors }
+  access: { tier: 1, label: Access }
+  edge: { tier: 2, label: Edge }
+  top: { tier: 3, label: Top }
+  low: { tier: 4, label: Low }
+nodes:
+  rr-a: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  rr-b: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  acc-1: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-2: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-3: { group: access, class: router, icon: router, ports: [up1, up2] }
+  edge-1: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-2: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-3: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-4: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  pa: { group: top, label: PA, ports: [{ name: p, side: bottom }] }
+  pb: { group: top, label: PB, ports: [{ name: q1, side: bottom }, { name: q2, side: bottom }] }
+  child: { group: low, label: Child, ports: [{ name: a, side: top }, { name: b1, side: top }, { name: b2, side: top }] }
+  side: { group: low, label: Side }
+  pc: { group: top, label: PC }
+links:
+  - { id: rr-a-acc-1, from: "rr-a.p1#1", to: "acc-1.up1#1", class: flow }
+  - { id: rr-a-acc-2, from: "rr-a.p2#1", to: "acc-2.up1#1", class: flow }
+  - { id: rr-a-acc-3, from: "rr-a.p3#1", to: "acc-3.up1#1", class: flow }
+  - { id: rr-a-edge-1, from: "rr-a.p4#1", to: "edge-1.up1#1", class: flow }
+  - { id: rr-a-edge-2, from: "rr-a.p5#1", to: "edge-2.up1#1", class: flow }
+  - { id: rr-a-edge-3, from: "rr-a.p6#1", to: "edge-3.up1#1", class: flow }
+  - { id: rr-a-edge-4, from: "rr-a.p7#1", to: "edge-4.up1#1", class: flow }
+  - { id: rr-b-acc-1, from: "rr-b.p1#1", to: "acc-1.up2#1", class: flow }
+  - { id: rr-b-acc-2, from: "rr-b.p2#1", to: "acc-2.up2#1", class: flow }
+  - { id: rr-b-acc-3, from: "rr-b.p3#1", to: "acc-3.up2#1", class: flow }
+  - { id: rr-b-edge-1, from: "rr-b.p4#1", to: "edge-1.up2#1", class: flow }
+  - { id: rr-b-edge-2, from: "rr-b.p5#1", to: "edge-2.up2#1", class: flow }
+  - { id: rr-b-edge-3, from: "rr-b.p6#1", to: "edge-3.up2#1", class: flow }
+  - { id: rr-b-edge-4, from: "rr-b.p7#1", to: "edge-4.up2#1", class: flow }
+  - [pa.p, child.a]
+  - [pb.q1, child.b1]
+  - [pb.q2, child.b2]
+  - [pc, side]

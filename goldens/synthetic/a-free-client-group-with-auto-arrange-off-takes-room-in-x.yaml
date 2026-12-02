@@ -1,0 +1,45 @@
+# Expected: A free client group takes room in x when `autoArrange` is off (field-2026-12 ticket 45, review should-fix).
+# The sheet of `a-free-client-group-stands-where-its-overlay-links-cross-least` with `layout: { autoArrange: false }`. Without room one
+# sync link bends. With room every sync link is straight; the pairs of overlay links that cross rise. The unified order ranks a bent
+# link above a crossing of two overlay links, and no guard of the judge rises, so the run with room publishes.
+# Test-only input owned by field-2026-12 ticket 45; test/pipeline/chord-room-review.test.ts reads the layout.
+portograph: 2
+groups:
+  core: { tier: 0, label: Core }
+  west: { tier: 1, label: West }
+  east: { tier: 1, label: East }
+  upper-clients: { tier: 2, label: Upper clients }
+  shared-clients: { tier: 3, label: Shared clients }
+nodes:
+  core-1: { group: core, class: router, label: Core 1 }
+  core-2: { group: core, class: router, label: Core 2 }
+  west-a: { group: west, class: server, label: West A }
+  west-b: { group: west, class: server, label: West B }
+  east-a: { group: east, class: server, label: East A }
+  east-b: { group: east, class: server, label: East B }
+  up-1: { group: upper-clients, class: server, label: Upper 1 }
+  up-2: { group: upper-clients, class: server, label: Upper 2 }
+  sh-1: { group: shared-clients, class: server, label: Shared 1 }
+  sh-2: { group: shared-clients, class: server, label: Shared 2 }
+links:
+  - [core-1, west-a]
+  - [core-1, west-b]
+  - [core-2, east-a]
+  - [core-2, east-b]
+  - [west-a, up-1, { class: sync }]
+  - [west-b, up-1, { class: sync }]
+  - [east-a, up-1, { class: sync }]
+  - [east-b, up-1, { class: sync }]
+  - [west-a, up-2, { class: sync }]
+  - [west-b, up-2, { class: sync }]
+  - [east-a, up-2, { class: sync }]
+  - [east-b, up-2, { class: sync }]
+  - [west-a, sh-1, { class: sync }]
+  - [west-b, sh-1, { class: sync }]
+  - [east-a, sh-1, { class: sync }]
+  - [east-b, sh-1, { class: sync }]
+  - [west-a, sh-2, { class: sync }]
+  - [west-b, sh-2, { class: sync }]
+  - [east-a, sh-2, { class: sync }]
+  - [east-b, sh-2, { class: sync }]
+layout: { autoArrange: false }

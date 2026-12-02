@@ -29,6 +29,8 @@ export interface ResolveOptions {
   groupLifts?: readonly GroupLift[];
   /** The record of a run of the default-on mode of `layout.moveBeforeGrow` (dense-16x9 ticket 56), written on the model as given. */
   moveBeforeGrowRun?: MoveBeforeGrowRun;
+  /** Field-2026-12 ticket 45: the run takes room in x for its straight overlay chords; the record is written on the model (`LayoutModel.chordRoom`). */
+  chordRoom?: boolean;
 }
 
 export class ResolveError extends Error {
@@ -445,5 +447,6 @@ export function resolve(input: NormalisedDocument, options: ResolveOptions = {})
   detectFanFamilies(final);
   detectSolidBlocks(final, options.declinedSolidBlocks);
   if (options.moveBeforeGrowRun !== undefined) final.moveBeforeGrowRun = JSON.parse(JSON.stringify(options.moveBeforeGrowRun)) as MoveBeforeGrowRun;
+  if (options.chordRoom === true) final.chordRoom = {};
   return final;
 }

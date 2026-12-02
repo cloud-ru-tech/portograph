@@ -32,7 +32,10 @@ async function run(yaml: string, hints?: Hints, floors?: ReadonlyMap<string, { w
   };
   // The group lift (ticket 08) is off: these tests pin the side-hint rounds of one command (hashes recorded on main before the lift; the lift
   // record joins the JSON and its trial runs are whole commands). The lift has its own tests (`lift.test.ts`) and the corpus gate.
-  const model = await layout(parse(yaml), { createElkAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true,
+  // The room choice (field-2026-12 ticket 45) is off for the same reason: with the lift off, `middle` of
+  // `a-linked-node-steps-out-of-a-straight-chord` stands within the paint of a chord, so the command runs a room trial and declines it
+  // (0 bent links either way); the geometry is the same and only a `CHORD_ROOM_DECLINED` note joins the JSON. The room has its own tests.
+  const model = await layout(parse(yaml), { createElkAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true, testRoomOff: true,
     ...(hints ? { testSideHints: hints } : {}), ...(floors ? { testNodeFloors: floors } : {}) });
   return { model, graph: JSON.parse(graphs[0]!) };
 }

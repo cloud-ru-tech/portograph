@@ -17,6 +17,7 @@ import { createAttempt, placed } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 // The group lift (ticket 08) is off in these tests: with it, the client group the windows place (`lower-clients`, `shared-clients`)
 // rises one band out of the chords the windows read. `lift.test.ts` tests the lift.
+// The observation ends before the face-order and room choices. Both can change the geometry that this test pins for the window rule.
 
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
 const run = (name: string) => layoutBeforeFaceOrderForTest(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });

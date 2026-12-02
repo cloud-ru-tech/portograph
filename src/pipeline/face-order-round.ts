@@ -14,7 +14,7 @@ import { isDeadlineError } from './deadline.js';
 const FACE_ORDER_TRIALS = 2;
 
 export async function decideFaceOrder(document: NormalisedDocument, base: LayoutModel,
-  run: (faces: readonly FaceOrderOffer[]) => Promise<LayoutModel>): Promise<{ model: LayoutModel; notes: Diagnostic[] }> {
+  run: (faces: readonly FaceOrderOffer[]) => Promise<LayoutModel>): Promise<{ model: LayoutModel; notes: Diagnostic[]; kept?: readonly FaceOrderOffer[] }> {
   const matches = straightFaceMatches(base, link => linkVisible(base, link));
   const notes: Diagnostic[] = [];
   if (!matches.length) return { model: base, notes };
@@ -50,7 +50,7 @@ export async function decideFaceOrder(document: NormalisedDocument, base: Layout
         });
         const room = grown.length ? ` To fit the ports, ${grown.join(', ')}. The limit is one port pitch (${FACE_ORDER_GROWTH_LIMIT} px).` : '';
         note('FACE_ORDER_TAKEN', `Placement held the new order of ${offered.map(label).join(', ')} without a regression.${room}`, [...offered, ...verdict.growth]);
-        return { model: trial, notes };
+        return { model: trial, notes, kept: offered };
       }
     } catch (error) {
       // The command deadline chooses no drawing (R4). The trial's placement uses the caller's budget.
