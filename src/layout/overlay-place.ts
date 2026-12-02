@@ -20,6 +20,7 @@ import { attemptCounters } from './attempt-counters.js';
 import { chooseStep } from './decide.js';
 import { drawnOverlays, gains, holds, lazyCount, profiles, read, reading, straightOf, tapVerdict, type Reading } from './objective.js';
 import { overlayCourse } from './courses.js';
+import { placedWrapOf } from './read/lines.js';
 import { memberRoom } from './read/canton.js';
 
 /** A free group stands where its overlay chords are straight and not at the mean of its partners (ticket 143, info). */
@@ -40,7 +41,7 @@ export const OVERLAY_WINDOW_TAKEN = 'OVERLAY_WINDOW_TAKEN';
  *   cluster rule of Abacus), so two groups with one target stand either side of it.
  * - **A free node** of a group in which no node has a routed link is ordered inside its group by the
  *   same key, and the row is repacked from its left edge with `rowGap`. Only the order changes; a
- *   group whose new row would not fit its old box keeps its order.
+ *   group whose new row would not fit its old box keeps its order. A placed wrap keeps its stage-4 order.
  *
  * Routed geometry never moves for it. A group that has any routed link to another group is a
  * fixed wall for the sweep, so are a flank, a bar, the column of a frame (a rank cell is walled by
@@ -490,6 +491,7 @@ export function stepOutOfChords(model: LayoutModel, tiers: readonly number[], fr
 
 /** Order the nodes of a group in which no node has a routed link by `key`; unkeyed nodes keep their slot. */
 function orderNodes(model: LayoutModel, group: LayoutGroup, key: (node: string) => number | undefined, routed: ReadonlySet<string>): void {
+  if (placedWrapOf(model, group.id) !== undefined) return;
   const order = group.rowOrder ?? group.nodes;
   if (order.length < 2 || groupShape(model, group.id) !== 'row' || order.some(node => routed.has(node))) return;
   const keys = new Map(order.map(node => [node, key(node)]));

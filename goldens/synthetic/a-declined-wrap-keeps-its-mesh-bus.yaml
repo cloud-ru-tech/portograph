@@ -1,0 +1,13 @@
+# Expected (ticket 24): With the overlay option off, the row declines and keeps its bus.
+portograph: 2
+layout: { overlayOverBodies: false, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+nodes:
+  a: { group: row, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  c: { group: row, size: { width: 110, height: 40 } }
+links:
+  - [a, b, { class: sync }]
+  - [a, c, { class: sync }]
+  - [b, c, { class: sync }]

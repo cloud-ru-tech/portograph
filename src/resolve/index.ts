@@ -440,7 +440,8 @@ export function resolve(input: NormalisedDocument, options: ResolveOptions = {})
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
   planWraps(final, options.wraps, options.allowTestWrapRefusals);
-  detectMeshBuses(final, options.declinedTrunks);
+  const wrapped = new Set(final.wrapRequests?.flatMap(request => request.state === 'wrap' ? [request.group] : []));
+  detectMeshBuses(final, options.declinedTrunks, wrapped);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);
   detectSolidBlocks(final, options.declinedSolidBlocks);

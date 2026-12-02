@@ -75,7 +75,12 @@ clique whose sorted declaration indices come first, compared one by one. The fir
 or more nodes that passes the checks below is the bus. The bus takes every candidate link among
 its nodes.
 
-**Checks.** A clique that holds a node of a `grid` group, a `bar` group or a flank is declined
+**Checks.** If a clique holds a member of a selected wrap, the whole clique declines
+(`wrapped-row`). Its ports and attachments stay as before the bus. A clique with no such
+member can still take the bus, and a link into an excluded clique cannot share a named bus
+port as a trunk link. A row that keeps one line can still take a bus.
+
+A clique that holds a node of a `grid` group, a `bar` group or a flank is declined
 (`MESH_BUS_DECLINED`, `shape`). A clique in which the member links at one node name two or more
 different authored ports is declined (`named-ports`, see Ports). The next clique is then read.
 

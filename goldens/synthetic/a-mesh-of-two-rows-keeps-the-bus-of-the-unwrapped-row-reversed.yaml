@@ -1,0 +1,20 @@
+# Expected (ticket 24): Only the mesh of the unwrapped row takes a bus.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+  far: { tier: 1, shape: row }
+nodes:
+  f: { group: far, size: { width: 110, height: 40 } }
+  e: { group: far, size: { width: 110, height: 40 } }
+  d: { group: far, size: { width: 110, height: 40 } }
+  c: { group: row, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 } }
+links:
+  - [e, f, { class: sync }]
+  - [d, f, { class: sync }]
+  - [d, e, { class: sync }]
+  - [b, c, { class: sync }]
+  - [a, c, { class: sync }]
+  - [a, b, { class: sync }]

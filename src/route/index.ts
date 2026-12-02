@@ -6,6 +6,7 @@ import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { chainPoints, turnPoints } from '../geometry/planar.js';
 import { unfitGaps, unfitMessage } from '../layout/gap-room.js';
 import { bodiesPassedOver } from '../layout/overlay-paths.js';
+import { touchesPlacedWrap } from '../layout/read/lines.js';
 import { withLayoutMutation } from '../layout/mutation.js';
 import { completedRouteCovers, type RouteObstacle } from './obstacles.js';
 import { batchRequest, cellRetryOrder, completedCrossingObstacles, pendingStemObstacles, planRoute, type RoutePlan } from './plan.js';
@@ -220,11 +221,16 @@ export async function route(model: LayoutModel, options: RouteOptions = {}): Pro
       if (!named) draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: 'TIER_GAP_PART_UNFIT',
         message: unfitMessage(item.below, item.growth), owners: [] });
     }
-    // Opt-in `layout.overlayOverBodies` (ticket 152): one info line per overlay link whose published path passes over node bodies.
-    if (model.document.layout?.overlayOverBodies === true && options.ordinaryOverlay !== true) {
+    // Read the published path, not the path the course trials use. Emit one note of each kind per link.
+    const overBodies = draft.document.layout?.overlayOverBodies === true;
+    if ((overBodies || draft.rowWraps !== undefined) && options.ordinaryOverlay !== true) {
       for (const id of plan.overlay) {
         const link = draft.links.find(item => item.id === id)!;
-        const bodies = link.path ? bodiesPassedOver(draft, link, link.path) : [];
+        if ((link.path?.segments.length ?? 0) > 1 && touchesPlacedWrap(draft, link)) {
+          draft.diagnostics.push({ stage: 'final-geometry', severity: 'info', code: 'ROW_WRAP_CHORD_BENT',
+            message: `The overlay chord of ${id} is bent.`, owners: [{ ...link.owner }] });
+        }
+        const bodies = overBodies && link.path ? bodiesPassedOver(draft, link, link.path) : [];
         if (bodies.length) draft.diagnostics.push({ stage: 'final-geometry', severity: 'info', code: 'OVERLAY_OVER_BODY',
           message: `${id} is drawn as a straight chord over the body of ${bodies.join(', ')} (layout.overlayOverBodies).`, owners: [{ ...link.owner }] });
       }

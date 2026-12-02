@@ -1,0 +1,12 @@
+# Expected (ticket 24): The left overlay port keeps its author side and the row wraps.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+  far: { tier: 1, shape: row }
+nodes:
+  z: { group: far, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 }, ports: [{ name: west, side: left }] }
+links:
+  - [a.west, z, { class: sync }]
