@@ -41,9 +41,9 @@ export function matchOrder(actual: readonly string[], expected: readonly string[
   if (mismatch !== -1) throw new Error(`${field} contradicts ${witness}: expected ID ${expected[mismatch]}, found ${actual[mismatch]}`);
 }
 
-function orderedIds(document: SavedDocument, field: keyof DeclarationOrder, explicitField?: 'groupOrder' | 'nodeOrder'): string[] {
+function orderedIds(document: SavedDocument, field: keyof DeclarationOrder, explicitField: 'groupOrder' | 'nodeOrder' | 'frameOrder'): string[] {
   const map = document[field] ?? {};
-  const explicit = explicitField === undefined ? undefined : document[explicitField];
+  const explicit = document[explicitField];
   const witness = `document.${explicitField}`;
   const stated = explicit === undefined ? undefined : checkedOrder(explicit, map, witness);
   if (document.savedOrder === undefined) return stated ?? Object.keys(map);
@@ -60,7 +60,7 @@ export const orderedGroupIds = (document: SavedDocument): string[] => orderedIds
 export const orderedNodeIds = (document: SavedDocument): string[] => orderedIds(document, 'nodes', 'nodeOrder');
 
 /** Read frame declaration order from the saved document when it carries an order record. */
-export const orderedFrameIds = (document: SavedDocument): string[] => orderedIds(document, 'frames');
+export const orderedFrameIds = (document: SavedDocument): string[] => orderedIds(document, 'frames', 'frameOrder');
 
 export function inOrder<T>(map: Record<string, T>, order: readonly string[]): Record<string, T> {
   const ids = [...new Set([...order, ...Object.keys(map)])].filter(id => Object.hasOwn(map, id));
@@ -71,11 +71,13 @@ export function inOrder<T>(map: Record<string, T>, order: readonly string[]): Re
 export function applyDocumentOrder(document: SavedDocument, { groups, nodes, frames }: DeclarationOrder, field: string): void {
   if (document.groupOrder !== undefined) matchOrder(groups, checkedOrder(document.groupOrder, document.groups, 'document.groupOrder'), `${field}.groups`, 'document.groupOrder');
   if (document.nodeOrder !== undefined) matchOrder(nodes, checkedOrder(document.nodeOrder, document.nodes, 'document.nodeOrder'), `${field}.nodes`, 'document.nodeOrder');
+  if (document.frameOrder !== undefined) matchOrder(frames, checkedOrder(document.frameOrder, document.frames ?? {}, 'document.frameOrder'), `${field}.frames`, 'document.frameOrder');
   document.groups = inOrder(document.groups, groups);
   document.nodes = inOrder(document.nodes, nodes);
   if (document.frames !== undefined) document.frames = inOrder(document.frames, frames);
   // Integer-like keys enumerate in numeric order even when their declaration order differs.
   if (document.groupOrder === undefined && !equal(Object.keys(document.groups), groups)) document.groupOrder = groups;
   if (document.nodeOrder === undefined && !equal(Object.keys(document.nodes), nodes)) document.nodeOrder = nodes;
+  if (document.frameOrder === undefined && !equal(Object.keys(document.frames ?? {}), frames)) document.frameOrder = frames;
   delete document.savedOrder;
 }

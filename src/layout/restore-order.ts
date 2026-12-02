@@ -64,12 +64,36 @@ function expandedNodeOrders(model: LayoutModel): string[][] {
   });
 }
 
+function legacyFrameOrder(model: LayoutModel, groupIds: readonly string[]): string[] {
+  const { document } = model, frames = document.frames ?? {};
+  if (model.frames?.length) return checkedOrder(model.frames.map(frame => frame.id), frames, 'Saved frames');
+  const ids = orderedFrameIds(document);
+  if (document.frameOrder !== undefined || document.groupOrder === undefined) return ids;
+
+  // Stage 1 emits the rank cells of canton members in member declaration order.
+  // Read each member at its first cell. Keep all other frame slots as stored.
+  const parents = new Map<string, string>(), siblings = new Map<string, string[]>();
+  for (const cell of groupIds) {
+    const member = document.groups[cell]!.frame;
+    if (member === undefined || parents.has(member)) continue;
+    const frame = frames[member], parent = frame?.parent;
+    if (frame === undefined || parent === undefined || frames[parent]?.kind !== 'canton' || !frame.cells.includes(cell)) continue;
+    parents.set(member, parent);
+    const order = siblings.get(parent) ?? [];
+    order.push(member);
+    siblings.set(parent, order);
+  }
+  const members = new Map([...siblings].map(([parent, order]) => [parent, order.values()]));
+  return ids.map(id => {
+    const parent = parents.get(id);
+    return parent === undefined ? id : members.get(parent)!.next().value!;
+  });
+}
+
 function legacyOrder(model: LayoutModel): DeclarationOrder {
   const { document } = model;
-  const frames = model.frames?.length
-    ? checkedOrder(model.frames.map(frame => frame.id), document.frames ?? {}, 'Saved frames')
-    : orderedFrameIds(document);
   const groupIds = orderedGroupIds(document), nodeIds = orderedNodeIds(document);
+  const frames = legacyFrameOrder(model, groupIds);
   // Resolve orders an expanded group endpoint by its first cell. A plain endpoint keeps its ID.
   const groupKey = (id: string): string => document.frames?.[id]?.cells[0] ?? id;
   // expectedBands lists the plain titles in document order before it adds canton titles.

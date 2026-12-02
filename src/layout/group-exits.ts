@@ -23,7 +23,7 @@ export function standsIn(model: LayoutModel, boxId: string, nodeId: string): boo
   const frames = model.document.frames ?? {}, groups = model.document.groups;
   const own = model.document.nodes[nodeId]?.group;
   if (own === undefined) return false;
-  const ids = Object.hasOwn(frames, boxId) ? frameSubtreeCells(frames, boxId) : [boxId];
+  const ids = Object.hasOwn(frames, boxId) ? frameSubtreeCells(model.document, boxId) : [boxId];
   for (let id: string | undefined = own, depth = 0; id !== undefined && depth < 8; id = groups[id]?.parent, depth++) {
     if (ids.includes(id)) return true;
   }

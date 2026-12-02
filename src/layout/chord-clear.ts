@@ -1,3 +1,4 @@
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { inPlacedWrap } from './read/lines.js';
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel } from '../model/layout.js';
@@ -141,10 +142,10 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
   // the groups of its sub-tiers (the run between its neighbours' walls), inside the slack its column states, inside the box of the
   // whole layout. A member frame of a canton slides inside the canton wall. A flank or a bar does not slide.
   const frames = model.document.frames ?? {};
-  const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...Object.keys(frames).filter(child => frames[child]!.parent === id).flatMap(cellsOf)];
+  const cellsOf = (id: string): string[] => frameSubtreeCells(model.document, id);
   // The units: a top-level frame in its column, or a member frame of a canton inside the canton's wall (the member's cells only).
   const units = columns.flatMap(column => frames[column.id]?.kind === 'canton'
-    ? Object.keys(frames).filter(id => frames[id]!.parent === column.id).map(id => ({ id, column, member: true }))
+    ? orderedFrameIds(model.document).filter(id => frames[id]!.parent === column.id).map(id => ({ id, column, member: true }))
     : frames[column.id]?.parent === undefined ? [{ id: column.id, column, member: false }] : []);
   for (const { id, column, member } of units) {
     const key = `frame:${id}`;
@@ -306,7 +307,7 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
           if (cell?.wall === undefined || frame === undefined) skip = true;
           else {
             // A member of a canton stands inside the canton, less the group margin, and 2 * GROUP_PADDING from the other frames of its sub-tier.
-            const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...Object.keys(frames).filter(child => frames[child]!.parent === id).flatMap(cellsOf)];
+            const cellsOf = (id: string): string[] => frameSubtreeCells(model.document, id);
             // A member on its reserved aligned extent may stand past the wall (architecture-2 ticket 31): `memberRoom` is the one reader of the member wall.
             const lead = box.x - frame.box.x, span = frame.box.width, room = memberRoom(model, cell.wall, frame.box, cellsOf(group.frame), GROUP_PADDING);
             inside = { low: Math.max(world.low, room.low + lead), high: Math.min(world.high - box.width, room.high - span + lead) };

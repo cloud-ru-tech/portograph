@@ -131,6 +131,8 @@ export interface NormalisedDocument {
   groups: Record<string, NormalisedGroup>;
   /** Emitted only when stage 1 replaced a group by rank cells. Keyed by the replaced group's id. */
   frames?: Record<string, NormalisedFrame>;
+  /** Emitted only when frame declaration order differs from Object.keys(frames). */
+  frameOrder?: string[];
   nodes: Record<string, NormalisedNode>;
   links: NormalisedLink[];
   /** Emitted only when group declaration order differs from Object.keys(groups). */

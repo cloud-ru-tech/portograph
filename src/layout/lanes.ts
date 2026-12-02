@@ -26,7 +26,7 @@ import { BUS_RUN_CLEARANCE } from './bus-room.js';
 import { bottom, expandCanvas, GROUP_PADDING, placementWarning, rebuildRegions, right } from './regions.js';
 import { corridorSideOf, corridorStandsOn } from './reservations.js';
 import { nodeTier, transitTiers } from './read/tier.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { pullForwardOrder } from './reservation-order.js';
 import { isSpanLane, replaySpanLane, spanCorridor, spanLaneId, SpanRefusal, SpanReservationRefusal } from './span-lanes.js';
 import { orderPortsByLanes } from './turn-order.js';
@@ -1155,12 +1155,12 @@ function heldLanesOverForeign(model: LayoutModel, lanes: readonly Lane[], candid
  * earlier one (two cycles that share a link); room for the other held lanes of the component is not reserved.
  */
 function nestedReservationOrder(model: LayoutModel, base: readonly LayoutLink[]): LayoutLink[] {
-  const frames = model.document.frames ?? {};
+  const frameIds = orderedFrameIds(model.document);
   const relations = base.map(link => {
     const crossed = new Set(transitTiers(model, link)), ends = link.attachments ? [link.attachments.from.node, link.attachments.to.node] : [];
     const held = new Set<string>(), foreign = new Set<string>();
-    for (const id of Object.keys(frames)) {
-      if (!frameSubtreeCells(frames, id).some(cell => crossed.has(model.groups[cell]?.tier ?? Number.NaN))) continue;
+    for (const id of frameIds) {
+      if (!frameSubtreeCells(model.document, id).some(cell => crossed.has(model.groups[cell]?.tier ?? Number.NaN))) continue;
       (ends.some(node => frameNodes(model, id).includes(node)) ? held : foreign).add(id);
     }
     return { held, foreign };

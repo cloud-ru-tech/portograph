@@ -1,3 +1,4 @@
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import type { LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
 import type { Point } from '../model/geometry.js';
 import { besideGap, frameColumns, overlayFreeGroups, type FrameColumn } from './columns.js';
@@ -547,10 +548,10 @@ function memberSpace(model: LayoutModel, column: FrameColumn, tier: number, move
   const frames = model.document.frames!, derived = deriveFrames(model)!;
   const box = new Map(derived.map(frame => [frame.id, frame.box]));
   const gap = FRAME_TO_FRAME_GAP;
-  const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...Object.keys(frames).filter(child => frames[child]!.parent === id).flatMap(cellsOf)];
+  const cellsOf = (id: string): string[] => frameSubtreeCells(model.document, id);
   const own = new Set(moverIds.filter(id => column.cells.has(id)).map(id => model.groups[id]!.frame!));
   const walls = [
-    ...Object.keys(frames).filter(id => frames[id]!.parent === column.id && !own.has(id) && cellsOf(id).some(cell => model.groups[cell]!.tier === tier))
+    ...orderedFrameIds(model.document).filter(id => frames[id]!.parent === column.id && !own.has(id) && cellsOf(id).some(cell => model.groups[cell]!.tier === tier))
       .map(id => ({ low: box.get(id)!.x, high: box.get(id)!.x + box.get(id)!.width, gap })),
     ...model.lanes.filter(lane => lane.tier === tier).map(lane => ({ low: lane.bounds.x, high: lane.bounds.x + lane.bounds.width, gap: 0 })),
   ].sort((a, b) => a.low - b.low);

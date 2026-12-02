@@ -1,5 +1,5 @@
 import { blockBoxPad } from './block-pads.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import type { Rect } from '../model/geometry.js';
 import type { Frame, Lane, LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
 import { groupPadding } from './regions.js';
@@ -93,7 +93,7 @@ export function framesAfter(model: LayoutModel, proposed: readonly ProposedBox[]
 }
 /** The frames `rebuildFrames` would store, read off the cells as they stand; `undefined` while a cell has no box. */
 export function deriveFrames(model: LayoutModel, withBands = true): Frame[] | undefined {
-  const entries = Object.entries(model.document.frames ?? {});
+  const entries = orderedFrameIds(model.document).map(id => [id, model.document.frames![id]!] as const);
   if (!entries.length) return undefined;
   // Cells are placed a tier at a time in stage 4; frames wait for every cell to have its box.
   if (entries.some(([, item]) => item.cells.some(cell => model.groups[cell]?.bounds === undefined))) return undefined;
@@ -116,7 +116,7 @@ export function deriveFrames(model: LayoutModel, withBands = true): Frame[] | un
     // An across-frames bus band on the canton's outer edge lies between the member frames and the canton's title band (mesh-bus.md,
     // section 4): the canton box grows by it, and the title band moves out by it.
     if (source.kind === 'canton') {
-      const all = frameSubtreeCells(model.document.frames ?? {}, id).map(cell => model.groups[cell]!.tier!);
+      const all = frameSubtreeCells(model.document, id).map(cell => model.groups[cell]!.tier!);
       for (const held of model.busBands ?? []) {
         const bus = model.meshBuses?.find(item => item.id === held.bus);
         if (bus?.placement !== 'across-frames' || bus.row !== (held.side === 'top' ? Math.min(...all) : Math.max(...all))) continue;
@@ -208,7 +208,7 @@ export function riserHostGrowth(model: LayoutModel, cell: string, members: reado
 export function ownFrameCells(model: LayoutModel, link: LayoutLink): Set<string> {
   const ends = link.attachments ? [link.attachments.from.node, link.attachments.to.node] : [];
   const cells = new Set<string>();
-  for (const id of Object.keys(model.document.frames ?? {})) {
+  for (const id of orderedFrameIds(model.document)) {
     const nodes = new Set(frameNodes(model, id));
     if (ends.some(node => nodes.has(node))) for (const cell of frameCells(model, id)) cells.add(cell);
   }
@@ -217,7 +217,7 @@ export function ownFrameCells(model: LayoutModel, link: LayoutLink): Set<string>
 
 /** The frame's own cells and the cells of every frame below it (a canton reads its members' and their children's). */
 function frameCells(model: LayoutModel, frame: string): string[] {
-  return frameSubtreeCells(model.document.frames ?? {}, frame);
+  return frameSubtreeCells(model.document, frame);
 }
 
 /**

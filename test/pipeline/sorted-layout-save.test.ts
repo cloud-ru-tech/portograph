@@ -237,6 +237,62 @@ it('replays a nested group-link from the sorted document and its stored order', 
   expect(replayed).toEqual(original);
 });
 
+
+it('keeps the SVG of a legacy canton resolve save after a key sort', async () => {
+  const resolved = resolve(parse(`portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  alfa: {tier: 0, canton: west, shape: row}
+  2: {tier: 1, shape: row}
+nodes: {z: {group: zulu}, a: {group: alfa}, y: {group: zulu}, b: {group: alfa}, "3": {group: "2"}}
+links: [[zulu, alfa, {class: flow, route: group-link}]]`));
+  expect(resolved.document.groupOrder).toEqual(['zulu#0', 'alfa#0', '2']);
+  expect(resolved.frames).toEqual([]);
+  const legacy = JSON.stringify(resolved);
+  const finish = async (json: string) => render(await finishFrozen(await freezeResolved(restoreLayoutModel(json))));
+  expect(await finish(sortKeys(legacy))).toBe(await finish(legacy));
+});
+
+const memberFrameSheet = `portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  two: {tier: 0, canton: west, shape: row}
+nodes: {z: {group: zulu}, a: {group: two}}
+links: []`;
+const namedFrame = () => resolve(parse(memberFrameSheet));
+
+const rekeyFrame = (json: string): string => sortKeys(json.replaceAll('"two"', '"2"').replaceAll('"two#0"', '"2#0"'));
+const frameOrderInSave = (model: LayoutModel) => (JSON.parse(serializeLayoutModel(model)) as SavedLayout).declarationOrder!.frames;
+
+it('keeps the checked numeric frame order through stage 1 and full restore', () => {
+  const numeric = rekeyFrame(serializeLayoutModel(namedFrame()));
+  const savedDocument = (JSON.parse(numeric) as SavedLayout).document;
+  expect(Object.keys(savedDocument.frames!)).toEqual(['2', 'west', 'zulu']);
+  expect(frameOrderInSave(resolve(savedDocument))).toEqual(['west', 'zulu', '2']);
+  expect(frameOrderInSave(restoreLayoutModel(numeric))).toEqual(['west', 'zulu', '2']);
+});
+
+it('keeps the positions of a canton member renamed to a numeric frame ID', async () => {
+  const spelled = serializeLayoutModel(namedFrame());
+  const position = async (json: string, member: string): Promise<number[]> => {
+    const { document } = JSON.parse(json) as SavedLayout;
+    const final = await layout(document, options);
+    const published = restoreFinalLayout(sortKeys(serializeLayoutModel(final)));
+    return ['zulu', member].map(id => published.frames!.find(frame => frame.id === id)!.box.x);
+  };
+  const expected = await position(sortKeys(spelled), 'two');
+  expect(expected[0]).toBeLessThan(expected[1]!);
+  expect(await position(rekeyFrame(spelled), '2')).toEqual(expected);
+});
+
+
+it('records the declaration order of a numeric frame ID at rank expansion', () => {
+  const numeric = memberFrameSheet.replace('  two:', '  2:').replace('group: two', 'group: "2"');
+  expect(frameOrderInSave(resolve(parse(numeric)))).toEqual(['west', 'zulu', '2']);
+});
+
 const files = readdirSync(corpus).filter(file => file.endsWith('.yaml') && file !== 'stage-inputs.yaml').sort();
 // Cover the whole file list at a fixed stride. A full pass would run hundreds of extra layouts.
 const SAMPLE_STRIDE = 19;
