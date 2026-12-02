@@ -11,7 +11,8 @@ import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
-import { orderedNodeIds, orderedGroupIds } from '../model/model.js';
+import { orderedNodeIds, orderedGroupIds, type SavedLayout } from '../model/model.js';
+import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { Validation } from '../parse/validation.js';
@@ -239,85 +240,6 @@ function validateDocumentCss(model: LayoutModel): void {
   if (!validation.diagnostics.length) return;
   const codes = validation.diagnostics.map(diagnostic => diagnostic.message).join('; ');
   throw new Error(`Document css is not normalised: ${codes}`);
-}
-
-/**
- * The old JSON omits explicit node order when it follows the map. A sorted map loses that order.
- * The freeze records the whole declaration order. Earlier saves record it within each group,
- * which is the order that expands links to a group's own members.
- */
-function restoreDeclaredNodeOrder(model: LayoutModel): void {
-  if (model.document.nodeOrder !== undefined || model.stage === 'normalised') return;
-  const declared = orderedNodeIds(model.document);
-  let order: string[];
-  if (Array.isArray(model.freeze?.floors)) {
-    order = model.freeze.floors.map(floor => floor.node);
-  } else {
-    const next = new Map<string, number>();
-    order = declared.map(node => {
-      const group = model.document.nodes[node]!.group, at = next.get(group) ?? 0;
-      next.set(group, at + 1);
-      const member = model.groups[group]?.nodes[at];
-      if (member === undefined || model.document.nodes[member]?.group !== group) throw new Error('Group identity differs from document. Invalid member of ' + group);
-      return member;
-    });
-  }
-  if (model.stage === 'resolve' && model.bundles.length) {
-    const sameGroup = Object.values(model.groups).flatMap(group => group.nodes.slice(1).map((id, i) => [group.nodes[i]!, id]));
-    order = restoreResolveOrder(order, [...sameGroup, ...model.bundles.map(bundle => bundle.nodes)], 'node order');
-  }
-  if (!equal(declared, order)) {
-    model.document.nodeOrder = order;
-    orderedNodeIds(model.document);
-  }
-}
-
-/**
- * At resolve, the producer's ordered endpoint pairs retain some declaration order that a key
- * sort can erase. Use only those constraints and the existing member order. Validation still
- * checks that every recovered pair and its members are what resolve gives.
- */
-function restoreResolveOrder(ids: string[], pairs: readonly (readonly string[])[], field: string): string[] {
-  const index = new Map(ids.map((id, i) => [id, i]));
-  const before = new Map<string, Set<string>>();
-  let conflict = false;
-  for (const [first, second] of pairs) {
-    if (first === undefined || second === undefined || !index.has(first) || !index.has(second)) continue;
-    if (first === second) continue; // An ordered pair between a node and itself requires no order.
-    conflict ||= index.get(first)! > index.get(second)!;
-    const parents = before.get(second) ?? new Set<string>();
-    parents.add(first);
-    before.set(second, parents);
-  }
-  if (!conflict) return ids;
-  const order: string[] = [], active = new Set<string>(), done = new Set<string>();
-  for (const root of ids) {
-    const pending = [{ id: root, expanded: false }];
-    while (pending.length) {
-      const { id, expanded } = pending.pop()!;
-      if (done.has(id)) continue;
-      if (expanded) {
-        active.delete(id);
-        done.add(id);
-        order.push(id);
-      } else {
-        if (active.has(id)) throw new Error('Conflicting ' + field + ' at ' + id);
-        active.add(id);
-        pending.push({ id, expanded: true });
-        // Prefer the saved map's remaining order where the pairs do not constrain it.
-        const parents = [...(before.get(id) ?? [])].sort((a, b) => index.get(b)! - index.get(a)!);
-        for (const parent of parents) pending.push({ id: parent, expanded: false });
-      }
-    }
-  }
-  return order;
-}
-
-function restoreResolveGroupOrder(model: LayoutModel): void {
-  if (model.document.groupOrder !== undefined || model.stage !== 'resolve') return;
-  const ids = orderedGroupIds(model.document);
-  const order = restoreResolveOrder(ids, model.groupLinks.map(link => link.groups), 'group order');
-  if (ids !== order) model.document.groupOrder = order;
 }
 
 /** Both restore paths resolve the saved document with the inputs of its run. */
@@ -910,15 +832,14 @@ function validateEarlyPitches(model: LayoutModel): void {
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
 export function restoreLayoutModel(json: string): LayoutModel {
-  const model = JSON.parse(json) as LayoutModel;
+  const model = JSON.parse(json) as SavedLayout;
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
+  restoreDeclarationOrder(model);
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
-  restoreDeclaredNodeOrder(model);
-  restoreResolveGroupOrder(model);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);

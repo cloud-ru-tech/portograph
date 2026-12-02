@@ -26,6 +26,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Overlay detour hull queries skip covered blockers and read the extent of fully matching subtrees.
 - Settled chord trials reuse overlay window reads when their geometry inputs match exactly.
 
+### Fixed
+
+- Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.
+
 ## [0.4.1] - 2026-12-01
 
 ### Added
