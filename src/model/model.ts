@@ -1,5 +1,9 @@
 import type { NormalisedDocument, NormalisedFrame, NormalisedPort, PortRef } from './document.js';
 import type { LayoutGroup, LayoutModel, LayoutNode, LayoutPort } from './layout.js';
+import { applyDocumentOrder, orderedFrameIds, orderedGroupIds, orderedNodeIds, readDeclarationOrder,
+  type DeclarationOrder, type SavedDocument } from './declaration-order.js';
+
+export { orderedGroupIds, orderedNodeIds } from './declaration-order.js';
 
 /**
  * What M1 really does with a technique it records but does not apply. A `stub` becomes a drawn line
@@ -24,26 +28,6 @@ function portReference(node: string, port: NormalisedPort): PortRef {
   return port.anonymous
     ? { node, anonymous: true, ordinal: port.ordinal }
     : { node, name: port.name, ordinal: port.ordinal };
-}
-
-function orderedIds(map: Record<string, unknown>, order: string[] | undefined, field: string): string[] {
-  const keys = Object.keys(map);
-  if (order === undefined) return keys;
-  if (order.length !== keys.length || new Set(order).size !== keys.length
-    || order.some(id => !Object.hasOwn(map, id))) {
-    throw new Error(`${field} must be a permutation of the map's own IDs`);
-  }
-  return [...order];
-}
-
-/** Read group declaration order, validating explicit normalization metadata when present. */
-export function orderedGroupIds(document: NormalisedDocument): string[] {
-  return orderedIds(document.groups, document.groupOrder, 'groupOrder');
-}
-
-/** Read node declaration order, validating explicit normalization metadata when present. */
-export function orderedNodeIds(document: NormalisedDocument): string[] {
-  return orderedIds(document.nodes, document.nodeOrder, 'nodeOrder');
 }
 
 /** The cells of a frame and of every frame below it (a canton holds member frames, a member its child frames). */
@@ -75,7 +59,10 @@ export function groupNodeIds(model: LayoutModel, id: string): string[] {
 
 /** Wrap validated stage-0 output without performing resolution or placement. */
 export function createLayoutModel(input: NormalisedDocument): LayoutModel {
-  const document: NormalisedDocument = JSON.parse(serialize(input));
+  const document = JSON.parse(serialize(input)) as SavedDocument;
+  if (document.savedOrder !== undefined) {
+    applyDocumentOrder(document, readDeclarationOrder(document, document.savedOrder, 'document.savedOrder'), 'document.savedOrder');
+  }
   // A canton entry (docs/design/canton-groups.md) stays in `document.groups` until stage 1 expands it into a frame, but it
   // is no layout group: it has no tier, no node and no box.
   const groups = Object.fromEntries(orderedGroupIds(document).flatMap(id => {
@@ -129,23 +116,16 @@ export function createLayoutModel(input: NormalisedDocument): LayoutModel {
   return model;
 }
 
-/** Orders in the file only. The live model and its layout snapshot do not carry this record. */
-export interface DeclarationOrder {
-  groups: string[];
-  nodes: string[];
-  frames: string[];
-}
-
 export type SavedLayout = LayoutModel & {
   declarationOrder?: DeclarationOrder;
-  document: NormalisedDocument & { savedOrder?: DeclarationOrder };
+  document: SavedDocument;
 };
 
 /** Preserve declaration order even when a JSON writer sorts the object keys. */
 export function serializeLayoutModel(model: LayoutModel): string {
   const { document } = model;
   const declarationOrder: DeclarationOrder = {
-    groups: orderedGroupIds(document), nodes: orderedNodeIds(document), frames: Object.keys(document.frames ?? {}),
+    groups: orderedGroupIds(document), nodes: orderedNodeIds(document), frames: orderedFrameIds(document),
   };
   // The document keeps its own witness. Restore checks the separate file record against it.
   return serialize({ ...model, document: { ...document, savedOrder: declarationOrder }, declarationOrder });
