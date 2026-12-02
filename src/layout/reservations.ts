@@ -49,7 +49,7 @@ export interface ReservationPayload {
   /** The port's link owns a source-aligned side lane. */
   laneOwner: { port: PortRef; side: 'left' | 'right'; link: string; bends: 1 };
   /** A planned course; `maxTurns` is the turn count it promised. */
-  course: { course: Course; maxTurns?: number };
+  course: { course: Course; maxTurns?: number; yieldAlignment?: true };
   /** The link is a spanning chord. */
   spanChord: { link: string };
   /**
@@ -252,7 +252,7 @@ export function reserve(ledger: Reservations, entries: Reservations): Reservatio
       if (old.payload.side !== entry.payload.side) throw new Error(`Reservation ${entry.id} asks for the side ${entry.payload.side}, and the ledger holds ${old.payload.side}`);
       if (old.payload.promise === undefined && entry.payload.promise !== undefined) result[at] = { ...old, payload: { ...old.payload, promise: entry.payload.promise } };
     } else if (old.kind === 'course' && entry.kind === 'course') {
-      if (!same(old.payload.course, entry.payload.course)) throw new Error(`Reservation ${entry.id} conflicts with a course the ledger holds`);
+      if (!same(old.payload.course, entry.payload.course) || old.payload.yieldAlignment !== entry.payload.yieldAlignment) throw new Error(`Reservation ${entry.id} conflicts with a course the ledger holds`);
     } else if ((old.kind === 'farEndOrder' && entry.kind === 'farEndOrder') || (old.kind === 'farEndDecision' && entry.kind === 'farEndDecision')) {
       result[at] = entry;
     } else if (old.kind === 'turnOrder' && entry.kind === 'turnOrder') {
@@ -359,9 +359,10 @@ export function laneOwners(keys: Iterable<string>, hints: ReadonlyMap<string, 'l
 export function coursesOf(ledger: Reservations): Course[] {
   return ofKind(ledger, 'course').map(({ payload }) => clone(payload.course));
 }
-export function courseEntries(courses: readonly Course[], promised: ReadonlyMap<string, number> | undefined, producer: Reservation['producer'], revision: number): Reservations {
+export function courseEntries(courses: readonly Course[], promised: ReadonlyMap<string, number> | undefined, producer: Reservation['producer'], revision: number, yieldAlignment = false): Reservations {
   return courses.map(course => reservation('course', { kind: 'link', id: course.link }, '', producer, revision,
-    { course, ...(promised?.has(course.link) ? { maxTurns: promised.get(course.link)! } : {}) }));
+    { course, ...(promised?.has(course.link) ? { maxTurns: promised.get(course.link)! } : {}),
+      ...(yieldAlignment && course.kind === 'overlay' ? { yieldAlignment: true as const } : {}) }));
 }
 
 /** The links that are reserved as spanning chords. */
@@ -947,7 +948,12 @@ function shapeFailure(entry: unknown): string | undefined {
       return isPort(payload['port']) && (payload['side'] === 'left' || payload['side'] === 'right') && promiseOk ? undefined : bad;
     }
     case 'laneOwner': return isPort(payload['port']) && (payload['side'] === 'left' || payload['side'] === 'right') && isString(payload['link']) && payload['bends'] === 1 ? undefined : bad;
-    case 'course': return isObject(payload['course']) && isString(payload['course']['link']) && (payload['maxTurns'] === undefined || Number.isInteger(payload['maxTurns'])) ? undefined : bad;
+    case 'course': {
+      const course = payload['course'], yieldAlignment = payload['yieldAlignment'];
+      if (!isObject(course) || !isString(course['link'])) return bad;
+      return (payload['maxTurns'] === undefined || Number.isInteger(payload['maxTurns']))
+        && (yieldAlignment === undefined || (yieldAlignment === true && course['kind'] === 'overlay')) ? undefined : bad;
+    }
     case 'spanChord': return isString(payload['link']) ? undefined : bad;
     case 'turnOrder': {
       const scope = payload['scope'];

@@ -15,7 +15,7 @@ import { openRowReadingMemo } from '../layout/label-room-guard.js';
 import { firstState } from './initial.js';
 import { chooseFlatGapsAgain, drive, refuseCrowdedChords } from './driver.js';
 import { publish } from './publish.js';
-import { fitPublication, offerFit } from './publication-fit.js';
+import { carryOverlayTrial, fitPublication, offerFit, offerOverlayTrial, selectOverlayTrial } from './publication-fit.js';
 import { fitWidthBudget } from './width-budget.js';
 import { decideLifts } from './lift-round.js';
 import { floatComponents } from '../layout/lift.js';
@@ -54,25 +54,30 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
   const close = openRowReadingMemo();
   try {
-    if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return await command(document, given);
-    // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
-    // The caller's notes with a code the growth trigger reads stay apart from the run (ticket 60, review 2, P2), so the trigger reads what the
-    // placement of this run wrote; they publish ahead of the run's notes (`withHeld`).
-    const held = (given.diagnostics ?? []).filter(heldFromRun), run: LayoutOptions = held.length === 0 ? given
-      : { ...given, diagnostics: (given.diagnostics ?? []).filter(note => !heldFromRun(note)) };
-    let on: LayoutModel;
-    try {
-      on = await command(withMoveBeforeGrow(document, true), { ...run, moveBeforeGrowRun: { requested: 'default', effective: 'on' } });
-    } catch (error) {
-      if (!fallsBack(error, given.budget ?? UNBOUNDED_BUDGET)) throw error;
-      // One terminal retry of the whole input with the option off, on what is left of the command budget: a fresh ledger, the ordinary pipeline
-      // (the width and lift selection too), and its own validation. It names the first failure (R6); its own failure propagates.
-      const failure = { code: error.code, message: error.message };
-      const warning: Diagnostic = { stage: FALLBACK_STAGE, severity: 'warning', code: MOVE_BEFORE_GROW_FALLBACK, message: fallbackMessage(failure), owners: [...error.owners] };
-      return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
-    }
-    return await growthChoice(document, run, on, held);
+    return await selectOverlayTrial(await referenceLayout(document, given), given);
   } finally { close(); }
+}
+
+/** Run the dev path, including every full-sheet selection, before considering the no-wall trial. */
+async function referenceLayout(document: NormalisedDocument, given: LayoutOptions): Promise<LayoutModel> {
+  if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return await command(document, given);
+  // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
+  // The caller's notes with a code the growth trigger reads stay apart from the run (ticket 60, review 2, P2), so the trigger reads what the
+  // placement of this run wrote; they publish ahead of the run's notes (`withHeld`).
+  const held = (given.diagnostics ?? []).filter(heldFromRun), run: LayoutOptions = held.length === 0 ? given
+    : { ...given, diagnostics: (given.diagnostics ?? []).filter(note => !heldFromRun(note)) };
+  let on: LayoutModel;
+  try {
+    on = await command(withMoveBeforeGrow(document, true), { ...run, moveBeforeGrowRun: { requested: 'default', effective: 'on' } });
+  } catch (error) {
+    if (!fallsBack(error, given.budget ?? UNBOUNDED_BUDGET)) throw error;
+    // One terminal retry of the whole input with the option off, on what is left of the command budget: a fresh ledger, the ordinary pipeline
+    // (the width and lift selection too), and its own validation. It names the first failure (R6); its own failure propagates.
+    const failure = { code: error.code, message: error.message };
+    const warning: Diagnostic = { stage: FALLBACK_STAGE, severity: 'warning', code: MOVE_BEFORE_GROW_FALLBACK, message: fallbackMessage(failure), owners: [...error.owners] };
+    return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
+  }
+  return await growthChoice(document, run, on, held);
 }
 
 /**
@@ -141,8 +146,14 @@ async function growthChoice(document: NormalisedDocument, run: LayoutOptions, on
   // The time is read once more on the winning path, right before the choice is committed (review 2, P2): the judge scores both runs.
   if (!(budget.remainingMs() > 0)) return spent('ran out while the trial was judged');
   const tallies = verdict.tallies;
-  return withHeld(off, held, { stage: FALLBACK_STAGE, severity: 'info', code: MOVE_BEFORE_GROW_CHOICE, message: choiceMessage(tallies) },
-    { requested: 'default', effective: 'off', choice: tallies });
+  const mark = (choice: typeof tallies): HeldUpdate => ({
+    note: { stage: FALLBACK_STAGE, severity: 'info', code: MOVE_BEFORE_GROW_CHOICE, message: choiceMessage(choice) },
+    choice: { requested: 'default', effective: 'off', choice },
+  });
+  return withHeld(off, held, mark(tallies), candidate => {
+    const extra = judgeGrowthChoice(on, candidate);
+    return extra.keep === 'off' && extra.tallies !== undefined ? withHeld(candidate, held, mark(extra.tallies)) : undefined;
+  });
 }
 
 /**
@@ -168,23 +179,27 @@ function describeThrown(error: unknown): { code: string; message: string } {
   return { code: 'unknown', message: text(() => String(error), 'a thrown value that cannot be printed') };
 }
 
+interface HeldUpdate { note?: Diagnostic; choice?: LayoutModel['moveBeforeGrowRun'] }
+
 /**
  * A model of the growth choice as it publishes: the caller's notes that `layout` kept apart from the run come first, where `resolve` puts the
  * caller's notes, and the extra record and note name a choice. With none, the original model stands. Otherwise republication uses the same
  * record check as a restore (`moveBeforeGrowRunFault`).
  */
-function withHeld(model: LayoutModel, held: readonly Diagnostic[], note?: Diagnostic, choice?: LayoutModel['moveBeforeGrowRun']): LayoutModel {
+function withHeld(model: LayoutModel, held: readonly Diagnostic[], { note, choice }: HeldUpdate = {},
+  alternative?: (candidate: LayoutModel) => LayoutModel | undefined): LayoutModel {
   if (held.length === 0 && note === undefined && choice === undefined) return model;
-  return republishLayoutModel(model, {
-    diagnostics: [...held, ...model.diagnostics, ...(note === undefined ? [] : [note])],
+  const decorate = (input: LayoutModel): LayoutModel => republishLayoutModel(input, {
+    diagnostics: [...held, ...input.diagnostics, ...(note === undefined ? [] : [note])],
     ...(choice === undefined ? {} : { moveBeforeGrowRun: choice }),
   });
+  return carryOverlayTrial(model, decorate(model), alternative ?? decorate);
 }
 
 /** The on run of a growth choice whose trial decided nothing, published with the note that names the cause (`MOVE_BEFORE_GROW_TRIAL_SKIPPED`). */
 function trialSkipped(on: LayoutModel, held: readonly Diagnostic[], severity: 'info' | 'warning', cause: { code: string; message: string }, owners: readonly Owner[] = []): LayoutModel {
-  return withHeld(on, held, { stage: FALLBACK_STAGE, severity, code: MOVE_BEFORE_GROW_TRIAL_SKIPPED, message: trialSkippedMessage(cause),
-    ...(owners.length ? { owners: [...owners] } : {}) });
+  return withHeld(on, held, { note: { stage: FALLBACK_STAGE, severity, code: MOVE_BEFORE_GROW_TRIAL_SKIPPED, message: trialSkippedMessage(cause),
+    ...(owners.length ? { owners: [...owners] } : {}) } });
 }
 
 /** One whole run of the command: the width and lift selection, then the publication fit (the final flat-gap choice, dense-16x9 ticket 42) once, on the run it publishes (`fitPublication`). */
@@ -227,7 +242,12 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
   await drive(env, state);
   // The state to publish: a held chord the plan names crowded falls back before a gate finding is published (one bounded replay).
   await refuseCrowdedChords(env, state);
-  const model = await publish(env, state);
+  const model = await publish(env, state), overlay = state.overlayAlternative;
+  if (overlay !== undefined) offerOverlayTrial(model, async limits => {
+    const result = await env.timed('overlay-extra', () => overlay(candidate => publish(env, candidate)));
+    if (result.candidate !== undefined && limits.maxWidth !== undefined && result.candidate.canvas!.width > limits.maxWidth) return { notes: result.notes };
+    return result;
+  });
   // The flat gaps chosen once more on the sheet the rounds left (dense-16x9 ticket 42): after the last step that changes the sheet, and only on
   // the run the command publishes (review 1): a lift or width trial is judged on `model`. A choice that ran publishes once more.
   // The fit reads the published sheet of this run (review 2, P2a) and the limits of the wrapper that picked it (P2b).
