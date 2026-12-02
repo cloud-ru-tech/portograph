@@ -82,12 +82,13 @@ function reversedFlow(yaml, key) {
 
 /**
  * The layout JSON for the R3 comparison: the serialised model without `runtime` (timings) and without
- * `document`, which echoes the input and so differs by construction when the input is reordered.
+ * `document` and `declarationOrder`, which echo the input and differ when the input is reordered.
  */
 export function comparable(api, model) {
-  const { runtime, document, ...rest } = JSON.parse(api.serializeLayoutModel(model));
+  const { runtime, document, declarationOrder, ...rest } = JSON.parse(api.serializeLayoutModel(model));
   void runtime;
   void document;
+  void declarationOrder;
   return rest;
 }
 

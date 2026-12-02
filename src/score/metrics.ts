@@ -3,6 +3,7 @@ import { boundingBox, bounds, EPS, intersection, length, near, samePoint, vertic
 import { bundlePair, endpoints, FAINT_SALIENCE, faintPair, junctionFan } from './model.js';
 import type { Segment } from './model.js';
 import type { ScoreAdvisory, ScoreMetrics } from './types.js';
+import { strictCrossing } from '../layout/read/crossings.js';
 
 export const clamp = (n: number): number => Math.max(0, Math.min(1, n));
 const mean = (ns: number[], empty = 1): number => ns.length ? ns.reduce((sum, n) => sum + n / ns.length, 0) : empty;
@@ -11,25 +12,45 @@ const compactness = (rects: Rect[]): number => {
   return !box ? 1 : box.width > 0 && box.height > 0 ? clamp(rects.reduce((sum, r) => sum + (r.width / box.width) * (r.height / box.height), 0)) : 0;
 };
 
-export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
-  const links = [...new Set(routed.map(s => s.link))], nodes = Object.values(model.nodes);
+type CrossingPair = readonly [string, string];
+
+/** Read distinct routed crossing points. Visit each drawn pair at a point with all its routed link owners. */
+export function routedCrossingCounts(model: LayoutModel, routed: Segment[], visit?: (drawn: CrossingPair, links: readonly string[]) => void): { count: number; faint: number } {
   const crossings = new Set<string>(), faint = new Set<string>();
+  const owners = visit === undefined ? undefined : new Map<string, { drawn: CrossingPair; links: Set<string> }>();
+  const drawnId = ({ segment, link }: Segment): string => link.junctionEnd !== undefined && segment.owner.kind === 'shared-stem'
+    ? segment.owner.id : link.id;
   for (let i = 0; i < routed.length; i++) for (const b of routed.slice(i + 1)) {
     const a = routed[i]!;
     if (a.link === b.link) continue;
+    if ((a.link.junctionEnd !== undefined || b.link.junctionEnd !== undefined) && !strictCrossing(a.segment, b.segment)) continue;
     const p = intersection(a.segment, b.segment);
     if (!p) continue;
     const atEnd = (s: Segment): boolean => [s.link.path!.segments[0]!.from, s.link.path!.segments.at(-1)!.to].some(q => samePoint(p, q));
     if (atEnd(a) && atEnd(b) || junctionFan(model, a, b)) continue;
     const extent = { from: p, to: p, owner: a.segment.owner };
     if (bundlePair(model, a, b, extent)) continue;
-    const key = JSON.stringify([[a.link.id, b.link.id].sort(), p.x, p.y]);
+    const first = drawnId(a), second = drawnId(b);
+    const drawn: CrossingPair = first <= second ? [first, second] : [second, first];
+    const key = JSON.stringify([drawn, p.x, p.y]);
+    if (owners !== undefined) {
+      const found = owners.get(key);
+      if (found === undefined) owners.set(key, { drawn, links: new Set([a.link.id, b.link.id]) });
+      else { found.links.add(a.link.id); found.links.add(b.link.id); }
+    }
     crossings.add(key);
     if (faintPair(a.link, b.link)) faint.add(key);
   }
+  if (visit !== undefined) for (const { drawn, links } of owners!.values()) visit(drawn, [...links].sort());
+  return { count: crossings.size, faint: faint.size };
+}
+
+export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
+  const links = [...new Set(routed.map(s => s.link))], nodes = Object.values(model.nodes);
+  const crossings = routedCrossingCounts(model, routed);
   // A crossing of two members of one fan family is faint (architecture-2 ticket 40, Q123, Q126): it costs the product of their saliences, 0.09.
   // The raw count stays `count`; `faint` is present only on a sheet with a fan family, so every other score keeps its bytes.
-  const weighted = crossings.size - faint.size + FAINT_SALIENCE * FAINT_SALIENCE * faint.size;
+  const weighted = crossings.count - crossings.faint + FAINT_SALIENCE * FAINT_SALIENCE * crossings.faint;
   const bendCounts: number[] = [];
   let eligible = 0, alternating = 0;
   for (const link of links) {
@@ -71,7 +92,7 @@ export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
     && Math.abs(other.bounds!.y + other.bounds!.height / 2 - n.bounds!.y - n.bounds!.height / 2) <= 4 + EPS
     && Math.abs(other.bounds!.width - n.bounds!.width) <= 4 + EPS && Math.abs(other.bounds!.height - n.bounds!.height) <= 4 + EPS)).length;
   return {
-    crossings: { value: links.length ? 1 - Math.min(1, weighted / links.length) : 1, count: crossings.size, ...(model.fanFamilies !== undefined ? { faint: faint.size } : {}), routedLinks: links.length, ratio: links.length ? crossings.size / links.length : 0 },
+    crossings: { value: links.length ? 1 - Math.min(1, weighted / links.length) : 1, count: crossings.count, ...(model.fanFamilies !== undefined ? { faint: crossings.faint } : {}), routedLinks: links.length, ratio: links.length ? crossings.count / links.length : 0 },
     bends: { value: 1 - Math.min(1, meanBends / 3), mean: meanBends, max: bendCounts.length ? Math.max(...bendCounts) : 0, total: bendCounts.reduce((sum, n) => sum + n, 0) },
     continuity: { value: eligible ? alternating / eligible : 1, eligible, alternating },
     compactness: { value: mean([global, ...Object.values(groups)]), global, groups },

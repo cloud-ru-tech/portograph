@@ -1,0 +1,51 @@
+portograph: 2
+layout:
+  autoArrange: false
+groups:
+  head:
+    tier: 0
+    shape: row
+    label: ""
+  near:
+    tier: 1
+    shape: row
+    label: ""
+  far:
+    tier: 2
+    shape: row
+    label: ""
+  deep:
+    tier: 3
+    shape: row
+    label: ""
+nodes:
+  hub:
+    group: head
+    ports:
+      - name: bond
+        side: bottom
+        junction: true
+      - name: out
+        side: bottom
+  p1:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p3:
+    group: far
+    ports:
+      - name: up
+        side: top
+  ordinary:
+    group: deep
+    ports:
+      - name: io
+        side: top
+links:
+  - - hub.bond
+    - p1.up
+  - - hub.bond
+    - p3.up
+  - - hub.out
+    - ordinary.io

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, PathSegment, Side } from '../../src/model/index.js';
 import { score } from '../../src/score/index.js';
+import { routedCrossingCounts } from '../../src/score/metrics.js';
+import { segments } from '../../src/score/model.js';
 import { empty, link, node, parallel } from './fixtures.js';
 
 function fan(orientation: 'source' | 'target' | 'mixed', side: Side): LayoutModel {
@@ -28,6 +30,16 @@ function fan(orientation: 'source' | 'target' | 'mixed', side: Side): LayoutMode
 }
 
 describe('verified shared runs', () => {
+  it('counts an authored stem crossing once and names each routed link that owns it', () => {
+    const model = fan('source', 'bottom');
+    model.links.forEach(member => { member.junctionEnd = 'from'; });
+    link(model, 'across', 'a', 'b', [{ x: 30, y: 60 }, { x: 70, y: 60 }]);
+    const crossings: unknown[] = [];
+    expect(routedCrossingCounts(model, segments(model), (drawn, links) => crossings.push({ drawn, links })))
+      .toEqual({ count: 1, faint: 0 });
+    expect(crossings).toEqual([{ drawn: ['across', 'j'], links: ['across', 'one', 'two'] }]);
+    expect(score(model).snapshot.metrics.crossings.count).toBe(1);
+  });
   for (const side of ['top', 'right', 'bottom', 'left'] as const) for (const orientation of ['source', 'target', 'mixed'] as const) {
     it(`recognizes ${orientation} incidence on ${side}`, () => {
       const model = fan(orientation, side), scored = score(model);

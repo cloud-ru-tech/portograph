@@ -157,9 +157,12 @@ export function elapsed(start) {
   return `${((performance.now() - start) / 1000).toFixed(1)} s`;
 }
 
-/** A short (12 hex) sha256 of the layout JSON the CLI publishes without `--timings` (the runtime stages left out). */
+/** Hash the layout, with no timings or file-only replay order. Keep the same bytes as older corpus runs. */
 export function layoutHash(api, model) {
-  const json = `${api.serializeLayoutModel({ ...model, runtime: { stages: [] } })}\n`;
+  const saved = JSON.parse(api.serializeLayoutModel({ ...model, runtime: { stages: [] } }));
+  delete saved.declarationOrder;
+  delete saved.document.savedOrder;
+  const json = `${JSON.stringify(saved, null, 2)}\n`;
   return createHash('sha256').update(json).digest('hex').slice(0, 12);
 }
 

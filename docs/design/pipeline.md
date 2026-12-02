@@ -790,6 +790,16 @@ run geometry and ownership checks. Plain `JSON.parse` does not resume placement.
 bundle and group-link semantics with `resolve(document)`. This proves serialized
 self-consistency, not historical authenticity. See ADR-0010.
 
+Layout JSON stores group, node and frame declaration order in `declarationOrder`.
+The saved document carries the same arrays in `document.savedOrder`.
+Restore checks the file record against the document before it puts the maps back in order.
+If a caller resolves the saved document alone, restore reads its order directly.
+An earlier save keeps its key order where no ordered record gives a different order.
+Frozen floors give the node order, and published frames give the frame order.
+Group members, endpoint pairs, numbered expansions and mesh buses give some relative orders.
+Plain group title bands give the relative order of the groups with titles.
+An earlier save with sorted keys can lose orders between unrelated IDs.
+
 A **stagger** is reserved at the end of stage 5, before the topology freeze (ADR-0024; tickets 166 and 51). `staggerRows` holds the existing feed order, far-line members (`far`, decided on the first seat and read through `lineOf`), exit face, the centre pitch of each gap and the line step. Odd members stand away from the feeds. The pitch reserves same-line node and pill clearance and the router's stroke-expanded obstacle beside each passing vertical. A gap between the members of two parents is wider: it also holds both parents, seated over their drops, a row gap apart. The members of each parent are one run of the order. Ordinary feeding faces take their child x positions before transit lanes are reserved; bar faces retain stage 7d's span rule. The containing frames and tier bands grow for both lines.
 
 A **chord row** (dense-16x9 ticket 03, slice C; owner ruling 15; ruling B of 2026-11-16) is a stagger with a member that has several plain routed links, all through the row's one face. The first seat decides its lines and hubs once: the first member and every member with several links stand on the near line, and a one-link member stands on the far line when the member before it stands on the near line (a row of one-link members alternates, as before; `far`); the far nodes of the member links are the row's **compact hubs** (`StaggerRow.chordHubs`, sorted ids; `[]` for a row that spans its drops; absent on a seated row is invalid). A row whose every member has several links keeps one line. Each compact hub takes the width its ports need at the face pitch its chords need (`chordPitches`: neighbouring chords cross strictly or keep the fan clearance, and clear the neighbouring pills; up to `FAN_PITCH_CAP`) and stands at the midpoint of its targets; hubs that would stand closer than a row gap stand as one packed run, centred on the mean of their midpoints, in the order of the midpoints (a tie: the hub's own centre, then the id). A hub whose centre then stands outside its targets' span, hubs in two groups or not side by side in their row, a bar hub and a hub of two rows refuse the row by name; the other members of the hubs' row step outward to keep their row gap. Compact hubs need no contiguous runs. Each member link is a cross-frame routed chord. The gap between a member and its neighbour toward the hub is its **chord corridor**: each gap grows until the chord keeps the routed body clearance from, and clears the pills of, every member it passes (`chordSteps`); the far-line member stands over its corridor, so a chord the freeze refuses keeps its stem there. The corridor reads the hub x, which the seat sets from the member ports, so seat and measure repeat on a draft until no gap or hub pitch grows (at most `CHORD_SEAT_PASSES`, each step plus `CHORD_CORRIDOR_SLACK`), then the model is seated once; a row that does not settle refuses by name. Two near-line members side by side hold their own gap. The seat proves each chord face to face (no foreign body, pill or group box, the hub on the sub-tier next to the row's) and each far-line stem down to the far edge of the near line, without the "port over the member" test. A chord-hub link is no 7c feed (`chordHubOf`), so 7c leaves the hub. In 7e and 7f a chord of a chord row (read from `chordHubs`) may cross a fallback leg strictly beyond its stem, as a fan member does (the stem rule of ticket 04, slice 2; `routed-chords.md` Section 17). Publication and restore check that `chordHubs` is the row's hubs or `[]` as the rule decides, that no member with several links stands on the far line, and that each far-line chord clears the near-line obstacles. The width-budget search reads a chord as one segment with no bend.
@@ -1225,6 +1235,34 @@ live in `fixedSegments`; they may be disconnected. `path` always means a complet
 Bundle members carry lanes only until 7e. *Moves:* horizontal translation of occupied intermediate
 groups before allocation, group boxes and canvas. *Re-validate:* existing row paths and every lane.
 
+#### Overlay course round
+
+The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
+reserves the full lane width. Natural end arms in the same gap and margin take separate
+rows in port order. Each lane stores its row offset. Replay and restore check that the row
+fits its gap and keeps the track pitch from other overlapping arms. A mesh bus riser holds its
+own fixed lane across the sub-tier.
+
+The reference follows the existing wall rule. Its overlay round makes one trial with the
+original judge and the shared `MAX_RERUNS` count. The following rounds, lift and growth choices,
+width budget and final fit finish without the no-wall trial. This gives the reference publication.
+
+Only the selected reference run can offer a no-wall trial. It saves the pre-overlay placement
+and labels that state once to give one baseline for the trial and its retry. The no-wall
+reservation lets routed alignment cross the lane and gives competing natural ends separate
+rows. The common judge checks the same baseline and starting work area for both attempts.
+The no-wall result is labelled and can replace the reference only when it is strictly better
+by the unified order. A tie keeps the reference. The reference keeps its original midpoint
+arms. Restore checks each recorded row where the no-wall trial reserved one.
+
+The no-wall trial uses at most two placement starts per layout command, outside the shared
+count. The first is for the full batch. A placement that replaces a withdrawn seat set spends
+a start too. When the full batch fails and a start remains, the round can omit one course.
+For a routed failure, it first tries an end on an affected routed node. For new crossing pairs,
+it first tries a course in a new pair of two proposed courses. The retry keeps the no-wall
+reservation. No later placement round runs again on this alternative. The diagnostic names
+the omitted offer and the routed links, or the offers the bound left unresolved.
+
 ### 7b — flank align
 
 For each flank, consume the stored primary peer selected and packed at the end of stage 4. It must
@@ -1254,7 +1292,7 @@ links on the peer.
 the first parent port where that port stands now, and chooses nothing; every wanted port the seat leaves more than `SEAT_STANDS_EPS` off its
 feed is unresolved by the step's own rule, so the invariant excuses it and the passes do not try it again (dense-16x9 ticket 38, R1); the cell box covers the interval (`fitRegionGroup` reads the entry,
 so no fit gives that room back). The step only translates the row: the anchor tier does not move, and the row stays in the window of its
-frame column (`columnWindow`), on its side of every lane of its tier, and adds no band error. The parent spread leaves the members and
+frame column (`columnWindow`), on its side of each lane that holds its alignment, and adds no band error. The parent spread leaves the members and
 parents of a set where they stand. A far end of a standing set moves only with its set (dense-16x9 ticket 36a, ruling 3): the set translates
 as a whole, as stage 6 placed it, and only as far as the box of the seated row (its interval and its cell box) stays in the window of its
 frame column (`columnWindow`). One reader gives the range of a move (`seatFarEndRange`; `farEndRange` in 7c, `farEndRangeOutside` for the
@@ -2421,6 +2459,26 @@ moved the tier in x, and the y-only rebuild of the tier-gap solve refused the mo
 idempotent: a second call moves nothing.
 
 ## Stage 8 — route (remainder)
+
+An authored junction already holds its full paths. The 7f gap solve reads the prospective chords,
+the room their departure needs, and their label yields alongside the ordinary claims. Authored
+members take no ordinary stem depth. Before publication, 7f checks the full labels on the
+reserved paths. If a label lacks room, 7f tries a larger floor in the same gap solve on the
+pre-solve draft. A member can ask for up to 600 px of extra growth beyond the first solve's
+reservation in each gap it crosses. A member that still lacks room names the limit and its
+owners in `JUNCTION_NO_ROOM`. The accepted placement records one root in `junctions` and a
+fixed path per member.
+The stem reaches past each source frame it crosses by the usual bend clearance. Placement
+checks the closest far-group seats on both sides when a chord needs to clear a wall or a port
+half-plane. A wider probe is refined toward the obstruction before it can supply a seat.
+The smaller legal move wins. It must keep the other clear chords and ordinary reservations.
+A vertical fan prefers the midpoint of the extreme far ports on its nearest peer tier.
+For a blocked chord, it tries to keep the placed source and clear the wall first. Source
+centring can follow only if it keeps the reserved chords clear. An authored label tries
+the midpoint and nearby positions beside its chord before it uses the text halo.
+Stage 8 receives no member as a remainder.
+Restore finds each root by id and checks its recorded reach, exact member traversal and
+clearance.
 
 **A mesh bus member's path is the path along the bus** (ticket 84; `docs/design/mesh-bus.md`, section 5). Stage 8 states nothing of its own for
 a member: its path is stub, bar run, stub, three orthogonal segments on the overlay layer, read off the geometry 7f published on the bus

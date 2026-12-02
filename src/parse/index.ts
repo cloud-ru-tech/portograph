@@ -189,7 +189,7 @@ function ports(value: unknown, path: string, v: Validation): NormalisedPort[] {
   for (const [index, item] of v.list(list, listPath).entries()) {
     const itemPath = `${listPath}[${index}]`;
     const fields = typeof item === 'string' ? new Map<string, unknown>([['name', item]]) : v.map(item, itemPath);
-    v.keys(fields, ['name', 'side', 'order', 'class', 'meta'], itemPath);
+    v.keys(fields, ['name', 'side', 'order', 'class', 'meta', 'junction'], itemPath);
     const name = v.identifier(fields.get('name'), `${itemPath}.name`);
     const side = fields.has('side') ? v.choice(fields.get('side'), sides, `${itemPath}.side`) : inherited;
     const order = fields.has('order') ? v.number(fields.get('order'), `${itemPath}.order`, true) : undefined;
@@ -199,6 +199,11 @@ function ports(value: unknown, path: string, v: Validation): NormalisedPort[] {
     const port: NormalisedPort = { name, ordinal };
     if (side !== undefined) port.side = side;
     if (order !== undefined) port.order = order;
+    if (fields.has('junction')) {
+      const junction = fields.get('junction');
+      if (typeof junction !== 'boolean') v.report('INVALID_TYPE', `${itemPath}.junction`, 'Expected a boolean');
+      else if (junction) port.junction = true;
+    }
     optionalStrings(fields, port, ['class'], itemPath, v);
     const data = fields.has('meta') ? meta(fields.get('meta'), `${itemPath}.meta`, v) : undefined;
     if (data !== undefined) port.meta = data;
@@ -354,7 +359,7 @@ function endpoint(value: unknown, path: string, doc: NormalisedDocument, used: M
     node.ports.push(port);
   }
   const links = used.get(port) ?? new Set<number>();
-  if (!links.has(index) && links.size > 0) v.report('SHARED_PORT', path, `More than one link shares a port on ${nodeId}`, 'warning', 'model');
+  if (!links.has(index) && links.size > 0 && !port.junction) v.report('SHARED_PORT', path, `More than one link shares a port on ${nodeId}`, 'warning', 'model');
   links.add(index); used.set(port, links);
   return port.anonymous ? { node: nodeId, anonymous: true, ordinal: port.ordinal } : { node: nodeId, name: port.name, ordinal: port.ordinal };
 }

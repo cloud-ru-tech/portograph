@@ -1,0 +1,204 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
+import { restoreLayoutModel } from '../../src/layout/mutation.js';
+import { createLayoutModel, orderedGroupIds, orderedNodeIds, type SavedLayout } from '../../src/model/model.js';
+import type { LayoutModel } from '../../src/model/layout.js';
+import { resolve } from '../../src/resolve/index.js';
+import { createAttempt } from '../layout/phase-two-fixture.js';
+import { createAvoidAttempt } from '../route/fixture.js';
+
+const corpus = new URL('../../goldens/synthetic/', import.meta.url);
+const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
+const read = (file: string) => parse(readFileSync(new URL(file, corpus), 'utf8'));
+
+/** Treat objects as unordered and keep every array in the order the producer wrote it. */
+const sortKeys = (json: string): string => JSON.stringify(JSON.parse(json), (_key, value: unknown) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, (value as Record<string, unknown>)[key]]))
+    : value);
+
+const witnesses = [
+  ['group-link', 'a-saved-group-link-keeps-its-declaration-order.yaml'],
+  ['bundle', 'a-saved-bundle-keeps-its-declaration-order.yaml'],
+  ['canton', 'a-canton-group-frames-two-tiers.yaml'],
+  ['ranked group', 'a-group-ranks-a-plain-chain.yaml'],
+] as const;
+
+describe.each(witnesses)('sorted save with a %s', (kind, file) => {
+  let final: LayoutModel;
+  beforeAll(async () => { final = await layout(read(file), options); });
+
+  it('keeps the document order and resolved records at resolve', () => {
+    const original = resolve(read(file));
+    const restored = restoreLayoutModel(sortKeys(serializeLayoutModel(original)));
+    expect(orderedGroupIds(restored.document)).toEqual(orderedGroupIds(original.document));
+    expect(orderedNodeIds(restored.document)).toEqual(orderedNodeIds(original.document));
+    expect(Object.keys(restored.document.frames ?? {})).toEqual(Object.keys(original.document.frames ?? {}));
+    expect(resolve(restored.document)).toEqual(original);
+  });
+
+  it('keeps the score and SVG at the final stage', () => {
+    if (kind === 'group-link') expect(final.groupLinks[0]?.groups).toEqual(['upper', 'tray']);
+    if (kind === 'bundle') expect(final.bundles[0]?.nodes).toEqual(['z', 'a']);
+    if (kind === 'canton') expect(final.frames?.filter(frame => frame.parent === 'west')).toHaveLength(2);
+    if (kind === 'ranked group') expect(final.frames?.find(frame => frame.id === 'site')?.cells).toHaveLength(3);
+    const restored = restoreFinalLayout(sortKeys(serializeLayoutModel(final)));
+    expect(score(restored)).toEqual(score(final));
+    expect(render(restored)).toBe(render(final));
+  });
+
+  it('still loads without the new record', () => {
+    expect(restoreFinalLayout(JSON.stringify(final))).toEqual(final);
+    const restored = restoreFinalLayout(sortKeys(JSON.stringify(final)));
+    expect(restored.groupLinks).toEqual(final.groupLinks);
+    expect(restored.bundles).toEqual(final.bundles);
+    expect(restored.frames).toEqual(final.frames);
+  });
+});
+
+it.each(witnesses.slice(0, 2))('uses the saved %s pair in an older resolve file', (_kind, file) => {
+  const original = resolve(read(file));
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(original)));
+  const replayed = resolve(restored.document);
+  expect(replayed.groupLinks).toEqual(original.groupLinks);
+  expect(replayed.bundles).toEqual(original.bundles);
+});
+
+it.each([
+  ['group', 'groups', witnesses[1][1], /declarationOrder\.groups.*upper.*tray/],
+  ['frame', 'frames', witnesses[2][1], /declarationOrder\.frames.*west/],
+  ['node', 'nodes', witnesses[1][1], /declarationOrder\.nodes.*z.*b/],
+] as const)('refuses an edited %s permutation in a final save', async (_kind, field, file, message) => {
+  const model = await layout(read(file), options);
+  const saved = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+  saved.declarationOrder![field].reverse();
+  expect(() => restoreFinalLayout(sortKeys(JSON.stringify(saved)))).toThrow(message);
+});
+
+it('checks a group permutation even before resolve and without titles', () => {
+  const original = createLayoutModel(parse(`portograph: 2
+groups: {z: {tier: 0, label: ''}, a: {tier: 1, label: ''}}
+nodes: {}
+links: []`));
+  const saved = JSON.parse(serializeLayoutModel(original)) as SavedLayout;
+  saved.declarationOrder!.groups.reverse();
+  expect(() => restoreLayoutModel(sortKeys(JSON.stringify(saved)))).toThrow(/declarationOrder\.groups.*z.*a/);
+});
+
+it('uses the document order when a caller resolves the saved document alone', () => {
+  const original = resolve(read(witnesses[1][1]));
+  const saved = JSON.parse(serializeLayoutModel(original)) as SavedLayout;
+  const resolved = resolve(saved.document);
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(resolved)));
+  expect(orderedNodeIds(restored.document)).toEqual(['z', 'a', 'b']);
+  expect(restored).toEqual(original);
+});
+
+it.each([
+  ['ranked group-link', `portograph: 2
+groups: {up: {tier: 0}, west: {tier: 1}, east: {tier: 2, shape: row}}
+nodes: {p: {group: up}, z: {group: west}, a: {group: west}, q: {group: east}, s: {group: east}}
+links: [[p,z],[z,a],[west,east,{class: flow, route: group-link}]]`],
+  ['mesh bus', `portograph: 2
+groups: {g: {tier: 0}, h: {tier: 0}}
+nodes: {z: {group: g}, a: {group: h}, b: {group: g}}
+links: [[z,a,{class: sync}],[z,b,{class: sync}],[a,b,{class: sync}]]`],
+] as const)('reads declaration order from a legacy %s', (kind, yaml) => {
+  const original = resolve(parse(yaml));
+  if (kind === 'mesh bus') expect(original.meshBuses?.[0]?.nodes).toEqual(['z', 'a', 'b']);
+  else expect(original.links.filter(link => link.groupLink).map(link => link.attachments?.from.node)).toEqual(['z', 'z', 'a', 'a']);
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(original)));
+  const replayed = resolve(restored.document);
+  expect(replayed.links).toEqual(original.links);
+  expect(replayed.meshBuses).toEqual(original.meshBuses);
+});
+
+it('reads legacy member order before resolve', () => {
+  const normalised = createLayoutModel(parse(`portograph: 2
+groups: {g: {tier: 0, shape: row}}
+nodes: {z: {group: g}, a: {group: g}}
+links: [[z,a],[z,a]]`));
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(normalised)));
+  expect(orderedNodeIds(restored.document)).toEqual(['z', 'a']);
+  expect(resolve(restored.document).bundles[0]?.nodes).toEqual(['z', 'a']);
+});
+
+it('keeps the legacy final group paint order from the saved title bands', async () => {
+  const model = await layout(read(witnesses[1][1]), options);
+  expect(model.labelBands.map(band => band.group)).toEqual(['upper', 'tray']);
+  const restored = restoreFinalLayout(sortKeys(JSON.stringify(model)));
+  expect(render(restored)).toBe(render(model));
+});
+
+it('records nonalphabetic node declarations even when parse omits nodeOrder', () => {
+  const document = read(witnesses[0][1]);
+  const declared = ['z', 'a', 'b', 'y'];
+  expect(document.nodeOrder).toBeUndefined();
+  expect(Object.keys(document.nodes)).toEqual(declared);
+  const saved = sortKeys(serializeLayoutModel(resolve(document)));
+  const wire = JSON.parse(saved) as SavedLayout;
+  expect(Object.keys(wire.document.nodes)).toEqual(['a', 'b', 'y', 'z']);
+  expect(wire.declarationOrder?.nodes).toEqual(declared);
+  expect(orderedNodeIds(restoreLayoutModel(saved).document)).toEqual(declared);
+});
+
+it.each(['legacy', 'current'] as const)('keeps the original pill ID when only one port ref is sorted in a %s save', kind => {
+  const snapshot = new URL('../../goldens/m1-sip-edge.layout.json', import.meta.url);
+  const saved = JSON.parse(readFileSync(snapshot, 'utf8')) as LayoutModel;
+  saved.runtime = { stages: [] };
+  const before = kind === 'legacy' ? JSON.stringify(saved) : serializeLayoutModel(saved);
+  const original = restoreFinalLayout(before);
+  const edited = JSON.parse(before) as SavedLayout;
+  const port = edited.nodes['provider-1']!.ports[0]!;
+  expect(Object.keys(port.ref)).toEqual(['node', 'name', 'ordinal']);
+  port.ref = JSON.parse(sortKeys(JSON.stringify(port.ref))) as typeof port.ref;
+  expect(Object.keys(port.ref)).toEqual(['name', 'node', 'ordinal']);
+  const restored = restoreFinalLayout(JSON.stringify(edited));
+  expect(restored.labels).toEqual(saved.labels);
+  expect(score(restored)).toEqual(score(original));
+  expect(render(restored)).toBe(render(original));
+});
+
+it.each([
+  [['upper'], 'omits ID tray'],
+  [['upper', 'tray', 'upper'], 'repeats ID upper'],
+  [['upper', 'alien'], 'names an unexpected ID "alien"'],
+] as const)('rejects the bad declaration order %j by ID', (groups, message) => {
+  const model = resolve(read(witnesses[0][1]));
+  const saved = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+  saved.declarationOrder!.groups = [...groups];
+  expect(() => restoreLayoutModel(JSON.stringify(saved))).toThrow(`declarationOrder.groups ${message}`);
+});
+
+it('keeps fixed peer ports in one rank when their reference keys are sorted', () => {
+  const original = resolve(parse(`portograph: 2
+groups: {upper: {tier: 0}, site: {tier: 1, shape: ranked}}
+nodes:
+  source: {group: upper}
+  z: {group: site, ports: [{name: p, side: right}]}
+  a: {group: site, ports: [{name: p, side: left}]}
+links: [[source, z], [z.p, a.p]]`));
+  expect(original.document.frames).toBeUndefined();
+  const restored = restoreLayoutModel(sortKeys(serializeLayoutModel(original)));
+  expect(resolve(restored.document)).toEqual(original);
+});
+
+it('restores a saved reservation for nested stems with sorted keys', async () => {
+  const original = await layout(read('a-nested-tip-row-holds-no-allocated-row.yaml'), options);
+  expect(original.stemDepths?.length).toBeGreaterThan(0);
+  const restored = restoreFinalLayout(sortKeys(serializeLayoutModel(original)));
+  expect(restored.stemDepths).toEqual(original.stemDepths);
+  expect(render(restored)).toBe(render(original));
+});
+
+const files = readdirSync(corpus).filter(file => file.endsWith('.yaml') && file !== 'stage-inputs.yaml').sort();
+// Cover the whole file list at a fixed stride. A full pass would run hundreds of extra layouts.
+const SAMPLE_STRIDE = 19;
+const sample = files.filter((_, index) => index % SAMPLE_STRIDE === 0);
+
+it.each(sample)('restores a byte-equal SVG with sorted keys for %s', async file => {
+  const original = await layout(read(file), options);
+  const restored = restoreFinalLayout(sortKeys(serializeLayoutModel(original)));
+  expect(render(restored)).toBe(render(original));
+});

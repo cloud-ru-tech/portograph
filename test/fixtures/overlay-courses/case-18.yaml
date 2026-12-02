@@ -1,0 +1,24 @@
+portograph: 2
+profile: network
+layout: {moveBeforeGrow: false}
+groups:
+  gateway: {tier: 0, label: Gateway}
+  middle: {tier: 1, label: ""}
+  terminal-ash: {tier: 2, label: Terminal ash}
+  terminal-birch: {tier: 2, label: Terminal birch}
+  terminal-cedar: {tier: 2, label: Terminal cedar}
+nodes:
+  tern: {group: gateway, label: Tern, class: route-server, icon: server}
+  pool: {group: middle, label: Relay Pool, class: cloud, icon: cloud}
+  ash: {group: terminal-ash, label: ash, class: router, icon: router, ports: [alpha-link]}
+  birch: {group: terminal-birch, label: birch, class: router, icon: router, ports: [alpha-link]}
+  cedar: {group: terminal-cedar, label: cedar, class: router, icon: router, ports: [alpha-link]}
+links:
+  - [tern, pool]
+  - [ash, pool]
+  - [birch, pool]
+  - [cedar, pool]
+  - [tern, ash.alpha-link, {class: flow, label: Sync}]
+  - [tern, birch.alpha-link, {class: flow, label: Sync}]
+  - [tern, cedar.alpha-link, {class: flow, label: Sync}]
+  - [tern, ash, {class: flow, label: Extra}]

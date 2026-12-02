@@ -4,6 +4,7 @@ import { frameSubtreeCells } from '../model/index.js';
 import { readCache } from '../model/read-cache.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
 import { pathEnd } from '../layout/path-end.js';
+import { junctionBranch } from '../layout/authored-junction.js';
 import { endPort } from '../layout/approach.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { EPS, bottom, contains, horizontal, length, near, pointRect, right, samePoint, vertical } from './geometry.js';
@@ -234,8 +235,10 @@ export interface DrawnTrunk { bundle: Bundle; run: NonNullable<Bundle['mergeRuns
  *   draws its path less the trunk (`withoutTrunks`).
  * - `buses`: each mesh bus with a bar and stubs and at least one visible member; it draws its pieces (`meshBusRuns`) in place of its members.
  * - `trunks`: each counted merge run with at least one visible member; it is painted once.
+ * - `junctions`: each authored junction with a stem, a point and a stroke, of which a link that draws a line of its own is visible; it paints
+ *   its stem and a dot.
  */
-export function drawnWires(model: LayoutModel, visible: (link: LayoutLink) => boolean = link => linkVisible(model, link)): { links: LayoutLink[]; buses: MeshBus[]; trunks: DrawnTrunk[] } {
+export function drawnWires(model: LayoutModel, visible: (link: LayoutLink) => boolean = link => linkVisible(model, link)): { links: LayoutLink[]; buses: MeshBus[]; trunks: DrawnTrunk[]; junctions: DrawnJunction[] } {
   const byId = new Map(model.links.map(link => [link.id, link]));
   const links = model.links.filter(link => link.technique !== 'stub' && link.path && link.meshBus === undefined && visible(link));
   const buses = (model.meshBuses ?? []).filter(bus => bus.bar !== undefined && bus.stubs !== undefined
@@ -244,15 +247,20 @@ export function drawnWires(model: LayoutModel, visible: (link: LayoutLink) => bo
     const members = run.members.map(id => byId.get(id)).filter((link): link is LayoutLink => link !== undefined);
     return members.length && members.some(visible) ? [{ bundle, run, members }] : [];
   }));
-  return { links, buses, trunks };
+  const shown = new Set(links.map(link => link.id));
+  const junctions = model.junctions.flatMap(junction => junction.authored === true && junction.stem && junction.point && junction.strokeWidth
+    && junction.links.some(id => shown.has(id)) ? [junction as DrawnJunction] : []);
+  return { links, buses, trunks, junctions };
 }
+/** An authored junction that paints its stem (`drawnWires`). */
+export type DrawnJunction = Junction & Required<Pick<Junction, 'stem' | 'point' | 'strokeWidth'>>;
 
 /** One painted wire of `drawnWires`, by layer: a link (its painted pieces), a bus (its pieces, overlay) or a trunk (routed). */
 export interface PaintedWire { id: string; layer: Layer; segments: PathSegment[] }
 
 /** The wires of `drawnWires` as painted pieces, each with its layer (`effectiveLayer`): what a count of drawn crossings reads. */
 export function paintedWires(model: LayoutModel, visible?: (link: LayoutLink) => boolean): PaintedWire[] {
-  const { links, buses, trunks } = drawnWires(model, visible);
+  const { links, buses, trunks, junctions } = drawnWires(model, visible);
   const bundleOf = new Map(model.bundles.map(bundle => [bundle.id, bundle]));
   return [
     // As `linkElement` of the renderer: a routed link of a bundle draws its path less the trunks; an overlay link draws its whole path.
@@ -260,11 +268,17 @@ export function paintedWires(model: LayoutModel, visible?: (link: LayoutLink) =>
       return { id: link.id, layer, segments: withoutTrunks(link, trunkIntervals(layer === 'routed' && link.bundle ? bundleOf.get(link.bundle) : undefined, link)) }; }),
     ...buses.map(bus => ({ id: bus.id, layer: 'overlay' as Layer, segments: meshBusRuns(bus) })),
     ...trunks.map(({ run, members }) => ({ id: run.id, layer: effectiveLayer(members[0]!), segments: [...run.path.segments] })),
+    ...junctions.map(junction => ({ id: junction.id, layer: 'routed' as Layer, segments: [junction.stem] })),
   ].filter(wire => wire.segments.length > 0);
 }
 export const routed = (link: LayoutLink): boolean => effectiveLayer(link) === 'routed' && link.technique !== 'stub' && link.removed !== true;
 export function segments(model: LayoutModel): Segment[] {
-  return model.links.filter(routed).flatMap(link => link.path!.segments.map((segment, index) => ({ segment, link, index, stroke: linkStrokeWidth(link) })));
+  const stems = new Map(model.junctions.filter(item => item.authored === true).map(item => [item.id, item.strokeWidth]));
+  return model.links.filter(routed).flatMap(link => link.path!.segments.map((segment, index) => ({
+    segment, link, index, stroke: link.junctionEnd !== undefined && segment.owner.kind === 'shared-stem'
+      ? stems.get(segment.owner.id) ?? linkStrokeWidth(link)
+      : linkStrokeWidth(link),
+  })));
 }
 export function validate(model: LayoutModel): void {
   const finite = (value: unknown, at: string): void => {
@@ -319,7 +333,8 @@ export function incident(model: LayoutModel, s: Segment, node: string): boolean 
   const ends = endpoints(s.link);
   return ([['from', 0, true], ['to', s.link.path!.segments.length - 1, false]] as const).some(([end, index, first]) => {
     const p = linkPort(model, s.link, end);
-    if (p !== undefined && ends[end].node === node && s.index === index && isRoutedChord(model, s.link)) {
+    if (p !== undefined && ends[end].node === node && s.index === index
+      && (isRoutedChord(model, s.link) || junctionBranch(model, s.link, s.segment))) {
       // A straight link inside one frame leaves the port's own face at any angle (ticket 34).
       const face = pathEnd(model, s.link, end);
       return face !== undefined && samePoint(first ? s.segment.from : s.segment.to, face);
@@ -434,6 +449,7 @@ export function junctionFan(model: LayoutModel, a: Segment, b: Segment): boolean
       if (position !== 1) return false;
       const ends = endpoints(s.link), start = refEqual(ends.from, j.port) ? s.segment.from : s.segment.to;
       if (!samePoint(start, j.point!)) return false;
+      if (j.authored === true) return junctionBranch(model, s.link, s.segment);
       if (claimed(s, 'shared-stem', j.id)) return true;
       return model.junctions.some(child => child.parent === j.id && child.links.includes(s.link.id)
         && claimed(s, 'shared-stem', child.id) && junctionChain(model, child) !== undefined);

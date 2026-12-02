@@ -1,3 +1,4 @@
+import { placedWrapOf } from './read/lines.js';
 /**
  * The reservation ledger (architecture 2, ticket 03): what placement is told to keep, as one immutable value.
  *
@@ -10,6 +11,7 @@ import type { Course, GroupExit, LayoutGroup, LayoutModel, LayoutStage, Owner, P
 import type { PlacementInputField } from '../model/layout.js';
 import type { PairPitch } from '../model/layout.js';
 import { LAYOUT_STAGES, stageReached } from '../model/layout.js';
+import { equal as same } from '../model/json-equality.js';
 import { portKey } from './sides-one.js';
 import { portId } from './skeleton-graph.js';
 import { equationEnds, equationKind } from './read/seat-equation.js';
@@ -47,7 +49,7 @@ export interface ReservationPayload {
   /** The port's link owns a source-aligned side lane. */
   laneOwner: { port: PortRef; side: 'left' | 'right'; link: string; bends: 1 };
   /** A planned course; `maxTurns` is the turn count it promised. */
-  course: { course: Course; maxTurns?: number };
+  course: { course: Course; maxTurns?: number; yieldAlignment?: true };
   /** The link is a spanning chord. */
   spanChord: { link: string };
   /**
@@ -231,8 +233,6 @@ export function reservation<K extends ReservationKind>(kind: K, owner: Reservati
   return { id: `${kind}:${ownerKey(owner)}:${detail}`, kind, owner, producer, revision, activeFrom: ACTIVE_FROM[kind], payload: clone(payload) } as unknown as ReservationOf<K>;
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
 /**
  * The ledger with `entries` added, in declaration order. Floors merge by componentwise maximum, spans, turn links and declines by union; a
  * course that names the same link twice must agree. An entry for an id the ledger has merges into it, so reserving twice reserves once.
@@ -252,7 +252,7 @@ export function reserve(ledger: Reservations, entries: Reservations): Reservatio
       if (old.payload.side !== entry.payload.side) throw new Error(`Reservation ${entry.id} asks for the side ${entry.payload.side}, and the ledger holds ${old.payload.side}`);
       if (old.payload.promise === undefined && entry.payload.promise !== undefined) result[at] = { ...old, payload: { ...old.payload, promise: entry.payload.promise } };
     } else if (old.kind === 'course' && entry.kind === 'course') {
-      if (!same(old.payload.course, entry.payload.course)) throw new Error(`Reservation ${entry.id} conflicts with a course the ledger holds`);
+      if (!same(old.payload.course, entry.payload.course) || old.payload.yieldAlignment !== entry.payload.yieldAlignment) throw new Error(`Reservation ${entry.id} conflicts with a course the ledger holds`);
     } else if ((old.kind === 'farEndOrder' && entry.kind === 'farEndOrder') || (old.kind === 'farEndDecision' && entry.kind === 'farEndDecision')) {
       result[at] = entry;
     } else if (old.kind === 'turnOrder' && entry.kind === 'turnOrder') {
@@ -359,9 +359,10 @@ export function laneOwners(keys: Iterable<string>, hints: ReadonlyMap<string, 'l
 export function coursesOf(ledger: Reservations): Course[] {
   return ofKind(ledger, 'course').map(({ payload }) => clone(payload.course));
 }
-export function courseEntries(courses: readonly Course[], promised: ReadonlyMap<string, number> | undefined, producer: Reservation['producer'], revision: number): Reservations {
+export function courseEntries(courses: readonly Course[], promised: ReadonlyMap<string, number> | undefined, producer: Reservation['producer'], revision: number, yieldAlignment = false): Reservations {
   return courses.map(course => reservation('course', { kind: 'link', id: course.link }, '', producer, revision,
-    { course, ...(promised?.has(course.link) ? { maxTurns: promised.get(course.link)! } : {}) }));
+    { course, ...(promised?.has(course.link) ? { maxTurns: promised.get(course.link)! } : {}),
+      ...(yieldAlignment && course.kind === 'overlay' ? { yieldAlignment: true as const } : {}) }));
 }
 
 /** The links that are reserved as spanning chords. */
@@ -611,6 +612,7 @@ function closedSlotsFault(model: LayoutModel, payload: { cell: string; order: re
   if (now.length !== payload.order.length || !payload.order.every(id => now.includes(id)) || !same(fixed(now), fixed(payload.order))) return `${payload.cell} does not stand in the order its feeds give`;
   if (!stageReached(model.stage, 'rows')) return `${payload.cell} moves its open members on a ${model.stage} model, before the rows rule closes them`;
   // Stage 5 decides the stagger rows and their feeding chains after stage 4 recorded the open members: such a row closes no slot (review 1 of slice 3).
+  if (placedWrapOf(model, payload.cell) !== undefined) return `${payload.cell} moves its open members, and it is a wrapped row`;
   if (model.staggerRows?.some(row => row.group === payload.cell)) return `${payload.cell} moves its open members, and it is a stagger row`;
   const chain = model.groups[payload.cell]!.nodes.find(node => chainBlockOf(model, node) !== undefined);
   if (chain !== undefined) return `${payload.cell} moves its open members, and it stands in a feeding chain`;
@@ -946,7 +948,12 @@ function shapeFailure(entry: unknown): string | undefined {
       return isPort(payload['port']) && (payload['side'] === 'left' || payload['side'] === 'right') && promiseOk ? undefined : bad;
     }
     case 'laneOwner': return isPort(payload['port']) && (payload['side'] === 'left' || payload['side'] === 'right') && isString(payload['link']) && payload['bends'] === 1 ? undefined : bad;
-    case 'course': return isObject(payload['course']) && isString(payload['course']['link']) && (payload['maxTurns'] === undefined || Number.isInteger(payload['maxTurns'])) ? undefined : bad;
+    case 'course': {
+      const course = payload['course'], yieldAlignment = payload['yieldAlignment'];
+      if (!isObject(course) || !isString(course['link'])) return bad;
+      return (payload['maxTurns'] === undefined || Number.isInteger(payload['maxTurns']))
+        && (yieldAlignment === undefined || (yieldAlignment === true && course['kind'] === 'overlay')) ? undefined : bad;
+    }
     case 'spanChord': return isString(payload['link']) ? undefined : bad;
     case 'turnOrder': {
       const scope = payload['scope'];
@@ -968,7 +975,7 @@ function shapeFailure(entry: unknown): string | undefined {
     case 'refusedChord': return isString(payload['link']) ? undefined : bad;
     case 'farEndOrder': {
       const ports = payload['ports'];
-      return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(item => JSON.stringify(item))).size === ports.length ? undefined : bad;
+      return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(portKey)).size === ports.length ? undefined : bad;
     }
     case 'farEndDecision': {
       const ports = payload['ports'], pairs = payload['pairs'], tallies = payload['tallies'], binding = payload['binding'];
@@ -977,7 +984,7 @@ function shapeFailure(entry: unknown): string | undefined {
       const tally = (value: unknown): boolean => isObject(value) && layer(value['routed']) && layer(value['overlay']) && count(value['crossings']);
       const face = (value: unknown): boolean => isObject(value) && isString(value['node']) && sides.includes(value['side'] as string) && Array.isArray(value['ports']) && value['ports'].every(isPort);
       return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort)
-        && new Set(ports.map(item => JSON.stringify(item))).size === ports.length
+        && new Set(ports.map(portKey)).size === ports.length
         && Array.isArray(pairs) && pairs.length > 0 && pairs.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isString) && pair[0] !== pair[1])
         && (FAR_END_DECLINE_REASONS as readonly unknown[]).includes(payload['reason']) && isString(payload['why'])
         && (tallies === undefined || (isObject(tallies) && tally(tallies['base']) && tally(tallies['trial'])))

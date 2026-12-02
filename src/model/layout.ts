@@ -290,6 +290,8 @@ export interface LayoutLink {
   fanFamily?: string;
   /** Ticket 83: solid members keep full crossing weight. */
   solidBlock?: true;
+  /** The end at an active authored junction, after stage 1 counts the incident members. */
+  junctionEnd?: 'from' | 'to';
   /** Routing must first resolve group endpoints to concrete port refs. */
   attachments?: { from: PortRef; to: PortRef };
   path?: LayoutPath;
@@ -371,13 +373,15 @@ export interface Lane extends OwnedElement {
   span?: { top: number; bottom: number };
   /** A perimeter lane only: the ring index, 0 nearest the drawing. The id, owner, side and ring are immutable; `x` is derived from the outermost box on the span. */
   ring?: number;
+  /** An overlay perimeter lane: the arm's reserved offset from the gap midpoint, toward the natural port. */
+  overlayArmOffset?: number;
   /** A side or gap lane: the lateral port the lane serves. `tier` is that end's sub-tier, `side` the port's side, `group` its group. */
   port?: PortRef;
   /**
    * A side lane: 7a seated the lane on the far port's x (`chosen === farX`), so its part is a drop. A lane that centring (7c) seated is recorded by `SIDE_LANE_SEATED`.
-   * `SIDE_SHAPE_LOST` reads both. A perimeter lane: its course has a natural end, and the lane promises that end a drop with no turn. 7a records the promise,
-   * not where the lane stood then: the natural end is a feed of 7c under the lane's x (`read/feeds.ts`), so centring brings the end under the lane and each
-   * replay of the lane (`courseGeometry`) stands it on that end's x. `wallBeside` (lanes.ts) reads it: only such a lane is a wall.
+   * `SIDE_SHAPE_LOST` reads both. A perimeter lane with a natural end can align to its far port.
+   * For a routed course, 7c can use the lane x as a feed. For an overlay course, replay uses the port x
+   * only where the lane can reach it and keep its clearance. The flag alone does not certify a straight drop.
    */
   aligned?: true;
   group: string;
@@ -431,6 +435,10 @@ export interface Junction extends OwnedElement {
   links: string[];
   point?: Point;
   stem?: PathSegment;
+  /** Stage 7f owns the single stem of an opted-in port. */
+  authored?: true;
+  /** The maximum stroke width of an authored junction's members. */
+  strokeWidth?: number;
   /**
    * The edge keeper that parts here (architecture-2 ticket 18): the link that turns past the margin of the boxes it leaves, and the
    * depth of this junction out of the port's side, which is where it turns.
@@ -626,8 +634,8 @@ export type PlacementInputField = keyof PlacementInputs;
 export interface LayoutModel extends Partial<PlacementInputs> {
   /** Stage 1 records every source with lines. Absent means the document has no key. */
   wrapRequests?: WrapRequest[];
-  /** A placed wrap must wait for ticket 23. */
-  rowWraps?: never;
+  /** Stage 5 reserves each selected row in its recorded lines. */
+  rowWraps?: PlacedWrap[];
   /** Ticket 166: stage-5 reservations. Absent means normal rows; kept across placement replays. */
   staggerRows?: StaggerRow[];
   /**
@@ -1161,7 +1169,7 @@ export interface SiblingRow {
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'unbuilt-bundle' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
-  | 'unbuilt-overlay' | 'unbuilt-routed-end' | 'unbuilt-plain-hub' | 'unbuilt-both-ways' | 'unbuilt-placement';
+  | 'unbuilt-overlay' | 'unbuilt-routed-end' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'stem-shape' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';
@@ -1179,6 +1187,21 @@ export type WrapRequest = { source: string; requested: 'auto' | number; cells: s
   | { state: 'wrap'; group: string; lines: number; units: string[][] }
 );
 
+/** The geometry stage 5 reserves, relative to the left edge and the top of line 1. */
+export interface PlacedWrap {
+  group: string;
+  lines: number;
+  units: string[][];
+  widths: number[];
+  offsets: number[];
+  tops: number[];
+  /** Each unit top relative to the least node top of its line. */
+  yOffsets: number[];
+  heights: number[];
+  held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];
+  stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];
+}
+
 /** An authored title request as placement settled it. A null side means that neither edge has an own host. */
 export interface AuthoredTitleSide {
   group: string;
@@ -1192,7 +1215,7 @@ export interface LayoutFreeze {
   titleSides?: AuthoredTitleSide[];
   wrapInput?: WrapInput;
   wrapRequests?: WrapRequest[];
-  rowWraps?: never;
+  rowWraps?: PlacedWrap[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */
   staggerRows?: StaggerRow[];
   /** Stage-5 feed splits (ticket 73), absent when the model has no record. */

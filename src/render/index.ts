@@ -4,6 +4,7 @@ import type {
   Bundle, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, PathSegment,
 } from '../model/layout.js';
 import { isDirect } from '../layout/link-labels.js';
+import { authoredChord, junctionDotRadius } from '../layout/authored-junction.js';
 import { crossableText, isDiagonal } from '../layout/diagonal-text.js';
 import { isOriented } from '../geometry/oriented.js';
 import { orderedNodeIds } from '../model/model.js';
@@ -336,7 +337,8 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   const linkElement = (link: LayoutLink, bundle: Bundle | undefined): string => {
     const authored = linkClassToken(layout, link);
     const layer = effectiveLayer(link);
-    const segments = withoutTrunks(link, trunkIntervals(bundle, link));
+    const branch = authoredChord(link);
+    const segments = branch === undefined ? withoutTrunks(link, trunkIntervals(bundle, link)) : [branch];
     const data = pathData(segments);
     if (!data) return '';
     noteCrossings(segments);
@@ -351,6 +353,14 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   // are read by one function (`drawnWires`), which the room guard of field-2026-12 ticket 45 reads too (R1).
   const wires = drawnWires(layout, visible);
   const drawn = wires.links;
+  const junctionStems = wires.junctions.map(junction => {
+    const { stem, point, strokeWidth } = junction;
+    const radius = junctionDotRadius(strokeWidth);
+    return element('g', { class: 'authored-junction', 'data-id': junction.id },
+      element('path', { class: classes(svgClass.linkLine(undefined, false), locks.stroke(strokeWidth)), d: pathData([stem]) })
+      + element('circle', { class: classes(svgClass.linkDot(undefined, false), locks.stroke(radius)),
+        style: 'stroke-dasharray:none', cx: point.x, cy: point.y, r: radius / 2 }));
+  }).join('');
   const memberOf = (id: string): LayoutLink | undefined => layout.links.find(link => link.id === id);
   const buses = wires.buses;
   const busElements = buses.map(bus => {
@@ -522,7 +532,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     + element('g', { class: 'groups' }, groups)
     + (overlayPaths ? element('g', { class: 'overlay-links', mask: `url(#${overlayMaskId})` }, overlayPaths) : '')
     + (crossedBodies.length ? element('g', { class: 'nodes crossed-bars' }, crossedBodies.join('')) : '')
-    + element('g', { class: 'links' }, routedPaths + trunks)
+    + element('g', { class: 'links' }, junctionStems + routedPaths + trunks)
     + element('g', { class: 'nodes' }, nodes)
     + (dots ? element('g', { class: 'link-dots' }, dots) : '')
     + element('g', { class: 'labels' }, groupLabels + linkLabels + busLabels.join(''))

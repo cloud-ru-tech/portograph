@@ -1,0 +1,8 @@
+# Expected (ticket 23): The routed self-link owns the link-inside decline. The keyed row keeps one line.
+portograph: 2
+layout: {autoArrange: false}
+groups: {row: {tier: 0, lines: 2}}
+nodes:
+  a: {group: row, size: {width: 100, height: 40}, ports: [{name: near, side: left}, {name: far, side: right}]}
+  b: {group: row, size: {width: 100, height: 40}}
+links: [[a.near, a.far, {route: orthogonal}]]

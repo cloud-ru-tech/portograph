@@ -17,6 +17,8 @@ import { findTheme, unknownThemeMessage } from '../profiles/network/themes.js';
 export interface ResolveOptions {
   /** The command input for row wrap. */
   wraps?: WrapInput;
+  /** The command enabled the stage-5 test hook. Never inferred from saved input. */
+  allowTestWrapRefusals?: boolean;
   /** Pass parseWithDiagnostics().diagnostics here at the orchestrator boundary. */
   diagnostics?: readonly Diagnostic[];
   /** The trunk joins stage 5 found blocked, by `trunkKey`, with the reason; a join named here stays declined (mesh-bus.md, section 12.4). */
@@ -185,6 +187,32 @@ function portKey(port: PortRef): string {
   return JSON.stringify([port.node, port.anonymous === true, port.name ?? null, port.ordinal]);
 }
 
+function declaresJunction(model: LayoutModel, port: PortRef): boolean {
+  return port.name !== undefined && model.document.nodes[port.node]?.ports.some(candidate =>
+    candidate.junction === true && candidate.name === port.name && candidate.ordinal === port.ordinal) === true;
+}
+
+function resolveJunctionMembers(model: LayoutModel, active: ReadonlySet<string>): void {
+  if (!active.size) return;
+  for (const link of model.links) {
+    const { from, to } = link.attachments!;
+    const starts = active.has(portKey(from)), ends = active.has(portKey(to));
+    if (!starts && !ends) continue;
+    const port = starts ? from : to;
+    const route = model.document.links[link.sourceIndex]!.route;
+    const at = `${port.node}.${port.name}#${port.ordinal}`;
+    const refuse = (code: string, reason: string): void =>
+      report(model, code, `Junction ${at} cannot use ${link.id}: ${reason}`, [link.owner]);
+    if (link.layer === 'overlay') refuse('JUNCTION_OVERLAY', 'the member is an overlay');
+    else if ([from, to].some(end => model.document.groups[model.document.nodes[end.node]!.group]?.shape === 'bar')) {
+      refuse('JUNCTION_BAR', 'a member end is on a bar');
+    } else if (route === 'bundle' || route === 'merge') refuse('JUNCTION_BUNDLE', `the member requests ${route}`);
+    else if (starts && ends) refuse('JUNCTION_ROUTE', 'the member has two ends at active junctions');
+    else if (route !== undefined && route !== 'straight') refuse('JUNCTION_ROUTE', `the member requests ${route}`);
+    else link.junctionEnd = starts ? 'from' : 'to';
+  }
+}
+
 /** Expanded link IDs, rather than authored indices, determine actual port use and node degree. */
 function warnAttachmentUsage(model: LayoutModel): void {
   const warnedPorts = new Set<string>();
@@ -214,13 +242,17 @@ function warnAttachmentUsage(model: LayoutModel): void {
     degree.add(link.id);
     nodes.set(port.node, degree);
   }
-  for (const [key, { port, links }] of ports) if (links.size > 1 && !warnedPorts.has(key)) {
+  const active = new Set<string>();
+  for (const [key, { port, links }] of ports) if (links.size > 1) {
+    if (declaresJunction(model, port)) { active.add(key); continue; }
+    if (warnedPorts.has(key)) continue;
     const owners: Owner[] = [...links].map(id => ({ kind: 'link', id }));
     report(model, 'SHARED_PORT', `${links.size} links share port ${port.node}.${port.name ?? 'anonymous'}#${port.ordinal}`, owners, 'warning');
   }
   for (const [id, links] of nodes) if (links.size > 64 && !warnedNodes.has(id)) {
     report(model, 'HIGH_DEGREE', `Node ${id} degree ${links.size} exceeds 64`, [{ kind: 'node', id }], 'warning');
   }
+  resolveJunctionMembers(model, active);
 }
 
 function findAggregations(model: LayoutModel, groupOrder: Map<string, number>): Aggregation[] {
@@ -243,7 +275,7 @@ function findAggregations(model: LayoutModel, groupOrder: Map<string, number>): 
     const pairs = new Set<string>();
     for (const link of members) {
       const authored = model.document.links[link.sourceIndex]!;
-      if (authored.route !== undefined || authored.class !== first.class || link.family !== members[0]!.family
+      if (link.junctionEnd !== undefined || authored.route !== undefined || authored.class !== first.class || link.family !== members[0]!.family
         || link.from.group !== undefined || link.to.group !== undefined) return false;
       const ends = link.attachments!;
       const pair = model.document.nodes[ends.from.node]!.group === from
@@ -299,7 +331,7 @@ function groupBundles(model: LayoutModel): void {
   const pairs = new Map<string, { nodes: [string, string]; count: number; cohorts: Set<string> }>();
   for (const link of model.links) {
     const route = model.document.links[link.sourceIndex]!.route;
-    if (link.layer !== 'routed' || route === 'straight' || route === 'orthogonal' || route === 'overlay') continue;
+    if (link.junctionEnd !== undefined || link.layer !== 'routed' || route === 'straight' || route === 'orthogonal' || route === 'overlay') continue;
     const ends = link.attachments!;
     const nodes = orderedPair(ends.from.node, ends.to.node, nodeOrder);
     const ordered = nodes[0] === ends.from.node ? [ends.from, ends.to] : [ends.to, ends.from];
@@ -386,6 +418,7 @@ export function resolveBeforeExpansion(input: NormalisedDocument, options: Resol
   validateExpansion(model);
   const explicit = expandEndpoints(model, groupOrder);
   warnAttachmentUsage(model);
+  stopOnErrors(model);
   recordAggregations(model, [...explicit, ...findAggregations(model, groupOrder)]);
   groupBundles(model);
   declineStackedShapes(model);
@@ -408,7 +441,7 @@ export function resolve(input: NormalisedDocument, options: ResolveOptions = {})
   const final = expanded === undefined ? model : resolveBeforeExpansion(expanded, options);
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
-  planWraps(final, options.wraps);
+  planWraps(final, options.wraps, options.allowTestWrapRefusals);
   detectMeshBuses(final, options.declinedTrunks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);

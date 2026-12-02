@@ -1,0 +1,19 @@
+# Expected (ticket 23): The keyed row wraps while the legacy stagger keeps its two-line geometry.
+portograph: 2
+layout: {maxWidth: 430, nodeContent: card, autoArrange: false, moveBeforeGrow: false}
+groups:
+  legacy: {tier: 0, label: Belnar}
+  target: {tier: 1, shape: bar, label: Orben}
+  wrap: {tier: 0, lines: 3, label: Ivara}
+nodes:
+  a: {group: legacy, size: {width: 180, height: 50}}
+  b: {group: legacy, size: {width: 180, height: 50}}
+  c: {group: legacy, size: {width: 180, height: 50}}
+  z: {group: target}
+  w1: {group: wrap, size: {width: 84, height: 40}}
+  w2: {group: wrap, size: {width: 65, height: 50}}
+  w3: {group: wrap, size: {width: 90, height: 55}}
+links:
+  - [a, z]
+  - [b, z]
+  - [c, z]

@@ -115,7 +115,6 @@ type Clearance = { minimum: number; halfStrokes: number };
 type MoveConstraint = { earlier: number; later: number; lowerBound: number };
 type MeasuredUnit = { line: number; unit: WrapUnit; primitives: Primitive[] };
 
-const VISIBLE_CLEARANCE = GROUP_LABEL_GEOMETRY.nodeClearance;
 const END_CLEARANCE_STEP = 0.25;
 // Rounding inside a period can recur at the next origin. Try at most four further positions.
 const MAX_ORIGIN_RETRIES = 4;
@@ -167,7 +166,7 @@ function* primitivePairs(earlier: readonly Primitive[], later: readonly Primitiv
 
 function clearanceBetween(earlier: Primitive, later: Primitive): Clearance {
   return {
-    minimum: earlier.kind === 'pill' || later.kind === 'pill' ? 0 : VISIBLE_CLEARANCE,
+    minimum: earlier.kind === 'pill' || later.kind === 'pill' ? 0 : GROUP_LABEL_GEOMETRY.nodeClearance,
     halfStrokes: (earlier.stroke + later.stroke) / 2,
   };
 }

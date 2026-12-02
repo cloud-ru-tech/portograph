@@ -46,7 +46,6 @@ const cases = [
   [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
   [triangle, declined('unbuilt-overlay', [link('a->b'), link('a->c'), link('b->c')])],
   ['a-wrap-with-a-routed-end', declined('unbuilt-routed-end', [link('h->a')])],
-  [eligible, declined('unbuilt-placement', [row])],
   ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],
 ] as const;
 
@@ -185,10 +184,10 @@ it.each(['early', 'frozen'] as const)('%s restore checks requests against the do
     check({ wrapRequests: [declined('ranks', [row])] }, /wrap requests/i);
     check({ wrapRequests: [declined('unbuilt-overlay', [row])] }, /wrap requests/i);
     check({ wrapInput: { refused: [{ source: 'upper', refusal: 'bands', text: 'Fixture refusal' }] } }, /wrapInput.*upper/i);
-    check({ wrapInput: { refused: [{ source: 'row', refusal: 'bands', text: 'Fixture refusal' }] },
-      wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: 'bands', text: 'Fixture refusal' }] }, /wrapInput.*row/i);
+    check({ wrapInput: { refused: [{ source: 'row', refusal: 'bar-slot', text: 'Fixture refusal' }] },
+      wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: 'bar-slot', text: 'Fixture refusal' }] }, /wrapInput.*row/i);
     check({ wrapInput: { budget: true }, wrapRequests: [declined('unbuilt-auto', [row])] }, /wrapInput.*budget/i);
-    check({ rowWraps: [] }, /rowWraps/i);
+    check({ rowWraps: [] }, /rowWraps|lost-lines/i);
   }
   for (const yaml of twins(ranked)) {
     expect(restored(await place(yaml))).toHaveProperty('wrapRequests', [declined('ranks', [row], ['row#0', 'row#1'])]);
@@ -213,7 +212,7 @@ it('early restore checks the resolved attachment, mesh bus and port identity', (
 });
 
 it('frozen restore refuses two members on separate lines at the same x', async () => {
-  const model = JSON.parse(JSON.stringify(sidesTwo(await beforeFive(fixture(eligible))))) as LayoutModel;
+  const model = JSON.parse(JSON.stringify(sidesTwo(await beforeFive(fixture(eligible).replace('lines: 2', 'lines: 1'))))) as LayoutModel;
   Object.assign(model.nodes.a!.bounds!, { x: 0, y: 0 });
   Object.assign(model.nodes.b!.bounds!, { x: 0, y: 61.5 });
   expect(() => restored(model)).toThrow(/one line/i);

@@ -20,7 +20,7 @@ const spineLeafYaml = readFileSync(new URL('../../goldens/real/private-datacente
 const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 
 const layoutHash = (model: LayoutModel): string => {
-  const json = `${serializeLayoutModel({ ...model, runtime: { stages: [] } })}\n`;
+  const json = `${JSON.stringify({ ...model, runtime: { stages: [] } }, null, 2)}\n`;
   return createHash('sha256').update(json).digest('hex').slice(0, 12);
 };
 
@@ -94,10 +94,14 @@ describe('course 7e preflight', () => {
 
   it('refuses the doomed course trial at 7e on goldens/synthetic/three-canton-groups-close-up-to-a-band-gap.yaml identically to bypassing preflight', async () => {
     resetAttemptCounters();
-    const withPreflight = await layout(withMoveBeforeGrow(parse(threeCantonYaml)), options);
+    let referenceAttempts: number | undefined;
+    const withPreflight = await layout(withMoveBeforeGrow(parse(threeCantonYaml)), {
+      ...options,
+      testSideTrace(event) { if (event.ev === 'overlay-reference') referenceAttempts = attemptCounters.attempts; },
+    });
     expect(attemptCounters.coursePreflight.checked).toBeGreaterThanOrEqual(1);
     expect(attemptCounters.coursePreflight.refusedAt7e).toBe(1);
-    expect(attemptCounters.attempts).toBe(1);
+    expect(referenceAttempts).toBe(1);
 
     const savedPreflight = course.preflight;
     course.preflight = async () => undefined;

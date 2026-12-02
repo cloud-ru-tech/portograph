@@ -1,3 +1,4 @@
+import { placedWrapOf } from './read/lines.js';
 import { LAYOUT_STAGES, stageReached, type LayoutGroup, type LayoutLink, type LayoutModel, type LayoutPort } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
 import { expectedRowPath, findPort } from './row-paths.js';
@@ -88,6 +89,7 @@ const linkKey = (link: LayoutLink): string => `${portId(link.attachments!.from)}
 
 /** Why the cell `group` is no seat-set row, or undefined: the solver cannot state its stagger, grid, canton or feeding chain. */
 export function seatSetScope(model: LayoutModel, group: LayoutGroup): string | undefined {
+  if (placedWrapOf(model, group.id) !== undefined) return 'a wrapped row';
   if (group.frame === undefined) return 'not a rank cell';
   if (groupShape(model, group.id) !== 'row') return `a ${groupShape(model, group.id)} group`;
   if (model.staggerRows?.some(row => row.group === group.id)) return 'a staggered row';
@@ -350,7 +352,9 @@ interface Stage { model: LayoutModel; group: LayoutGroup; base: readonly string[
  * sorted again by the stage-5 sorter (`resortFaces`, with the pills when `pills`). Gives back the undo and the faces sorted again, or why a face cannot be.
  */
 function stageLeaf(stage: Stage, leaf: Pick<Leaf, 'order' | 'xs'>, pills = false): { undo: () => void; faces: Resorted['faces'] } | string {
-  const { model, group } = stage, was = group.rowOrder, moved = movedOpen(stage.open, stage.base, leaf.order);
+  const { model, group } = stage;
+  if (placedWrapOf(model, group.id) !== undefined) return 'a wrapped row';
+  const was = group.rowOrder, moved = movedOpen(stage.open, stage.base, leaf.order);
   const back = (): void => { if (moved.size) { if (was === undefined) delete group.rowOrder; else group.rowOrder = was; } };
   if (moved.size) group.rowOrder = [...leaf.order];
   const members = moveMembers(model, leaf.order, leaf.xs);
@@ -794,6 +798,7 @@ export type SeatWall = (group: LayoutGroup) => string | undefined;
  * translates: the anchor tier does not move, and a translation that the wall or `translationFault` refuses is given back.
  */
 export function applySeatSet(model: LayoutModel, group: LayoutGroup, p: SeatSetPayload, wall?: SeatWall): string | undefined {
+  if (placedWrapOf(model, group.id) !== undefined) return 'a wrapped row';
   const guard = wall !== undefined;
   const fault = boundaryFault(model, p);
   if (fault !== undefined) return fault;

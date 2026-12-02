@@ -25,7 +25,7 @@
  *   choice   1 when the sheet writes no `layout.moveBeforeGrow`, the default is on, both runs completed and the option-off run published
  *            because it is better on the whole sheet (`moveBeforeGrowRun.choice`, the growth choice, dense-16x9 ticket 60); else 0. A choice is
  *            no fallback, and `gate:compare` does not judge it by itself.
- *   hash     12 hex of sha256 of the layout JSON without runtime stages (what portograph render writes)
+ *   hash     12 hex of sha256 of the layout JSON without runtime stages or file-only replay order
  *   linkPill the scorer's linkOverForeignPill counter: visible drawn links/buses over a foreign node's port pill (`-` when unavailable)
  *   linkName the scorer's linkOverForeignName counter: visible drawn links/buses over a foreign node's name (`-` when unavailable)
  *   pillName the scorer's pillOverNodeName counter: port pills overlapping a node name, own or foreign (`-` when unavailable)

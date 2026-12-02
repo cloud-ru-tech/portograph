@@ -1,3 +1,4 @@
+import { inPlacedWrap } from './read/lines.js';
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
 import { orderedNodeIds } from '../model/model.js';
@@ -574,7 +575,7 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
       }
       const lowerCell = lowerRank(group);
       for (const [index, id] of order.entries()) {
-        if (history.has(`node:${id}`)) continue;
+        if (inPlacedWrap(model, id) || history.has(`node:${id}`)) continue;
         const node = model.nodes[id]!, body = { ...node.bounds! };
         const own = bannedFor(chordsOver(tier, new Set([id])), shapesOf([id]), false);
         if (!own.some(({ low, high }) => low < -PLACEMENT_EPS && high > PLACEMENT_EPS)) continue;

@@ -1,16 +1,20 @@
 import { validateEarlyReservations, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
+import { checkWrappedMotion, validateRowWraps } from './placed-wrap.js';
+import { acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
 import { freezeTitleSides, titleSidesFromBands, validateTitleSides } from './title-room.js';
 import { assertSameRecords, equal } from '../model/json-equality.js';
+import { verifyAuthoredJunctions } from './authored-junction.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
-import { orderedNodeIds, orderedGroupIds } from '../model/model.js';
+import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
+import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { Validation } from '../parse/validation.js';
@@ -146,6 +150,7 @@ function protect(model: LayoutModel, baseline: LayoutModel, intermediate = false
   try {
     validatePublication(model, baseline, intermediate);
     result = cloneModel(model);
+    inheritTestWrapRefusals(model, result);
   } finally { publishing = outer; }
   const freeze = (value: unknown): void => {
     if (value && typeof value === 'object' && !frozenDocuments.has(value)) {
@@ -161,7 +166,7 @@ function protect(model: LayoutModel, baseline: LayoutModel, intermediate = false
 }
 function semantics(model: LayoutModel) {
   return {
-    links: model.links.map(link => pick(link, ['id', 'sourceIndex', 'owner', 'from', 'to', 'attachments', 'family', 'layer', 'bundle', 'groupLink', 'meshBus', 'fanFamily', 'solidBlock', 'strokeWidth'])),
+    links: model.links.map(link => pick(link, ['id', 'sourceIndex', 'owner', 'from', 'to', 'attachments', 'family', 'layer', 'bundle', 'groupLink', 'meshBus', 'fanFamily', 'solidBlock', 'strokeWidth', 'junctionEnd'])),
     bundles: model.bundles.map(bundle => pick(bundle, ['id', 'owner', 'layer', 'nodes', 'members'])),
     groupLinks: model.groupLinks.map(group => pick(group, ['id', 'owner', 'layer', 'groups', 'members'])),
     meshBuses: (model.meshBuses ?? []).map(bus => pick(bus, ['id', 'owner', 'layer', 'class', 'row', 'placement', 'frames', 'nodes', 'ports', 'members', 'dissolved', 'joined', 'cross', 'meshNodes', 'mesh', 'labelled'])),
@@ -241,91 +246,12 @@ function validateDocumentCss(model: LayoutModel): void {
   throw new Error(`Document css is not normalised: ${codes}`);
 }
 
-/**
- * The old JSON omits explicit node order when it follows the map. A sorted map loses that order.
- * The freeze records the whole declaration order. Earlier saves record it within each group,
- * which is the order that expands links to a group's own members.
- */
-function restoreDeclaredNodeOrder(model: LayoutModel): void {
-  if (model.document.nodeOrder !== undefined || model.stage === 'normalised') return;
-  const declared = orderedNodeIds(model.document);
-  let order: string[];
-  if (Array.isArray(model.freeze?.floors)) {
-    order = model.freeze.floors.map(floor => floor.node);
-  } else {
-    const next = new Map<string, number>();
-    order = declared.map(node => {
-      const group = model.document.nodes[node]!.group, at = next.get(group) ?? 0;
-      next.set(group, at + 1);
-      const member = model.groups[group]?.nodes[at];
-      if (member === undefined || model.document.nodes[member]?.group !== group) throw new Error('Group identity differs from document. Invalid member of ' + group);
-      return member;
-    });
-  }
-  if (model.stage === 'resolve' && model.bundles.length) {
-    const sameGroup = Object.values(model.groups).flatMap(group => group.nodes.slice(1).map((id, i) => [group.nodes[i]!, id]));
-    order = restoreResolveOrder(order, [...sameGroup, ...model.bundles.map(bundle => bundle.nodes)], 'node order');
-  }
-  if (!equal(declared, order)) {
-    model.document.nodeOrder = order;
-    orderedNodeIds(model.document);
-  }
-}
-
-/**
- * At resolve, the producer's ordered endpoint pairs retain some declaration order that a key
- * sort can erase. Use only those constraints and the existing member order. Validation still
- * checks that every recovered pair and its members are what resolve gives.
- */
-function restoreResolveOrder(ids: string[], pairs: readonly (readonly string[])[], field: string): string[] {
-  const index = new Map(ids.map((id, i) => [id, i]));
-  const before = new Map<string, Set<string>>();
-  let conflict = false;
-  for (const [first, second] of pairs) {
-    if (first === undefined || second === undefined || !index.has(first) || !index.has(second)) continue;
-    if (first === second) continue; // An ordered pair between a node and itself requires no order.
-    conflict ||= index.get(first)! > index.get(second)!;
-    const parents = before.get(second) ?? new Set<string>();
-    parents.add(first);
-    before.set(second, parents);
-  }
-  if (!conflict) return ids;
-  const order: string[] = [], active = new Set<string>(), done = new Set<string>();
-  for (const root of ids) {
-    const pending = [{ id: root, expanded: false }];
-    while (pending.length) {
-      const { id, expanded } = pending.pop()!;
-      if (done.has(id)) continue;
-      if (expanded) {
-        active.delete(id);
-        done.add(id);
-        order.push(id);
-      } else {
-        if (active.has(id)) throw new Error('Conflicting ' + field + ' at ' + id);
-        active.add(id);
-        pending.push({ id, expanded: true });
-        // Prefer the saved map's remaining order where the pairs do not constrain it.
-        const parents = [...(before.get(id) ?? [])].sort((a, b) => index.get(b)! - index.get(a)!);
-        for (const parent of parents) pending.push({ id: parent, expanded: false });
-      }
-    }
-  }
-  return order;
-}
-
-function restoreResolveGroupOrder(model: LayoutModel): void {
-  if (model.document.groupOrder !== undefined || model.stage !== 'resolve') return;
-  const ids = orderedGroupIds(model.document);
-  const order = restoreResolveOrder(ids, model.groupLinks.map(link => link.groups), 'group order');
-  if (ids !== order) model.document.groupOrder = order;
-}
-
 /** Both restore paths resolve the saved document with the inputs of its run. */
 function resolveSavedDocument(model: LayoutModel): LayoutModel {
   validateDocumentCss(model);
   if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
   return resolve(model.document, {
-    ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput }),
+    ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput, allowTestWrapRefusals: acceptsTestWrapRefusals(model) }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
@@ -352,7 +278,8 @@ function restoreWrapRequestOrder(model: LayoutModel, produced: LayoutModel): voi
 }
 
 function validateResolvedRecords(model: LayoutModel, resolved: LayoutModel): void {
-  if (model.rowWraps !== undefined) throw new Error('rowWraps is not available in this release');
+  if (stages.indexOf(model.stage) < stages.indexOf('sides-two') && model.rowWraps !== undefined) throw new Error('Premature rowWraps before stage 5');
+  same(model.wrapInput, resolved.wrapInput, 'Wrap input differs from document');
   validateWrapRequests(model.wrapRequests, resolved.wrapRequests, 'Wrap requests differ from document');
   const actual = semantics(model), expected = semantics(resolved);
   const mismatch = 'Resolved semantics differ from document';
@@ -410,8 +337,11 @@ function validatePlacementStructure(model: LayoutModel): void {
         const box = model.nodes[id]!.bounds!;
         return box.x + (model.staggerRows?.some(row => row.group === group.id) || columnOf(model, group.id) ? box.width / 2 : 0);
       };
-      for (let i = 1; i < group.rowOrder!.length; i++) {
-        if (position(group.rowOrder![i - 1]!) > position(group.rowOrder![i]!) + PLACEMENT_EPS) throw new Error('Physical row order contradicts rowOrder');
+      const placed = placedWrapOf(model, group.id);
+      for (const line of placed === undefined ? [group.rowOrder!] : wrapLines(placed)) {
+        for (let i = 1; i < line.length; i++) {
+          if (position(line[i - 1]!) > position(line[i]!) + PLACEMENT_EPS) throw new Error('Physical row order contradicts rowOrder');
+        }
       }
     }
     if (group.flank) {
@@ -536,6 +466,7 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   verifyJsonValue(model);
   validateOneLineRequests(model);
   validateStaggerRows(model);
+  validateRowWraps(model);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
   validateChordRoom(model);
@@ -651,7 +582,7 @@ function validateRegionClaims(model: LayoutModel, intermediate = false): void {
   if (bundleStage) {
     rebuildBundlePaths(expected);
     same(model.bundles, expected.bundles, 'Bundle reservations contradict final paths');
-    same(model.junctions, expected.junctions, 'Junctions contradict shared incidence');
+    same(model.junctions.filter(item => item.authored !== true), expected.junctions, 'Junctions contradict shared incidence');
     same(model.links.map(l => l.sharedRuns), expected.links.map(l => l.sharedRuns), 'Shared runs contradict port incidence');
     same(model.groupExits, expected.groupExits, 'Group exits contradict shared runs');
     for (const [index, link] of model.links.entries()) if (link.bundle) same(link.path, expected.links[index]!.path, `Bundle path on ${link.id} contradicts final anchors`);
@@ -663,7 +594,10 @@ function validateRegionClaims(model: LayoutModel, intermediate = false): void {
   // `fixed` means "a region rule produced this", so only a rule that really pinned this link may
   // set it. Without this check a forged fixed path would skip the whole stage-8 contract,
   // reservation avoidance included. Every rule below rebuilds its own paths into `expected`.
+  const junctionStage = stages.indexOf(model.stage) >= stages.indexOf('bands');
+  if (junctionStage) verifyAuthoredJunctions(model);
   const ruleOwned = (link: LayoutModel['links'][number]): boolean => link.bundle !== undefined
+    || (junctionStage && link.junctionEnd !== undefined)
     || rowPathCandidate(model, link) || (flankStage && flankPathCandidate(model, link))
     || (barStage && barLink(model, link) !== undefined);
   if (routeStage) for (const [index, link] of model.links.entries()) {
@@ -813,7 +747,8 @@ function validateFreeze(model: LayoutModel): void {
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
   validateWrapRequests(freeze.wrapRequests, model.wrapRequests, 'Frozen wrap requests changed');
-  if (model.rowWraps !== undefined || freeze.rowWraps !== undefined) throw new Error('Frozen rowWraps is not available in this release');
+  assertSameRecords(freeze.rowWraps ?? [], model.rowWraps ?? [], wrap => wrap.group, 'Frozen row wraps changed');
+  if ((model.rowWraps === undefined) !== (freeze.rowWraps === undefined)) throw new Error('Frozen row wraps changed');
   same(model.staggerRows, freeze.staggerRows, 'Frozen stagger reservation changed');
   same(model.feedSplits, freeze.feedSplits, 'Frozen feed splits changed');
   validateFeedSplits(model);
@@ -862,6 +797,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   jsonValue(model);
   const baseline = validateDocument(model);
   const result = clone(model);
+  inheritTestWrapRefusals(model, result);
   result.freeze = { version: 1, topology: clone(topology(model)),
     floors: orderedNodeIds(model.document).map(id => ({ node: id, size: { ...model.nodes[id]!.sizeFloor! } })) };
   const titleSides = freezeTitleSides(model);
@@ -870,6 +806,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
   if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
+  if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -913,15 +850,31 @@ function validateEarlyPitches(model: LayoutModel): void {
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
 export function restoreLayoutModel(json: string): LayoutModel {
-  const model = JSON.parse(json) as LayoutModel;
+  return verifyRestoredModel(JSON.parse(json) as SavedLayout);
+}
+
+const republicationFields = ['chordRoom', 'diagnostics', 'groupLifts', 'moveBeforeGrowRun', 'reservations'] as const;
+type Republication = Partial<Pick<LayoutModel, typeof republicationFields[number]>>;
+
+/** Republish a live command snapshot with its own document, geometry and wrap policy. Never authorize supplied JSON. */
+export function republishLayoutModel(source: LayoutModel, updates: Republication): LayoutModel {
+  for (const field of Object.keys(updates)) {
+    if (!republicationFields.some(allowed => allowed === field)) throw new Error('Cannot republish layout field ' + field);
+  }
+  // Serialize only the owning snapshot and its allowed updates. The witnesses preserve its live declaration order.
+  const model = JSON.parse(serializeLayoutModel({ ...source, ...pick(updates, republicationFields) })) as SavedLayout;
+  if (protectedModels.has(source)) inheritTestWrapRefusals(source, model);
+  return verifyRestoredModel(model);
+}
+
+function verifyRestoredModel(model: SavedLayout): LayoutModel {
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
+  restoreDeclarationOrder(model);
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
-  restoreDeclaredNodeOrder(model);
-  restoreResolveGroupOrder(model);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
@@ -950,6 +903,14 @@ export function restoreLayoutModel(json: string): LayoutModel {
   }
   const baseline = validateDocument(model);
   restoreWrapRequestOrder(model, baseline);
+  // Check membership and both copies before returning the producer's request order.
+  validateRowWraps(model);
+  if (model.rowWraps !== undefined && model.freeze !== undefined) {
+    const records = new Map(model.rowWraps.map(wrap => [wrap.group, wrap]));
+    assertSameRecords(model.freeze.rowWraps ?? [], model.rowWraps, wrap => wrap.group, 'Frozen row wraps changed');
+    model.rowWraps = model.wrapRequests!.flatMap(request => request.state === 'wrap' ? [records.get(request.group)!] : []);
+    model.freeze.rowWraps = clone(model.rowWraps);
+  }
   if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;
@@ -1039,11 +1000,12 @@ function hasUnsupportedClaims(model: LayoutModel): boolean {
   const labelStage = stages.indexOf(model.stage) >= stages.indexOf('link-labels');
   const nonNodeLabels = claims(model).labels;
   return model.links.some(link => (link.path !== undefined && !(routeStage || (rowStage && rowPathCandidate(model, link)) || (flankStage && flankPathCandidate(model, link))
-      || (barStage && barLink(model, link) !== undefined) || (bundleStage && link.bundle !== undefined)))
+      || (barStage && barLink(model, link) !== undefined) || (bundleStage && link.bundle !== undefined)
+      || (bandsStage && link.junctionEnd !== undefined)))
       || (link.stubCandidate !== undefined && !routeStage)
       || (link.fixedSegments !== undefined && !laneStage) || (link.sharedRuns !== undefined && !bundleStage))
     || (!laneStage && (model.lanes.length > 0 || model.regions.length > 0)) || (!barStage && model.barDrops.length > 0)
-    || (!bundleStage && model.junctions.length > 0)
+    || (!bundleStage && model.junctions.length > 0) || (!bandsStage && model.junctions.some(item => item.authored))
     || (!bundleStage && model.bundles.some(b => b.rows !== undefined || b.centreline !== undefined || b.envelope !== undefined || b.envelopeParts !== undefined || b.memberGap !== undefined || b.inversions !== undefined || b.memberPitch !== undefined || b.mergeRuns !== undefined || b.lead !== undefined || b.straight !== undefined))
     || model.obstacles.length > 0 || (!bandsStage && model.labelBands.length > 0)
     || (!labelStage && model.legend !== undefined)
@@ -1135,6 +1097,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   if (!protectedModels.has(model)) throw new Error('Mutation requires a protected snapshot; use restoreLayoutModel');
   if (!Object.hasOwn(permissions, rule) || stages[stages.indexOf(model.stage) + 1] !== rule) throw new Error(`Incorrect predecessor stage for ${rule}`);
   const started = Date.now(), draft = clone(model), permission = permissions[rule];
+  inheritTestWrapRefusals(model, draft);
   const returned = edit(draft);
   if (returned !== undefined) throw new Error('Mutation callback must be synchronous and return void');
   jsonValue(draft);
@@ -1215,6 +1178,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   }
   const before = placement(model), after = placement(draft);
   const changed = !equal(before, after);
+  if (changed) checkWrappedMotion(model, draft, rule);
   if (changed && !permission.move) throw new Error(`${rule} cannot change placement`);
   if (changed && hasUnsupportedClaims(model)) throw new Error(`${rule} requires an unimplemented claim rebuild`);
   // Rebuild containing boxes and node content first, so every rule check below sees the final geometry.
@@ -1384,6 +1348,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
     same(now, [...was, ...reordered], 'Stage 7a must record the faces it reordered in the turn order, and only those');
   }
   rebuildAfterEdit(draft, rule, { stage: model.stage, tierBands: model.tierBands, changed }, { abortAt, trace, moves });
+  if (rule === 'bundles' || rule === 'bands') checkWrappedMotion(model, draft, rule);
   // The bars rule's own check of the rebuilt draft (the rebuild leaves the other tiers where the rule put them).
   if (rule === 'bars' && changed) same(nonBarHorizontalPlacement(draft), nonBarHorizontalPlacement(model), 'Bars may translate downstream tiers only vertically');
   // The last centring reading that reads the record is the publication of 7f: by default the routed layout publishes without it (architecture-2

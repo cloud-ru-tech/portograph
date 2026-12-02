@@ -1,3 +1,5 @@
+import { compareId } from '../layout/skeleton-graph.js';
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The first placement run and the state the rounds start from. The ledger starts with what the test options force; a trunk join that the run finds blocked is declined by one
  * re-run, which shares `MAX_RERUNS` (mesh-bus.md, section 12.4).
@@ -18,7 +20,7 @@ import { PostconditionRefusal } from '../layout/placement-refusal.js';
 import type { Diagnostic } from '../model/index.js';
 import { nodeFloors as floorEntries, reserve as addReservations, courseEntries, declinedTrunksOf, declineStagger, declineTrunk, sideFaces, spanEntries, turnEntries, type Reservations } from '../layout/reservations.js';
 import type { Env } from './env.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import type { State } from './state.js';
 
 /** A 7f trial that ran on a placement: the placement and what the trial gave (a refusal is an `Error`). */
@@ -49,7 +51,9 @@ let kept: Reservations = [...floorEntries(options.testNodeFloors ?? new Map(), '
   // Whether every placement run orders the ports of a face by the planned first turn (ticket 24): forced by the test option, or set by a kept turn round.
   ...turnEntries(options.testTurnOrder === true, options.testTurnLinks ?? [], false, 'initial', 0, options.testTurnExcept ?? [])];
 // A trunk with no admissible side is declined by one placement re-run, which shares `MAX_RERUNS` (mesh-bus.md, section 12.4).
-const placeOnce = async (): Promise<void> => {
+const WRAP_PROBES = 2;
+const placeOnce = async (baseline = false): Promise<void> => {
+const searchWraps = baseline && options.fixedWraps === undefined && env.wrapKeyed;
 for (;;) {
   // The last run the budget allows declines every trunk, so that it cannot be blocked and no run past the budget is needed.
   if (env.reruns >= env.maxReruns) kept = addReservations(kept, declineTrunk(undefined, 'the placement budget is spent', env.placements));
@@ -57,7 +61,25 @@ for (;;) {
   if (env.reruns >= env.maxReruns) {
     env.arranged = true;
   }
-  try { first = await env.timed('place', () => env.place(kept)); break; } catch (error) {
+  if (searchWraps && (env.wrapProbes >= WRAP_PROBES || env.reruns >= env.maxReruns)) {
+    env.wrapInput = { ...env.wrapInput, spent: true };
+  }
+  try {
+    first = await env.timed('place', () => env.place(kept));
+    if (baseline) {
+      if (first.wrapInput === undefined) delete env.wrapInput; else env.wrapInput = first.wrapInput;
+    }
+    break;
+  } catch (error) {
+    if (error instanceof WrapPlacementRefusal && searchWraps && env.wrapInput?.spent !== true) {
+      const refused = new Map(env.wrapInput?.refused?.map(entry => [entry.source, entry]));
+      const additions = error.refused.filter(entry => !refused.has(entry.source));
+      if (!additions.length) throw error;
+      for (const entry of additions) refused.set(entry.source, entry);
+      env.wrapInput = { ...env.wrapInput, refused: [...refused.values()].sort((a, b) => compareId(a.source, b.source)) };
+      env.wrapProbes++;
+      continue;
+    }
     if (error instanceof SolidBlockRefusal) {
       // Every failed probe excludes at least one new named block. The finite candidate set
       // bounds retries; unrelated accepted blocks never lose ownership to a wildcard.
@@ -92,13 +114,14 @@ for (;;) {
  * every trial here that is undone whole: the stagger gate and the leg-pitch rounds (review 2 of ticket 29: one write set, not a list per caller).
  * Started placements stay counted (`env.placements`); a snapshot never gives one back.
  */
-type EnvSnapshot = { [K in 'declinedSolidBlocks' | 'arranged' | 'staggerRows' | 'groupArrangements' | 'arrangedRows' | 'declinedArrangements' | 'steepBlocks' | 'seatSetDeclined']: Env[K] | undefined }
+type EnvSnapshot = { [K in 'declinedSolidBlocks' | 'arranged' | 'staggerRows' | 'groupArrangements' | 'arrangedRows' | 'declinedArrangements' | 'steepBlocks' | 'seatSetDeclined' | 'wrapInput']: Env[K] | undefined }
   & Pick<Env, 'blockProbes' | 'reruns'> & { kept: Reservations };
 const snapshotEnv = (): EnvSnapshot => ({ kept, declinedSolidBlocks: env.declinedSolidBlocks, blockProbes: env.blockProbes, reruns: env.reruns, arranged: env.arranged,
   staggerRows: env.staggerRows, groupArrangements: env.groupArrangements, arrangedRows: env.arrangedRows, declinedArrangements: env.declinedArrangements, steepBlocks: env.steepBlocks,
-  seatSetDeclined: env.seatSetDeclined });
+  seatSetDeclined: env.seatSetDeclined, wrapInput: env.wrapInput });
 const restoreEnv = (state: EnvSnapshot): void => {
   kept = state.kept; env.blockProbes = state.blockProbes; env.reruns = state.reruns;
+  if (state.wrapInput === undefined) delete env.wrapInput; else env.wrapInput = state.wrapInput;
   if (state.declinedSolidBlocks === undefined) delete env.declinedSolidBlocks; else env.declinedSolidBlocks = state.declinedSolidBlocks;
   if (state.arranged === undefined) delete env.arranged; else env.arranged = state.arranged;
   if (state.staggerRows === undefined) delete env.staggerRows; else env.staggerRows = state.staggerRows;
@@ -115,7 +138,7 @@ const restoreEnv = (state: EnvSnapshot): void => {
 // placement carries. A command-wide decline from a comparison trial took a set from later runs whose arrangement held it (the core row of an
 // outside sheet: 29 bent links at 21:10 against 1).
 const placeFirst = placeOnce;
-await placeFirst();
+await placeFirst(true);
 // Dense-16x9 ticket 29: the leg pitch of a u-turn course port beside solid-block members reads the angle its blocks reserve, a fact the block
 // records only after sizing (`reserveBlockGaps`). The first complete placement records it. When a course port would take a leg pitch on a block it
 // recorded under the cap, the command places again with those blocks as the input `steepBlocks` (read by stage 6). The 7e postconditions refuse a
@@ -135,7 +158,7 @@ const legNotes: Diagnostic[] = [];
     let refusal: Error | undefined;
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (!(staggerRefusal(error) || producerRefusal(error))) throw error;
+      if (!(error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error))) throw error;
       refusal = error as Error;
     } finally { env.exemptPlacing--; }
     // The exit is the premise itself (`unheldSteepBlocks`, the reader the 7e postconditions refuse a run by and restore checks): a placement that holds its whole
@@ -199,15 +222,17 @@ if (chosen.length) {
     // cap as it starts (`env.exemptPlacing`), so the rounds after the gate have the placements they would have had without it (R4: one count).
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (rows.length && (staggerRefusal(error) || producerRefusal(error))) return error as Error;
+      if (error instanceof WrapPlacementRefusal || (rows.length && (staggerRefusal(error) || producerRefusal(error)))) return error as Error;
       throw error;
     } finally { env.exemptPlacing--; }
     return { rows, model: first, banded: await banded(first), state: snapshot() };
   };
   // The placement without any of the chosen rows: the first baseline. A refusal in its 7f leaves the lines the only placement that stands.
-  let best = await placeWith([]) as Trial;
+  const plain = await placeWith([]);
+  // With no comparable plain placement keep the original geometry and policy.
+  let best = plain instanceof Error ? whole : plain;
   const keep: string[] = [], declines: { id: string; decline: GateDecline }[] = [];
-  for (const id of chosen) {
+  for (const id of plain instanceof Error ? [] : chosen) {
     const rows = [...keep, id], trial = rows.length === chosen.length ? whole : await placeWith(rows);
     const decline: GateDecline | undefined = trial instanceof Error ? { clause: 'placement', text: `the placement refused them: ${trial.message}` }
       : trial.banded instanceof Error ? { clause: 'trial', text: `7f refused them: ${trial.banded.message}` }
@@ -223,7 +248,7 @@ if (chosen.length) {
   const entries = declines.flatMap(({ id, decline }) => declineStagger(id, decline.text, decline.clause, 'initial', env.placements, decline.links));
   if (entries.length) {
     kept = addReservations(kept, entries);
-    first = restoreLayoutModel(JSON.stringify({ ...best.model, reservations: addReservations(best.model.reservations ?? [], entries) }));
+    first = republishLayoutModel(best.model, { reservations: addReservations(best.model.reservations ?? [], entries) });
     // The stage-3 sizes are keyed by the placed model object (`movedFloor`): the copy keys the same sizes, or a round's floors would read none.
     const sizes = env.stage3Sizes.get(best.model);
     if (sizes !== undefined) env.stage3Sizes.set(first, sizes);
@@ -289,7 +314,7 @@ if ((first.blockReservations ?? []).some(record => record.mode === 'flat')) {
     // Each placement of the round, its retries included, is credited outside the cap as it starts (`env.exemptPlacing`).
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (!(staggerRefusal(error) || producerRefusal(error))) throw error;
+      if (!(error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error))) throw error;
       refused = (error as Error).message;
     } finally { env.exemptPlacing--; }
     if (refused !== undefined) {
@@ -324,7 +349,7 @@ if (flat.length) {
     // checks the cap: a command that spent its allowance before still has this trial (R4; review 1, finding 2).
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (!(staggerRefusal(error) || producerRefusal(error))) throw error;
+      if (!(error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error))) throw error;
       refused = (error as Error).message;
     } finally { env.exemptPlacing--; }
     const chosenBanded = refused === undefined ? await trial(first) : undefined, chosenBox = chosenBanded === undefined ? undefined : canvasExtent(chosenBanded);

@@ -6,7 +6,8 @@ import { groupReservations } from './reservations.js';
 import { GROUP_LABEL_GEOMETRY, routedStroke } from '../layout/bands.js';
 import { portId } from '../layout/skeleton-graph.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
-import { bottom, right } from '../geometry/planar.js';
+import { authoredChord } from '../layout/authored-junction.js';
+import { bottom, horizontal, right, vertical } from '../geometry/planar.js';
 import type { RoutePin } from './types.js';
 import { PLACEMENT_EPS } from '../layout/tolerance.js';
 
@@ -224,8 +225,13 @@ export function reservedRunObstacles(model: LayoutModel): RouteObstacle[] {
     // cross a tier gap must be able to cross its chord, and G6 excuses a strict crossing.
     if (link.layer === 'overlay' || link.technique === 'stub' || isRoutedChord(model, link)) continue;
     const clearance = runClearance(link, stroke), anchors = anchorsOf(model, link);
+    const branch = authoredChord(link);
     for (const chain of reservedChains(link)) {
-      const points = chainPoints(chain.segments);
+      // Respect the stem. A diagonal chord permits a proper crossing, as other routed chords do.
+      // Its bounding rectangle would also cover space that the line never enters.
+      const segments = branch !== undefined && !horizontal(branch) && !vertical(branch)
+        ? chain.segments.filter(segment => segment !== branch) : chain.segments;
+      const points = chainPoints(segments);
       const startsAtPort = anchors.some(anchor => samePlace(anchor, points[0]!));
       const endsAtPort = anchors.some(anchor => samePlace(anchor, points.at(-1)!));
       const trimmed = trimChain(points, startsAtPort ? TERMINAL_TRIM : 0, endsAtPort ? TERMINAL_TRIM : 0);

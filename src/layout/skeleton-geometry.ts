@@ -97,24 +97,30 @@ export function rebuildBands(model: LayoutModel, includeFlanks = true): void {
 }
 
 /** Stage-4 counterpart of G8, usable before paths and final port geometry exist. */
-export function validateSkeletonBands(model: LayoutModel, includeFlanks = true, onlyTier?: number): string[] {
-  const errors: string[] = [];
+export function skeletonBandFaults(model: LayoutModel, includeFlanks = true, onlyTier?: number): { tiers: number[]; text: string }[] {
+  const errors: { tiers: number[]; text: string }[] = [];
+  const note = (text: string, ...tiers: (number | undefined)[]): void => {
+    errors.push({ text, tiers: tiers.filter((tier): tier is number => tier !== undefined) });
+  };
   const groups = Object.values(model.groups).filter(group => (includeFlanks || !group.flank) && (onlyTier === undefined || group.tier === onlyTier));
   for (const [i, group] of groups.entries()) {
     const band = model.tierBands.find(band => band.tier === group.tier);
-    if (!validRect(group.bounds) || !validRect(band?.bounds) || !band!.groups.includes(group.id) || !contains(band!.bounds!, group.bounds!)) errors.push(`Group ${group.id} is outside its tier band`);
-    for (const other of groups.slice(i + 1)) if (validRect(group.bounds) && validRect(other.bounds) && overlaps(group.bounds, other.bounds)) errors.push(`Groups ${group.id} and ${other.id} overlap`);
+    if (!validRect(group.bounds) || !validRect(band?.bounds) || !band!.groups.includes(group.id) || !contains(band!.bounds!, group.bounds!)) note(`Group ${group.id} is outside its tier band`, group.tier);
+    for (const other of groups.slice(i + 1)) if (validRect(group.bounds) && validRect(other.bounds) && overlaps(group.bounds, other.bounds)) note(`Groups ${group.id} and ${other.id} overlap`, group.tier, other.tier);
   }
   const bands = model.tierBands.filter(band => onlyTier === undefined || band.tier === onlyTier).sort((a, b) => a.tier - b.tier);
   for (const [i, band] of bands.entries()) {
-    if (!validRect(band.bounds)) errors.push(`Tier ${band.tier} has invalid bounds`);
+    if (!validRect(band.bounds)) note(`Tier ${band.tier} has invalid bounds`, band.tier);
     const previous = bands[i - 1];
     // `bottom()` here is derived from the same union, so it carries the same residue. `gates.ts:119`
     // asks this question with `+ EPS`; so does this, for the same reason the two above do.
     if (previous && validRect(previous.bounds) && validRect(band.bounds)
-      && (previous.tier === band.tier || bottom(previous.bounds) > band.bounds.y + EPS)) errors.push(`Tier ${band.tier} precedes or overlaps the previous band`);
+      && (previous.tier === band.tier || bottom(previous.bounds) > band.bounds.y + EPS)) note(`Tier ${band.tier} precedes or overlaps the previous band`, band.tier, previous.tier);
   }
   return errors;
+}
+export function validateSkeletonBands(model: LayoutModel, includeFlanks = true, onlyTier?: number): string[] {
+  return skeletonBandFaults(model, includeFlanks, onlyTier).map(fault => fault.text);
 }
 /** Test only (the side probe, ticket 134): called after each `moveGroup`. Unset in production, so it costs one comparison. */
 export const moveTrace: { hook?: (model: LayoutModel, group: LayoutGroup, dx: number, dy: number) => void } = {};

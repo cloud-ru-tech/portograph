@@ -95,14 +95,17 @@ honours the request when it has an own cell on that edge. Otherwise placement gi
 `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic rule. A canton can use either side because
 its sub-tier holds the band. A group with no label has no title band on either side.
 
-**Row wrap.** Stage 1 records a request for each group that sets `lines`. The group keeps one line until the placement rule is available.
+**Row wrap.** Stage 1 records a request for each group that sets `lines`. An unlinked row group
+with two or more members takes at most the authored number of lines. `lines: 1` keeps one line
+and prevents automatic stagger or column placement. A row with links out keeps one line and gets
+a warning that names the reason. The width budget does not change an integer line count.
 The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
 and `LINES_GROUP` for a canton or a child group. For `ring` or `free`, the existing `UNSUPPORTED_SHAPE`
 diagnostic covers the shape and the parser skips validation of `lines`. An invalid `lines` value on
 an eligible group gives `INVALID_TYPE`.
 
-The comparison below includes the planned [row wrap](row-wrap.md#section-1-the-author-surface).
+The comparison below includes [row wrap](row-wrap.md#section-1-the-author-surface).
 
 | Arrangement | Lines | Who decides | Order | Links to the far lines |
 |---|---|---|---|---|
@@ -216,7 +219,7 @@ with a warning. Inference is logged as an info message.
 | `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE` |
 | `description` | string | |
 | `icon` | string | from the profile icon set |
-| `ports` | list \| map | list of `string` or `{ name, side?, order?, class?, meta? }`; or `{ side: <side>, list: [...] }` |
+| `ports` | list \| map | list of `string` or `{ name, side?, order?, class?, meta?, junction? }`; or `{ side: <side>, list: [...] }` |
 | `size` | `{ width, height }` | a floor; the engine may grow, never shrink |
 | `meta` | map | metadata for the draw.io export; see **Meta** below |
 
@@ -231,6 +234,23 @@ is appended to the pill, its label and the port group like any author class: a p
 fill and the text — or, for `unused`, fades the whole port; any
 other token is kept for a `css:` rule and listed in the legend as a role by first use. A class
 never changes geometry: the pill is measured from its label text alone.
+
+Set `junction: true` on a named port that intentionally shares two or more routed links.
+The links share one stem and take separate straight chords from the joint. The stem takes the
+greatest member weight. Each chord keeps its class, weight and label. The setting suppresses
+`SHARED_PORT` for that port ordinal. An omitted or false setting keeps ordinary behavior.
+
+```yaml
+ports:
+  - { name: bond0, junction: true }
+```
+
+An active junction refuses overlay members (`JUNCTION_OVERLAY`), a member end on a bar
+(`JUNCTION_BAR`), a request for `bundle` or `merge` (`JUNCTION_BUNDLE`), other route overrides
+besides `straight`, or a link with two active junction ends (`JUNCTION_ROUTE`). Active members
+remain individual links. When placement cannot clear the straight chord, it reports
+`JUNCTION_NO_ROOM` with the port and member. The same refusal names a member whose far port
+must also serve an ordinary routed arrival, or whose label or departure clearance has no room.
 
 ## Link
 

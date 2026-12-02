@@ -1,5 +1,6 @@
 import type { LayoutModel } from '../model/index.js';
 import { orderedNodeIds } from '../model/index.js';
+import { equal } from '../model/json-equality.js';
 import type { RankInput } from './ranks.js';
 
 /**
@@ -17,7 +18,7 @@ export function rankInputOf(model: LayoutModel, group: string, childGroups: stri
   const linksAbove = new Set<string>(), linksBelow = new Set<string>();
   const overlayPartners = new Map<string, string[]>();
   const sideOf = (ref: NonNullable<LayoutModel['links'][number]['attachments']>['from']) =>
-    { const port = model.nodes[ref.node]!.ports.find(item => JSON.stringify(item.ref) === JSON.stringify(ref)); return port === undefined ? undefined : port.naturalSide ?? port.side; };
+    { const port = model.nodes[ref.node]!.ports.find(item => equal(item.ref, ref)); return port === undefined ? undefined : port.naturalSide ?? port.side; };
   for (const link of model.links) {
     const { from, to } = link.attachments!;
     const ends = [from.node, to.node];
