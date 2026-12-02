@@ -544,6 +544,12 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | `synthetic/scene-counter-pill-over-pill.yaml` | Clean layout for `pillOverPill` (`router-a` with two named ports beside `router-b` with one): all gates pass with `pillOverPill` = 0, and `test/score/scene-counters.test.ts` checks same-node and cross-node pill overlaps on clones (field-2026-12 ticket 08). |
 | `synthetic/scene-counter-node-outside-frame.yaml` | Clean layout for `nodeOutsideFrame` (a two-rank framed group `zone` and a plain group `edge`): all gates pass with `nodeOutsideFrame` = 0, and `test/score/scene-counters.test.ts` checks nodes outside both `Frame.box` and `LayoutGroup.bounds` on clones (field-2026-12 ticket 08). |
 
+### Duo declaration (ticket 13, D1)
+
+| Fixture | Expected |
+|---|---|
+| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The `duos` key has no effect before D4. |
+
 ### Row wrap requests (ticket 22)
 
 | Fixture | Expected |

@@ -10,7 +10,8 @@ describe('the schema doc names every key the parser accepts', () => {
   it('has no gap on the repo, and reads every section the parser has a list for', () => {
     const { gaps, found } = schemaGaps(source, doc);
     expect(gaps).toEqual([]);
-    expect([...new Set(found.map(item => item.section))].sort()).toEqual(['Group', 'Link', 'Node', 'Top level']);
+    expect([...new Set(found.map(item => item.section))].sort()).toEqual(['Duo', 'Group', 'Link', 'Node', 'Top level']);
+    expect(found.filter(item => item.section === 'Duo').map(item => item.key).sort()).toEqual(['label', 'meta', 'nodes', 'titleSide']);
     // The settings loops count too: the nine layout keys and the render key.
     expect(found.filter(item => item.where.includes('(layout.')).map(item => item.key).sort()).toEqual(
       ['aspect', 'autoArrange', 'corridorRowOrder', 'farEndPull', 'feedOrder', 'maxWidth', 'moveBeforeGrow', 'nodeContent', 'overlayOverBodies']);

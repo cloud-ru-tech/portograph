@@ -1,4 +1,4 @@
-import type { Endpoint, GroupContent, Meta, NormalisedDocument, NormalisedLink, NormalisedNode, NormalisedPort, Side } from '../model/index.js';
+import type { Endpoint, GroupContent, Meta, NormalisedDocument, NormalisedDuo, NormalisedLink, NormalisedNode, NormalisedPort, Side } from '../model/index.js';
 import { DEFAULT_ASPECT, orderedGroupIds, orderedNodeIds, unsupportedMessage } from '../model/index.js';
 import { metaKeyFault, metaValueFault } from '../model/meta.js';
 import { NODE_CONTENT_STYLES } from '../profiles/network/content.js';
@@ -43,7 +43,7 @@ function labelText(value: unknown, path: string, v: Validation): string | undefi
   return v.string(value, path);
 }
 
-/** `meta:` on the root, a group, a node, a port or a link: a flat map of scalars that only the draw.io export reads. */
+/** `meta:` is a flat map of scalars for the draw.io export. */
 function meta(value: unknown, path: string, v: Validation): Meta | undefined {
   const result: Meta = {};
   for (const [key, item] of v.map(value, path)) {
@@ -239,6 +239,66 @@ function nodes(input: Map<string, unknown>, doc: NormalisedDocument, v: Validati
   }
 }
 
+function duoNodes(value: unknown, path: string, doc: NormalisedDocument, v: Validation): NormalisedDuo['nodes'] | undefined {
+  const [left, right] = Array.isArray(value) ? value : [];
+  const a = typeof left === 'string' ? own(doc.nodes, left) : undefined;
+  const b = typeof right === 'string' ? own(doc.nodes, right) : undefined;
+  if (!Array.isArray(value) || value.length !== 2 || typeof left !== 'string' || typeof right !== 'string'
+    || left === right || a === undefined || b === undefined) {
+    v.report('DUO_NODES', path, 'Expected a list of two distinct node ids that exist');
+    return undefined;
+  }
+  const group = own(doc.groups, a.group);
+  if (a.group !== b.group || group?.shape === 'bar' || group?.shape === 'grid' || group?.align !== undefined) {
+    v.report('DUO_GROUP', path, 'Both nodes must be in one group that is not a bar, grid or flank');
+    return undefined;
+  }
+  return [left, right];
+}
+
+function duoTitle(fields: Map<string, unknown>, duo: NormalisedDuo, path: string, v: Validation): void {
+  const label = fields.has('label') ? labelText(fields.get('label'), `${path}.label`, v) : undefined;
+  if (label === undefined || label.trim() === '') {
+    for (const key of ['titleSide', 'meta']) if (fields.has(key)) {
+      v.report('DUO_KEY_UNUSED', `${path}.${key}`, `${key} has no effect without a duo label`, 'warning');
+    }
+    return;
+  }
+  duo.label = label;
+  if (fields.has('titleSide')) {
+    const side = v.choice(fields.get('titleSide'), ['top', 'bottom'], `${path}.titleSide`);
+    if (side !== undefined) duo.titleSide = side;
+  }
+  if (fields.has('meta')) {
+    const data = meta(fields.get('meta'), `${path}.meta`, v);
+    if (data !== undefined) duo.meta = data;
+  }
+}
+
+function duos(value: unknown, doc: NormalisedDocument, v: Validation): void {
+  const byId: Record<string, NormalisedDuo> = {}, order: string[] = [];
+  const memberOf = new Map<string, string>();
+  for (const [id, input] of v.map(value, '$.duos')) {
+    const path = `$.duos.${id}`;
+    if (v.identifier(id, path) === undefined) continue;
+    const fields = v.map(input, path);
+    if (!(input instanceof Map)) continue;
+    v.keys(fields, ['nodes', 'label', 'titleSide', 'meta'], path);
+    const nodes = duoNodes(fields.get('nodes'), `${path}.nodes`, doc, v);
+    if (nodes === undefined) continue;
+    for (const [index, node] of nodes.entries()) {
+      const owner = memberOf.get(node);
+      if (owner !== undefined) v.report('DUO_MEMBER', `${path}.nodes[${index}]`, `Node ${node} is already in duo ${owner}`);
+      else memberOf.set(node, id);
+    }
+    const duo: NormalisedDuo = { nodes };
+    duoTitle(fields, duo, path, v);
+    put(byId, id, duo);
+    order.push(id);
+  }
+  if (order.length > 0) doc.duos = { byId, order };
+}
+
 function inferTiers(doc: NormalisedDocument, ranks: Map<string, number | undefined>, v: Validation): void {
   const top: string[] = [], middle: string[] = [], bottom: string[] = [];
   const explicit = new Map<number, string[]>();
@@ -370,13 +430,13 @@ interface LinkCoercionKey { ends: string; label: string; rank: number }
 const endText = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value) ?? '';
 const compare = (x: string | number, y: string | number): number => x < y ? -1 : x > y ? 1 : 0;
 
-/** The sort key of a `LABEL_COERCED` path: groups by id, then nodes by id, then links by content. The order of the input is not a signal (R3). */
+/** The sort key of a `LABEL_COERCED` path: groups, nodes and duos by id, then links by content (R3). */
 function coercionKey(path: string, keys: ReadonlyMap<number, LinkCoercionKey>): [number, string, string, number] {
-  const named = /^\$\.(groups|nodes)\.([^.]+)\.label$/.exec(path);
-  if (named !== null) return [named[1] === 'groups' ? 0 : 1, named[2]!, '', 0];
+  const named = /^\$\.(groups|nodes|duos)\.([^.]+)\.label$/.exec(path);
+  if (named !== null) return [named[1] === 'groups' ? 0 : named[1] === 'nodes' ? 1 : 2, named[2]!, '', 0];
   const index = Number(/^\$\.links\[(\d+)\]/.exec(path)?.[1]);
   const key = keys.get(index);
-  return [2, key?.ends ?? '', key?.label ?? '', key?.rank ?? index];
+  return [3, key?.ends ?? '', key?.label ?? '', key?.rank ?? index];
 }
 
 /** The `LABEL_COERCED` warnings leave the list and return as one block at its end, in the order of identity. The other diagnostics keep their relative order, and each warning keeps its own path. */
@@ -496,7 +556,7 @@ export function parseWithDiagnostics(text: string, options: ParseOptions = {}): 
     return withLocate({ ok: false, diagnostics: v.diagnostics }, v.locate);
   }
   const root = v.map(parsedYaml, '$');
-  v.keys(root, ['portograph', 'profile', 'title', 'css', 'theme', 'layout', 'render', 'meta', 'groups', 'nodes', 'links', 'overlays'], '$');
+  v.keys(root, ['portograph', 'profile', 'title', 'css', 'theme', 'layout', 'render', 'meta', 'groups', 'nodes', 'duos', 'links', 'overlays'], '$');
   if (root.get('portograph') !== 2) v.report('VERSION', '$.portograph', 'portograph: 2 is required');
   if (root.has('profile')) {
     const profile = v.string(root.get('profile'), '$.profile');
@@ -558,6 +618,7 @@ export function parseWithDiagnostics(text: string, options: ParseOptions = {}): 
   const nodeInput = v.map(root.get('nodes'), '$.nodes');
   const ranks = groups(groupInput, doc, v);
   nodes(nodeInput, doc, v);
+  if (root.has('duos')) duos(root.get('duos'), doc, v);
   const groupOrder = [...groupInput.keys()].filter(id => Object.hasOwn(doc.groups, id));
   const nodeOrder = [...nodeInput.keys()].filter(id => Object.hasOwn(doc.nodes, id));
   if (JSON.stringify(groupOrder) !== JSON.stringify(Object.keys(doc.groups))) doc.groupOrder = groupOrder;

@@ -57,6 +57,23 @@ _Avoid_: Edge, connection as the name of the domain object.
 A routed link within a group whose ends have equal depth from the anchors, or whose ports are both fixed to lateral sides.
 It does not lengthen a rank path.
 
+**Duo**:
+Two nodes of one row that the author declares as one unit. They stand side by side, with their duo links in the strip between them.
+_Avoid_: Pair, MLAG pair, twin.
+
+**Duo link**:
+A link with one end on each node of a duo. It runs straight across the duo strip.
+_Avoid_: Peer link, which is a rank term.
+
+**Duo strip**:
+The reserved space between the facing lateral faces of a duo. It holds only the duo links, their pills and their labels.
+
+**Duo stack**:
+The duo links of one duo, one above the other, in the same order on both faces.
+
+**Duo frame**:
+The box around a duo with a label. It carries the label as its title. A duo frame is not a group.
+
 **Family**:
 The routed or overlay classification of a link, determined by its class through the profile.
 Physical links are routed; flow, sync and signal links are overlay.
@@ -183,7 +200,7 @@ _Avoid_: Stagger, fan wrap, grid.
 One level of the nodes of a wrapped or staggered row. Line 1 is the top line.
 
 **Wrap unit**:
-The smallest thing the fill does not split. It is one node or one pair.
+The smallest thing the fill does not split. It is one node or one duo.
 
 **Period**:
 `L` consecutive wrap units of the row order, one on each of the actual `L` lines. The last period may be short.
