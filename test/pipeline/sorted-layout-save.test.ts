@@ -86,6 +86,15 @@ links: []`));
   expect(() => restoreLayoutModel(sortKeys(JSON.stringify(saved)))).toThrow(/declarationOrder\.groups.*z.*a/);
 });
 
+it('uses the document order when a caller resolves the saved document alone', () => {
+  const original = resolve(read(witnesses[1][1]));
+  const saved = JSON.parse(serializeLayoutModel(original)) as SavedLayout;
+  const resolved = resolve(saved.document);
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(resolved)));
+  expect(orderedNodeIds(restored.document)).toEqual(['z', 'a', 'b']);
+  expect(restored).toEqual(original);
+});
+
 it.each([
   ['ranked group-link', `portograph: 2
 groups: {up: {tier: 0}, west: {tier: 1}, east: {tier: 2, shape: row}}

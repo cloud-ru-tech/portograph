@@ -793,6 +793,7 @@ self-consistency, not historical authenticity. See ADR-0010.
 Layout JSON stores group, node and frame declaration order in `declarationOrder`.
 The saved document carries the same arrays in `document.savedOrder`.
 Restore checks the file record against the document before it puts the maps back in order.
+If a caller resolves the saved document alone, restore reads its order directly.
 An earlier save keeps its key order where no ordered record gives a different order.
 Frozen floors give the node order, and published frames give the frame order.
 Group members, endpoint pairs, numbered expansions and mesh buses give some relative orders.

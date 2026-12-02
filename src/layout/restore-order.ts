@@ -116,12 +116,12 @@ function matchOrder(actual: readonly string[], expected: readonly string[], fiel
   if (mismatch !== -1) throw new Error(`${field} contradicts ${witness}: expected ID ${expected[mismatch]}, found ${actual[mismatch]}`);
 }
 
-function statedOrder(model: SavedLayout, record: DeclarationOrder): DeclarationOrder {
+function statedOrder(model: SavedLayout, record: DeclarationOrder | undefined): DeclarationOrder {
   const { document } = model;
-  const actual = readOrder(document, record, 'declarationOrder');
+  const actual = record === undefined ? undefined : readOrder(document, record, 'declarationOrder');
   const witness = document.savedOrder === undefined ? 'legacy document order' : 'document.savedOrder';
   const expected = document.savedOrder === undefined ? legacyOrder(model) : readOrder(document, document.savedOrder, witness);
-  for (const field of ['groups', 'nodes', 'frames'] as const) {
+  if (actual !== undefined) for (const field of ['groups', 'nodes', 'frames'] as const) {
     matchOrder(actual[field], expected[field], `declarationOrder.${field}`, witness);
   }
   if (document.groupOrder !== undefined) matchOrder(expected.groups, checkedOrder(document.groupOrder, document.groups, 'document.groupOrder'), 'declarationOrder.groups', 'document.groupOrder');
@@ -139,8 +139,9 @@ function inOrder<T>(map: Record<string, T>, order: readonly string[]): Record<st
 /** Restore the ordered maps before any replay. Keep the saved orders out of the live model. */
 export function restoreDeclarationOrder(model: SavedLayout): void {
   const { document, declarationOrder } = model;
-  if (declarationOrder === undefined && document.savedOrder !== undefined) throw new Error('Missing declarationOrder for document.savedOrder');
-  const { groups, nodes, frames } = declarationOrder === undefined ? legacyOrder(model) : statedOrder(model, declarationOrder);
+  // A caller can resolve the saved document alone. It still carries its order without a file record.
+  const { groups, nodes, frames } = declarationOrder === undefined && document.savedOrder === undefined
+    ? legacyOrder(model) : statedOrder(model, declarationOrder);
   document.groups = inOrder(document.groups, groups);
   document.nodes = inOrder(document.nodes, nodes);
   if (document.frames !== undefined) document.frames = inOrder(document.frames, frames);
