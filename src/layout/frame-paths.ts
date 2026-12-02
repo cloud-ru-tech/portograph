@@ -1,3 +1,4 @@
+import { touchesSelectedWrap } from './read/lines.js';
 import { runClearance, type ClearanceRun } from '../score/sheaf.js';
 import { chordBoxRefusal, chordHolders as holders } from './chord-boxes.js';
 import { blockMoveRefusal, flatMember, flatMemberRefusal } from './block-checks.js';
@@ -163,6 +164,7 @@ export function withLinkFacts<T>(model: LayoutModel, run: () => T): T {
  * only; the corridor test is `chordVerdict`'s. A link that already carries the hint is a candidate too.
  */
 export function spanCandidate(model: LayoutModel, link: LayoutLink): boolean {
+  if (touchesSelectedWrap(model, link)) return false;
   if ((documentTierGap(model, link) === undefined && !rankBandBetween(model, link)) || chordKindOf(model, link, true) !== 'cross') return false;
   // A fan (several routed links on one port) is one shared stem tree whose leaves are the lanes of its links (7e, ticket 20): a link in it keeps its lane.
   const ends = link.attachments!;

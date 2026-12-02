@@ -99,8 +99,9 @@ its sub-tier holds the band. A group with no label has no title band on either s
 **Row wrap.** Stage 1 records a request for each group that sets `lines`. A row group with
 two or more members takes at most the authored number of lines. `lines: 1` keeps one line and
 prevents automatic stagger or column placement. If an overlay link leaves a unit, the group can
-wrap only with `layout.overlayOverBodies: true` and no label on that link. A routed link out
-keeps the row on one line. A warning names the reason. The width budget does not change an
+wrap only with `layout.overlayOverBodies: true` and no label on that link. An unlabelled routed drop can leave the row for an adjacent bar. All routed drops
+must leave in the same direction. If a drop cannot keep its far-line stem straight,
+the row keeps one line. A warning names the reason. The width budget does not change an
 integer line count.
 The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,

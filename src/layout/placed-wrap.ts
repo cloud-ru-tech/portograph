@@ -1,18 +1,77 @@
 import { orderedNodeIds } from '../model/model.js';
-import type { LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
+import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
-import { compareId, nodeGap, bandGap } from './skeleton-graph.js';
+import { compareId, nodeGap, bandGap, portId } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
 import { fitRegionGroup } from './regions.js';
-import { rebuildNodeGeometry } from './node-geometry.js';
-import { wrapFill, wrapLinesY, wrapPlan } from './row-wrap.js';
+import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
 import { NO_MOVE_EPS, PLACEMENT_EPS } from './tolerance.js';
+import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
+import { stageReached } from '../model/layout.js';
+import { portEndInsets } from './port-insets.js';
+import { findPort } from './row-paths.js';
+import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
+type Held = PlacedWrap['held'][number];
+
+function heldSlots(node: LayoutNode, side: Held['side']) {
+  const box = node.bounds!, { ports, slots } = faceSlots(node, side);
+  const inset = portEndInsets(node, side);
+  const dx = side === 'top' ? box.width - inset.high - slots.at(-1)! : inset.low - slots[0]!;
+  return { ports, offsets: slots.map(offset => offset + dx) };
+}
+
+/** The whole face translates at placement. The record holds only the ports that carry routed ends. */
+function heldClusters(model: LayoutModel, drops: readonly WrapDrop[], install: boolean): Held[] {
+  const faces = new Map<string, { node: string; side: Held['side']; routed: Set<string> }>();
+  for (const { own, side } of drops) {
+    const key = JSON.stringify([own.node, side]);
+    const face = faces.get(key) ?? { node: own.node, side, routed: new Set<string>() };
+    face.routed.add(portId(own));
+    faces.set(key, face);
+  }
+  return [...faces.values()].sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side)).map(({ node, side, routed }) => {
+    const member = model.nodes[node]!, box = member.bounds!, { ports, offsets } = heldSlots(member, side);
+    const held: Held = { node, side, ports: [], x: [] };
+    for (const [at, port] of ports.entries()) {
+      if (install) port.anchor!.x = box.x + offsets[at]!;
+      const key = portId(port.ref);
+      if (routed.has(key)) { held.ports.push(key); held.x.push(offsets[at]!); }
+    }
+    return held;
+  });
+}
+
+function measuredUnits(model: LayoutModel, order: readonly string[], drops: readonly WrapDrop[], originY: number): WrapUnit[] {
+  const ends = new Map<string, WrapDrop[]>();
+  for (const drop of drops) {
+    const list = ends.get(drop.own.node) ?? [];
+    list.push(drop);
+    ends.set(drop.own.node, list);
+  }
+  return order.map(id => {
+    const node = model.nodes[id]!, box = node.bounds!, hull = obstacleX(model, id);
+    const cluster = (side: Held['side']) => (ends.get(id) ?? []).filter(end => end.side === side).map(end => {
+      const anchor = findPort(model, end.own)!.anchor!;
+      return { node: id, link: end.link.id, offset: anchor.x - box.x, y: anchor.y - box.y, stroke: linkStrokeWidth(end.link) };
+    });
+    return { width: box.width, height: box.height, baselineTop: box.y - originY,
+      topReach: pillReach(model, id, 'top'), bottomReach: pillReach(model, id, 'bottom'),
+      lo: hull.low - box.x, hi: hull.high - box.x, up: cluster('top'), down: cluster('bottom'),
+      bodyStroke: node.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node,
+      pills: node.ports.flatMap(port => {
+        if (port.pill === undefined || port.pill.layer === 'overlay') return [];
+        const rect = port.pill.bounds;
+        return [{ rect: { ...rect, x: rect.x - box.x, y: rect.y - box.y }, stroke: DEFAULT_STROKE_WIDTHS.pill }];
+      }) };
+  });
+}
 
 function pillReach(model: LayoutModel, id: string, side: 'top' | 'bottom'): number {
   const node = model.nodes[id]!, box = node.bounds!;
@@ -67,35 +126,54 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
         throw new Error(rule + ' cannot move wrapped row ' + wrap.group + ' members ' + first + ' and ' + id + ' independently');
       }
     }
+    for (const face of wrap.held) {
+      const was = before.nodes[face.node]!, now = after.nodes[face.node]!;
+      const past = new Map(was.ports.map(port => [portId(port.ref), port]));
+      const next = new Map(now.ports.map(port => [portId(port.ref), port]));
+      for (const key of face.ports) {
+        const a = past.get(key)?.anchor, b = next.get(key)?.anchor;
+        if (!a || !b || !nearPosition(b.x - a.x, dx) || !nearPosition(b.y - a.y, dy)) {
+          throw new Error(rule + ' cannot move held port ' + key + ' independently of wrapped row ' + wrap.group);
+        }
+      }
+    }
   }
 }
 
 function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
+  const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
+  if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
+  const held = heldClusters(model, drops, true);
+  if (held.length) rebuildNodeGeometry(model, order, 'current');
+  const pitch = facePitchFault(model, drops);
+  if (pitch !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...pitch }]);
   const boxes = order.map(id => model.nodes[id]!.bounds!);
   const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y));
-  const units = boxes.map((box, at) => {
-    const id = order[at]!, hull = obstacleX(model, id);
-    return { width: box.width, height: box.height, baselineTop: box.y - y,
-      topReach: pillReach(model, id, 'top'), bottomReach: pillReach(model, id, 'bottom'),
-      lo: hull.low - box.x, hi: hull.high - box.x, up: [], down: [] };
-  });
+  const units = measuredUnits(model, order, drops, y);
   const fill = wrapFill(units.length, request.lines), gaps = measureGaps(model, order);
   const { tops } = wrapLinesY(units, fill, gaps.max);
   for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   const gapsOnLine = order.map((id, at) => at < request.lines ? 0 : rowGap(model, order[at - request.lines]!, id, false));
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine });
-  if (plan.state !== 'placed') throw new Error('lost-lines: a wrap without routed ends in ' + request.source + ' refused ' + plan.reason);
+  if (plan.state !== 'placed') {
+    if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, refusal: 'stem-blocked',
+      text: plan.port.link + ' does not clear ' + order[plan.blocker] + '.' }]);
+    // The preflight above checks same-face pitch. This ticket never selects both-way drops.
+    throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
+  }
   for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group);
   const top = lineTops(plan.tops, request.lines);
-  return { group: group.id, lines: request.lines, units: order.map(id => [id]),
+  const result: PlacedWrap = { group: group.id, lines: request.lines, units: order.map(id => [id]),
     widths: units.map(unit => unit.width), offsets: plan.offsets,
     tops: top.map(value => value - top[0]!),
     yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
-    heights: units.map(unit => unit.height), held: [], stems: [] };
+    heights: units.map(unit => unit.height), held, stems: [] };
+  result.stems = farLineDrops(result, drops).map(stemRecord);
+  return result;
 }
 
 /** Stage 5 starts with final sides and sizes. It moves members, then closes up and stacks complete bands. */
@@ -110,7 +188,16 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
   // Save the sibling order before a title floor or a shorter row changes the box x.
   const bands = model.tierBands.filter(band => affected.has(band.tier)).map(band =>
     band.groups.map(id => model.groups[id]!).sort((a, b) => a.bounds!.x - b.bounds!.x || compareId(a.id, b.id)));
-  const placed = requests.map(request => placeRow(model, request));
+  const refusedRows: WrapPlacementRefusal['refused'] = [];
+  const placed = requests.flatMap(request => {
+    try { return [placeRow(model, request)]; }
+    catch (error) {
+      if (!(error instanceof WrapPlacementRefusal)) throw error;
+      refusedRows.push(...error.refused);
+      return [];
+    }
+  });
+  if (refusedRows.length) throw new WrapPlacementRefusal(refusedRows);
   for (const groups of bands) {
     if (groups.some(group => group.frame !== undefined || group.flank !== undefined)) continue;
     let x = groups[0]!.bounds!.x;
@@ -134,10 +221,23 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     throw new Error(faults.map(fault => fault.text).join('; '));
   }
   model.rowWraps = placed;
+  proveWrapBars(model, false);
+}
+
+/** Refuse a placement before it publishes if the bar does not keep its reserved straight drop. */
+export function proveWrapBars(model: LayoutModel, installed: boolean): void {
+  if (!model.rowWraps?.length) return;
+  const refused = (model.wrapRequests ?? []).flatMap(request => {
+    if (request.state !== 'wrap') return [];
+    const wrap = placedWrapOf(model, request.group)!;
+    const fault = wrapBarFault(model, wrap, wrapDropsOf(model, wrap.group), installed ? 'installed' : 'predict');
+    return fault === undefined ? [] : [{ source: request.source, ...fault }];
+  });
+  if (refused.length) throw new WrapPlacementRefusal(refused, installed ? 'bars' : 'sides-two');
 }
 
 /** One net under the writers. Compare the reserved geometry with the installed geometry, not with a new plan. */
-export function validateRowWraps(model: LayoutModel): void {
+export function validateRowWraps(model: LayoutModel, restoring = false): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap') ?? [];
   if (!requests.length && model.rowWraps === undefined) return;
   const named = (group: string, rule: number, text: string): never => { throw new Error('lost-lines: ' + group + ' rule ' + rule + ' (' + text + ')'); };
@@ -181,6 +281,60 @@ export function validateRowWraps(model: LayoutModel): void {
       const gap = gaps.max + Math.max(...above.map(node => pillReach(model, node, 'bottom')))
         + Math.max(...below.map(node => pillReach(model, node, 'top')));
       if (belowClearance(top[line]! - low, gap)) fail(4, 'line ' + (line + 1) + ' does not clear the line above');
+    }
+    const drops = wrapDropsOf(model, id);
+    if (drops.length) {
+      const face = wrapFaceFault(model, drops);
+      if (face !== undefined) fail(6, face.text);
+      const pitch = facePitchFault(model, drops);
+      if (pitch !== undefined) fail(6, pitch.text);
+      const recorded = (face: Held) => JSON.stringify([face.node, face.side]);
+      const clusters = heldClusters(model, drops, false);
+      if (!Array.isArray(held)) fail(8, 'missing held face list');
+      const expectedFaces = new Set(clusters.map(recorded));
+      const byFace = new Map<string, Held>();
+      for (const item of held) {
+        if (!item || typeof item.node !== 'string' || (item.side !== 'top' && item.side !== 'bottom')) fail(8, 'invalid held face');
+        const key = recorded(item);
+        if (!expectedFaces.has(key)) fail(8, 'unexpected held face ' + key);
+        if (byFace.has(key)) fail(8, 'duplicate held face ' + key);
+        byFace.set(key, item);
+      }
+      for (const cluster of clusters) {
+        const key = recorded(cluster), item = byFace.get(key);
+        if (!item) fail(8, 'missing held face ' + key);
+        if (!item || !Array.isArray(item.ports) || !Array.isArray(item.x)
+          || item.ports.length !== cluster.ports.length || item.x.length !== cluster.x.length
+          || cluster.ports.some((port, at) => port !== item.ports[at])) fail(8, 'missing, duplicate or unexpected cluster ' + key);
+        const node = model.nodes[cluster.node]!, anchors = new Map(node.ports.map(port => [portId(port.ref), port.anchor]));
+        if (cluster.ports.some((port, at) => !nearPosition(item!.x[at]!, cluster.x[at]!)
+          || !nearPosition(anchors.get(port)!.x - node.bounds!.x, item!.x[at]!))) fail(6, 'held face ' + key + ' moved or lost its inset');
+      }
+      const expected = farLineDrops(wrap!, drops).map(stemRecord);
+      if (!Array.isArray(stems)) fail(8, 'missing stem list');
+      const expectedPorts = new Set(expected.map(stem => stem.port));
+      const byPort = new Map<string, PlacedWrap['stems'][number]>();
+      for (const stem of stems) {
+        if (!stem || typeof stem.port !== 'string') fail(8, 'invalid stem');
+        if (!expectedPorts.has(stem.port)) fail(8, 'unexpected stem ' + stem.port);
+        if (byPort.has(stem.port)) fail(8, 'duplicate stem ' + stem.port);
+        byPort.set(stem.port, stem);
+      }
+      for (const stem of expected) {
+        const item = byPort.get(stem.port);
+        if (!item) fail(8, 'missing stem ' + stem.port);
+        if (!item || stem.link !== item.link || stem.node !== item.node || stem.side !== item.side) {
+          fail(8, 'wrong stem identity ' + stem.port + ' on ' + stem.link);
+        }
+      }
+      const rowGaps = order!.map((node, at) => at < lines ? 0 : rowGap(model, order![at - lines]!, node, false));
+      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps },
+        measured, group!.bounds!);
+      if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
+      const installed = stageReached(model.stage, 'bars');
+      const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : restoring && model.stage === 'sides-two' ? 'predict' : 'corridor');
+      if (bar !== undefined) fail(7, bar.text);
+      continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {
       const a = measured[i]!;

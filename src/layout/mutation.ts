@@ -1,9 +1,9 @@
 import type { PortRef } from '../model/document.js';
-import { coursesOf, laneKeysOf, sideHintsOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
+import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
-import { checkWrappedMotion, validateRowWraps } from './placed-wrap.js';
-import { acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
+import { checkWrappedMotion, proveWrapBars, validateRowWraps } from './placed-wrap.js';
+import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
@@ -29,7 +29,7 @@ import { neighbourPitch, pairPitchFault } from './pair-pitch.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { measureText } from '../text/index.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
-import { nodeGap } from './skeleton-graph.js';
+import { compareId, nodeGap } from './skeleton-graph.js';
 import { groupShape } from './grid.js';
 import { checkSideHints, hintRefusal } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
@@ -905,6 +905,9 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     const ledger = model.reservations ?? [];
     validateLedgerShape(ledger);
     const pendingCourses = coursesOf(ledger);
+    if (resolved.wrapRequests !== undefined) {
+      checkWrapSpans(resolved, new Set([...spansOf(ledger), ...model.links.filter(link => link.spanHint === true).map(link => link.id)]));
+    }
     if (resolved.wrapRequests !== undefined) for (const course of [...model.courses ?? [], ...pendingCourses]) {
       const link = resolved.links.find(item => item.id === course.link);
       const refusal = link === undefined ? undefined : courseWrapRefusal(resolved, link);
@@ -946,8 +949,15 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   const baseline = validateDocument(model);
   restoreWrapRequestOrder(model, baseline);
   // Check membership and both copies before returning the producer's request order.
-  validateRowWraps(model);
+  validateRowWraps(model, true);
   if (model.rowWraps !== undefined && model.freeze !== undefined) {
+    if (model.freeze.rowWraps === undefined) throw new Error('Frozen row wraps changed');
+    validateRowWraps({ ...model, rowWraps: model.freeze.rowWraps }, true);
+    for (const wrap of [...model.rowWraps, ...model.freeze.rowWraps]) {
+      // The records match by their identities. Return the one order stage 5 produces (R11).
+      wrap.held.sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
+      wrap.stems.sort((a, b) => compareId(a.port, b.port));
+    }
     const records = new Map(model.rowWraps.map(wrap => [wrap.group, wrap]));
     assertSameRecords(model.freeze.rowWraps ?? [], model.rowWraps, wrap => wrap.group, 'Frozen row wraps changed');
     model.rowWraps = model.wrapRequests!.flatMap(request => request.state === 'wrap' ? [records.get(request.group)!] : []);
@@ -1392,6 +1402,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   rebuildAfterEdit(draft, rule, { stage: model.stage, tierBands: model.tierBands, changed }, { abortAt, trace, moves });
   if (rule === 'bundles' || rule === 'bands') checkWrappedMotion(model, draft, rule);
   // The bars rule's own check of the rebuilt draft (the rebuild leaves the other tiers where the rule put them).
+  if (rule === 'bars') proveWrapBars(draft, true);
   if (rule === 'bars' && changed) same(nonBarHorizontalPlacement(draft), nonBarHorizontalPlacement(model), 'Bars may translate downstream tiers only vertically');
   // The last centring reading that reads the record is the publication of 7f: by default the routed layout publishes without it (architecture-2
   // ticket 66). With `layout.moveBeforeGrow` the routed layout keeps the records: its publication check replays the centring steps, and they read

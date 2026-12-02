@@ -157,6 +157,10 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
   const group = model.groups[source.cells[0]!]!;
   const units = wrapUnits(model, group);
   if (units.length < 2) return { state: 'declined', reason: 'one-unit', owners: sourceOwners };
+  const duos = model.document.duos;
+  if (duos?.order.some(id => duos.byId[id]!.nodes.every(node => group.nodes.includes(node)))) {
+    return { state: 'declined', reason: 'duo', owners: sourceOwners };
+  }
   const index = readIndex();
   const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => index.linkOwnerIds.get(end.link.id)!));
   const ends = classify(model, group, units, index.groups.get(group.id) ?? []);
@@ -176,7 +180,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
-    ['unbuilt-routed-end', () => linkOwners(drops)],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
     ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],
   ];
@@ -202,7 +205,7 @@ function requestsOf(model: LayoutModel, budget: boolean): WrapRequest[] {
   });
 }
 
-function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean, allowTest: boolean): string | undefined {
+function inputFault(model: LayoutModel, input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean, allowTest: boolean): string | undefined {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return 'expected a record';
   if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget')) return 'unknown field';
   if (Object.hasOwn(input, 'budget') && (input.budget !== true || !requests.some(request => request.requested === 'auto'))) {
@@ -220,7 +223,13 @@ function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnu
       if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order at ' + entry.source;
       if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
       if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
-      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && allowTest)) {
+      const request = requests.find(item => item.source === entry.source);
+      const group = request?.state === 'wrap' ? request.group : undefined;
+      const hasBarDrop = model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
+        && [[link.attachments.from, link.attachments.to], [link.attachments.to, link.attachments.from]].some(([own, far]) =>
+          model.document.nodes[own!.node]!.group === group && model.document.groups[model.document.nodes[far!.node]!.group]!.shape === 'bar'));
+      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && allowTest)
+        && !(hasBarDrop && ['face-pitch', 'far-face', 'stem-blocked', 'bar-slot'].includes(entry.refusal))) {
         return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal;
       }
       previous = entry.source;
@@ -237,14 +246,14 @@ export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined 
   if (input === undefined) return undefined;
   // Only an auto request reads a budget-only record. Other inputs must prove source eligibility.
   if (input?.budget === true && Object.keys(input).length === 1 && hasAutoWrap(model.document)) return undefined;
-  return inputFault(input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
+  return inputFault(model, input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
 }
 
 /** Stage 1 owns the requests. Read the attachments before any mesh bus rewrites them. */
 export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = false): void {
   const requests = requestsOf(model, input?.budget === true);
   if (input !== undefined) {
-    const fault = inputFault(input, requests, true, allowTest);
+    const fault = inputFault(model, input, requests, true, allowTest);
     if (fault !== undefined) throw new Error('Invalid wrapInput: ' + fault);
   }
   if (!requests.length) return;

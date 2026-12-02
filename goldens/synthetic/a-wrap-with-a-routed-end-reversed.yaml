@@ -1,4 +1,4 @@
-# Expected (ticket 22): The bar end declines unbuilt-routed-end.
+# Expected (ticket 22): The row wraps with one bar drop.
 portograph: 2
 layout: { autoArrange: false }
 groups:

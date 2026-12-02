@@ -54,9 +54,9 @@ export function qualifyingRefusal(error: unknown): error is PlacementRefusal {
 }
 
 export class WrapPlacementRefusal extends PlacementRefusal {
-  constructor(readonly refused: NonNullable<WrapInput['refused']>) {
+  constructor(readonly refused: NonNullable<WrapInput['refused']>, stage = 'sides-two') {
     super('wrap', refused.map(({ source, refusal, text }) => source + ' (' + refusal + '): ' + text).join('; '),
-      { stage: 'sides-two', owners: refused.map(({ source }) => ({ kind: 'group', id: source })) });
+      { stage, owners: refused.map(({ source }) => ({ kind: 'group', id: source })) });
   }
 }
 

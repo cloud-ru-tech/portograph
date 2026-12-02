@@ -1,0 +1,19 @@
+# Expected: The bar has one slot on its upper face and slots on its lower face. The staged tie test compares both faces.
+portograph: 2
+groups:
+  cap: {tier: 0}
+  shelf: {tier: 2, shape: row, lines: 2}
+  beams: {tier: 1, shape: bar}
+nodes:
+  feeder: {group: cap, ports: [{name: down, side: bottom}]}
+  leaf3: {group: shelf, size: {width: 120, height: 44}, ports: [p]}
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [p]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [p]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [p]}
+  beam0: {group: beams, ports: [{name: above, side: top}, {name: p0, side: bottom}, {name: p1, side: bottom}, {name: p2, side: bottom}, {name: p3, side: bottom}]}
+links:
+  - [feeder.down#1, beam0.above#1]
+  - [beam0.p3#1, leaf3.p#1]
+  - [beam0.p2#1, leaf2.p#1]
+  - [beam0.p1#1, leaf1.p#1]
+  - [beam0.p0#1, leaf0.p#1]

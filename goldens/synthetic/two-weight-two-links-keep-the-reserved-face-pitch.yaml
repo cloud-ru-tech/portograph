@@ -1,0 +1,16 @@
+# Expected: Ticket 33 reserves 13 px for the two weighted ends. The wrap adds no pitch or width.
+# The order of the bars is authored. The reversed twin reverses the stack.
+portograph: 2
+groups:
+  beams: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  beam0: {group: beams, label: ""}
+  beam1: {group: beams, label: ""}
+  leaf0: {group: shelf, size: {width: 120, height: 44}}
+  leaf1: {group: shelf, size: {width: 120, height: 44}}
+links:
+  - [beam0, leaf0, {weight: 2, route: orthogonal}]
+  - [beam1, leaf0, {weight: 2, route: orthogonal}]
+  - [beam0, leaf1, {weight: 2, route: orthogonal}]
+  - [beam1, leaf1, {weight: 2, route: orthogonal}]
