@@ -1,7 +1,7 @@
 import { orderedNodeIds } from '../model/model.js';
 import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
-import { compareId, nodeGap, bandGap, portId } from './skeleton-graph.js';
+import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
 import { fitRegionGroup } from './regions.js';
@@ -15,6 +15,9 @@ import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
 import { findPort } from './row-paths.js';
+import { freeOverlayPorts } from './overlay-nest.js';
+import { neighbourPitch } from './pair-pitch.js';
+import { provedRefusal } from './wrap-refusal-proof.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
@@ -113,7 +116,10 @@ const nearPosition = (a: number, b: number): boolean => Math.abs(a - b) <= NO_MO
 
 /** A later rule may move a wrapped row, but not one member without the rest (R2). */
 export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule: string): void {
-  for (const wrap of before.rowWraps ?? []) {
+  const rows = before.rowWraps ?? [];
+  // Only 7f trades or seats a free overlay port. Every earlier writer keeps every slot.
+  const free = rows.some(wrap => wrap.held.length) && rule === 'bands' ? freeOverlayPorts(before).free : () => false;
+  for (const wrap of rows) {
     const members = wrap.units.flat();
     const first = members[0]!, old = before.nodes[first]!.bounds!, next = after.nodes[first]!.bounds!;
     const dx = next.x - old.x, dy = next.y - old.y;
@@ -130,10 +136,10 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
       const was = before.nodes[face.node]!, now = after.nodes[face.node]!;
       const past = new Map(was.ports.map(port => [portId(port.ref), port]));
       const next = new Map(now.ports.map(port => [portId(port.ref), port]));
-      for (const key of face.ports) {
-        const a = past.get(key)?.anchor, b = next.get(key)?.anchor;
+      for (const port of was.ports.filter(item => item.side === face.side && !free(item))) {
+        const key = portId(port.ref), a = past.get(key)?.anchor, b = next.get(key)?.anchor;
         if (!a || !b || !nearPosition(b.x - a.x, dx) || !nearPosition(b.y - a.y, dy)) {
-          throw new Error(rule + ' cannot move held port ' + key + ' independently of wrapped row ' + wrap.group);
+          throw new Error(rule + ' cannot move held port ' + portIdName(key) + ' independently of wrapped row ' + wrap.group);
         }
       }
     }
@@ -158,8 +164,9 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const gapsOnLine = order.map((id, at) => at < request.lines ? 0 : rowGap(model, order[at - request.lines]!, id, false));
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine });
   if (plan.state !== 'placed') {
-    if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, refusal: 'stem-blocked',
-      text: plan.port.link + ' does not clear ' + order[plan.blocker] + '.' }]);
+    if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
+      kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
+    }) }]);
     // The preflight above checks same-face pitch. This ticket never selects both-way drops.
     throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
   }
@@ -243,6 +250,8 @@ export function validateRowWraps(model: LayoutModel, restoring = false): void {
   const named = (group: string, rule: number, text: string): never => { throw new Error('lost-lines: ' + group + ' rule ' + rule + ' (' + text + ')'); };
   if (!Array.isArray(model.rowWraps) || !requests.length) named('rowWraps', 1, 'unexpected or missing record list');
   const selected = new Set(requests.map(request => request.group)), seen = new Set<string>();
+  const free = stageReached(model.stage, 'bands') && model.rowWraps?.some(wrap => wrap?.held?.length)
+    ? freeOverlayPorts(model).free : () => false;
   for (const wrap of model.rowWraps!) {
     if (wrap === null || typeof wrap !== 'object' || !selected.has(wrap.group) || seen.has(wrap.group)) named(wrap?.group ?? 'rowWraps', 1, 'unexpected or duplicate group');
     seen.add(wrap.group);
@@ -306,9 +315,19 @@ export function validateRowWraps(model: LayoutModel, restoring = false): void {
         if (!item || !Array.isArray(item.ports) || !Array.isArray(item.x)
           || item.ports.length !== cluster.ports.length || item.x.length !== cluster.x.length
           || cluster.ports.some((port, at) => port !== item.ports[at])) fail(8, 'missing, duplicate or unexpected cluster ' + key);
-        const node = model.nodes[cluster.node]!, anchors = new Map(node.ports.map(port => [portId(port.ref), port.anchor]));
-        if (cluster.ports.some((port, at) => !nearPosition(item!.x[at]!, cluster.x[at]!)
-          || !nearPosition(anchors.get(port)!.x - node.bounds!.x, item!.x[at]!))) fail(6, 'held face ' + key + ' moved or lost its inset');
+        const node = model.nodes[cluster.node]!, box = node.bounds!;
+        if (cluster.ports.some((_, at) => !nearPosition(item!.x[at]!, cluster.x[at]!))) fail(6, 'held face ' + key + ' lost its inset');
+        const { ports, offsets } = heldSlots(node, cluster.side), inset = portEndInsets(node, cluster.side);
+        for (const [at, port] of ports.entries()) {
+          const label = portIdName(portId(port.ref)), x = port.anchor!.x - box.x;
+          if (!free(port) && !nearPosition(x, offsets[at]!)) fail(6, 'held port ' + label + ' moved or lost its inset');
+          // Free overlay ports may change slots only in 7f. Even then the run keeps
+          // its end insets and the reserved pitch between every pair of neighbours.
+          const prior = ports[at - 1];
+          if (belowClearance(x, inset.low) || belowClearance(box.width - x, inset.high)
+            || (prior !== undefined && belowClearance(port.anchor!.x - prior.anchor!.x,
+              neighbourPitch(node, cluster.side, prior.ref, port.ref)))) fail(6, 'held port ' + label + ' lost its room');
+        }
       }
       const expected = farLineDrops(wrap!, drops).map(stemRecord);
       if (!Array.isArray(stems)) fail(8, 'missing stem list');
@@ -332,7 +351,7 @@ export function validateRowWraps(model: LayoutModel, restoring = false): void {
         measured, group!.bounds!);
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');
-      const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : restoring && model.stage === 'sides-two' ? 'predict' : 'corridor');
+      const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : restoring ? 'predict' : 'corridor');
       if (bar !== undefined) fail(7, bar.text);
       continue;
     }

@@ -1,4 +1,4 @@
-# Expected: The bar has one slot on its upper face and slots on its lower face. The staged tie test compares both faces.
+# Expected: The opposing slot would add a jog to a near-line drop. The row keeps one line and zero bends.
 portograph: 2
 groups:
   cap: {tier: 0}

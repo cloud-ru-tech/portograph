@@ -1,0 +1,16 @@
+# Expected: A wrap that puts a routed drop through a named bar refuses before routing.
+# The order of the bars is authored. The reversed twin reverses the stack.
+portograph: 2
+groups:
+  beams: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  beam0: {group: beams}
+  beam1: {group: beams}
+  leaf0: {group: shelf, size: {width: 120, height: 40}}
+  leaf1: {group: shelf, size: {width: 120, height: 40}}
+links:
+  - [beam0, leaf0, {weight: 2, route: orthogonal}]
+  - [beam1, leaf0, {weight: 2, route: orthogonal}]
+  - [beam0, leaf1, {weight: 2, route: orthogonal}]
+  - [beam1, leaf1, {weight: 2, route: orthogonal}]

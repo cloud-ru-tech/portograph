@@ -505,8 +505,12 @@ This does not change the authored order of the bar stack. The contract:
   the installed bar slot stands at the x of the stem interval, the bar port faces the row, the
   path is one vertical from the port to the bar, and the corridor is clear (3.9). Stage 5 predicts
   it with the slot producer of 7d (one shared function, R1); 7d checks it on what it installed.
-- A straight drop may cross an intervening bar of the same bar group. The path keeps the
-  `barCross` record. There is no router connector, even if the body hulls touch.
+  A near-line drop must also keep its slot at the member port, without a jog. Only the far-line
+  drop has a stem interval to cover.
+- A straight drop may cross an intervening bar of the same bar group if it clears the bar's
+  name using G3's stroke distance. The path keeps the `barCross` record. There is no router
+  connector, even if the body hulls touch. A name hit refuses the row (`stem-blocked`) before
+  the placement run publishes. The retry places it on one line.
 - Any other outcome refuses the row by name (`bar-slot`): the slot pushed off the x by a slot of
   the other face, by an idle or authored port, or by a second link on the bar port; a lane or a
   bypass in the path.
@@ -718,7 +722,7 @@ with one writer:
 
 ```ts
 interface WrapInput {
-  refused?: { source: string; refusal: WrapRefusal; text: string }[];  // sorted by source id
+  refused?: { source: string; refusal: WrapRefusal; text: string; proof?: WrapRefusalProof }[]; // sorted by source id
   spent?: true;     // this start wraps no row
   budget?: true;    // the command has a width budget; written only for a sheet with `lines: auto`
   // ticket 29 adds the line counts chosen for `auto` rows
@@ -811,8 +815,10 @@ inputs, and compare what resolve says with what the model says:
   (`src/layout/reservations.ts:1113-1118`; early and final; no round writes it) with the predicate
   `wrapInputFault`: the shape and the order; each owner of `refused` is a keyed source, named once,
   whose request without that entry would be `wrap`; and the refusal is one that this source can
-  raise, by the column "attainable" of Section 10. `bar-slot` on a row with no link to a bar is
-  rejected, and `test` outside a test run. The failed geometry is not built again. That is the
+  raise, by the column "attainable" of Section 10. The four routed refusals carry a typed proof
+  of their owners. Both restore paths match them to the resolved drops and check the recorded
+  text against the proof. `test` outside a test run is rejected. The failed geometry is not
+  built again. That is the
   measure of today's declined solid block, which resolve copies only for a family it detects
   (`src/resolve/solid-blocks.ts:89-101`).
 - **Restore requires valid reserved geometry, not the compact result.** The rules below are lower
@@ -836,10 +842,13 @@ inputs, and compare what resolve says with what the model says:
   5. the pair rules of 3.5 hold on the installed geometry. Check all finite stems against
      foreign bodies and routed pills and all finite stem pairs, including those of a single
      unit. Use the actual anchor heights and the same distance test as placement;
-  6. each `held` cluster stands at its recorded offsets, in its recorded order, at the face end
-     (3.4), and keeps the pitch rule of 3.4. The two faces of one unit keep the finite distance
-     of 3.5 using their actual anchors;
-  7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists;
+  6. every slot on a held face, including an idle slot, keeps its offset in the run of 3.4.
+     The recorded clusters keep the routed ports and their order. From 7f on, free overlay ports
+     may trade or seat as in Section 5, while the run keeps both insets and each neighbour pitch.
+     The two faces of one unit keep the finite distance of 3.5 using their actual anchors;
+  7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists. Restore
+     at `sides-two`, `rows`, `lanes`, `flanks` or `centre` checks the same slot prediction as
+     stage 5;
   8. `held` and `stems` hold exactly the clusters and the far-line ends that the links give. In
      tickets 23 and 24 that is none: the lists are empty, and no member has a routed end out of
      the row.
@@ -890,8 +899,8 @@ reads it first.
 | the pipeline (`place.ts:32-53`, `initial.ts:51-109`, `round.ts:105-109`, `width-budget.ts:41-53`) | the trial state | Below. `straightDrops` (`width-budget.ts:20-28`) and the stagger acceptance gate stay stagger-only. | 23 |
 
 **The guard for a node.** One sentence holds from stage 5 to stage 11: no member of a placed wrap
-moves, grows or loses width alone, and no port of a held face changes its offset. A move of the
-whole group is legal. Each row of the table is one place where the sentence could break.
+moves, grows or loses width alone, and no port of a held face changes its offset except for a
+free overlay port in 7f (Section 5). A move of the whole group is legal. Each row of the table is one place where the sentence could break.
 The checked writer compares the movement of each member with the movement of the row
 using `NO_MOVE_EPS`, the same tolerance as the validator uses for relative positions.
 `validateRowWraps` is the net under the writers and reads the saved geometry.
@@ -1139,11 +1148,11 @@ failed:
 |---|---|---|---|---|
 | `bands` | 5 | every selected wrap of the failing band, sorted, and the predicate of `validateSkeletonBands` | is selected | 23 |
 | `unit-apart` | 5 | the unit and the node between its nodes | has a unit of two nodes | 13 |
-| `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | has a routed up or down end | 25 |
+| `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | has both named drops on the same node face | 25 |
 | `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has a unit with routed up and down ends | 26 |
-| `far-face` | 5 | the link and the far port | has a routed up or down end | 25 |
-| `stem-blocked` | 5 | the link and the blocker | has a routed up or down end | 25 |
-| `bar-slot` | 5 (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has a routed end to a node of a bar group | 25 |
+| `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
+| `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
+| `bar-slot` | 5 (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
 | `bundle-bent` | 7e | the bundle and the end that did not reach its members | has a bundle out of the row | 32 |
 | `canton-seat` | 6 | the frame and the predicate | is a cell of a frame | 30 |

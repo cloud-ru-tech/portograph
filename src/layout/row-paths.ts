@@ -1,5 +1,5 @@
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, PathSegment } from '../model/layout.js';
+import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, Owner, PathSegment } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
 import { belowClearance, EPS, length, segmentDistance, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, GROUP_LABEL_LINK_CLEARANCE, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
@@ -122,7 +122,7 @@ function automatic(model: LayoutModel, link: LayoutLink): boolean {
 export interface CorridorOptions {
   stroke?: number;
   /** Receives the first check that refused the corridor (`ROUTED_CHORD_REFUSED`). */
-  refusal?: { reason?: 'body' | 'pill' | 'lane' | 'frame' | 'corridor'; blocker?: string };
+  refusal?: { reason?: 'body' | 'pill' | 'lane' | 'frame' | 'corridor'; blocker?: string; owner?: Owner };
   /** A wrap checks published group and frame boxes, in stable blocker order. */
   wrapStem?: boolean;
   /** A final stem check also reads routed remainders against the reservation. */
@@ -141,8 +141,8 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
   const attached = options.attached ?? { nodes: [ends.from.node, ends.to.node], ports: [portId(ends.from), portId(ends.to)] };
   const endNodes = new Set(attached.nodes);
   const endPorts = new Set(attached.ports);
-  const refuse = (reason: NonNullable<NonNullable<CorridorOptions['refusal']>['reason']>, blocker: string): false => {
-    if (options.refusal) { options.refusal.reason = reason; options.refusal.blocker = blocker; }
+  const refuse = (reason: NonNullable<NonNullable<CorridorOptions['refusal']>['reason']>, blocker: string, owner: Owner): false => {
+    if (options.refusal) { options.refusal.reason = reason; options.refusal.blocker = blocker; options.refusal.owner = owner; }
     return false;
   };
   const ownsObstacle = (owner: { kind: string; id?: string }): boolean => owner.kind === 'link' && owner.id === link.id;
@@ -177,10 +177,10 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
     if (node.layer === 'overlay' || !node.bounds) continue;
     const nodeStroke = node.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node;
     if (!beyond(node.bounds, STRAIGHT_PATH_CLEARANCE.node + (stroke + nodeStroke) / 2 + 1) && !endNodes.has(node.id)
-      && belowClearance(visibleClearance(segmentRectDistance(segment, node.bounds), (stroke + nodeStroke) / 2), STRAIGHT_PATH_CLEARANCE.node)) return refuse('body', node.id);
+      && belowClearance(visibleClearance(segmentRectDistance(segment, node.bounds), (stroke + nodeStroke) / 2), STRAIGHT_PATH_CLEARANCE.node)) return refuse('body', node.id, { kind: 'node', id: node.id });
     for (const port of node.ports) {
       if (!port.pill || port.pill.layer === 'overlay' || beyond(port.pill.bounds, pillReach) || endPorts.has(portId(port.ref))) continue;
-      if (belowClearance(visibleClearance(segmentRectDistance(segment, port.pill.bounds), (stroke + DEFAULT_STROKE_WIDTHS.pill) / 2), 0)) return refuse('pill', portIdName(portId(port.ref)));
+      if (belowClearance(visibleClearance(segmentRectDistance(segment, port.pill.bounds), (stroke + DEFAULT_STROKE_WIDTHS.pill) / 2), 0)) return refuse('pill', portIdName(portId(port.ref)), { kind: 'port', id: portId(port.ref) });
     }
   }
   for (const label of blockers(model.labels)) {
@@ -189,12 +189,12 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
     if (label.role === 'pill' && label.port && endPorts.has(portId(label.port))) continue;
     // A diagonal may cross a link label (ticket 162, ADR-0023); an orthogonal corridor keeps clear of it.
     if (diagonalMayCross(segment, label)) continue;
-    if (segmentRectDistance(segment, label.bounds) < stroke / 2 - EPS) return refuse('corridor', label.id);
+    if (segmentRectDistance(segment, label.bounds) < stroke / 2 - EPS) return refuse('corridor', label.id, label.port ? { kind: 'port', id: portId(label.port) } : label.owner);
   }
   for (const lane of blockers(model.lanes)) {
     // A span corridor (architecture ticket 22) is a reservation for its own chord: another chord crosses it strictly, and the chords' own clearance is `fixedPointRefusal`'s.
     if (lane.layer === 'overlay' || lane.kind === 'span' || beyond(lane.bounds, laneReach) || ownsObstacle(lane.owner)) continue;
-    if (segmentRectDistance(segment, lane.bounds) < stroke / 2 - EPS) return refuse('lane', lane.id);
+    if (segmentRectDistance(segment, lane.bounds) < stroke / 2 - EPS) return refuse('lane', lane.id, lane.owner);
   }
   // A foreign group box, with its edge margin, is closed to this link (ADR-0013): placement must
   // not reserve a straight corridor that stage 8 would then be forbidden to use. The consumer test
@@ -204,7 +204,7 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
   if (!fan) for (const { id, bounds } of options.wrapStem ? blockers(groupBoxes(model)) : Object.values(model.groups)) {
     if (!bounds || (!options.wrapStem && !model.groups[id]!.nodes.length) || beyond(bounds, groupReach)) continue;
     if (groupConsumers(model, id).includes(link.id)) continue;
-    if (segmentRectDistance(segment, bounds) < GROUP_EDGE_LINK_CLEARANCE + stroke / 2 - EPS) return refuse('frame', id);
+    if (segmentRectDistance(segment, bounds) < GROUP_EDGE_LINK_CLEARANCE + stroke / 2 - EPS) return refuse('frame', id, { kind: 'group', id });
   }
   for (const other of blockers(model.links)) {
     // A straight link inside one frame is no obstacle: like an overlay link it reads bodies only.
@@ -217,17 +217,17 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
     const foreign = other.path?.fixed === false && options.publishedPaths !== true ? [] : other.path?.segments ?? [];
     for (const run of [...foreign, ...(other.fixedSegments ?? [])]) {
       if (beyondRun(run, runReach)) continue;
-      if (belowClearance(visibleClearance(segmentDistance(segment, run), (stroke + otherStroke) / 2), STRAIGHT_PATH_CLEARANCE.path)) return refuse('corridor', other.id);
+      if (belowClearance(visibleClearance(segmentDistance(segment, run), (stroke + otherStroke) / 2), STRAIGHT_PATH_CLEARANCE.path)) return refuse('corridor', other.id, other.owner);
     }
   }
   for (const bundle of blockers(model.bundles)) {
     for (const zone of [bundle.rows, bundle.envelope]) {
-      if (zone && !beyond(zone, laneReach) && segmentRectDistance(segment, zone) < stroke / 2 - EPS) return refuse('corridor', bundle.id);
+      if (zone && !beyond(zone, laneReach) && segmentRectDistance(segment, zone) < stroke / 2 - EPS) return refuse('corridor', bundle.id, { kind: 'bundle', id: bundle.id });
     }
   }
   for (const obstacle of blockers(model.obstacles)) {
     if (beyond(obstacle.bounds, laneReach) || ownsObstacle(obstacle.owner)) continue;
-    if (segmentRectDistance(segment, obstacle.bounds) < stroke / 2 - EPS) return refuse('corridor', obstacle.id);
+    if (segmentRectDistance(segment, obstacle.bounds) < stroke / 2 - EPS) return refuse('corridor', obstacle.id, obstacle.owner);
   }
   return true;
 }

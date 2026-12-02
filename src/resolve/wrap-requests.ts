@@ -1,3 +1,4 @@
+import { wrapProofHolds, wrapRefusalText } from '../layout/wrap-refusal-proof.js';
 import { orderedFrameIds } from '../model/declaration-order.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
@@ -217,7 +218,7 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
     if (!Array.isArray(input.refused) || input.refused.length === 0) return 'refused must be a nonempty list';
     let previous: string | undefined;
     for (const entry of input.refused) {
-      if (entry === null || typeof entry !== 'object' || Object.keys(entry).length !== 3
+      if (entry === null || typeof entry !== 'object' || Object.keys(entry).some(key => !['source', 'refusal', 'text', 'proof'].includes(key))
         || typeof entry.source !== 'string' || typeof entry.text !== 'string' || entry.text.length === 0
         || typeof entry.refusal !== 'string') return 'malformed refusal';
       if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order at ' + entry.source;
@@ -225,12 +226,12 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
       if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
       const request = requests.find(item => item.source === entry.source);
       const group = request?.state === 'wrap' ? request.group : undefined;
-      const hasBarDrop = model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
-        && [[link.attachments.from, link.attachments.to], [link.attachments.to, link.attachments.from]].some(([own, far]) =>
-          model.document.nodes[own!.node]!.group === group && model.document.groups[model.document.nodes[far!.node]!.group]!.shape === 'bar'));
-      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && allowTest)
-        && !(hasBarDrop && ['face-pitch', 'far-face', 'stem-blocked', 'bar-slot'].includes(entry.refusal))) {
-        return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal;
+      const proof = entry.proof;
+      if (entry.refusal === 'bands' || (entry.refusal === 'test' && allowTest)) {
+        if (proof !== undefined) return 'source ' + entry.source + ' has unexpected proof for ' + entry.refusal;
+      } else if (group === undefined || proof === null || typeof proof !== 'object' || proof.kind !== entry.refusal
+        || !wrapProofHolds(model, group, proof) || entry.text !== wrapRefusalText(proof)) {
+        return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal + ' with those owners';
       }
       previous = entry.source;
     }
