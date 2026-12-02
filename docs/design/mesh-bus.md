@@ -78,7 +78,8 @@ its nodes.
 **Checks.** If a clique holds a member of a selected wrap, the whole clique declines
 (`wrapped-row`). Its ports and attachments stay as before the bus. The selector reads
 all excluded links before it chooses any bus. A clique that shares one declines as
-`wrapped-row-overlap`, with the shared links named. A disjoint clique can still take the bus.
+`wrapped-row-overlap`, with the protected links named. Other links of that candidate
+can still join a clique that uses no protected link.
 A link into an excluded clique cannot share a named bus port as a trunk link. A row that keeps one line can still take a bus.
 
 A clique that holds a node of a `grid` group, a `bar` group or a flank is declined

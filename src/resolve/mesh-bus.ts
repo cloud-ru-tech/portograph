@@ -223,11 +223,10 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
       }
       if (!eligibleClique(mesh, clique)) {
         const names = clique.map(index => nodeIds[index]!).sort(compareId);
-        const members = linksAmong(mesh, clique);
-        const shared = members.filter(link => protectedLinks.has(link.id)).map(link => link.id);
+        const shared = linksAmong(mesh, clique).filter(link => protectedLinks.has(link.id));
         report('MESH_BUS_DECLINED', 'warning',
-          `Mesh of ${names.join(', ')} (${label(mesh)}) in ${row} draws as plain overlay links, wrapped-row-overlap: ${shared.join(', ')} must stay on their original ports`,
-          members);
+          `Mesh of ${names.join(', ')} (${label(mesh)}) in ${row} is declined, wrapped-row-overlap: original ports are kept for ${shared.map(link => link.id).join(', ')}`,
+          shared);
         continue;
       }
       if (differing.some(other => other.mesh === mesh && clique.filter(node => other.clique.includes(node)).length >= 2)) continue;

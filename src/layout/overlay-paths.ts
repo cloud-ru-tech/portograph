@@ -9,7 +9,7 @@ import type { Drawn } from './read/crossings.js';
 import { bodiesOf, forks, onOneTrack, paddingOf, reachBeyond, sharedTrackPairs, TrackIndex, trackRuns } from './overlay-tracks.js';
 import type { TrackPath } from './overlay-tracks.js';
 import { extentMeets, RectangleIndex, type RectangleExtent } from './rectangle-index.js';
-import { placedWrapOf } from './read/lines.js';
+import { placedWrapOf, wrapLines } from './read/lines.js';
 import { findPort } from './row-paths.js';
 import { linkLayer } from './link-layer.js';
 import { courseGeometry, ringsOf } from './course-lanes.js';
@@ -894,7 +894,7 @@ function separateTracks(model: LayoutModel, links: readonly LayoutLink[], shapes
   }
   const fixed = items.filter(item => !item.movable).map(item => ({ points: item.points, strokeWidth: item.stroke, ports: item.ports }));
   nestTracks(model, placed, fixed, shapes, borders, labels);
-  if (model.rowWraps !== undefined && placed.length > 0) separateWrappedSideTracks(model, placed, fixed, shapes, borders, labels);
+  if (model.rowWraps !== undefined && placed.length > 0) separateWrappedTracks(model, placed, fixed, shapes, borders, labels);
   return new Map(placed.map(({ id, points, way }) => [id, { points, way }]));
 }
 
@@ -1169,22 +1169,46 @@ function runRules(model: LayoutModel, base: readonly Point[], stroke: number, sh
   return { keeps, growsFor };
 }
 
+/** The space already placed between consecutive lines of a wrapped row. */
+function wrappedTrackGaps(model: LayoutModel): Rect[] {
+  const gaps: Rect[] = [];
+  for (const wrap of model.rowWraps ?? []) {
+    const box = model.groups[wrap.group]!.bounds;
+    if (box === undefined) continue;
+    const lines = wrapLines(wrap).map(nodes => bodiesOf(model, nodes));
+    for (let at = 1; at < lines.length; at++) {
+      const y = bottom(lines[at - 1]!);
+      const height = lines[at]!.y - y;
+      if (height > EPS) gaps.push({ x: box.x, width: box.width, y, height });
+    }
+  }
+  return gaps;
+}
+
 /**
- * A later, longer detour can take the free side track before the other short detour can try a wider one. Read the
- * final layer once for every unlabelled detour that can move a run in a wrap's side padding. Each move lowers the
- * number of shares against all the other links, and 7f reads the resulting padding need before it freezes the box.
+ * A later detour can take a free track before a shorter one can try another. Recheck unlabelled detours once
+ * after nesting. A side move can ask 7f for padding. An interline move stays within the gap already placed.
  */
-function separateWrappedSideTracks(model: LayoutModel, placed: NestMover[], fixed: readonly NestHeld[], shapes: ShapeQuery,
+function separateWrappedTracks(model: LayoutModel, placed: NestMover[], fixed: readonly NestHeld[], shapes: ShapeQuery,
   borders: readonly Border[], labels: readonly Rect[]): void {
   const paths = [...placed.map(item => ({ points: item.points, strokeWidth: item.stroke })), ...fixed];
   const sharing = new Set(sharedTrackPairs(paths).flatMap(pair => pair.map(([path]) => path)));
+  if (sharing.size === 0) return;
+  const gaps = wrappedTrackGaps(model);
   for (const [at, item] of placed.entries()) {
     if (item.labelled || !sharing.has(at)) continue;
-    const runs = new Set(trackRuns(item.way, at).filter(run => {
-      if (run.horizontal || run.index === 0 || run.index + 2 >= item.way.length) return false;
+    const runs = new Map<number, Rect | undefined>();
+    for (const run of trackRuns(item.points, at)) {
+      if (run.index === 0 || run.index + 2 >= item.way.length) continue;
+      if (run.horizontal) {
+        const gap = gaps.find(box => run.at > box.y + EPS && run.at < bottom(box) - EPS
+          && run.low >= box.x - EPS && run.high <= right(box) + EPS);
+        if (gap !== undefined) runs.set(run.index, gap);
+        continue;
+      }
       const held = paddingOf(model, item.way[run.index]!, item.way[run.index + 1]!);
-      return held !== undefined && !held.title && placedWrapOf(model, held.group) !== undefined;
-    }).map(run => run.index));
+      if (held !== undefined && !held.title && placedWrapOf(model, held.group) !== undefined) runs.set(run.index, undefined);
+    }
     if (runs.size === 0) continue;
     const against = new TrackIndex();
     for (const path of fixed) against.add(path);
@@ -1228,7 +1252,7 @@ const keepsDirection = (a: Point, b: Point, c: Point, d: Point): boolean =>
  * improves keeps its track, and the scorer's `overlayTrackShares` counts it.
  */
 function shiftOff(model: LayoutModel, base: Point[], stroke: number, held: TrackIndex, shapes: ShapeQuery, borders: readonly Border[],
-  labelled: boolean, labels: readonly Rect[], start?: { points: Point[]; runs: ReadonlySet<number> }): { points: Point[]; shares: number; crossings: number } {
+  labelled: boolean, labels: readonly Rect[], start?: { points: Point[]; runs: ReadonlyMap<number, Rect | undefined> }): { points: Point[]; shares: number; crossings: number } {
   const pitch = overlayTrackPitch(stroke, Math.max(stroke, ...held.paths.map(path => path.strokeWidth)));
   const shares = (points: readonly Point[]): { count: number; runs: Set<number> } => {
     const runs = held.sharesOf({ points, strokeWidth: stroke });
@@ -1254,22 +1278,27 @@ function shiftOff(model: LayoutModel, base: Point[], stroke: number, held: Track
       const side = (point: Point): number => Math.sign(horizontal ? point.y - one.y : point.x - one.x);
       const outward = side(before) === side(after) ? -side(before) : 0;
       let best: { points: Point[]; rank: number[] } | undefined;
+      const gap = start?.runs.get(index);
+      const offsets: number[] = [];
       for (let steps = 1; steps <= OVERLAY_TRACK_STEPS; steps++) {
-        for (const sign of [1, -1]) {
-          const by = sign * steps * pitch;
-          const shift = (point: Point): Point => horizontal ? { x: point.x, y: point.y + by } : { x: point.x + by, y: point.y };
-          const candidate = [...points.slice(0, index), shift(one), shift(two), ...points.slice(index + 2)];
-          if (!keepsDirection(before, one, candidate[index - 1]!, candidate[index]!) || !keepsDirection(two, after, candidate[index + 1]!, candidate[index + 2]!)) continue;
-          if (retracingRuns(segmentsOf(candidate))) continue;
-          const grows = growsFor(index, candidate[index]!);
-          const stands = [index - 1, index, index + 1].map(at => keeps(candidate, at, grows));
-          if (stands.some(item => item === undefined)) continue;
-          // A move that needs no growth goes before one that does: spacing is spent only where no track is free. Fewer crossings go
-          // next (the tracks nest), and only then does a labelled detour leave a U outward, so its label has the outer side (ticket 23).
-          const out = sign === outward ? 0 : 1, growth = stands.some(item => item === true) ? 1 : 0;
-          const rank = [shares(candidate).count, growth, crossings(candidate), labelled ? out : 0, steps, out, sign === 1 ? 0 : 1];
-          if (best === undefined || better(rank, best.rank)) best = { points: candidate, rank };
-        }
+        offsets.push(steps * pitch, -steps * pitch);
+      }
+      // Tracks that were already offset by part of one pitch may need only the rest, not an entire extra pitch.
+      if (gap !== undefined) offsets.push(...held.separationOffsets({ points, strokeWidth: stroke }, index));
+      for (const by of offsets) {
+        if (gap !== undefined && (one.y + by <= gap.y + EPS || one.y + by >= bottom(gap) - EPS)) continue;
+        const shift = (point: Point): Point => horizontal ? { x: point.x, y: point.y + by } : { x: point.x + by, y: point.y };
+        const candidate = [...points.slice(0, index), shift(one), shift(two), ...points.slice(index + 2)];
+        if (!keepsDirection(before, one, candidate[index - 1]!, candidate[index]!) || !keepsDirection(two, after, candidate[index + 1]!, candidate[index + 2]!)) continue;
+        if (retracingRuns(segmentsOf(candidate))) continue;
+        const grows = gap === undefined ? growsFor(index, candidate[index]!) : undefined;
+        const stands = [index - 1, index, index + 1].map(at => keeps(candidate, at, grows));
+        if (stands.some(item => item === undefined)) continue;
+        // A move that needs no growth goes before one that does: spacing is spent only where no track is free. Fewer crossings go
+        // next (the tracks nest), and only then does a labelled detour leave a U outward, so its label has the outer side (ticket 23).
+        const out = Math.sign(by) === outward ? 0 : 1, growth = stands.some(item => item === true) ? 1 : 0;
+        const rank = [shares(candidate).count, growth, crossings(candidate), labelled ? out : 0, Math.abs(by), out, by > 0 ? 0 : 1];
+        if (best === undefined || better(rank, best.rank)) best = { points: candidate, rank };
       }
       if (best === undefined || best.rank[0]! >= current.count) continue;
       points = best.points; current = shares(points); moved = true;

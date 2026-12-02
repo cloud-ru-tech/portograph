@@ -116,18 +116,31 @@ export class TrackIndex {
   /** The run index of `path` for each pair it makes with a held run on one track (no fork), as `sharedTrackPairs` counts them. */
   sharesOf(path: TrackPath): number[] {
     const found: number[] = [];
+    this.forEachShare(path, run => found.push(run.index));
+    return found;
+  }
+  /** Steps from this run to one pitch on either side of every run it shares. */
+  separationOffsets(path: TrackPath, index: number): number[] {
+    const offsets: number[] = [];
+    this.forEachShare(path, (run, other, pitch) => {
+      offsets.push(other.at - pitch - run.at, other.at + pitch - run.at);
+    }, index);
+    return offsets;
+  }
+  private forEachShare(path: TrackPath, visit: (run: TrackRun, other: TrackRun, pitch: number) => void, index?: number): void {
     const reach = overlayTrackPitch(Math.max(this.widest, path.strokeWidth), Math.max(this.widest, path.strokeWidth));
     for (const run of trackRuns(path.points, -1)) {
+      if (index !== undefined && run.index !== index) continue;
       const axis = this.axes[run.horizontal ? 0 : 1];
       let low = 0, high = axis.length;
       while (low < high) { const mid = (low + high) >> 1; if (axis[mid]!.at <= run.at - reach) low = mid + 1; else high = mid; }
       for (let i = low; i < axis.length && axis[i]!.at - run.at < reach; i++) {
         const other = axis[i]!, held = this.paths[other.path]!;
-        if (!onOneTrack(run, other, overlayTrackPitch(path.strokeWidth, held.strokeWidth))) continue;
-        if (!forks(path.points, run.index, held.points, other.index)) found.push(run.index);
+        const pitch = overlayTrackPitch(path.strokeWidth, held.strokeWidth);
+        if (!onOneTrack(run, other, pitch)) continue;
+        if (!forks(path.points, run.index, held.points, other.index)) visit(run, other, pitch);
       }
     }
-    return found;
   }
 }
 

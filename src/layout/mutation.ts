@@ -41,7 +41,7 @@ import { heldSourceGroups, rebuildLaneExtents, validateLanes, transitTiers } fro
 import { freezeChords, spanCandidate } from './frame-paths.js';
 import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
 import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
-import { isCourseLane, sameCourses, validateCourses } from './courses.js';
+import { courseWrapRefusal, isCourseLane, sameCourses, validateCourses } from './courses.js';
 import { rebuildFrames } from './frames.js';
 import { groupPadding, rebuildRegions } from './regions.js';
 import { CENTRE_ALIGNMENT_OPEN, centreCheckTrace, centreItemLink, fallenSeatFault, publishedCentreViolations, selectAnchorTier, withdrawFallenSeatsOf } from './centre.js';
@@ -904,11 +904,17 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     const resolved = resolveSavedDocument(model);
     const ledger = model.reservations ?? [];
     validateLedgerShape(ledger);
+    const pendingCourses = coursesOf(ledger);
+    if (resolved.wrapRequests !== undefined) for (const course of [...model.courses ?? [], ...pendingCourses]) {
+      const link = resolved.links.find(item => item.id === course.link);
+      const refusal = link === undefined ? undefined : courseWrapRefusal(resolved, link);
+      if (refusal !== undefined) throw refusal;
+    }
     const hints = sideHintsOf(ledger);
     if (model.stage === 'normalised' || model.stage === 'resolve') checkSideHints(resolved, hints);
     if (model.stage !== 'normalised') {
       const produced = model.stage === 'resolve' ? resolved
-        : sidesOne(resolved, hints, laneKeysOf(ledger), coursePortFaces(resolved, coursesOf(ledger)));
+        : sidesOne(resolved, hints, laneKeysOf(ledger), coursePortFaces(resolved, pendingCourses));
       validateResolvedRecords(model, produced);
       restoreWrapRequestOrder(model, produced);
       for (const id of orderedNodeIds(model.document)) {

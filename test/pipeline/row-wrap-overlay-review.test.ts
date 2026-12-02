@@ -4,6 +4,7 @@ import { layout, parse, score } from '../../src/index.js';
 import type { Course, LayoutModel } from '../../src/index.js';
 import { resolve, restoreFinalLayout, restoreLayoutModel, serializeLayoutModel, sidesOne } from '../../src/internal.js';
 import { courseEntries, sideFaces } from '../../src/layout/reservations.js';
+import { sizeNodes } from '../../src/layout/size.js';
 import { portKey } from '../../src/layout/sides-one.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { reversed, comparable } from '../../scripts/r3-lib.mjs';
@@ -39,6 +40,24 @@ it('an overlapping mesh cannot take a link of an excluded clique, in either cliq
   expect((await lay(fixture('a-disjoint-mesh-of-the-tier-keeps-its-bus'))).meshBuses?.[0]?.nodes).toEqual(['d', 'e', 'f']);
 });
 
+it('an overlap warning names the protected edge but not the edge taken by a third clique', async () => {
+  const yaml = fixture('a-protected-clique-edge-does-not-decline-a-third-clique');
+  for (const text of [yaml, reversed(yaml, 'links')]) {
+    const model = await lay(text);
+    expect(model.rowWraps?.[0]?.lines).toBe(2);
+    const edge = model.links.find(link => link.attachments?.from.node === 'a' && link.attachments.to.node === 'b')!;
+    const busLink = model.links.find(link => link.attachments?.from.node === 'c' && link.attachments.to.node === 'b')!;
+    expect([...(model.meshBuses?.[0]?.nodes ?? [])].sort()).toEqual(['b', 'c', 't']);
+    expect(edge.meshBus).toBeUndefined();
+    expect(busLink.meshBus).toBeDefined();
+    const note = model.diagnostics.find(item => item.code === 'MESH_BUS_DECLINED' && item.message.includes('wrapped-row-overlap'))!;
+    expect(note.message).toMatch(/a, b, c .*declined/i);
+    expect(note.message).toContain(edge.id);
+    expect(note.message).not.toContain('draws as plain overlay links');
+    expect(note.owners).toEqual([edge.owner]);
+  }
+});
+
 const courseSheet = 'a-selected-wrap-refuses-a-stored-overlay-course';
 const course = (moves: boolean): Course => ({
   link: 'link-1', kind: 'overlay', side: 'right', from: { face: moves ? 'right' : 'bottom' },
@@ -48,10 +67,22 @@ it.each([true, false])('a selected wrap refuses a course before stage 2, moves p
   await expect(lay(fixture(courseSheet), { testCourses: [course(moves)] })).rejects.toThrow(/link-1.*selected wrap.*rack/i);
 });
 
-it.each([true, false])('early restore refuses an active course on a selected wrap, moves ports=%s', moves => {
-  const model = sidesOne(resolve(read(fixture(courseSheet))));
-  model.reservations = courseEntries([course(moves)], undefined, 'overlay', 1);
-  expect(() => restoreLayoutModel(saved(model))).toThrow(/link-1.*selected wrap.*rack/i);
+it.each([
+  ['resolve', 'field'], ['resolve', 'ledger'], ['resolve', 'both'],
+  ['sides-one', 'field'], ['sides-one', 'ledger'], ['sides-one', 'both'],
+  ['size', 'field'], ['size', 'ledger'],
+] as const)('early restore of %s refuses a course in %s, regardless of faces', (stage, where) => {
+  const document = read(fixture(courseSheet));
+  for (const moves of [false, true]) {
+    const model = resolve(document);
+    if (stage !== 'resolve') sidesOne(model);
+    if (stage === 'size') sizeNodes(model);
+    expect(model.stage).toBe(stage);
+    expect(restoreLayoutModel(saved(model)).wrapRequests?.[0]?.state).toBe('wrap');
+    if (where !== 'ledger') model.courses = [course(moves)];
+    if (where !== 'field') model.reservations = courseEntries([course(moves)], undefined, 'overlay', 1);
+    expect(() => restoreLayoutModel(saved(model))).toThrow(/link-1.*selected wrap.*rack/i);
+  }
 });
 
 it('final restore refuses a wrapped course even when neither face moves', async () => {
@@ -100,6 +131,26 @@ it.each([
     const ports = model.links.flatMap(link => Object.values(link.attachments!).map(portKey));
     expect(new Set(ports).size).toBe(ports.length);
     expect(model.courses).toBeUndefined();
+    expect(comparable({ serializeLayoutModel }, restoreFinalLayout(saved(model)))).toEqual(comparable({ serializeLayoutModel }, model));
+  }
+});
+
+it('separates horizontal tracks in a wrapped interline gap without moving ports to other faces', async () => {
+  const yaml = fixture('a-wrapped-row-separates-interline-overlay-tracks');
+  const plain = await lay(yaml.replace('lines: 2', 'lines: 1'));
+  expect(score(plain).snapshot.counters.overlayTrackShares ?? 0).toBe(0);
+  for (const text of [yaml, reversed(yaml, 'links')]) {
+    const model = await lay(text);
+    expect(model.rowWraps?.[0]?.lines).toBe(2);
+    expect(score(model).snapshot.counters.overlayTrackShares ?? 0).toBe(0);
+    const before = new Map(plain.links.map(link => [link.id, link.attachments]));
+    for (const link of model.links) expect(link.attachments).toEqual(before.get(link.id));
+    for (const [id, node] of Object.entries(model.nodes)) {
+      expect(node.ports.map(port => [portKey(port.ref), port.side]))
+        .toEqual(plain.nodes[id]!.ports.map(port => [portKey(port.ref), port.side]));
+    }
+    expect(model.courses).toBeUndefined();
+    expect(model.freeze!.placement!.groups.row?.bounds).toEqual(model.groups.row?.bounds);
     expect(comparable({ serializeLayoutModel }, restoreFinalLayout(saved(model)))).toEqual(comparable({ serializeLayoutModel }, model));
   }
 });

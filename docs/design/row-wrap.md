@@ -590,6 +590,9 @@ With the option on, these are the decisions (the contract of ticket 24):
   of a placed wrap can ask for more padding after the other detours take their tracks.
   Stage 7f keeps that need with `trackRoomPadding`. The stage-8 reader uses only the
   padding the box holds. This is room for the track, not a reservation on either end.
+  A horizontal middle run can take a free track in the existing interline gap. The
+  separation also tries one pitch from the track it shares, so a run already part of a pitch
+  away does not have to move a full pitch. It keeps both faces and does not grow the gap.
 - **The row order.** The overlay pass of 7c orders the nodes of a row that has no routed link by
   their overlay partners and packs them again on one line (`orderNodes`,
   `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap: the row order is
@@ -601,7 +604,8 @@ With the option on, these are the decisions (the contract of ticket 24):
   and needs a real-sheet test when ticket 25 places routed ends. Neither end of an overlay
   link to a selected wrap takes a side hint (`hintRefusal` in `src/layout/side-hints.ts`).
   Placement and restore refuse a course on either end of a selected wrap before using
-  the course's faces. Early restore checks the stored side hints and active side-face ledger.
+  the course's faces. Early restore checks both the saved courses and the active course
+  ledger against the resolved document. It also checks the stored hints and active side-face ledger.
 - **An authored `side` on an overlay end is honoured**, as today. The decline `end-face` reads
   routed ends only (ruling N3).
 - **An overlay link between two units of the row** is drawn like any other overlay link. Under the
@@ -616,7 +620,8 @@ With the option on, these are the decisions (the contract of ticket 24):
   (`mesh-bus.ts:211-212`): before `busPorts` and `attach` (`mesh-bus.ts:215-222`, `527-546`), so no
   attachment and no anonymous port of a member changes. Collect the excluded links before
   choosing any bus. A clique that shares an excluded link declines as `wrapped-row-overlap`
-  and names the shared link. A clique that does not use any excluded link can take the bus by
+  and names the protected links. The note does not say where the candidate's other links draw.
+  A clique that does not use any excluded link can take the bus by
   today's precedence. `canBeBus` counts only cliques that can take the bus under both rules. So `mayCross`
   (`mesh-bus.ts:111-118`) takes a link to a node that stands only in an excluded clique as a
   foreign link, and a named bus port that carries such a link gives the near mesh the decline that
