@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, parseWithDiagnostics, serializeLayoutModel } from '../../src/index.js';
 import type { SavedLayout } from '../../src/model/model.js';
+import { duoLinksByIdentity } from '../../src/resolve/duo-links.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -132,7 +133,7 @@ it.each(['fw-duo', 'fw-duo-reversed'])('%s echoes the authored key and saves the
   expect(saved.document).toHaveProperty('duos.byId.edge-firewalls', { nodes: ['alder', 'birch'], label: 'Edge Firewalls' });
   expect(saved).toHaveProperty('duos.byId.edge-firewalls', {
     left: 'alder', right: 'birch', label: 'Edge Firewalls', state: 'kept',
-    links: authored.links.map(link => link.id), stack: { kind: 'free' },
+    links: [...duoLinksByIdentity(authored).keys()].sort(), stack: { kind: 'free' },
   });
   expect(saved.bundles).toEqual([]);
 });

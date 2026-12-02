@@ -639,7 +639,7 @@ export type DuoStack = { kind: 'free' } | { kind: 'authored'; links: string[] };
 export type LayoutDuo = Pick<NormalisedDuo, 'label' | 'titleSide'> & {
   left: string;
   right: string;
-  /** Concrete link ids. This list records membership, not stack order. */
+  /** Stable member identities. This list records membership, not stack order. */
   links: string[];
 } & ({ state: 'kept'; stack: DuoStack } | { state: 'declined'; reason: DuoDecline });
 
