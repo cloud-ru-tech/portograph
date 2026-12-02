@@ -1,19 +1,7 @@
 import type { LayoutModel } from '../model/layout.js';
 import type { DeclarationOrder, SavedLayout } from '../model/model.js';
 import { orderedGroupIds, orderedNodeIds } from '../model/model.js';
-import { equal } from '../model/json-equality.js';
-
-function checkedOrder(value: unknown, map: Record<string, unknown>, field: string): string[] {
-  if (!Array.isArray(value)) throw new Error(`${field} must be a list of IDs`);
-  const seen = new Set<string>();
-  for (const id of value as unknown[]) {
-    if (typeof id !== 'string' || !Object.hasOwn(map, id)) throw new Error(`${field} names an unexpected ID ${JSON.stringify(id)}`);
-    if (seen.has(id)) throw new Error(`${field} repeats ID ${id}`);
-    seen.add(id);
-  }
-  for (const id of Object.keys(map)) if (!seen.has(id)) throw new Error(`${field} omits ID ${id}`);
-  return [...seen];
-}
+import { checkedOrder, equal } from '../model/json-equality.js';
 
 /** Keep map keys where they agree with the saved pairs. Move only the predecessors a pair requires. */
 function fromPrecedence(ids: string[], chains: readonly (readonly string[])[], field: string): string[] {

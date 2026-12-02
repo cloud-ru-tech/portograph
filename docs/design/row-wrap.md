@@ -82,7 +82,7 @@ call the shift "step" and the stem corridor "channel". The numbers of this revis
 |---|---|
 | **row wrap** | A reserved arrangement of one row in two or more lines. The author asks for it; stage 5 reserves it. _Avoid_: stagger (two lines, alternate members, chosen by stage 5 or the budget), fan wrap, grid. |
 | **line** | One level of the nodes of a wrapped or staggered row. Line 1 is the top line. |
-| **wrap unit** | The smallest thing the fill does not split: one node, or one pair (ticket 13). |
+| **wrap unit** | The smallest thing the fill does not split: one node, or one duo (ticket 13). |
 | **period** | `L` consecutive wrap units of the row order, one on each line. The last period may be short. |
 | **shift** | The distance in x from a unit to the next unit of its period. |
 | **cluster** | The ports of one face of a member that carry a routed end out of the row, from the first to the last. The up cluster stands on the top face; the down cluster on the bottom face. |
@@ -133,7 +133,7 @@ Rules of the key:
 - A group that writes `lines` is authored: stage 5 chooses no stagger and no column for it, and the
   group lift does not move it, in every state of its wrap request.
 - `layout.autoArrange: false` does not switch the key off.
-- The unit of the wrap is a node (later a pair) of one row group. The groups of a tier do not wrap.
+- The unit of the wrap is a node (later a duo) of one row group. The groups of a tier do not wrap.
 
 **The order of the decisions** (stage 1; the first that holds is the state of the wrap request,
 and no later one is read or reported):
@@ -240,7 +240,7 @@ class, from the resolved attachments before a mesh bus rewrites them (Section 7)
 
 | Class | The link |
 |---|---|
-| inside a unit | both ends on nodes of one wrap unit (the peer link of a pair, ticket 13) |
+| inside a unit | both ends on nodes of one wrap unit (a duo link, ticket 13) |
 | between units | the ends on two units of the row |
 | level | the far node stands in the row's own sub-tier outside the row, or in a flank of the row |
 | up / down | the far node stands in a sub-tier above / below, after the rank expansion and the group lifts |
@@ -650,16 +650,15 @@ room for overlay wraps.
 A wrap unit is what the fill counts and what a stem corridor never enters.
 
 1. **Membership is stage 1.** `wrapUnits(model, group)` is the one function that lists the units,
-   from the topology. Today it returns each node. Ticket 13 adds the pair there, and nowhere else.
+   from the topology. Today it returns each node. Ticket 13 adds the duo there, and nowhere else.
    The wrap request carries the units as sets.
 2. **Adjacency is stage 4.** The nodes of a unit must be one run of the row order. Stage 5 checks
    it and refuses the row by name when a unit is not one run (`unit-apart`). Stage 1 cannot
    promise it: the order does not exist there (`src/pipeline/place.ts:96-120`).
-3. **One box, with its producer.** A unit has one box at stage 5: its nodes on one line and what it
-   reserves between them. For a pair that is the strip of its peer link, the pills of the two
-   facing lateral faces, the levelled ports (`src/layout/rows.ts:192-234`) and the least straight
-   stem. Ticket 13 gives the function that measures that box and the predicate that restore uses
-   for it. The wrap moves the box as one and never looks inside.
+3. **One box, with its producer.** A duo's wrap unit is its frame box. The frame encloses the two
+   nodes and the duo strip. Every duo has a frame with 10 px padding, even without a label
+   ([duo design](pair.md), Section 16). Ticket 13 gives the function that measures the box and
+   the predicate that restore uses for it. The wrap moves the box as one and never looks inside.
 4. **Clusters.** Each node of the unit follows 3.4. The up cluster of the unit runs from the first
    to the last top port with a routed up end, over all its nodes.
 5. **Inner links are the unit's.** A link between two nodes of one unit is drawn inside the box by
@@ -667,31 +666,34 @@ A wrap unit is what the fill counts and what a stem corridor never enters.
    and no end out of the row: the declines `link-inside` and `end-face` do not read it.
 6. **No size change.** The wrap changes no node of a unit.
 
-**Finding the pairs is ticket 13's.** A single routed link between two nodes is no bundle, so the
-bundle neighbours rule does not stand them side by side today (`lateralPairs`,
-`src/layout/bundle-ends.ts:44-51`). A chain of three or more nodes is no pair: it declines the row
-(`link-inside`).
+**Declaring a duo is ticket 13's.** The author declares the two nodes with `duos`. A single
+routed link is not a bundle. The bundle neighbours rule does not stand its nodes side by side
+today (`lateralPairs`, `src/layout/bundle-ends.ts:44-51`). A chain of three or more nodes is not a
+duo. Its links between units decline the row (`link-inside`).
 
-**What a pair gets (ruling R3: side by side in 0.5.0).** A pair of two nodes of 110 px with a peer
-link between their facing lateral faces is one unit of 241.5 px (strip 21.5 px, anonymous ports).
-Its left node's cluster stands in the middle of the unit. The next line must clear that cluster,
-so `shift = w + strip + a + S + c`: 159 px with one uplink for each node, 195 px with four.
+**What a duo gets (ruling R3: side by side in 0.5.0).** Two 110 px nodes with a 21.5 px strip
+give a 261.5 px unit with 10 px padding on each side. The example uses anonymous ports.
+The next line must clear the left node's cluster. In Section 3.7, the right inset `aT` increases
+from 16 to 26 px, while `S` stays the same. The shift is 169 px with one uplink per node and
+205 px with four.
 
-| 36 pairs of 110 px nodes, envelope in px | 1 line | 2 lines | 4 lines | 6 lines | 8 lines |
+The duo widths below include the frame padding.
+
+| 36 duos of 110 px nodes, envelope in px | 1 line | 2 lines | 4 lines | 6 lines | 8 lines |
 |---|---|---|---|---|---|
-| routed, 4 uplinks each node | 9446.5 | 7780.5 | 7402.5 | 7276.5 | 7234.5 |
-| routed, 1 uplink each node | 9446.5 | 7132.5 | 6430.5 | 6196.5 | 6118.5 |
-| overlay under `overlayOverBodies: true` | 9446.5 | 4712.5 | 2345.5 | 1556.5 | 1293.5 |
+| routed, 4 uplinks each node | 10166.5 | 8150.5 | 7772.5 | 7646.5 | 7604.5 |
+| routed, 1 uplink each node | 10166.5 | 7502.5 | 6800.5 | 6566.5 | 6488.5 |
+| overlay under `overlayOverBodies: true` | 10166.5 | 5072.5 | 2525.5 | 1676.5 | 1393.5 |
 | for comparison: 72 single nodes, routed, 4 uplinks | 9446.5 | 6088.5 | 5332.5 | 5080.5 | 4954.5 |
 | for comparison: 72 single nodes, routed, 1 uplink | 9446.5 | 4792.5 | 3388.5 | 2920.5 | 2686.5 |
 
-- With overlay uplinks under the option, a pair row wraps as well as a row of single nodes.
-- With routed uplinks the gain is 18 to 23 percent for four uplinks and 25 to 35 percent for one,
-  and it almost stops after two lines. These are computed examples, not field coverage. The
+- With overlay uplinks under the option, a row of duos uses shared columns, as for single nodes.
+- With routed uplinks the gain is 20 to 25 percent for four uplinks and 26 to 36 percent for one.
+  Most of the gain comes at two lines. These are computed examples, not field coverage. The
   coordinator asks the field which layer its leaf uplinks use (ruling R3).
-- The wrap does **not** decline a pair row: a unit is a body, and the rule is the same for every
-  body. The selector of 3.10 keeps such a row at few lines.
-- The stacked pair (the two nodes on two consecutive lines) is not designed and not in 0.5.0.
+- The wrap does **not** decline a row of duos. It applies the same rule to every unit box.
+  The selector of 3.10 keeps such a row at few lines.
+- The stacked duo (the two nodes on two consecutive lines) is not designed and not in 0.5.0.
 
 ## Section 7: The request, the placed wrap, resolve, and today's stagger
 
@@ -859,7 +861,7 @@ reads it first.
 | `admit` (`src/layout/column-arrangement.ts:51`) | may this group be a column | The same reason, before the other tests. `reserveColumns` runs before the wrap is placed (`sides-two.ts:1126`), so the test reads the request, not the placed wrap. | 22 |
 | `liftUnits` (`src/layout/lift.ts:77-106`) | may this unit rise | A unit with a keyed group is out of scope ("a keyed row"), as a bar is. | 22 |
 | `packRowsOf` (`src/layout/grid.ts:522-530`) | the rows a repack walks | A new first branch: `wrapLines` of a placed wrap. The stagger branch stays; it returns near then far, and near is the lower line of a stagger that exits downward (`stagger.ts:598-614`), so it is no "top to bottom" answer and is not replaced. Readers: `centre.ts:1149`, `1709`. | 23 |
-| `rowNeighbour` (`sides-two.ts:93-103`) | the next node on the row | It indexes `rowOrder`, so `packRowsOf` does not change it. For a group with `selectedWrap`: the node `L` units before or after in `rowOrder`, when the row has it (with pairs: the member of that unit at the facing end). The fill is a function of the row order and `L`, so the answer holds before and after stage 5. | 23 |
+| `rowNeighbour` (`sides-two.ts:93-103`) | the next node on the row | It indexes `rowOrder`, so `packRowsOf` does not change it. For a group with `selectedWrap`: the node `L` units before or after in `rowOrder`, when the row has it (with duos: the member of that unit at the facing end). The fill is a function of the row order and `L`, so the answer holds before and after stage 5. | 23 |
 | `validatePlacementStructure` (`mutation.ts:288-296`) | does x follow the row order | A new branch for a placed wrap: left edges rise in row order **inside each line**. The stagger and column branch (centres) stays. | 23 |
 | the freeze and its comparison (`mutation.ts:665`, `683-688`, `708-718`) | did a frozen record change | `wrapInput`, `wrapRequests` and `rowWraps` are copied and compared like `staggerRows`. | 22, 23 |
 | stage 6: flatten and repack (`src/layout/rows.ts:42`, `105`); the pair levelling and the second repack (`rows.ts:192-234`) (r) | may the row be packed on one line | Skip a placed wrap. A move of the whole group stays legal. | 23 |
@@ -1073,7 +1075,7 @@ More rules, each with its reference and its owner:
 |---|---|
 | The row is wider than with option A | Accepted with the ruling. `WIDTH_BUDGET_UNMET` reports a budget that no count meets (Q9); no formula stands in for the plan (3.7). |
 | The picture slants, and reads in x | Accepted with the ruling. The fill is 3.3; the selector adds no line that does not pay (R1). |
-| The pair gains little side by side | Section 6: placed, not declined; the gain is stated (R3). |
+| The duo gains little side by side | Section 6: placed, not declined; the gain is stated (R3). |
 | No straight way for an overlay link with the option off | The decline `overlay-option-off` (R2). |
 | A plain hub cannot stand over every stem | No hub is widened; the link takes a stepped part or the row is refused (Section 4, ticket 27). |
 | The cluster must stay at the face end | The node guard of Section 7; `held` in the placed wrap; the validator. |
@@ -1106,7 +1108,7 @@ shipped ticket declines keeps its reason.
 |---|---|---|---|
 | 1 | `ranks` | The source became two or more rank cells, or has a child frame. | the source |
 | 2 | `one-unit` | Fewer than two wrap units. | the source |
-| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). A routed self-link also declines the row because its loop needs room. The peer link of a pair is "inside a unit" and is not read. | the links |
+| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). A routed self-link also declines the row because its loop needs room. A duo link is "inside a unit" and is not read. | the links |
 | 4 | `same-tier-link` | A routed end of the class "level". Such an end has no facing face. | the links |
 | 5 | `end-face` | A routed up or down end with an authored `side` that is not the horizontal face toward its far node: `top` for up, `bottom` for down (ruling N3). Also the far end of such a link, when its authored `side` does not look at the row. An overlay end is not read. | the ports |
 | 6 | `shared-port` | A port of a member carries two or more routed ends out of the row, or the far port of a routed end out of the row carries a second link, of this row or of another (7d takes the mean of all links on a bar port, Section 4). One port has one stem, at both ends. | the port and its links |
@@ -1188,19 +1190,19 @@ from the code as a unit test, with these exact values.
 - The slant: at 8 lines the last line stands 192.5 px right of the first with one uplink and
   444.5 px with four. The group box has two empty corners.
 - The sketches: 12 nodes on 3 lines, envelope 646.5 px with one uplink and 742.5 px with two.
-- The pair: Section 6.
+- The duo: Section 6.
 
 ## Section 12: Which field shapes wrap, and after which ticket
 
 | Field shape | Wraps after | What it needs, and what keeps it on one line until then |
 |---|---|---|
 | Single leaves with routed uplinks under bars | **25**, when each leaf has one link to each bar. **32** when a leaf has two or more parallel links to one bar (a bundle, ruling R4). | A port of its own for each end, at both ends; the slot of each bar at the stem's x (Section 4). Before 25: `unbuilt-routed-end`. Before 32: `unbuilt-bundle`, and one leaf with a bundle is enough to keep the whole row on one line. Links with labels: **28** (`unbuilt-label`). Links down to hosts in the same row: **26**. Hosts under plain leaves (a row of hosts, each with one uplink to its leaf): **27**. |
-| Leaf pairs (a routed peer link between two leaves) | **13**, and the ticket of the pair's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the peer link joins two units: `link-inside`. After it the pair is one unit, side by side (ruling R3). Routed uplinks gain 18 to 35 percent (Section 6); overlay uplinks gain as single nodes do. |
+| Leaf duos (a routed duo link between two leaves) | **13**, and the ticket of the duo's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the link joins two units: `link-inside`. After it the duo is one unit, side by side (ruling R3). Routed uplinks gain 20 to 36 percent (Section 6). With overlay uplinks the units stand on shared columns. |
 | Overlay-only sheets with `overlayOverBodies: true` | **24**, for a row group that is no canton member. | Nothing is reserved; the row stands on shared columns. A labelled overlay link: **28**. A mesh among the members is drawn as overlay links, with no bus. With the option off the row is declined (`overlay-option-off`, ruling R2), in every ticket. |
 | The generator's iBGP leaf row (`scripts/gen-fabric.mjs:47-51`: `leafs` is a member of the canton `as65000`) | **30**, and with it: 24 for the sessions; 25 for the physical links if the spines are bars (`--bars`, ticket 31), else 27; 28 for the label that every session carries (`gen-fabric.mjs:68`); 26 or 27 for the host links. | Before 30: `unbuilt-canton`. The sheet has a routed link and an overlay session between each spine and leaf, so it is no overlay-only sheet. In `--mode ebgp` every leaf is a group of its own and no leaf row exists; only `hosts` is a row. |
 
-What no ticket of this split gives: a row with a routed link between two of its units that is no
-pair; a row with overlay links out of it with the option off; a row whose links leave by a lateral
+What no ticket of this split gives: a row with a routed link between two of its units that is outside a
+duo; a row with overlay links out of it with the option off; a row whose links leave by a lateral
 face or go to its own tier.
 
 ## Section 13: The tickets
@@ -1234,7 +1236,7 @@ A row of a case that no shipped ticket builds is declined by a temporary reason 
 | 31 | **The generator and the owner's renders** | `scripts/gen-fabric.mjs` gets `--bars`, `--lines`, `--overlay-only`, `--lag` and `--pairs`, so that each row of Section 12 has a sheet. Before and after pairs (`npm run gate:pairs`) for 4 x 24 and 4 x 72 in each mode; the before sheet has no key, so the base accepts it. `pipeline.md` Stage 5; ADR-0028 "A row wraps into lines in echelon". | - | The owner reads the pairs. |
 
 Order: 20, 21, 22, 23, 24, 25, 32; then 26, 27, 28 and 30 in any order; then 29; then 31. Ticket 13
-(the pair) can start after ticket 23; its fixture with uplinks needs the ticket of those uplinks.
+(the duo) can start after ticket 23; its fixture with uplinks needs the ticket of those uplinks.
 Section 12 says which field sheet has its row after which ticket.
 
 **Ticket 32: bundles keep whole in one cluster** (ruling R4: two parallel routed uplinks from one
@@ -1275,7 +1277,7 @@ ticket:
 4. **The pitch rule of 3.4.** Two members of one bundle need `16 + (s + t) / 2`, which the member
    pitch gives. A member and a port of another link, or of another bundle, need `10 + (s + t) / 2`,
    which the same face pitch gives.
-5. **The decline that stays.** A bundle between two units is `link-inside`. A bundle inside a pair
+5. **The decline that stays.** A bundle between two units is `link-inside`. A bundle inside a duo
    is ticket 13's. A bundle to a node of the row's own tier is `same-tier-link`.
 
 What it changes in the formulas: nothing in their form. The rules of 3.5 read the actual cluster,
@@ -1310,17 +1312,17 @@ width table row of Section 11 as a unit test of ticket 21's plan.
 | Q5 | stands | A declined or refused authored key is a warning and one line. Section 7 says why that drawing always exists. |
 | Q6 | stands | A chord family or a complete solid block into a wrapped row is declined whole. |
 | Q7 | **falls away** | The fill is by periods. Only the last period may be short, and it stands at the start of its lines. No line is centred. |
-| Q8 | stands | The unit is a node (later a pair) in one row group. No wrap of the groups of a tier in 0.5.0. |
+| Q8 | stands | The unit is a node (later a duo) in one row group. No wrap of the groups of a tier in 0.5.0. |
 | Q9 | stands, corrected | The width floor is accepted. It is the least box over all line counts, read from the plan. `w + (n - 1)(a + S + c)` is that floor only under the conditions of 3.7. `WIDTH_BUDGET_UNMET` reports the narrowest published result. |
 | Q10 | stands | `lines: 1` is allowed and keeps the group off the stagger. |
 | Q11 | **changed** | The stagger is unchanged: its record, its rules and its bytes. The row wrap has its own records. Every far-line link of a wrap is straight. |
 | N1 | stands as "no size change" | No node of a wrapped row changes its size. There is no height cap. A face too tight for its strokes refuses the row; the wrap widens no face. |
-| N2 | **falls away** | Inside a wrapped row no two far-line stems cross, with a pair or without. Nothing is counted. An overlay chord under the option is not a stem. |
+| N2 | **falls away** | Inside a wrapped row no two far-line stems cross, with a duo or without. Nothing is counted. An overlay chord under the option is not a stem. |
 | N3 | **changed** | An authored `side` on a routed end of a member that is not the horizontal face toward its far node declines the row (`end-face`). An overlay end is not read. No side hint is honoured on a port of a member, or on the far port of a far-line end. |
-| N4 | stands | Every routed link between two units of the row declines the row (`link-inside`). A peer link is modelled as a pair (ticket 13). |
+| N4 | stands | Every routed link between two units of the row declines the row (`link-inside`). Declare a duo to keep its link inside one unit (ticket 13). |
 | R1 | **new** (was OQ1) | `auto` when no count fits: a line must pay for itself. The selector is 3.10, rule 2, stated exactly and tested apart from the geometry. |
 | R2 | **new** (was OQ2) | Overlay links with `overlayOverBodies` off: the named decline `overlay-option-off`. |
-| R3 | **new** (was OQ3) | The pair stands side by side in 0.5.0. The coordinator asks the field which layer its leaf uplinks use. |
+| R3 | **new** (was OQ3) | The duo stands side by side in 0.5.0. The coordinator asks the field which layer its leaf uplinks use. |
 | R4 | **new** (was OQ4; not the recommendation) | Bundles are in 0.5.0: two parallel routed uplinks from one node to one hub must wrap. Ticket 32. Until it lands, a row with such a bundle is declined by name (`unbuilt-bundle`). |
 
 **Rejected: option A**, the first ruling of Q2 (a lateral face, one bend, a wrap corridor between
@@ -1328,10 +1330,10 @@ shared columns). Two reviews found 13 blockers and 22 major findings in it. Most
 its properties: ports change their face after sizing, and a new course runs inside the row that
 stages 7a, 7c, 7d, 7f and 8, the validators, G5 and restore do not know. It also bends every
 far-line link, grows nodes, and gives the lines different faces. Its advantage is width (Section
-11) and the pair (Section 6).
+11) and the duo (Section 6).
 
 Also rejected, as before: the top face with a jog in the line gap (two bends, link rows in every
-line gap); `wrap: N` and `rowMax: K` as the key; a tier wrap in 0.5.0; the stacked pair.
+line gap); `wrap: N` and `rowMax: K` as the key; a tier wrap in 0.5.0; the stacked duo.
 
 Papers, outside the repository: the reviews `/tmp/field12/spec-review-astra.md`,
 `/tmp/field12/spec-review-carbon.md` (option A) and `/tmp/field12/spec-review-b-astra.md` (this
@@ -1412,7 +1414,7 @@ finding is in the section named.
 | 10 | The cluster identity and the far order are not protected | **Taken.** | `trimmedBody` does not ask whether a node grew (`end-trim.ts:40-71`). `held` in the placed wrap, the node guard, the open points of Section 4, the stagger parent rule (Section 9). |
 | 11 | Define each decline on the right object and stage | **Taken.** | The classes of 3.2; the table of Section 10 with objects, owners and one order; the temporary reasons in the same order; `drawn` is no input (`route/plan.ts:137`). |
 | 12 | The budget needs observable inputs and outputs | **Taken** as the contract and the open points of ticket 29. | The driver strips the budget (`width-budget.ts:34-36`). Section 8; the cost bounds in Section 16. |
-| 13 | The pair box and the label owner were split from their first users | **Taken.** | Section 6 (membership at stage 1, adjacency at stage 5, the box producer with ticket 13); `unbuilt-label` until ticket 28 (Sections 5, 9, 10). |
+| 13 | The duo box and the label owner were split from their first users | **Taken.** | Section 6 (membership at stage 1, adjacency at stage 5, the box producer with ticket 13); `unbuilt-label` until ticket 28 (Sections 5, 9, 10). |
 | 14 | Hashes, R3 and the reference generator need exact conditions | **Taken.** | `packRowsOf` returns near then far for a stagger (`grid.ts:523-524`), so no common "top to bottom" reader replaces it (Section 7). The count of changed hashes (Section 13). Exact values in every table (Sections 6, 11); the closed form with a short last period (3.7). |
 
 The review's table "Which field shapes still wrap" is answered in Section 12. One row of it no
