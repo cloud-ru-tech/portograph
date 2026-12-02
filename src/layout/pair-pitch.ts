@@ -107,8 +107,9 @@ export function pairPitchFault(node: LayoutNode): string | undefined {
     const seen = new Set<string>();
     for (const entry of entries) {
       const size = exactPair(entry.rule) ? 2 : entry.rule === 'block' || entry.rule === 'leg' ? 1 : 0;
-      if (!size || lateral !== (entry.rule === 'duo') || !Array.isArray(entry.ports) || entry.ports.length !== size || new Set(entry.ports).size !== size
+      if (!size || !Array.isArray(entry.ports) || entry.ports.length !== size || new Set(entry.ports).size !== size
         || !entry.ports.every(key => keys.has(key)) || !Number.isFinite(entry.min) || entry.min <= 0) return `${node.id} has an unreadable pair pitch on ${side}`;
+      if (lateral !== (entry.rule === 'duo')) return `${node.id} has ${entry.rule} pair pitches on ${side}`;
       // One entry for each rule and pair, with the ports of a fan pair sorted, as `addPairPitches` writes it: the readers read the first entry of
       // a pair (`fanEntry` keeps its place), so a record with two entries for one pair has no one reading (dense-16x9 ticket 04, review 3).
       const pair = `${entry.rule}\u0000${entry.ports.join('|')}`;
