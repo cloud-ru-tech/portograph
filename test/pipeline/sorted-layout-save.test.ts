@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
 import { restoreLayoutModel } from '../../src/layout/mutation.js';
-import { orderedGroupIds, orderedNodeIds, type SavedLayout } from '../../src/model/model.js';
+import { createLayoutModel, orderedGroupIds, orderedNodeIds, type SavedLayout } from '../../src/model/model.js';
 import type { LayoutModel } from '../../src/model/layout.js';
 import { resolve } from '../../src/resolve/index.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
@@ -63,6 +63,63 @@ it.each(witnesses.slice(0, 2))('uses the saved %s pair in an older resolve file'
   const replayed = resolve(restored.document);
   expect(replayed.groupLinks).toEqual(original.groupLinks);
   expect(replayed.bundles).toEqual(original.bundles);
+});
+
+it.each([
+  ['group', 'groups', witnesses[1][1], /declarationOrder\.groups.*upper.*tray/],
+  ['frame', 'frames', witnesses[2][1], /declarationOrder\.frames.*west/],
+  ['node', 'nodes', witnesses[1][1], /declarationOrder\.nodes.*z.*b/],
+] as const)('refuses an edited %s permutation in a final save', async (_kind, field, file, message) => {
+  const model = await layout(read(file), options);
+  const saved = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
+  saved.declarationOrder![field].reverse();
+  expect(() => restoreFinalLayout(sortKeys(JSON.stringify(saved)))).toThrow(message);
+});
+
+it('checks a group permutation even before resolve and without titles', () => {
+  const original = createLayoutModel(parse(`portograph: 2
+groups: {z: {tier: 0, label: ''}, a: {tier: 1, label: ''}}
+nodes: {}
+links: []`));
+  const saved = JSON.parse(serializeLayoutModel(original)) as SavedLayout;
+  saved.declarationOrder!.groups.reverse();
+  expect(() => restoreLayoutModel(sortKeys(JSON.stringify(saved)))).toThrow(/declarationOrder\.groups.*z.*a/);
+});
+
+it.each([
+  ['ranked group-link', `portograph: 2
+groups: {up: {tier: 0}, west: {tier: 1}, east: {tier: 2, shape: row}}
+nodes: {p: {group: up}, z: {group: west}, a: {group: west}, q: {group: east}, s: {group: east}}
+links: [[p,z],[z,a],[west,east,{class: flow, route: group-link}]]`],
+  ['mesh bus', `portograph: 2
+groups: {g: {tier: 0}, h: {tier: 0}}
+nodes: {z: {group: g}, a: {group: h}, b: {group: g}}
+links: [[z,a,{class: sync}],[z,b,{class: sync}],[a,b,{class: sync}]]`],
+] as const)('reads declaration order from a legacy %s', (kind, yaml) => {
+  const original = resolve(parse(yaml));
+  if (kind === 'mesh bus') expect(original.meshBuses?.[0]?.nodes).toEqual(['z', 'a', 'b']);
+  else expect(original.links.filter(link => link.groupLink).map(link => link.attachments?.from.node)).toEqual(['z', 'z', 'a', 'a']);
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(original)));
+  const replayed = resolve(restored.document);
+  expect(replayed.links).toEqual(original.links);
+  expect(replayed.meshBuses).toEqual(original.meshBuses);
+});
+
+it('reads legacy member order before resolve', () => {
+  const normalised = createLayoutModel(parse(`portograph: 2
+groups: {g: {tier: 0, shape: row}}
+nodes: {z: {group: g}, a: {group: g}}
+links: [[z,a],[z,a]]`));
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(normalised)));
+  expect(orderedNodeIds(restored.document)).toEqual(['z', 'a']);
+  expect(resolve(restored.document).bundles[0]?.nodes).toEqual(['z', 'a']);
+});
+
+it('keeps the legacy final group paint order from the saved title bands', async () => {
+  const model = await layout(read(witnesses[1][1]), options);
+  expect(model.labelBands.map(band => band.group)).toEqual(['upper', 'tray']);
+  const restored = restoreFinalLayout(sortKeys(JSON.stringify(model)));
+  expect(render(restored)).toBe(render(model));
 });
 
 it('records nonalphabetic node declarations even when parse omits nodeOrder', () => {

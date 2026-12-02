@@ -161,6 +161,7 @@ export function elapsed(start) {
 export function layoutHash(api, model) {
   const saved = JSON.parse(api.serializeLayoutModel({ ...model, runtime: { stages: [] } }));
   delete saved.declarationOrder;
+  delete saved.document.savedOrder;
   const json = `${JSON.stringify(saved, null, 2)}\n`;
   return createHash('sha256').update(json).digest('hex').slice(0, 12);
 }

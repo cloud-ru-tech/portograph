@@ -136,7 +136,10 @@ export interface DeclarationOrder {
   frames: string[];
 }
 
-export type SavedLayout = LayoutModel & { declarationOrder?: DeclarationOrder };
+export type SavedLayout = LayoutModel & {
+  declarationOrder?: DeclarationOrder;
+  document: NormalisedDocument & { savedOrder?: DeclarationOrder };
+};
 
 /** Preserve declaration order even when a JSON writer sorts the object keys. */
 export function serializeLayoutModel(model: LayoutModel): string {
@@ -144,7 +147,8 @@ export function serializeLayoutModel(model: LayoutModel): string {
   const declarationOrder: DeclarationOrder = {
     groups: orderedGroupIds(document), nodes: orderedNodeIds(document), frames: Object.keys(document.frames ?? {}),
   };
-  return serialize({ ...model, declarationOrder });
+  // The document keeps its own witness. Restore checks the separate file record against it.
+  return serialize({ ...model, document: { ...document, savedOrder: declarationOrder }, declarationOrder });
 }
 
 /** Snapshot only reproducible model data; timings remain available in full layout JSON. */

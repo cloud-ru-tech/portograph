@@ -791,10 +791,12 @@ bundle and group-link semantics with `resolve(document)`. This proves serialized
 self-consistency, not historical authenticity. See ADR-0010.
 
 Layout JSON stores group, node and frame declaration order in `declarationOrder`.
-Restore puts the maps back in that order before it runs any stage checks.
+The saved document carries the same arrays in `document.savedOrder`.
+Restore checks the file record against the document before it puts the maps back in order.
 An earlier save keeps its key order where no ordered record gives a different order.
 Frozen floors give the node order, and published frames give the frame order.
-Group members and endpoint pairs give some relative orders.
+Group members, endpoint pairs, numbered expansions and mesh buses give some relative orders.
+Plain group title bands give the relative order of the groups with titles.
 An earlier save with sorted keys can lose orders between unrelated IDs.
 
 A **stagger** is reserved at the end of stage 5, before the topology freeze (ADR-0024; tickets 166 and 51). `staggerRows` holds the existing feed order, far-line members (`far`, decided on the first seat and read through `lineOf`), exit face, the centre pitch of each gap and the line step. Odd members stand away from the feeds. The pitch reserves same-line node and pill clearance and the router's stroke-expanded obstacle beside each passing vertical. A gap between the members of two parents is wider: it also holds both parents, seated over their drops, a row gap apart. The members of each parent are one run of the order. Ordinary feeding faces take their child x positions before transit lanes are reserved; bar faces retain stage 7d's span rule. The containing frames and tier bands grow for both lines.
