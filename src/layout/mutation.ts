@@ -1,8 +1,8 @@
 import { validateEarlyReservations, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
-import { validateRowWraps } from './placed-wrap.js';
-import { placedWrapOf, wrapLines } from './read/lines.js';
+import { checkWrappedMotion, validateRowWraps } from './placed-wrap.js';
+import { acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
@@ -147,6 +147,7 @@ function protect(model: LayoutModel, baseline: LayoutModel, intermediate = false
   try {
     validatePublication(model, baseline, intermediate);
     result = cloneModel(model);
+    inheritTestWrapRefusals(model, result);
   } finally { publishing = outer; }
   const freeze = (value: unknown): void => {
     if (value && typeof value === 'object' && !frozenDocuments.has(value)) {
@@ -326,7 +327,7 @@ function resolveSavedDocument(model: LayoutModel): LayoutModel {
   validateDocumentCss(model);
   if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
   return resolve(model.document, {
-    ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput }),
+    ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput, allowTestWrapRefusals: acceptsTestWrapRefusals(model) }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
@@ -863,6 +864,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   jsonValue(model);
   const baseline = validateDocument(model);
   const result = clone(model);
+  inheritTestWrapRefusals(model, result);
   result.freeze = { version: 1, topology: clone(topology(model)),
     floors: orderedNodeIds(model.document).map(id => ({ node: id, size: { ...model.nodes[id]!.sizeFloor! } })) };
   const titleSides = freezeTitleSides(model);
@@ -914,7 +916,7 @@ function validateEarlyPitches(model: LayoutModel): void {
 }
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
-export function restoreLayoutModel(json: string): LayoutModel {
+export function restoreLayoutModel(json: string, source?: LayoutModel): LayoutModel {
   const model = JSON.parse(json) as LayoutModel;
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
@@ -922,6 +924,8 @@ export function restoreLayoutModel(json: string): LayoutModel {
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
+  // Internal republication may retain only the same refusal input from its own live source.
+  if (source !== undefined && acceptsTestWrapRefusals(source) && equal(source.wrapInput, model.wrapInput)) inheritTestWrapRefusals(source, model);
   restoreDeclaredNodeOrder(model);
   restoreResolveGroupOrder(model);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
@@ -1139,6 +1143,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   if (!protectedModels.has(model)) throw new Error('Mutation requires a protected snapshot; use restoreLayoutModel');
   if (!Object.hasOwn(permissions, rule) || stages[stages.indexOf(model.stage) + 1] !== rule) throw new Error(`Incorrect predecessor stage for ${rule}`);
   const started = Date.now(), draft = clone(model), permission = permissions[rule];
+  inheritTestWrapRefusals(model, draft);
   const returned = edit(draft);
   if (returned !== undefined) throw new Error('Mutation callback must be synchronous and return void');
   jsonValue(draft);
@@ -1219,6 +1224,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   }
   const before = placement(model), after = placement(draft);
   const changed = !equal(before, after);
+  if (changed) checkWrappedMotion(model, draft, rule);
   if (changed && !permission.move) throw new Error(`${rule} cannot change placement`);
   if (changed && hasUnsupportedClaims(model)) throw new Error(`${rule} requires an unimplemented claim rebuild`);
   // Rebuild containing boxes and node content first, so every rule check below sees the final geometry.
@@ -1388,6 +1394,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
     same(now, [...was, ...reordered], 'Stage 7a must record the faces it reordered in the turn order, and only those');
   }
   rebuildAfterEdit(draft, rule, { stage: model.stage, tierBands: model.tierBands, changed }, { abortAt, trace, moves });
+  if (rule === 'bundles' || rule === 'bands') checkWrappedMotion(model, draft, rule);
   // The bars rule's own check of the rebuilt draft (the rebuild leaves the other tiers where the rule put them).
   if (rule === 'bars' && changed) same(nonBarHorizontalPlacement(draft), nonBarHorizontalPlacement(model), 'Bars may translate downstream tiers only vertically');
   // The last centring reading that reads the record is the publication of 7f: by default the routed layout publishes without it (architecture-2

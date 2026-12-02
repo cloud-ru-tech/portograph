@@ -159,7 +159,7 @@ export async function refuseCrowdedChords(env: Env, s: State): Promise<void> {
   if (!crowded.length) return;
   const before = s.routedFinal ?? s.routedBase ?? await env.route(s.base);
   const entries = refuseChordEntries(crowded, env.placements);
-  const kept7e = restoreLayoutModel(JSON.stringify({ ...s.kept7e, reservations: addReservations(s.kept7e.reservations ?? [], entries) }));
+  const kept7e = restoreLayoutModel(JSON.stringify({ ...s.kept7e, reservations: addReservations(s.kept7e.reservations ?? [], entries) }), s.kept7e);
   // The replay is a placement the command may keep (dense-16x9 ticket 36, review 1, finding 4): a seat set its 7f withdraws is declined and the
   // replay placed once more from its ledger (`bandsWithoutWithdrawnSeats`), before the gates judge it. A replay the gates discard gives back the
   // declines it added, and its notes are not published: the command does not act on a discarded placement's withdrawal.

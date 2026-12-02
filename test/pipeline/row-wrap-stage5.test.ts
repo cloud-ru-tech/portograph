@@ -5,7 +5,6 @@ import { placeRowWraps } from '../../src/layout/placed-wrap.js';
 import { WrapPlacementRefusal } from '../../src/layout/placement-refusal.js';
 import { moveGroup } from '../../src/layout/skeleton-geometry.js';
 import { rebuildNodeGeometry } from '../../src/layout/node-geometry.js';
-import { openWrapRefusalTests } from '../../src/layout/read/lines.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { layout, parse } from '../../src/index.js';
@@ -71,8 +70,7 @@ it.each([
 ])('keeps the first $probes refusals and places $wraps wraps on either declaration order', async ({ hook, max, expected, probes, wraps }) => {
   for (const order of [['a', 'b', 'c'], ['c', 'b', 'a']]) {
     const env = restart(order, hook, max);
-    const close = openWrapRefusalTests(true);
-    const result = await firstState(env).finally(close);
+    const result = await firstState(env);
     const model = result.kept7e;
     expect(model.wrapRequests?.map(request => request.state)).toEqual(expected);
     expect(model.rowWraps?.length ?? 0).toBe(wraps);
@@ -152,25 +150,22 @@ it('rejects a placed wrap before stage 5 even for a selected request', async () 
 });
 
 it('a real round trial that refuses a wrap does not change the baseline or its policy', async () => {
-  const close = openWrapRefusalTests(true);
-  try {
-    const env = restart(['a', 'b', 'c'], [{ group: 'a', at: 1 }, { group: 'b', at: 3 }]);
-    const baseline = await firstState(env), model = baseline.kept7e, policy = model.wrapInput;
-    expect(model.rowWraps?.map(row => row.group)).toEqual(['b', 'c']);
-    expect(policy?.refused?.map(entry => entry.source)).toEqual(['a']);
-    const round: Round<void> = {
-      id: 'turn', label: 'wrap refusal test', routed: false, children: [],
-      budget: { protects: [], tie: 0, visits: 1, again: false, retries: [], reopens: false, floor: 0 },
-      enabled: () => true, gain: () => [], skip: () => {}, tolerates: () => false,
-      measure: async () => undefined, reserve: (_env, state) => state.kept, holdsAt7e: () => undefined,
-      judge: () => undefined, commit: () => {}, refuse: () => {},
-    };
-    expect(await open(env, baseline, round, undefined)).toMatchObject({ at: 'place', error: { code: 'wrap' } });
-    expect(baseline.kept7e).toBe(model);
-    expect(env.wrapInput).toBe(policy);
-    expect(env.wrapProbes).toBe(1);
-    expect(env.wrapStarts).toBe(2);
-  } finally { close(); }
+  const env = restart(['a', 'b', 'c'], [{ group: 'a', at: 1 }, { group: 'b', at: 3 }]);
+  const baseline = await firstState(env), model = baseline.kept7e, policy = model.wrapInput;
+  expect(model.rowWraps?.map(row => row.group)).toEqual(['b', 'c']);
+  expect(policy?.refused?.map(entry => entry.source)).toEqual(['a']);
+  const round: Round<void> = {
+    id: 'turn', label: 'wrap refusal test', routed: false, children: [],
+    budget: { protects: [], tie: 0, visits: 1, again: false, retries: [], reopens: false, floor: 0 },
+    enabled: () => true, gain: () => [], skip: () => {}, tolerates: () => false,
+    measure: async () => undefined, reserve: (_env, state) => state.kept, holdsAt7e: () => undefined,
+    judge: () => undefined, commit: () => {}, refuse: () => {},
+  };
+  expect(await open(env, baseline, round, undefined)).toMatchObject({ at: 'place', error: { code: 'wrap' } });
+  expect(baseline.kept7e).toBe(model);
+  expect(env.wrapInput).toBe(policy);
+  expect(env.wrapProbes).toBe(1);
+  expect(env.wrapStarts).toBe(2);
 });
 
 it('a failing band refuses every selected wrap of the band in source order', async () => {
@@ -199,40 +194,37 @@ it.each([false, true])('a width-budget stagger uses the baseline wrap policy, sp
   const base = parse(fixture(name)
     .replace('groups:\n', 'groups:\n  altro: {tier: 2, lines: 2}\n')
     .replace('nodes:\n', 'nodes:\n  x1: {group: altro}\n  x2: {group: altro}\n'));
-  const close = openWrapRefusalTests(true);
-  try {
-    let compared = 0;
-    const result = await fitWidthBudget(base, {
-      createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
-      ...(spent ? { testMaxReruns: 0 } : { testWrapRefusals: [{ group: 'altro', at: 1 }] }),
-    }, async (document, options, staggers) => {
-      if (staggers === undefined) return layout(document, options);
-      compared++;
-      const env = createEnv(document, { ...options, testWrapRefusals: [{ group: 'wrap', at: 1 }] });
-      if (spent) {
-        expect(options.fixedWraps).toEqual({ spent: true });
-        const trial = await firstState(env);
-        expect(trial.kept7e.rowWraps).toBeUndefined();
-        expect(trial.kept7e.wrapInput).toEqual({ spent: true });
-        expect(env.wrapProbes).toBe(0);
-        // Keep this test at the comparison seam. Its trial did not produce a routed drawing.
-        throw new WrapPlacementRefusal([{ source: 'wrap', refusal: 'test', text: 'stop this test trial' }]);
-      }
-      expect(options.fixedWraps?.refused?.map(entry => entry.source)).toEqual(['altro']);
-      try {
-        await firstState(env);
-      } catch (error) {
-        expect(error).toMatchObject({ code: 'wrap', owners: [{ kind: 'group', id: 'wrap' }] });
-        expect(env.wrapProbes).toBe(0);
-        expect(env.wrapStarts).toBe(1);
-        throw error;
-      }
-      throw new Error('test expected a wrap refusal at the trial');
-    });
-    expect(compared).toBe(1);
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'ROW_STAGGER_REFUSED',
-      message: expect.stringContaining(spent ? 'stop this test trial' : 'test refused the wrapped row wrap') }));
-    if (spent) expect(result.wrapInput).toEqual({ spent: true });
-    else expect(result.rowWraps?.map(row => row.group)).toEqual(['wrap']);
-  } finally { close(); }
+  let compared = 0;
+  const result = await fitWidthBudget(base, {
+    createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
+    ...(spent ? { testMaxReruns: 0 } : { testWrapRefusals: [{ group: 'altro', at: 1 }] }),
+  }, async (document, options, staggers) => {
+    if (staggers === undefined) return layout(document, options);
+    compared++;
+    const env = createEnv(document, { ...options, testWrapRefusals: [{ group: 'wrap', at: 1 }] });
+    if (spent) {
+      expect(options.fixedWraps).toEqual({ spent: true });
+      const trial = await firstState(env);
+      expect(trial.kept7e.rowWraps).toBeUndefined();
+      expect(trial.kept7e.wrapInput).toEqual({ spent: true });
+      expect(env.wrapProbes).toBe(0);
+      // Keep this test at the comparison seam. Its trial did not produce a routed drawing.
+      throw new WrapPlacementRefusal([{ source: 'wrap', refusal: 'test', text: 'stop this test trial' }]);
+    }
+    expect(options.fixedWraps?.refused?.map(entry => entry.source)).toEqual(['altro']);
+    try {
+      await firstState(env);
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'wrap', owners: [{ kind: 'group', id: 'wrap' }] });
+      expect(env.wrapProbes).toBe(0);
+      expect(env.wrapStarts).toBe(1);
+      throw error;
+    }
+    throw new Error('test expected a wrap refusal at the trial');
+  });
+  expect(compared).toBe(1);
+  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'ROW_STAGGER_REFUSED',
+    message: expect.stringContaining(spent ? 'stop this test trial' : 'test refused the wrapped row wrap') }));
+  if (spent) expect(result.wrapInput).toEqual({ spent: true });
+  else expect(result.rowWraps?.map(row => row.group)).toEqual(['wrap']);
 });

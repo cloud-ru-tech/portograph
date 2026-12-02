@@ -1,3 +1,4 @@
+# Expected (ticket 23): The routed self-link owns the link-inside decline. The keyed row keeps one line.
 portograph: 2
 layout: {autoArrange: false}
 groups: {row: {tier: 0, lines: 2}}

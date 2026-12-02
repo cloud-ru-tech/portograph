@@ -1,3 +1,4 @@
+# Expected (ticket 23): The keyed row wraps while the legacy stagger keeps its two-line geometry.
 portograph: 2
 layout: {maxWidth: 430, nodeContent: card, autoArrange: false, moveBeforeGrow: false}
 groups:

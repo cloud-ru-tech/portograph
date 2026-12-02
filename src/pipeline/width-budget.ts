@@ -79,7 +79,7 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
     message: `The narrowest valid result tried is ${model.canvas!.width.toFixed(2)} px wide; the width budget is ${budget} px.` }] : [];
   const decorate = (model: LayoutModel): LayoutModel => {
     const extra = [...notes, ...unmet(model)];
-    return extra.length === 0 ? model : restoreLayoutModel(JSON.stringify({ ...model, diagnostics: [...model.diagnostics, ...extra] }));
+    return extra.length === 0 ? model : restoreLayoutModel(JSON.stringify({ ...model, diagnostics: [...model.diagnostics, ...extra] }), model);
   };
   return carryFit(best, decorate(best), decorate, { maxWidth: Math.max(budget, best.canvas!.width) });
 }

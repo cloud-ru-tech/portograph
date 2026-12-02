@@ -1,3 +1,4 @@
+# Expected (ticket 23): The three nodes stand on three lines, one node per line.
 portograph: 2
 layout: {autoArrange: false}
 groups: {row: {tier: 0, lines: 4}}

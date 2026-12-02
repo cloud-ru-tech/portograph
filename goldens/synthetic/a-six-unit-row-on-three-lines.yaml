@@ -1,3 +1,4 @@
+# Expected (ticket 23): The six units fill two periods on three lines.
 portograph: 2
 layout: {autoArrange: false}
 groups: {row: {tier: 0, lines: 3}}

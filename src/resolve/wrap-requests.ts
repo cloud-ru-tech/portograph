@@ -2,7 +2,7 @@ import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
-import { acceptsTestWrapRefusals, hasAutoWrap } from '../layout/read/lines.js';
+import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../layout/read/lines.js';
 
 type Requested = WrapRequest['requested'];
 type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
@@ -199,7 +199,7 @@ function requestsOf(model: LayoutModel, budget: boolean): WrapRequest[] {
   });
 }
 
-function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean): string | undefined {
+function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean, allowTest: boolean): string | undefined {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return 'expected a record';
   if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget')) return 'unknown field';
   if (Object.hasOwn(input, 'budget') && (input.budget !== true || !requests.some(request => request.requested === 'auto'))) {
@@ -217,7 +217,7 @@ function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnu
       if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order at ' + entry.source;
       if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
       if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
-      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && acceptsTestWrapRefusals())) {
+      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && allowTest)) {
         return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal;
       }
       previous = entry.source;
@@ -234,14 +234,14 @@ export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined 
   if (input === undefined) return undefined;
   // Only an auto request reads a budget-only record. Other inputs must prove source eligibility.
   if (input?.budget === true && Object.keys(input).length === 1 && hasAutoWrap(model.document)) return undefined;
-  return inputFault(input, requestsOf(model, input?.budget === true), false);
+  return inputFault(input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
 }
 
 /** Stage 1 owns the requests. Read the attachments before any mesh bus rewrites them. */
-export function planWraps(model: LayoutModel, input?: WrapInput): void {
+export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = false): void {
   const requests = requestsOf(model, input?.budget === true);
   if (input !== undefined) {
-    const fault = inputFault(input, requests, true);
+    const fault = inputFault(input, requests, true, allowTest);
     if (fault !== undefined) throw new Error('Invalid wrapInput: ' + fault);
   }
   if (!requests.length) return;
@@ -276,4 +276,5 @@ export function planWraps(model: LayoutModel, input?: WrapInput): void {
     ...(spent ? { spent: true } : {}),
   };
   if (Object.keys(held).length) model.wrapInput = held;
+  if (held.refused?.some(entry => entry.refusal === 'test')) markTestWrapRefusals(model);
 }

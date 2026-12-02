@@ -19,6 +19,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **Scene-defect counters in `score()`** (`snapshot.counters` and `snapshot.advisories`): five counters computed on the final layout model — `linkOverForeignPill`, `linkOverForeignName`, `pillOverNodeName`, `pillOverPill` and `nodeOutsideFrame` — using painted stroke reach (`linkStrokeWidth`), `linkVisible` visibility, drawn mesh-bus pieces (bar, stubs, riser, trunk joins) and stable advisory link ids (`linkIds`). Counters only: no gate, no change of `passed`, `Q` or layout geometry. Added as trailing printed-only columns (`linkPill`, `linkName`, `pillName`, `pillPill`, `nodeFrame`) to the corpus TSV and `gate:compare` (`-` when unavailable on an older base).
 - **Group `lines: N`** places unlinked row members on up to `N` lines. A row with a link out keeps one line and gets a warning that names the reason.
 
+### Fixed
+
+- A checked writer cannot move one member of a wrapped row on its own. Restore checks each member's reserved height offset, and a wrap refusal during a seat-set retry keeps the previous placement.
+
 ### Changed
 
 - Stage 7f uses a sorted index to find duplicate chord step candidates. The candidate order and drawings stay the same.

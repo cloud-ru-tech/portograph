@@ -1,3 +1,4 @@
+# Expected (ticket 23): The label room cut does not split the wrapped row in the other tier.
 portograph: 2
 layout: {autoArrange: false, moveBeforeGrow: false}
 groups:

@@ -713,6 +713,7 @@ interface PlacedWrap {
   widths: number[];     // the box width of each unit
   offsets: number[];    // the left edge of each unit, less the least left edge
   tops: number[];       // the least node top of each line, less that of line 1
+  yOffsets: number[];   // the top of each unit, less the least node top of its line
   heights: number[];   // the box height of each unit
   held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];   // each cluster: its ports in face order, their offsets from the node's left edge
   stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];    // each far-line end (3.9)
@@ -803,8 +804,8 @@ inputs, and compare what resolve says with what the model says:
   1. each request in the state `wrap` has one placed wrap with its `group` and `lines`; no other
      placed wrap exists; `lines = min(n, N)`;
   2. `units`, flattened, is exactly `group.rowOrder`; as sets the units are the request's;
-  3. unit `i` stands on line `((i - 1) mod L) + 1`: `tops` and `offsets`, measured again on the
-     boxes, equal the record; `widths` and `heights` equal the boxes; all are finite;
+  3. unit `i` stands on line `((i - 1) mod L) + 1`: `tops`, `yOffsets` and `offsets`,
+     measured again on the boxes, equal the record; `widths` and `heights` equal the boxes; all are finite;
   4. the lines do not meet: each node of line `l + 1` starts at or below the lowest bottom of line
      `l` plus the line gap of 3.8;
   5. the pair rules of 3.5 hold on the installed geometry. Check all finite stems against
@@ -866,7 +867,8 @@ reads it first.
 **The guard for a node.** One sentence holds from stage 5 to stage 11: no member of a placed wrap
 moves, grows or loses width alone, and no port of a held face changes its offset. A move of the
 whole group is legal. Each row of the table is one place where the sentence could break.
-`validateRowWraps` is the net under them.
+The checked writer compares the movement of each member with the movement of the row.
+`validateRowWraps` is the net under the writers and reads the saved geometry.
 
 **The label room cut** (`insertRoomAt`). It moves the lanes and the mesh risers beyond the split
 first, then the nodes, and its three callers record the room and set `changed` whatever it
@@ -905,6 +907,7 @@ only:
 | the **baseline search**: the first call of `placeOnce` in `firstState`, before any comparison | The owners that are not yet refused join `env.wrapInput.refused`, and the placement starts again. If every owner is refused already, the error stands (a refused row was wrapped again: a defect). The failed start is a **wrap probe**. |
 | in that search, after `WRAP_PROBES = 2` probes, or when the start is the last the budget allows (`env.reruns >= env.maxReruns`, `initial.ts:55-59`) | `env.wrapInput.spent` is set. Resolve then gives every request that would be `wrap` the state `one-line`, `spent`, with `ROW_WRAP_REFUSED` and the refusal `retries-spent`. No row is wrapped in that start, so no wrap refusal can end it. |
 | a **comparison** inside `firstState` (every later call of `placeOnce`) | No probe and no new refused row: `placeOnce` throws the refusal on. Each of the four callers takes it as it takes a stagger refusal or a producer refusal today (`initial.ts:138`, `202`, `292`, `327`): the comparison is rejected, and its snapshot is restored, with the `wrapInput` of the baseline (the refused rows and `spent`: the baseline policy). |
+| a placement without a withdrawn seat set (`bandsWithoutWithdrawnSeats`, `seat-retry.ts`) | The retry is refused. The last placement and declined-seat map return, including the previous wrap policy. `SEAT_SET_RETRY_REFUSED` names both the seat rows and the wrap's source groups. The failed start is not a wrap probe. |
 | a trial of a round (`open`, `src/pipeline/round.ts:150-162`) | `withdraws` (`round.ts:105-109`) holds for a wrap refusal at `place`: the trial is refused and the baseline stays, with its placed wraps and its `wrapInput`. |
 | a stagger trial of the width budget (`width-budget.ts:49-58`) | A whole pipeline run that must keep its baseline. It starts with the `wrapInput` of the run it is compared with, the refused rows **and** `spent` (`LayoutOptions.fixedWraps`, passed as `fixedLifts` is, `width-budget.ts:42`), and it has no probe: a wrap refusal ends the trial, and the driver notes a refused trial as today. |
 | a lift trial, the growth-choice run (`src/pipeline/index.ts:54-69`) | A new baseline of its own: one search with two probes. Their number is the drivers' (one run and the lift trials; two runs). |
@@ -951,8 +954,9 @@ What this proves:
 A test option drives it: `LayoutOptions.testWrapRefusals: { group: string; at: number }[]`. Stage 5
 refuses `group` with the refusal `test` in the placement start number `at` (the count of
 `env.placements`). So a test can refuse in the baseline search, or only in a comparison or a trial.
-The run sets a flag for its duration, as the row reading memo is opened for the command
-(`pipeline/index.ts:52`); `restoreLayoutModel` rejects the refusal `test` when the flag is not set.
+The command passes permission to resolve. Its live test snapshots can keep the same refusal
+input when they publish again. This permission is not saved. A standalone restore rejects a
+saved refusal `test`, even while another command uses the hook.
 
 ## Section 8: `lines: auto` and the width budget
 

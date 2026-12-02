@@ -1,5 +1,5 @@
 import { placeRowWraps } from './placed-wrap.js';
-import { selectedWrap } from './read/lines.js';
+import { inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -1203,7 +1203,11 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals);
-  if (arrange.mode === 'decide') arrangeGroups(model, arrange.declined, draft => { draft.stage = 'sides-two'; freezePortTopology(draft, nodeFloors, turned); }, columns);
+  if (arrange.mode === 'decide') arrangeGroups(model, arrange.declined, draft => {
+    inheritTestWrapRefusals(model, draft);
+    draft.stage = 'sides-two';
+    freezePortTopology(draft, nodeFloors, turned);
+  }, columns);
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
   reserveFeedSplits(model);

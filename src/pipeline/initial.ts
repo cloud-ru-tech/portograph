@@ -248,7 +248,7 @@ if (chosen.length) {
   const entries = declines.flatMap(({ id, decline }) => declineStagger(id, decline.text, decline.clause, 'initial', env.placements, decline.links));
   if (entries.length) {
     kept = addReservations(kept, entries);
-    first = restoreLayoutModel(JSON.stringify({ ...best.model, reservations: addReservations(best.model.reservations ?? [], entries) }));
+    first = restoreLayoutModel(JSON.stringify({ ...best.model, reservations: addReservations(best.model.reservations ?? [], entries) }), best.model);
     // The stage-3 sizes are keyed by the placed model object (`movedFloor`): the copy keys the same sizes, or a round's floors would read none.
     const sizes = env.stage3Sizes.get(best.model);
     if (sizes !== undefined) env.stage3Sizes.set(first, sizes);

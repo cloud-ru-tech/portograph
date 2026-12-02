@@ -40,6 +40,35 @@ function moveMember(model: LayoutModel, id: string, x: number, y: number): void 
   }
 }
 
+function lineTops(tops: readonly number[], lines: number): number[] {
+  const least = Array<number>(lines).fill(Infinity);
+  for (const [at, top] of tops.entries()) {
+    const line = at % lines;
+    least[line] = Math.min(least[line]!, top);
+  }
+  return least;
+}
+
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= PLACEMENT_EPS;
+
+/** A later rule may move a wrapped row, but not one member without the rest (R2). */
+export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule: string): void {
+  for (const wrap of before.rowWraps ?? []) {
+    const members = wrap.units.flat();
+    const first = members[0]!, old = before.nodes[first]!.bounds!, next = after.nodes[first]!.bounds!;
+    const dx = next.x - old.x, dy = next.y - old.y;
+    for (const id of members) {
+      const a = before.nodes[id]!.bounds!, b = after.nodes[id]!.bounds!;
+      if (!near(b.width, a.width) || !near(b.height, a.height)) {
+        throw new Error(rule + ' cannot resize member ' + id + ' of wrapped row ' + wrap.group);
+      }
+      if (!near(b.x - a.x, dx) || !near(b.y - a.y, dy)) {
+        throw new Error(rule + ' cannot move wrapped row ' + wrap.group + ' members ' + first + ' and ' + id + ' independently');
+      }
+    }
+  }
+}
+
 function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
   const boxes = order.map(id => model.nodes[id]!.bounds!);
@@ -60,11 +89,11 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group);
-  const first = Math.min(...plan.tops.filter((_, at) => at % request.lines === 0));
+  const top = lineTops(plan.tops, request.lines);
   return { group: group.id, lines: request.lines, units: order.map(id => [id]),
     widths: units.map(unit => unit.width), offsets: plan.offsets,
-    tops: Array.from({ length: request.lines }, (_, line) =>
-      Math.min(...plan.tops.filter((_, at) => at % request.lines === line)) - first),
+    tops: top.map(value => value - top[0]!),
+    yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
     heights: units.map(unit => unit.height), held: [], stems: [] };
 }
 
@@ -123,7 +152,7 @@ export function validateRowWraps(model: LayoutModel): void {
     if (wrap === undefined || wrap.lines !== request.lines || request.lines !== Math.min(request.units.length, Number(request.requested))) {
       fail(1, 'missing record or wrong line count');
     }
-    const { units, offsets, tops, widths, heights, lines, held, stems } = wrap!;
+    const { units, offsets, tops, yOffsets, widths, heights, lines, held, stems } = wrap!;
     const order = group?.rowOrder, count = request.units.length;
     const validUnits = Array.isArray(units) && units.length === count
       && units.every(unit => Array.isArray(unit) && unit.length === 1 && typeof unit[0] === 'string');
@@ -131,15 +160,15 @@ export function validateRowWraps(model: LayoutModel): void {
       || request.units.some(([node]) => !order.includes(node!))) fail(2, 'units do not match rowOrder and the request');
     const boxes = order!.map(node => model.nodes[node]?.bounds);
     if (boxes.some(box => box === undefined)) fail(3, 'a unit has no bounds');
-    const near = (a: number, b: number) => Math.abs(a - b) <= PLACEMENT_EPS;
     const measured = boxes as NonNullable<(typeof boxes)[number]>[];
     const x = Math.min(...measured.map(box => box.x));
-    const top = Array.from({ length: lines }, (_, line) => Math.min(...measured.filter((_, at) => at % lines === line).map(box => box.y)));
+    const top = lineTops(measured.map(box => box.y), lines);
     for (const [field, stored, actual] of [
       ['widths', widths, measured.map(box => box.width)],
       ['heights', heights, measured.map(box => box.height)],
       ['offsets', offsets, measured.map(box => box.x - x)],
       ['tops', tops, top.map(y => y - top[0]!)],
+      ['yOffsets', yOffsets, measured.map((box, at) => box.y - top[at % lines]!)],
     ] as const) {
       if (!Array.isArray(stored) || stored.length !== actual.length
         || !stored.every((value, at) => Number.isFinite(value) && near(value, actual[at]!))) fail(3, field);

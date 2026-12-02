@@ -100,7 +100,7 @@ export async function decideLifts(document: LayoutModel['document'], options: La
     const copy = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
     copy.groupLifts = record;
     copy.diagnostics.push(...notes);
-    return restoreLayoutModel(JSON.stringify(copy));
+    return restoreLayoutModel(JSON.stringify(copy), model);
   };
   // The publication fit of the best run is the command's (`carryFit`, dense-16x9 ticket 42 review 1); the trials were judged without it.
   return carryFit(best, decorate(best), decorate);

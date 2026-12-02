@@ -1160,6 +1160,8 @@ export interface PlacedWrap {
   widths: number[];
   offsets: number[];
   tops: number[];
+  /** Each unit top relative to the least node top of its line. */
+  yOffsets: number[];
   heights: number[];
   held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];
   stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];

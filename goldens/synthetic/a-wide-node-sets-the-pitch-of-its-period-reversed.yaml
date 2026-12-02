@@ -1,3 +1,4 @@
+# Expected (ticket 23): The wide body sets the pitch of its period across both lines.
 portograph: 2
 layout: {autoArrange: false}
 groups: {row: {tier: 0, lines: 2}}

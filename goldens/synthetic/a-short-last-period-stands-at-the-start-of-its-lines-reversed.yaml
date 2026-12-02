@@ -1,3 +1,4 @@
+# Expected (ticket 23): The first period fills four lines. The last unit starts on the first line.
 portograph: 2
 layout: {autoArrange: false}
 groups: {row: {tier: 0, lines: 4}}

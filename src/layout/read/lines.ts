@@ -43,13 +43,18 @@ export function inPlacedWrap(model: LayoutModel, node: string): boolean {
   return group !== undefined && placedWrapOf(model, group) !== undefined;
 }
 
-let testRuns = 0;
+// A live snapshot can carry its command's test authority. It is never written to JSON.
+const testWrapRefusals = Symbol('testWrapRefusals');
+type TestModel = LayoutModel & { [testWrapRefusals]?: true };
 
-/** Refusals of kind test are accepted only while a test layout uses the option. */
-export function openWrapRefusalTests(on: boolean): () => void {
-  if (!on) return () => {};
-  testRuns++;
-  return () => { testRuns--; };
+export function acceptsTestWrapRefusals(model: LayoutModel): boolean {
+  return (model as TestModel)[testWrapRefusals] === true;
 }
 
-export function acceptsTestWrapRefusals(): boolean { return testRuns > 0; }
+export function markTestWrapRefusals(model: LayoutModel): void {
+  Object.defineProperty(model, testWrapRefusals, { value: true });
+}
+
+export function inheritTestWrapRefusals(source: LayoutModel, snapshot: LayoutModel): void {
+  if (acceptsTestWrapRefusals(source)) markTestWrapRefusals(snapshot);
+}

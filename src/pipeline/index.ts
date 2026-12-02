@@ -1,4 +1,3 @@
-import { openWrapRefusalTests } from '../layout/read/lines.js';
 /**
  * The pipeline seam: one normalised document in, one final layout model out.
  *
@@ -54,7 +53,7 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
-  const close = openRowReadingMemo(), closeWrapTests = openWrapRefusalTests(given.testWrapRefusals !== undefined);
+  const close = openRowReadingMemo();
   try {
     if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return await command(document, given);
     // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
@@ -74,7 +73,7 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
       return await command(withMoveBeforeGrow(document, false), { ...given, diagnostics: [...given.diagnostics ?? [], warning], moveBeforeGrowRun: { requested: 'default', effective: 'off', failure } });
     }
     return await growthChoice(document, run, on, held);
-  } finally { closeWrapTests(); close(); }
+  } finally { close(); }
 }
 
 /**
@@ -182,7 +181,7 @@ function withHeld(model: LayoutModel, held: readonly Diagnostic[], edit?: (json:
   const json = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
   edit?.(json);
   json.diagnostics = [...JSON.parse(JSON.stringify(held)) as Diagnostic[], ...json.diagnostics];
-  return restoreLayoutModel(JSON.stringify(json));
+  return restoreLayoutModel(JSON.stringify(json), model);
 }
 
 /** The on run of a growth choice whose trial decided nothing, published with the note that names the cause (`MOVE_BEFORE_GROW_TRIAL_SKIPPED`). */
@@ -225,7 +224,7 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
   // A document with no float component in the first slice has nothing to decide: one run, no record (as `groupArrangements` when stage 5 has
   // nothing to choose). A component that holds a flank, a bar or a canton member is no candidate of the rule.
   if (options.fixedLifts === undefined && options.testLiftOff !== true && document.layout?.autoArrange !== false
-    && floatComponents(resolve(document, env.wrapInput === undefined ? {} : { wraps: env.wrapInput })).some(component => component.scope === undefined)) {
+    && floatComponents(resolve(document, env.wrapInput === undefined ? {} : { wraps: env.wrapInput, allowTestWrapRefusals: options.testWrapRefusals !== undefined })).some(component => component.scope === undefined)) {
     return decideLifts(document, options, opts => layoutOnce(document, opts, staggerRows));
   }
   if (staggerRows !== undefined) env.staggerRows = staggerRows;
