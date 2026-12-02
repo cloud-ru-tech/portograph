@@ -1,11 +1,13 @@
 import type { PortRef } from '../model/document.js';
 import { checkedOrder, equal } from '../model/json-equality.js';
+import { bindingIdBase } from '../model/link-ids.js';
 import type { DuoDecline, LayoutDuo, LayoutDuos, LayoutLink, LayoutModel } from '../model/layout.js';
 import { compareId, portId } from '../layout/skeleton-graph.js';
 import { duoLinksByIdentity } from './duo-links.js';
 
 type Member = {
   identity: string;
+  bindingId: string;
   link: LayoutLink;
   order: [number | undefined, number | undefined];
   wrongSide: boolean;
@@ -46,7 +48,8 @@ function duoInputs(model: LayoutModel, source: NonNullable<LayoutModel['document
       const [left, right] = a.index === 0 ? [readPort(from), readPort(to)] : [readPort(to), readPort(from)];
       duoPorts.add(portId(from));
       duoPorts.add(portId(to));
-      a.duo.members.push({ link, identity: identities.get(link)!, order: [left.authorOrder, right.authorOrder],
+      a.duo.members.push({ link, identity: identities.get(link)!, bindingId: bindingIdBase(model.document.links[link.sourceIndex]!),
+        order: [left.authorOrder, right.authorOrder],
         wrongSide: (left.side !== undefined && left.side !== facing[0]) || (right.side !== undefined && right.side !== facing[1]) });
     } else {
       if (a !== undefined && readPort(from).side === facing[a.index]) a.duo.innerFace = true;
@@ -62,11 +65,18 @@ function duoInputs(model: LayoutModel, source: NonNullable<LayoutModel['document
 
 const faces = [0, 1] as const;
 
+/** Compare binding ids as text. Only expansion or a binding id collision needs another key. */
+function compareMembers(a: Member, b: Member): number {
+  // The stable identity separates directed members and parallel sources. If two bare links
+  // differ only by weight, their authored occurrence is the last key (ticket 22, R3).
+  return compareId(a.bindingId, b.bindingId) || compareId(a.identity, b.identity);
+}
+
 /** Two face orders disagree exactly when both order the same pair in strictly opposite ways. */
 function authoredOrdersConflict(members: readonly Member[]): boolean {
   const common = members.filter(({ order }) => order[0] !== undefined && order[1] !== undefined);
   // Sort equal left orders by the right order. The last key is the link id.
-  common.sort((a, b) => a.order[0]! - b.order[0]! || a.order[1]! - b.order[1]! || compareId(a.identity, b.identity));
+  common.sort((a, b) => a.order[0]! - b.order[0]! || a.order[1]! - b.order[1]! || compareMembers(a, b));
   return common.some(({ order }, i) => i > 0 && common[i - 1]!.order[1]! > order[1]!);
 }
 
@@ -86,9 +96,9 @@ function hasAuthoredOrder(members: readonly Member[]): boolean {
   return members.some(({ order }) => order.some(value => value !== undefined));
 }
 
-/** Consume one ready link at a time. Stable identity breaks ties in both writer and reader. */
+/** Consume one ready link at a time. Both writer and reader use the same tie-break. */
 function stackReader(members: readonly Member[]): () => string {
-  const pending = [...members].sort((a, b) => compareId(a.identity, b.identity));
+  const pending = [...members].sort(compareMembers);
   return () => {
     const floor = faces.map(face => pending.reduce((min, item) => Math.min(min, item.order[face] ?? Infinity), Infinity));
     const i = pending.findIndex(item => faces.every(face => item.order[face] === undefined || item.order[face] === floor[face]));

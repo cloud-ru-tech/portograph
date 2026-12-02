@@ -16,6 +16,7 @@ import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve, resolveWithSavedDuos, type ResolveOptions } from '../resolve/index.js';
+import { validateDuoOccurrences } from '../model/duo-link-key.js';
 import { filterCss } from '../parse/css.js';
 import { validateSavedDuos } from '../parse/index.js';
 import { Validation } from '../parse/validation.js';
@@ -897,6 +898,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
+  validateDuoOccurrences(model.document);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);

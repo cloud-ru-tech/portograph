@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, serializeLayoutModel } from '../../src/index.js';
 import { restoreLayoutModel } from '../../src/layout/mutation.js';
 import type { LayoutModel } from '../../src/model/layout.js';
+import { linkIds } from '../../src/model/link-ids.js';
 import { resolve } from '../../src/resolve/index.js';
 import { duoLinksByIdentity } from '../../src/resolve/duo-links.js';
 import { wrapUnits } from '../../src/resolve/wrap-requests.js';
@@ -242,7 +243,17 @@ describe('duo review regressions', () => {
     expect(weights(before)).toEqual([1, 2]);
     expect(weights(edited)).toEqual([3, 2]);
     expect(edited.duos).toEqual(before.duos);
-    expect(read(reversed(yaml, 'links')).duos).toEqual(before.duos);
+    const reverse = read(reversed(yaml, 'links'));
+    expect(reverse.duos).toEqual(before.duos);
+    expect(weights(reverse)).toEqual([2, 1]);
+  });
+
+it('uses the binding-contract id value for a tie between explicit and derived ids', () => {
+    const yaml = reviewRack.replace('a: {group: g}', 'a: {group: g, ports: [{name: east, order: 0}, {name: west, order: 0}]}')
+      .replace('b: {group: g}', 'b: {group: g, ports: [east, west]}')
+      + 'links: [[a.east, b.east, {id: zed}], [a.west, b.west]]\n';
+    const model = read(yaml), ids = linkIds(model.document), links = duoLinksByIdentity(model);
+    expect(reviewStack(model).map(member => ids[links.get(member)!.sourceIndex])).toEqual(['a:west->b:west', 'zed']);
   });
 
   it('keeps a sync duo link out of a triangle bus graph', () => {
@@ -287,5 +298,48 @@ describe('duo review regressions', () => {
     const model = read(yaml);
     expect(record(model, 'p')).toMatchObject({ state: 'declined', reason: 'inner-face' });
     expect(model.diagnostics).toContainEqual(expect.objectContaining({ code: 'DUO_DECLINED', message: expect.stringMatching(/p.*inner-face/) }));
+  });
+});
+
+const occurrenceSheet = reviewRack
+  .replace('a: {group: g}', 'a: {group: g, ports: [{name: pin, order: 0}, spare]}')
+  .replace('b: {group: g}', 'b: {group: g, ports: [pin, spare]}') + `links:
+  - [a.pin, b.pin]
+  - [a.spare, b.spare, {id: explicit}]
+  - [a, b, {weight: 1}]
+  - [a, b, {weight: 2}]
+`;
+let occurrenceFinal: Promise<string> | undefined;
+const occurrenceOne = (model: LayoutModel) => model.document.links.find(link => link.duoOccurrence === 1)!;
+const singleton = (model: LayoutModel) => model.document.links.find(link => link.from.group === undefined && link.from.name === 'pin')!;
+
+describe.each([
+  ['stage 1', async () => serializeLayoutModel(read(occurrenceSheet)), restoreLayoutModel],
+  ['final', () => occurrenceFinal ??= layout(parse(occurrenceSheet), options).then(serializeLayoutModel), restoreFinalLayout],
+] as const)('restore duo occurrence cohorts at %s', (_name, saved, restore) => {
+  it.each<[string, (model: LayoutModel) => void, string]>([
+    ['a gap, even with matching saved member keys', model => {
+      occurrenceOne(model).duoOccurrence = 3;
+      const key = record(model, 'p')!;
+      const rename = (identity: string) => identity.replace(/"0000000000000001"\]$/, '"0000000000000003"]');
+      key.links = key.links.map(rename).sort();
+      const stack = reviewStack(model), changed = stack.map(rename);
+      const bare = (identity: string) => /"000000000000000[23]"\]$/.test(identity);
+      const reordered = changed.filter(bare).sort();
+      stack.splice(0, stack.length, ...changed.map(identity => bare(identity) ? reordered.shift()! : identity));
+    }, 'a->b'],
+    ['a numeric string', model => { Object.assign(occurrenceOne(model), { duoOccurrence: '1' }); }, 'a->b'],
+    ['a duplicate', model => { occurrenceOne(model).duoOccurrence = 2; }, 'a->b'],
+    ['a missing number', model => { delete occurrenceOne(model).duoOccurrence; }, 'a->b'],
+    ['a singleton with an occurrence', model => { singleton(model).duoOccurrence = 1; }, 'a:pin->b:pin'],
+    ['an explicitly identified source with an occurrence', model => {
+      model.document.links.find(link => link.id === 'explicit')!.duoOccurrence = 1;
+    }, 'explicit'],
+  ])('refuses %s by source name', async (_case, forge, name) => {
+    const original = await saved();
+    expect(restore(original).duos).toBeDefined();
+    const model = JSON.parse(original) as LayoutModel;
+    forge(model);
+    expect(() => restore(JSON.stringify(model))).toThrow(new RegExp(`Invalid duo occurrence.*${name}`));
   });
 });
