@@ -137,6 +137,7 @@ link. No other link runs in the strip.
 **Duo links form no bundle.** `groupBundles` skips every link that stage 1 marks as a duo link. So
 findings 1 and 2 go away: a duo link is a described link (`describedLink` admits it, because it has
 no `bundle`), and its pitch is the stack pitch of Section 4, not the bundle pitch.
+A kept duo link also stays out of the mesh-bus candidate graph. An overlay duo link keeps its own path.
 
 A duo with no duo link is allowed. It is two nodes that stand side by side as one unit, with the
 node gap between them (for example two servers of one cluster).
@@ -176,12 +177,17 @@ in this note. It is a change of where a pill stands on any lateral face (ticket 
 
 ## Section 4: The stack
 
-**Order** (P9). An authored `order:` on the ports of the facing faces sets the order. When the two
-faces carry authored orders that disagree, the duo is declined (`order`). Else the order is:
-the larger `weight` first (from the top), then the link id. The link id is a function of the ends
-and the author `id:` (`docs/drawio-binding-contract.md`, 2.1), not of the order of declaration.
-Routed and overlay duo links share one stack. Owner question Q2 asks for "heaviest at the top"
-against "heaviest in the middle".
+**Order** (P9, Q2). An authored `order:` on the ports of the facing faces sets the order. When the
+two faces carry authored orders that disagree, the duo is declined (`order`). The link id is the
+last key (`docs/drawio-binding-contract.md`, 2.1). Weight sets no order. Without an authored order,
+stage 1 records a free stack and stage 5 reads its face order. Routed and overlay links share one stack.
+
+Compare binding ids as text, whether authored or derived. Only expanded members or sources with
+the same derived binding id need a further key. That key uses directed concrete ends and
+weight-free source content. Two bare links that differ only by weight have no identity apart
+from their place in the document. Their declaration order is the last key (ticket 22, R3).
+Reversing those two declarations exchanges their stack slots. Restore reads the stored order
+and checks the same tie-break at each step.
 
 **Pitch.** For two neighbours, `i` above `j`, with strokes `s` and `t`:
 
@@ -246,6 +252,7 @@ A duo frame in a group frame nests like a child frame: the group grows by the pa
 Each node of a duo keeps three faces for its other links: **top, bottom and its outer lateral
 face**. The facing face holds only duo links (P1: the strip is reserved, so nothing in it is
 discovered later).
+An unused port with an authored facing side also declines the duo (`inner-face`).
 
 | An end of a duo node that is no duo link | Result |
 |---|---|
@@ -304,7 +311,7 @@ holds is the reason.
 | `rank` | the two nodes stand in two rank cells |
 | `route` | a duo link has `route: bundle` or `route: merge` |
 | `side` | a duo link has an authored `side` that is not its facing face |
-| `inner-face` | an end that is no duo link has an authored `side` that names a facing face |
+| `inner-face` | a non-duo attachment or an unused port has an authored `side` that names a facing face |
 | `order` | the authored port orders of the two facing faces disagree |
 
 **Refusals** (stages 4 and 5). The warning `DUO_REFUSED` names the duo and the reason. The command
@@ -323,7 +330,7 @@ R1: each decision is stored once; every later reader reads the record.
 
 | Record | Writer | Content |
 |---|---|---|
-| `model.duos` | stage 1 | for each duo id, sorted by id: the two nodes (left, right), the duo links in stack order, the label, the title side, and the state `kept` or `declined` with its reason. Absent: the sheet has no `duos`. Empty: not used (an empty map writes no record). |
+| `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
 | `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side |
 | `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, the common span `y0`, `y1`), each link with its `y` and the pitch to the next, the frame box and the title side when the duo has a label |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
@@ -412,7 +419,7 @@ the base.
 | # | Ticket | Scope | Acceptance |
 |---|---|---|---|
 | D1 | **The key and the words** | `duos` in the parser and the schema doc; the errors and the warning of Section 8; GLOSSARY.md and CONTEXT.md (Section 1.1); `row-wrap.md` says "duo" where it says "pair" for the unit (R8). `schema.md` says "accepted; no effect before D4"; D4 removes the sentence. | One parse test for each error, the warning and each accepted form; the layout of a sheet with `duos` equals the layout of the sheet without it; hash parity. |
-| D2 | **Stage 1** | `model.duos`; duo links; the five declines in their order; `groupBundles` skips duo links; the stack order (weight, then link id; authored order); `wrapUnits`; `link-inside` and `end-face` skip duo links; restore by id (R11). | One test for each decline, and one where two declines hold (the first wins); a duo of three links forms no bundle; a wrapped row with a duo has 1 unit for the duo; sorted-keys restore; missing, duplicate and unexpected duo ids refused. |
+| D2 | **Stage 1** | `model.duos`; duo links; the five declines in their order; `groupBundles` skips duo links; authored or free stack (Q2); `wrapUnits`; `link-inside` and `end-face` skip duo links; restore by id (R11). A wrap request with a kept duo declines with reason `duo`. D6 removes this temporary reason. | One test for each decline, and one where two declines hold (the first wins); a duo of three links forms no bundle; one wrap unit per kept duo; sorted-keys restore; missing, duplicate and unexpected duo ids refused. |
 | D3 | **Stages 2 to 4** | Facing faces fixed; other ends off them (Section 6); `hintRefusal` reason `duo`; the `duo` pair pitches on the facing faces and the height floor; the `duoSeat` writer through the bundle neighbours writer, also for a rank cell and a canton member; the stagger and column exclusion. First step: report whether `reseatRow` seats a rank cell and a canton member; if not, the ticket names the predicate that fails and gives the refusal `seat` for it. | A duo whose nodes the base order splits stands side by side; a bundle pair that conflicts with a duo is dropped; a ring gives `seat`; the facing face of the weight fixture is 62.75 px of stack and top room; `groupArrangements` reason `duo`. |
 | D4 | **Stages 5 to 8 and the validator** | The strip in `rowGap` (duo link labels admitted); the stack stood once; `levelFacingPorts` skips; pinned straight paths; `freeze.placedDuos`; the move and growth guards; `validateDuos`; `RESERVATION_CHECKS`; the refusal `strip`; ADR-0029 "A duo reserves its strip at placement". | The firewall fixture: strip 89.1 px, no `LINK_LABEL_OMITTED`, G1 to G9 pass; the weight fixture: strip 34.4 px, pitches 23.5 and 21.25, no `LINK_LABEL_SHORTENED`; each validator rule of Section 9 refuses a forged model (a moved node, a widened strip, a foreign segment in the strip, an injected diagnostic); `npm run gate:branch` with hash parity. |
 | D5 | **Labels, frame and title** | Stage 9 places duo link labels by the rule Q1 chooses, from the reservation's function (R1); the frame box, the title edge (ADR-0011, `titleSide`), the title reservation; SVG `g.duo`. | `fw-duo`, `row4-duo` and the weight fixture rendered with `npm run png` and read against `quality.md`; the title of a leaf duo with uplinks stands at the bottom; `titleSide: top` moves it. |

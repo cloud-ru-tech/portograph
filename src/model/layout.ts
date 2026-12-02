@@ -1,4 +1,4 @@
-import type { Endpoint, NormalisedDocument, PortRef, Route } from './document.js';
+import type { Endpoint, NormalisedDocument, NormalisedDuo, PortRef, Route } from './document.js';
 import type { Point, Rect, Side, Size } from './geometry.js';
 import type { Reservations } from '../layout/reservations.js';
 
@@ -14,7 +14,7 @@ export const stageReached = (at: LayoutStage, stage: LayoutStage): boolean => LA
 
 export type Layer = 'routed' | 'overlay';
 export type Owner =
-  | { kind: 'node' | 'group' | 'link' | 'group-link' | 'bundle' | 'shared-stem' | 'lane' | 'legend' | 'mesh-bus' | 'bus-band' | 'port'; id: string }
+  | { kind: 'node' | 'group' | 'link' | 'group-link' | 'bundle' | 'shared-stem' | 'lane' | 'legend' | 'mesh-bus' | 'bus-band' | 'port' | 'duo'; id: string }
   | { kind: 'barCross'; node: string; link: string };
 
 export interface OwnedElement {
@@ -631,7 +631,26 @@ export interface PlacementInputs {
 /** The name of one placement input (`PlacementInputs`). */
 export type PlacementInputField = keyof PlacementInputs;
 
+export type DuoDecline = 'rank' | 'route' | 'side' | 'inner-face' | 'order';
+
+/** Stage 1 leaves a free stack to the face order of stage 5. */
+export type DuoStack = { kind: 'free' } | { kind: 'authored'; links: string[] };
+
+export type LayoutDuo = Pick<NormalisedDuo, 'label' | 'titleSide'> & {
+  left: string;
+  right: string;
+  /** Stable member identities. This list records membership, not stack order. */
+  links: string[];
+} & ({ state: 'kept'; stack: DuoStack } | { state: 'declined'; reason: DuoDecline });
+
+export interface LayoutDuos {
+  byId: Record<string, LayoutDuo>;
+  order: string[];
+}
+
 export interface LayoutModel extends Partial<PlacementInputs> {
+  /** Stage 1 records every authored duo, in authored order. Absent means there are no duos. */
+  duos?: LayoutDuos;
   /** Stage 1 records every source with lines. Absent means the document has no key. */
   wrapRequests?: WrapRequest[];
   /** Stage 5 reserves each selected row in its recorded lines. */
@@ -1167,7 +1186,7 @@ export interface SiblingRow {
 }
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
-export type WrapDecline = 'ranks' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
+export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'unbuilt-bundle' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
   | 'unbuilt-routed-end' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
 

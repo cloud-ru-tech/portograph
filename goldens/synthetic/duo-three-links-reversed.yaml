@@ -1,0 +1,13 @@
+# Expected (ticket 13, D2): Three routed links form a duo stack record and no bundle.
+portograph: 2
+groups:
+  ridge: { tier: 0, shape: row }
+nodes:
+  yew: { group: ridge, ports: [one, two, three] }
+  elm: { group: ridge, ports: [one, two, three] }
+duos:
+  ridge-pair: { nodes: [elm, yew] }
+links:
+  - [elm.three, yew.three, {id: third}]
+  - [elm.two, yew.two, {id: second, weight: 2}]
+  - [elm.one, yew.one, {id: first}]

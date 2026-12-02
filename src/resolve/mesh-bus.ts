@@ -68,7 +68,7 @@ const sameRef = (a: PortRef, b: PortRef): boolean => a.node === b.node && a.ordi
   && (a.name ?? undefined) === (b.name ?? undefined) && (a.anonymous ?? false) === (b.anonymous ?? false);
 
 export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap<string, string>,
-  wrapped: ReadonlySet<string> = new Set()): void {
+  wrapped: ReadonlySet<string> = new Set(), duoLinks?: ReadonlySet<string>): void {
   const nodeIds = orderedNodeIds(model.document);
   const order = new Map(nodeIds.map((id, index) => [id, index]));
   const linkIndex = new Map(model.links.map((link, index) => [link, index]));
@@ -97,7 +97,9 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
 
   // Candidates: overlay family, no authored route, both ends on one sub-tier. A member of an overlay
   // group-link is a candidate: the bus is the stronger aggregation of the same links.
+  // A kept duo link is never a candidate. Its overlay path belongs to the stack.
   const isCandidate = (link: LayoutLink): boolean => link.layer === 'overlay' && link.family === 'overlay'
+    && !duoLinks?.has(link.id)
     && model.document.links[link.sourceIndex]!.route === undefined
     && !(link.groupLink !== undefined && groupLinkLayer.get(link.groupLink) !== 'overlay')
     && link.removed !== true && link.attachments !== undefined;

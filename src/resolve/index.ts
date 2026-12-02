@@ -1,4 +1,5 @@
 import { detectSolidBlocks } from './solid-blocks.js';
+import { keptDuoLinkIds, resolveDuos, restoreDuos } from './duos.js';
 import { planWraps } from './wrap-requests.js';
 import {
   createLayoutModel, groupNodeIds, orderedFrameIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
@@ -318,7 +319,7 @@ function recordAggregations(model: LayoutModel, aggregations: Aggregation[]): vo
   }
 }
 
-function groupBundles(model: LayoutModel): void {
+function groupBundles(model: LayoutModel, duoLinks?: ReadonlySet<string>): void {
   const nodeOrder = new Map(orderedNodeIds(model.document).map((id, index) => [id, index]));
   const candidates = new Map<string, { nodes: [string, string]; members: LayoutLink[] }>();
   // The authored side of a port, or `*` for one the engine will choose. A bundle's members must
@@ -330,6 +331,7 @@ function groupBundles(model: LayoutModel): void {
   // Per node pair: how many links it has and which side cohorts they fell into, built in one pass.
   const pairs = new Map<string, { nodes: [string, string]; count: number; cohorts: Set<string> }>();
   for (const link of model.links) {
+    if (duoLinks?.has(link.id)) continue;
     const route = model.document.links[link.sourceIndex]!.route;
     if (link.junctionEnd !== undefined || link.layer !== 'routed' || route === 'straight' || route === 'orthogonal' || route === 'overlay') continue;
     const ends = link.attachments!;
@@ -393,12 +395,8 @@ function declineStackedShapes(model: LayoutModel): void {
   }
 }
 
-/**
- * Everything stage 1 does except the expansion of ranked groups: the model of the document as
- * written. The rank derivation reads this model, and only this one, because it needs the links
- * resolved and the groups still whole.
- */
-export function resolveBeforeExpansion(input: NormalisedDocument, options: ResolveOptions = {}): LayoutModel {
+/** Resolve attachments and layers while the authored groups are still whole. Ranks read these. */
+function resolveAttachments(input: NormalisedDocument, options: ResolveOptions): LayoutModel {
   const model = createLayoutModel(input);
   model.diagnostics = JSON.parse(JSON.stringify(options.diagnostics ?? []));
   if (input.profile !== 'network') report(model, 'UNSUPPORTED_PROFILE', `Profile ${input.profile} is not supported; use network`, []);
@@ -421,11 +419,20 @@ export function resolveBeforeExpansion(input: NormalisedDocument, options: Resol
   warnAttachmentUsage(model);
   stopOnErrors(model);
   recordAggregations(model, [...explicit, ...findAggregations(model, groupOrder)]);
-  groupBundles(model);
+  return model;
+}
+
+function finishBundles(model: LayoutModel, duoLinks?: ReadonlySet<string>): LayoutModel {
+  groupBundles(model, duoLinks);
   declineStackedShapes(model);
   stopOnErrors(model);
   model.stage = 'resolve';
   return model;
+}
+
+/** The resolved model of the unexpanded document, for readers that inspect ranks. */
+export function resolveBeforeExpansion(input: NormalisedDocument, options: ResolveOptions = {}): LayoutModel {
+  return finishBundles(resolveAttachments(input, options));
 }
 
 /**
@@ -435,16 +442,31 @@ export function resolveBeforeExpansion(input: NormalisedDocument, options: Resol
  * `model.document` reproduces it, which `mutation.ts` relies on.
  */
 export function resolve(input: NormalisedDocument, options: ResolveOptions = {}): LayoutModel {
-  const model = resolveBeforeExpansion(input, options);
+  return resolveDocument(input, options, resolveDuos);
+}
+
+/** Restore replays the surrounding semantics with the saved duo decisions. */
+export function resolveWithSavedDuos(input: NormalisedDocument, duos: LayoutModel['duos'], options: ResolveOptions): LayoutModel {
+  return resolveDocument(input, options, model => restoreDuos(model, duos));
+}
+
+function resolveDocument(input: NormalisedDocument, options: ResolveOptions, readDuos: (model: LayoutModel) => void): LayoutModel {
+  // With duos, wait for the rank verdict before the bundle pass. Other sheets keep their original path.
+  const hasDuos = input.duos !== undefined;
+  const prepare = hasDuos ? resolveAttachments : resolveBeforeExpansion;
+  const model = prepare(input, options);
   const expanded = expandRankedGroups(model);
   // The rank derivation reads the model before expansion and needs the ports as written, so only
   // the final model is searched for mesh buses: rows exist only once the groups are cells.
-  const final = expanded === undefined ? model : resolveBeforeExpansion(expanded, options);
+  const final = expanded === undefined ? model : prepare(expanded, options);
+  readDuos(final);
+  const duoLinks = hasDuos ? keptDuoLinkIds(final) : undefined;
+  if (hasDuos) finishBundles(final, duoLinks);
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
   planWraps(final, options.wraps, options.allowTestWrapRefusals);
   const wrapped = new Set(final.wrapRequests?.flatMap(request => request.state === 'wrap' ? [request.group] : []));
-  detectMeshBuses(final, options.declinedTrunks, wrapped);
+  detectMeshBuses(final, options.declinedTrunks, wrapped, duoLinks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);
   detectSolidBlocks(final, options.declinedSolidBlocks);
