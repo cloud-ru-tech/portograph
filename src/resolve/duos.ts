@@ -1,10 +1,11 @@
 import type { PortRef } from '../model/document.js';
-import { linkIds } from '../model/link-ids.js';
 import { checkedOrder, equal } from '../model/json-equality.js';
 import type { DuoDecline, LayoutDuo, LayoutDuos, LayoutLink, LayoutModel } from '../model/layout.js';
 import { compareId, portId } from '../layout/skeleton-graph.js';
+import { duoLinksByIdentity } from './duo-links.js';
 
 type Member = {
+  identity: string;
   link: LayoutLink;
   order: [number | undefined, number | undefined];
   wrongSide: boolean;
@@ -36,6 +37,8 @@ function duoInputs(model: LayoutModel, source: NonNullable<LayoutModel['document
     for (const node of [left, right]) for (const port of model.nodes[node]!.ports) ports.set(portId(port.ref), port);
   }
   const facing = ['right', 'left'] as const;
+  const identities = new Map([...duoLinksByIdentity(model)].map(([id, link]) => [link, id]));
+  const duoPorts = new Set<string>();
   const readPort = (ref: PortRef) => ports.get(portId(ref))!;
   const seen = new Map<string, string>();
   const shared = new Set<string>();
@@ -50,12 +53,18 @@ function duoInputs(model: LayoutModel, source: NonNullable<LayoutModel['document
     const a = ends.get(from.node), b = ends.get(to.node);
     if (a !== undefined && a.duo === b?.duo && a.index !== b.index) {
       const [left, right] = a.index === 0 ? [readPort(from), readPort(to)] : [readPort(to), readPort(from)];
-      a.duo.members.push({ link, order: [left.authorOrder, right.authorOrder],
+      duoPorts.add(portId(from));
+      duoPorts.add(portId(to));
+      a.duo.members.push({ link, identity: identities.get(link)!, order: [left.authorOrder, right.authorOrder],
         wrongSide: (left.side !== undefined && left.side !== facing[0]) || (right.side !== undefined && right.side !== facing[1]) });
     } else {
       if (a !== undefined && readPort(from).side === facing[a.index]) a.duo.innerFace = true;
       if (b !== undefined && readPort(to).side === facing[b.index]) b.duo.innerFace = true;
     }
+  }
+  for (const [id, port] of ports) {
+    const { duo, index } = ends.get(port.ref.node)!;
+    if (port.side === facing[index] && !duoPorts.has(id)) duo.innerFace = true;
   }
   for (const input of inputs.values()) {
     input.sharedPort = input.members.some(({ link }) =>
@@ -70,7 +79,7 @@ const faces = [0, 1] as const;
 function authoredOrdersConflict(members: readonly Member[]): boolean {
   const common = members.filter(({ order }) => order[0] !== undefined && order[1] !== undefined);
   // Sort equal left orders by the right order. The last key is the link id.
-  common.sort((a, b) => a.order[0]! - b.order[0]! || a.order[1]! - b.order[1]! || compareId(a.link.id, b.link.id));
+  common.sort((a, b) => a.order[0]! - b.order[0]! || a.order[1]! - b.order[1]! || compareId(a.identity, b.identity));
   return common.some(({ order }, i) => i > 0 && common[i - 1]!.order[1]! > order[1]!);
 }
 
@@ -91,30 +100,25 @@ function hasAuthoredOrder(members: readonly Member[]): boolean {
   return members.some(({ order }) => order.some(value => value !== undefined));
 }
 
-/** Read the ready links in binding id order. Weight is not an order key (owner Q2). */
-function authoredStack(members: readonly Member[], bindingIds: readonly string[]): string[] {
-  // A group endpoint can expand to both directions of the same pair. Use the concrete link id last.
-  const pending = [...members].sort((a, b) =>
-    compareId(bindingIds[a.link.sourceIndex]!, bindingIds[b.link.sourceIndex]!) || compareId(a.link.id, b.link.id));
-  const order: string[] = [];
-  while (pending.length > 0) {
+/** Consume one ready link at a time. Stable identity breaks ties in both writer and reader. */
+function stackReader(members: readonly Member[]): () => string {
+  const pending = [...members].sort((a, b) => compareId(a.identity, b.identity));
+  return () => {
     const floor = faces.map(face => pending.reduce((min, item) => Math.min(min, item.order[face] ?? Infinity), Infinity));
     const i = pending.findIndex(item => faces.every(face => item.order[face] === undefined || item.order[face] === floor[face]));
     if (i < 0) throw new Error('Duo stack has conflicting authored orders');
-    order.push(pending.splice(i, 1)[0]!.link.id);
-  }
-  return order;
+    return pending.splice(i, 1)[0]!.identity;
+  };
 }
 
 function membership(input: DuoInput): Pick<LayoutDuo, 'left' | 'right' | 'label' | 'titleSide' | 'links'> {
-  return { ...input.identity, links: input.members.map(member => member.link.id).sort(compareId) };
+  return { ...input.identity, links: input.members.map(member => member.identity).sort(compareId) };
 }
 
 /** Write every authored decision once. Downstream readers use only kept records. */
 export function resolveDuos(model: LayoutModel): void {
   const source = model.document.duos;
   if (source === undefined) return;
-  let bindingIds: string[] | undefined;
   const records = new Map<string, LayoutDuo>();
   for (const [id, input] of duoInputs(model, source)) {
     const reason = checks.find(([, test]) => test(input, model))?.[0];
@@ -125,7 +129,7 @@ export function resolveDuos(model: LayoutModel): void {
         message: `Duo ${id} is declined. Reason ${reason}.`, owners: [{ kind: 'duo', id }] });
     } else {
       const stack = hasAuthoredOrder(input.members)
-        ? { kind: 'authored' as const, links: authoredStack(input.members, bindingIds ??= linkIds(model.document)) }
+        ? { kind: 'authored' as const, links: input.members.map(stackReader(input.members)) }
         : { kind: 'free' as const };
       records.set(id, { ...base, state: 'kept', stack });
     }
@@ -158,6 +162,13 @@ export function duoInputFault(model: LayoutModel): string | undefined {
   }
 }
 
+export function keptDuoLinkIds(model: LayoutModel): ReadonlySet<string> {
+  const kept = keptDuos(model);
+  if (kept.length === 0) return new Set();
+  const links = duoLinksByIdentity(model);
+  return new Set(kept.flatMap(duo => duo.links.map(id => links.get(id)!.id)));
+}
+
 function map(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -166,20 +177,8 @@ function validStack(stack: unknown, members: readonly Member[]): boolean {
   if (!hasAuthoredOrder(members)) return equal(stack, { kind: 'free' });
   if (!map(stack) || Object.keys(stack).length !== 2 || stack.kind !== 'authored' || !Array.isArray(stack.links)
     || stack.links.length !== members.length) return false;
-  const unseen = new Map(members.map(member => [member.link.id, member]));
-  const last = [-Infinity, -Infinity];
-  for (const id of stack.links as unknown[]) {
-    const member = typeof id === 'string' ? unseen.get(id) : undefined;
-    if (member === undefined) return false;
-    unseen.delete(member.link.id);
-    for (const face of faces) {
-      const order = member.order[face];
-      if (order === undefined) continue;
-      if (order < last[face]!) return false;
-      last[face] = order;
-    }
-  }
-  return true;
+  const next = stackReader(members);
+  return (stack.links as unknown[]).every(id => id === next());
 }
 
 /** Check the saved verdict against its premises. Never seat the stack again. */

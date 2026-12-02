@@ -1,6 +1,6 @@
 import type { PortRef, Side } from '../../model/index.js';
 import type { LayoutGroup, LayoutModel } from '../../model/layout.js';
-import { keptDuos } from '../../resolve/duos.js';
+import { keptDuoLinkIds, keptDuos } from '../../resolve/duos.js';
 import { groupShape } from '../grid.js';
 import { portId } from '../skeleton-graph.js';
 
@@ -16,7 +16,7 @@ export function duoFaces(model: LayoutModel): ReadonlyMap<string, Facing> {
 }
 
 export function duoPorts(model: LayoutModel): ReadonlySet<string> {
-  const ids = new Set(keptDuos(model).flatMap(duo => duo.links));
+  const ids = keptDuoLinkIds(model);
   return new Set(ids.size ? model.links.flatMap(link => ids.has(link.id) && link.attachments !== undefined
     ? [portId(link.attachments.from), portId(link.attachments.to)] : []) : []);
 }

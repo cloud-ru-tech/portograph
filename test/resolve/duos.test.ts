@@ -4,6 +4,7 @@ import { layout, parse, render, restoreFinalLayout, serializeLayoutModel } from 
 import { restoreLayoutModel } from '../../src/layout/mutation.js';
 import type { LayoutModel } from '../../src/model/layout.js';
 import { resolve } from '../../src/resolve/index.js';
+import { duoLinksByIdentity } from '../../src/resolve/duo-links.js';
 import { wrapUnits } from '../../src/resolve/wrap-requests.js';
 import { reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt } from '../layout/phase-two-fixture.js';
@@ -85,7 +86,7 @@ describe('stage 1 duo membership and stack', () => {
   it('records three links but gives them no bundle and no fixed stack order', () => {
     const yaml = fixture('duo-three-links');
     const model = read(yaml);
-    expect(record(model)).toEqual({ left: 'elm', right: 'yew', links: model.links.map(link => link.id),
+    expect(record(model)).toEqual({ left: 'elm', right: 'yew', links: [...duoLinksByIdentity(model).keys()].sort(),
       state: 'kept', stack: { kind: 'free' } });
     expect(model.bundles).toEqual([]);
     expect(model.links.every(link => link.bundle === undefined)).toBe(true);
@@ -96,7 +97,8 @@ describe('stage 1 duo membership and stack', () => {
     const model = read(rack + duo + 'links: [[ridge, elm], [yew, elm, {route: overlay}], [elm, elm]]\n');
     const between = model.links.filter(link => link.attachments?.from.node === 'yew' && link.attachments?.to.node === 'elm');
     expect(between).toHaveLength(2);
-    expect(record(model)?.links).toEqual(between.map(link => link.id).sort());
+    const identities = duoLinksByIdentity(model);
+    expect(record(model)?.links.map(id => identities.get(id)?.id).sort()).toEqual(between.map(link => link.id).sort());
   });
 
   it('merges both authored orders and uses link id for ties regardless of weight', () => {
@@ -113,7 +115,8 @@ describe('stage 1 duo membership and stack', () => {
       const stack = held?.state === 'kept' ? held.stack : undefined;
       expect(stack?.kind).toBe('authored');
       if (stack?.kind !== 'authored') throw new Error('Expected an authored stack');
-      expect(stack.links.map(id => model.document.links[model.links.find(link => link.id === id)!.sourceIndex]!.id))
+      const links = duoLinksByIdentity(model);
+      expect(stack.links.map(id => model.document.links[links.get(id)!.sourceIndex]!.id))
         .toEqual(['y', 'z', 'a', 'b']);
     }
   });
@@ -192,5 +195,115 @@ describe.each([
     const model = JSON.parse(await saved()) as LayoutModel;
     Object.assign(model.duos!.byId.a!, { state: 'kept', stack: { kind: 'free' } });
     expect(() => restore(JSON.stringify(model))).toThrow(/model\.duos record a.*side premise/);
+  });
+});
+
+const reviewRack = `portograph: 2
+groups: {g: {tier: 0, shape: row}}
+nodes:
+  a: {group: g}
+  b: {group: g}
+  c: {group: g}
+duos: {p: {nodes: [a, b]}}
+`;
+const reviewStack = (model: LayoutModel) => {
+  const duo = record(model, 'p');
+  if (duo?.state !== 'kept' || duo.stack.kind !== 'authored') throw new Error('Expected an authored stack');
+  return duo.stack.links;
+};
+describe('duo review regressions', () => {
+  it('refuses a swapped authored tie in early and final saves', async () => {
+    const yaml = reviewRack.replace('a: {group: g}', 'a: {group: g, ports: [{name: east, order: 0}, {name: west, order: 0}]}')
+      .replace('b: {group: g}', 'b: {group: g, ports: [east, west]}')
+      + 'links: [[a.east, b.east, {id: zed}], [a.west, b.west, {id: ace}]]\n';
+    for (const [model, restore] of [[read(yaml), restoreLayoutModel],
+      [await layout(parse(yaml), options), restoreFinalLayout]] as const) {
+      const saved = serializeLayoutModel(model);
+      expect(restore(saved).duos).toEqual(model.duos);
+      const forged = JSON.parse(saved) as LayoutModel;
+      reviewStack(forged).reverse();
+      expect(() => restore(JSON.stringify(forged))).toThrow(/model\.duos record p.*stack/);
+    }
+  });
+
+  it('keeps the identities of bare links in the same authored stack after a weight edit', () => {
+    const yaml = reviewRack.replace('a: {group: g}', 'a: {group: g, ports: [{name: pin, order: 0}]}')
+      .replace('b: {group: g}', 'b: {group: g, ports: [pin]}') + `links:
+  - [a.pin, b.pin]
+  - [a, b, {weight: 1, meta: {wire: cobalt}}]
+  - [a, b, {weight: 2, meta: {wire: amber}}]
+`;
+    const before = read(yaml), after = read(yaml.replace('weight: 1', 'weight: 3'));
+    const wires = (model: LayoutModel) => {
+      const links = duoLinksByIdentity(model);
+      return reviewStack(model).map(id => model.document.links[links.get(id)!.sourceIndex]!.meta?.wire)
+        .filter(wire => wire !== undefined);
+    };
+    expect(wires(before)).toEqual(wires(after));
+    expect(wires(before)).toHaveLength(2);
+    expect(before.duos).toEqual(after.duos);
+  });
+
+  it('uses the authored occurrence for otherwise identical bare links', () => {
+    const yaml = reviewRack.replace('a: {group: g}', 'a: {group: g, ports: [{name: pin, order: 0}]}')
+      .replace('b: {group: g}', 'b: {group: g, ports: [pin]}') + `links:
+  - [a.pin, b.pin]
+  - [a, b, {weight: 1}]
+  - [a, b, {weight: 2}]
+`;
+    const before = read(yaml), edited = read(yaml.replace('weight: 1', 'weight: 3'));
+    const weights = (model: LayoutModel) => {
+      const links = duoLinksByIdentity(model);
+      return reviewStack(model).map(id => model.document.links[links.get(id)!.sourceIndex]!.weight)
+        .filter(weight => weight !== undefined);
+    };
+    expect(weights(before)).toEqual([1, 2]);
+    expect(weights(edited)).toEqual([3, 2]);
+    expect(edited.duos).toEqual(before.duos);
+    expect(read(reversed(yaml, 'links')).duos).toEqual(before.duos);
+  });
+
+  it('keeps a sync duo link out of a triangle bus graph', () => {
+    const yaml = reviewRack + 'links: [[a, b, {class: sync}], [b, c, {class: sync}], [a, c, {class: sync}]]\n';
+    const model = read(yaml);
+    expect(record(model, 'p')).toMatchObject({ state: 'kept' });
+    expect(model.meshBuses).toBeUndefined();
+    expect(model.links.find(link => link.attachments?.from.node === 'a' && link.attachments?.to.node === 'b')?.meshBus).toBeUndefined();
+    expect(read(yaml.replace(/^duos: .*\n/m, '')).meshBuses).toHaveLength(1);
+  });
+
+  it('keeps a directed expanded member and a direct member stable under both reversals', () => {
+    const yaml = reviewRack + 'links: [[a,b], [b,c], [g,a]]\n';
+    const baseline = read(yaml);
+    for (const key of ['nodes', 'links'] as const) {
+      expect(read(reversed(yaml, key)).duos).toEqual(baseline.duos);
+    }
+  });
+
+  it('keeps the order of both directions of one expanded link under both reversals', () => {
+    const yaml = reviewRack.replace('a: {group: g}', 'a: {group: g, ports: [{name: blue, order: 0}]}')
+      .replace('b: {group: g}', 'b: {group: g, ports: [blue]}') + 'links: [[g,g], [a.blue, b.blue]]\n';
+    const directions = (model: LayoutModel) => {
+      const links = duoLinksByIdentity(model);
+      return reviewStack(model).map(id => {
+        const ends = links.get(id)!.attachments!;
+        return [ends.from.node, ends.to.node];
+      });
+    };
+    const baseline = read(yaml);
+    expect(directions(baseline)).toHaveLength(3);
+    for (const key of ['nodes', 'links'] as const) {
+      const variant = read(reversed(yaml, key));
+      expect(variant.duos).toEqual(baseline.duos);
+      expect(directions(variant)).toEqual(directions(baseline));
+    }
+  });
+
+  it('declines an unused port fixed to the facing side', () => {
+    const yaml = reviewRack.replace('a: {group: g}', 'a: {group: g, ports: [{name: service, side: right}]}')
+      + 'links: [[a,b]]\n';
+    const model = read(yaml);
+    expect(record(model, 'p')).toMatchObject({ state: 'declined', reason: 'inner-face' });
+    expect(model.diagnostics).toContainEqual(expect.objectContaining({ code: 'DUO_DECLINED', message: expect.stringMatching(/p.*inner-face/) }));
   });
 });

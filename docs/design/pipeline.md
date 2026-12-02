@@ -73,7 +73,7 @@ For every link, in this fixed order, from the document only:
 3a. **Mesh bus** — overlay links of one class, with no authored `route:`, whose two ends stand on one
    sub-tier (the `tier` of the layout group that holds each end: a rank cell, a one-rank group or a
    `row` group, in any frame or canton) form a graph per row and class. A member of an overlay
-   group-link is a candidate; a routed group-link is not. The maximal cliques of ≥ 3 nodes
+   group-link is a candidate; a routed group-link or a kept duo link is not. The maximal cliques of ≥ 3 nodes
    (Bron-Kerbosch with pivoting) are read largest first, ties by declaration order, and the first
    one that passes the checks is the bus. A clique with a node of a `grid` or `bar` group or a flank
    is declined (`shape`); one where a member holds two authored ports is declined (`named-ports`).

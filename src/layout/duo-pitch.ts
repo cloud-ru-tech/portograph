@@ -1,6 +1,7 @@
 import type { LayoutModel, PairPitch } from '../model/layout.js';
 import { DEFAULT_STROKE_WIDTHS, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { keptDuos } from '../resolve/duos.js';
+import { duoLinksByIdentity } from '../resolve/duo-links.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
 import { addPairPitches } from './pair-pitch.js';
 import { duoFace } from './read/duo.js';
@@ -14,7 +15,7 @@ const ON_LINK_LABEL_PITCH = 11 + 2 * LINK_LABEL_GEOMETRY.halo;
 function* duoPitches(model: LayoutModel) {
   const duos = keptDuos(model);
   if (!duos.length) return;
-  const byId = new Map(model.links.map(link => [link.id, link]));
+  const byId = duoLinksByIdentity(model);
   for (const duo of duos) {
     const links = duo.links.map(id => byId.get(id)!);
     for (const node of [duo.left, duo.right]) {

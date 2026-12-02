@@ -120,6 +120,8 @@ export interface NormalisedDuo {
 export interface NormalisedLink {
   /** The author's own link id. Without it, `linkIds` derives one from the two ends. */
   id?: string;
+  /** On a duo sheet, the authored occurrence among otherwise equal weight-independent sources. */
+  duoOccurrence?: number;
   from: Endpoint;
   to: Endpoint;
   class?: string;

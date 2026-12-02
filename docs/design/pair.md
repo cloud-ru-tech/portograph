@@ -137,6 +137,7 @@ link. No other link runs in the strip.
 **Duo links form no bundle.** `groupBundles` skips every link that stage 1 marks as a duo link. So
 findings 1 and 2 go away: a duo link is a described link (`describedLink` admits it, because it has
 no `bundle`), and its pitch is the stack pitch of Section 4, not the bundle pitch.
+A kept duo link also stays out of the mesh-bus candidate graph. An overlay duo link keeps its own path.
 
 A duo with no duo link is allowed. It is two nodes that stand side by side as one unit, with the
 node gap between them (for example two servers of one cluster).
@@ -180,6 +181,12 @@ in this note. It is a change of where a pill stands on any lateral face (ticket 
 two faces carry authored orders that disagree, the duo is declined (`order`). The link id is the
 last key (`docs/drawio-binding-contract.md`, 2.1). Weight sets no order. Without an authored order,
 stage 1 records a free stack and stage 5 reads its face order. Routed and overlay links share one stack.
+
+The tie-break reads the stable member identity. It reads the author id, then the directed concrete
+endpoints. Group expansion uses the concrete member nodes. Generated anonymous port ordinals are
+not part of identity. For sources with no author id, the remaining key reads directed endpoints and
+authored content without weight. Only otherwise identical sources use their authored occurrence.
+Restore consumes the saved order and checks the same tie-break at each step.
 
 **Pitch.** For two neighbours, `i` above `j`, with strokes `s` and `t`:
 
@@ -240,6 +247,7 @@ A duo frame in a group frame nests like a child frame: the group grows by the pa
 Each node of a duo keeps three faces for its other links: **top, bottom and its outer lateral
 face**. The facing face holds only duo links (P1: the strip is reserved, so nothing in it is
 discovered later).
+An unused port with an authored facing side also declines the duo (`inner-face`).
 
 | An end of a duo node that is no duo link | Result |
 |---|---|
@@ -298,7 +306,7 @@ holds is the reason.
 | `rank` | the two nodes stand in two rank cells |
 | `route` | a duo link has `route: bundle` or `route: merge` |
 | `side` | a duo link has an authored `side` that is not its facing face |
-| `inner-face` | an end that is no duo link has an authored `side` that names a facing face |
+| `inner-face` | a non-duo attachment or an unused port has an authored `side` that names a facing face |
 | `shared-port` | a duo link and any other link share one concrete port |
 | `order` | the authored port orders of the two facing faces disagree |
 
@@ -318,7 +326,7 @@ R1: each decision is stored once; every later reader reads the record.
 
 | Record | Writer | Content |
 |---|---|---|
-| `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the duo link ids, the label and the title side. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
+| `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
 | `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side |
 | `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, the common span `y0`, `y1`), each link with its `y` and the pitch to the next, the frame box and the title side when the duo has a label |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
