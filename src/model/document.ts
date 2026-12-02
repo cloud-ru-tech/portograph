@@ -139,7 +139,7 @@ export interface NormalisedDocument {
   groups: Record<string, NormalisedGroup>;
   /** Emitted only when stage 1 replaced a group by rank cells. Keyed by the replaced group's id. */
   frames?: Record<string, NormalisedFrame>;
-  /** Emitted only when frame declaration order differs from Object.keys(frames). */
+  /** Emitted when frame declaration order differs from the legacy frame-order reader. */
   frameOrder?: string[];
   nodes: Record<string, NormalisedNode>;
   /** Absent for no duos. Keep the order separate from the ids, also when a JSON writer sorts map keys. */

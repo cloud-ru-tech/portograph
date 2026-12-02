@@ -34,7 +34,7 @@ function orderedIds(document: SavedDocument, field: keyof DeclarationOrder, expl
   const explicit = document[explicitField];
   const witness = `document.${explicitField}`;
   const stated = explicit === undefined ? undefined : checkedOrder(explicit, map, witness);
-  if (document.savedOrder === undefined) return stated ?? Object.keys(map);
+  if (document.savedOrder === undefined) return stated ?? (field === 'frames' ? legacyFrameIds(document) : Object.keys(map));
   const fieldPath = `document.savedOrder.${field}`;
   const order = checkedOrder(orderRecord(document.savedOrder, 'document.savedOrder')[field], map, fieldPath);
   if (stated !== undefined) matchOrder(order, stated, fieldPath, witness);
@@ -47,7 +47,37 @@ export const orderedGroupIds = (document: SavedDocument): string[] => orderedIds
 /** Read node declaration order from the saved document when it carries an order record. */
 export const orderedNodeIds = (document: SavedDocument): string[] => orderedIds(document, 'nodes', 'nodeOrder');
 
-/** Read frame declaration order from the saved document when it carries an order record. */
+/** An array-index key takes its numeric position in the 0.4.1 frame map. */
+function isArrayIndex(id: string): boolean {
+  const index = Number(id);
+  return Number.isInteger(index) && index >= 0 && index < 0xffffffff && String(index) === id;
+}
+
+/** Recover only the string-key sibling slots that the legacy rank cells establish. */
+function legacyFrameIds(document: SavedDocument): string[] {
+  const frames = document.frames ?? {}, ids = Object.keys(frames);
+  if (ids.length === 0 || document.groupOrder === undefined) return ids;
+  // Stage 1 emits the rank cells of canton members in member declaration order.
+  // Read each member at its first cell. Keep array-index keys in their legacy positions.
+  const parents = new Map<string, string>(), siblings = new Map<string, string[]>();
+  for (const cell of orderedGroupIds(document)) {
+    const member = document.groups[cell]!.frame;
+    if (member === undefined || isArrayIndex(member) || parents.has(member)) continue;
+    const frame = frames[member], parent = frame?.parent;
+    if (frame === undefined || parent === undefined || frames[parent]?.kind !== 'canton' || !frame.cells.includes(cell)) continue;
+    parents.set(member, parent);
+    const order = siblings.get(parent) ?? [];
+    order.push(member);
+    siblings.set(parent, order);
+  }
+  const members = new Map([...siblings].map(([parent, order]) => [parent, order.values()]));
+  return ids.map(id => {
+    const parent = parents.get(id);
+    return parent === undefined ? id : members.get(parent)!.next().value!;
+  });
+}
+
+/** Read recorded frame order, or recover the sibling order a legacy document establishes. */
 export const orderedFrameIds = (document: SavedDocument): string[] => orderedIds(document, 'frames', 'frameOrder');
 
 export function inOrder<T>(map: Record<string, T>, order: readonly string[]): Record<string, T> {
@@ -66,6 +96,7 @@ export function applyDocumentOrder(document: SavedDocument, { groups, nodes, fra
   // Integer-like keys enumerate in numeric order even when their declaration order differs.
   if (document.groupOrder === undefined && !equal(Object.keys(document.groups), groups)) document.groupOrder = groups;
   if (document.nodeOrder === undefined && !equal(Object.keys(document.nodes), nodes)) document.nodeOrder = nodes;
-  if (document.frameOrder === undefined && !equal(Object.keys(document.frames ?? {}), frames)) document.frameOrder = frames;
+  // Explicit file or placed frame order must also survive the legacy cell-order reader.
+  if (document.frameOrder === undefined && !equal(legacyFrameIds(document), frames)) document.frameOrder = frames;
   delete document.savedOrder;
 }

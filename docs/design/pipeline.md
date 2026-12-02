@@ -843,10 +843,10 @@ The saved document carries the same arrays in `document.savedOrder`.
 Restore checks the file record against the document before it puts the maps back in order.
 If a caller resolves the saved document alone, stage 1 checks and uses `document.savedOrder`.
 An invalid order names the missing, duplicate or unexpected ID.
-When frame IDs enumerate in a different order, the live document keeps the sequence in `frameOrder`.
+When the frame order differs from what the legacy reader gives, the live document keeps the sequence in `frameOrder`.
 An earlier save keeps its key order where no ordered record gives a different order.
 Frozen floors give the node order, and published frames give the frame order.
-Before frame publication, a legacy `groupOrder` gives the relative order of canton member frames through their rank cells.
+Before frame publication, the shared frame-order reader uses legacy `groupOrder` to restore sibling canton members through their rank cells. It preserves the numeric positions of JavaScript array-index keys.
 Group members, endpoint pairs, numbered expansions and mesh buses give some relative orders.
 Plain group title bands give the relative order of the groups with titles.
 An earlier save with sorted keys can lose orders between unrelated IDs.

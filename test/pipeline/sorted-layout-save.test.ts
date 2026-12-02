@@ -250,8 +250,11 @@ links: [[zulu, alfa, {class: flow, route: group-link}]]`));
   expect(resolved.document.groupOrder).toEqual(['zulu#0', 'alfa#0', '2']);
   expect(resolved.frames).toEqual([]);
   const legacy = JSON.stringify(resolved);
-  const finish = async (json: string) => render(await finishFrozen(await freezeResolved(restoreLayoutModel(json))));
-  expect(await finish(sortKeys(legacy))).toBe(await finish(legacy));
+  const finish = async (model: LayoutModel) => render(await finishFrozen(await freezeResolved(model)));
+  const sorted = sortKeys(legacy);
+  const svg = await finish(restoreLayoutModel(legacy));
+  expect(await finish(restoreLayoutModel(sorted))).toBe(svg);
+  expect(await finish(resolve((JSON.parse(sorted) as SavedLayout).document))).toBe(svg);
 });
 
 const memberFrameSheet = `portograph: 2
@@ -291,6 +294,48 @@ it('keeps the positions of a canton member renamed to a numeric frame ID', async
 it('records the declaration order of a numeric frame ID at rank expansion', () => {
   const numeric = memberFrameSheet.replace('  two:', '  2:').replace('group: two', 'group: "2"');
   expect(frameOrderInSave(resolve(parse(numeric)))).toEqual(['west', 'zulu', '2']);
+});
+
+
+it('keeps JavaScript frame-key positions in a legacy canton resolve save', async () => {
+  const resolved = resolve(parse(`portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  "2": {tier: 0, canton: west, shape: row}
+  9: {tier: 1, shape: row}
+nodes: {a: {group: zulu}, b: {group: "2"}, c: {group: zulu}, d: {group: "2"}, e: {group: "9"}}
+links: [[zulu, "2", {class: flow, route: group-link}]]`));
+  delete resolved.document.frameOrder;
+  expect(Object.keys(resolved.document.frames!)).toEqual(['2', 'west', 'zulu']);
+  expect(resolved.document.groupOrder).toEqual(['zulu#0', '2#0', '9']);
+  const legacy = JSON.stringify(resolved);
+  const finish = async (model: LayoutModel) => finishFrozen(await freezeResolved(model));
+  const original = await finish(restoreLayoutModel(legacy));
+  const memberX = (id: string) => original.frames!.find(frame => frame.id === id)!.box.x;
+  expect(memberX('2')).toBeLessThan(memberX('zulu'));
+  const sorted = sortKeys(legacy);
+  const svg = render(original);
+  expect(render(await finish(restoreLayoutModel(sorted)))).toBe(svg);
+  expect(render(await finish(resolve((JSON.parse(sorted) as SavedLayout).document)))).toBe(svg);
+});
+
+it('keeps a modern string frame order that differs from the rank cells', () => {
+  const resolved = resolve(parse(`portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  alfa: {tier: 0, canton: west, shape: row}
+  9: {tier: 1, shape: row}
+nodes: {z: {group: zulu}, a: {group: alfa}, b: {group: "9"}}
+links: []`));
+  const saved = JSON.parse(serializeLayoutModel(resolved)) as SavedLayout;
+  const order = ['west', 'alfa', 'zulu'];
+  saved.declarationOrder!.frames = order;
+  saved.document.savedOrder!.frames = order;
+  const sorted = sortKeys(JSON.stringify(saved));
+  expect(frameOrderInSave(restoreLayoutModel(sorted))).toEqual(order);
+  expect(frameOrderInSave(resolve((JSON.parse(sorted) as SavedLayout).document))).toEqual(order);
 });
 
 const files = readdirSync(corpus).filter(file => file.endsWith('.yaml') && file !== 'stage-inputs.yaml').sort();
