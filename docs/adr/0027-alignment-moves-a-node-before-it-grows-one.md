@@ -278,6 +278,17 @@ which has `failure`) and one info note `MOVE_BEFORE_GROW_CHOICE` that names both
 tally the judge's measure reads on the published model, it is better than the recorded `on` tally by the judge's comparator, and one note names
 them. The `on` tally is evidence only: its run did not publish.
 
+**The room choice follows the same deadline exception (field-2026-12 ticket 45, ruling of 2026-12-02).** The room choice of a `layout()` call
+(`roomChoice`, `docs/design/pipeline.md`, stage 9) is a second whole-sheet trial on the command budget. Its deadline rule is the rule of the
+growth choice above. The trial decides nothing when the budget has no time left before it starts, once it returns or right before the run with
+room is committed, or when it throws; a deadline inside the trial is caught and does not end the command. The sheet without room then
+publishes, with one note `CHORD_ROOM_TRIAL_SKIPPED` (stage `placement`) that names the cause: `info` for a spent budget or a qualifying
+refusal, `warning` for anything else. R4 forbids a time guard that changes a layout. These two choices are the accepted exception, for one
+reason: the sheet that publishes is the complete and valid baseline of the command, never a partial result, and the note names that a run
+with more time can publish the other sheet. A command with time left publishes the same sheet as a command with no budget. Tests:
+`test/pipeline/chord-room.test.ts` (a budget with no time left before the trial) and `test/pipeline/chord-room-review.test.ts` (a budget
+that runs out when the trial starts; the baseline is published byte for byte).
+
 Measured on the census as written (647 sheets, slice 1): the trigger fires on 259 sheets, and all 33 sheets that the option-off run repairs are
 among them; the narrower first arm alone fires on 143 sheets and misses 5 of the 33. The outside sheet does not fire. The cost is one more run
 on the sheets that fire.

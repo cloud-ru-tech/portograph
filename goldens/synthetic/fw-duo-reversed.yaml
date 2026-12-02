@@ -1,0 +1,12 @@
+# Expected (ticket 13, D1): The duos key has no effect before D4.
+portograph: 2
+groups:
+  edge: { tier: 0, shape: row }
+nodes:
+  birch: { group: edge, class: firewall, ports: [ha, state] }
+  alder: { group: edge, class: firewall, ports: [ha, state] }
+duos:
+  edge-firewalls: { nodes: [alder, birch], label: Edge Firewalls }
+links:
+  - [alder.state, birch.state, { label: State sync }]
+  - [alder.ha, birch.ha, { label: HA }]

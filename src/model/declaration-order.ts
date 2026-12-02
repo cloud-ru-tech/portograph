@@ -1,5 +1,5 @@
 import type { NormalisedDocument } from './document.js';
-import { equal } from './json-equality.js';
+import { checkedOrder, equal } from './json-equality.js';
 
 /** Orders in the file only. The live model and its layout snapshot do not carry this record. */
 export interface DeclarationOrder {
@@ -9,18 +9,6 @@ export interface DeclarationOrder {
 }
 
 export type SavedDocument = NormalisedDocument & { savedOrder?: DeclarationOrder };
-
-export function checkedOrder(value: unknown, map: Record<string, unknown>, field: string): string[] {
-  if (!Array.isArray(value)) throw new Error(`${field} must be a list of IDs`);
-  const seen = new Set<string>();
-  for (const id of value as unknown[]) {
-    if (typeof id !== 'string' || !Object.hasOwn(map, id)) throw new Error(`${field} names an unexpected ID ${JSON.stringify(id)}`);
-    if (seen.has(id)) throw new Error(`${field} repeats ID ${id}`);
-    seen.add(id);
-  }
-  for (const id of Object.keys(map)) if (!seen.has(id)) throw new Error(`${field} omits ID ${id}`);
-  return [...seen];
-}
 
 function orderRecord(value: unknown, field: string): Partial<Record<keyof DeclarationOrder, unknown>> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Invalid ${field} record`);

@@ -1,13 +1,14 @@
-import type { Junction, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutPort, MeshBus, PathSegment, PortRef, Rect } from '../model/index.js';
+import type { Bundle, Junction, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutPort, MeshBus, PathSegment, PortRef, Rect } from '../model/index.js';
 import { type Area, areaInside, areaOverlap, isOriented } from '../geometry/oriented.js';
 import { frameSubtreeCells } from '../model/index.js';
 import { readCache } from '../model/read-cache.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
 import { pathEnd } from '../layout/path-end.js';
-import { junctionBranch } from '../layout/authored-junction.js';
+import { authoredChord, junctionBranch } from '../layout/authored-junction.js';
 import { endPort } from '../layout/approach.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { EPS, bottom, contains, horizontal, length, near, pointRect, right, samePoint, vertical } from './geometry.js';
+import type { Point } from '../model/geometry.js';
 
 export interface Segment { segment: PathSegment; link: LayoutLink; index: number; stroke: number }
 export const refEqual = (a: PortRef, b: PortRef): boolean => a.node === b.node && a.ordinal === b.ordinal && a.name === b.name && a.anonymous === b.anonymous;
@@ -179,6 +180,113 @@ export function meshBusRuns(bus: MeshBus): PathSegment[] {
     ...(bus.riser?.from !== undefined && bus.riser.to !== undefined ? [{ from: bus.riser.from, to: bus.riser.to, owner }] : []),
     ...joins.slice(1).map((point, index) => ({ from: joins[index]!, to: point, owner })),
   ];
+}
+/** Merge runs of a bundle that really contain this member, as collinear intervals to remove. */
+export function trunkIntervals(bundle: Bundle | undefined, link: LayoutLink): PathSegment[] {
+  if (!bundle?.mergeRuns) return [];
+  return bundle.mergeRuns.filter(run => run.members.includes(link.id)).flatMap(run => run.path.segments);
+}
+
+/**
+ * A member of a counted merge run keeps the shared trunk in its logical path, but the trunk is
+ * painted once by its bundle. Subtract exactly the covered collinear intervals, so the member's own
+ * approach and departure still draw and nothing is emitted twice.
+ */
+export function withoutTrunks(link: LayoutLink, trunks: readonly PathSegment[]): PathSegment[] {
+  if (!trunks.length) return [...(link.path?.segments ?? [])];
+  const result: PathSegment[] = [];
+  for (const segment of link.path?.segments ?? []) {
+    const vertical = Math.abs(segment.to.x - segment.from.x) <= EPS;
+    const horizontal = Math.abs(segment.to.y - segment.from.y) <= EPS;
+    const at = (point: Point): number => vertical ? point.y : point.x;
+    const fixed = (point: Point): number => vertical ? point.x : point.y;
+    const covers = (!vertical && !horizontal) ? [] : trunks.filter(trunk =>
+      (vertical ? Math.abs(trunk.to.x - trunk.from.x) <= EPS : Math.abs(trunk.to.y - trunk.from.y) <= EPS)
+      && Math.abs(fixed(trunk.from) - fixed(segment.from)) <= EPS)
+      .map(trunk => [Math.min(at(trunk.from), at(trunk.to)), Math.max(at(trunk.from), at(trunk.to))] as const)
+      .sort((a, b) => a[0] - b[0]);
+    if (!covers.length) { result.push(segment); continue; }
+    const forward = at(segment.to) >= at(segment.from);
+    const low = Math.min(at(segment.from), at(segment.to)), high = Math.max(at(segment.from), at(segment.to));
+    const point = (value: number): Point => vertical ? { x: fixed(segment.from), y: value } : { x: value, y: fixed(segment.from) };
+    let cursor = low;
+    const keep: [number, number][] = [];
+    for (const [start, end] of covers) {
+      if (start > cursor + EPS) keep.push([cursor, Math.min(start, high)]);
+      cursor = Math.max(cursor, end);
+      if (cursor >= high - EPS) break;
+    }
+    if (cursor < high - EPS) keep.push([cursor, high]);
+    for (const [start, end] of keep) {
+      if (end - start <= EPS) continue;
+      result.push({ ...segment, from: point(forward ? start : end), to: point(forward ? end : start) });
+    }
+  }
+  return result;
+}
+
+/** A counted merge run of a bundle as the renderer paints it: once, for the members it carries. */
+export interface DrawnTrunk { bundle: Bundle; run: NonNullable<Bundle['mergeRuns']>[number]; members: LayoutLink[] }
+
+/**
+ * The wires a sheet draws, as the SVG renderer paints them (field-2026-12 ticket 45, re-check 1; R1: the renderer and the room guard read this one
+ * function). `visible` is the visibility of a link (`linkVisible`, with the layers a render asks for).
+ * - `links`: each link that draws a line of its own: not a stub, with a path, no member of a mesh bus, and visible. A member of a merge run
+ *   draws its path less the trunk (`withoutTrunks`).
+ * - `buses`: each mesh bus with a bar and stubs and at least one visible member; it draws its pieces (`meshBusRuns`) in place of its members.
+ * - `trunks`: each counted merge run with at least one visible member; it is painted once.
+ * - `junctions`: each authored junction with a stem, a point and a stroke, of which a link that draws a line of its own is visible; it paints
+ *   its stem and a dot.
+ */
+export function drawnWires(model: LayoutModel, visible: (link: LayoutLink) => boolean = link => linkVisible(model, link)): { links: LayoutLink[]; buses: MeshBus[]; trunks: DrawnTrunk[]; junctions: DrawnJunction[] } {
+  const byId = new Map(model.links.map(link => [link.id, link]));
+  const links = model.links.filter(link => link.technique !== 'stub' && link.path && link.meshBus === undefined && visible(link));
+  const buses = (model.meshBuses ?? []).filter(bus => bus.bar !== undefined && bus.stubs !== undefined
+    && bus.members.some(id => { const link = byId.get(id); return link !== undefined && visible(link); }));
+  const trunks = model.bundles.flatMap(bundle => (bundle.mergeRuns ?? []).flatMap(run => {
+    const members = run.members.map(id => byId.get(id)).filter((link): link is LayoutLink => link !== undefined);
+    return members.length && members.some(visible) ? [{ bundle, run, members }] : [];
+  }));
+  const shown = new Set(links.map(link => link.id));
+  const junctions = model.junctions.flatMap(junction => junction.authored === true && junction.stem && junction.point && junction.strokeWidth
+    && junction.links.some(id => shown.has(id)) ? [junction as DrawnJunction] : []);
+  return { links, buses, trunks, junctions };
+}
+/** An authored junction that paints its stem (`drawnWires`). */
+export type DrawnJunction = Junction & Required<Pick<Junction, 'stem' | 'point' | 'strokeWidth'>>;
+
+/** Paint the link's own pieces. A merge trunk or an authored stem paints separately. */
+export function paintedLinkSegments(link: LayoutLink, bundle: Bundle | undefined): PathSegment[] {
+  const branch = authoredChord(link);
+  return branch === undefined ? withoutTrunks(link, trunkIntervals(bundle, link)) : [branch];
+}
+
+/** A painted wire and the identities that a crossing reader can name. */
+export interface PaintedWire {
+  id: string;
+  key: string;
+  layer: Layer;
+  segments: PathSegment[];
+  links: readonly string[];
+  ports: readonly PortRef[];
+}
+
+/** The wires of `drawnWires` as painted pieces, each with its layer. */
+export function paintedWires(model: LayoutModel, visible?: (link: LayoutLink) => boolean): PaintedWire[] {
+  const { links, buses, trunks, junctions } = drawnWires(model, visible);
+  const bundleOf = new Map(model.bundles.map(bundle => [bundle.id, bundle]));
+  return [
+    ...links.map(link => {
+      const layer = effectiveLayer(link), { from, to } = endpoints(link);
+      const bundle = layer === 'routed' && link.bundle ? bundleOf.get(link.bundle) : undefined;
+      return { id: link.id, key: link.id, layer, segments: paintedLinkSegments(link, bundle), links: [link.id], ports: [from, to] };
+    }),
+    ...buses.map(bus => ({ id: bus.id, key: `bus:${bus.id}`, layer: 'overlay' as const, segments: meshBusRuns(bus), links: bus.members, ports: [] })),
+    ...trunks.map(({ bundle, run, members }) => ({ id: run.id, key: `merge:${JSON.stringify([bundle.id, run.id])}`,
+      layer: effectiveLayer(members[0]!), segments: [...run.path.segments], links: run.members, ports: [] })),
+    ...junctions.map(junction => ({ id: junction.id, key: `junction:${junction.id}`, layer: 'routed' as const,
+      segments: [junction.stem], links: junction.links, ports: [junction.port] })),
+  ].filter(wire => wire.segments.length > 0);
 }
 export const routed = (link: LayoutLink): boolean => effectiveLayer(link) === 'routed' && link.technique !== 'stub' && link.removed !== true;
 export function segments(model: LayoutModel): Segment[] {

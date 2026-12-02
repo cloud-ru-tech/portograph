@@ -1,0 +1,29 @@
+# Field ticket 46. Expected: the settled order exchanges the two slots on juniper.
+portograph: 2
+profile: network
+groups:
+  control: {tier: 0, label: Control}
+  medium: {tier: 1, label: ''}
+  blue: {tier: 2, label: Blue}
+  copper: {tier: 2, label: Copper}
+  green: {tier: 2, label: Green}
+nodes:
+  keeper: {group: control, label: Keeper, class: route-server}
+  patch: {group: medium, label: Patch panel, class: cloud}
+  maple: {group: blue, label: Maple, class: router}
+  beech: {group: copper, label: Beech, class: router}
+  juniper:
+    group: green
+    label: Juniper
+    class: router
+    ports:
+      - {name: deep, side: top}
+      - {name: near, side: top}
+links:
+  - [keeper, patch]
+  - [maple, patch]
+  - [beech, patch]
+  - [juniper.near, patch, {class: flow}]
+  - [keeper, maple, {class: flow}]
+  - [keeper, beech, {class: flow}]
+  - [keeper, juniper.deep, {class: flow}]

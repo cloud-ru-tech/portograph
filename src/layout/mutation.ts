@@ -1,4 +1,4 @@
-import { validateEarlyReservations, validateReservations } from './reservations.js';
+import { coursesOf, laneKeysOf, sideHintsOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
 import { checkWrappedMotion, validateRowWraps } from './placed-wrap.js';
@@ -17,9 +17,12 @@ import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout
 import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
+import { validateSavedDuos } from '../parse/index.js';
 import { Validation } from '../parse/validation.js';
-import { portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
+import { coursePortFaces, portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
+import { validateRoutedTerminalClearance } from '../score/gates.js';
 import { sizeNodes } from './size.js';
+import { reserveRoutedFacePitches, routedFaceClears, routedFaceFloors, routedPortStrokes } from './face-pitch.js';
 import { lateralPillInset, portSideCapacity, validatePortCorners } from './port-insets.js';
 import { neighbourPitch, pairPitchFault } from './pair-pitch.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
@@ -36,7 +39,7 @@ import { flankPathCandidate, rebuildFlankPaths, normalizePrimaryBundlePorts, fla
 import { heldSourceGroups, rebuildLaneExtents, validateLanes, transitTiers } from './lanes.js';
 import { freezeChords, spanCandidate } from './frame-paths.js';
 import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
-import { farEndFaceFailure, farEndOwner } from './far-end-order.js';
+import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
 import { isCourseLane, sameCourses, validateCourses } from './courses.js';
 import { rebuildFrames } from './frames.js';
 import { groupPadding, rebuildRegions } from './regions.js';
@@ -44,6 +47,7 @@ import { CENTRE_ALIGNMENT_OPEN, centreCheckTrace, centreItemLink, fallenSeatFaul
 import { ALIGNMENT_TARGETS_DIFFER, alignmentSeatsFault, alignmentTargetsFault } from './alignment-targets.js';
 import { givenBackFault } from './given-back.js';
 import { moveBeforeGrow, moveBeforeGrowRunFault } from './read/move-before-grow.js';
+import { chordRoomFault, unjudgedRoom } from './read/chord-room.js';
 import { checkBodyTrims } from './end-trim.js';
 import { rebuildRegionGeometry } from './region-rebuild.js';
 import { barLink, rebuildBarDrops, shapeBars } from './bars.js';
@@ -468,6 +472,7 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   validateRowWraps(model);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
+  validateChordRoom(model);
   if (hasUnsupportedClaims(model)) throw new Error('Claim validator is not implemented');
   validateTechniques(model, baseline);
   validateJoins(model);
@@ -479,6 +484,11 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
 function validateMoveBeforeGrowRun(model: LayoutModel): void {
   const fault = moveBeforeGrowRunFault(model);
   if (fault !== undefined) throw new Error(`The moveBeforeGrow run record is forged: ${fault}`);
+}
+/** The room record of the command holds (field-2026-12 ticket 45): a kept run names its choice once, and its tally is the published sheet's. */
+function validateChordRoom(model: LayoutModel): void {
+  const fault = chordRoomFault(model);
+  if (fault !== undefined) throw new Error(`The chord room record is forged: ${fault}`);
 }
 /** The same ordered producers validate every publication, including restored JSON. */
 function validateRegionClaims(model: LayoutModel, intermediate = false): void {
@@ -629,6 +639,8 @@ function validateGeometry(model: LayoutModel): void {
   for (const node of Object.values(expected.nodes)) {
     delete node.sizeFloor; delete node.size; delete node.contentSize; delete node.contentInsets; delete node.sidePitch;
   }
+  const routedStrokes = routedPortStrokes(model);
+  reserveRoutedFacePitches(expected, routedStrokes);
   sizeNodes(expected);
   // The leg pitches of the course ports are the ones the rule gives (dense-16x9 ticket 29, R5): the producer's own function.
   if (stages.indexOf(model.stage) >= stages.indexOf('sides-two')) {
@@ -685,6 +697,7 @@ function validateGeometry(model: LayoutModel): void {
           authored = port.authorOrder;
         }
       }
+      if (!routedFaceClears(ports, side, routedStrokes)) throw new Error(`Insufficient routed face clearance on ${id}.${side}`);
     }
   }
   rebuildNodeGeometry(expected, orderedNodeIds(model.document), 'current');
@@ -755,7 +768,8 @@ function validateFreeze(model: LayoutModel): void {
   const faulty = turnRecordFaults(model, 'engine')[0];
   if (faulty !== undefined) throw new Error(`Frozen turn order${faulty.node === undefined ? '' : ` of ${faulty.node} ${faulty.side}`}: ${faulty.why}`);
   // The far-end order stage 5 seated (ticket 07): the faces the model was told to seat, in the order they stand. G5 judges the geometry; the record grants it no exemption.
-  same(freeze.farEndOrder, model.farEndOrder, 'Frozen far-end order changed');
+  const orderFault = faceOrderRecordsFailure(freeze.farEndOrder ?? [], model.farEndOrder ?? []);
+  if (orderFault !== undefined) throw new Error(`Frozen far-end order changed: ${orderFault}`);
   const seatedFaces = new Set<string>();
   for (const face of freeze.farEndOrder ?? []) {
     const why = farEndFaceFailure(model, face);
@@ -832,6 +846,14 @@ function validateEarlyPitches(model: LayoutModel): void {
     if (legs !== undefined) throw new Error(legs);
   }
   if (at < stages.indexOf('size')) return;
+  for (const { node, side, floor, count } of routedFaceFloors(model)) {
+    const pitch = node.sidePitch?.[side];
+    if (pitch === undefined || pitch < floor) throw new Error(`Invalid measured pitch on ${node.id}.${side}`);
+    const length = side === 'top' || side === 'bottom' ? node.size?.width : node.size?.height;
+    if (length === undefined || length + PLACEMENT_EPS < portSideCapacity(node, side, count, pitch)) {
+      throw new Error(`Port capacity exceeds ${node.id}.${side}`);
+    }
+  }
   for (const node of Object.values(model.nodes)) {
     if (node.size === undefined || node.sidePitch === undefined) throw new Error(`Missing size on ${node.id}`);
     for (const side of ['top', 'bottom'] as const) {
@@ -843,10 +865,12 @@ function validateEarlyPitches(model: LayoutModel): void {
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
 export function restoreLayoutModel(json: string): LayoutModel {
-  return verifyRestoredModel(JSON.parse(json) as SavedLayout);
+  const model = verifyRestoredModel(JSON.parse(json) as SavedLayout);
+  if (stages.indexOf(model.stage) >= stages.indexOf('route')) validateRoutedTerminalClearance(model);
+  return model;
 }
 
-const republicationFields = ['diagnostics', 'groupLifts', 'moveBeforeGrowRun', 'reservations'] as const;
+const republicationFields = ['chordRoom', 'diagnostics', 'groupLifts', 'moveBeforeGrowRun', 'reservations'] as const;
 type Republication = Partial<Pick<LayoutModel, typeof republicationFields[number]>>;
 
 /** Republish a live command snapshot with its own document, geometry and wrap policy. Never authorize supplied JSON. */
@@ -864,6 +888,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
   restoreDeclarationOrder(model);
+  validateSavedDuos(model.document);
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
@@ -872,18 +897,27 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
     if (model.stage !== 'normalised') {
-      const produced = model.stage === 'resolve' ? resolved : sidesOne(resolved);
+      const ledger = model.reservations ?? [];
+      validateLedgerShape(ledger);
+      const produced = model.stage === 'resolve' ? resolved
+        : sidesOne(resolved, sideHintsOf(ledger), laneKeysOf(ledger), coursePortFaces(resolved, coursesOf(ledger)));
       validateResolvedRecords(model, produced);
       restoreWrapRequestOrder(model, produced);
       for (const id of orderedNodeIds(model.document)) {
         const node = model.nodes[id]!, stored = new Map(node.ports.map(port => [portKey(port.ref), port]));
-        // Stage 2 distributes unused ports in declaration order. Keep the matched stored records.
-        node.ports = produced.nodes[id]!.ports.map(port => stored.get(portKey(port.ref))!);
+        // Check the decision before using the port to measure a face pitch. Keep the stored geometry.
+        const fields = ['side', 'sizingSide', 'sideHint', 'naturalSide', 'laneHint', 'courseHint'] as const;
+        node.ports = produced.nodes[id]!.ports.map(port => {
+          const key = portKey(port.ref), actual = stored.get(key)!;
+          same(pick(actual, fields), pick(port, fields), `Saved side decision differs from placement for ${key}`);
+          return actual;
+        });
       }
       validateGroupLifts(resolved);
     } else if (model.wrapInput !== undefined || model.wrapRequests !== undefined || model.rowWraps !== undefined) throw new Error('Wrap records require stage 1');
     validateEarlyPitches(model);
     validateMoveBeforeGrowRun(model);
+    validateChordRoom(model);
     // The order reservations stage 4 wrote hold on the stage-4 model (ticket 18 review): the stages before the freeze check them here.
     validateEarlyReservations(model);
     // The sibling rows stage 4 decided (dense-16x9 ticket 06, slice C) hold on the stage-4 model, before stage 5 reads them for the u-turn courses; no
@@ -907,7 +941,12 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;
   }
-  return protect(model, baseline);
+  const restored = protect(model, baseline);
+  // A saved final layout never holds the trial run of a room choice (field-2026-12 ticket 45, review 1): the command judges it first. Read
+  // after the record check of every publication, so a record that is forged in another way is named by that check.
+  const unjudged = unjudgedRoom(model);
+  if (unjudged !== undefined) throw new Error(`The chord room record is forged: ${unjudged}`);
+  return restored;
 }
 
 /** The stages at which a layout is complete: stage 9 has published labels and the legend. */

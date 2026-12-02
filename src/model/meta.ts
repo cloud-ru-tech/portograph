@@ -27,7 +27,7 @@ export function metaValueFault(value: unknown): MetaFault | undefined {
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * The first fault of every `meta` map of a saved document (root, groups, frames, nodes, ports and links), with the JSON path of the field,
+ * The first fault of every `meta` map of a saved document (root, groups, frames, nodes, ports, duos and links), with the JSON path of the field,
  * or `undefined`. The maps are read as saved: no key is trusted because the YAML reader once accepted it.
  */
 export function documentMetaFault(document: NormalisedDocument): { path: string; fault: MetaFault } | undefined {
@@ -42,7 +42,9 @@ export function documentMetaFault(document: NormalisedDocument): { path: string;
   };
   const found = check((document as { meta?: unknown }).meta, '$.meta');
   if (found !== undefined) return found;
-  const owners: [string, Record<string, { meta?: Meta }> | undefined][] = [['groups', document.groups], ['frames', document.frames], ['nodes', document.nodes]];
+  const owners: [string, Record<string, { meta?: Meta }> | undefined][] = [
+    ['groups', document.groups], ['frames', document.frames], ['nodes', document.nodes], ['duos.byId', document.duos?.byId],
+  ];
   for (const [kind, table] of owners) {
     for (const [id, item] of Object.entries(table ?? {})) {
       const own = check(item?.meta, `$.${kind}.${id}.meta`);

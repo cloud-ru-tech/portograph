@@ -11,6 +11,8 @@ import { faceKey as faceName, plannedTurns, straightFaces, turnOrder, type Plann
 import { added as namesAdded, constraintFindings, gateFindings, separationWorse, spanBlockedNew } from './trial-findings.js';
 import { compare, lazyCount, profiles, reading, routedBends, type Reading } from './objective.js';
 import type { ScoreCounts } from '../score/types.js';
+import { counts as scoreCounts } from '../score/counts.js';
+import { linkVisible } from '../score/model.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
 /**
@@ -142,13 +144,22 @@ export function guardRoutedTrialKind(routedBase: LayoutModel, routedTrial: Layou
  * decision stores it for both sides (`farEndDecision.tallies`), so the restore check compares them with the judge's own comparator (`unifiedCompare`, R1).
  */
 export interface UnifiedTally { routed: { bent: number; turns: number }; overlay: { bent: number; turns: number }; crossings: number }
-const tallyOf = (counts: ScoreCounts): UnifiedTally => ({ routed: { bent: counts.routed.bent, turns: counts.routed.turns }, overlay: { bent: counts.overlay.bent, turns: counts.overlay.turns },
+export const tallyOf = (counts: ScoreCounts): UnifiedTally => ({ routed: { bent: counts.routed.bent, turns: counts.routed.turns }, overlay: { bent: counts.overlay.bent, turns: counts.overlay.turns },
   crossings: counts.routed.crossings + counts.overlay.crossings.pairs });
 /** The two layers of a tally summed, as a note names them. */
 export const countOfTally = (tally: UnifiedTally): Count => ({ bent: tally.routed.bent + tally.overlay.bent, turns: tally.routed.turns + tally.overlay.turns, crossings: tally.crossings });
 
 /** The tally of a routed model by the unified order's own measure (`gateFindings`), or `undefined` when it does not score: restore measures the baseline of a far-end decision with it. */
 export const measuredTally = (model: LayoutModel): UnifiedTally | undefined => { const read = gateFindings(model); return read === undefined ? undefined : tallyOf(read.counts); };
+/**
+ * The tally of the links a sheet draws (field-2026-12 ticket 45, re-check 1): the unified order's measure (`measuredTally`) with the overlay links
+ * of a hidden class left out (`linkVisible`, the reader of the renderer). The room choice judges and records it, so a room is taken or declined
+ * on what the sheet draws: a hidden session that bends less buys no width. `undefined` when the model does not score.
+ */
+export const drawnTally = (model: LayoutModel): UnifiedTally | undefined => {
+  const read = gateFindings(model);
+  return read === undefined ? undefined : tallyOf(scoreCounts(model, read.counts.routed.crossings, link => linkVisible(model, link)));
+};
 /** The tallies of a routed baseline and of its routed trial, or `undefined` when one does not score: what a far-end decision names. */
 export function trialCounts(routedBase: LayoutModel, routedTrial: LayoutModel): { base: UnifiedTally; trial: UnifiedTally } | undefined {
   const then = gateFindings(routedBase), now = gateFindings(routedTrial);

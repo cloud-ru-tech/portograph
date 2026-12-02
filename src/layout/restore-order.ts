@@ -1,7 +1,8 @@
 import type { LayoutModel } from '../model/layout.js';
 import type { SavedLayout } from '../model/model.js';
-import { applyDocumentOrder, checkedOrder, inOrder, matchOrder, orderedFrameIds, orderedGroupIds, orderedNodeIds, readDeclarationOrder,
+import { applyDocumentOrder, inOrder, matchOrder, orderedFrameIds, orderedGroupIds, orderedNodeIds, readDeclarationOrder,
   type DeclarationOrder } from '../model/declaration-order.js';
+import { checkedOrder } from '../model/json-equality.js';
 
 /** Keep map keys where they agree with the saved pairs. Move only the predecessors a pair requires. */
 function fromPrecedence(ids: string[], chains: readonly (readonly string[])[], field: string): string[] {

@@ -15,6 +15,7 @@ import { measurePortPill } from '../text/index.js';
 import { EPS } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { sizeNodes } from './size.js';
+import { reserveRoutedFacePitches } from './face-pitch.js';
 import { bandGap, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
@@ -37,7 +38,7 @@ import { plannedTurns, turnOrder, turnScope, type PlannedTurn, type TurnPort } f
 import { linkByEnds, linkById, routedLinksAt, unreservedPeers } from './peers.js';
 import { arrangeGroups, seatStaggerRows } from './stagger.js';
 import { reserveColumns, seatColumn } from './column-arrangement.js';
-import { ofKind } from './reservations.js';
+import { farEndOrderId, ofKind } from './reservations.js';
 import { pairedFaceKey, parallelSets, visitOrder, type ParallelSet } from './parallel-sets.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { rowLabelGap } from './row-label-room.js';
@@ -978,7 +979,7 @@ function farEndSeating(ports: readonly LayoutPort[], reserved: { node: string; s
 }
 function farEndDeclined(reserved: { node: string; side: Side }, why: string): never {
   throw new PlacementRefusal('ledger', `FAR_END_ORDER_DECLINED: the ${reserved.side} face of ${reserved.node}: ${why}`,
-    { stage: 'sides-two', reservationIds: [`farEndOrder:node:${reserved.node}:${reserved.side}`], owners: [{ kind: 'node', id: reserved.node }] });
+    { stage: 'sides-two', reservationIds: [farEndOrderId(reserved.node, reserved.side)], owners: [{ kind: 'node', id: reserved.node }] });
 }
 /** The ports with an authored `order:` take the slots of the authored ports, in author order; the free ports keep theirs. */
 export function seatAuthored(ports: readonly LayoutPort[]): LayoutPort[] {
@@ -1089,6 +1090,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
   }
   for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) delete port.sizingSide;
+  reserveRoutedFacePitches(model);
   // Transit corridors are wider than the ordinary port pitch. Reserve that capacity on the end the
   // lane aligns to (7a) before allocation, so consecutive feeds can retain their own x coordinates.
   for (const { width, ...face } of lanePitchFloors(model).values()) {

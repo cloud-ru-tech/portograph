@@ -18,7 +18,7 @@ import { equationEnds, equationKind } from './read/seat-equation.js';
 import { openMemberFault, openSlotHeld } from './read/open-member.js';
 import { chainBlockOf } from './read/chain.js';
 import { belowReader } from './feed-order.js';
-import { staleThrough } from './far-end-order.js';
+import { faceOrderRecordsFailure, staleThrough } from './far-end-order.js';
 import { decisionStale, facePositions, farAnchorIndex, routedLinksOf, wrongPairs } from './far-end-faults.js';
 import { measuredTally, unifiedCompare, type UnifiedTally } from './turn-measure.js';
 import { formsChains, lateralPairs } from './bundle-ends.js';
@@ -33,7 +33,7 @@ import { blockBoxPadsFault, blockRowGapsFault, flatBlockGapsFault, steepBlocksFa
  */
 export const STAGGER_DECLINE_CLAUSES = ['area', 'aspect', 'held-straight', 'separation', 'planned-bends', 'placement', 'trial', 'later-placement'] as const;
 export type StaggerDeclineClause = typeof STAGGER_DECLINE_CLAUSES[number];
-export type RoundId = 'initial' | 'fan' | 'span' | 'course' | 'side' | 'turn' | 'overlay' | 'farEnd';
+export type RoundId = 'initial' | 'fan' | 'span' | 'course' | 'side' | 'turn' | 'overlay' | 'farEnd' | 'faceOrder';
 /** A model owner, or the command (a reservation no single element owns: the turn order of every face, a budget decline of every trunk). */
 export type ReservationOwner = Owner | { kind: 'command'; id: string };
 
@@ -474,6 +474,9 @@ export function withFarEndDecisions(ledger: Reservations, decisions: readonly Re
  * replay, carries one. The kept ledger keeps them, and the publication checks them again.
  */
 export const trialLedger = (ledger: Reservations): Reservations => (ledger.some(entry => entry.kind === 'farEndDecision') ? ledger.filter(entry => entry.kind !== 'farEndDecision') : ledger);
+/** Identity of a stored far-end order, independent of which round produces it. */
+export const farEndOrderId = (node: string, side: Side): string => `farEndOrder:${ownerKey({ kind: 'node', id: node })}:${side}`;
+
 export function farEndEntries(faces: readonly { node: string; side: Side; ports: readonly PortRef[] }[], producer: RoundId, revision: number): Reservations {
   return faces.map(face => reservation('farEndOrder', { kind: 'node', id: face.node }, face.side, producer, revision, { node: face.node, side: face.side, ports: face.ports }));
 }
@@ -919,7 +922,7 @@ const feedsShape = (feeds: unknown): boolean => Array.isArray(feeds) && feeds.le
   && feeds.every(feed => isObject(feed) && isString(feed['row']) && Array.isArray(feed['order']) && (feed['order'] as unknown[]).every(isString));
 const orderShape = (order: unknown): boolean => Array.isArray(order) && order.length > 1 && order.every(isString) && new Set(order).size === order.length;
 const STORED_KINDS: ReadonlySet<string> = new Set(['pitchFloor', 'pairFloor', 'nodeFloor', 'sideFace', 'laneOwner', 'course', 'spanChord', 'turnOrder', 'farEndOrder', 'farEndDecision', 'trunkDeclined', 'staggerDeclined', 'seatSet', 'seatSetDeclined', 'refusedChord', 'rowOrder', 'groupOrder', 'corridorSide', 'bundleNeighbours']);
-const PRODUCERS: ReadonlySet<string> = new Set(['initial', 'fan', 'span', 'course', 'side', 'turn', 'overlay', 'farEnd', 'skeleton', 'sides-two', 'rows', 'lanes', 'bands', 'publish']);
+const PRODUCERS: ReadonlySet<string> = new Set(['initial', 'fan', 'span', 'course', 'side', 'turn', 'overlay', 'farEnd', 'faceOrder', 'skeleton', 'sides-two', 'rows', 'lanes', 'bands', 'publish']);
 
 /** Why a stored entry is not the shape its kind has, or undefined. Restore reads JSON a hand may have written. */
 function shapeFailure(entry: unknown): string | undefined {
@@ -975,7 +978,12 @@ function shapeFailure(entry: unknown): string | undefined {
     case 'refusedChord': return isString(payload['link']) ? undefined : bad;
     case 'farEndOrder': {
       const ports = payload['ports'];
-      return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(portKey)).size === ports.length ? undefined : bad;
+      const node = payload['node'], side = payload['side'];
+      if (!isString(node) || !sides.includes(side as string) || !Array.isArray(ports) || ports.length <= 1 || !ports.every(isPort)
+        || new Set(ports.map(portKey)).size !== ports.length) return bad;
+      if (owner['kind'] !== 'node' || owner['id'] !== node || id !== farEndOrderId(node, side as Side))
+        return `${id} does not name the ${String(side)} face of ${node}`;
+      return undefined;
     }
     case 'farEndDecision': {
       const ports = payload['ports'], pairs = payload['pairs'], tallies = payload['tallies'], binding = payload['binding'];
@@ -1014,7 +1022,7 @@ function shapeFailure(entry: unknown): string | undefined {
 }
 
 /** The ledger is a list of well-formed entries with unique ids, each active from its kind's stage. */
-function validateLedgerShape(ledger: Reservations): void {
+export function validateLedgerShape(ledger: Reservations): void {
   if (!Array.isArray(ledger)) throw new Error('Reservations must be a list');
   for (const entry of ledger) {
     const bad = shapeFailure(entry);
@@ -1086,9 +1094,9 @@ export const RESERVATION_CHECKS: { readonly [K in ReservationKind]: KindCheck } 
   pitchFloor: floor,
   pairFloor: floor,
   nodeFloor: floor,
-  sideFace: { at: { round: ROUND_OWN, final: 'compared as a whole with the side hints of the ports (`validateReservations`)', early: NOT_EARLY_YET } },
-  laneOwner: { at: { round: ROUND_OWN, final: 'compared as a whole with the lane hints of the ports (`validateReservations`)', early: NOT_EARLY_YET } },
-  course: { at: { round: ROUND_OWN, final: 'compared as a whole with the courses of the model (`validateReservations`)', early: NOT_EARLY_YET } },
+  sideFace: { at: { round: ROUND_OWN, final: 'compared as a whole with the side hints of the ports (`validateReservations`)', early: 'replays the stage-2 side hints in restore' } },
+  laneOwner: { at: { round: ROUND_OWN, final: 'compared as a whole with the lane hints of the ports (`validateReservations`)', early: 'replays the stage-2 lane hints in restore' } },
+  course: { at: { round: ROUND_OWN, final: 'compared as a whole with the courses of the model (`validateReservations`)', early: 'replays the stage-2 course faces in restore' } },
   spanChord: { at: { round: ROUND_OWN, final: 'compared as a whole with the frozen span hints (`validateReservations`)', early: NOT_EARLY_YET } },
   turnOrder: { at: { round: ROUND_OWN, final: 'compared as a whole with the turn order of the model (`validateReservations`)', early: AFTER_FREEZE } },
   farEndOrder: { at: { round: ROUND_OWN, final: 'compared as a whole with the far-end orders of the model (`validateReservations`)', early: AFTER_FREEZE } },
@@ -1206,7 +1214,8 @@ export function validateReservations(model: LayoutModel): void {
   if (((model.farEndOrder?.length ?? 0) > 0 || (model.freeze?.farEndOrder?.length ?? 0) > 0) && model.reservations === undefined) throw new Error('The far-end order of the model has no reservation ledger');
   if (model.reservations !== undefined) {
     // The far-end orders of the ledger are the far-end orders of the model, face for face.
-    if (!same(farEndOrderOf(ledger), model.farEndOrder ?? [])) throw new Error('The reserved far-end orders differ from the far-end orders of the model');
+    const fault = faceOrderRecordsFailure(model.farEndOrder ?? [], farEndOrderOf(ledger));
+    if (fault !== undefined) throw new Error(`The reserved far-end orders differ from the model: ${fault}`);
   }
   // A model that carries the turn order must carry the ledger that reserved it: without one the checks below would pass on whatever the model says.
   if (model.turnOrder === true && model.reservations === undefined) throw new Error('The turn order of the model has no reservation ledger');

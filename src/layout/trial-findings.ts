@@ -2,7 +2,7 @@ import type { LayoutModel } from '../model/layout.js';
 import { isRoutedChord } from './frame-paths.js';
 import { score } from '../score/index.js';
 import { violationIdentity } from '../score/gates.js';
-import type { ScoreCounts } from '../score/types.js';
+import type { ScoreCounts, ScoreSnapshot } from '../score/types.js';
 import { evaluate, separationShortfalls, worseSeparations, xCatalogue } from './constraints/index.js';
 
 /**
@@ -41,19 +41,26 @@ export function separationWorse(trial: LayoutModel, base: LayoutModel): string[]
  */
 export function gateFindings(model: LayoutModel, severity?: 'error' | 'warning', identity: 'node' | 'face' = 'node'): { findings: Set<string>; counts: ScoreCounts; overlayTrackShares: number; hasErrors: boolean } | undefined {
   try {
-    const findings = new Set<string>(), seen = new Map<string, number>(), snapshot = score(model, { force: true }).snapshot;
-    for (const [id, gate] of Object.entries(snapshot.gates)) {
-      if (gate.passed || (severity !== undefined && gate.severity !== severity)) continue;
-      for (const violation of gate.violations) {
-        const face = identity === 'face' ? violationIdentity(violation) : undefined;
-        const key = `${id}|${violation.code}|${violation.elements.join(',')}${face === undefined ? '' : `|${face}`}`, n = (seen.get(key) ?? 0) + 1;
-        seen.set(key, n);
-        findings.add(n === 1 ? key : `${key}|#${n}`);
-      }
-    }
+    const snapshot = score(model, { force: true }).snapshot;
     const hasErrors = Object.values(snapshot.gates).some(gate => !gate.passed && gate.severity === 'error');
-    return { findings, counts: snapshot.counts, overlayTrackShares: snapshot.counters.overlayTrackShares ?? 0, hasErrors };
+    return { findings: new Set(gateFindingOwners(snapshot, severity, identity).keys()), counts: snapshot.counts,
+      overlayTrackShares: snapshot.counters.overlayTrackShares ?? 0, hasErrors };
   } catch { return undefined; }
+}
+
+/** The identity and owners of each finding, including its multiplicity. */
+export function gateFindingOwners(snapshot: ScoreSnapshot, severity?: 'error' | 'warning', identity: 'node' | 'face' = 'node'): Map<string, readonly string[]> {
+  const findings = new Map<string, readonly string[]>(), seen = new Map<string, number>();
+  for (const [id, gate] of Object.entries(snapshot.gates)) {
+    if (gate.passed || (severity !== undefined && gate.severity !== severity)) continue;
+    for (const violation of gate.violations) {
+      const face = identity === 'face' ? violationIdentity(violation) : undefined;
+      const key = `${id}|${violation.code}|${violation.elements.join(',')}${face === undefined ? '' : `|${face}`}`, n = (seen.get(key) ?? 0) + 1;
+      seen.set(key, n);
+      findings.set(n === 1 ? key : `${key}|#${n}`, violation.elements);
+    }
+  }
+  return findings;
 }
 
 /**

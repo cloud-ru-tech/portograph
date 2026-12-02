@@ -2,12 +2,11 @@ import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * Stages 1 to 7e: one placement run. Its one input is the reservation ledger; its one assertion is the placement budget.
  */
-import type { Course, LayoutModel, LayoutStage, Side } from '../model/index.js';
+import type { Course, LayoutModel, LayoutStage } from '../model/index.js';
 import type { PairPitch } from '../model/layout.js';
 import { addPairPitches } from '../layout/pair-pitch.js';
 import { resolve } from '../resolve/index.js';
-import { portKey, sidesOne } from '../layout/sides-one.js';
-import { movesPort } from '../layout/course-rows.js';
+import { coursePortFaces, sidesOne } from '../layout/sides-one.js';
 import { sizeNodes } from '../layout/size.js';
 import { skeleton } from '../layout/skeleton.js';
 import { sidesTwo, type Arrange } from '../layout/sides-two.js';
@@ -41,7 +40,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const stepIn = <T>(stage: LayoutStage, run: () => T): T => { abort?.(stage); return env.step(stage, run); };
   // The trunk joins a placement run found blocked (mesh-bus.md, section 12.4) are declined in the next: the ledger names them, or all of them once the budget is spent.
   const declinedTrunks = declinedTrunksOf(reservations);
-  const resolved = stepIn('resolve', () => resolve(env.document, { ...(env.wrapInput === undefined ? {} : { wraps: env.wrapInput, allowTestWrapRefusals: env.options.testWrapRefusals !== undefined }), ...(env.declinedSolidBlocks ? { declinedSolidBlocks: env.declinedSolidBlocks } : {}), ...(env.options.diagnostics ? { diagnostics: env.options.diagnostics } : {}), ...(declinedTrunks.size || declinedTrunks.all ? { declinedTrunks } : {}), ...(env.groupLifts !== undefined ? { groupLifts: env.groupLifts } : {}), ...(env.options.moveBeforeGrowRun !== undefined ? { moveBeforeGrowRun: env.options.moveBeforeGrowRun } : {}) }));
+  const resolved = stepIn('resolve', () => resolve(env.document, { ...(env.wrapInput === undefined ? {} : { wraps: env.wrapInput, allowTestWrapRefusals: env.options.testWrapRefusals !== undefined }), ...(env.declinedSolidBlocks ? { declinedSolidBlocks: env.declinedSolidBlocks } : {}), ...(env.options.diagnostics ? { diagnostics: env.options.diagnostics } : {}), ...(declinedTrunks.size || declinedTrunks.all ? { declinedTrunks } : {}), ...(env.groupLifts !== undefined ? { groupLifts: env.groupLifts } : {}), ...(env.options.moveBeforeGrowRun !== undefined ? { moveBeforeGrowRun: env.options.moveBeforeGrowRun } : {}), ...(env.options.chordRoom === true ? { chordRoom: true } : {}) }));
   resolved.reservations = JSON.parse(JSON.stringify(reservations)) as Reservations;
   // A stagger the ledger declines stands one line in this run, with its reason (dense-16x9 ticket 22, review 2): the record is read, not decided again.
   const declinedStaggers = declinedStaggersOf(reservations);
@@ -60,15 +59,6 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
     }
   }
   const courses = coursesOf(reservations), spans = spansOf(reservations);
-  // A course face ranks above a hint (ticket 15): each end that does not keep its natural face names the port and the face.
-  const courseFaces = new Map<string, Side>();
-  for (const course of courses) {
-    const link = resolved.links.find(item => item.id === course.link);
-    for (const which of ['from', 'to'] as const) {
-      const ref = link?.attachments?.[which] ?? link?.[which];
-      if (ref !== undefined && 'ordinal' in ref && movesPort(course, which)) courseFaces.set(portKey(ref), course[which].face);
-    }
-  }
   for (const link of resolved.links) if (spans.has(link.id)) link.spanHint = true;
   const turn = turnOf(reservations);
   if (turn.all) resolved.turnOrder = true;
@@ -78,7 +68,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const farEnd = farEndOrderOf(reservations);
   if (farEnd.length > 0) resolved.farEndOrder = farEnd;
   const hints = sideHintsOf(reservations), laneKeys = laneKeysOf(reservations);
-  stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, courseFaces));
+  stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, coursePortFaces(resolved, courses)));
   if (courses.length) resolved.courses = JSON.parse(JSON.stringify(courses)) as Course[];
   // An approach (ticket 15, phase 6) is stored on the link and in its course; the port keeps its side.
   for (const course of courses) {

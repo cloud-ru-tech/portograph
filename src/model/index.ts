@@ -1,7 +1,7 @@
 export type { Point, Rect, Side, Size } from './geometry.js';
 export type {
   AnonymousPortIdentity, Endpoint, GroupContent, GroupRef, GroupShape,
-  Meta, NamedPortIdentity, NormalisedDocument, NormalisedGroup, NormalisedLink,
+  Meta, NamedPortIdentity, NormalisedDocument, NormalisedDuo, NormalisedGroup, NormalisedLink,
   NormalisedFrame, NormalisedNode, NormalisedPort, PortIdentity, PortRef, Route,
 } from './document.js';
 export type {

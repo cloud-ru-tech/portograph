@@ -49,7 +49,7 @@ links:
 
 ## Identifiers
 
-Node, group and port ids match `^[A-Za-z0-9][A-Za-z0-9_-]*$` — no dots, `#`, `*`, spaces or
+Node, group, duo and port ids match `^[A-Za-z0-9][A-Za-z0-9_-]*$` — no dots, `#`, `*`, spaces or
 slashes — so the compact endpoint form is unambiguous. Node ids and group ids share one
 namespace (a name may not be both). Port names may repeat within a node; a port is identified by
 name plus **ordinal** (1-based, in declaration order), and that identity is immutable through the
@@ -67,6 +67,7 @@ pipeline. Labels are free text; ids are not.
 | `layout` | map | no | document settings, nine keys. `maxWidth` (positive number): a published canvas width budget; above it the width-budget search staggers more rows (ADR-0024). It is a budget, not a limit. The search can only stand more rows on two lines: a group of three or more members that stands as one row, with every member linked out through one top or bottom face and no link inside the row. A row never takes more than two lines. So the budget cannot bind when the width comes from a tier of many groups side by side, from a row that already stands on two lines (also one that `autoArrange` chose first), or from a row with a link inside it. The result is then the narrowest one the search tried, and the warning `WIDTH_BUDGET_UNMET` gives its width. `aspect` (a **quoted string** `"W:H"` of two positive decimals, default `"16:9"`; ADR-0025): the aspect aim, the ratio W/H that stagger, group lift and grid aim at where they have a free choice, measured as `|ln((W/H) / aim)|`. A soft aim, never a gate. Quote it. The parser of portograph reads an unquoted `23:10` as the text `23:10` and accepts it. A YAML 1.1 tool reads it as a number (sexagesimal 1390) and writes that number. A number, a malformed string, a zero or a negative part is `INVALID_TYPE`, and the message shows the quoted form. Stored as W/H only when it differs from 16:9. `autoArrange` (boolean, default `true`): stage 5 stands a wide leaf row on two lines when the stagger proves straight drops and a smaller sheet nearer the aspect aim (only a sheet wider than the aim; a group with an authored `shape` stays as written), and stands a group whose members all link laterally to the one node of the group beside it as one column (ticket 52); it records `groupArrangements` (architecture-2 tickets 51 and 52); `false` keeps every row one line. `nodeContent` (`stacked` or `card`, default `stacked`): how a node's icon, title and description sit in its body, `stacked` as one centred column, `card` as the icon tile left and the text block right of it (snack-theme ticket 159, stage 3). It is a layout input, because it changes node sizes (unlike `theme:`). A node of a `bar` group stays `stacked`, and a profile class may state its own style (the shipped profile states none). Any other value is `INVALID_TYPE`, and its message lists the two values. `feedOrder` (boolean, default `true`): a rank cell and a child frame take the order their feeds give, the mean position of their routed far ends in the row directly above (architecture-2 ticket 25, stage 4); `false` keeps ELK's order of every cell and the side the overlay partners give a child frame. `farEndPull` (boolean, default `true`): a member of a free row whose routed links all end on one far node of a facing band passes the unlinked members beside it, and a linked member whose links stay straight one slot away, toward that node (architecture-2 ticket 22, stage 4); `false` keeps the order the corridor row order leaves. `corridorRowOrder` (boolean, default `true`): a free row takes the order that the corridors of transit links through it cross least (architecture-2 ticket 17, stage 4); `false` keeps the order the skeleton gives every row, and the overlay order then reads every transit link as one diagonal, as before the ticket. `overlayOverBodies` (boolean, default `false`): an overlay link blocked by node bodies alone is drawn as the straight chord over them, with the info `OVERLAY_OVER_BODY`. A foreign pill or an own end body on the chord keeps the link bent. Stage 8 only; placement does not know it (ticket 152). `moveBeforeGrow` (boolean; a sheet that writes nothing runs it on since 0.3.0, dense-16x9 ticket 45): the alignment of stage 7c moves a node inside the slack of its row before it grows one, the seat it takes owns the body, and a growth is capped at 5 times the width the node needs for itself, in place of 12 (ADR-0027). It has three modes (dense-16x9 ticket 56): `true` is strict (a failure of the run throws), `false` is the opt-out, the rule before 0.3.0 (a body grows in place up to 12 times, and the centre rule gives back a stranded growth), and a sheet that writes nothing takes the default: it runs with the option on, and when that run fails for a placement reason (a `PlacementRefusal`), the whole sheet runs once more with the option off; that run publishes with the warning `MOVE_BEFORE_GROW_FALLBACK`, which names the first failure, and the layout records both modes (`moveBeforeGrowRun`). When the option-on run completes and leaves a seat short, the default makes a whole-sheet choice (ticket 60): the sheet runs once more with the option off, and that run publishes only when it is better by the unified order (fewer bent links, then turns, then crossings) with no new error-gate finding; a tie keeps the option-on run. Any other key is `UNKNOWN_KEY`, a non-boolean value of a boolean key `INVALID_TYPE` |
 | `groups` | map | yes | |
 | `nodes` | map | yes | |
+| `duos` | map | no | two-node units keyed by duo id (accepted; no effect before D4). See **Duo** below |
 | `links` | list | no | |
 | `render` | map | no | paint-only settings; nothing here reaches layout or score. One key, `anonymousPortMarker` (`dot` default, or `none`): a routed link end on an anonymous port (a link written to a bare node, ADR-0002) is closed by a filled dot in the link stroke (draw.io: `endArrow=oval;endFill=1;endSize=6`, or `startArrow` for the source end), so it does not look unfinished beside a pill. `none` draws the bare end as before. An overlay link keeps its own end mark. Camel case like `layout.corridorRowOrder`; an unknown key or value is an error with its path |
 | `overlays` | map | no | render switches, e.g. `{ flow: hidden }` |
@@ -252,6 +253,20 @@ remain individual links. When placement cannot clear the straight chord, it repo
 `JUNCTION_NO_ROOM` with the port and member. The same refusal names a member whose far port
 must also serve an ordinary routed arrival, or whose label or departure clearance has no room.
 
+## Duo
+
+Write each duo under its own id. The duo id has its own namespace. `duos: {}` is the same as no `duos` key.
+
+| Key | Type | Notes |
+|---|---|---|
+| `nodes` | list of two node ids | required. Write the left node first. Use two distinct ids of known nodes (`DUO_NODES`). A node can belong to only one duo (`DUO_MEMBER`). Both nodes must be in the same group. A `bar`, `grid` or flank cannot hold a duo (`DUO_GROUP`) |
+| `label` | string | optional. Gives the duo frame a title. Empty or white-space text leaves the frame without a title. A finite number becomes text and the parser gives `LABEL_COERCED`, as for a group label |
+| `titleSide` | `top` \| `bottom` | optional with a label. The edge of the title |
+| `meta` | map | optional with a label. Metadata for the duo cell in the draw.io export. See **Meta** below |
+
+Without a label the parser ignores `titleSide` and `meta` and gives `DUO_KEY_UNUSED` for each key.
+An invalid type gives `INVALID_TYPE`. An unknown key in a duo gives `UNKNOWN_KEY`.
+
 ## Link
 
 Compact form: `[from, to]` or `[from, to, options]`. Structured form: `{ from, to, ...options }`
@@ -317,9 +332,11 @@ family; none carries `route:`. Membership is preserved in the model.
 
 ## Meta
 
-`meta:` is a flat map of scalars: a string, a finite number or a boolean. It is allowed on the root, a group, a node, a port and a link. The pipeline carries it
-and does not read it, so it never changes geometry. The draw.io export writes each entry as an
-attribute of the cell (docs/drawio-binding-contract.md). A key starts with a letter or an
+`meta:` is a flat map of scalars: a string, a finite number or a boolean. It is allowed on the
+root, a group, a node, a port and a link. A duo with a label also accepts it. The pipeline carries
+it and does not read it, so it never changes geometry. The draw.io export writes each entry as an
+attribute of the cell (docs/drawio-binding-contract.md). D1 does not export duo metadata.
+A key starts with a letter or an
 underscore and contains letters, digits, underscores or hyphens (`BAD_META_KEY`). The keys `id`,
 `label`, `placeholders`, any key that starts with `pg-` and any key that starts with `xml` are
 reserved, in any case (`RESERVED_META_KEY`). Another value is `INVALID_TYPE`.
@@ -330,7 +347,7 @@ reserved, in any case (`RESERVED_META_KEY`). Another value is `INVALID_TYPE`.
 |---|---|---|
 | parse | bad identifier; unknown reference; node without `group`; `tier` + `align`; `align` without `of`; `of` not a tier group; two flanks on one side; link with < 2 endpoints; version missing | locked CSS property |
 | model | `route: merge` without membership in a bundle of ≥ 2 | `*` created an anonymous port on a node that has named ports; > 1 link on a port (network); tier with no nodes; mixed top/bottom classes; > 30 nodes; `stub`/`group-link` in M1; `MESH_BUS_DECLINED` (`named-ports`, `shared-port`, `side`, `shape`, `second-mesh`, `too-many-cliques`); info: `MESH_BUS`, `MESH_BUS_PARTIAL` (docs/design/mesh-bus.md, section 7) |
-| placement | — | `MOVE_BEFORE_GROW_FALLBACK`: a sheet that writes no `layout.moveBeforeGrow` ran with the default on, that run failed, and the option-off run publishes (ticket 56); info: `MOVE_BEFORE_GROW_CHOICE`: such a sheet completed both runs and the option-off run publishes because it is better on the whole sheet (the two tallies; ticket 60); `MOVE_BEFORE_GROW_TRIAL_SKIPPED`: such a sheet left a seat short with the option on, but its option-off trial decided nothing (a spent budget or a refusal; as a warning, any other cause), so the option-on run publishes (the cause by code and message; ticket 60); flank has more distinct links than the peer's facing ports; bar sources closer than pitch; bundle inversions from author order; both margins full (canvas widened) |
+| placement | — | `MOVE_BEFORE_GROW_FALLBACK`: a sheet that writes no `layout.moveBeforeGrow` ran with the default on, that run failed, and the option-off run publishes (ticket 56); info: `MOVE_BEFORE_GROW_CHOICE`: such a sheet completed both runs and the option-off run publishes because it is better on the whole sheet (the two tallies; ticket 60); `MOVE_BEFORE_GROW_TRIAL_SKIPPED`: such a sheet left a seat short with the option on, but its option-off trial decided nothing (a spent budget or a refusal; as a warning, any other cause), so the option-on run publishes (the cause by code and message; ticket 60); info: `CHORD_ROOM_TAKEN`: a plain group with no routed link stood on a straight overlay chord, and the run with room in x publishes because it is better on the whole sheet (the two tallies; field-2026-12 ticket 45); info: `CHORD_ROOM_DECLINED`: the trial with room completed and the sheet without room publishes (the reason: not better by the unified order, a removed link, a new gate finding, a guard count that rises (a scene counter, or the crossings of an overlay link and a routed link), or past the width limit of `layout.maxWidth`); `CHORD_ROOM_TRIAL_SKIPPED`: the trial with room decided nothing (info for a spent budget or a refusal, warning for any other cause); info: `CHORD_ROOM_SIZE_CAPPED`: the sheet has more than 150 nodes and links, so no trial with room runs; flank has more distinct links than the peer's facing ports; bar sources closer than pitch; bundle inversions from author order; both margins full (canvas widened) |
 | final geometry | gate failures (see `quality.md`) | advisories; info: `OVERLAY_OVER_BODY` (only under `layout.overlayOverBodies`) |
 
 ## Migration from d3-fd (`diagram:` format)
