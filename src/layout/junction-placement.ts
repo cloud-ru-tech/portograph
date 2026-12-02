@@ -11,7 +11,8 @@ import { candidateCopy, shortGaps } from './decide.js';
 import { centreViolations } from './centre.js';
 import { straightChord } from './overlay-paths.js';
 import { reservedRouted, tierGapPlans } from './gap-plan.js';
-import { produceLinkLabels } from './link-labels.js';
+import type { AuthoredLabelGapDemand } from './gap-room.js';
+import { linkLabelSize, produceLinkLabels } from './link-labels.js';
 import { separationShortfalls, separationsBrokenBy, worseSeparations } from './constraints/separation.js';
 import { holdsMove } from './move-reservations.js';
 import { PlacementRefusal, qualifyingRefusal } from './placement-refusal.js';
@@ -208,16 +209,15 @@ function clearByMovingFar(model: LayoutModel, fault: JunctionFault, blocked: Rea
   return best;
 }
 
-function refuse(model: LayoutModel, { root, member, reason, other }: JunctionFault): never {
+function refuse(model: LayoutModel, { root, member, reason, other }: JunctionFault, detail: string = reason): never {
   const port = `${root.port.node}.${root.port.name}#${root.port.ordinal}`;
   const link = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
-  throw new PlacementRefusal('junction', `JUNCTION_NO_ROOM at ${port} for ${link} (${reason})`,
+  throw new PlacementRefusal('junction', `JUNCTION_NO_ROOM at ${port} for ${link} (${detail})`,
     { stage: 'bands', owners: [root.owner, member.link.owner, ...(other === undefined ? [] : [other.owner])] });
 }
 
-/** Give an authored label the same owned refusal as an unreservable path. */
-export function checkAuthoredLabelRoom(model: LayoutModel): void {
-  if (!model.links.some(link => link.junctionEnd !== undefined && model.document.links[link.sourceIndex]?.label)) return;
+/** Read the full labels that cannot sit on the placement-reserved paths. */
+function authoredLabelFaults(model: LayoutModel): JunctionFault[] {
   const trial = candidateCopy(model), shortfalls: LinkLabelShortfall[] = [];
   trial.diagnostics = [];
   reserveLinkLabelRoom(trial, shortfalls);
@@ -232,9 +232,60 @@ export function checkAuthoredLabelRoom(model: LayoutModel): void {
       unreserved.add(label.owner.id);
     }
   }
-  for (const { root, members } of authoredJunctions(model)) for (const member of members) {
-    if (unreserved.has(member.link.id)) refuse(model, { root, member, reason: 'label room' });
+  return authoredJunctions(model).flatMap(({ root, members }) => members
+    .filter(member => unreserved.has(member.link.id))
+    .map(member => ({ root, member, reason: 'label room' as const })));
+}
+
+const LABEL_GAP_STEP = 100;
+const LABEL_GAP_CAP = 600;
+
+/** Re-solve the gaps on the pre-solve draft when final chords, borders or yields shorten a member label. */
+export function reserveAuthoredLabelGaps(
+  model: LayoutModel, place: (demand?: AuthoredLabelGapDemand) => void, abortAt?: () => void,
+): void {
+  if (!model.links.some(link => link.junctionEnd !== undefined && model.document.links[link.sourceIndex]?.label)) {
+    place();
+    return;
   }
+  const start = candidateCopy(model);
+  const minimum = new Map<number, number>(), reserved = new Map<number, number>();
+  const demand = { minimum, reserved };
+  place(demand);
+  const initial = new Map(reserved);
+  let faults = authoredLabelFaults(model);
+  const cap = `label room at the ${LABEL_GAP_CAP} px additional tier-gap demand limit`;
+  // Every retry raises at least one gap by a step or reaches its cap. Stop on a count, not a tolerance (R4).
+  for (let remaining = initial.size * Math.ceil(LABEL_GAP_CAP / LABEL_GAP_STEP); faults.length && remaining > 0; remaining--) {
+    let raised = false, firstCapped: JunctionFault | undefined;
+    for (const fault of faults) {
+      const { root, member } = fault;
+      const source = model.groups[model.document.nodes[root.port.node]!.group]!.tier!;
+      const far = model.groups[member.farGroup]!.tier!;
+      const gaps = [...initial.keys()].filter(tier => tier >= Math.min(source, far) && tier < Math.max(source, far));
+      if (!gaps.length) refuse(model, fault, 'label room with no tier gap to grow');
+      if (source > far) gaps.reverse();
+      const tier = gaps.find(item => reserved.get(item)! < initial.get(item)! + LABEL_GAP_CAP);
+      if (tier === undefined) { firstCapped ??= fault; continue; }
+      const size = linkLabelSize(model, member.link);
+      const step = Math.max(LABEL_GAP_STEP, Math.ceil(size.width / 3));
+      const floor = Math.min(initial.get(tier)! + LABEL_GAP_CAP, reserved.get(tier)! + step);
+      minimum.set(tier, Math.max(minimum.get(tier) ?? 0, floor));
+      raised = true;
+    }
+    if (!raised) refuse(model, firstCapped!, cap);
+    abortAt?.();
+    adoptTrial(model, candidateCopy(start));
+    reserved.clear();
+    place(demand);
+    faults = authoredLabelFaults(model);
+  }
+  if (faults.length) refuse(model, faults[0]!, initial.size ? cap : 'label room with no tier gap to grow');
+}
+
+function adoptTrial(model: LayoutModel, trial: LayoutModel): void {
+  for (const key of Object.keys(model)) if (!Object.hasOwn(trial, key)) Reflect.deleteProperty(model, key);
+  Object.assign(model, trial);
 }
 
 /** The count of blocked links decreases on every move. Stage 8 receives complete fixed paths. */
@@ -245,15 +296,11 @@ export function placeAuthoredJunctions(model: LayoutModel): void {
     clearPaths(model);
     return faults;
   };
-  const adopt = (trial: LayoutModel): void => {
-    for (const key of Object.keys(model)) if (!Object.hasOwn(trial, key)) Reflect.deleteProperty(model, key);
-    Object.assign(model, trial);
-  };
   let faults = readFaults();
   const sources = new Set(authoredJunctions(model).map(item => item.root.port.node));
   for (const node of sources) {
     const centred = centreSource(model, node, new Set(faults.map(item => item.member.link.id)));
-    if (centred !== undefined) { adopt(centred); faults = readFaults(); }
+    if (centred !== undefined) { adoptTrial(model, centred); faults = readFaults(); }
   }
   while (faults.length) {
     const blocked = new Set(faults.map(item => item.member.link.id));
@@ -265,7 +312,7 @@ export function placeAuthoredJunctions(model: LayoutModel): void {
       if (trial !== undefined) break;
     }
     if (trial === undefined) refuse(model, faults[0]!);
-    adopt(trial);
+    adoptTrial(model, trial);
     faults = readFaults();
   }
   installPaths(model, authoredJunctions(model));

@@ -143,7 +143,16 @@ export function junctionGapGrowth(model: LayoutModel): ReadonlyMap<string, numbe
         ({ ...member.chord, to: { ...member.chord.to, y: member.chord.to.y + grow * a.sourceOut.y } });
       const holds = (grow: number): boolean => junctionClearance(chord(a, grow), chord(b, grow), half) >= min;
       if (holds(0)) continue;
-      let low = 0, high = 2 * Math.max(length(a.chord), length(b.chord));
+      const separation = Math.abs(a.chord.to.x - b.chord.to.x);
+      const ratio = 2 * (min + half) / separation;
+      // The midpoint of the shorter chord is at most half the peer separation from the other chord.
+      if (ratio >= 1) continue;
+      // At vertical reach h, the distance beyond the departure is at least
+      // h * separation / (2 * hypot(h, reachX)). Solve that lower bound for h.
+      const reachX = Math.max(Math.abs(a.chord.to.x - a.chord.from.x), Math.abs(b.chord.to.x - b.chord.from.x));
+      const reachY = Math.abs(a.chord.to.y - a.chord.from.y);
+      const enough = reachX * ratio / Math.sqrt((1 - ratio) * (1 + ratio));
+      let low = 0, high = Math.max(1, Math.ceil(enough - reachY) + 1);
       if (!holds(high)) continue;
       for (let step = 0; step < 24; step++) {
         const mid = (low + high) / 2;

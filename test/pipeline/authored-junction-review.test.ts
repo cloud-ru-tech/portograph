@@ -77,6 +77,22 @@ describe('authored junction review regressions', () => {
     expect(score(model).snapshot.passed).toBe(true);
   });
 
+  it('reserves the tier gap for all five full junction labels', async () => {
+    const model = await run(input('long5'));
+    const labels = model.labels.filter(item => item.role === 'link');
+    expect(labels.every(label => !label.omitted && label.tooltip === undefined)).toBe(true);
+    expect(labels.map(label => label.text).sort()).toEqual([1, 2, 3, 4, 5]
+      .map(index => `Production interconnect path ${index} customer traffic service`));
+    expect(score(model).snapshot.passed).toBe(true);
+  });
+
+  it('opens the peer gap for heavy strokes whose endpoint separation allows clearance', async () => {
+    const model = await run(input('weight-16.75'));
+    expect(model.links).toHaveLength(2);
+    expect(model.links.every(item => item.path?.fixed && item.path.segments.length === 2)).toBe(true);
+    expect(score(model).snapshot.passed).toBe(true);
+  });
+
   it('keeps the authored lateral side and moves the far tier into its outward half-plane', async () => {
     const model = await run(input('lateral'));
     expect(score(model).snapshot.passed).toBe(true);

@@ -116,9 +116,16 @@ export function moveBands(model: LayoutModel, extra: ReadonlyMap<number, number>
 /** Reads of the label term in the solve (R4: a count). A label that raises its gap is read again with the others at the new height. */
 export const LABEL_SOLVE_READS = 4;
 
+/** A 7f label trial feeds floors to the solve and reads the growth it reserves, by upper tier. */
+export interface AuthoredLabelGapDemand {
+  minimum: ReadonlyMap<number, number>;
+  reserved: Map<number, number>;
+}
+
 /**
  * The one solve of the tier gaps (architecture-2 ticket 57): **a tier gap is as high as its reservations need, and placement computes
- * that height once.** It runs once per 7f attempt, after the last move in x (`nestOverlayPorts`) and before the titles are placed.
+ * that height once.** It runs after the last ordinary move in x (`nestOverlayPorts`) and before the titles are placed.
+ * An authored label trial that needs a higher floor starts from the same pre-solve draft. Only the kept solve publishes.
  *
  * 1. The stem depths are decided and recorded (`recordStemDepths`); a nested side reads no tier across its gap, so the growth below
  *    cannot change them.
@@ -138,13 +145,19 @@ export const LABEL_SOLVE_READS = 4;
  * No later step grows a gap. Stage 8 reads the plan again and names a gap that does not fit (`unfitGaps`), a safety net that must not
  * fire. Returns whether a gap grew.
  */
-export function solveTierGaps(model: LayoutModel, rebuild: (model: LayoutModel, hold: ReadonlySet<string>) => void, afterGrowth: (model: LayoutModel) => boolean = () => false): boolean {
+export function solveTierGaps(
+  model: LayoutModel,
+  rebuild: (model: LayoutModel, hold: ReadonlySet<string>) => void,
+  afterGrowth: (model: LayoutModel) => boolean = () => false,
+  authoredLabels?: AuthoredLabelGapDemand,
+): boolean {
   attemptCounters.gapSolves++;
   recordStemDepths(model);
   const plans = timed('solve-plans', () => tierGapPlans(model));
   const junctionRoom = junctionGapGrowth(model);
   const fanRoom = (gap: TierGap): number => junctionRoom.get(`${gap.above}:${gap.below}`) ?? 0;
-  const floors = new Map(plans.map(({ gap, plan }) => [gap.above, Math.max(plan.growth, fanRoom(gap))]));
+  const labelFloor = (gap: TierGap): number => authoredLabels?.minimum.get(gap.above) ?? 0;
+  const floors = new Map(plans.map(({ gap, plan }) => [gap.above, Math.max(plan.growth, fanRoom(gap), labelFloor(gap))]));
   let deficits = new Map<number, { deficit: number; link: string }>(), rising: number[] = [];
   for (let read = 0; read < LABEL_SOLVE_READS; read++) {
     deficits = new Map();
@@ -159,9 +172,13 @@ export function solveTierGaps(model: LayoutModel, rebuild: (model: LayoutModel, 
   const grown = new Map<number, GapGrowth>();
   for (const { gap, plan } of plans) {
     const label = deficits.get(gap.above), extra = Math.max(0, floors.get(gap.above) ?? 0);
+    authoredLabels?.reserved.set(gap.above, extra);
     if (extra <= EPS) continue;
-    const fan = fanRoom(gap), byLabel = label !== undefined && label.deficit > Math.max(plan.growth, fan) + EPS;
-    grown.set(gap.below, { extra, setBy: byLabel ? `the label of ${label.link}` : fan > plan.growth ? 'authored junction clearance' : plan.setBy });
+    const fan = fanRoom(gap), authored = labelFloor(gap);
+    const byLabel = label !== undefined && label.deficit > Math.max(plan.growth, fan, authored) + EPS;
+    const setBy = byLabel ? `the label of ${label.link}` : authored > Math.max(plan.growth, fan) ? 'authored junction labels'
+      : fan > plan.growth ? 'authored junction clearance' : plan.setBy;
+    grown.set(gap.below, { extra, setBy });
   }
   // A part the plan declines is named, with the reason: the router lays it among the reserved parts.
   for (const { gap, plan } of plans) {

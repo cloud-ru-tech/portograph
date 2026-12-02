@@ -2395,8 +2395,12 @@ idempotent: a second call moves nothing.
 
 An authored junction already holds its full paths. The 7f gap solve reads the prospective chords,
 the room their departure needs, and their label yields alongside the ordinary claims. Authored
-members take no ordinary stem depth. Before publication, 7f checks the labels on the reserved
-paths and records one root in `junctions` and a fixed path per member.
+members take no ordinary stem depth. Before publication, 7f checks the full labels on the
+reserved paths. If a label lacks room, 7f tries a larger floor in the same gap solve on the
+pre-solve draft. A member can ask for up to 600 px of extra growth beyond the first solve's
+reservation in each gap it crosses. A member that still lacks room names the limit and its
+owners in `JUNCTION_NO_ROOM`. The accepted placement records one root in `junctions` and a
+fixed path per member.
 The stem reaches past each source frame it crosses by the usual bend clearance. A vertical
 fan prefers the midpoint of the extreme far ports on its nearest peer tier when its source
 group can move intact. A move must keep the straight chords and ordinary reservations feasible.
