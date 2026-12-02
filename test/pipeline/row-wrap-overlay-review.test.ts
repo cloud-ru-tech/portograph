@@ -48,6 +48,12 @@ it.each([true, false])('a selected wrap refuses a course before stage 2, moves p
   await expect(lay(fixture(courseSheet), { testCourses: [course(moves)] })).rejects.toThrow(/link-1.*selected wrap.*rack/i);
 });
 
+it.each([true, false])('early restore refuses an active course on a selected wrap, moves ports=%s', moves => {
+  const model = sidesOne(resolve(read(fixture(courseSheet))));
+  model.reservations = courseEntries([course(moves)], undefined, 'overlay', 1);
+  expect(() => restoreLayoutModel(saved(model))).toThrow(/link-1.*selected wrap.*rack/i);
+});
+
 it('final restore refuses a wrapped course even when neither face moves', async () => {
   const model = structuredClone(await lay(fixture(courseSheet)));
   expect(restoreFinalLayout(saved(model)).rowWraps?.[0]?.lines).toBe(2);

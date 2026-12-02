@@ -15,6 +15,7 @@ import { measurePortPill } from '../text/index.js';
 import { EPS } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { sizeNodes } from './size.js';
+import { reserveRoutedFacePitches } from './face-pitch.js';
 import { bandGap, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
@@ -1089,6 +1090,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
   }
   for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) delete port.sizingSide;
+  reserveRoutedFacePitches(model);
   // Transit corridors are wider than the ordinary port pitch. Reserve that capacity on the end the
   // lane aligns to (7a) before allocation, so consecutive feeds can retain their own x coordinates.
   for (const { width, ...face } of lanePitchFloors(model).values()) {

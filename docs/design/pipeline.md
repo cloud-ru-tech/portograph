@@ -176,7 +176,9 @@ the skeleton. Stage 3 counts it as one port on that edge.
 
 ## Stage 3 — size
 
-Per node, per side: `pitch(side) = max(12, largest rendered pill extent along that side + 4)`.
+The pill floor on a side is `max(12, largest rendered pill extent along that side + 4)`.
+Add the same routed stroke floor as stage 5 for ports whose side is known.
+An undecided port counts towards the capacity of its provisional side. Its stroke waits for the final side.
 The unrotated pill width is measured text (font-metrics table) + 2×3 padding, at least 24 px;
 its height is at least 10 px. All generated text uses at least 9 px, including descriptions and port pills.
 Placement measures the text at that size before it reserves space. Top/bottom pills and their text rotate −90°; left/right pills
@@ -647,6 +649,21 @@ shared-port peers use their mean coordinate. Capture those coordinates before th
 rebuild. Author `order:` sorts the author-ordered subsequence; free ports occupy the remaining
 positions. Preserve signed keys and the relative physical order of unequal author keys, not an
 absolute slot number.
+
+On the final sides, before bundle pitch and body size, placement also reserves the routed stroke pitch.
+Two routed ends with strokes `s` and `t` need `10 + (s + t) / 2` px between their centre lines.
+Use the two widest distinct routed ports so the pitch holds in any seat order.
+A shared port counts once, at its widest routed stroke. An overlay end does not count.
+The larger pill pitch or existing reservation stays. Store the result in `sidePitch`.
+Use `visibleClearance` to check the full nominal floor. Round the pitch outwards if the sum loses clearance.
+Placement refuses a non-finite pitch or capacity and names the face.
+Publication and restore use G6's `visibleClearance` and `belowClearance` on the installed seats.
+Restore checks the stored pitch against the same resolved strokes, even when routing removed a link.
+Before the topology freeze, restore matches each port's known or estimated side and hint fields by port id.
+It replays stage 2 with the side, lane and course inputs from the reservation ledger before it checks pitch.
+For paths in a save, restore also sends the actual terminal runs perpendicular to the same face to the G6 clearance rule.
+This keeps the gate's ownership exemptions. The scorer still judges any diagonal chord that approaches another link away from that face.
+
 The sort is one function (dense-16x9 ticket 36, slice 3): `faceSortOf` reads the keys of the sheet once, `orderFace` orders one
 face (the key sort, a far-end order the ledger reserves, then `seatAuthored`), and `faceKeyReads` names the nodes whose position a
 face's key reads. The stage-5 loop calls `orderFace`; the seat set of stage 6 calls it for the faces that read a moved open member, so

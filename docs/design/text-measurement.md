@@ -24,7 +24,7 @@ unrotated `size` and final `bounds`, with an anchor exactly on the node boundary
 these final bounds and rotate only the text around its center; they must not rotate the rectangle
 again. An offset is measured from the left edge for top/bottom, or from the top for left/right.
 
-Port pitch is `max(12, largest tangential pill extent + 4)`. Under this orientation, the
+The pill floor for port pitch is `max(12, largest tangential pill extent + 4)`. Under this orientation, the
 unrotated pill height is the tangential extent for every side. Longer text increases protrusion
 along the normal; clearance checks still use the complete rendered pill bounds.
 
