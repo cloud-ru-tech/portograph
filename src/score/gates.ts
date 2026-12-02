@@ -184,8 +184,11 @@ export function parallelClearance(model: LayoutModel, routed: Segment[], fail: (
   }
 }
 
-/** A saved path may move each terminal within its endpoint tolerance. Judge the pair on the
- * actual runs, with the same stroke reader, clearance and exemptions as G6. */
+/**
+ * A saved path may move each terminal within its endpoint tolerance. Judge actual runs that
+ * leave the face perpendicularly, where face pitch reserves the gap. A diagonal chord may
+ * approach another link far from the face. Only the scorer judges that clearance.
+ */
 export function validateRoutedTerminalClearance(model: LayoutModel): void {
   const faces = new Map<string, Segment[]>();
   // A snapshot at route may still lack a path. There is no terminal to check on that link yet.
@@ -194,6 +197,8 @@ export function validateRoutedTerminalClearance(model: LayoutModel): void {
       if (run.index !== (end === 'from' ? 0 : run.link.path!.segments.length - 1)) continue;
       const port = linkPort(model, run.link, end);
       if (port?.side === undefined) throw new Error(`Routed terminal on ${run.link.id} has no ${end} face`);
+      const verticalFaceNormal = port.side === 'top' || port.side === 'bottom';
+      if (!(verticalFaceNormal ? vertical(run.segment) : horizontal(run.segment))) continue;
       const face = `${port.ref.node}.${port.side}`;
       const onFace = faces.get(face);
       if (onFace === undefined) faces.set(face, [run]);

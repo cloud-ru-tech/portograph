@@ -661,8 +661,8 @@ Publication and restore use G6's `visibleClearance` and `belowClearance` on the 
 Restore checks the stored pitch against the same resolved strokes, even when routing removed a link.
 Before the topology freeze, restore matches each port's known or estimated side and hint fields by port id.
 It replays stage 2 with the side, lane and course inputs from the reservation ledger before it checks pitch.
-For paths in a save, restore also sends the actual terminal runs on each face to the G6 clearance rule.
-This keeps the gate's exemptions for shared runs and other owned geometry.
+For paths in a save, restore also sends the actual terminal runs perpendicular to the same face to the G6 clearance rule.
+This keeps the gate's ownership exemptions. The scorer still judges any diagonal chord that approaches another link away from that face.
 
 The sort is one function (dense-16x9 ticket 36, slice 3): `faceSortOf` reads the keys of the sheet once, `orderFace` orders one
 face (the key sort, a far-end order the ledger reserves, then `seatAuthored`), and `faceKeyReads` names the nodes whose position a
