@@ -62,6 +62,7 @@ const heavyFiles = [
   'test/pipeline/chord-clear.test.ts',
   'test/pipeline/chord-room-lift.test.ts',
   'test/pipeline/chord-room-review.test.ts',
+  'test/pipeline/chord-room-drawn.test.ts',
   'test/pipeline/flat-gap-premise.test.ts',
   'test/pipeline/min-separation-writers.test.ts',
   'test/pipeline/overlay-window.test.ts',

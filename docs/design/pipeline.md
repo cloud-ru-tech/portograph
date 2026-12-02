@@ -2873,9 +2873,12 @@ once (`takeRoom`). The two runs of a growth choice offer a trial each and make n
      overlay links that cross are under this order: a room that straightens a link may add such a pair.
    - It has no error-gate finding the other run does not have.
    - None of its guards is higher (`roomGuards`, `guardRise`): the five scene counters of the score (a link over a foreign pill, a
-     link over a foreign node name, a pill over a node name, a pill over a pill, a node outside its frame) and the pairs of one overlay
-     path and one routed path that cross (`mixedCrossings`). The unified order counts routed pairs and overlay pairs only, so the
-     mixed pairs are a guard of this judge.
+     link over a foreign node name, a pill over a node name, a pill over a pill, a node outside its frame) and the pairs of one drawn
+     overlay wire and one drawn routed wire that cross (`drawnMixedCrossings`). The unified order counts routed pairs and overlay pairs
+     only, so the mixed pairs are a guard of this judge. The guard reads the wires the sheet draws, from the one reader the SVG renderer
+     reads (`drawnWires`, `paintedWires` in `score/model.ts`, R1): a hidden overlay class draws no wire, a mesh bus is its painted bar,
+     stubs, riser and trunk in place of its logical members, and a merge run of a bundle is one wire. A pair counts once. The lift judge
+     keeps its count of the stored paths (`mixedCrossings`, D-Q5).
    - It is not wider than the width limit of the choice (`roomWidthLimit`).
 
 So no sheet gets more bent links by the rule, and a room that buys nothing does not widen a sheet. Under `layout.maxWidth` (ADR-0024) the
@@ -2886,7 +2889,9 @@ width of that sheet when it does not. The room never passes a budget that is met
 A kept run carries the record `chordRoom.choice` and the info note `CHORD_ROOM_TAKEN`. The record holds the ids of the groups that asked
 (`groups`), the tallies of both runs and the guards of both runs. Restore finds each group by its id (R11: a missing, a duplicate or
 an unexpected id is refused by name, and the owners of the note are the same ids in any order), measures the kept tally and the kept
-guards again on the published model, and checks the order of the two tallies and that no guard rises (`chordRoomFault`, R5). The
+guards again on the published model, and checks the order of the two tallies and that no guard rises (`chordRoomFault`, R5). It also
+refuses a count no run of the document can have, with no replay (`impossibleTally`): in a layer, more bent links than the document has
+links of that layer, more bent links than turns, or a turn with no bent link; and more nodes outside their frame than the sheet has nodes. The
 record is written before a wrapper decorates the kept run, so no restore reads a run with room that the command has not judged: a
 final layout whose record has no `choice` is refused (`unjudgedRoom`). A declined trial leaves the info note `CHORD_ROOM_DECLINED`
 with the reason on the sheet without room.

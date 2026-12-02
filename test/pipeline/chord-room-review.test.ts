@@ -9,7 +9,7 @@ import { bannedFor, clearFirst, roomAsked, roomyGroups, stepOverChords } from '.
 import { CHORD_ROOM_DECLINED, CHORD_ROOM_TAKEN, CHORD_ROOM_TRIAL_SKIPPED, guardRise, judgeRoomChoice, ROOM_GUARD_KEYS, roomChoiceTest, roomGuards, roomSkippedMessage } from '../../src/layout/read/chord-room.js';
 import { growthChoiceTest } from '../../src/layout/read/move-before-grow.js';
 import { selectAnchorTier } from '../../src/layout/lanes.js';
-import { mixedCrossings } from '../../src/layout/lift-judge.js';
+import { drawnMixedCrossings as mixedCrossings } from '../../src/layout/read/chord-room.js';
 import { pathBends } from '../../src/layout/objective.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';

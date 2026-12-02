@@ -1,7 +1,8 @@
 import type { LayoutModel, Owner, RoomGuards, RunTally } from '../../model/layout.js';
 import { SCENE_COUNTER_KEYS, sceneCounters } from '../../score/scene.js';
 import { overlayFreeGroups } from '../columns.js';
-import { mixedCrossings } from '../lift-judge.js';
+import { effectiveLayer, paintedWires } from '../../score/model.js';
+import { overlayCrossingPairs } from './crossings.js';
 import { compareId } from '../skeleton-graph.js';
 import { DEFAULT_STROKE_WIDTHS } from '../../theme/geometry.js';
 import type { Rect } from '../../model/geometry.js';
@@ -71,13 +72,26 @@ const GUARD_NAMES: Record<keyof RoomGuards, string> = {
 
 /**
  * The guards of a published sheet (review 1, blockers 1 and 6): the five scene counters as the score counts them (`sceneCounters`, with the
- * painted stroke of each link and the outline of each pill) and the crossings of one overlay and one routed path (`mixedCrossings`). The
+ * painted stroke of each link and the outline of each pill) and the crossings of one drawn overlay wire and one drawn routed wire (`drawnMixedCrossings`). The
  * judge and the record check read this one function (R1).
  */
 export function roomGuards(model: LayoutModel): RoomGuards {
   const scene = sceneCounters(model);
   return { linkOverForeignPill: scene.linkOverForeignPill.length, linkOverForeignName: scene.linkOverForeignName.length, pillOverNodeName: scene.pillOverNodeName.length,
-    pillOverPill: scene.pillOverPill.length, nodeOutsideFrame: scene.nodeOutsideFrame.length, mixedCrossings: mixedCrossings(model) };
+    pillOverPill: scene.pillOverPill.length, nodeOutsideFrame: scene.nodeOutsideFrame.length, mixedCrossings: drawnMixedCrossings(model) };
+}
+
+/**
+ * The pairs of one routed and one overlay wire that the sheet draws and that cross (field-2026-12 ticket 45, re-check 1): the wires are the ones
+ * the renderer paints (`paintedWires`, read from `drawnWires`, the reader of the renderer; R1). A hidden overlay class draws no wire, and a mesh
+ * bus counts as its painted pieces, not as its logical members. A pair counts once (`overlayCrossingPairs`: one strict crossing of two pieces).
+ * The lift judge keeps its own count of the stored paths (`mixedCrossings`, D-Q5); this guard reads the drawing only.
+ */
+export function drawnMixedCrossings(model: LayoutModel): number {
+  const wires = paintedWires(model), routed = wires.filter(wire => wire.layer === 'routed'), overlay = wires.filter(wire => wire.layer === 'overlay');
+  let found = 0;
+  for (const a of routed) for (const b of overlay) found += overlayCrossingPairs([a.segments, b.segments]);
+  return found;
 }
 
 /** The first guard that is higher with the room than without it, as a reason, or undefined when none rises. */
@@ -146,6 +160,22 @@ export function roomSkippedMessage(cause: { code: string; message: string }): st
   return `A group stands on a straight overlay chord, but the trial with room in x decided nothing (${cause.code}: ${cause.message}), so the sheet is laid out without the room.`;
 }
 
+/**
+ * Why a tally of the room choice cannot be a tally of a run of this document, or undefined (field-2026-12 ticket 45, re-check 1, R5). Read
+ * on the record and the document alone, with no replay: in each layer, no more bent links than the document has links of that layer, no more
+ * bent links than turns (a bent link has at least one turn), and no turn without a bent link. The `without` tally is evidence of a run that
+ * did not publish, so this is all a restore can check of it.
+ */
+export function impossibleTally(model: Pick<LayoutModel, 'links'>, tally: RunTally, side: 'with' | 'without'): string | undefined {
+  for (const layer of ['routed', 'overlay'] as const) {
+    const links = model.links.filter(link => effectiveLayer(link) === layer).length, { bent, turns } = tally[layer];
+    if (bent > links) return `the ${side} tally has ${bent} bent ${layer} links, and the sheet has ${links} ${layer} links`;
+    if (bent > turns) return `the ${side} tally has ${bent} bent ${layer} links and only ${turns} ${layer} turns`;
+    if (turns > 0 && bent === 0) return `the ${side} tally has ${turns} ${layer} turns and no bent ${layer} link`;
+  }
+  return undefined;
+}
+
 /** Whether `value` is a set of guard counts: exactly the six keys, each a count. */
 const isGuards = (value: unknown): value is RoomGuards => typeof value === 'object' && value !== null && !Array.isArray(value)
   && Object.keys(value).sort().join(',') === [...ROOM_GUARD_KEYS].sort().join(',')
@@ -178,8 +208,16 @@ export function chordRoomFault(model: Pick<LayoutModel, 'diagnostics' | 'chordRo
   if (typeof choice !== 'object' || choice === null || Array.isArray(choice) || Object.keys(choice).sort().join(',') !== 'groups,guards,with,without') return 'the choice is not its groups, its guards and a with and a without tally';
   const { with: kept, without, groups, guards } = choice as Record<string, unknown>;
   if (!isTally(kept) || !isTally(without)) return 'a tally of the choice is not a tally';
+  const impossible = impossibleTally(model as LayoutModel, without, 'without') ?? impossibleTally(model as LayoutModel, kept, 'with');
+  if (impossible !== undefined) return impossible;
   if (typeof guards !== 'object' || guards === null || Array.isArray(guards) || Object.keys(guards).sort().join(',') !== 'with,without'
     || !isGuards((guards as Record<string, unknown>).with) || !isGuards((guards as Record<string, unknown>).without)) return 'the guards of the choice are not two sets of counts';
+  // A guard cannot count more nodes outside their frame than the sheet has nodes.
+  const nodes = Object.keys((model as LayoutModel).nodes ?? {}).length;
+  for (const side of ['without', 'with'] as const) {
+    const outside = ((guards as Record<string, RoomGuards>)[side]!).nodeOutsideFrame;
+    if (outside > nodes) return `the ${side} guards count ${outside} nodes outside their frame, and the sheet has ${nodes} nodes`;
+  }
   if (!Array.isArray(groups) || groups.some(id => typeof id !== 'string')) return 'the groups of the choice are not a list of ids';
   if (!final) return `a choice on a ${model.stage} model, which is no final layout`;
   // The groups, each by its id (R11): a group of the sheet that the rule may move, named once.
