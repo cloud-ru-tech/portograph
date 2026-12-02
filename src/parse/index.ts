@@ -1,5 +1,6 @@
 import type { Endpoint, GroupContent, Meta, NormalisedDocument, NormalisedDuo, NormalisedLink, NormalisedNode, NormalisedPort, Side } from '../model/index.js';
 import { DEFAULT_ASPECT, orderedGroupIds, orderedNodeIds, unsupportedMessage } from '../model/index.js';
+import { checkedOrder } from '../model/json-equality.js';
 import { metaKeyFault, metaValueFault } from '../model/meta.js';
 import { NODE_CONTENT_STYLES } from '../profiles/network/content.js';
 import { BOTTOM_CLASSES, TOP_CLASSES } from '../profiles/network/tiers.js';
@@ -239,34 +240,65 @@ function nodes(input: Map<string, unknown>, doc: NormalisedDocument, v: Validati
   }
 }
 
+function authoredDuoGroup(doc: NormalisedDocument, id: string): string | undefined {
+  const group = own(doc.groups, id);
+  if (group == null || group.shape === 'bar' || group.shape === 'grid' || group.align !== undefined) return undefined;
+  if (group.frame === undefined) return id;
+  // A rank cell names its own frame, not the parent of that frame.
+  const frame = own(doc.frames ?? {}, group.frame);
+  return Array.isArray(frame?.cells) && frame.cells.includes(id) ? group.frame : undefined;
+}
+
 function duoNodes(value: unknown, path: string, doc: NormalisedDocument, v: Validation): NormalisedDuo['nodes'] | undefined {
-  const [left, right] = Array.isArray(value) ? value : [];
-  const a = typeof left === 'string' ? own(doc.nodes, left) : undefined;
-  const b = typeof right === 'string' ? own(doc.nodes, right) : undefined;
-  if (!Array.isArray(value) || value.length !== 2 || typeof left !== 'string' || typeof right !== 'string'
-    || left === right || a === undefined || b === undefined) {
-    v.report('DUO_NODES', path, 'Expected a list of two distinct node ids that exist');
+  const [left, right]: unknown[] = Array.isArray(value) ? value : [];
+  if (!Array.isArray(value) || value.length !== 2 || typeof left !== 'string' || typeof right !== 'string' || left === right) {
+    const repeated = typeof left === 'string' && left === right ? `, found ${left} twice` : '';
+    v.report('DUO_NODES', path, `Expected a list of two distinct node ids${repeated}`);
     return undefined;
   }
-  const group = own(doc.groups, a.group);
-  if (a.group !== b.group || group?.shape === 'bar' || group?.shape === 'grid' || group?.align !== undefined) {
-    v.report('DUO_GROUP', path, 'Both nodes must be in one group that is not a bar, grid or flank');
+  const a = own(doc.nodes, left), b = own(doc.nodes, right);
+  if (typeof a?.group !== 'string' || typeof b?.group !== 'string') {
+    v.report('DUO_NODES', path, `Unknown node ${typeof a?.group !== 'string' ? left : right}`);
+    return undefined;
+  }
+  const owner = authoredDuoGroup(doc, a.group);
+  if (owner === undefined || owner !== authoredDuoGroup(doc, b.group)) {
+    v.report('DUO_GROUP', path, `Nodes ${left} and ${right} must be in one authored group that is not a bar, grid or flank`);
     return undefined;
   }
   return [left, right];
 }
 
+function checkDuoMembers(nodes: NormalisedDuo['nodes'], id: string, memberOf: Map<string, string>, path: string, v: Validation): void {
+  for (const [index, node] of nodes.entries()) {
+    const owner = memberOf.get(node);
+    if (owner !== undefined) v.report('DUO_MEMBER', `${path}.nodes[${index}]`, `Node ${node} is already in duo ${owner}`);
+    else memberOf.set(node, id);
+  }
+}
+
+function duoFields(fields: Map<string, unknown>, path: string, v: Validation): void {
+  v.keys(fields, ['nodes', 'label', 'titleSide', 'meta'], path);
+}
+
+const hasDuoLabel = (label: unknown): label is string => typeof label === 'string' && label.trim() !== '';
+const duoTitleSides = ['top', 'bottom'] as const;
+
+function unusedDuoTitleKeys(fields: Map<string, unknown>, path: string, v: Validation, severity: 'warning' | 'error'): void {
+  for (const key of ['titleSide', 'meta']) if (fields.has(key)) {
+    v.report('DUO_KEY_UNUSED', `${path}.${key}`, `${key} has no effect without a duo label`, severity);
+  }
+}
+
 function duoTitle(fields: Map<string, unknown>, duo: NormalisedDuo, path: string, v: Validation): void {
   const label = fields.has('label') ? labelText(fields.get('label'), `${path}.label`, v) : undefined;
-  if (label === undefined || label.trim() === '') {
-    for (const key of ['titleSide', 'meta']) if (fields.has(key)) {
-      v.report('DUO_KEY_UNUSED', `${path}.${key}`, `${key} has no effect without a duo label`, 'warning');
-    }
+  if (!hasDuoLabel(label)) {
+    unusedDuoTitleKeys(fields, path, v, 'warning');
     return;
   }
   duo.label = label;
   if (fields.has('titleSide')) {
-    const side = v.choice(fields.get('titleSide'), ['top', 'bottom'], `${path}.titleSide`);
+    const side = v.choice(fields.get('titleSide'), duoTitleSides, `${path}.titleSide`);
     if (side !== undefined) duo.titleSide = side;
   }
   if (fields.has('meta')) {
@@ -283,20 +315,43 @@ function duos(value: unknown, doc: NormalisedDocument, v: Validation): void {
     if (v.identifier(id, path) === undefined) continue;
     const fields = v.map(input, path);
     if (!(input instanceof Map)) continue;
-    v.keys(fields, ['nodes', 'label', 'titleSide', 'meta'], path);
+    duoFields(fields, path, v);
     const nodes = duoNodes(fields.get('nodes'), `${path}.nodes`, doc, v);
     if (nodes === undefined) continue;
-    for (const [index, node] of nodes.entries()) {
-      const owner = memberOf.get(node);
-      if (owner !== undefined) v.report('DUO_MEMBER', `${path}.nodes[${index}]`, `Node ${node} is already in duo ${owner}`);
-      else memberOf.set(node, id);
-    }
+    checkDuoMembers(nodes, id, memberOf, path, v);
     const duo: NormalisedDuo = { nodes };
     duoTitle(fields, duo, path, v);
     put(byId, id, duo);
     order.push(id);
   }
   if (order.length > 0) doc.duos = { byId, order };
+}
+
+const jsonMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Restore uses the YAML reader's duo rules, but requires the saved fields to be normalised. */
+export function validateSavedDuos(doc: NormalisedDocument): void {
+  const record: unknown = doc.duos;
+  if (record === undefined) return;
+  if (!jsonMap(record)) throw new Error('Invalid duo at $.duos: expected a map');
+  const { byId, order } = record;
+  if (!jsonMap(byId)) throw new Error('Invalid duo at $.duos.byId: expected a map');
+  const members = new Map<string, string>(), v = new Validation();
+  for (const id of checkedOrder(order, byId, '$.duos.order')) {
+    const path = `$.duos.byId.${id}`, duo = byId[id];
+    if (!jsonMap(duo)) throw new Error(`Invalid duo at ${path}: expected a map`);
+    const fields = new Map(Object.entries(duo));
+    v.identifier(id, path);
+    duoFields(fields, path, v);
+    const nodes = duoNodes(duo.nodes, `${path}.nodes`, doc, v);
+    if (nodes !== undefined) checkDuoMembers(nodes, id, members, path, v);
+    if (!hasDuoLabel(duo.label)) {
+      if (fields.has('label')) v.report('INVALID_TYPE', `${path}.label`, 'Expected a non-blank string');
+      unusedDuoTitleKeys(fields, path, v, 'error');
+    } else if (fields.has('titleSide')) v.choice(duo.titleSide, duoTitleSides, `${path}.titleSide`);
+    const fault = v.diagnostics[0];
+    if (fault !== undefined) throw new Error(`Invalid duo at ${fault.path}: ${fault.code}: ${fault.message}`);
+  }
 }
 
 function inferTiers(doc: NormalisedDocument, ranks: Map<string, number | undefined>, v: Validation): void {

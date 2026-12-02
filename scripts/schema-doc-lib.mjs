@@ -7,7 +7,7 @@
 import ts from 'typescript';
 
 /** The schema section of the keys each parser function accepts. A `v.keys` list in another function fails the check until it is mapped here. */
-export const SECTION_OF = { parseWithDiagnostics: 'Top level', groups: 'Group', nodes: 'Node', ports: 'Node', duos: 'Duo', endpoint: 'Link', links: 'Link' };
+export const SECTION_OF = { parseWithDiagnostics: 'Top level', groups: 'Group', nodes: 'Node', ports: 'Node', duoFields: 'Duo', endpoint: 'Link', links: 'Link' };
 /** The keys of `meta:` are free (a pattern and a reserved list, not a key list), so the check asks only that the section exists. */
 export const FREE_SECTIONS = ['Meta'];
 

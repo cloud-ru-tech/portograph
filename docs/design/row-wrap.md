@@ -641,11 +641,10 @@ A wrap unit is what the fill counts and what a stem corridor never enters.
 2. **Adjacency is stage 4.** The nodes of a unit must be one run of the row order. Stage 5 checks
    it and refuses the row by name when a unit is not one run (`unit-apart`). Stage 1 cannot
    promise it: the order does not exist there (`src/pipeline/place.ts:96-120`).
-3. **One box, with its producer.** A unit has one box at stage 5: its nodes on one line and what it
-   reserves between them. For a duo that is the duo strip, the pills of the two facing lateral
-   faces, the levelled ports (`src/layout/rows.ts:192-234`) and the least straight stem.
-   Ticket 13 gives the function that measures that box and the predicate that restore uses
-   for it. The wrap moves the box as one and never looks inside.
+3. **One box, with its producer.** A duo's wrap unit is its frame box. The frame encloses the two
+   nodes and the duo strip. Every duo has a frame with 10 px padding, even without a label
+   ([duo design](pair.md), Section 16). Ticket 13 gives the function that measures the box and
+   the predicate that restore uses for it. The wrap moves the box as one and never looks inside.
 4. **Clusters.** Each node of the unit follows 3.4. The up cluster of the unit runs from the first
    to the last top port with a routed up end, over all its nodes.
 5. **Inner links are the unit's.** A link between two nodes of one unit is drawn inside the box by
@@ -658,25 +657,28 @@ routed link is not a bundle. The bundle neighbours rule does not stand its nodes
 today (`lateralPairs`, `src/layout/bundle-ends.ts:44-51`). A chain of three or more nodes is not a
 duo. Its links between units decline the row (`link-inside`).
 
-**What a duo gets (ruling R3: side by side in 0.5.0).** A duo of two nodes of 110 px with a duo
-link between their facing lateral faces is one unit of 241.5 px (strip 21.5 px, anonymous ports).
-Its left node's cluster stands in the middle of the unit. The next line must clear that cluster,
-so `shift = w + strip + a + S + c`: 159 px with one uplink for each node, 195 px with four.
+**What a duo gets (ruling R3: side by side in 0.5.0).** Two 110 px nodes with a 21.5 px strip
+give a 261.5 px unit with 10 px padding on each side. The example uses anonymous ports.
+The next line must clear the left node's cluster. In Section 3.7, the right inset `aT` increases
+from 16 to 26 px, while `S` stays the same. The shift is 169 px with one uplink per node and
+205 px with four.
+
+The duo widths below include the frame padding.
 
 | 36 duos of 110 px nodes, envelope in px | 1 line | 2 lines | 4 lines | 6 lines | 8 lines |
 |---|---|---|---|---|---|
-| routed, 4 uplinks each node | 9446.5 | 7780.5 | 7402.5 | 7276.5 | 7234.5 |
-| routed, 1 uplink each node | 9446.5 | 7132.5 | 6430.5 | 6196.5 | 6118.5 |
-| overlay under `overlayOverBodies: true` | 9446.5 | 4712.5 | 2345.5 | 1556.5 | 1293.5 |
+| routed, 4 uplinks each node | 10166.5 | 8150.5 | 7772.5 | 7646.5 | 7604.5 |
+| routed, 1 uplink each node | 10166.5 | 7502.5 | 6800.5 | 6566.5 | 6488.5 |
+| overlay under `overlayOverBodies: true` | 10166.5 | 5072.5 | 2525.5 | 1676.5 | 1393.5 |
 | for comparison: 72 single nodes, routed, 4 uplinks | 9446.5 | 6088.5 | 5332.5 | 5080.5 | 4954.5 |
 | for comparison: 72 single nodes, routed, 1 uplink | 9446.5 | 4792.5 | 3388.5 | 2920.5 | 2686.5 |
 
-- With overlay uplinks under the option, a row of duos wraps as well as a row of single nodes.
-- With routed uplinks the gain is 18 to 23 percent for four uplinks and 25 to 35 percent for one,
-  and it almost stops after two lines. These are computed examples, not field coverage. The
+- With overlay uplinks under the option, a row of duos uses shared columns, as for single nodes.
+- With routed uplinks the gain is 20 to 25 percent for four uplinks and 26 to 36 percent for one.
+  Most of the gain comes at two lines. These are computed examples, not field coverage. The
   coordinator asks the field which layer its leaf uplinks use (ruling R3).
-- The wrap does **not** decline a row of duos: a unit is a body, and the rule is the same for every
-  body. The selector of 3.10 keeps such a row at few lines.
+- The wrap does **not** decline a row of duos. It applies the same rule to every unit box.
+  The selector of 3.10 keeps such a row at few lines.
 - The stacked duo (the two nodes on two consecutive lines) is not designed and not in 0.5.0.
 
 ## Section 7: The request, the placed wrap, resolve, and today's stagger
@@ -1182,7 +1184,7 @@ from the code as a unit test, with these exact values.
 | Field shape | Wraps after | What it needs, and what keeps it on one line until then |
 |---|---|---|
 | Single leaves with routed uplinks under bars | **25**, when each leaf has one link to each bar. **32** when a leaf has two or more parallel links to one bar (a bundle, ruling R4). | A port of its own for each end, at both ends; the slot of each bar at the stem's x (Section 4). Before 25: `unbuilt-routed-end`. Before 32: `unbuilt-bundle`, and one leaf with a bundle is enough to keep the whole row on one line. Links with labels: **28** (`unbuilt-label`). Links down to hosts in the same row: **26**. Hosts under plain leaves (a row of hosts, each with one uplink to its leaf): **27**. |
-| Leaf duos (a routed duo link between two leaves) | **13**, and the ticket of the duo's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the link joins two units: `link-inside`. After it the duo is one unit, side by side (ruling R3). Routed uplinks gain 18 to 35 percent (Section 6); overlay uplinks gain as single nodes do. |
+| Leaf duos (a routed duo link between two leaves) | **13**, and the ticket of the duo's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the link joins two units: `link-inside`. After it the duo is one unit, side by side (ruling R3). Routed uplinks gain 20 to 36 percent (Section 6). With overlay uplinks the units stand on shared columns. |
 | Overlay-only sheets with `overlayOverBodies: true` | **24**, for a row group that is no canton member. | Nothing is reserved; the row stands on shared columns. A labelled overlay link: by the outcome of ticket 24's first step, 24 or **28**. A mesh among the members is drawn as overlay links, with no bus. With the option off the row is declined (`overlay-option-off`, ruling R2), in every ticket. |
 | The generator's iBGP leaf row (`scripts/gen-fabric.mjs:47-51`: `leafs` is a member of the canton `as65000`) | **30**, and with it: 24 for the sessions; 25 for the physical links if the spines are bars (`--bars`, ticket 31), else 27; 28 for the label that every session carries (`gen-fabric.mjs:68`); 26 or 27 for the host links. | Before 30: `unbuilt-canton`. The sheet has a routed link and an overlay session between each spine and leaf, so it is no overlay-only sheet. In `--mode ebgp` every leaf is a group of its own and no leaf row exists; only `hosts` is a row. |
 
