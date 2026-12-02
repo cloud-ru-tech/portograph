@@ -1,0 +1,12 @@
+# Expected (ticket 24): One folded chord with an authored lateral end gives one note.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+  far: { tier: 1, shape: row }
+nodes:
+  z: { group: far, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 }, ports: [{ name: east, side: right }] }
+links:
+  - [a.east, z, { class: sync }]

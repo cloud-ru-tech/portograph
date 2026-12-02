@@ -1,6 +1,7 @@
 import type { Side } from '../model/geometry.js';
 import type { Course, CourseEnd, CourseKind, CourseRun, Lane, LayoutLink, LayoutModel } from '../model/layout.js';
 import type { PortRef } from '../model/document.js';
+import { selectedWrap } from './read/lines.js';
 import { nodeTier } from './read/tier.js';
 import { findPort } from './row-paths.js';
 import { endMode } from './course-rows.js';
@@ -87,6 +88,20 @@ function validateUTurn(model: LayoutModel, link: LayoutLink, course: Course): vo
   if (ends.some(ref => linksAt(model, ref) !== 1)) throw new Error(`U-turn on ${id} stands on a port that another link shares`);
 }
 
+/** The selected wrap that bars a course, also before the course can change any face. */
+export function courseWrapRefusal(model: LayoutModel, link: LayoutLink): CourseRefusal | undefined {
+  if (model.wrapRequests === undefined || link.attachments === undefined) return undefined;
+  const groups = new Set([link.attachments.from.node, link.attachments.to.node].flatMap(node => {
+    const wrap = selectedWrap(model, model.document.nodes[node]!.group);
+    return wrap === undefined ? [] : [wrap.group];
+  }));
+  if (groups.size === 0) return undefined;
+  const names = [...groups].sort();
+  return new CourseRefusal(`Course on ${link.id} touches a selected wrap in ${names.join(', ')}`, {
+    owners: [{ kind: 'link', id: link.id }, ...names.map(id => ({ kind: 'group' as const, id }))],
+  });
+}
+
 /**
  * The invariants of `model.courses` and `LayoutLink.approach`, not their history (ticket 15, Section 1): each course names an existing link once,
  * each face is the side of the port it ends on, each approach is a tangential face of a shared named port, and the link repeats it.
@@ -98,6 +113,8 @@ export function validateCourses(model: LayoutModel): void {
   for (const course of courses) {
     const link = model.links.find(item => item.id === course.link);
     if (link === undefined) throw new Error(`Course names an unknown link ${course.link}`);
+    const refusal = courseWrapRefusal(model, link);
+    if (refusal !== undefined) throw refusal;
     if (seen.has(course.link)) throw new Error(`Link ${course.link} has two courses`);
     seen.add(course.link);
     if (!KINDS.includes(course.kind)) throw new Error(`Course on ${course.link} has an unknown kind`);

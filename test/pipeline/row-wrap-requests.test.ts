@@ -44,7 +44,6 @@ const cases = [
   ['a-wrap-with-a-link-label', declined('unbuilt-label', [link('h->a')])],
   ['a-wrap-in-a-canton', declined('unbuilt-canton', [row], ['row#0'])],
   [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
-  [triangle, declined('unbuilt-overlay', [link('a->b'), link('a->c'), link('b->c')])],
   ['a-wrap-with-a-routed-end', declined('unbuilt-routed-end', [link('h->a')])],
   ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],
 ] as const;
@@ -58,10 +57,6 @@ it.each(cases)('%s keeps the first reason and its owners under declaration rever
     const notes = model.diagnostics.filter(note => note.code.startsWith('ROW_WRAP_'));
     expect(notes).toEqual([expect.objectContaining({ code: 'ROW_WRAP_DECLINED', severity: 'warning', owners: request.owners })]);
     expect(notes[0]!.message).toContain(request.reason);
-    if (name === triangle) {
-      expect(model.meshBuses).toHaveLength(1);
-      expect(model.links.map(item => item.meshBus)).toEqual(Array(3).fill(model.meshBuses![0]!.id));
-    }
     if (name === ranked) {
       expect(model.document.frames!.row).toHaveProperty('lines', 2);
       expect(model.document.groups['row#0']).not.toHaveProperty('lines');
@@ -182,7 +177,7 @@ it.each(['early', 'frozen'] as const)('%s restore checks requests against the do
     check({ wrapRequests: undefined }, /wrap requests/i);
     check({ wrapRequests: [{ ...line('key', 1), source: 'upper', cells: ['upper'] }] }, /wrap requests/i);
     check({ wrapRequests: [declined('ranks', [row])] }, /wrap requests/i);
-    check({ wrapRequests: [declined('unbuilt-overlay', [row])] }, /wrap requests/i);
+    check({ wrapRequests: [declined('unbuilt-routed-end', [row])] }, /wrap requests/i);
     check({ wrapInput: { refused: [{ source: 'upper', refusal: 'bands', text: 'Fixture refusal' }] } }, /wrapInput.*upper/i);
     check({ wrapInput: { refused: [{ source: 'row', refusal: 'bar-slot', text: 'Fixture refusal' }] },
       wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: 'bar-slot', text: 'Fixture refusal' }] }, /wrapInput.*row/i);

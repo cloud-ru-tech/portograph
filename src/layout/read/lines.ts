@@ -1,5 +1,5 @@
 import type { NormalisedDocument } from '../../model/document.js';
-import type { LayoutModel, PlacedWrap, WrapRequest } from '../../model/layout.js';
+import type { LayoutLink, LayoutModel, PlacedWrap, WrapRequest } from '../../model/layout.js';
 
 /** The request whose cells include this layout group. */
 export function wrapRequestOf(model: LayoutModel, group: string): WrapRequest | undefined {
@@ -41,6 +41,12 @@ export function wrapLines(placed: PlacedWrap): string[][] {
 export function inPlacedWrap(model: LayoutModel, node: string): boolean {
   const group = model.document.nodes[node]?.group;
   return group !== undefined && placedWrapOf(model, group) !== undefined;
+}
+
+/** A link with an attached end on a placed wrap. */
+export function touchesPlacedWrap(model: LayoutModel, link: LayoutLink): boolean {
+  const ends = link.attachments;
+  return ends !== undefined && (inPlacedWrap(model, ends.from.node) || inPlacedWrap(model, ends.to.node));
 }
 
 // A live snapshot can carry its command's test authority. It is never written to JSON.

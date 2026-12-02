@@ -220,8 +220,9 @@ export async function route(model: LayoutModel, options: RouteOptions = {}): Pro
       if (!named) draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: 'TIER_GAP_PART_UNFIT',
         message: unfitMessage(item.below, item.growth), owners: [] });
     }
-    // Opt-in `layout.overlayOverBodies` (ticket 152): one info line per overlay link whose published path passes over node bodies.
-    if (model.document.layout?.overlayOverBodies === true && options.ordinaryOverlay !== true) {
+    // Opt-in (ticket 152): name each overlay chord that passes over a node body.
+    const overBodies = draft.document.layout?.overlayOverBodies === true;
+    if (overBodies && options.ordinaryOverlay !== true) {
       for (const id of plan.overlay) {
         const link = draft.links.find(item => item.id === id)!;
         const bodies = link.path ? bodiesPassedOver(draft, link, link.path) : [];

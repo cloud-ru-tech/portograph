@@ -1,0 +1,24 @@
+# Expected (ticket 24): Two free overlay ports trade slots. The wrapped members keep their positions.
+portograph: 2
+layout: {"overlayOverBodies": true, "autoArrange": false, "moveBeforeGrow": false}
+groups:
+  top: {"tier": 0, "shape": "row"}
+  row: {"tier": 2, "lines": 2, "shape": "row"}
+  far: {"tier": 3, "shape": "row"}
+  mid: {"tier": 4, "shape": "row"}
+nodes:
+  top0: {"group": "top", "size": {"width": 75, "height": 40}}
+  top1: {"group": "top", "size": {"width": 125, "height": 40}, "ports": [{"name": "dock", "side": "top"}]}
+  row0: {"group": "row", "size": {"width": 100, "height": 40}}
+  row1: {"group": "row", "size": {"width": 75, "height": 40}, "ports": [{"name": "dock", "side": "right"}]}
+  row2: {"group": "row", "size": {"width": 175, "height": 63}}
+  far0: {"group": "far", "size": {"width": 175, "height": 86}}
+  far1: {"group": "far", "size": {"width": 75, "height": 40}}
+  mid0: {"group": "mid", "size": {"width": 75, "height": 63}}
+  mid1: {"group": "mid", "size": {"width": 100, "height": 86}}
+links:
+  - ["row1", "row2", {"class": "sync"}]
+  - ["row1", "mid1", {"class": "sync"}]
+  - ["row1", "far1", {"class": "sync"}]
+  - ["row0", "top1", {"class": "sync"}]
+  - ["row0", "top0", {"class": "sync"}]

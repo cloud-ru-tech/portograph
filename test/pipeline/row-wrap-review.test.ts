@@ -101,7 +101,7 @@ it('numbered ports keep the resolved end and the wrap request when nodes are rev
     .replace('  - - head.feed\n    - jade', '  - - head.feed#1\n    - jade');
   const original = resolve(parse(source));
   const twin = resolve(parse(reversed(source, 'nodes')));
-  expect(original.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-overlay', owners: [{ kind: 'link', id: 'head:feed->jade' }] });
+  expect(original.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-routed-end', owners: [{ kind: 'link', id: 'head:feed#2->fern' }] });
   expect(twin.wrapRequests).toEqual(original.wrapRequests);
 });
 
@@ -111,7 +111,7 @@ it('implicit port allocation can change the resolved end and the wrap request', 
   const original = resolve(parse(source));
   const twin = resolve(parse(reversed(source, 'nodes')));
   expect(original.wrapRequests?.[0]).toMatchObject({ reason: 'end-face', owners: [{ kind: 'port', id: 'port:["head",false,"feed",1]' }] });
-  expect(twin.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-overlay' });
+  expect(twin.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-routed-end' });
 });
 
 it.each([

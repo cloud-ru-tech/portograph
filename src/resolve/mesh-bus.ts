@@ -1,4 +1,5 @@
 import { orderedNodeIds, type Diagnostic, type LayoutLink, type LayoutModel, type MeshBus, type Owner, type PortRef } from '../model/index.js';
+import { compareId } from '../layout/skeleton-graph.js';
 import { groupShape } from '../layout/grid.js';
 import { trunkLaneId } from '../layout/courses.js';
 import { trunkKey } from '../layout/bus-room.js';
@@ -11,8 +12,8 @@ import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
  * A bus is the maximum clique of three or more nodes in the graph of the overlay links of one class
  * that join two nodes of one row. The member links get `meshBus` and `technique: 'mesh-bus'`, their
  * ends move to one bus port per node, and the anonymous ports that only those ends used are removed.
- * The bus has no geometry yet. The function reads the document and the resolved links only, in
- * declaration order, so the same document gives the same buses. It changes `attachments` and ports
+ * The bus has no geometry yet. The function reads the stage-1 links and selected wraps.
+ * Declaration order breaks ties between cliques that can take the bus. It changes `attachments` and ports
  * and never the document, so resolving `model.document` reproduces the model (`mutation.ts`).
  */
 
@@ -66,7 +67,8 @@ function compareIndices(a: number[], b: number[]): number {
 const sameRef = (a: PortRef, b: PortRef): boolean => a.node === b.node && a.ordinal === b.ordinal
   && (a.name ?? undefined) === (b.name ?? undefined) && (a.anonymous ?? false) === (b.anonymous ?? false);
 
-export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap<string, string>): void {
+export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap<string, string>,
+  wrapped: ReadonlySet<string> = new Set()): void {
   const nodeIds = orderedNodeIds(model.document);
   const order = new Map(nodeIds.map((id, index) => [id, index]));
   const linkIndex = new Map(model.links.map((link, index) => [link, index]));
@@ -77,6 +79,10 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
   // The layout group that holds each node: a rank cell for a ranked group, the group itself otherwise.
   const holder = new Map<string, string>();
   for (const [id, group] of Object.entries(model.groups)) for (const node of group.nodes) holder.set(node, id);
+  const wrappedClique = (clique: readonly number[]): boolean => wrapped.size > 0 && clique.some(index => {
+    const group = holder.get(nodeIds[index]!);
+    return group !== undefined && wrapped.has(group);
+  });
   const groupLinkLayer = new Map(model.groupLinks.map(record => [record.id, record.layer]));
   // The sub-tier of a node's row; a node of a group with no tier stands on no row.
   const rowOf = (node: string): number | undefined => model.groups[holder.get(node) ?? '']?.tier;
@@ -102,8 +108,8 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     const key = `${row}\0${klass}`;
     if (!busable.has(key)) {
       const mesh = rows.get(row)?.get(klass);
-      const cliques = mesh === undefined ? undefined : maximalCliques(mesh.adjacency);
-      busable.set(key, new Set((cliques ?? []).filter(clique => clique.length >= 3).flat()));
+      const cliques = mesh === undefined ? [] : (cliquesOf(mesh) ?? []).filter(clique => clique.length >= 3 && eligibleClique(mesh, clique));
+      busable.set(key, new Set(cliques.flat()));
     }
     return busable.get(key)!.has(node);
   };
@@ -140,11 +146,29 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     mesh.edges.set(key, edge);
   }
 
+  const meshCliques = new Map<Mesh, number[][] | undefined>();
+  const cliquesOf = (mesh: Mesh): number[][] | undefined => {
+    if (!meshCliques.has(mesh)) meshCliques.set(mesh, maximalCliques(mesh.adjacency));
+    return meshCliques.get(mesh);
+  };
   const linksAmong = (mesh: Mesh, clique: number[]): LayoutLink[] => {
     const inside = new Set(clique);
     return [...mesh.edges.values()].filter(edge => inside.has(edge.a) && inside.has(edge.b)).flatMap(edge => edge.links)
       .sort((x, y) => linkIndex.get(x)! - linkIndex.get(y)!);
   };
+  const protectedLinks = new Set<string>();
+  const excluded = new Map<number[], LayoutLink[]>();
+  // Collect every excluded clique before any bus changes ports. A later bus cannot take a protected edge.
+  if (wrapped.size > 0) for (const classes of rows.values()) for (const mesh of classes.values()) {
+    for (const clique of cliquesOf(mesh) ?? []) if (clique.length >= 3 && wrappedClique(clique)) {
+      const members = linksAmong(mesh, clique);
+      excluded.set(clique, members);
+      for (const member of members) protectedLinks.add(member.id);
+    }
+  }
+  const eligibleClique = (mesh: Mesh, clique: number[]): boolean => !excluded.has(clique)
+    && (protectedLinks.size === 0 || !linksAmong(mesh, clique).some(link => protectedLinks.has(link.id)));
+
   const label = (mesh: Mesh): string => mesh.klass === '' ? 'unclassed' : mesh.klass;
   const buses: MeshBus[] = [];
 
@@ -173,7 +197,7 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     // and only the clique taken as the bus removes edges, so a declined clique hides no other one.
     const found: { mesh: Mesh; clique: number[] }[] = [];
     for (const mesh of classes.values()) {
-      const cliques = maximalCliques(mesh.adjacency);
+      const cliques = cliquesOf(mesh);
       if (cliques === undefined) {
         const all = [...mesh.edges.values()].flatMap(edge => edge.links);
         report('MESH_BUS_DECLINED', 'warning', `The ${label(mesh)} links in ${row} draw as plain overlay links, too-many-cliques: more than ${CLIQUE_LIMIT} maximal cliques`, all);
@@ -188,6 +212,23 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     // so a mesh whose links differ never becomes a smaller bus (mesh-bus.md, section 3, *Identity*).
     const differing: { mesh: Mesh; clique: number[] }[] = [];
     for (const { mesh, clique } of found) {
+      // The exclusion belongs to the whole clique, even if a different clique already took the bus.
+      const keptPlain = excluded.get(clique);
+      if (keptPlain !== undefined) {
+        const names = clique.map(index => nodeIds[index]!).sort(compareId);
+        report('MESH_BUS_DECLINED', 'warning',
+          `Mesh of ${names.join(', ')} (${label(mesh)}) in ${row} draws as plain overlay links, wrapped-row: a member stands in a selected wrap`,
+          keptPlain);
+        continue;
+      }
+      if (!eligibleClique(mesh, clique)) {
+        const names = clique.map(index => nodeIds[index]!).sort(compareId);
+        const shared = linksAmong(mesh, clique).filter(link => protectedLinks.has(link.id));
+        report('MESH_BUS_DECLINED', 'warning',
+          `Mesh of ${names.join(', ')} (${label(mesh)}) in ${row} is declined, wrapped-row-overlap: original ports are kept for ${shared.map(link => link.id).join(', ')}`,
+          shared);
+        continue;
+      }
       if (differing.some(other => other.mesh === mesh && clique.filter(node => other.clique.includes(node)).length >= 2)) continue;
       const names = clique.map(index => nodeIds[index]!);
       if (bus !== undefined) {

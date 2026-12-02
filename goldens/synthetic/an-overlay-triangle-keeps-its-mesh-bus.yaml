@@ -1,9 +1,9 @@
-# Expected (ticket 22): The row declines unbuilt-overlay and keeps its mesh bus.
+# Expected (ticket 24): The row asks for one line and keeps its mesh bus.
 portograph: 2
 layout: { overlayOverBodies: true, autoArrange: false }
 groups:
   upper: { tier: 0 }
-  row: { tier: 1, shape: row, lines: 2 }
+  row: { tier: 1, shape: row, lines: 1 }
 nodes:
   h: { group: upper }
   a: { group: row }
