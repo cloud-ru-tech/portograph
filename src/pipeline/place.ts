@@ -7,6 +7,7 @@ import type { PairPitch } from '../model/layout.js';
 import { addPairPitches } from '../layout/pair-pitch.js';
 import { resolve } from '../resolve/index.js';
 import { portKey, sidesOne } from '../layout/sides-one.js';
+import { courseWrapRefusal } from '../layout/courses.js';
 import { movesPort } from '../layout/course-rows.js';
 import { sizeNodes } from '../layout/size.js';
 import { skeleton } from '../layout/skeleton.js';
@@ -64,6 +65,8 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const courseFaces = new Map<string, Side>();
   for (const course of courses) {
     const link = resolved.links.find(item => item.id === course.link);
+    const refusal = link === undefined ? undefined : courseWrapRefusal(resolved, link);
+    if (refusal !== undefined) throw refusal;
     for (const which of ['from', 'to'] as const) {
       const ref = link?.attachments?.[which] ?? link?.[which];
       if (ref !== undefined && 'ordinal' in ref && movesPort(course, which)) courseFaces.set(portKey(ref), course[which].face);

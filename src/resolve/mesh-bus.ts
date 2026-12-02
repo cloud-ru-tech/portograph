@@ -108,8 +108,8 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     const key = `${row}\0${klass}`;
     if (!busable.has(key)) {
       const mesh = rows.get(row)?.get(klass);
-      const cliques = mesh === undefined ? undefined : maximalCliques(mesh.adjacency);
-      busable.set(key, new Set((cliques ?? []).filter(clique => clique.length >= 3 && !wrappedClique(clique)).flat()));
+      const cliques = mesh === undefined ? [] : (cliquesOf(mesh) ?? []).filter(clique => clique.length >= 3 && eligibleClique(mesh, clique));
+      busable.set(key, new Set(cliques.flat()));
     }
     return busable.get(key)!.has(node);
   };
@@ -146,11 +146,29 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     mesh.edges.set(key, edge);
   }
 
+  const meshCliques = new Map<Mesh, number[][] | undefined>();
+  const cliquesOf = (mesh: Mesh): number[][] | undefined => {
+    if (!meshCliques.has(mesh)) meshCliques.set(mesh, maximalCliques(mesh.adjacency));
+    return meshCliques.get(mesh);
+  };
   const linksAmong = (mesh: Mesh, clique: number[]): LayoutLink[] => {
     const inside = new Set(clique);
     return [...mesh.edges.values()].filter(edge => inside.has(edge.a) && inside.has(edge.b)).flatMap(edge => edge.links)
       .sort((x, y) => linkIndex.get(x)! - linkIndex.get(y)!);
   };
+  const protectedLinks = new Set<string>();
+  const excluded = new Map<number[], LayoutLink[]>();
+  // Collect every excluded clique before any bus changes ports. A later bus cannot take a protected edge.
+  if (wrapped.size > 0) for (const classes of rows.values()) for (const mesh of classes.values()) {
+    for (const clique of cliquesOf(mesh) ?? []) if (clique.length >= 3 && wrappedClique(clique)) {
+      const members = linksAmong(mesh, clique);
+      excluded.set(clique, members);
+      for (const member of members) protectedLinks.add(member.id);
+    }
+  }
+  const eligibleClique = (mesh: Mesh, clique: number[]): boolean => !excluded.has(clique)
+    && (protectedLinks.size === 0 || !linksAmong(mesh, clique).some(link => protectedLinks.has(link.id)));
+
   const label = (mesh: Mesh): string => mesh.klass === '' ? 'unclassed' : mesh.klass;
   const buses: MeshBus[] = [];
 
@@ -179,7 +197,7 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     // and only the clique taken as the bus removes edges, so a declined clique hides no other one.
     const found: { mesh: Mesh; clique: number[] }[] = [];
     for (const mesh of classes.values()) {
-      const cliques = maximalCliques(mesh.adjacency);
+      const cliques = cliquesOf(mesh);
       if (cliques === undefined) {
         const all = [...mesh.edges.values()].flatMap(edge => edge.links);
         report('MESH_BUS_DECLINED', 'warning', `The ${label(mesh)} links in ${row} draw as plain overlay links, too-many-cliques: more than ${CLIQUE_LIMIT} maximal cliques`, all);
@@ -195,11 +213,21 @@ export function detectMeshBuses(model: LayoutModel, declinedTrunks?: ReadonlyMap
     const differing: { mesh: Mesh; clique: number[] }[] = [];
     for (const { mesh, clique } of found) {
       // The exclusion belongs to the whole clique, even if a different clique already took the bus.
-      if (wrappedClique(clique)) {
+      const keptPlain = excluded.get(clique);
+      if (keptPlain !== undefined) {
         const names = clique.map(index => nodeIds[index]!).sort(compareId);
         report('MESH_BUS_DECLINED', 'warning',
           `Mesh of ${names.join(', ')} (${label(mesh)}) in ${row} draws as plain overlay links, wrapped-row: a member stands in a selected wrap`,
-          linksAmong(mesh, clique));
+          keptPlain);
+        continue;
+      }
+      if (!eligibleClique(mesh, clique)) {
+        const names = clique.map(index => nodeIds[index]!).sort(compareId);
+        const members = linksAmong(mesh, clique);
+        const shared = members.filter(link => protectedLinks.has(link.id)).map(link => link.id);
+        report('MESH_BUS_DECLINED', 'warning',
+          `Mesh of ${names.join(', ')} (${label(mesh)}) in ${row} draws as plain overlay links, wrapped-row-overlap: ${shared.join(', ')} must stay on their original ports`,
+          members);
         continue;
       }
       if (differing.some(other => other.mesh === mesh && clique.filter(node => other.clique.includes(node)).length >= 2)) continue;

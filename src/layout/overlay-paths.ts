@@ -9,6 +9,7 @@ import type { Drawn } from './read/crossings.js';
 import { bodiesOf, forks, onOneTrack, paddingOf, reachBeyond, sharedTrackPairs, TrackIndex, trackRuns } from './overlay-tracks.js';
 import type { TrackPath } from './overlay-tracks.js';
 import { extentMeets, RectangleIndex, type RectangleExtent } from './rectangle-index.js';
+import { placedWrapOf } from './read/lines.js';
 import { findPort } from './row-paths.js';
 import { linkLayer } from './link-layer.js';
 import { courseGeometry, ringsOf } from './course-lanes.js';
@@ -815,6 +816,9 @@ function sharedKey(model: LayoutModel, key: TrackKey): TrackKey {
 
 const sameKey = (one: TrackKey, two: TrackKey): boolean => one.length === two.length && one.every((value, index) => value === two[index]);
 
+// Vertical track growth is a 7f claim. Later readers may use only the room in the settled box.
+const mayGrowWrapSide = (model: LayoutModel): boolean => model.frozenChords !== undefined && model.freeze?.placement === undefined;
+
 /** The values the separation reads, flat, so a cache hit costs one pass and no string (a JSON key made a sheet with many overlay links slow). */
 function trackKey(model: LayoutModel, links: readonly LayoutLink[]): TrackKey {
   const key: TrackKey = [];
@@ -834,6 +838,7 @@ function trackKey(model: LayoutModel, links: readonly LayoutLink[]): TrackKey {
   for (const band of model.labelBands) key.push(band.host ?? band.group, band.side);
   // The tier bands: the overlay courses read them (`course-lanes.ts`).
   for (const band of model.tierBands) { key.push(band.tier); box(band.bounds); }
+  if (model.rowWraps !== undefined) key.push(mayGrowWrapSide(model) ? 'wrap-track-room' : 'wrap-track-closed', ...model.rowWraps.map(wrap => wrap.group));
   // Few and nested: the overlay courses and the buses are read whole.
   key.push(JSON.stringify(model.courses?.filter(course => course.kind === 'overlay')), JSON.stringify(model.meshBuses?.map(bus => [bus.id, bus.bar, bus.stubs, bus.riser, bus.trunk])));
   return key;
@@ -887,8 +892,9 @@ function separateTracks(model: LayoutModel, links: readonly LayoutLink[], shapes
     placed.push({ ...separated, id: item.link.id, stroke: item.stroke, labelled: item.labelled, ports: item.ports, order: item.link.sourceIndex });
     if (item.labelled) addLabel(item.link, separated.points);
   }
-  nestTracks(model, placed, items.filter(item => !item.movable).map(item => ({ points: item.points, strokeWidth: item.stroke, ports: item.ports })),
-    shapes, borders, labels);
+  const fixed = items.filter(item => !item.movable).map(item => ({ points: item.points, strokeWidth: item.stroke, ports: item.ports }));
+  nestTracks(model, placed, fixed, shapes, borders, labels);
+  if (model.rowWraps !== undefined && placed.length > 0) separateWrappedSideTracks(model, placed, fixed, shapes, borders, labels);
   return new Map(placed.map(({ id, points, way }) => [id, { points, way }]));
 }
 
@@ -977,7 +983,7 @@ export function nestTracks(model: LayoutModel, placed: NestMover[], fixed: reado
       || !keepsDirection(points[index + 1]!, points[index + 2]!, candidate[index + 1]!, candidate[index + 2]!)) return false;
     if (retracingRuns(segmentsOf(candidate))) return false;
     const { keeps, growsFor } = runRules(model, item.way, item.stroke, shapes, borders, labels);
-    const grows = Math.abs(candidate[index]!.y - candidate[index + 1]!.y) <= EPS ? growsFor(index, candidate[index]!) : undefined;
+    const grows = growsFor(index, candidate[index]!);
     return [index - 1, index, index + 1].every(at => keeps(candidate, at, grows) !== undefined);
   };
   /** A moved run as the rank reads it, with no point order: its axis (0 vertical, 1 horizontal), the line it leaves, the line it takes, its span. */
@@ -1152,12 +1158,41 @@ function runRules(model: LayoutModel, base: readonly Point[], stroke: number, sh
    * an edge no title holds (`paddingOf`, the reader 7f shares), and the move takes it further from the bodies.
    */
   const growsFor = (index: number, moved: Point): string | undefined => {
-    const held = paddingOf(model, base[index]!, base[index + 1]!);
-    if (held === undefined || held.title) return undefined;
+    const one = base[index]!, two = base[index + 1]!;
+    const lateral = Math.abs(one.y - two.y) > EPS;
+    if (lateral && (model.rowWraps === undefined || !mayGrowWrapSide(model))) return undefined;
+    const held = paddingOf(model, one, two);
+    if (held === undefined || held.title || (lateral && placedWrapOf(model, held.group) === undefined)) return undefined;
     const bodies = bodiesOf(model, model.groups[held.group]!.nodes);
     return reachBeyond(bodies, held.side, moved) > reachBeyond(bodies, held.side, base[index]!) + EPS ? held.group : undefined;
   };
   return { keeps, growsFor };
+}
+
+/**
+ * A later, longer detour can take the free side track before the other short detour can try a wider one. Read the
+ * final layer once for every unlabelled detour that can move a run in a wrap's side padding. Each move lowers the
+ * number of shares against all the other links, and 7f reads the resulting padding need before it freezes the box.
+ */
+function separateWrappedSideTracks(model: LayoutModel, placed: NestMover[], fixed: readonly NestHeld[], shapes: ShapeQuery,
+  borders: readonly Border[], labels: readonly Rect[]): void {
+  const paths = [...placed.map(item => ({ points: item.points, strokeWidth: item.stroke })), ...fixed];
+  const sharing = new Set(sharedTrackPairs(paths).flatMap(pair => pair.map(([path]) => path)));
+  for (const [at, item] of placed.entries()) {
+    if (item.labelled || !sharing.has(at)) continue;
+    const runs = new Set(trackRuns(item.way, at).filter(run => {
+      if (run.horizontal || run.index === 0 || run.index + 2 >= item.way.length) return false;
+      const held = paddingOf(model, item.way[run.index]!, item.way[run.index + 1]!);
+      return held !== undefined && !held.title && placedWrapOf(model, held.group) !== undefined;
+    }).map(run => run.index));
+    if (runs.size === 0) continue;
+    const against = new TrackIndex();
+    for (const path of fixed) against.add(path);
+    for (const [other, path] of placed.entries()) if (other !== at) against.add({ points: path.points, strokeWidth: path.stroke });
+    if (against.sharesOf({ points: item.points, strokeWidth: item.stroke }).length === 0) continue;
+    const separated = shiftOff(model, item.way, item.stroke, against, shapes, borders, false, labels, { points: item.points, runs });
+    placed[at] = { ...item, points: separated.points };
+  }
 }
 
 /** The bounding box of a polyline. */
@@ -1193,7 +1228,7 @@ const keepsDirection = (a: Point, b: Point, c: Point, d: Point): boolean =>
  * improves keeps its track, and the scorer's `overlayTrackShares` counts it.
  */
 function shiftOff(model: LayoutModel, base: Point[], stroke: number, held: TrackIndex, shapes: ShapeQuery, borders: readonly Border[],
-  labelled: boolean, labels: readonly Rect[]): { points: Point[]; shares: number; crossings: number } {
+  labelled: boolean, labels: readonly Rect[], start?: { points: Point[]; runs: ReadonlySet<number> }): { points: Point[]; shares: number; crossings: number } {
   const pitch = overlayTrackPitch(stroke, Math.max(stroke, ...held.paths.map(path => path.strokeWidth)));
   const shares = (points: readonly Point[]): { count: number; runs: Set<number> } => {
     const runs = held.sharesOf({ points, strokeWidth: stroke });
@@ -1207,12 +1242,12 @@ function shiftOff(model: LayoutModel, base: Point[], stroke: number, held: Track
       || box.y > bottom(other.box) + EPS ? sum : sum + overlayCrossingPairs([mine, other.segments]), 0);
   };
   const { keeps, growsFor } = runRules(model, base, stroke, shapes, borders, labels);
-  let points = base;
+  let points = start?.points ?? base;
   let current = shares(points);
   for (let pass = 0; pass < OVERLAY_TRACK_PASSES && current.count > 0; pass++) {
     let moved = false;
     for (let index = 1; index + 2 < points.length; index++) {
-      if (!current.runs.has(index)) continue;
+      if (!current.runs.has(index) || (start !== undefined && !start.runs.has(index))) continue;
       const one = points[index]!, two = points[index + 1]!, before = points[index - 1]!, after = points[index + 2]!;
       const horizontal = Math.abs(one.y - two.y) <= EPS;
       // The side each neighbour leaves the run to; a U is left the other way.
@@ -1226,7 +1261,7 @@ function shiftOff(model: LayoutModel, base: Point[], stroke: number, held: Track
           const candidate = [...points.slice(0, index), shift(one), shift(two), ...points.slice(index + 2)];
           if (!keepsDirection(before, one, candidate[index - 1]!, candidate[index]!) || !keepsDirection(two, after, candidate[index + 1]!, candidate[index + 2]!)) continue;
           if (retracingRuns(segmentsOf(candidate))) continue;
-          const grows = horizontal ? growsFor(index, candidate[index]!) : undefined;
+          const grows = growsFor(index, candidate[index]!);
           const stands = [index - 1, index, index + 1].map(at => keeps(candidate, at, grows));
           if (stands.some(item => item === undefined)) continue;
           // A move that needs no growth goes before one that does: spacing is spent only where no track is free. Fewer crossings go

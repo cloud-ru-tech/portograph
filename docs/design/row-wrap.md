@@ -586,6 +586,10 @@ With the option on, these are the decisions (the contract of ticket 24):
   port, and members of a wrap are not left out of it. Both the trade and the seat may change the
   final offset of an overlay port, so a test compares the slots of a face with no cluster at the
   end of stage 5, and final offsets only where neither fired.
+- **A separated track uses existing 7f room.** A vertical middle run in the side padding
+  of a placed wrap can ask for more padding after the other detours take their tracks.
+  Stage 7f keeps that need with `trackRoomPadding`. The stage-8 reader uses only the
+  padding the box holds. This is room for the track, not a reservation on either end.
 - **The row order.** The overlay pass of 7c orders the nodes of a row that has no routed link by
   their overlay partners and packs them again on one line (`orderNodes`,
   `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap: the row order is
@@ -596,6 +600,8 @@ With the option on, these are the decisions (the contract of ticket 24):
   routed-course filter `refused` also excludes that link. It has a predicate test in ticket 24
   and needs a real-sheet test when ticket 25 places routed ends. Neither end of an overlay
   link to a selected wrap takes a side hint (`hintRefusal` in `src/layout/side-hints.ts`).
+  Placement and restore refuse a course on either end of a selected wrap before using
+  the course's faces. Early restore checks the stored side hints and active side-face ledger.
 - **An authored `side` on an overlay end is honoured**, as today. The decline `end-face` reads
   routed ends only (ruling N3).
 - **An overlay link between two units of the row** is drawn like any other overlay link. Under the
@@ -608,9 +614,10 @@ With the option on, these are the decisions (the contract of ticket 24):
   `mesh-bus.ts:77-78`, meet the selected groups). An excluded clique is declined whole, with
   `MESH_BUS_DECLINED` and the new reason `wrapped-row`, at the place of the decline `shape`
   (`mesh-bus.ts:211-212`): before `busPorts` and `attach` (`mesh-bus.ts:215-222`, `527-546`), so no
-  attachment and no anonymous port of a member changes. It takes no bus: the loop goes on, and a
-  clique of the sub-tier with no member in a selected group becomes the bus by today's precedence.
-  `canBeBus` (`mesh-bus.ts:99-108`) counts only cliques that are not excluded. So `mayCross`
+  attachment and no anonymous port of a member changes. Collect the excluded links before
+  choosing any bus. A clique that shares an excluded link declines as `wrapped-row-overlap`
+  and names the shared link. A clique that does not use any excluded link can take the bus by
+  today's precedence. `canBeBus` counts only cliques that can take the bus under both rules. So `mayCross`
   (`mesh-bus.ts:111-118`) takes a link to a node that stands only in an excluded clique as a
   foreign link, and a named bus port that carries such a link gives the near mesh the decline that
   exists, `shared-port`: no trunk will join the two, so the link is a foreign link on that port.
@@ -618,8 +625,9 @@ With the option on, these are the decisions (the contract of ticket 24):
   bus.
 - **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
   published path has more than one segment, once for each link, and gives each the info note
-  `ROW_WRAP_CHORD_BENT`. The note names the link and gives no reason: `publishedOverlayPath`
-  returns a path and no cause, and where a chord meets a hub is ticket 15.
+  `ROW_WRAP_CHORD_BENT`. Stage 9 reads the selected route, including a reused ordinary route.
+  The note names the link and gives no reason, because the path does not record a cause.
+  A chord that meets a hub is ticket 15.
 
 **Open point: the label of an overlay link of a wrapped row.** The label room (`bands.ts:1250`,
 `1625`) and the label yields (`src/layout/link-labels.ts:80`) read `overlayPath`, which is not the

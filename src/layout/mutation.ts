@@ -1,4 +1,5 @@
-import { validateEarlyReservations, validateReservations } from './reservations.js';
+import type { PortRef } from '../model/document.js';
+import { sideHintsOf, validateEarlyReservations, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
 import { checkWrappedMotion, validateRowWraps } from './placed-wrap.js';
@@ -27,7 +28,7 @@ import { measureText } from '../text/index.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
 import { nodeGap } from './skeleton-graph.js';
 import { groupShape } from './grid.js';
-import { hintRefusal } from './side-hints.js';
+import { checkSideHints, hintRefusal } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import { PlacementRefusal } from './placement-refusal.js';
 import { rebuildBands, span, union, validateSkeletonBands } from './skeleton-geometry.js';
@@ -355,6 +356,12 @@ function validatePlacementStructure(model: LayoutModel): void {
     }
   }
 }
+/** Read the same eligibility as stage 2, without judging a natural side until stage 5 has voted. */
+function validateHintEligibility(model: LayoutModel, ref: PortRef): void {
+  const why = hintRefusal(model, ref);
+  if (why !== undefined) throw new SideHintRefusal(`Side hint on ${ref.node}.${ref.name ?? '#'}${ref.ordinal} is not allowed: ${why}`);
+}
+
 /**
  * A side hint is an input of placement, so restore checks what it stored, not the round that chose it (side-faces.md, Section 13, review L2):
  * `sideHint` and `naturalSide` come together; the natural side is `top` or `bottom` and is not the port's side; the port is a candidate
@@ -371,8 +378,7 @@ function validateSideHints(model: LayoutModel, resolved: LayoutModel): void {
     if (port.sideHint !== true) continue;
     if (port.side !== 'left' && port.side !== 'right') throw new SideHintRefusal(`Side hint on ${name} is not a lateral side`);
     if (port.naturalSide !== 'top' && port.naturalSide !== 'bottom') throw new SideHintRefusal(`Side hint on ${name} has a lateral natural side`);
-    const why = hintRefusal(resolved, port.ref);
-    if (why !== undefined) throw new SideHintRefusal(`Side hint on ${name} is not allowed: ${why}`);
+    validateHintEligibility(resolved, port.ref);
     // The natural side is the one the run's rule gives a single-link candidate: `bottom` for a peer on a later tier, `top` for an earlier one.
     const link = model.links.find(item => [item.attachments!.from, item.attachments!.to].some(end => portKey(end) === portKey(port.ref)))!;
     const peer = portKey(link.attachments!.from) === portKey(port.ref) ? link.attachments!.to.node : link.attachments!.from.node;
@@ -880,12 +886,17 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
         // Stage 2 distributes unused ports in declaration order. Keep the matched stored records.
         node.ports = produced.nodes[id]!.ports.map(port => stored.get(portKey(port.ref))!);
       }
+      // A stage-2 save can carry a side face on its port, in its active ledger, or both.
+      for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) {
+        if (port.sideHint === true) validateHintEligibility(resolved, port.ref);
+      }
       validateGroupLifts(resolved);
     } else if (model.wrapInput !== undefined || model.wrapRequests !== undefined || model.rowWraps !== undefined) throw new Error('Wrap records require stage 1');
     validateEarlyPitches(model);
     validateMoveBeforeGrowRun(model);
     // The order reservations stage 4 wrote hold on the stage-4 model (ticket 18 review): the stages before the freeze check them here.
     validateEarlyReservations(model);
+    checkSideHints(resolved, sideHintsOf(model.reservations ?? []));
     // The sibling rows stage 4 decided (dense-16x9 ticket 06, slice C) hold on the stage-4 model, before stage 5 reads them for the u-turn courses; no
     // stage before 4 has one (R5, R6: a forged record is refused here, it never reaches a reader).
     if (model.siblingRows !== undefined && stages.indexOf(model.stage) < stages.indexOf('skeleton')) throw new Error(`The sibling rows do not hold: a ${model.stage} model has no record`);

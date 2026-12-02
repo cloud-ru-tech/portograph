@@ -1,0 +1,10 @@
+# Expected (ticket 24): A five-segment loop on a wrapped row gets one bend note.
+portograph: 2
+layout: { overlayOverBodies: false, autoArrange: false, moveBeforeGrow: false }
+groups:
+  rack: { tier: 0, shape: row, lines: 2 }
+nodes:
+  p: { group: rack, size: { width: 100, height: 42 }, ports: [{ name: east, side: right }, { name: west, side: left }] }
+  q: { group: rack, size: { width: 100, height: 42 } }
+links:
+  - [p.east, p.west, { class: sync }]

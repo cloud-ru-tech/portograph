@@ -76,9 +76,10 @@ or more nodes that passes the checks below is the bus. The bus takes every candi
 its nodes.
 
 **Checks.** If a clique holds a member of a selected wrap, the whole clique declines
-(`wrapped-row`). Its ports and attachments stay as before the bus. A clique with no such
-member can still take the bus, and a link into an excluded clique cannot share a named bus
-port as a trunk link. A row that keeps one line can still take a bus.
+(`wrapped-row`). Its ports and attachments stay as before the bus. The selector reads
+all excluded links before it chooses any bus. A clique that shares one declines as
+`wrapped-row-overlap`, with the shared links named. A disjoint clique can still take the bus.
+A link into an excluded clique cannot share a named bus port as a trunk link. A row that keeps one line can still take a bus.
 
 A clique that holds a node of a `grid` group, a `bar` group or a flank is declined
 (`MESH_BUS_DECLINED`, `shape`). A clique in which the member links at one node name two or more
