@@ -82,12 +82,18 @@ pipeline. Labels are free text; ids are not.
 | `parent` | group id | makes the group a **child group** of that group; see **Nested groups** below. Excludes `tier`, `shape`, `lines`, `align` and `of` |
 | `canton` | group id | makes the group a **member** of that **canton**; see **Nested groups** below. Excludes `parent` and `align` |
 | `label` | string | default: id. A finite number is read as its text and gives the warning `LABEL_COERCED` (`label: 008` is the number 8, so the text is `8`; quote it to keep `008`). A boolean or null is `INVALID_TYPE`. An empty or white-space label (`''`, `'  '`) is no label: the group (a canton too) draws no title and reserves no title band |
+| `titleSide` | `top` \| `bottom` | side of the group's title band. A tier group, canton, canton member, child group and flank can all take this key. An invalid value gives `INVALID_TYPE` |
 | `shape` | `ranked` \| `row` \| `bar` \| `grid` | default `ranked` (ADR-0019); `ring` and `free` are named in the parser and refused with `UNSUPPORTED_SHAPE` (audit m-21, D17, 2026-11-07). `bar` nodes stack in declaration order |
 | `lines` | `auto` \| decoded YAML number that is a positive safe integer | authored value for a **row wrap** on a `row` or `ranked` tier group. Omission leaves the field absent. |
 | `class` | string | |
 | `meta` | map | metadata for the draw.io export, on the group cell (a canton, a member, a child group and a flank too); see **Meta** below |
 | `collapsed` | bool | M1: warning, ignored |
 | `layout` | map | accepted and stored as ELK scalar options, and ignored: no stage passes it to ELK for the group's own algorithm (audit M-6, D17, 2026-11-07). The parser gives the warning `GROUP_LAYOUT_IGNORED` at `$.groups.<id>.layout` for every group that has the key, and the layout does not change. A value that is not a scalar is `INVALID_TYPE`. Whether it becomes a real pass-through is open (PQ-6, ticket T-06) |
+
+**Title side.** Omit `titleSide` to use the automatic rule (ADR-0011). A frame made of rank cells
+honours the request when it has an own cell on that edge. Otherwise placement gives
+`GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic rule. A canton can use either side because
+its sub-tier holds the band. A group with no label has no title band on either side.
 
 **Row wrap.** The parser accepts `lines`; it has no effect on layout before 0.5.0.
 The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
@@ -117,7 +123,7 @@ A flank (`align` with `of`) stands beside a tier group; it is not nesting.
     canton (`CANTON_KEYS`).
 - **Canton** (`canton: <group id>` on each member). A canton is a group that another group names
   in `canton:`. It holds tier groups and no nodes.
-  - The canton itself takes `label`, `class` and `meta` only (`CANTON_KEYS`), and it is not a member of a
+  - The canton itself takes only `label`, `titleSide`, `class` and `meta` (`CANTON_KEYS`), and it is not a member of a
     canton (`CANTON_NESTED`).
   - A member is a tier group of shape `ranked` or `row` (`CANTON_MEMBER_SHAPE`): a member is a
     frame of rank cells, and stage 1 gives a `bar` or `grid` group no cells, so it cannot be one

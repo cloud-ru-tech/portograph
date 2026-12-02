@@ -11,6 +11,7 @@ import { seatLaneSources } from './parent-stand.js';
 import { centreContext, centreViolations, nameOpenCentring, refreshAlignmentDeclines, refreshWindowDeclines } from './centre.js';
 import { type LaneFollow, sideLaneFindings, spanLaneFindings, rebuildLaneExtents, reseatLanes } from './lanes.js';
 import { stepLinklessOutOfChords } from './overlay-place.js';
+import { createOverlayWindowReader, type OverlayWindowReader } from './overlay-window.js';
 import { type AdoptedCopy, stepOverChords } from './chord-clear.js';
 import { rebuildRegionGeometry } from './region-rebuild.js';
 import { alignLinkedGroupGridAndPack, closeCantonsAndSettle, settleKeepOut, placeGroupTitles, produceGroupLabelBands, resyncLabelBands, labelBorders, roomHolds, roomLikelyHolds, gapLabelDeficits } from './bands.js';
@@ -84,10 +85,10 @@ export function replayGridAndBands(model: LayoutModel, hold?: ReadonlySet<string
  * The replay a move of groups is followed by: the regions, the grid and the label bands. This is the one place that names it; `settleRound`,
  * the rounds below and the chord trials all call it.
  */
-export function replayRegions(model: LayoutModel, deferOpenCentringNames = false): void {
+export function replayRegions(model: LayoutModel, deferOpenCentringNames = false, readWindow?: OverlayWindowReader): void {
   attemptCounters.replays++;
   replaysOn.set(model, (replaysOn.get(model) ?? 0) + 1);
-  rebuildRegionGeometry(model, undefined, undefined, true, true, deferOpenCentringNames);
+  rebuildRegionGeometry(model, undefined, undefined, true, true, deferOpenCentringNames, readWindow);
   replayGridAndBands(model);
 }
 
@@ -173,9 +174,9 @@ export function settleRound(model: LayoutModel, tap?: (step: SettleStep, changed
 }
 
 /** What the step over a chord judges a move by: the replays and a round of `settleRound`, which is what the next round does. */
-export function trialSettle(probe: LayoutModel, deferOpenCentringNames = false): SettleReading {
+export function trialSettle(probe: LayoutModel, deferOpenCentringNames = false, readWindow?: OverlayWindowReader): SettleReading {
   return timed('trial-settle', () => {
-    timed('replay-first', () => replayRegions(probe, deferOpenCentringNames));
+    timed('replay-first', () => replayRegions(probe, deferOpenCentringNames, readWindow));
     const steps: SettleReading['steps'] = [];
     const shift = timed('settle-round', () => settleRound(probe, (step, changed) => { steps.push([step, changed]); }, deferOpenCentringNames));
     return { shift, steps };
@@ -272,6 +273,8 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   lastAttempt.moved = false; lastAttempt.unmoved = undefined;
   let closed = false, again = false;
   const movers = new Set<string>();
+  let readWindow: OverlayWindowReader | undefined;
+  const settleChordTrial = (probe: LayoutModel): SettleReading => trialSettle(probe, true, readWindow ??= createOverlayWindowReader());
   /** The settled copy of the last move of the chord step, once the draft has taken it: the next round reads its settling and does not settle again. */
   let taken: SettleReading | undefined;
   /** Whether the rounds replayed the draft: a replay of the draft itself, or a settled copy the draft took (it ran the replay and a round). */
@@ -310,7 +313,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
       account(`round-${round}:linkless`);
       // A chord between two tiers keeps the tiers between it free of nodes. A move is judged on a copy that the replays and a round of
       // `settle` have run, which is what the next round does.
-      cleared = moves && round < CANTON_ROUNDS - 1 && stepOverChords(draft, probe => trialSettle(probe, true), movers, kept);
+      cleared = moves && round < CANTON_ROUNDS - 1 && stepOverChords(draft, settleChordTrial, movers, kept);
       note(`round-${round}:chords`, cleared ? 'moved' : 'unchanged');
       account(`round-${round}:chords`);
       // The copy that judged the last kept move has the replay and the next round's settling done: the draft takes it (ticket 13, phase 2).

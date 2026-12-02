@@ -8,7 +8,7 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 import { frameSubtreeCells, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { measureText } from '../text/index.js';
 import { sidePillTextReach } from './pill-reach.js';
-import { frameHost, frameTitleSide, GROUP_LABEL_GEOMETRY, LABEL_CLEARANCE_STEP, measureTitle } from './title-room.js';
+import { frameTitleChoice, GROUP_LABEL_GEOMETRY, LABEL_CLEARANCE_STEP, measureTitle } from './title-room.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_LABEL_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { createCentreBudget, type CentreBudget } from './centre.js';
 import { isSideLane, rebuildLaneExtents, riserKeepOutBreaches } from './lanes.js';
@@ -41,10 +41,11 @@ import { derivedShortfalls, separationsBrokenBy, worseSeparations } from './cons
 import { attemptCounters } from './attempt-counters.js';
 import type { AttemptTraceEvent } from './placement-attempt.js';
 import { isCantonFrame } from './read/canton.js';
-import { frameTitleEdge, groupTitleEdge } from './read/title-edge.js';
+import { groupTitleEdge } from './read/title-edge.js';
 import { straightOverlaysAsDrawn as straightOverlays } from './read/overlay-straight.js';
 import { straightFell, tapVerdict } from './objective.js';
 import { rowLabelNeed, rowLabelSplit } from './row-label-room.js';
+import { facingTitleGapsHold } from './gap-band.js';
 
 export { GROUP_LABEL_GEOMETRY } from './title-room.js';
 const OUTWARD: Record<Side, Point> = {
@@ -72,21 +73,15 @@ interface Title { id: string; host: string; frame?: string; label: string; side:
 interface CantonTitle { id: string; label: string; side: 'top' | 'bottom' }
 
 /**
- * The title edge of a frame (ADR-0011, read across all its cells): the horizontal edge with fewer
- * routed link ports on links that cross the frame's boundary. A link between two cells of one frame
- * is inside the frame and asks nothing of the title; ties keep the top.
- *
- * The title lives in one of the frame's OWN cells, never in a cell of a child frame, so an edge is
- * allowed only where an own cell is the frame's extreme cell. When the preferred edge has none, the
- * other edge is taken; a frame with an own cell on neither edge has no title edge (`undefined`).
+ * The side of a frame title that an own cell hosts. A canton's sub-tier holds its title.
  */
 export function frameSide(model: LayoutModel, frame: string): 'top' | 'bottom' | undefined {
   return rawFrameSide(model, frame);
 }
 
-/** ADR-0011's edge (`frameTitleSide`, `title-room.ts`): the mesh bus reads this one, since a bus side is fixed at stage 5. */
+/** The cell-hosted title edge. The mesh bus reads it when it fixes its side at stage 5. */
 export function rawFrameSide(model: LayoutModel, frame: string): 'top' | 'bottom' | undefined {
-  return frameTitleSide(model, frame);
+  return isCantonFrame(model, frame) ? undefined : frameTitleChoice(model, frame).side;
 }
 
 /** The text a band's title reads: its frame's or canton's label, or its group's own. A band of a group with no label is a stale record: it throws. */
@@ -99,18 +94,19 @@ function titleText(model: LayoutModel, band: LabelBand): string {
 /** Whether `side` of this group's box carries a title: its own, or the frame title its cell hosts. A group or frame with no label carries none. */
 export function carriesTitle(model: LayoutModel, group: LayoutGroup, side: 'top' | 'bottom'): boolean {
   if (group.frame === undefined) return model.document.groups[group.id]!.label !== undefined && bandSide(model, group) === side;
-  return model.document.frames![group.frame]!.label !== undefined && frameSide(model, group.frame) === side && frameHost(model, group.frame, side) === group.id;
+  if (model.document.frames![group.frame]!.label === undefined) return false;
+  const title = frameTitleChoice(model, group.frame);
+  return title.side === side && title.host === group.id;
 }
 
 /**
- * The canton titles, one per canton frame that has a label, on the edge ADR-0011 picks for the whole canton (`frameTitleEdge`
- * reads every node of the members). Empty while a cell has no box: the band is measured from the members.
+ * The canton titles, one per canton frame that has a label. The band is measured from the members.
  */
 function cantonTitles(model: LayoutModel): CantonTitle[] {
   const frames = model.document.frames ?? {};
   return Object.keys(frames).flatMap(id => {
     const label = frames[id]!.label;
-    return isCantonFrame(model, id) && label !== undefined ? [{ id, label, side: frameTitleEdge(model, id) }] : [];
+    return isCantonFrame(model, id) && label !== undefined ? [{ id, label, side: frameTitleChoice(model, id).side! }] : [];
   });
 }
 
@@ -161,9 +157,10 @@ export function cantonTiers(model: LayoutModel, id: string): { first: number; la
 function titles(model: LayoutModel): Title[] {
   const frames = model.document.frames ?? {}, hosted = new Map<string, Title>();
   for (const id of Object.keys(frames)) {
-    const side = frameSide(model, id), label = frames[id]!.label;
-    if (side === undefined || label === undefined) continue;
-    const host = frameHost(model, id, side)!;
+    const label = frames[id]!.label;
+    if (label === undefined || isCantonFrame(model, id)) continue;
+    const { side, host } = frameTitleChoice(model, id);
+    if (side === undefined || host === undefined) continue;
     hosted.set(host, { id, host, frame: id, label, side });
   }
   return orderedGroupIds(model.document).flatMap((id): Title[] => {
@@ -300,16 +297,14 @@ export function bandEntryConflicts(model: LayoutModel, entries = routerEntryPoin
 }
 
 /**
- * The edge a group's title occupies: the horizontal edge with fewer incident routed link ports, so
- * the title sits opposite the links that enter the group and nothing has to route around it. Ties,
- * including groups linked only through left/right ports, keep the top. Reads frozen port topology
- * only, so placement, publication and restore agree.
+ * The edge a group's title occupies. An authored side wins. The automatic rule reads frozen port
+ * topology and takes the edge with fewer incident routed link ports. Ties keep the top.
  */
 export function bandSide(model: LayoutModel, group: LayoutGroup): 'top' | 'bottom' {
   return rawBandSide(model, group);
 }
 
-/** ADR-0011's edge (`groupTitleEdge`). */
+/** The group title edge the mesh bus reads before 7f. */
 export function rawBandSide(model: LayoutModel, group: LayoutGroup): 'top' | 'bottom' {
   return groupTitleEdge(model, group);
 }
@@ -382,22 +377,27 @@ function cantonBandFor(title: CantonTitle, box: Rect): LabelBand {
     clearance: GROUP_PADDING };
 }
 
-function bandFor(model: LayoutModel, title: Title, entries: RouterEntryPoint[]): LabelBand {
+function bandFor(model: LayoutModel, title: Title, entries: RouterEntryPoint[] | undefined): LabelBand {
   const group = model.groups[title.host]!, measured = measurement(title.label), side = title.side;
   const height = measured.height + GROUP_LABEL_GEOMETRY.bandExtra;
   return { id: `label-band:${title.id}`, group: title.id, ...(title.frame !== undefined ? { host: title.host } : {}),
     owner: { ...group.owner }, layer: 'routed', side,
     bounds: { x: group.bounds!.x, y: side === 'top' ? group.bounds!.y : bottom(group.bounds!) - height,
       width: group.bounds!.width, height },
-    clearance: clearanceFor(model, group, entries, side) };
+    clearance: entries === undefined ? 0 : clearanceFor(model, group, entries, side) };
 }
 
 
 /** Every band the current geometry calls for: the titles of groups and cells, then the canton titles. */
-function expectedBands(model: LayoutModel, entries: RouterEntryPoint[]): LabelBand[] {
+function expectedBands(model: LayoutModel, entries?: RouterEntryPoint[]): LabelBand[] {
   const cantons = cantonTitles(model), boxes = cantons.length ? cantonBoxes(model) : new Map<string, Rect>();
   return [...titles(model).map(title => bandFor(model, title, entries)),
     ...cantons.filter(title => boxes.has(title.id)).map(title => cantonBandFor(title, boxes.get(title.id)!))];
+}
+
+/** Band footprints on the current boxes, including before 7f reserves their clearance. */
+export function titleBandFootprints(model: LayoutModel): LabelBand[] {
+  return expectedBands(model);
 }
 
 /**
@@ -1793,7 +1793,11 @@ function produceGroupLabelBandsRaw(model: LayoutModel): void {
     // A canton's title is held by the sub-tier, not by a cell, so it is never unhosted.
     // A frame with no label has no title to host.
     if (isCantonFrame(model, id) || model.document.frames![id]!.label === undefined) continue;
-    if (frameSide(model, id) === undefined) {
+    const { side, refused } = frameTitleChoice(model, id);
+    if (refused !== undefined) {
+      placementWarning(model, 'GROUP_TITLE_SIDE_UNHOSTED', `Group ${id} requests a ${refused} title but has no own cell on that edge. The automatic title rule applies.`, [id], 'group');
+    }
+    if (side === undefined) {
       placementWarning(model, 'FRAME_TITLE_UNHOSTED', `Frame ${id} has no own cell on its top or bottom edge; its title is not drawn.`, [id], 'group');
     }
   }
@@ -1930,6 +1934,7 @@ export function validateGroupLabelBands(model: LayoutModel): void {
   }
   const entries = routerEntryPoints(model);
   if (!equal(model.labelBands, expectedBands(model, entries))) throw new Error('Group label bands contradict final group geometry');
+  if (!facingTitleGapsHold(model)) throw new Error('Facing group title bands have insufficient tier-gap room');
   // The bus bands and the bar and stubs of every bus are read off the settled row and frames; the side is fixed at the freeze (mesh-bus.md, section 4).
   if (!equal(model.busBands ?? [], expectedBusBands(model))) throw new Error('Bus bands contradict final group geometry');
   for (const bus of model.meshBuses ?? []) {

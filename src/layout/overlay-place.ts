@@ -15,7 +15,7 @@ import { rowGap } from './sides-two.js';
 import { bandGap, compareId } from './skeleton-graph.js';
 import { moveGroup } from './skeleton-geometry.js';
 import { PLACEMENT_EPS } from './tolerance.js';
-import { windowTarget, type Window } from './overlay-window.js';
+import { windowTarget, type OverlayWindowReader, type Window } from './overlay-window.js';
 import { attemptCounters } from './attempt-counters.js';
 import { chooseStep } from './decide.js';
 import { drawnOverlays, gains, holds, lazyCount, profiles, read, reading, straightOf, tapVerdict, type Reading } from './objective.js';
@@ -78,14 +78,14 @@ export const OVERLAY_WINDOW_TAKEN = 'OVERLAY_WINDOW_TAKEN';
  * and may move, so `centreDraft` runs the pass again after each pass of its steps: the free groups
  * end at the mean of partners that stand where centring left them.
  */
-export function placeOverlayFree(model: LayoutModel, columns: readonly FrameColumn[] = frameColumns(model), windows = true): void {
+export function placeOverlayFree(model: LayoutModel, columns: readonly FrameColumn[] = frameColumns(model), windows = true, readWindow: OverlayWindowReader = windowTarget): void {
   if (!windows) { place(model, columns, false); return; }
   // The windows are kept only where the whole sheet gains: fewer bent overlay links and no more turns in all, read on every overlay link and
   // not only on the chords the rule counted (ticket 143, three-continents). A run that fails goes back to the state it began in and places
   // the means alone.
   const groups = Object.values(model.groups), diagnostics = [...model.diagnostics];
   const undo = saveGroups(model, groups), start = new Map(groups.map(group => [group.id, JSON.stringify(group.bounds)]));
-  const before = overlayTurns(model), state = { windowed: false };
+  const before = overlayTurns(model), state = { windowed: false, readWindow };
   place(model, columns, true, state);
   if (!state.windowed) return;
   if (sheetGains(overlayTurns(model), before)) { if (attemptCounters.in7f > 0) attemptCounters.invalidations.overlayWindowsKept++; return; }
@@ -133,7 +133,7 @@ function overlayTurns(model: LayoutModel): OverlayState {
   return { bent: state.overlay.bent, turns: state.overlay.turns, crossings: state.crossings() };
 }
 
-function place(model: LayoutModel, columns: readonly FrameColumn[], windows: boolean, state?: { windowed: boolean }): void {
+function place(model: LayoutModel, columns: readonly FrameColumn[], windows: boolean, state?: { windowed: boolean; readWindow: OverlayWindowReader }): void {
   const anchor = selectAnchorTier(model);
   if (anchor === undefined) return;
   if (!model.links.some(link => link.layer === 'overlay')) {
@@ -266,7 +266,7 @@ function place(model: LayoutModel, columns: readonly FrameColumn[], windows: boo
         const mean = means.get(group.id);
         const range = mean === undefined ? undefined : targetRange(model, tier, group, mean, walls, extent, [...means.keys()].filter(id => inner(model.groups[id]!)), columns);
         if (mean === undefined || range === undefined) continue;
-        const pick = windowTarget(model, group, { mean, range, settled, overlays });
+        const pick = (state?.readWindow ?? windowTarget)(model, group, { mean, range, settled, overlays });
         if (pick.target !== mean) { chosen.set(group.id, pick.target); taken.push({ group, mean, target: pick.target, gained: pick.gained, saved: pick.saved }); }
       }
     }

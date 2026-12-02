@@ -13,7 +13,8 @@ import { cellReach, deriveFrames, frameDepth } from './frames.js';
 import { memberRoom, standsInCanton } from './read/canton.js';
 import { centringFeeds, type Feed } from './read/feeds.js';
 import { straightChordIds } from './read/overlay-straight.js';
-import { holds, profiles, reading, straightOf, tapVerdict, verdictTap } from './objective.js';
+import { holds, profiles, reading, recordTaps, straightOf, tapVerdict, verdictTap } from './objective.js';
+import type { OverlayWindowReader } from './overlay-window.js';
 import { besideGap, besideWalls, exactUndo, frameColumns, keepOutShifts, packBesideRows, type CellWindow, type FrameColumn } from './columns.js';
 import { findPort } from './row-paths.js';
 import { attemptCounters } from './attempt-counters.js';
@@ -1952,11 +1953,11 @@ export function stepReader(model: LayoutModel, context: CentreContext): StepRead
  * publishes from the one the passes left (the centre rule's transaction rebuild, `rebuildAfterEdit`) and returns it: it runs before every final check,
  * and the check reads what it returns, so the check reads what the publication reads (dense-16x9 ticket 38, R1, R2).
  */
-export function centreDraft(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel): void {
-  centreDraftFound(model, budget, publish);
+export function centreDraft(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel, readWindow?: OverlayWindowReader): void {
+  centreDraftFound(model, budget, publish, readWindow);
 }
 /** `centreDraft`, and the finding set of its final check (the centre rule reads it for `centreCheckTrace`). */
-function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel): readonly string[] {
+function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel, readWindow?: OverlayWindowReader): readonly string[] {
   // The record of the alignment targets starts empty at the centre rule's input (architecture-2 ticket 66); every later run of the passes reads and
   // writes the one record (a replay of 7f too), and 7f drops it after its last centring reading.
   // A later run on a model whose centre rule ran no producer (a hand-made transaction) records no target and declines none, and says so (R6),
@@ -1983,7 +1984,10 @@ function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: ()
       standPortsOverChildren(model, context.steps, stepReader(model, context));
     }
     recentreSeatedFaces(model, seated, feedPorts(model));
-    if (selectAnchorTier(model) !== undefined) timed('centre-overlay-final', () => { placeOverlayFree(model); rebuildRegions(model); });
+    if (selectAnchorTier(model) !== undefined) timed('centre-overlay-final', () => {
+      placeOverlayFree(model, undefined, true, readWindow);
+      rebuildRegions(model);
+    });
     // The rows with a seat set stand on their seats where the rules above left their parents (dense-16x9 ticket 36): moved, or withdrawn by name.
     // The steps applied the sets without a region rebuild of their own, so the regions are rebuilt when an application of this pass (a step's or
     // this one) moved a member or a cell box (`takeSeatSetMoves`), and only then.
@@ -2342,13 +2346,6 @@ function sameModelText(known: CheckedAnswer, own: string, still: string, nodes: 
   const was = known.nodes.entries();
   for (const [key, text] of nodes) { const [oldKey, oldText] = was.next().value!; if (oldKey !== key || oldText !== text) return false; }
   return true;
-}
-/** Runs `run` with every verdict it gives the tap also written to `into`; with `forward` off the tap does not see them. Nothing is recorded while no tap listens. */
-function recordTaps<T>(into: [string, string][] | undefined, forward: boolean, run: () => T): T {
-  const sink = verdictTap.sink;
-  if (into === undefined || sink === undefined) return run();
-  verdictTap.sink = (name, value) => { into.push([name, value]); if (forward) sink(name, value); };
-  try { return run(); } finally { verdictTap.sink = sink; }
 }
 /**
  * Whether `port` stands off the feed x `x`: farther than the half pixel the centring step counts as standing (`SEAT_STANDS_EPS`). The one distance

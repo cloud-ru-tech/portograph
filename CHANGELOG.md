@@ -15,6 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
+- **Group `titleSide`** puts the title band on the requested `top` or `bottom` edge in SVG and draw.io. If a rank-cell frame has no own cell on that edge, placement gives `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic side.
 - **Scene-defect counters in `score()`** (`snapshot.counters` and `snapshot.advisories`): five counters computed on the final layout model — `linkOverForeignPill`, `linkOverForeignName`, `pillOverNodeName`, `pillOverPill` and `nodeOutsideFrame` — using painted stroke reach (`linkStrokeWidth`), `linkVisible` visibility, drawn mesh-bus pieces (bar, stubs, riser, trunk joins) and stable advisory link ids (`linkIds`). Counters only: no gate, no change of `passed`, `Q` or layout geometry. Added as trailing printed-only columns (`linkPill`, `linkName`, `pillName`, `pillPill`, `nodeFrame`) to the corpus TSV and `gate:compare` (`-` when unavailable on an older base).
 - The parser accepts `lines: auto` or a decoded positive safe integer on `row` and `ranked` tier groups and stores the authored `lines` value. The key has no effect on layout before 0.5.0.
 
@@ -23,6 +24,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - **Room in x for the straight chord.** A straight overlay chord between two tiers keeps the tiers between free of nodes. Before, a group moved off a chord only inside the box of the sheet (all moves together added at most 5 % to the canvas width), and a group of the anchor tier never moved. Now, when a plain group with no routed link still stands on a chord that is straight without it, the command lays the sheet out once more with room: such a group moves whole to the nearest x where it stands on no chord, on any tier, and the sheet grows as wide as that needs. The run with room publishes only when the whole sheet is better (fewer bent links over both layers, then fewer turns, then fewer crossings), with no removed link and no new error-gate finding, so no sheet gets more bent links. `layout.maxWidth` still bounds the sheet: a room that passes the budget is declined. A sheet with dense overlay sessions over a middle row becomes wider and has fewer bent links; a sheet with no such group does not change. New info notes: `CHORD_ROOM_TAKEN`, `CHORD_ROOM_DECLINED`, `CHORD_ROOM_TRIAL_SKIPPED`, `CHORD_ROOM_SIZE_CAPPED`. A layout that took the room has the record `chordRoom` in its layout JSON. The command makes at most one more pipeline run for the choice, and none for a sheet of more than 150 nodes and links.
 - Stage 7f uses a sorted index to find duplicate chord step candidates. The candidate order and drawings stay the same.
 - Overlay detour hull queries skip covered blockers and read the extent of fully matching subtrees.
+- Settled chord trials reuse overlay window reads when their geometry inputs match exactly.
 
 ## [0.4.1] - 2026-12-01
 
