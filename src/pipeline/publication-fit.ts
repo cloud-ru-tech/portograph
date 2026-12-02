@@ -17,33 +17,41 @@ import type { OverlayAlternative } from './state.js';
  */
 export interface FitLimits { maxWidth?: number }
 type Fit = (limits: FitLimits) => Promise<LayoutModel>;
-const fits = new WeakMap<LayoutModel, Fit>();
 type OverlayTrial = (limits: FitLimits) => Promise<OverlayAlternative>;
-const overlayTrials = new WeakMap<LayoutModel, OverlayTrial>();
+interface PublicationWork { fit?: Fit; overlay?: OverlayTrial }
+const publicationWork = new WeakMap<LayoutModel, PublicationWork>();
+
+function pending(model: LayoutModel): PublicationWork {
+  const prior = publicationWork.get(model);
+  if (prior !== undefined) return prior;
+  const work: PublicationWork = {};
+  publicationWork.set(model, work);
+  return work;
+}
 
 /** This run can try a no-wall batch, if the whole reference command selects it. */
 export function offerOverlayTrial(model: LayoutModel, trial: OverlayTrial): void {
-  overlayTrials.set(model, trial);
+  pending(model).overlay = trial;
 }
 
 /** Carry the optional trial with the reference winner, not with a run it discarded. */
 export function carryOverlayTrial(from: LayoutModel, to: LayoutModel, decorate?: (model: LayoutModel) => LayoutModel | undefined, limits: FitLimits = {}): LayoutModel {
-  const trial = overlayTrials.get(from);
-  if (trial !== undefined) overlayTrials.set(to, async outer => {
+  const trial = publicationWork.get(from)?.overlay;
+  if (trial !== undefined) pending(to).overlay = async outer => {
     const result = await trial({ ...outer, ...limits });
     if (decorate === undefined || result.candidate === undefined) return result;
     const candidate = decorate(result.candidate);
     return candidate === undefined ? { notes: result.notes } : { ...result, candidate };
-  });
+  };
   return to;
 }
 
 /** Compare publications only after the reference path has spent all its own starts and made every choice. */
 export async function selectOverlayTrial(reference: LayoutModel, options: LayoutOptions): Promise<LayoutModel> {
-  const trial = overlayTrials.get(reference);
+  const trial = publicationWork.get(reference)?.overlay;
   options.testSideTrace?.({ ev: 'overlay-reference', reference, hasAlternative: trial !== undefined });
   if (trial === undefined) return reference;
-  overlayTrials.delete(reference);
+  publicationWork.delete(reference);
   if (options.budget !== undefined && options.budget.remainingMs() <= 0) return reference;
   const { candidate, notes } = await trial({});
   const order = candidate === undefined ? undefined : compareOverlayPublications(candidate, reference);
@@ -57,7 +65,7 @@ export async function selectOverlayTrial(reference: LayoutModel, options: Layout
 
 /** `model` with its fit: the command runs `fit` when it publishes `model`. */
 export function offerFit(model: LayoutModel, fit: Fit): LayoutModel {
-  fits.set(model, fit);
+  pending(model).fit = fit;
   return model;
 }
 
@@ -66,15 +74,16 @@ export function offerFit(model: LayoutModel, fit: Fit): LayoutModel {
  * `limits`. A fit that returns `from` itself changed nothing: the result is `to`, already built (review 2, P3b).
  */
 export function carryFit(from: LayoutModel, to: LayoutModel, decorate: (model: LayoutModel) => LayoutModel, limits: FitLimits = {}): LayoutModel {
-  const fit = fits.get(from);
-  if (fit !== undefined) fits.set(to, async outer => { const fitted = await fit({ ...outer, ...limits }); return fitted === from ? to : decorate(fitted); });
+  const fit = publicationWork.get(from)?.fit;
+  if (fit !== undefined) pending(to).fit = async outer => { const fitted = await fit({ ...outer, ...limits }); return fitted === from ? to : decorate(fitted); };
   return carryOverlayTrial(from, to, decorate, limits);
 }
 
 /** The model the command publishes: `model` after its fit, or `model` when it has none. A fit runs once. */
 export async function fitPublication(model: LayoutModel): Promise<LayoutModel> {
-  const fit = fits.get(model);
-  if (fit === undefined) return model;
-  fits.delete(model);
+  const work = publicationWork.get(model);
+  if (work?.fit === undefined) return model;
+  const fit = work.fit;
+  delete work.fit;
   return carryOverlayTrial(model, await fit({}));
 }
