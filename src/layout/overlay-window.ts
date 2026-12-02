@@ -4,7 +4,6 @@ import type { PortRef } from '../model/document.js';
 import { EPS } from '../geometry/planar.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import { chordEnds, chordPoints, sharedBlockers, straightBetween, withMovingBlockers, type OverlayEnd, type OverlayShape } from './overlay-paths.js';
-import { paintedRect, paintReach } from './read/chord-room.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { gains, lazyCount, profiles, reading, recordTaps, tapVerdict, verdictTap, type Reading } from './objective.js';
 import { drawn, drawnCrossings, overlayCrossingPoints, portKey, type Drawn } from './read/crossings.js';
@@ -308,13 +307,6 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
     }
     return { crossings, straight, bendsMean };
   };
-  // Room in x (field-2026-12 ticket 45, review 1): in a run with room a window ends where the paint of the chord and of the shape stop
-  // meeting (`paintedRect`, `paintReach`), not where the centre line leaves the bare rectangle. A window end is a candidate, and the nearest
-  // one to the mean wins among equals, so a bare window put a hub where its chord touched the corner of a foreign pill: the step over
-  // chords had moved a row clear of the chords, and the settle placed the hub back onto the corner. The room judge refuses a sheet whose
-  // scene counters rise, so a run with room must not make that contact. A run without room keeps the bare window, as before the ticket.
-  const paint = model.chordRoom !== undefined;
-  const reached = (shape: OverlayShape, stroke: number): OverlayShape => paint ? paintedRect(shape, paintReach(stroke, shape.pill === true)) : shape;
   const shifts: number[] = [];
   const add = (found: readonly Window[], into: number[] = shifts): void => {
     for (const { low, high } of found) {
@@ -324,8 +316,7 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
   };
   const eventShifts: number[] = [];
   for (const { head, tail, moves } of counted) {
-    const stroke = Math.max(head.stroke, tail.stroke);
-    if (moves === undefined) { for (const shape of shapesOfGroup) add(chordWindows(head.face, tail.face, 'shape', reached(shape, stroke))); continue; }
+    if (moves === undefined) { for (const shape of shapesOfGroup) add(chordWindows(head.face, tail.face, 'shape', shape)); continue; }
     const fixedEnd = moves === 'head' ? tail : head, movingEnd = moves === 'head' ? head : tail;
     const low = Math.min(head.face.y, tail.face.y), high = Math.max(head.face.y, tail.face.y);
     const seen: OverlayShape[] = [];
@@ -333,7 +324,7 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
     const pill = fixedEnd.pill;
     for (const shape of seen) {
       if (pill && pill.x === shape.x && pill.y === shape.y && pill.width === shape.width && pill.height === shape.height) continue;
-      add(chordWindows(head.face, tail.face, moves === 'head' ? 'from' : 'to', reached(shape, stroke)));
+      add(chordWindows(head.face, tail.face, moves === 'head' ? 'from' : 'to', shape));
     }
     // The segment must leave each end outward (`straightBetween`): where a lateral port's outward direction is horizontal the limit is a shift.
     // Moving end: (other - end - dx) . out >= 0. Fixed end: (moving end + dx - end) . out >= 0.

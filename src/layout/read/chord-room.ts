@@ -55,7 +55,7 @@ export function roomyGroups(model: LayoutModel): Set<string> {
 /**
  * How far the paint of a link of `stroke` px and of a shape reach toward each other (field-2026-12 ticket 45, review 1): half the stroke of
  * the link, and half the outline of a pill. It is the reach the scene counters of the score read (`sceneCounters`: `linkStrokeWidth / 2`, and
- * `DEFAULT_STROKE_WIDTHS.pill / 2` for a pill). One reader for the step over chords and for the window of a free group in a run with room (R1).
+ * `DEFAULT_STROKE_WIDTHS.pill / 2` for a pill). The step over chords reads it for a group that takes room, at the trigger, at the move and on the settled copy of a candidate (R1).
  */
 export const paintReach = (stroke: number, pill: boolean): number => stroke / 2 + (pill ? DEFAULT_STROKE_WIDTHS.pill / 2 : 0);
 /** `rect` grown by `reach` on every side: a centre line outside it is at least `reach` from `rect`, so the paint of the two does not meet. */
