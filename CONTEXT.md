@@ -42,7 +42,12 @@ This document keeps the detailed vocabulary, invariants and geometry rules.
 | **width budget** | The positive finite document field `layout.maxWidth`, in published canvas pixels. Above it, placement tries eligible rows widest first. It is an operational input, removed from the echoed document so an already-fitting sheet keeps byte-identical normal output. An absent field takes the original pipeline path. | node size or a scale factor |
 | **row wrap** | A reserved arrangement of one row in two or more lines. The author declares `lines`, and stage 5 reserves the arrangement in the [row wrap design](docs/design/row-wrap.md). The parser stores the authored `lines` value in the normalised document. | *stagger*, *fan wrap*, *grid* |
 | **line** | One level of the nodes of a wrapped or staggered row. Line 1 is the top line. | |
-| **wrap unit** | The smallest thing the fill does not split. It is one node or one pair. | |
+| **duo** | Two nodes of one row that the author declares as one unit. They stand side by side, with their duo links in the strip between them. | *pair* (any two things), *MLAG pair* (a profile term), *twin* |
+| **duo link** | A link with one end on each node of a duo. It runs straight across the duo strip. | *peer link* (a rank term) |
+| **duo strip** | The reserved space between the facing lateral faces of a duo. It holds only the duo links, their pills and their labels. | |
+| **duo stack** | The duo links of one duo, one above the other, in the same order on both faces. | |
+| **duo frame** | The box around a duo. It carries a title only when the duo has a label. | *group* |
+| **wrap unit** | The smallest thing the fill does not split. It is one node or one duo. | |
 | **period** | `L` consecutive wrap units of the row order, one on each of the actual `L` lines. The last period may be short. | |
 | **shift** | The distance in x from a unit to the next unit of its period. | |
 | **cluster** | The ports of one face of a member that carry a routed end out of the row, from the first to the last. The up cluster stands on the top face, and the down cluster stands on the bottom face. | |

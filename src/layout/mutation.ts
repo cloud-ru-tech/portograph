@@ -17,6 +17,7 @@ import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout
 import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
+import { validateSavedDuos } from '../parse/index.js';
 import { Validation } from '../parse/validation.js';
 import { coursePortFaces, portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
 import { validateRoutedTerminalClearance } from '../score/gates.js';
@@ -886,6 +887,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   jsonValue(model);
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
   restoreDeclarationOrder(model);
+  validateSavedDuos(model.document);
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);

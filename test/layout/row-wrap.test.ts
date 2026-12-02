@@ -198,20 +198,21 @@ const singleWidths = [
   { label: 'overlay', sample: equal(110, 0), widths: [4712.5, 2345.5, 1556.5, 1162, 110] },
 ];
 
-function pair(ends: number): WrapUnit {
-  const west = equal(110, ends).up;
-  const east = west.map(port => ({ ...port, node: 'right-leaf', link: `right-${port.link}`, offset: port.offset + 131.5 }));
-  return unit(241.5, { up: [...west, ...east] });
+function framedDuo(ends: number): WrapUnit {
+  const bodyWidth = 110, strip = 21.5, padding = 10;
+  const west = equal(bodyWidth, ends).up.map(port => ({ ...port, offset: port.offset + padding }));
+  const east = west.map(port => ({ ...port, node: 'right-leaf', link: `right-${port.link}`, offset: port.offset + bodyWidth + strip }));
+  return unit(2 * (bodyWidth + padding) + strip, { up: [...west, ...east] });
 }
 
 describe('the width tables', () => {
   it.each([
-    ...singleWidths.map(entry => ({ ...entry, count: 72 })),
-    { label: 'pairs with four uplinks each', sample: pair(4), count: 36, widths: [7780.5, 7402.5, 7276.5, 7234.5] },
-    { label: 'pairs with one uplink each', sample: pair(1), count: 36, widths: [7132.5, 6430.5, 6196.5, 6118.5] },
-    { label: 'pairs with overlay', sample: pair(0), count: 36, widths: [4712.5, 2345.5, 1556.5, 1293.5] },
-  ])('gives the table widths for $label', ({ count, sample, widths }) => {
-    expect(count * sample.width + (count - 1) * NODE_GAP).toBe(9446.5);
+    ...singleWidths.map(entry => ({ ...entry, count: 72, oneLine: 9446.5 })),
+    { label: 'duos with four uplinks each', sample: framedDuo(4), count: 36, oneLine: 10166.5, widths: [8150.5, 7772.5, 7646.5, 7604.5] },
+    { label: 'duos with one uplink each', sample: framedDuo(1), count: 36, oneLine: 10166.5, widths: [7502.5, 6800.5, 6566.5, 6488.5] },
+    { label: 'duos with overlay', sample: framedDuo(0), count: 36, oneLine: 10166.5, widths: [5072.5, 2525.5, 1676.5, 1393.5] },
+  ])('gives the table widths for $label', ({ count, oneLine, sample, widths }) => {
+    expect(count * sample.width + (count - 1) * NODE_GAP).toBe(oneLine);
     for (const [at, width] of widths.entries()) {
       const lines = [2, 4, 6, 8, count][at]!;
       expect(expectPlan(row(repeated(count, sample), lines)).envelope.width, `${lines} lines`).toBe(width);

@@ -109,6 +109,14 @@ export interface NormalisedNode {
   meta?: Meta;
 }
 
+export interface NormalisedDuo {
+  /** The left node, then the right node. */
+  nodes: [string, string];
+  label?: string;
+  titleSide?: GroupTitleSide;
+  meta?: Meta;
+}
+
 export interface NormalisedLink {
   /** The author's own link id. Without it, `linkIds` derives one from the two ends. */
   id?: string;
@@ -132,6 +140,8 @@ export interface NormalisedDocument {
   /** Emitted only when stage 1 replaced a group by rank cells. Keyed by the replaced group's id. */
   frames?: Record<string, NormalisedFrame>;
   nodes: Record<string, NormalisedNode>;
+  /** Absent for no duos. Keep the order separate from the ids, also when a JSON writer sorts map keys. */
+  duos?: { byId: Record<string, NormalisedDuo>; order: string[] };
   links: NormalisedLink[];
   /** Emitted only when group declaration order differs from Object.keys(groups). */
   groupOrder?: string[];
