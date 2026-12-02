@@ -447,3 +447,19 @@ Each question is a visual judgment. The pictures are pairs of the same sheet.
   6e053c05 has no `freeFaces`, and N2 "falls away" (no two far-line stems cross; nothing is
   counted). This note follows the file: a duo node keeps its top, bottom and outer lateral faces
   (Section 6), and its clusters follow `row-wrap.md` 3.4.
+
+## Section 16: Owner rulings, 2026-12-02
+
+These rulings replace the recommendations of Section 14. Where an earlier section says otherwise,
+this section is correct.
+
+| # | Ruling | What changes |
+|---|---|---|
+| Q1 | **The label stands on its link; the line is cut under the text.** When there is no room, the strip grows. When the strip cannot grow, the label moves above its link. | Section 4: the third pitch term is `11 + 2 * halo = 15` px between two labelled neighbours. Section 3: the strip width keeps the straight floor of `rowLabelNeed` (the label on the line needs the same width), so "grow" is the normal case. The fallback: when a named guard refuses the strip width (Section 8 `strip` reasons, a frozen box), stage 5 places that label above its link, with the pitch term of Section 4 (label above). Stage 5 writes the choice per duo link in the placed duo record (`label: 'on' \| 'above'`, R1); stage 9 and the validator read it and never decide it again. |
+| Q2 | **Weight sets no order.** Crossings and positions come first. | Section 4: the stack order is the order of the ports on the facing faces: an authored `order:`, else the order that the stage 5 face-order round gives (ticket 46), else the port order of the parser (a meaning of the document). The link id is the last key (R3). `weight` changes only the pitch. |
+| Q3 | **Every duo has a frame**, also a duo with no label (no title band then). Provisional: the owner said "looks better, but idk"; D8 shows the pairs again. | Section 5 (P7): the frame box exists for every duo; the title band only with a label. `DUO_KEY_UNUSED` stays for `titleSide` and `meta` without a label. |
+| Q4 | **The duo frame padding is 10 px.** | A new constant `DUO_FRAME_PADDING = 10` (px) beside the group padding in `src/layout/group-padding.ts`, with its owner line (R10). Section 7 widths: the wrapped row of four duos is 533.9 px. |
+
+Ticket rows that change: D2 (stack order, Q2), D4 (the label place record and the fallback, Q1; the
+pitch term), D5 (labels on the line with the cut, Q1; the frame for every duo and 10 px padding, Q3
+and Q4), D6 (the unit widths with 10 px padding and a frame on every duo).
