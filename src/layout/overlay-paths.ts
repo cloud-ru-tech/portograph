@@ -1070,10 +1070,24 @@ export interface Border { group: string | undefined; box: Rect }
  * empty for a link the separation does not move (a straight segment, a course, a mesh-bus member). 7f reads it to grow the padding a
  * track moved into (`trackRoomPadding`).
  */
-export function overlayTrackRuns(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): { base: [Point, Point]; drawn: [Point, Point] }[] {
+export function overlayTrackRuns(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): OverlayTrackRun[] {
+  return readTrackRuns(link, () => overlayTracks(model, blockers ?? sharedBlockers(model)));
+}
+
+interface OverlayTrackRun { base: [Point, Point]; drawn: [Point, Point] }
+export type OverlayTrackRunReader = (link: LayoutLink) => OverlayTrackRun[];
+
+/** Read the separation on first use. Discard this reader when geometry, bands or lanes change. */
+export function createOverlayTrackRunReader(model: LayoutModel): OverlayTrackRunReader {
+  let tracks: ReadonlyMap<string, Separated> | undefined;
+  const read = () => tracks ??= overlayTracks(model, sharedBlockers(model));
+  return link => readTrackRuns(link, read);
+}
+
+function readTrackRuns(link: LayoutLink, read: () => ReadonlyMap<string, Separated>): OverlayTrackRun[] {
   if (link.meshBus !== undefined || link.attachments === undefined) return [];
   // Only a movable detour has an entry (`separateTracks` keeps the movers), so the map answers whether the link moves.
-  const separated = overlayTracks(model, blockers ?? sharedBlockers(model)).get(link.id);
+  const separated = read().get(link.id);
   if (separated === undefined) return [];
   // Copies: the separation is kept and shared across models (`sharedTracks`), so a caller may not hold its points.
   const { way, points } = separated;
@@ -1240,7 +1254,7 @@ export function overlayCoursePoints(model: LayoutModel, link: LayoutLink): Point
   const course = model.courses?.find(item => item.link === link.id && item.kind === 'overlay');
   const lane = course === undefined ? undefined : model.lanes.find(item => item.kind === 'perimeter' && item.owner.kind === 'link' && item.owner.id === link.id);
   if (course === undefined || lane === undefined || link.attachments === undefined) return undefined;
-  const geometry = courseGeometry(model, link, course, { id: lane.id, side: lane.side, ring: lane.ring ?? 0, ...(lane.aligned === true ? { aligned: true as const } : {}), x: lane.x, keepX: true },
+  const geometry = courseGeometry(model, link, course, { ...lane, keepX: true },
     group => group.bounds!, ringsOf(model.lanes));
   if (geometry === undefined) return undefined;
   const faces = [link.attachments.from, link.attachments.to].map(ref => {

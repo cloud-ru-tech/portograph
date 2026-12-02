@@ -105,6 +105,17 @@ async function visit(env: Env, s: State, round: AnyRound, first: unknown, reserv
     const refusal = await trial(env, s, round, offer, reserved);
     // A baseline placed again without a declined stagger is no trial of the round: its visit is given back (bounded by the rows, `keptStaggers`).
     if ((s.rebased ?? 0) > rebased) visits--;
+    if (refusal !== undefined && round.alternates !== undefined) {
+      for (const alternate of round.alternates(env, s, offer, refusal)) {
+        if (visits + 1 >= round.budget.visits || tokens(env, round) - reserved < 1) {
+          round.skip(env, s, alternate, env.maxReruns - env.reruns);
+          break;
+        }
+        visits++;
+        if (await trial(env, s, round, alternate, reserved) === undefined) break;
+      }
+      return;
+    }
     if (refusal === undefined ? !round.budget.again : !round.budget.retries.includes(refusal.at)) return;
     if (visits + 1 >= round.budget.visits) return;
     offer = await round.measure(env, s);
