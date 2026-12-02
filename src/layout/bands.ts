@@ -27,7 +27,7 @@ import { bandHeldBy, bottom, fitRegionGroup, GROUP_PADDING, groupPadding, placem
 import { withLayoutMutation } from './mutation.js';
 import { effectiveLayer } from '../score/model.js';
 import { LINK_LABEL_GEOMETRY, besideRunLabelBox, describedLink, labelBorders, linkLabelSize, haloSize, isDiagonalRun, labelWindowDeficit, labelYieldsFault, longestRun, overlayLabelsSuppressed, recordLabelYields, reservedLinkRuns, labelGrowth } from './link-labels.js';
-import { overlayPath, overlayTrackRuns, straightChord } from './overlay-paths.js';
+import { createOverlayTrackRunReader, overlayPath, overlayTrackRuns, straightChord, type OverlayTrackRunReader } from './overlay-paths.js';
 import { paddingOf, trackLabelHeight, trackLabelRoom, trackRoomNeed } from './overlay-tracks.js';
 import { chordKind, crossingRect, frozenLevelChordsFault, isRoutedChord, levelChordPartners } from './frame-paths.js';
 import { diagonalMayCross, GROUP_TITLE } from './diagonal-text.js';
@@ -1420,26 +1420,29 @@ const roomGrain = (room: number): number => Math.ceil(room / LABEL_PADDING_GRAIN
  * need may not flip with it. A track in a side padding holds its label room the same way; a reserved lane beyond that edge moves out
  * with the room (`insertRoomAt`).
  */
-export function trackRoomPadding(model: LayoutModel, link: LayoutLink, labelHeight?: number): AcrossRunRoom[] {
+export function trackRoomPadding(model: LayoutModel, link: LayoutLink, labelHeight?: number, read?: OverlayTrackRunReader): AcrossRunRoom[] {
   const stroke = linkStrokeWidth(link);
   const label = labelHeight === undefined ? undefined : trackLabelRoom(stroke, labelHeight);
-  return overlayTrackRuns(model, link).flatMap(({ base, drawn }) => {
+  const runs = read === undefined ? overlayTrackRuns(model, link) : read(link);
+  return runs.flatMap(({ base, drawn }) => {
     const room = trackRoomNeed(model, base, drawn, stroke, label, roomGrain);
     return room === undefined ? [] : [{ ...room, track: true as const }];
   });
 }
 /** The track rooms of a drawn overlay link (`trackRoomPadding`), with its label when it shows one: 7f and the validator read this (R1). */
-const trackRooms = (model: LayoutModel, link: LayoutLink): AcrossRunRoom[] =>
+const trackRooms = (model: LayoutModel, link: LayoutLink, read: OverlayTrackRunReader | undefined): AcrossRunRoom[] =>
   effectiveLayer(link) === 'overlay' && link.meshBus === undefined && link.attachments !== undefined
-    ? trackRoomPadding(model, link, trackLabelHeight(model, link)) : [];
+    ? trackRoomPadding(model, link, trackLabelHeight(model, link), read) : [];
 /** The padding a group's box holds on one edge, from its node bodies to the box edge. */
 function heldEdge(model: LayoutModel, group: string, side: Side): number {
   const box = model.groups[group]!.bounds!, bodies = union(model.groups[group]!.nodes.map(node => model.nodes[node]!.bounds!));
   return side === 'top' ? bodies.y - box.y : side === 'bottom' ? bottom(box) - bottom(bodies) : side === 'left' ? bodies.x - box.x : right(box) - right(bodies);
 }
 /** Whether a separated overlay track needs more room than its edge holds now (`trackRooms`): what `reserveAcrossRunRoom` would grow (ticket 23). */
-export const trackRoomShort = (model: LayoutModel): boolean =>
-  model.links.some(link => trackRooms(model, link).some(room => room.padding - heldEdge(model, room.group, room.side) > PLACEMENT_EPS));
+export function trackRoomShort(model: LayoutModel): boolean {
+  const read = createOverlayTrackRunReader(model);
+  return model.links.some(link => trackRooms(model, link, read).some(room => room.padding - heldEdge(model, room.group, room.side) > PLACEMENT_EPS));
+}
 
 /**
  * The checks a validator makes on `model.labelPadding` (R5). Every entry names a plain group (not a rank cell), one of its edges, a
@@ -1453,6 +1456,7 @@ export const trackRoomShort = (model: LayoutModel): boolean =>
 export function labelPaddingFault(model: LayoutModel): string | undefined {
   const record = model.labelPadding;
   if (record === undefined) return undefined;
+  const read = createOverlayTrackRunReader(model);
   const borders = labelBorders(model), suppressed = overlayLabelsSuppressed(model), byId = new Map(model.links.map(link => [link.id, link]));
   const unsettled = new Set(model.labelRoomUnsettled ?? []);
   for (const [id, sides] of Object.entries(record)) {
@@ -1468,7 +1472,7 @@ export function labelPaddingFault(model: LayoutModel): string | undefined {
         if (unsettled.has(name)) continue;
         const run = describedLink(model, link, suppressed) ? riddenRun(model, link) : undefined;
         const label = run === undefined ? undefined : acrossRunPadding(model, borders, run, labelSize(model, link), linkStrokeWidth(link) / 2);
-        const tracks = trackRooms(model, link);
+        const tracks = trackRooms(model, link, read);
         for (const need of [label, ...tracks]) {
           if (need !== undefined && need.group === id && need.side === side && need.padding > entry.room + PLACEMENT_EPS) {
             return `${id} ${side} records ${entry.room} px and ${name} needs ${need.padding} px`;
@@ -1502,12 +1506,14 @@ export function reserveAcrossRunRoom(model: LayoutModel, settle: (nodes: string[
   // A label's room across its run (ticket 21), then the room of the link's separated overlay tracks (ticket 23); each is read on the
   // model as the growth before it left it. `only: 'tracks'` reads the tracks alone.
   const unsettled = new Set(model.labelRoomUnsettled ?? []);
+  // An injected run reader need not leave the geometry fixed. Read each link afresh on that path.
+  let read = runOf === riddenRun ? createOverlayTrackRunReader(model) : undefined;
   const roomsOf = (link: LayoutLink): (AcrossRunRoom | undefined)[] => {
     // A room 7f gave up (ticket 27, `labelRoomUnsettled`) asks for nothing across its run either.
     if (unsettled.has(link.id)) return [];
     const run = only === undefined && describedLink(model, link, suppressed) ? runOf(model, link) : undefined;
     const label = run === undefined ? undefined : acrossRunPadding(model, labelBorders(model), run, labelSize(model, link), linkStrokeWidth(link) / 2);
-    return [label, ...trackRooms(model, link)];
+    return [label, ...trackRooms(model, link, read)];
   };
   for (const link of model.links) for (const room of roomsOf(link)) {
     if (room === undefined) continue;
@@ -1534,6 +1540,8 @@ export function reserveAcrossRunRoom(model: LayoutModel, settle: (nodes: string[
     sides[room.side] = { room: Math.max(prior?.room ?? 0, room.padding),
       links: [...new Set([...(prior?.links ?? []), link.id])].sort((x, y) => order.get(x)! - order.get(y)!) };
     fitRegionGroup(model, group);
+    // The next link reads the geometry after this growth.
+    if (read !== undefined) read = createOverlayTrackRunReader(model);
     shortfalls.push({ link: link.id, axis: room.track ? `overlay track in the ${room.side} padding of ${room.group}` : `${room.side} padding of ${room.group}`, required: room.padding, room: held });
     changed = true;
   }
