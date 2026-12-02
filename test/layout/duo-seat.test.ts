@@ -9,6 +9,7 @@ import { entryFailure, reservation } from '../../src/layout/reservations.js';
 import { sizeNodes } from '../../src/layout/size.js';
 import { skeleton } from '../../src/layout/skeleton.js';
 import { resolve } from '../../src/resolve/index.js';
+import { createLayoutModel } from '../../src/model/model.js';
 import type { LayoutModel } from '../../src/model/layout.js';
 import { createAttempt, placed } from './phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
@@ -92,6 +93,15 @@ describe('duo stages 2 to 4', () => {
     }
   });
 
+  it('reserves the same 46 px weighted stack span with different end insets', () => {
+    const text = mixedPills.replace('[[elm.a, yew], [elm.b, yew]', '[[elm.a, yew, {weight: 4}], [elm.b, yew, {weight: 4}]');
+    const model = sized(text);
+    expect.soft(model.nodes.elm!.size!.height - 35).toBe(46);
+    expect.soft(model.nodes.yew!.size!.height - 32).toBe(46);
+    model.nodes.yew!.size!.height = 78;
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).not.toThrow();
+  });
+
   it('refuses a seat in a plain flanked row and keeps the control drawing', async () => {
     const control = await layout(parse(flanked.replace(/^duos:\n {2}ridge-pair: [^\n]+\n/m, '')), options);
     const model = await layout(parse(flanked), options);
@@ -120,6 +130,44 @@ describe('duo stages 2 to 4', () => {
       course: { ...course, runs: [...course.runs] },
     })];
     expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow(/Course face.*refused: duo/);
+  });
+
+  it.each([
+    ['normalised', (text: string) => createLayoutModel(parse(text))],
+    ['sides-one', (text: string) => sidesOne(resolve(parse(text)))],
+    ['size', sized], ['skeleton', seat],
+  ] as const)('refuses a foreign course onto the reserved face at %s restore', async (stage, build) => {
+    const text = row + '  - [cedar, alder, {id: foreign}]\n';
+    const model = await build(text);
+    const link = resolve(parse(text)).links.find(item => item.id === 'link-1')!;
+    const course = { link: link.id, kind: 'skirt', from: { face: 'right' }, to: { face: 'top' }, runs: ['gap', 'u'] } as const;
+    const pending = { ...course, runs: [...course.runs] };
+    if (stage === 'normalised') model.reservations = [reservation('course', link.owner, '', 'course', 1, { course: pending })];
+    else model.courses = [pending];
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow(/Course face.*refused: duo/);
+  });
+
+  it('refuses a duo seat whose bodies have both left the owning frame cell', async () => {
+    const model = await seat(inCanton), cell = model.groups['ridge#0']!;
+    const entry = model.reservations!.find(item => item.kind === 'duoSeat')!;
+    expect(entryFailure(entry, model, 'round')).toBeUndefined();
+    const dy = cell.bounds!.height + 10;
+    for (const id of ['cedar', 'larch']) {
+      model.nodes[id]!.bounds!.y += dy;
+      for (const port of model.nodes[id]!.ports) if (port.anchor) port.anchor.y += dy;
+    }
+    expect.soft(entryFailure(entry, model, 'round')).toMatch(/cedar.*outside.*ridge#0/);
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow(/ridge-pair.*cedar.*outside.*ridge#0/);
+  });
+
+  it('refuses an unreadable corner before comparing the duo capacity', () => {
+    const model = sized(mixedPills);
+    model.nodes.yew!.size!.height = 36;
+    const clean = serializeLayoutModel(model);
+    expect(() => restoreLayoutModel(clean)).toThrow(/capacity.*yew\.left/i);
+    const forged = JSON.parse(clean);
+    forged.nodes.yew.portCorners = [{ axis: 'y', lateral: 'left', horizontal: 'top' }];
+    expect(() => restoreLayoutModel(JSON.stringify(forged))).toThrow(/port corner reservation.*yew/i);
   });
 
   it.each([

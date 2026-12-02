@@ -856,6 +856,7 @@ function validateEarlyPitches(model: LayoutModel): void {
   if (duoPitch !== undefined) throw new Error(duoPitch);
   const facing = duoFaces(model);
   for (const node of Object.values(model.nodes ?? {})) {
+    if (at >= stages.indexOf('size') || node.portCorners !== undefined) validatePortCorners(node, false);
     const fault = pairPitchFault(node);
     if (fault !== undefined) throw new Error(fault);
     // A leg pitch belongs to a u-turn course end (dense-16x9 ticket 29), and courses stand from stage 6 on: before it no reader can check one,
@@ -936,10 +937,12 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     }
     const hints = sideHintsOf(ledger);
     if (model.stage === 'normalised' || model.stage === 'resolve') checkSideHints(resolved, hints);
-    if (model.stage === 'resolve' && resolved.duos !== undefined) coursePortFaces(resolved, [...model.courses ?? [], ...pendingCourses]);
+    const rebuildSides = model.stage !== 'normalised' && model.stage !== 'resolve';
+    const pendingFaces = (rebuildSides || resolved.duos !== undefined) ? coursePortFaces(resolved, pendingCourses) : undefined;
+    if (resolved.duos !== undefined) coursePortFaces(resolved, model.courses ?? []);
     if (model.stage !== 'normalised') {
       const produced = model.stage === 'resolve' ? resolved
-        : sidesOne(resolved, hints, laneKeysOf(ledger), coursePortFaces(resolved, pendingCourses));
+        : sidesOne(resolved, hints, laneKeysOf(ledger), pendingFaces);
       validateResolvedRecords(model, produced);
       restoreWrapRequestOrder(model, produced);
       for (const id of orderedNodeIds(model.document)) {

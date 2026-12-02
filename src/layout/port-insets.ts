@@ -53,18 +53,26 @@ export function portEndInsets(node: LayoutNode, side: Side, pitch = node.sidePit
  * any order of the ports). Empty faces keep the old floor. */
 export function portSideCapacity(node: LayoutNode, side: Side, count: number, pitch = node.sidePitch![side]!): number {
   const { low, high } = portEndInsets(node, side, pitch);
+  if (!Number.isFinite(low) || !Number.isFinite(high)) throw new Error(`Invalid port inset on ${node.id}.${side}`);
   const extra = low + high - (2 * NODE_CONTENT_GEOMETRY.padding + pitch);
-  return count * pitch + pairExcess(node, side, count, pitch) + 2 * NODE_CONTENT_GEOMETRY.padding + extra;
+  const capacity = count * pitch + pairExcess(node, side, count, pitch) + 2 * NODE_CONTENT_GEOMETRY.padding + extra;
+  if (!Number.isFinite(capacity)) throw new Error(`Invalid port capacity on ${node.id}.${side}`);
+  return capacity;
 }
 
 /** Publication and restore check the stored axis, not whichever axis happens to separate later geometry. */
-export function validatePortCorners(node: LayoutNode): void {
-  const required = cornerRequirements(node), corners = node.portCorners ?? [];
+export function validatePortCorners(node: LayoutNode, geometry = true): void {
+  const corners = node.portCorners === undefined ? [] : node.portCorners;
+  if (!Array.isArray(corners) || corners.some(corner => corner == null || !Number.isFinite(corner.clearance))) {
+    throw new Error(`Unreadable port corner reservation on ${node.id}`);
+  }
+  const required = cornerRequirements(node);
   if (corners.length !== required.length || (node.portCorners !== undefined && !corners.length)) throw new Error(`Missing port corner reservation on ${node.id}`);
   for (const [index, corner] of corners.entries()) {
     const need = required[index]!;
     if (corner.lateral !== need.lateral || corner.horizontal !== need.horizontal || !['x', 'y'].includes(corner.axis)
       || corner.clearance !== need[corner.axis]) throw new Error(`Invalid port corner reservation on ${node.id}`);
+    if (!geometry) continue;
     const box = node.bounds;
     if (!box) throw new Error(`Missing port corner geometry on ${node.id}`);
     const side = corner.axis === 'x' ? corner.horizontal : corner.lateral;
@@ -73,7 +81,7 @@ export function validatePortCorners(node: LayoutNode): void {
       const distance = corner.axis === 'x'
         ? corner.lateral === 'left' ? port.anchor.x - box.x : box.x + box.width - port.anchor.x
         : corner.horizontal === 'top' ? port.anchor.y - box.y : box.y + box.height - port.anchor.y;
-      if (distance < corner.clearance - PLACEMENT_EPS) throw new Error(`Port corner clearance violated on ${node.id}.${side}`);
+      if (!Number.isFinite(distance) || distance < corner.clearance - PLACEMENT_EPS) throw new Error(`Port corner clearance violated on ${node.id}.${side}`);
     }
   }
 }

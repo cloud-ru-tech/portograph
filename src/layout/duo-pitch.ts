@@ -55,7 +55,7 @@ export function duoPitchFault(model: LayoutModel, sized: boolean): string | unde
     [`${face.node}.${face.side}`, face] as const) : []);
   for (const node of Object.values(model.nodes)) for (const side of ['left', 'right'] as const) {
     const face = expected.get(`${node.id}.${side}`), pitch = node.sidePitch?.[side];
-    if (face !== undefined && (pitch === undefined || !Number.isFinite(pitch) || pitch < face.floor)) return `Invalid measured pitch on ${node.id}.${side}`;
+    if (face !== undefined && pitch !== face.floor) return `Invalid measured pitch on ${node.id}.${side}`;
     const pairs = face?.pairs.sort((a, b) => a.ports.join('|').localeCompare(b.ports.join('|'))) ?? [];
     if (!equal(node.pairPitch?.[side] ?? [], pairs)) return `Invalid duo pitches on ${node.id}.${side}`;
   }

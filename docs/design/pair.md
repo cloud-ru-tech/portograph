@@ -207,7 +207,10 @@ reads one stack span for both faces. Each face adds its own two end insets. A no
 can grow taller for its stack; it never grows wider for it (owner, 2026-11-03: "no stretched
 nodes"). Each facing face carries `duo` pair pitches. Stage 3 reserves each possible neighbour
 pair before the seat order exists. Readers use `neighbourPitch` (R1).
-Early restore checks the measured face pitch and stack capacity before resuming layout.
+The span sums the largest pitches up to the number of gaps. A pair can occupy only
+one gap, even if its links are heavier. This bound reads the same pitches on both faces,
+not either face's scalar. Early restore checks the corner records, measured pitch and
+finite stack capacity before comparing them with the body.
 
 **Position.** Stage 5 stands the stack once, on both faces, centred on the common span of the two
 faces (the two nodes share the row's top; with unequal heights the common span is the shorter
@@ -335,6 +338,7 @@ R1: each decision is stored once; every later reader reads the record.
 
 The seat writer and restore read the same check. The row order must list every member once.
 The members must have finite, positive boxes. The two tops must agree within `PLACEMENT_EPS`.
+When the row is a frame cell, its box must be readable and must contain both bodies.
 
 **`validateDuos`** runs at publication and at every restore (early and after the freeze). It reads
 the records and the geometry, never a diagnostic (R5). It refuses by name when:

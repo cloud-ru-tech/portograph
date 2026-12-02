@@ -69,6 +69,12 @@ export function faceOffsets(node: LayoutNode, side: Side, ports: readonly Layout
   return faceExcess(node, side, ports, pitch).map((excess, index) => index * pitch + excess);
 }
 
+/** Each neighbour pair can occur at most once. Both duo faces hold the same list of pitches. */
+function duoStackSpan(entries: readonly PairPitch[], gaps: number): number {
+  const steps = entries.map(entry => entry.min).sort((a, b) => b - a).slice(0, gaps);
+  return steps.reduce((span, step) => span + step, 0);
+}
+
 /**
  * What the pair pitches of a face add to `count - 1` gaps at `pitch`, at most, in any order of its ports: sizing, the alignment allowance,
  * the trim and the publication check read it, so a body holds its face whatever order a later rule gives it. A fan pair stands side by side
@@ -77,6 +83,9 @@ export function faceOffsets(node: LayoutNode, side: Side, ports: readonly Layout
 export function pairExcess(node: LayoutNode, side: Side, count: number, pitch = node.sidePitch![side]!): number {
   const entries = facePairPitches(node, side);
   if (count < 2 || !entries.length) return 0;
+  // The face scalar sizes its end insets. It does not spread the excess of one heavy pair
+  // to other gaps. A duo records every pair at or above the two faces' measured scalars.
+  if (entries[0]?.rule === 'duo') return duoStackSpan(entries, count - 1) - (count - 1) * pitch;
   const onFace = new Set(node.ports.filter(port => (port.side ?? port.sizingSide) === side).map(port => portId(port.ref)));
   const fans = new Map<string, number>(), blocks = new Map<string, number>();
   for (const entry of entries) {

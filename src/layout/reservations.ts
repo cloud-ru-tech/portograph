@@ -12,6 +12,7 @@ import type { PlacementInputField } from '../model/layout.js';
 import type { PairPitch } from '../model/layout.js';
 import { LAYOUT_STAGES, stageReached } from '../model/layout.js';
 import { equal as same } from '../model/json-equality.js';
+import { contains } from '../geometry/planar.js';
 import { portKey } from './sides-one.js';
 import { portId } from './skeleton-graph.js';
 import { equationEnds, equationKind } from './read/seat-equation.js';
@@ -456,6 +457,11 @@ export function duoSeatFailure(item: Reservation, model: LayoutModel): string | 
   const a = model.nodes[left]?.bounds, b = model.nodes[right]?.bounds;
   if (!readableSeatBox(a)) return `${left} has no readable box in ${groupId}`;
   if (!readableSeatBox(b)) return `${right} has no readable box in ${groupId}`;
+  if (group.frame !== undefined) {
+    if (!readableSeatBox(group.bounds)) return `frame cell ${groupId} has no readable box`;
+    if (!contains(group.bounds, a)) return `${left} stands outside frame cell ${groupId}`;
+    if (!contains(group.bounds, b)) return `${right} stands outside frame cell ${groupId}`;
+  }
   if (Math.abs(a.y - b.y) > PLACEMENT_EPS) return `${left} and ${right} do not share the row top in ${groupId}`;
   if (a.x + a.width > b.x + PLACEMENT_EPS) return `${left} and ${right} have no side-by-side boxes`;
   for (const id of group.nodes) {
