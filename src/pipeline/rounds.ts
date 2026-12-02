@@ -12,14 +12,11 @@ import { PlacementRefusal, producerRefusal, refusedAtBands, refusedBy7f } from '
 import { staggerRefusal } from '../layout/stagger.js';
 import { documentTierDistance, freezeRefusal, isRoutedChord } from '../layout/frame-paths.js';
 import { transitTiers } from '../layout/lanes.js';
-import { nodeTierIfAny } from '../layout/read/tier.js';
 import { compareId } from '../layout/skeleton-graph.js';
 import { routed as scoredRouted } from '../score/model.js';
-import { findPort } from '../layout/row-paths.js';
-import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { measureSpans } from '../layout/span-measure.js';
 import { judgeSpanTrial } from '../layout/span-judge.js';
-import { gainOf, judgeCourseTrial, judgeOverlayTrial, measureCourses, measureOverlayCourses } from '../layout/course-measure.js';
+import { compareOverlayBatches, gainOf, judgeCourseTrial, judgeOverlayTrial, measureCourses, measureOverlayCourses } from '../layout/course-measure.js';
 import { measureSides, refusedKey, type SideOffer } from '../layout/side-measure.js';
 import { judgeTrial, predictedWorse, predictPublished, routedBends, trialNotes } from '../layout/side-judge.js';
 import { bands } from '../layout/bands.js';
@@ -546,8 +543,7 @@ interface OverlayFailure {
 type OverlayOffer = {
   offer: ReturnType<typeof measureOverlayCourses>;
   current: LayoutModel;
-  preferAlignment: boolean;
-  canYield?: boolean;
+  wall: boolean;
   failure?: OverlayFailure;
   omitted?: string;
 };
@@ -564,25 +560,6 @@ function overlayFailureNote(s: State, code: string, links: readonly string[], fa
 
 function noteDroppedOverlay(s: State, link: string, failure: OverlayFailure): void {
   overlayFailureNote(s, 'OVERLAY_COURSE_DROPPED', [link], failure, `The overlay course for ${link} was dropped.`);
-}
-
-/** Whether a single failed routed feed stands across an aligned overlay lane. */
-function blockedByOverlayAlignment(o: OverlayOffer, trial: LayoutModel, affected: readonly string[]): boolean {
-  if (affected.length !== 1) return false;
-  const ref = o.current;
-  const attachments = ref.links.find(link => link.id === affected[0])?.attachments;
-  if (attachments === undefined) return false;
-  const one = findPort(ref, attachments.from)?.anchor, two = findPort(ref, attachments.to)?.anchor;
-  if (one === undefined || two === undefined || Math.abs(one.x - two.x) > PLACEMENT_EPS) return false;
-  return [attachments.from, attachments.to].some(end => {
-    const tier = nodeTierIfAny(trial, end.node);
-    const held = findPort(trial, end)?.anchor;
-    return held !== undefined && tier !== undefined && trial.lanes.some(lane => lane.layer === 'overlay'
-        && lane.kind === 'perimeter' && lane.aligned === true && lane.span !== undefined
-        && lane.span.top <= tier && tier <= lane.span.bottom && (lane.side === 'right'
-          ? held.x < lane.x - PLACEMENT_EPS && one.x > lane.x + PLACEMENT_EPS
-          : held.x > lane.x + PLACEMENT_EPS && one.x < lane.x - PLACEMENT_EPS));
-  });
 }
 
 /** Score the changed overlay ends that touch routed links named by the trial. */
@@ -610,8 +587,8 @@ function overlayOmissionOrder(o: OverlayOffer, routed: readonly string[], ledger
 }
 /**
  * The overlay round (ticket 15, phase 7; the user's decision on Q1). After the routed rounds, on their kept result: an overlay that a routed chord would not take is offered a
- * perimeter course on side faces. Placement reserves the course. If the batch harms the routed layer, each retry leaves one offer out of the original batch.
- * The round keeps the first trial that passes its judge. If no trial passes, the baseline stands.
+ * perimeter course on side faces. Compare the full batches without and with the lane wall. Both trials use the same baseline and judge.
+ * If both fail, each retry leaves one offer out of the better batch and keeps its wall preference. If no trial passes, the baseline stands.
  */
 export const overlay: Round<OverlayOffer> = {
   id: 'overlay', label: 'rerun-overlay', routed: true, children: [],
@@ -628,14 +605,26 @@ export const overlay: Round<OverlayOffer> = {
     const current = s.routedFinal ?? s.routedBase ?? await env.route(s.base);
     const offer = measureOverlayCourses(s.base, current);
     env.options.testSideTrace?.({ ev: 'overlay-courses', offer, base: s.base, routedBase: current });
-    return offer.courses.length === 0 ? undefined : { offer, current, preferAlignment: env.options.testOverlayAlignment !== false };
+    return offer.courses.length === 0 ? undefined : { offer, current, wall: false };
+  },
+  comparison(env, first) {
+    if (env.options.testOverlayAlignment === false) return undefined;
+    const links = first.offer.courses.map(course => course.link);
+    return {
+      other: { ...first, wall: true }, label: 'overlay-wall-trial', rank: compareOverlayBatches,
+      observe(a, b, choseOther) {
+        env.options.testSideTrace?.({
+          ev: 'overlay-batch', winner: choseOther ? 'B' : 'A', decision: a !== undefined && b !== undefined ? 'both refused' : 'admitted',
+          withoutWall: { links, attempted: true, refusal: a }, withWall: { links, attempted: true, refusal: b }, reruns: env.reruns,
+        });
+      },
+    };
   },
   *alternates(_env, s, o, refusal) {
     const crossingOffers = refusal.crossingOffers ?? [];
     if (refusal.routedLinks === undefined && crossingOffers.length === 0) return;
     const { courses, promised } = o.offer;
     const failure = { offers: courses.map(course => course.link), routed: refusal.routedLinks ?? [], why: refusal.why };
-    if (o.canYield === true) yield { ...o, preferAlignment: false, failure };
     if (courses.length === 1) {
       noteDroppedOverlay(s, courses[0]!.link, failure);
       return;
@@ -645,7 +634,7 @@ export const overlay: Round<OverlayOffer> = {
     for (const link of order) {
       const rest = new Map(promised);
       rest.delete(link);
-      yield { current: o.current, failure, omitted: link, preferAlignment: crossingOffers.length > 0 ? o.preferAlignment : refusal.at === 'ledger',
+      yield { current: o.current, failure, omitted: link, wall: o.wall,
         offer: { courses: courses.filter(course => course.link !== link), promised: rest } };
     }
     overlayFailureNote(s, 'OVERLAY_COURSE_RETRY_REFUSED', failure.offers, failure,
@@ -659,25 +648,23 @@ export const overlay: Round<OverlayOffer> = {
     // not be in the record, and those keep far-end order here too (docs/design/turn-order.md, Section 3). A face the record holds keeps its recorded order.
     const turn = turnOf(s.kept), straight = [...straightFaces(s.base)];
     return addReservations(s.kept, [...floorEntries(nodeFloors, 'overlay', env.placements),
-      ...courseEntries(o.offer.courses, promisedTurnsOf(o.offer.promised), 'overlay', env.placements, !o.preferAlignment),
+      ...courseEntries(o.offer.courses, promisedTurnsOf(o.offer.promised), 'overlay', env.placements, !o.wall),
       ...(turn.all || turn.links.length > 0 ? turnEntries(turn.all, turn.all ? [] : turn.links, false, 'overlay', env.placements, straight) : [])]);
   },
-  holdsAt7e(_env, _s, o, ledger, trial7e) {
+  holdsAt7e(_env, _s, _o, ledger, trial7e) {
     const broken = holds(ledger, trial7e);
     if (broken.length === 0) return undefined;
     const routed = new Set(trial7e.links.filter(scoredRouted).map(link => link.id));
     const routedFailures = broken.filter(failure => failure.link !== undefined && routed.has(failure.link));
     const routedLinks = [...new Set(routedFailures.map(failure => failure.link!))];
     const first = routedFailures[0] ?? broken[0]!;
-    o.canYield = o.preferAlignment && blockedByOverlayAlignment(o, trial7e, routedLinks);
     return ledgerRefusal(broken, { why: `a reservation does not hold at stage 7e (${first.why})`,
       ...(routedLinks.length > 0 ? { routedLinks } : {}) });
   },
   async judge(env, s, o, t) {
     const baseline = await env.options.overlayBaseline?.() ?? o.current;
     const verdict = judgeOverlayTrial(baseline, t.routedTrial, o.offer, o.current);
-    o.canYield = o.preferAlignment && blockedByOverlayAlignment(o, t.trial7e, verdict.routedLinks ?? []);
-    env.options.testSideTrace?.({ ev: 'overlay-trial', verdict, trial: t.trial, routedTrial: t.routedTrial, routedBase: baseline, preferAlignment: o.preferAlignment });
+    env.options.testSideTrace?.({ ev: 'overlay-trial', verdict, trial: t.trial, routedTrial: t.routedTrial, routedBase: baseline, preferAlignment: o.wall });
     // Check the turn promises of the routed courses that an earlier round kept.
     const lost = verdict.kept ? holdsRouted(s.kept, t.routedTrial) : [];
     if (lost.length > 0) {
@@ -699,7 +686,7 @@ export const overlay: Round<OverlayOffer> = {
   refuse(env, _s, o, r) {
     const why = r.at === 'place' ? `the placement run rejected them (${r.why})` : r.at === 'fallback' ? 'ELK fell back during the overlay trial'
       : r.at === 'bands' ? `stage 7f rejected them (${r.why})` : r.why;
-    env.options.testSideTrace?.({ ev: 'overlay-refused', links: o.offer.courses.map(item => item.link), why, routedLinks: r.routedLinks });
+    env.options.testSideTrace?.({ ev: 'overlay-refused', links: o.offer.courses.map(item => item.link), why, routedLinks: r.routedLinks, preferAlignment: o.wall });
   },
 };
 

@@ -27,7 +27,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
-- Overlay course lanes can yield to straight routed feeds. Placement reserves separate rows for competing overlay arms. The round checks for shared tracks and can retry a batch when a routed link bends or a routed reservation fails. Diagnostics name the affected routed links and the omitted offer or the unresolved batch. Both the first trial and each retry use the same published baseline. Restore checks the recorded arm rows.
+- The overlay course round compares the full batch with and without the lane wall. Both trials and every omission retry use one judge and one published baseline. A tie keeps the no-wall trial. Placement reserves separate rows for competing overlay arms and restore checks those rows. Diagnostics name the affected routed links and the omitted offer or unresolved batch.
 
 ## [0.4.1] - 2026-12-01
 

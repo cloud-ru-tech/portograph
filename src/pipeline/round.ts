@@ -41,7 +41,7 @@ export interface RoundBudget {
   protects: readonly RoundId[];
   /** Wins a tie of promised gain against a sibling that wants the same start: the higher value. */
   tie: number;
-  /** Most trials one round makes in a command: a trial that was refused early, with the state as it was, tries again on a fresh measure. */
+  /** Most visits one round makes. A full-batch comparison takes one visit, and an omission takes another. */
   visits: number;
   /** Whether a kept trial gives the round another visit (the fan), and which refusals do (the side round's early ones). */
   again: boolean;
@@ -52,6 +52,14 @@ export interface RoundBudget {
   floor: number;
   /** The round's starts are its own (`env.farEndRuns`, at most `floor`): they spend neither the command's re-runs nor its placement cap (the far-end round). */
   own?: true;
+}
+
+/** A second full-batch placement on the same baseline. Only the first spends a shared start. */
+export interface RoundComparison<O> {
+  other: O;
+  label: string;
+  rank(first: LayoutModel, other: LayoutModel): number;
+  observe(first: Refusal | undefined, other: Refusal | undefined, choseOther: boolean): void;
 }
 
 export interface Round<O> {
@@ -79,7 +87,9 @@ export interface Round<O> {
   tolerates(error: unknown, phase: 'place' | 'bands'): boolean;
   /** The offer on the kept baseline, or `undefined` when the round has none. */
   measure(env: Env, s: State): Promise<O | undefined>;
-  /** Other offers to try on the same baseline after the first trial is refused. Each takes a visit and a placement start. */
+  /** Compare two full-batch trials before committing either. A routed round without children can offer this. */
+  comparison?(env: Env, first: O): RoundComparison<O> | undefined;
+  /** Other offers to try on the same baseline after the first trial or both full batches are refused. Each takes a visit and a placement start. */
   alternates?(env: Env, s: State, first: O, refusal: Refusal): Iterable<O>;
   /** The ledger the trial is placed with: what `s.kept` keeps, plus what the offer reserves. */
   reserve(env: Env, s: State, o: O): Reservations;
@@ -155,15 +165,17 @@ async function keptStaggers<O>(env: Env, s: State, round: Round<O>, ledger: Rese
 }
 
 /** Reserve and place a trial of `round` on the offer `o`. A started placement is never given back. */
-export async function open<O>(env: Env, s: State, round: Round<O>, o: O): Promise<Opened | Refusal> {
-  const ledger = trialLedger(round.reserve(env, s, o));
-  if (round.budget.own === true) { env.farEndRuns++; attemptCounters.farEndStarts++; } else env.reruns++;
+export async function open<O>(env: Env, s: State, round: Round<O>, o: O, companion = false): Promise<Opened | Refusal> {
+  const ledger = trialLedger(round.reserve(env, s, o)), exempt = env.exemptPlacing;
+  if (companion) env.exemptPlacing = (exempt ?? 0) + 1;
+  else if (round.budget.own === true) { env.farEndRuns++; attemptCounters.farEndStarts++; }
+  else env.reruns++;
   if (round.invalidation !== undefined) attemptCounters.invalidations[round.invalidation]++;
   let trial7e: LayoutModel;
   try { trial7e = await env.timed(round.label, () => env.place(ledger, env.trialAbort)); } catch (error) {
     if (!withdraws(round, error, 'place')) throw error;
     return refuse(env, s, round, o, { at: 'place', why: (error as Error).message, error: error as Error });
-  }
+  } finally { if (companion) { if (exempt === undefined) delete env.exemptPlacing; else env.exemptPlacing = exempt; } }
   if (trial7e.fallbackUsed && !(s.fallbackFrom ?? s.kept7e).fallbackUsed) return refuse(env, s, round, o, { at: 'fallback', why: `ELK fell back during the ${round.id} trial` });
   return { ledger, trial7e };
 }
@@ -240,4 +252,44 @@ async function closeTrial<O>(env: Env, s: State, round: Round<O>, o: O, { ledger
   if (verdict !== undefined) return refuse(env, s, round, o, verdict);
   round.commit(env, s, o, t);
   return undefined;
+}
+
+/** Compare two routed trials before either commits. A trial owns its seat-set declines and notes until selected. */
+export async function compareBatches<O>(env: Env, s: State, round: Round<O>, first: O, pair: RoundComparison<O>): Promise<{ offer: O; refusal: Refusal | undefined }> {
+  if (!round.routed || round.children.length !== 0 || round.budget.own) throw new Error('A full-batch comparison needs a routed leaf round with a shared start');
+  const before = env.seatSetDeclined;
+  const restoreDeclines = (declines: Env['seatSetDeclined']): void => {
+    if (declines === undefined) delete env.seatSetDeclined; else env.seatSetDeclined = declines;
+  };
+  const measure = async (offer: O, companion: boolean) => {
+    const view: State = { ...s, sideNotes: [] };
+    let trial: Trial | undefined;
+    const staged: Round<O> = {
+      ...round,
+      judge(e, v, o, t) { trial = t; return round.judge(e, v, o, t); },
+      commit() { /* The comparison commits the selected trial. */ },
+    };
+    try {
+      const opened = await open(env, view, staged, offer, companion);
+      const refusal = 'at' in opened ? opened : await close(env, view, staged, offer, opened);
+      return { offer, refusal, trial, declines: env.seatSetDeclined, notes: view.sideNotes };
+    } finally { restoreDeclines(before); }
+  };
+  const a = await measure(first, false);
+  const b = await env.timed(pair.label, () => measure(pair.other, true));
+  // An admitted trial wins over a refusal. If both are refused, the better routed result supplies the omissions.
+  // Keep the first on a tie, including when neither refusal has a routed result.
+  const order = (): number => a.trial === undefined ? Number(b.trial !== undefined)
+    : b.trial === undefined ? -1 : pair.rank(a.trial.routedTrial, b.trial.routedTrial);
+  const admittedA = a.refusal === undefined, admittedB = b.refusal === undefined;
+  const choseOther = admittedA === admittedB ? order() > 0 : admittedB;
+  const picked = choseOther ? b : a;
+  pair.observe(a.refusal, b.refusal, choseOther);
+  if (picked.refusal === undefined) {
+    if (picked.trial === undefined) throw new Error('An admitted full batch has no routed result');
+    restoreDeclines(picked.declines);
+    s.sideNotes.push(...picked.notes);
+    round.commit(env, s, picked.offer, picked.trial);
+  }
+  return picked;
 }

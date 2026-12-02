@@ -72,7 +72,7 @@ export interface LayoutOptions {
   testOverlayCourses?: boolean;
   /** Internal. The published layout of this command with the overlay round disabled. */
   overlayBaseline?: () => Promise<LayoutModel>;
-  /** Test only. Place the first batch with overlay lanes free of alignment preferences. */
+  /** Test only. Omit the full batch with a lane wall, to test the no-wall trial alone. */
   testOverlayAlignment?: false;
   /** Test only (architecture ticket 22, phase 2): the ids of the links that every placement run reserves as spanning chords, before the span round has any say. */
   testSpanHints?: readonly string[];

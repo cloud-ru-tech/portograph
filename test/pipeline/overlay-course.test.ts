@@ -148,8 +148,9 @@ describe('the round', () => {
     });
     expect(trials[0]?.courses?.map(course => course.link)).toEqual(['link-2', 'link-4']);
     expect(routedTurns(trials[0]!)).toEqual([0, 2, 2, 0]);
-    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-4']);
-    expect(routedTurns(trials[1]!)).toEqual([0, 0, 0, 0]);
+    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-2', 'link-4']);
+    expect(trials[2]?.courses?.map(course => course.link)).toEqual(['link-4']);
+    expect(routedTurns(trials[2]!)).toEqual([0, 0, 0, 0]);
     expect(routedTurns(model)).toEqual([0, 0, 0, 0]);
     expect(model.courses?.map(course => course.link)).toEqual(['link-4']);
     expect(pathBends(link(model, 4))).toBe(2);
@@ -236,10 +237,30 @@ describe('the overlay review inputs', () => {
     });
   }, 60000);
 
+  it.each(['case-18', 'case-40'])('compares both full overlay batches on one baseline for %s', async sheet => {
+    const pairs: unknown[] = [], baselines = new Set<unknown>();
+    await review(sheet, {
+      testSideTrace(event) {
+        if (event.ev === 'overlay-batch') pairs.push(event);
+        if (event.ev === 'overlay-trial') baselines.add(event.routedBase);
+      },
+    });
+    expect(pairs.length).toBeGreaterThan(0);
+    expect(baselines.size).toBe(1);
+    for (const pair of pairs) expect(pair).toMatchObject({
+      withoutWall: { links: expect.arrayContaining([expect.any(String)]), attempted: true },
+      withWall: { links: expect.arrayContaining([expect.any(String)]), attempted: true },
+    });
+  }, 60000);
+
   it('does not buy an omission with more overlay crossing pairs', async () => {
     const verdicts: unknown[] = [];
     const model = await review('ab-5', {
-      testSideTrace(event) { if (event.ev === 'overlay-trial' && event.preferAlignment) verdicts.push(event.verdict); },
+      testSideTrace(event) {
+        if (event.ev === 'overlay-trial' && (event.routedTrial as LayoutModel).courses?.filter(course => course.kind === 'overlay').length === 2) {
+          verdicts.push(event.verdict);
+        }
+      },
     });
     expect(verdicts).toContainEqual(expect.objectContaining({ kept: false, reason: 'the overlay trial increases overlay crossings or turns' }));
     const { counts, counters } = score(model).snapshot;
@@ -328,7 +349,8 @@ describe('the overlay review inputs', () => {
       },
     });
     expect(trials[0]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-5', 'link-2']);
-    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
+    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-5', 'link-2']);
+    expect(trials[2]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
     expect(model.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
     expect(routedTurns(model)).toEqual([0, 0, 0, 0, 0, 0]);
   }, 60000);

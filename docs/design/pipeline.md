@@ -1230,36 +1230,36 @@ groups before allocation, group boxes and canvas. *Re-validate:* existing row pa
 The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
 reserves the full lane width. Natural end arms in the same gap and margin take separate
 rows in port order. Each lane stores its row offset. Replay and restore check that the row
-fits its gap and keeps the track pitch from other overlapping arms. The first placement tries
-the existing lane alignment. It keeps that placement only when the routed reservations and
-the trial judge both pass. If an aligned
-lane obstructs the straight feed of a single routed link named by the judge, the round can place
-those courses again with the overlay lanes free to move. The reservation records that choice,
-and placement replays the lane geometry from the resulting boxes. A mesh bus riser holds its
+fits its gap and keeps the track pitch from other overlapping arms. A mesh bus riser holds its
 own fixed lane across the sub-tier.
 
-The judge applies the same checks to the first trial and every retry. The command computes
+The round compares two placements of the full batch on the same baseline. Trial A lets
+routed alignment cross an overlay course lane. Trial B holds the lane as a wall, as before.
+Both must hold the routed reservations at 7e. The course reservation records the lane choice.
+The round keeps the better passing trial by the unified order. A tie keeps A.
+
+The judge applies the same checks to both full trials and every retry. The command computes
 the published no-course layout once, when a trial first reaches the judge. This includes the
 normal lift and growth choices. An accepted trial must improve on that baseline by the unified
 order and must keep or reduce overlay turns, crossing pairs, crossing points and shared
 tracks. A trial that clears all error gates can increase overlay turns or crossings against
 a baseline that fails an error gate. In both cases the trial passes the other checks for gates,
 the routed layer, shared tracks, canvas and reservations. The canvas limit compares the work
-areas before publication fits the sheet. All retries use the same starting work area.
+areas before publication fits the sheet. All trials use the same starting work area.
 
-If a trial harms the routed layer, including a failed routed reservation at stage 7e, the round
-can try the offers with one course left out. It tries courses with changed ends on the affected
-routed nodes first. For a failed reservation, it then prefers courses that change more ends.
-The smaller promised turn gain and the link ID break ties. If overlay crossing pairs increase,
-the round can omit a course that takes part in a new pair. It tries pairs of two proposed
-courses first. The link ID breaks the last tie. Each retry starts from the same
-baseline. `OVERLAY_COURSE_DROPPED` names the omitted link, the affected routed links and the
-reason when a retry passes or when the only offer fails the routed check.
+If both full trials fail, the better routed result supplies the retry batch. A tie keeps A's
+batch. An omission keeps that batch's lane choice. For a routed failure, the round first leaves
+out a course that changes an end on an affected routed node. For a failed reservation, it then
+prefers courses that change more ends. Smaller promised turn gain and link ID break ties.
+For an increase in crossing pairs, it first tries courses in a new pair of two proposed courses.
+`OVERLAY_COURSE_DROPPED` names the omitted link, any affected routed links and the reason when a
+retry passes or when the only offer fails the routed check.
 
-The round takes at most two retries per placement pipeline. Each uses one start from the shared
-`MAX_RERUNS` count. Each omission is tried once. If the limit stops the search,
-`OVERLAY_COURSE_RETRY_BOUND` names the offers and the routed failure. If all tried omissions
-fail, `OVERLAY_COURSE_RETRY_REFUSED` records that failure. In both cases the baseline stands.
+The first full trial uses one start from the shared `MAX_RERUNS` count. The other full trial
+gets one extra start outside that count per placement pipeline. The round takes at most two
+omission retries, each with a shared start if one remains. It tries each omission once. If
+the limit stops the search, `OVERLAY_COURSE_RETRY_BOUND` names the offers and the failure. If all
+tried omissions fail, `OVERLAY_COURSE_RETRY_REFUSED` records it. In both cases the baseline stands.
 
 ### 7b — flank align
 

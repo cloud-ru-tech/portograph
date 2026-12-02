@@ -571,6 +571,22 @@ function overlayCrossingOmissions(base: LayoutModel, trial: LayoutModel, offer: 
     .sort(([a, x], [b, y]) => y.joint - x.joint || y.total - x.total || compareId(a, b)).map(([id]) => id);
 }
 
+const scoreFamily = (bent: number, turns: number) => ({ straight: 0, bent, turns });
+
+/** The score's routed crossings and the overlay crossing pairs are read together. */
+const scoredCourseReading = (counts: ScoreCounts): Reading => reading({
+  routed: scoreFamily(counts.routed.bent, counts.routed.turns), overlay: scoreFamily(counts.overlay.bent, counts.overlay.turns),
+  crossings: lazyCount(() => counts.routed.crossings + counts.overlay.crossings.pairs), crossingMode: 'pairs', tie: [],
+});
+
+/** The same order the overlay judge uses against the no-course publication. */
+export function compareOverlayBatches(a: LayoutModel, b: LayoutModel): number {
+  const first = gateFindings(a), second = gateFindings(b);
+  if (first === undefined) return Number(second !== undefined);
+  if (second === undefined) return -1;
+  return compare(scoredCourseReading(first.counts), scoredCourseReading(second.counts), courseProfile);
+}
+
 export interface OverlayVerdict extends CourseVerdict {
   /** The routed links that lost a path, blocked a span or worsened by the unified order. */
   routedLinks?: readonly string[];
@@ -597,13 +613,8 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   if (blocked.length > 0) return verdict(false, `a move put a wall in the corridor of a spanning chord (${blocked.join(', ')})`, blocked);
   const gatesNow = gateFindings(routedTrial), gatesThen = gateFindings(routedBase);
   if (gatesNow === undefined || gatesThen === undefined) return verdict(false, 'the routed trial does not score');
-  // The counts are the score's own, read on the published result (published paths, the effective layer, the routed crossings Q counts plus the overlay crossing
-  // pairs): the family counts and the crossings of the two layers together.
-  const family = (bent: number, turns: number) => ({ straight: 0, bent, turns });
-  const readingOf = (counts: ScoreCounts): Reading => reading({ routed: family(counts.routed.bent, counts.routed.turns), overlay: family(counts.overlay.bent, counts.overlay.turns),
-    crossings: lazyCount(() => counts.routed.crossings + counts.overlay.crossings.pairs), crossingMode: 'pairs', tie: [] });
   // Check routed links first so the round can retry a trial that also has another finding.
-  const routedOnly = (counts: ScoreCounts): Reading => reading({ routed: family(counts.routed.bent, counts.routed.turns), crossings: lazyCount(() => counts.routed.crossings), crossingMode: 'pairs', tie: [] });
+  const routedOnly = (counts: ScoreCounts): Reading => reading({ routed: scoreFamily(counts.routed.bent, counts.routed.turns), crossings: lazyCount(() => counts.routed.crossings), crossingMode: 'pairs', tie: [] });
   const routedNow = routedOnly(gatesNow.counts), routedThen = routedOnly(gatesThen.counts);
   if (compare(routedNow, routedThen, courseProfile) > 0) {
     const worsened = routedTrial.links.filter(link => scoredRouted(link)
@@ -640,7 +651,7 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   if ((routedTrial.canvas?.width ?? 0) > cap(placement.canvas?.width, room.width) || (routedTrial.canvas?.height ?? 0) > cap(placement.canvas?.height, room.height)) {
     return verdict(false, `the routed trial grows the canvas past ${GROWTH_BOUND * 100} % and the width its lanes reserve`);
   }
-  const now = readingOf(gatesNow.counts), then = readingOf(gatesThen.counts);
+  const now = scoredCourseReading(gatesNow.counts), then = scoredCourseReading(gatesThen.counts);
   if (compare(now, then, courseProfile) >= 0) {
     return verdict(false, `the routed trial does not beat the baseline by the unified order (${now.routed.bent + now.overlay.bent} bent links, ${now.routed.turns + now.overlay.turns} turns, ${now.crossings()} crossings, against ${then.routed.bent + then.overlay.bent}, ${then.routed.turns + then.overlay.turns} and ${then.crossings()})`);
   }
