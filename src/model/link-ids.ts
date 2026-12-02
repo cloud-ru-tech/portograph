@@ -1,4 +1,4 @@
-import type { Endpoint, NormalisedDocument } from './document.js';
+import type { Endpoint, NormalisedDocument, NormalisedLink } from './document.js';
 
 /**
  * The name of one link end that does not depend on YAML order: `node:port` for a named port
@@ -12,6 +12,11 @@ export function endpointId(end: Endpoint): string {
   return `${end.node}:${end.name}${end.ordinal > 1 ? `#${end.ordinal}` : ''}`;
 }
 
+/** The binding-contract id before a suffix separates sources with the same derived id. */
+export function bindingIdBase(link: NormalisedLink): string {
+  return link.id ?? `${endpointId(link.from)}->${endpointId(link.to)}`;
+}
+
 /**
  * One stable id per link, in document order (docs/drawio-binding-contract.md). An author id wins.
  * Any other link takes `<from>-><to>`; when that id is taken, by an author id or by an earlier
@@ -23,7 +28,7 @@ export function linkIds(document: Pick<NormalisedDocument, 'links'>): string[] {
   const taken = new Set(document.links.flatMap(link => link.id === undefined ? [] : [link.id]));
   return document.links.map(link => {
     if (link.id !== undefined) return link.id;
-    const base = `${endpointId(link.from)}->${endpointId(link.to)}`;
+    const base = bindingIdBase(link);
     let id = base;
     for (let k = 2; taken.has(id); k++) id = `${base}@${k}`;
     taken.add(id);

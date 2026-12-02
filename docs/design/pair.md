@@ -182,11 +182,12 @@ two faces carry authored orders that disagree, the duo is declined (`order`). Th
 last key (`docs/drawio-binding-contract.md`, 2.1). Weight sets no order. Without an authored order,
 stage 1 records a free stack and stage 5 reads its face order. Routed and overlay links share one stack.
 
-The tie-break reads the stable member identity. It reads the author id, then the directed concrete
-endpoints. Group expansion uses the concrete member nodes. Generated anonymous port ordinals are
-not part of identity. For sources with no author id, the remaining key reads directed endpoints and
-authored content without weight. Only otherwise identical sources use their authored occurrence.
-Restore consumes the saved order and checks the same tie-break at each step.
+Compare binding ids as text, whether authored or derived. Only expanded members or sources with
+the same derived binding id need a further key. That key uses directed concrete ends and
+weight-free source content. Two bare links that differ only by weight have no identity apart
+from their place in the document. Their declaration order is the last key (ticket 22, R3).
+Reversing those two declarations exchanges their stack slots. Restore reads the stored order
+and checks the same tie-break at each step.
 
 **Pitch.** For two neighbours, `i` above `j`, with strokes `s` and `t`:
 
