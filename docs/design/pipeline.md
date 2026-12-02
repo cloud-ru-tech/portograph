@@ -1247,7 +1247,9 @@ tracks. It also passes the checks for the routed layer, canvas and reservations.
 If a trial harms the routed layer, including a failed routed reservation at stage 7e, the round
 can try the offers with one course left out. It tries courses with changed ends on the affected
 routed nodes first. For a failed reservation, it then prefers courses that change more ends.
-The smaller promised turn gain and the link ID break ties. Each retry starts from the same
+The smaller promised turn gain and the link ID break ties. If overlay crossing pairs increase,
+the round can omit a course that takes part in a new pair. It tries pairs of two proposed
+courses first. The link ID breaks the last tie. Each retry starts from the same
 baseline. `OVERLAY_COURSE_DROPPED` names the omitted link, the affected routed links and the
 reason when a retry passes or when the only offer fails the routed check.
 

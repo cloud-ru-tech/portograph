@@ -631,18 +631,21 @@ export const overlay: Round<OverlayOffer> = {
     return offer.courses.length === 0 ? undefined : { offer, current, preferAlignment: env.options.testOverlayAlignment !== false };
   },
   *alternates(_env, s, o, refusal) {
-    if (refusal.routedLinks === undefined) return;
+    const crossingOffers = refusal.crossingOffers ?? [];
+    if (refusal.routedLinks === undefined && crossingOffers.length === 0) return;
     const { courses, promised } = o.offer;
-    const failure = { offers: courses.map(course => course.link), routed: refusal.routedLinks, why: refusal.why };
+    const failure = { offers: courses.map(course => course.link), routed: refusal.routedLinks ?? [], why: refusal.why };
     if (o.canYield === true) yield { ...o, preferAlignment: false, failure };
     if (courses.length === 1) {
       noteDroppedOverlay(s, courses[0]!.link, failure);
       return;
     }
-    for (const { link } of overlayOmissionOrder(o, failure.routed, refusal.at === 'ledger')) {
+    const order = crossingOffers.length > 0 ? crossingOffers
+      : overlayOmissionOrder(o, failure.routed, refusal.at === 'ledger').map(course => course.link);
+    for (const link of order) {
       const rest = new Map(promised);
       rest.delete(link);
-      yield { ...o, failure, omitted: link, preferAlignment: refusal.at === 'ledger',
+      yield { current: o.current, failure, omitted: link, preferAlignment: crossingOffers.length > 0 ? o.preferAlignment : refusal.at === 'ledger',
         offer: { courses: courses.filter(course => course.link !== link), promised: rest } };
     }
     overlayFailureNote(s, 'OVERLAY_COURSE_RETRY_REFUSED', failure.offers, failure,
@@ -671,8 +674,8 @@ export const overlay: Round<OverlayOffer> = {
       ...(routedLinks.length > 0 ? { routedLinks } : {}) });
   },
   async judge(env, s, o, t) {
-    const baseline = await env.options.overlayBaseline?.() ?? linkLabels(o.current, [], env.groupLifts);
-    const verdict = judgeOverlayTrial(baseline, linkLabels(t.routedTrial, [], env.groupLifts), o.offer);
+    const baseline = await env.options.overlayBaseline?.() ?? o.current;
+    const verdict = judgeOverlayTrial(baseline, t.routedTrial, o.offer);
     o.canYield = o.preferAlignment && blockedByOverlayAlignment(o, t.trial7e, verdict.routedLinks ?? []);
     env.options.testSideTrace?.({ ev: 'overlay-trial', verdict, trial: t.trial, routedTrial: t.routedTrial, routedBase: baseline, preferAlignment: o.preferAlignment });
     // Check the turn promises of the routed courses that an earlier round kept.
@@ -681,7 +684,8 @@ export const overlay: Round<OverlayOffer> = {
       const routedLinks = lost.flatMap(failure => failure.link === undefined ? [] : [failure.link]);
       return { at: 'promise', why: `a kept course publishes more turns than it promised (${routedLinks.join(', ')})`, routedLinks };
     }
-    return verdict.kept ? undefined : { at: 'verdict', why: verdict.reason, ...(verdict.routedLinks === undefined ? {} : { routedLinks: verdict.routedLinks }) };
+    return verdict.kept ? undefined : { at: 'verdict', why: verdict.reason, ...(verdict.routedLinks === undefined ? {} : { routedLinks: verdict.routedLinks }),
+      ...(verdict.crossingOffers === undefined ? {} : { crossingOffers: verdict.crossingOffers }) };
   },
   commit(_env, s, o, t) {
     s.base = t.trial; s.kept7e = t.trial7e; s.routedFinal = t.routedTrial; s.kept = t.ledger;

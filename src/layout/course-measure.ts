@@ -8,7 +8,7 @@ import { carriesTitle, GROUP_LABEL_GEOMETRY } from './bands.js';
 import { contentBox } from './regions.js';
 import { gapGeometry, gapPolyline } from './course-gap.js';
 import { authoredSide, groupShape } from './grid.js';
-import { crossingsOf, polylinesCross, strictCrossing } from './read/crossings.js';
+import { crossingsOf, overlayCrossingPairs, polylinesCross, strictCrossing } from './read/crossings.js';
 import { linkFacts, overlayFacts, type EndFacts, type LinkFacts } from './read/courses.js';
 import { profiles, drawnOverlays, read, pathBends, reading, routedFamily, routedBends, compare, lazyCount, type Reading } from './objective.js';
 import { measurePortPill } from '../text/index.js';
@@ -17,9 +17,9 @@ import { EDGE_MARGIN, RING_PITCH, paddingRows, rowsInset } from './course-rows.j
 import { added as namesAdded, constraintFindings, gateFindings, separationWorse, spanBlockedNew } from './trial-findings.js';
 import { portKey } from './sides-one.js';
 import type { ScoreCounts } from '../score/types.js';
-import { routed as scoredRouted, segments as scoredSegments } from '../score/model.js';
+import { effectiveLayer, routed as scoredRouted, segments as scoredSegments } from '../score/model.js';
 import { routedCrossingCounts } from '../score/metrics.js';
-import { portId } from './skeleton-graph.js';
+import { compareId, portId } from './skeleton-graph.js';
 import { overlayChordAdmitted } from './frame-paths.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
@@ -551,9 +551,30 @@ function newRoutedCrossingOwners(base: LayoutModel, trial: LayoutModel): string[
   return [...affected];
 }
 
+/** New crossing pairs that name at least one of the proposed courses. */
+function overlayCrossingOmissions(base: LayoutModel, trial: LayoutModel, offer: OverlayOffer): string[] {
+  const paths = (model: LayoutModel) => model.links.filter(link => effectiveLayer(link) === 'overlay'
+    && link.attachments !== undefined && link.path !== undefined && link.removed !== true && link.meshBus === undefined);
+  const previous = new Map(paths(base).map(link => [link.id, link.path!.segments]));
+  const offered = new Map(offer.courses.map(course => [course.link, { joint: 0, total: 0 }]));
+  const links = paths(trial);
+  for (const [index, a] of links.entries()) for (const b of links.slice(index + 1)) {
+    const one = offered.get(a.id), two = offered.get(b.id);
+    if (one === undefined && two === undefined) continue;
+    if (overlayCrossingPairs([a.path!.segments, b.path!.segments]) === 0
+      || overlayCrossingPairs([previous.get(a.id) ?? [], previous.get(b.id) ?? []]) !== 0) continue;
+    if (one !== undefined) { one.total++; if (two !== undefined) one.joint++; }
+    if (two !== undefined) { two.total++; if (one !== undefined) two.joint++; }
+  }
+  // Pairs of two proposed courses give direct evidence of interference. Link id breaks the last tie.
+  return [...offered].filter(([, count]) => count.total > 0)
+    .sort(([a, x], [b, y]) => y.joint - x.joint || y.total - x.total || compareId(a, b)).map(([id]) => id);
+}
+
 export interface OverlayVerdict extends CourseVerdict {
   /** The routed links that lost a path, blocked a span or worsened by the unified order. */
   routedLinks?: readonly string[];
+  crossingOffers?: readonly string[];
 }
 
 /**
@@ -591,8 +612,10 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   if (gatesNow.overlayTrackShares > gatesThen.overlayTrackShares) {
     return verdict(false, `the overlay trial shares more tracks (${gatesThen.overlayTrackShares} to ${gatesNow.overlayTrackShares})`);
   }
-  if (gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs
-    || gatesNow.counts.overlay.crossings.points > gatesThen.counts.overlay.crossings.points
+  if (gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs) {
+    return { ...verdict(false, 'the overlay trial increases overlay crossings or turns'), crossingOffers: overlayCrossingOmissions(routedBase, routedTrial, offer) };
+  }
+  if (gatesNow.counts.overlay.crossings.points > gatesThen.counts.overlay.crossings.points
     || gatesNow.counts.overlay.turns > gatesThen.counts.overlay.turns) {
     return verdict(false, 'the overlay trial increases overlay crossings or turns');
   }

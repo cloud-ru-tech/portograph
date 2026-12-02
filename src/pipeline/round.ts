@@ -29,6 +29,8 @@ export interface Refusal {
   reservationIds?: readonly string[];
   /** Routed links that the overlay trial harms. Present even when a whole-layer measure cannot name a link. */
   routedLinks?: readonly string[];
+  /** Overlay offers that participate in new crossing pairs, in omission order. */
+  crossingOffers?: readonly string[];
   /** A note that a refusal publishes as it is (the fan round's dropped note). */
   note?: Diagnostic;
 }

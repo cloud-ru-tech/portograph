@@ -238,6 +238,14 @@ describe('the overlay review inputs', () => {
     expect(counters.overlayTrackShares ?? 0).toBe(0);
   }, 60000);
 
+  it('omits a course in a new crossing pair and keeps the remaining gain', async () => {
+    const model = await review('ab-45');
+    const { counts, counters } = score(model).snapshot;
+    expect(model.courses?.map(course => course.link)).toEqual(['link-5', 'link-3']);
+    expect(counts.overlay).toMatchObject({ turns: 7, crossings: { pairs: 2, points: 2 } });
+    expect(counters.overlayTrackShares ?? 0).toBe(0);
+  }, 60000);
+
   it('keeps the published no-course lift when an omission has a worse unified count', async () => {
     const baselines = new Set<LayoutModel>();
     const model = await review('ab-21', {
