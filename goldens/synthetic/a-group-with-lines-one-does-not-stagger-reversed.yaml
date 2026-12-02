@@ -1,0 +1,15 @@
+# Expected (ticket 22): The budgeted fan keeps one line.
+portograph: 2
+layout: { maxWidth: 500, nodeContent: card, autoArrange: false }
+groups:
+  lower: { tier: 1, shape: bar }
+  row: { tier: 0, lines: 1 }
+nodes:
+  z: { group: lower }
+  c: { group: row, size: { width: 180, height: 50 } }
+  b: { group: row, size: { width: 180, height: 50 } }
+  a: { group: row, size: { width: 180, height: 50 } }
+links:
+  - [c, z]
+  - [b, z]
+  - [a, z]

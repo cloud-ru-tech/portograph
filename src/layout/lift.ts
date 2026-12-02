@@ -87,7 +87,9 @@ export function liftUnits(model: LayoutModel): { units: Map<string, LiftUnit>; u
       if (frames[frame]?.parent !== undefined) scope = 'a canton member';
       id = frame;
     } else if (source?.parent !== undefined) id = source.parent;
-    if (source?.shape === 'bar') scope = 'a bar';
+    // The source frame can hold no cells of its own. Its child cells still belong to its lift unit.
+    if (source?.lines !== undefined || frames[id]?.lines !== undefined || model.document.groups[id]?.lines !== undefined) scope = 'a keyed row';
+    else if (source?.shape === 'bar') scope = 'a bar';
     // A group that is not a row (grid, ring, free) may not move in x inside the rows rule, where `holdLifts` runs: out of the first slice, so
     // no trial run is spent on a lift the rows guard refuses.
     else if (groupShape(model, group.id) !== 'row' && scope === undefined) scope = `a ${groupShape(model, group.id)} group`;
@@ -95,7 +97,7 @@ export function liftUnits(model: LayoutModel): { units: Map<string, LiftUnit>; u
     const unit = units.get(id) ?? { id, groups: [], tier };
     unit.groups.push(group.id);
     unit.tier = Math.min(unit.tier, tier);
-    if (scope !== undefined && unit.scope === undefined) unit.scope = scope;
+    if (scope !== undefined && (unit.scope === undefined || scope === 'a keyed row')) unit.scope = scope;
     units.set(id, unit);
     unitOf.set(group.id, id);
   }
@@ -466,10 +468,18 @@ export function isSideEntry(model: LayoutModel, id: string): boolean {
  * whose `from` is not the band the document gives, or whose `to` is not `offset` whole bands up, is refused (R5).
  */
 export function applyLifts(model: LayoutModel, lifts: readonly GroupLift[]): void {
+  // A record cannot make a keyed unit eligible by changing the bands that the wrap planner sees.
+  const keyed = Object.values(model.document.groups).some(group => group.lines !== undefined)
+    || Object.values(model.document.frames ?? {}).some(frame => frame.lines !== undefined)
+    ? liftUnits(model) : undefined;
   // In record order: an entry was measured on the model with the entries before it applied, so its bands are read on that model.
   for (const lift of lifts) {
     // A declined entry moves no band; `validateGroupLifts` checks that its members stand in their `from` bands.
     if (lift.offset === 0) continue;
+    if (keyed !== undefined) {
+      const lifted = lift.members.map(id => keyed.unitOf.get(id)).find(id => id !== undefined && keyed.units.get(id)?.scope === 'a keyed row');
+      if (lifted !== undefined) throw new PlacementRefusal('skeleton', 'The group lift cannot raise ' + lifted + ', a keyed row');
+    }
     const bands = bandList(model), index = new Map(bands.map((band, i) => [band, i]));
     lift.members.forEach((id, i) => {
       const group = model.groups[id];

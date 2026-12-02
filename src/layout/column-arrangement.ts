@@ -16,6 +16,7 @@ import { nodeGap } from './skeleton-graph.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { PlacementRefusal } from './placement-refusal.js';
 import { columnOf } from './read/arrangement.js';
+import { wrapRequestOf } from './read/lines.js';
 
 /** One column: the group, the one node it faces, that node's face toward the group, and the members top to bottom. */
 export interface ColumnPlan { group: string; peer: string; face: Side; order: string[] }
@@ -48,6 +49,7 @@ function facing(model: LayoutModel, group: LayoutGroup): { facing: string[]; mem
 
 /** The first rule that keeps `group` a row, or the column plan (the admission rule of ticket 52). */
 function admit(model: LayoutModel, group: LayoutGroup, face: { facing: string[]; memberFace: 'left' | 'right' }): ColumnPlan | string {
+  if (wrapRequestOf(model, group.id) !== undefined) return 'the author set the lines';
   if (model.document.groups[group.id]?.shapeAuthored) return 'the author set the shape';
   if (group.frame !== undefined) return 'a rank cell of a ranked frame';
   if (groupShape(model, group.id) !== 'row') return `a ${groupShape(model, group.id)} group`;

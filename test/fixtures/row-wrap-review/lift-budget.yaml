@@ -1,0 +1,13 @@
+portograph: 2
+layout:
+  moveBeforeGrow: false
+  maxWidth: 500
+groups:
+  tray:
+    tier: 0
+    lines: auto
+nodes:
+  z:
+    group: tray
+  a:
+    group: tray

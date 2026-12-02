@@ -1,8 +1,9 @@
 import { detectSolidBlocks } from './solid-blocks.js';
+import { planWraps } from './wrap-requests.js';
 import {
   createLayoutModel, groupNodeIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
   type Diagnostic, type Endpoint, type Layer, type LayoutLink, type LayoutModel,
-  type NormalisedDocument, type Owner, type PortRef, type GroupLift, type MoveBeforeGrowRun,
+  type NormalisedDocument, type Owner, type PortRef, type GroupLift, type MoveBeforeGrowRun, type WrapInput,
 } from '../model/index.js';
 import { enclosedBundle } from '../layout/grid.js';
 import { stackChains } from '../layout/grid-chains.js';
@@ -14,6 +15,8 @@ import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
 import { findTheme, unknownThemeMessage } from '../profiles/network/themes.js';
 
 export interface ResolveOptions {
+  /** The command input for row wrap. */
+  wraps?: WrapInput;
   /** Pass parseWithDiagnostics().diagnostics here at the orchestrator boundary. */
   diagnostics?: readonly Diagnostic[];
   /** The trunk joins stage 5 found blocked, by `trunkKey`, with the reason; a join named here stays declined (mesh-bus.md, section 12.4). */
@@ -405,6 +408,7 @@ export function resolve(input: NormalisedDocument, options: ResolveOptions = {})
   const final = expanded === undefined ? model : resolveBeforeExpansion(expanded, options);
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
+  planWraps(final, options.wraps);
   detectMeshBuses(final, options.declinedTrunks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);
