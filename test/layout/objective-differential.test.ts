@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
+import { parse } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { verdictTap } from '../../src/layout/objective.js';
 import { createAttempt } from './phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
@@ -86,7 +87,7 @@ async function record(source: string): Promise<string[]> {
   verdictTap.sink = (name, value) => { lines.push(`${name} ${value}`); };
   // The group lift (ticket 08) is off: the digests pin the judges of one command, and each lift trial is one more whole command run whose
   // judges would join the stream. The lift's own judge is tested in `lift.test.ts`.
-  try { await layout(withMoveBeforeGrow(parse(source)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testCourses: [], testLiftOff: true }); } finally { delete verdictTap.sink; }
+  try { await layoutBeforeFaceOrderForTest(withMoveBeforeGrow(parse(source)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testCourses: [], testLiftOff: true }); } finally { delete verdictTap.sink; }
   return lines;
 }
 

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, Rect } from '../../src/index.js';
-import { layout, parse, score } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
+import { parse, score } from '../../src/index.js';
 import { deriveFrames } from '../../src/layout/frames.js';
 import { centreDraft, createCentreBudget } from '../../src/layout/centre.js';
 import { flanks } from '../../src/layout/flanks.js';
@@ -18,7 +19,7 @@ import { createAvoidAttempt } from '../route/fixture.js';
 // rises one band out of the chords the windows read. `lift.test.ts` tests the lift.
 
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (name: string) => layout(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
+const run = (name: string) => layoutBeforeFaceOrderForTest(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
 const cachedLayouts = new Map<string, Promise<LayoutModel>>();
 const baseRun = (name: string): Promise<LayoutModel> => {
   let pending = cachedLayouts.get(name);

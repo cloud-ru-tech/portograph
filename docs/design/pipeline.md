@@ -711,7 +711,8 @@ does not add a G5 fault. A new complete placement run reads the order as a `farE
 rebuilds the claims that depend on the face. Routing does not move a port. Restore checks the seated entry by face
 and port identity (R11). It does not choose the order again.
 
-Both trials use the same published baseline (R4). The complete run must keep the size and slots of each offered
+Both trials use the same published baseline (R4). They use its lift record and keep its lift decision notes.
+The complete run must keep the size and slots of each offered
 face and remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
 more bends, bent links, crossings, G5 findings or scene counter hits, a removed link, a new error gate finding, or a
 canvas wider than `layout.maxWidth`. Mixed crossings are checked on each common face and elsewhere. If the batch

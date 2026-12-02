@@ -15,6 +15,16 @@ import { isDeadlineError } from './deadline.js';
 import { PlacementRefusal } from '../layout/placement-refusal.js';
 import { carryFit } from './publication-fit.js';
 
+const LIFT_DECISION_CODES = ['GROUP_LIFT_TAKEN', 'GROUP_LIFT_DECLINED', 'GROUP_LIFT_CAPPED', 'GROUP_LIFT_SIZE_CAPPED', 'GROUP_LIFT_OUT_OF_SLICE'] as const;
+const LIFT_DECISION_NOTES = new Set<string>(LIFT_DECISION_CODES);
+
+/** A command that works from a fixed lift record keeps its decision notes, without repeating a caller's note. */
+export function keptLiftNotes(base: LayoutModel, trial: LayoutModel): Diagnostic[] {
+  const identity = (note: Diagnostic): string => JSON.stringify([note.code, note.severity, note.message, note.owners]);
+  const printed = new Set(trial.diagnostics.filter(note => note.stage === 'placement' && LIFT_DECISION_NOTES.has(note.code)).map(identity));
+  return base.diagnostics.filter(note => note.stage === 'placement' && LIFT_DECISION_NOTES.has(note.code) && !printed.has(identity(note)));
+}
+
 /**
  * The lift decision of one command whose document has a float component in the first slice (`layoutOnce` runs any other document once,
  * with no record). The
@@ -28,7 +38,7 @@ export async function decideLifts(document: LayoutModel['document'], options: La
   const areaOf = (m: LayoutModel): number => (m.canvas?.width ?? 0) * (m.canvas?.height ?? 0);
   const record: GroupLift[] = [], notes: Diagnostic[] = [], decided = new Set<string>();
   let trials = 0;
-  const note = (code: string, message: string, entry: GroupLift, severity: Diagnostic['severity'] = 'info'): void => {
+  const note = (code: typeof LIFT_DECISION_CODES[number], message: string, entry: GroupLift, severity: Diagnostic['severity'] = 'info'): void => {
     notes.push({ stage: 'placement', severity, code, message, owners: entry.units.map(id => ({ kind: 'group' as const, id })) });
   };
   for (;;) {

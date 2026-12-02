@@ -17,7 +17,7 @@ import { chooseFlatGapsAgain, drive, refuseCrowdedChords } from './driver.js';
 import { publish } from './publish.js';
 import { fitPublication, offerFit } from './publication-fit.js';
 import { fitWidthBudget } from './width-budget.js';
-import { decideLifts } from './lift-round.js';
+import { decideLifts, keptLiftNotes } from './lift-round.js';
 import { floatComponents } from '../layout/lift.js';
 import { resolve } from '../resolve/index.js';
 import type { Diagnostic, Owner, StaggerRow } from '../model/layout.js';
@@ -49,7 +49,16 @@ export type { LayoutOptions, LayoutProgress } from './options.js';
  * removes an empty or white-space label. A document built in code that keeps an explicit `label: ''` still gets an empty title and its
  * 8 px band, as 0.4.0 drew it; leave the property out for a group without a title.
  */
-export async function layout(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
+export function layout(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
+  return layoutCommand(document, options, true);
+}
+
+/** Test seam for rules whose observations end before the face-order trials. No public option. */
+export function layoutBeforeFaceOrderForTest(document: NormalisedDocument, options: LayoutOptions = {}): Promise<LayoutModel> {
+  return layoutCommand(document, options, false);
+}
+
+async function layoutCommand(document: NormalisedDocument, options: LayoutOptions, settleFaces: boolean): Promise<LayoutModel> {
   // The record of a default-mode run is the command's to write (dense-16x9 ticket 56): a caller's value is removed.
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
@@ -58,9 +67,12 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   const close = openRowReadingMemo();
   try {
     const baseline = await defaultCommand(document, given);
+    if (!settleFaces) return baseline;
     const result = await decideFaceOrder(document, baseline, faces =>
       defaultCommand(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
-    return withHeld(result.model, result.notes);
+    // A re-run uses the published lift record, so it does not produce the notes of that decision a second time.
+    const liftNotes = result.model === baseline ? [] : keptLiftNotes(baseline, result.model);
+    return withHeld(result.model, [...liftNotes, ...result.notes]);
   } finally { close(); }
 }
 

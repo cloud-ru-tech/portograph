@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, serializeLayoutModel } from '../../src/index.js';
+import { parse, serializeLayoutModel } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { attemptCounters, resetAttemptCounters } from '../../src/layout/attempt-counters.js';
 import { PlacementRefusal } from '../../src/layout/placement-refusal.js';
 import type { Env } from '../../src/pipeline/env.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { close, type Refusal, type Round } from '../../src/pipeline/round.js';
 import { course } from '../../src/pipeline/rounds.js';
 import type { State } from '../../src/pipeline/state.js';
@@ -76,7 +77,7 @@ describe('course 7e preflight', () => {
     resetAttemptCounters();
     // Read as main read it before the move-before-grow default (dense-16x9 ticket 45): with the default the centring moves a node before it
     // grows one, and the sheet asks for no course trial that 7e refuses. The doomed trial is the premise here.
-    const model = await layout(withTheOldDefault(parse(spineLeafYaml)), options);
+    const model = await layoutBeforeFaceOrderForTest(withTheOldDefault(parse(spineLeafYaml)), options);
     expect(attemptCounters.coursePreflight.checked).toBeGreaterThanOrEqual(1);
     expect(attemptCounters.coursePreflight.refusedAt7e).toBeGreaterThanOrEqual(1);
     expect(attemptCounters.attempts).toBe(1);
@@ -94,7 +95,7 @@ describe('course 7e preflight', () => {
 
   it('refuses the doomed course trial at 7e on goldens/synthetic/three-canton-groups-close-up-to-a-band-gap.yaml identically to bypassing preflight', async () => {
     resetAttemptCounters();
-    const withPreflight = await layout(withMoveBeforeGrow(parse(threeCantonYaml)), options);
+    const withPreflight = await layoutBeforeFaceOrderForTest(withMoveBeforeGrow(parse(threeCantonYaml)), options);
     expect(attemptCounters.coursePreflight.checked).toBeGreaterThanOrEqual(1);
     expect(attemptCounters.coursePreflight.refusedAt7e).toBe(1);
     expect(attemptCounters.attempts).toBe(1);
@@ -103,7 +104,7 @@ describe('course 7e preflight', () => {
     course.preflight = async () => undefined;
     let withoutPreflight: LayoutModel;
     try {
-      withoutPreflight = await layout(withMoveBeforeGrow(parse(threeCantonYaml)), options);
+      withoutPreflight = await layoutBeforeFaceOrderForTest(withMoveBeforeGrow(parse(threeCantonYaml)), options);
     } finally {
       if (savedPreflight !== undefined) course.preflight = savedPreflight;
       else delete course.preflight;
