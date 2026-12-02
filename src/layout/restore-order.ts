@@ -1,7 +1,8 @@
 import type { LayoutModel } from '../model/layout.js';
-import type { DeclarationOrder, SavedLayout } from '../model/model.js';
-import { orderedGroupIds, orderedNodeIds } from '../model/model.js';
-import { checkedOrder, equal } from '../model/json-equality.js';
+import type { SavedLayout } from '../model/model.js';
+import { applyDocumentOrder, inOrder, matchOrder, orderedFrameIds, orderedGroupIds, orderedNodeIds, readDeclarationOrder,
+  type DeclarationOrder } from '../model/declaration-order.js';
+import { checkedOrder } from '../model/json-equality.js';
 
 /** Keep map keys where they agree with the saved pairs. Move only the predecessors a pair requires. */
 function fromPrecedence(ids: string[], chains: readonly (readonly string[])[], field: string): string[] {
@@ -66,10 +67,10 @@ function expandedNodeOrders(model: LayoutModel): string[][] {
 
 function legacyOrder(model: LayoutModel): DeclarationOrder {
   const { document } = model;
+  const groupIds = orderedGroupIds(document), nodeIds = orderedNodeIds(document);
   const frames = model.frames?.length
     ? checkedOrder(model.frames.map(frame => frame.id), document.frames ?? {}, 'Saved frames')
-    : Object.keys(document.frames ?? {});
-  const groupIds = orderedGroupIds(document), nodeIds = orderedNodeIds(document);
+    : orderedFrameIds(document);
   // Resolve orders an expanded group endpoint by its first cell. A plain endpoint keeps its ID.
   const groupKey = (id: string): string => document.frames?.[id]?.cells[0] ?? id;
   // expectedBands lists the plain titles in document order before it adds canton titles.
@@ -90,38 +91,17 @@ function legacyOrder(model: LayoutModel): DeclarationOrder {
   return { groups, nodes, frames };
 }
 
-function readOrder(document: LayoutModel['document'], record: DeclarationOrder, field: string): DeclarationOrder {
-  if (record === null || typeof record !== 'object' || Array.isArray(record)) throw new Error(`Invalid ${field} record`);
-  return {
-    groups: checkedOrder(record.groups, document.groups, `${field}.groups`),
-    nodes: checkedOrder(record.nodes, document.nodes, `${field}.nodes`),
-    frames: checkedOrder(record.frames, document.frames ?? {}, `${field}.frames`),
-  };
-}
-
-function matchOrder(actual: readonly string[], expected: readonly string[], field: string, witness: string): void {
-  const mismatch = actual.findIndex((id, at) => id !== expected[at]);
-  if (mismatch !== -1) throw new Error(`${field} contradicts ${witness}: expected ID ${expected[mismatch]}, found ${actual[mismatch]}`);
-}
-
 function statedOrder(model: SavedLayout, record: DeclarationOrder | undefined): DeclarationOrder {
   const { document } = model;
-  const actual = record === undefined ? undefined : readOrder(document, record, 'declarationOrder');
+  const actual = record === undefined ? undefined : readDeclarationOrder(document, record, 'declarationOrder');
   const witness = document.savedOrder === undefined ? 'legacy document order' : 'document.savedOrder';
-  const expected = document.savedOrder === undefined ? legacyOrder(model) : readOrder(document, document.savedOrder, witness);
+  const expected = document.savedOrder === undefined ? legacyOrder(model) : readDeclarationOrder(document, document.savedOrder, witness);
   if (actual !== undefined) for (const field of ['groups', 'nodes', 'frames'] as const) {
     matchOrder(actual[field], expected[field], `declarationOrder.${field}`, witness);
   }
-  if (document.groupOrder !== undefined) matchOrder(expected.groups, checkedOrder(document.groupOrder, document.groups, 'document.groupOrder'), 'declarationOrder.groups', 'document.groupOrder');
-  if (document.nodeOrder !== undefined) matchOrder(expected.nodes, checkedOrder(document.nodeOrder, document.nodes, 'document.nodeOrder'), 'declarationOrder.nodes', 'document.nodeOrder');
   if (model.frames?.length) matchOrder(expected.frames, checkedOrder(model.frames.map(frame => frame.id), document.frames ?? {}, 'Saved frames'), 'declarationOrder.frames', 'saved frames');
   if (model.freeze?.floors !== undefined) matchOrder(expected.nodes, checkedOrder(model.freeze.floors.map(floor => floor.node), document.nodes, 'Frozen floors'), 'declarationOrder.nodes', 'frozen floors');
   return expected;
-}
-
-function inOrder<T>(map: Record<string, T>, order: readonly string[]): Record<string, T> {
-  const ids = [...new Set([...order, ...Object.keys(map)])].filter(id => Object.hasOwn(map, id));
-  return equal(Object.keys(map), ids) ? map : Object.fromEntries(ids.map(id => [id, map[id]!]));
 }
 
 /** Restore the ordered maps before any replay. Keep the saved orders out of the live model. */
@@ -130,14 +110,8 @@ export function restoreDeclarationOrder(model: SavedLayout): void {
   // A caller can resolve the saved document alone. It still carries its order without a file record.
   const { groups, nodes, frames } = declarationOrder === undefined && document.savedOrder === undefined
     ? legacyOrder(model) : statedOrder(model, declarationOrder);
-  document.groups = inOrder(document.groups, groups);
-  document.nodes = inOrder(document.nodes, nodes);
-  if (document.frames !== undefined) document.frames = inOrder(document.frames, frames);
-  // Integer-like keys enumerate in numeric order even when their declaration order differs.
-  if (!equal(orderedGroupIds(document), groups)) document.groupOrder = groups;
-  if (!equal(orderedNodeIds(document), nodes)) document.nodeOrder = nodes;
+  applyDocumentOrder(document, { groups, nodes, frames }, 'declarationOrder');
   model.groups = inOrder(model.groups, groups);
   model.nodes = inOrder(model.nodes, nodes);
   delete model.declarationOrder;
-  delete document.savedOrder;
 }

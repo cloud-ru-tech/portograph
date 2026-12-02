@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
+import { bands, bars, bundles, centre, flanks, lanes, linkLabels, route, rows, sidesOne, sidesTwo, sizeNodes, skeleton } from '../../src/internal.js';
 import { restoreLayoutModel } from '../../src/layout/mutation.js';
 import { createLayoutModel, orderedGroupIds, orderedNodeIds, type SavedLayout } from '../../src/model/model.js';
 import type { LayoutModel } from '../../src/model/layout.js';
@@ -88,11 +89,8 @@ links: []`));
 
 it('uses the document order when a caller resolves the saved document alone', () => {
   const original = resolve(read(witnesses[1][1]));
-  const saved = JSON.parse(serializeLayoutModel(original)) as SavedLayout;
-  const resolved = resolve(saved.document);
-  const restored = restoreLayoutModel(sortKeys(JSON.stringify(resolved)));
-  expect(orderedNodeIds(restored.document)).toEqual(['z', 'a', 'b']);
-  expect(restored).toEqual(original);
+  const saved = JSON.parse(sortKeys(serializeLayoutModel(original))) as SavedLayout;
+  expect(resolve(saved.document)).toEqual(original);
 });
 
 it.each([
@@ -169,6 +167,12 @@ it.each([
   const saved = JSON.parse(serializeLayoutModel(model)) as SavedLayout;
   saved.declarationOrder!.groups = [...groups];
   expect(() => restoreLayoutModel(JSON.stringify(saved))).toThrow(`declarationOrder.groups ${message}`);
+  delete saved.declarationOrder;
+  saved.document.savedOrder!.groups = [...groups];
+  expect(() => restoreLayoutModel(JSON.stringify(saved))).toThrow(`document.savedOrder.groups ${message}`);
+  delete saved.document.savedOrder;
+  saved.document.groupOrder = [...groups];
+  expect(() => restoreLayoutModel(JSON.stringify(saved))).toThrow(`document.groupOrder ${message}`);
 });
 
 it('keeps fixed peer ports in one rank when their reference keys are sorted', () => {
@@ -190,6 +194,148 @@ it('restores a saved reservation for nested stems with sorted keys', async () =>
   const restored = restoreFinalLayout(sortKeys(serializeLayoutModel(original)));
   expect(restored.stemDepths).toEqual(original.stemDepths);
   expect(render(restored)).toBe(render(original));
+});
+
+// The frame and its child sort in the opposite order from their declarations.
+const nested = () => parse(readFileSync(new URL('a-group-link-member-inside-one-frame-is-straight.yaml', corpus), 'utf8')
+  .replaceAll('site', 'west').replaceAll('zone', 'annex'));
+
+async function freezeResolved(model: LayoutModel): Promise<LayoutModel> {
+  const sized = sizeNodes(sidesOne(model));
+  await skeleton(sized, { createAttempt });
+  return sidesTwo(sized);
+}
+
+async function finishFrozen(model: LayoutModel): Promise<LayoutModel> {
+  const banded = bands(bundles(bars(centre(flanks(lanes(rows(model)))))));
+  return linkLabels(await route(banded, { createAttempt: createAvoidAttempt }));
+}
+
+it('restores the same SVG from final, frozen and resolve saves of a nested group-link', async () => {
+  const document = nested();
+  const resolved = resolve(document);
+  expect(resolved.document.groupOrder).toBeUndefined();
+  expect(resolved.document.frames?.annex?.parent).toBe('west');
+  expect(resolved.groupLinks[0]?.groups).toEqual(['west#0', 'annex#1']);
+
+  const resolveSave = sortKeys(serializeLayoutModel(resolved));
+  const frozen = await freezeResolved(resolved);
+  const freezeSave = sortKeys(serializeLayoutModel(frozen));
+  const final = await finishFrozen(frozen);
+  const svg = render(final);
+  expect(render(await finishFrozen(restoreLayoutModel(freezeSave)))).toBe(svg);
+  expect(render(await finishFrozen(await freezeResolved(restoreLayoutModel(resolveSave))))).toBe(svg);
+  expect(render(restoreFinalLayout(sortKeys(serializeLayoutModel(final))))).toBe(svg);
+});
+
+it('replays a nested group-link from the sorted document and its stored order', () => {
+  const original = resolve(nested());
+  const saved = JSON.parse(sortKeys(serializeLayoutModel(original))) as SavedLayout;
+  expect(orderedGroupIds(saved.document)).toEqual(['upstream', 'west#0', 'annex#1']);
+  const replayed = resolve(saved.document);
+  expect(Object.keys(replayed.document.frames!)).toEqual(['west', 'annex']);
+  expect(replayed).toEqual(original);
+});
+
+
+it('keeps the SVG of a legacy canton resolve save after a key sort', async () => {
+  const resolved = resolve(parse(`portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  alfa: {tier: 0, canton: west, shape: row}
+  2: {tier: 1, shape: row}
+nodes: {z: {group: zulu}, a: {group: alfa}, y: {group: zulu}, b: {group: alfa}, "3": {group: "2"}}
+links: [[zulu, alfa, {class: flow, route: group-link}]]`));
+  expect(resolved.document.groupOrder).toEqual(['zulu#0', 'alfa#0', '2']);
+  expect(resolved.frames).toEqual([]);
+  const legacy = JSON.stringify(resolved);
+  const finish = async (model: LayoutModel) => render(await finishFrozen(await freezeResolved(model)));
+  const sorted = sortKeys(legacy);
+  const svg = await finish(restoreLayoutModel(legacy));
+  expect(await finish(restoreLayoutModel(sorted))).toBe(svg);
+  expect(await finish(resolve((JSON.parse(sorted) as SavedLayout).document))).toBe(svg);
+});
+
+const memberFrameSheet = `portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  two: {tier: 0, canton: west, shape: row}
+nodes: {z: {group: zulu}, a: {group: two}}
+links: []`;
+const namedFrame = () => resolve(parse(memberFrameSheet));
+
+const rekeyFrame = (json: string): string => sortKeys(json.replaceAll('"two"', '"2"').replaceAll('"two#0"', '"2#0"'));
+const frameOrderInSave = (model: LayoutModel) => (JSON.parse(serializeLayoutModel(model)) as SavedLayout).declarationOrder!.frames;
+
+it('keeps the checked numeric frame order through stage 1 and full restore', () => {
+  const numeric = rekeyFrame(serializeLayoutModel(namedFrame()));
+  const savedDocument = (JSON.parse(numeric) as SavedLayout).document;
+  expect(Object.keys(savedDocument.frames!)).toEqual(['2', 'west', 'zulu']);
+  expect(frameOrderInSave(resolve(savedDocument))).toEqual(['west', 'zulu', '2']);
+  expect(frameOrderInSave(restoreLayoutModel(numeric))).toEqual(['west', 'zulu', '2']);
+});
+
+it('keeps the positions of a canton member renamed to a numeric frame ID', async () => {
+  const spelled = serializeLayoutModel(namedFrame());
+  const position = async (json: string, member: string): Promise<number[]> => {
+    const { document } = JSON.parse(json) as SavedLayout;
+    const final = await layout(document, options);
+    const published = restoreFinalLayout(sortKeys(serializeLayoutModel(final)));
+    return ['zulu', member].map(id => published.frames!.find(frame => frame.id === id)!.box.x);
+  };
+  const expected = await position(sortKeys(spelled), 'two');
+  expect(expected[0]).toBeLessThan(expected[1]!);
+  expect(await position(rekeyFrame(spelled), '2')).toEqual(expected);
+});
+
+
+it('records the declaration order of a numeric frame ID at rank expansion', () => {
+  const numeric = memberFrameSheet.replace('  two:', '  2:').replace('group: two', 'group: "2"');
+  expect(frameOrderInSave(resolve(parse(numeric)))).toEqual(['west', 'zulu', '2']);
+});
+
+
+it('keeps JavaScript frame-key positions in a legacy canton resolve save', async () => {
+  const resolved = resolve(parse(`portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  "2": {tier: 0, canton: west, shape: row}
+  9: {tier: 1, shape: row}
+nodes: {a: {group: zulu}, b: {group: "2"}, c: {group: zulu}, d: {group: "2"}, e: {group: "9"}}
+links: [[zulu, "2", {class: flow, route: group-link}]]`));
+  delete resolved.document.frameOrder;
+  expect(Object.keys(resolved.document.frames!)).toEqual(['2', 'west', 'zulu']);
+  expect(resolved.document.groupOrder).toEqual(['zulu#0', '2#0', '9']);
+  const legacy = JSON.stringify(resolved);
+  const finish = async (model: LayoutModel) => finishFrozen(await freezeResolved(model));
+  const original = await finish(restoreLayoutModel(legacy));
+  const memberX = (id: string) => original.frames!.find(frame => frame.id === id)!.box.x;
+  expect(memberX('2')).toBeLessThan(memberX('zulu'));
+  const sorted = sortKeys(legacy);
+  const svg = render(original);
+  expect(render(await finish(restoreLayoutModel(sorted)))).toBe(svg);
+  expect(render(await finish(resolve((JSON.parse(sorted) as SavedLayout).document)))).toBe(svg);
+});
+
+it('keeps a modern string frame order that differs from the rank cells', () => {
+  const resolved = resolve(parse(`portograph: 2
+groups:
+  west: {}
+  zulu: {tier: 0, canton: west, shape: row}
+  alfa: {tier: 0, canton: west, shape: row}
+  9: {tier: 1, shape: row}
+nodes: {z: {group: zulu}, a: {group: alfa}, b: {group: "9"}}
+links: []`));
+  const saved = JSON.parse(serializeLayoutModel(resolved)) as SavedLayout;
+  const order = ['west', 'alfa', 'zulu'];
+  saved.declarationOrder!.frames = order;
+  saved.document.savedOrder!.frames = order;
+  const sorted = sortKeys(JSON.stringify(saved));
+  expect(frameOrderInSave(restoreLayoutModel(sorted))).toEqual(order);
+  expect(frameOrderInSave(resolve((JSON.parse(sorted) as SavedLayout).document))).toEqual(order);
 });
 
 const files = readdirSync(corpus).filter(file => file.endsWith('.yaml') && file !== 'stage-inputs.yaml').sort();

@@ -113,7 +113,7 @@ export function groupConsumers(model: LayoutModel, groupId: string): readonly st
 /** A frame owns its own cells and, for a parent, its child frames' cells; a group owns itself. */
 function consumerCells(model: LayoutModel, groupId: string): readonly string[] {
   const frames = model.document.frames ?? {};
-  return Object.hasOwn(frames, groupId) ? frameSubtreeCells(frames, groupId) : [groupId];
+  return Object.hasOwn(frames, groupId) ? frameSubtreeCells(model.document, groupId) : [groupId];
 }
 function computeGroupConsumers(model: LayoutModel, groupId: string, ids: readonly string[]): readonly string[] {
   const frames = model.document.frames ?? {};

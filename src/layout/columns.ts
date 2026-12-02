@@ -1,6 +1,6 @@
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel } from '../model/layout.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { CELL_TO_CHILD_FRAME_GAP, cellReach, deriveFrames, frameNodes } from './frames.js';
 import { GROUP_PADDING } from './group-padding.js';
 import { selectAnchorTier } from './lanes.js';
@@ -44,8 +44,8 @@ export interface Unit { id: string; frame: boolean; groups: LayoutGroup[]; low: 
  * ranges touch belong to one tier.
  */
 function columnTiers(model: LayoutModel, only?: string): Unit[][] {
-  const frames = model.document.frames ?? {};
-  const childrenOf = (id: string): string[] => Object.keys(frames).filter(child => frames[child]!.parent === id);
+  const frames = model.document.frames ?? {}, frameIds = orderedFrameIds(model.document);
+  const childrenOf = (id: string): string[] => frameIds.filter(child => frames[child]!.parent === id);
   const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...childrenOf(id).flatMap(cellsOf)];
   const units: Unit[] = [];
   const unit = (id: string): void => {
@@ -54,7 +54,7 @@ function columnTiers(model: LayoutModel, only?: string): Unit[][] {
   };
   // `only` names a canton: the tiers of its members alone, the units of the inner pass of ticket 56.
   if (only !== undefined) childrenOf(only).forEach(unit);
-  else for (const id of Object.keys(frames).filter(item => frames[item]!.parent === undefined)) unit(id);
+  else for (const id of frameIds.filter(item => frames[item]!.parent === undefined)) unit(id);
   for (const group of only !== undefined ? [] : Object.values(model.groups)) {
     if (!group.flank && group.frame === undefined) units.push({ id: group.id, frame: false, groups: [group], low: group.tier!, high: group.tier! });
   }
@@ -124,8 +124,7 @@ interface Stand { left: number; right: number; at: Map<string, number>; sides: M
 
 /** The sub-tiers a frame occupies, its own cells and its child frames' cells, from the first to the last. */
 export function tierRange(model: LayoutModel, id: string): [number, number] {
-  const frames = model.document.frames!;
-  const cells = frameSubtreeCells(frames, id);
+  const cells = frameSubtreeCells(model.document, id);
   const tiers = cells.map(cell => model.groups[cell]!.tier!);
   return [Math.min(...tiers), Math.max(...tiers)];
 }
@@ -171,7 +170,7 @@ function standOf(model: LayoutModel, id: string, memo: Map<string, Stand>): Stan
   const known = memo.get(id);
   if (known) return known;
   const frames = model.document.frames!;
-  const childIds = Object.keys(frames).filter(child => frames[child]!.parent === id);
+  const childIds = orderedFrameIds(model.document).filter(child => frames[child]!.parent === id);
   const width = (cells: readonly string[]): number => Math.max(0, ...cells.map(cell => cellReach(model, cell).width));
   const blocks = childIds.map(child => {
     const stand = standOf(model, child, memo), [low, high] = tierRange(model, child);
@@ -203,12 +202,12 @@ function standOf(model: LayoutModel, id: string, memo: Map<string, Stand>): Stan
     // in order) on a tie.
     const inside = new Set(frameNodes(model, id)), own = standing.map(cell => cellReach(model, cell)), ownX = own.length ? mean(own.map(reach => reach.x + reach.width / 2)) : undefined;
     const fed = slot(id) >= 0 && beside.every(block => slot(block.child) >= 0);
-    const order = Object.keys(frames), place = (block: typeof beside[number]): 'left' | 'right' => {
+    const place = (block: typeof beside[number]): 'left' | 'right' => {
       if (fed) return slot(block.child) < slot(id) ? 'left' : 'right';
       const key = ownX === undefined ? undefined : partnerKey(model, new Set(frameNodes(model, block.child)), inside);
       return key !== undefined && key < ownX! - PLACEMENT_EPS ? 'left' : 'right';
     };
-    const sorted = [...beside].sort((a, b) => (fed ? slot(a.child) - slot(b.child) : 0) || order.indexOf(a.child) - order.indexOf(b.child));
+    const sorted = [...beside].sort((a, b) => (fed ? slot(a.child) - slot(b.child) : 0) || childIds.indexOf(a.child) - childIds.indexOf(b.child));
     const placed = new Map(sorted.map(block => [block, place(block)]));
     for (const block of sorted) sides.set(block.child, placed.get(block)!);
     const row: { child?: string; width: number; axis: number }[] = [
@@ -242,7 +241,7 @@ function besideSides(model: LayoutModel): string {
 /** The stands of every frame, read once off the cells as they stand: a rule that moves cells reads them before it moves any. */
 function standsOf(model: LayoutModel): Map<string, Stand> {
   const memo = new Map<string, Stand>();
-  for (const id of Object.keys(model.document.frames ?? {})) standOf(model, id, memo);
+  for (const id of orderedFrameIds(model.document)) standOf(model, id, memo);
   return memo;
 }
 
@@ -250,7 +249,7 @@ function standsOf(model: LayoutModel): Map<string, Stand> {
 function cellOffsets(model: LayoutModel, stands: ReadonlyMap<string, Stand>, id: string, base = 0, into = new Map<string, number>()): Map<string, number> {
   const stand = stands.get(id)!, frames = model.document.frames!;
   for (const cell of frames[id]!.cells) into.set(cell, base);
-  for (const child of Object.keys(frames).filter(item => frames[item]!.parent === id)) cellOffsets(model, stands, child, base + (stand.at.get(child) ?? 0), into);
+  for (const child of orderedFrameIds(model.document).filter(item => frames[item]!.parent === id)) cellOffsets(model, stands, child, base + (stand.at.get(child) ?? 0), into);
   return into;
 }
 
@@ -336,7 +335,7 @@ function feedReader(model: LayoutModel, tiers: Unit[][], index: number, authorit
 function packStep(model: LayoutModel, tiers: Unit[][], index: number, authority: number | undefined, columns: Map<string, Column>,
   sequence?: ReadonlyMap<string, number>): void {
   const frames = model.document.frames!;
-  const childrenOf = (id: string): string[] => Object.keys(frames).filter(child => frames[child]!.parent === id);
+  const childrenOf = (id: string): string[] => orderedFrameIds(model.document).filter(child => frames[child]!.parent === id);
   // Read before any cell moves: which side a child stands on reads the cells and their partners as they are now.
   const stands = standsOf(model);
   /** Centre every cell of a frame on one axis and its children on their own (ticket 28: a child that stands beside is off the axis). */
@@ -404,7 +403,7 @@ function packStep(model: LayoutModel, tiers: Unit[][], index: number, authority:
   // overlay order of frames (ticket 57) may move them later, with a `sequence`.
   if (sequence === undefined) {
     // The expanded document lists its frames in the declaration order of the authored groups (`deriveDocumentFrames`).
-    const declared = new Map(Object.keys(model.document.frames ?? {}).map((id, at) => [id, at]));
+    const declared = new Map(orderedFrameIds(model.document).map((id, at) => [id, at]));
     const slots = run.flatMap((unit, at) => isCantonUnit(model, unit) ? [at] : []);
     const cantons = slots.map(at => run[at]!).sort((a, b) => declared.get(a.id)! - declared.get(b.id)!);
     slots.forEach((at, k) => { run[at] = cantons[k]!; });
@@ -734,7 +733,7 @@ export function holdMemberWalls(model: LayoutModel): boolean {
   if (model.document.frames === undefined) return false;
   const tiers = columnTiers(model);
   let moved = false;
-  for (const id of Object.keys(model.document.frames)) {
+  for (const id of orderedFrameIds(model.document)) {
     if (model.document.frames[id]!.kind === 'canton' && model.document.frames[id]!.parent === undefined) moved = pullMembers(model, id, tiers) || moved;
   }
   return moved;
@@ -1307,11 +1306,11 @@ export function packBesideRows(model: LayoutModel, movable: (cell: string) => bo
   const frames = model.document.frames, derived = deriveFrames(model);
   if (frames === undefined || derived === undefined) return false;
   const box = new Map(derived.map(frame => [frame.id, frame.box]));
-  const childrenOf = (id: string): string[] => Object.keys(frames).filter(child => frames[child]!.parent === id);
+  const childrenOf = (id: string): string[] => orderedFrameIds(model.document).filter(child => frames[child]!.parent === id);
   const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...childrenOf(id).flatMap(cellsOf)];
   const tierOf = (cell: string): number => cellTier(model, cell);
   let moved = false;
-  for (const parent of Object.keys(frames)) {
+  for (const parent of orderedFrameIds(model.document)) {
     const children = childrenOf(parent).map(child => ({ child, box: box.get(child)!, range: tierRange(model, child) }));
     const { own: beside, rows: pure } = besideRows(frames[parent]!.cells, tierOf, children, item => item.range);
     if (!beside.length && !pure.length) continue;
@@ -1405,14 +1404,14 @@ export function besideWalls(model: LayoutModel): Map<string, CellWindow> {
   const frames = model.document.frames, derived = deriveFrames(model);
   if (frames === undefined || derived === undefined) return walls;
   const box = new Map(derived.map(frame => [frame.id, frame.box]));
-  const childrenOf = (id: string): string[] => Object.keys(frames).filter(child => frames[child]!.parent === id);
+  const childrenOf = (id: string): string[] => orderedFrameIds(model.document).filter(child => frames[child]!.parent === id);
   const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...childrenOf(id).flatMap(cellsOf)];
   const tierOf = (cell: string): number => cellTier(model, cell);
   const narrow = (cell: string, wall: Partial<CellWindow>): void => {
     const known = walls.get(cell) ?? { low: -Infinity, high: Infinity };
     walls.set(cell, { low: Math.max(known.low, wall.low ?? -Infinity), high: Math.min(known.high, wall.high ?? Infinity) });
   };
-  for (const parent of Object.keys(frames)) {
+  for (const parent of orderedFrameIds(model.document)) {
     const children = childrenOf(parent);
     for (const child of children) {
       const inside = cellsOf(child), tiers = new Set(inside.map(tierOf));
@@ -1463,7 +1462,7 @@ export interface FrameColumn extends Column {
 export function frameColumns(model: LayoutModel): FrameColumn[] {
   const frames = model.document.frames, derived = deriveFrames(model);
   if (frames === undefined || derived === undefined) return [];
-  const childrenOf = (id: string): string[] => Object.keys(frames).filter(child => frames[child]!.parent === id);
+  const childrenOf = (id: string): string[] => orderedFrameIds(model.document).filter(child => frames[child]!.parent === id);
   const cellsOf = (id: string): string[] => [...frames[id]!.cells, ...childrenOf(id).flatMap(cellsOf)];
   const tops = derived.filter(frame => frame.parent === undefined).map(frame => {
     const cells = cellsOf(frame.id), tiers = cells.map(cell => model.groups[cell]!.tier!);

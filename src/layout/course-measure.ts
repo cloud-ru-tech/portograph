@@ -22,6 +22,7 @@ import { effectiveLayer, routed as scoredRouted, segments as scoredSegments } fr
 import { routedCrossingCounts } from '../score/metrics.js';
 import { compareId, portId } from './skeleton-graph.js';
 import { overlayChordAdmitted } from './frame-paths.js';
+import { touchesPlacedWrap } from './read/lines.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
 /**
@@ -76,7 +77,8 @@ const pointsOf = (link: LayoutLink): Point[] => {
 };
 
 /** The links a course may not touch (design, Section 4, hard limits), read from the document and the placed model. */
-function refused(model: LayoutModel, link: LayoutLink): boolean {
+export function refused(model: LayoutModel, link: LayoutLink): boolean {
+  if (touchesPlacedWrap(model, link)) return true;
   const route = model.document.links[link.sourceIndex]?.route;
   if (link.groupLink !== undefined || link.technique === 'stub' || (route !== undefined && route !== 'straight')) return true;
   for (const which of ['from', 'to'] as const) {
@@ -495,7 +497,7 @@ export function measureOverlayCourses(base: LayoutModel, routedBase: LayoutModel
   const nodes = { ...base.nodes };
   const eligible = base.links.filter(link => {
     const found = facts.get(link.id);
-    if (link.junctionEnd !== undefined || found === undefined || !planned.has(link.id)) return false;
+    if (link.junctionEnd !== undefined || found === undefined || !planned.has(link.id) || touchesPlacedWrap(base, link)) return false;
     const route = base.document.links[link.sourceIndex]?.route;
     if (link.groupLink !== undefined || (route !== undefined && route !== 'straight') || overlayEndFixed(base, link, 'from') || overlayEndFixed(base, link, 'to')) return false;
     if ([found.from.group, found.to.group].some(group => ['grid', 'bar'].includes(groupShape(base, group)))) return false;

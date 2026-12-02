@@ -1,3 +1,4 @@
+import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
@@ -33,7 +34,7 @@ import { measureText } from '../text/index.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
 import { nodeGap, portId } from './skeleton-graph.js';
 import { groupShape } from './grid.js';
-import { hintRefusal } from './side-hints.js';
+import { checkSideHints, hintRefusal } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import { PlacementRefusal } from './placement-refusal.js';
 import { rebuildBands, span, union, validateSkeletonBands } from './skeleton-geometry.js';
@@ -43,7 +44,7 @@ import { heldSourceGroups, rebuildLaneExtents, validateLanes, transitTiers } fro
 import { freezeChords, spanCandidate } from './frame-paths.js';
 import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
 import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
-import { isCourseLane, sameCourses, validateCourses } from './courses.js';
+import { courseWrapRefusal, isCourseLane, sameCourses, validateCourses } from './courses.js';
 import { rebuildFrames } from './frames.js';
 import { groupPadding, rebuildRegions } from './regions.js';
 import { CENTRE_ALIGNMENT_OPEN, centreCheckTrace, centreItemLink, fallenSeatFault, publishedCentreViolations, selectAnchorTier, withdrawFallenSeatsOf } from './centre.js';
@@ -365,6 +366,12 @@ function validatePlacementStructure(model: LayoutModel): void {
     }
   }
 }
+/** Read the same eligibility as stage 2, without judging a natural side until stage 5 has voted. */
+function validateHintEligibility(model: LayoutModel, ref: PortRef, side?: Side): void {
+  const why = hintRefusal(model, ref, side);
+  if (why !== undefined) throw new SideHintRefusal(`Side hint on ${ref.node}.${ref.name ?? '#'}${ref.ordinal} is not allowed: ${why}`);
+}
+
 /**
  * A side hint is an input of placement, so restore checks what it stored, not the round that chose it (side-faces.md, Section 13, review L2):
  * `sideHint` and `naturalSide` come together; the natural side is `top` or `bottom` and is not the port's side; the port is a candidate
@@ -381,8 +388,7 @@ function validateSideHints(model: LayoutModel, resolved: LayoutModel): void {
     if (port.sideHint !== true) continue;
     if (port.side !== 'left' && port.side !== 'right') throw new SideHintRefusal(`Side hint on ${name} is not a lateral side`);
     if (port.naturalSide !== 'top' && port.naturalSide !== 'bottom') throw new SideHintRefusal(`Side hint on ${name} has a lateral natural side`);
-    const why = hintRefusal(resolved, port.ref, port.side);
-    if (why !== undefined) throw new SideHintRefusal(`Side hint on ${name} is not allowed: ${why}`);
+    validateHintEligibility(resolved, port.ref, port.side);
     // The natural side is the one the run's rule gives a single-link candidate: `bottom` for a peer on a later tier, `top` for an earlier one.
     const link = model.links.find(item => [item.attachments!.from, item.attachments!.to].some(end => portKey(end) === portKey(port.ref)))!;
     const peer = portKey(link.attachments!.from) === portKey(port.ref) ? link.attachments!.to.node : link.attachments!.from.node;
@@ -916,11 +922,19 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
+    const ledger = model.reservations ?? [];
+    validateLedgerShape(ledger);
+    const pendingCourses = coursesOf(ledger);
+    if (resolved.wrapRequests !== undefined) for (const course of [...model.courses ?? [], ...pendingCourses]) {
+      const link = resolved.links.find(item => item.id === course.link);
+      const refusal = link === undefined ? undefined : courseWrapRefusal(resolved, link);
+      if (refusal !== undefined) throw refusal;
+    }
+    const hints = sideHintsOf(ledger);
+    if (model.stage === 'normalised' || model.stage === 'resolve') checkSideHints(resolved, hints);
     if (model.stage !== 'normalised') {
-      const ledger = model.reservations ?? [];
-      validateLedgerShape(ledger);
       const produced = model.stage === 'resolve' ? resolved
-        : sidesOne(resolved, sideHintsOf(ledger), laneKeysOf(ledger), coursePortFaces(resolved, coursesOf(ledger)));
+        : sidesOne(resolved, hints, laneKeysOf(ledger), coursePortFaces(resolved, pendingCourses));
       validateResolvedRecords(model, produced);
       restoreWrapRequestOrder(model, produced);
       for (const id of orderedNodeIds(model.document)) {
@@ -929,6 +943,8 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
         const fields = ['side', 'sizingSide', 'sideHint', 'naturalSide', 'laneHint', 'courseHint'] as const;
         node.ports = produced.nodes[id]!.ports.map(port => {
           const key = portKey(port.ref), actual = stored.get(key)!;
+          // Name a stored hint that cannot be replayed before comparing the side decision.
+          if (actual.sideHint === true) validateHintEligibility(resolved, actual.ref, actual.side);
           same(pick(actual, fields), pick(port, fields), `Saved side decision differs from placement for ${key}`);
           return actual;
         });

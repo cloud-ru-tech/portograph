@@ -1,0 +1,12 @@
+# Expected (ticket 24): A selected wrap refuses a course on either attached end.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  rack: { tier: 0, shape: row, lines: 2 }
+  hub: { tier: 1, shape: row }
+nodes:
+  w: { group: rack, size: { width: 100, height: 42 } }
+  x: { group: rack, size: { width: 100, height: 42 } }
+  y: { group: hub, size: { width: 110, height: 52 } }
+links:
+  - [w, y, { class: sync }]

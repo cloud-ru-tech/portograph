@@ -1,0 +1,33 @@
+# Expected (ticket 24): Twelve members stand on three lines with no held face or stem.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 3 }
+  far: { tier: 1, shape: row }
+nodes:
+  z: { group: far, size: { width: 240, height: 40 }, ports: [{ name: a, order: 1 }, { name: b, order: 2 }, { name: c, order: 3 }, { name: d, order: 4 }, { name: e, order: 5 }, { name: f, order: 6 }, { name: g, order: 7 }, { name: h, order: 8 }, { name: i, order: 9 }, { name: j, order: 10 }, { name: k, order: 11 }, { name: l, order: 12 }] }
+  a12: { group: row, size: { width: 110, height: 40 } }
+  a11: { group: row, size: { width: 110, height: 40 } }
+  a10: { group: row, size: { width: 110, height: 40 } }
+  a09: { group: row, size: { width: 110, height: 40 } }
+  a08: { group: row, size: { width: 110, height: 40 } }
+  a07: { group: row, size: { width: 110, height: 40 } }
+  a06: { group: row, size: { width: 110, height: 40 } }
+  a05: { group: row, size: { width: 110, height: 40 } }
+  a04: { group: row, size: { width: 110, height: 40 } }
+  a03: { group: row, size: { width: 110, height: 40 } }
+  a02: { group: row, size: { width: 110, height: 40 } }
+  a01: { group: row, size: { width: 110, height: 40 } }
+links:
+  - [a12, z.l, { class: sync }]
+  - [a11, z.k, { class: sync }]
+  - [a10, z.j, { class: sync }]
+  - [a09, z.i, { class: sync }]
+  - [a08, z.h, { class: sync }]
+  - [a07, z.g, { class: sync }]
+  - [a06, z.f, { class: sync }]
+  - [a05, z.e, { class: sync }]
+  - [a04, z.d, { class: sync }]
+  - [a03, z.c, { class: sync }]
+  - [a02, z.b, { class: sync }]
+  - [a01, z.a, { class: sync }]

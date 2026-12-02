@@ -86,7 +86,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   rebuildNodeGeometry(model, order, 'current');
   const gapsOnLine = order.map((id, at) => at < request.lines ? 0 : rowGap(model, order[at - request.lines]!, id, false));
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine });
-  if (plan.state !== 'placed') throw new Error('lost-lines: an unlinked wrap of ' + request.source + ' refused ' + plan.reason);
+  if (plan.state !== 'placed') throw new Error('lost-lines: a wrap without routed ends in ' + request.source + ' refused ' + plan.reason);
   for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group);
@@ -193,6 +193,6 @@ export function validateRowWraps(model: LayoutModel): void {
     }
     if (!Array.isArray(held) || held.length || !Array.isArray(stems) || stems.length
       || model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
-        && [link.attachments.from.node, link.attachments.to.node].some(node => model.document.nodes[node]?.group === id))) fail(8, 'an unlinked row holds a routed end, cluster or stem');
+        && [link.attachments.from.node, link.attachments.to.node].some(node => model.document.nodes[node]?.group === id))) fail(8, 'a wrap without routed ends holds a routed end, cluster or stem');
   }
 }

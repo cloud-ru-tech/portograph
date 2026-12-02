@@ -311,7 +311,7 @@ export function blockDemands(model: LayoutModel, geometry: LayoutModel = model):
       // The endpoint boxes: a chord that leaves a box through its facing edge, not its side, owes this rise whatever its angle.
       let entry = 0;
       for (const box of groupBoxes(geometry)) {
-        const cells = model.document.frames?.[box.id] ? frameSubtreeCells(model.document.frames, box.id) : [box.id];
+        const cells = model.document.frames?.[box.id] ? frameSubtreeCells(model.document, box.id) : [box.id];
         const ownsUpper = cells.includes(model.document.nodes[upper.ref.node]!.group);
         const ownsLower = cells.includes(model.document.nodes[lower.ref.node]!.group);
         if (ownsUpper === ownsLower) continue;

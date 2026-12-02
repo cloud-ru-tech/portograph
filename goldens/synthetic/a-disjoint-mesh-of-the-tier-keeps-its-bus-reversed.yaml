@@ -1,0 +1,20 @@
+# Expected (ticket 24): The triangle that excludes the wrapped group takes the bus.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 0, shape: row, lines: 2 }
+  far: { tier: 0, shape: row }
+nodes:
+  f: { group: far, size: { width: 110, height: 40 } }
+  e: { group: far, size: { width: 110, height: 40 } }
+  d: { group: far, size: { width: 110, height: 40 } }
+  c: { group: far, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 } }
+links:
+  - [e, f, { class: sync }]
+  - [d, f, { class: sync }]
+  - [d, e, { class: sync }]
+  - [b, c, { class: sync }]
+  - [a, c, { class: sync }]
+  - [a, b, { class: sync }]

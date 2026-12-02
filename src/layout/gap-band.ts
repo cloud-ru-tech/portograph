@@ -1,6 +1,6 @@
 import type { Rect } from '../model/geometry.js';
 import type { LabelBand, LayoutModel } from '../model/layout.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { bottom, right } from '../geometry/planar.js';
 import { titleBandFootprints } from './bands.js';
 import { busBandHeight } from './bus-room.js';
@@ -36,7 +36,7 @@ function titleAncestors(model: LayoutModel, group: string): string[] {
 
 function titleTier(model: LayoutModel, group: string, side: 'top' | 'bottom', host?: string): number {
   if (!isCantonFrame(model, group)) return model.groups[host ?? group]!.tier!;
-  const tiers = frameSubtreeCells(model.document.frames!, group).map(cell => model.groups[cell]!.tier!);
+  const tiers = frameSubtreeCells(model.document, group).map(cell => model.groups[cell]!.tier!);
   return (side === 'top' ? Math.min : Math.max)(...tiers);
 }
 
@@ -93,11 +93,11 @@ function edgeNeeds(model: LayoutModel): { below: Map<number, number>; above: Map
   const below = new Map<number, number>(), above = new Map<number, number>();
   const busBelow = new Set<number>(), busAbove = new Set<number>();
   const frames = model.document.frames ?? {};
-  for (const id of Object.keys(frames)) {
+  for (const id of orderedFrameIds(model.document)) {
     // A canton with no label has no band (field-2026-12 ticket 19).
     const label = frames[id]!.label;
     if (!isCantonFrame(model, id) || label === undefined) continue;
-    const side = frameTitleChoice(model, id).side!, tiers = frameSubtreeCells(frames, id).map(cell => model.groups[cell]!.tier!);
+    const side = frameTitleChoice(model, id).side!, tiers = frameSubtreeCells(model.document, id).map(cell => model.groups[cell]!.tier!);
     const tier = side === 'top' ? Math.min(...tiers) : Math.max(...tiers);
     const need = GROUP_PADDING + measureTitle(label).height + GROUP_LABEL_GEOMETRY.bandExtra + GROUP_PADDING;
     const map = side === 'top' ? above : below;

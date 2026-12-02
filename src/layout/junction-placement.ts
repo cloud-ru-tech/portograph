@@ -48,7 +48,7 @@ function moveUnit(model: LayoutModel, id: string): LayoutGroup[] {
   const frames = model.document.frames ?? {};
   let frame = group.frame;
   while (frame !== undefined && frames[frame]?.parent !== undefined) frame = frames[frame]!.parent;
-  const cells = frame === undefined ? [id] : frameSubtreeCells(frames, frame);
+  const cells = frame === undefined ? [id] : frameSubtreeCells(model.document, frame);
   if (frame !== undefined && frames[frame]?.kind === 'canton'
     || Object.values(model.groups).some(item => item.flank && (cells.includes(item.flank.of) || item.flank.of === frame))) return [];
   return cells.map(cell => model.groups[cell]!);
