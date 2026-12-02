@@ -57,6 +57,14 @@ describe.each(witnesses)('sorted save with a %s', (kind, file) => {
   });
 });
 
+it.each(witnesses.slice(0, 2))('uses the saved %s pair in an older resolve file', (_kind, file) => {
+  const original = resolve(read(file));
+  const restored = restoreLayoutModel(sortKeys(JSON.stringify(original)));
+  const replayed = resolve(restored.document);
+  expect(replayed.groupLinks).toEqual(original.groupLinks);
+  expect(replayed.bundles).toEqual(original.bundles);
+});
+
 it.each([
   [['upper'], 'omits ID tray'],
   [['upper', 'tray', 'upper'], 'repeats ID upper'],
