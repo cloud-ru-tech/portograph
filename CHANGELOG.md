@@ -28,6 +28,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
+- Placement leaves 10 px of visible clearance between parallel routed ends on the same node face, even when the link strokes are wider than the default.
 - Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.
 
 ## [0.4.1] - 2026-12-01

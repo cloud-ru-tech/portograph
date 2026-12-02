@@ -17,7 +17,7 @@ import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { Validation } from '../parse/validation.js';
 import { portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
-import { sizeNodes } from './size.js';
+import { reserveRoutedFacePitches, sizeNodes } from './size.js';
 import { lateralPillInset, portSideCapacity, validatePortCorners } from './port-insets.js';
 import { neighbourPitch, pairPitchFault } from './pair-pitch.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
@@ -621,6 +621,7 @@ function validateGeometry(model: LayoutModel): void {
   for (const node of Object.values(expected.nodes)) {
     delete node.sizeFloor; delete node.size; delete node.contentSize; delete node.contentInsets; delete node.sidePitch;
   }
+  reserveRoutedFacePitches(expected);
   sizeNodes(expected);
   // The leg pitches of the course ports are the ones the rule gives (dense-16x9 ticket 29, R5): the producer's own function.
   if (stages.indexOf(model.stage) >= stages.indexOf('sides-two')) {

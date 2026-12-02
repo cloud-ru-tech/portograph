@@ -647,6 +647,14 @@ shared-port peers use their mean coordinate. Capture those coordinates before th
 rebuild. Author `order:` sorts the author-ordered subsequence; free ports occupy the remaining
 positions. Preserve signed keys and the relative physical order of unequal author keys, not an
 absolute slot number.
+
+On the final sides, before bundle pitch and body size, placement also reserves the routed stroke pitch.
+Two routed ends with strokes `s` and `t` need `10 + (s + t) / 2` px between their centre lines.
+Use the two widest distinct routed ports so the pitch holds in any seat order.
+A shared port counts once, at its widest routed stroke. An overlay end does not count.
+The larger pill pitch or existing reservation stays. Store the result in `sidePitch`.
+G6 and the stroke floor both use `visibleClearance` and `belowClearance`. Restore checks the stored pitch against the same floor.
+
 The sort is one function (dense-16x9 ticket 36, slice 3): `faceSortOf` reads the keys of the sheet once, `orderFace` orders one
 face (the key sort, a far-end order the ledger reserves, then `seatAuthored`), and `faceKeyReads` names the nodes whose position a
 face's key reads. The stage-5 loop calls `orderFace`; the seat set of stage 6 calls it for the faces that read a moved open member, so
