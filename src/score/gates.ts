@@ -1,7 +1,7 @@
 import type { Frame, LayoutLink, LayoutModel, LayoutNode, PathSegment } from '../model/index.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { EPS, apart, belowClearance, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, rectSpan, right, samePoint, segmentRect, segmentRectDistance, segmentSpan, segmentWithinReach, span, vertical, visibleClearance } from './geometry.js';
-import { anchorOnBoundary, barContact, bundlePair, endpoints, fanCrossings, groupBoxes, groupConsumers, incident, junctionFan, labelArea, linkPort, mergedRun, outward, port, refEqual, sharedStem, stemCopy } from './model.js';
+import { anchorOnBoundary, barContact, bundlePair, endpoints, fanCrossings, groupBoxes, groupConsumers, incident, junctionFan, labelArea, linkPort, mergedRun, outward, port, refEqual, segments, sharedStem, stemCopy } from './model.js';
 import { areaDistance, areaOverlap, areaSegment } from '../geometry/oriented.js';
 import { pathEnd } from '../layout/path-end.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
@@ -181,6 +181,34 @@ export function parallelClearance(model: LayoutModel, routed: Segment[], fail: (
     // Two chords of one solid block that share a node are measured past the sheaf zone (`runClearance`).
     const distance = departure ? junctionClearance(awayFromJoint(a), awayFromJoint(b), (a.stroke + b.stroke) / 2) : runClearance(model, a, b);
     if (belowClearance(distance, min)) fail('G6', bundle ? 'bundle-member-gap' : 'parallel-clearance', [a.link.id, b.link.id], `Parallel clearance is below ${min} px`);
+  }
+}
+
+/**
+ * A saved path may move each terminal within its endpoint tolerance. Judge actual runs that
+ * leave the face perpendicularly, where face pitch reserves the gap. A diagonal chord may
+ * approach another link far from the face. Only the scorer judges that clearance.
+ */
+export function validateRoutedTerminalClearance(model: LayoutModel): void {
+  const faces = new Map<string, Segment[]>();
+  // A snapshot at route may still lack a path. There is no terminal to check on that link yet.
+  for (const run of segments({ ...model, links: model.links.filter(link => link.path !== undefined) })) {
+    for (const end of ['from', 'to'] as const) {
+      if (run.index !== (end === 'from' ? 0 : run.link.path!.segments.length - 1)) continue;
+      const port = linkPort(model, run.link, end);
+      if (port?.side === undefined) throw new Error(`Routed terminal on ${run.link.id} has no ${end} face`);
+      const verticalFaceNormal = port.side === 'top' || port.side === 'bottom';
+      if (!(verticalFaceNormal ? vertical(run.segment) : horizontal(run.segment))) continue;
+      const face = `${port.ref.node}.${port.side}`;
+      const onFace = faces.get(face);
+      if (onFace === undefined) faces.set(face, [run]);
+      else onFace.push(run);
+    }
+  }
+  for (const [face, runs] of faces) {
+    parallelClearance(model, runs, (_gate, code, links, message) => {
+      throw new Error(`Insufficient routed terminal clearance on ${face} for ${links.join(' and ')}: ${code}: ${message}`);
+    });
   }
 }
 

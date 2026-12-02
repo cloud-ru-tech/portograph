@@ -1,0 +1,12 @@
+# Expected: Two 3 px routed strokes on separate anonymous ports keep 10 px of visible clearance.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0 }
+  lower: { tier: 1 }
+nodes:
+  alder: { group: upper }
+  birch: { group: lower }
+links:
+  - [alder, birch, { id: alder-feed, route: orthogonal, weight: 2 }]
+  - [alder, birch, { id: birch-feed, route: orthogonal, weight: 2 }]

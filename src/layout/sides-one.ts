@@ -1,6 +1,6 @@
 import type { PortRef } from '../model/document.js';
 import type { Side } from '../model/geometry.js';
-import type { LayoutGroup, LayoutModel, LayoutPort } from '../model/layout.js';
+import type { Course, LayoutGroup, LayoutModel, LayoutPort } from '../model/layout.js';
 import { orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { busOfPort, busSide, meshBuses } from './bus.js';
 import { chainSides } from './grid-chains.js';
@@ -8,6 +8,7 @@ import { gridChains } from './grid.js';
 import { checkSideHints, NO_SIDE_HINTS, type SideHints } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import { liftFaces } from './lift.js';
+import { movesPort } from './course-rows.js';
 
 /** Complete tie priority for direction votes and unused-port allocation. */
 export const SIDE_TIE_ORDER: readonly Side[] = ['bottom', 'right', 'top', 'left'];
@@ -15,6 +16,21 @@ type Votes = Record<Side, number>;
 const emptyVotes = (): Votes => ({ bottom: 0, right: 0, top: 0, left: 0 });
 /** Port identity as `[node, anonymous, name, ordinal]`; the key `tiedPortComponents` is indexed by. */
 export const portKey = (ref: PortRef): string => JSON.stringify([ref.node, ref.anonymous === true, ref.name, ref.ordinal]);
+
+/** The course input to stage 2, read by the producer and early restore. A course face takes precedence over a side hint. */
+export function coursePortFaces(model: LayoutModel, courses: readonly Course[]): Map<string, Side> {
+  const faces = new Map<string, Side>();
+  if (!courses.length) return faces;
+  const links = new Map(model.links.map(link => [link.id, link]));
+  for (const course of courses) {
+    const link = links.get(course.link);
+    for (const end of ['from', 'to'] as const) {
+      const ref = link?.attachments?.[end] ?? link?.[end];
+      if (ref !== undefined && 'ordinal' in ref && movesPort(course, end)) faces.set(portKey(ref), course[end].face);
+    }
+  }
+  return faces;
+}
 
 function winner(votes: Votes, fewest = false): Side {
   return SIDE_TIE_ORDER.reduce((best, side) =>

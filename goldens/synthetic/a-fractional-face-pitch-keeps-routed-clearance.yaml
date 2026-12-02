@@ -1,0 +1,12 @@
+# Expected: The fraction above 12 px of pitch remains after the ports take their seats. Both straight runs pass G6.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0 }
+  lower: { tier: 1 }
+nodes:
+  alder: { group: upper, size: { width: 55.08, height: 35 } }
+  birch: { group: lower, size: { width: 55.08, height: 35 } }
+links:
+  - [alder, birch, { id: alder-feed, route: orthogonal, weight: 1.3333334 }]
+  - [alder, birch, { id: birch-feed, route: orthogonal, weight: 1.3333334 }]

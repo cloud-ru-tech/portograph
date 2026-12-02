@@ -1,4 +1,4 @@
-import { validateEarlyReservations, validateReservations } from './reservations.js';
+import { coursesOf, laneKeysOf, sideHintsOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
 import { checkWrappedMotion, validateRowWraps } from './placed-wrap.js';
@@ -18,8 +18,10 @@ import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { Validation } from '../parse/validation.js';
-import { portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
+import { coursePortFaces, portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
+import { validateRoutedTerminalClearance } from '../score/gates.js';
 import { sizeNodes } from './size.js';
+import { reserveRoutedFacePitches, routedFaceClears, routedFaceFloors, routedPortStrokes } from './face-pitch.js';
 import { lateralPillInset, portSideCapacity, validatePortCorners } from './port-insets.js';
 import { neighbourPitch, pairPitchFault } from './pair-pitch.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
@@ -636,6 +638,8 @@ function validateGeometry(model: LayoutModel): void {
   for (const node of Object.values(expected.nodes)) {
     delete node.sizeFloor; delete node.size; delete node.contentSize; delete node.contentInsets; delete node.sidePitch;
   }
+  const routedStrokes = routedPortStrokes(model);
+  reserveRoutedFacePitches(expected, routedStrokes);
   sizeNodes(expected);
   // The leg pitches of the course ports are the ones the rule gives (dense-16x9 ticket 29, R5): the producer's own function.
   if (stages.indexOf(model.stage) >= stages.indexOf('sides-two')) {
@@ -692,6 +696,7 @@ function validateGeometry(model: LayoutModel): void {
           authored = port.authorOrder;
         }
       }
+      if (!routedFaceClears(ports, side, routedStrokes)) throw new Error(`Insufficient routed face clearance on ${id}.${side}`);
     }
   }
   rebuildNodeGeometry(expected, orderedNodeIds(model.document), 'current');
@@ -839,6 +844,14 @@ function validateEarlyPitches(model: LayoutModel): void {
     if (legs !== undefined) throw new Error(legs);
   }
   if (at < stages.indexOf('size')) return;
+  for (const { node, side, floor, count } of routedFaceFloors(model)) {
+    const pitch = node.sidePitch?.[side];
+    if (pitch === undefined || pitch < floor) throw new Error(`Invalid measured pitch on ${node.id}.${side}`);
+    const length = side === 'top' || side === 'bottom' ? node.size?.width : node.size?.height;
+    if (length === undefined || length + PLACEMENT_EPS < portSideCapacity(node, side, count, pitch)) {
+      throw new Error(`Port capacity exceeds ${node.id}.${side}`);
+    }
+  }
   for (const node of Object.values(model.nodes)) {
     if (node.size === undefined || node.sidePitch === undefined) throw new Error(`Missing size on ${node.id}`);
     for (const side of ['top', 'bottom'] as const) {
@@ -850,7 +863,9 @@ function validateEarlyPitches(model: LayoutModel): void {
 
 /** Resume serialized output through this API; JSON.parse alone returns unprotected data. */
 export function restoreLayoutModel(json: string): LayoutModel {
-  return verifyRestoredModel(JSON.parse(json) as SavedLayout);
+  const model = verifyRestoredModel(JSON.parse(json) as SavedLayout);
+  if (stages.indexOf(model.stage) >= stages.indexOf('route')) validateRoutedTerminalClearance(model);
+  return model;
 }
 
 const republicationFields = ['chordRoom', 'diagnostics', 'groupLifts', 'moveBeforeGrowRun', 'reservations'] as const;
@@ -879,13 +894,21 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
     if (model.stage !== 'normalised') {
-      const produced = model.stage === 'resolve' ? resolved : sidesOne(resolved);
+      const ledger = model.reservations ?? [];
+      validateLedgerShape(ledger);
+      const produced = model.stage === 'resolve' ? resolved
+        : sidesOne(resolved, sideHintsOf(ledger), laneKeysOf(ledger), coursePortFaces(resolved, coursesOf(ledger)));
       validateResolvedRecords(model, produced);
       restoreWrapRequestOrder(model, produced);
       for (const id of orderedNodeIds(model.document)) {
         const node = model.nodes[id]!, stored = new Map(node.ports.map(port => [portKey(port.ref), port]));
-        // Stage 2 distributes unused ports in declaration order. Keep the matched stored records.
-        node.ports = produced.nodes[id]!.ports.map(port => stored.get(portKey(port.ref))!);
+        // Check the decision before using the port to measure a face pitch. Keep the stored geometry.
+        const fields = ['side', 'sizingSide', 'sideHint', 'naturalSide', 'laneHint', 'courseHint'] as const;
+        node.ports = produced.nodes[id]!.ports.map(port => {
+          const key = portKey(port.ref), actual = stored.get(key)!;
+          same(pick(actual, fields), pick(port, fields), `Saved side decision differs from placement for ${key}`);
+          return actual;
+        });
       }
       validateGroupLifts(resolved);
     } else if (model.wrapInput !== undefined || model.wrapRequests !== undefined || model.rowWraps !== undefined) throw new Error('Wrap records require stage 1');
