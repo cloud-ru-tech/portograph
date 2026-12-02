@@ -67,6 +67,10 @@ export class DuoSeatRefusal extends PlacementRefusal {
   }
 }
 
+/** A trial that cannot keep a row reservation leaves the earlier placement in place. */
+export const rowPlacementRefusal = (error: unknown): error is WrapPlacementRefusal | DuoSeatRefusal =>
+  error instanceof WrapPlacementRefusal || error instanceof DuoSeatRefusal;
+
 /** A placement run refused a side hint (not a candidate, a lateral vote, a floor below the content). The side round drops the offer; every other error is a bug. */
 export class SideHintRefusal extends PlacementRefusal {
   constructor(message: string, detail: RefusalDetail & { code?: RefusalCode } = {}) { super(detail.code ?? 'side', message, detail); }
