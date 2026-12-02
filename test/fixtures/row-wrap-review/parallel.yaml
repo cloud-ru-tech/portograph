@@ -1,0 +1,24 @@
+portograph: 2
+layout:
+  autoArrange: false
+  moveBeforeGrow: false
+groups:
+  tray:
+    tier: 0
+    shape: row
+    lines: 2
+nodes:
+  a:
+    group: tray
+    ports:
+      - p
+  b:
+    group: tray
+    ports:
+      - q
+links:
+  - - a.p#1
+    - b.q
+  - - a.p
+    - b.q#1
+    - route: overlay

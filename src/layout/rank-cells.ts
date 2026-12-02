@@ -143,7 +143,8 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
       return { ...(item.label !== undefined ? { label: item.label } : {}), shape: 'row' as const, ...(item.shapeAuthored ? { shapeAuthored: true as const } : {}), ...(item.class !== undefined ? { class: item.class } : {}), ...(item.layout !== undefined ? { layout: item.layout } : {}) };
     };
     for (const owner of [id, ...plan.children]) {
-      frames[owner] = { ...frameContent(source.groups[owner]!), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
+      const item = source.groups[owner]!;
+      frames[owner] = { ...frameContent(item), ...(item.lines !== undefined ? { lines: item.lines } : {}), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
     }
     for (const cell of plan.cells) {
       put(cell.id, { ...withStyle(cell.frame), tier: base(id) + cell.rank, frame: cell.frame, documentTier: source.groups[id]!.tier! } as NormalisedGroup);

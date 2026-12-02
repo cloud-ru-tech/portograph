@@ -34,13 +34,14 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
   const document: NormalisedDocument = { ...input, layout: { ...input.layout } };
   delete document.layout!.maxWidth;
   if (Object.keys(document.layout!).length === 0) delete document.layout;
-  let best = await run(document, options);
+  const runOptions: LayoutOptions = { ...options, wrapBudget: true };
+  let best = await run(document, runOptions);
   // A run that meets the budget keeps it through the publication fit (review 2, P2b): the fit declines a candidate past it by name.
   if (best.canvas!.width <= budget) return carryFit(best, best, model => model, { maxWidth: budget });
   // The group lift (D-Q5) is decided once, by the first run; every stagger trial applies its record (`fixedLifts`) and decides none, so a
   // command runs at most 1 + LIFT_TRIALS lift runs and then one run per stagger trial. The lift notes of the first run stay the command's.
   const first = best;
-  const trialOptions: LayoutOptions = first.groupLifts !== undefined ? { ...options, fixedLifts: first.groupLifts } : options;
+  const trialOptions: LayoutOptions = first.groupLifts !== undefined ? { ...runOptions, fixedLifts: first.groupLifts } : runOptions;
   const liftNotes = first.diagnostics.filter(note => note.code.startsWith('GROUP_LIFT_'));
   const notes: Diagnostic[] = [];
   const tried = new Set<string>();

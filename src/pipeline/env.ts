@@ -12,13 +12,15 @@ import type { Reservations } from '../layout/reservations.js';
 import { route, ROUTE_BUDGET_MS } from '../route/index.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
 import type { LayoutOptions } from './options.js';
-import type { FlatBlockGap, BlockBoxPad, BlockRowGap, GroupArrangement, GroupLift, StaggerRow } from '../model/layout.js';
+import type { FlatBlockGap, BlockBoxPad, BlockRowGap, GroupArrangement, GroupLift, StaggerRow, WrapInput } from '../model/layout.js';
 import { FAN_ROUNDS, MAX_RERUNS } from './limits.js';
+import { hasAutoWrap } from '../layout/read/lines.js';
 
 /** What stage 7f did to a model, with the copy of its first settled state (`lastAttempt`): phase 3b's trigger. */
 export interface Banded { model: LayoutModel; moved: boolean; unmoved: LayoutModel | undefined }
 
 export interface Env {
+  readonly wrapInput?: WrapInput;
   /** Monotone block refusals from pre-freeze geometry, shared by subsequent runs. */
   declinedSolidBlocks?: Map<string, string>;
   /** Failed probes, each excluding a new named block; separate from the legacy optimisation budget. */
@@ -109,6 +111,7 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
   };
   const trialAbort = (stage: string): void => { if (budget.remainingMs() <= 0) throw new CommandDeadlineError(0, stage); };
   const env: Env = {
+    ...(options.wrapBudget && hasAutoWrap(document) ? { wrapInput: { budget: true } } : {}),
     document, options, budget, clock, now, report, step, timed, trialAbort, placements: 0, reruns: 0, blockProbes: 0, gateRuns: 0, farEndRuns: 0, stage3Sizes: new WeakMap(), maxReruns: options.testMaxReruns ?? MAX_RERUNS,
     // The cap on placements per command: the first run and the effective re-run budget (the fan rounds at the start run within FAN_ROUNDS even with a budget of 0).
     placeCap: Math.max(options.testMaxReruns ?? MAX_RERUNS, FAN_ROUNDS) + 1,
