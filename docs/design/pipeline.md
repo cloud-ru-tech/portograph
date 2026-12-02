@@ -73,7 +73,7 @@ For every link, in this fixed order, from the document only:
 3a. **Mesh bus** — overlay links of one class, with no authored `route:`, whose two ends stand on one
    sub-tier (the `tier` of the layout group that holds each end: a rank cell, a one-rank group or a
    `row` group, in any frame or canton) form a graph per row and class. A member of an overlay
-   group-link is a candidate; a routed group-link is not. The maximal cliques of ≥ 3 nodes
+   group-link is a candidate; a routed group-link or a kept duo link is not. The maximal cliques of ≥ 3 nodes
    (Bron-Kerbosch with pivoting) are read largest first, ties by declaration order, and the first
    one that passes the checks is the bus. A clique with a node of a `grid` or `bar` group or a flank
    is declined (`shape`); one where a member holds two authored ports is declined (`named-ports`).
@@ -106,7 +106,7 @@ For every link, in this fixed order, from the document only:
    form separate cohorts, and a cohort of one stays routed with a `BUNDLE_MIXED_SIDES` warning
    (ticket 35). After
    grouping, a selected `merge` override without membership in a bundle of at least two is a
-   model-time error.
+   model-time error. Links of a kept duo form no bundle.
 5. **Stub** — deferred: needs a trial route (stage 8 marks candidates; stage 9 applies).
 
 **M1 behaviour:** `stub` and `group-link` are parsed and recorded but not applied; a warning says
@@ -148,6 +148,11 @@ with at least two nodes each. Other group endpoints may expand to ordinary membe
 they do not acquire group-link eligibility solely by using group endpoint syntax. Expansion
 multiplies a line, it does not change what the line is: an overlay-family member keeps the overlay
 layer and its derived path, a routed one takes the M1 orthogonal fallback.
+
+**Duos (ticket 13, D2).** After endpoint expansion and rank-cell expansion, stage 1 records each
+duo in the authored order. Only kept duos exclude their links from bundles and count as one wrap
+unit. D2 declines a wrap with a kept duo until D6. Restore checks the saved records by id and
+keeps their decisions. See [the duo design](pair.md), Sections 8, 9 and 16.
 
 ## Stage 2 — sides, phase one
 

@@ -1,6 +1,7 @@
 import type { Endpoint, GroupContent, Meta, NormalisedDocument, NormalisedDuo, NormalisedLink, NormalisedNode, NormalisedPort, Side } from '../model/index.js';
 import { DEFAULT_ASPECT, orderedGroupIds, orderedNodeIds, unsupportedMessage } from '../model/index.js';
 import { checkedOrder } from '../model/json-equality.js';
+import { recordDuoOccurrences } from '../model/duo-link-key.js';
 import { metaKeyFault, metaValueFault } from '../model/meta.js';
 import { NODE_CONTENT_STYLES } from '../profiles/network/content.js';
 import { BOTTOM_CLASSES, TOP_CLASSES } from '../profiles/network/tiers.js';
@@ -568,13 +569,19 @@ function links(value: unknown, doc: NormalisedDocument, v: Validation): Map<numb
       }
     }
   }
+  const byAuthor = doc.duos === undefined ? undefined : new Map<number, NormalisedLink>();
   for (const record of ordered) {
     const { options } = record, path = record.path;
     const { from, to } = ends.get(record)!;
     if (record.route === 'group-link' && (from?.group === undefined || to?.group === undefined)) v.report('GROUP_LINK_ENDPOINTS', `${path}.route`, 'group-link requires two group endpoints');
     // Bundle cardinality for merge is owned by stage 1, after grouping.
-    if (from !== undefined && to !== undefined) doc.links.push({ ...options, from, to });
+    if (from !== undefined && to !== undefined) {
+      const link = { ...options, from, to };
+      doc.links.push(link);
+      byAuthor?.set(record.index, link);
+    }
   }
+  if (byAuthor !== undefined) recordDuoOccurrences(records.flatMap(({ index }) => byAuthor.get(index) ?? []));
   return new Map(ordered.map((record, rank) => [record.index, { ends: [endText(record.fromValue), endText(record.toValue)].sort(compare).join('\n'), label: record.options.label ?? '', rank }]));
 }
 
