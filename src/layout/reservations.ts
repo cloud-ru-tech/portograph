@@ -1014,7 +1014,7 @@ function shapeFailure(entry: unknown): string | undefined {
 }
 
 /** The ledger is a list of well-formed entries with unique ids, each active from its kind's stage. */
-function validateLedgerShape(ledger: Reservations): void {
+export function validateLedgerShape(ledger: Reservations): void {
   if (!Array.isArray(ledger)) throw new Error('Reservations must be a list');
   for (const entry of ledger) {
     const bad = shapeFailure(entry);
@@ -1086,9 +1086,9 @@ export const RESERVATION_CHECKS: { readonly [K in ReservationKind]: KindCheck } 
   pitchFloor: floor,
   pairFloor: floor,
   nodeFloor: floor,
-  sideFace: { at: { round: ROUND_OWN, final: 'compared as a whole with the side hints of the ports (`validateReservations`)', early: NOT_EARLY_YET } },
-  laneOwner: { at: { round: ROUND_OWN, final: 'compared as a whole with the lane hints of the ports (`validateReservations`)', early: NOT_EARLY_YET } },
-  course: { at: { round: ROUND_OWN, final: 'compared as a whole with the courses of the model (`validateReservations`)', early: NOT_EARLY_YET } },
+  sideFace: { at: { round: ROUND_OWN, final: 'compared as a whole with the side hints of the ports (`validateReservations`)', early: 'replays the stage-2 side hints in restore' } },
+  laneOwner: { at: { round: ROUND_OWN, final: 'compared as a whole with the lane hints of the ports (`validateReservations`)', early: 'replays the stage-2 lane hints in restore' } },
+  course: { at: { round: ROUND_OWN, final: 'compared as a whole with the courses of the model (`validateReservations`)', early: 'replays the stage-2 course faces in restore' } },
   spanChord: { at: { round: ROUND_OWN, final: 'compared as a whole with the frozen span hints (`validateReservations`)', early: NOT_EARLY_YET } },
   turnOrder: { at: { round: ROUND_OWN, final: 'compared as a whole with the turn order of the model (`validateReservations`)', early: AFTER_FREEZE } },
   farEndOrder: { at: { round: ROUND_OWN, final: 'compared as a whole with the far-end orders of the model (`validateReservations`)', early: AFTER_FREEZE } },

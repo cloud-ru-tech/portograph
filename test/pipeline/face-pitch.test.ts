@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { layout, parse, restoreFinalLayout, score, serializeLayoutModel, type LayoutModel } from '../../src/index.js';
 import { resolve, restoreLayoutModel, sidesOne, sizeNodes } from '../../src/internal.js';
 import { EPS } from '../../src/geometry/planar.js';
+import { laneOwners, sideFaces } from '../../src/layout/reservations.js';
+import { portKey } from '../../src/layout/sides-one.js';
 import type { RouteBatch } from '../../src/route/types.js';
 import { ROUTE_RESPONSE, type CreateRouteAttempt, type RouteWorker } from '../../src/route/worker.js';
 import { reversed } from '../../scripts/r3-lib.mjs';
@@ -101,6 +103,28 @@ describe('stroke-aware face pitch', () => {
     expect(() => restoreFinalLayout(JSON.stringify(json))).toThrow('Insufficient routed face clearance on alder.bottom');
   });
 
+  it('checks the actual terminal runs after both drift within their endpoint tolerance', async () => {
+    const model = await layout(parse(sheet), { createElkAttempt: createAttempt });
+    const saved = serializeLayoutModel(model);
+    const shifted = (move: number): LayoutModel => {
+      const json = JSON.parse(saved) as LayoutModel;
+      for (const [index, link] of json.links.entries()) {
+        const run = link.path!.segments[0]!, dx = index === 0 ? -move : move;
+        run.from.x += dx;
+        run.to.x += dx;
+      }
+      return json;
+    };
+    const control = restoreFinalLayout(JSON.stringify(shifted(EPS / 2)));
+    expect(score(control).snapshot.gates.G6.passed).toBe(true);
+
+    const drift = shifted(3 * EPS / 4);
+    const gates = score(drift).snapshot.gates;
+    expect(gates.G7.passed).toBe(true);
+    expect(gates.G6.violations).toMatchObject([{ code: 'parallel-clearance', elements: ['link-1', 'link-2'] }]);
+    expect(() => restoreFinalLayout(JSON.stringify(drift))).toThrow(/routed terminal clearance on alder\.bottom.*link-1.*link-2/i);
+  });
+
   it('refuses a weakened pitch even after one of its links was removed', async () => {
     const shared = wide.replace('  alder: { group: upper }', '  alder: { group: upper, ports: { side: bottom, list: [p,q] } }')
       .replaceAll('[alder, birch,', '[alder.p, birch,');
@@ -130,6 +154,52 @@ describe('stroke-aware face pitch', () => {
     const json = JSON.parse(saved) as LayoutModel;
     json.nodes.alder!.sidePitch!.bottom = 12;
     expect(() => restoreLayoutModel(JSON.stringify(json))).toThrow('Invalid measured pitch on alder.bottom');
+  });
+
+  it('refuses a known side demoted to a provisional sizing side in an early save', () => {
+    const model = sizeNodes(sidesOne(resolve(parse(wide))));
+    const json = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
+    const node = json.nodes.alder!, port = node.ports[0]!;
+    port.sizingSide = 'bottom';
+    delete port.side;
+    node.sidePitch!.bottom = 12;
+    node.size!.width = 50;
+    node.ports.reverse();
+    expect(() => restoreLayoutModel(JSON.stringify(json))).toThrow(/side decision differs.*alder/i);
+  });
+
+  it('refuses an altered provisional sizing side by port identity', () => {
+    const lateral = wide.replace('  lower: { tier: 1 }\n', '').replace('group: lower', 'group: upper');
+    const model = sizeNodes(sidesOne(resolve(parse(lateral))));
+    const json = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
+    const port = json.nodes.alder!.ports[0]!;
+    json.nodes.alder!.ports.reverse();
+    expect(restoreLayoutModel(JSON.stringify(json)).nodes.alder!.ports).toEqual(model.nodes.alder!.ports);
+    expect(port.side).toBeUndefined();
+    expect(port.sizingSide).toBe('right');
+    port.sizingSide = 'left';
+    expect(() => restoreLayoutModel(JSON.stringify(json))).toThrow(/side decision differs.*alder/i);
+  });
+
+  it('matches an early side hint to its reservation instead of the saved port flags', () => {
+    const one = sheet.replaceAll('route: orthogonal, ', '').split('  - [alder, birch, { id: birch-feed')[0]!;
+    const resolved = resolve(parse(one));
+    const ref = resolved.nodes.alder!.ports[0]!.ref;
+    const hints = new Map([[portKey(ref), 'right' as const]]);
+    const laneKeys = new Set(hints.keys());
+    const promised = new Map([[portKey(ref), { link: resolved.links[0]!.id, bends: 1, shape: 'lane' as const }]]);
+    resolved.reservations = [...sideFaces(hints, promised, 'initial', 0), ...laneOwners(laneKeys, hints, promised, 'initial', 0)];
+    const model = sizeNodes(sidesOne(resolved, hints, laneKeys));
+    const saved = serializeLayoutModel(model);
+    expect(restoreLayoutModel(saved).nodes.alder!.ports[0]).toMatchObject({ side: 'right', sideHint: true, laneHint: true, naturalSide: 'bottom' });
+
+    const json = JSON.parse(saved) as LayoutModel;
+    const forged = json.nodes.alder!.ports[0]!;
+    forged.side = 'bottom';
+    delete forged.naturalSide;
+    delete forged.sideHint;
+    delete forged.laneHint;
+    expect(() => restoreLayoutModel(JSON.stringify(json))).toThrow(/side decision differs.*alder/i);
   });
 
   it('leaves estimated sides at base pitch until stage 5 settles them', async () => {
