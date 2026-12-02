@@ -1,4 +1,4 @@
-import type { Rect } from '../model/geometry.js';
+import type { Point, Rect } from '../model/geometry.js';
 import type {
   Bundle, Diagnostic, LabelSupport, LayoutLabel, LayoutLink, LayoutModel, LayoutPath, Owner, PathSegment,
 } from '../model/layout.js';
@@ -20,6 +20,7 @@ export { LABEL_BORDER_REACH, labelRunWindows, type LinkRun, LINK_CUT_HAIR, longe
 import { LABEL_BORDER_REACH, OVERLAY_LABEL_DENSITY, candidateBox, cutWindows, describedLink, isDiagonalRun, labelRunWindows, longestRun, overlayDensity, overlayLabelsSuppressed, runCentre, segmentLength, windowHolds } from './run-label-box.js';
 import type { LinkRun } from './run-label-box.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
+import { authoredChord, junctionChords } from './authored-junction.js';
 import { rowLabelSplit } from './row-label-room.js';
 import { isRoutedChord } from './frame-paths.js';
 import { type CrossedText, diagonalMayCross, LINK_LABEL } from './diagonal-text.js';
@@ -71,10 +72,12 @@ function labelledLines(model: LayoutModel): LabelledLine[] {
   const lines: LabelledLine[] = [];
   let blockers: ShapeQuery | undefined;
   const held = new Set(model.frozenChords ?? []);
+  const chords = junctionChords(model);
   for (const link of model.links) {
     if (!describedLink(model, link, suppressed)) continue;
     // A held routed chord (ticket 22) carries its label on its one line, as a diagonal overlay line does: its line takes part in the yields.
-    const chord = held.has(link.id) && effectiveLayer(link) === 'routed' ? straightChord(model, link, undefined, true) : undefined;
+    const chord = chords.get(link.id)
+      ?? (held.has(link.id) && effectiveLayer(link) === 'routed' ? straightChord(model, link, undefined, true) : undefined);
     if (effectiveLayer(link) !== 'overlay' && chord === undefined) continue;
     const line = chord !== undefined ? { from: chord.from, to: chord.to, owner: { ...link.owner } }
       : longestRun(overlayPath(model, link, blockers ??= sharedBlockers(model)).segments);
@@ -178,7 +181,7 @@ export function tierGapSplit(model: LayoutModel, link: LayoutLink): number {
 /** The growth 7f can make for a diagonal label, shared with the yield ranking (R1). */
 export function labelGrowth(model: LayoutModel, link: LayoutLink): { axis: 'x' | 'y'; split: number; farEndMoves: boolean } {
   const split = tierGapSplit(model, link);
-  if (split === Infinity && effectiveLayer(link) === 'routed' && isRoutedChord(model, link)) {
+  if (split === Infinity && effectiveLayer(link) === 'routed' && (link.junctionEnd !== undefined || isRoutedChord(model, link))) {
     return { axis: 'x', split: rowLabelSplit(model, link) ?? Infinity, farEndMoves: false };
   }
   return { axis: 'y', split, farEndMoves: true };
@@ -412,6 +415,8 @@ interface Placement {
   text: string; lines: string[]; lineHeight: number;
 }
 interface Supported {
+  /** An authored junction tries the side of its chord before it uses the text halo on the line. */
+  besideChord?: true;
   segments: PathSegment[]; half: number; support: (index: number) => LabelSupport | undefined;
   /** The label placed: whether a diagonal may cross it (`diagonalMayCross`) reads its role and owner. */
   text: CrossedText;
@@ -516,7 +521,8 @@ function shorten(widths: ReturnType<typeof prefixWidths>, limit: number): string
  * the label takes the midpoint and borders are not read.
  */
 function placeLabel(index: ObstacleIndex, supported: Supported, text: string, shortenable: boolean,
-  shortened: boolean, overlayCounts: boolean, borders: readonly Rect[] | undefined, refusal: { border: boolean } = { border: false }): Placement | undefined {
+  shortened: boolean, overlayCounts: boolean, borders: readonly Rect[] | undefined, refusal: { border: boolean } = { border: false },
+  onLineAllowed = true): Placement | undefined {
   const ordered = supported.segments
     .map((segment, at) => ({ segment, at, length: segmentLength(segment) }))
     .filter(item => item.length > EPS)
@@ -530,13 +536,16 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
   // the clear candidate that keeps the most characters, so the best location is found
   // automatically rather than the first short stub of a segment; ties keep ladder order.
   let best: Placement | undefined;
-  for (const second of [false, true]) {
+  const passes: [second: boolean, slide: boolean][] = [[false, false], [true, false]];
+  if (supported.besideChord === true && !onLineAllowed && !shortened) passes.push([false, true], [true, true]);
+  for (const [second, slide] of passes) {
     for (const { segment, at, length } of ordered) {
+      if (slide && !isDirect(segment)) continue;
       // A direct line carries its label on it (ticket 16), and has one place for it, so only the first
       // side pass tries. A line too short for the text on it, or crowded along its whole length, falls
       // back to the rule that held before: the box beside the line, at the line's angle when it is a
       // declared straight member, on the dominant axis otherwise.
-      if (isDirect(segment) && !second) {
+      if (onLineAllowed && isDirect(segment) && !second) {
         // With borders, a line a border cuts offers only its windows (ticket 20): a shortened text fits the longest one.
         const lineWindows = borders === undefined ? undefined : cutWindows(borders, segment, haloSize(measure(text)).height, supported.links);
         const longestOn = lineWindows === undefined ? Infinity : Math.max(0, ...lineWindows.map(window => window.to - window.from));
@@ -566,16 +575,29 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
       if (!shortened && shortenable && measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin > length + EPS) continue;
       const centre = runCentre(windows, segment, measured.width);
       if (centre === null) continue;
-      const { bounds, textRotation, turnedSize } = candidateBox(segment, supported.half, { width: measured.width, height: measured.height }, second, centre);
-      const area = labelArea({ bounds, textRotation, ...(turnedSize ? { turnedSize } : {}) });
-      if (borders !== undefined && borders.some(box => labelCrossesBorder(area, box))) { refusal.border = true; continue; }
-      if (collides(index, area, supported.support(at), overlayCounts, false, supported.text)) continue;
-      const placement: Placement = { segment: at, bounds, textRotation, ...(turnedSize ? { turnedSize } : {}), text: drawn, lines: measured.lines, lineHeight: measured.lineHeight };
-      if (!shortened) return placement;
-      if (!best || drawn.length > best.text.length) best = placement;
+      const centres = slide ? besideCentres(segment, length, measured.width) : [centre];
+      for (const atCentre of centres) {
+        const { bounds, textRotation, turnedSize } = candidateBox(segment, supported.half, { width: measured.width, height: measured.height }, second, atCentre);
+        const area = labelArea({ bounds, textRotation, ...(turnedSize ? { turnedSize } : {}) });
+        if (borders !== undefined && borders.some(box => labelCrossesBorder(area, box))) { refusal.border = true; continue; }
+        if (collides(index, area, supported.support(at), overlayCounts, false, supported.text)) continue;
+        const placement: Placement = { segment: at, bounds, textRotation, ...(turnedSize ? { turnedSize } : {}), text: drawn, lines: measured.lines, lineHeight: measured.lineHeight };
+        if (!shortened) return placement;
+        if (!best || drawn.length > best.text.length) best = placement;
+      }
     }
   }
   return best;
+}
+
+/** An authored chord tries nearby points beside the run before falling back to the text halo. */
+function* besideCentres(segment: PathSegment, length: number, extent: number): Iterable<Point> {
+  const room = length / 2 - extent / 2 - LINK_LABEL_GEOMETRY.shortenMargin;
+  const count = Math.floor(room / LINK_LABEL_GEOMETRY.alongStep + EPS);
+  for (let step = 1; step <= count; step++) for (const sign of [1, -1]) {
+    const t = 0.5 + sign * step * LINK_LABEL_GEOMETRY.alongStep / length;
+    yield { x: segment.from.x + (segment.to.x - segment.from.x) * t, y: segment.from.y + (segment.to.y - segment.from.y) * t };
+  }
 }
 
 /**
@@ -695,9 +717,13 @@ export function produceLinkLabels(model: LayoutModel): void {
   const borders = groupBoxes(model);
   const walls = borders.map(item => item.bounds);
   const emit = (label: LayoutLabel, supported: Supported | undefined, shortenable: boolean): void => {
-    const rung = (shortened: boolean, overlayCounts: boolean, bordersCount: boolean, refusal?: { border: boolean }): Placement | undefined =>
-      supported && supported.segments.length
-        ? placeLabel(index, supported, label.text, shortenable, shortened, overlayCounts, bordersCount ? walls : undefined, refusal) : undefined;
+    const rung = (shortened: boolean, overlayCounts: boolean, bordersCount: boolean, refusal?: { border: boolean }): Placement | undefined => {
+      if (!supported?.segments.length) return undefined;
+      const borders = bordersCount ? walls : undefined;
+      const beside = supported.besideChord === true
+        ? placeLabel(index, supported, label.text, shortenable, shortened, overlayCounts, borders, refusal, false) : undefined;
+      return beside ?? placeLabel(index, supported, label.text, shortenable, shortened, overlayCounts, borders, refusal);
+    };
     // Without a border cut or a border refusal the rungs without walls offer the same candidates again: they are skipped.
     const text = (shortened: boolean): Placement | undefined => {
       const refusal = { border: false };
@@ -734,7 +760,14 @@ export function produceLinkLabels(model: LayoutModel): void {
       [{ kind: 'link', id: own }]));
     return { links: [...fixedLinkRuns(model, own), ...bands], bands };
   };
-  for (const link of model.links) {
+  // Place the exterior diagonal labels of a fan before its axis-aligned labels can take their space.
+  const beforeAxis = (link: LayoutLink): boolean => {
+    const chord = authoredChord(link);
+    return chord !== undefined && isDirect(chord);
+  };
+  const ordered = model.links.some(beforeAxis)
+    ? [...model.links.filter(beforeAxis), ...model.links.filter(link => !beforeAxis(link))] : model.links;
+  for (const link of ordered) {
     const text = model.document.links[link.sourceIndex]?.label;
     if (text === undefined || text === '') continue;
     // A removed link (ticket 24) has no path to label; its removal diagnostic already names it.
@@ -745,8 +778,12 @@ export function produceLinkLabels(model: LayoutModel): void {
     if (layer === 'overlay' && suppressOverlay) { suppressed.push(link.id); continue; }
     const label = baseLabel(`label:link:${link.id}`, link.owner, layer, text);
     const drawable = link.technique !== 'stub' && link.path !== undefined;
-    const runs = drawable ? labelRuns(link.path!.segments) : [];
+    const branch = authoredChord(link);
+    const branchIndex = link.junctionEnd === 'from' ? 1 : 0;
+    const runs = branch !== undefined ? [{ segment: branch, first: branchIndex, last: branchIndex }]
+      : drawable ? labelRuns(link.path!.segments) : [];
     emit(label, drawable ? { segments: runs.map(run => run.segment), half: halfStroke(link.path), text: label,
+      ...(branch === undefined ? {} : { besideChord: true }),
       support: at => ({ kind: 'link-segment', link: link.id, segment: runs[at]!.first,
         ...(runs[at]!.last > runs[at]!.first ? { through: runs[at]!.last } : {}) }),
       ...(runs.some(run => isDirect(run.segment)) ? linkRunsOf(link.id) : {}) } : undefined, true);

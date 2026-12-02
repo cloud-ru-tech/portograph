@@ -389,7 +389,7 @@ export function sidePlan(model: LayoutModel, node: string, side: 'top' | 'bottom
       // every link carries one, and a guard on that would make this plan answer differently on the
       // re-derivation `checkedLayoutMutation` compares against — which is `validateGroupLabelBands`
       // at every stage from `bands` on, and the bands it re-derives would then contradict the model.
-      if (link.path?.fixed === true || link.fixedSegments?.length
+      if (link.junctionEnd !== undefined || link.path?.fixed === true || link.fixedSegments?.length
         || link.sharedRuns?.from?.length || link.sharedRuns?.to?.length) continue;
       const far = findPort(model, item.peer);
       // A leg is reserved only where placement knows its whole shape: it leaves this side and

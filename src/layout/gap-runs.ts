@@ -57,7 +57,7 @@ export interface GapRun {
 
 const same = (a: number, b: number): boolean => Math.abs(a - b) <= EPS;
 export const drawn = (link: LayoutLink): boolean => link.technique !== 'stub' && link.attachments !== undefined
-  && link.layer === 'routed' && link.path === undefined;
+  && link.junctionEnd === undefined && link.layer === 'routed' && link.path === undefined;
 const OUTWARD: Record<Side, number> = { top: -1, bottom: 1, left: 0, right: 0 };
 
 /**

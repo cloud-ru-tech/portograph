@@ -321,8 +321,10 @@ export function formatDiagnosticJson(diagnostic: Diagnostic & { path?: string },
  * A status line of the command itself (not a diagnostic of the document) in the chosen format.
  * The text form names severity and code only when `showCode` is set, as the coded failures do.
  */
-export function formatStatus(format: DiagnosticFormat | undefined, severity: 'info' | 'warning' | 'error', code: string, message: string, showCode = false): string {
-  return format === 'json' ? JSON.stringify({ kind: 'status', severity, code, message }) : `portograph: ${showCode ? `${severity}: ${code}: ` : ''}${message}`;
+export function formatStatus(format: DiagnosticFormat | undefined, severity: 'info' | 'warning' | 'error', code: string, message: string,
+  showCode = false, owners?: readonly Owner[]): string {
+  return format === 'json' ? JSON.stringify({ kind: 'status', severity, code, message, ...(owners === undefined ? {} : { owners }) })
+    : `portograph: ${showCode ? `${severity}: ${code}: ` : ''}${message}`;
 }
 
 /**

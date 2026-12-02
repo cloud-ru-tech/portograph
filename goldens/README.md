@@ -199,6 +199,9 @@ is a standalone schema-v2 document. `stage-inputs.yaml` is separate test data.
 | [label-no-gap](synthetic/label-no-gap.yaml) | 7f | Widen the group, push its neighbour, and re-centre the affected child. |
 | [port-roles](synthetic/port-roles.yaml) | 9, 11 | Paint pills by role and status; list every role as a pill swatch in the legend; move nothing. |
 | [transit-fan](synthetic/transit-fan.yaml) | 7a, 7e, 8 | One port feeds three children through a transit tier: lanes in the children's order, one shared stem tree, gates pass. With the group lift on, the linkless `middle` rises beside `top` and the fan passes an empty band; the lanes are tested with the lift off (`fan-shared-stem.test.ts`). |
+| [authored-junction-two](synthetic/authored-junction-two.yaml) | 7f, 9, 11 | Two links share one stem and use one straight chord each. One member has the junction at its target. |
+| [authored-junction-three](synthetic/authored-junction-three.yaml) | 7f, 9, 11 | Three weighted chords share one stem and keep their own labels across two tiers. |
+| [authored-junction-blocked](synthetic/authored-junction-blocked.yaml) | 7f | The far group moves along its tier to clear a foreign group box. The far member keeps one chord. |
 | [bar-fan](synthetic/bar-fan.yaml) | 7d, 7e | A bar drop and two remainders from one port: the drop is split under the tree's junction ids and joins as the straight leaf. |
 | [bar-fan-with-its-links-reversed](synthetic/bar-fan-with-its-links-reversed.yaml) | 0 | Ticket DR-04: `bar-fan` with `links` reversed draws the same; link order is never input (the parser's canonical order). |
 | [unfittable-link-label](synthetic/unfittable-link-label.yaml) | 9 | Keep the full tooltip and report one omitted visible label (with its stage precondition; the whole pipeline reserves run and band room and places the full label on the longest run, ADR-0014). |
