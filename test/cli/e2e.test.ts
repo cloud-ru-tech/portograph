@@ -54,6 +54,19 @@ beforeAll(async () => {
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
 describe('real CLI', () => {
+  it('names the owners of an authored junction that cannot share its arrival', async () => {
+    const source = join(root, 'test/fixtures/authored-junction-review/shared-far.yaml');
+    const result = await command(['render', source, '--diagnostics', 'json']);
+    expect(result.code).toBe(3);
+    const error = result.stderr.trim().split('\n').map(line => JSON.parse(line) as { code: string })
+      .find(item => item.code === 'JUNCTION_NO_ROOM');
+    expect(error).toMatchObject({ owners: [
+      { kind: 'shared-stem' },
+      { kind: 'link' },
+      { kind: 'link' },
+    ] });
+  });
+
   it('migrates YAML and selects render layers while preserving structural geometry and score', async () => {
     const migrated = await command(['migrate', join(root, 'test/fixtures/migration/legacy.yaml')]);
     expect(migrated.code, migrated.stderr).toBe(0);

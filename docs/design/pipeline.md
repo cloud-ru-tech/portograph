@@ -2393,6 +2393,26 @@ idempotent: a second call moves nothing.
 
 ## Stage 8 — route (remainder)
 
+An authored junction already holds its full paths. The 7f gap solve reads the prospective chords,
+the room their departure needs, and their label yields alongside the ordinary claims. Authored
+members take no ordinary stem depth. Before publication, 7f checks the full labels on the
+reserved paths. If a label lacks room, 7f tries a larger floor in the same gap solve on the
+pre-solve draft. A member can ask for up to 600 px of extra growth beyond the first solve's
+reservation in each gap it crosses. A member that still lacks room names the limit and its
+owners in `JUNCTION_NO_ROOM`. The accepted placement records one root in `junctions` and a
+fixed path per member.
+The stem reaches past each source frame it crosses by the usual bend clearance. Placement
+checks the closest far-group seats on both sides when a chord needs to clear a wall or a port
+half-plane. A wider probe is refined toward the obstruction before it can supply a seat.
+The smaller legal move wins. It must keep the other clear chords and ordinary reservations.
+A vertical fan prefers the midpoint of the extreme far ports on its nearest peer tier.
+For a blocked chord, it tries to keep the placed source and clear the wall first. Source
+centring can follow only if it keeps the reserved chords clear. An authored label tries
+the midpoint and nearby positions beside its chord before it uses the text halo.
+Stage 8 receives no member as a remainder.
+Restore finds each root by id and checks its recorded reach, exact member traversal and
+clearance.
+
 **A mesh bus member's path is the path along the bus** (ticket 84; `docs/design/mesh-bus.md`, section 5). Stage 8 states nothing of its own for
 a member: its path is stub, bar run, stub, three orthogonal segments on the overlay layer, read off the geometry 7f published on the bus
 (`bus.stubs`, `bus.bar`; `busMemberPath` in `overlay-paths.ts`, which `overlayPath` answers for a member). `route/validate` re-derives it with the

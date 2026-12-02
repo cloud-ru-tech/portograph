@@ -1,0 +1,70 @@
+portograph: 2
+layout:
+  autoArrange: false
+groups:
+  head:
+    tier: 0
+    shape: row
+    label: ""
+  near:
+    tier: 1
+    shape: row
+    label: ""
+nodes:
+  hub:
+    group: head
+    ports:
+      - name: bond
+        side: bottom
+        junction: true
+  p1:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p2:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p3:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p4:
+    group: near
+    ports:
+      - name: up
+        side: top
+  p5:
+    group: near
+    ports:
+      - name: up
+        side: top
+links:
+  - - hub.bond
+    - p1.up
+    - id: feed-1
+      weight: 1.6
+      label: Production interconnect path 1 customer traffic service
+  - - hub.bond
+    - p2.up
+    - id: feed-2
+      weight: 2.4000000000000004
+      label: Production interconnect path 2 customer traffic service
+  - - hub.bond
+    - p3.up
+    - id: feed-3
+      weight: 3.2
+      label: Production interconnect path 3 customer traffic service
+  - - hub.bond
+    - p4.up
+    - id: feed-4
+      weight: 0.8
+      label: Production interconnect path 4 customer traffic service
+  - - hub.bond
+    - p5.up
+    - id: feed-5
+      weight: 1.6
+      label: Production interconnect path 5 customer traffic service

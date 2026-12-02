@@ -97,7 +97,7 @@ export function facingPair(model: LayoutModel, link: LayoutLink): FacingPair | u
 
 /** Topology-only test: the rows rule owns this link's path whenever geometry makes it eligible. */
 export function rowPathCandidate(model: LayoutModel, link: LayoutLink): boolean {
-  if (link.bundle !== undefined) return false;
+  if (link.junctionEnd !== undefined || link.bundle !== undefined) return false;
   const route = model.document.links[link.sourceIndex]?.route;
   if (route !== undefined && route !== 'straight' && route !== 'orthogonal') return false;
   // A group-link member is a candidate by the frame rule only (ticket 38): it never takes a level path.

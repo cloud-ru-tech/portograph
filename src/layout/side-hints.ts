@@ -33,6 +33,7 @@ export function hintRefusal(model: LayoutModel, ref: PortRef): string | undefine
   if (busOfPort(model, ref) !== undefined) return 'the port is on a mesh bus';
   if (count !== 1) return count === 0 ? 'the port carries no link' : 'the port is shared by several links (a fan)';
   const link = links[0]!;
+  if (link.junctionEnd !== undefined) return 'the link is a member of an authored junction';
   if (link.bundle !== undefined || tiedPortComponents(model).has(key)) return 'the port belongs to a bundle';
   if (link.meshBus !== undefined) return 'the link is a mesh-bus link';
   const route = model.document.links[link.sourceIndex]?.route;

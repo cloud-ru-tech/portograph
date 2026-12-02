@@ -33,7 +33,7 @@ export interface Feed { parent: LayoutPort; child: LayoutPort; link: string; x: 
 export function centringFeeds(model: LayoutModel, tier: number, authority: number): Feed[] {
   const result: Feed[] = [];
   for (const link of model.links) {
-    if (link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
+    if (link.junctionEnd !== undefined || link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
     for (const [parentRef, childRef] of [[link.attachments.from, link.attachments.to], [link.attachments.to, link.attachments.from]]) {
       if (!parentRef || !childRef || nodeTier(model, childRef.node) !== tier) continue;
       // The parent is in the adjacent authority tier, or beyond it for a link that transits the

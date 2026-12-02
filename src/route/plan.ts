@@ -381,7 +381,7 @@ export function planRoute(model: LayoutModel, plans?: Parameters<typeof allocate
   const approaches: ApproachReservation[] = [];
   const claims: { segment: PathSegment; covers: RouteObstacle[] }[] = [];
   for (const link of model.links) {
-    if (link.path || !drawn(link)) continue;
+    if (link.path || link.junctionEnd !== undefined || !drawn(link)) continue;
     if (effectiveLayer(link) === 'overlay') { overlay.push(link.id); continue; }
     remainders.push(link.id);
     const from = endpointFor(model, link, 'from', pins, usage, gaps);
