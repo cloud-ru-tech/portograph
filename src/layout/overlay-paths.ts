@@ -8,7 +8,7 @@ import { drawn, drawnCrossings, overlayCrossingPairs, portKey } from './read/cro
 import type { Drawn } from './read/crossings.js';
 import { bodiesOf, forks, onOneTrack, paddingOf, reachBeyond, sharedTrackPairs, TrackIndex, trackRuns } from './overlay-tracks.js';
 import type { TrackPath } from './overlay-tracks.js';
-import { RectangleIndex } from './rectangle-index.js';
+import { extentMeets, RectangleIndex, type RectangleExtent } from './rectangle-index.js';
 import { findPort } from './row-paths.js';
 import { linkLayer } from './link-layer.js';
 import { courseGeometry, ringsOf } from './course-lanes.js';
@@ -38,8 +38,11 @@ const NORMAL: Readonly<Record<Side, Point>> = {
 /** Every node body and every drawn port pill: the shapes an overlay link goes round. */
 export type OverlayShape = Rect & { readonly pill?: true };
 export type OverlayBlockers = RectangleIndex<OverlayShape>;
-/** What the straight test asks of the shapes: the index, or a composite that adds shapes the index does not hold (ticket 143). */
-export type ShapeQuery = Pick<OverlayBlockers, 'some'>;
+/** A shape reader can extend the hull directly when its indexed bounds are the shapes' own bounds. */
+export type ShapeQuery = Pick<OverlayBlockers, 'some'> & {
+  extendHull?: (window: RectangleExtent, hull: RectangleExtent) => void;
+};
+type IndexedShapeQuery = Required<ShapeQuery>;
 
 /** Every body and drawn pill of the model, in a fresh index the caller owns. */
 export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>): OverlayBlockers {
@@ -56,11 +59,11 @@ export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>):
 
 /**
  * The same shapes for the layout's own reads. The index depends on nothing but the boxes it holds, in order, so the last few per model are kept by
- * those boxes' numbers: the same bodies and pills come round again and again (a probe and a rebuild that moved nothing). Only `some` is handed out, so
- * a caller cannot change a kept index, and the cache lives and dies with the model, never beyond one layout. A body is held as a copy.
+ * those boxes' numbers: the same bodies and pills come round again and again (a probe and a rebuild that moved nothing). The view has only
+ * read methods, and the cache lives and dies with the model, never beyond one layout. A body is held as a copy.
  */
 const BLOCKER_CACHE_SIZE = 8;
-const cachedBlockers = new WeakMap<LayoutModel, { signature: number[]; boxes: { bounds: Rect; value: OverlayShape }[]; view: ShapeQuery }[]>();
+const cachedBlockers = new WeakMap<LayoutModel, { signature: number[]; boxes: { bounds: Rect; value: OverlayShape }[]; view: IndexedShapeQuery }[]>();
 const sharedBlockersCache = readCache('overlaySharedBlockers');
 const sameNumber = (a: number, b: number): boolean => a === b && (a !== 0 || 1 / a === 1 / b);
 function sameSignature(a: readonly number[], b: readonly number[]): boolean {
@@ -85,7 +88,7 @@ function blockerBoxes(model: LayoutModel, skip?: ReadonlySet<string>): { bounds:
   }
   return boxes;
 }
-export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): ShapeQuery {
+export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): IndexedShapeQuery {
   const signature: number[] = [];
   for (const [id, node] of Object.entries(model.nodes)) {
     if (skip?.has(id)) continue;
@@ -113,10 +116,26 @@ export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): 
   sharedBlockersCache.miss();
   const boxes = blockerBoxes(model, skip);
   const index = new RectangleIndex(boxes);
-  const view: ShapeQuery = { some: (bounds, predicate, work, padding) => index.some(bounds, predicate, work, padding) };
+  const view: IndexedShapeQuery = {
+    some: (bounds, predicate, work, padding) => index.some(bounds, predicate, work, padding),
+    extendHull: (window, hull) => index.extendExtent(window, hull, undefined, EPS),
+  };
   kept.unshift({ signature, boxes, view });
   if (kept.length > BLOCKER_CACHE_SIZE) kept.pop();
   return view;
+}
+
+/** Add the shapes of one window candidate. Build their index only if a detour asks for its hull. */
+export function withMovingBlockers(fixed: IndexedShapeQuery, shifted: readonly OverlayShape[]): IndexedShapeQuery {
+  let index: OverlayBlockers | undefined;
+  return {
+    some: (bounds, predicate, work, padding) => fixed.some(bounds, predicate, work, padding) || shifted.some(shape => predicate(shape)),
+    extendHull(window, hull) {
+      fixed.extendHull(window, hull);
+      index ??= new RectangleIndex(shifted.map(shape => ({ bounds: shape, value: shape })));
+      index.extendExtent(window, hull, undefined, EPS);
+    },
+  };
 }
 
 /** Whether an axis-aligned segment reaches inside `box`, rather than only touching its edge. */
@@ -313,21 +332,47 @@ function levelRun(from: Point, to: Point, out: Point, step: number, blockers: Sh
 }
 
 /**
+ * Grow the hull to a fixed point. Each pass reads the reach of the hull at its start and adds the
+ * shapes it meets. A pass that continues adds at least one of the finite set of blocker edges (R4).
+ */
+export function growDetourHull(hull: RectangleExtent, step: number, blockers: ShapeQuery): RectangleExtent {
+  for (;;) {
+    const { left, top, right: far, bottom: low } = hull;
+    const x = left - step, y = top - step, width = far - left + 2 * step, height = low - top + 2 * step;
+    // Keep the original rectangle arithmetic, including how it rounds the right and bottom edges.
+    const window = { left: x, top: y, right: x + width, bottom: y + height };
+    if (blockers.extendHull) {
+      blockers.extendHull(window, hull);
+    } else {
+      // An external index can have padded bounds or a value with different geometry.
+      blockers.some({ x, y, width, height }, box => {
+        const farX = right(box), farY = bottom(box);
+        if (extentMeets(window, box.x, box.y, farX, farY, EPS)) {
+          hull.left = Math.min(hull.left, box.x); hull.right = Math.max(hull.right, farX);
+          hull.top = Math.min(hull.top, box.y); hull.bottom = Math.max(hull.bottom, farY);
+        }
+        return false;
+      });
+    }
+    if (!(hull.left < left || hull.top < top || hull.right > far || hull.bottom > low)) return hull;
+  }
+}
+
+/**
  * The route between the two cleared ends, or `undefined` when no candidate clears even the two end
  * boxes.
  *
- * Eight candidates, all of them read off the two end boxes. The first two turn once. Four go right
+ * Eight candidates read off the two end boxes. The first two turn once. Four go right
  * round the pair, on a run one clearance outside the pair's own extent on each of the four
  * sides. Two more run down the middle of the gap between the boxes, on each axis — the case two
- * ports that face away from each other over a gap need, and the one no outside run reaches.
+ * ports that face away from each other over a gap need. Four more go round the detour hull.
  *
- * They are judged twice, in a preference order. A route that enters **no node body and no pill**
- * wins outright; the shortest of those is taken, and a tie goes to the one listed first, which is
+ * A route that enters **no node body and no pill** wins outright. The shortest of those is
+ * taken, and a tie goes to the one listed first, which is
  * the single turn that carries on the way the source port faces — the three-segment detour the
- * maintainer drew by hand in draw.io. When every candidate is blocked, the shortest that clears the
- * link's own two end boxes is taken instead: the eight ways are read off those two boxes alone, so
- * a shape that lands on all of them cannot be dodged without searching, and going round the pill is
- * the principle that must survive (maintainer-edit principle 2). Only when even that fails does the caller keep the straight segment.
+ * maintainer drew by hand in draw.io. When every candidate is blocked, try to clear every pill
+ * and both end boxes, then just the end boxes. Only when even that fails does the caller keep the
+ * straight segment.
  */
 function between(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, collect?: Point[][]): Point[] | undefined {
   const from = head.clear, to = tail.clear;
@@ -350,22 +395,10 @@ function between(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, colle
   // The hull is grown to a fixed point: it starts as the rectangle the two end boxes and the two
   // cleared points span, every shape it meets one clearance out is added, and it is read again, so a
   // pill that hangs off a standing body is inside the runs' clearance too.
-  const meets = (box: Rect, other: Rect): boolean => box.x <= right(other) - EPS && right(box) >= other.x + EPS
-    && box.y <= bottom(other) - EPS && bottom(box) >= other.y + EPS;
-  const hull = { left: Math.min(from.x, to.x, ...boxes.map(box => box.x)), top: Math.min(from.y, to.y, ...boxes.map(box => box.y)),
-    right: Math.max(from.x, to.x, ...boxes.map(right)), bottom: Math.max(from.y, to.y, ...boxes.map(bottom)) };
-  for (let grown = true; grown;) {
-    grown = false;
-    const reach: Rect = { x: hull.left - step, y: hull.top - step,
-      width: hull.right - hull.left + 2 * step, height: hull.bottom - hull.top + 2 * step };
-    blockers.some(reach, box => {
-      if (!meets(reach, box)) return false;
-      if (box.x < hull.left || right(box) > hull.right || box.y < hull.top || bottom(box) > hull.bottom) grown = true;
-      hull.left = Math.min(hull.left, box.x); hull.right = Math.max(hull.right, right(box));
-      hull.top = Math.min(hull.top, box.y); hull.bottom = Math.max(hull.bottom, bottom(box));
-      return false;
-    });
-  }
+  const hull = growDetourHull({
+    left: Math.min(from.x, to.x, ...boxes.map(box => box.x)), top: Math.min(from.y, to.y, ...boxes.map(box => box.y)),
+    right: Math.max(from.x, to.x, ...boxes.map(right)), bottom: Math.max(from.y, to.y, ...boxes.map(bottom)),
+  }, step, blockers);
   const outerAbove = Math.min(above, hull.top - step);
   const outerBelow = Math.max(below, hull.bottom + step);
   const outerLeft = Math.min(left, hull.left - step);

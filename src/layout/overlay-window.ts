@@ -1,7 +1,7 @@
 import type { Point, Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
 import { EPS } from '../geometry/planar.js';
-import { chordEnds, chordPoints, sharedBlockers, straightBetween, type OverlayEnd, type OverlayShape, type ShapeQuery } from './overlay-paths.js';
+import { chordEnds, chordPoints, sharedBlockers, straightBetween, withMovingBlockers, type OverlayEnd, type OverlayShape } from './overlay-paths.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { gains, lazyCount, profiles, reading, tapVerdict, type Reading } from './objective.js';
 import { drawn, drawnCrossings, overlayCrossingPoints, portKey, type Drawn } from './read/crossings.js';
@@ -183,9 +183,9 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
   }
   const keys = (link: LayoutLink): [string, string] => [portKey(link.attachments!.from), portKey(link.attachments!.to)];
   /** The blockers with the group's own shapes shifted by `dx`. */
-  const blockersAt = (dx: number): ShapeQuery => {
+  const blockersAt = (dx: number) => {
     const shapes = shapesOfGroup.map(shape => ({ ...shape, x: shape.x + dx }));
-    return { some: (bounds, predicate, work, padding) => bare.some(bounds, predicate, work, padding) || shapes.some(shape => predicate(shape)) };
+    return withMovingBlockers(bare, shapes);
   };
   const endsAt = ({ head, tail, moves }: Counted, dx: number): [OverlayEnd, OverlayEnd] =>
     [moves === 'head' ? shiftEnd(head, dx) : head, moves === 'tail' ? shiftEnd(tail, dx) : tail];
