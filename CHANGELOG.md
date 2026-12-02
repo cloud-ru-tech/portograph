@@ -24,6 +24,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - Stage 7f uses a sorted index to find duplicate chord step candidates. The candidate order and drawings stay the same.
 - Overlay detour hull queries skip covered blockers and read the extent of fully matching subtrees.
+- Overlay track-room scans reuse separated tracks until placement changes. Drawings stay the same.
 - Settled chord trials reuse overlay window reads when their geometry inputs match exactly.
 
 ### Fixed
