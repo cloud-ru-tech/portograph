@@ -17,7 +17,8 @@ import { resolve } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { Validation } from '../parse/validation.js';
 import { portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.js';
-import { reserveRoutedFacePitches, sizeNodes } from './size.js';
+import { sizeNodes } from './size.js';
+import { reserveRoutedFacePitches, routedFaceClears, routedFaceFloors, routedPortStrokes } from './face-pitch.js';
 import { lateralPillInset, portSideCapacity, validatePortCorners } from './port-insets.js';
 import { neighbourPitch, pairPitchFault } from './pair-pitch.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
@@ -621,7 +622,8 @@ function validateGeometry(model: LayoutModel): void {
   for (const node of Object.values(expected.nodes)) {
     delete node.sizeFloor; delete node.size; delete node.contentSize; delete node.contentInsets; delete node.sidePitch;
   }
-  reserveRoutedFacePitches(expected);
+  const routedStrokes = routedPortStrokes(model);
+  reserveRoutedFacePitches(expected, routedStrokes);
   sizeNodes(expected);
   // The leg pitches of the course ports are the ones the rule gives (dense-16x9 ticket 29, R5): the producer's own function.
   if (stages.indexOf(model.stage) >= stages.indexOf('sides-two')) {
@@ -678,6 +680,7 @@ function validateGeometry(model: LayoutModel): void {
           authored = port.authorOrder;
         }
       }
+      if (!routedFaceClears(ports, side, routedStrokes)) throw new Error(`Insufficient routed face clearance on ${id}.${side}`);
     }
   }
   rebuildNodeGeometry(expected, orderedNodeIds(model.document), 'current');
@@ -822,6 +825,14 @@ function validateEarlyPitches(model: LayoutModel): void {
     if (legs !== undefined) throw new Error(legs);
   }
   if (at < stages.indexOf('size')) return;
+  for (const { node, side, floor, count } of routedFaceFloors(model)) {
+    const pitch = node.sidePitch?.[side];
+    if (pitch === undefined || pitch < floor) throw new Error(`Invalid measured pitch on ${node.id}.${side}`);
+    const length = side === 'top' || side === 'bottom' ? node.size?.width : node.size?.height;
+    if (length === undefined || length + PLACEMENT_EPS < portSideCapacity(node, side, count, pitch)) {
+      throw new Error(`Port capacity exceeds ${node.id}.${side}`);
+    }
+  }
   for (const node of Object.values(model.nodes)) {
     if (node.size === undefined || node.sidePitch === undefined) throw new Error(`Missing size on ${node.id}`);
     for (const side of ['top', 'bottom'] as const) {

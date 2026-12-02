@@ -1,5 +1,4 @@
 import { portPitch } from '../geometry/index.js';
-import { belowClearance, visibleClearance } from '../geometry/planar.js';
 import type { NormalisedNode } from '../model/document.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { LayoutModel, LayoutNode, LayoutPort } from '../model/layout.js';
@@ -7,17 +6,16 @@ import { orderedNodeIds } from '../model/model.js';
 import { resolveNodeContentStyle } from '../profiles/network/content.js';
 import type { NodeContentDocument, NodeContentStyle } from '../profiles/network/content.js';
 import { resolveNodeIcon } from '../profiles/network/icons.js';
-import { endpoints, routed } from '../score/model.js';
 import { FONT_FAMILY, measurePortPill, measureText } from '../text/index.js';
 import { CARD_CONTENT_GEOMETRY as cardTheme, NODE_CONTENT_GEOMETRY as theme } from '../theme/content.js';
-import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
-import { portKey, SIDE_TIE_ORDER } from './sides-one.js';
+import { SIDE_TIE_ORDER } from './sides-one.js';
 import { gridChains } from './grid.js';
 import { barLabelFloor, barPortsFloor } from './bar-width.js';
 import { portSideCapacity, reservePortCorners } from './port-insets.js';
 import { endPitch, pairExcess } from './pair-pitch.js';
 import { chainBlockOf } from './read/chain.js';
 import { PLACEMENT_EPS } from './tolerance.js';
+import { reserveRoutedFacePitches } from './face-pitch.js';
 
 export type NodeContentBlock =
   | (Size & { kind: 'icon'; icon: string; inset?: number; radius?: number })
@@ -238,48 +236,9 @@ export function contentInsets(ports: readonly LayoutPort[], sideOf: (port: Layou
   return insets;
 }
 
-/**
- * Reserve the routed stroke floor on the final sides, before bundle pitch and body size.
- * The two widest distinct routed ports bound the clearance for any order of the face.
- * Links at one port share one end, so the port counts once at its widest stroke.
- */
-export function reserveRoutedFacePitches(model: LayoutModel): void {
-  const base = portPitch([]);
-  const short = (pitch: number, halfStrokes: number): boolean =>
-    belowClearance(visibleClearance(pitch, halfStrokes), PARALLEL_LINK_CLEARANCE);
-  if (!model.links.some(link => routed(link) && short(base, linkStrokeWidth(link)))) return;
-
-  const strokes = new Map<string, number>();
-  for (const link of model.links) {
-    if (!routed(link)) continue;
-    const { from, to } = endpoints(link), width = linkStrokeWidth(link);
-    for (const ref of [from, to]) {
-      const key = portKey(ref);
-      strokes.set(key, Math.max(strokes.get(key) ?? 0, width));
-    }
-  }
-  for (const node of Object.values(model.nodes)) {
-    for (const side of SIDE_TIE_ORDER) {
-      let widest: number | undefined, second: number | undefined;
-      for (const port of node.ports) {
-        if (port.side !== side) continue;
-        const width = strokes.get(portKey(port.ref));
-        if (width === undefined) continue;
-        if (widest === undefined || width >= widest) { second = widest; widest = width; }
-        else if (second === undefined || width > second) second = width;
-      }
-      if (widest === undefined || second === undefined) continue;
-      const halfStrokes = (widest + second) / 2;
-      if (short(base, halfStrokes)) {
-        const pitch = node.sidePitch ??= {};
-        pitch[side] = Math.max(pitch[side] ?? base, PARALLEL_LINK_CLEARANCE + halfStrokes);
-      }
-    }
-  }
-}
-
 /** Measure stage-3 floors and capacity in place; later resize passes may only grow sizes. */
 export function sizeNodes(model: LayoutModel): LayoutModel {
+  if (model.stage === 'sides-one') reserveRoutedFacePitches(model);
   for (const id of orderedNodeIds(model.document)) {
     const node = model.nodes[id]!;
     const authored = model.document.nodes[id]!;

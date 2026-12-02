@@ -1,9 +1,34 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, restoreFinalLayout, score, serializeLayoutModel, type LayoutModel } from '../../src/index.js';
+import { resolve, restoreLayoutModel, sidesOne, sizeNodes } from '../../src/internal.js';
+import { EPS } from '../../src/geometry/planar.js';
+import type { RouteBatch } from '../../src/route/types.js';
+import { ROUTE_RESPONSE, type CreateRouteAttempt, type RouteWorker } from '../../src/route/worker.js';
+import { reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt, placed } from '../layout/phase-two-fixture.js';
 
 const sheet = readFileSync(new URL('../../goldens/synthetic/two-weighted-routed-ends-keep-clearance.yaml', import.meta.url), 'utf8');
+const edge = readFileSync(new URL('../../goldens/synthetic/a-fractional-face-pitch-keeps-routed-clearance.yaml', import.meta.url), 'utf8');
+const wide = sheet.replaceAll('weight: 2', 'weight: 12');
+
+const unusableRoutes: CreateRouteAttempt = () => {
+  let listen: Parameters<RouteWorker['addEventListener']>[1] | undefined;
+  return {
+    assets: { moduleUrl: '', wasmUrl: '' },
+    worker: {
+      terminate() {},
+      addEventListener(type, cb) { if (type === 'message') listen = cb; },
+      removeEventListener() {},
+      postMessage(message) {
+        const { id, batch } = message as { id: number; batch: RouteBatch };
+        listen?.({ data: { kind: ROUTE_RESPONSE, id, ok: true, routes: batch.connectors.map(connector => ({
+          connector: connector.id, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+        })) } });
+      },
+    },
+  };
+};
 
 describe('stroke-aware face pitch', () => {
   it('reserves 13 px for two 3 px strokes before routing and passes G6', async () => {
@@ -56,5 +81,74 @@ describe('stroke-aware face pitch', () => {
     const json = JSON.parse(saved) as LayoutModel;
     json.nodes.alder!.sidePitch!.bottom = 12;
     expect(() => restoreFinalLayout(JSON.stringify(json))).toThrow('Invalid measured pitch on alder.bottom');
+  });
+
+  it.each([undefined, 'links', 'nodes'] as const)('passes G6 at the former 12 px tolerance edge (reversed %s)', async order => {
+    const model = await layout(parse(order === undefined ? edge : reversed(edge, order)), { createElkAttempt: createAttempt });
+    expect(score(model).snapshot.gates.G6.violations).toEqual([]);
+    expect(model.nodes.alder!.sidePitch!.bottom).toBeGreaterThan(12);
+  });
+
+  it('refuses anchors that miss G6 even if the stored pitch still holds', async () => {
+    const model = await layout(parse(sheet), { createElkAttempt: createAttempt });
+    const json = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
+    for (const nodes of [json.nodes, json.freeze!.placement!.nodes]) {
+      for (const node of Object.values(nodes)) node.ports.find(port => port.engineOrder === 1)!.anchor!.x -= 5 * EPS;
+    }
+    const run = json.links[0]!.path!.segments[0]!;
+    run.from.x -= 5 * EPS;
+    run.to.x -= 5 * EPS;
+    expect(() => restoreFinalLayout(JSON.stringify(json))).toThrow('Insufficient routed face clearance on alder.bottom');
+  });
+
+  it('refuses a weakened pitch even after one of its links was removed', async () => {
+    const shared = wide.replace('  alder: { group: upper }', '  alder: { group: upper, ports: { side: bottom, list: [p,q] } }')
+      .replaceAll('[alder, birch,', '[alder.p, birch,');
+    const model = await layout(parse(shared), { createElkAttempt: createAttempt, createRouteAttempt: unusableRoutes });
+    const saved = serializeLayoutModel(model);
+    expect(model.removedLinks).toEqual(['link-2']);
+    expect(restoreFinalLayout(saved).nodes.birch!.sidePitch!.top).toBe(28);
+
+    const json = JSON.parse(saved) as LayoutModel;
+    json.nodes.birch!.sidePitch!.top = json.freeze!.placement!.nodes.birch!.sidePitch!.top = 12;
+    expect(() => restoreFinalLayout(JSON.stringify(json))).toThrow('Invalid measured pitch on birch.top');
+  });
+
+  it('reserves the pitch and body width of known sides before the skeleton', () => {
+    const model = sizeNodes(sidesOne(resolve(parse(wide))));
+    for (const [id, side] of [['alder', 'bottom'], ['birch', 'top']] as const) {
+      expect(model.nodes[id]!.sidePitch![side]).toBe(28);
+      expect(model.nodes[id]!.size!.width).toBe(76);
+    }
+  });
+
+  it('refuses a weakened size-stage pitch before the skeleton can read it', () => {
+    const model = sizeNodes(sidesOne(resolve(parse(wide))));
+    const saved = serializeLayoutModel(model);
+    expect(restoreLayoutModel(saved).nodes.alder!.sidePitch!.bottom).toBe(28);
+
+    const json = JSON.parse(saved) as LayoutModel;
+    json.nodes.alder!.sidePitch!.bottom = 12;
+    expect(() => restoreLayoutModel(JSON.stringify(json))).toThrow('Invalid measured pitch on alder.bottom');
+  });
+
+  it('leaves estimated sides at base pitch until stage 5 settles them', async () => {
+    const lateral = wide.replace('  lower: { tier: 1 }\n', '').replace('group: lower', 'group: upper');
+    const sized = sizeNodes(sidesOne(resolve(parse(lateral))));
+    expect(sized.nodes.alder!.ports.every(port => port.side === undefined)).toBe(true);
+    expect(sized.nodes.alder!.sidePitch!.right).toBe(12);
+
+    const draft = await placed(lateral);
+    const side = draft.nodes.alder!.ports[0]!.side!;
+    expect(draft.nodes.alder!.sidePitch![side]).toBe(28);
+  });
+
+  it.each([
+    ['pitch', wide.replaceAll('weight: 12', 'weight: 1e308')],
+    ['capacity', wide.replaceAll('weight: 12', 'weight: 5e307')
+      + '  - [alder, birch, { id: cedar-feed, route: orthogonal, weight: 5e307 }]\n'],
+  ])('refuses a non-finite %s at the face that cannot fit', async (_name, text) => {
+    await expect(layout(parse(text), { createElkAttempt: createAttempt }))
+      .rejects.toThrow('Routed stroke pitch exceeds finite capacity on alder.bottom');
   });
 });

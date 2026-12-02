@@ -201,6 +201,7 @@ is a standalone schema-v2 document. `stage-inputs.yaml` is separate test data.
 | [authored-junction-three](synthetic/authored-junction-three.yaml) | 7f, 9, 11 | Three weighted chords share one stem and keep their own labels across two tiers. |
 | [authored-junction-blocked](synthetic/authored-junction-blocked.yaml) | 7f | The far group moves along its tier to clear a foreign group box. The far member keeps one chord. |
 | [two-weighted-routed-ends-keep-clearance](synthetic/two-weighted-routed-ends-keep-clearance.yaml) | 5, G6 | Two 3 px routed strokes on separate anonymous ports keep a 13 px pitch and 10 px of visible clearance. |
+| [a-fractional-face-pitch-keeps-routed-clearance](synthetic/a-fractional-face-pitch-keeps-routed-clearance.yaml) | 3, 5, G6 | A face keeps a small fraction above 12 px so the two installed strokes pass G6. |
 | [bar-fan](synthetic/bar-fan.yaml) | 7d, 7e | A bar drop and two remainders from one port: the drop is split under the tree's junction ids and joins as the straight leaf. |
 | [bar-fan-with-its-links-reversed](synthetic/bar-fan-with-its-links-reversed.yaml) | 0 | Ticket DR-04: `bar-fan` with `links` reversed draws the same; link order is never input (the parser's canonical order). |
 | [unfittable-link-label](synthetic/unfittable-link-label.yaml) | 9 | Keep the full tooltip and report one omitted visible label (with its stage precondition; the whole pipeline reserves run and band room and places the full label on the longest run, ADR-0014). |

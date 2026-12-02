@@ -29,7 +29,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
-- Placement leaves 10 px of visible clearance between parallel routed ends on the same node face, even when the link strokes are wider than the default.
+- Placement reserves 10 px of visible clearance between routed ends on the same face. Sizing uses the stroke floor before the skeleton when the sides are known. Restore checks the pitch even after a route removal.
 - Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.
 - The overlay course round keeps the reference wall publication unless a separately bounded no-wall trial beats it. The no-wall trial and its omission retry use one judge and one baseline. Placement reserves separate rows for competing overlay arms in that trial, and restore checks the recorded rows. Diagnostics name the affected routed links and the omitted offer or unresolved batch.
 

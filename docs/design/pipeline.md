@@ -176,7 +176,9 @@ the skeleton. Stage 3 counts it as one port on that edge.
 
 ## Stage 3 — size
 
-Per node, per side: `pitch(side) = max(12, largest rendered pill extent along that side + 4)`.
+The pill floor on a side is `max(12, largest rendered pill extent along that side + 4)`.
+Add the same routed stroke floor as stage 5 for ports whose side is known.
+An undecided port counts towards the capacity of its provisional side. Its stroke waits for the final side.
 The unrotated pill width is measured text (font-metrics table) + 2×3 padding, at least 24 px;
 its height is at least 10 px. All generated text uses at least 9 px, including descriptions and port pills.
 Placement measures the text at that size before it reserves space. Top/bottom pills and their text rotate −90°; left/right pills
@@ -653,7 +655,10 @@ Two routed ends with strokes `s` and `t` need `10 + (s + t) / 2` px between thei
 Use the two widest distinct routed ports so the pitch holds in any seat order.
 A shared port counts once, at its widest routed stroke. An overlay end does not count.
 The larger pill pitch or existing reservation stays. Store the result in `sidePitch`.
-G6 and the stroke floor both use `visibleClearance` and `belowClearance`. Restore checks the stored pitch against the same floor.
+Use `visibleClearance` to check the full nominal floor. Round the pitch outwards if the sum loses clearance.
+Placement refuses a non-finite pitch or capacity and names the face.
+Publication and restore use G6's `visibleClearance` and `belowClearance` on the installed seats.
+Restore checks the stored pitch against the same resolved strokes, even when routing removed a link.
 
 The sort is one function (dense-16x9 ticket 36, slice 3): `faceSortOf` reads the keys of the sheet once, `orderFace` orders one
 face (the key sort, a far-end order the ledger reserves, then `seatAuthored`), and `faceKeyReads` names the nodes whose position a
