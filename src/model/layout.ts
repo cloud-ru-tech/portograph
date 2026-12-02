@@ -1224,7 +1224,9 @@ export interface PlacedWrap {
   /** Each unit top relative to the least node top of its line. */
   yOffsets: number[];
   heights: number[];
-  held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];
+  held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[];
+    /** Stage-5 seat of each port on the face, sorted by port id. Only free overlay ports can move in 7f. */
+    slots: { port: string; x: number }[] }[];
   stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];
 }
 

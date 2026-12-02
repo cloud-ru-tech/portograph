@@ -73,14 +73,13 @@ function corridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefine
 }
 
 /** Stage 5 predicts the slots. From 7d onward, also prove what the final bar rebuild installed. */
-export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readonly WrapDrop[], phase: 'predict' | 'installed' | 'corridor'): DropFault | undefined {
+export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readonly WrapDrop[], phase: 'predict' | 'installed'): DropFault | undefined {
   const far = farLineDrops(wrap, drops);
   if (!drops.length) return undefined;
   for (const drop of far) {
     const blocked = corridorFault(model, drop);
     if (blocked !== undefined) return blocked;
   }
-  if (phase === 'corridor') return undefined;
   const installed = phase === 'installed';
   const stems = new Set(far.map(drop => drop.link.id));
   const candidates = model.links.flatMap(link => {

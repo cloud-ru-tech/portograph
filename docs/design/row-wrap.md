@@ -744,7 +744,8 @@ interface PlacedWrap {
   tops: number[];       // the least node top of each line, less that of line 1
   yOffsets: number[];   // the top of each unit, less the least node top of its line
   heights: number[];   // the box height of each unit
-  held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];   // each cluster: its ports in face order, their offsets from the node's left edge
+  held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[];
+    slots: { port: string; x: number }[] }[]; // the routed cluster in face order and every stage-5 slot by port id
   stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];    // each far-line end (3.9)
 }
 ```
@@ -819,9 +820,9 @@ inputs, and compare what resolve says with what the model says:
   raise, by the column "attainable" of Section 10. The four routed refusals carry a typed proof
   of their owners. Both restore paths match them to the resolved drops and check the recorded
   text against the proof. `test` outside a test run is rejected. The failed geometry is not
-  built again. That is the
-  measure of today's declined solid block, which resolve copies only for a family it detects
-  (`src/resolve/solid-blocks.ts:89-101`).
+  built again. A port blocker must be able to draw a routed pill or its label. An anonymous port
+  draws neither. This is like the declined solid block, which resolve copies only for a family
+  it detects (`src/resolve/solid-blocks.ts:89-101`).
 - **Restore requires valid reserved geometry, not the compact result.** The rules below are lower
   bounds and equalities with the record. A sheet whose third unit stands at 461.5 in place of
   421.5, with the record, its frozen copy and the boxes changed to match, is accepted: it keeps
@@ -843,19 +844,21 @@ inputs, and compare what resolve says with what the model says:
   5. the pair rules of 3.5 hold on the installed geometry. Check all finite stems against
      foreign bodies and routed pills and all finite stem pairs, including those of a single
      unit. Use the actual anchor heights and the same distance test as placement;
-  6. every slot on a held face, including an idle slot, keeps its offset in the run of 3.4.
-     The recorded clusters keep the routed ports and their order. From 7f on, free overlay ports
-     may trade or seat as in Section 5, while the run keeps both insets and each neighbour pitch.
+  6. stage 5 stores the offset of every port on a held face by port id, including idle ports.
+     Restore checks each offset against its port, not the saved seat order. The recorded clusters
+     still keep the routed ports and their order. From 7f on, free overlay ports may trade or seat
+     as in Section 5, while the run keeps both insets and each neighbour pitch.
      The two faces of one unit keep the finite distance of 3.5 using their actual anchors;
-  7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists. Restore
-     at `sides-two`, `rows`, `lanes`, `flanks` or `centre` checks the same slot prediction as
-     stage 5;
+  7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists. The
+     writer and restore at `sides-two`, `rows`, `lanes`, `flanks` or `centre` use the same slot
+     prediction. A writer that invalidates a slot refuses the wrap before returning a snapshot,
+     so the placement driver can retry. Restore rejects an invalid saved slot without a retry;
   8. `held` and `stems` hold exactly the clusters and the far-line ends that the links give. In
      tickets 23 and 24 that is none: the lists are empty, and no member has a routed end out of
      the row.
-  A failure is an error with the name `lost-lines` and the first rule that failed. It is a defect
-  of a writer guard below, not a refusal: no retry follows it, as for a stagger record that does
-  not hold.
+  A failed bar proof during placement raises a named refusal through 7d. Other failures, and any
+  restore failure of these rules, use `lost-lines` and the first rule that failed. No retry follows
+  that error, as for a stagger record that does not hold.
 
 **The readers.** There is no common reader "stands in lines". Each caller asks its own question,
 and each old branch for a stagger or a column stays as it is. `src/layout/read/lines.ts` gives five
@@ -1127,7 +1130,6 @@ shipped ticket declines keeps its reason.
 | 1 | `ranks` | The source became two or more rank cells, or has a child frame. | the source |
 | 1a | `duo` (until ticket 13 D6) | The row holds a kept duo. The wrap placer cannot yet move its two nodes as one. | the source |
 | 2 | `one-unit` | Fewer than two wrap units. | the source |
-| 2a | `duo` (until D6) | A kept duo is in the row. | the source |
 | 3 | `link-inside` | A routed link of the class "between units" (ruling N4). A routed self-link also declines the row because its loop needs room. A duo link is "inside a unit" and is not read. | the links |
 | 4 | `same-tier-link` | A routed end of the class "level". Such an end has no facing face. | the links |
 | 5 | `end-face` | A routed up or down end with an authored `side` that is not the horizontal face toward its far node: `top` for up, `bottom` for down (ruling N3). Also the far end of such a link, when its authored `side` does not look at the row. An overlay end is not read. | the ports |
@@ -1154,7 +1156,7 @@ failed:
 | `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has a unit with routed up and down ends | 26 |
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
 | `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
-| `bar-slot` | 5 (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
+| `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
 | `bundle-bent` | 7e | the bundle and the end that did not reach its members | has a bundle out of the row | 32 |
 | `canton-seat` | 6 | the frame and the predicate | is a cell of a frame | 30 |

@@ -169,10 +169,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
   // D6 removes this decline when stage 5 can place both nodes of the unit together.
   if (units.some(unit => unit.length > 1)) return { state: 'declined', reason: 'duo', owners: sourceOwners };
   if (units.length < 2) return { state: 'declined', reason: 'one-unit', owners: sourceOwners };
-  const duos = model.document.duos;
-  if (duos?.order.some(id => duos.byId[id]!.nodes.every(node => group.nodes.includes(node)))) {
-    return { state: 'declined', reason: 'duo', owners: sourceOwners };
-  }
   const index = readIndex();
   const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => index.linkOwnerIds.get(end.link.id)!));
   const ends = classify(model, group, units, index.groups.get(group.id) ?? []);

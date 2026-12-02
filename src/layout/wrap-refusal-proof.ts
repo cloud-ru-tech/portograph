@@ -71,8 +71,10 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
       if (blocker === null || typeof blocker !== 'object' || typeof blocker.id !== 'string') return false;
       switch (blocker.kind) {
         case 'node': return blocker.id !== drop.own.node && blocker.id !== drop.far.node && Object.hasOwn(model.document.nodes, blocker.id);
+        // The corridor sees a port only through its routed pill or its label, never its anchor.
         case 'port': return blocker.id !== portId(drop.own) && blocker.id !== portId(drop.far)
-          && Object.values(model.nodes).some(node => node.ports.some(port => portId(port.ref) === blocker.id));
+          && Object.values(model.nodes).some(node => node.ports.some(port => port.ref.anonymous !== true
+            && port.layer !== 'overlay' && portId(port.ref) === blocker.id));
         case 'group': return blocker.id !== group && blocker.id !== model.document.nodes[drop.far.node]!.group
           && (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id));
         case 'link': return blocker.id !== drop.link.id && model.links.some(link => link.id === blocker.id && link.layer === 'routed');

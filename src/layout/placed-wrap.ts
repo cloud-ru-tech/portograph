@@ -30,7 +30,9 @@ function heldSlots(node: LayoutNode, side: Held['side']) {
   return { ports, offsets: slots.map(offset => offset + dx) };
 }
 
-/** The whole face translates at placement. The record holds only the ports that carry routed ends. */
+export const heldSlotOrder = (a: Held['slots'][number], b: Held['slots'][number]): number => compareId(a.port, b.port);
+
+/** Translate the whole face and keep its seats by id, apart from the routed cluster. */
 function heldClusters(model: LayoutModel, drops: readonly WrapDrop[], install: boolean): Held[] {
   const faces = new Map<string, { node: string; side: Held['side']; routed: Set<string> }>();
   for (const { own, side } of drops) {
@@ -41,12 +43,15 @@ function heldClusters(model: LayoutModel, drops: readonly WrapDrop[], install: b
   }
   return [...faces.values()].sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side)).map(({ node, side, routed }) => {
     const member = model.nodes[node]!, box = member.bounds!, { ports, offsets } = heldSlots(member, side);
-    const held: Held = { node, side, ports: [], x: [] };
+    const held: Held = { node, side, ports: [], x: [], slots: [] };
     for (const [at, port] of ports.entries()) {
       if (install) port.anchor!.x = box.x + offsets[at]!;
       const key = portId(port.ref);
-      if (routed.has(key)) { held.ports.push(key); held.x.push(offsets[at]!); }
+      const x = offsets[at]!;
+      held.slots.push({ port: key, x });
+      if (routed.has(key)) { held.ports.push(key); held.x.push(x); }
     }
+    held.slots.sort(heldSlotOrder);
     return held;
   });
 }
@@ -228,28 +233,29 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     throw new Error(faults.map(fault => fault.text).join('; '));
   }
   model.rowWraps = placed;
-  proveWrapBars(model, false);
+  proveWrapBars(model);
 }
 
 /** Refuse a placement before it publishes if the bar does not keep its reserved straight drop. */
-export function proveWrapBars(model: LayoutModel, installed: boolean): void {
+export function proveWrapBars(model: LayoutModel): void {
   if (!model.rowWraps?.length) return;
   const refused = (model.wrapRequests ?? []).flatMap(request => {
     if (request.state !== 'wrap') return [];
     const wrap = placedWrapOf(model, request.group)!;
-    const fault = wrapBarFault(model, wrap, wrapDropsOf(model, wrap.group), installed ? 'installed' : 'predict');
+    const fault = wrapBarFault(model, wrap, wrapDropsOf(model, wrap.group), 'predict');
     return fault === undefined ? [] : [{ source: request.source, ...fault }];
   });
-  if (refused.length) throw new WrapPlacementRefusal(refused, installed ? 'bars' : 'sides-two');
+  if (refused.length) throw new WrapPlacementRefusal(refused);
 }
 
 /** One net under the writers. Compare the reserved geometry with the installed geometry, not with a new plan. */
-export function validateRowWraps(model: LayoutModel, restoring = false): void {
+export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid'): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap') ?? [];
   if (!requests.length && model.rowWraps === undefined) return;
   const named = (group: string, rule: number, text: string): never => { throw new Error('lost-lines: ' + group + ' rule ' + rule + ' (' + text + ')'); };
   if (!Array.isArray(model.rowWraps) || !requests.length) named('rowWraps', 1, 'unexpected or missing record list');
   const selected = new Set(requests.map(request => request.group)), seen = new Set<string>();
+  const refused: WrapPlacementRefusal['refused'] = [];
   const free = stageReached(model.stage, 'bands') && model.rowWraps?.some(wrap => wrap?.held?.length)
     ? freeOverlayPorts(model).free : () => false;
   for (const wrap of model.rowWraps!) {
@@ -317,10 +323,22 @@ export function validateRowWraps(model: LayoutModel, restoring = false): void {
           || cluster.ports.some((port, at) => port !== item.ports[at])) fail(8, 'missing, duplicate or unexpected cluster ' + key);
         const node = model.nodes[cluster.node]!, box = node.bounds!;
         if (cluster.ports.some((_, at) => !nearPosition(item!.x[at]!, cluster.x[at]!))) fail(6, 'held face ' + key + ' lost its inset');
-        const { ports, offsets } = heldSlots(node, cluster.side), inset = portEndInsets(node, cluster.side);
+        const expectedSlots = new Map(cluster.slots.map(slot => [slot.port, slot.x]));
+        const seats = new Map<string, number>();
+        if (!Array.isArray(item!.slots)) fail(6, 'held face ' + key + ' has no slot list');
+        for (const slot of item!.slots) {
+          if (!slot || typeof slot.port !== 'string' || !expectedSlots.has(slot.port) || seats.has(slot.port)
+            || !Number.isFinite(slot.x)) fail(6, 'invalid or duplicate slot on held face ' + key + ' for ' + slot?.port);
+          seats.set(slot.port, slot.x);
+        }
+        const { ports } = faceSlots(node, cluster.side), inset = portEndInsets(node, cluster.side);
         for (const [at, port] of ports.entries()) {
-          const label = portIdName(portId(port.ref)), x = port.anchor!.x - box.x;
-          if (!free(port) && !nearPosition(x, offsets[at]!)) fail(6, 'held port ' + label + ' moved or lost its inset');
+          const id = portId(port.ref), label = portIdName(id), x = port.anchor!.x - box.x;
+          const seat = seats.get(id);
+          if (seat === undefined) fail(6, 'missing slot for held port ' + label);
+          if (!free(port) && (!nearPosition(x, seat!) || !nearPosition(seat!, expectedSlots.get(id)!))) {
+            fail(6, 'held port ' + label + ' moved or lost its inset');
+          }
           // Free overlay ports may change slots only in 7f. Even then the run keeps
           // its end insets and the reserved pitch between every pair of neighbours.
           const prior = ports[at - 1];
@@ -351,8 +369,11 @@ export function validateRowWraps(model: LayoutModel, restoring = false): void {
         measured, group!.bounds!);
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');
-      const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : restoring ? 'predict' : 'corridor');
-      if (bar !== undefined) fail(7, bar.text);
+      const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
+      if (bar !== undefined) {
+        if (barFailure === 'invalid') fail(7, bar.text);
+        refused.push({ source: request.source, ...bar });
+      }
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {
@@ -367,5 +388,5 @@ export function validateRowWraps(model: LayoutModel, restoring = false): void {
     if (!Array.isArray(held) || held.length || !Array.isArray(stems) || stems.length
       || model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
         && [link.attachments.from.node, link.attachments.to.node].some(node => model.document.nodes[node]?.group === id))) fail(8, 'a wrap without routed ends holds a routed end, cluster or stem');
-  }
+  }  if (refused.length) throw new WrapPlacementRefusal(refused, model.stage);
 }

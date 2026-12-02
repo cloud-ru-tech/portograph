@@ -9,7 +9,7 @@ import { planRoute } from '../../src/route/plan.js';
 import { refused } from '../../src/layout/course-measure.js';
 import { hintRefusal } from '../../src/layout/side-hints.js';
 import { comparable, firstDifference, reversed } from '../../scripts/r3-lib.mjs';
-import { centre, flanks, lanes, rebuildNodeGeometry, resolve, restoreLayoutModel, rows, serializeLayoutModel, withLayoutMutation } from '../../src/internal.js';
+import { bars, centre, flanks, lanes, rebuildNodeGeometry, resolve, restoreLayoutModel, rows, serializeLayoutModel, withLayoutMutation } from '../../src/internal.js';
 import { facePitchFault, wrapBarFault, wrapDropsOf, wrapFaceFault } from '../../src/layout/wrap-drops.js';
 import { findPort } from '../../src/layout/row-paths.js';
 import { stemOf } from '../../src/layout/read/lines.js';
@@ -18,11 +18,12 @@ import { belowClearance, segmentRectDistance, visibleClearance } from '../../src
 import { barLink, slotsForNode } from '../../src/layout/bars.js';
 import { sideFaces, courseEntries, spanEntries } from '../../src/layout/reservations.js';
 import { portKey } from '../../src/layout/sides-one.js';
-import { placeRowWraps, proveWrapBars } from '../../src/layout/placed-wrap.js';
+import { placeRowWraps, proveWrapBars, validateRowWraps } from '../../src/layout/placed-wrap.js';
 import { farEndOwner } from '../../src/layout/far-end-order.js';
 import { laneFaceOrder } from '../../src/layout/turn-order.js';
 import { portId } from '../../src/layout/skeleton-graph.js';
 import { provedRefusal } from '../../src/layout/wrap-refusal-proof.js';
+import { WrapPlacementRefusal } from '../../src/layout/placement-refusal.js';
 import type { Course, LayoutModel, WrapRefusalProof } from '../../src/model/layout.js';
 import { score } from '../../src/score/index.js';
 
@@ -226,11 +227,11 @@ it('a body 0.5 px too close names the stem owner and blocker', async () => {
   const blocker = nearLine.find(id => Math.abs(visibleClearance(segmentRectDistance(seam, model.nodes[id]!.bounds!), 1.5) - 10) < 1 / 4)!;
   const box = model.nodes[blocker]!.bounds!;
   box.x += seam.from.x > box.x ? 0.5 : -0.5;
-  const fault = wrapBarFault(model, wrap, wrapDropsOf(model, 'shelf'), 'corridor');
+  const fault = wrapBarFault(model, wrap, wrapDropsOf(model, 'shelf'), 'predict');
   expect(fault?.refusal).toBe('stem-blocked');
   expect(fault?.text).toContain(first.link);
   expect(fault?.text).toContain(blocker);
-  expect(() => proveWrapBars(model, false)).toThrow(/shelf.*stem-blocked/);
+  expect(() => proveWrapBars(model)).toThrow(/shelf.*stem-blocked/);
 });
 
 it('restore rejects a routed wrap course, hint or span in its early and frozen saves', async () => {
@@ -275,9 +276,11 @@ it('restore matches held faces and stems by their identity, then returns stage-5
   expect(() => restoreLayoutModel(JSON.stringify(sorted(stored)))).toThrow(/unexpected stem/);
 });
 
-it('an authored duo declines the keyed row until D6', () => {
+it('a kept duo declines the keyed row until D6', () => {
   const yaml = fixture('named-ports-widen-the-line-gap').replace('links:', 'duos: {twain: {nodes: [leaf0, leaf1]}}\nlinks:');
-  expect(resolve(parse(yaml)).wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'duo', owners: [{ kind: 'group', id: 'shelf' }] });
+  const model = resolve(parse(yaml));
+  expect(model.duos?.byId.twain?.state).toBe('kept');
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'duo', owners: [{ kind: 'group', id: 'shelf' }] });
 });
 
 it('an exact tie between the faces gives the unwrapped slot priority', async () => {
@@ -302,7 +305,7 @@ it('an exact tie between the faces gives the unwrapped slot priority', async () 
     expect(planned.find(item => item.port === slot)!.slot).toBe(far.external.anchor!.x);
     expect(planned.find(item => item.port === far.port)!.slot).toBe(far.external.anchor!.x + 12);
     expect(model.diagnostics).toEqual(before);
-    expect(() => proveWrapBars(model, false)).toThrow(/shelf.*bar-slot.*wants x=.*got x=/);
+    expect(() => proveWrapBars(model)).toThrow(/shelf.*bar-slot.*wants x=.*got x=/);
   }
 });
 
@@ -429,4 +432,92 @@ it.each(['early', 'final'] as const)('a sorted %s save rejects unattainable refu
     for (const requests of [draft.wrapRequests, draft.freeze?.wrapRequests]) Object.assign(requests?.[0] ?? {}, { refusal, text });
     expect(() => restoreLayoutModel(sortedSave(draft)), proof.kind).toThrow(new RegExp('wrapInput.*' + proof.kind, 'i'));
   }
+});
+
+it.each([false, true])('a live pre-bar prefix can be saved and loaded (wide feeder: %s)', async wide => {
+  const sheet = fixture('two-bar-faces-want-one-x'), yaml = wide ? wideFeeder(sheet) : sheet;
+  const a = await placed(yaml), b = rows(a), c = lanes(b), d = flanks(c);
+  for (const stage of [a, b, c, d]) {
+    expect(stage.rowWraps?.[0]?.lines).toBe(2);
+    expect(restoreLayoutModel(serializeLayoutModel(stage)).stage).toBe(stage.stage);
+    expect(restoreLayoutModel(sortedSave(stage)).stage).toBe(stage.stage);
+  }
+  expect(() => centre(d)).toThrow(WrapPlacementRefusal);
+  expect(() => centre(d)).toThrow(expect.objectContaining({ stage: 'centre',
+    refused: [expect.objectContaining({ source: 'shelf', refusal: 'bar-slot' })] }));
+  expect(restoreLayoutModel(sortedSave(d)).stage).toBe('flanks');
+  expect((await lay(yaml)).wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'bar-slot' });
+});
+
+it('a clear opposing-face wrap also round-trips the centre and bars stages', async () => {
+  const yaml = wideFeeder(fixture('two-bar-faces-want-one-x')).replaceAll('width: 120', 'width: 150');
+  const a = centre(flanks(lanes(rows(await placed(yaml))))), b = bars(a);
+  for (const stage of [a, b]) {
+    expect(stage.rowWraps?.[0]?.lines).toBe(2);
+    expect(restoreLayoutModel(serializeLayoutModel(stage)).stage).toBe(stage.stage);
+    expect(restoreLayoutModel(sortedSave(stage)).stage).toBe(stage.stage);
+  }
+});
+
+it.each(['early', 'final'] as const)('a sorted %s save cannot exchange two idle ports on a held face', async stage => {
+  const yaml = fixture('a-mixed-face-with-an-unused-end-slot')
+    .replace('{name: idle, side: top, order: 2}', '{name: idleA, side: top}, {name: idleB, side: top}');
+  const model = stage === 'early' ? await placed(yaml) : await lay(yaml);
+  expect(model.rowWraps?.[0]?.lines).toBe(2);
+  expect(() => restoreLayoutModel(sortedSave(model))).not.toThrow();
+  const reordered = structuredClone(model);
+  const held = (wraps: LayoutModel['rowWraps']) => wraps![0]!.held.find(face => face.node === 'leaf0')!;
+  held(reordered.rowWraps).slots.reverse();
+  if (reordered.freeze) held(reordered.freeze.rowWraps).slots.push(...held(reordered.freeze.rowWraps).slots.splice(0, 1));
+  const restored = restoreLayoutModel(sortedSave(reordered));
+  expect(restored.rowWraps).toEqual(model.rowWraps);
+  expect(restored.freeze?.rowWraps).toEqual(model.freeze?.rowWraps);
+  const duplicate = structuredClone(model), seats = held(duplicate.rowWraps).slots;
+  seats[1] = { ...seats[0]! };
+  expect(() => restoreLayoutModel(sortedSave(duplicate))).toThrow(/duplicate slot on held face/);
+  const draft = structuredClone(model), node = draft.nodes.leaf0!;
+  const a = node.ports.find(port => port.ref.name === 'idleA')!, b = node.ports.find(port => port.ref.name === 'idleB')!;
+  [a.anchor!.x, b.anchor!.x] = [b.anchor!.x, a.anchor!.x];
+  [a.engineOrder, b.engineOrder] = [b.engineOrder!, a.engineOrder!];
+  const labelOrder = model.labels.map(label => label.id);
+  rebuildNodeGeometry(draft, ['leaf0'], 'current');
+  draft.labels.sort((a, b) => labelOrder.indexOf(a.id) - labelOrder.indexOf(b.id));
+  if (draft.freeze?.placement !== undefined) {
+    draft.freeze.placement.nodes.leaf0!.ports = structuredClone(node.ports);
+    draft.freeze.placement.labels = draft.labels.filter(label => ['node', 'description', 'pill', 'group'].includes(label.role ?? ''));
+  }
+  expect(() => restoreLayoutModel(sortedSave(draft))).toThrow(/held port leaf0\.idle[AB]#1/);
+});
+
+it.each(['early', 'final'] as const)('a sorted %s refusal rejects an anonymous blocker port without a pill or label', async stage => {
+  const yaml = fixture('a-drop-cannot-cross-a-named-bar-name'), final = await lay(yaml);
+  const model = stage === 'early' ? resolve(parse(yaml), { wraps: final.wrapInput! }) : final;
+  const draft = structuredClone(model), port = draft.nodes.leaf0!.ports[0]!;
+  const original = draft.wrapInput!.refused![0]!.proof;
+  expect(original).toMatchObject({ kind: 'stem-blocked', blocker: { kind: 'bar-name' } });
+  if (original?.kind !== 'stem-blocked') throw new Error('Expected the bar-name refusal');
+  expect(port.ref.anonymous).toBe(true);
+  expect(port.pill).toBeUndefined();
+  const details = provedRefusal({ kind: 'stem-blocked', link: original.link, blocker: { kind: 'port', id: portId(port.ref) } });
+  for (const input of [draft.wrapInput, draft.freeze?.wrapInput]) Object.assign(input?.refused?.[0] ?? {}, details);
+  for (const requests of [draft.wrapRequests, draft.freeze?.wrapRequests]) Object.assign(requests?.[0] ?? {}, { text: details.text });
+  expect(() => restoreLayoutModel(sortedSave(draft))).toThrow(/wrapInput.*stem-blocked.*owners/i);
+});
+
+it('only 7f lets eligible overlay ports exchange slots on a held face', async () => {
+  const yaml = fixture('a-mixed-face-with-an-unused-end-slot')
+    .replace('{name: tint, side: top, order: 1}, {name: idle, side: top, order: 2}',
+      '{name: tint, side: top}, {name: tone, side: top}')
+    + '  - [leaf2, leaf0.tone#1, {route: overlay}]\n';
+  const live = bars(centre(flanks(lanes(rows(await placed(yaml))))));
+  expect(live.rowWraps?.[0]?.lines).toBe(2);
+  const draft = structuredClone(live);
+  const a = draft.nodes.leaf0!.ports.find(port => port.ref.name === 'tint')!;
+  const b = draft.nodes.leaf0!.ports.find(port => port.ref.name === 'tone')!;
+  [a.anchor!.x, b.anchor!.x] = [b.anchor!.x, a.anchor!.x];
+  [a.engineOrder, b.engineOrder] = [b.engineOrder!, a.engineOrder!];
+  rebuildNodeGeometry(draft, ['leaf0'], 'current');
+  expect(() => validateRowWraps(draft)).toThrow(/held port leaf0\.(tint|tone)#1/);
+  draft.stage = 'bands';
+  expect(() => validateRowWraps(draft)).not.toThrow();
 });
