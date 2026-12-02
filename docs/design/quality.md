@@ -54,7 +54,9 @@ quadratic output, so the reporting cost cannot be bounded by O(S log S) alone.
 An authored junction keeps the port's perpendicular stem and one chord to each far port's
 outward face. G5 accepts the chord only for the member of that joint. G7 checks each endpoint at
 the point its producer uses. G4 exempts copies of the verified shared stem. G6 accepts the
-contact of members at their own joint. Crossings of the shared stem count once.
+contact of members for the first half of the shorter chord from their joint. Beyond that
+departure, each remaining chord owes ordinary painted clearance from the other chord.
+Placement reads the same measure. Crossings of the shared stem count once.
 
 ## Soft score
 

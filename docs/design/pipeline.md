@@ -2380,12 +2380,17 @@ idempotent: a second call moves nothing.
 
 ## Stage 8 — route (remainder)
 
-An authored junction already holds its full paths. Stage 7f records one root in `junctions` and
-one fixed path per member. Each path holds the shared stem and a single chord to the far port's
-outward face. Placement can move the far group along its tier to clear a body or foreign frame.
-It tries whole-group moves on copies and keeps a move only when it preserves the other claims
-and clears the member. The router receives none of these links as remainders. Restore checks
-the recorded stem, each member's exact traversal and the cleared chord corridor.
+An authored junction already holds its full paths. The 7f gap solve reads the prospective chords
+and their label yields alongside the ordinary claims. Authored members take no ordinary stem
+depth. Before publication, 7f records one root in `junctions` and a fixed path per member.
+The stem reaches past each source frame it crosses by the usual bend clearance. A vertical
+fan prefers the midpoint of the extreme far ports on its nearest peer tier when its source
+group can move intact. A move must keep the straight chords and ordinary reservations feasible.
+Placement can also move the far group along its tier to clear a wall or an incompatible port
+half-plane. It checks the candidate paths against the ordinary claims and prefers legal far
+seats that keep nearby ordinary chords shorter. Stage 8 receives no member as a remainder.
+Restore finds each root by id and checks its recorded reach, exact member traversal and
+clearance.
 
 **A mesh bus member's path is the path along the bus** (ticket 84; `docs/design/mesh-bus.md`, section 5). Stage 8 states nothing of its own for
 a member: its path is stub, bar run, stub, three orthogonal segments on the overlay layer, read off the geometry 7f published on the bus

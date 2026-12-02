@@ -240,7 +240,8 @@ An active junction refuses overlay members (`JUNCTION_OVERLAY`), a member end on
 (`JUNCTION_BAR`), a request for `bundle` or `merge` (`JUNCTION_BUNDLE`), other route overrides
 besides `straight`, or a link with two active junction ends (`JUNCTION_ROUTE`). Active members
 remain individual links. When placement cannot clear the straight chord, it reports
-`JUNCTION_NO_ROOM` with the port and member.
+`JUNCTION_NO_ROOM` with the port and member. The same refusal names a member whose far port
+must also serve an ordinary routed arrival, or whose label or departure clearance has no room.
 
 ## Link
 

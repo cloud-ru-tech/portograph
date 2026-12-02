@@ -210,8 +210,9 @@ The joint is a child of the pill. Each member is one connector with both ends bo
 The junction end binds to the joint cell. The far end binds to its pill or, for an anonymous
 port, its node. The member carries its original YAML direction, `pg-id`, `pg-from`, `pg-to`,
 class, metadata and label. The shared stem and joint carry no logical link binding.
-When one authored group endpoint expands into several members, their cells have distinct IDs
-and carry the same authored binding.
+When one authored group endpoint expands into several members, their connector and label
+cell IDs use the authored binding and the two concrete endpoint identities. Reordering peer
+nodes keeps those IDs bound to the same peers.
 
 ## 4. Author metadata
 

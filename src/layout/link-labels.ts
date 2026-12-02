@@ -20,7 +20,7 @@ export { LABEL_BORDER_REACH, labelRunWindows, type LinkRun, LINK_CUT_HAIR, longe
 import { LABEL_BORDER_REACH, OVERLAY_LABEL_DENSITY, candidateBox, cutWindows, describedLink, isDiagonalRun, labelRunWindows, longestRun, overlayDensity, overlayLabelsSuppressed, runCentre, segmentLength, windowHolds } from './run-label-box.js';
 import type { LinkRun } from './run-label-box.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
-import { authoredChord } from './authored-junction.js';
+import { authoredChord, junctionChords } from './authored-junction.js';
 import { rowLabelSplit } from './row-label-room.js';
 import { isRoutedChord } from './frame-paths.js';
 import { type CrossedText, diagonalMayCross, LINK_LABEL } from './diagonal-text.js';
@@ -72,10 +72,11 @@ function labelledLines(model: LayoutModel): LabelledLine[] {
   const lines: LabelledLine[] = [];
   let blockers: ShapeQuery | undefined;
   const held = new Set(model.frozenChords ?? []);
+  const chords = junctionChords(model);
   for (const link of model.links) {
     if (!describedLink(model, link, suppressed)) continue;
     // A held routed chord (ticket 22) carries its label on its one line, as a diagonal overlay line does: its line takes part in the yields.
-    const chord = authoredChord(link)
+    const chord = chords.get(link.id)
       ?? (held.has(link.id) && effectiveLayer(link) === 'routed' ? straightChord(model, link, undefined, true) : undefined);
     if (effectiveLayer(link) !== 'overlay' && chord === undefined) continue;
     const line = chord !== undefined ? { from: chord.from, to: chord.to, owner: { ...link.owner } }
@@ -180,7 +181,7 @@ export function tierGapSplit(model: LayoutModel, link: LayoutLink): number {
 /** The growth 7f can make for a diagonal label, shared with the yield ranking (R1). */
 export function labelGrowth(model: LayoutModel, link: LayoutLink): { axis: 'x' | 'y'; split: number; farEndMoves: boolean } {
   const split = tierGapSplit(model, link);
-  if (split === Infinity && effectiveLayer(link) === 'routed' && isRoutedChord(model, link)) {
+  if (split === Infinity && effectiveLayer(link) === 'routed' && (link.junctionEnd !== undefined || isRoutedChord(model, link))) {
     return { axis: 'x', split: rowLabelSplit(model, link) ?? Infinity, farEndMoves: false };
   }
   return { axis: 'y', split, farEndMoves: true };

@@ -20,7 +20,7 @@ import { recordLabelYields } from './link-labels.js';
 import { holdColumnAxes, refreshHeldWarnings } from './columns.js';
 import { solveTierGaps } from './gap-room.js';
 import { trimBodies } from './end-trim.js';
-import { placeAuthoredJunctions } from './junction-placement.js';
+import { checkAuthoredLabelRoom, placeAuthoredJunctions } from './junction-placement.js';
 import { holds } from './reservation-checks.js';
 import { candidateCopy, chooseReseat, saveChordState, shortGaps } from './decide.js';
 import { attemptCounters, lastAttempt } from './attempt-counters.js';
@@ -465,6 +465,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   // A pair of labels on diagonal lines whose bands first meet on the geometry that publishes is decided here, once; a pair decided
   // earlier keeps its direction (`recordLabelYields`). Stage 9 and the validator read the record.
   recordLabelYields(draft, labelBorders(draft));
+  checkAuthoredLabelRoom(draft);
   // The alignments the publication will find off their feeds are named by the centre emitter, after the last move (DR-15).
   nameOpenCentring(draft);
   // A move 7f cannot refuse (a title band's room, a tier gap's rows) may still leave a body on a held chord.

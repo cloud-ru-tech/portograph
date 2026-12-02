@@ -1,13 +1,16 @@
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel, PathSegment } from '../model/layout.js';
 import { frameSubtreeCells } from '../model/model.js';
-import { bottom, EPS, right } from '../geometry/planar.js';
-import { portOrder } from '../score/gates.js';
+import { bottom, EPS, length, right } from '../geometry/planar.js';
+import { parallelClearance, portOrder } from '../score/gates.js';
 import { routed } from '../score/model.js';
-import { authoredJunctions, chordWalls, junctionFaults, type JunctionFault } from './authored-junction.js';
-import { gapLabelDeficits, resyncLabelBands, roomHolds } from './bands.js';
+import { authoredJunctions, chordWalls, junctionDotRadius, junctionFaults, type JunctionFault } from './authored-junction.js';
+import { gapLabelDeficits, reserveLinkLabelRoom, resyncLabelBands, roomHolds, type LinkLabelShortfall } from './bands.js';
 import { blockMoveRefusal, blockReservationFaults } from './block-checks.js';
 import { candidateCopy, shortGaps } from './decide.js';
+import { centreViolations } from './centre.js';
+import { straightChord } from './overlay-paths.js';
+import { reservedRouted, tierGapPlans } from './gap-plan.js';
 import { separationShortfalls, separationsBrokenBy, worseSeparations } from './constraints/separation.js';
 import { holdsMove } from './move-reservations.js';
 import { PlacementRefusal, qualifyingRefusal } from './placement-refusal.js';
@@ -16,6 +19,7 @@ import { rebuildRegionGeometry } from './region-rebuild.js';
 import { moveGroup, rebuildBands } from './skeleton-geometry.js';
 import { bandGap } from './skeleton-graph.js';
 import { PLACEMENT_EPS } from './tolerance.js';
+import { GROUP_EDGE_LINK_CLEARANCE } from '../theme/geometry.js';
 
 /**
  * Project a wall onto the far endpoint's row. Every x between the two extremes puts the
@@ -66,30 +70,49 @@ function portOrderFaults(model: LayoutModel): Set<string> {
   return faults;
 }
 
-/** Place the far unit intact, with its siblings, existing reservations and clear junction members held. */
-function clearByMovingFar(model: LayoutModel, fault: JunctionFault, blocked: ReadonlySet<string>): LayoutModel | undefined {
-  const { member, root } = fault;
-  const unit = moveUnit(model, member.farGroup);
-  const nodes = new Set(unit.flatMap(group => group.nodes));
-  if (!unit.length || nodes.has(root.port.node)) return undefined;
-  const before = portOrderFaults(model);
-  const crowdedBefore = separationShortfalls(model);
-  const gapsBefore = new Set(shortGaps(model));
-  const labelGapsBefore = gapLabelDeficits(model);
-  const blockFaults = blockReservationFaults(model);
-  const edges = chordWalls(model, member).flatMap(wall => {
-    const [left, rightEdge] = wallEdges(member.chord, wall);
-    // Both sides of the open corridor are legal. Step clear of exact stroke contact.
-    return left === undefined || rightEdge === undefined ? [] : [left - PLACEMENT_EPS, rightEdge + PLACEMENT_EPS];
+function installPaths(model: LayoutModel, junctions: ReturnType<typeof authoredJunctions>): void {
+  for (const { root, members } of junctions) {
+    model.junctions.push(root);
+    for (const { link, path } of members) link.path = path;
+  }
+}
+
+function clearPaths(model: LayoutModel): void {
+  model.junctions = model.junctions.filter(item => item.authored !== true);
+  for (const link of model.links) if (link.junctionEnd !== undefined) delete link.path;
+}
+
+/** Judge the same lane and clearance reservations as publication, including ordinary gap parts. */
+function inspectJunctions(model: LayoutModel): JunctionFault[] {
+  const junctions = authoredJunctions(model);
+  const faults = junctionFaults(model, junctions);
+  const blocked = new Set(faults.map(item => item.member.link.id));
+  installPaths(model, junctions);
+  const members = new Map(junctions.flatMap(({ root, members }) => members.map(member => [member.link.id, { root, member }] as const)));
+  const runs = reservedRouted(model, tierGapPlans(model)).filter(run => !blocked.has(run.link.id));
+  const widths = new Map(junctions.map(({ root }) => [root.id, root.strokeWidth]));
+  for (const run of runs) if (run.segment.owner.kind === 'shared-stem') run.stroke = widths.get(run.segment.owner.id) ?? run.stroke;
+  parallelClearance(model, runs, (_gate, _code, [one, two]) => {
+    const active = one !== undefined && members.has(one) ? one : two;
+    const details = active === undefined ? undefined : members.get(active);
+    if (details === undefined || blocked.has(details.member.link.id)) return;
+    blocked.add(details.member.link.id);
+    const other = model.links.find(link => link.id === (active === one ? two : one));
+    faults.push({ ...details, reason: 'clearance', ...(other === undefined ? {} : { other }) });
   });
-  const offsets = [...new Set(edges.map(edge => edge - member.chord.to.x).filter(dx => Number.isFinite(dx) && Math.abs(dx) >= PLACEMENT_EPS))];
-  offsets.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
-  for (const dx of offsets) {
-    const proposed = unit.map(group => ({
-      group, bounds: { ...group.bounds!, x: group.bounds!.x + dx },
-    }));
+  for (const { member } of faults) delete member.link.path;
+  return faults;
+}
+
+/** The same ordinary obligations apply to a source alignment and to a move of a far group. */
+function moveJudge(model: LayoutModel, unit: readonly LayoutGroup[], blocked: ReadonlySet<string>) {
+  const order = portOrderFaults(model), centring = new Set(centreViolations(model));
+  const crowded = separationShortfalls(model), gaps = new Set(shortGaps(model));
+  const labels = gapLabelDeficits(model), blocks = blockReservationFaults(model);
+  return (dx: number, clear?: string): LayoutModel | undefined => {
+    const proposed = unit.map(group => ({ group, bounds: { ...group.bounds!, x: group.bounds!.x + dx } }));
     if (!fitsTier(model, unit, dx) || !holdsMove(model, proposed, false)
-      || separationsBrokenBy(model, proposed, crowdedBefore, { cantons: 'judged' }).length) continue;
+      || separationsBrokenBy(model, proposed, crowded, { cantons: 'judged' }).length) return undefined;
     const trial = candidateCopy(model);
     for (const group of unit) moveGroup(trial, trial.groups[group.id]!, dx, 0);
     rebuildBands(trial);
@@ -97,50 +120,144 @@ function clearByMovingFar(model: LayoutModel, fault: JunctionFault, blocked: Rea
       rebuildRegionGeometry(trial, undefined, undefined, true, false);
       resyncLabelBands(trial);
     } catch (error) {
-      if (qualifyingRefusal(error)) continue;
+      if (qualifyingRefusal(error)) return undefined;
       throw error;
     }
-    const after = junctionFaults(trial);
-    if (after.some(item => item.member.link.id === member.link.id || !blocked.has(item.member.link.id))) continue;
-    if ([...portOrderFaults(trial)].some(key => !before.has(key))
-      || worseSeparations(separationShortfalls(trial), crowdedBefore).length
-      || shortGaps(trial).some(key => !gapsBefore.has(key))
-      || !roomHolds(trial, labelGapsBefore)
-      || blockMoveRefusal(blockFaults, trial) !== undefined
-      || postconditionViolations(model, trial, 'bands').length) continue;
-    const memberId = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
-    trial.diagnostics.push({ code: 'JUNCTION_GROUP_MOVED', stage: 'placement', severity: 'info',
-      message: `Moved ${member.farGroup} along its tier to clear junction member ${memberId}.`,
-      owners: [{ kind: 'group', id: member.farGroup }, member.link.owner] });
+    if (inspectJunctions(trial).some(item => item.member.link.id === clear || !blocked.has(item.member.link.id))
+      || [...portOrderFaults(trial)].some(key => !order.has(key))
+      || centreViolations(trial).some(item => !centring.has(item))
+      || worseSeparations(separationShortfalls(trial), crowded).length
+      || shortGaps(trial).some(key => !gaps.has(key))
+      || !roomHolds(trial, labels)
+      || blockMoveRefusal(blocks, trial) !== undefined
+      || postconditionViolations(model, trial, 'bands').length) return undefined;
+    clearPaths(trial);
     return trial;
+  };
+}
+
+/** Prefer the midpoint of the nearest peer tier, when the whole source group can stand there. */
+function centreSource(model: LayoutModel, node: string, blocked: ReadonlySet<string>): LayoutModel | undefined {
+  const junctions = authoredJunctions(model).filter(item => item.root.port.node === node);
+  for (const { root, members } of junctions) {
+    if (members[0]!.sourceOut.y === 0) continue;
+    const group = model.groups[model.document.nodes[root.port.node]!.group]!;
+    const unit = moveUnit(model, group.id);
+    if (!unit.length || unit.some(cell => cell.nodes.length !== 1)) continue;
+    const local = junctions.filter(item => item.members[0]!.sourceOut.y === members[0]!.sourceOut.y);
+    if (local[0]?.root.id !== root.id) continue;
+    const peers = local.flatMap(item => item.members).filter(item => Math.sign(model.groups[item.farGroup]!.tier! - group.tier!) === members[0]!.sourceOut.y);
+    const tier = (member: JunctionFault['member']): number => Math.abs(model.groups[member.farGroup]!.tier! - group.tier!);
+    const nearest = Math.min(...peers.map(tier)), anchors = [...new Set(peers.filter(item => tier(item) === nearest).map(item => item.chord.to.x))];
+    if (anchors.length < 2) continue;
+    const centred = (Math.min(...anchors) + Math.max(...anchors)) / 2;
+    const at = (Math.min(...local.map(item => item.root.point.x)) + Math.max(...local.map(item => item.root.point.x))) / 2;
+    const dx = centred - at;
+    if (Math.abs(dx) <= PLACEMENT_EPS) continue;
+    const trial = moveJudge(model, unit, blocked)(dx);
+    if (trial !== undefined) return trial;
   }
   return undefined;
+}
+
+/** Place the far unit intact, with its siblings, existing reservations and clear junction members held. */
+function clearByMovingFar(model: LayoutModel, fault: JunctionFault, blocked: ReadonlySet<string>): LayoutModel | undefined {
+  const { member, root } = fault;
+  const unit = moveUnit(model, member.farGroup);
+  const nodes = new Set(unit.flatMap(group => group.nodes));
+  if (!unit.length || nodes.has(root.port.node)) return undefined;
+  const judge = moveJudge(model, unit, blocked);
+  const edges = chordWalls(model, member).flatMap(wall => {
+    const [left, rightEdge] = wallEdges(member.chord, wall);
+    // Both sides of the open corridor are legal. Step clear of exact stroke contact.
+    if (left === undefined || rightEdge === undefined) return [];
+    const reach = GROUP_EDGE_LINK_CLEARANCE;
+    const [farLeft, farRight] = wallEdges(member.chord, { x: wall.x - reach, y: wall.y - reach,
+      width: wall.width + 2 * reach, height: wall.height + 2 * reach });
+    return [left - PLACEMENT_EPS, rightEdge + PLACEMENT_EPS, farLeft ?? left, farRight ?? rightEdge];
+  });
+  const edgeRoom = Math.max(junctionDotRadius(root.strokeWidth), 1);
+  for (const direction of [member.sourceOut.x, -member.farOut.x]) {
+    if (direction !== 0) edges.push(root.point.x + direction * edgeRoom);
+  }
+  const offsets = [...new Set(edges.map(edge => edge - member.chord.to.x).filter(dx => Number.isFinite(dx) && Math.abs(dx) >= PLACEMENT_EPS))];
+  offsets.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+  let best: LayoutModel | undefined, bestCost = Infinity;
+  const ordinary = model.links.filter(link => link.junctionEnd === undefined && link.path?.fixed
+    && link.attachments && (nodes.has(link.attachments.from.node) || nodes.has(link.attachments.to.node)));
+  for (const dx of offsets) {
+    const trial = judge(dx, member.link.id);
+    if (trial === undefined) continue;
+    const cost = ordinary.reduce((sum, link) => {
+      const current = trial.links.find(item => item.id === link.id)!;
+      const chord = straightChord(trial, current, undefined, true);
+      return sum + (chord === undefined ? 0 : length({ ...chord, owner: link.owner }));
+    }, 0);
+    if (cost >= bestCost - PLACEMENT_EPS) continue;
+    best = trial;
+    bestCost = cost;
+    if (!ordinary.length) break;
+  }
+  if (best !== undefined) {
+    const memberId = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
+    best.diagnostics.push({ code: 'JUNCTION_GROUP_MOVED', stage: 'placement', severity: 'info',
+      message: `Moved ${member.farGroup} along its tier to clear junction member ${memberId}.`,
+      owners: [{ kind: 'group', id: member.farGroup }, member.link.owner] });
+  }
+  return best;
+}
+
+function refuse(model: LayoutModel, { root, member, reason, other }: JunctionFault): never {
+  const port = `${root.port.node}.${root.port.name}#${root.port.ordinal}`;
+  const link = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
+  throw new PlacementRefusal('junction', `JUNCTION_NO_ROOM at ${port} for ${link} (${reason})`,
+    { stage: 'bands', owners: [root.owner, member.link.owner, ...(other === undefined ? [] : [other.owner])] });
+}
+
+/** Give an authored label the same owned refusal as an unreservable path. */
+export function checkAuthoredLabelRoom(model: LayoutModel): void {
+  if (!model.links.some(link => link.junctionEnd !== undefined && model.document.links[link.sourceIndex]?.label)) return;
+  const trial = candidateCopy(model), shortfalls: LinkLabelShortfall[] = [];
+  trial.diagnostics = [];
+  reserveLinkLabelRoom(trial, shortfalls);
+  const unreserved = new Set([...shortfalls.map(item => item.link), ...(model.labelRoomUnsettled ?? []),
+    ...trial.diagnostics.filter(item => item.code === 'LINK_LABEL_ROOM_UNRESERVED')
+      .flatMap(item => item.owners?.flatMap(owner => owner.kind === 'link' ? [owner.id] : []) ?? [])]);
+  for (const { root, members } of authoredJunctions(model)) for (const member of members) {
+    if (unreserved.has(member.link.id)) refuse(model, { root, member, reason: 'label room' });
+  }
 }
 
 /** The count of blocked links decreases on every move. Stage 8 receives complete fixed paths. */
 export function placeAuthoredJunctions(model: LayoutModel): void {
   if (!model.links.some(link => link.junctionEnd !== undefined)) return;
-  let faults = junctionFaults(model);
+  const readFaults = (): JunctionFault[] => {
+    const faults = inspectJunctions(model);
+    clearPaths(model);
+    return faults;
+  };
+  const adopt = (trial: LayoutModel): void => {
+    for (const key of Object.keys(model)) if (!Object.hasOwn(trial, key)) Reflect.deleteProperty(model, key);
+    Object.assign(model, trial);
+  };
+  let faults = readFaults();
+  const sources = new Set(authoredJunctions(model).map(item => item.root.port.node));
+  for (const node of sources) {
+    const centred = centreSource(model, node, new Set(faults.map(item => item.member.link.id)));
+    if (centred !== undefined) { adopt(centred); faults = readFaults(); }
+  }
   while (faults.length) {
     const blocked = new Set(faults.map(item => item.member.link.id));
     let trial: LayoutModel | undefined;
     for (const fault of faults) {
-      if (fault.reason === 'wall') trial = clearByMovingFar(model, fault, blocked);
+      if (fault.reason === 'wall' || fault.reason === 'face' || fault.reason === 'clearance' && fault.other !== undefined) {
+        trial = clearByMovingFar(model, fault, blocked);
+      }
       if (trial !== undefined) break;
     }
-    if (trial === undefined) {
-      const { root, member, reason } = faults[0]!;
-      const port = `${root.port.node}.${root.port.name}#${root.port.ordinal}`;
-      const link = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
-      throw new PlacementRefusal('junction', `JUNCTION_NO_ROOM at ${port} for ${link} (${reason})`,
-        { stage: 'bands', owners: [root.owner, member.link.owner] });
-    }
-    for (const key of Object.keys(model)) if (!Object.hasOwn(trial, key)) Reflect.deleteProperty(model, key);
-    Object.assign(model, trial);
-    faults = junctionFaults(model);
+    if (trial === undefined) refuse(model, faults[0]!);
+    adopt(trial);
+    faults = readFaults();
   }
-  for (const { root, members } of authoredJunctions(model)) {
-    model.junctions.push(root);
-    for (const { link, path } of members) link.path = path;
-  }
+  installPaths(model, authoredJunctions(model));
 }

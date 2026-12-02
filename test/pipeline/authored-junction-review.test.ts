@@ -1,0 +1,93 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { drawio, layout, parse, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
+import { reversed } from '../../scripts/r3-lib.mjs';
+import { createAttempt } from '../layout/phase-two-fixture.js';
+import { createAvoidAttempt } from '../route/fixture.js';
+
+const input = (name: string): string => readFileSync(new URL(`../fixtures/authored-junction-review/${name}.yaml`, import.meta.url), 'utf8');
+const run = (source: string) => layout(parse(source), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const owned = { code: 'junction', message: expect.stringMatching(/JUNCTION_NO_ROOM at hub\.bond#1 for /),
+  owners: expect.arrayContaining([expect.objectContaining({ kind: 'shared-stem' }), expect.objectContaining({ kind: 'link' })]) };
+
+async function validOrOwned(source: string): Promise<void> {
+  const result = await run(source).then(model => ({ model }), (error: unknown) => ({ error }));
+  if ('error' in result) expect(result.error).toMatchObject(owned);
+  else expect(score(result.model).snapshot.passed).toBe(true);
+}
+
+describe('authored junction review regressions', () => {
+  it.each(['move4', 'minimal-lane'] as const)('preserves ordinary reservations or refuses by owner in %s', async name => {
+    await validOrOwned(input(name));
+  });
+
+  it('reserves two independent stems on one face and restores records by id', async () => {
+    const model = await run(input('bare-two-on-hub'));
+    expect(score(model).snapshot.passed).toBe(true);
+    const copy = JSON.parse(serializeLayoutModel(model)) as typeof model;
+    expect(copy.junctions.filter(item => item.authored)).toHaveLength(2);
+    copy.junctions.reverse();
+    const sorted = JSON.stringify({ ...copy, junctions: copy.junctions.map(item =>
+      Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))),
+    ) });
+    expect(restoreFinalLayout(sorted).junctions).toEqual(copy.junctions);
+    copy.junctions.push(copy.junctions[0]!);
+    expect(() => restoreFinalLayout(JSON.stringify(copy))).toThrow(/Duplicate authored junction/);
+  });
+
+  it('restores a recorded joint set farther beyond the same source frame', async () => {
+    const model = await run(input('bare-two-on-hub'));
+    const copy = JSON.parse(serializeLayoutModel(model)) as typeof model;
+    const { id, point, stem } = copy.junctions.find(item => item.authored)!;
+    const further = { x: point!.x, y: point!.y + 5 };
+    const joint = copy.junctions.find(item => item.id === id)!;
+    joint.point = further;
+    stem!.to = further;
+    for (const link of copy.links.filter(item => joint.links.includes(item.id))) {
+      link.path!.segments[0]!.to = further;
+      link.path!.segments[1]!.from = further;
+    }
+    expect(restoreFinalLayout(JSON.stringify(copy)).junctions.find(item => item.id === id)?.point).toEqual(further);
+  });
+
+  it('reserves and draws all three long labels during placement', async () => {
+    const model = await run(input('long3'));
+    expect(score(model).snapshot.passed).toBe(true);
+    const labels = model.labels.filter(item => item.role === 'link' && !item.omitted);
+    expect(labels).toHaveLength(3);
+    expect(labels.every(label => (label.text ?? '').includes('customer traffic service'))).toBe(true);
+  });
+
+  it('keeps the authored lateral side and moves the far tier into its outward half-plane', async () => {
+    const model = await run(input('lateral'));
+    expect(score(model).snapshot.passed).toBe(true);
+    expect(model.nodes.hub!.ports[0]!.side).toBe('right');
+    expect(model.links.every(item => item.path?.fixed && item.path.segments.length === 2)).toBe(true);
+  });
+
+  it('refuses heavy branches that remain crowded at their far pills', async () => {
+    await expect(run(input('close-chords'))).rejects.toMatchObject(owned);
+  });
+
+  it('refuses an unreserved shared arrival by owner', async () => {
+    await expect(run(input('shared-far'))).rejects.toMatchObject(owned);
+  });
+
+  it('keeps each expanded connector id and target bound when peer slots reverse', async () => {
+    const source = input('expanded-alone');
+    const before = drawio(await run(source));
+    const after = drawio(await run(reversed(source, 'nodes')));
+    const members = (xml: string): string[][] => [...xml.matchAll(/<object id="([^"]*)"[^>]*>\s*<mxCell\b[^>]*\btarget="(pg-node~p[12])"/g)]
+      .filter(match => match[1]!.startsWith('pg-link~peers~member~'))
+      .map(match => [match[1]!, match[2]!]).sort((a, b) => a[0]!.localeCompare(b[0]!));
+    expect(members(before)).toHaveLength(2);
+    expect(members(after)).toEqual(members(before));
+  });
+
+  it('keeps the joint past the crossed source frame by the ordinary bend clearance', async () => {
+    const model = await run(readFileSync('goldens/synthetic/authored-junction-three.yaml', 'utf8'));
+    const box = model.groups.head!.bounds!, joint = model.junctions.find(item => item.authored)!;
+    expect(joint.point!.y - box.y - box.height).toBeGreaterThanOrEqual(10);
+  });
+});
+

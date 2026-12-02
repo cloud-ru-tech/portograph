@@ -733,8 +733,9 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   const stableId = (link: LayoutLink): string => stableIds[link.sourceIndex] ?? link.id;
   const memberCell = (kind: 'link' | 'linkLabel', link: LayoutLink, ...parts: string[]): string => {
     // An expanded authored link still has one binding, with a different cell for each concrete member.
-    const expanded = link.junctionEnd !== undefined && (link.from.group !== undefined || link.to.group !== undefined);
-    return cellId(kind, stableId(link), ...(expanded ? ['member', link.id] : []), ...parts);
+    const expanded = link.junctionEnd !== undefined && (link.from.group !== undefined || link.to.group !== undefined)
+      ? link.attachments : undefined;
+    return cellId(kind, stableId(link), ...(expanded ? ['member', endpointId(expanded.from), endpointId(expanded.to)] : []), ...parts);
   };
   const linkBinding = (link: LayoutLink, run?: { index: number; count: number }, own?: LayoutLabel): Binding => {
     const source = document.links[link.sourceIndex];

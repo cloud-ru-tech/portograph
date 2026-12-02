@@ -80,8 +80,8 @@ describe('authored junction placement', () => {
     const model = await layout(parse(`${source}\nlinks: [[alder.bond0, near, { id: peers, label: 10G }]]`), { createElkAttempt: createAttempt });
     const exported = drawio(model);
     expect(exported.match(/pg-id="peers"/g)).toHaveLength(2);
-    expect(exported).toContain('id="pg-link~peers~member~link-1-1"');
-    expect(exported).toContain('id="pg-link~peers~member~link-1-2"');
+    expect(exported).toContain('id="pg-link~peers~member~alder:bond0~birch"');
+    expect(exported).toContain('id="pg-link~peers~member~alder:bond0~cedar"');
     expect(exported).toMatch(/source="pg-junction~alder~bond0~1"[^>]*target="pg-node~birch"/);
     expect(exported).toMatch(/source="pg-junction~alder~bond0~1"[^>]*target="pg-node~cedar"/);
   });
