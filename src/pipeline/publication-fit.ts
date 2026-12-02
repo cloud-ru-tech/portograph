@@ -4,6 +4,9 @@
  * wrapper that picks one run of several and decorates its model (`decideLifts`, `fitWidthBudget`) carries the fit of the run it picked
  * (`carryFit`); the command applies the fit of the model it would publish, once (`fitPublication`). The trials are judged on their models
  * without the fit, as they were before the final flat-gap choice.
+ *
+ * The fit of a run is two steps (`layoutOnce`): the final flat-gap choice, then the room choice (field-2026-12 ticket 45), which reads the sheet
+ * the first step leaves and may publish one more run in its place.
  */
 import type { LayoutModel } from '../model/index.js';
 
@@ -31,10 +34,13 @@ export function carryFit(from: LayoutModel, to: LayoutModel, decorate: (model: L
   return to;
 }
 
-/** The model the command publishes: `model` after its fit, or `model` when it has none. A fit runs once. */
-export async function fitPublication(model: LayoutModel): Promise<LayoutModel> {
+/**
+ * The model the command publishes: `model` after its fit, or `model` when it has none. A fit runs once. `limits` are the limits of a caller that
+ * is itself a fit: the room choice (field-2026-12 ticket 45) fits its trial run inside the limits it was given.
+ */
+export async function fitPublication(model: LayoutModel, limits: FitLimits = {}): Promise<LayoutModel> {
   const fit = fits.get(model);
   if (fit === undefined) return model;
   fits.delete(model);
-  return fit({});
+  return fit(limits);
 }

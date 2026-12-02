@@ -39,6 +39,7 @@ import { CENTRE_ALIGNMENT_OPEN, centreCheckTrace, centreItemLink, fallenSeatFaul
 import { ALIGNMENT_TARGETS_DIFFER, alignmentSeatsFault, alignmentTargetsFault } from './alignment-targets.js';
 import { givenBackFault } from './given-back.js';
 import { moveBeforeGrow, moveBeforeGrowRunFault } from './read/move-before-grow.js';
+import { chordRoomFault } from './read/chord-room.js';
 import { checkBodyTrims } from './end-trim.js';
 import { rebuildRegionGeometry } from './region-rebuild.js';
 import { barLink, rebuildBarDrops, shapeBars } from './bars.js';
@@ -396,6 +397,7 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   validateStaggerRows(model);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
+  validateChordRoom(model);
   if (hasUnsupportedClaims(model)) throw new Error('Claim validator is not implemented');
   validateTechniques(model, baseline);
   validateJoins(model);
@@ -407,6 +409,11 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
 function validateMoveBeforeGrowRun(model: LayoutModel): void {
   const fault = moveBeforeGrowRunFault(model);
   if (fault !== undefined) throw new Error(`The moveBeforeGrow run record is forged: ${fault}`);
+}
+/** The room record of the command holds (field-2026-12 ticket 45): a kept run names its choice once, and its tally is the published sheet's. */
+function validateChordRoom(model: LayoutModel): void {
+  const fault = chordRoomFault(model);
+  if (fault !== undefined) throw new Error(`The chord room record is forged: ${fault}`);
 }
 /** The same ordered producers validate every publication, including restored JSON. */
 function validateRegionClaims(model: LayoutModel, intermediate = false): void {
@@ -770,6 +777,7 @@ export function restoreLayoutModel(json: string): LayoutModel {
     resolve(model.document);
     validateEarlyPitches(model);
     validateMoveBeforeGrowRun(model);
+    validateChordRoom(model);
     // The order reservations stage 4 wrote hold on the stage-4 model (ticket 18 review): the stages before the freeze check them here.
     validateEarlyReservations(model);
     // The sibling rows stage 4 decided (dense-16x9 ticket 06, slice C) hold on the stage-4 model, before stage 5 reads them for the u-turn courses; no

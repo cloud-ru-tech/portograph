@@ -1561,6 +1561,19 @@ copy without the move lacks (`parallelClearance` and `portOrder`, the gates' own
 two groups, and a blocker in a frame of several cells. A step that moved runs the round again, so the close-up and the keep-out
 are measured on the geometry that stands. `refreshHeldWarnings` withdraws only a warning that states a jog.
 
+**Room in x for the straight chord** (field-2026-12 ticket 45, owner ruling 2026-12-02 "Room in x"). The step above has two limits:
+the box of the whole layout holds a group (all moves together add at most 5 % to the canvas width, `CANVAS_GROWTH_SHARE`), and a group
+of the anchor tier never moves. A run with room has neither limit for a **plain group with no routed link out** (`roomyGroups`: no
+frame, no flank, no bar, no parent and no child group). Such a group is a mover on every tier, the anchor tier too: 7f runs after the
+anchor tier has placed the other tiers, so its move changes no reference of theirs. The box of the layout is no wall for it and its
+settled judge has no width bound; the walls of its tier (the groups, the columns, the lanes), the range of a seat set and every other
+gate of the judge stay. Its candidates start with the nearest x on each side where it stands on none of the chords (`clearFirst`), then
+the nearest edges as before, so an x that clears some of the chords stands when no clear x passes the judge. The chord stays one
+straight segment: the room adds no lane, no band and no new path form. A lifted component keeps the side its record gives it
+(`liftSidesStand`, the reading `validateGroupLifts` refuses by): a move with room that would turn that side is no candidate.
+A run takes room only when its model holds the record `chordRoom` (stage 1 writes it from `LayoutOptions.chordRoom`); the command
+decides that by the room choice (stage 9, below). A frame, a rank cell, a node of a row and a group with a routed link keep both limits.
+
 ### 7d — bars
 
 For each `bar` group, after 7c so all source ports are final: each node is a horizontal bar;
@@ -1768,7 +1781,8 @@ new row (§ 7a states the whole condition).
 `chordStepCandidates` looks up each edge in a coordinate index. An edge within `PLACEMENT_EPS` of any earlier edge
 in the candidate list yields to that edge, even if the earlier edge cannot take the move. The lookup includes exact
 tolerance contacts. The step tries the feasible candidates in order of distance from the mover, with the smaller
-x first at equal distance.
+x first at equal distance. In a run with room (field-2026-12 ticket 45, § 7c "Room in x for the straight chord") a plain group with
+no routed link out asks first the nearest x on each side that clears every chord (`clearFirst`), then the same list.
 
 Same-row link-label room was reserved in stages 5–6. `reserveLinkLabelRoom` leaves it untouched unless a later border cuts its window.
 Cross-group same-tier runs, hinted overlay L runs, room across a run and tier-gap label deficits remain 7f responsibilities.
@@ -2805,6 +2819,32 @@ is refused (a direct, fan or solid-block member that the 7f crowding retry gave 
 plan names crowded), and placement replays once (`refuseCrowdedChords`, the `refusedChord` reservation; `docs/design/routed-chords.md`, the
 publication step after Section 8). The kind has one predicate in `RESERVATION_CHECKS` (`refusedChordFailure`), which all three readers call: once
 the freeze is taken, no refused chord is a frozen chord, and a model before `sides-two` carries no entry.
+
+**The room choice** (field-2026-12 ticket 45; `roomChoice` in `pipeline/index.ts`, `judgeRoomChoice` in `layout/read/chord-room.ts`). Room
+in x (§ 7c) is a whole-sheet choice of the command, as the growth choice is. It is the second step of the publication fit (`fitPublication`),
+after the final flat-gap choice, on the run the command publishes. The group lift and the width budget decide before it, on runs without
+room, so their decisions are the ones of a command without the rule. The steps:
+
+1. The trigger (`roomAsked`): on the sheet the run publishes without room, a plain group with no routed link out that holds a link still
+   stands, body or named pill, on an overlay chord that is straight without it. No such group: no trial, and the sheet is the one the
+   command had before this rule, byte for byte.
+2. The trial: the pipeline runs once more with room (`LayoutOptions.chordRoom`; the same document, the lift record and the stagger rows of
+   the picked run), with its own flat-gap fit inside the same width limit.
+3. The judge reads the two published sheets. The run with room is kept only when it draws every link the other run draws, it is better
+   by the unified order (fewer bent links over both layers, then fewer turns, then fewer crossings), it has no error-gate finding the
+   other run does not have, and it is not wider than the width limit of the fit (`FitLimits.maxWidth`). A tie keeps the run without room.
+
+So no sheet gets more bent links by the rule, and a room that buys nothing does not widen a sheet. Under `layout.maxWidth` (ADR-0024) the
+budget is the width limit when the picked run met it, and the width of the picked run when it did not: the room never passes the budget
+and never makes an unmet budget worse. The aspect aim (ADR-0025) is a soft default and no gate: it refuses no room.
+
+A kept run carries the record `chordRoom.choice` (both tallies) and the info note `CHORD_ROOM_TAKEN`; restore measures the kept tally
+again on the published model and checks the order of the two (`chordRoomFault`, R5). A declined trial leaves the info note
+`CHORD_ROOM_DECLINED` with the reason on the sheet without room. A trial that throws, or a budget with no time left before the trial,
+after it or right before the run is committed, decides nothing and is named (`CHORD_ROOM_TRIAL_SKIPPED`: info for a spent budget or a
+placement refusal, warning for any other error). Bound (R4): one more pipeline run per command, by count, and only when the trigger fires.
+Above `ROOM_SIZE_CAP` = `LIFT_SIZE_CAP` = 150 nodes plus links no trial runs, and the sheet names it (`CHORD_ROOM_SIZE_CAPPED`): a trial is a
+whole run, and the sheets above the cap are the ones a run takes minutes for (`docs/design/quality.md`, size bands).
 
 Placed after routing on the longest segment of the computed path, then checked against every
 label, node and segment; on collision, try the next-longest segment, then offset to the other

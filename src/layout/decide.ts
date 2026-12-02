@@ -214,7 +214,7 @@ export interface ChordDecision {
    * SETTLED_TRIALS candidates are judged on a settled copy. `place(dx)` moves the mover by dx, `undo` takes it back. Returns whether one stayed.
    */
   choose(key: string, candidates: readonly number[], at: number, place: (dx: number) => void, undo: () => void, nodes: readonly string[],
-    holds: (x: number) => boolean, extra?: () => boolean, rank?: string): boolean;
+    holds: (x: number) => boolean, extra?: () => boolean, rank?: string, room?: boolean): boolean;
   /** Whether any trial ran: each one rebuilds labels a group at a time and so moves them to the end of the list. */
   tried(): boolean;
   /** What the last lower-rank move that stayed did, for the diagnostic; it is taken once. */
@@ -263,7 +263,7 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
    * The straight overlay count of the settled copy of the model with the move made, when it stands better than the settled copy
    * without the move; `undefined` when it does not. Without a `follow` there is no settled copy, and the count is the caller's own.
    */
-  const holdsSettled = (redo: () => void, undo: () => void, nodes: readonly string[], fallback: Judged, ranked: boolean, dx: number): Judged | undefined => {
+  const holdsSettled = (redo: () => void, undo: () => void, nodes: readonly string[], fallback: Judged, ranked: boolean, dx: number, room: boolean): Judged | undefined => {
     if (follow === undefined) return fallback;
     const after = settled();
     if (baseline === undefined) {
@@ -277,7 +277,8 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
     }
     // The straight count rises; a lower rank adds no crossing (ticket 146, user decision); no straight routed link is lost. A bent straight link is no veto: the net straight count decides.
     // The candidate's position is its tie: the nearest move first, then the smaller dx. The incumbent stands at 0.
-    const candidate = after === undefined ? undefined : { ...after, tie: [Math.abs(dx), dx], widthCap: edge(model).base + (ranked ? rankShare(edge(model)) : CANVAS_GROWTH_SHARE * edge(model).base) };
+    // A group that takes room in x (field-2026-12 ticket 45) has no width bound: an absent `widthCap` reads as no bound (`widthBound`).
+    const candidate = after === undefined ? undefined : { ...after, tie: [Math.abs(dx), dx], ...(room ? {} : { widthCap: edge(model).base + (ranked ? rankShare(edge(model)) : CANVAS_GROWTH_SHARE * edge(model).base) }) };
     const incumbent = baseline === undefined ? undefined : { ...baseline, tie: [0, 0] };
     // A move whose settled copy withdraws a seat set on the wall of its frame column, where the settled copy without the move keeps that set,
     // does not stand (dense-16x9 ticket 36a; review 2: identities, not counts, `seatSetsLost`). The step's own range reads the room before the
@@ -299,7 +300,7 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
    * A frozen chord a candidate would put a body on is a wall (`holds` for a group, the check below for a node).
    */
   const attempt = (key: string, candidates: readonly number[], at: number, place: (dx: number) => void, undo: () => void, nodes: readonly string[],
-    holds: (x: number) => boolean, extra: () => boolean = () => true, rank?: string): boolean => {
+    holds: (x: number) => boolean, extra: () => boolean = () => true, rank?: string, room = false): boolean => {
     const blocked = new Set(blockedChords(model)), before: Reading = { ...readOverlays(model, overlays), sets: { blocked }, tie: [0, 0] };
     let best: { target: number; count: number; verdict?: Verdict | undefined; reading: Reading } | undefined, settledTrials = 0, driftBefore: number | undefined;
     // A lower rank (ticket 146) keeps every candidate that passes, and `pickRankMove` chooses: the most straight links, then the fewest crossings.
@@ -330,7 +331,7 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
       }
       if (ok && (rank === undefined ? settledTrials++ < SETTLED_TRIALS : spend(rank))) {
         const judged = holdsSettled(saveGroupsOf(nodes), undo, nodes, { count: after.overlay.straight, crossings: rank !== undefined ? after.crossings() : 0,
-          base: { crossings: rank !== undefined ? before.crossings() : 0, straight: before.overlay.straight }, reading: after }, rank !== undefined, target - at);
+          base: { crossings: rank !== undefined ? before.crossings() : 0, straight: before.overlay.straight }, reading: after }, rank !== undefined, target - at, room);
         if (judged !== undefined && rank !== undefined) passed.push({ target, dx: target - at, crossings: judged.crossings, straight: judged.count, base: judged.base, verdict: judged.verdict, reading: judged.reading });
         else if (judged !== undefined && (best === undefined || compare(judged.reading, best.reading, judges.chordBest) < 0)) best = { target, count: judged.count, verdict: judged.verdict, reading: judged.reading };
       }

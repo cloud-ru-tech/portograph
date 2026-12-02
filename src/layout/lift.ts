@@ -360,6 +360,26 @@ function standingSide(mine: readonly Part[], others: readonly Part[]): 'left' | 
   return centre(mine) > centre(others) ? 'right' : 'left';
 }
 
+/** The side a recorded component stands on now, against the units of the bands it shares; undefined when it shares none. */
+function sideNow(model: LayoutModel, lift: GroupLift): 'left' | 'right' | undefined {
+  const unitSet = new Set(lift.units), placed = parts(model), mine = placed.filter(part => unitSet.has(part.unit));
+  if (!mine.length) return undefined;
+  const low = Math.min(...mine.map(part => part.low)), high = Math.max(...mine.map(part => part.high));
+  return standingSide(mine, placed.filter(part => !unitSet.has(part.unit) && part.low <= high && low <= part.high));
+}
+
+/**
+ * Whether every lifted component stands on its recorded side of the units beside it: the reading `validateGroupLifts` refuses by (R1). A
+ * rule that moves a group in x after the seat asks it of the geometry it leaves (the step over chords, field-2026-12 ticket 45).
+ */
+export function liftSidesStand(model: LayoutModel): boolean {
+  return (model.groupLifts ?? []).every(lift => {
+    if (lift.offset === 0) return true;
+    const side = sideNow(model, lift);
+    return side === undefined || side === lift.side;
+  });
+}
+
 /** The record entry of a candidate before its trial; `straight` and `reason` are set by the judge. */
 export function liftEntry(model: LayoutModel, candidate: LiftCandidate, offset: number, reason: string, straight: string[] = [],
   push: { at: number; by: number } | undefined = offset > 0 && offset === candidate.offset ? candidate.push : undefined): GroupLift {
@@ -651,12 +671,8 @@ export function validateGroupLifts(model: LayoutModel): void {
       }
     }
     // The component stands on its recorded side of the units of the bands it shares (`seatLifts` and `holdLifts` keep it there).
-    const placed = parts(model), mine = placed.filter(part => unitSet.has(part.unit));
-    if (mine.length) {
-      const low = Math.min(...mine.map(part => part.low)), high = Math.max(...mine.map(part => part.high));
-      const side = standingSide(mine, placed.filter(part => !unitSet.has(part.unit) && part.low <= high && low <= part.high));
-      if (side !== undefined && side !== lift.side) fail(`${lift.units.join(', ')} stands on the ${side} of the units beside it, not on its recorded ${lift.side}`);
-    }
+    const side = sideNow(model, lift);
+    if (side !== undefined && side !== lift.side) fail(`${lift.units.join(', ')} stands on the ${side} of the units beside it, not on its recorded ${lift.side}`);
     for (const id of lift.straight) if (!model.links.some(item => item.id === id)) fail(`the kept straight link ${id} does not exist`);
     const entries = sideEntries(model, unitSet, new Map());
     if (JSON.stringify(entries) !== JSON.stringify(lift.sideEntry ?? [])) fail(`the side entries are ${entries.join(', ') || 'none'}, not ${(lift.sideEntry ?? []).join(', ') || 'none'}`);

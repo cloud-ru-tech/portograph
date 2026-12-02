@@ -1,5 +1,5 @@
 import type { Rect } from '../model/geometry.js';
-import type { LayoutGroup, LayoutModel } from '../model/layout.js';
+import type { LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
 import { orderedNodeIds } from '../model/model.js';
 import { EPS } from '../geometry/planar.js';
 import { besideGap, frameColumns, overlayFreeGroups } from './columns.js';
@@ -22,6 +22,7 @@ import { memberRoom, standsInRootCanton } from './read/canton.js';
 import { overlayCourse } from './courses.js';
 import { farEndRangeOutside } from './centre.js';
 import { clampFarEndShift, nameFarEndClamp } from './seat-set.js';
+import { liftSidesStand } from './lift.js';
 
 /** The decision loop lives in `decide.ts`; these are re-exported for the callers and the tests that name them here. */
 export { overlayCrossings, pickRankMove, spent, type AdoptedCopy, type RankMove } from './decide.js';
@@ -56,6 +57,90 @@ export function chordStepCandidates(edges: readonly number[], at: number, ok: (x
     .sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b);
 }
 
+/** A straight overlay chord, by its two ends. */
+interface Chord { from: { x: number; y: number }; to: { x: number; y: number } }
+
+/** The overlay links the step reads. A member of a mesh bus is not a chord: it is neither straight nor bent (mesh-bus.md, section 4). */
+const chordLinks = (model: LayoutModel): LayoutLink[] => model.links.filter(link => link.layer === 'overlay' && link.meshBus === undefined && link.attachments && !overlayCourse(model, link));
+
+/** The groups that hold an end of a link. */
+function linkedGroups(model: LayoutModel): Set<string> {
+  const linked = new Set<string>();
+  for (const link of model.links) if (link.attachments) for (const end of [link.attachments.from.node, link.attachments.to.node]) linked.add(model.document.nodes[end]!.group);
+  return linked;
+}
+
+/** The moves `dx` of a set of shapes that put one of them on a chord: open intervals. */
+function bannedFor(chords: readonly Chord[], shapes: readonly Rect[]): { low: number; high: number }[] {
+  return chords.flatMap(({ from, to }) => shapes.flatMap(shape => {
+    const top = shape.y + EPS, floor = shape.y + shape.height - EPS, dy = to.y - from.y;
+    let t0 = 0, t1 = 1;
+    if (Math.abs(dy) <= EPS) { if (from.y <= top || from.y >= floor) return []; }
+    else {
+      const a = (top - from.y) / dy, b = (floor - from.y) / dy;
+      t0 = Math.max(0, Math.min(a, b)); t1 = Math.min(1, Math.max(a, b));
+      if (t1 - t0 <= 0) return [];
+    }
+    const xs = [from.x + (to.x - from.x) * t0, from.x + (to.x - from.x) * t1];
+    return [{ low: Math.min(...xs) - shape.x - shape.width, high: Math.max(...xs) - shape.x }];
+  }));
+}
+
+/** Whether a mover stands on a chord where it is: a banned run of moves holds the move of 0. */
+const standsOn = (banned: readonly { low: number; high: number }[]): boolean => banned.some(({ low, high }) => low < -PLACEMENT_EPS && high > PLACEMENT_EPS);
+
+/** The shapes of a set of nodes a chord must clear: each body and each named pill. */
+function shapesOfNodes(model: LayoutModel, ids: readonly string[]): Rect[] {
+  return ids.flatMap(id => {
+    const node = model.nodes[id]!;
+    return [node.bounds!, ...node.ports.flatMap(port => port.pill && port.ref.anonymous !== true ? [port.pill.bounds] : [])];
+  });
+}
+
+/** The chords that pass over `tier` and are straight without `skip`: the reservations a mover must not stand on. */
+function chordsOverTier(model: LayoutModel, overlays: readonly LayoutLink[], tier: number, skip: ReadonlySet<string>): Chord[] {
+  const bare = sharedBlockers(model, skip);
+  return overlays.flatMap(link => {
+    const ends = [nodeTier(model, link.attachments!.from.node), nodeTier(model, link.attachments!.to.node)];
+    if (!(Math.min(...ends) < tier && tier < Math.max(...ends))) return [];
+    const chord = straightChord(model, link, bare);
+    return chord ? [chord] : [];
+  });
+}
+
+/**
+ * The groups that take room in x (field-2026-12 ticket 45): a plain group (no frame, no flank, no bar, no parent and no child group) with no
+ * routed link out, on any tier. One reader for the step (`stepOverChords`) and for the trigger of the room choice (`roomAsked`, R1).
+ */
+export function roomyGroups(model: LayoutModel): Set<string> {
+  return new Set([...overlayFreeGroups(model, undefined)].filter(id => model.groups[id]!.frame === undefined));
+}
+
+/**
+ * The groups that ask for room in x on a placed model (field-2026-12 ticket 45): each group of `roomyGroups` that holds a link and stands, body
+ * or named pill, on an overlay chord that is straight without it. It is the trigger of the room choice of the command (`roomChoice`, `pipeline/index.ts`), read on
+ * the sheet a run without room publishes: empty, and the command runs no trial. Sorted.
+ */
+export function roomAsked(model: LayoutModel): string[] {
+  const overlays = chordLinks(model);
+  if (!overlays.length) return [];
+  const linked = linkedGroups(model);
+  return [...roomyGroups(model)].filter(id => {
+    const group = model.groups[id]!;
+    return linked.has(id) && group.tier !== undefined && standsOn(bannedFor(chordsOverTier(model, overlays, group.tier, new Set(group.nodes)), shapesOfNodes(model, group.nodes)));
+  }).sort();
+}
+
+/**
+ * The candidates of a group that takes room in x (field-2026-12 ticket 45): of `candidates` (nearest first), the nearest x on each side of `at`
+ * where the group stands on none of the chords. `banned` holds the moves that put the group on a chord, as open intervals of dx.
+ */
+export function clearFirst(candidates: readonly number[], at: number, banned: readonly { low: number; high: number }[]): number[] {
+  const stands = (x: number): boolean => banned.some(({ low, high }) => x - at > low + PLACEMENT_EPS && x - at < high - PLACEMENT_EPS);
+  const left = candidates.find(x => x < at && !stands(x)), right = candidates.find(x => x > at && !stands(x));
+  return candidates.filter(x => x === left || x === right);
+}
+
 /**
  * A straight overlay chord between two tiers is a reservation for the tiers between them (ticket 77, Q64). Run in 7f, after the
  * growth and the close-up have settled the columns. A group or a node on a tier strictly between the two ends of a chord that stands
@@ -65,6 +150,12 @@ export function chordStepCandidates(edges: readonly number[], at: number, ok: (x
  * margin) when it is a member of one, and stays inside the box of the whole layout, so the canvas does not widen. A group with a routed
  * link keeps its place in the order of its tier, so the move creates no crossing among the links it holds. A node moves inside the
  * box of its group, in the row it stands in, keeping the row gap to its neighbours.
+ *
+ * Room in x (field-2026-12 ticket 45): in a run whose model holds the record `chordRoom`, a plain group with no routed link out
+ * (`roomyGroups`) has neither of the two limits above. It is a mover on the anchor tier too, the box of the layout is no wall for it, and its
+ * settled judge has no width bound. Its candidates start with the nearest x on each side where it stands on none of the chords
+ * (`clearFirst`). The command decides whether a run takes room, on the published sheets of two runs (`roomChoice`, `pipeline/index.ts`).
+ * Such a group never moves to an x that turns the recorded side of a lifted component (`liftSidesStand`).
  *
  * A candidate is kept only when both of these hold:
  * - on the geometry after the move: the move holds (`laneSidesHold`: a lane keeps its side, a frozen chord stays clear of every body), and
@@ -86,12 +177,15 @@ export function chordStepCandidates(edges: readonly number[], at: number, ok: (x
 export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel) => unknown) | undefined, history: Set<string> = new Set(), out?: { adopted?: AdoptedCopy }): boolean {
   const anchor = selectAnchorTier(model);
   // A member of a mesh bus is not a chord: it is neither straight nor bent, and the step does not read it (mesh-bus.md, section 4).
-  const overlays = model.links.filter(link => link.layer === 'overlay' && link.meshBus === undefined && link.attachments && !overlayCourse(model, link));
+  const overlays = chordLinks(model);
   if (anchor === undefined || !overlays.length) return false;
-  const columns = frameColumns(model), movable = overlayFreeGroups(model, anchor, true), free = overlayFreeGroups(model, anchor);
+  const columns = frameColumns(model);
+  // Room in x (field-2026-12 ticket 45): a plain group with no routed link out is a mover on every tier, the anchor tier too, and the box
+  // of the layout is no wall for it. 7f runs after the anchor tier has placed the other tiers, so its move changes no reference of theirs.
+  const roomy = model.chordRoom === undefined ? new Set<string>() : roomyGroups(model);
+  const movable = new Set([...overlayFreeGroups(model, anchor, true), ...roomy]), free = new Set([...overlayFreeGroups(model, anchor), ...roomy]);
   const tierOf = (node: string): number => nodeTier(model, node);
-  const linked = new Set<string>();
-  for (const link of model.links) if (link.attachments) for (const end of [link.attachments.from.node, link.attachments.to.node]) linked.add(model.document.nodes[end]!.group);
+  const linked = linkedGroups(model);
   const gap = bandGap(model);
   const all = Object.values(model.groups).filter(group => group.bounds);
   const world = { low: Math.min(...all.map(group => group.bounds!.x)), high: Math.max(...all.map(group => group.bounds!.x + group.bounds!.width)) };
@@ -100,34 +194,8 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
   // The one decision loop of 7f (ticket 13, phase 3): the generators below name the candidates, `decision.choose` tries and keeps them.
   const decision = chordDecision(model, follow, overlays, history);
 
-  /** The moves `dx` of a set of shapes that put one of them on a chord: open intervals. */
-  const bannedFor = (chords: readonly { from: { x: number; y: number }; to: { x: number; y: number } }[], shapes: readonly Rect[]): { low: number; high: number }[] =>
-    chords.flatMap(({ from, to }) => shapes.flatMap(shape => {
-      const top = shape.y + EPS, floor = shape.y + shape.height - EPS, dy = to.y - from.y;
-      let t0 = 0, t1 = 1;
-      if (Math.abs(dy) <= EPS) { if (from.y <= top || from.y >= floor) return []; }
-      else {
-        const a = (top - from.y) / dy, b = (floor - from.y) / dy;
-        t0 = Math.max(0, Math.min(a, b)); t1 = Math.min(1, Math.max(a, b));
-        if (t1 - t0 <= 0) return [];
-      }
-      const xs = [from.x + (to.x - from.x) * t0, from.x + (to.x - from.x) * t1];
-      return [{ low: Math.min(...xs) - shape.x - shape.width, high: Math.max(...xs) - shape.x }];
-    }));
-  const shapesOf = (ids: readonly string[]): Rect[] => ids.flatMap(id => {
-    const node = model.nodes[id]!;
-    return [node.bounds!, ...node.ports.flatMap(port => port.pill && port.ref.anonymous !== true ? [port.pill.bounds] : [])];
-  });
-  /** The chords that pass over `tier` and are straight without `skip`: the reservations a mover must not stand on. */
-  const chordsOver = (tier: number, skip: ReadonlySet<string>): { from: { x: number; y: number }; to: { x: number; y: number } }[] => {
-    const bare = sharedBlockers(model, skip);
-    return overlays.flatMap(link => {
-      const ends = [tierOf(link.attachments!.from.node), tierOf(link.attachments!.to.node)];
-      if (!(Math.min(...ends) < tier && tier < Math.max(...ends))) return [];
-      const chord = straightChord(model, link, bare);
-      return chord ? [chord] : [];
-    });
-  };
+  const shapesOf = (ids: readonly string[]): Rect[] => shapesOfNodes(model, ids);
+  const chordsOver = (tier: number, skip: ReadonlySet<string>): Chord[] => chordsOverTier(model, overlays, tier, skip);
   const outward = (before: Rect, now: Rect): number => Math.max(0, before.x - now.x) + Math.max(0, now.x + now.width - (before.x + before.width));
   /** Whether a cell stands in a frame of a canton: only there may its frame edge move out (the decision covers member frames and cantons). */
   const mayGrow = (group: LayoutGroup, before: Rect, now: Rect): boolean => {
@@ -296,7 +364,9 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
         // The walls, as moves of the group: the run of x a move may not put the group's occupied extent into.
         const walls: { low: number; high: number }[] = [];
         // A cell of a frame is bound by its frames' boxes (`sameFrames`), which the canvas holds, not by the box of the groups.
-        let inside = cellOfFrame(group) ? { low: -Infinity, high: Infinity } : { low: world.low + reach.left, high: world.high - box.width - reach.right };
+        // A group that takes room (ticket 45) is not bound by the box of the layout: the room its chords need is width the sheet owes.
+        const takesRoom = roomy.has(group.id);
+        let inside = cellOfFrame(group) || takesRoom ? { low: -Infinity, high: Infinity } : { low: world.low + reach.left, high: world.high - box.width - reach.right };
         const cell = group.frame === undefined ? undefined : columns.find(column => column.cells.has(group.id));
         let skip = false;
         if (group.frame !== undefined && !cellOfFrame(group)) {
@@ -346,7 +416,11 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
           const edges = lower ? banned.flatMap(({ low, high }) => [box.x + low - PLACEMENT_EPS, box.x + high + PLACEMENT_EPS])
             : [...banned.flatMap(({ low, high }) => [box.x + low, box.x + high]), ...walls.flatMap(({ low, high }) => [low, high])];
           // The clamp: the edges of the set's room are candidates too, and a nearest edge past them is named.
-          const candidates = chordStepCandidates(range === undefined ? edges : [...edges, inside.low, inside.high], box.x, feasible);
+          const nearest = chordStepCandidates(range === undefined ? edges : [...edges, inside.low, inside.high], box.x, feasible);
+          // Room in x (ticket 45): the nearest x on each side where the group stands on none of the chords is asked first. The nearest
+          // edges follow, as before: an x that clears some of the chords stands when no clear x passes the judge.
+          const clear = takesRoom ? clearFirst(nearest, box.x, banned) : [];
+          const candidates = [...clear, ...nearest.filter(x => !clear.includes(x))];
           if (range !== undefined) {
             const asked = chordStepCandidates(edges, box.x, within(open))[0];
             if (asked !== undefined && !feasible(asked)) nameFarEndClamp(model, 'the step over chords', group.id, asked - box.x, clampFarEndShift(range, asked - box.x).dx, range.why);
@@ -359,6 +433,10 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
             const now = deriveFrames(model)?.map(item => item.box);
             return now !== undefined && now.length === boxesBefore.length && now.every((one, i) => ['x', 'y', 'width', 'height'].every(k => Math.abs(one[k as keyof Rect] - boxesBefore[i]![k as keyof Rect]) <= PLACEMENT_EPS));
           };
+          // A group that takes room can pass a group of its tier, and so a lifted component or the unit beside one (ticket 45). The record of
+          // the lift names the side the component stands on, and the validator refuses the other side (`validateGroupLifts`, R1): a move that
+          // turns a side that stands is no candidate. The movers without room keep the order of their tier or the box of the layout, as before.
+          const holdsSides = takesRoom && liftSidesStand(model);
           // The candidates ask without a report; a frozen chord is named once, for the nearest candidate it refused, when no candidate stays.
           let refusal: { group: LayoutGroup; bounds: Rect }[] | undefined;
           placed = decision.choose(keep, candidates, box.x, dx => moveGroup(model, group, dx, 0), undo, group.nodes, x => {
@@ -366,7 +444,7 @@ export function stepOverChords(model: LayoutModel, follow: ((probe: LayoutModel)
             if (holdsMove(model, proposed, false)) return true;
             if (refusal === undefined && !chordsHold(model, proposed, false)) refusal = proposed;
             return false;
-          }, () => rankGuard === undefined ? sameFrames() : rankGuard.holds(), lower ? group.id : undefined);
+          }, () => (rankGuard === undefined ? sameFrames() : rankGuard.holds()) && (!holdsSides || liftSidesStand(model)), lower ? group.id : undefined, takesRoom);
           if (placed && rankGuard !== undefined) { edge(model).grown += rankGuard.grown(); noteRank(group.id); }
           if (placed) moved = true;
           else if (refusal !== undefined) chordsHold(model, refusal, true);

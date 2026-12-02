@@ -105,14 +105,15 @@ export function trialSkippedMessage(cause: { code: string; message: string }): s
 
 const TALLY_KEYS = 'crossings,overlay,routed';
 /** Whether `value` has the shape of a run tally (`RunTally`): exactly its fields, each a finite count. */
-function isTally(value: unknown): value is RunTally {
+export function isTally(value: unknown): value is RunTally {
   if (typeof value !== 'object' || value === null || Array.isArray(value) || Object.keys(value).sort().join(',') !== TALLY_KEYS) return false;
   const tally = value as Record<string, unknown>, count = (item: unknown): boolean => Number.isInteger(item) && (item as number) >= 0;
   const layer = (item: unknown): boolean => typeof item === 'object' && item !== null && !Array.isArray(item) && Object.keys(item).sort().join(',') === 'bent,turns'
     && count((item as Record<string, unknown>).bent) && count((item as Record<string, unknown>).turns);
   return layer(tally.routed) && layer(tally.overlay) && count(tally.crossings);
 }
-const sameTally = (a: RunTally, b: RunTally): boolean => a.routed.bent === b.routed.bent && a.routed.turns === b.routed.turns && a.overlay.bent === b.overlay.bent
+/** Whether two run tallies hold the same counts. */
+export const sameTally = (a: RunTally, b: RunTally): boolean => a.routed.bent === b.routed.bent && a.routed.turns === b.routed.turns && a.overlay.bent === b.overlay.bent
   && a.overlay.turns === b.overlay.turns && a.crossings === b.crossings;
 
 /**

@@ -650,6 +650,13 @@ export interface LayoutModel extends Partial<PlacementInputs> {
    */
   moveBeforeGrowRun?: MoveBeforeGrowRun;
   /**
+   * Field-2026-12 ticket 45: the record of a run that takes room in x for its straight overlay chords (`ChordRoom`). Present: the step over
+   * chords of 7f moves a plain group with no routed link out on every tier, the anchor tier too, with no canvas width bound. Written at stage 1
+   * from the command (`LayoutOptions.chordRoom`) and never changed by a stage; the room choice of the command adds `choice` to the run it
+   * keeps. Absent: the run places without room (the step keeps its two limits).
+   */
+  chordRoom?: ChordRoom;
+  /**
    * Architecture-2 ticket 73: the feed splits stage 5 made (`feed-split.ts`), in the order it made them. Absent = not decided: no stage 5 of this
    * pipeline ran on the model (a model before `sides-two`, or one frozen by hand); `[]` = stage 5 decided and split nothing (no anchor tier, no
    * pair short of its room, or each short pair declined with `FEED_SPLIT_DECLINED`). Each placement run decides on its own stage-5 geometry.
@@ -1016,6 +1023,17 @@ export interface MoveBeforeGrowRun {
    * equal; `on`, the run not kept, which is evidence only (restore cannot measure a run that did not publish, it only checks the order of the two).
    */
   choice?: { on: RunTally; off: RunTally };
+}
+/**
+ * The record of a run that takes room in x for its straight overlay chords (`LayoutModel.chordRoom`, field-2026-12 ticket 45). Without `choice`:
+ * the run of the trial, which the command has not judged. With `choice`: the command kept this run by the room choice (`chooseRoom`).
+ */
+export interface ChordRoom {
+  /**
+   * The tallies the room choice compared: `with`, the kept run, which restore measures again on the published model and requires equal;
+   * `without`, the run without room, which is evidence only (restore cannot measure a run that did not publish, it only checks the order of the two).
+   */
+  choice?: { without: RunTally; with: RunTally };
 }
 export interface AlignmentTarget {
   port: string;
