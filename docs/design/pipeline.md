@@ -676,7 +676,7 @@ no second sorter exists.
 
 **That order is provisional, and a ledger entry can replace it** (dense-16x9 ticket 07). The far ends move after this sort: 7c centres and grows, the close-up and 7f move boxes, and
 a face sorted here can stand the wrong way round at publication (G5 fails it). Stage 5 stays the one place that seats a face. The **far-end round** (`farEnd`, `rounds.ts`; the last
-round of the command) reads the final positions of a completed placement, and for every face that fails G5 and that no other owner holds (a recorded first-turn face, a bar, a bundle
+placement round in each run) reads the final positions of a completed placement, and for every face that fails G5 and that no other owner holds (a recorded first-turn face, a bar, a bundle
 member, a mesh-bus port, a solid-block face) proposes a sequence (`proposeFarEndOrder`, `far-end-order.ts`). Top and bottom faces read x, lateral faces read y. G5 fails a pair
 whose far-end ranges are strictly separated and whose ports stand the other way round, so those pairs are a partial order (an interval order); ranges that overlap impose nothing, and a
 port with no routed far end imposes nothing. Among the ports ready to go next, the one with the lowest key goes first: the mean of its routed far ends, the shared key of a facing pair
@@ -720,6 +720,37 @@ model (`measuredTally`, review 2), or whose proposal does not name the face once
 recorded pair the other way round (`proposalFault`), or whose proposal is not the one the round generates from the saved model: the reader computes the first proposal again with the round's own generator (`proposeFarEndOrder`, with the decisions of a lower revision) and requires that the recorded proposal equals it or one of its split groups (`proposalGroups`), every face and every order (`generatedProposalFault`, review 3). The reader reads both checks, and the round writes a decision only when both pass. The publication filters with the same check. The rule is the same
 with `layout.moveBeforeGrow` off and on. No 7c rule may re-order a port: the
 permission stays as it is.
+
+**Straight links on a settled face** (field ticket 46). The command reads the published layout, after all placement and
+route stages and the overlay course round's no-wall choice (field ticket 43). It looks for visible straight links on
+distinct ports of one face. They must cross strictly before the exchange and
+stop crossing when their ports exchange slots. The test keeps each drawn end's offset from its anchor and uses the same
+strict crossing predicate as the geometry reader. It reads routed and overlay links together.
+
+`proposeFaceOrders` makes at most one order per face. An authored or shared port keeps its slot. A bundle, flank,
+bar, corridor, course, wrapped seat, or far-end reservation keeps its order. The proposal keeps the same slots and
+does not add a G5 fault. A new complete placement run reads the order as a `farEndOrder` ledger entry from the
+`faceOrder` producer. Stage 5 uses the usual sort and seats the entry through the existing face installer. Placement
+rebuilds the claims that depend on the face. Routing does not move a port. Restore checks the seated entry by face
+and port identity (R11). It does not choose the order again.
+
+Both trials use the same published baseline (R4). They use its lift record and keep its lift decision notes. Each trial
+settles the overlay courses before the face-order judge reads it. A member named by a placed wrap takes no proposal.
+The room choice (field ticket 45) runs once, after this round. Its trial uses the same face order as the run it compares.
+It declines if the room changes the held seats, bends either straight member, or brings back a crossing the exchange cleared.
+The complete run must keep each protected port's position in its body and the size and slots of each
+offered face. No face shrinks. A different body can grow by at most one base port pitch (12 px) in a
+dimension if a settled port and its face end inset do not fit in the old extent. The taken note names
+the growth and the limit (owner ruling, 2026-12-03). It must remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
+more bends, bent links, crossings, G5 findings or scene counter hits, a removed link, a new error gate finding, or a
+canvas wider than `layout.maxWidth`. The crossing guard reads all drawn strokes, including a mesh bus's runs
+and each authored stem or counted merge trunk once. Member segments exclude their shared trunk intervals,
+using `drawnWires` and the same painted pieces as the SVG renderer and the room judge.
+It checks both the default drawing and all layers, on the whole sheet and on each shared face. If the batch
+fails, a second trial can omit the affected faces. A reservation id names one face, not the opposite face of its
+node. The command keeps the baseline if it cannot keep a trial. It makes no trial above the lift size limit.
+`FACE_ORDER_TAKEN`, `FACE_ORDER_DECLINED`, `FACE_ORDER_RETRY`, and `FACE_ORDER_CAPPED` name the affected faces and
+links (R6). A matched face that cannot be offered is named with the reason. A hidden-only match makes no trial.
 
 **The U of a sibling row (dense-16x9 ticket 06, slice C).** Once the sides are voted, and before the nodes are sized, each outer
 link of each `siblingRows` record takes a `u-turn` course (`planSiblingUTurns`): both ports move to one horizontal face of the
@@ -2937,19 +2968,19 @@ the freeze is taken, no refused chord is a frozen chord, and a model before `sid
 
 **The room choice** (field-2026-12 ticket 45; `roomChoice` in `pipeline/index.ts`, `judgeRoomChoice` in `layout/read/chord-room.ts`). Room
 in x (§ 7c) is a whole-sheet choice, as the growth choice is. It is made once for each public `layout()` call, at that boundary, on the
-sheet the call would publish: after the publication fit, the group lift, the width budget and the growth choice, which all decide on
-runs without room, so their decisions are the ones of a command without the rule. Each run offers the trial of the choice with its
-model (`offerRoom`); the offer follows the model through the fit and the wrappers (`carryFit`, `carryRoom`), and `layout()` takes it
-once (`takeRoom`). The two runs of a growth choice offer a trial each and make none (R4). The steps:
+sheet the call would publish. The publication fit, group lift, width budget, growth choice, no-wall overlay choice and face-order round
+all finish first. Each run offers its room trial with its model (`offerRoom`). The offer of the winner follows that model through the fit
+and the wrappers (`carryFit`, `carryRoom`). `layout()` takes it once (`takeRoom`). Earlier runs can offer a trial, but start none (R4). The steps:
 
 1. The trigger (`roomAsked`): on the sheet without room, a plain group with no routed link out (`roomyGroups`; a group with no link
    too) still stands, body or named pill, in the paint of a drawn overlay chord that is straight without it. A chord of a hidden overlay
    class asks for no width: the trigger, the move with room and the settled check read the drawn chords only (`drawnChords`). No such group: no trial, and
    the sheet is the one the command had before this rule, byte for byte.
-2. The trial: the pipeline runs once more with room (`LayoutOptions.chordRoom`; the same document, the lift record and the stagger rows of
-   the run that publishes), with its own flat-gap fit inside the width limit of the choice.
+2. The trial: the pipeline runs once more with room (`LayoutOptions.chordRoom`). It uses the same document, lift record, stagger rows and
+   accepted face order. It applies its own flat-gap fit inside the width limit. It does not choose another face order.
 3. The judge reads the two published sheets. The run with room is kept only when all of these hold. A tie keeps the run without room.
    - It draws every link the other run draws.
+   - It keeps the held face-order seats and straight links. It does not bring back a crossing that the exchange removed (`roomFaceOrderFault`).
    - It is better by the unified order (fewer bent links over both layers, then fewer turns, then fewer crossings), read on the links
      the sheet draws (`drawnTally`: the overlay links of a hidden class are left out). The pairs of overlay links that cross are under
      this order: a room that straightens a link may add such a pair.

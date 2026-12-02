@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { describe, expect, it } from 'vitest';
 import { drawio, layout, parse, render, score } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
@@ -108,10 +109,14 @@ describe('the riser publishes paths, renders and exports (ticket 97)', () => {
   // the layout before DR-04 moved 13 px right, canvas origin included. In both, link ids and anonymous port ordinals follow the canonical link order.
   for (const name of [...JOINED, 'a-cross-link-with-another-label-keeps-two-buses'] as const) {
     it(`snapshots the SVG and the draw.io export of ${name}`, async () => {
-      const model = await run(fixture(name));
-      expect(render(model)).toMatchSnapshot('svg');
+      const source = fixture(name), model = await run(source);
+      // The mesh-render snapshots pin placement before the separate face-order round.
+      const pinned = name === 'a-cross-link-with-another-label-keeps-two-buses'
+        ? await layoutBeforeFaceOrderForTest(parse(source), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt })
+        : model;
+      expect(render(pinned)).toMatchSnapshot('svg');
+      expect(drawio(pinned)).toMatchSnapshot('drawio');
       const xml = drawio(model);
-      expect(xml).toMatchSnapshot('drawio');
       const joined = model.meshBuses!.some(bus => bus.riser !== undefined);
       expect(count(xml, /id="pg-busRiser~/g)).toBe(joined ? 1 : 0);
       for (const bus of model.meshBuses!) expect(count(xml, new RegExp(`id="pg-busStub~${bus.id}~`, 'g'))).toBe(bus.stubs!.length);

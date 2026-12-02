@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
+import { parse } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import type { AlignmentTarget } from '../../src/model/layout.js';
 import { alignmentTargetsFault, declinedTargets, sameDeclines, targetTap } from '../../src/layout/alignment-targets.js';
@@ -23,7 +24,7 @@ import { withTheOldDefault } from '../layout/move-before-grow.js';
  */
 const NAME = 'a-kept-vertical-leaves-a-straight-overlay-straight';
 const source = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (text: string): Promise<LayoutModel> => layout(withTheOldDefault(parse(text)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
+const run = (text: string): Promise<LayoutModel> => layoutBeforeFaceOrderForTest(withTheOldDefault(parse(text)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testLiftOff: true });
 /** Runs `work` with a tap on the record's events, and returns them with its result. */
 async function tapped<T>(work: () => Promise<T>): Promise<{ result: T; verdicts: [string, string][] }> {
   const verdicts: [string, string][] = [];

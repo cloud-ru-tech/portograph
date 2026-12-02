@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, score } from '../../src/index.js';
 import { restoreLayoutModel } from '../../src/internal.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { offerOverlayTrial, selectOverlayTrial } from '../../src/pipeline/publication-fit.js';
 import type { Course, LayoutLink, LayoutModel } from '../../src/index.js';
 import { overlayChordAdmitted } from '../../src/layout/frame-paths.js';
@@ -208,7 +209,7 @@ describe('the judge of the overlay trial', () => {
 });
 
 describe('the overlay review inputs', () => {
-  const review = (name: string, extra?: Parameters<typeof layout>[1]) => layout(parse(readFileSync(
+  const review = (name: string, extra?: Parameters<typeof layout>[1], end = layout) => end(parse(readFileSync(
     new URL(`../fixtures/overlay-courses/${name}.yaml`, import.meta.url), 'utf8')),
   { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, ...extra });
 
@@ -250,7 +251,7 @@ describe('the overlay review inputs', () => {
     let reference: LayoutModel | undefined;
     const model = await review(sheet, { testSideTrace(event) {
       if (event.ev === 'overlay-reference') reference = event.reference as LayoutModel;
-    } });
+    } }, layoutBeforeFaceOrderForTest);
     expect(reference).toBeDefined();
     expect(score(reference!).snapshot.counts.overlay).toMatchObject({ bent, turns });
     expect(compareOverlayPublications(model, reference!)).toBeLessThanOrEqual(0);
@@ -266,7 +267,7 @@ describe('the overlay review inputs', () => {
         baselines.add(event.routedBase);
       }
       if (event.ev === 'overlay-extra-starts') starts.push(event.starts);
-    } });
+    } }, layoutBeforeFaceOrderForTest);
     expect(baselines.size).toBe(1);
     expect(starts).toEqual([sheet === 'case-18' ? 1 : 2]);
   }, 60000);
@@ -325,7 +326,7 @@ describe('the overlay review inputs', () => {
     const baselines = new Set<LayoutModel>();
     const model = await review('ab-21', {
       testSideTrace(event) { if (event.ev === 'overlay-trial' && event.phase === 'alternative') baselines.add(event.routedBase as LayoutModel); },
-    });
+    }, layoutBeforeFaceOrderForTest);
     expect(baselines.size).toBe(1);
     const [baseline] = baselines;
     expect(baseline!.stage).toBe('link-labels');

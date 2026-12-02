@@ -39,7 +39,7 @@ import { flankPathCandidate, rebuildFlankPaths, normalizePrimaryBundlePorts, fla
 import { heldSourceGroups, rebuildLaneExtents, validateLanes, transitTiers } from './lanes.js';
 import { freezeChords, spanCandidate } from './frame-paths.js';
 import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
-import { farEndFaceFailure, farEndOwner } from './far-end-order.js';
+import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
 import { isCourseLane, sameCourses, validateCourses } from './courses.js';
 import { rebuildFrames } from './frames.js';
 import { groupPadding, rebuildRegions } from './regions.js';
@@ -771,7 +771,8 @@ function validateFreeze(model: LayoutModel): void {
   const faulty = turnRecordFaults(model, 'engine')[0];
   if (faulty !== undefined) throw new Error(`Frozen turn order${faulty.node === undefined ? '' : ` of ${faulty.node} ${faulty.side}`}: ${faulty.why}`);
   // The far-end order stage 5 seated (ticket 07): the faces the model was told to seat, in the order they stand. G5 judges the geometry; the record grants it no exemption.
-  same(freeze.farEndOrder, model.farEndOrder, 'Frozen far-end order changed');
+  const orderFault = faceOrderRecordsFailure(freeze.farEndOrder ?? [], model.farEndOrder ?? []);
+  if (orderFault !== undefined) throw new Error(`Frozen far-end order changed: ${orderFault}`);
   const seatedFaces = new Set<string>();
   for (const face of freeze.farEndOrder ?? []) {
     const why = farEndFaceFailure(model, face);

@@ -4,13 +4,13 @@ import type {
   Bundle, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, PathSegment,
 } from '../model/layout.js';
 import { isDirect } from '../layout/link-labels.js';
-import { authoredChord, junctionDotRadius } from '../layout/authored-junction.js';
+import { junctionDotRadius } from '../layout/authored-junction.js';
 import { crossableText, isDiagonal } from '../layout/diagonal-text.js';
 import { isOriented } from '../geometry/oriented.js';
 import { orderedNodeIds } from '../model/model.js';
 import { iconKey, iconPath } from '../profiles/network/icons.js';
 import { right } from '../geometry/planar.js';
-import { drawnWires, effectiveLayer, labelArea, linkVisible, meshBusRuns, trunkIntervals, validate, withoutTrunks } from '../score/model.js';
+import { drawnWires, effectiveLayer, labelArea, linkVisible, meshBusRuns, paintedLinkSegments, validate } from '../score/model.js';
 import { visibleEnd } from '../layout/path-end.js';
 import { FONT_FAMILY, measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOINT_RADIUS, anonymousDotRadius, linkStrokeWidth } from '../theme/geometry.js';
@@ -337,8 +337,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   const linkElement = (link: LayoutLink, bundle: Bundle | undefined): string => {
     const authored = linkClassToken(layout, link);
     const layer = effectiveLayer(link);
-    const branch = authoredChord(link);
-    const segments = branch === undefined ? withoutTrunks(link, trunkIntervals(bundle, link)) : [branch];
+    const segments = paintedLinkSegments(link, bundle);
     const data = pathData(segments);
     if (!data) return '';
     noteCrossings(segments);

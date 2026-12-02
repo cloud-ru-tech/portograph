@@ -158,7 +158,9 @@ interface Following { leader: { node: string; side: Side }; follower: { node: st
 export function proposeFarEndOrder(model: LayoutModel, held: readonly FarEndFace[] = [], decisions?: ReadonlyMap<string, FarEndDecisionEntry>): FarEndProposal {
   const index = farAnchorIndex(model, routedLinksOf(model));
   const sideOf = (ref: PortRef): Side | undefined => findPort(model, ref)?.side;
-  const owner = (node: string, side: Side): FarEndOwner | undefined => farEndOwner(model, node, side);
+  const reserved = new Set((model.reservations ?? []).flatMap(entry => entry.kind === 'farEndOrder' && entry.producer === 'faceOrder'
+    ? [faceKey(entry.payload.node, entry.payload.side)] : []));
+  const owner = (node: string, side: Side): FarEndOwner | undefined => reserved.has(faceKey(node, side)) ? 'order' : farEndOwner(model, node, side);
   const followings: Following[] = [];
   for (const { links, held: heldNode } of facingPairs(model, sideOf)) {
     const ends = links.map(link => link.attachments!);
@@ -233,6 +235,28 @@ export const proposalKey = (faces: readonly { node: string; side: Side; ports: r
 export function engineSequence(model: LayoutModel, node: string, side: Side): PortRef[] | undefined {
   const ports = model.nodes[node]?.ports.filter(port => port.side === side);
   return ports === undefined ? undefined : [...ports].sort((a, b) => (a.engineOrder ?? 0) - (b.engineOrder ?? 0)).map(port => ({ ...port.ref }));
+}
+
+/** Match records by face identity, then read the meaningful port sequence (R11). */
+export function faceOrderRecordsFailure(expected: readonly FarEndFace[], actual: readonly FarEndFace[]): string | undefined {
+  const records = new Map<string, FarEndFace>();
+  for (const face of actual) {
+    const key = faceKey(face.node, face.side);
+    if (records.has(key)) return `duplicate order of ${face.node} ${face.side}`;
+    records.set(key, face);
+  }
+  const seen = new Set<string>();
+  for (const face of expected) {
+    const key = faceKey(face.node, face.side), other = records.get(key);
+    if (seen.has(key)) return `duplicate order of ${face.node} ${face.side}`;
+    seen.add(key);
+    if (other === undefined) return `missing order of ${face.node} ${face.side}`;
+    if (face.ports.length !== other.ports.length || face.ports.some((port, i) => portId(port) !== portId(other.ports[i]!)))
+      return `different order of ${face.node} ${face.side}`;
+    records.delete(key);
+  }
+  const extra = records.values().next().value;
+  return extra === undefined ? undefined : `unexpected order of ${extra.node} ${extra.side}`;
 }
 
 /** Why a recorded or reserved face cannot stand on the model, or `undefined`: the face exists, and its ports stand in engine order as recorded. */
