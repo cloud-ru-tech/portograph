@@ -700,7 +700,7 @@ with `layout.moveBeforeGrow` off and on. No 7c rule may re-order a port: the
 permission stays as it is.
 
 **Straight links on a settled face** (field ticket 46). The command reads the published layout, after all placement and
-route stages. It looks for straight links on distinct ports of one face. They must cross strictly before the exchange and
+route stages. It looks for visible straight links on distinct ports of one face. They must cross strictly before the exchange and
 stop crossing when their ports exchange slots. The test keeps each drawn end's offset from its anchor and uses the same
 strict crossing predicate as the geometry reader. It reads routed and overlay links together.
 
@@ -712,13 +712,15 @@ rebuilds the claims that depend on the face. Routing does not move a port. Resto
 and port identity (R11). It does not choose the order again.
 
 Both trials use the same published baseline (R4). They use its lift record and keep its lift decision notes.
-The complete run must keep the size and slots of each offered
-face and remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
+The complete run must keep every body size, each protected port's position in its body, and the slots of each
+offered face. It must remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
 more bends, bent links, crossings, G5 findings or scene counter hits, a removed link, a new error gate finding, or a
-canvas wider than `layout.maxWidth`. Mixed crossings are checked on each common face and elsewhere. If the batch
-fails, a second trial can omit the faces whose links got worse. The command keeps the baseline if it cannot keep a
-trial. It makes no trial above the lift size limit. `FACE_ORDER_TAKEN`, `FACE_ORDER_DECLINED`, and
-`FACE_ORDER_CAPPED` name the affected nodes (R6).
+canvas wider than `layout.maxWidth`. The crossing guard reads all drawn strokes, including a mesh bus's runs.
+It checks both the default drawing and all layers, on the whole sheet and on each shared face. If the batch
+fails, a second trial can omit the affected faces. A reservation id names one face, not the opposite face of its
+node. The command keeps the baseline if it cannot keep a trial. It makes no trial above the lift size limit.
+`FACE_ORDER_TAKEN`, `FACE_ORDER_DECLINED`, `FACE_ORDER_RETRY`, and `FACE_ORDER_CAPPED` name the affected faces and
+links (R6). A matched face that cannot be offered is named with the reason. A hidden-only match makes no trial.
 
 **The U of a sibling row (dense-16x9 ticket 06, slice C).** Once the sides are voted, and before the nodes are sized, each outer
 link of each `siblingRows` record takes a `u-turn` course (`planSiblingUTurns`): both ports move to one horizontal face of the

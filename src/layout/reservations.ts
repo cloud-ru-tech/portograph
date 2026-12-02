@@ -473,6 +473,9 @@ export function withFarEndDecisions(ledger: Reservations, decisions: readonly Re
  * replay, carries one. The kept ledger keeps them, and the publication checks them again.
  */
 export const trialLedger = (ledger: Reservations): Reservations => (ledger.some(entry => entry.kind === 'farEndDecision') ? ledger.filter(entry => entry.kind !== 'farEndDecision') : ledger);
+/** Identity of a stored far-end order, independent of which round produces it. */
+export const farEndOrderId = (node: string, side: Side): string => `farEndOrder:${ownerKey({ kind: 'node', id: node })}:${side}`;
+
 export function farEndEntries(faces: readonly { node: string; side: Side; ports: readonly PortRef[] }[], producer: RoundId, revision: number): Reservations {
   return faces.map(face => reservation('farEndOrder', { kind: 'node', id: face.node }, face.side, producer, revision, { node: face.node, side: face.side, ports: face.ports }));
 }
@@ -969,9 +972,11 @@ function shapeFailure(entry: unknown): string | undefined {
     case 'farEndOrder': {
       const ports = payload['ports'];
       const node = payload['node'], side = payload['side'];
-      if (producer === 'faceOrder' && (owner['kind'] !== 'node' || owner['id'] !== node || id !== `farEndOrder:node:${String(node)}:${String(side)}`))
-        return `${id} does not name the ${String(side)} face of ${String(node)}`;
-      return isString(payload['node']) && sides.includes(payload['side'] as string) && Array.isArray(ports) && ports.length > 1 && ports.every(isPort) && new Set(ports.map(item => JSON.stringify(item))).size === ports.length ? undefined : bad;
+      if (!isString(node) || !sides.includes(side as string) || !Array.isArray(ports) || ports.length <= 1 || !ports.every(isPort)
+        || new Set(ports.map(port => portId(port as PortRef))).size !== ports.length) return bad;
+      if (owner['kind'] !== 'node' || owner['id'] !== node || id !== farEndOrderId(node, side as Side))
+        return `${id} does not name the ${String(side)} face of ${node}`;
+      return undefined;
     }
     case 'farEndDecision': {
       const ports = payload['ports'], pairs = payload['pairs'], tallies = payload['tallies'], binding = payload['binding'];

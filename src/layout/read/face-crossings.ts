@@ -14,11 +14,11 @@ interface End { port: LayoutPort; link: LayoutLink; line: Piece }
 export interface FaceCrossing { node: string; side: Side; ends: readonly [End, End]; kind: 'routed/routed' | 'routed/overlay' | 'overlay/overlay' }
 
 /** A pair-face match of the settled drawing. Move the anchors along the face and keep each drawn end's pill-tip offset. */
-export function straightFaceMatches(model: LayoutModel): FaceCrossing[] {
+export function straightFaceMatches(model: LayoutModel, accepts: (link: LayoutLink) => boolean = () => true): FaceCrossing[] {
   const local = new Map(Object.values(model.nodes).flatMap(node => node.ports.map(port => [portId(port.ref), port] as const)));
   const faces = new Map<string, { node: string; side: Side; ends: End[] }>();
   for (const link of crossingLinks(model)) {
-    if (pathBends(link) !== 0) continue;
+    if (!accepts(link) || pathBends(link) !== 0) continue;
     const { from, to } = link.attachments!, pieces = link.path!.segments;
     const first = pieces[0]!.from, last = pieces.at(-1)!.to;
     for (const [ref, near, far] of [[from, first, last], [to, last, first]] as const) {

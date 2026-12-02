@@ -1,16 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { layout, parse, restoreFinalLayout, score, serializeLayoutModel, type LayoutModel } from '../../src/index.js';
+import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { strictCrossing } from '../../src/layout/read/crossings.js';
 import { pathBends } from '../../src/layout/objective.js';
 import { createColdAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { reversed } from '../../scripts/r3-lib.mjs';
 
-it.each([
-  ['a-settled-mixed-face-exchanges-two-slots', 'fir-c', 'patch', 'relay'],
-  ['a-settled-overlay-face-exchanges-two-slots', 'juniper', 'patch', 'keeper'],
-])('%s removes the crossing without bending either link', async (file, node, a, b) => {
+it('exchanges the two existing overlay slots without bending either link', async () => {
+  const file = 'a-settled-overlay-face-exchanges-two-slots', node = 'juniper', a = 'patch', b = 'keeper';
   const text = readFileSync(new URL(`../../goldens/synthetic/${file}.yaml`, import.meta.url), 'utf8');
   const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
   const model = await layout(parse(text), options);
@@ -25,11 +24,6 @@ it.each([
   expect(strictCrossing(ends(a), ends(b))).toBe(false);
   expect(score(model).snapshot.gates.G5.violations).toHaveLength(0);
   expect(model.diagnostics.some(item => item.code === 'FACE_ORDER_TAKEN' && item.owners?.some(owner => owner.kind === 'node' && owner.id === node))).toBe(true);
-  if (node !== 'fir-c') return;
-  const rs = model.links.find(item => item.attachments?.from.node === 'relay' && item.attachments.to.node === 'patch')!;
-  expect(pathBends(rs)).toBe(0);
-  expect(strictCrossing(ends(b), rs.path!.segments[0]!)).toBe(false);
-
   const rerun = await layout(parse(reversed(text, 'links') as string), options);
   expect(serializeLayoutModel({ ...rerun, runtime: { stages: [] } })).toBe(serializeLayoutModel({ ...model, runtime: { stages: [] } }));
 
@@ -44,11 +38,23 @@ it.each([
   expect(held(restoreFinalLayout(sorted)).id).toBe(recordId);
   const missing = draft();
   missing.reservations = missing.reservations!.filter(item => item.id !== recordId);
-  expect(() => restoreFinalLayout(JSON.stringify(missing))).toThrow(/fir-c/);
+  expect(() => restoreFinalLayout(JSON.stringify(missing))).toThrow(/juniper/);
   const duplicate = draft();
   duplicate.reservations = [...duplicate.reservations!, held(duplicate)];
-  expect(() => restoreFinalLayout(JSON.stringify(duplicate))).toThrow(/fir-c/);
+  expect(() => restoreFinalLayout(JSON.stringify(duplicate))).toThrow(/juniper/);
   const unexpected = draft();
   unexpected.reservations = unexpected.reservations!.map(item => item.id === recordId ? { ...item, id: recordId + ':unexpected' } : item);
-  expect(() => restoreFinalLayout(JSON.stringify(unexpected))).toThrow(/fir-c/);
+  expect(() => restoreFinalLayout(JSON.stringify(unexpected))).toThrow(/juniper/);
+});
+
+it('does not exchange mixed slots when another body would grow', async () => {
+  const text = readFileSync(new URL('../../goldens/synthetic/a-settled-mixed-face-exchanges-two-slots.yaml', import.meta.url), 'utf8');
+  const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
+  const doc = parse(text);
+  const base = await layoutBeforeFaceOrderForTest(doc, options), model = await layout(doc, options);
+  expect(model.nodes).toEqual(base.nodes);
+  expect(model.links).toEqual(base.links);
+  expect(model.diagnostics).toContainEqual(expect.objectContaining({
+    code: 'FACE_ORDER_DECLINED', message: expect.stringMatching(/fir-c top.*resizes patch/),
+  }));
 });

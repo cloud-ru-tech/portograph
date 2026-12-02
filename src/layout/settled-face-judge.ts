@@ -1,43 +1,68 @@
-import { linkIds, type LayoutModel, type Side } from '../model/index.js';
+import { linkIds, type LayoutModel, type Side, type Layer } from '../model/index.js';
 import { score, SCENE_COUNTER_KEYS } from '../score/index.js';
+import { effectiveLayer, endpoints, linkVisible, meshBusRuns } from '../score/model.js';
+import type { Piece } from '../geometry/planar.js';
 import { gateFindingOwners } from './trial-findings.js';
 import { pathBends } from './objective.js';
-import { linkLayer } from './link-layer.js';
 import { findPort } from './row-paths.js';
 import { compareId, portId } from './skeleton-graph.js';
 import { faceKey } from './turn-order.js';
 import { tallyOf, unifiedCompare } from './turn-measure.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { strictCrossing } from './read/crossings.js';
-import { crossingLinks } from './read/face-crossings.js';
-import { faceOrderSeatHolds, type FaceOrderOffer } from './settled-face-order.js';
+import { faceOrderGeometryFaults, faceOrderSeatHolds, type FaceOrderOffer } from './settled-face-order.js';
 
-interface Crossing { ids: readonly [string, string]; kind: 'routed' | 'mixed' | 'overlay'; faces: string[]; points: number }
+interface Wire {
+  id: string;
+  layer: Layer;
+  visible: boolean;
+  faces: ReadonlySet<string>;
+  pieces: readonly Piece[];
+  links: readonly string[];
+}
+interface Crossing { links: string[]; kind: 'routed' | 'mixed' | 'overlay'; faces: string[]; points: number; visible: boolean }
 const pairId = (a: string, b: string): string => JSON.stringify([a, b].sort(compareId));
 
+/** The strokes in the drawing. A mesh member draws only through its bus, once per bus. */
+function drawingWires(model: LayoutModel): Wire[] {
+  const links = new Map(model.links.map(link => [link.id, link] as const));
+  const wires: Wire[] = [];
+  for (const link of model.links) {
+    if (link.removed || link.technique === 'stub' || link.meshBus !== undefined || !link.path?.segments.length) continue;
+    const { from, to } = endpoints(link);
+    const faces = new Set([from, to].flatMap(ref => {
+      const side = findPort(model, ref)?.side;
+      return side === undefined ? [] : [faceKey(ref.node, side)];
+    }));
+    wires.push({ id: link.id, layer: effectiveLayer(link), visible: linkVisible(model, link), faces, pieces: link.path.segments, links: [link.id] });
+  }
+  for (const bus of model.meshBuses ?? []) {
+    const pieces = meshBusRuns(bus);
+    if (!pieces.length) continue;
+    const visible = bus.members.some(id => { const link = links.get(id); return link !== undefined && linkVisible(model, link); });
+    wires.push({ id: `bus:${bus.id}`, layer: 'overlay', visible, faces: new Set(), pieces, links: bus.members });
+  }
+  return wires;
+}
+
 function readCrossings(model: LayoutModel): Map<string, Crossing> {
-  const links = crossingLinks(model);
-  const local = links.map(link => new Set([link.attachments!.from, link.attachments!.to].flatMap(ref => {
-    const side = findPort(model, ref)?.side;
-    return side === undefined ? [] : [faceKey(ref.node, side)];
-  })));
-  const found = new Map<string, Crossing>();
-  for (const [i, a] of links.entries()) for (let j = i + 1; j < links.length; j++) {
-    const b = links[j]!;
+  const wires = drawingWires(model), found = new Map<string, Crossing>();
+  for (const [i, a] of wires.entries()) for (let j = i + 1; j < wires.length; j++) {
+    const b = wires[j]!;
     let points = 0;
-    for (const one of a.path!.segments) for (const two of b.path!.segments) if (strictCrossing(one, two)) points++;
+    for (const one of a.pieces) for (const two of b.pieces) if (strictCrossing(one, two)) points++;
     if (points === 0) continue;
-    const one = linkLayer(a), two = linkLayer(b);
-    const kind = one === two ? one : 'mixed';
-    found.set(pairId(a.id, b.id), { ids: [a.id, b.id], kind, faces: [...local[i]!].filter(face => local[j]!.has(face)), points });
+    const kind = a.layer === b.layer ? a.layer : 'mixed';
+    found.set(pairId(a.id, b.id), { links: [...a.links, ...b.links], kind, faces: [...a.faces].filter(face => b.faces.has(face)), points, visible: a.visible && b.visible });
   }
   return found;
 }
 
-function readCrossingCounts(crossings: ReadonlyMap<string, Crossing>) {
+function readCrossingCounts(crossings: ReadonlyMap<string, Crossing>, visibleOnly = false) {
   const layers = { routed: 0, overlay: 0, mixed: 0, elsewhere: 0 };
   const points = { ...layers }, faces = new Map<string, { pairs: number; points: number }>();
   for (const crossing of crossings.values()) {
+    if (visibleOnly && !crossing.visible) continue;
     layers[crossing.kind]++;
     points[crossing.kind] += crossing.points;
     if (crossing.kind !== 'mixed') continue;
@@ -59,15 +84,15 @@ export function readFaceOrderTrial(model: LayoutModel) {
   const findings = gateFindingOwners(snapshot, 'error', 'face');
   const tally = tallyOf(snapshot.counts);
   tally.crossings += measures.layers.mixed;
-  return { snapshot, findings, crossings, measures, tally, bends: new Map(model.links.map(link => [link.id, pathBends(link)])) };
+  return { snapshot, findings, crossings, measures, visible: readCrossingCounts(crossings, true), tally, bends: new Map(model.links.map(link => [link.id, pathBends(link)])) };
 }
 
 type Trial = ReturnType<typeof readFaceOrderTrial>;
-export interface FaceOrderVerdict { reasons: string[]; worse: Set<string> }
+export interface FaceOrderVerdict { reasons: string[]; worse: Set<string>; worseFaces: Set<string> }
 
 export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Trial, after: Trial, faces: readonly FaceOrderOffer[],
   maxWidth: number | undefined): FaceOrderVerdict {
-  const reasons: string[] = [], worse = new Set<string>();
+  const reasons: string[] = [], worse = new Set<string>(), worseFaces = new Set<string>();
   const check = (was: number, now: number, what: string): void => { if (now > was) reasons.push(`${what} increases from ${was} to ${now}`); };
   const a = before.snapshot, b = after.snapshot;
   check(a.counts.routed.bent + a.counts.overlay.bent, b.counts.routed.bent + b.counts.overlay.bent, 'bent links');
@@ -80,17 +105,27 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
   check(a.counts.overlay.crossings.points, b.counts.overlay.crossings.points, 'overlay crossing points');
   check(a.gates.G5.violations.length, b.gates.G5.violations.length, 'G5 findings');
   for (const key of [...SCENE_COUNTER_KEYS, 'labelBorderCrossings', 'overlayTrackShares'] as const) check(a.counters[key] ?? 0, b.counters[key] ?? 0, key);
-  for (const kind of ['routed', 'overlay', 'mixed', 'elsewhere'] as const) {
-    check(before.measures.layers[kind], after.measures.layers[kind], `${kind} strict crossing pairs`);
-    check(before.measures.points[kind], after.measures.points[kind], `${kind} strict crossing points`);
+  for (const [name, was, now] of [['', before.measures, after.measures], ['visible ', before.visible, after.visible]] as const) {
+    for (const kind of ['routed', 'overlay', 'mixed', 'elsewhere'] as const) {
+      check(was.layers[kind], now.layers[kind], `${name}${kind} strict crossing pairs`);
+      check(was.points[kind], now.points[kind], `${name}${kind} strict crossing points`);
+    }
+    for (const [face, count] of now.faces) for (const key of ['pairs', 'points'] as const) {
+      const prior = was.faces.get(face)?.[key] ?? 0;
+      check(prior, count[key], `${name}mixed crossing ${key} on ${face}`);
+      if (count[key] > prior) worseFaces.add(face);
+    }
   }
-  for (const [face, count] of after.measures.faces) for (const key of ['pairs', 'points'] as const) {
-    check(before.measures.faces.get(face)?.[key] ?? 0, count[key], `mixed crossing ${key} on ${face}`);
+  for (const fault of faceOrderGeometryFaults(base, trial)) {
+    reasons.push(fault.reason);
+    if (fault.links.length === 0) worse.add(fault.node);
+    fault.links.forEach(id => worse.add(id));
   }
   const removed = b.counters.removedLinkIds.filter(id => !a.counters.removedLinkIds.includes(id));
   if (removed.length > 0) { reasons.push(`removes ${removed.join(', ')}`); removed.forEach(id => worse.add(id)); }
   const fresh = [...after.findings].filter(([key]) => !before.findings.has(key));
   if (fresh.length > 0) { reasons.push(`adds ${fresh.length} error gate findings`); fresh.forEach(([, owners]) => owners.forEach(id => worse.add(id))); }
+  if (base.document.layout?.moveBeforeGrow !== trial.document.layout?.moveBeforeGrow) reasons.push('changes the effective growth mode');
   if (trial.moveBeforeGrowRun?.failure !== undefined && base.moveBeforeGrowRun?.failure === undefined) reasons.push('falls back to the option-off run');
   if (maxWidth !== undefined && (b.canvas?.width ?? Infinity) > maxWidth + PLACEMENT_EPS) reasons.push('exceeds the published width budget');
   if (unifiedCompare(before.tally, after.tally) > 0) reasons.push('is worse by the unified order');
@@ -101,7 +136,7 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
     const row = kept.get(faceKey(face.node, face.side));
     if (row?.map(portId).join('\0') !== face.ports.map(portId).join('\0') || !faceOrderSeatHolds(base, trial, face)) {
       reasons.push(`does not keep the slots and body of ${face.node} ${face.side}`);
-      worse.add(face.node);
+      worseFaces.add(faceKey(face.node, face.side));
     }
     for (const match of face.matches) {
       const [, , one, two] = JSON.parse(match) as [string, Side, string, string];
@@ -116,7 +151,8 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
     for (const [id, bends] of before.bends) if (bends !== undefined && (after.bends.get(id) ?? Infinity) > bends) worse.add(id);
     for (const [key, crossing] of after.crossings) {
       const old = before.crossings.get(key);
-      if (crossing.points > (old?.points ?? 0) || crossing.faces.some(face => !old?.faces.includes(face))) crossing.ids.forEach(id => worse.add(id));
+      if (crossing.points > (old?.points ?? 0) || crossing.faces.some(face => !old?.faces.includes(face)) || (crossing.visible && !old?.visible))
+        crossing.links.forEach(id => worse.add(id));
     }
     const names = linkIds(trial.document);
     const byName = new Map(trial.links.map(link => [names[link.sourceIndex], link.id]));
@@ -127,5 +163,5 @@ export function judgeFaceOrder(base: LayoutModel, trial: LayoutModel, before: Tr
       }
     }
   }
-  return { reasons, worse };
+  return { reasons, worse, worseFaces };
 }

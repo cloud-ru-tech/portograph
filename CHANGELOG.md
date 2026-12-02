@@ -24,7 +24,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Stage 7f uses a sorted index to find duplicate chord step candidates. The candidate order and drawings stay the same.
 - Overlay detour hull queries skip covered blockers and read the extent of fully matching subtrees.
 - Settled chord trials reuse overlay window reads when their geometry inputs match exactly.
-- Placement can exchange two existing port slots to remove a crossing between straight links, including across routed and overlay layers. It keeps the exchange only when the complete layout does not regress.
+- Placement can exchange two existing port slots to remove a crossing between straight links, including across routed and overlay layers. It keeps the exchange only when the drawing adds no crossings, including mesh bus strokes, and retains every body size and protected port seat.
 
 ## [0.4.1] - 2026-12-01
 

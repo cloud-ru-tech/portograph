@@ -1,4 +1,4 @@
-# Field ticket 46. Expected: the settled order exchanges the two slots on fir-c.
+# Field ticket 46. Expected: refuse the fir-c exchange when it grows patch.
 portograph: 2
 profile: network
 title: Pine exchange

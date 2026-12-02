@@ -9,11 +9,16 @@ import { findPort } from './row-paths.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { faceCrossingId, type FaceCrossing } from './read/face-crossings.js';
 
-export interface FaceOrderOffer extends FarEndFace {
-  /** All incident links and the target pairs of this face, by id. */
+export interface FaceOrderSubject {
+  node: string;
+  side: Side;
   links: readonly string[];
+}
+export interface FaceOrderOffer extends FarEndFace, FaceOrderSubject {
+  /** The target pairs of this face, by id. */
   matches: readonly string[];
 }
+export interface FaceOrderSkip extends FaceOrderSubject { why: string }
 
 const parts = (model: LayoutModel, node: string, side: Side): LayoutPort[] =>
   (model.nodes[node]?.ports ?? []).filter(port => port.side === side).sort((a, b) => a.engineOrder! - b.engineOrder!);
@@ -46,18 +51,28 @@ function protection(model: LayoutModel) {
     }
   }
   return {
-    whole: (node: string, side: Side) => ownedFaces.has(faceKey(node, side)) || ownedGroup(node)
-      || farEndOwner(model, node, side) !== undefined || facePairPitches(model.nodes[node]!, side).length > 0,
-    port: (port: LayoutPort) => {
+    whole: (node: string, side: Side): string | undefined => {
+      if (ownedFaces.has(faceKey(node, side))) return 'a far-end reservation';
+      if (ownedGroup(node)) return 'a flank or wrapped seat';
+      const owner = farEndOwner(model, node, side);
+      if (owner !== undefined) return `the ${owner} order`;
+      if (facePairPitches(model.nodes[node]!, side).length > 0) return 'a reserved pair pitch';
+      return undefined;
+    },
+    port: (port: LayoutPort): string | undefined => {
       const links = attached.get(portId(port.ref));
-      return port.authorOrder !== undefined || port.courseHint === true || links?.length !== 1 || ownedLinks.has(links[0]!.id);
+      if (port.authorOrder !== undefined) return 'authored order';
+      if (port.courseHint === true) return 'a course';
+      if (links?.length !== 1) return 'a port without one exclusive link';
+      if (ownedLinks.has(links[0]!.id)) return 'a reserved link';
+      return undefined;
     },
     attached,
   };
 }
 
 /** One order per face. Try each match once, by port and link id. Each port can take part in one exchange. */
-export function proposeFaceOrders(model: LayoutModel, matches: readonly FaceCrossing[]): FaceOrderOffer[] {
+export function proposeFaceOrders(model: LayoutModel, matches: readonly FaceCrossing[]): { offers: FaceOrderOffer[]; skipped: FaceOrderSkip[] } {
   const protectedBy = protection(model), index = farAnchorIndex(model, routedLinksOf(model));
   const faces = new Map<string, FaceCrossing[]>();
   for (const match of matches) {
@@ -65,10 +80,16 @@ export function proposeFaceOrders(model: LayoutModel, matches: readonly FaceCros
     list.push(match);
     faces.set(key, list);
   }
-  const proposals: FaceOrderOffer[] = [];
+  const offers: FaceOrderOffer[] = [], skipped: FaceOrderSkip[] = [];
   for (const group of faces.values()) {
     const { node, side } = group[0]!;
-    if (protectedBy.whole(node, side)) continue;
+    const skippedLinks = new Map<string, Set<string>>();
+    const skip = (match: FaceCrossing, why: string): void => {
+      const links = skippedLinks.get(why) ?? new Set<string>();
+      match.ends.forEach(end => links.add(end.link.id));
+      skippedLinks.set(why, links);
+    };
+    const locked = protectedBy.whole(node, side);
     const standing = parts(model, node, side), ports = [...standing], at = alongOf(side);
     const positions = facePositions(model.nodes[node]!, side, index), before = new Set(wrongPairs(positions).map(pair => JSON.stringify(pair)));
     const moved = new Set<LayoutPort>(), picked: string[] = [];
@@ -78,28 +99,59 @@ export function proposeFaceOrders(model: LayoutModel, matches: readonly FaceCros
     };
     for (const match of group) {
       const [{ port: a }, { port: b }] = match.ends;
-      if ([a, b].some(port => moved.has(port) || protectedBy.port(port))) continue;
+      const owner = locked ?? protectedBy.port(a) ?? protectedBy.port(b);
+      if (owner !== undefined) { skip(match, `protected by ${owner}`); continue; }
+      if (moved.has(a) || moved.has(b)) { skip(match, 'a port has another proposed exchange'); continue; }
       const i = ports.indexOf(a), j = ports.indexOf(b);
       ports[i] = b; ports[j] = a;
-      if (!preservesG5()) { ports[i] = a; ports[j] = b; continue; }
+      if (!preservesG5()) { ports[i] = a; ports[j] = b; skip(match, 'would add a routed far-end reversal'); continue; }
       moved.add(a).add(b);
       picked.push(faceCrossingId(match));
     }
-    if (picked.length) proposals.push({
+    if (picked.length) offers.push({
       node, side, ports: ports.map(port => port.ref), matches: picked,
       links: [...new Set(ports.flatMap(port => (protectedBy.attached.get(portId(port.ref)) ?? []).map(link => link.id)))].sort(compareId),
     });
+    for (const [why, links] of skippedLinks) skipped.push({ node, side, why, links: [...links].sort(compareId) });
   }
-  return proposals;
+  return { offers, skipped };
+}
+
+const unchanged = (a: number, b: number): boolean => Math.abs(a - b) <= PLACEMENT_EPS;
+
+/** Every body retains its size. A port protected in the baseline retains its position in that body. */
+export function faceOrderGeometryFaults(base: LayoutModel, trial: LayoutModel): { node: string; links: string[]; reason: string }[] {
+  const locked = protection(base), faults: { node: string; links: string[]; reason: string }[] = [];
+  const incident = (ports: readonly LayoutPort[]) =>
+    [...new Set(ports.flatMap(port => (locked.attached.get(portId(port.ref)) ?? []).map(link => link.id)))].sort(compareId);
+  for (const old of Object.values(base.nodes).sort((a, b) => compareId(a.id, b.id))) {
+    const next = trial.nodes[old.id], a = old.bounds, b = next?.bounds;
+    if (a === undefined || b === undefined || next === undefined) {
+      faults.push({ node: old.id, links: incident(old.ports), reason: `does not keep the body of ${old.id}` });
+      continue;
+    }
+    if (!unchanged(a.width, b.width) || !unchanged(a.height, b.height))
+      faults.push({ node: old.id, links: incident(old.ports), reason: `resizes ${old.id} from ${a.width} by ${a.height} to ${b.width} by ${b.height}` });
+    const newPorts = new Map(next.ports.map(port => [portId(port.ref), port] as const));
+    for (const port of [...old.ports].sort((a, b) => compareId(portId(a.ref), portId(b.ref)))) {
+      if (port.side === undefined || (locked.whole(old.id, port.side) ?? locked.port(port)) === undefined) continue;
+      const other = newPorts.get(portId(port.ref)), from = port.anchor, to = other?.anchor;
+      if (from && to && port.side === other?.side && unchanged(from.x - a.x, to.x - b.x) && unchanged(from.y - a.y, to.y - b.y)) continue;
+      const name = port.ref.name ?? `#${port.ref.ordinal}`;
+      faults.push({ node: old.id, links: incident([port]), reason: `moves protected port ${old.id}.${name} on ${port.side}` });
+    }
+  }
+  for (const node of Object.keys(trial.nodes).sort(compareId)) if (base.nodes[node] === undefined)
+    faults.push({ node, links: [], reason: `adds a body for ${node}` });
+  return faults;
 }
 
 /** The trial must seat the recorded order in the same relative slots, on a body of the same size. */
 export function faceOrderSeatHolds(base: LayoutModel, trial: LayoutModel, face: FarEndFace): boolean {
   const a = base.nodes[face.node]?.bounds, b = trial.nodes[face.node]?.bounds, at = alongOf(face.side);
-  const close = (u: number, v: number) => Math.abs(u - v) <= PLACEMENT_EPS;
-  if (!a || !b || !close(a.width, b.width) || !close(a.height, b.height)) return false;
+  if (!a || !b || !unchanged(a.width, b.width) || !unchanged(a.height, b.height)) return false;
   const before = parts(base, face.node, face.side), after = parts(trial, face.node, face.side);
   return before.length === face.ports.length && after.length === face.ports.length && after.every((port, i) =>
     portId(port.ref) === portId(face.ports[i]!) && port.anchor !== undefined && before[i]!.anchor !== undefined
-    && close(port.anchor[at] - b[at], before[i]!.anchor![at] - a[at]));
+    && unchanged(port.anchor[at] - b[at], before[i]!.anchor![at] - a[at]));
 }

@@ -34,7 +34,7 @@ import { plannedTurns, turnOrder, turnScope, type PlannedTurn, type TurnPort } f
 import { linkByEnds, linkById, routedLinksAt, unreservedPeers } from './peers.js';
 import { arrangeGroups, seatStaggerRows } from './stagger.js';
 import { reserveColumns, seatColumn } from './column-arrangement.js';
-import { ofKind } from './reservations.js';
+import { farEndOrderId, ofKind } from './reservations.js';
 import { pairedFaceKey, parallelSets, visitOrder, type ParallelSet } from './parallel-sets.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { rowLabelGap } from './row-label-room.js';
@@ -974,7 +974,7 @@ function farEndSeating(ports: readonly LayoutPort[], reserved: { node: string; s
 }
 function farEndDeclined(reserved: { node: string; side: Side }, why: string): never {
   throw new PlacementRefusal('ledger', `FAR_END_ORDER_DECLINED: the ${reserved.side} face of ${reserved.node}: ${why}`,
-    { stage: 'sides-two', reservationIds: [`farEndOrder:node:${reserved.node}:${reserved.side}`], owners: [{ kind: 'node', id: reserved.node }] });
+    { stage: 'sides-two', reservationIds: [farEndOrderId(reserved.node, reserved.side)], owners: [{ kind: 'node', id: reserved.node }] });
 }
 /** The ports with an authored `order:` take the slots of the authored ports, in author order; the free ports keep theirs. */
 export function seatAuthored(ports: readonly LayoutPort[]): LayoutPort[] {
