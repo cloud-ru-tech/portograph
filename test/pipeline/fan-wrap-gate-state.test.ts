@@ -1,5 +1,5 @@
 import { placed } from '../layout/phase-two-fixture.js';
-import { WrapPlacementRefusal } from '../../src/layout/placed-wrap.js';
+import { WrapPlacementRefusal } from '../../src/layout/placement-refusal.js';
 import type { WrapInput } from '../../src/model/layout.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { LayoutModel } from '../../src/index.js';

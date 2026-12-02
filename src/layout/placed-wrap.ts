@@ -1,5 +1,5 @@
 import { orderedNodeIds } from '../model/model.js';
-import type { LayoutModel, PlacedWrap, WrapRefusal, WrapRequest } from '../model/layout.js';
+import type { LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
@@ -9,18 +9,10 @@ import { rebuildNodeGeometry } from './node-geometry.js';
 import { wrapFill, wrapLinesY, wrapPlan } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf } from './read/lines.js';
-import { PlacementRefusal } from './placement-refusal.js';
+import { WrapPlacementRefusal } from './placement-refusal.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
-type Refusal = { source: string; refusal: WrapRefusal; text: string };
-
-export class WrapPlacementRefusal extends PlacementRefusal {
-  constructor(readonly refused: Refusal[]) {
-    super('wrap', refused.map(({ source, refusal, text }) => source + ' (' + refusal + '): ' + text).join('; '),
-      { stage: 'sides-two', owners: refused.map(({ source }) => ({ kind: 'group', id: source })) });
-  }
-}
 
 function pillReach(model: LayoutModel, id: string, side: 'top' | 'bottom'): number {
   const node = model.nodes[id]!, box = node.bounds!;

@@ -1,4 +1,4 @@
-import { WrapPlacementRefusal } from '../layout/placed-wrap.js';
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The shape of a round and the two functions that run a trial of it. A round is a table of descriptors (`rounds.ts`): what it measures on the kept baseline, what it reserves,
  * what must hold at the final 7e, how a routed trial is judged, what a kept trial changes and what a refused one says. `open` places the trial and `close` checks, bands, routes,

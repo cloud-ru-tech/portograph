@@ -1,4 +1,4 @@
-import { WrapPlacementRefusal } from '../layout/placed-wrap.js';
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * Stages 1 to 7e: one placement run. Its one input is the reservation ledger; its one assertion is the placement budget.
  */

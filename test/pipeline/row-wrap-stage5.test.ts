@@ -1,7 +1,8 @@
 import { fitWidthBudget } from '../../src/pipeline/width-budget.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { open, type Round } from '../../src/pipeline/round.js';
-import { placeRowWraps, WrapPlacementRefusal } from '../../src/layout/placed-wrap.js';
+import { placeRowWraps } from '../../src/layout/placed-wrap.js';
+import { WrapPlacementRefusal } from '../../src/layout/placement-refusal.js';
 import { moveGroup } from '../../src/layout/skeleton-geometry.js';
 import { rebuildNodeGeometry } from '../../src/layout/node-geometry.js';
 import { openWrapRefusalTests } from '../../src/layout/read/lines.js';

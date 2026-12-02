@@ -1,5 +1,5 @@
 import { compareId } from '../layout/skeleton-graph.js';
-import { WrapPlacementRefusal } from '../layout/placed-wrap.js';
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The first placement run and the state the rounds start from. The ledger starts with what the test options force; a trunk join that the run finds blocked is declined by one
  * re-run, which shares `MAX_RERUNS` (mesh-bus.md, section 12.4).
