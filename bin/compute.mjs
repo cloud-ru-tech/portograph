@@ -172,7 +172,9 @@ async function run(request, emit) {
       return failure('input', `${label} cannot be laid out`);
     }
     if (error instanceof CommandDeadlineError || error instanceof RouteDeadlineError || error instanceof ElkDeadlineError) return failure('processing', error.message, 'COMMAND_DEADLINE');
-    if (error instanceof PlacementRefusal && error.code === 'junction') return failure('processing', error.message, 'JUNCTION_NO_ROOM');
+    if (error instanceof PlacementRefusal && error.code === 'junction') {
+      return { ...failure('processing', error.message, 'JUNCTION_NO_ROOM'), owners: error.owners };
+    }
     return failure('processing', `layout failed: ${error.message}`, 'PIPELINE_FAILED');
   }
   for (const diagnostic of model.diagnostics) say(diagnostic);

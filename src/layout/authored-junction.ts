@@ -127,6 +127,35 @@ export function junctionClearance(a: PathSegment, b: PathSegment, halfStrokes: n
   return Math.min(segmentDistance(cut(a), b), segmentDistance(a, cut(b))) - halfStrokes;
 }
 
+/** A facing peer row can spend tier-gap height to open the fan. Measure its room from the prospective chords. */
+export function junctionGapGrowth(model: LayoutModel): ReadonlyMap<string, number> {
+  const result = new Map<string, number>();
+  const tier = (group: string): number => model.groups[group]!.tier!;
+  for (const { root, members } of authoredJunctions(model)) {
+    const upper = tier(model.document.nodes[root.port.node]!.group);
+    for (const [index, a] of members.entries()) for (const b of members.slice(index + 1)) {
+      const peer = tier(a.farGroup);
+      if (peer === upper || peer !== tier(b.farGroup) || a.sourceOut.y === 0 || a.farOut.y !== -a.sourceOut.y
+        || b.farOut.y !== a.farOut.y || !a.facesHold || !b.facesHold || Math.abs(a.chord.to.y - b.chord.to.y) > EPS) continue;
+      const min = PARALLEL_LINK_CLEARANCE;
+      const half = (linkStrokeWidth(a.link) + linkStrokeWidth(b.link)) / 2;
+      const chord = (member: AuthoredMember, grow: number): PathSegment =>
+        ({ ...member.chord, to: { ...member.chord.to, y: member.chord.to.y + grow * a.sourceOut.y } });
+      const holds = (grow: number): boolean => junctionClearance(chord(a, grow), chord(b, grow), half) >= min;
+      if (holds(0)) continue;
+      let low = 0, high = 2 * Math.max(length(a.chord), length(b.chord));
+      if (!holds(high)) continue;
+      for (let step = 0; step < 24; step++) {
+        const mid = (low + high) / 2;
+        if (holds(mid)) high = mid; else low = mid;
+      }
+      const key = `${Math.min(upper, peer)}:${Math.max(upper, peer)}`;
+      result.set(key, Math.max(Math.ceil(high), result.get(key) ?? 0));
+    }
+  }
+  return result;
+}
+
 /** Reserve the painted corridor, including clearance from foreign bodies and group boxes. */
 export function chordWalls(model: LayoutModel, member: AuthoredMember, stemWidth?: number): Rect[] {
   const link = member.link, ends = link.attachments!, local = ends[link.junctionEnd!], remote = ends[opposite(link.junctionEnd!)];

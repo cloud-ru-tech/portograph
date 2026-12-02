@@ -2,6 +2,7 @@ import { judgedMove } from './post-freeze-judge.js';
 import type { LayoutModel } from '../model/layout.js';
 import { EPS } from '../geometry/planar.js';
 import { centreViolations } from './centre.js';
+import { junctionGapGrowth } from './authored-junction.js';
 import { cantonTiers, gridPairsApart, reserveLinkLabelRoom, tierGapShortfall, type LinkLabelShortfall } from './bands.js';
 import { facingTitleGapsHold } from './gap-band.js';
 import { chordGapNotes, tierGapPlans, type GapPlan, type ResidualReason } from './gap-plan.js';
@@ -141,7 +142,9 @@ export function solveTierGaps(model: LayoutModel, rebuild: (model: LayoutModel, 
   attemptCounters.gapSolves++;
   recordStemDepths(model);
   const plans = timed('solve-plans', () => tierGapPlans(model));
-  const floors = new Map(plans.map(({ gap, plan }) => [gap.above, plan.growth]));
+  const junctionRoom = junctionGapGrowth(model);
+  const fanRoom = (gap: TierGap): number => junctionRoom.get(`${gap.above}:${gap.below}`) ?? 0;
+  const floors = new Map(plans.map(({ gap, plan }) => [gap.above, Math.max(plan.growth, fanRoom(gap))]));
   let deficits = new Map<number, { deficit: number; link: string }>(), rising: number[] = [];
   for (let read = 0; read < LABEL_SOLVE_READS; read++) {
     deficits = new Map();
@@ -157,8 +160,8 @@ export function solveTierGaps(model: LayoutModel, rebuild: (model: LayoutModel, 
   for (const { gap, plan } of plans) {
     const label = deficits.get(gap.above), extra = Math.max(0, floors.get(gap.above) ?? 0);
     if (extra <= EPS) continue;
-    const byLabel = label !== undefined && label.deficit > plan.growth + EPS;
-    grown.set(gap.below, { extra, setBy: byLabel ? `the label of ${label.link}` : plan.setBy });
+    const fan = fanRoom(gap), byLabel = label !== undefined && label.deficit > Math.max(plan.growth, fan) + EPS;
+    grown.set(gap.below, { extra, setBy: byLabel ? `the label of ${label.link}` : fan > plan.growth ? 'authored junction clearance' : plan.setBy });
   }
   // A part the plan declines is named, with the reason: the router lays it among the reserved parts.
   for (const { gap, plan } of plans) {

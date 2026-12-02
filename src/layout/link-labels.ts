@@ -744,7 +744,14 @@ export function produceLinkLabels(model: LayoutModel): void {
       [{ kind: 'link', id: own }]));
     return { links: [...fixedLinkRuns(model, own), ...bands], bands };
   };
-  for (const link of model.links) {
+  // Place the exterior diagonal labels of a fan before its axis-aligned labels can take their space.
+  const beforeAxis = (link: LayoutLink): boolean => {
+    const chord = authoredChord(link);
+    return chord !== undefined && isDirect(chord);
+  };
+  const ordered = model.links.some(beforeAxis)
+    ? [...model.links.filter(beforeAxis), ...model.links.filter(link => !beforeAxis(link))] : model.links;
+  for (const link of ordered) {
     const text = model.document.links[link.sourceIndex]?.label;
     if (text === undefined || text === '') continue;
     // A removed link (ticket 24) has no path to label; its removal diagnostic already names it.

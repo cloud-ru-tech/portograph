@@ -11,6 +11,7 @@ import { candidateCopy, shortGaps } from './decide.js';
 import { centreViolations } from './centre.js';
 import { straightChord } from './overlay-paths.js';
 import { reservedRouted, tierGapPlans } from './gap-plan.js';
+import { produceLinkLabels } from './link-labels.js';
 import { separationShortfalls, separationsBrokenBy, worseSeparations } from './constraints/separation.js';
 import { holdsMove } from './move-reservations.js';
 import { PlacementRefusal, qualifyingRefusal } from './placement-refusal.js';
@@ -223,6 +224,14 @@ export function checkAuthoredLabelRoom(model: LayoutModel): void {
   const unreserved = new Set([...shortfalls.map(item => item.link), ...(model.labelRoomUnsettled ?? []),
     ...trial.diagnostics.filter(item => item.code === 'LINK_LABEL_ROOM_UNRESERVED')
       .flatMap(item => item.owners?.flatMap(owner => owner.kind === 'link' ? [owner.id] : []) ?? [])]);
+  // Use the same label placer on the reserved paths before publishing the fan.
+  const labels = candidateCopy(model);
+  produceLinkLabels(labels);
+  for (const label of labels.labels) {
+    if (label.role === 'link' && label.owner.kind === 'link' && (label.omitted || label.tooltip !== undefined)) {
+      unreserved.add(label.owner.id);
+    }
+  }
   for (const { root, members } of authoredJunctions(model)) for (const member of members) {
     if (unreserved.has(member.link.id)) refuse(model, { root, member, reason: 'label room' });
   }

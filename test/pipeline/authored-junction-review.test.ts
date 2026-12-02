@@ -7,6 +7,12 @@ import { createAvoidAttempt } from '../route/fixture.js';
 
 const input = (name: string): string => readFileSync(new URL(`../fixtures/authored-junction-review/${name}.yaml`, import.meta.url), 'utf8');
 const run = (source: string) => layout(parse(source), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const sortKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, item]) => [key, sortKeys(item)]));
+};
 const owned = { code: 'junction', message: expect.stringMatching(/JUNCTION_NO_ROOM at hub\.bond#1 for /),
   owners: expect.arrayContaining([expect.objectContaining({ kind: 'shared-stem' }), expect.objectContaining({ kind: 'link' })]) };
 
@@ -21,15 +27,21 @@ describe('authored junction review regressions', () => {
     await validOrOwned(input(name));
   });
 
+  it('keeps the ordinary neighbour and the fan drawable after choosing a far seat', async () => {
+    const model = await run(input('move0'));
+    expect(score(model).snapshot.passed).toBe(true);
+    const ordinary = model.links.find(link => model.document.links[link.sourceIndex]?.id === 'other');
+    expect(ordinary?.path?.segments).toHaveLength(1);
+  });
+
   it('reserves two independent stems on one face and restores records by id', async () => {
     const model = await run(input('bare-two-on-hub'));
     expect(score(model).snapshot.passed).toBe(true);
     const copy = JSON.parse(serializeLayoutModel(model)) as typeof model;
     expect(copy.junctions.filter(item => item.authored)).toHaveLength(2);
     copy.junctions.reverse();
-    const sorted = JSON.stringify({ ...copy, junctions: copy.junctions.map(item =>
-      Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))),
-    ) });
+    const sorted = JSON.stringify({ ...copy, junctions: sortKeys(copy.junctions),
+      links: copy.links.map(link => ({ ...link, path: sortKeys(link.path) })) });
     expect(restoreFinalLayout(sorted).junctions).toEqual(copy.junctions);
     copy.junctions.push(copy.junctions[0]!);
     expect(() => restoreFinalLayout(JSON.stringify(copy))).toThrow(/Duplicate authored junction/);
@@ -50,12 +62,19 @@ describe('authored junction review regressions', () => {
     expect(restoreFinalLayout(JSON.stringify(copy)).junctions.find(item => item.id === id)?.point).toEqual(further);
   });
 
-  it('reserves and draws all three long labels during placement', async () => {
-    const model = await run(input('long3'));
+  it.each(['written', 'reversed'] as const)('reserves all three long labels in %s node order', async order => {
+    const source = input('long3');
+    const model = await run(order === 'written' ? source : reversed(source, 'nodes'));
     expect(score(model).snapshot.passed).toBe(true);
     const labels = model.labels.filter(item => item.role === 'link' && !item.omitted);
     expect(labels).toHaveLength(3);
     expect(labels.every(label => (label.text ?? '').includes('customer traffic service'))).toBe(true);
+  });
+
+  it('grows the peer gap enough to keep all eight branches clear', async () => {
+    const model = await run(input('fan8'));
+    expect(model.links).toHaveLength(8);
+    expect(score(model).snapshot.passed).toBe(true);
   });
 
   it('keeps the authored lateral side and moves the far tier into its outward half-plane', async () => {

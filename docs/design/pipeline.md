@@ -2393,9 +2393,10 @@ idempotent: a second call moves nothing.
 
 ## Stage 8 — route (remainder)
 
-An authored junction already holds its full paths. The 7f gap solve reads the prospective chords
-and their label yields alongside the ordinary claims. Authored members take no ordinary stem
-depth. Before publication, 7f records one root in `junctions` and a fixed path per member.
+An authored junction already holds its full paths. The 7f gap solve reads the prospective chords,
+the room their departure needs, and their label yields alongside the ordinary claims. Authored
+members take no ordinary stem depth. Before publication, 7f checks the labels on the reserved
+paths and records one root in `junctions` and a fixed path per member.
 The stem reaches past each source frame it crosses by the usual bend clearance. A vertical
 fan prefers the midpoint of the extreme far ports on its nearest peer tier when its source
 group can move intact. A move must keep the straight chords and ordinary reservations feasible.
