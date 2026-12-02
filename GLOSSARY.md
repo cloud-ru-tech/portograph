@@ -235,6 +235,10 @@ _Avoid_: Group as a substitute for region.
 Reserved horizontal space with a vertical extent.
 A tier band holds a tier; a label band holds a group label.
 
+**Title side**:
+The top or bottom edge of a group where its label band sits.
+The YAML key `titleSide` names that edge.
+
 **Lane**:
 A reserved vertical corridor beside a group for a link crossing a tier where it does not end.
 A riser lane instead belongs to a joined mesh bus.
@@ -312,6 +316,11 @@ Solid links form no family, and dashed and dotted family members cross at the 0.
 **Overlay**:
 A link family drawn thin and translucent beneath routed links, with paths derived from placement rather than routed.
 Overlay links normally take a straight path, with orthogonal detours for blocked or unsuitable port exits.
+
+**Detour hull**:
+The rectangle that starts around an overlay link's end boxes and cleared points.
+It grows to include each body and pill within the overlay port clearance, until no edge moves.
+The outside detour candidates run one clearance beyond its edges.
 
 **Mesh bus**:
 A shared bar, member stubs and label representing a full mesh of same-class overlay links among at least three nodes of one row.

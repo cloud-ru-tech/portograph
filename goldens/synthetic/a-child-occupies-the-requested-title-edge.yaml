@@ -1,0 +1,13 @@
+# Expected: the overlay-only child takes the last rank. The parent warns and uses its top cell.
+portograph: 2
+groups:
+  bank: { tier: 0, label: Bank }
+  bend: { tier: 1, titleSide: bottom, label: Bend }
+  isle: { parent: bend, label: Isle }
+nodes:
+  ferry: { group: bank, class: provider, label: Ferry }
+  dock: { group: bend, class: router, label: Dock }
+  raft: { group: isle, class: server, label: Raft }
+links:
+  - [ferry, dock]
+  - { from: dock, to: raft, class: flow }

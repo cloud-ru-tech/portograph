@@ -7,11 +7,10 @@ import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
 import { rebuildBands, union } from './skeleton-geometry.js';
 import { heldBusRoom } from './bus-room.js';
 import { paddingRows, rowsInset, rowsInsetUnderTitle } from './course-rows.js';
-import { ownTitleFloor, titleRoom } from './title-room.js';
+import { frameTitleChoice, ownTitleFloor, titleRoom } from './title-room.js';
 import { frameSubtreeCells } from '../model/model.js';
 import { readCache } from '../model/read-cache.js';
 import { isCantonFrame } from './read/canton.js';
-import { frameTitleEdge } from './read/title-edge.js';
 
 export const right = (box: Rect): number => box.x + box.width;
 export const bottom = (box: Rect): number => box.y + box.height;
@@ -134,7 +133,7 @@ function cantonTitleFloor(model: LayoutModel, group: LayoutGroup): number {
   const label = id === undefined ? undefined : frames[id]!.label;
   if (id === undefined || !label) return 0;
   const cells = frameSubtreeCells(frames, id).map(cell => model.groups[cell]!).filter(cell => cell.nodes.length && cell.tier !== undefined);
-  const tiers = cells.map(cell => cell.tier!), edge = frameTitleEdge(model, id) === 'top' ? Math.min(...tiers) : Math.max(...tiers);
+  const tiers = cells.map(cell => cell.tier!), edge = frameTitleChoice(model, id).side === 'top' ? Math.min(...tiers) : Math.max(...tiers);
   const row = cells.filter(cell => cell.tier === edge).map(cell => ({ id: cell.id, width: bareWidth(model, cell) }))
     .sort((a, b) => b.width - a.width || a.id.localeCompare(b.id));
   if (row[0]?.id !== group.id) return 0;

@@ -1,0 +1,11 @@
+# Expected: the facing title bands and their long titles fit without a text overlap or a failed layout.
+portograph: 2
+groups:
+  north: { titleSide: bottom, label: Northern neighbourhood exchange }
+  fern: { tier: 0, canton: north, label: Fern }
+  south: { label: Southern neighbourhood exchange }
+  moss: { tier: 1, canton: south, label: Moss }
+nodes:
+  leaf: { group: fern }
+  root: { group: moss }
+links: []

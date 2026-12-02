@@ -19,6 +19,7 @@ import { portEndInsets, portSideCapacity } from './port-insets.js';
 import { measureNodeContent } from './size.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { alignLinkedGroupGrid, forgedRefusals, labelRoomHolds, syncLabelBands } from './bands.js';
+import { facingTitleGapsHold } from './gap-band.js';
 import { validateLanes } from './lanes.js';
 import { rebuildRuleGeometry } from './rule-geometry-hook.js';
 import { moveGroup } from './skeleton-geometry.js';
@@ -113,6 +114,7 @@ function trimRefusal(draft: LayoutModel, blockBefore: BlockReading, boxes: Reado
   const [low, high] = extent(boxes.values()), [nowLow, nowHigh] = extent([...boxes.keys()].map(id => draft.groups[id]!.bounds!));
   if (nowLow < low - PLACEMENT_EPS || nowHigh > high + PLACEMENT_EPS) return 'the linked-group grid would widen the drawing';
   if (bandsChanged) return 'a label band would change its clearance';
+  if (!facingTitleGapsHold(draft)) return 'facing title bands would lose their tier-gap room';
   const refusals = new Set(draft.gridRefusals ?? []), forged = refusals.size ? forgedRefusals(draft, refusals) : [];
   if (forged.length) return `the grid refusals ${forged.join(', ')} would no longer hold`;
   // A lane whose x a box derives (a trunk, a bypass stem) would contradict the narrower boxes; the lanes do not move.

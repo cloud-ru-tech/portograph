@@ -1,0 +1,12 @@
+# Expected: the canton title goes below its member frames. The sub-tier holds the band's height.
+portograph: 2
+groups:
+  grove: { titleSide: bottom, label: Grove }
+  fern: { tier: 0, canton: grove, label: Fern }
+  moss: { tier: 1, canton: grove, label: Moss }
+  meadow: { tier: 2, label: Meadow }
+nodes:
+  leaf: { group: fern, class: router, label: Leaf }
+  root: { group: moss, class: server, label: Root }
+  blade: { group: meadow, class: server, label: Blade }
+links: []

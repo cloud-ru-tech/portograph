@@ -1,0 +1,14 @@
+# Expected: facing titles on the cantons and their members fit with a straight link through the gap.
+portograph: 2
+layout:
+  autoArrange: false
+groups:
+  north: { titleSide: bottom, label: North }
+  fern: { tier: 0, canton: north, titleSide: bottom, label: Upper member }
+  south: { titleSide: top, label: South }
+  moss: { tier: 1, canton: south, titleSide: top, label: Lower member }
+nodes:
+  leaf: { group: fern, class: server }
+  root: { group: moss, class: server }
+links:
+  - [leaf, root]
