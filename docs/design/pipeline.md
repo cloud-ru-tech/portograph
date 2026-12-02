@@ -700,7 +700,8 @@ with `layout.moveBeforeGrow` off and on. No 7c rule may re-order a port: the
 permission stays as it is.
 
 **Straight links on a settled face** (field ticket 46). The command reads the published layout, after all placement and
-route stages. It looks for visible straight links on distinct ports of one face. They must cross strictly before the exchange and
+route stages and the overlay course round's no-wall choice (field ticket 43). It looks for visible straight links on
+distinct ports of one face. They must cross strictly before the exchange and
 stop crossing when their ports exchange slots. The test keeps each drawn end's offset from its anchor and uses the same
 strict crossing predicate as the geometry reader. It reads routed and overlay links together.
 
@@ -711,7 +712,8 @@ does not add a G5 fault. A new complete placement run reads the order as a `farE
 rebuilds the claims that depend on the face. Routing does not move a port. Restore checks the seated entry by face
 and port identity (R11). It does not choose the order again.
 
-Both trials use the same published baseline (R4). They use its lift record and keep its lift decision notes.
+Both trials use the same published baseline (R4). They use its lift record and keep its lift decision notes. Each trial
+settles the overlay courses before the face-order judge reads it. A member named by a placed wrap takes no proposal.
 The complete run must keep each protected port's position in its body and the size and slots of each
 offered face. No face shrinks. A different body can grow by at most one base port pitch (12 px) in a
 dimension if a settled port and its face end inset do not fit in the old extent. The taken note names
@@ -1262,6 +1264,34 @@ live in `fixedSegments`; they may be disconnected. `path` always means a complet
 Bundle members carry lanes only until 7e. *Moves:* horizontal translation of occupied intermediate
 groups before allocation, group boxes and canvas. *Re-validate:* existing row paths and every lane.
 
+#### Overlay course round
+
+The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
+reserves the full lane width. Natural end arms in the same gap and margin take separate
+rows in port order. Each lane stores its row offset. Replay and restore check that the row
+fits its gap and keeps the track pitch from other overlapping arms. A mesh bus riser holds its
+own fixed lane across the sub-tier.
+
+The reference follows the existing wall rule. Its overlay round makes one trial with the
+original judge and the shared `MAX_RERUNS` count. The following rounds, lift and growth choices,
+width budget and final fit finish without the no-wall trial. This gives the reference publication.
+
+Only the selected reference run can offer a no-wall trial. It saves the pre-overlay placement
+and labels that state once to give one baseline for the trial and its retry. The no-wall
+reservation lets routed alignment cross the lane and gives competing natural ends separate
+rows. The common judge checks the same baseline and starting work area for both attempts.
+The no-wall result is labelled and can replace the reference only when it is strictly better
+by the unified order. A tie keeps the reference. The reference keeps its original midpoint
+arms. Restore checks each recorded row where the no-wall trial reserved one.
+
+The no-wall trial uses at most two placement starts per layout command, outside the shared
+count. The first is for the full batch. A placement that replaces a withdrawn seat set spends
+a start too. When the full batch fails and a start remains, the round can omit one course.
+For a routed failure, it first tries an end on an affected routed node. For new crossing pairs,
+it first tries a course in a new pair of two proposed courses. The retry keeps the no-wall
+reservation. No later placement round runs again on this alternative. The diagnostic names
+the omitted offer and the routed links, or the offers the bound left unresolved.
+
 ### 7b — flank align
 
 For each flank, consume the stored primary peer selected and packed at the end of stage 4. It must
@@ -1291,7 +1321,7 @@ links on the peer.
 the first parent port where that port stands now, and chooses nothing; every wanted port the seat leaves more than `SEAT_STANDS_EPS` off its
 feed is unresolved by the step's own rule, so the invariant excuses it and the passes do not try it again (dense-16x9 ticket 38, R1); the cell box covers the interval (`fitRegionGroup` reads the entry,
 so no fit gives that room back). The step only translates the row: the anchor tier does not move, and the row stays in the window of its
-frame column (`columnWindow`), on its side of every lane of its tier, and adds no band error. The parent spread leaves the members and
+frame column (`columnWindow`), on its side of each lane that holds its alignment, and adds no band error. The parent spread leaves the members and
 parents of a set where they stand. A far end of a standing set moves only with its set (dense-16x9 ticket 36a, ruling 3): the set translates
 as a whole, as stage 6 placed it, and only as far as the box of the seated row (its interval and its cell box) stays in the window of its
 frame column (`columnWindow`). One reader gives the range of a move (`seatFarEndRange`; `farEndRange` in 7c, `farEndRangeOutside` for the

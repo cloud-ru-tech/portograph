@@ -47,14 +47,15 @@ it('exchanges the two existing overlay slots without bending either link', async
   expect(() => restoreFinalLayout(JSON.stringify(unexpected))).toThrow(/juniper/);
 });
 
-it('allows a small remote port-driven growth when exchanging mixed slots', async () => {
+it('exchanges mixed slots without losing the settled overlay courses', async () => {
   const text = readFileSync(new URL('../../goldens/synthetic/a-settled-mixed-face-exchanges-two-slots.yaml', import.meta.url), 'utf8');
   const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
   const doc = parse(text);
   const base = await layoutBeforeFaceOrderForTest(doc, options), model = await layout(doc, options);
   expect(model.nodes['fir-c']!.bounds!.width).toBe(base.nodes['fir-c']!.bounds!.width);
-  expect(model.nodes.patch!.bounds!.width - base.nodes.patch!.bounds!.width).toBeCloseTo(2.2378, 3);
+  expect(model.nodes.patch!.bounds!.width).toBe(base.nodes.patch!.bounds!.width);
+  expect(model.courses).toEqual(base.courses);
   expect(model.diagnostics).toContainEqual(expect.objectContaining({
-    code: 'FACE_ORDER_TAKEN', message: expect.stringMatching(/fir-c top.*patch grows.*12 px/),
+    code: 'FACE_ORDER_TAKEN', message: expect.stringMatching(/fir-c top/),
   }));
 });

@@ -1,3 +1,4 @@
+import { compareId } from './skeleton-graph.js';
 import type { Point, Rect, Side } from '../model/geometry.js';
 import { stemCache, stemDepth, stemDepthsFault } from './sides-two.js';
 import type { PortRef } from '../model/document.js';
@@ -1317,6 +1318,35 @@ export interface LinkLabelShortfall {
   link: string; axis: 'row' | 'row window' | 'tier gap' | 'tier gap window' | `${Side} padding of ${string}` | `overlay track in the ${Side} padding of ${string}`; required: number; room: number;
 }
 
+/** The cut rule shared by the preflight and the writer. */
+function movesWithCut(model: LayoutModel, group: LayoutGroup, node: string, split: number, ownTier: number): boolean {
+  if (group.bounds!.x >= split - PLACEMENT_EPS) return true;
+  if (right(group.bounds!) <= split + PLACEMENT_EPS) return false;
+  const body = model.nodes[node]!.bounds!;
+  return group.tier === ownTier ? body.x >= split - PLACEMENT_EPS : right(body) > split + PLACEMENT_EPS;
+}
+
+function roomCutBlocked(model: LayoutModel, split: number, ownTier: number): string | undefined {
+  return model.rowWraps?.map(wrap => wrap.group).sort(compareId).find(id => {
+    const group = model.groups[id]!;
+    const moved = group.nodes.filter(node => movesWithCut(model, group, node, split, ownTier)).length;
+    return moved > 0 && moved < group.nodes.length;
+  });
+}
+
+function unreservedLabel(model: LayoutModel, link: LayoutLink, why: string, group?: string): void {
+  const count = model.diagnostics.length;
+  placementWarning(model, 'LINK_LABEL_ROOM_UNRESERVED', `${link.id} ${why}; its label room cannot be reserved and the label placement decides.`, [link.id]);
+  if (group !== undefined && model.diagnostics.length > count) model.diagnostics[count]!.owners!.push({ kind: 'group', id: group });
+}
+
+function canCutRoom(model: LayoutModel, link: LayoutLink, split: number, ownTier: number): boolean {
+  const blocked = roomCutBlocked(model, split, ownTier);
+  if (blocked === undefined) return true;
+  unreservedLabel(model, link, 'cannot move: the room would split the wrapped row ' + blocked, blocked);
+  return false;
+}
+
 /**
  * Insert `deficit` px of room at `split`: everything at or right of it moves right, in every tier (see `reserveLinkLabelRoom`). A node of tier
  * `ownTier` moves only when it starts beyond the split; a node of any other tier moves when any part of it lies beyond. Returns the moved nodes.
@@ -1343,13 +1373,14 @@ function insertRoomAt(model: LayoutModel, split: number, deficit: number, ownTie
     if (riser.to) riser.to = { ...riser.to, x: riser.x };
   }
   for (const group of Object.values(model.groups)) {
-    if (group.bounds!.x >= split - PLACEMENT_EPS) { moveGroup(model, group, deficit, 0); moved.push(...group.nodes); continue; }
-    if (right(group.bounds!) <= split + PLACEMENT_EPS) continue;
-    // In the link's own tier a node moves only when it starts beyond the split: a node the detour must pass stays by the left end, so the run
-    // over it spans the whole gap. In any other tier a node with any part beyond the split moves, so a wide source straddling the cut moves
-    // with the bar slotted under its port and 7d's replay finds that slot where it left it.
-    const shifted = group.nodes.filter(id => group.tier === ownTier
-      ? model.nodes[id]!.bounds!.x >= split - PLACEMENT_EPS : right(model.nodes[id]!.bounds!) > split + PLACEMENT_EPS);
+    const whole = group.bounds!.x >= split - PLACEMENT_EPS;
+    if (!whole && right(group.bounds!) <= split + PLACEMENT_EPS) continue;
+    const shifted = whole ? group.nodes : group.nodes.filter(id => movesWithCut(model, group, id, split, ownTier));
+    if (whole || (model.rowWraps?.some(wrap => wrap.group === group.id) && shifted.length === group.nodes.length)) {
+      moveGroup(model, group, deficit, 0);
+      moved.push(...shifted);
+      continue;
+    }
     for (const id of shifted) {
       const node = model.nodes[id]!;
       node.bounds!.x += deficit;
@@ -1534,6 +1565,7 @@ export function reserveAcrossRunRoom(model: LayoutModel, settle: (nodes: string[
       for (const item of partners) fitRegionGroup(model, item);
     } else {
       const split = room.side === 'left' ? bodies.x : right(bodies);
+      if (!canCutRoom(model, link, split, tier)) continue;
       settle(insertRoomAt(model, split, deficit, tier));
     }
     // The room only grows and its links only join, in link order (R3), so a later pass never takes back a room an earlier one grew.
@@ -1622,7 +1654,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     if (!from?.anchor || !to?.anchor) continue;
     const fromNode = model.nodes[link.attachments.from.node]!, toNode = model.nodes[link.attachments.to.node]!;
     const fromGroup = model.groups[model.document.nodes[fromNode.id]!.group]!, toGroup = model.groups[model.document.nodes[toNode.id]!.group]!;
-    const unreserved = (why: string): void => placementWarning(model, 'LINK_LABEL_ROOM_UNRESERVED', `${link.id} ${why}; its label room cannot be reserved and the label placement decides.`, [link.id]);
+    const unreserved = (why: string): void => unreservedLabel(model, link, why);
     if (fromNode === toNode) { unreserved('returns to its own node'); continue; }
     const measured = measureText(text, { fontSize: LINK_LABEL_GEOMETRY.fontSize, weight: LINK_LABEL_GEOMETRY.fontWeight });
     const overlay = effectiveLayer(link) === 'overlay';
@@ -1664,7 +1696,9 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
         const deficit = Math.max(short, windowed ?? 0);
         if (deficit <= PLACEMENT_EPS) continue;
         // The lateral end's tier is the link's own tier for the move: its body stays by the run's end.
-        const moved = insertRoomAt(model, split, deficit, model.groups[model.document.nodes[lateralNode.id]!.group]!.tier!);
+        const ownTier = model.groups[model.document.nodes[lateralNode.id]!.group]!.tier!;
+        if (!canCutRoom(model, link, split, ownTier)) continue;
+        const moved = insertRoomAt(model, split, deficit, ownTier);
         settle(moved);
         if ((windowed ?? 0) > short) record(link, 'row window', measured.width, measured.width - windowed!);
         else record(link, 'row', required, required - deficit);
@@ -1774,6 +1808,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     if (windowed === undefined) unreserved('crosses a drawn box in its row; no window between borders can be reserved for its label');
     const deficit = Math.max(wanted - room, windowed ?? 0);
     if (deficit <= PLACEMENT_EPS) continue;
+    if (!canCutRoom(model, link, split, fromGroup.tier!)) continue;
     const moved = insertRoomAt(model, split, deficit, fromGroup.tier!);
     settle(moved);
     if (moved.length && chords.size) chords = junctionChords(model);

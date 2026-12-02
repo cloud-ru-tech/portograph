@@ -1,3 +1,4 @@
+import type { WrapInput } from '../model/layout.js';
 /** The options and progress events of `layout`: the public surface of the pipeline seam. */
 import type { Course, Diagnostic, GroupLift, LayoutModel, LayoutStage, MoveBeforeGrowRun, Size } from '../model/index.js';
 import type { CreateElkAttempt, ElkClock } from '../layout/elk-worker.js';
@@ -80,6 +81,10 @@ export interface LayoutOptions {
   testBlockRoomBound?: number;
   /** Test only. Replaces `MAX_RERUNS` for one command. */
   testMaxReruns?: number;
+  /** Test only. Refuse each named source at the given placement start. */
+  testWrapRefusals?: readonly { group: string; at: number }[];
+  /** A width-budget trial keeps its baseline's wrap policy and spends no wrap probe. */
+  fixedWraps?: WrapInput;
   /** Test only. Called with the wall time of each placement run, measure, 7f, route and score-ready stage, and the budget left (ticket 115 timing). */
   testTiming?: (label: string, durationMs: number, remainingMs: number) => void;
   /** Test only (the side probe of ticket 117). Called with the offer, and with the trial and its verdict; it changes nothing. */

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { layout, parse, type LayoutModel } from '../../src/index.js';
-import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
+import { layoutBeforeFaceOrderForTest, type LayoutOptions } from '../../src/pipeline/index.js';
 import { straightFaceMatches } from '../../src/layout/read/face-crossings.js';
 import { readFaceOrderTrial, judgeFaceOrder } from '../../src/layout/settled-face-judge.js';
 import { proposeFaceOrders, readFaceOrderGeometry } from '../../src/layout/settled-face-order.js';
@@ -84,21 +84,57 @@ it('refuses the reviewed trial that trades a drawn merge-trunk crossing for two 
   expect([before.visible.points.mixed, after.visible.points.mixed]).toEqual([2, 3]);
 });
 
-it('takes the ISP3 exchange with a small LAN width increase and no new crossing at RS', async () => {
+it('takes the ISP3 exchange after the no-wall overlay publication, with no new crossing at RS', async () => {
   const doc = golden('bgplab/session-5-routeserver');
-  const base = await layoutBeforeFaceOrderForTest(doc, options), result = await layout(doc, options);
+  const choices: boolean[] = [];
+  const testSideTrace: LayoutOptions['testSideTrace'] = event => {
+    if (event.ev === 'overlay-published') choices.push(event.kept === true);
+  };
+  const base = await layoutBeforeFaceOrderForTest(doc, { ...options, testSideTrace });
+  expect(choices).toEqual([true]);
+  const result = await layout(doc, options);
+  expect(base.courses).toContainEqual(expect.objectContaining({ kind: 'overlay', from: { face: 'right' }, to: { face: 'right' } }));
+  expect(result.courses).toEqual(base.courses);
   expect(straightFaceMatches(base).filter(pair => pair.node === 'isp3')).toHaveLength(1);
   expect(straightFaceMatches(result).filter(pair => pair.node === 'isp3')).toHaveLength(0);
-  expect(base.nodes['lan-1']!.bounds!.width).toBeCloseTo(263.3902, 3);
-  expect(result.nodes['lan-1']!.bounds!.width).toBeCloseTo(265.6280, 3);
+  const width = (model: LayoutModel) => model.nodes['lan-1']!.bounds!.width;
+  expect(width(result)).toBeCloseTo(width(base), 3);
   const atRS = (model: LayoutModel) => [...readFaceOrderTrial(model).crossings].filter(([, hit]) =>
     hit.visible && hit.faces.some(face => face.startsWith('rs|'))).map(([id, hit]) => [id, hit.points]);
   expect(atRS(base)).toEqual(expect.arrayContaining(atRS(result)));
   expect(result.diagnostics).toContainEqual(expect.objectContaining({
     code: 'FACE_ORDER_TAKEN',
-    message: expect.stringMatching(/lan-1.*12 px/),
-    owners: expect.arrayContaining([{ kind: 'node', id: 'lan-1' }]),
+    owners: expect.arrayContaining([{ kind: 'node', id: 'isp3' }]),
   }));
+});
+
+it('does not offer an exchange on a member named by a placed wrap', async () => {
+  const model = structuredClone(await layoutBeforeFaceOrderForTest(golden('synthetic/a-settled-overlay-face-exchanges-two-slots'), options));
+  const matches = straightFaceMatches(model);
+  expect(proposeFaceOrders(model, matches).offers.map(face => face.node)).toContain('juniper');
+  const group = model.document.nodes.juniper!.group;
+  const body = model.nodes.juniper!.bounds!;
+  // Ticket 23 publishes only unlinked wraps. Give the proposal reader a placed member
+  // with a crossing to check the held face without enabling links on wraps in resolve.
+  model.rowWraps = [{ group, lines: 2, units: [['juniper']], widths: [body.width], offsets: [0], tops: [0],
+    yOffsets: [0], heights: [body.height], held: [], stems: [] }];
+  const { offers, skipped } = proposeFaceOrders(model, matches);
+  expect(offers.map(face => face.node)).not.toContain('juniper');
+  expect(skipped).toContainEqual(expect.objectContaining({ node: 'juniper', side: 'top', why: 'protected by a wrapped seat' }));
+});
+
+it('accepts remote width growth when a placed port needs the room', () => {
+  const base = scene({
+    nodes: [{ id: 'n', bounds: { x: 0, y: 0, width: 48, height: 48 } }, { id: 'peer', bounds: { x: 0, y: 100, width: 48, height: 48 } }],
+    ports: [{ node: 'n', name: 'out', side: 'bottom', anchor: { x: 32, y: 48 }, pill: false },
+      { node: 'peer', name: 'in', side: 'top', anchor: { x: 32, y: 100 }, pill: false }],
+    links: [{ id: 'a', from: 'n', to: 'peer', layer: 'overlay', points: [{ x: 32, y: 48 }, { x: 32, y: 100 }] }],
+  });
+  base.nodes.n!.sidePitch = { bottom: 12 };
+  const trial = structuredClone(base);
+  trial.nodes.n!.bounds!.width = 50;
+  trial.nodes.n!.ports[0]!.anchor!.x = 34;
+  expect(readFaceOrderGeometry(base, trial)).toEqual({ faults: [], growth: [{ node: 'n', links: ['a'], width: 2, height: 0 }] });
 });
 
 it.each([

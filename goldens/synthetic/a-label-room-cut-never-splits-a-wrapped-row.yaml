@@ -1,0 +1,14 @@
+# Expected (ticket 23): The label room cut does not split the wrapped row in the other tier.
+portograph: 2
+layout: {autoArrange: false, moveBeforeGrow: false}
+groups:
+  row: {tier: 0, lines: 2, label: Velora}
+  peering: {tier: 1, label: Noryn}
+nodes:
+  a: {group: row, size: {width: 100, height: 40}}
+  b: {group: row, size: {width: 100, height: 40}}
+  c: {group: row, size: {width: 90, height: 40}}
+  q: {group: peering, ports: [{name: beam, side: right}]}
+  w: {group: peering, ports: [{name: beam, side: left}]}
+links:
+  - [q.beam, w.beam]

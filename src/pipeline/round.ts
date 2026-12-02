@@ -1,3 +1,4 @@
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The shape of a round and the two functions that run a trial of it. A round is a table of descriptors (`rounds.ts`): what it measures on the kept baseline, what it reserves,
  * what must hold at the final 7e, how a routed trial is judged, what a kept trial changes and what a refused one says. `open` places the trial and `close` checks, bands, routes,
@@ -27,6 +28,10 @@ export interface Refusal {
   detail?: string;
   /** The ids of the reservations that did not hold (a refusal at the final 7e). */
   reservationIds?: readonly string[];
+  /** Routed links that the overlay trial harms. Present even when a whole-layer measure cannot name a link. */
+  routedLinks?: readonly string[];
+  /** Overlay offers that participate in new crossing pairs, in omission order. */
+  crossingOffers?: readonly string[];
   /** A note that a refusal publishes as it is (the fan round's dropped note). */
   note?: Diagnostic;
 }
@@ -75,6 +80,8 @@ export interface Round<O> {
   tolerates(error: unknown, phase: 'place' | 'bands'): boolean;
   /** The offer on the kept baseline, or `undefined` when the round has none. */
   measure(env: Env, s: State): Promise<O | undefined>;
+  /** Other offers to try on the same baseline after refusal. */
+  alternates?(env: Env, s: State, first: O, refusal: Refusal): Iterable<O>;
   /** The ledger the trial is placed with: what `s.kept` keeps, plus what the offer reserves. */
   reserve(env: Env, s: State, o: O): Reservations;
   /** What the ledger and the round's own promises require at the final 7e, before 7f and the route. */
@@ -86,7 +93,7 @@ export interface Round<O> {
   /** Work before the trial's route that the judge needs (the routed baseline). */
   ready?(env: Env, s: State): Promise<void>;
   /** The verdict on the trial: `undefined` keeps it. A round with `routed: false` is judged at 7e. */
-  judge(env: Env, s: State, o: O, t: Trial): Refusal | undefined;
+  judge(env: Env, s: State, o: O, t: Trial): Refusal | undefined | Promise<Refusal | undefined>;
   /** Make the trial the kept state. */
   commit(env: Env, s: State, o: O, t: Trial): void;
   /** Say why the trial ended: the notes, the trace and the refused keys of the round. */
@@ -104,7 +111,8 @@ export interface Opened { ledger: Reservations; trial7e: LayoutModel }
  * trial's stagger rows do not hold there, dense-16x9 ticket 22 review), else what the round tolerates.
  */
 const withdraws = <O>(round: Round<O>, error: unknown, phase: 'place' | 'bands'): boolean =>
-  producerRefusal(error) || (phase === 'bands' && staggerRefusal(error)) || round.tolerates(error, phase);
+  producerRefusal(error) || (phase === 'place' && error instanceof WrapPlacementRefusal)
+  || (phase === 'bands' && staggerRefusal(error)) || round.tolerates(error, phase);
 
 const refuse = <O>(env: Env, s: State, round: Round<O>, o: O, r: Refusal): Refusal => { round.refuse(env, s, o, r); return r; };
 
@@ -149,15 +157,17 @@ async function keptStaggers<O>(env: Env, s: State, round: Round<O>, ledger: Rese
 }
 
 /** Reserve and place a trial of `round` on the offer `o`. A started placement is never given back. */
-export async function open<O>(env: Env, s: State, round: Round<O>, o: O): Promise<Opened | Refusal> {
-  const ledger = trialLedger(round.reserve(env, s, o));
-  if (round.budget.own === true) { env.farEndRuns++; attemptCounters.farEndStarts++; } else env.reruns++;
+export async function open<O>(env: Env, s: State, round: Round<O>, o: O, companion = false): Promise<Opened | Refusal> {
+  const ledger = trialLedger(round.reserve(env, s, o)), exempt = env.exemptPlacing;
+  if (companion) env.exemptPlacing = (exempt ?? 0) + 1;
+  else if (round.budget.own === true) { env.farEndRuns++; attemptCounters.farEndStarts++; }
+  else env.reruns++;
   if (round.invalidation !== undefined) attemptCounters.invalidations[round.invalidation]++;
   let trial7e: LayoutModel;
   try { trial7e = await env.timed(round.label, () => env.place(ledger, env.trialAbort)); } catch (error) {
     if (!withdraws(round, error, 'place')) throw error;
     return refuse(env, s, round, o, { at: 'place', why: (error as Error).message, error: error as Error });
-  }
+  } finally { if (companion) { if (exempt === undefined) delete env.exemptPlacing; else env.exemptPlacing = exempt; } }
   if (trial7e.fallbackUsed && !(s.fallbackFrom ?? s.kept7e).fallbackUsed) return refuse(env, s, round, o, { at: 'fallback', why: `ELK fell back during the ${round.id} trial` });
   return { ledger, trial7e };
 }
@@ -230,7 +240,7 @@ async function closeTrial<O>(env: Env, s: State, round: Round<O>, o: O, { ledger
       return refuse(env, s, round, o, { at: 'bands', why: (error as Error).message, error: error as Error });
     }
   }
-  const verdict = round.judge(env, s, o, t);
+  const verdict = await round.judge(env, s, o, t);
   if (verdict !== undefined) return refuse(env, s, round, o, verdict);
   round.commit(env, s, o, t);
   return undefined;

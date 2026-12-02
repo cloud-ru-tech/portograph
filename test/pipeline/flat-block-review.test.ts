@@ -17,9 +17,8 @@ import { PlacementRefusal, SolidBlockRefusal, TrunkBlocked } from '../../src/lay
 // back as plain JSON, frozen as a restore freezes it. A real model restores as before.
 vi.mock('../../src/layout/mutation.js', async original => {
   const real = await original<typeof import('../../src/layout/mutation.js')>();
-  return { ...real, restoreLayoutModel: (json: string) => {
-    const model = JSON.parse(json) as LayoutModel;
-    return model.runtime === undefined ? Object.freeze(model) : real.restoreLayoutModel(json);
+  return { ...real, republishLayoutModel: (model: LayoutModel, updates: Parameters<typeof real.republishLayoutModel>[1]) => {
+    return model.runtime === undefined ? Object.freeze({ ...model, ...updates }) : real.republishLayoutModel(model, updates);
   } };
 });
 

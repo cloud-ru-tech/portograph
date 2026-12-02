@@ -1,0 +1,24 @@
+# Field ticket 43. An omission must beat the published result without overlay courses.
+portograph: 2
+profile: network
+groups:
+  gateway: {tier: 0, label: "QPX: SA 56000"}
+  middle: {tier: 1, label: ''}
+  terminal-a: {tier: 2, label: SA 15900}
+  terminal-b: {tier: 2, label: SA 15300}
+  terminal-c: {tier: 2, label: SA 15710}
+nodes:
+  tern: {group: gateway, label: SR, class: route-server, icon: server}
+  pool: {group: middle, label: PIX LAN, class: cloud, icon: cloud}
+  ash: {group: terminal-a, label: SPI1, class: router, icon: router}
+  birch: {group: terminal-b, label: SPI2, class: router, icon: router, ports: [sync-port]}
+  cedar: {group: terminal-c, label: SPI3, class: router, icon: router}
+links:
+  - [tern, pool]
+  - [ash, pool]
+  - [birch, pool]
+  - [cedar, pool]
+  - [tern, ash, {class: flow, label: PGEB}]
+  - [tern, birch.sync-port, {class: flow, label: PGEB}]
+  - [tern, cedar, {class: flow, label: PGEB}]
+  - [tern, birch, {class: flow, label: Extra0}]

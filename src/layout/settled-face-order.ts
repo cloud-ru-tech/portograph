@@ -38,14 +38,16 @@ function protection(model: LayoutModel) {
     ...(model.staggerRows ?? []).map(row => row.group),
     ...(model.wrapRequests ?? []).flatMap(wrap => wrap.state === 'wrap' ? [wrap.group, ...wrap.cells] : []),
   ]);
-  const ownedGroup = (node: string) => {
+  const wrappedMembers = new Set(model.rowWraps?.flatMap(wrap => wrap.units.flat()));
+  const memberHold = (node: string): string | undefined => {
+    if (wrappedMembers.has(node)) return 'a wrapped seat';
     const group = model.groups[model.document.nodes[node]!.group]!;
-    return group.flank !== undefined || wrapped.has(group.id);
+    return group.flank !== undefined || wrapped.has(group.id) ? 'a flank or wrapped seat' : undefined;
   };
   for (const link of model.links) {
     if (link.attachments === undefined) continue;
     const { from, to } = link.attachments;
-    if (link.bundle !== undefined || link.meshBus !== undefined || link.junctionEnd !== undefined || from.node === to.node || ownedGroup(from.node) || ownedGroup(to.node)) ownedLinks.add(link.id);
+    if (link.bundle !== undefined || link.meshBus !== undefined || link.junctionEnd !== undefined || from.node === to.node || memberHold(from.node) !== undefined || memberHold(to.node) !== undefined) ownedLinks.add(link.id);
     for (const key of new Set([portId(from), portId(to)])) {
       const list = attached.get(key) ?? [];
       list.push(link);
@@ -55,7 +57,8 @@ function protection(model: LayoutModel) {
   return {
     whole: (node: string, side: Side): string | undefined => {
       if (ownedFaces.has(faceKey(node, side))) return 'a far-end reservation';
-      if (ownedGroup(node)) return 'a flank or wrapped seat';
+      const held = memberHold(node);
+      if (held !== undefined) return held;
       const owner = farEndOwner(model, node, side);
       if (owner !== undefined) return `the ${owner} order`;
       if (facePairPitches(model.nodes[node]!, side).length > 0) return 'a reserved pair pitch';

@@ -17,6 +17,8 @@ import { findTheme, unknownThemeMessage } from '../profiles/network/themes.js';
 export interface ResolveOptions {
   /** The command input for row wrap. */
   wraps?: WrapInput;
+  /** The command enabled the stage-5 test hook. Never inferred from saved input. */
+  allowTestWrapRefusals?: boolean;
   /** Pass parseWithDiagnostics().diagnostics here at the orchestrator boundary. */
   diagnostics?: readonly Diagnostic[];
   /** The trunk joins stage 5 found blocked, by `trunkKey`, with the reason; a join named here stays declined (mesh-bus.md, section 12.4). */
@@ -437,7 +439,7 @@ export function resolve(input: NormalisedDocument, options: ResolveOptions = {})
   const final = expanded === undefined ? model : resolveBeforeExpansion(expanded, options);
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
-  planWraps(final, options.wraps);
+  planWraps(final, options.wraps, options.allowTestWrapRefusals);
   detectMeshBuses(final, options.declinedTrunks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);

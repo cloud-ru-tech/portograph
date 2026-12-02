@@ -39,10 +39,12 @@ export function separationWorse(trial: LayoutModel, base: LayoutModel): string[]
  * course, side, span, turn, lift) keep the node, because with the face the course round refuses a course whose new reversal the far-end round
  * repairs later (sweep v6-3-1 and v7-3-1 with the option on: G5 0 to 4, crossings 0 to 8). Ticket 62 looks at the rounds' order of judgement.
  */
-export function gateFindings(model: LayoutModel, severity?: 'error' | 'warning', identity: 'node' | 'face' = 'node'): { findings: Set<string>; counts: ScoreCounts } | undefined {
+export function gateFindings(model: LayoutModel, severity?: 'error' | 'warning', identity: 'node' | 'face' = 'node'): { findings: Set<string>; counts: ScoreCounts; overlayTrackShares: number; hasErrors: boolean } | undefined {
   try {
     const snapshot = score(model, { force: true }).snapshot;
-    return { findings: new Set(gateFindingOwners(snapshot, severity, identity).keys()), counts: snapshot.counts };
+    const hasErrors = Object.values(snapshot.gates).some(gate => !gate.passed && gate.severity === 'error');
+    return { findings: new Set(gateFindingOwners(snapshot, severity, identity).keys()), counts: snapshot.counts,
+      overlayTrackShares: snapshot.counters.overlayTrackShares ?? 0, hasErrors };
   } catch { return undefined; }
 }
 

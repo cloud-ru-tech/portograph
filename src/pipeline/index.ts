@@ -15,16 +15,15 @@ import { openRowReadingMemo } from '../layout/label-room-guard.js';
 import { firstState } from './initial.js';
 import { chooseFlatGapsAgain, drive, refuseCrowdedChords } from './driver.js';
 import { publish } from './publish.js';
-import { fitPublication, offerFit } from './publication-fit.js';
+import { carryOverlayTrial, fitPublication, offerFit, offerOverlayTrial, selectOverlayTrial } from './publication-fit.js';
 import { fitWidthBudget } from './width-budget.js';
 import { decideLifts, keptLiftNotes } from './lift-round.js';
 import { floatComponents } from '../layout/lift.js';
 import { resolve } from '../resolve/index.js';
 import type { Diagnostic, Owner, StaggerRow } from '../model/layout.js';
 import { choiceMessage, defaultMeansOn, FALLBACK_STAGE, fallbackMessage, growthChoiceTest, judgeGrowthChoice, MOVE_BEFORE_GROW_CHOICE, MOVE_BEFORE_GROW_FALLBACK, MOVE_BEFORE_GROW_TRIAL_SKIPPED, moveBeforeGrowMode, trialSkippedMessage } from '../layout/read/move-before-grow.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import { SEAT_SET_DECLINED } from '../layout/seat-set.js';
-import { serializeLayoutModel } from '../model/model.js';
 import { qualifyingRefusal, type PlacementRefusal } from '../layout/placement-refusal.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
 import { pathBends } from '../layout/objective.js';
@@ -66,18 +65,23 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
   const close = openRowReadingMemo();
   try {
-    const baseline = await defaultCommand(document, given);
+    const baseline = await settledOverlayLayout(document, given);
     if (!settleFaces) return baseline;
     const result = await decideFaceOrder(document, baseline, faces =>
-      defaultCommand(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
+      settledOverlayLayout(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
     // A re-run uses the published lift record, so it does not produce the notes of that decision a second time.
     const liftNotes = result.model === baseline ? [] : keptLiftNotes(baseline, result.model);
     return withHeld(result.model, [...liftNotes, ...result.notes]);
   } finally { close(); }
 }
 
-/** Complete publication without the terminal face order round. Its trials cannot call that round again. */
-async function defaultCommand(document: NormalisedDocument, given: LayoutOptions): Promise<LayoutModel> {
+/** Finish ticket 43 on the publication the face-order round is about to read or judge. */
+async function settledOverlayLayout(document: NormalisedDocument, options: LayoutOptions): Promise<LayoutModel> {
+  return selectOverlayTrial(await referenceLayout(document, options), options);
+}
+
+/** Run the reference path, including every full-sheet selection, before considering the no-wall trial. */
+async function referenceLayout(document: NormalisedDocument, given: LayoutOptions): Promise<LayoutModel> {
   if (moveBeforeGrowMode(document) !== 'default' || !defaultMeansOn()) return command(document, given);
   // The default-on mode (dense-16x9 ticket 56): the run writes the effective mode into its document, so every reader and the restore read it.
   // The caller's notes with a code the growth trigger reads stay apart from the run (ticket 60, review 2, P2), so the trigger reads what the
@@ -136,8 +140,8 @@ export function growthShort(model: LayoutModel): boolean {
  * The growth choice of a default-on sheet (dense-16x9 ticket 60, ADR-0027 amendment): move before grow is the first choice and the growth the
  * second. When the option-on run left a seat short (`growthShort`) and the command budget has time left, the whole input runs once more with the
  * option off, on what is left of the same budget, and the run that `judgeGrowthChoice` keeps publishes. A tie keeps the on run. A kept off run
- * carries its record (`moveBeforeGrowRun.choice`, both tallies) and one info note (`MOVE_BEFORE_GROW_CHOICE`), and publishes again through
- * `restoreLayoutModel`, so the record check of every restore (`moveBeforeGrowRunFault`) has judged it once already.
+ * carries its record (`moveBeforeGrowRun.choice`, both tallies) and one info note (`MOVE_BEFORE_GROW_CHOICE`). Republication uses the same
+ * record check as a restore (`moveBeforeGrowRunFault`).
  *
  * The trial decides nothing when the budget has no time left before it starts, once it returns (review 1, P3: an expired trial is not judged)
  * or right before an off run is committed (review 2), or when it throws for any reason. The on run then publishes with one `MOVE_BEFORE_GROW_TRIAL_SKIPPED` note that names the cause (review 1, P5,
@@ -164,9 +168,13 @@ async function growthChoice(document: NormalisedDocument, run: LayoutOptions, on
   // The time is read once more on the winning path, right before the choice is committed (review 2, P2): the judge scores both runs.
   if (!(budget.remainingMs() > 0)) return spent('ran out while the trial was judged');
   const tallies = verdict.tallies;
-  return withHeld(off, held, kept => {
-    kept.moveBeforeGrowRun = { requested: 'default', effective: 'off', choice: tallies };
-    kept.diagnostics = [...kept.diagnostics, { stage: FALLBACK_STAGE, severity: 'info', code: MOVE_BEFORE_GROW_CHOICE, message: choiceMessage(tallies) }];
+  const mark = (choice: typeof tallies): HeldUpdate => ({
+    note: { stage: FALLBACK_STAGE, severity: 'info', code: MOVE_BEFORE_GROW_CHOICE, message: choiceMessage(choice) },
+    choice: { requested: 'default', effective: 'off', choice },
+  });
+  return withHeld(off, held, mark(tallies), candidate => {
+    const extra = judgeGrowthChoice(on, candidate);
+    return extra.keep === 'off' && extra.tallies !== undefined ? withHeld(candidate, held, mark(extra.tallies)) : undefined;
   });
 }
 
@@ -193,25 +201,27 @@ function describeThrown(error: unknown): { code: string; message: string } {
   return { code: 'unknown', message: text(() => String(error), 'a thrown value that cannot be printed') };
 }
 
+interface HeldUpdate { note?: Diagnostic; choice?: LayoutModel['moveBeforeGrowRun'] }
+
 /**
  * A model of the growth choice as it publishes: the caller's notes that `layout` kept apart from the run come first, where `resolve` puts the
- * caller's notes, and `edit` writes the record and note of a choice. With neither, the model publishes as the run published it; else it
- * publishes again through `restoreLayoutModel`, so the record check of every restore (`moveBeforeGrowRunFault`) has judged it once already.
+ * caller's notes, and the extra record and note name a choice. With none, the original model stands. Otherwise republication uses the same
+ * record check as a restore (`moveBeforeGrowRunFault`).
  */
-function withHeld(model: LayoutModel, held: readonly Diagnostic[], edit?: (json: LayoutModel) => void): LayoutModel {
-  if (held.length === 0 && edit === undefined) return model;
-  const json = JSON.parse(serializeLayoutModel(model)) as LayoutModel;
-  edit?.(json);
-  json.diagnostics = [...JSON.parse(JSON.stringify(held)) as Diagnostic[], ...json.diagnostics];
-  return restoreLayoutModel(JSON.stringify(json));
+function withHeld(model: LayoutModel, held: readonly Diagnostic[], { note, choice }: HeldUpdate = {},
+  alternative?: (candidate: LayoutModel) => LayoutModel | undefined): LayoutModel {
+  if (held.length === 0 && note === undefined && choice === undefined) return model;
+  const decorate = (input: LayoutModel): LayoutModel => republishLayoutModel(input, {
+    diagnostics: [...held, ...input.diagnostics, ...(note === undefined ? [] : [note])],
+    ...(choice === undefined ? {} : { moveBeforeGrowRun: choice }),
+  });
+  return carryOverlayTrial(model, decorate(model), alternative ?? decorate);
 }
 
 /** The on run of a growth choice whose trial decided nothing, published with the note that names the cause (`MOVE_BEFORE_GROW_TRIAL_SKIPPED`). */
 function trialSkipped(on: LayoutModel, held: readonly Diagnostic[], severity: 'info' | 'warning', cause: { code: string; message: string }, owners: readonly Owner[] = []): LayoutModel {
-  return withHeld(on, held, kept => {
-    kept.diagnostics = [...kept.diagnostics, { stage: FALLBACK_STAGE, severity, code: MOVE_BEFORE_GROW_TRIAL_SKIPPED, message: trialSkippedMessage(cause),
-      ...(owners.length ? { owners: [...owners] } : {}) }];
-  });
+  return withHeld(on, held, { note: { stage: FALLBACK_STAGE, severity, code: MOVE_BEFORE_GROW_TRIAL_SKIPPED, message: trialSkippedMessage(cause),
+    ...(owners.length ? { owners: [...owners] } : {}) } });
 }
 
 /** One whole run of the command: the width and lift selection, then the publication fit (the final flat-gap choice, dense-16x9 ticket 42) once, on the run it publishes (`fitPublication`). */
@@ -246,7 +256,7 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
   // A document with no float component in the first slice has nothing to decide: one run, no record (as `groupArrangements` when stage 5 has
   // nothing to choose). A component that holds a flank, a bar or a canton member is no candidate of the rule.
   if (options.fixedLifts === undefined && options.testLiftOff !== true && document.layout?.autoArrange !== false
-    && floatComponents(resolve(document, env.wrapInput === undefined ? {} : { wraps: env.wrapInput })).some(component => component.scope === undefined)) {
+    && floatComponents(resolve(document, env.wrapInput === undefined ? {} : { wraps: env.wrapInput, allowTestWrapRefusals: options.testWrapRefusals !== undefined })).some(component => component.scope === undefined)) {
     return decideLifts(document, options, opts => layoutOnce(document, opts, staggerRows));
   }
   if (staggerRows !== undefined) env.staggerRows = staggerRows;
@@ -254,7 +264,12 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
   await drive(env, state);
   // The state to publish: a held chord the plan names crowded falls back before a gate finding is published (one bounded replay).
   await refuseCrowdedChords(env, state);
-  const model = await publish(env, state);
+  const model = await publish(env, state), overlay = state.overlayAlternative;
+  if (overlay !== undefined) offerOverlayTrial(model, async limits => {
+    const result = await env.timed('overlay-extra', () => overlay(candidate => publish(env, candidate)));
+    if (result.candidate !== undefined && limits.maxWidth !== undefined && result.candidate.canvas!.width > limits.maxWidth) return { notes: result.notes };
+    return result;
+  });
   // The flat gaps chosen once more on the sheet the rounds left (dense-16x9 ticket 42): after the last step that changes the sheet, and only on
   // the run the command publishes (review 1): a lift or width trial is judged on `model`. A choice that ran publishes once more.
   // The fit reads the published sheet of this run (review 2, P2a) and the limits of the wrapper that picked it (P2b).
