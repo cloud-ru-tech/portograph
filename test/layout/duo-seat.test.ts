@@ -68,6 +68,15 @@ describe('duo stages 2 to 4', () => {
     expect(() => sidesOne(resolve(parse(text)), new Map(), new Set(), new Map([[portKey(foreign), 'right']]))).toThrow(/refused: duo/);
   });
 
+  it('only redirects the winning natural side of a shared foreign port', () => {
+    const text = row.replace('  ridge: {tier: 0, shape: row}', '  sky: {tier: 0}\n  ridge: {tier: 1, shape: row}\n  bank: {tier: 2}')
+      .replace('  cedar: {group: ridge}', '  cedar: {group: ridge, ports: [branch]}')
+      .replace('  larch: {group: ridge}', '  larch: {group: ridge}\n  top: {group: sky}\n  tail: {group: bank}')
+      + '  - [cedar.branch, alder]\n  - [cedar.branch, top]\n  - [cedar.branch, tail]\n';
+    const model = sidesOne(resolve(parse(text)));
+    expect(model.nodes.cedar!.ports.find(port => port.ref.name === 'branch')?.side).toBe('bottom');
+  });
+
   it('reserves 62 px for three labelled anonymous links without widening the nodes', () => {
     const text = row.replace('  - [cedar, larch, {id: peer}]', [
       '  - [cedar, larch, {id: heavy, weight: 4, label: 40G}]',

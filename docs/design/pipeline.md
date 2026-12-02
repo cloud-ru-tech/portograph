@@ -174,8 +174,8 @@ unresolved peer directions, commit the known winner only if allocating all unres
 either lateral side cannot change that winner, including tie priority. Otherwise defer its side
 and retain only a provisional sizing side. Stage 5 recomputes its majority from all peers.
 
-**A kept duo** fixes its member ports on the facing faces. A foreign vote into a facing face
-takes `top` for a peer above or in the same sub-tier, or `bottom` for a peer below. An unused
+**A kept duo** fixes its member ports on the facing faces. A foreign end whose natural side
+would be a facing face takes `top`. Only peers in the same sub-tier vote for a lateral side. An unused
 port takes one of the other three faces. Side hints, lane hints and courses read the same face
 refusal (`duo`). See [the duo design](pair.md), Section 6.
 

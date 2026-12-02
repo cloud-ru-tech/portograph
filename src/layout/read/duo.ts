@@ -29,9 +29,9 @@ export function duoMoveRefusal(model: LayoutModel, port: PortRef, side?: Side): 
   return facing === side || duoPorts(model).has(portId(port)) ? 'duo' : undefined;
 }
 
-/** A natural vote into the strip goes to the horizontal face toward the peer. */
-export function duoVote(facing: Facing | undefined, side: Side, below: boolean): Side {
-  return facing === side ? below ? 'bottom' : 'top' : side;
+/** A lateral winner into the strip takes the top. Only peers in this sub-tier vote laterally. */
+export function duoNaturalSide(facing: Facing | undefined, side: Side): Side {
+  return facing === side ? 'top' : side;
 }
 
 /** The kept duo may bypass `freeRow` only within its own single row or frame cell. */

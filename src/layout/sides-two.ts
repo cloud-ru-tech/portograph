@@ -16,7 +16,7 @@ import { EPS } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { sizeNodes } from './size.js';
 import { reserveRoutedFacePitches } from './face-pitch.js';
-import { duoFaces, duoVote } from './read/duo.js';
+import { duoFaces, duoNaturalSide } from './read/duo.js';
 import { bandGap, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
@@ -1036,7 +1036,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
       }
       else if (otherGroup.id === group.id) side = group.rowOrder!.indexOf(peer.node) < group.rowOrder!.indexOf(id) ? 'left' : 'right';
       else side = other.bounds!.x + other.bounds!.width / 2 < node.bounds!.x + node.bounds!.width / 2 ? 'left' : 'right';
-      votes[duoVote(facing.get(id), side, otherGroup.tier! > group.tier!)]++;
+      votes[side]++;
     }
     return votes;
   };
@@ -1065,14 +1065,16 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     if (decided.size > 1) throw new Error(`Bundle members at ${members[0]!.id} leave on different decided sides`);
     const votes = { bottom: 0, right: 0, top: 0, left: 0 };
     for (const { id, port } of members) for (const side of SIDE_TIE_ORDER) votes[side] += voteFor(id, port)[side];
-    const chosen: Side = decided.size ? [...decided][0]! : SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom');
+    const chosen: Side = decided.size ? [...decided][0]! : duoNaturalSide(facing.get(members[0]!.id),
+      SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom'));
     for (const { port } of members) port.side = chosen;
   }
   // A hinted port whose natural side stage 2 could only estimate takes the side its vote gives now, before the bus edge reads it (side-faces.md, Section 7).
   for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) {
     if ((port.sideHint !== true && port.courseHint !== true) || port.sizingSide === undefined) continue;
     const votes = voteFor(id, port);
-    const natural = SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom' as Side);
+    const natural = duoNaturalSide(facing.get(id),
+      SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom' as Side));
     if (port.courseHint === true) { if (natural === port.side) throw new SideHintRefusal(`Course face on ${id}.${port.ref.name ?? '#'}${port.ref.ordinal} refused: it is the natural side ${natural}`); port.naturalSide = natural; continue; }
     if (natural !== 'top' && natural !== 'bottom') throw new SideHintRefusal(`Side hint on ${id}.${port.ref.name ?? '#'}${port.ref.ordinal} refused: its natural side is ${natural}`);
     port.naturalSide = natural;
