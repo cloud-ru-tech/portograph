@@ -1,0 +1,35 @@
+portograph: 2
+groups:
+  core:
+    tier: 0
+  lab:
+    tier: 1
+    lines: 3
+  campus:
+    tier: 2
+  campus-zone:
+    parent: campus
+  lab-floor:
+    tier: 2
+  nest:
+    parent: lab
+nodes:
+  lab-1:
+    group: nest
+  campus-gw:
+    group: campus
+  campus-a1:
+    group: campus-zone
+  campus-a2:
+    group: campus-zone
+  floor-1:
+    group: lab-floor
+  lab-leaf:
+    group: nest
+links:
+  - - lab-1
+    - floor-1
+  - - lab-1
+    - lab-leaf
+layout:
+  moveBeforeGrow: false

@@ -1,6 +1,7 @@
 import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
+import { linkIds } from '../model/link-ids.js';
 import { hasAutoWrap } from '../layout/read/lines.js';
 
 type Requested = WrapRequest['requested'];
@@ -35,20 +36,28 @@ type LinkEnd = Omit<WrapEnd, 'way'>;
 function indexEnds(model: LayoutModel) {
   const groups = new Map<string, LinkEnd[]>();
   const portLinks = new Map<string, Set<string>>();
+  const sourceIds = linkIds(model.document), linkOwnerIds = new Map<string, string>();
   const sides = new Map(Object.values(model.nodes).flatMap(node => node.ports.map(port => [portId(port.ref), port.side] as const)));
   for (const link of model.links) {
     const { from, to } = link.attachments!;
+    const source = sourceIds[link.sourceIndex]!;
+    // A group endpoint expands into several members of the same authored link.
+    const owner = link.from.group === undefined && link.to.group === undefined
+      ? source : source + '[' + from.node + '->' + to.node + ']';
+    linkOwnerIds.set(link.id, owner);
     for (const [own, far] of [[from, to], [to, from]] as const) {
       const group = model.document.nodes[own.node]!.group, id = portId(own);
       const ends = groups.get(group) ?? [];
       ends.push({ link, own, far });
       groups.set(group, ends);
       const links = portLinks.get(id) ?? new Set<string>();
-      links.add(link.id);
+      links.add(owner);
       portLinks.set(id, links);
     }
   }
-  return { groups, portLinks, sides };
+  const bundleOwnerIds = new Map(model.bundles.map(bundle =>
+    [bundle.id, 'bundle:' + JSON.stringify(bundle.members.map(id => linkOwnerIds.get(id)!).sort(compareId))]));
+  return { groups, portLinks, sides, linkOwnerIds, bundleOwnerIds };
 }
 
 function classify(model: LayoutModel, group: LayoutGroup, units: readonly string[][], ends: readonly LinkEnd[]): WrapEnd[] {
@@ -80,8 +89,6 @@ function ownersOf(kind: 'link' | 'port' | 'bundle', ids: Iterable<string>): Owne
   return [...new Set(ids)].sort(compareId).map(id => ({ kind, id }));
 }
 
-const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => end.link.id));
-
 function endFaceOwners(drops: readonly WrapEnd[], sides: ReturnType<typeof indexEnds>['sides']): Owner[] {
   const wrong: string[] = [];
   for (const { own, far, way } of drops) {
@@ -102,7 +109,7 @@ function sharedPortOwners(drops: readonly WrapEnd[], portLinks: ReturnType<typeo
     const links = ownLinks.get(ownId) ?? new Set<string>();
     links.add(link.id);
     ownLinks.set(ownId, links);
-    if (links.size > 1) shared.set(ownId, links);
+    if (links.size > 1) shared.set(ownId, portLinks.get(ownId)!);
     const farLinks = portLinks.get(farId)!;
     if (farLinks.size > 1) shared.set(farId, farLinks);
   }
@@ -125,6 +132,7 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
   const units = wrapUnits(model, group);
   if (units.length < 2) return { state: 'declined', reason: 'one-unit', owners: sourceOwners };
   const index = readIndex();
+  const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => index.linkOwnerIds.get(end.link.id)!));
   const ends = classify(model, group, units, index.groups.get(group.id) ?? []);
   const outsideUnit = ends.filter(end => end.way !== 'inside-unit');
   const overlay = outsideUnit.filter(end => end.link.layer === 'overlay');
@@ -137,7 +145,7 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     ['shared-port', () => sharedPortOwners(drops, index.portLinks)],
     ['group-link', () => linkOwners(drops.filter(end => end.link.groupLink !== undefined))],
     ['overlay-option-off', () => model.document.layout?.overlayOverBodies === true ? [] : linkOwners(overlay)],
-    ['unbuilt-bundle', () => ownersOf('bundle', drops.flatMap(end => end.link.bundle === undefined ? [] : [end.link.bundle]))],
+    ['unbuilt-bundle', () => ownersOf('bundle', drops.flatMap(end => end.link.bundle === undefined ? [] : [index.bundleOwnerIds.get(end.link.bundle)!]))],
     ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],

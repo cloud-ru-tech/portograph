@@ -23,7 +23,7 @@ const noBudget = 'an-auto-wrap-without-a-budget';
 const fan = 'a-group-with-lines-one-does-not-stagger';
 
 const row = { kind: 'group', id: 'row' };
-const link = (n: number) => ({ kind: 'link', id: 'link-' + n });
+const link = (id: string) => ({ kind: 'link', id });
 const port = (node: string) => ({ kind: 'port', id: 'port:["' + node + '",false,"feed",1]' });
 const declined = (reason: string, owners: object[], cells = ['row'], requested: number | 'auto' = 2) =>
   ({ source: 'row', requested, cells, state: 'declined', reason, owners });
@@ -34,20 +34,20 @@ const cases = [
   ['an-empty-keyed-group', declined('one-unit', [row])],
   ['a-keyed-group-of-one-node', declined('one-unit', [row])],
   ['a-keyed-parent-with-one-rank-and-a-child', declined('ranks', [row])],
-  ['a-wrap-with-a-link-between-units', declined('link-inside', [link(1)])],
-  ['a-wrap-with-a-level-routed-end', declined('same-tier-link', [link(1)])],
+  ['a-wrap-with-a-link-between-units', declined('link-inside', [link('a->b')])],
+  ['a-wrap-with-a-level-routed-end', declined('same-tier-link', [link('h->a')])],
   ['a-wrap-with-a-fixed-end-on-the-wrong-face', declined('end-face', [port('a'), port('h')])],
-  ['a-wrap-with-a-shared-port', declined('shared-port', [port('h'), link(1), link(2)])],
-  ['a-wrap-with-a-group-link', declined('group-link', [link(1), link(2), link(3), link(4)])],
-  ['a-wrap-with-overlay-over-bodies-off', declined('overlay-option-off', [link(1)])],
-  ['a-wrap-with-an-external-bundle', declined('unbuilt-bundle', [{ kind: 'bundle', id: 'bundle-1' }])],
-  ['a-wrap-with-a-link-label', declined('unbuilt-label', [link(1)])],
+  ['a-wrap-with-a-shared-port', declined('shared-port', [port('h'), link('h:feed->a'), link('h:feed->b')])],
+  ['a-wrap-with-a-group-link', declined('group-link', [link('h->a'), link('h->b'), link('j->a'), link('j->b')])],
+  ['a-wrap-with-overlay-over-bodies-off', declined('overlay-option-off', [link('a->b')])],
+  ['a-wrap-with-an-external-bundle', declined('unbuilt-bundle', [{ kind: 'bundle', id: 'bundle:["a->z","a->z@2"]' }])],
+  ['a-wrap-with-a-link-label', declined('unbuilt-label', [link('h->a')])],
   ['a-wrap-in-a-canton', declined('unbuilt-canton', [row], ['row#0'])],
   [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
-  [triangle, declined('unbuilt-overlay', [link(1), link(2), link(3)])],
-  ['a-wrap-with-a-routed-end', declined('unbuilt-routed-end', [link(1)])],
+  [triangle, declined('unbuilt-overlay', [link('a->b'), link('a->c'), link('b->c')])],
+  ['a-wrap-with-a-routed-end', declined('unbuilt-routed-end', [link('h->a')])],
   [eligible, declined('unbuilt-placement', [row])],
-  ['a-wrap-with-two-decline-reasons', declined('link-inside', [link(2)])],
+  ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],
 ] as const;
 
 it.each(cases)('%s keeps the first reason and its owners under declaration reversal', (name, request) => {
