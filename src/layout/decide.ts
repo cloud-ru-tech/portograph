@@ -214,14 +214,33 @@ export interface ChordDecision {
    * SETTLED_TRIALS candidates are judged on a settled copy. `place(dx)` moves the mover by dx, `undo` takes it back. Returns whether one stayed.
    */
   choose(key: string, candidates: readonly number[], at: number, place: (dx: number) => void, undo: () => void, nodes: readonly string[],
-    holds: (x: number) => boolean, extra?: () => boolean, rank?: string): boolean;
+    holds: (x: number) => boolean, extra?: () => boolean, rank?: string, room?: RoomMove): boolean;
   /** Whether any trial ran: each one rebuilds labels a group at a time and so moves them to the end of the list. */
   tried(): boolean;
   /** What the last lower-rank move that stayed did, for the diagnostic; it is taken once. */
   takePicked(): { dx: number; crossings: number; straight: number; gain: number; after: number } | undefined;
   /** The settled copy that judged the last move that stayed: the step hands it back (`out.adopted`). */
   adopted(): AdoptedCopy | undefined;
+  /**
+   * What the decision holds of the moves that stayed, to go back to (`reset`): the allocation of the groups that take room is made in several
+   * orders on one state (field-2026-12 ticket 45, review 1). The caller takes the movers, the history and the notes back itself.
+   */
+  mark(): unknown;
+  /** Goes back to a `mark`. */
+  reset(mark: unknown): void;
+  /** The sheet as it stands after the moves that stayed: the reading of the settled copy that judged the last of them, or of the model where no copy was settled. */
+  standing(): Standing;
+  /** Whether the sheet `a` is better than `b` by the unified order, the narrower of equals (`judges.chordBest`, with the canvas width as the tie). */
+  betterStanding(a: Standing, b: Standing): boolean;
 }
+/** A reading of the sheet after a set of moves (`ChordDecision.standing`). */
+export type Standing = Reading;
+/**
+ * What a mover that takes room in x gives the choice (field-2026-12 ticket 45): `clear` reads the settled copy of a candidate and says whether
+ * the mover stands clear of the chords there. The settle that follows a move places the hubs of the chords again, so the place that was clear
+ * when the move was made can be on a chord after it; such a candidate is refused and the next x is asked (review 1).
+ */
+export interface RoomMove { clear: (settled: LayoutModel) => boolean }
 
 export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) => unknown) | undefined, overlays: readonly LayoutLink[], history: Set<string>): ChordDecision {
   /** What the last lower-rank move that stayed did: for the diagnostic. */
@@ -263,7 +282,7 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
    * The straight overlay count of the settled copy of the model with the move made, when it stands better than the settled copy
    * without the move; `undefined` when it does not. Without a `follow` there is no settled copy, and the count is the caller's own.
    */
-  const holdsSettled = (redo: () => void, undo: () => void, nodes: readonly string[], fallback: Judged, ranked: boolean, dx: number): Judged | undefined => {
+  const holdsSettled = (redo: () => void, undo: () => void, nodes: readonly string[], fallback: Judged, ranked: boolean, dx: number, room: RoomMove | undefined): Judged | undefined => {
     if (follow === undefined) return fallback;
     const after = settled();
     if (baseline === undefined) {
@@ -277,15 +296,21 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
     }
     // The straight count rises; a lower rank adds no crossing (ticket 146, user decision); no straight routed link is lost. A bent straight link is no veto: the net straight count decides.
     // The candidate's position is its tie: the nearest move first, then the smaller dx. The incumbent stands at 0.
-    const candidate = after === undefined ? undefined : { ...after, tie: [Math.abs(dx), dx], widthCap: edge(model).base + (ranked ? rankShare(edge(model)) : CANVAS_GROWTH_SHARE * edge(model).base) };
-    const incumbent = baseline === undefined ? undefined : { ...baseline, tie: [0, 0] };
+    // A group that takes room in x (field-2026-12 ticket 45) has no width bound: an absent `widthCap` reads as no bound (`widthBound`).
+    // Of two candidates with room that are equal by the unified order the narrower sheet wins, then the nearer move (review 1): the tie of
+    // such a candidate begins with the canvas width of its settled copy. The incumbent keeps the first place of every tie.
+    const candidate = after === undefined ? undefined : { ...after, tie: room !== undefined ? [after.growth.width, Math.abs(dx), dx] : [Math.abs(dx), dx], ...(room !== undefined ? {} : { widthCap: edge(model).base + (ranked ? rankShare(edge(model)) : CANVAS_GROWTH_SHARE * edge(model).base) }) };
+    const incumbent = baseline === undefined ? undefined : { ...baseline, tie: room !== undefined ? [0, 0, 0] : [0, 0] };
     // A move whose settled copy withdraws a seat set on the wall of its frame column, where the settled copy without the move keeps that set,
     // does not stand (dense-16x9 ticket 36a; review 2: identities, not counts, `seatSetsLost`). The step's own range reads the room before the
     // move; the settled copy reads it after the settle that follows. Other withdrawals (a lane, the anchor tier, a step that does not stand) keep
     // their rule: the command places once more without the set. Refusing every lost set instead cost 14 bends on one forced-on sheet.
     const keepsSets = after === undefined || baseline === undefined || seatSetsLost(copies.get(baseline)!.copy, copies.get(after)!.copy, SEAT_WALL_COLUMN).length === 0;
-    const settledHolds = keepsSets && candidate !== undefined && incumbent !== undefined && gains(candidate, incumbent, ranked ? judges.rankSettled : judges.chordSettled);
+    const gained = keepsSets && candidate !== undefined && incumbent !== undefined && gains(candidate, incumbent, ranked ? judges.rankSettled : judges.chordSettled);
+    // A mover with room stands clear of the chords on the settled copy too (`RoomMove.clear`): asked last, of a candidate that gains.
+    const settledHolds = gained && (room === undefined || room.clear(copies.get(after!)!.copy));
     tapVerdict('holdsSettled', () => `${settledHolds} ${after?.overlay.straight}/${baseline?.overlay.straight} ${after?.growth.width}/${baseline?.growth.width}`);
+    if (room !== undefined) tapVerdict('roomSettled', () => `${dx.toFixed(2)} gains=${gained} clear=${settledHolds === gained} ${after === undefined ? '-' : `${after.overlay.bent + after.routed.bent}/${after.overlay.turns + after.routed.turns}/${after.crossings()}/${after.growth.width.toFixed(2)}`}`);
     return settledHolds
       ? { count: after!.overlay.straight, crossings: ranked ? after!.crossings() : 0, base: { crossings: ranked ? baseline!.crossings() : 0, straight: baseline!.overlay.straight }, verdict: after, reading: candidate! } : undefined;
   };
@@ -299,7 +324,7 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
    * A frozen chord a candidate would put a body on is a wall (`holds` for a group, the check below for a node).
    */
   const attempt = (key: string, candidates: readonly number[], at: number, place: (dx: number) => void, undo: () => void, nodes: readonly string[],
-    holds: (x: number) => boolean, extra: () => boolean = () => true, rank?: string): boolean => {
+    holds: (x: number) => boolean, extra: () => boolean = () => true, rank?: string, room?: RoomMove): boolean => {
     const blocked = new Set(blockedChords(model)), before: Reading = { ...readOverlays(model, overlays), sets: { blocked }, tie: [0, 0] };
     let best: { target: number; count: number; verdict?: Verdict | undefined; reading: Reading } | undefined, settledTrials = 0, driftBefore: number | undefined;
     // A lower rank (ticket 146) keeps every candidate that passes, and `pickRankMove` chooses: the most straight links, then the fewest crossings.
@@ -330,7 +355,7 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
       }
       if (ok && (rank === undefined ? settledTrials++ < SETTLED_TRIALS : spend(rank))) {
         const judged = holdsSettled(saveGroupsOf(nodes), undo, nodes, { count: after.overlay.straight, crossings: rank !== undefined ? after.crossings() : 0,
-          base: { crossings: rank !== undefined ? before.crossings() : 0, straight: before.overlay.straight }, reading: after }, rank !== undefined, target - at);
+          base: { crossings: rank !== undefined ? before.crossings() : 0, straight: before.overlay.straight }, reading: after }, rank !== undefined, target - at, room);
         if (judged !== undefined && rank !== undefined) passed.push({ target, dx: target - at, crossings: judged.crossings, straight: judged.count, base: judged.base, verdict: judged.verdict, reading: judged.reading });
         else if (judged !== undefined && (best === undefined || compare(judged.reading, best.reading, judges.chordBest) < 0)) best = { target, count: judged.count, verdict: judged.verdict, reading: judged.reading };
       }
@@ -355,6 +380,10 @@ export function chordDecision(model: LayoutModel, follow: ((probe: LayoutModel) 
     tried: () => tried,
     takePicked: () => { const found = picked; picked = undefined; return found; },
     adopted: () => (lastKept === undefined ? undefined : copies.get(lastKept)),
+    mark: () => ({ baseline, lastKept }),
+    reset: mark => { ({ baseline, lastKept } = mark as { baseline: Verdict | undefined; lastKept: Verdict | undefined }); },
+    standing: () => lastKept ?? read(model, { overlays, routed: { straight: 'aligned' }, crossings: 'pairs', growth: true }),
+    betterStanding: (a, b) => compare({ ...a, tie: [a.growth.width] }, { ...b, tie: [b.growth.width] }, judges.chordBest) < 0,
   };
 }
 

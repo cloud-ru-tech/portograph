@@ -1,0 +1,40 @@
+# Expected: The judge of the room choice refuses a room that adds a crossing of an overlay link and a routed link (field-2026-12 ticket 45, review blocker 6).
+# The canvas fixture with a plain group `wall` on the tier of `access` and one routed link from its node down to `edge-2`. The room
+# moves `access` so that its sessions cross the routed vertical. The unified order counts routed pairs and overlay pairs only, so the
+# judge reads the mixed pairs as a guard of its own: the count rises, and the sheet without room publishes with `CHORD_ROOM_DECLINED`.
+# Test-only input owned by field-2026-12 ticket 45; test/pipeline/chord-room-review.test.ts reads the layout.
+portograph: 2
+profile: network
+groups:
+  reflectors: { tier: 0, label: Reflectors }
+  access: { tier: 1, label: Access }
+  edge: { tier: 2, label: Edge }
+  wall: { tier: 1, label: Wall }
+nodes:
+  rr-a: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  rr-b: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  acc-1: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-2: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-3: { group: access, class: router, icon: router, ports: [up1, up2] }
+  edge-1: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-2: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-3: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-4: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  observer: { group: wall, class: router, size: { width: 105, height: 40 } }
+links:
+  - { id: rr-a-acc-1, from: "rr-a.p1#1", to: "acc-1.up1#1", class: flow }
+  - { id: rr-a-acc-2, from: "rr-a.p2#1", to: "acc-2.up1#1", class: flow }
+  - { id: rr-a-acc-3, from: "rr-a.p3#1", to: "acc-3.up1#1", class: flow }
+  - { id: rr-a-edge-1, from: "rr-a.p4#1", to: "edge-1.up1#1", class: flow }
+  - { id: rr-a-edge-2, from: "rr-a.p5#1", to: "edge-2.up1#1", class: flow }
+  - { id: rr-a-edge-3, from: "rr-a.p6#1", to: "edge-3.up1#1", class: flow }
+  - { id: rr-a-edge-4, from: "rr-a.p7#1", to: "edge-4.up1#1", class: flow }
+  - { id: rr-b-acc-1, from: "rr-b.p1#1", to: "acc-1.up2#1", class: flow }
+  - { id: rr-b-acc-2, from: "rr-b.p2#1", to: "acc-2.up2#1", class: flow }
+  - { id: rr-b-acc-3, from: "rr-b.p3#1", to: "acc-3.up2#1", class: flow }
+  - { id: rr-b-edge-1, from: "rr-b.p4#1", to: "edge-1.up2#1", class: flow }
+  - { id: rr-b-edge-2, from: "rr-b.p5#1", to: "edge-2.up2#1", class: flow }
+  - { id: rr-b-edge-3, from: "rr-b.p6#1", to: "edge-3.up2#1", class: flow }
+  - { id: rr-b-edge-4, from: "rr-b.p7#1", to: "edge-4.up2#1", class: flow }
+  - [observer, edge-2]
+layout: { autoArrange: false }
