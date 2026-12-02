@@ -1,7 +1,8 @@
-import { linkIds, type LayoutModel, type Side, type Layer } from '../model/index.js';
+import { linkIds, type LayoutModel, type Side, type Layer, type PortRef } from '../model/index.js';
 import { score, SCENE_COUNTER_KEYS } from '../score/index.js';
 import { effectiveLayer, endpoints, linkVisible, meshBusRuns } from '../score/model.js';
 import type { Piece } from '../geometry/planar.js';
+import { authoredChord } from './authored-junction.js';
 import { gateFindingOwners } from './trial-findings.js';
 import { pathBends } from './objective.js';
 import { findPort } from './row-paths.js';
@@ -23,18 +24,25 @@ interface Wire {
 interface Crossing { links: string[]; kind: 'routed' | 'mixed' | 'overlay'; faces: string[]; points: number; visible: boolean }
 const pairId = (a: string, b: string): string => JSON.stringify([a, b].sort(compareId));
 
-/** The strokes in the drawing. A mesh member draws only through its bus, once per bus. */
+/** The strokes in the drawing. A mesh bus and an authored junction's shared stem each draw once. */
 function drawingWires(model: LayoutModel): Wire[] {
   const links = new Map(model.links.map(link => [link.id, link] as const));
-  const wires: Wire[] = [];
+  const wires: Wire[] = [], shown = new Set<string>();
+  const facesAt = (...refs: PortRef[]): Set<string> => new Set(refs.flatMap(ref => {
+    const side = findPort(model, ref)?.side;
+    return side === undefined ? [] : [faceKey(ref.node, side)];
+  }));
   for (const link of model.links) {
     if (link.removed || link.technique === 'stub' || link.meshBus !== undefined || !link.path?.segments.length) continue;
-    const { from, to } = endpoints(link);
-    const faces = new Set([from, to].flatMap(ref => {
-      const side = findPort(model, ref)?.side;
-      return side === undefined ? [] : [faceKey(ref.node, side)];
-    }));
-    wires.push({ id: link.id, layer: effectiveLayer(link), visible: linkVisible(model, link), faces, pieces: link.path.segments, links: [link.id] });
+    const { from, to } = endpoints(link), branch = authoredChord(link), visible = linkVisible(model, link);
+    if (visible) shown.add(link.id);
+    wires.push({ id: link.id, layer: effectiveLayer(link), visible, faces: facesAt(from, to),
+      pieces: branch === undefined ? link.path.segments : [branch], links: [link.id] });
+  }
+  for (const junction of model.junctions) {
+    if (junction.authored !== true || !junction.stem || !junction.point || !junction.strokeWidth) continue;
+    wires.push({ id: `junction:${junction.id}`, layer: 'routed', visible: junction.links.some(id => shown.has(id)),
+      faces: facesAt(junction.port), pieces: [junction.stem], links: junction.links });
   }
   for (const bus of model.meshBuses ?? []) {
     const pieces = meshBusRuns(bus);

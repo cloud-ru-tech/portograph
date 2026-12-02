@@ -43,7 +43,7 @@ function protection(model: LayoutModel) {
   for (const link of model.links) {
     if (link.attachments === undefined) continue;
     const { from, to } = link.attachments;
-    if (link.bundle !== undefined || link.meshBus !== undefined || from.node === to.node || ownedGroup(from.node) || ownedGroup(to.node)) ownedLinks.add(link.id);
+    if (link.bundle !== undefined || link.meshBus !== undefined || link.junctionEnd !== undefined || from.node === to.node || ownedGroup(from.node) || ownedGroup(to.node)) ownedLinks.add(link.id);
     for (const key of new Set([portId(from), portId(to)])) {
       const list = attached.get(key) ?? [];
       list.push(link);

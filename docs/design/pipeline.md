@@ -715,7 +715,7 @@ Both trials use the same published baseline (R4). They use its lift record and k
 The complete run must keep every body size, each protected port's position in its body, and the slots of each
 offered face. It must remove at least one of its straight crossings. The unified order must not get worse. The judge also refuses
 more bends, bent links, crossings, G5 findings or scene counter hits, a removed link, a new error gate finding, or a
-canvas wider than `layout.maxWidth`. The crossing guard reads all drawn strokes, including a mesh bus's runs.
+canvas wider than `layout.maxWidth`. The crossing guard reads all drawn strokes, including a mesh bus's runs and the one shared stem of each authored junction.
 It checks both the default drawing and all layers, on the whole sheet and on each shared face. If the batch
 fails, a second trial can omit the affected faces. A reservation id names one face, not the opposite face of its
 node. The command keeps the baseline if it cannot keep a trial. It makes no trial above the lift size limit.

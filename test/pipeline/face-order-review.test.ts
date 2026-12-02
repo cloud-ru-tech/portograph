@@ -98,3 +98,20 @@ it('publishes neither interacting trial when both fail the same baseline', async
   expect(result.links).toEqual(base.links);
   expect(result.diagnostics.some(note => note.code === 'FACE_ORDER_DECLINED')).toBe(true);
 });
+
+it('counts one mixed crossing at the one rendered stem of an authored junction', async () => {
+  const model = structuredClone(await layoutBeforeFaceOrderForTest(golden('authored-junction-two'), options));
+  const stem = model.junctions.find(item => item.authored === true)!.stem!;
+  const at = { x: (stem.from.x + stem.to.x) / 2, y: (stem.from.y + stem.to.y) / 2 };
+  const id = 'link-crossing';
+  const owner = { kind: 'link' as const, id };
+  const original = { ...model.links[0]! };
+  delete original.junctionEnd;
+  model.links.push({ ...original, id, owner,
+    family: 'overlay', layer: 'overlay', technique: 'overlay',
+    path: { layer: 'overlay', fixed: false, owner, segments: [{ from: { x: at.x - 1, y: at.y }, to: { x: at.x + 1, y: at.y }, owner }] },
+  });
+  const result = readFaceOrderTrial(model);
+  expect(result.visible.layers.mixed).toBe(1);
+  expect(result.visible.points.mixed).toBe(1);
+});
