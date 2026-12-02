@@ -4,7 +4,7 @@ import type { NormalisedDocument } from '../model/document.js';
 import type { LayoutOptions } from './options.js';
 import { score } from '../score/index.js';
 import { staggerCandidates } from '../layout/stagger.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { pathBends } from '../layout/objective.js';
 import { isDeadlineError } from './deadline.js';
@@ -41,7 +41,7 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
   // The group lift (D-Q5) is decided once, by the first run; every stagger trial applies its record (`fixedLifts`) and decides none, so a
   // command runs at most 1 + LIFT_TRIALS lift runs and then one run per stagger trial. The lift notes of the first run stay the command's.
   const first = best;
-  const trialOptions: LayoutOptions = first.groupLifts !== undefined ? { ...runOptions, fixedLifts: first.groupLifts } : runOptions;
+  const liftOptions: LayoutOptions = first.groupLifts !== undefined ? { ...runOptions, fixedLifts: first.groupLifts } : runOptions;
   const liftNotes = first.diagnostics.filter(note => note.code.startsWith('GROUP_LIFT_'));
   const notes: Diagnostic[] = [];
   const tried = new Set<string>();
@@ -51,6 +51,7 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
     if (row === undefined) break;
     tried.add(row.group);
     let trial: LayoutModel;
+    const trialOptions = best.wrapRequests === undefined ? liftOptions : { ...liftOptions, fixedWraps: best.wrapInput ?? {} };
     try { trial = await run(document, trialOptions, [...(best.staggerRows ?? []), row]); }
     catch (error) {
       // A deadline ends the command; it never chooses which geometry to publish (R4).
@@ -78,7 +79,7 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
     message: `The narrowest valid result tried is ${model.canvas!.width.toFixed(2)} px wide; the width budget is ${budget} px.` }] : [];
   const decorate = (model: LayoutModel): LayoutModel => {
     const extra = [...notes, ...unmet(model)];
-    return extra.length === 0 ? model : restoreLayoutModel(JSON.stringify({ ...model, diagnostics: [...model.diagnostics, ...extra] }));
+    return extra.length === 0 ? model : republishLayoutModel(model, { diagnostics: [...model.diagnostics, ...extra] });
   };
   return carryFit(best, decorate(best), decorate, { maxWidth: Math.max(budget, best.canvas!.width) });
 }

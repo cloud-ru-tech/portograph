@@ -42,7 +42,7 @@ export { lineOf };
 export const staggerOf = (model: LayoutModel, group: string): StaggerRow | undefined => model.staggerRows?.find(row => row.group === group);
 
 /** The horizontal extent of the router's node obstacle: body clearance and stroke-expanded routed pills. */
-function obstacleX(model: LayoutModel, id: string): { low: number; high: number } {
+export function obstacleX(model: LayoutModel, id: string): { low: number; high: number } {
   const node = model.nodes[id]!, box = node.bounds!, reach = nodeObstacleReach(model, node);
   const pillGap = (routedStroke(model) + DEFAULT_STROKE_WIDTHS.pill) / 2;
   const pills = node.ports.flatMap(port => port.pill !== undefined && port.pill.layer !== 'overlay' ? [port.pill.bounds] : []);

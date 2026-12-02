@@ -1,3 +1,4 @@
+import { inPlacedWrap } from './read/lines.js';
 import type { Side } from '../model/geometry.js';
 import type { LayoutModel } from '../model/layout.js';
 import { orderedNodeIds } from '../model/model.js';
@@ -31,6 +32,7 @@ export interface Resorted {
  * owners and never the sorter's answer: `orderFace` seats a held order before it answers, so its answer cannot tell a held face.
  */
 export function faceHeld(model: LayoutModel, sort: FaceSort, node: string, side: Side): string | undefined {
+  if (inPlacedWrap(model, node)) return 'a wrapped row';
   const owner = farEndOwner(model, node, side), ports = model.nodes[node]!.ports.filter(port => port.side === side), keys = new Set(ports.map(port => portId(port.ref)));
   if (owner !== undefined && owner !== 'block') return `a ${owner === 'turn' ? 'turn record' : owner}`;
   // `farEndOwner` answers the first owner it meets, and a solid-block link comes first: a bundle link or a bus port of the same face is read here too.

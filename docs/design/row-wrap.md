@@ -713,6 +713,7 @@ interface PlacedWrap {
   widths: number[];     // the box width of each unit
   offsets: number[];    // the left edge of each unit, less the least left edge
   tops: number[];       // the least node top of each line, less that of line 1
+  yOffsets: number[];   // the top of each unit, less the least node top of its line
   heights: number[];   // the box height of each unit
   held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[] }[];   // each cluster: its ports in face order, their offsets from the node's left edge
   stems: { link: string; node: string; port: string; side: 'top' | 'bottom' }[];    // each far-line end (3.9)
@@ -803,8 +804,9 @@ inputs, and compare what resolve says with what the model says:
   1. each request in the state `wrap` has one placed wrap with its `group` and `lines`; no other
      placed wrap exists; `lines = min(n, N)`;
   2. `units`, flattened, is exactly `group.rowOrder`; as sets the units are the request's;
-  3. unit `i` stands on line `((i - 1) mod L) + 1`: `tops` and `offsets`, measured again on the
-     boxes, equal the record; `widths` and `heights` equal the boxes; all are finite;
+  3. unit `i` stands on line `((i - 1) mod L) + 1`: `tops`, `yOffsets` and `offsets`,
+     measured again on the boxes, equal the record within `NO_MOVE_EPS`; `widths` and `heights`
+     equal the boxes within `PLACEMENT_EPS`; all are finite;
   4. the lines do not meet: each node of line `l + 1` starts at or below the lowest bottom of line
      `l` plus the line gap of 3.8;
   5. the pair rules of 3.5 hold on the installed geometry. Check all finite stems against
@@ -866,7 +868,9 @@ reads it first.
 **The guard for a node.** One sentence holds from stage 5 to stage 11: no member of a placed wrap
 moves, grows or loses width alone, and no port of a held face changes its offset. A move of the
 whole group is legal. Each row of the table is one place where the sentence could break.
-`validateRowWraps` is the net under them.
+The checked writer compares the movement of each member with the movement of the row
+using `NO_MOVE_EPS`, the same tolerance as the validator uses for relative positions.
+`validateRowWraps` is the net under the writers and reads the saved geometry.
 
 **The label room cut** (`insertRoomAt`). It moves the lanes and the mesh risers beyond the split
 first, then the nodes, and its three callers record the room and set `changed` whatever it
@@ -905,6 +909,7 @@ only:
 | the **baseline search**: the first call of `placeOnce` in `firstState`, before any comparison | The owners that are not yet refused join `env.wrapInput.refused`, and the placement starts again. If every owner is refused already, the error stands (a refused row was wrapped again: a defect). The failed start is a **wrap probe**. |
 | in that search, after `WRAP_PROBES = 2` probes, or when the start is the last the budget allows (`env.reruns >= env.maxReruns`, `initial.ts:55-59`) | `env.wrapInput.spent` is set. Resolve then gives every request that would be `wrap` the state `one-line`, `spent`, with `ROW_WRAP_REFUSED` and the refusal `retries-spent`. No row is wrapped in that start, so no wrap refusal can end it. |
 | a **comparison** inside `firstState` (every later call of `placeOnce`) | No probe and no new refused row: `placeOnce` throws the refusal on. Each of the four callers takes it as it takes a stagger refusal or a producer refusal today (`initial.ts:138`, `202`, `292`, `327`): the comparison is rejected, and its snapshot is restored, with the `wrapInput` of the baseline (the refused rows and `spent`: the baseline policy). |
+| a placement without a withdrawn seat set (`bandsWithoutWithdrawnSeats`, `seat-retry.ts`) | The retry is refused. The last placement and declined-seat map return, including the previous wrap policy. `SEAT_SET_RETRY_REFUSED` names both the seat rows and the wrap's source groups. The failed start is not a wrap probe. |
 | a trial of a round (`open`, `src/pipeline/round.ts:150-162`) | `withdraws` (`round.ts:105-109`) holds for a wrap refusal at `place`: the trial is refused and the baseline stays, with its placed wraps and its `wrapInput`. |
 | a stagger trial of the width budget (`width-budget.ts:49-58`) | A whole pipeline run that must keep its baseline. It starts with the `wrapInput` of the run it is compared with, the refused rows **and** `spent` (`LayoutOptions.fixedWraps`, passed as `fixedLifts` is, `width-budget.ts:42`), and it has no probe: a wrap refusal ends the trial, and the driver notes a refused trial as today. |
 | a lift trial, the growth-choice run (`src/pipeline/index.ts:54-69`) | A new baseline of its own: one search with two probes. Their number is the drivers' (one run and the lift trials; two runs). |
@@ -951,8 +956,10 @@ What this proves:
 A test option drives it: `LayoutOptions.testWrapRefusals: { group: string; at: number }[]`. Stage 5
 refuses `group` with the refusal `test` in the placement start number `at` (the count of
 `env.placements`). So a test can refuse in the baseline search, or only in a comparison or a trial.
-The run sets a flag for its duration, as the row reading memo is opened for the command
-(`pipeline/index.ts:52`); `restoreLayoutModel` rejects the refusal `test` when the flag is not set.
+The command passes permission to resolve. Republication starts from the owning live snapshot,
+keeps its document and refusal input, and only updates named fields. Permission never comes from
+another snapshot or from JSON. A restore from JSON rejects a saved refusal `test`, even while
+another command uses the hook.
 
 ## Section 8: `lines: auto` and the width budget
 
@@ -1085,7 +1092,7 @@ shipped ticket declines keeps its reason.
 |---|---|---|---|
 | 1 | `ranks` | The source became two or more rank cells, or has a child frame. | the source |
 | 2 | `one-unit` | Fewer than two wrap units. | the source |
-| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). The peer link of a pair is "inside a unit" and is not read. | the links |
+| 3 | `link-inside` | A routed link of the class "between units" (ruling N4). A routed self-link also declines the row because its loop needs room. The peer link of a pair is "inside a unit" and is not read. | the links |
 | 4 | `same-tier-link` | A routed end of the class "level". Such an end has no facing face. | the links |
 | 5 | `end-face` | A routed up or down end with an authored `side` that is not the horizontal face toward its far node: `top` for up, `bottom` for down (ruling N3). Also the far end of such a link, when its authored `side` does not look at the row. An overlay end is not read. | the ports |
 | 6 | `shared-port` | A port of a member carries two or more routed ends out of the row, or the far port of a routed end out of the row carries a second link, of this row or of another (7d takes the mean of all links on a bar port, Section 4). One port has one stem, at both ends. | the port and its links |

@@ -95,14 +95,17 @@ honours the request when it has an own cell on that edge. Otherwise placement gi
 `GROUP_TITLE_SIDE_UNHOSTED` and uses the automatic rule. A canton can use either side because
 its sub-tier holds the band. A group with no label has no title band on either side.
 
-**Row wrap.** Stage 1 records a request for each group that sets `lines`. The group keeps one line until the placement rule is available.
+**Row wrap.** Stage 1 records a request for each group that sets `lines`. An unlinked row group
+with two or more members takes at most the authored number of lines. `lines: 1` keeps one line
+and prevents automatic stagger or column placement. A row with links out keeps one line and gets
+a warning that names the reason. The width budget does not change an integer line count.
 The parser stores the authored `lines` value on `row` and `ranked` tier groups, including the default
 shape and canton members. It reports `LINES_SHAPE` for `bar` and `grid`, `LINES_FLANK` for a flank,
 and `LINES_GROUP` for a canton or a child group. For `ring` or `free`, the existing `UNSUPPORTED_SHAPE`
 diagnostic covers the shape and the parser skips validation of `lines`. An invalid `lines` value on
 an eligible group gives `INVALID_TYPE`.
 
-The comparison below includes the planned [row wrap](row-wrap.md#section-1-the-author-surface).
+The comparison below includes [row wrap](row-wrap.md#section-1-the-author-surface).
 
 | Arrangement | Lines | Who decides | Order | Links to the far lines |
 |---|---|---|---|---|

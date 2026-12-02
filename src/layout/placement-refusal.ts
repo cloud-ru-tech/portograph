@@ -3,13 +3,13 @@
  * layout expects. Each expected refusal is thrown as a `PlacementRefusal` at its source, so a round tells it from a bug by its class and its `code`, never by the text of its
  * message. A leaf module: every producer may throw it, and it imports nothing.
  */
-import type { Owner } from '../model/index.js';
+import type { Owner, WrapInput } from '../model/layout.js';
 
 /**
  * What refused: a side hint, a course, a span corridor, a trunk join, the centring invariant, the skeleton (ELK), a bundle path, the placement budget, a reservation of
  * the ledger, a stagger reservation (its seat, its stage-5 proof or its validator; ticket 51), a solid block, or a producer postcondition of 7e or 7f (DR-11).
  */
-export const REFUSAL_CODES = ['side', 'course', 'span', 'trunk', 'centring', 'skeleton', 'bundle', 'budget', 'ledger', 'stagger', 'solid-block', 'postcondition', 'junction'] as const;
+export const REFUSAL_CODES = ['side', 'course', 'span', 'trunk', 'centring', 'skeleton', 'bundle', 'budget', 'ledger', 'stagger', 'wrap', 'solid-block', 'postcondition', 'junction'] as const;
 export type RefusalCode = typeof REFUSAL_CODES[number];
 /** Whether `code` is one of the closed set of refusal codes (`REFUSAL_CODES`). */
 export const isRefusalCode = (code: unknown): code is RefusalCode => typeof code === 'string' && (REFUSAL_CODES as readonly string[]).includes(code);
@@ -51,6 +51,13 @@ export class PlacementRefusal extends Error {
  */
 export function qualifyingRefusal(error: unknown): error is PlacementRefusal {
   return error instanceof PlacementRefusal && isRefusalCode(error.code) && (!error.caught || qualifyingRefusal(error.cause));
+}
+
+export class WrapPlacementRefusal extends PlacementRefusal {
+  constructor(readonly refused: NonNullable<WrapInput['refused']>) {
+    super('wrap', refused.map(({ source, refusal, text }) => source + ' (' + refusal + '): ' + text).join('; '),
+      { stage: 'sides-two', owners: refused.map(({ source }) => ({ kind: 'group', id: source })) });
+  }
 }
 
 /** A placement run refused a side hint (not a candidate, a lateral vote, a floor below the content). The side round drops the offer; every other error is a bug. */

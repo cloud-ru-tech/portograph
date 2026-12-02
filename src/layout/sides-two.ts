@@ -1,3 +1,5 @@
+import { placeRowWraps } from './placed-wrap.js';
+import { inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -99,7 +101,8 @@ function rowNeighbour(model: LayoutModel, node: string, side: 'left' | 'right'):
   const order = group.rowOrder ?? group.nodes;
   const at = order.indexOf(node);
   if (at < 0) return undefined;
-  const next = order[at + (side === 'right' ? 1 : -1)];
+  const step = selectedWrap(model, id)?.lines ?? 1;
+  const next = order[at + (side === 'right' ? step : -step)];
   return next !== undefined && model.nodes[next]?.bounds ? next : undefined;
 }
 
@@ -1006,7 +1009,7 @@ export function lanePitchFloors(model: LayoutModel): Map<string, { node: string;
  * run before refused and why; `keep` on every later run, which keeps the record and rows it is given and decides nothing.
  */
 export type Arrange = { mode: 'decide'; declined: ReadonlyMap<string, string> } | { mode: 'keep' };
-export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }): LayoutModel {
+export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>): LayoutModel {
   if (model.stage !== 'skeleton' || model.freeze) throw new Error('Phase-two sides require the skeleton stage');
   const peers = portPeers(model);
   // The votes of one undecided port, from where its peers sit.
@@ -1200,7 +1203,12 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // Final sides and bounds exist here, before the freeze: stage 5 picks the arrangement of each group on a draft (ticket 51). The seat
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
-  if (arrange.mode === 'decide') arrangeGroups(model, arrange.declined, draft => { draft.stage = 'sides-two'; freezePortTopology(draft, nodeFloors, turned); }, columns);
+  placeRowWraps(model, testWrapRefusals);
+  if (arrange.mode === 'decide') arrangeGroups(model, arrange.declined, draft => {
+    inheritTestWrapRefusals(model, draft);
+    draft.stage = 'sides-two';
+    freezePortTopology(draft, nodeFloors, turned);
+  }, columns);
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
   reserveFeedSplits(model);
