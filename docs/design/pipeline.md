@@ -1575,15 +1575,30 @@ are measured on the geometry that stands. `refreshHeldWarnings` withdraws only a
 **Room in x for the straight chord** (field-2026-12 ticket 45, owner ruling 2026-12-02 "Room in x"). The step above has two limits:
 the box of the whole layout holds a group (all moves together add at most 5 % to the canvas width, `CANVAS_GROWTH_SHARE`), and a group
 of the anchor tier never moves. A run with room has neither limit for a **plain group with no routed link out** (`roomyGroups`: no
-frame, no flank, no bar, no parent and no child group). Such a group is a mover on every tier, the anchor tier too: 7f runs after the
-anchor tier has placed the other tiers, so its move changes no reference of theirs. The box of the layout is no wall for it and its
-settled judge has no width bound; the walls of its tier (the groups, the columns, the lanes), the range of a seat set and every other
-gate of the judge stay. Its candidates start with the nearest x on each side where it stands on none of the chords (`clearFirst`), then
-the nearest edges as before, so an x that clears some of the chords stands when no clear x passes the judge. The chord stays one
-straight segment: the room adds no lane, no band and no new path form. A lifted component keeps the side its record gives it
-(`liftSidesStand`, the reading `validateGroupLifts` refuses by): a move with room that would turn that side is no candidate.
-A run takes room only when its model holds the record `chordRoom` (stage 1 writes it from `LayoutOptions.chordRoom`); the command
-decides that by the room choice (stage 9, below). A frame, a rank cell, a node of a row and a group with a routed link keep both limits.
+frame, no flank, no bar, no parent and no child group; a group with no link at all is one of them). `roomyGroups` is the one predicate
+of the rule: the move, the trigger of the room choice and the record check read it (R1). Such a group is a mover on every tier, the
+anchor tier too: 7f runs after the anchor tier has placed the other tiers, so its move changes no reference of theirs. The box of the
+layout is no wall for it and its settled judge has no width bound; the walls of its tier (the groups, the columns, the lanes), the
+range of a seat set and every other gate of the judge stay. The chord stays one straight segment: the room adds no lane, no band and
+no new path form. A lifted component keeps the side its record gives it (`liftSidesStand`, the reading `validateGroupLifts` refuses
+by): a move with room that would turn that side is no candidate.
+
+- **The paint, not the bare rectangle.** A group that takes room stands on a chord when the paint of the two meets: each body and
+  each named pill reaches out by half the stroke of the chord, and a pill by half its outline too (`bannedFor`, painted). That is the
+  reach the scene counters of the score read (`sceneCounters`), so a group that has taken room puts no link on one of its pills. The
+  other movers of the step keep the bare rectangle, as before the ticket.
+- **The candidates.** Every x where the group stands in the paint of none of the chords is asked first, nearest first (`clearFirst`).
+  The other edges follow, so an x that clears some of the chords stands when no clear x passes the judge. Of two candidates that are
+  equal by the unified order the narrower sheet wins, then the nearer move.
+- **Groups of one tier are allocated together (R3).** Two or more groups of one tier that take room compete for the clear x beside
+  the chords, and the place one takes is a wall for the next. The step makes the allocation in every order of the groups (up to three
+  groups; above that each of the first `ROOM_ORDERS` = 6 groups leads once), each on the same state, and keeps the one result that is
+  best by the unified order, the narrower of equals, the earlier order of equals (`allocateTogether`, `roomOrders`). The orders are
+  built from the canonical order of the groups (left to right, then by id), so the result does not depend on the order the groups are
+  declared or enumerated in. One group alone moves as before.
+
+A run takes room only when its model holds the record `chordRoom` (stage 1 writes it from `LayoutOptions.chordRoom`); the `layout()`
+call decides that by the room choice (stage 9, below). A frame, a rank cell, a node of a row and a group with a routed link keep both limits.
 
 ### 7d — bars
 
@@ -1793,7 +1808,7 @@ new row (§ 7a states the whole condition).
 in the candidate list yields to that edge, even if the earlier edge cannot take the move. The lookup includes exact
 tolerance contacts. The step tries the feasible candidates in order of distance from the mover, with the smaller
 x first at equal distance. In a run with room (field-2026-12 ticket 45, § 7c "Room in x for the straight chord") a plain group with
-no routed link out asks first the nearest x on each side that clears every chord (`clearFirst`), then the same list.
+no routed link out asks first every x that clears the paint of every chord, nearest first (`clearFirst`), then the rest of the list.
 
 Same-row link-label room was reserved in stages 5–6. `reserveLinkLabelRoom` leaves it untouched unless a later border cuts its window.
 Cross-group same-tier runs, hinted overlay L runs, room across a run and tier-gap label deficits remain 7f responsibilities.
@@ -2841,28 +2856,45 @@ publication step after Section 8). The kind has one predicate in `RESERVATION_CH
 the freeze is taken, no refused chord is a frozen chord, and a model before `sides-two` carries no entry.
 
 **The room choice** (field-2026-12 ticket 45; `roomChoice` in `pipeline/index.ts`, `judgeRoomChoice` in `layout/read/chord-room.ts`). Room
-in x (§ 7c) is a whole-sheet choice of the command, as the growth choice is. It is the second step of the publication fit (`fitPublication`),
-after the final flat-gap choice, on the run the command publishes. The group lift and the width budget decide before it, on runs without
-room, so their decisions are the ones of a command without the rule. The steps:
+in x (§ 7c) is a whole-sheet choice, as the growth choice is. It is made once for each public `layout()` call, at that boundary, on the
+sheet the call would publish: after the publication fit, the group lift, the width budget and the growth choice, which all decide on
+runs without room, so their decisions are the ones of a command without the rule. Each run offers the trial of the choice with its
+model (`offerRoom`); the offer follows the model through the fit and the wrappers (`carryFit`, `carryRoom`), and `layout()` takes it
+once (`takeRoom`). The two runs of a growth choice offer a trial each and make none (R4). The steps:
 
-1. The trigger (`roomAsked`): on the sheet the run publishes without room, a plain group with no routed link out that holds a link still
-   stands, body or named pill, on an overlay chord that is straight without it. No such group: no trial, and the sheet is the one the
-   command had before this rule, byte for byte.
+1. The trigger (`roomAsked`): on the sheet without room, a plain group with no routed link out (`roomyGroups`; a group with no link
+   too) still stands, body or named pill, in the paint of an overlay chord that is straight without it. No such group: no trial, and
+   the sheet is the one the command had before this rule, byte for byte.
 2. The trial: the pipeline runs once more with room (`LayoutOptions.chordRoom`; the same document, the lift record and the stagger rows of
-   the picked run), with its own flat-gap fit inside the same width limit.
-3. The judge reads the two published sheets. The run with room is kept only when it draws every link the other run draws, it is better
-   by the unified order (fewer bent links over both layers, then fewer turns, then fewer crossings), it has no error-gate finding the
-   other run does not have, and it is not wider than the width limit of the fit (`FitLimits.maxWidth`). A tie keeps the run without room.
+   the run that publishes), with its own flat-gap fit inside the width limit of the choice.
+3. The judge reads the two published sheets. The run with room is kept only when all of these hold. A tie keeps the run without room.
+   - It draws every link the other run draws.
+   - It is better by the unified order (fewer bent links over both layers, then fewer turns, then fewer crossings). The pairs of
+     overlay links that cross are under this order: a room that straightens a link may add such a pair.
+   - It has no error-gate finding the other run does not have.
+   - None of its guards is higher (`roomGuards`, `guardRise`): the five scene counters of the score (a link over a foreign pill, a
+     link over a foreign node name, a pill over a node name, a pill over a pill, a node outside its frame) and the pairs of one overlay
+     path and one routed path that cross (`mixedCrossings`). The unified order counts routed pairs and overlay pairs only, so the
+     mixed pairs are a guard of this judge.
+   - It is not wider than the width limit of the choice (`roomWidthLimit`).
 
 So no sheet gets more bent links by the rule, and a room that buys nothing does not widen a sheet. Under `layout.maxWidth` (ADR-0024) the
-budget is the width limit when the picked run met it, and the width of the picked run when it did not: the room never passes the budget
-and never makes an unmet budget worse. The aspect aim (ADR-0025) is a soft default and no gate: it refuses no room.
+width limit reads the budget the author wrote and the sheet after its publication fit: the budget when that sheet meets it, and the
+width of that sheet when it does not. The room never passes a budget that is met and never makes an unmet budget worse. The aspect aim
+(ADR-0025) is a soft default and no gate: it refuses no room.
 
-A kept run carries the record `chordRoom.choice` (both tallies) and the info note `CHORD_ROOM_TAKEN`; restore measures the kept tally
-again on the published model and checks the order of the two (`chordRoomFault`, R5). A declined trial leaves the info note
-`CHORD_ROOM_DECLINED` with the reason on the sheet without room. A trial that throws, or a budget with no time left before the trial,
-after it or right before the run is committed, decides nothing and is named (`CHORD_ROOM_TRIAL_SKIPPED`: info for a spent budget or a
-placement refusal, warning for any other error). Bound (R4): one more pipeline run per command, by count, and only when the trigger fires.
+A kept run carries the record `chordRoom.choice` and the info note `CHORD_ROOM_TAKEN`. The record holds the ids of the groups that asked
+(`groups`), the tallies of both runs and the guards of both runs. Restore finds each group by its id (R11: a missing, a duplicate or
+an unexpected id is refused by name, and the owners of the note are the same ids in any order), measures the kept tally and the kept
+guards again on the published model, and checks the order of the two tallies and that no guard rises (`chordRoomFault`, R5). The
+record is written before a wrapper decorates the kept run, so no restore reads a run with room that the command has not judged: a
+final layout whose record has no `choice` is refused (`unjudgedRoom`). A declined trial leaves the info note `CHORD_ROOM_DECLINED`
+with the reason on the sheet without room.
+
+The deadline follows the exception of the growth choice (ADR-0027): a trial that throws (a deadline in it too), or a budget with no
+time left before the trial, after it or right before the run is committed, decides nothing. The sheet without room publishes, complete
+and valid, and names the cause (`CHORD_ROOM_TRIAL_SKIPPED`: info for a spent budget or a placement refusal, warning for any other
+error). Bound (R4): one more pipeline run for each `layout()` call, by count, and only when the trigger fires.
 Above `ROOM_SIZE_CAP` = `LIFT_SIZE_CAP` = 150 nodes plus links no trial runs, and the sheet names it (`CHORD_ROOM_SIZE_CAPPED`): a trial is a
 whole run, and the sheets above the cap are the ones a run takes minutes for (`docs/design/quality.md`, size bands).
 

@@ -162,8 +162,9 @@ export function moveBeforeGrowRunFault(model: Pick<LayoutModel, 'document' | 'di
 
 /**
  * The record check of a growth choice (dense-16x9 ticket 60, R5): exactly the shape `layout` writes. The document holds the option off; the kept
- * run is final; the recorded `off` tally is the one the judge's measure (`measuredTally`) reads on the published model now, and it is better than
- * the recorded `on` tally by the judge's comparator (`unifiedCompare`). The `on` tally is evidence only: the run it measured did not publish, so
+ * run is final; the recorded `off` tally is the one the judge's measure (`measuredTally`) reads on the published model now (or, when the room
+ * choice of field-2026-12 ticket 45 published a run with room in its place, the tally that choice records for the sheet without room), and it
+ * is better than the recorded `on` tally by the judge's comparator (`unifiedCompare`). The `on` tally is evidence only: the run it measured did not publish, so
  * restore cannot measure it again. One choice note names the two tallies; no fallback warning. The record excuses no gate.
  */
 function choiceFault(model: LayoutModel, run: NonNullable<LayoutModel['moveBeforeGrowRun']>, keys: string, written: boolean | undefined, fallbacks: number,
@@ -177,7 +178,11 @@ function choiceFault(model: LayoutModel, run: NonNullable<LayoutModel['moveBefor
   if (fallbacks) return 'a choice with a fallback warning';
   if (!FINAL_STAGES.includes(model.stage)) return `a choice on a ${model.stage} model, which is no final layout`;
   if (!(unifiedCompare(on, off) < 0)) return 'a choice whose off tally is not better than its on tally by the unified order';
-  const measured = measuredTally(model);
+  // The room choice (field-2026-12 ticket 45) is made after the growth choice, on the run it kept, and may publish one more run in its place.
+  // Its record holds the tally of the sheet it replaced (`chordRoom.choice.without`): that sheet is the one the growth choice kept, so the off
+  // tally is read there. The room record is checked by its own reader (`chordRoomFault`), which measures the published model.
+  const replaced = (model.chordRoom as { choice?: { without?: unknown } } | undefined)?.choice?.without;
+  const measured = isTally(replaced) ? replaced : measuredTally(model);
   if (measured === undefined || !sameTally(measured, off)) return 'a choice whose off tally is not the tally of the published model';
   if (choices.length !== 1 || choices[0]!.severity !== 'info' || choices[0]!.message !== choiceMessage({ on, off })) return 'a choice that is not named once';
   if (choices[0]!.stage !== FALLBACK_STAGE) return `the choice note has the stage ${choices[0]!.stage}, not ${FALLBACK_STAGE}`;

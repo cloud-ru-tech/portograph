@@ -1024,15 +1024,24 @@ export interface MoveBeforeGrowRun {
 }
 /**
  * The record of a run that takes room in x for its straight overlay chords (`LayoutModel.chordRoom`, field-2026-12 ticket 45). Without `choice`:
- * the run of the trial, which the command has not judged. With `choice`: the command kept this run by the room choice (`chooseRoom`).
+ * the run of the trial, which the command has not judged; a restore refuses it on a final layout. With `choice`: the command kept this run by the
+ * room choice (`roomChoice`).
  */
 export interface ChordRoom {
   /**
-   * The tallies the room choice compared: `with`, the kept run, which restore measures again on the published model and requires equal;
-   * `without`, the run without room, which is evidence only (restore cannot measure a run that did not publish, it only checks the order of the two).
+   * What the room choice compared. `groups`: the ids of the groups that asked for room (`roomAsked` on the sheet without room), sorted; restore
+   * finds each by its id (R11) and the taken note names the same ids. `with`, the kept run, which restore measures again on the published model
+   * and requires equal; `without`, the run without room, which is evidence only (restore cannot measure a run that did not publish, it only
+   * checks the order of the two). `guards`: the counts the judge lets no room raise (`RoomGuards`), of both runs, checked the same way.
    */
-  choice?: { without: RunTally; with: RunTally };
+  choice?: { groups: string[]; without: RunTally; with: RunTally; guards: { without: RoomGuards; with: RoomGuards } };
 }
+/**
+ * The counts that a room in x may not raise (`judgeRoomChoice`, field-2026-12 ticket 45, review 1): the five scene counters of the score
+ * (`sceneCounters`, field-2026-12 ticket 08) and the pairs of one overlay path and one routed path that cross (`mixedCrossings`), which the
+ * unified order does not count.
+ */
+export interface RoomGuards { linkOverForeignPill: number; linkOverForeignName: number; pillOverNodeName: number; pillOverPill: number; nodeOutsideFrame: number; mixedCrossings: number }
 export interface AlignmentTarget {
   port: string;
   link: string;

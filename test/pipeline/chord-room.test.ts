@@ -130,7 +130,8 @@ describe('the judge of the room choice refuses (ticket 45)', () => {
     const without = await off(CAP), room = await run(CAP);
     const kept = judgeRoomChoice(without, room);
     expect(kept.keep).toBe(true);
-    expect(kept.tallies).toEqual(room.chordRoom!.choice);
+    expect(kept.tallies).toEqual({ without: room.chordRoom!.choice!.without, with: room.chordRoom!.choice!.with });
+    expect(kept.guards).toEqual(room.chordRoom!.choice!.guards);
     // A tie keeps the run without room: a room that buys nothing does not widen the sheet.
     expect(judgeRoomChoice(without, without)).toMatchObject({ keep: false, reason: expect.stringMatching(/^the sheet is not better with the room by the unified order \(4 bent links, /) });
     // More bent links with the room: refused, whatever the sheet.
@@ -200,7 +201,7 @@ describe('restore checks the room record (ticket 45, R5)', () => {
     const forge = (from: LayoutModel, edit: (json: LayoutModel) => void): string => { const json = copy(from); edit(json); return JSON.stringify(json); };
     const refused = (text: string, why: RegExp): void => { expect(() => restoreLayoutModel(text)).toThrow(why); };
     refused(forge(model, json => { json.diagnostics = json.diagnostics.filter(note => note.code !== CHORD_ROOM_TAKEN); }), /chord room record is forged: a choice that is not named once/);
-    refused(forge(model, json => { const { with: kept, without: base } = json.chordRoom!.choice!; json.chordRoom = { choice: { with: base, without: kept } }; }), /not better than its tally without it/);
+    refused(forge(model, json => { const choice = json.chordRoom!.choice!, { with: kept, without: base } = choice; json.chordRoom = { choice: { ...choice, with: base, without: kept } }; }), /not better than its tally without it/);
     refused(forge(model, json => { json.chordRoom!.choice!.with.overlay.turns += 2; json.chordRoom!.choice!.with.overlay.bent += 1; }), /not the tally of the published model/);
     refused(forge(model, json => { (json.chordRoom as Record<string, unknown>)['mode'] = 'on'; }), /unknown field/);
     refused(forge(model, json => { json.chordRoom = {}; }), /a taken note without a choice/);
@@ -211,14 +212,13 @@ describe('restore checks the room record (ticket 45, R5)', () => {
 });
 
 describe('clearFirst (ticket 45)', () => {
-  it('gives the nearest clear x on each side, in the order of the candidates', () => {
+  it('gives every clear x first, in the order of the candidates, then the others', () => {
     // The mover stands at 100. The chords ban the moves (-30, 40) and (40, 90), so the x (70, 140) and (140, 190).
     const banned = [{ low: -30, high: 40 }, { low: 40, high: 90 }];
-    expect(clearFirst([110, 90, 60, 190, 30, 220], 100, banned)).toEqual([60, 190]);
-    // An edge of a banned run is clear (the runs are open), and the edge two runs share is clear too.
-    expect(clearFirst([70, 140, 40, 200], 100, banned)).toEqual([70, 140]);
-    // No clear x on one side: only the other side is given. No clear x at all: none.
-    expect(clearFirst([110, 120, 60], 100, banned)).toEqual([60]);
-    expect(clearFirst([110, 120], 100, banned)).toEqual([]);
+    expect(clearFirst([110, 90, 60, 190, 30, 220], 100, banned)).toEqual([60, 190, 30, 220, 110, 90]);
+    // An edge of a banned run is clear (the runs are open, and a painted run ends where the paint ends), and so is the edge two runs share.
+    expect(clearFirst([70, 140, 40, 200], 100, banned)).toEqual([70, 140, 40, 200]);
+    // No clear x at all: the candidates as they came.
+    expect(clearFirst([110, 120], 100, banned)).toEqual([110, 120]);
   });
 });

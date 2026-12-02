@@ -5,8 +5,10 @@
  * (`carryFit`); the command applies the fit of the model it would publish, once (`fitPublication`). The trials are judged on their models
  * without the fit, as they were before the final flat-gap choice.
  *
- * The fit of a run is two steps (`layoutOnce`): the final flat-gap choice, then the room choice (field-2026-12 ticket 45), which reads the sheet
- * the first step leaves and may publish one more run in its place.
+ * The room choice (field-2026-12 ticket 45) is no step of the fit: it is made once for each public `layout()` call, on the sheet chosen for
+ * publication, after every wrapper (review 1, R4). A run offers the trial of that choice with its model (`offerRoom`), and the offer follows the
+ * model through the fit and through every wrapper that decorates it (`carryFit`, `carryRoom`), so `layout()` finds it on the sheet it would
+ * publish (`takeRoom`).
  */
 import type { LayoutModel } from '../model/index.js';
 
@@ -30,8 +32,11 @@ export function offerFit(model: LayoutModel, fit: Fit): LayoutModel {
  */
 export function carryFit(from: LayoutModel, to: LayoutModel, decorate: (model: LayoutModel) => LayoutModel, limits: FitLimits = {}): LayoutModel {
   const fit = fits.get(from);
-  if (fit !== undefined) fits.set(to, async outer => { const fitted = await fit({ ...outer, ...limits }); return fitted === from ? to : decorate(fitted); });
-  return to;
+  if (fit !== undefined) fits.set(to, async outer => {
+    const fitted = await fit({ ...outer, ...limits });
+    return fitted === from ? to : carryRoom(fitted, decorate(fitted), decorate);
+  });
+  return carryRoom(from, to, decorate);
 }
 
 /**
@@ -43,4 +48,36 @@ export async function fitPublication(model: LayoutModel, limits: FitLimits = {})
   if (fit === undefined) return model;
   fits.delete(model);
   return fit(limits);
+}
+
+/**
+ * The trial of the room choice that a run offers with its model (field-2026-12 ticket 45): `trial` runs the pipeline once more with room, with
+ * the options, the lift record and the stagger rows of the run that offers it, and applies the flat-gap fit of that run inside `limits`. It
+ * returns the run as the pipeline published it. `finish` gives a kept run what the wrappers gave the sheet without room (the lift record and
+ * notes, the width notes, the record and notes of the growth choice), in their order; the room choice calls it after it has judged the run
+ * and written the record, so no restore reads a run that the command has not judged.
+ */
+export interface RoomOffer { trial: (limits: FitLimits) => Promise<LayoutModel>; finish: (model: LayoutModel) => LayoutModel }
+const rooms = new WeakMap<LayoutModel, RoomOffer>();
+
+/** `model` with the offer of its room trial. */
+export function offerRoom(model: LayoutModel, trial: RoomOffer['trial']): LayoutModel {
+  rooms.set(model, { trial, finish: kept => kept });
+  return model;
+}
+
+/** `to`, the decorated copy of `from` (or `from` itself), with the room offer of `from`: a kept run is decorated the same way, after what came before. */
+export function carryRoom(from: LayoutModel, to: LayoutModel, decorate: (model: LayoutModel) => LayoutModel): LayoutModel {
+  const offer = rooms.get(from);
+  if (offer === undefined) return to;
+  if (to !== from) rooms.delete(from);
+  rooms.set(to, { trial: offer.trial, finish: to === from ? offer.finish : kept => decorate(offer.finish(kept)) });
+  return to;
+}
+
+/** The room offer of the model the command would publish, taken once: one room trial for each `layout()` call (R4). */
+export function takeRoom(model: LayoutModel): RoomOffer | undefined {
+  const offer = rooms.get(model);
+  rooms.delete(model);
+  return offer;
 }

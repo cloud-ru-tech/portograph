@@ -40,7 +40,7 @@ import { CENTRE_ALIGNMENT_OPEN, centreCheckTrace, centreItemLink, fallenSeatFaul
 import { ALIGNMENT_TARGETS_DIFFER, alignmentSeatsFault, alignmentTargetsFault } from './alignment-targets.js';
 import { givenBackFault } from './given-back.js';
 import { moveBeforeGrow, moveBeforeGrowRunFault } from './read/move-before-grow.js';
-import { chordRoomFault } from './read/chord-room.js';
+import { chordRoomFault, unjudgedRoom } from './read/chord-room.js';
 import { checkBodyTrims } from './end-trim.js';
 import { rebuildRegionGeometry } from './region-rebuild.js';
 import { barLink, rebuildBarDrops, shapeBars } from './bars.js';
@@ -796,7 +796,12 @@ export function restoreLayoutModel(json: string): LayoutModel {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;
   }
-  return protect(model, baseline);
+  const restored = protect(model, baseline);
+  // A saved final layout never holds the trial run of a room choice (field-2026-12 ticket 45, review 1): the command judges it first. Read
+  // after the record check of every publication, so a record that is forged in another way is named by that check.
+  const unjudged = unjudgedRoom(model);
+  if (unjudged !== undefined) throw new Error(`The chord room record is forged: ${unjudged}`);
+  return restored;
 }
 
 /** The stages at which a layout is complete: stage 9 has published labels and the legend. */

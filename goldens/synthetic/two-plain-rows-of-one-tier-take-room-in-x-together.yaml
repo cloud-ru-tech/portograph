@@ -1,0 +1,38 @@
+# Expected: Two plain rows of one tier take room in x together (field-2026-12 ticket 45, review blocker 2, R3).
+# The canvas fixture with its third access node in a second plain group, `other`, on the same tier. Both rows stand on the chords to `edge`
+# and compete for the clear x beside them. The step allocates them together: it tries every order of the two rows and keeps the result
+# that is best by the unified order, the narrower of equals. The result does not depend on the order the groups are declared or
+# enumerated in. A first-come allocation gave a sheet of 725 px in one order and of 427 px in the other.
+# Test-only input owned by field-2026-12 ticket 45; test/pipeline/chord-room-review.test.ts reads the layout.
+portograph: 2
+profile: network
+groups:
+  reflectors: { tier: 0, label: Reflectors }
+  access: { tier: 1, label: Access }
+  edge: { tier: 2, label: Edge }
+  other: { tier: 1, label: Other }
+nodes:
+  rr-a: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  rr-b: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  acc-1: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-2: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-3: { group: other, class: router, icon: router, ports: [up1, up2] }
+  edge-1: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-2: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-3: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-4: { group: edge, class: router, icon: router, ports: [up1, up2] }
+links:
+  - { id: rr-a-acc-1, from: "rr-a.p1#1", to: "acc-1.up1#1", class: flow }
+  - { id: rr-a-acc-2, from: "rr-a.p2#1", to: "acc-2.up1#1", class: flow }
+  - { id: rr-a-acc-3, from: "rr-a.p3#1", to: "acc-3.up1#1", class: flow }
+  - { id: rr-a-edge-1, from: "rr-a.p4#1", to: "edge-1.up1#1", class: flow }
+  - { id: rr-a-edge-2, from: "rr-a.p5#1", to: "edge-2.up1#1", class: flow }
+  - { id: rr-a-edge-3, from: "rr-a.p6#1", to: "edge-3.up1#1", class: flow }
+  - { id: rr-a-edge-4, from: "rr-a.p7#1", to: "edge-4.up1#1", class: flow }
+  - { id: rr-b-acc-1, from: "rr-b.p1#1", to: "acc-1.up2#1", class: flow }
+  - { id: rr-b-acc-2, from: "rr-b.p2#1", to: "acc-2.up2#1", class: flow }
+  - { id: rr-b-acc-3, from: "rr-b.p3#1", to: "acc-3.up2#1", class: flow }
+  - { id: rr-b-edge-1, from: "rr-b.p4#1", to: "edge-1.up2#1", class: flow }
+  - { id: rr-b-edge-2, from: "rr-b.p5#1", to: "edge-2.up2#1", class: flow }
+  - { id: rr-b-edge-3, from: "rr-b.p6#1", to: "edge-3.up2#1", class: flow }
+  - { id: rr-b-edge-4, from: "rr-b.p7#1", to: "edge-4.up2#1", class: flow }

@@ -37,6 +37,7 @@ export type { RenderOptions } from './render/index.js';
 export { drawio } from './render/drawio.js';
 export type { DrawioOptions } from './render/drawio.js';
 export * from './resolve/index.js';
+export { ROOM_GUARD_KEYS, roomChoiceTest, roomGuards } from './layout/read/chord-room.js';
 export * from './layout/sides-one.js';
 export * from './layout/size.js';
 export * from './theme/content.js';
