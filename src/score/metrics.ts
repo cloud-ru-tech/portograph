@@ -3,6 +3,7 @@ import { boundingBox, bounds, EPS, intersection, length, near, samePoint, vertic
 import { bundlePair, endpoints, FAINT_SALIENCE, faintPair, junctionFan } from './model.js';
 import type { Segment } from './model.js';
 import type { ScoreAdvisory, ScoreMetrics } from './types.js';
+import { strictCrossing } from '../layout/read/crossings.js';
 
 export const clamp = (n: number): number => Math.max(0, Math.min(1, n));
 const mean = (ns: number[], empty = 1): number => ns.length ? ns.reduce((sum, n) => sum + n / ns.length, 0) : empty;
@@ -14,16 +15,19 @@ const compactness = (rects: Rect[]): number => {
 export function metrics(model: LayoutModel, routed: Segment[]): ScoreMetrics {
   const links = [...new Set(routed.map(s => s.link))], nodes = Object.values(model.nodes);
   const crossings = new Set<string>(), faint = new Set<string>();
+  const drawnId = ({ segment, link }: Segment): string => link.junctionEnd !== undefined && segment.owner.kind === 'shared-stem'
+    ? segment.owner.id : link.id;
   for (let i = 0; i < routed.length; i++) for (const b of routed.slice(i + 1)) {
     const a = routed[i]!;
     if (a.link === b.link) continue;
+    if ((a.link.junctionEnd !== undefined || b.link.junctionEnd !== undefined) && !strictCrossing(a.segment, b.segment)) continue;
     const p = intersection(a.segment, b.segment);
     if (!p) continue;
     const atEnd = (s: Segment): boolean => [s.link.path!.segments[0]!.from, s.link.path!.segments.at(-1)!.to].some(q => samePoint(p, q));
     if (atEnd(a) && atEnd(b) || junctionFan(model, a, b)) continue;
     const extent = { from: p, to: p, owner: a.segment.owner };
     if (bundlePair(model, a, b, extent)) continue;
-    const key = JSON.stringify([[a.link.id, b.link.id].sort(), p.x, p.y]);
+    const key = JSON.stringify([[drawnId(a), drawnId(b)].sort(), p.x, p.y]);
     crossings.add(key);
     if (faintPair(a.link, b.link)) faint.add(key);
   }
