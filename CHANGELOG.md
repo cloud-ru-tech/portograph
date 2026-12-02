@@ -27,7 +27,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
-- The overlay course round compares the full batch with and without the lane wall. Both trials and every omission retry use one judge and one published baseline. A tie keeps the no-wall trial. Placement reserves separate rows for competing overlay arms and restore checks those rows. Diagnostics name the affected routed links and the omitted offer or unresolved batch.
+- The overlay course round keeps the reference wall publication unless a separately bounded no-wall trial beats it. The no-wall trial and its omission retry use one judge and one baseline. Placement reserves separate rows for competing overlay arms in that trial, and restore checks the recorded rows. Diagnostics name the affected routed links and the omitted offer or unresolved batch.
 
 ## [0.4.1] - 2026-12-01
 

@@ -1884,8 +1884,11 @@ function reserveSideLanes(model: LayoutModel, pending: Lane[], occ: (group: Layo
 function overlayArmRows(model: LayoutModel, courses: Course[]): Map<string, number> {
   type Arm = { slot: number; course: Course; x: number; stroke: number };
   const gaps = new Map<string, Arm[]>(), offsets = new Map<string, number>();
+  const extra = new Set(model.reservations?.flatMap(entry => entry.kind === 'course' && entry.payload.yieldAlignment
+    ? [entry.payload.course.link] : []));
   for (const [slot, course] of courses.entries()) {
-    if (course.kind !== 'overlay' || course.side === undefined) continue;
+    // The reference wall trial keeps its original ring order and its midpoint arms.
+    if (!extra.has(course.link) || course.kind !== 'overlay' || course.side === undefined) continue;
     const which = (['from', 'to'] as const).find(end => endMode(course, end) === 'natural');
     const link = model.links.find(item => item.id === course.link);
     const ref = which === undefined ? undefined : link?.attachments?.[which];

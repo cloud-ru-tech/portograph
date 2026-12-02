@@ -70,10 +70,6 @@ export interface LayoutOptions {
   testTurnExcept?: readonly string[];
   /** Test only. `false` skips the overlay round (ticket 15, phase 7): the overlay links keep the chord or the derived path they had before the rule of Q1. */
   testOverlayCourses?: boolean;
-  /** Internal. The published layout of this command with the overlay round disabled. */
-  overlayBaseline?: () => Promise<LayoutModel>;
-  /** Test only. Omit the full batch with a lane wall, to test the no-wall trial alone. */
-  testOverlayAlignment?: false;
   /** Test only (architecture ticket 22, phase 2): the ids of the links that every placement run reserves as spanning chords, before the span round has any say. */
   testSpanHints?: readonly string[];
   /** Test only (dense-16x9 ticket 04, slice 3, step 2, review 1). Replaces the bound of the room rounds (`blockRoomBound`, one placement per flat member). */

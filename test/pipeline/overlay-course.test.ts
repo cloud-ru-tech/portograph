@@ -4,7 +4,7 @@ import { layout, parse, score } from '../../src/index.js';
 import { restoreLayoutModel } from '../../src/internal.js';
 import type { Course, LayoutLink, LayoutModel } from '../../src/index.js';
 import { overlayChordAdmitted } from '../../src/layout/frame-paths.js';
-import { judgeOverlayTrial, measureOverlayCourses } from '../../src/layout/course-measure.js';
+import { compareOverlayPublications, judgeOverlayTrial, measureOverlayCourses } from '../../src/layout/course-measure.js';
 import { overlayEndpoint } from '../../src/layout/overlay-paths.js';
 import { findPort } from '../../src/layout/row-paths.js';
 import { laneWallsBeside } from '../../src/layout/lanes.js';
@@ -121,9 +121,14 @@ describe('the course, reserved and drawn', () => {
 });
 
 describe('the round', () => {
-  it('shares the re-runs: with none left it takes no course, and an admitted chord stays', async () => {
-    const none = await run(SHEETS.chord, { testMaxReruns: 0 });
-    expect(turnsOf(link(none, 2))).toBe(4);
+  it('does not spend a reference start on the extra trial, and an admitted chord stays', async () => {
+    let reference: LayoutModel | undefined;
+    const none = await run(SHEETS.chord, {
+      testMaxReruns: 0,
+      testSideTrace(event) { if (event.ev === 'overlay-reference') reference = event.reference as LayoutModel; },
+    });
+    expect(turnsOf(link(reference!, 2))).toBe(4);
+    expect(turnsOf(link(none, 2))).toBe(2);
     expect(turnsOf(link(await run(SHEETS.chord), 2))).toBe(2);
     const straight = await run(SHEETS.straight);
     expect(pure(straight)).toBe(pure(await before(SHEETS.straight)));
@@ -143,14 +148,13 @@ describe('the round', () => {
     const trials: LayoutModel[] = [];
     const model = await run(SHEETS.drops, {
       testSideTrace(event) {
-        if (event.ev === 'overlay-trial') trials.push(event.routedTrial as LayoutModel);
+        if (event.ev === 'overlay-trial' && event.phase === 'alternative') trials.push(event.routedTrial as LayoutModel);
       },
     });
     expect(trials[0]?.courses?.map(course => course.link)).toEqual(['link-2', 'link-4']);
     expect(routedTurns(trials[0]!)).toEqual([0, 2, 2, 0]);
-    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-2', 'link-4']);
-    expect(trials[2]?.courses?.map(course => course.link)).toEqual(['link-4']);
-    expect(routedTurns(trials[2]!)).toEqual([0, 0, 0, 0]);
+    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-4']);
+    expect(routedTurns(trials[1]!)).toEqual([0, 0, 0, 0]);
     expect(routedTurns(model)).toEqual([0, 0, 0, 0]);
     expect(model.courses?.map(course => course.link)).toEqual(['link-4']);
     expect(pathBends(link(model, 4))).toBe(2);
@@ -208,7 +212,7 @@ describe('the overlay review inputs', () => {
   { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, ...extra });
 
   it('keeps the conflicting natural end arms of ab-41 off one track', async () => {
-    const model = await review('ab-41', { testOverlayAlignment: false });
+    const model = await review('ab-41');
     const { counters, counts } = score(model).snapshot;
     expect(counters.overlayTrackShares ?? 0).toBe(0);
     expect(counts.overlay.turns).toBeLessThanOrEqual(12);
@@ -216,7 +220,7 @@ describe('the overlay review inputs', () => {
   }, 60000);
 
   it('reserves separate rows and keeps both natural end arms when the courses improve the layout', async () => {
-    const model = await review('case-16');
+    const model = await review('case-40');
     const lanes = model.lanes.filter(lane => lane.kind === 'perimeter' && lane.overlayArmOffset !== undefined);
     expect(lanes.map(lane => lane.id).sort()).toEqual(['perimeter:link-2', 'perimeter:link-3']);
     expect(new Set(lanes.map(lane => lane.overlayArmOffset)).size).toBe(2);
@@ -224,11 +228,11 @@ describe('the overlay review inputs', () => {
     expect(restored.lanes).toEqual(model.lanes);
     const { counters, counts } = score(restored).snapshot;
     expect(counters.overlayTrackShares ?? 0).toBe(0);
-    expect(counts.overlay).toMatchObject({ turns: 8, crossings: { pairs: 1, points: 1 } });
+    expect(counts.overlay).toMatchObject({ turns: 8, crossings: { pairs: 3, points: 3 } });
   }, 60000);
 
   it('refuses a published trial when two arms still share a track', async () => {
-    const base = await review('case-16'), trial = structuredClone(base);
+    const base = await review('case-40'), trial = structuredClone(base);
     const first = link(trial, 2).path!.segments, second = link(trial, 3).path!.segments;
     const y = first[2]!.from.y;
     second[1]!.to.y = second[2]!.from.y = second[2]!.to.y = second[3]!.from.y = y;
@@ -237,20 +241,33 @@ describe('the overlay review inputs', () => {
     });
   }, 60000);
 
-  it.each(['case-18', 'case-40'])('compares both full overlay batches on one baseline for %s', async sheet => {
-    const pairs: unknown[] = [], baselines = new Set<unknown>();
-    await review(sheet, {
-      testSideTrace(event) {
-        if (event.ev === 'overlay-batch') pairs.push(event);
-        if (event.ev === 'overlay-trial') baselines.add(event.routedBase);
-      },
-    });
-    expect(pairs.length).toBeGreaterThan(0);
+  it.each([
+    ['case-18', 2, 4],
+    ['case-38', 2, 4],
+    ['case-40', 4, 10],
+  ] as const)('does not lose the published reference for %s', async (sheet, bent, turns) => {
+    let reference: LayoutModel | undefined;
+    const model = await review(sheet, { testSideTrace(event) {
+      if (event.ev === 'overlay-reference') reference = event.reference as LayoutModel;
+    } });
+    expect(reference).toBeDefined();
+    expect(score(reference!).snapshot.counts.overlay).toMatchObject({ bent, turns });
+    expect(compareOverlayPublications(model, reference!)).toBeLessThanOrEqual(0);
+  }, 60000);
+
+  it.each(['case-18', 'case-40'])('finishes the reference before the bounded no-wall trial for %s', async sheet => {
+    const baselines = new Set<unknown>(), starts: unknown[] = [];
+    let completed = false;
+    await review(sheet, { testSideTrace(event) {
+      if (event.ev === 'overlay-reference') completed = true;
+      if (event.ev === 'overlay-trial' && event.phase === 'alternative') {
+        expect(completed).toBe(true);
+        baselines.add(event.routedBase);
+      }
+      if (event.ev === 'overlay-extra-starts') starts.push(event.starts);
+    } });
     expect(baselines.size).toBe(1);
-    for (const pair of pairs) expect(pair).toMatchObject({
-      withoutWall: { links: expect.arrayContaining([expect.any(String)]), attempted: true },
-      withWall: { links: expect.arrayContaining([expect.any(String)]), attempted: true },
-    });
+    expect(starts).toEqual([sheet === 'case-18' ? 1 : 2]);
   }, 60000);
 
   it('does not buy an omission with more overlay crossing pairs', async () => {
@@ -281,12 +298,11 @@ describe('the overlay review inputs', () => {
   it('keeps the published no-course lift when an omission has a worse unified count', async () => {
     const baselines = new Set<LayoutModel>();
     const model = await review('ab-21', {
-      testSideTrace(event) { if (event.ev === 'overlay-trial') baselines.add(event.routedBase as LayoutModel); },
+      testSideTrace(event) { if (event.ev === 'overlay-trial' && event.phase === 'alternative') baselines.add(event.routedBase as LayoutModel); },
     });
     expect(baselines.size).toBe(1);
     const [baseline] = baselines;
     expect(baseline!.stage).toBe('link-labels');
-    expect(baseline!.groupLifts).toEqual(model.groupLifts);
     expect(model.groupLifts?.find(entry => entry.offset > 0)?.units).toEqual(['terminal-a']);
     const { counts, counters } = score(model).snapshot;
     expect(counts.overlay).toMatchObject({ bent: 1, turns: 4, crossings: { pairs: 1, points: 2 } });
@@ -299,7 +315,7 @@ describe('the overlay review inputs', () => {
     [10000, /perimeter:link-[23].*gap/],
   ] as const)('refuses invalid arm offsets of %s at the 7f checkpoint', async (offset, reason) => {
     const checkpoints: LayoutModel[] = [];
-    await review('case-16', {
+    await review('case-40', {
       testSideTrace(event) {
         if (event.ev === 'overlay-trial' && (event.verdict as { kept: boolean }).kept) checkpoints.push(event.trial as LayoutModel);
       },
@@ -323,13 +339,16 @@ describe('the overlay review inputs', () => {
 
   it('names the refused 7e chord and drops the offer that harms it in a free trial', async () => {
     const failures: Record<string, unknown>[] = [];
+    let candidate: LayoutModel | undefined;
     const model = await review('ab-58', {
-      testOverlayAlignment: false,
-      testMaxReruns: 4,
-      testSideTrace(event) { if (event.ev === 'overlay-refused') failures.push(event); },
+      testSideTrace(event) {
+        if (event.ev === 'overlay-refused' && event.phase === 'alternative') failures.push(event);
+        if (event.ev === 'overlay-published') candidate = event.candidate as LayoutModel | undefined;
+      },
     });
     expect(failures[0]).toMatchObject({ routedLinks: ['link-7'], why: expect.stringContaining('stage 7e') });
-    expect(model.courses?.map(course => course.link)).toEqual(['link-5']);
+    expect(candidate?.courses?.map(course => course.link)).toEqual(['link-5']);
+    expect(model.courses?.map(course => course.link)).toEqual(['link-5', 'link-6']);
     expect(model.diagnostics.find(item => item.code === 'OVERLAY_COURSE_DROPPED')).toMatchObject({
       owners: [{ kind: 'link', id: 'link-6' }, { kind: 'link', id: 'link-7' }],
     });
@@ -345,27 +364,29 @@ describe('the overlay review inputs', () => {
           offer.courses = offer.courses.filter(course => selected.has(course.link));
           for (const id of offer.promised.keys()) if (!selected.has(id)) offer.promised.delete(id);
         }
-        if (event.ev === 'overlay-trial') trials.push(event.routedTrial as LayoutModel);
+        if (event.ev === 'overlay-trial' && event.phase === 'alternative') trials.push(event.routedTrial as LayoutModel);
       },
     });
     expect(trials[0]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-5', 'link-2']);
-    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-5', 'link-2']);
-    expect(trials[2]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
+    expect(trials[1]?.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
     expect(model.courses?.map(course => course.link)).toEqual(['link-3', 'link-2']);
     expect(routedTurns(model)).toEqual([0, 0, 0, 0, 0, 0]);
   }, 60000);
 
-  it('orders the largest gain first when it affects a routed end and names the bound', async () => {
-    const omissions: unknown[] = [];
-    const model = await review('case-157', {
-      testSideTrace(event) { if (event.ev === 'overlay-skipped' && event.omitted !== undefined) omissions.push(event.omitted); },
-    });
-    expect(omissions[0]).toBe('link-7');
-    expect(model.diagnostics.find(item => item.code === 'OVERLAY_COURSE_RETRY_BOUND')).toMatchObject({
-      owners: expect.arrayContaining(['link-2', 'link-3', 'link-7', 'link-12'].map(id => ({ kind: 'link', id }))),
+  it('drops the largest affected gain first and names its routed owners', async () => {
+    const model = await review('case-157');
+    expect(model.diagnostics.find(item => item.code === 'OVERLAY_COURSE_DROPPED')).toMatchObject({
+      owners: ['link-7', 'link-8', 'link-9', 'link-12'].map(id => ({ kind: 'link', id })),
       message: expect.stringContaining('the routed layer is worse'),
     });
-    expect(score(model).snapshot.counts.overlay).toMatchObject({ turns: 13, crossings: { pairs: 3 } });
+  }, 60000);
+
+  it('names the owners when the alternative spends both starts', async () => {
+    const model = await review('ab-5');
+    expect(model.diagnostics.find(item => item.code === 'OVERLAY_COURSE_RETRY_BOUND')).toMatchObject({
+      owners: ['link-2', 'link-3', 'link-4', 'link-8'].map(id => ({ kind: 'link', id })),
+      message: expect.stringContaining('retry limit'),
+    });
   }, 60000);
 
   it('keeps the card fixture at its lower overlay crossing count', async () => {

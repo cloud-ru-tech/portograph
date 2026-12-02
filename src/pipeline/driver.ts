@@ -10,7 +10,7 @@
 import { beats } from '../layout/course-measure.js';
 import type { Env } from './env.js';
 import { FAN_ROUNDS } from './limits.js';
-import { close, compareBatches, open, type AnyRound, type Opened, type Refusal } from './round.js';
+import { close, open, type AnyRound, type Opened, type Refusal } from './round.js';
 import { course, fan, farEnd, overlay, side, span, turn } from './rounds.js';
 import type { State } from './state.js';
 import { crowdedHeldChords } from '../layout/direct-families.js';
@@ -102,14 +102,11 @@ async function trial(env: Env, s: State, root: AnyRound, offer: unknown, reserve
 async function visit(env: Env, s: State, round: AnyRound, first: unknown, reserved: number): Promise<void> {
   for (let visits = 0, offer = first; offer !== undefined && visits < round.budget.visits; visits++) {
     const rebased = s.rebased ?? 0;
-    const pair = round.comparison?.(env, offer);
-    const { refusal, offer: tried } = pair === undefined
-      ? { refusal: await trial(env, s, round, offer, reserved), offer }
-      : await compareBatches(env, s, round, offer, pair);
+    const refusal = await trial(env, s, round, offer, reserved);
     // A baseline placed again without a declined stagger is no trial of the round: its visit is given back (bounded by the rows, `keptStaggers`).
     if ((s.rebased ?? 0) > rebased) visits--;
     if (refusal !== undefined && round.alternates !== undefined) {
-      for (const alternate of round.alternates(env, s, tried, refusal)) {
+      for (const alternate of round.alternates(env, s, offer, refusal)) {
         if (visits + 1 >= round.budget.visits || tokens(env, round) - reserved < 1) {
           round.skip(env, s, alternate, env.maxReruns - env.reruns);
           break;

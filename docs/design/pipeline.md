@@ -1233,33 +1233,25 @@ rows in port order. Each lane stores its row offset. Replay and restore check th
 fits its gap and keeps the track pitch from other overlapping arms. A mesh bus riser holds its
 own fixed lane across the sub-tier.
 
-The round compares two placements of the full batch on the same baseline. Trial A lets
-routed alignment cross an overlay course lane. Trial B holds the lane as a wall, as before.
-Both must hold the routed reservations at 7e. The course reservation records the lane choice.
-The round keeps the better passing trial by the unified order. A tie keeps A.
+The reference follows the existing wall rule. Its overlay round makes one trial with the
+original judge and the shared `MAX_RERUNS` count. The following rounds, lift and growth choices,
+width budget and final fit finish without the no-wall trial. This gives the reference publication.
 
-The judge applies the same checks to both full trials and every retry. The command computes
-the published no-course layout once, when a trial first reaches the judge. This includes the
-normal lift and growth choices. An accepted trial must improve on that baseline by the unified
-order and must keep or reduce overlay turns, crossing pairs, crossing points and shared
-tracks. A trial that clears all error gates can increase overlay turns or crossings against
-a baseline that fails an error gate. In both cases the trial passes the other checks for gates,
-the routed layer, shared tracks, canvas and reservations. The canvas limit compares the work
-areas before publication fits the sheet. All trials use the same starting work area.
+Only the selected reference run can offer a no-wall trial. It saves the pre-overlay placement
+and labels that state once to give one baseline for the trial and its retry. The no-wall
+reservation lets routed alignment cross the lane and gives competing natural ends separate
+rows. The common judge checks the same baseline and starting work area for both attempts.
+The no-wall result is labelled and can replace the reference only when it is strictly better
+by the unified order. A tie keeps the reference. The reference keeps its original midpoint
+arms. Restore checks each recorded row where the no-wall trial reserved one.
 
-If both full trials fail, the better routed result supplies the retry batch. A tie keeps A's
-batch. An omission keeps that batch's lane choice. For a routed failure, the round first leaves
-out a course that changes an end on an affected routed node. For a failed reservation, it then
-prefers courses that change more ends. Smaller promised turn gain and link ID break ties.
-For an increase in crossing pairs, it first tries courses in a new pair of two proposed courses.
-`OVERLAY_COURSE_DROPPED` names the omitted link, any affected routed links and the reason when a
-retry passes or when the only offer fails the routed check.
-
-The first full trial uses one start from the shared `MAX_RERUNS` count. The other full trial
-gets one extra start outside that count per placement pipeline. The round takes at most two
-omission retries, each with a shared start if one remains. It tries each omission once. If
-the limit stops the search, `OVERLAY_COURSE_RETRY_BOUND` names the offers and the failure. If all
-tried omissions fail, `OVERLAY_COURSE_RETRY_REFUSED` records it. In both cases the baseline stands.
+The no-wall trial uses at most two placement starts per layout command, outside the shared
+count. The first is for the full batch. A placement that replaces a withdrawn seat set spends
+a start too. When the full batch fails and a start remains, the round can omit one course.
+For a routed failure, it first tries an end on an affected routed node. For new crossing pairs,
+it first tries a course in a new pair of two proposed courses. The retry keeps the no-wall
+reservation. No later placement round runs again on this alternative. The diagnostic names
+the omitted offer and the routed links, or the offers the bound left unresolved.
 
 ### 7b — flank align
 

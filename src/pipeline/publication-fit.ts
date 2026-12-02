@@ -6,6 +6,10 @@
  * without the fit, as they were before the final flat-gap choice.
  */
 import type { LayoutModel } from '../model/index.js';
+import { compareOverlayPublications } from '../layout/course-measure.js';
+import { restoreLayoutModel } from '../layout/mutation.js';
+import type { LayoutOptions } from './options.js';
+import type { OverlayAlternative } from './state.js';
 
 /**
  * What a wrapper asks of the fit of the run it picked (review 2, P2b; review 3): `maxWidth`, the widest sheet the fit may publish: the width
@@ -14,6 +18,42 @@ import type { LayoutModel } from '../model/index.js';
 export interface FitLimits { maxWidth?: number }
 type Fit = (limits: FitLimits) => Promise<LayoutModel>;
 const fits = new WeakMap<LayoutModel, Fit>();
+type OverlayTrial = (limits: FitLimits) => Promise<OverlayAlternative>;
+const overlayTrials = new WeakMap<LayoutModel, OverlayTrial>();
+
+/** This run can try a no-wall batch, if the whole reference command selects it. */
+export function offerOverlayTrial(model: LayoutModel, trial: OverlayTrial): void {
+  overlayTrials.set(model, trial);
+}
+
+/** Carry the optional trial with the reference winner, not with a run it discarded. */
+export function carryOverlayTrial(from: LayoutModel, to: LayoutModel, decorate?: (model: LayoutModel) => LayoutModel | undefined, limits: FitLimits = {}): LayoutModel {
+  const trial = overlayTrials.get(from);
+  if (trial !== undefined) overlayTrials.set(to, async outer => {
+    const result = await trial({ ...outer, ...limits });
+    if (decorate === undefined || result.candidate === undefined) return result;
+    const candidate = decorate(result.candidate);
+    return candidate === undefined ? { notes: result.notes } : { ...result, candidate };
+  });
+  return to;
+}
+
+/** Compare publications only after the reference path has spent all its own starts and made every choice. */
+export async function selectOverlayTrial(reference: LayoutModel, options: LayoutOptions): Promise<LayoutModel> {
+  const trial = overlayTrials.get(reference);
+  options.testSideTrace?.({ ev: 'overlay-reference', reference, hasAlternative: trial !== undefined });
+  if (trial === undefined) return reference;
+  overlayTrials.delete(reference);
+  if (options.budget !== undefined && options.budget.remainingMs() <= 0) return reference;
+  const { candidate, notes } = await trial({});
+  const order = candidate === undefined ? undefined : compareOverlayPublications(candidate, reference);
+  const kept = candidate !== undefined && order !== undefined && order < 0;
+  options.testSideTrace?.({ ev: 'overlay-published', candidate, order, kept });
+  if (kept) return candidate;
+  if (notes.length === 0) return reference;
+  return restoreLayoutModel(JSON.stringify({ ...reference, diagnostics: [...reference.diagnostics, ...notes] }));
+}
+
 
 /** `model` with its fit: the command runs `fit` when it publishes `model`. */
 export function offerFit(model: LayoutModel, fit: Fit): LayoutModel {
@@ -28,7 +68,7 @@ export function offerFit(model: LayoutModel, fit: Fit): LayoutModel {
 export function carryFit(from: LayoutModel, to: LayoutModel, decorate: (model: LayoutModel) => LayoutModel, limits: FitLimits = {}): LayoutModel {
   const fit = fits.get(from);
   if (fit !== undefined) fits.set(to, async outer => { const fitted = await fit({ ...outer, ...limits }); return fitted === from ? to : decorate(fitted); });
-  return to;
+  return carryOverlayTrial(from, to, decorate, limits);
 }
 
 /** The model the command publishes: `model` after its fit, or `model` when it has none. A fit runs once. */
@@ -36,5 +76,5 @@ export async function fitPublication(model: LayoutModel): Promise<LayoutModel> {
   const fit = fits.get(model);
   if (fit === undefined) return model;
   fits.delete(model);
-  return fit({});
+  return carryOverlayTrial(model, await fit({}));
 }
