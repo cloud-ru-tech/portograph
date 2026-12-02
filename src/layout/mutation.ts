@@ -8,7 +8,7 @@ import { freezeTitleSides, titleSidesFromBands, validateTitleSides } from './tit
 import { assertSameRecords, equal } from '../model/json-equality.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
-import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot } from '../model/layout.js';
+import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds } from '../model/model.js';
 import { resolve } from '../resolve/index.js';
@@ -261,10 +261,62 @@ function restoreDeclaredNodeOrder(model: LayoutModel): void {
       return member;
     });
   }
+  if (model.stage === 'resolve' && model.bundles.length) {
+    const sameGroup = Object.values(model.groups).flatMap(group => group.nodes.slice(1).map((id, i) => [group.nodes[i]!, id]));
+    order = restoreResolveOrder(order, [...sameGroup, ...model.bundles.map(bundle => bundle.nodes)], 'node order');
+  }
   if (!equal(declared, order)) {
     model.document.nodeOrder = order;
     orderedNodeIds(model.document);
   }
+}
+
+/**
+ * At resolve, the producer's ordered endpoint pairs retain some declaration order that a key
+ * sort can erase. Use only those constraints and the existing member order. Validation still
+ * checks that every recovered pair and its members are what resolve gives.
+ */
+function restoreResolveOrder(ids: string[], pairs: readonly (readonly string[])[], field: string): string[] {
+  const index = new Map(ids.map((id, i) => [id, i]));
+  const before = new Map<string, Set<string>>();
+  let conflict = false;
+  for (const [first, second] of pairs) {
+    if (first === undefined || second === undefined || !index.has(first) || !index.has(second)) continue;
+    if (first === second) continue; // An ordered pair between a node and itself requires no order.
+    conflict ||= index.get(first)! > index.get(second)!;
+    const parents = before.get(second) ?? new Set<string>();
+    parents.add(first);
+    before.set(second, parents);
+  }
+  if (!conflict) return ids;
+  const order: string[] = [], active = new Set<string>(), done = new Set<string>();
+  for (const root of ids) {
+    const pending = [{ id: root, expanded: false }];
+    while (pending.length) {
+      const { id, expanded } = pending.pop()!;
+      if (done.has(id)) continue;
+      if (expanded) {
+        active.delete(id);
+        done.add(id);
+        order.push(id);
+      } else {
+        if (active.has(id)) throw new Error('Conflicting ' + field + ' at ' + id);
+        active.add(id);
+        pending.push({ id, expanded: true });
+        // Prefer the saved map's remaining order where the pairs do not constrain it.
+        const parents = [...(before.get(id) ?? [])].sort((a, b) => index.get(b)! - index.get(a)!);
+        for (const parent of parents) pending.push({ id: parent, expanded: false });
+      }
+    }
+  }
+  return order;
+}
+
+function restoreResolveGroupOrder(model: LayoutModel): void {
+  if (model.document.groupOrder !== undefined || model.stage !== 'resolve') return;
+  const ids = orderedGroupIds(model.document);
+  const order = restoreResolveOrder(ids, model.groupLinks.map(link => link.groups), 'group order');
+  if (ids !== order) model.document.groupOrder = order;
 }
 
 /** Both restore paths resolve the saved document with the inputs of its run. */
@@ -283,10 +335,24 @@ function resolveSavedDocument(model: LayoutModel): LayoutModel {
 const portIdentities = (node: LayoutModel['nodes'][string]) => node.ports.map(port =>
   pick(port, ['ref', 'class', 'authorOrder', 'owner', 'layer', 'unused']));
 
+function validateWrapRequests(stored: WrapRequest[] | undefined, produced: WrapRequest[] | undefined, message: string): void {
+  assertSameRecords(stored ?? [], produced ?? [], request => request.source, message);
+  if ((stored === undefined) !== (produced === undefined)) throw new Error(message);
+}
+
+/** Restore the producer's source order only after both stored copies have been checked. */
+function restoreWrapRequestOrder(model: LayoutModel, produced: LayoutModel): void {
+  const requests = produced.wrapRequests;
+  if (model.freeze !== undefined) {
+    validateWrapRequests(model.freeze.wrapRequests, requests, 'Frozen wrap requests changed');
+    if (requests !== undefined) model.freeze.wrapRequests = clone(requests);
+  }
+  if (requests !== undefined) model.wrapRequests = requests;
+}
+
 function validateResolvedRecords(model: LayoutModel, resolved: LayoutModel): void {
   if (model.rowWraps !== undefined) throw new Error('rowWraps is not available in this release');
-  if ((model.wrapRequests === undefined) !== (resolved.wrapRequests === undefined)) throw new Error('Wrap requests differ from document');
-  if (resolved.wrapRequests !== undefined) assertSameRecords(model.wrapRequests!, resolved.wrapRequests, request => request.source, 'Wrap requests differ from document');
+  validateWrapRequests(model.wrapRequests, resolved.wrapRequests, 'Wrap requests differ from document');
   const actual = semantics(model), expected = semantics(resolved);
   const mismatch = 'Resolved semantics differ from document';
   assertSameRecords(actual.links, expected.links, link => link.id, mismatch);
@@ -739,7 +805,7 @@ function validateFreeze(model: LayoutModel): void {
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
-  same(model.wrapRequests, freeze.wrapRequests, 'Frozen wrap requests changed');
+  validateWrapRequests(freeze.wrapRequests, model.wrapRequests, 'Frozen wrap requests changed');
   if (model.rowWraps !== undefined || freeze.rowWraps !== undefined) throw new Error('Frozen rowWraps is not available in this release');
   same(model.staggerRows, freeze.staggerRows, 'Frozen stagger reservation changed');
   same(model.feedSplits, freeze.feedSplits, 'Frozen feed splits changed');
@@ -848,11 +914,19 @@ export function restoreLayoutModel(json: string): LayoutModel {
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
   restoreDeclaredNodeOrder(model);
+  restoreResolveGroupOrder(model);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
     if (model.stage !== 'normalised') {
-      validateResolvedRecords(model, model.stage === 'resolve' ? resolved : sidesOne(resolved));
+      const produced = model.stage === 'resolve' ? resolved : sidesOne(resolved);
+      validateResolvedRecords(model, produced);
+      restoreWrapRequestOrder(model, produced);
+      for (const id of orderedNodeIds(model.document)) {
+        const node = model.nodes[id]!, stored = new Map(node.ports.map(port => [portKey(port.ref), port]));
+        // Stage 2 distributes unused ports in declaration order. Keep the matched stored records.
+        node.ports = produced.nodes[id]!.ports.map(port => stored.get(portKey(port.ref))!);
+      }
       validateGroupLifts(resolved);
     } else if (model.wrapInput !== undefined || model.wrapRequests !== undefined || model.rowWraps !== undefined) throw new Error('Wrap records require stage 1');
     validateEarlyPitches(model);
@@ -867,6 +941,7 @@ export function restoreLayoutModel(json: string): LayoutModel {
     return model;
   }
   const baseline = validateDocument(model);
+  restoreWrapRequestOrder(model, baseline);
   if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;

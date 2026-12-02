@@ -33,10 +33,33 @@ export function wrapUnits(_model: LayoutModel, group: LayoutGroup): string[][] {
 
 type LinkEnd = Omit<WrapEnd, 'way'>;
 
+/** Allocate wrap-only link IDs. Drawn links keep their existing IDs and order. */
+function wrapLinkIds(model: LayoutModel): string[] {
+  const ends = new Map<number, { layer: LayoutLink['layer']; ports: string[] }>();
+  for (const link of model.links) {
+    const record = ends.get(link.sourceIndex) ?? { layer: link.layer, ports: [] };
+    const { from, to } = link.attachments!;
+    record.ports.push(JSON.stringify([portId(from), portId(to)]));
+    ends.set(link.sourceIndex, record);
+  }
+  const sources = model.document.links.map((link, index) => {
+    const entry = ends.get(index);
+    const meta = Object.entries(link.meta ?? {}).sort(([a], [b]) => compareId(a, b));
+    const key = JSON.stringify([entry?.layer, link.class, entry?.ports.sort(compareId), link.label, link.route, link.weight, meta]);
+    return { link, index, key };
+  });
+  // Source index is the last key only when the links have equal content for the same endpoint ID (R3).
+  sources.sort((a, b) => compareId(a.key, b.key) || a.index - b.index);
+  const ids = linkIds({ links: sources.map(source => source.link) });
+  const bySource: string[] = [];
+  sources.forEach((source, i) => { bySource[source.index] = ids[i]!; });
+  return bySource;
+}
+
 function indexEnds(model: LayoutModel) {
   const groups = new Map<string, LinkEnd[]>();
   const portLinks = new Map<string, Set<string>>();
-  const sourceIds = linkIds(model.document), linkOwnerIds = new Map<string, string>();
+  const sourceIds = wrapLinkIds(model), linkOwnerIds = new Map<string, string>();
   const sides = new Map(Object.values(model.nodes).flatMap(node => node.ports.map(port => [portId(port.ref), port.side] as const)));
   for (const link of model.links) {
     const { from, to } = link.attachments!;
