@@ -675,7 +675,7 @@ export const overlay: Round<OverlayOffer> = {
   },
   async judge(env, s, o, t) {
     const baseline = await env.options.overlayBaseline?.() ?? o.current;
-    const verdict = judgeOverlayTrial(baseline, t.routedTrial, o.offer);
+    const verdict = judgeOverlayTrial(baseline, t.routedTrial, o.offer, o.current);
     o.canYield = o.preferAlignment && blockedByOverlayAlignment(o, t.trial7e, verdict.routedLinks ?? []);
     env.options.testSideTrace?.({ ev: 'overlay-trial', verdict, trial: t.trial, routedTrial: t.routedTrial, routedBase: baseline, preferAlignment: o.preferAlignment });
     // Check the turn promises of the routed courses that an earlier round kept.

@@ -581,8 +581,9 @@ export interface OverlayVerdict extends CourseVerdict {
  * Every overlay trial must improve on the same no-course publication by the unified order.
  * Keep routed quality and track shares within the baseline counts. Also keep overlay turns and crossings within those counts,
  * unless the trial clears all gate errors. Check the canvas and reservations in both cases.
+ * The canvas limit reads the work area at the same stage, before publication fits the sheet.
  */
-export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer): OverlayVerdict {
+export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer, placement: LayoutModel = routedBase): OverlayVerdict {
   const base = routedBends(routedBase), trial = routedBends(routedTrial);
   const removed = [...base.keys()].filter(id => !trial.has(id));
   const verdict = (kept: boolean, reason: string, routedLinks?: readonly string[]): OverlayVerdict =>
@@ -633,10 +634,10 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   if (constraintNew.length > 0) return verdict(false, `the routed trial breaks a hard constraint the baseline holds (${constraintNew.join('; ')})`);
   const separationNew = separationWorse(routedTrial, routedBase);
   if (separationNew.length > 0) return verdict(false, `the routed trial breaks or deepens a minimum separation (${separationNew.join('; ')})`);
-  // The growth a lane reserves counts only beyond what the baseline already reserves.
-  const was = reservedGrowth(routedBase), reserved = reservedGrowth(routedTrial);
+  // Count only the lane growth the trial adds to the work area.
+  const was = reservedGrowth(placement), reserved = reservedGrowth(routedTrial);
   const room = { width: Math.max(0, reserved.width - was.width), height: Math.max(0, reserved.height - was.height) }, cap = (before: number | undefined, extra: number): number => (before ?? 0) * (1 + GROWTH_BOUND) + extra + PLACEMENT_EPS;
-  if ((routedTrial.canvas?.width ?? 0) > cap(routedBase.canvas?.width, room.width) || (routedTrial.canvas?.height ?? 0) > cap(routedBase.canvas?.height, room.height)) {
+  if ((routedTrial.canvas?.width ?? 0) > cap(placement.canvas?.width, room.width) || (routedTrial.canvas?.height ?? 0) > cap(placement.canvas?.height, room.height)) {
     return verdict(false, `the routed trial grows the canvas past ${GROWTH_BOUND * 100} % and the width its lanes reserve`);
   }
   const now = readingOf(gatesNow.counts), then = readingOf(gatesThen.counts);

@@ -1244,7 +1244,8 @@ normal lift and growth choices. An accepted trial must improve on that baseline 
 order and must keep or reduce overlay turns, crossing pairs, crossing points and shared
 tracks. A trial that clears all error gates can increase overlay turns or crossings against
 a baseline that fails an error gate. In both cases the trial passes the other checks for gates,
-the routed layer, shared tracks, canvas and reservations.
+the routed layer, shared tracks, canvas and reservations. The canvas limit compares the work
+areas before publication fits the sheet. All retries use the same starting work area.
 
 If a trial harms the routed layer, including a failed routed reservation at stage 7e, the round
 can try the offers with one course left out. It tries courses with changed ends on the affected

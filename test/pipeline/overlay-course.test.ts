@@ -168,6 +168,17 @@ describe('the round', () => {
 });
 
 describe('the judge of the overlay trial', () => {
+  it.each([
+    ['basic-e-ebgp-multihop', 2],
+    ['challenge-22-bgp-ha-protocol', 4],
+    ['challenge-40-mpls-core', 2],
+  ] as const)('compares placement canvas growth at the same stage on %s', async (sheet, turns) => {
+    const yaml = readFileSync(new URL(`../../goldens/bgplab/${sheet}.yaml`, import.meta.url), 'utf8');
+    const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    expect(score(model).snapshot.counts.overlay.turns).toBe(turns);
+    expect(model.courses?.some(course => course.kind === 'overlay')).toBe(true);
+  }, 60000);
+
   it('keeps the trial that gives the promised turns and costs the routed layer nothing', async () => {
     const base = await before(SHEETS.chord), trial = await run(SHEETS.chord), offer = measureOverlayCourses(base, base);
     expect(judgeOverlayTrial(base, trial, offer)).toMatchObject({ kept: true });
