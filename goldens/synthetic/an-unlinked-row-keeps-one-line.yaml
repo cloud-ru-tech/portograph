@@ -1,4 +1,4 @@
-# Expected (ticket 22): The unlinked row declines unbuilt-placement.
+# Expected (ticket 23): The unlinked row now wraps onto two lines. The filenames predate placement.
 portograph: 2
 layout: { autoArrange: false }
 groups:

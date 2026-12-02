@@ -1,3 +1,4 @@
+import { inPlacedWrap } from './read/lines.js';
 import { portPitch } from '../geometry/index.js';
 import type { NormalisedNode } from '../model/document.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
@@ -202,7 +203,7 @@ export function ownSideWidth(node: LayoutNode, side: Side): number {
  */
 export function alignmentAllowance(model: LayoutModel, node: LayoutNode, side: Side): number {
   // A node of a feeding chain (fan wrap, D-Q4) stands over its wrapped block by a stage-5 move; no alignment grows it toward a feed.
-  if (chainBlockOf(model, node.id) !== undefined) return node.bounds?.width ?? 0;
+  if (inPlacedWrap(model, node.id) || chainBlockOf(model, node.id) !== undefined) return node.bounds?.width ?? 0;
   return Math.max(node.bounds?.width ?? 0, ALIGNMENT_MAX_GROWTH * ownSideWidth(node, side));
 }
 

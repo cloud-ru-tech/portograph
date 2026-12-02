@@ -18,7 +18,7 @@
  */
 export const REFUSAL_CLASSES = [
   'PlacementRefusal', 'SideHintRefusal', 'TrunkBlocked', 'SolidBlockRefusal', 'PostconditionRefusal', 'SkeletonError', 'SpanRefusal',
-  'SpanReservationRefusal', 'BundleFeasibilityError', 'PlacementBudgetExceeded', 'CourseRefusal',
+  'SpanReservationRefusal', 'BundleFeasibilityError', 'PlacementBudgetExceeded', 'CourseRefusal', 'WrapPlacementRefusal',
 ];
 const REFUSALS = new Set(REFUSAL_CLASSES);
 /** The calls that make text of a value. */

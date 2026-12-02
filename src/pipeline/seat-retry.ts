@@ -1,6 +1,6 @@
 import type { Diagnostic, LayoutModel } from '../model/layout.js';
 import type { Reservations } from '../layout/reservations.js';
-import { markThrownBy7f, producerRefusal } from '../layout/placement-refusal.js';
+import { markThrownBy7f, producerRefusal, WrapPlacementRefusal } from '../layout/placement-refusal.js';
 import { staggerRefusal } from '../layout/stagger.js';
 import { attemptCounters } from '../layout/attempt-counters.js';
 import type { Env } from './env.js';
@@ -65,7 +65,12 @@ export async function retryWithdrawnSeatSets<S>(first: LayoutModel, port: SeatRe
     try { model = await port.place(); } catch (error) {
       if (!port.refused(error)) throw error;
       port.restore(saved);
-      notes.push({ stage: 'placement', severity: 'warning', code: SEAT_SET_RETRY_REFUSED, owners: fresh.map(([row]) => ({ kind: 'group', id: row })),
+      const owners: Diagnostic['owners'] = fresh.map(([row]) => ({ kind: 'group', id: row }));
+      if (error instanceof WrapPlacementRefusal) {
+        const seatRows = new Set(fresh.map(([row]) => row));
+        owners.push(...error.owners.filter(owner => owner.kind !== 'group' || !seatRows.has(owner.id)));
+      }
+      notes.push({ stage: 'placement', severity: 'warning', code: SEAT_SET_RETRY_REFUSED, owners,
         message: `The placement without the withdrawn seat sets of ${rows} was refused (${(error as Error).message}); the placement before it stands.` });
       return { model, retries, notes };
     }
@@ -104,7 +109,7 @@ export async function bandsWithoutWithdrawnSeats(env: Env, ledger: Reservations,
       if (saved.declined === undefined) delete env.seatSetDeclined; else env.seatSetDeclined = saved.declined;
       placed = saved.placed; banded = saved.banded;
     },
-    refused: error => staggerRefusal(error) || producerRefusal(error),
+    refused: error => error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error),
   });
   attemptCounters.seatRetries += result.retries;
   notes.push(...result.notes);

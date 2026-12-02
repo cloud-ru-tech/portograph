@@ -1,0 +1,10 @@
+# Expected (ticket 23): The first period fills four lines. The last unit starts on the first line.
+portograph: 2
+layout: {autoArrange: false}
+groups: {row: {tier: 0, lines: 4}}
+nodes:
+  a: {group: row, size: {width: 100, height: 40}}
+  b: {group: row, size: {width: 100, height: 40}}
+  c: {group: row, size: {width: 100, height: 40}}
+  d: {group: row, size: {width: 100, height: 40}}
+  e: {group: row, size: {width: 100, height: 40}}

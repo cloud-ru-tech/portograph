@@ -1,3 +1,4 @@
+import { inPlacedWrap } from './read/lines.js';
 import { blockMoveRefusal, blockReservationFaults, type BlockReading } from './block-checks.js';
 /**
  * The end trim (architecture-2 ticket 68, user 2026-11-04): after the last x move of 7f, a node body is trimmed to the span of its ports with
@@ -39,6 +40,7 @@ const isBarNode = (model: LayoutModel, id: string): boolean => model.document.gr
  * included). A face with lateral ports keeps its x. The body stays inside `box`, holds the span, and stands centred on it where it can.
  */
 export function trimmedBody(model: LayoutModel, id: string, box: Rect): Rect | undefined {
+  if (inPlacedWrap(model, id)) return undefined;
   const node = model.nodes[id]!;
   if (node.contentInsets === undefined || node.sidePitch === undefined || isBarNode(model, id)) return undefined;
   let floor = Math.max(node.sizeFloor?.width ?? 0, node.contentSize?.width ?? 0,

@@ -1,3 +1,4 @@
+import { inPlacedWrap, placedWrapOf } from './read/lines.js';
 import { blockMoveRefusal, blockReservationFaults } from './block-checks.js';
 import { applySeatSet, applySeatSets, clampFarEndShift, nameFarEndClamp, seatFarEndRange, seatSetNodes, seatSetOf, SEAT_WALL_COLUMN, takeSeatSetMoves, withdrawSeatSet, type FarEndRange, type SeatWall } from './seat-set.js';
 import { liftedGroups } from './lift.js';
@@ -284,6 +285,7 @@ function seatTargets(node: LayoutNode, wanted: ReadonlyMap<string, number>, owes
  * them. One function for the producer and every replay (R1).
  */
 function giveBackGrowth(model: LayoutModel, node: LayoutNode, recorded: number, at: number): void {
+  if (inPlacedWrap(model, node.id)) return;
   const box = node.bounds!;
   // A rule after the first seat may have given a face more ports (a side hint, a bundle): the body keeps the room its faces and content need.
   const from = Math.max(recorded, node.sizeFloor?.width ?? 0, node.contentSize?.width ?? 0,
@@ -393,6 +395,7 @@ function seatNode(model: LayoutModel, group: LayoutGroup, node: LayoutNode, want
   const box = node.bounds!, from = Math.min(box.width, recordedFrom ?? Infinity), none: SeatOutcome = { kept: new Set(), dx: 0, from, capped: new Set() };
   // A seat reads the geometry alone, never an earlier `cap` decline: the publication check replays it after the route rule has dropped the
   // record, and both must decide alike (R1). The decline records the last decision; the vertical tally reads it.
+  if (inPlacedWrap(model, node.id)) return none;
   const targets = seatTargets(node, wanted, owes);
   if (!targets.length) return none;
   // A body stage 5 seated (a stagger member, a feeding chain) or a grid cell keeps its place in the row; it aligns inside the width it may grow to.
@@ -1018,7 +1021,7 @@ function alignedExtentOf(model: LayoutModel, context: CentreContext, tier: numbe
     }
     // The seat the step would take for the bottom face (ADR-0027), in the window the step gives a seat: the group box less its insets, moved
     // with the group. The window of the step is the one this extent reserves, so it is not read here.
-    const seat = seatCandidates(moved, seatTargets(moved, wanted, owes!, ['bottom']), { siblings: { low: limit.low + dx, high: limit.high + dx },
+    const seat = inPlacedWrap(model, nodeId) ? undefined : seatCandidates(moved, seatTargets(moved, wanted, owes!, ['bottom']), { siblings: { low: limit.low + dx, high: limit.high + dx },
       window: { low: box.x + dx + inset!.left, high: right(box) + dx - inset!.right }, stops: overlayStops(model, moved) }, movable && chainBlockOf(model, nodeId) === undefined,
     seatCap(model, moved, moved.bounds!.width))[0];
     // A seat holds the body: a slide leaves the place the body had, a growth in place keeps it inside.
@@ -1708,7 +1711,7 @@ function centreGroupStepRaw(model: LayoutModel, context: CentreContext, tier: nu
   const settle = (): { unresolved: Set<string>; group: LayoutGroup; notes: TargetNotes } | undefined => {
   // Per row, not per row order: the first node of a grid row does not have to clear the last node
   // of the row above it, and pushing it clear would shear the grid into a staircase.
-  for (const row of packRowsOf(model, group)) {
+  for (const row of placedWrapOf(model, group.id) === undefined ? packRowsOf(model, group) : []) {
     for (let i = 1; i < row.length; i++) {
       const a = model.nodes[row[i - 1]!]!, b = model.nodes[row[i]!]!;
       const minimum = right(a.bounds!) + rowGap(model, a.id, b.id);

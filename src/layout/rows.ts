@@ -1,3 +1,4 @@
+import { inPlacedWrap, placedWrapOf } from './read/lines.js';
 import type { Rect, Side } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel, LayoutNode } from '../model/layout.js';
 import { groupShape } from './grid.js';
@@ -39,14 +40,14 @@ function fitGroupBox(draft: LayoutModel, group: LayoutGroup): void {
 function flattenRows(draft: LayoutModel): void {
   for (const band of draft.tierBands) {
     const groups = rowGroups(draft, band);
-    const ids = groups.filter(group => staggerOf(draft, group.id) === undefined && !columnOf(draft, group.id)).flatMap(group => group.nodes);
+    const ids = groups.filter(group => placedWrapOf(draft, group.id) === undefined && staggerOf(draft, group.id) === undefined && !columnOf(draft, group.id)).flatMap(group => group.nodes);
     if (!ids.length) continue;
     const top = Math.min(...ids.map(id => draft.nodes[id]!.bounds!.y));
     for (const id of ids) {
       const dy = top - draft.nodes[id]!.bounds!.y;
       if (dy) moveNode(draft, id, 0, dy);
     }
-    for (const group of groups) fitGroupBox(draft, group);
+    for (const group of groups) if (placedWrapOf(draft, group.id) === undefined) fitGroupBox(draft, group);
   }
 }
 
@@ -104,7 +105,7 @@ export function repackOverlaps(draft: LayoutModel, labelDetours = true, solve = 
   // wholes (ranked-groups ticket 12); only then does a sweep push what is left, a group with no frame.
   for (const band of draft.tierBands) {
     for (const group of rowGroups(draft, band)) {
-      if (staggerOf(draft, group.id) !== undefined || columnOf(draft, group.id)) continue;
+      if (placedWrapOf(draft, group.id) !== undefined || staggerOf(draft, group.id) !== undefined || columnOf(draft, group.id)) continue;
       const order = group.rowOrder ?? group.nodes;
       const spans = labelDetours ? labelSpans(draft, order) : [];
       for (let i = 1; i < order.length; i++) {
@@ -192,7 +193,8 @@ function levelSide(node: LayoutNode, side: Side, targets: SideTarget[]): void {
  * and each reads the peer's current anchors, so later pairs level against already-moved ports.
  */
 function levelFacingPorts(draft: LayoutModel): void {
-  const pairs = draft.links.map(link => facingPair(draft, link)).filter((pair): pair is FacingPair => pair !== undefined);
+  const pairs = draft.links.map(link => facingPair(draft, link)).filter((pair): pair is FacingPair => pair !== undefined
+    && !inPlacedWrap(draft, pair.left.node.id) && !inPlacedWrap(draft, pair.right.node.id));
   const byNodes = new Map<string, FacingPair[]>();
   for (const pair of pairs) {
     const key = JSON.stringify([pair.left.node.id, pair.right.node.id]);

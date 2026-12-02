@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, score } from '../../src/index.js';
 import { restoreLayoutModel } from '../../src/internal.js';
+import { offerOverlayTrial, selectOverlayTrial } from '../../src/pipeline/publication-fit.js';
 import type { Course, LayoutLink, LayoutModel } from '../../src/index.js';
 import { overlayChordAdmitted } from '../../src/layout/frame-paths.js';
 import { compareOverlayPublications, judgeOverlayTrial, measureOverlayCourses } from '../../src/layout/course-measure.js';
@@ -268,6 +269,31 @@ describe('the overlay review inputs', () => {
     } });
     expect(baselines.size).toBe(1);
     expect(starts).toEqual([sheet === 'case-18' ? 1 : 2]);
+  }, 60000);
+
+  it('keeps the wrap policy when the selected reference runs its extra overlay trial', async () => {
+    const input = readFileSync(new URL('../fixtures/overlay-courses/case-18.yaml', import.meta.url), 'utf8')
+      .replace('groups:\n', 'groups:\n  shelf: {tier: 3, lines: 2}\n  spare: {tier: 4, lines: 2}\n')
+      .replace('nodes:\n', 'nodes:\n  elm: {group: shelf}\n  fir: {group: shelf}\n  pine: {group: spare}\n  yew: {group: spare}\n');
+    const order: string[] = [], starts: unknown[] = [];
+    const model = await layout(parse(input), {
+      createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
+      testWrapRefusals: [{ at: 1, group: 'spare' }],
+      testSideTrace(event) {
+        if (event.ev === 'overlay-reference' || event.ev === 'overlay-published') order.push(event.ev);
+        if (event.ev === 'overlay-extra-starts') { starts.push(event.starts); order.push(event.ev); }
+      },
+    });
+    expect(order).toEqual(['overlay-reference', 'overlay-extra-starts', 'overlay-published']);
+    expect(starts).toEqual([1]);
+    expect(model.rowWraps?.map(item => item.group)).toEqual(['shelf']);
+    expect(model.wrapInput?.refused).toEqual([expect.objectContaining({ source: 'spare', refusal: 'test' })]);
+    // A discarded alternative still republishes its notes on the reference, not a JSON save.
+    const note = { stage: 'placement', code: 'OVERLAY_COURSE_DROPPED', severity: 'info', message: 'A controlled omission.' } as const;
+    offerOverlayTrial(model, async () => ({ notes: [note] }));
+    const published = await selectOverlayTrial(model, {});
+    expect(published).toEqual({ ...model, diagnostics: [...model.diagnostics, note] });
+    expect(() => restoreLayoutModel(JSON.stringify(published))).toThrow(/wrapInput.*test/i);
   }, 60000);
 
   it('does not buy an omission with more overlay crossing pairs', async () => {

@@ -1,3 +1,6 @@
+import { placed } from '../layout/phase-two-fixture.js';
+import { WrapPlacementRefusal } from '../../src/layout/placement-refusal.js';
+import type { WrapInput } from '../../src/model/layout.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { LayoutModel } from '../../src/index.js';
 import type { Env } from '../../src/pipeline/env.js';
@@ -8,7 +11,7 @@ import { declinedStaggersOf, declinedTrunksOf, ofKind } from '../../src/layout/r
 vi.mock('../../src/layout/stagger.js', async original => ({ ...(await original<typeof import('../../src/layout/stagger.js')>()), wrapGateDecline: vi.fn(() => undefined) }));
 // The stub models are no layout models: the copy that carries the gate's declines is read back as plain JSON, frozen as a restore freezes it.
 vi.mock('../../src/layout/mutation.js', async original => ({ ...(await original<typeof import('../../src/layout/mutation.js')>()),
-  restoreLayoutModel: vi.fn((json: string) => Object.freeze(JSON.parse(json) as LayoutModel)) }));
+  republishLayoutModel: vi.fn((model: LayoutModel, updates: { reservations?: LayoutModel['reservations'] }) => Object.freeze({ ...model, ...updates })) }));
 const { firstState } = await import('../../src/pipeline/initial.js');
 const { wrapGateDecline } = await import('../../src/layout/stagger.js');
 
@@ -99,4 +102,45 @@ describe('fan wrap: a producer refusal at 7f of a gate run', () => {
     expect(state.keptNotes.filter(note => note.code === 'FAN_WRAP_DECLINED')).toEqual([]);
     expect(declinedStaggersOf(state.kept).size).toBe(0);
   });
+});
+
+it.each([{ starts: [2] }, { starts: [3, 4, 5] }])('wrap refusals in stagger comparisons at $starts neither change policy nor cost a probe', async ({ starts: testStarts }) => {
+  const actual = await placed(`portograph: 2
+groups: {isle: {tier: 0, lines: 2}}
+nodes: {i1: {group: isle}, i2: {group: isle}}`);
+  expect(actual.rowWraps).toHaveLength(1);
+  // Three genuine comparison slots, but no real stagger geometry is needed for the retry accounting.
+  const groups = ['uno', 'duo', 'tre'];
+  const staggerRows = groups.map(group => ({ group, order: ['a', 'b', 'c'], far: ['b'], side: 'top' as const, pitches: [1, 1], step: 1 }));
+  const policy: WrapInput = { refused: [{ source: 'other', refusal: 'bands', text: 'another band' }] };
+  const make = async (fail: readonly number[]) => {
+    const env = {
+      options: {}, wrapInput: policy, wrapKeyed: false, maxReruns: 3, placements: 0, reruns: 0, blockProbes: 0,
+      wrapProbes: 0, wrapStarts: 0, gateRuns: 0, placeCap: 4, stage3Sizes: new WeakMap(),
+      timed: async <T>(_name: string, work: () => T | Promise<T>): Promise<T> => work(),
+      place: async (): Promise<LayoutModel> => {
+        env.placements++;
+        if (env.exemptPlacing) env.gateRuns++;
+        if (fail.includes(env.placements)) {
+          env.wrapStarts++;
+          throw new WrapPlacementRefusal([{ source: 'isle', refusal: 'test', text: 'test refused isle' }]);
+        }
+        if (env.placements === 1) {
+          env.arrangedRows = groups;
+          return { ...actual, wrapInput: policy, staggerRows, groupArrangements: Object.fromEntries(groups.map(group => [group, { chosen: 'stagger' }])) };
+        }
+        return { ...actual, wrapInput: policy, groupArrangements: env.groupArrangements ?? {}, staggerRows: env.staggerRows ?? [] };
+      },
+      bands: async (model: LayoutModel) => ({ model, moved: false, unmoved: undefined }),
+    } as unknown as Env;
+    const state = await firstState(env);
+    return { env, state };
+  };
+  const control = await make([]), trial = await make(testStarts);
+  expect(trial.state.kept7e.rowWraps).toEqual(actual.rowWraps);
+  expect(trial.state.kept7e.wrapInput).toEqual(policy);
+  expect(trial.env.wrapInput).toEqual(policy);
+  expect(trial.env.wrapStarts).toBe(testStarts.length);
+  expect(trial.env.wrapProbes).toBe(0);
+  expect(trial.env.placements - trial.env.gateRuns - trial.env.wrapProbes).toBe(control.env.placements - control.env.gateRuns);
 });

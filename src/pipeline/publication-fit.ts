@@ -7,7 +7,7 @@
  */
 import type { LayoutModel } from '../model/index.js';
 import { compareOverlayPublications } from '../layout/course-measure.js';
-import { restoreLayoutModel } from '../layout/mutation.js';
+import { republishLayoutModel } from '../layout/mutation.js';
 import type { LayoutOptions } from './options.js';
 import type { OverlayAlternative } from './state.js';
 
@@ -59,7 +59,7 @@ export async function selectOverlayTrial(reference: LayoutModel, options: Layout
   options.testSideTrace?.({ ev: 'overlay-published', candidate, order, kept });
   if (kept) return candidate;
   if (notes.length === 0) return reference;
-  return restoreLayoutModel(JSON.stringify({ ...reference, diagnostics: [...reference.diagnostics, ...notes] }));
+  return republishLayoutModel(reference, { diagnostics: [...reference.diagnostics, ...notes] });
 }
 
 
