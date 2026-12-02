@@ -15,7 +15,7 @@ import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { restoreDeclarationOrder } from './restore-order.js';
-import { resolve } from '../resolve/index.js';
+import { resolve, resolveWithSavedDuos, type ResolveOptions } from '../resolve/index.js';
 import { filterCss } from '../parse/css.js';
 import { validateSavedDuos } from '../parse/index.js';
 import { Validation } from '../parse/validation.js';
@@ -253,13 +253,15 @@ function validateDocumentCss(model: LayoutModel): void {
 function resolveSavedDocument(model: LayoutModel): LayoutModel {
   validateDocumentCss(model);
   if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
-  return resolve(model.document, {
+  const options: ResolveOptions = {
     ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput, allowTestWrapRefusals: acceptsTestWrapRefusals(model) }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
     ...(Array.isArray(model.groupLifts) ? { groupLifts: model.groupLifts } : {}),
-  });
+  };
+  if (model.stage === 'normalised') return resolve(model.document, options);
+  return resolveWithSavedDuos(model.document, model.duos, options);
 }
 
 const portIdentities = (node: LayoutModel['nodes'][string]) => node.ports.map(port =>
@@ -467,6 +469,7 @@ function validateOneLineRequests(model: LayoutModel): void {
 /** Every protected result passes this same boundary, including direct freeze and restore. */
 function validatePublication(model: LayoutModel, baseline: LayoutModel, intermediate = false): void {
   verifyJsonValue(model);
+  same(model.duos, baseline.duos, 'Stored duo records changed after stage 1');
   validateOneLineRequests(model);
   validateStaggerRows(model);
   validateRowWraps(model);
@@ -888,6 +891,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
   restoreDeclarationOrder(model);
   validateSavedDuos(model.document);
+  if (model.stage === 'normalised' && model.duos !== undefined) throw new Error('Duo records require stage 1');
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);

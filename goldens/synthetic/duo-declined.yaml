@@ -1,0 +1,12 @@
+# Expected (ticket 13, D2): An authored outer face declines the duo. Its links keep their normal layout.
+portograph: 2
+groups:
+  ridge: { tier: 0, shape: row }
+nodes:
+  elm: { group: ridge, ports: [{name: east, side: left}, back] }
+  yew: { group: ridge, ports: [west, back] }
+duos:
+  ridge-pair: { nodes: [elm, yew] }
+links:
+  - [elm.east, yew.west, {id: main}]
+  - [elm.back, yew.back, {id: spare, route: overlay}]

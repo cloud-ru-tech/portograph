@@ -3,6 +3,7 @@ import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInpu
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
 import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../layout/read/lines.js';
+import { keptDuos } from './duos.js';
 
 type Requested = WrapRequest['requested'];
 type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
@@ -26,9 +27,17 @@ function wrapSources(model: LayoutModel): WrapSource[] {
     .map(source => ({ ...source, hasChild: parents.has(source.source) }));
 }
 
-/** Stage 1 counts nodes. The pair rule changes membership here when it ships. */
-export function wrapUnits(_model: LayoutModel, group: LayoutGroup): string[][] {
-  return [...group.nodes].sort(compareId).map(id => [id]);
+/** A kept duo is one unit. List each unit at its first member in node id order. */
+export function wrapUnits(model: LayoutModel, group: LayoutGroup): string[][] {
+  const paired = new Map(keptDuos(model).flatMap(({ left, right }) => {
+    const unit = [left, right];
+    return [[left, unit] as const, [right, unit] as const];
+  }));
+  return [...group.nodes].sort(compareId).flatMap(id => {
+    const unit = paired.get(id);
+    if (unit === undefined) return [[id]];
+    return id === (compareId(unit[0]!, unit[1]!) < 0 ? unit[0] : unit[1]) ? [unit] : [];
+  });
 }
 
 type LinkEnd = Omit<WrapEnd, 'way'>;
@@ -153,14 +162,16 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
   if (source.cells.length !== 1 || source.hasChild) return { state: 'declined', reason: 'ranks', owners: sourceOwners };
   const group = model.groups[source.cells[0]!]!;
   const units = wrapUnits(model, group);
+  // D6 removes this decline when stage 5 can place both nodes of the unit together.
+  if (units.some(unit => unit.length > 1)) return { state: 'declined', reason: 'duo', owners: sourceOwners };
   if (units.length < 2) return { state: 'declined', reason: 'one-unit', owners: sourceOwners };
   const index = readIndex();
   const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => index.linkOwnerIds.get(end.link.id)!));
   const ends = classify(model, group, units, index.groups.get(group.id) ?? []);
   const outsideUnit = ends.filter(end => end.way !== 'inside-unit');
   const overlay = outsideUnit.filter(end => end.link.layer === 'overlay');
-  const drops = dropsOf(ends);
-  // Section 10 in order. Each rule reads its own links or ports.
+  const drops = dropsOf(outsideUnit);
+  // Section 10 in order. Links inside a unit are neither between units nor drops.
   const rules: readonly [WrapDecline, () => Owner[]][] = [
     ['link-inside', () => linkOwners(ends.filter(end => (end.way === 'between-units' || end.own.node === end.far.node) && end.link.layer === 'routed'))],
     ['same-tier-link', () => linkOwners(ends.filter(end => end.way === 'level' && end.link.layer === 'routed'))],

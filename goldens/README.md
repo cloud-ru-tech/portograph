@@ -561,7 +561,14 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 
 | Fixture | Expected |
 |---|---|
-| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The `duos` key has no effect before D4. |
+| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | D1 records the authored key. In D2 the two links form no bundle. D4 places the strip. |
+
+### Duo resolve (ticket 13, D2)
+
+| Fixture | Expected |
+|---|---|
+| [duo-declined](synthetic/duo-declined.yaml), [reversed](synthetic/duo-declined-reversed.yaml) | The authored outer face declines the duo with reason `side`. The links keep their normal layout. |
+| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three routed links give one kept duo with a free stack order and no bundle. |
 
 ### Row wrap requests (ticket 22)
 

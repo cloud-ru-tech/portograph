@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, parseWithDiagnostics, render, serializeLayoutModel } from '../../src/index.js';
-import { serializeLayoutSnapshot, type SavedLayout } from '../../src/model/model.js';
+import { layout, parse, parseWithDiagnostics, serializeLayoutModel } from '../../src/index.js';
+import type { SavedLayout } from '../../src/model/model.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -124,16 +124,15 @@ describe('parse duos', () => {
   });
 });
 
-it.each(['fw-duo', 'fw-duo-reversed'])('%s keeps SVG bytes and layout JSON bytes except the echoed document.duos', async name => {
+it.each(['fw-duo', 'fw-duo-reversed'])('%s echoes the authored key and saves the kept duo without a bundle', async name => {
   const text = readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
   const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
   const authored = await layout(parse(text), options);
-  const plain = await layout(parse(text.replace(/^duos:\n {2}edge-firewalls: [^\n]+\n/m, '')), options);
-  expect(render(authored)).toBe(render(plain));
   const saved = JSON.parse(serializeLayoutModel(authored)) as SavedLayout;
   expect(saved.document).toHaveProperty('duos.byId.edge-firewalls', { nodes: ['alder', 'birch'], label: 'Edge Firewalls' });
-  // The snapshot is the reproducible layout JSON. Remove only the new source key it echoes.
-  const snapshot = JSON.parse(serializeLayoutSnapshot(authored)) as Omit<SavedLayout, 'runtime'>;
-  Reflect.deleteProperty(snapshot.document, 'duos');
-  expect(JSON.stringify(snapshot, null, 2)).toBe(serializeLayoutSnapshot(plain));
+  expect(saved).toHaveProperty('duos.byId.edge-firewalls', {
+    left: 'alder', right: 'birch', label: 'Edge Firewalls', state: 'kept',
+    links: authored.links.map(link => link.id), stack: { kind: 'free' },
+  });
+  expect(saved.bundles).toEqual([]);
 });

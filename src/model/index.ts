@@ -9,7 +9,7 @@ export type {
   LayoutGroup, LayoutLabel, LayoutLink, LayoutModel, LayoutNode, LayoutPath,
   LayoutPort, LayoutRuntime, LayoutStage, Legend, LegendEntry, Obstacle, OwnedElement, Owner,
   PathSegment, PillGeometry, PlacementSnapshot, Region, RowOrderDecision, StaggerRow, GroupArrangement, GroupLift, MoveBeforeGrowRun, TierBand,
-  WrapInput, WrapRequest, WrapDecline, WrapRefusal,
+  DuoDecline, DuoStack, LayoutDuo, LayoutDuos, WrapInput, WrapRequest, WrapDecline, WrapRefusal,
 } from './layout.js';
 export { DEFAULT_ASPECT } from './document.js';
 export { endpointId, linkIds } from './link-ids.js';
