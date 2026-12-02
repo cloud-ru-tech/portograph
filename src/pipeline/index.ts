@@ -5,7 +5,7 @@
  * own: every stage is the module that owns it, called in order, each one handed the immutable model
  * the previous stage published. What this file does own is the *budget*: one remainder shared by
  * the ELK attempts and the router, so a command cannot spend a fresh stage policy per attempt.
- * The far-end round (`FAR_END_ORDER_RUNS`) keeps a count of its own in each `Env`; a group lift and a width trial each create a further `Env`, so a command can make that many more runs.
+ * The far-end round (`FAR_END_ORDER_RUNS`) keeps a count of its own in each `Env`; a group lift, a width trial and the trial of the room choice each create a further `Env`, so a command can make that many more runs.
  */
 import type { LayoutModel, NormalisedDocument } from '../model/index.js';
 import type { LayoutOptions } from './options.js';
@@ -15,13 +15,15 @@ import { openRowReadingMemo } from '../layout/label-room-guard.js';
 import { firstState } from './initial.js';
 import { chooseFlatGapsAgain, drive, refuseCrowdedChords } from './driver.js';
 import { publish } from './publish.js';
-import { carryOverlayTrial, fitPublication, offerFit, offerOverlayTrial, selectOverlayTrial } from './publication-fit.js';
+import { carryOverlayTrial, carryRoom, fitPublication, offerFit, offerOverlayTrial, offerRoom, selectOverlayTrial, takeRoom, type FitLimits } from './publication-fit.js';
 import { fitWidthBudget } from './width-budget.js';
 import { decideLifts } from './lift-round.js';
-import { floatComponents } from '../layout/lift.js';
+import { floatComponents, liftSize } from '../layout/lift.js';
 import { resolve } from '../resolve/index.js';
 import type { Diagnostic, Owner, StaggerRow } from '../model/layout.js';
 import { choiceMessage, defaultMeansOn, FALLBACK_STAGE, fallbackMessage, growthChoiceTest, judgeGrowthChoice, MOVE_BEFORE_GROW_CHOICE, MOVE_BEFORE_GROW_FALLBACK, MOVE_BEFORE_GROW_TRIAL_SKIPPED, moveBeforeGrowMode, trialSkippedMessage } from '../layout/read/move-before-grow.js';
+import { CHORD_ROOM_DECLINED, CHORD_ROOM_SIZE_CAPPED, CHORD_ROOM_TAKEN, CHORD_ROOM_TRIAL_SKIPPED, declinedMessage, judgeRoomChoice, ROOM_SIZE_CAP, ROOM_STAGE, roomCappedMessage, roomChoiceTest, roomSkippedMessage, takenMessage } from '../layout/read/chord-room.js';
+import { roomAsked } from '../layout/chord-clear.js';
 import { republishLayoutModel } from '../layout/mutation.js';
 import { SEAT_SET_DECLINED } from '../layout/seat-set.js';
 import { qualifyingRefusal, type PlacementRefusal } from '../layout/placement-refusal.js';
@@ -51,11 +53,14 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   // The record of a default-mode run is the command's to write (dense-16x9 ticket 56): a caller's value is removed.
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
+  // So is the room record (field-2026-12 ticket 45): only the room choice starts a run with room.
+  delete given.chordRoom;
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
   const close = openRowReadingMemo();
-  try {
-    return await selectOverlayTrial(await referenceLayout(document, given), given);
-  } finally { close(); }
+  // The room choice (field-2026-12 ticket 45) is made here, once for each call, on the sheet the call would publish (review 1, R4): after the
+  // width and lift selection of the command, the growth choice (whose two runs offer a trial each and make none) and the no-wall overlay
+  // trial (field-2026-12 ticket 43), which hands the offer to the sheet it keeps.
+  try { return await roomChoice(await selectOverlayTrial(await referenceLayout(document, given), given), document.layout?.maxWidth, given); } finally { close(); }
 }
 
 /** Run the dev path, including every full-sheet selection, before considering the no-wall trial. */
@@ -157,6 +162,77 @@ async function growthChoice(document: NormalisedDocument, run: LayoutOptions, on
 }
 
 /**
+ * The width limit of the room choice (field-2026-12 ticket 45, review 1, ADR-0024): it reads the limit the author wrote (`layout.maxWidth`) and
+ * the sheet the command would publish, after the publication fit. A sheet that meets the budget is never published wider than the budget; a
+ * sheet that misses it is never published wider than it is, so the shortfall cannot grow. No budget, no limit.
+ */
+export function roomWidthLimit(budget: number | undefined, published: number): FitLimits {
+  return budget === undefined ? {} : { maxWidth: Math.max(budget, published) };
+}
+
+/**
+ * The room choice of a `layout()` call (field-2026-12 ticket 45, owner ruling 2026-12-02 "Room in x"): a whole-sheet choice, as the growth
+ * choice is. A straight overlay chord between two tiers keeps the tiers between free of nodes; the room that needs is width of the sheet.
+ * `without` is the sheet the call would publish, after its fit and its growth choice. When a plain group with no routed link out still stands
+ * in the paint of a chord that is straight without it (`roomAsked`, the trigger), the pipeline runs once more with room (the offer of
+ * `without`: the same document, lift record and stagger rows, `LayoutOptions.chordRoom`), and the run that `judgeRoomChoice` keeps publishes.
+ * A tie keeps the run without room.
+ *
+ * A kept run carries its record (`chordRoom.choice`: the groups that asked, both tallies, the guards of both runs) and one info note
+ * (`CHORD_ROOM_TAKEN`); a declined trial leaves one info note with the reason (`CHORD_ROOM_DECLINED`). Both publish again through
+ * `restoreLayoutModel`, so the record check has judged the record once. The record is written before a wrapper decorates the kept run
+ * (`RoomOffer.finish`), so no restore reads a run with room that the command has not judged.
+ *
+ * Bound (R4): one more pipeline run for each `layout()` call, by count (`takeRoom` gives the offer once), only when the trigger fires, and only
+ * for a sheet of at most `ROOM_SIZE_CAP` nodes plus links (the cap of the lift trials; a larger sheet is named `CHORD_ROOM_SIZE_CAPPED`). The
+ * lift round, the width budget and the growth choice decide before the choice, on runs without room, so their decisions do not change. The
+ * width limit is `roomWidthLimit`: the authored budget and the sheet after its fit.
+ *
+ * The deadline (ADR-0027, the exception of the growth choice): the trial decides nothing when the budget has no time left before it starts,
+ * once it returns or right before the run is committed, or when it throws. The sheet without room then publishes with one
+ * `CHORD_ROOM_TRIAL_SKIPPED` note that names the cause (R6). A deadline in the trial is caught here and never ends the command: the sheet
+ * without room is complete and valid, and the note says that the sheet a slower run would publish may differ.
+ */
+async function roomChoice(without: LayoutModel, maxWidth: number | undefined, given: LayoutOptions): Promise<LayoutModel> {
+  const offer = takeRoom(without), budget = given.budget ?? UNBOUNDED_BUDGET;
+  // No offer: the caller's sheet is itself a run with room, or the test switch is on.
+  if (offer === undefined) return without;
+  const asked = roomAsked(without);
+  if (asked.length === 0) return without;
+  const owners: Owner[] = asked.map(id => ({ kind: 'group', id }));
+  const noted = (severity: 'info' | 'warning', code: string, message: string): LayoutModel =>
+    republishLayoutModel(without, { diagnostics: [...without.diagnostics, { stage: ROOM_STAGE, severity, code, message, owners }] });
+  const skipped = (severity: 'info' | 'warning', cause: { code: string; message: string }): LayoutModel => noted(severity, CHORD_ROOM_TRIAL_SKIPPED, roomSkippedMessage(cause));
+  const spent = (when: string): LayoutModel => skipped('info', { code: 'deadline', message: `the command budget ${when}` });
+  // Above the size cap no trial runs (R4, a count): the sheet names it, as a lift component above `LIFT_SIZE_CAP` does.
+  const size = liftSize(without.document), cap = roomChoiceTest.sizeCap ?? ROOM_SIZE_CAP;
+  if (size > cap) return noted('info', CHORD_ROOM_SIZE_CAPPED, roomCappedMessage(size, cap));
+  if (!(budget.remainingMs() > 0)) return spent('has no time left for the trial');
+  const limits = roomWidthLimit(maxWidth, without.canvas!.width);
+  let room: LayoutModel;
+  try {
+    roomChoiceTest.beforeTrial?.();
+    // The trial is a run of the command: the read caches are checked in it as in every other run (`command`).
+    const trial = (): Promise<LayoutModel> => offer.trial(limits);
+    room = await (given.checkCaches ? checkReadCaches(trial, given.checkCaches === 'sampled' ? 'sampled' : 'all') : trial());
+    roomChoiceTest.afterTrial?.(room);
+  } catch (error) {
+    if (qualifyingRefusal(error)) return skipped('info', { code: error.code, message: error.message });
+    const deadline = deadlineIn(error);
+    if (deadline !== undefined) return skipped('info', { code: 'deadline', message: deadline.message });
+    return skipped('warning', describeThrown(error));
+  }
+  if (!(budget.remainingMs() > 0)) return spent('ran out during the trial');
+  const verdict = judgeRoomChoice(without, room, limits);
+  if (!verdict.keep || verdict.tallies === undefined || verdict.guards === undefined) return noted('info', CHORD_ROOM_DECLINED, declinedMessage(verdict.reason ?? 'the judge gave no reason'));
+  if (!(budget.remainingMs() > 0)) return spent('ran out while the trial was judged');
+  const choice = { groups: asked, without: verdict.tallies.without, with: verdict.tallies.with, guards: verdict.guards };
+  // The record and its note first, then what the wrappers gave the sheet without room (`finish`): each step republishes through the record checks.
+  return offer.finish(republishLayoutModel(room, { chordRoom: { choice },
+    diagnostics: [...room.diagnostics, { stage: ROOM_STAGE, severity: 'info', code: CHORD_ROOM_TAKEN, message: takenMessage(choice), owners }] }));
+}
+
+/**
  * The command deadline a trial threw, also under any chain of wrappers that a catch built from it (`cause`), walked to its end with cycle
  * detection (review 2, P2): a spent budget, no bug. A `cause` that cannot be read ends the walk.
  */
@@ -193,7 +269,10 @@ function withHeld(model: LayoutModel, held: readonly Diagnostic[], { note, choic
     diagnostics: [...held, ...input.diagnostics, ...(note === undefined ? [] : [note])],
     ...(choice === undefined ? {} : { moveBeforeGrowRun: choice }),
   });
-  return carryOverlayTrial(model, decorate(model), alternative ?? decorate);
+  const published = decorate(model);
+  // The room offer of the run follows the model (field-2026-12 ticket 45): a kept run with room gets the same notes and record.
+  carryRoom(model, published, decorate);
+  return carryOverlayTrial(model, published, alternative ?? decorate);
 }
 
 /** The on run of a growth choice whose trial decided nothing, published with the note that names the cause (`MOVE_BEFORE_GROW_TRIAL_SKIPPED`). */
@@ -202,7 +281,7 @@ function trialSkipped(on: LayoutModel, held: readonly Diagnostic[], severity: 'i
     ...(owners.length ? { owners: [...owners] } : {}) } });
 }
 
-/** One whole run of the command: the width and lift selection, then the publication fit (the final flat-gap choice, dense-16x9 ticket 42) once, on the run it publishes (`fitPublication`). */
+/** One whole run of the command: the width and lift selection, then the publication fit (the final flat-gap choice, dense-16x9 ticket 42) once, on the run it publishes (`fitPublication`). The model holds the offer of its room trial (field-2026-12 ticket 45), which `layout` takes. */
 function command(document: NormalisedDocument, options: LayoutOptions): Promise<LayoutModel> {
   const run = async (): Promise<LayoutModel> => fitPublication(await (document.layout?.maxWidth !== undefined ? fitWidthBudget(document, options, layoutOnce) : layoutOnce(document, options)));
   return options.checkCaches ? checkReadCaches(run, options.checkCaches === 'sampled' ? 'sampled' : 'all') : run();
@@ -251,5 +330,11 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
   // The flat gaps chosen once more on the sheet the rounds left (dense-16x9 ticket 42): after the last step that changes the sheet, and only on
   // the run the command publishes (review 1): a lift or width trial is judged on `model`. A choice that ran publishes once more.
   // The fit reads the published sheet of this run (review 2, P2a) and the limits of the wrapper that picked it (P2b).
-  return offerFit(model, async limits => await chooseFlatGapsAgain(env, state, model.canvas!, limits) ? publish(env, state) : model);
+  // Room in x (field-2026-12 ticket 45): a run offers the trial of the room choice with the sheet it publishes, before and after its fit. The
+  // trial is one more run of this function with the options of this run (the lift record a lift round gave it, the stagger rows of a width
+  // trial) and its own flat-gap fit. The run with room is itself that trial and offers none. `layout` makes the choice, once (review 1, R4).
+  const offers = options.chordRoom !== true && options.testRoomOff !== true;
+  const offered = (sheet: LayoutModel): LayoutModel => offers
+    ? offerRoom(sheet, async limits => fitPublication(await layoutOnce(document, { ...options, chordRoom: true }, staggerRows), limits)) : sheet;
+  return offerFit(offered(model), async limits => await chooseFlatGapsAgain(env, state, model.canvas!, limits) ? offered(await publish(env, state)) : model);
 }

@@ -1,0 +1,32 @@
+# Expected: A plain row with no link takes room in x, on the anchor tier too (field-2026-12 ticket 45, review blocker 5).
+# The canvas fixture without the six sessions to `access`, with one more node in that row and `autoArrange: false`. `access` has no
+# link at all, so it has no routed link out: it is a mover of the room rule by the one predicate of the trigger and of the move
+# (`roomyGroups`). It stands on the chords to `edge`; with room it moves whole beside them and all eight sessions are straight.
+# Test-only input owned by field-2026-12 ticket 45; test/pipeline/chord-room-review.test.ts reads the layout.
+portograph: 2
+profile: network
+groups:
+  reflectors: { tier: 0, label: Reflectors }
+  access: { tier: 1, label: Access }
+  edge: { tier: 2, label: Edge }
+nodes:
+  rr-a: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  rr-b: { group: reflectors, class: router, ports: [p1, p2, p3, p4, p5, p6, p7] }
+  acc-1: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-2: { group: access, class: router, icon: router, ports: [up1, up2] }
+  acc-3: { group: access, class: router, icon: router, ports: [up1, up2] }
+  edge-1: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-2: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-3: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  edge-4: { group: edge, class: router, icon: router, ports: [up1, up2] }
+  spare-1: { group: access, size: { width: 80, height: 42 } }
+links:
+  - { id: rr-a-edge-1, from: "rr-a.p4#1", to: "edge-1.up1#1", class: flow }
+  - { id: rr-a-edge-2, from: "rr-a.p5#1", to: "edge-2.up1#1", class: flow }
+  - { id: rr-a-edge-3, from: "rr-a.p6#1", to: "edge-3.up1#1", class: flow }
+  - { id: rr-a-edge-4, from: "rr-a.p7#1", to: "edge-4.up1#1", class: flow }
+  - { id: rr-b-edge-1, from: "rr-b.p4#1", to: "edge-1.up2#1", class: flow }
+  - { id: rr-b-edge-2, from: "rr-b.p5#1", to: "edge-2.up2#1", class: flow }
+  - { id: rr-b-edge-3, from: "rr-b.p6#1", to: "edge-3.up2#1", class: flow }
+  - { id: rr-b-edge-4, from: "rr-b.p7#1", to: "edge-4.up2#1", class: flow }
+layout: { autoArrange: false }
