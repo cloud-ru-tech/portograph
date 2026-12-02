@@ -104,7 +104,8 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
 
   const expanded: NormalisedDocument = JSON.parse(JSON.stringify(source));
   const groups: Record<string, NormalisedGroup> = {};
-  const frames: Record<string, NormalisedFrame> = {};
+  const frames: Record<string, NormalisedFrame> = {}, frameOrder: string[] = [];
+  const putFrame = (id: string, frame: NormalisedFrame): void => { frames[id] = frame; frameOrder.push(id); };
   const order: string[] = [];
   const put = (id: string, group: NormalisedGroup): void => { groups[id] = group; order.push(id); };
   const frameContent = ({ label, titleSide, class: className, meta }: NormalisedGroup): Omit<NormalisedFrame, 'cells'> => ({
@@ -116,7 +117,7 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
   // A canton is a frame with no cell; its members' frames name it as their parent. One with no framed member has none.
   const cantons = ids.filter(id => isCanton(id) && source.groups[id]!.members!.some(member => plans.get(member)?.expands));
   for (const id of cantons) {
-    frames[id] = { ...frameContent(source.groups[id]!), kind: 'canton', cells: [] };
+    putFrame(id, { ...frameContent(source.groups[id]!), kind: 'canton', cells: [] });
   }
   const firstCell = (id: string): string => plans.get(id)?.expands ? plans.get(id)!.cells.find(cell => cell.frame === id)?.id ?? id : id;
   for (const id of ids) {
@@ -144,7 +145,7 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
     };
     for (const owner of [id, ...plan.children]) {
       const item = source.groups[owner]!;
-      frames[owner] = { ...frameContent(item), ...(item.lines !== undefined ? { lines: item.lines } : {}), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] };
+      putFrame(owner, { ...frameContent(item), ...(item.lines !== undefined ? { lines: item.lines } : {}), ...(owner !== id ? { parent: id } : cantons.includes(cantonOf(id) ?? '') ? { parent: cantonOf(id)! } : {}), cells: [] });
     }
     for (const cell of plan.cells) {
       put(cell.id, { ...withStyle(cell.frame), tier: base(id) + cell.rank, frame: cell.frame, documentTier: source.groups[id]!.tier! } as NormalisedGroup);
@@ -155,6 +156,7 @@ export function expandRankedGroups(model: LayoutModel): NormalisedDocument | und
   // A group with a parent that is not ranked is a parse error, so no other child group remains.
   expanded.groups = groups;
   if (JSON.stringify(order) !== JSON.stringify(Object.keys(groups))) expanded.groupOrder = order; else delete expanded.groupOrder;
-  if (Object.keys(frames).length) expanded.frames = frames; else delete expanded.frames;
+  if (frameOrder.length) expanded.frames = frames; else delete expanded.frames;
+  if (JSON.stringify(frameOrder) !== JSON.stringify(Object.keys(frames))) expanded.frameOrder = frameOrder; else delete expanded.frameOrder;
   return expanded;
 }

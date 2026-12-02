@@ -1,3 +1,4 @@
+import { orderedFrameIds } from '../model/declaration-order.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
@@ -16,7 +17,9 @@ function wrapSources(model: LayoutModel): WrapSource[] {
   for (const [source, group] of Object.entries(groups)) if (group.lines !== undefined) {
     sources.push({ source, requested: group.lines, cells: [source], framed: false, hasChild: false });
   }
-  for (const [source, frame] of Object.entries(frames)) if (frame.lines !== undefined) {
+  for (const source of orderedFrameIds(model.document)) {
+    const frame = frames[source]!;
+    if (frame.lines === undefined) continue;
     sources.push({ source, requested: frame.lines, cells: [...frame.cells], framed: true, hasChild: false });
   }
   if (sources.length === 0) return sources;

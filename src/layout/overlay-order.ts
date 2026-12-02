@@ -10,7 +10,7 @@ import { bandGap, compareId, nodeGap, portId, SKELETON_SPACING as spacing } from
 import { findPort } from './row-paths.js';
 import { moveGroup, rebuildBands } from './skeleton-geometry.js';
 import { cellReach, foreignRoot } from './frames.js';
-import { frameSubtreeCells } from '../model/model.js';
+import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { frameTiers, packTier, unitOrder, type Column } from './columns.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { faceOffsets, facePairPitches } from './pair-pitch.js';
@@ -695,8 +695,8 @@ export function orderFramesByOverlay(model: LayoutModel, columns: Map<string, Co
    */
   const orderMembers = (tier: Tier, canton: Unit, from: number, to: number, chained = false): void => {
     type Member = { id: string; cells: string[]; nodes: string[]; range: [number, number]; x: number; width: number };
-    const members: Member[] = Object.keys(frames).filter(id => frames[id]!.parent === canton.id).map(id => {
-      const cells = frameSubtreeCells(frames, id), reaches = cells.map(cell => cellReach(model, cell)), tiers = cells.map(cell => model.groups[cell]!.tier!);
+    const members: Member[] = orderedFrameIds(model.document).filter(id => frames[id]!.parent === canton.id).map(id => {
+      const cells = frameSubtreeCells(model.document, id), reaches = cells.map(cell => cellReach(model, cell)), tiers = cells.map(cell => model.groups[cell]!.tier!);
       const x = Math.min(...reaches.map(reach => reach.x));
       return { id, cells, nodes: cells.flatMap(cell => model.groups[cell]!.nodes), range: [Math.min(...tiers), Math.max(...tiers)] as [number, number],
         x, width: Math.max(...reaches.map(reach => reach.x + reach.width)) - x };

@@ -823,7 +823,7 @@ export function sweepTiers(model: LayoutModel): void {
       if (group.bounds!.x < need) shift(group, need - group.bounds!.x);
       if (mixed && group.frame !== undefined) {
         const box = boxOf(group);
-        if (box !== undefined && box.x < fixedEnd) for (const cell of frameSubtreeCells(frames!, top(group.frame))) shift(model.groups[cell]!, fixedEnd - box.x);
+        if (box !== undefined && box.x < fixedEnd) for (const cell of frameSubtreeCells(model.document, top(group.frame))) shift(model.groups[cell]!, fixedEnd - box.x);
         const moved = boxOf(group);
         if (moved !== undefined) frameEnd = Math.max(frameEnd, moved.x + moved.width);
       }

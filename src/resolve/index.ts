@@ -1,7 +1,7 @@
 import { detectSolidBlocks } from './solid-blocks.js';
 import { planWraps } from './wrap-requests.js';
 import {
-  createLayoutModel, groupNodeIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
+  createLayoutModel, groupNodeIds, orderedFrameIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
   type Diagnostic, type Endpoint, type Layer, type LayoutLink, type LayoutModel,
   type NormalisedDocument, type Owner, type PortRef, type GroupLift, type MoveBeforeGrowRun, type WrapInput,
 } from '../model/index.js';
@@ -411,7 +411,8 @@ export function resolveBeforeExpansion(input: NormalisedDocument, options: Resol
     if (group?.flank !== undefined) group.tier = model.groups[group.flank.of]!.tier!;
   }
   // A frame stands where its first cell stands, so a link between two frames orders like their cells.
-  for (const [frame, { cells }] of Object.entries(model.document.frames ?? {})) {
+  for (const frame of orderedFrameIds(model.document)) {
+    const { cells } = model.document.frames![frame]!;
     const first = Math.min(...cells.map(cell => groupOrder.get(cell) ?? Infinity));
     if (!groupOrder.has(frame) && Number.isFinite(first)) groupOrder.set(frame, first);
   }
