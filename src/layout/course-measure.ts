@@ -579,7 +579,8 @@ export interface OverlayVerdict extends CourseVerdict {
 
 /**
  * Every overlay trial must improve on the same no-course publication by the unified order.
- * Keep routed quality, overlay turns, crossings and track shares within the baseline counts, and check the canvas and reservations.
+ * Keep routed quality and track shares within the baseline counts. Also keep overlay turns and crossings within those counts,
+ * unless the trial clears all gate errors. Check the canvas and reservations in both cases.
  */
 export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer): OverlayVerdict {
   const base = routedBends(routedBase), trial = routedBends(routedTrial);
@@ -612,11 +613,13 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   if (gatesNow.overlayTrackShares > gatesThen.overlayTrackShares) {
     return verdict(false, `the overlay trial shares more tracks (${gatesThen.overlayTrackShares} to ${gatesNow.overlayTrackShares})`);
   }
-  if (gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs) {
+  // Check that the fallback is valid before it sets a limit on overlay turns or crossings.
+  const repairsErrors = gatesThen.hasErrors && !gatesNow.hasErrors;
+  if (!repairsErrors && gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs) {
     return { ...verdict(false, 'the overlay trial increases overlay crossings or turns'), crossingOffers: overlayCrossingOmissions(routedBase, routedTrial, offer) };
   }
-  if (gatesNow.counts.overlay.crossings.points > gatesThen.counts.overlay.crossings.points
-    || gatesNow.counts.overlay.turns > gatesThen.counts.overlay.turns) {
+  if (!repairsErrors && (gatesNow.counts.overlay.crossings.points > gatesThen.counts.overlay.crossings.points
+    || gatesNow.counts.overlay.turns > gatesThen.counts.overlay.turns)) {
     return verdict(false, 'the overlay trial increases overlay crossings or turns');
   }
   const lost = [...offer.promised].filter(([id, item]) => {
