@@ -4,7 +4,7 @@ import { frameSubtreeCells } from '../model/index.js';
 import { readCache } from '../model/read-cache.js';
 import { isRoutedChord } from '../layout/frame-paths.js';
 import { pathEnd } from '../layout/path-end.js';
-import { junctionBranch } from '../layout/authored-junction.js';
+import { authoredChord, junctionBranch } from '../layout/authored-junction.js';
 import { endPort } from '../layout/approach.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { EPS, bottom, contains, horizontal, length, near, pointRect, right, samePoint, vertical } from './geometry.js';
@@ -255,20 +255,37 @@ export function drawnWires(model: LayoutModel, visible: (link: LayoutLink) => bo
 /** An authored junction that paints its stem (`drawnWires`). */
 export type DrawnJunction = Junction & Required<Pick<Junction, 'stem' | 'point' | 'strokeWidth'>>;
 
-/** One painted wire of `drawnWires`, by layer: a link (its painted pieces), a bus (its pieces, overlay) or a trunk (routed). */
-export interface PaintedWire { id: string; layer: Layer; segments: PathSegment[] }
+/** Paint the link's own pieces. A merge trunk or an authored stem paints separately. */
+export function paintedLinkSegments(link: LayoutLink, bundle: Bundle | undefined): PathSegment[] {
+  const branch = authoredChord(link);
+  return branch === undefined ? withoutTrunks(link, trunkIntervals(bundle, link)) : [branch];
+}
 
-/** The wires of `drawnWires` as painted pieces, each with its layer (`effectiveLayer`): what a count of drawn crossings reads. */
+/** A painted wire and the identities that a crossing reader can name. */
+export interface PaintedWire {
+  id: string;
+  key: string;
+  layer: Layer;
+  segments: PathSegment[];
+  links: readonly string[];
+  ports: readonly PortRef[];
+}
+
+/** The wires of `drawnWires` as painted pieces, each with its layer. */
 export function paintedWires(model: LayoutModel, visible?: (link: LayoutLink) => boolean): PaintedWire[] {
   const { links, buses, trunks, junctions } = drawnWires(model, visible);
   const bundleOf = new Map(model.bundles.map(bundle => [bundle.id, bundle]));
   return [
-    // As `linkElement` of the renderer: a routed link of a bundle draws its path less the trunks; an overlay link draws its whole path.
-    ...links.map(link => { const layer = effectiveLayer(link);
-      return { id: link.id, layer, segments: withoutTrunks(link, trunkIntervals(layer === 'routed' && link.bundle ? bundleOf.get(link.bundle) : undefined, link)) }; }),
-    ...buses.map(bus => ({ id: bus.id, layer: 'overlay' as Layer, segments: meshBusRuns(bus) })),
-    ...trunks.map(({ run, members }) => ({ id: run.id, layer: effectiveLayer(members[0]!), segments: [...run.path.segments] })),
-    ...junctions.map(junction => ({ id: junction.id, layer: 'routed' as Layer, segments: [junction.stem] })),
+    ...links.map(link => {
+      const layer = effectiveLayer(link), { from, to } = endpoints(link);
+      const bundle = layer === 'routed' && link.bundle ? bundleOf.get(link.bundle) : undefined;
+      return { id: link.id, key: link.id, layer, segments: paintedLinkSegments(link, bundle), links: [link.id], ports: [from, to] };
+    }),
+    ...buses.map(bus => ({ id: bus.id, key: `bus:${bus.id}`, layer: 'overlay' as const, segments: meshBusRuns(bus), links: bus.members, ports: [] })),
+    ...trunks.map(({ bundle, run, members }) => ({ id: run.id, key: `merge:${JSON.stringify([bundle.id, run.id])}`,
+      layer: effectiveLayer(members[0]!), segments: [...run.path.segments], links: run.members, ports: [] })),
+    ...junctions.map(junction => ({ id: junction.id, key: `junction:${junction.id}`, layer: 'routed' as const,
+      segments: [junction.stem], links: junction.links, ports: [junction.port] })),
   ].filter(wire => wire.segments.length > 0);
 }
 export const routed = (link: LayoutLink): boolean => effectiveLayer(link) === 'routed' && link.technique !== 'stub' && link.removed !== true;

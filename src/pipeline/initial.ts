@@ -18,7 +18,7 @@ import { PostconditionRefusal } from '../layout/placement-refusal.js';
 
 /** The placements the block box paddings may spend per command (R4): each reads the paddings of the one before (`blockBoxPadsAsked`). */
 import type { Diagnostic } from '../model/index.js';
-import { nodeFloors as floorEntries, reserve as addReservations, courseEntries, declinedTrunksOf, declineStagger, declineTrunk, sideFaces, spanEntries, turnEntries, type Reservations } from '../layout/reservations.js';
+import { nodeFloors as floorEntries, reserve as addReservations, courseEntries, declinedTrunksOf, declineStagger, declineTrunk, sideFaces, spanEntries, turnEntries, farEndEntries, type Reservations } from '../layout/reservations.js';
 import type { Env } from './env.js';
 import { republishLayoutModel } from '../layout/mutation.js';
 import type { State } from './state.js';
@@ -43,7 +43,7 @@ if (options.fixedLifts !== undefined) env.groupLifts = JSON.parse(JSON.stringify
 // the placed chords say the pitch each face needs, and placement runs again with those floors until no face needs more.
 let first!: LayoutModel;
 // What every placement run is told to keep: the test's node floors first, then what the rounds keep.
-let kept: Reservations = [...floorEntries(options.testNodeFloors ?? new Map(), 'initial', 0), ...sideFaces(options.testSideHints ?? new Map(), new Map(), 'initial', 0),
+let kept: Reservations = [...farEndEntries(options.faceOrderInput ?? [], 'faceOrder', 0), ...floorEntries(options.testNodeFloors ?? new Map(), 'initial', 0), ...sideFaces(options.testSideHints ?? new Map(), new Map(), 'initial', 0),
   // The courses every placement run reserves (ticket 15): the test's, or the ones the course round keeps.
   ...courseEntries(options.testCourses ?? [], undefined, 'initial', 0),
   // The links every placement run reserves as spanning chords (ticket 22): the test's, or the ones the span round keeps.
