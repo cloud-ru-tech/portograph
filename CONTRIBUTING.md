@@ -60,7 +60,7 @@ example with more bends or more crossings, fails the gate. For a change to docum
 
 1. [`CONTEXT.md`](CONTEXT.md) gives the vocabulary and the invariants. Use its terms exactly.
    [`GLOSSARY.md`](GLOSSARY.md) gives short definitions.
-2. [`CODING_STANDARDS.md`](CODING_STANDARDS.md) gives the rules R1 to R10 from past reviews. A
+2. [`CODING_STANDARDS.md`](CODING_STANDARDS.md) gives the rules R1 to R11 from past reviews. A
    review cites them by id.
 3. [`docs/adr/`](docs/adr/) has one decision per file. Read the ADR for the part that you change.
 4. [`docs/design/`](docs/design/) has the design. Start with

@@ -1,0 +1,24 @@
+portograph: 2
+layout:
+  moveBeforeGrow: false
+  autoArrange: false
+groups:
+  upper:
+    tier: 0
+    shape: row
+  tray:
+    tier: 1
+    shape: row
+    lines: 3
+nodes:
+  hub:
+    group: upper
+    ports:
+      - feed
+  z:
+    group: tray
+  a:
+    group: tray
+links:
+  - - hub.feed
+    - tray

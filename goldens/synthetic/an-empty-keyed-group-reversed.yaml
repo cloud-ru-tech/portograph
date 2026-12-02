@@ -1,0 +1,9 @@
+# Expected (ticket 22): The empty source declines one-unit.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  row: { tier: 1, shape: row, lines: 2 }
+  upper: { tier: 0 }
+nodes:
+  j: { group: upper }
+  h: { group: upper }

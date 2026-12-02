@@ -1,0 +1,19 @@
+portograph: 2
+groups:
+  bar:
+    tier: 0
+    shape: row
+  tray:
+    tier: 1
+    shape: row
+    lines: 3
+nodes:
+  hub:
+    group: bar
+  fern:
+    group: tray
+  moss:
+    group: tray
+links:
+  - - hub
+    - fern

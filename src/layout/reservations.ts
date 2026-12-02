@@ -22,6 +22,7 @@ import { measuredTally, unifiedCompare, type UnifiedTally } from './turn-measure
 import { formsChains, lateralPairs } from './bundle-ends.js';
 import { PLACEMENT_EPS, SEAT_STANDS_EPS } from './tolerance.js';
 import { frameSubtreeCells } from '../model/model.js';
+import { wrapInputFault } from '../resolve/wrap-requests.js';
 import { blockBoxPadsFault, blockRowGapsFault, flatBlockGapsFault, steepBlocksFault } from './placement-inputs.js';
 
 /**
@@ -1121,6 +1122,7 @@ export const FIELD_CHECKS: { readonly [K in PlacementInputField]: { readonly pre
   blockBoxPads: { predicate: blockBoxPadsFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
   blockRowGaps: { predicate: blockRowGapsFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
   steepBlocks: { predicate: steepBlocksFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
+  wrapInput: { predicate: wrapInputFault, at: { round: 'the command passes the same input to every run', final: true, early: true } },
 };
 /** The first field of `FIELD_CHECKS` whose record fails the check `reader` makes on `model`, with why, or `undefined`. */
 export function fieldFailure(model: LayoutModel, reader: keyof KindCheck['at']): string | undefined {

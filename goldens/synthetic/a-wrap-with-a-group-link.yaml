@@ -1,0 +1,16 @@
+# Expected (ticket 22): The routed group-link members decline group-link.
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  upper: { tier: 0 }
+  row: { tier: 1, shape: row, lines: 2 }
+nodes:
+  h: { group: upper }
+  j: { group: upper }
+  a: { group: row }
+  b: { group: row }
+links:
+  - [h, a]
+  - [h, b]
+  - [j, a]
+  - [j, b]

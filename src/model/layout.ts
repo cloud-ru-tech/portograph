@@ -14,7 +14,7 @@ export const stageReached = (at: LayoutStage, stage: LayoutStage): boolean => LA
 
 export type Layer = 'routed' | 'overlay';
 export type Owner =
-  | { kind: 'node' | 'group' | 'link' | 'group-link' | 'bundle' | 'shared-stem' | 'lane' | 'legend' | 'mesh-bus' | 'bus-band'; id: string }
+  | { kind: 'node' | 'group' | 'link' | 'group-link' | 'bundle' | 'shared-stem' | 'lane' | 'legend' | 'mesh-bus' | 'bus-band' | 'port'; id: string }
   | { kind: 'barCross'; node: string; link: string };
 
 export interface OwnedElement {
@@ -601,6 +601,8 @@ export interface LayoutRuntime {
  * placement input without a check does not compile (review 2 of step 2, R5).
  */
 export interface PlacementInputs {
+  /** The command's row wrap input. Absent when the run has no bit or refusal to record. */
+  wrapInput: WrapInput;
   /**
    * The gap the aspect choice of the complete placement gave each flat solid block (`chooseFlatGaps` in pipeline/initial.ts): read by
    * `reserveBlockGaps` in 7e. Absent: every flat gap at its floor.
@@ -624,6 +626,10 @@ export interface PlacementInputs {
 export type PlacementInputField = keyof PlacementInputs;
 
 export interface LayoutModel extends Partial<PlacementInputs> {
+  /** Stage 1 records every source with lines. Absent means the document has no key. */
+  wrapRequests?: WrapRequest[];
+  /** A placed wrap must wait for ticket 23. */
+  rowWraps?: never;
   /** Ticket 166: stage-5 reservations. Absent means normal rows; kept across placement replays. */
   staggerRows?: StaggerRow[];
   /**
@@ -1128,6 +1134,26 @@ export interface SiblingRow {
 }
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
+export type WrapDecline = 'ranks' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
+  | 'group-link' | 'overlay-option-off' | 'unbuilt-bundle' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
+  | 'unbuilt-overlay' | 'unbuilt-routed-end' | 'unbuilt-plain-hub' | 'unbuilt-both-ways' | 'unbuilt-placement';
+
+export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
+  | 'bar-slot' | 'stem-shape' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';
+
+export interface WrapInput {
+  refused?: { source: string; refusal: WrapRefusal; text: string }[];
+  spent?: true;
+  budget?: true;
+}
+
+export type WrapRequest = { source: string; requested: 'auto' | number; cells: string[] } & (
+  | { state: 'one-line'; why: 'key' | 'no-budget' | 'spent' }
+  | { state: 'declined'; reason: WrapDecline; owners: Owner[] }
+  | { state: 'refused'; refusal: WrapRefusal; text: string }
+  | { state: 'wrap'; group: string; lines: number; units: string[][] }
+);
+
 /** An authored title request as placement settled it. A null side means that neither edge has an own host. */
 export interface AuthoredTitleSide {
   group: string;
@@ -1139,6 +1165,9 @@ export interface AuthoredTitleSide {
 export interface LayoutFreeze {
   /** Stage-5 decisions for titled groups with an authored side. Absent when there are no such requests. */
   titleSides?: AuthoredTitleSide[];
+  wrapInput?: WrapInput;
+  wrapRequests?: WrapRequest[];
+  rowWraps?: never;
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */
   staggerRows?: StaggerRow[];
   /** Stage-5 feed splits (ticket 73), absent when the model has no record. */
