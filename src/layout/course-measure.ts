@@ -557,10 +557,10 @@ export interface OverlayVerdict extends CourseVerdict {
 }
 
 /**
- * Keep a trial when the routed layer and the unified reading of both layers do not get worse.
- * The trial must also keep all routes, promises, gates, constraints, separations and the canvas limit.
+ * Every overlay trial must improve on the same no-course publication by the unified order.
+ * Keep routed quality, overlay turns, crossings and track shares within the baseline counts, and check the canvas and reservations.
  */
-export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer, preserveAlignment = true): OverlayVerdict {
+export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutModel, offer: OverlayOffer): OverlayVerdict {
   const base = routedBends(routedBase), trial = routedBends(routedTrial);
   const removed = [...base.keys()].filter(id => !trial.has(id));
   const verdict = (kept: boolean, reason: string, routedLinks?: readonly string[]): OverlayVerdict =>
@@ -591,9 +591,9 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
   if (gatesNow.overlayTrackShares > gatesThen.overlayTrackShares) {
     return verdict(false, `the overlay trial shares more tracks (${gatesThen.overlayTrackShares} to ${gatesNow.overlayTrackShares})`);
   }
-  if (!preserveAlignment && (gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs
+  if (gatesNow.counts.overlay.crossings.pairs > gatesThen.counts.overlay.crossings.pairs
     || gatesNow.counts.overlay.crossings.points > gatesThen.counts.overlay.crossings.points
-    || gatesNow.counts.overlay.turns > gatesThen.counts.overlay.turns)) {
+    || gatesNow.counts.overlay.turns > gatesThen.counts.overlay.turns) {
     return verdict(false, 'the overlay trial increases overlay crossings or turns');
   }
   const lost = [...offer.promised].filter(([id, item]) => {
@@ -614,8 +614,8 @@ export function judgeOverlayTrial(routedBase: LayoutModel, routedTrial: LayoutMo
     return verdict(false, `the routed trial grows the canvas past ${GROWTH_BOUND * 100} % and the width its lanes reserve`);
   }
   const now = readingOf(gatesNow.counts), then = readingOf(gatesThen.counts);
-  if (compare(now, then, courseProfile) > 0) {
-    return verdict(false, `the routed trial is worse by the unified order (${now.routed.bent + now.overlay.bent} bent links, ${now.routed.turns + now.overlay.turns} turns, ${now.crossings()} crossings, against ${then.routed.bent + then.overlay.bent}, ${then.routed.turns + then.overlay.turns} and ${then.crossings()})`);
+  if (compare(now, then, courseProfile) >= 0) {
+    return verdict(false, `the routed trial does not beat the baseline by the unified order (${now.routed.bent + now.overlay.bent} bent links, ${now.routed.turns + now.overlay.turns} turns, ${now.crossings()} crossings, against ${then.routed.bent + then.overlay.bent}, ${then.routed.turns + then.overlay.turns} and ${then.crossings()})`);
   }
   return verdict(true, '');
 }

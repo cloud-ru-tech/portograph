@@ -1219,17 +1219,20 @@ groups before allocation, group boxes and canvas. *Re-validate:* existing row pa
 
 The round offers perimeter courses for bent overlay links on the kept layout. Stage 7a
 reserves the full lane width. Natural end arms in the same gap and margin take separate
-rows in port order. Each lane stores its row offset for replay. The first placement tries
-the existing lane alignment. It keeps
-that placement only when the routed reservations and the trial judge both pass. If an aligned
+rows in port order. Each lane stores its row offset. Replay and restore check that the row
+fits its gap and keeps the track pitch from other overlapping arms. The first placement tries
+the existing lane alignment. It keeps that placement only when the routed reservations and
+the trial judge both pass. If an aligned
 lane obstructs the straight feed of a single routed link named by the judge, the round can place
 those courses again with the overlay lanes free to move. The reservation records that choice,
 and placement replays the lane geometry from the resulting boxes. A mesh bus riser holds its
 own fixed lane across the sub-tier.
 
-The judge refuses any increase in shared overlay tracks. A trial with free overlay lanes must
-also keep or reduce overlay turns, crossing pairs and crossing points. It still passes the
-usual checks for the routed layer, the unified order, the canvas and the reservations.
+The judge applies the same checks to the first trial and every retry. The command computes
+the published no-course layout once, when a trial first reaches the judge. This includes the
+normal lift and growth choices. An accepted trial must improve on that baseline by the unified
+order and must keep or reduce overlay turns, crossing pairs, crossing points and shared
+tracks. It also passes the checks for the routed layer, canvas and reservations.
 
 If a trial harms the routed layer, including a failed routed reservation at stage 7e, the round
 can try the offers with one course left out. It tries courses with changed ends on the affected

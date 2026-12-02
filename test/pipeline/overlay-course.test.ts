@@ -225,6 +225,55 @@ describe('the overlay review inputs', () => {
     });
   }, 60000);
 
+  it('does not buy an omission with more overlay crossing pairs', async () => {
+    const verdicts: unknown[] = [];
+    const model = await review('ab-5', {
+      testSideTrace(event) { if (event.ev === 'overlay-trial' && event.preferAlignment) verdicts.push(event.verdict); },
+    });
+    expect(verdicts).toContainEqual(expect.objectContaining({ kept: false, reason: 'the overlay trial increases overlay crossings or turns' }));
+    const { counts, counters } = score(model).snapshot;
+    expect(counts.overlay.crossings.pairs).toBeLessThanOrEqual(2);
+    expect(counts.overlay.turns).toBeLessThanOrEqual(12);
+    expect(counts.routed.bent).toBe(0);
+    expect(counters.overlayTrackShares ?? 0).toBe(0);
+  }, 60000);
+
+  it('keeps the published no-course lift when an omission has a worse unified count', async () => {
+    const baselines = new Set<LayoutModel>();
+    const model = await review('ab-21', {
+      testSideTrace(event) { if (event.ev === 'overlay-trial') baselines.add(event.routedBase as LayoutModel); },
+    });
+    expect(baselines.size).toBe(1);
+    const [baseline] = baselines;
+    expect(baseline!.stage).toBe('link-labels');
+    expect(baseline!.groupLifts).toEqual(model.groupLifts);
+    expect(model.groupLifts?.find(entry => entry.offset > 0)?.units).toEqual(['terminal-a']);
+    const { counts, counters } = score(model).snapshot;
+    expect(counts.overlay).toMatchObject({ bent: 1, turns: 4, crossings: { pairs: 1, points: 2 } });
+    expect(counts.routed.bent).toBe(0);
+    expect(counters.overlayTrackShares ?? 0).toBe(0);
+  }, 60000);
+
+  it.each([
+    [0, /perimeter:link-2.*perimeter:link-3|perimeter:link-3.*perimeter:link-2/],
+    [10000, /perimeter:link-[23].*gap/],
+  ] as const)('refuses invalid arm offsets of %s at the 7f checkpoint', async (offset, reason) => {
+    const checkpoints: LayoutModel[] = [];
+    await review('case-16', {
+      testSideTrace(event) {
+        if (event.ev === 'overlay-trial' && (event.verdict as { kept: boolean }).kept) checkpoints.push(event.trial as LayoutModel);
+      },
+    });
+    const model = structuredClone(checkpoints.find(item => item.lanes.some(lane => lane.overlayArmOffset !== undefined))!);
+    expect(model.stage).toBe('bands');
+    expect(model.lanes.filter(lane => lane.overlayArmOffset !== undefined)).toHaveLength(2);
+    expect(() => restoreLayoutModel(JSON.stringify(model))).not.toThrow();
+    for (const lanes of [model.lanes, model.freeze!.placement!.lanes]) {
+      for (const lane of lanes) if (lane.overlayArmOffset !== undefined) lane.overlayArmOffset = offset;
+    }
+    expect(() => restoreLayoutModel(JSON.stringify(model))).toThrow(reason);
+  }, 60000);
+
   it('keeps the legal placement of a batch whose free placement loses a routed chord', async () => {
     const model = await review('ab-58');
     expect(model.courses?.map(course => course.link)).toEqual(['link-5', 'link-6']);

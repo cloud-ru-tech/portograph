@@ -38,6 +38,8 @@ export type Occupied = (group: LayoutGroup, link: LayoutLink) => Rect;
 
 export interface CourseEndFacts { which: EndName; ref: PortRef; port: LayoutPort & { anchor: Point; side: NonNullable<LayoutPort['side']> }; mode: EndMode; tier: number }
 
+export interface NaturalArm { low: number; high: number; at: number }
+
 export interface CourseGeometry {
   x: number;
   /** The far port stands on the lane: the drop into its natural face has no turn. */
@@ -54,6 +56,7 @@ export interface CourseGeometry {
   segments: PathSegment[];
   /** The polyline the reserved runs make, with the natural end's drop or step added: what the course promises. */
   polyline: Point[];
+  naturalArms: NaturalArm[];
 }
 
 const bandBox = (model: LayoutModel, tier: number): Rect => model.tierBands.find(band => band.tier === tier)!.bounds!;
@@ -162,13 +165,14 @@ export function courseGeometry(model: LayoutModel, link: LayoutLink, course: Cou
 
   // What the course promises: the reserved runs, and the part from the port to the mouth of a natural end (a drop when the port stands on the lane, else a step).
   const polyline: Point[] = [...reserved];
-  const first = ends[0], last = ends[1];
+  const first = ends[0], last = ends[1], naturalArms: NaturalArm[] = [];
   const arm = (end: CourseEndFacts, mouth: Point): Point[] | undefined => {
     const anchor = end.port.anchor;
-    if (Math.abs(mouth.x - anchor.x) <= PLACEMENT_EPS) return [{ ...anchor }];
     const offset = lane.overlayArmOffset ?? 0;
     if (offset !== 0 && Math.abs(offset) >= Math.abs(anchor.y - mouth.y) / 2 - PLACEMENT_EPS) return undefined;
+    if (Math.abs(mouth.x - anchor.x) <= PLACEMENT_EPS) return [{ ...anchor }];
     const y = (anchor.y + mouth.y) / 2 + Math.sign(anchor.y - mouth.y) * offset;
+    naturalArms.push({ low: Math.min(anchor.x, mouth.x), high: Math.max(anchor.x, mouth.x), at: y });
     return [{ ...anchor }, { x: anchor.x, y }, { x: mouth.x, y }];
   };
   if (first.mode === 'natural') {
@@ -184,5 +188,5 @@ export function courseGeometry(model: LayoutModel, link: LayoutLink, course: Cou
   const spanTiers = tiers.filter(tier => meets(bandBox(model, tier)));
   const span = spanTiers.length ? { top: Math.min(...spanTiers), bottom: Math.max(...spanTiers) } : { top: upper.tier, bottom: lower.tier };
   const width = RING_PITCH;
-  return { x, aligned, yTop, yBottom, bounds: { x: x - width / 2, y: yTop, width, height: yBottom - yTop }, span, upper, lower, segments, polyline };
+  return { x, aligned, yTop, yBottom, bounds: { x: x - width / 2, y: yTop, width, height: yBottom - yTop }, span, upper, lower, segments, polyline, naturalArms };
 }

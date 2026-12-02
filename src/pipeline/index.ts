@@ -52,6 +52,19 @@ export async function layout(document: NormalisedDocument, options: LayoutOption
   // The record of a default-mode run is the command's to write (dense-16x9 ticket 56): a caller's value is removed.
   const given: LayoutOptions = { ...options };
   delete given.moveBeforeGrowRun;
+  delete given.overlayBaseline;
+  if (given.testOverlayCourses !== false && given.testCourses === undefined) {
+    // Lift and growth selection can change the best layout without courses. All overlay trials share that published baseline.
+    const withoutCourses: LayoutOptions = { ...given, testOverlayCourses: false };
+    delete withoutCourses.onProgress;
+    delete withoutCourses.attemptTrace;
+    delete withoutCourses.testTiming;
+    delete withoutCourses.testSideTrace;
+    delete withoutCourses.testSideProbe;
+    delete withoutCourses.testLiftTrace;
+    let baseline: Promise<LayoutModel> | undefined;
+    given.overlayBaseline = () => baseline ??= layout(document, withoutCourses);
+  }
   // The row reading memo lives while the command runs (dense-16x9 ticket 21).
   const close = openRowReadingMemo();
   try {

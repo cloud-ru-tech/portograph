@@ -7,6 +7,7 @@ import type { PortRef } from '../model/document.js';
 import { DEFAULT_STROKE_WIDTHS as stroke, linkStrokeWidth, overlayTrackPitch, routedStrokeWidth } from '../theme/geometry.js';
 import { segmentRect, segmentRectDistance } from '../geometry/planar.js';
 import { findPort } from './row-paths.js';
+import { onOneTrack } from './overlay-tracks.js';
 import { CourseRefusal, isCourseLane, uTurnFacesGap, uTurnNoGap, validateCourseLane } from './courses.js';
 import { isGapRun, laneRunKind } from './lane-kind.js';
 import { courseGeometry, courseOf, isApproachCourse, isUTurnCourse, perimeterLaneId, ringsOf, type LaneDraft } from './course-lanes.js';
@@ -2072,6 +2073,31 @@ function validateBypassLane(model: LayoutModel, lane: Lane, link: LayoutLink, co
     if (box !== undefined && box.x < right(lane.bounds) - PLACEMENT_EPS && right(box) > lane.bounds.x + PLACEMENT_EPS && box.y < bottom(lane.bounds) - PLACEMENT_EPS && bottom(box) > lane.bounds.y + PLACEMENT_EPS) throw new Error(`Bypass lane ${lane.id} crosses the node ${node.id}`);
   }
 }
+/** Check the recorded rows using the same geometry that draws their arms. */
+function validateOverlayArmRows(model: LayoutModel, lanes: readonly Lane[]): void {
+  if (!lanes.some(lane => lane.overlayArmOffset !== undefined)) return;
+  const rings = ringsOf(lanes);
+  const arms = lanes.flatMap(lane => {
+    if (lane.kind !== 'perimeter') return [];
+    const link = laneLink(model, lane);
+    if (link === undefined) return [];
+    const course = courseOf(model, link.id);
+    if (course?.kind !== 'overlay') return [];
+    const geometry = courseGeometry(model, link, course, { ...lane, keepX: true }, group => group.bounds!, rings);
+    if (geometry === undefined && lane.overlayArmOffset !== undefined) {
+      throw new CourseRefusal(`The overlay arm of ${lane.id} does not fit its gap`, { owners: [lane.owner] });
+    }
+    return geometry?.naturalArms.map(run => ({ lane, stroke: linkStrokeWidth(link), run: { ...run, path: 0, index: 0, horizontal: true } })) ?? [];
+  });
+  for (const [index, a] of arms.entries()) for (const b of arms.slice(index + 1)) {
+    if (a.lane === b.lane || (a.lane.overlayArmOffset === undefined && b.lane.overlayArmOffset === undefined)
+      || Math.min(a.run.high, b.run.high) - Math.max(a.run.low, b.run.low) <= PLACEMENT_EPS) continue;
+    if (onOneTrack(a.run, b.run, overlayTrackPitch(a.stroke, b.stroke))) {
+      throw new CourseRefusal(`The overlay arms of ${a.lane.id} and ${b.lane.id} share a reserved row`, { owners: [a.lane.owner, b.lane.owner] });
+    }
+  }
+}
+
 /** Validate reservations independently of allocation history, including restored JSON. */
 export function validateLanes(model: LayoutModel): void {
   const risers = (model.meshBuses ?? []).filter(bus => bus.cross !== undefined).flatMap(bus => {
@@ -2081,6 +2107,7 @@ export function validateLanes(model: LayoutModel): void {
   // A perimeter or column-gap lane belongs to a course (ticket 15); its shape is checked here, its geometry once a phase reserves it.
   const owned = model.lanes.filter(isCourseLane);
   for (const lane of owned) validateCourseLane(model, lane);
+  validateOverlayArmRows(model, owned);
   // Perimeter lanes of one side keep a pitch between them where their extents meet, and none stands across the box of a group on its extent.
   for (const lane of owned) {
     if (lane.kind !== 'perimeter') continue;

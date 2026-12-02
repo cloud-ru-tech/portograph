@@ -90,7 +90,7 @@ export interface Round<O> {
   /** Work before the trial's route that the judge needs (the routed baseline). */
   ready?(env: Env, s: State): Promise<void>;
   /** The verdict on the trial: `undefined` keeps it. A round with `routed: false` is judged at 7e. */
-  judge(env: Env, s: State, o: O, t: Trial): Refusal | undefined;
+  judge(env: Env, s: State, o: O, t: Trial): Refusal | undefined | Promise<Refusal | undefined>;
   /** Make the trial the kept state. */
   commit(env: Env, s: State, o: O, t: Trial): void;
   /** Say why the trial ended: the notes, the trace and the refused keys of the round. */
@@ -234,7 +234,7 @@ async function closeTrial<O>(env: Env, s: State, round: Round<O>, o: O, { ledger
       return refuse(env, s, round, o, { at: 'bands', why: (error as Error).message, error: error as Error });
     }
   }
-  const verdict = round.judge(env, s, o, t);
+  const verdict = await round.judge(env, s, o, t);
   if (verdict !== undefined) return refuse(env, s, round, o, verdict);
   round.commit(env, s, o, t);
   return undefined;

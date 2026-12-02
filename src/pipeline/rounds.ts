@@ -634,7 +634,7 @@ export const overlay: Round<OverlayOffer> = {
     if (refusal.routedLinks === undefined) return;
     const { courses, promised } = o.offer;
     const failure = { offers: courses.map(course => course.link), routed: refusal.routedLinks, why: refusal.why };
-    if (o.canYield === true) yield { current: o.current, offer: o.offer, preferAlignment: false, failure };
+    if (o.canYield === true) yield { ...o, preferAlignment: false, failure };
     if (courses.length === 1) {
       noteDroppedOverlay(s, courses[0]!.link, failure);
       return;
@@ -642,7 +642,7 @@ export const overlay: Round<OverlayOffer> = {
     for (const { link } of overlayOmissionOrder(o, failure.routed, refusal.at === 'ledger')) {
       const rest = new Map(promised);
       rest.delete(link);
-      yield { current: o.current, failure, omitted: link, preferAlignment: refusal.at === 'ledger',
+      yield { ...o, failure, omitted: link, preferAlignment: refusal.at === 'ledger',
         offer: { courses: courses.filter(course => course.link !== link), promised: rest } };
     }
     overlayFailureNote(s, 'OVERLAY_COURSE_RETRY_REFUSED', failure.offers, failure,
@@ -670,10 +670,11 @@ export const overlay: Round<OverlayOffer> = {
     return ledgerRefusal(broken, { why: `a reservation does not hold at stage 7e (${first.why})`,
       ...(routedLinks.length > 0 ? { routedLinks } : {}) });
   },
-  judge(env, s, o, t) {
-    const verdict = judgeOverlayTrial(o.current, t.routedTrial, o.offer, o.preferAlignment);
+  async judge(env, s, o, t) {
+    const baseline = await env.options.overlayBaseline?.() ?? linkLabels(o.current, [], env.groupLifts);
+    const verdict = judgeOverlayTrial(baseline, linkLabels(t.routedTrial, [], env.groupLifts), o.offer);
     o.canYield = o.preferAlignment && blockedByOverlayAlignment(o, t.trial7e, verdict.routedLinks ?? []);
-    env.options.testSideTrace?.({ ev: 'overlay-trial', verdict, trial: t.trial, routedTrial: t.routedTrial, routedBase: o.current, preferAlignment: o.preferAlignment });
+    env.options.testSideTrace?.({ ev: 'overlay-trial', verdict, trial: t.trial, routedTrial: t.routedTrial, routedBase: baseline, preferAlignment: o.preferAlignment });
     // Check the turn promises of the routed courses that an earlier round kept.
     const lost = verdict.kept ? holdsRouted(s.kept, t.routedTrial) : [];
     if (lost.length > 0) {
