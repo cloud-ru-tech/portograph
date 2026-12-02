@@ -20,6 +20,7 @@ nodes: {hub: {group: top}, oak: {group: rack}, fir: {group: rack}}
 duos: {x: {nodes: [oak, fir]}}
 links: [[hub, oak], [oak, fir]]
 `;
+const empty = sheet.slice(0, sheet.indexOf('duos:')) + 'duos: {}\n';
 const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 const early = serializeLayoutModel(resolve(parse(sheet)));
 let memo: Promise<string> | undefined;
@@ -64,6 +65,21 @@ describe.each([
     expect(restored.order).toEqual(['z', 'a']);
     expect(restored.byId.z).toEqual({ nodes: ['oak', 'fir'], label: 'Canopy', meta: { rack: 3 } });
   });
+});
+
+it('restores absence but refuses an empty saved duo record at stage 1 and final', async () => {
+  // The reviewer added exactly one field to a save of the empty YAML map.
+  const document = parse(empty);
+  expect(document).not.toHaveProperty('duos');
+  for (const [saved, restore] of [
+    [serializeLayoutModel(resolve(document)), restoreLayoutModel],
+    [await layout(document, options).then(serializeLayoutModel), restoreFinalLayout],
+  ] as const) {
+    expect(restore(saved).document).not.toHaveProperty('duos');
+    const forged = JSON.parse(saved) as SavedLayout;
+    forged.document.duos = { byId: {}, order: [] };
+    expect(() => restore(JSON.stringify(forged))).toThrow('Invalid duo at $.duos: omit the record when there are no duos');
+  }
 });
 
 it('restores a duo across rank cells of its authored group but refuses a different authored group', async () => {

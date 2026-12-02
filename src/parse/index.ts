@@ -336,8 +336,10 @@ export function validateSavedDuos(doc: NormalisedDocument): void {
   if (!jsonMap(record)) throw new Error('Invalid duo at $.duos: expected a map');
   const { byId, order } = record;
   if (!jsonMap(byId)) throw new Error('Invalid duo at $.duos.byId: expected a map');
+  const ids = checkedOrder(order, byId, '$.duos.order');
+  if (ids.length === 0) throw new Error('Invalid duo at $.duos: omit the record when there are no duos');
   const members = new Map<string, string>(), v = new Validation();
-  for (const id of checkedOrder(order, byId, '$.duos.order')) {
+  for (const id of ids) {
     const path = `$.duos.byId.${id}`, duo = byId[id];
     if (!jsonMap(duo)) throw new Error(`Invalid duo at ${path}: expected a map`);
     const fields = new Map(Object.entries(duo));
