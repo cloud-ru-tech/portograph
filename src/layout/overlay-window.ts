@@ -1,9 +1,11 @@
 import type { Point, Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutLink, LayoutModel } from '../model/layout.js';
+import type { PortRef } from '../model/document.js';
 import { EPS } from '../geometry/planar.js';
+import { linkStrokeWidth } from '../theme/geometry.js';
 import { chordEnds, chordPoints, sharedBlockers, straightBetween, withMovingBlockers, type OverlayEnd, type OverlayShape } from './overlay-paths.js';
 import { PLACEMENT_EPS } from './tolerance.js';
-import { gains, lazyCount, profiles, reading, tapVerdict, type Reading } from './objective.js';
+import { gains, lazyCount, profiles, reading, recordTaps, tapVerdict, verdictTap, type Reading } from './objective.js';
 import { drawn, drawnCrossings, overlayCrossingPoints, portKey, type Drawn } from './read/crossings.js';
 
 /**
@@ -129,6 +131,101 @@ export interface WindowInput {
   overlays: readonly LayoutLink[];
 }
 
+export type OverlayWindowReader = typeof windowTarget;
+
+/** The fixed blocker reader leaves out the moving group and every group still waiting for its place. */
+function skippedNodes(model: LayoutModel, group: LayoutGroup, settled: ReadonlySet<string>): Set<string> {
+  const skip = new Set(group.nodes);
+  for (const other of Object.values(model.groups)) {
+    if (!settled.has(other.id) && other.id !== group.id) for (const id of other.nodes) skip.add(id);
+  }
+  return skip;
+}
+
+type WindowKey = (string | number | boolean | undefined)[];
+
+/** The exact inputs of the window read in their read order. The key owns scalar values, even when a later pass moves the same boxes. */
+function windowKey(model: LayoutModel, group: LayoutGroup, input: WindowInput): WindowKey {
+  const { settled, mean, range, overlays } = input;
+  const key: WindowKey = [mean, range.low, range.high, group.tier, group.nodes.length];
+  const box = (bounds: Rect | undefined): void => {
+    if (bounds === undefined) key.push(undefined);
+    else key.push(bounds.x, bounds.y, bounds.width, bounds.height);
+  };
+  const port = (ref: PortRef): void => { key.push(ref.node, ref.name, ref.ordinal, ref.anonymous); };
+  box(group.bounds);
+  for (const id of group.nodes) key.push(id);
+  key.push(settled.size);
+  for (const id of settled) key.push(id);
+
+  // A moved blocker affects every window that can read it, regardless of which link or group owns it.
+  const skip = skippedNodes(model, group, settled), mine = new Set(group.nodes);
+  const nodes = Object.entries(model.nodes).filter(([id]) => !skip.has(id) || mine.has(id) || settled.has(model.document.nodes[id]!.group));
+  key.push(nodes.length);
+  for (const [id, node] of nodes) {
+    key.push(id, skip.has(id), node.ports.length);
+    box(node.bounds);
+    for (const item of node.ports) {
+      port(item.ref);
+      key.push(item.side, item.anchor?.x, item.anchor?.y);
+      box(item.ref.anonymous === true ? undefined : item.pill?.bounds);
+    }
+  }
+  // Crossing partners also contribute their ordered endpoints, their group tiers and their effective stroke.
+  key.push(overlays.length);
+  for (const link of overlays) {
+    key.push(link.id, link.meshBus, linkStrokeWidth(link), link.attachments !== undefined);
+    if (link.attachments) for (const ref of [link.attachments.from, link.attachments.to]) {
+      const owner = model.document.nodes[ref.node]?.group;
+      port(ref);
+      key.push(owner, owner === undefined ? undefined : model.groups[owner]?.tier);
+    }
+  }
+  return key;
+}
+
+const WINDOW_READS_PER_GROUP = 4;
+/** Limit the retained keys of one placement attempt, including sheets with many large rows. */
+const WINDOW_KEY_PARTS_PER_ATTEMPT = 4_000_000;
+interface WindowRead {
+  key: WindowKey;
+  result: ReturnType<OverlayWindowReader>;
+  taps: [string, string][] | undefined;
+}
+
+/** One placement attempt's settled chord trials share the last few window reads of each group. */
+export function createOverlayWindowReader(): OverlayWindowReader {
+  const readsByGroup = new Map<string, WindowRead[]>();
+  let retainedParts = 0;
+  return (model, group, input) => {
+    const key = windowKey(model, group, input);
+    let reads = readsByGroup.get(group.id);
+    if (reads === undefined) readsByGroup.set(group.id, reads = []);
+    const at = reads.findIndex(read => read.key.length === key.length && read.key.every((value, i) => Object.is(value, key[i])));
+    if (at >= 0) {
+      const old = reads[at]!;
+      if (old.taps !== undefined || verdictTap.sink === undefined) {
+        reads.splice(at, 1);
+        reads.unshift(old);
+        for (const [name, value] of old.taps ?? []) tapVerdict(name, () => value);
+        return old.result;
+      }
+      reads.splice(at, 1);
+      retainedParts -= old.key.length;
+    }
+    const taps: [string, string][] | undefined = verdictTap.sink === undefined ? undefined : [];
+    const result = recordTaps(taps, true, () => windowTarget(model, group, input));
+    const replaced = reads.length === WINDOW_READS_PER_GROUP ? reads[reads.length - 1]!.key.length : 0;
+    const nextParts = retainedParts + key.length - replaced;
+    if (nextParts <= WINDOW_KEY_PARTS_PER_ATTEMPT) {
+      if (replaced > 0) reads.pop();
+      reads.unshift({ key, result, taps });
+      retainedParts = nextParts;
+    }
+    return result;
+  };
+}
+
 /**
  * The centre x for a free group: the candidate with the fewest overlay crossings, then the most straight counted chords. The counted
  * chords are the overlay links of the group's nodes to settled partners on other tiers, and the overlay links between two settled
@@ -141,9 +238,7 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
   const box = group.bounds!, centre = box.x + box.width / 2;
   const { settled } = input;
   const mine = new Set(group.nodes);
-  const skip = new Set(group.nodes);
-  for (const other of Object.values(model.groups)) if (!settled.has(other.id) && other.id !== group.id) for (const node of other.nodes) skip.add(node);
-  const bare = sharedBlockers(model, skip);
+  const bare = sharedBlockers(model, skippedNodes(model, group, settled));
   const counted: Counted[] = [];
   /** The links between two settled nodes, none in the group. Their paths are read for crossings; `rows` marks those that pass the group's rows. */
   const fixed: { link: LayoutLink; head: OverlayEnd; tail: OverlayEnd; rows: boolean; points: Point[]; drawn: Drawn }[] = [];
