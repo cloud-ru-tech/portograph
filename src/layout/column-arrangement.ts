@@ -17,6 +17,7 @@ import { PLACEMENT_EPS } from './tolerance.js';
 import { PlacementRefusal } from './placement-refusal.js';
 import { columnOf } from './read/arrangement.js';
 import { wrapRequestOf } from './read/lines.js';
+import { duoGroups } from './read/duo.js';
 
 /** One column: the group, the one node it faces, that node's face toward the group, and the members top to bottom. */
 export interface ColumnPlan { group: string; peer: string; face: Side; order: string[] }
@@ -104,7 +105,9 @@ function admit(model: LayoutModel, group: LayoutGroup, face: { facing: string[];
  */
 export function columnCandidates(model: LayoutModel): { plans: ColumnPlan[]; reasons: Map<string, string> } {
   const plans: ColumnPlan[] = [], reasons = new Map<string, string>();
+  const duos = duoGroups(model);
   for (const id of Object.keys(model.groups).sort(compareId)) {
+    if (duos.has(id)) { reasons.set(id, 'duo'); continue; }
     const group = model.groups[id]!, face = facing(model, group);
     if (face === undefined) continue;
     const result = admit(model, group, face);

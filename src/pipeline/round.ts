@@ -1,4 +1,4 @@
-import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
+import { DuoSeatRefusal, WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The shape of a round and the two functions that run a trial of it. A round is a table of descriptors (`rounds.ts`): what it measures on the kept baseline, what it reserves,
  * what must hold at the final 7e, how a routed trial is judged, what a kept trial changes and what a refused one says. `open` places the trial and `close` checks, bands, routes,
@@ -111,7 +111,7 @@ export interface Opened { ledger: Reservations; trial7e: LayoutModel }
  * trial's stagger rows do not hold there, dense-16x9 ticket 22 review), else what the round tolerates.
  */
 const withdraws = <O>(round: Round<O>, error: unknown, phase: 'place' | 'bands'): boolean =>
-  producerRefusal(error) || (phase === 'place' && error instanceof WrapPlacementRefusal)
+  producerRefusal(error) || (phase === 'place' && (error instanceof WrapPlacementRefusal || error instanceof DuoSeatRefusal))
   || (phase === 'bands' && staggerRefusal(error)) || round.tolerates(error, phase);
 
 const refuse = <O>(env: Env, s: State, round: Round<O>, o: O, r: Refusal): Refusal => { round.refuse(env, s, o, r); return r; };

@@ -58,6 +58,24 @@ describe('stage 1 duo declines', () => {
       + duo + 'links: [[elm.a, yew.a], [yew.b, elm.b]]\n', 'order');
   });
 
+  it('declines a duo link that shares its port with a foreign link', () => {
+    const text = ports('[peer]', '[peer]') + duo + 'links: [[elm.peer, yew.peer], [elm.peer, ash]]\n';
+    expectDecline(text, 'shared-port');
+    const model = read(text), restored = restoreLayoutModel(serializeLayoutModel(model));
+    expect(record(restored)).toEqual(record(model));
+    Object.assign(model.duos!.byId['ridge-pair']!, { state: 'kept', stack: { kind: 'free' } });
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow(/ridge-pair.*shared-port premise/);
+  });
+
+  it('declines two duo links that share one concrete port', () => {
+    expectDecline(ports('[peer]', '[one, two]') + duo + 'links: [[elm.peer, yew.one], [elm.peer, yew.two]]\n', 'shared-port');
+  });
+
+  it('chooses inner-face before shared-port', () => {
+    expectDecline(ports('[{name: peer, side: right}]', '[peer]') + duo
+      + 'links: [[elm.peer, yew.peer], [elm.peer, ash]]\n', 'inner-face');
+  });
+
   it('chooses rank before route when both hold', () => {
     expectDecline(ranks + duo + 'links: [[hub, elm], [elm, yew, {route: bundle}]]\n', 'rank');
   });

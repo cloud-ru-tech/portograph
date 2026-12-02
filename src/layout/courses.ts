@@ -6,6 +6,7 @@ import { findPort } from './row-paths.js';
 import { endMode } from './course-rows.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import type { RefusalDetail } from './placement-refusal.js';
+import { duoMoveRefusal } from './read/duo.js';
 export { isGapRun, laneRunKind } from './lane-kind.js';
 
 /** A placement run cannot reserve a course (its faces cannot join one lane). The course round drops the offer; every other error is a bug. */
@@ -42,6 +43,7 @@ export function linksAt(model: LayoutModel, ref: PortRef): number {
 function validateEnd(model: LayoutModel, link: LayoutLink, which: 'from' | 'to', end: CourseEnd): void {
   const ref = link.attachments?.[which];
   if (ref === undefined) throw new Error(`Course on ${link.id} has no ${which} attachment`);
+  if (duoMoveRefusal(model, ref, end.face) !== undefined) throw new CourseRefusal(`Course face on ${link.id} refused: duo`);
   const port = findPort(model, ref);
   if (port === undefined || port.side === undefined) throw new Error(`Course on ${link.id} names a port without a side`);
   if (!SIDES.includes(end.face) || end.face !== port.side) throw new Error(`Course face on ${link.id} contradicts the port side`);

@@ -37,6 +37,7 @@ import { columnUnitId } from './read/chain.js';
 import { standsBySeatMove } from './alignment-targets.js';
 import { lineOf } from './read/stagger.js';
 import { wrapRequestOf } from './read/lines.js';
+import { duoGroups } from './read/duo.js';
 
 export { lineOf };
 export const staggerOf = (model: LayoutModel, group: string): StaggerRow | undefined => model.staggerRows?.find(row => row.group === group);
@@ -90,7 +91,9 @@ function exitSide(model: LayoutModel, group: LayoutGroup): 'top' | 'bottom' | un
 
 /** Widest first, then group id. Width is measured on the published, normal row, not declaration order. */
 export function staggerCandidates(model: LayoutModel): StaggerRow[] {
+  const duos = duoGroups(model);
   return Object.values(model.groups).flatMap(group => {
+    if (duos.has(group.id)) return [];
     const side = exitSide(model, group);
     if (side === undefined || staggerOf(model, group.id) !== undefined) return [];
     const order = [...group.rowOrder!];
@@ -866,14 +869,17 @@ function triggerReason(model: LayoutModel, base: LayoutModel, id: string): strin
  * 52): each is recorded `column`, and a group the column rule refused by name keeps that reason (the two filters are disjoint).
  */
 export function arrangeGroups(model: LayoutModel, declined: ReadonlyMap<string, string>, prove: (draft: LayoutModel) => void,
-  columns: { plans: readonly ColumnPlan[]; reasons: ReadonlyMap<string, string> } = { plans: [], reasons: new Map() }): void {
+  columns: { plans: readonly ColumnPlan[]; reasons: ReadonlyMap<string, string> } = { plans: [], reasons: new Map() },
+  decide = true): void {
   if (model.document.layout?.autoArrange === false || model.groupArrangements !== undefined) return;
   const ids = Object.keys(model.groups).sort(compareId), column = new Set(columns.plans.map(plan => plan.group));
-  if (model.staggerRows !== undefined) {
+  const duos = duoGroups(model);
+  if (!decide && !duos.size) return;
+  if (!decide || model.staggerRows !== undefined) {
     // The width-budget search gave the rows: stage 5 chooses no stagger, but it seated its columns, or declined one, and the record says so (R1).
-    if (!column.size && declined.size === 0) return;
-    const given = new Set(model.staggerRows.map(row => row.group)), record: Record<string, GroupArrangement> = {};
-    for (const id of ids) record[id] = column.has(id) ? { chosen: 'column' } : given.has(id) ? { chosen: 'stagger' }
+    if (!column.size && declined.size === 0 && !duos.size) return;
+    const given = new Set(model.staggerRows?.map(row => row.group)), record: Record<string, GroupArrangement> = {};
+    for (const id of ids) record[id] = duos.has(id) ? { chosen: 'row', reason: 'duo' } : column.has(id) ? { chosen: 'column' } : given.has(id) ? { chosen: 'stagger' }
       : { chosen: 'row', reason: columns.reasons.get(id) ?? 'the width-budget search gave the rows' };
     model.groupArrangements = record;
     return;
@@ -884,12 +890,12 @@ export function arrangeGroups(model: LayoutModel, declined: ReadonlyMap<string, 
     // The two filters are disjoint (ticket 52): a column group, and a group the column rule refused by name (a flank, or a tier group
     // with a lateral link), never pass `rowReason`, so the column reason is the one recorded for them.
     if (column.has(id)) continue;
-    const reason = columns.reasons.get(id) ?? rowReason(model, model.groups[id]!, candidates.some(row => row.group === id))
+    const reason = (duos.has(id) ? 'duo' : undefined) ?? columns.reasons.get(id) ?? rowReason(model, model.groups[id]!, candidates.some(row => row.group === id))
       ?? (declined.has(id) ? `a later stage of the first run refused the two lines: ${declined.get(id)!}` : undefined);
     if (reason !== undefined) reasons.set(id, reason);
   }
   // No group the rule may try (every group keeps its row by a rule of `rowReason`): nothing to choose, no record. A declined group was tried.
-  if (declined.size === 0 && ids.every(id => reasons.has(id))) return;
+  if (declined.size === 0 && !duos.size && ids.every(id => reasons.has(id))) return;
   const accepted: StaggerRow[] = [];
   let base = model;
   for (const row of candidates) {
@@ -921,13 +927,20 @@ export function arrangeGroups(model: LayoutModel, declined: ReadonlyMap<string, 
 /** The record agrees with the rows and the document (R1, R5): one entry per group, `stagger` exactly for a reserved row, absent under `autoArrange: false`. */
 function validateArrangements(model: LayoutModel): void {
   const record = model.groupArrangements;
-  if (record === undefined) return;
+  const duos = duoGroups(model);
+  if (record === undefined) {
+    if (duos.size && model.document.layout?.autoArrange !== false) throw new PlacementRefusal('stagger', `Missing duo row arrangement for ${[...duos][0]}`);
+    return;
+  }
   if (model.document.layout?.autoArrange === false) throw new PlacementRefusal('stagger', 'Group arrangements are recorded although layout.autoArrange is false');
   const staggered = new Set((model.staggerRows ?? []).map(row => row.group));
   const ids = Object.keys(model.groups).sort(compareId);
   if (JSON.stringify(Object.keys(record).sort(compareId)) !== JSON.stringify(ids)) throw new PlacementRefusal('stagger', 'Group arrangements do not name each group once');
   for (const id of ids) {
     const entry = record[id]!;
+    if (duos.has(id) !== (entry.chosen === 'row' && entry.reason === 'duo')) {
+      throw new PlacementRefusal('stagger', `The arrangement of ${id} does not keep its duo in one row`);
+    }
     if ((entry.chosen === 'stagger') !== staggered.has(id)
       || (entry.chosen === 'row' ? !(typeof entry.reason === 'string' && entry.reason.length > 0) : entry.chosen !== 'stagger' && entry.chosen !== 'column')) {
       throw new PlacementRefusal('stagger', `The arrangement of ${id} contradicts its stagger reservation`);

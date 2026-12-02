@@ -16,6 +16,7 @@ import { EPS } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { sizeNodes } from './size.js';
 import { reserveRoutedFacePitches } from './face-pitch.js';
+import { duoFaces, duoVote } from './read/duo.js';
 import { bandGap, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
@@ -1013,6 +1014,7 @@ export type Arrange = { mode: 'decide'; declined: ReadonlyMap<string, string> } 
 export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>): LayoutModel {
   if (model.stage !== 'skeleton' || model.freeze) throw new Error('Phase-two sides require the skeleton stage');
   const peers = portPeers(model);
+  const facing = duoFaces(model);
   // The votes of one undecided port, from where its peers sit.
   const voteFor = (id: string, port: LayoutPort): Record<Side, number> => {
     const node = model.nodes[id]!, group = model.groups[model.document.nodes[id]!.group]!;
@@ -1034,7 +1036,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
       }
       else if (otherGroup.id === group.id) side = group.rowOrder!.indexOf(peer.node) < group.rowOrder!.indexOf(id) ? 'left' : 'right';
       else side = other.bounds!.x + other.bounds!.width / 2 < node.bounds!.x + node.bounds!.width / 2 ? 'left' : 'right';
-      votes[side]++;
+      votes[duoVote(facing.get(id), side, otherGroup.tier! > group.tier!)]++;
     }
     return votes;
   };
@@ -1206,11 +1208,11 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals);
-  if (arrange.mode === 'decide') arrangeGroups(model, arrange.declined, draft => {
+  arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';
     freezePortTopology(draft, nodeFloors, turned);
-  }, columns);
+  }, columns, arrange.mode === 'decide');
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
   reserveFeedSplits(model);

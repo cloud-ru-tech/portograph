@@ -1,0 +1,12 @@
+# Expected (ticket 13, D3): Cedar and Larch keep their authored left and right seats with the node list reversed.
+portograph: 2
+groups:
+  ridge: {tier: 0, shape: row}
+nodes:
+  larch: {group: ridge}
+  alder: {group: ridge}
+  cedar: {group: ridge}
+duos:
+  ridge-pair: {nodes: [cedar, larch]}
+links:
+  - [cedar, larch, {id: peer}]

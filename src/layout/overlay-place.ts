@@ -21,6 +21,7 @@ import { chooseStep } from './decide.js';
 import { drawnOverlays, gains, holds, lazyCount, profiles, read, reading, straightOf, tapVerdict, type Reading } from './objective.js';
 import { overlayCourse } from './courses.js';
 import { memberRoom } from './read/canton.js';
+import { duoPairsOf, splitPair } from './reservations.js';
 
 /** A free group stands where its overlay chords are straight and not at the mean of its partners (ticket 143, info). */
 export const OVERLAY_WINDOW_TAKEN = 'OVERLAY_WINDOW_TAKEN';
@@ -498,6 +499,7 @@ function orderNodes(model: LayoutModel, group: LayoutGroup, key: (node: string) 
   const sorted = [...keyed].sort((a, b) => keys.get(a)! - keys.get(b)! || order.indexOf(a) - order.indexOf(b));
   const queue = [...sorted];
   const next = order.map(node => keys.get(node) === undefined ? node : queue.shift()!);
+  if (model.duos !== undefined && splitPair(duoPairsOf(model.reservations, group.id), next) !== undefined) return;
   if (next.every((node, i) => node === order[i])) return;
   // Repack from the left edge of the row. The row must still fit the box it had.
   const bodies = order.map(node => model.nodes[node]!.bounds!);

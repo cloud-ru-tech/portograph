@@ -25,6 +25,8 @@ import { formsChains, lateralPairs } from './bundle-ends.js';
 import { PLACEMENT_EPS, SEAT_STANDS_EPS } from './tolerance.js';
 import { frameSubtreeCells } from '../model/model.js';
 import { wrapInputFault } from '../resolve/wrap-requests.js';
+import { duoInputFault, keptDuoEntries } from '../resolve/duos.js';
+import { duoSeatGroup } from './read/duo.js';
 import { blockBoxPadsFault, blockRowGapsFault, flatBlockGapsFault, steepBlocksFault } from './placement-inputs.js';
 
 /**
@@ -152,6 +154,8 @@ export interface ReservationPayload {
    * typed refusal. Absent: the row holds no such bundle, and its order is free. There is no empty entry.
    */
   bundleNeighbours: { group: string; pairs: readonly (readonly [string, string])[] };
+  /** Stage 4 holds the two nodes in their authored left-to-right order within this row. */
+  duoSeat: { group: string; left: string; right: string };
 }
 export type ReservationKind = keyof ReservationPayload;
 /**
@@ -219,7 +223,7 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const ACTIVE_FROM: Record<ReservationKind, LayoutStage> = {
   pitchFloor: 'size', pairFloor: 'size', nodeFloor: 'size', sideFace: 'sides-one', laneOwner: 'sides-one', course: 'sides-one', spanChord: 'resolve',
   turnOrder: 'sides-two', farEndOrder: 'sides-two', farEndDecision: 'sides-two', trunkDeclined: 'resolve', staggerDeclined: 'resolve', seatSet: 'rows', seatSetDeclined: 'rows', refusedChord: 'sides-two', riserKeepOut: 'lanes', trunkExtension: 'lanes', laneSide: 'lanes', sideAlignment: 'lanes', spanCorridor: 'lanes', groupExit: 'lanes', labelRoom: 'lanes',
-  rowOrder: 'skeleton', groupOrder: 'skeleton', corridorSide: 'skeleton', bundleNeighbours: 'skeleton',
+  rowOrder: 'skeleton', groupOrder: 'skeleton', corridorSide: 'skeleton', bundleNeighbours: 'skeleton', duoSeat: 'skeleton',
 };
 
 /** A reservation that lives for one move check and is never stored: no clone of the payload, revision 0. */
@@ -395,6 +399,55 @@ export function corridorSideOf(ledger: Reservations | undefined, link: string, t
 /** The one reader of the bundle neighbours of a free row (R1): the pairs `[left, right]` the ledger reserves for `group`, or none. */
 export function bundleNeighboursOf(ledger: Reservations | undefined, group: string): readonly (readonly [string, string])[] {
   return ofKind(ledger ?? NO_RESERVATIONS, 'bundleNeighbours').find(({ payload }) => payload.group === group)?.payload.pairs ?? [];
+}
+/** All the pairs that a later order of this row must keep. */
+export function seatedNeighboursOf(ledger: Reservations | undefined, group: string): readonly (readonly [string, string])[] {
+  const bundles = bundleNeighboursOf(ledger, group);
+  const duos = duoPairsOf(ledger, group);
+  return duos.length ? [...bundles, ...duos] : bundles;
+}
+
+export function duoSeatsOf(ledger: Reservations | undefined, group: string): ReservationOf<'duoSeat'>[] {
+  return ofKind(ledger ?? NO_RESERVATIONS, 'duoSeat').filter(({ payload }) => payload.group === group);
+}
+
+export function duoPairsOf(ledger: Reservations | undefined, group: string): (readonly [string, string])[] {
+  return duoSeatsOf(ledger, group).map(({ payload }) => [payload.left, payload.right] as const);
+}
+
+/** Match by duo id, including when a whole entry or the whole ledger is missing (R11). */
+export function duoSeatIdsFault(model: LayoutModel, placed: boolean): string | undefined {
+  const expected = new Set(placed ? keptDuoEntries(model).map(([id]) => id) : []);
+  const seen = new Set<string>();
+  for (const { owner } of ofKind(model.reservations ?? NO_RESERVATIONS, 'duoSeat')) {
+    if (!('id' in owner)) return 'Invalid duoSeat owner';
+    if (seen.has(owner.id)) return `Duplicate duoSeat for ${owner.id}`;
+    if (!expected.delete(owner.id)) return `Unexpected duoSeat for ${owner.id}`;
+    seen.add(owner.id);
+  }
+  for (const id of expected) return `Missing duoSeat for ${id}`;
+}
+
+/** One check of the seat's owner, row order and geometry (R5). */
+export function duoSeatFailure(item: Reservation, model: LayoutModel): string | undefined {
+  if (item.kind !== 'duoSeat') return undefined;
+  const { owner, payload: { group: groupId, left, right } } = item;
+  if (owner.kind !== 'duo') return 'Invalid duoSeat owner';
+  const duo = model.duos?.byId[owner.id];
+  if (duo?.state !== 'kept' || duo.left !== left || duo.right !== right
+    || item.id !== `duoSeat:duo:${owner.id}:` || item.producer !== 'skeleton') return `invalid seat record for duo ${owner.id}`;
+  const group = duoSeatGroup(model, duo);
+  if (group === undefined || group.id !== groupId) return `duo ${owner.id} does not own one row in ${groupId}`;
+  if (splitPair([[left, right]], group.rowOrder ?? []) !== undefined) return `${left} does not stand immediately left of ${right} in ${groupId}`;
+  const a = model.nodes[left]?.bounds, b = model.nodes[right]?.bounds;
+  if (a === undefined || b === undefined || a.x + a.width > b.x + PLACEMENT_EPS) return `${left} and ${right} have no side-by-side boxes`;
+  for (const id of group.nodes) {
+    if (id === left || id === right) continue;
+    const body = model.nodes[id]?.bounds;
+    if (body === undefined || (body.x < b.x - PLACEMENT_EPS && body.x + body.width > a.x + a.width + PLACEMENT_EPS)) {
+      return `${id} has no box or stands between ${left} and ${right}`;
+    }
+  }
 }
 /** The first pair of `pairs` that `order` does not hold (`left` immediately before `right`), or undefined: the one predicate of the seat, the guard and the check. */
 export function splitPair(pairs: readonly (readonly [string, string])[], order: readonly string[]): readonly [string, string] | undefined {
@@ -921,7 +974,7 @@ const isPort = (value: unknown): boolean => isObject(value) && isString(value['n
 const feedsShape = (feeds: unknown): boolean => Array.isArray(feeds) && feeds.length > 0
   && feeds.every(feed => isObject(feed) && isString(feed['row']) && Array.isArray(feed['order']) && (feed['order'] as unknown[]).every(isString));
 const orderShape = (order: unknown): boolean => Array.isArray(order) && order.length > 1 && order.every(isString) && new Set(order).size === order.length;
-const STORED_KINDS: ReadonlySet<string> = new Set(['pitchFloor', 'pairFloor', 'nodeFloor', 'sideFace', 'laneOwner', 'course', 'spanChord', 'turnOrder', 'farEndOrder', 'farEndDecision', 'trunkDeclined', 'staggerDeclined', 'seatSet', 'seatSetDeclined', 'refusedChord', 'rowOrder', 'groupOrder', 'corridorSide', 'bundleNeighbours']);
+const STORED_KINDS: ReadonlySet<string> = new Set(['pitchFloor', 'pairFloor', 'nodeFloor', 'sideFace', 'laneOwner', 'course', 'spanChord', 'turnOrder', 'farEndOrder', 'farEndDecision', 'trunkDeclined', 'staggerDeclined', 'seatSet', 'seatSetDeclined', 'refusedChord', 'rowOrder', 'groupOrder', 'corridorSide', 'bundleNeighbours', 'duoSeat']);
 const PRODUCERS: ReadonlySet<string> = new Set(['initial', 'fan', 'span', 'course', 'side', 'turn', 'overlay', 'farEnd', 'faceOrder', 'skeleton', 'sides-two', 'rows', 'lanes', 'bands', 'publish']);
 
 /** Why a stored entry is not the shape its kind has, or undefined. Restore reads JSON a hand may have written. */
@@ -1014,6 +1067,8 @@ function shapeFailure(entry: unknown): string | undefined {
       return isString(payload['group']) && Array.isArray(pairs) && pairs.length > 0
         && pairs.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isString) && pair[0] !== pair[1]) ? undefined : bad;
     }
+    case 'duoSeat': return isString(payload['group']) && isString(payload['left']) && isString(payload['right'])
+      && payload['left'] !== payload['right'] ? undefined : bad;
     default: {
       const scope = payload['scope'];
       return isObject(scope) && (scope['all'] === true || isString(scope['key'])) && isString(payload['reason']) ? undefined : bad;
@@ -1117,6 +1172,7 @@ export const RESERVATION_CHECKS: { readonly [K in ReservationKind]: KindCheck } 
   groupOrder: everywhere((item, model) => groupOrderFailure(item, model)),
   corridorSide: everywhere((item, model) => corridorSideFailure(item, model)),
   bundleNeighbours: everywhere((item, model) => bundleNeighboursFailure(item, model)),
+  duoSeat: everywhere((item, model) => duoSeatFailure(item, model)),
 };
 /**
  * The placement inputs that stand in model fields outside the ledger (dense-16x9 ticket 04, slice 3; `PlacementInputs`): the gaps of the flat
@@ -1132,6 +1188,7 @@ export const FIELD_CHECKS: { readonly [K in PlacementInputField]: { readonly pre
   blockRowGaps: { predicate: blockRowGapsFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
   steepBlocks: { predicate: steepBlocksFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
   wrapInput: { predicate: wrapInputFault, at: { round: 'the command passes the same input to every run', final: true, early: true } },
+  duoInput: { predicate: duoInputFault, at: { round: 'the command passes the same seat refusals to every run', final: true, early: true } },
 };
 /** The first field of `FIELD_CHECKS` whose record fails the check `reader` makes on `model`, with why, or `undefined`. */
 export function fieldFailure(model: LayoutModel, reader: keyof KindCheck['at']): string | undefined {
@@ -1154,8 +1211,10 @@ export function validateEarlyReservations(model: LayoutModel): void {
   // The placement inputs outside the ledger (`FIELD_CHECKS`, `early`): `place` copies them right after `resolve`, so every stage carries them.
   const field = fieldFailure(model, 'early');
   if (field !== undefined) throw new Error(`The placement input ${field}`);
+  if (model.reservations !== undefined) validateLedgerShape(model.reservations);
+  const duoIds = duoSeatIdsFault(model, model.stage === 'skeleton');
+  if (duoIds !== undefined) throw new Error(duoIds);
   if (model.reservations === undefined) return;
-  validateLedgerShape(model.reservations);
   // Every kind the table checks per entry before the freeze (`RESERVATION_CHECKS`, `early`).
   for (const item of model.reservations) {
     const why = entryFailure(item, model, 'early');
@@ -1174,6 +1233,8 @@ export function validateReservations(model: LayoutModel): void {
   if (field !== undefined) throw new Error(`The placement input ${field}`);
   const ledger = model.reservations ?? [];
   validateLedgerShape(ledger);
+  const duoIds = duoSeatIdsFault(model, true);
+  if (duoIds !== undefined) throw new Error(duoIds);
   if (model.reservations !== undefined) {
     // The size floors the ledger reserves are the ones the freeze records, node for node.
     const held = nodeFloorsOf(ledger), frozen = new Map((model.freeze?.nodeFloors ?? []).map(floor => [floor.node, floor.size] as const));

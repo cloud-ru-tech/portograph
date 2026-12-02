@@ -1,0 +1,12 @@
+# Expected (ticket 13, D3): Cedar and Larch stand side by side even though Alder starts between them.
+portograph: 2
+groups:
+  ridge: {tier: 0, shape: row}
+nodes:
+  cedar: {group: ridge}
+  alder: {group: ridge}
+  larch: {group: ridge}
+duos:
+  ridge-pair: {nodes: [cedar, larch]}
+links:
+  - [cedar, larch, {id: peer}]

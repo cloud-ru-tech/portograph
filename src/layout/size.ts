@@ -17,6 +17,7 @@ import { endPitch, pairExcess } from './pair-pitch.js';
 import { chainBlockOf } from './read/chain.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { reserveRoutedFacePitches } from './face-pitch.js';
+import { reserveDuoPitches } from './duo-pitch.js';
 
 export type NodeContentBlock =
   | (Size & { kind: 'icon'; icon: string; inset?: number; radius?: number })
@@ -239,7 +240,10 @@ export function contentInsets(ports: readonly LayoutPort[], sideOf: (port: Layou
 
 /** Measure stage-3 floors and capacity in place; later resize passes may only grow sizes. */
 export function sizeNodes(model: LayoutModel): LayoutModel {
-  if (model.stage === 'sides-one') reserveRoutedFacePitches(model);
+  if (model.stage === 'sides-one') {
+    reserveDuoPitches(model);
+    reserveRoutedFacePitches(model);
+  }
   for (const id of orderedNodeIds(model.document)) {
     const node = model.nodes[id]!;
     const authored = model.document.nodes[id]!;

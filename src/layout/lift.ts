@@ -451,7 +451,9 @@ export function liftFaces(model: LayoutModel): Map<string, 'left' | 'right'> {
         const why = hintRefusal(model, own as PortRef);
         if (why === 'the port belongs to a bundle' || why === 'the port is on a mesh bus') continue;
         const fed = members.has(model.document.nodes[own.node]?.group ?? '');
-        out.set(portKey(own), fed ? (lift.side === 'right' ? 'left' : 'right') : lift.side);
+        const side = fed ? (lift.side === 'right' ? 'left' : 'right') : lift.side;
+        if (hintRefusal(model, own as PortRef, side) === 'duo') continue;
+        out.set(portKey(own), side);
       }
     }
   }

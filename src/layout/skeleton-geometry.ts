@@ -9,6 +9,8 @@ import { seatLifts } from './lift.js';
 import { packFrameColumns, type Column } from './columns.js';
 import { GROUP_PADDING } from './regions.js';
 import { bottom, contains as rectContains, EPS, nextUp, rectOverlap, right } from '../geometry/planar.js';
+import { duoSeatsOf } from './reservations.js';
+import { DuoSeatRefusal } from './placement-refusal.js';
 
 /**
  * The same comparators the published gates use, at the same tolerance. `gates.ts:107` has always
@@ -215,6 +217,29 @@ export function placeFlanksAndPeers(model: LayoutModel, orderColumns?: (columns:
       outerOwners.set(peer, group);
       order = order.filter(id => id !== peer);
       if (group.flank!.align === 'left') order.unshift(peer); else order.push(peer);
+    }
+    // A flank can move a whole duo to the edge, but cannot take the interior node alone.
+    const seats = duoSeatsOf(model.reservations, peerGroup.id);
+    if (seats.length) {
+      const sides = new Set([...outerOwners.values()].map(group => group.flank!.align));
+      const edges = new Map((['left', 'right'] as const).filter(side => sides.has(side))
+        .map(side => [side, order[side === 'left' ? 0 : order.length - 1]!] as const));
+      const refused = new Map<string, string>();
+      for (const [side, node] of edges) {
+        const seat = seats.find(({ payload }) => payload.left === node || payload.right === node);
+        if (seat === undefined) continue;
+        if (seat.owner.kind !== 'duo') throw new Error(`Invalid owner on ${seat.id}`);
+        if (seat.payload[side] !== node) { refused.set(seat.owner.id, `the ${side} flank of ${peerGroup.id} needs the interior node ${node}`); continue; }
+        const pair = [seat.payload.left, seat.payload.right];
+        const rest = order.filter(id => !pair.includes(id));
+        order = side === 'left' ? [...pair, ...rest] : [...rest, ...pair];
+      }
+      for (const [side, node] of edges) if (order[side === 'left' ? 0 : order.length - 1] !== node) {
+        const seat = seats.find(({ payload }) => payload.left === node || payload.right === node);
+        if (seat !== undefined && 'id' in seat.owner) refused.set(seat.owner.id, `the flanks of ${peerGroup.id} need both outer seats`);
+      }
+      if (refused.size) throw new DuoSeatRefusal([...refused].sort(([a], [b]) => compareId(a, b))
+        .map(([id, text]) => ({ id, reason: 'seat', text })));
     }
     // The `unshift`/`push` above is the row's answer, and it is **not** the grid's: reading order
     // packs a ragged row against the left, so pushing a right flank's peer last would leave it in

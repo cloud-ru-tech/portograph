@@ -1,4 +1,4 @@
-# Expected (ticket 13, D2): Three routed links form a duo stack record and no bundle.
+# Expected (ticket 13, D2 and D3): The reversed sheet keeps one free stack and reserves 65 px on each facing face.
 portograph: 2
 groups:
   ridge: { tier: 0, shape: row }
@@ -8,6 +8,6 @@ nodes:
 duos:
   ridge-pair: { nodes: [elm, yew] }
 links:
-  - [elm.three, yew.three, {id: third}]
-  - [elm.two, yew.two, {id: second, weight: 2}]
-  - [elm.one, yew.one, {id: first}]
+  - [elm.three, yew.three, {id: third, label: 1G}]
+  - [elm.two, yew.two, {id: second, label: 10G, weight: 2}]
+  - [elm.one, yew.one, {id: first, label: 40G, weight: 4}]

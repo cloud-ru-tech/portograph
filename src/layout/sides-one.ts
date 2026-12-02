@@ -9,6 +9,8 @@ import { checkSideHints, NO_SIDE_HINTS, type SideHints } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
 import { liftFaces } from './lift.js';
 import { movesPort } from './course-rows.js';
+import { duoFaces, duoMoveRefusal, duoPorts, duoVote } from './read/duo.js';
+import { portId } from './skeleton-graph.js';
 
 /** Complete tie priority for direction votes and unused-port allocation. */
 export const SIDE_TIE_ORDER: readonly Side[] = ['bottom', 'right', 'top', 'left'];
@@ -26,7 +28,10 @@ export function coursePortFaces(model: LayoutModel, courses: readonly Course[]):
     const link = links.get(course.link);
     for (const end of ['from', 'to'] as const) {
       const ref = link?.attachments?.[end] ?? link?.[end];
-      if (ref !== undefined && 'ordinal' in ref && movesPort(course, end)) faces.set(portKey(ref), course[end].face);
+      if (ref === undefined || !('ordinal' in ref)) continue;
+      const face = course[end].face;
+      if (duoMoveRefusal(model, ref, face) !== undefined) throw new SideHintRefusal(`Course face on ${course.link} refused: duo`, { code: 'course' });
+      if (movesPort(course, end)) faces.set(portKey(ref), face);
     }
   }
   return faces;
@@ -85,6 +90,7 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
   // `bottom` (upper end) and `top` (lower end), fixed here like an authored side, so the tied component
   // binds and stage 5 never overturns them.
   const stacked = chainSides(model, gridChains(model));
+  const facing = duoFaces(model), inner = duoPorts(model);
   const components = tiedPortComponents(model);
   const ports = new Map<string, { port: LayoutPort; known: Votes; predicted: Votes; unresolved: number; links: number }>();
   const rank = new Map<string, number>();
@@ -104,12 +110,13 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
     const side = tierSide(source, peer);
     entry.links++;
     if (side !== undefined) {
-      entry.known[side]++;
-      entry.predicted[side]++;
+      const vote = duoVote(facing.get(from.node), side, peer.tier! > source.tier!);
+      entry.known[vote]++;
+      entry.predicted[vote]++;
     } else {
       entry.unresolved++;
       const predicted = rank.get(to.node)! < rank.get(from.node)! ? 'left' : 'right';
-      entry.predicted[predicted]++;
+      entry.predicted[duoVote(facing.get(from.node), predicted, false)]++;
     }
   };
   for (const link of model.links) {
@@ -144,10 +151,12 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
   }
   for (const id of orderedNodeIds(model.document)) {
     const node = model.nodes[id]!;
+    const faceOfDuo = facing.get(id);
     const capacity = emptyVotes();
     const unused: LayoutPort[] = [];
     for (const port of node.ports) {
       const entry = tied(port);
+      if (faceOfDuo !== undefined && inner.has(portId(port.ref))) port.side = faceOfDuo;
       if (entry.links === 0) port.unused = true;
       if (port.side === undefined && entry.authored !== undefined) port.side = entry.authored;
       if (port.side !== undefined) {
@@ -159,11 +168,14 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
       } else {
         const selected = winner(entry.known);
         // A known winner is safe only if either possible lateral total cannot displace it.
-        const safe = entry.known[selected] > 0 && (['left', 'right'] as const).every(side =>
-          winner({ ...entry.known, [side]: entry.known[side] + entry.unresolved }) === selected);
+        const safe = entry.known[selected] > 0 && (['left', 'right'] as const).every(side => {
+          const vote = duoVote(faceOfDuo, side, false);
+          return winner({ ...entry.known, [vote]: entry.known[vote] + entry.unresolved }) === selected;
+        });
         const hint = hints.get(portKey(port.ref)), face = courseFaces.get(portKey(port.ref));
         if (face !== undefined) {
           const natural = safe ? selected : winner(entry.predicted);
+          if (duoMoveRefusal(model, port.ref, face) !== undefined) throw new SideHintRefusal(`Course face on ${id} refused: duo`, { code: 'course' });
           if (face === natural) throw new SideHintRefusal(`Course face on ${port.ref.node}.${port.ref.name ?? '#'}${port.ref.ordinal} refused: it is the natural side ${natural}`);
           port.courseHint = true; port.naturalSide = natural; port.side = face;
           if (!safe) port.sizingSide = natural;
@@ -183,7 +195,7 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
       }
     }
     for (const port of unused) {
-      port.side = winner(capacity, true);
+      port.side = winner(faceOfDuo === undefined ? capacity : { ...capacity, [faceOfDuo]: Infinity }, true);
       capacity[port.side]++;
     }
   }
