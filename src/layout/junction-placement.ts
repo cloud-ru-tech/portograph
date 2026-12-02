@@ -1,7 +1,7 @@
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel, PathSegment } from '../model/layout.js';
 import { frameSubtreeCells } from '../model/model.js';
-import { bottom, EPS, length, right } from '../geometry/planar.js';
+import { bottom, EPS, right } from '../geometry/planar.js';
 import { parallelClearance, portOrder } from '../score/gates.js';
 import { routed } from '../score/model.js';
 import { authoredJunctions, chordWalls, junctionDotRadius, junctionFaults, type JunctionFault } from './authored-junction.js';
@@ -9,7 +9,6 @@ import { gapLabelDeficits, reserveLinkLabelRoom, resyncLabelBands, roomHolds, ty
 import { blockMoveRefusal, blockReservationFaults } from './block-checks.js';
 import { candidateCopy, shortGaps } from './decide.js';
 import { centreViolations } from './centre.js';
-import { straightChord } from './overlay-paths.js';
 import { reservedRouted, tierGapPlans } from './gap-plan.js';
 import type { AuthoredLabelGapDemand } from './gap-room.js';
 import { linkLabelSize, produceLinkLabels } from './link-labels.js';
@@ -169,44 +168,57 @@ function clearByMovingFar(model: LayoutModel, fault: JunctionFault, blocked: Rea
   const nodes = new Set(unit.flatMap(group => group.nodes));
   if (!unit.length || nodes.has(root.port.node)) return undefined;
   const judge = moveJudge(model, unit, blocked);
-  const edges = chordWalls(model, member).flatMap(wall => {
+  const offsets = new Map<number, boolean>();
+  const add = (edge: number, probe: boolean): void => {
+    const dx = edge - member.chord.to.x;
+    if (Number.isFinite(dx) && Math.abs(dx) >= PLACEMENT_EPS && offsets.get(dx) !== false) offsets.set(dx, probe);
+  };
+  for (const wall of chordWalls(model, member)) {
     const [left, rightEdge] = wallEdges(member.chord, wall);
     // Both sides of the open corridor are legal. Step clear of exact stroke contact.
-    if (left === undefined || rightEdge === undefined) return [];
+    if (left === undefined || rightEdge === undefined) continue;
+    add(left - PLACEMENT_EPS, false);
+    add(rightEdge + PLACEMENT_EPS, false);
     const reach = GROUP_EDGE_LINK_CLEARANCE;
     const [farLeft, farRight] = wallEdges(member.chord, { x: wall.x - reach, y: wall.y - reach,
       width: wall.width + 2 * reach, height: wall.height + 2 * reach });
-    return [left - PLACEMENT_EPS, rightEdge + PLACEMENT_EPS, farLeft ?? left, farRight ?? rightEdge];
-  });
+    if (farLeft !== undefined) add(farLeft, true);
+    if (farRight !== undefined) add(farRight, true);
+  }
   const edgeRoom = Math.max(junctionDotRadius(root.strokeWidth), 1);
   for (const direction of [member.sourceOut.x, -member.farOut.x]) {
-    if (direction !== 0) edges.push(root.point.x + direction * edgeRoom);
+    if (direction === 0) continue;
+    add(root.point.x + direction * 2 * PLACEMENT_EPS, false);
+    add(root.point.x + direction * edgeRoom, true);
   }
-  const offsets = [...new Set(edges.map(edge => edge - member.chord.to.x).filter(dx => Number.isFinite(dx) && Math.abs(dx) >= PLACEMENT_EPS))];
-  offsets.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
-  let best: LayoutModel | undefined, bestCost = Infinity;
-  const ordinary = model.links.filter(link => link.junctionEnd === undefined && link.path?.fixed
-    && link.attachments && (nodes.has(link.attachments.from.node) || nodes.has(link.attachments.to.node)));
-  for (const dx of offsets) {
-    const trial = judge(dx, member.link.id);
-    if (trial === undefined) continue;
-    const cost = ordinary.reduce((sum, link) => {
-      const current = trial.links.find(item => item.id === link.id)!;
-      const chord = straightChord(trial, current, undefined, true);
-      return sum + (chord === undefined ? 0 : length({ ...chord, owner: link.owner }));
-    }, 0);
-    if (cost >= bestCost - PLACEMENT_EPS) continue;
-    best = trial;
-    bestCost = cost;
-    if (!ordinary.length) break;
-  }
-  if (best !== undefined) {
-    const memberId = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
-    best.diagnostics.push({ code: 'JUNCTION_GROUP_MOVED', stage: 'placement', severity: 'info',
-      message: `Moved ${member.farGroup} along its tier to clear junction member ${memberId}.`,
-      owners: [{ kind: 'group', id: member.farGroup }, member.link.owner] });
-  }
-  return best;
+  const nearest = (sign: number): { distance: number; trial: LayoutModel } | undefined => {
+    const steps = [...offsets].filter(([dx]) => Math.sign(dx) === sign).sort(([a], [b]) => sign * (a - b));
+    let failed = 0;
+    for (const [dx, probe] of steps) {
+      let trial = judge(dx, member.link.id);
+      if (trial === undefined) { failed = Math.abs(dx); continue; }
+      let distance = Math.abs(dx);
+      // The wider probe only brackets a legal seat. Close in from the last rejected candidate.
+      // The kept end of the bracket has passed every placement guard.
+      if (probe) for (let read = 0; read < 24; read++) {
+        const mid = (failed + distance) / 2;
+        const closer = judge(sign * mid, member.link.id);
+        if (closer === undefined) failed = mid;
+        else { distance = mid; trial = closer; }
+      }
+      return { distance, trial };
+    }
+    return undefined;
+  };
+  const left = nearest(-1), rightward = nearest(1);
+  // Compare movement first. The left seat wins an exact tie.
+  const best = rightward !== undefined && (left === undefined || rightward.distance < left.distance) ? rightward : left;
+  if (best === undefined) return undefined;
+  const memberId = model.document.links[member.link.sourceIndex]?.id ?? member.link.id;
+  best.trial.diagnostics.push({ code: 'JUNCTION_GROUP_MOVED', stage: 'placement', severity: 'info',
+    message: `Moved ${member.farGroup} along its tier to clear junction member ${memberId}.`,
+    owners: [{ kind: 'group', id: member.farGroup }, member.link.owner] });
+  return best.trial;
 }
 
 function refuse(model: LayoutModel, { root, member, reason, other }: JunctionFault, detail: string = reason): never {
@@ -298,9 +310,18 @@ export function placeAuthoredJunctions(model: LayoutModel): void {
   };
   let faults = readFaults();
   const sources = new Set(authoredJunctions(model).map(item => item.root.port.node));
-  for (const node of sources) {
+  // A cosmetic source move can turn a small wall dodge into a sweep across the sheet.
+  // Settle a wall on the placed source before offering its centre.
+  const deferred = new Set(faults.filter(fault => fault.reason === 'wall').map(fault => fault.root.port.node));
+  const centre = (node: string): boolean => {
     const centred = centreSource(model, node, new Set(faults.map(item => item.member.link.id)));
-    if (centred !== undefined) { adoptTrial(model, centred); faults = readFaults(); }
+    if (centred === undefined) return false;
+    adoptTrial(model, centred);
+    faults = readFaults();
+    return true;
+  };
+  for (const node of sources) {
+    if (!deferred.has(node)) centre(node);
   }
   while (faults.length) {
     const blocked = new Set(faults.map(item => item.member.link.id));
@@ -311,9 +332,17 @@ export function placeAuthoredJunctions(model: LayoutModel): void {
       }
       if (trial !== undefined) break;
     }
-    if (trial === undefined) refuse(model, faults[0]!);
+    if (trial === undefined) {
+      // If the original source has no seat, try centring once as a rescue.
+      const node = faults.find(fault => deferred.has(fault.root.port.node))?.root.port.node;
+      if (node === undefined) refuse(model, faults[0]!);
+      deferred.delete(node);
+      centre(node);
+      continue;
+    }
     adoptTrial(model, trial);
     faults = readFaults();
   }
+  for (const node of deferred) centre(node);
   installPaths(model, authoredJunctions(model));
 }

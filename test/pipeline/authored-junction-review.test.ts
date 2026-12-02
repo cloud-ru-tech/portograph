@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { drawio, layout, parse, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
 import { reversed } from '../../scripts/r3-lib.mjs';
+import { targetTap } from '../../src/layout/alignment-targets.js';
+import type { LayoutModel } from '../../src/model/layout.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -123,6 +125,23 @@ describe('authored junction review regressions', () => {
     const model = await run(readFileSync('goldens/synthetic/authored-junction-three.yaml', 'utf8'));
     const box = model.groups.head!.bounds!, joint = model.junctions.find(item => item.authored)!;
     expect(joint.point!.y - box.y - box.height).toBeGreaterThanOrEqual(10);
+  });
+
+  it.each([['three', 53.7864], ['blocked', 39.1998]] as const)('clears the near frame without overmoving Larch in the %s fixture', async (name, distance) => {
+    const source = readFileSync(`goldens/synthetic/authored-junction-${name}.yaml`, 'utf8');
+    let before: number | undefined;
+    const sink = targetTap.sink;
+    targetTap.sink = (tap, value) => {
+      if (tap === 'beforeEndTrim') before = (JSON.parse(value) as LayoutModel).groups.far!.bounds!.x;
+    };
+    try {
+      const model = await run(source);
+      expect(before).toBeDefined();
+      // Round 1's shorter stem put the joint inside the source frame. Its 36.274 px shift
+      // would put the chord in the middle frame's clearance with the joint outside the source.
+      expect(model.groups.far!.bounds!.x - before!).toBeCloseTo(distance, 3);
+      expect(score(model).snapshot.passed).toBe(true);
+    } finally { if (sink === undefined) delete targetTap.sink; else targetTap.sink = sink; }
   });
 });
 

@@ -2401,12 +2401,15 @@ pre-solve draft. A member can ask for up to 600 px of extra growth beyond the fi
 reservation in each gap it crosses. A member that still lacks room names the limit and its
 owners in `JUNCTION_NO_ROOM`. The accepted placement records one root in `junctions` and a
 fixed path per member.
-The stem reaches past each source frame it crosses by the usual bend clearance. A vertical
-fan prefers the midpoint of the extreme far ports on its nearest peer tier when its source
-group can move intact. A move must keep the straight chords and ordinary reservations feasible.
-Placement can also move the far group along its tier to clear a wall or an incompatible port
-half-plane. It checks the candidate paths against the ordinary claims and prefers legal far
-seats that keep nearby ordinary chords shorter. Stage 8 receives no member as a remainder.
+The stem reaches past each source frame it crosses by the usual bend clearance. Placement
+checks the closest far-group seats on both sides when a chord needs to clear a wall or a port
+half-plane. A wider probe is refined toward the obstruction before it can supply a seat.
+The smaller legal move wins. It must keep the other clear chords and ordinary reservations.
+A vertical fan prefers the midpoint of the extreme far ports on its nearest peer tier.
+For a blocked chord, it tries to keep the placed source and clear the wall first. Source
+centring can follow only if it keeps the reserved chords clear. An authored label tries
+the midpoint and nearby positions beside its chord before it uses the text halo.
+Stage 8 receives no member as a remainder.
 Restore finds each root by id and checks its recorded reach, exact member traversal and
 clearance.
 

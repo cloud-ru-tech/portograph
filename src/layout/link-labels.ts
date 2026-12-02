@@ -1,4 +1,4 @@
-import type { Rect } from '../model/geometry.js';
+import type { Point, Rect } from '../model/geometry.js';
 import type {
   Bundle, Diagnostic, LabelSupport, LayoutLabel, LayoutLink, LayoutModel, LayoutPath, Owner, PathSegment,
 } from '../model/layout.js';
@@ -536,8 +536,11 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
   // the clear candidate that keeps the most characters, so the best location is found
   // automatically rather than the first short stub of a segment; ties keep ladder order.
   let best: Placement | undefined;
-  for (const second of [false, true]) {
+  const passes: [second: boolean, slide: boolean][] = [[false, false], [true, false]];
+  if (supported.besideChord === true && !onLineAllowed && !shortened) passes.push([false, true], [true, true]);
+  for (const [second, slide] of passes) {
     for (const { segment, at, length } of ordered) {
+      if (slide && !isDirect(segment)) continue;
       // A direct line carries its label on it (ticket 16), and has one place for it, so only the first
       // side pass tries. A line too short for the text on it, or crowded along its whole length, falls
       // back to the rule that held before: the box beside the line, at the line's angle when it is a
@@ -572,16 +575,29 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
       if (!shortened && shortenable && measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin > length + EPS) continue;
       const centre = runCentre(windows, segment, measured.width);
       if (centre === null) continue;
-      const { bounds, textRotation, turnedSize } = candidateBox(segment, supported.half, { width: measured.width, height: measured.height }, second, centre);
-      const area = labelArea({ bounds, textRotation, ...(turnedSize ? { turnedSize } : {}) });
-      if (borders !== undefined && borders.some(box => labelCrossesBorder(area, box))) { refusal.border = true; continue; }
-      if (collides(index, area, supported.support(at), overlayCounts, false, supported.text)) continue;
-      const placement: Placement = { segment: at, bounds, textRotation, ...(turnedSize ? { turnedSize } : {}), text: drawn, lines: measured.lines, lineHeight: measured.lineHeight };
-      if (!shortened) return placement;
-      if (!best || drawn.length > best.text.length) best = placement;
+      const centres = slide ? besideCentres(segment, length, measured.width) : [centre];
+      for (const atCentre of centres) {
+        const { bounds, textRotation, turnedSize } = candidateBox(segment, supported.half, { width: measured.width, height: measured.height }, second, atCentre);
+        const area = labelArea({ bounds, textRotation, ...(turnedSize ? { turnedSize } : {}) });
+        if (borders !== undefined && borders.some(box => labelCrossesBorder(area, box))) { refusal.border = true; continue; }
+        if (collides(index, area, supported.support(at), overlayCounts, false, supported.text)) continue;
+        const placement: Placement = { segment: at, bounds, textRotation, ...(turnedSize ? { turnedSize } : {}), text: drawn, lines: measured.lines, lineHeight: measured.lineHeight };
+        if (!shortened) return placement;
+        if (!best || drawn.length > best.text.length) best = placement;
+      }
     }
   }
   return best;
+}
+
+/** An authored chord tries nearby points beside the run before falling back to the text halo. */
+function* besideCentres(segment: PathSegment, length: number, extent: number): Iterable<Point> {
+  const room = length / 2 - extent / 2 - LINK_LABEL_GEOMETRY.shortenMargin;
+  const count = Math.floor(room / LINK_LABEL_GEOMETRY.alongStep + EPS);
+  for (let step = 1; step <= count; step++) for (const sign of [1, -1]) {
+    const t = 0.5 + sign * step * LINK_LABEL_GEOMETRY.alongStep / length;
+    yield { x: segment.from.x + (segment.to.x - segment.from.x) * t, y: segment.from.y + (segment.to.y - segment.from.y) * t };
+  }
 }
 
 /**
