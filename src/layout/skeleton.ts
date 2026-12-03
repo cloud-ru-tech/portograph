@@ -7,7 +7,7 @@ import { PlacementRefusal } from './placement-refusal.js';
 import { buildSkeletonGraph } from './skeleton-graph.js';
 import { orderByOverlay, orderFramesByOverlay } from './overlay-order.js';
 import { seatBundleNeighbours, validateBundleNeighbours, validateDuoSeats } from './bundle-neighbours.js';
-import { DuoSeatRefusal } from './placement-refusal.js';
+import { DuoPlacementRefusal } from './placement-refusal.js';
 import { orderByCorridors, validateRowOrderDecisions } from './corridor-order.js';
 import { orderByFeeds, refreshFeedOrders, settlePullsAndFeeds, validateFeedOrders, withdrawBrokenGroupOrders } from './feed-order.js';
 import { seatSiblingFrameEnds, siblingRowsFault } from './sibling-frames.js';
@@ -123,7 +123,7 @@ export async function skeleton(model: LayoutModel, options: SkeletonOptions = {}
     Object.assign(model, work);
     return model;
   } catch (error) {
-    if (error instanceof DuoSeatRefusal) throw error;
+    if (error instanceof DuoPlacementRefusal) throw error;
     model.diagnostics = work.diagnostics;
     if (work.fallbackUsed) model.fallbackUsed = true;
     if (work.deadlineHit) model.deadlineHit = true;
