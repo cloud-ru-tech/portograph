@@ -1,3 +1,4 @@
+// @isolated-test The bypass check replaces the shared course preflight hook.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

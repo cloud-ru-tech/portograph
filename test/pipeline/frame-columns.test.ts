@@ -1,3 +1,4 @@
+import { layoutGolden } from '../layout/golden-cache.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, Rect } from '../../src/index.js';
@@ -10,7 +11,7 @@ import { createAvoidAttempt } from '../route/fixture.js';
 import { withTheOldDefault } from '../layout/move-before-grow.js';
 
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (name: string) => layout(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string) => layoutGolden(`goldens/synthetic/${name}.yaml`);
 /** The sheet read as main read it before the move-before-grow default (dense-16x9 ticket 45); see the grid tests below. */
 const runOld = (name: string) => layout(withTheOldDefault(parse(fixture(name))), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
 const right = (box: Rect): number => box.x + box.width;

@@ -1,3 +1,4 @@
+import { layoutGolden } from '../layout/golden-cache.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel } from '../../src/index.js';
@@ -10,7 +11,7 @@ import { orthogonalLinks } from '../orthogonal-links.js';
 
 /** Ticket 62: a title band nudges along its edge to clear the legs of the ports under it, before the row plan reads the labels. */
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (name: string): Promise<LayoutModel> => layout(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${name}.yaml`);
 
 function legsOf(model: LayoutModel, ports: 'top' | 'bottom', nodes: string[]): number[] {
   return nodes.flatMap(id => model.nodes[id]!.ports.filter(port => port.side === ports && port.anchor).map(port => port.anchor!.x));

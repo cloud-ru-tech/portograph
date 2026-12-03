@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { expect, it } from 'vitest';
 import { layout, parse, score } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
@@ -37,8 +38,7 @@ const SHEETS = [
 // the group before it stood inside the band gap and the final G9 finding reported it. The feed split of stage 5 now reserves the room (pair `before` | `bar`), and
 // G9 passes; the fixture header keeps the general case open.
 it('a bar that spans left into the gap of the group before it gets its room from the feed split', async () => {
-  const yaml = readFileSync(new URL('../../goldens/synthetic/a-bar-spans-left-into-the-gap-of-the-group-before-it.yaml', import.meta.url), 'utf8');
-  const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+  const model = await layoutGolden('goldens/synthetic/a-bar-spans-left-into-the-gap-of-the-group-before-it.yaml');
   expect(model.feedSplits!.map(split => [split.tier, split.authority, split.pair])).toEqual([[0, 1, ['before', 'bar']]]);
   expect(gateFailures(score(model).snapshot)).toEqual([]);
 });
@@ -46,8 +46,7 @@ it('a bar that spans left into the gap of the group before it gets its room from
 // a-corridor-moves-after-the-grid-settles took 126 s on the release CI of 0.3.0 (Node 24): the limit is 3 times that, not below the 180 s of the
 // heavy project (docs/gates.md).
 it.each(SHEETS)('%s publishes no minimum-separation finding', async name => {
-  const yaml = readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-  const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+  const model = await layoutGolden(`goldens/synthetic/${name}.yaml`);
   expect(gateFailures(score(model).snapshot).filter(item => item.startsWith('G9:min-separation'))).toEqual([]);
 }, 420000);
 

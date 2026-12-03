@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, afterEach } from 'vitest';
+import { ownTestSolver } from '../solver-lifetime.js';
 import { createRouteFactory, createWarmRouteFactory, type CreateRouteAttempt, type RouteWorker } from '../../src/route/worker.js';
 
 const require = createRequire(import.meta.url);
@@ -16,7 +16,6 @@ export const avoidAssets = {
 };
 export const spawnAvoidWorker = (url: string): RouteWorker => new Worker(url, { type: 'module' });
 const warmRoute = createWarmRouteFactory(createRouteFactory(avoidAssets, spawnAvoidWorker));
-afterAll(() => warmRoute.close());
-afterEach(context => { if (context.task.result?.state === 'fail') warmRoute.close(); });
+ownTestSolver(warmRoute.close);
 export const createAvoidAttempt: CreateRouteAttempt = warmRoute.attempt;
 export const closeWarmAvoid = (): void => warmRoute.close();
