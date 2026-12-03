@@ -1,8 +1,8 @@
 import { attemptCounters } from './attempt-counters.js';
 import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { orderWrappedBundleMembers } from './bundle-geometry.js';
-import { orderedNodeIds } from '../model/model.js';
-import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
+import { orderedNodeIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
+import type { LayoutNode, LayoutModel, PlacedWrap, WrapRefusalProof, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
@@ -25,17 +25,22 @@ import { provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 import { groupHasEndpoint } from '../score/model.js';
+import { collectWrapBarFault } from './wrap-bar-collect.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
 type Held = PlacedWrap['held'][number];
 
-/** A linkless member keeps its one-line span when the canton carries a feed past its tier. */
+/**
+ * A member with no routed end keeps its one-line span when the canton carries a routed feed past its tier.
+ * An overlay end on the member does not hold the routed feed, so it does not give up the room.
+ */
 function cantonFeedSpan(model: LayoutModel, group: LayoutModel['groups'][string], order: readonly string[]): number | undefined {
   const canton = wrapCanton(model, group);
   if (canton === undefined) return undefined;
   const members = new Set(order), tier = group.tier!;
   const links = model.links.filter(link => link.attachments !== undefined && link.technique !== 'stub');
-  if (links.some(link => members.has(link.attachments!.from.node) || members.has(link.attachments!.to.node))) return undefined;
+  if (links.some(link => link.layer === 'routed'
+    && (members.has(link.attachments!.from.node) || members.has(link.attachments!.to.node)))) return undefined;
   const tierOf = (node: string): number => model.groups[model.document.nodes[node]!.group]!.tier!;
   if (!links.some(link => {
     if (link.layer !== 'routed') return false;
@@ -316,14 +321,25 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
   proveWrapBars(model);
 }
 
-/** Refuse a placement before it publishes if the bar does not keep its reserved straight drop. */
+/** A stem or installed-slot refusal keeps the checkpoint it was found on, so restore can check it on that geometry (R5). */
+function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T): T {
+  const proof = fault.proof;
+  if (proof?.kind !== 'stem-blocked' && !(proof?.kind === 'bar-slot' && proof.why === 'installed')) return fault;
+  const layout: SavedLayout = JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } }));
+  return { ...fault, proof: { ...proof, trial: { layout } } };
+}
+
+/**
+ * Refuse a placement before it publishes if the bar does not keep its reserved straight drop. A blocked stem is left to the
+ * check at the sides-two publication: there the model is a complete checkpoint, and the refusal can keep it (R5).
+ */
 export function proveWrapBars(model: LayoutModel): void {
   if (!model.rowWraps?.length) return;
   const refused = (model.wrapRequests ?? []).flatMap(request => {
     if (request.state !== 'wrap') return [];
     const wrap = placedWrapOf(model, request.group)!;
     const fault = wrapBarFault(model, wrap, wrapDropsOf(model, wrap.group), 'predict');
-    return fault === undefined ? [] : [{ source: request.source, ...fault }];
+    return fault === undefined || fault.proof?.kind === 'stem-blocked' ? [] : [{ source: request.source, ...fault }];
   });
   if (refused.length) throw new WrapPlacementRefusal(refused);
 }
@@ -469,9 +485,9 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
-      if (bar !== undefined) {
+      if (bar !== undefined && !collectWrapBarFault({ source: request.source, ...bar })) {
         if (barFailure === 'invalid') fail(7, bar.text);
-        refused.push({ source: request.source, ...bar });
+        refused.push({ source: request.source, ...withBarTrial(model, bar) });
       }
       continue;
     }

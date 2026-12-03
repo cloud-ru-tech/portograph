@@ -1246,11 +1246,19 @@ export interface WrapOverlayTrial {
   layout: LayoutModel;
   paths: { link: string; path: LayoutPath }[];
 }
+/**
+ * The rejected checkpoint of a stage boundary whose row-wrap check raised a stem or installed-slot refusal. Restore checks it as a saved
+ * layout and runs the same bar check on it; the refusal holds only if that check raises the same proof (CODING_STANDARDS R5).
+ */
+export interface WrapBarTrial {
+  layout: LayoutModel;
+}
 export type WrapRefusalProof =
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'far-face'; link: string; own: string; far: string }
-  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker }
-  | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }
+  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker; trial?: WrapBarTrial }
+  | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path';
+      trial?: WrapBarTrial }
   | (WrapOverlayClaim & { trial: WrapOverlayTrial })
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }

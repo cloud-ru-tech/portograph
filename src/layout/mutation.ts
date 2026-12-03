@@ -13,7 +13,8 @@ import { assertSameRecords, equal } from '../model/json-equality.js';
 import { verifyAuthoredJunctions } from './authored-junction.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
-import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapRequest } from '../model/layout.js';
+import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapRefusalProof, WrapRequest } from '../model/layout.js';
+import { collectingWrapBarFaults } from './wrap-bar-collect.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds, orderedFrameIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { restoreDeclarationOrder } from './restore-order.js';
@@ -1035,10 +1036,30 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
 function boundedWrapTrialHistory(trial: LayoutModel, remaining: number): boolean {
   const entries = trial.wrapInput?.refused;
   return entries === undefined || (Array.isArray(entries) && entries.every(entry => {
-    const proof = entry?.proof;
-    if (proof?.kind !== 'overlay-crossed' && proof?.kind !== 'overlay-pill') return true;
+    const proof = entry?.proof as { trial?: { layout?: LayoutModel } } | undefined;
+    if (proof?.trial === undefined) return true;
     return remaining > 0 && !!proof.trial?.layout && boundedWrapTrialHistory(proof.trial.layout, remaining - 1);
   }));
+}
+
+/** The boundaries whose row-wrap check refuses a bar fault: from the freeze to stage 7e (`validatePublication`). */
+const BAR_TRIAL_STAGES: readonly LayoutStage[] = ['sides-two', 'rows', 'lanes', 'flanks', 'centre', 'bars', 'bundles'];
+
+/**
+ * A stem or installed-slot refusal keeps the checkpoint its boundary rejected. Check it as a saved layout of the same sheet with this
+ * member still wrapped, and return the bar refusals that the row-wrap check raises on it for this member. No placement runs.
+ */
+export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel): WrapRefusalProof[] | undefined {
+  if (!BAR_TRIAL_STAGES.includes(trial?.stage) || !trial.document || !trial.freeze || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
+  const document = { ...trial.document, savedOrder: undefined }, current = { ...model.document, savedOrder: undefined };
+  if (!equal(document, current)) return undefined;
+  const { value: checked, faults } = collectingWrapBarFaults(() => verifyRestoredModel(clone(trial)));
+  const source = checked.wrapRequests?.find(request => request.state === 'wrap' && request.group === group)?.source;
+  if (source === undefined || !equal(orderedGroupIds(checked.document), orderedGroupIds(model.document))
+    || !equal(orderedNodeIds(checked.document), orderedNodeIds(model.document))
+    || !equal(orderedFrameIds(checked.document), orderedFrameIds(model.document))
+    || !checked.rowWraps?.some(wrap => wrap.group === group)) return undefined;
+  return faults.flatMap(entry => entry.source === source && entry.proof !== undefined ? [entry.proof] : []);
 }
 
 /** A refusal keeps a stage-7f publication of the same sheet with this member still wrapped. */

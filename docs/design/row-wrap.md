@@ -1153,7 +1153,7 @@ More rules, each with its reference and its owner:
   narrower, and stage 5 does not close up a band with a frame (`placed-wrap.ts`, `placeRowWraps`), so
   the frame column rules of stages 6 and 7f stand. The seat-set solver reads no wrapped row
   (`seatSetScope`). A later change of stage 6 that lets a taller member fail adds the refusal.
-  A linkless member keeps its one-line span when a routed link of the canton passes its tier.
+  A member with no routed end keeps its one-line span when a routed link of the canton passes its tier. An overlay end on the member does not give up that room.
   Stage 5 records the span in `feedSpan`. The cell and its frame hold the span even where the bodies
   leave that room free. A keyed sibling row still runs the stage-4 member-order pass. Its overlay
   body proxy does not split linked siblings on account of a cross-tier overlay of the keyed member
@@ -1224,8 +1224,8 @@ failed:
 | `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | has both named drops on the same node face | 25 |
 | `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has a unit with routed up and down ends | 26 |
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
-| `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
-| `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
+| `stem-blocked` | 5 (plan), 5–7e (corridor, bar crossing) | the link and the blocker | has that routed drop; a plan blocker is a node of the row; a corridor or crossing blocker is raised again on the kept checkpoint | 25, 30 |
+| `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port; `installed` is raised again on the kept checkpoint | 25, 30 |
 | `overlay-crossed` | 7e, on a 7f preview | the two overlay links | is in a canton and both links feed its row | 30 |
 | `overlay-pill` | 7e, on a 7f preview | the overlay link and the foreign pill | is in a canton and owns a link end or the pill | 30 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
@@ -1248,6 +1248,19 @@ paths. Restore checks the checkpoint against the same document and wrapped membe
 the whole path of each named link against that geometry, and reads any pill from the checked port.
 It then uses the writer's crossing or painted-contact predicate on those pieces. Restore does
 not rerun placement or the router.
+
+A `stem-blocked` refusal from the stem corridor or from a bar crossing, and a `bar-slot` refusal
+with the reason `installed`, are found by the row-wrap check of a stage boundary from the freeze
+to 7e (`validateRowWraps`). The refusal keeps that rejected checkpoint. Stage 5 does not refuse a
+blocked stem itself: the check at the sides-two publication refuses it, where the model is a
+complete checkpoint. Restore checks the checkpoint as a saved layout of the same document with
+the member still wrapped, runs the same row-wrap check on it to the end, and accepts the refusal
+only if that check raises the same proof for the member. The blocker, the stem corridor, the
+wanted x (the member port) and the installed x (the bar port) thus come from checked geometry,
+not from the record. The one stem refusal without a checkpoint is the stage-5 plan's: a
+near-line member of the same row blocks the far-line stem in every plan. Restore accepts it only
+for a node of that row. A `bar-slot` refusal for `transit`, `prediction` or `path` keeps its
+earlier check.
 
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.

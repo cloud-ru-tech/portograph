@@ -1,18 +1,17 @@
 import { authoredSide } from './grid-chains.js';
 import { near } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
-import { orderedNodeIds } from '../model/model.js';
 import { equal } from '../model/json-equality.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapOverlayClaim, WrapOverlayTrial, WrapProofRun, WrapRefusalProof } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
-import { groupHasEndpoint, linkVisible } from '../score/model.js';
+import { linkVisible } from '../score/model.js';
 import { wrapCanton } from './read/lines.js';
 import { strictCrossing } from './read/crossings.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
-import { checkedWrapOverlayTrial } from './mutation.js';
+import { checkedWrapBarTrial, checkedWrapOverlayTrial } from './mutation.js';
 import { publishedOverlayPath, sharedBlockers } from './overlay-paths.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
@@ -140,6 +139,18 @@ function overlayWrapProofHolds(model: LayoutModel, group: string, proof: WrapOve
   return one !== undefined && port?.pill !== undefined && wrapHitsPill(trial, group, one.link, one.piece, port.ref, port.pill.bounds);
 }
 
+/**
+ * A stem or installed-slot refusal holds only if the row-wrap check, run on its own checked checkpoint, raises the same proof there.
+ * The blocker, the stem corridor, the wanted x and the installed x are then read from that geometry, not from the record (R5).
+ */
+function barTrialProofHolds(model: LayoutModel, group: string, proof: Extract<WrapRefusalProof, { kind: 'stem-blocked' | 'bar-slot' }>): boolean {
+  const { trial, ...claim } = proof;
+  if (trial === null || typeof trial !== 'object' || Object.keys(trial).some(key => key !== 'layout')) return false;
+  if (claim.kind === 'bar-slot' && claim.why !== 'installed') return false;
+  const raised = checkedWrapBarTrial(model, group, trial.layout);
+  return raised !== undefined && raised.some(item => equal(item, claim));
+}
+
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
   if (proof.kind === 'overlay-crossed' || proof.kind === 'overlay-pill') {
@@ -152,6 +163,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     return proof.links.every(id => drops.some(drop => drop.link.id === id && drop.own.node === proof.node && drop.side === proof.side));
   }
   if (proof.kind === 'bundle-order') return bundleOrderProofHolds(model, drops, proof);
+  if ((proof.kind === 'stem-blocked' || proof.kind === 'bar-slot') && proof.trial !== undefined) return barTrialProofHolds(model, group, proof);
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined) return false;
   switch (proof.kind) {
@@ -189,31 +201,16 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
       return (barSide === undefined || barSide === toward)
         && (otherSide === undefined || otherSide === (toward === 'top' ? 'bottom' : 'top'));
     }
-    case 'bar-slot': return proof.port === portId(drop.far) && finite(proof.wanted)
+    // The installed slot is measured on the rejected checkpoint, so its record must keep that checkpoint (above).
+    case 'bar-slot': return proof.why !== 'installed' && proof.port === portId(drop.far) && finite(proof.wanted)
       && (proof.given === null || finite(proof.given)) && Object.hasOwn(barSlotText, proof.why)
-      && (proof.why !== 'installed' || (proof.given !== null && displacedBarSlot(proof.wanted, proof.given)))
       && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
+    // Only the stage-5 plan raises a stem refusal before a checkpoint exists: a near-line member of the same row blocks the far-line stem.
+    // Every corridor and bar-crossing blocker is found on a checkpoint and keeps it (above).
     case 'stem-blocked': {
       const blocker = proof.blocker;
-      if (blocker === null || typeof blocker !== 'object' || typeof blocker.id !== 'string') return false;
-      switch (blocker.kind) {
-        case 'node': return blocker.id !== drop.own.node && blocker.id !== drop.far.node && Object.hasOwn(model.document.nodes, blocker.id);
-        // The corridor sees a port only through its routed pill or its label, never its anchor.
-        case 'port': return blocker.id !== portId(drop.own) && blocker.id !== portId(drop.far)
-          && Object.values(model.nodes).some(node => node.ports.some(port => port.ref.anonymous !== true
-            && port.layer !== 'overlay' && portId(port.ref) === blocker.id));
-        case 'group': return (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id))
-          && !groupHasEndpoint(model, blocker.id, drop.link);
-        case 'link': return blocker.id !== drop.link.id && model.links.some(link => link.id === blocker.id && link.layer === 'routed');
-        case 'bundle': return model.bundles.some(bundle => bundle.id === blocker.id && !bundle.members.includes(drop.link.id));
-        case 'bar-name': {
-          const barGroup = model.document.nodes[drop.far.node]!.group, bar = model.document.nodes[blocker.id];
-          if (bar?.group !== barGroup || model.document.groups[barGroup]?.shape !== 'bar' || bar.label === '') return false;
-          const order = orderedNodeIds(model.document), crossed = order.indexOf(blocker.id), target = order.indexOf(drop.far.node);
-          return drop.side === 'top' ? crossed > target : crossed < target;
-        }
-        default: return false;
-      }
+      return blocker !== null && typeof blocker === 'object' && blocker.kind === 'node' && typeof blocker.id === 'string'
+        && blocker.id !== drop.own.node && blocker.id !== drop.far.node && model.document.nodes[blocker.id]?.group === model.document.nodes[drop.own.node]?.group;
     }
     default: return false;
   }

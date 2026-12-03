@@ -36,6 +36,17 @@ it.each(['routed-21-2', 'routed-33-2'])('keeps bends out of the displaced canton
   }
 });
 
+it.each([['r', 's2'], ['s1', 'f']])('keeps the feed span when the only link on the member is the overlay %s -> %s', async (from, to) => {
+  for (const move of [undefined, true, false]) {
+    const base = probe('routed-overlay-shelf-2').replace('  - from: r\n    to: s2', `  - from: ${from}\n    to: ${to}`);
+    const yaml = move === undefined ? base : base.replace('overlayOverBodies: true', `overlayOverBodies: true\n  moveBeforeGrow: ${move}`);
+    const one = await lay(control(yaml)), two = await lay(yaml);
+    expect(score(two).snapshot.passed).toBe(true);
+    expect(two.rowWraps?.[0]).toMatchObject({ group: 'shelf#0', lines: 2, feedSpan: 373 });
+    expect(routedBends(two), String(move)).toBeLessThanOrEqual(routedBends(one));
+  }
+});
+
 const siblings = (model: LayoutModel): string[] => (model.frames ?? []).filter(frame => ['alpha', 'beta', 'gamma'].includes(frame.id))
   .sort((a, b) => a.box.x - b.box.x || a.id.localeCompare(b.id)).map(frame => frame.id);
 
@@ -95,6 +106,12 @@ it('checks the refused checkpoint with the same measured pill check as a saved l
   expect(() => restoreFinalLayout(saved(model))).toThrow(/Pills must match measured geometry/);
 });
 
+it('a wrapped fan adds no foreign-name contact to its one-line control', async () => {
+  const yaml = probe('overlay-18'), one = await lay(control(yaml)), two = await lay(yaml);
+  expect(two.rowWraps?.[0]?.lines).toBe(2);
+  expect(score(two).snapshot.counters.linkOverForeignName).toBeLessThanOrEqual(score(one).snapshot.counters.linkOverForeignName);
+});
+
 it('queries for painted pills outside the centreline query box', () => {
   const end = (x: number, y: number, direction: number): OverlayEnd => {
     const face = { x, y };
@@ -151,30 +168,73 @@ it('rejects a forged member frame in a final save', async () => {
   expect(() => restoreFinalLayout(saved(excludesMembers(model)))).toThrow(/frames contradict/i);
 });
 
-const ownFrame = (id: string): WrapRefusalProof => ({ kind: 'stem-blocked', link: 'link-2', blocker: { kind: 'group', id } });
-const unchangedSlot: WrapRefusalProof = { kind: 'bar-slot', link: 'link-2', port: 'port:["beam0",false,"p1",1]', wanted: 100, given: 100, why: 'installed' };
+const frameBlocker = (id: string, link = 'link-2'): WrapRefusalProof => ({ kind: 'stem-blocked', link, blocker: { kind: 'group', id } });
+const slot = (wanted: number, given: number): WrapRefusalProof =>
+  ({ kind: 'bar-slot', link: 'link-2', port: 'port:["beam0",false,"p1",1]', wanted, given, why: 'installed' });
 
-it.each([ownFrame('shelf'), ownFrame('zone'), unchangedSlot])('rejects a false $kind proof for $link at resolve and final', async proof => {
-  const document = parse(fixture('a-wrapped-member-of-a-canton'));
-  const controlProof: WrapRefusalProof = proof.kind === 'bar-slot' ? { ...proof, given: 101 }
-    : { kind: 'stem-blocked', link: 'link-2', blocker: { kind: 'node', id: 'leaf0' } };
-  const wraps = { refused: [{ source: 'shelf', refusal: controlProof.kind, proof: controlProof, text: wrapRefusalText(controlProof) }] };
-  const early = resolve(document, { wraps }), final = await layout(document, {
-    fixedWraps: wraps, createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
-  });
-  for (const [model, restore] of [[early, restoreLayoutModel], [final, restoreFinalLayout]] as const) {
-    expect(restore(saved(model)).wrapRequests?.[0]?.state).toBe('refused');
-    const forged = structuredClone(model), text = wrapRefusalText(proof);
-    const request = forged.wrapRequests![0]!;
-    if (request.state !== 'refused') throw new Error('Expected a refusal to edit');
-    request.text = text;
-    forged.wrapInput!.refused![0] = { source: 'shelf', refusal: proof.kind, proof, text };
-    const note = forged.diagnostics.find(item => item.code === 'ROW_WRAP_REFUSED')!;
-    note.message = note.message.replace(wrapRefusalText(controlProof), text);
-    if (forged.freeze !== undefined) {
-      forged.freeze.wrapInput = structuredClone(forged.wrapInput!);
-      forged.freeze.wrapRequests = structuredClone(forged.wrapRequests!);
-    }
-    expect(() => restore(saved(forged))).toThrow(`cannot raise refusal ${proof.kind} with those owners`);
+/** Put `proof` in place of the stored refusal in every copy that restore reads. */
+function withProof(model: LayoutModel, proof: WrapRefusalProof): LayoutModel {
+  const forged = structuredClone(model), text = wrapRefusalText(proof), was = forged.wrapInput!.refused![0]!.text;
+  const request = forged.wrapRequests![0]!;
+  if (request.state !== 'refused') throw new Error('Expected a refusal to edit');
+  request.text = text;
+  forged.wrapInput!.refused![0] = { source: forged.wrapInput!.refused![0]!.source, refusal: proof.kind, proof, text };
+  const note = forged.diagnostics.find(item => item.code === 'ROW_WRAP_REFUSED');
+  if (note !== undefined) note.message = note.message.replace(was, text);
+  if (forged.freeze !== undefined) {
+    forged.freeze.wrapInput = structuredClone(forged.wrapInput!);
+    forged.freeze.wrapRequests = structuredClone(forged.wrapRequests!);
   }
+  return forged;
+}
+
+// The control is a stage-5 plan refusal: a near-line member of the row blocks the stem. It needs no checkpoint.
+const planControl: WrapRefusalProof = { kind: 'stem-blocked', link: 'link-2', blocker: { kind: 'node', id: 'leaf0' } };
+
+it.each([frameBlocker('shelf'), frameBlocker('zone'), frameBlocker('foot'), frameBlocker('foot', 'link-1'), slot(100, 100), slot(-518, -517)])(
+  'rejects a false $kind proof for $link at resolve and final', async proof => {
+    const document = parse(fixture('a-wrapped-member-of-a-canton'));
+    const wraps = { refused: [{ source: 'shelf', refusal: planControl.kind, proof: planControl, text: wrapRefusalText(planControl) }] };
+    const early = resolve(document, { wraps }), final = await layout(document, {
+      fixedWraps: wraps, createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
+    });
+    for (const [model, restore] of [[early, restoreLayoutModel], [final, restoreFinalLayout]] as const) {
+      expect(restore(saved(model)).wrapRequests?.[0]?.state).toBe('refused');
+      expect(() => restore(saved(withProof(model, proof)))).toThrow(`cannot raise refusal ${proof.kind} with those owners`);
+    }
+  });
+
+it('rejects a stem or slot claim on a checkpoint where the wrap holds', async () => {
+  const document = parse(fixture('a-wrapped-member-of-a-canton'));
+  const sized = sizeNodes(sidesOne(resolve(document)));
+  await skeleton(sized, { createAttempt });
+  const wrapped = bundles(bars(centre(flanks(lanes(rows(sidesTwo(sized)))))));
+  expect(wrapped.rowWraps?.[0]?.lines).toBe(2);
+  const layout = JSON.parse(serializeLayoutModel(wrapped)) as LayoutModel;
+  const wraps = { refused: [{ source: 'shelf', refusal: planControl.kind, proof: planControl, text: wrapRefusalText(planControl) }] };
+  const early = resolve(document, { wraps });
+  // Leaf1 and beam0.p1#1 stand at one x in this checkpoint, and no corridor is blocked.
+  const x = wrapped.nodes.leaf1!.ports[0]!.anchor!.x;
+  for (const proof of [{ ...frameBlocker('foot'), trial: { layout } }, { ...slot(x, x + 1), trial: { layout } }] as WrapRefusalProof[]) {
+    expect(() => restoreLayoutModel(saved(withProof(early, proof)))).toThrow(`cannot raise refusal ${proof.kind} with those owners`);
+  }
+});
+
+it.each(['early', 'final'] as const)('binds a %s bar-name stem refusal to its checkpoint', async stage => {
+  const yaml = fixture('a-drop-cannot-cross-a-named-bar-name'), final = await lay(yaml);
+  const model = stage === 'early' ? resolve(final.document, { wraps: final.wrapInput! }) : final;
+  const restore = stage === 'early' ? restoreLayoutModel : restoreFinalLayout;
+  const proof = model.wrapInput!.refused![0]!.proof!;
+  if (proof.kind !== 'stem-blocked' || proof.trial === undefined) throw new Error('Expected a stem refusal with its checkpoint');
+  expect(restore(saved(model)).wrapRequests?.[0]?.state).toBe('refused');
+  const other = Object.keys(model.document.nodes).find(id => id !== proof.blocker.id && model.document.nodes[id]!.group === model.document.nodes[proof.blocker.id]?.group)!;
+  const forgeries: WrapRefusalProof[] = [
+    { ...proof, blocker: { kind: 'bar-name', id: other } },
+    { ...proof, blocker: { kind: 'group', id: model.document.nodes[proof.blocker.id]!.group } },
+    { kind: 'stem-blocked', link: proof.link, blocker: proof.blocker },
+  ];
+  for (const forged of forgeries) expect(() => restore(saved(withProof(model, forged)))).toThrow(/cannot raise refusal stem-blocked/);
+  // A run given the saved refusals of the authored sheet accepts the kept checkpoint.
+  const again = await layout(parse(yaml), { fixedWraps: final.wrapInput!, createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+  expect(again.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'stem-blocked' });
 });
