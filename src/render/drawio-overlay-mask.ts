@@ -25,32 +25,26 @@ export function ovalStrokePoints(points: readonly Point[], from: boolean, to: bo
   return shifted;
 }
 
-/**
- * Project the intersection of a rectangle and the painted strip onto the path.
- * A dash stops across the stroke, so hide the full width where any of it enters the body.
- */
+/** A cross-section fits only when its centre lies inside the body inset by its normal reach. */
 function bodyInterval(from: Point, to: Point, length: number, half: number, box: Rect): Interval | undefined {
-  const x = box.x, y = box.y, right = x + box.width, bottom = y + box.height;
-  if (Math.max(from.x, to.x) + half < x || Math.min(from.x, to.x) - half > right
-    || Math.max(from.y, to.y) + half < y || Math.min(from.y, to.y) - half > bottom) return undefined;
-  const ux = (to.x - from.x) / length, uy = (to.y - from.y) / length;
-  const corners = [[x, y], [right, y], [right, bottom], [x, bottom]].map(([px, py]) => ({
-    along: (px! - from.x) * ux + (py! - from.y) * uy,
-    across: (py! - from.y) * ux - (px! - from.x) * uy,
-  }));
-  let low = Infinity, high = -Infinity;
-  const include = (at: number): void => { low = Math.min(low, at); high = Math.max(high, at); };
-  for (const [index, a] of corners.entries()) {
-    if (Math.abs(a.across) <= half) include(a.along);
-    const b = corners[(index + 1) % corners.length]!;
-    for (const side of [-half, half]) {
-      if ((a.across < side) === (b.across < side)) continue;
-      include(a.along + (b.along - a.along) * (side - a.across) / (b.across - a.across));
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const insetX = half * Math.abs(dy) / length, insetY = half * Math.abs(dx) / length;
+  let low = 0, high = 1;
+  for (const [origin, delta, min, max] of [
+    [from.x, dx, box.x + insetX, box.x + box.width - insetX],
+    [from.y, dy, box.y + insetY, box.y + box.height - insetY],
+  ] as const) {
+    if (min > max) return undefined;
+    if (delta === 0) {
+      if (origin < min || origin > max) return undefined;
+    } else {
+      const a = (min - origin) / delta, b = (max - origin) / delta;
+      low = Math.max(low, Math.min(a, b));
+      high = Math.min(high, Math.max(a, b));
+      if (low >= high) return undefined;
     }
   }
-  low = Math.max(0, low);
-  high = Math.min(length, high);
-  return high - low > EPS ? [low, high] : undefined;
+  return [low * length, high * length];
 }
 
 function visibleIntervals(cuts: Interval[], length: number): Interval[] {
@@ -118,10 +112,11 @@ export function overlayStrokeMask(points: readonly Point[], bodies: readonly Rec
     if (span <= EPS) continue;
     for (const box of bodies) {
       const interval = bodyInterval(from, to, span, width / 2, box);
-      if (interval !== undefined) cuts.push([
-        Math.floor((length + interval[0]) * TICKS_PER_PX) / TICKS_PER_PX,
-        Math.ceil((length + interval[1]) * TICKS_PER_PX) / TICKS_PER_PX,
-      ]);
+      if (interval === undefined) continue;
+      // Round inward, so quantizing a gap never removes paint beyond its contained span.
+      const start = Math.ceil((length + interval[0]) * TICKS_PER_PX);
+      const end = Math.floor((length + interval[1]) * TICKS_PER_PX);
+      if (start < end) cuts.push([start / TICKS_PER_PX, end / TICKS_PER_PX]);
     }
     length += span;
   }

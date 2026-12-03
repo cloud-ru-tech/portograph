@@ -3239,7 +3239,9 @@ fallback.
 
 **Overlay paint order.** SVG masks overlay wires under node bodies. Draw.io keeps overlays above
 group fills and cuts their strokes at node bodies with a native dash pattern (field ticket 55).
-The cutouts apply to transparent bodies too. The full connector, its label and end dots stay bound.
+Each gap cuts only the span where the full stroke width fits inside the body. A stroke that partly
+overlaps the body stays visible. This applies to transparent bodies too. The full connector,
+its label and end dots stay bound.
 These are export-time cutouts. Re-export to update them after a node or connector moves in draw.io.
 The routed links keep their paint order.
 

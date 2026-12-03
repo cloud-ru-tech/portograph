@@ -288,6 +288,30 @@ describe('draw.io export', () => {
     expect([75.5, 76.5, 78.5, 85.5, 90.5].map(painted)).toEqual([true, false, true, true, true]);
   }, 60000);
 
+  it('keeps a thick overlay continuous where it only grazes a transparent body', async () => {
+    const yaml = readFileSync(new URL('../fixtures/drawio/face-left.yaml', import.meta.url), 'utf8');
+    const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const all = cells(drawio(model));
+    const overlay = all.get(id('link', inFile('edge-a:x->edge-c:x')))!;
+    expect(overlay.source).toBe(id('port', 'edge-a', 'x', '1'));
+    expect(overlay.target).toBe(id('port', 'edge-c', 'x', '1'));
+    expect(overlay.style['strokeWidth']).toBe('12');
+    const body = model.nodes['transit']!.bounds!;
+    const segments = model.links.find(link => effectiveLayer(link) === 'overlay')!.path!.segments;
+    const index = segments.findIndex(({ from, to }) => from.y === body.y - 1 && to.y === from.y
+      && from.x < body.x && body.x < to.x);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const span = segments[index]!;
+    const preceding = segments.slice(0, index).reduce((sum, { from, to }) => sum + Math.hypot(to.x - from.x, to.y - from.y), 0);
+    const left = preceding + body.x - span.from.x;
+    const right = preceding + Math.min(span.to.x, body.x + body.width) - span.from.x;
+    let at = 0;
+    for (const [part, length] of (overlay.style['dashPattern']?.split(' ') ?? []).map(Number).entries()) {
+      if (part % 2 === 1) expect(Math.min(at + length, right)).toBeLessThanOrEqual(Math.max(at, left));
+      at += length;
+    }
+  }, 60000);
+
   it('writes every label as plain text, so an SVG export draws native text', async () => {
     const model = await pipeline(fixture('drawio-constructs'));
     const node = Object.keys(model.nodes)[0]!;
