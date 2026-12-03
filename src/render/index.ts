@@ -18,6 +18,7 @@ import { FONT_FAMILY, measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOINT_RADIUS, anonymousDotRadius, linkStrokeWidth } from '../theme/geometry.js';
 import { washAssignment, washClass } from '../profiles/network/theme.js';
 import { dotEnds } from './anonymous-end.js';
+import { duoFrames } from '../layout/duo-frame.js';
 import { boxesBehind, groupShapes } from './frame-order.js';
 import { GeometryLocks, haloCss, sheetClassWashCss, themeCss } from './theme.js';
 import { legendKeyRadius, themeById } from '../profiles/network/themes.js';
@@ -285,12 +286,17 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
 
   // A frame is drawn in its cells' place: a cell never is (ranked-groups spec, section 2). A parent
   // frame is painted before its children, and a box that lies on another after it (frame-order.ts).
-  const shapes = groupShapes(layout);
+  const shapes = groupShapes(layout), duos = duoFrames(layout);
+  const backdrops = duos.length === 0 ? shapes : [...shapes, ...duos];
+  const duoPaint = new Map(duos.map(({ id, group }) => {
+    const parent = shapes.find(box => box.id === (layout.groups[group]!.frame ?? group))!;
+    return [id, boxClasses(layout, parent)] as const;
+  }));
   // Every text outside a node body carries a halo in the colour behind it (ticket 162): the class names the depth of group fills behind
   // its centre, and `haloCss` states the colour of each depth used, in every mode.
   const haloDepths: number[] = [];
   const halo = (label: LayoutLabel): string => {
-    const depth = boxesBehind(shapes, centre(label.bounds!));
+    const depth = boxesBehind(backdrops, centre(label.bounds!));
     haloDepths.push(depth);
     return svgClass.halo(depth);
   };
@@ -301,6 +307,13 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     element('rect', { class: classes(svgClass.groupBox(authored, uniform), locks.stroke(DEFAULT_STROKE_WIDTHS.group)),
       x: box.bounds.x, y: box.bounds.y, width: box.bounds.width, height: box.bounds.height,
       rx: theme.radii.group, ry: theme.radii.group }));
+  }).join('') + duos.map(({ id, duo, bounds }) => {
+    const { authored, uniform } = duoPaint.get(id)!;
+    return element('g', { class: classes('duo', authored), 'data-id': id,
+      ...(uniform ? { 'data-node-class': uniform } : {}) },
+    (duo.label === undefined ? '' : element('title', {}, escapeText(duo.label)))
+    + element('rect', { class: classes(svgClass.groupBox(authored, uniform), locks.stroke(DEFAULT_STROKE_WIDTHS.group)),
+      ...bounds, rx: theme.radii.group, ry: theme.radii.group }));
   }).join('');
 
   /**
@@ -443,7 +456,9 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     .map(label => {
       const frame = label.owner.kind === 'group' ? frameTitled(layout, label) : undefined;
       return textElement(label, locks, classes('group-label', halo(label)), label.owner.kind === 'barCross' ? label.owner.node : (frame?.id ?? label.owner.id),
-        groupLabelClasses(layout, label));
+        label.owner.kind === 'duo'
+          ? classes('duo-label', duoPaint.get(label.owner.id)?.authored, duoPaint.get(label.owner.id)?.uniform)
+          : groupLabelClasses(layout, label));
     }).join('');
   const linkLabels = layout.labels.filter(label => label.role === 'link' && labelDrawn(layout, label, visible))
     .map(label => {

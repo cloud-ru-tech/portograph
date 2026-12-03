@@ -1,3 +1,4 @@
+import { duoFrameGroupRoom } from './duo-frame.js';
 import { placedDuosFault } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
@@ -937,6 +938,8 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
   validateDuoOccurrences(model.document);
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
+    const duoFault = placedDuosFault(model);
+    if (duoFault !== undefined) throw new Error(`Duo ${duoFault.id}: ${duoFault.why}`);
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
     const ledger = model.reservations ?? [];
@@ -1111,9 +1114,12 @@ function rebuildBoxes(model: LayoutModel): void {
     const box = union(group.nodes.map(id => model.nodes[id]!.bounds!)), old = group.bounds!;
     // A rank cell holds no side padding (the frame adds it), so its floor is its own insets.
     const floor = group.frame === undefined ? { top: 12, right: 12, bottom: 12, left: 12 } : groupPadding(model, group);
-    const derivedLeft = box.x - floor.left, derivedTop = box.y - floor.top;
+    const room = model.freeze?.placedDuos === undefined ? [] : duoFrameGroupRoom(model, group, floor, floor);
+    const derivedLeft = Math.min(box.x - floor.left, ...room.map(item => item.x));
+    const derivedTop = Math.min(box.y - floor.top, ...room.map(item => item.y));
     const oldRight = old.x + old.width, oldBottom = old.y + old.height;
-    const derivedRight = box.x + box.width + floor.right, derivedBottom = box.y + box.height + floor.bottom;
+    const derivedRight = Math.max(box.x + box.width + floor.right, ...room.map(item => item.x + item.width));
+    const derivedBottom = Math.max(box.y + box.height + floor.bottom, ...room.map(item => item.y + item.height));
     const x = derivedLeft < old.x - PLACEMENT_EPS ? derivedLeft : old.x;
     const y = derivedTop < old.y - PLACEMENT_EPS ? derivedTop : old.y;
     const farX = derivedRight > oldRight + PLACEMENT_EPS ? derivedRight : oldRight;

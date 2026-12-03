@@ -1,5 +1,7 @@
+import { keptDuoEntries } from '../resolve/duos.js';
+import { duoFrameReservation, duoFrameSides, type DuoFrames } from './duo-frame.js';
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
-import { facingPillFloor } from './row-gap-floor.js';
+import { facingPillFloor, pillProtrusion } from './row-gap-floor.js';
 import { placeRowWraps } from './placed-wrap.js';
 import { inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
@@ -20,7 +22,7 @@ import { sizeNodes } from './size.js';
 import { reserveRoutedFacePitches } from './face-pitch.js';
 import { duoFaces, duoNaturalSide, duoPassLinks } from './read/duo.js';
 import { peerSide } from './read/peer-side.js';
-import { bandGap, compareId, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
+import { bandGap, compareId, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
 import { planSiblingUTurns } from './sibling-frames.js';
@@ -686,7 +688,7 @@ function carryBundlePairs(model: LayoutModel, links: readonly LayoutLink[]): boo
  * facing link's label floor. Before the topology freeze only that straight label floor is known;
  * rows asks for detour stems after levelling, and later readers keep the same floor.
  */
-export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>): number {
+export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>, frames?: DuoFrames): number {
   const strip = duoGap(model, a, b, duoWidths);
   if (strip !== undefined) return strip;
   // One rule for the obstacle reach, shared with the leg classifier, so the room reserved here and
@@ -773,8 +775,28 @@ export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = 
   const fans = Math.max(reachA ? reachA + stemReach(model, model.nodes[b]!) : 0,
     reachB ? reachB + stemReach(model, model.nodes[a]!) : 0, shared);
   // A flat block member's chord keeps the node clearance from the corner of the next node of its row (`blockRowGaps`, dense-16x9 ticket 04).
-  return Math.max(facingPillFloor(model, a, b),
+  const normal = Math.max(facingPillFloor(model, a, b),
     passByStem(b, 'left', a), passByStem(a, 'right', b), turning, fans, rowLabelGap(model, a, b, labelDetours), blockRowGap(model, a, b));
+  return Math.max(normal, duoFrameGap(model, a, b, duoWidths, frames));
+}
+
+/** The node gap between a duo frame and its row neighbour. This room belongs outside the strip. */
+function duoFrameGap(model: LayoutModel, a: string, b: string, widths?: Map<string, DuoWidth>, frames?: DuoFrames): number {
+  const saved = model.freeze?.placedDuos;
+  if (frames === undefined && saved === undefined) return 0;
+  let left: number | undefined, right: number | undefined;
+  for (const [id, duo] of keptDuoEntries(model)) {
+    if (duo.right !== a && duo.left !== b) continue;
+    const frame = frames?.get(id) ?? saved?.find(record => record.id === id)?.frame;
+    if (frame === undefined) continue;
+    const width = (node: string) => frames === undefined ? model.nodes[node]!.bounds!.width : model.nodes[node]!.size!.width;
+    const strip = duoGap(model, duo.left, duo.right, widths)!;
+    const sides = duoFrameSides(frame, width(duo.left), strip, width(duo.right));
+    if (duo.right === a) left = sides.right;
+    if (duo.left === b) right = sides.left;
+  }
+  if (left === undefined && right === undefined) return 0;
+  return nodeGap(model, a, b) + (left ?? pillProtrusion(model, a, 'right')) + (right ?? pillProtrusion(model, b, 'left'));
 }
 
 /**
@@ -1125,6 +1147,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   const columns = reserveColumns(model, arrange.mode, arrange.mode === 'decide' ? arrange.declined : undefined);
   if (columns.plans.length) sizeNodes(model);
   const duoWidths = new Map<string, DuoWidth>();
+  const duoFrames = new Map(keptDuoEntries(model).map(([id, duo]) => [id, duoFrameReservation(model, duo)]));
   for (const groupId of orderedGroupIds(model.document)) {
     const group = model.groups[groupId]!, order = group.rowOrder ?? group.nodes;
     const column = columns.plans.find(plan => plan.group === groupId);
@@ -1139,7 +1162,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
     let x = group.bounds!.x + spacing.padding;
     for (const [index, id] of order.entries()) {
-      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths);
+      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths, duoFrames);
       const node = model.nodes[id]!;
       const dx = x - node.bounds!.x;
       for (const port of node.ports) if (port.anchor) port.anchor.x += dx;
@@ -1203,9 +1226,10 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals);
-  const { records: duos, resized } = placeDuos(model, duoWidths);
-  if (resized === true) {
-    for (const group of Object.values(model.groups)) fitRegionGroup(model, group);
+  const { records: duos, resized } = placeDuos(model, duoWidths, duoFrames);
+  if (resized === true || duoFrames.size > 0) {
+    for (const group of Object.values(model.groups)) fitRegionGroup(model, group, duoFrames);
+    if (duoFrames.size > 0) separateFramedTiersBesideFlanks(model);
     sweepTiers(model);
     stackBands(model, true);
     rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');

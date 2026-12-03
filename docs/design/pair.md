@@ -231,12 +231,12 @@ path-end rule: a pinned row path
 
 ## Section 5: The frame and the title
 
-P7: **a duo with a label has a frame; a duo with no label has none.** The strip and the links show
-the unit; an empty box adds ink and says nothing. Owner question Q3 shows both.
+P7: **every kept duo has a frame.** A duo with no label has no title band. The owner will review
+the frame again in D8 (Section 16, Q3).
 
-- **The box.** The two nodes, their pills, the strip and its labels, plus the group padding on each
-  side (`src/layout/group-padding.ts:6`, 20 px), plus the title band on the title edge. Owner
-  question Q4 shows 20 px against 10 px.
+- **The box.** The two nodes, their pills, the strip and its labels, plus 10 px of duo frame
+  padding on each side and a band on the title edge when there is a title (Section 16, Q4).
+  A long title widens the frame, not the strip.
 - **The title edge.** `titleSide` when written. Else the rule of ADR-0011: the edge opposite the
   links, by the count of incident ports on the two edges. A leaf duo with uplinks gets its title at
   the bottom; that is what the field draws by hand today (report 0.4, item 6).
@@ -249,7 +249,9 @@ the unit; an empty box adds ink and says nothing. Owner question Q3 shows both.
   group). No new colour. No legend row.
 
 A duo frame in a group frame nests like a child frame: the group grows by the padding around it
-(the mock-ups do this).
+(the mock-ups do this). Stage 5 measures the frame insets and title width before packing the row.
+The frame box follows the two bodies when they move together or grow outwards. Placement reads
+the same box for the row gap and the containing group. The frame adds no routing obstacle.
 
 ## Section 6: The faces a duo keeps for other links
 
@@ -341,7 +343,7 @@ R1: each decision is stored once; every later reader reads the record.
 |---|---|---|
 | `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
 | `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side at the same top |
-| `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, `y0`, `y1`) and each link with its `y`, pitch to the next and label place. The top of the left facing edge is the origin. D5 adds the frame and title records. |
+| `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, `y0`, `y1`) and each link with its `y`, pitch to the next and label place. The top of the left facing edge is the origin. The frame records the box insets and width floor, and the side and height of an optional title band. |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
 
 The seat writer and restore read the same check. The row order must list every member once.
@@ -398,11 +400,11 @@ to the two pills, as today.
 | 2 sides one | Duo links take their facing faces. Other ends of a duo node leave the facing faces (Section 6). Hints refused (D3). |
 | 3 size | The facing faces take the stack pitches as `duo` pair pitches; the node height floor reads them (D3). |
 | 4 skeleton | The duo seat (`duoSeat`). A row with a duo is no stagger and no column candidate (D3). |
-| 5 sides two | `rowGap` reserves the strip with its duo link labels. Stage 5 seats the stack on both faces and writes `freeze.placedDuos` (D4). D5 adds the frame box. |
+| 5 sides two | `rowGap` reserves the strip with its duo link labels. Stage 5 seats the stack on both faces and writes `freeze.placedDuos` (D4). The same record reserves the duo frame and its title band (D5). |
 | 6 rows | `levelFacingPorts` skips duo faces. The repack moves a duo as one (D4). |
-| 7a to 7f | No lane or course in the strip. 7c moves a duo as one. The guards of Section 9 (D4). |
+| 7a to 7f | No lane or course in the strip. 7c moves a duo as one. The guards of Section 9 (D4). At the end of 7f, the duo title takes a span in the band that stage 5 reserved (D5). |
 | 8 route | Duo links are pinned straight paths (D4). |
-| 9 labels | Each duo link label stands at the place stage 5 recorded under Q1 (D4). D5 adds the frame title. |
+| 9 labels | Each duo link label stands at the place stage 5 recorded under Q1 (D4). The duo title stays at the position read from 7f (D5). |
 | 10 validate | `validateDuos` (D4). |
 | 11 emit | SVG `g.duo` with the frame and title; draw.io (D7). |
 

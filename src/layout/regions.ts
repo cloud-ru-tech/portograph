@@ -1,3 +1,4 @@
+import { duoFrameGroupRoom, type DuoFrames } from './duo-frame.js';
 import { blockBoxPad } from './block-pads.js';
 import { coverInterval, seatSetOf } from './seat-set.js';
 import type { LayoutGroup, LayoutModel } from '../model/layout.js';
@@ -109,8 +110,18 @@ export function groupInsets(model: LayoutModel, group: LayoutGroup): { top: numb
  * as its own title and the two title insets (`ownTitleFloor`), centred on the nodes. `fitRegionGroup` fits a group to it, so the title width is
  * reserved from stage 5 on, before 7a stands a lane beside the box (snack-theme ticket 157).
  */
-export function contentBox(model: LayoutModel, group: LayoutGroup): Rect {
+export function contentBox(model: LayoutModel, group: LayoutGroup, pending?: DuoFrames): Rect {
   const box = union(group.nodes.map(id => model.nodes[id]!.bounds!)), inset = groupInsets(model, group);
+  if (pending?.size || model.freeze?.placedDuos !== undefined) {
+    const room = duoFrameGroupRoom(model, group, inset, groupPadding(model, group), pending);
+    if (room.length) {
+      room.push({ x: box.x - inset.left, y: box.y - inset.top,
+        width: box.width + inset.left + inset.right, height: box.height + inset.top + inset.bottom });
+      const fitted = union(room);
+      const extra = Math.max(0, ownTitleFloor(model, group) - fitted.width, cantonTitleFloor(model, group) - fitted.width);
+      return { ...fitted, x: fitted.x - extra / 2, width: fitted.width + extra };
+    }
+  }
   const width = box.width + inset.left + inset.right, extra = Math.max(0, ownTitleFloor(model, group) - width, cantonTitleFloor(model, group) - width);
   return { x: box.x - inset.left - extra / 2, y: box.y - inset.top, width: width + extra, height: box.height + inset.top + inset.bottom };
 }
@@ -139,9 +150,9 @@ function cantonTitleFloor(model: LayoutModel, group: LayoutGroup): number {
   if (row[0]?.id !== group.id) return 0;
   return titleRoom(label) - 2 * GROUP_PADDING - row.slice(1).reduce((sum, cell) => sum + cell.width, 0);
 }
-export function fitRegionGroup(model: LayoutModel, group: LayoutGroup): void {
+export function fitRegionGroup(model: LayoutModel, group: LayoutGroup, pending?: DuoFrames): void {
   if (!group.nodes.length) return;
-  const content = contentBox(model, group);
+  const content = contentBox(model, group, pending);
   // A cell with a seat set covers its interval (dense-16x9 ticket 36): the entry owns that room, and no fit gives it back while it stands.
   const seats = seatSetOf(model, group.id);
   if (bandHeldBy(model, group.id) === undefined) { group.bounds = content; if (seats !== undefined) coverInterval(model, group, seats); return; }

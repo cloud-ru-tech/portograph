@@ -6,7 +6,8 @@ import { groupShape } from './grid.js';
 import { bandGap, compareId, portId, tierGapMin } from './skeleton-graph.js';
 import { gapBandDemand } from './gap-band.js';
 import { moveGroup, rebuildBands, union } from './skeleton-geometry.js';
-import { groupInsets } from './regions.js';
+import { duoFrameGroupRoom } from './duo-frame.js';
+import { groupInsets, groupPadding } from './regions.js';
 import { holdColumnAxes, packBesideRows, separateFrameColumns } from './columns.js';
 import { rowGap } from './sides-two.js';
 import { withStageMutation } from './mutation.js';
@@ -35,8 +36,11 @@ export function rowGroups(draft: LayoutModel, band: { groups: string[] }): Layou
 /** Keep the left edge and width; fit the vertical extent to the flattened nodes with standard padding. */
 function fitGroupBox(draft: LayoutModel, group: LayoutGroup): void {
   const box = union(group.nodes.map(id => draft.nodes[id]!.bounds!)), old = group.bounds!, inset = groupInsets(draft, group);
-  const x = Math.min(old.x, box.x - inset.left), y = Math.min(old.y, box.y - inset.top);
-  group.bounds = { x, y, width: Math.max(right(old), right(box) + inset.right) - x, height: box.y + box.height + inset.bottom - y };
+  const room = draft.freeze?.placedDuos === undefined ? [] : duoFrameGroupRoom(draft, group, inset, groupPadding(draft, group));
+  const x = Math.min(old.x, box.x - inset.left, ...room.map(item => item.x));
+  const y = Math.min(old.y, box.y - inset.top, ...room.map(item => item.y));
+  group.bounds = { x, y, width: Math.max(right(old), right(box) + inset.right, ...room.map(right)) - x,
+    height: Math.max(box.y + box.height + inset.bottom, ...room.map(item => item.y + item.height)) - y };
 }
 
 function flattenRows(draft: LayoutModel): void {

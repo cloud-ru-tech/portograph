@@ -7,6 +7,7 @@ import { keptDuoEntries } from '../resolve/duos.js';
 import { effectiveLayer } from '../score/model.js';
 import { measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
+import { duoFrameFault, duoFrames, type DuoFrames } from './duo-frame.js';
 import { LINK_LABEL_GEOMETRY as labelGeometry } from './link-label-geometry.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { neighbourPitch } from './pair-pitch.js';
@@ -138,7 +139,7 @@ function stackGeometry(model: LayoutModel, duo: Duo, ends: End[], places: Readon
 }
 
 /** Hold one stack, on both faces. `width` was decided as the row was packed. */
-export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWidth>): { records?: PlacedDuo[]; resized?: true } {
+export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWidth>, frames: DuoFrames): { records?: PlacedDuo[]; resized?: true } {
   const kept = keptDuoEntries(model);
   if (!kept.length) return {};
   const byLink = duoLinksByIdentity(model);
@@ -161,7 +162,7 @@ export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWid
       rebuildNodeGeometry(model, [node.id], 'from-slots');
     }
     const height = Math.min(a.bounds!.height, b.bounds!.height);
-    const record: PlacedDuo = { id, strip: { x0: 0, x1: width, y0: 0, y1: height }, links: [] };
+    const record: PlacedDuo = { id, frame: frames.get(id)!, strip: { x0: 0, x1: width, y0: 0, y1: height }, links: [] };
     let y = stack.topAt(a.bounds!.height, b.bounds!.height);
     for (const [i, end] of ends.entries()) {
       end.left.engineOrder = i;
@@ -232,7 +233,7 @@ function foreignInStrip(model: LayoutModel, duo: Duo, ends: End[], strip: Rect):
   }
 }
 
-/** The writer and both restore paths read this predicate. D5 adds the frame and title check (rule 7). */
+/** The writer and both restore paths read this predicate. Rules 1 to 7 read its geometry. */
 export function placedDuosFault(model: LayoutModel): { id: string; why: string } | undefined {
   const records = model.freeze?.placedDuos;
   if (!stageReached(model.stage, 'sides-two')) return records === undefined ? undefined : { id: 'placedDuos', why: 'requires stage 5' };
@@ -308,10 +309,17 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
     }
     const foreign = foreignInStrip(model, duo, ends, strip);
     if (foreign !== undefined) return { id, why: `${foreign} meets the strip` };
+    const frame = duoFrameFault(model, duo, model.groups[group]!, record.frame, id, new Set(ends.map(({ link }) => link.id)));
+    if (frame !== undefined) return { id, why: frame };
     const pass = duoPassLinks(model).find(item => item.duo === id);
     if (pass !== undefined) return { id, why: `${pass.link} passes the partner` };
   }
   for (const id of kept.keys()) if (!seen.has(id)) return { id, why: 'missing record' };
+  const frames = duoFrames(model);
+  for (const [i, frame] of frames.entries()) {
+    const overlap = frames.slice(0, i).find(other => rectOverlap(frame.bounds, other.bounds));
+    if (overlap !== undefined) return { id: frame.id, why: `frame box overlaps duo ${overlap.id}` };
+  }
 }
 
 /** The two facing edges move by one delta. A move of neither is legal. */

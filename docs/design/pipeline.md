@@ -670,6 +670,13 @@ rebuild. Author `order:` sorts the author-ordered subsequence; free ports occupy
 positions. Preserve signed keys and the relative physical order of unequal author keys, not an
 absolute slot number.
 
+For a kept [duo](pair.md), stage 5 reserves the frame as part of the row unit. The strip stays
+between the facing faces. The box adds the measured pill reach and 10 px of padding, and holds
+the width and height of a title band when the duo has a label. `rowGap` measures the node gap
+from the frame edge to the next unit. The containing group fits around the duo frame. The
+`freeze.placedDuos` record fixes the insets and title side. Moving the two bodies together or
+growing them outwards projects the same reservation onto their new bounds.
+
 On the final sides, before bundle pitch and body size, placement also reserves the routed stroke pitch.
 Two routed ends with strokes `s` and `t` need `10 + (s + t) / 2` px between their centre lines.
 Use the two widest distinct routed ports so the pitch holds in any seat order.

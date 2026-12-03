@@ -563,14 +563,15 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 
 | Fixture | Expected |
 |---|---|
-| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The duo holds two full labels on its pinned links. The links form no bundle. |
+| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The duo frame holds both nodes, their pills and two full labels on pinned links. The title is on top. |
+| [row4-duo](synthetic/row4-duo.yaml), [reversed](synthetic/row4-duo-reversed.yaml) | Four leaves share a row. The duo with uplinks has a frame and a bottom title. |
 
 ### Duo resolve (ticket 13, D2)
 
 | Fixture | Expected |
 |---|---|
 | [duo-declined](synthetic/duo-declined.yaml), [reversed](synthetic/duo-declined-reversed.yaml) | The authored outer face declines the duo with reason `side`. The links keep their normal layout. |
-| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three labelled links stand on both faces at pitches of 15 px, with a 65 px face floor. |
+| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three labelled links stand on both faces at pitches of 15 px, with a 65 px face floor. The duo frame has no title. |
 | [duo-weighted-mixed-faces](synthetic/duo-weighted-mixed-faces.yaml), [reversed](synthetic/duo-weighted-mixed-faces-reversed.yaml) | A named face and an anonymous face install one stack at 16, 15 and 15 px. All four links pass G6. |
 | [duo-seat-row](synthetic/duo-seat-row.yaml), [reversed](synthetic/duo-seat-row-reversed.yaml) | The endpoints of a duo are adjacent in authored left-to-right order even when the base row separates them. |
 | [duo-pass-row](synthetic/duo-pass-row.yaml), [reversed](synthetic/duo-pass-row-reversed.yaml) | A routed level link from a duo node past its partner refuses the duo (`pass`). The sheet lays out as without the duo and keeps every link. |

@@ -28,6 +28,7 @@ import { allBut, copyWithShared } from './trial-copy.js';
 import { closeCantons, columnShifts, FRAME_PACK_SEPARATION_HELD, keepOutShifts, holdColumnAxes, packBesideRows } from './columns.js';
 import { deriveFrames } from './frames.js';
 import { bandHeldBy, bottom, fitRegionGroup, GROUP_PADDING, groupPadding, placementWarning, rebuildRegions, right } from './regions.js';
+import { duoFrames } from './duo-frame.js';
 import { withLayoutMutation } from './mutation.js';
 import { effectiveLayer } from '../score/model.js';
 import { LINK_LABEL_GEOMETRY, besideRunLabelBox, describedLink, labelBorders, linkLabelSize, haloSize, isDiagonalRun, labelWindowDeficit, labelYieldsFault, longestRun, overlayLabelsSuppressed, recordLabelYields, reservedLinkRuns, labelGrowth } from './link-labels.js';
@@ -565,7 +566,11 @@ function legRects(model: LayoutModel): ForbiddenRect[] {
     const tiers = cantonTiers(model, band.group), edge = band.side === 'top' ? tiers.first : tiers.last;
     return new Set(frameSubtreeCells(model.document, band.group).filter(cell => model.groups[cell]?.tier === edge).flatMap(cell => model.groups[cell]!.nodes));
   };
-  return legRectsFor(model, model.labelBands.map(band => ({ id: band.group, bounds: band.bounds, side: band.side, members: membersOf(band) })));
+  const groups = model.labelBands.map(band => ({ id: band.group, bounds: band.bounds, side: band.side, members: membersOf(band) }));
+  const duos = duoFrames(model).flatMap(({ duo, band }) => band === undefined ? [] : [
+    { id: band.id, bounds: band.bounds, side: band.side, members: new Set([duo.left, duo.right]) },
+  ]);
+  return legRectsFor(model, [...groups, ...duos]);
 }
 
 /** A title band, or the strip that stands for it before 7f: where it is, on which edge, and the nodes whose ports on that edge draw a leg through it. */
@@ -669,6 +674,13 @@ function titleSlots(model: LayoutModel): TitleSlot[] {
       text, band, start, limit: right(holder) - GROUP_LABEL_GEOMETRY.horizontalInset - width,
       centre: holder.x + (holder.width - width) / 2, gap: band.side === 'bottom' ? tier : tier - 1 };
   });
+  for (const { id, duo, group, band } of duoFrames(model)) {
+    if (band === undefined) continue;
+    const text = duo.label!, width = measurement(text).width, holder = band.bounds, tier = model.groups[group]!.tier!;
+    slots.push({ id: `label:duo:${id}`, owner: band.owner, text, band,
+      start: holder.x + GROUP_LABEL_GEOMETRY.horizontalInset, limit: right(holder) - GROUP_LABEL_GEOMETRY.horizontalInset - width,
+      centre: holder.x + (holder.width - width) / 2, gap: band.side === 'bottom' ? tier : tier - 1 });
+  }
   // Last key: the label id, unique per band.
   return slots.sort((a, b) => a.gap - b.gap || a.id.localeCompare(b.id));
 }
@@ -747,6 +759,9 @@ function groupTitlesFault(model: LayoutModel): string | undefined {
     if (label.yield === undefined && blockers.some(item => meets(item, bounds))) return `${slot.id} records no yield and meets ${blockers.find(item => meets(item, bounds))!.id}`;
     const expected = label.yield === undefined ? [] : crossings(model, blockers, bounds);
     if (!equal(label.crossedBy, expected)) return `${slot.id} records crossedBy [${label.crossedBy.join(', ')}] and is crossed by [${expected.join(', ')}]`;
+    if (slot.owner.kind === 'duo' && !equal(label, titleLabel(slot, bounds.x, expected, label.yield === 'halo'))) {
+      return `${slot.id} differs from its reserved title band`;
+    }
   }
   return undefined;
 }

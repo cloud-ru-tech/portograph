@@ -1,4 +1,4 @@
-# Expected (ticket 13, D4): The strip holds both full labels on straight, pinned links.
+# Expected (ticket 13, D5): The frame has its title at the top and holds both full labels on straight, pinned links.
 portograph: 2
 groups:
   edge: { tier: 0, shape: row }

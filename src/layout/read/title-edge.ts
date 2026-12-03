@@ -42,5 +42,10 @@ export function groupTitleEdge(model: LayoutModel, group: LayoutGroup): GroupTit
 
 /** Mode `boundary-crossing ports`: the edge of a frame's title, before any title is moved. Reads every node of the frame's cells and child frames. */
 export function automaticFrameTitleEdge(model: LayoutModel, frame: string): GroupTitleSide {
-  return countPorts(model, new Set(frameNodes(model, frame)), true);
+  return automaticMemberTitleEdge(model, frameNodes(model, frame));
+}
+
+/** The boundary-crossing port vote for any named set of nodes, including a duo. */
+export function automaticMemberTitleEdge(model: LayoutModel, members: readonly string[]): GroupTitleSide {
+  return countPorts(model, new Set(members), true);
 }
