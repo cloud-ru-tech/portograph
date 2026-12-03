@@ -32,6 +32,8 @@ import { pathBends } from '../layout/objective.js';
 import { decideFaceOrder } from './face-order-round.js';
 import { roomFaceOrderFault } from '../layout/settled-face-judge.js';
 import type { FaceOrderOffer } from '../layout/settled-face-order.js';
+import { wrapSlotTargets } from '../layout/wrap-slot-order.js';
+import { keepsWrapSlotTrial } from './wrap-slot-round.js';
 
 export { MAX_RERUNS, PlacementBudgetExceeded } from './limits.js';
 export { CommandDeadlineError, createBudget, UNBOUNDED_BUDGET } from './budget.js';
@@ -68,19 +70,41 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
   // The face order and the room record are the command's to write.
   delete given.faceOrderInput;
   delete given.chordRoom;
+  delete given.wrapSlotGroups;
   const close = openRowReadingMemo();
   try {
-    const baseline = await settledOverlayLayout(document, given);
-    if (!settleFaces) return baseline;
-    const result = await decideFaceOrder(document, baseline, faces =>
-      settledOverlayLayout(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
-    // A re-run uses the published lift record, so it does not produce the notes of that decision a second time.
-    const liftNotes = result.model === baseline ? [] : keptLiftNotes(baseline, result.model);
-    const ordered = withHeld(result.model, [...liftNotes, ...result.notes]);
-    // One room choice, on the face-order winner. Its offer carries the winning placement inputs,
-    // including the face order if kept. The run with room does not choose another face order.
-    return await roomChoice(ordered, document.layout?.maxWidth, given, result.kept ?? []);
+    const baseline = await finishedLayout(document, given, settleFaces);
+    if (baseline.rowWraps === undefined) return baseline;
+    const targets = wrapSlotTargets(baseline);
+    // One whole trial, with the same budget. Stage 5 proposes slots, and the final drawing judges them.
+    const kept = withHeld(baseline, targets.notes);
+    if (targets.groups.size === 0) return kept;
+    try {
+      const next = await finishedLayout(document, { ...given, wrapSlotGroups: targets.groups }, settleFaces);
+      return keepsWrapSlotTrial(baseline, next) ? withHeld(next, targets.notes) : kept;
+    } catch (error) {
+      const cause = describeThrown(error);
+      return withHeld(kept, [{
+        stage: 'placement', severity: qualifyingRefusal(error) || deadlineIn(error) !== undefined ? 'info' : 'warning',
+        code: 'ROW_WRAP_SLOT_TRIAL_SKIPPED',
+        message: 'Keep the stage-4 slots: ' + cause.message,
+        owners: [...targets.groups].map(id => ({ kind: 'group', id })),
+      }]);
+    }
   } finally { close(); }
+}
+
+async function finishedLayout(document: NormalisedDocument, given: LayoutOptions, settleFaces: boolean): Promise<LayoutModel> {
+  const baseline = await settledOverlayLayout(document, given);
+  if (!settleFaces) return baseline;
+  const result = await decideFaceOrder(document, baseline, faces =>
+    settledOverlayLayout(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
+  // A re-run uses the published lift record, so it does not produce the notes of that decision a second time.
+  const liftNotes = result.model === baseline ? [] : keptLiftNotes(baseline, result.model);
+  const ordered = withHeld(result.model, [...liftNotes, ...result.notes]);
+  // One room choice, on the face-order winner. Its offer carries the winning placement inputs,
+  // including the face order if kept. The run with room does not choose another face order.
+  return roomChoice(ordered, document.layout?.maxWidth, given, result.kept ?? []);
 }
 
 /** Finish ticket 43 on the publication the face-order round is about to read or judge. */

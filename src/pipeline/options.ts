@@ -24,6 +24,8 @@ import type { FarEndFace } from '../layout/far-end-order.js';
 export interface LayoutOptions {
   /** Internal, field ticket 46. The face orders reserved for a complete trial. The public entry removes caller inputs. */
   faceOrderInput?: readonly FarEndFace[];
+  /** Internal, field ticket 54. Stage 5 may try a different slot assignment on these groups. */
+  wrapSlotGroups?: ReadonlySet<string>;
   /** The width driver sets this on every run after it removes maxWidth from the document. */
   wrapBudget?: true;
   /**

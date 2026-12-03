@@ -118,7 +118,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const refused = hook === undefined ? undefined : new Set(hook.filter(item => item.at === env.placements).map(item => item.group));
   let model: LayoutModel;
   try {
-    model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused));
+    model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused, env.options.wrapSlotGroups));
   } catch (error) {
     if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
     throw error;
