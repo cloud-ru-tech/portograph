@@ -1202,8 +1202,12 @@ export type WrapRefusalProof =
   | { kind: 'far-face'; link: string; own: string; far: string }
   | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker }
   | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }
-  | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[] }
-  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' };
+  | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
+      exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }
+  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }
+  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-member'; wanted: number; given: number }
+  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-neighbour';
+      displaced: { link: string; port: string; wanted: number; given: number } };
 
 export interface WrapInput {
   refused?: { source: string; refusal: WrapRefusal; text: string; proof?: WrapRefusalProof }[];

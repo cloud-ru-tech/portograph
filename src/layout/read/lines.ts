@@ -35,6 +35,20 @@ export function heldFace(model: LayoutModel, node: string, side: 'top' | 'bottom
   return group === undefined ? undefined : placedWrapOf(model, group)?.held.find(face => face.node === node && face.side === side);
 }
 
+/** Keyed bar bundles keep their reference on a one-line control and after a retry. */
+export function wrapBundleHub(model: LayoutModel, bundle: { nodes: readonly string[] }): string | undefined {
+  if (model.wrapRequests === undefined) return undefined;
+  const [a, b] = bundle.nodes;
+  for (const [hub, member] of [[a, b], [b, a]] as const) {
+    if (hub === undefined || member === undefined) continue;
+    const bar = model.document.nodes[hub]?.group, row = model.document.nodes[member]?.group;
+    if (bar === undefined || row === undefined || model.document.groups[bar]?.shape !== 'bar') continue;
+    const request = wrapRequestOf(model, row);
+    if (request !== undefined && request.state !== 'declined') return hub;
+  }
+  return undefined;
+}
+
 /** A selected bundle's held member end. The bar's face stays under the bar slot writer. */
 export function heldBundleMember(model: LayoutModel, bundle: { nodes: readonly string[] }): string | undefined {
   return model.rowWraps === undefined ? undefined : bundle.nodes.find(id => {

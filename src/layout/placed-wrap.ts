@@ -1,3 +1,4 @@
+import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { orderWrappedBundleMembers } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
@@ -16,6 +17,7 @@ import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
 import { findPort } from './row-paths.js';
+import { trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { provedRefusal } from './wrap-refusal-proof.js';
@@ -143,6 +145,14 @@ function moveMember(model: LayoutModel, id: string, x: number, y: number): void 
   }
 }
 
+function wrappedLineGaps(model: LayoutModel, order: readonly string[], lines: number, bundles: boolean): number[] {
+  return order.map((node, at) => {
+    if (at < lines) return 0;
+    const previous = order[at - lines]!, gap = rowGap(model, previous, node, false);
+    return bundles ? Math.max(gap, trackRoomBetween(model, previous, node)) : gap;
+  });
+}
+
 function lineTops(tops: readonly number[], lines: number): number[] {
   const least = Array<number>(lines).fill(Infinity);
   for (const [at, top] of tops.entries()) {
@@ -191,6 +201,8 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
   const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
+  const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
+  if (conflict !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(conflict) }]);
   seatBundleBlocks(model, drops);
   const held = heldClusters(model, drops, true);
   if (held.length) rebuildNodeGeometry(model, order, 'current');
@@ -203,7 +215,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const { tops } = wrapLinesY(units, fill, gaps.max);
   for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
-  const gapsOnLine = order.map((id, at) => at < request.lines ? 0 : rowGap(model, order[at - request.lines]!, id, false));
+  const gapsOnLine = wrappedLineGaps(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined));
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine });
   if (plan.state !== 'placed') {
     if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
@@ -414,7 +426,7 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           fail(8, 'wrong stem identity ' + stem.port + ' on ' + stem.link);
         }
       }
-      const rowGaps = order!.map((node, at) => at < lines ? 0 : rowGap(model, order![at - lines]!, node, false));
+      const rowGaps = wrappedLineGaps(model, order!, lines, bundleOf.size > 0);
       const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps },
         measured, group!.bounds!);
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);

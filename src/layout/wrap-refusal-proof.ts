@@ -1,7 +1,6 @@
-import { equal } from '../model/json-equality.js';
-import { assignInitialSides } from './sides-one.js';
-import { resolveWithSavedDuos } from '../resolve/index.js';
-import { bundleOrderConflicts } from './wrap-bundle-order.js';
+import { authoredSide } from './grid-chains.js';
+import { near } from '../geometry/planar.js';
+import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.js';
@@ -51,7 +50,13 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
     }
     case 'bundle-order': return proof.node + '.' + proof.side + ' orders '
       + proof.ports.map(portIdName).join(', ') + ' across ' + proof.bundles.join(', ') + '.';
-    case 'bundle-bent': return proof.bundle + ' at ' + portIdName(proof.port) + ' cannot keep ' + proof.link + ' straight with a counted merge.';
+    case 'bundle-bent': {
+      const subject = proof.bundle + ' at ' + portIdName(proof.port);
+      if (proof.why === 'counted-merge') return subject + ' cannot keep ' + proof.link + ' straight with a counted merge.';
+      if (proof.why === 'bar-member') return subject + ' wants x=' + proof.wanted + ', got x=' + proof.given + '.';
+      return subject + ' cannot keep the neighbouring drop ' + proof.displaced.link + ' straight. '
+        + portIdName(proof.displaced.port) + ' wants x=' + proof.displaced.wanted + ', got x=' + proof.displaced.given + '.';
+    }
     case 'bar-slot': return proof.link + ' at ' + portIdName(proof.port) + ' wants x=' + proof.wanted
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
   }
@@ -71,21 +76,39 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
       || !finite(proof.pitch) || !finite(proof.need) || proof.pitch < 0 || proof.need <= proof.pitch) return false;
     return proof.links.every(id => drops.some(drop => drop.link.id === id && drop.own.node === proof.node && drop.side === proof.side));
   }
-  if (proof.kind === 'bundle-order') {
-    // Reproduce the first side assignment without installing any refusal or asking stage 2 to retry.
-    // A selected row has no attached side hint, course or mesh bus.
-    const preview = resolveWithSavedDuos(model.document, model.duos,
-      model.groupLifts === undefined ? {} : { groupLifts: model.groupLifts });
-    assignInitialSides(preview);
-    return bundleOrderConflicts(preview, wrapDropsOf(preview, group), 'assigned').some(fault => equal(fault, proof));
-  }
+  if (proof.kind === 'bundle-order') return bundleOrderProofHolds(model, drops, proof);
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined) return false;
   switch (proof.kind) {
     case 'far-face': return proof.own === portId(drop.own) && proof.far === portId(drop.far);
-    case 'bundle-bent': return proof.why === 'counted-merge' && typeof proof.bundle === 'string' && drop.link.bundle === proof.bundle
-      && proof.port === portId(drop.far) && model.document.links[drop.link.sourceIndex]?.route === 'merge'
-      && countedBundleMerge(model, proof.bundle);
+    case 'bundle-bent': {
+      if (typeof proof.bundle !== 'string' || drop.link.bundle !== proof.bundle || proof.port !== portId(drop.far)) return false;
+      if (proof.why === 'counted-merge') return model.document.links[drop.link.sourceIndex]?.route === 'merge' && countedBundleMerge(model, proof.bundle);
+      if (proof.why === 'bar-member') return finite(proof.wanted) && finite(proof.given) && !near(proof.wanted, proof.given)
+        && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
+      if (proof.why !== 'bar-neighbour' || !proof.displaced || typeof proof.displaced !== 'object'
+        || !finite(proof.displaced.wanted) || !finite(proof.displaced.given) || near(proof.displaced.wanted, proof.displaced.given)
+        || proof.port === proof.displaced.port || model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar') return false;
+      const neighbour = model.links.find(link => link.id === proof.displaced.link);
+      const ends = neighbour?.attachments;
+      if (neighbour?.layer !== 'routed' || neighbour.groupLink !== undefined || neighbour.technique === 'stub' || !ends
+        || (neighbour.bundle !== undefined && countedBundleMerge(model, neighbour.bundle))) return false;
+      const own = [ends.from, ends.to].find(ref => ref.node === drop.far.node && portId(ref) === proof.displaced.port);
+      if (!own) return false;
+      const other = own === ends.from ? ends.to : ends.from;
+      const portIds = [portId(own), portId(other)];
+      if (model.links.some(link => link.id !== neighbour.id && link.attachments !== undefined
+        && [link.attachments.from, link.attachments.to].some(ref => portIds.includes(portId(ref))))) return false;
+      const outside = model.document.nodes[other.node]!.group, bar = model.document.nodes[own.node]!.group;
+      if (outside === group || model.document.groups[outside]?.shape === 'bar') return false;
+      const fromTier = model.groups[outside]!.tier!, toTier = model.groups[bar]!.tier!;
+      if (fromTier === toTier || Object.values(model.groups).some(group => group.tier !== undefined
+        && group.tier > Math.min(fromTier, toTier) && group.tier < Math.max(fromTier, toTier))) return false;
+      const toward = fromTier < toTier ? 'top' : 'bottom';
+      const barSide = authoredSide(model, own), otherSide = authoredSide(model, other);
+      return (barSide === undefined || barSide === toward)
+        && (otherSide === undefined || otherSide === (toward === 'top' ? 'bottom' : 'top'));
+    }
     case 'bar-slot': return proof.port === portId(drop.far) && finite(proof.wanted)
       && (proof.given === null || finite(proof.given)) && Object.hasOwn(barSlotText, proof.why)
       && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';

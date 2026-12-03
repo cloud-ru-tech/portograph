@@ -1,0 +1,93 @@
+# Expected: An otherwise straight neighbouring drop must not gain a jog.
+portograph: 2
+groups:
+  crown:
+    tier: 0
+    shape: bar
+  shelf:
+    tier: 1
+    shape: row
+    lines: 2
+  other:
+    tier: 1
+    shape: row
+nodes:
+  amber:
+    group: crown
+    ports:
+      - s0
+      - s1
+      - s2
+      - s3
+      - s4
+      - s5
+      - s6
+      - s7
+      - x
+      - z
+      - u
+      - v
+  leaf0:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+  leaf1:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+      - x
+  leaf2:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+  leaf3:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+  t:
+    group: other
+    ports:
+      - ta
+      - tb
+links:
+  - - amber.s0#1
+    - leaf0.p0#1
+  - - amber.s1#1
+    - leaf0.p1#1
+  - - amber.s2#1
+    - leaf1.p0#1
+  - - amber.s3#1
+    - leaf1.p1#1
+  - - amber.s4#1
+    - leaf2.p0#1
+  - - amber.s5#1
+    - leaf2.p1#1
+  - - amber.s6#1
+    - leaf3.p0#1
+  - - amber.s7#1
+    - leaf3.p1#1
+  - - amber.u#1
+    - t.ta#1
+  - - amber.v#1
+    - t.tb#1
+  - from: leaf1.x
+    to: t
+    route: overlay
+layout:
+  overlayOverBodies: true

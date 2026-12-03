@@ -9,7 +9,7 @@ import { checkSideHints, NO_SIDE_HINTS, type SideHints } from './side-hints.js';
 import { SideHintRefusal, WrapPlacementRefusal } from './placement-refusal.js';
 import { liftFaces } from './lift.js';
 import { movesPort } from './course-rows.js';
-import { bundleOrderConflicts } from './wrap-bundle-order.js';
+import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { provedRefusal, wrapDropsOf } from './wrap-refusal-proof.js';
 import { duoFaces, duoMoveRefusal, duoNaturalSide, duoPorts } from './read/duo.js';
 import { portId } from './skeleton-graph.js';
@@ -225,7 +225,7 @@ export function sidesOne(model: LayoutModel, hints?: SideHints, laneHints?: Read
   assignInitialSides(model, hints, laneHints, courseFaces);
   const conflicts = (model.wrapRequests ?? []).flatMap(request => {
     if (request.state !== 'wrap') return [];
-    const conflict = bundleOrderConflicts(model, wrapDropsOf(model, request.group), 'assigned')[0];
+    const conflict = assignedBundleOrderFault(model, wrapDropsOf(model, request.group), 'sides-one');
     return conflict === undefined ? [] : [{ source: request.source, ...provedRefusal(conflict) }];
   });
   if (conflicts.length) throw new WrapPlacementRefusal(conflicts, 'sides-one');

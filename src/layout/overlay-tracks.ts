@@ -1,8 +1,9 @@
 import type { Point, Rect, Side } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel } from '../model/layout.js';
 import { orderedGroupIds } from '../model/model.js';
-import { EPS, samePoint } from '../geometry/planar.js';
-import { DEFAULT_STROKE_WIDTHS, overlayTrackPitch } from '../theme/geometry.js';
+import { EPS, right, samePoint } from '../geometry/planar.js';
+import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, overlayPortClearance, overlayTrackPitch } from '../theme/geometry.js';
+import { portId } from './skeleton-graph.js';
 import { bandHeldBy } from './regions.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
@@ -185,6 +186,32 @@ export function bodiesOf(model: LayoutModel, nodes: readonly string[]): Rect {
 export function reachBeyond(bodies: Rect, side: Side, at: Point): number {
   return side === 'top' ? bodies.y - at.y : side === 'bottom' ? at.y - (bodies.y + bodies.height)
     : side === 'left' ? bodies.x - at.x : at.x - (bodies.x + bodies.width);
+}
+
+/**
+ * The interior counterpart of `trackRoomNeed`: room for two opposing overlay exits between
+ * neighbours on a wrapped line. Placement reserves both pill clearances and one track pitch.
+ * The 7f separator can then move the tracks inside that gap, without making a late cut.
+ */
+export function trackRoomBetween(model: LayoutModel, left: string, rightNode: string): number {
+  const edges = [left, rightNode] as const;
+  const strokes = new Map<string, number>();
+  for (const link of model.links) {
+    if (link.layer !== 'overlay' || link.meshBus !== undefined || !link.attachments) continue;
+    for (const ref of [link.attachments.from, link.attachments.to]) if (edges.includes(ref.node)) {
+      const key = portId(ref);
+      strokes.set(key, Math.max(strokes.get(key) ?? 0, linkStrokeWidth(link)));
+    }
+  }
+  const ends = edges.map((id, at) => model.nodes[id]!.ports.flatMap(port => {
+    const stroke = strokes.get(portId(port.ref));
+    if (stroke === undefined || !port.anchor || port.side !== (at === 0 ? 'right' : 'left')) return [];
+    const pill = port.pill?.bounds;
+    const reach = pill === undefined ? 0 : at === 0 ? right(pill) - port.anchor.x : port.anchor.x - pill.x;
+    return [{ stroke, reach }];
+  }));
+  return Math.max(0, ...ends[0]!.flatMap(a => ends[1]!.map(b => a.reach + b.reach
+    + overlayPortClearance(a.stroke) + overlayPortClearance(b.stroke) + overlayTrackPitch(a.stroke, b.stroke))));
 }
 
 /** One edge's room for a moved overlay track (`trackRoomNeed`): the group, the edge, the padding it needs from the bodies to the box edge. */
