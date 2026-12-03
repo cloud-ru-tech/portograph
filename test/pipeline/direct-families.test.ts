@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { LayoutModel } from '../../src/index.js';
+import type { LayoutModel, LayoutOptions } from '../../src/index.js';
 import { layout, parse, score } from '../../src/index.js';
 import { validateGroupLabelBands } from '../../src/layout/bands.js';
 import { directFamiliesFault, planDirectFamilies, triggers } from '../../src/layout/direct-families.js';
@@ -16,7 +16,10 @@ const fixture = (name: string): string => withoutJointOrder(readFileSync(new URL
 // Six links from four sources to a row that cross when drawn orthogonal; the fixed point alone refuses five of their chords for each other's legs.
 const DIRECT = 'a-port-facing-away-from-a-tier-gap-is-left-to-the-router';
 const LATERAL = 'a-location-router-leaves-a-lateral-side-toward-a-far-provider';
-const run = (text: string): Promise<LayoutModel> => layout(parse(text), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (text: string, options: LayoutOptions = {}): Promise<LayoutModel> =>
+  layout(parse(text), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, ...options });
+// These tests read the first freeze. A later course can move a link around the row and change which units face each other.
+const firstFreeze = (): Promise<LayoutModel> => run(fixture(DIRECT), { testMaxReruns: 0 });
 const ends = (model: LayoutModel, id: string): string => {
   const link = model.links.find(item => item.id === id)!;
   return [link.attachments!.from.node, link.attachments!.to.node].sort().join('~');
@@ -37,7 +40,7 @@ describe('the trigger', () => {
 
 describe('facing units link direct', () => {
   it('decides the fans together where the fixed point refuses each chord for the legs of the others', async () => {
-    const model = await run(fixture(DIRECT));
+    const model = await firstFreeze();
     expect(model.directFamilies!.map(item => item.id)).toEqual(['node:r0>node:s1', 'node:r1>row:access', 'node:r2>row:access', 'node:r3>node:s1']);
     for (const item of model.directFamilies!) expect(item.triggered).toBe(true);
     // Five of the six members are chords; the last one keeps its leg reason. The fixed point alone held one chord here (bends 14 before, 6 now).
@@ -72,7 +75,7 @@ describe('facing units link direct', () => {
   }, 120000);
 
   it('refuses a held chord the decision did not judge when it stands within clearance of a refused member\'s new leg (review B1)', async () => {
-    const model = await run(fixture(DIRECT));
+    const model = await firstFreeze();
     const draft = structuredClone(model);
     delete draft.frozenChords; delete draft.directFamilies;
     // A labelled link is no family member, so the decision does not judge its chord: r2 to s0 crosses the leg r1 to s3 keeps at r1.
@@ -96,7 +99,7 @@ describe('facing units link direct', () => {
   }, 120000);
 
   it('restores the record with the layout, and refuses a forged record (R5)', async () => {
-    const model = await run(fixture(DIRECT));
+    const model = await firstFreeze();
     const restored = restoreLayoutModel(JSON.stringify(model));
     expect(restored.directFamilies).toEqual(model.directFamilies);
     expect(() => validateGroupLabelBands(restored)).not.toThrow();
