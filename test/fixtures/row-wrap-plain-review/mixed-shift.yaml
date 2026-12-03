@@ -1,0 +1,30 @@
+portograph: 2
+layout:
+  autoArrange: false
+groups:
+  lower:
+    tier: 2
+  row:
+    tier: 1
+    shape: row
+    lines: 2
+  bar:
+    tier: 0
+    shape: bar
+nodes:
+  z:
+    group: lower
+  b:
+    group: row
+  a:
+    group: row
+  h:
+    group: bar
+links:
+  - - a
+    - z
+  - - a
+    - z
+  - - h
+    - b
+    - route: orthogonal

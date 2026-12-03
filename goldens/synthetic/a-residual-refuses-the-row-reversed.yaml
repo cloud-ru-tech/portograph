@@ -1,0 +1,22 @@
+# Expected: With the staged through-lane across the gap, the plain-hub part is residual and the writer refuses the row.
+portograph: 2
+layout: {moveBeforeGrow: true, autoArrange: false}
+groups:
+  upper: {tier: 0, shape: row}
+  rack: {tier: 1, shape: row, lines: 2}
+  north: {tier: 0, shape: row}
+  south: {tier: 2, shape: row}
+nodes:
+  pine: {group: south}
+  brook: {group: north}
+  fern: {group: rack, size: {width: 110, height: 40}}
+  moss: {group: rack, size: {width: 110, height: 40}}
+  flax: {group: rack, size: {width: 110, height: 40}}
+  reed: {group: rack, size: {width: 110, height: 40}}
+  hub: {group: upper, size: {width: 110, height: 40}, ports: [{name: h0, side: bottom}, {name: h1, side: bottom}, {name: h2, side: bottom}, {name: h3, side: bottom}]}
+links:
+  - [brook, pine, {route: orthogonal}]
+  - [hub.h3#1, fern, {route: orthogonal}]
+  - [hub.h2#1, moss, {route: orthogonal}]
+  - [hub.h1#1, flax, {route: orthogonal}]
+  - [hub.h0#1, reed, {route: orthogonal}]

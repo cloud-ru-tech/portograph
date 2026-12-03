@@ -112,17 +112,7 @@ function dropsOf(ends: readonly WrapEnd[]): WrapEnd[] {
   return ends.filter(end => end.link.layer === 'routed' && (end.way === 'up' || end.way === 'down'));
 }
 
-/** Only routed drops to a node outside a bar match this rule. */
-export function plainHubEnds(model: LayoutModel, ends: readonly WrapEnd[]): WrapEnd[] {
-  return dropsOf(ends).filter(end => model.document.groups[model.document.nodes[end.far.node]!.group]!.shape !== 'bar');
-}
-
-export function dropsBothWays(ends: readonly WrapEnd[]): boolean {
-  const drops = dropsOf(ends);
-  return drops.some(end => end.way === 'up') && drops.some(end => end.way === 'down');
-}
-
-function ownersOf(kind: 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
+function ownersOf(kind: 'group' | 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
   return [...new Set(ids)].sort(compareId).map(id => ({ kind, id }));
 }
 
@@ -192,8 +182,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     }],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
-    ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
-    ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],
   ];
   for (const [reason, readOwners] of rules) {
     const owners = readOwners();
@@ -289,6 +277,19 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     if (entry === undefined && input?.spent !== true) return request;
     const reason = entry?.refusal ?? 'retries-spent';
     const proof = entry?.proof;
+    if (proof?.kind === 'stem-shape') {
+      owner.push({ kind: 'link', id: proof.link }, ...ownersOf('port', [proof.own, proof.far]));
+      if (proof.witness.shape === 'foreign-lane') owner.push({ kind: 'link', id: proof.witness.link });
+    }
+    if (proof?.kind === 'bundle-bent' && proof.why === 'plain-path') {
+      owner.push({ kind: 'link', id: proof.link });
+    }
+    if (proof?.kind === 'stem-blocked' && proof.blocker.kind === 'node-label') {
+      owner.push({ kind: 'link', id: proof.link }, { kind: 'node', id: proof.blocker.id });
+    }
+    if (proof?.kind === 'stem-pair') owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
+    if (proof?.kind === 'overlay-beyond-bar') owner.push(...ownersOf('group', proof.crossings.map(item => item.bar)),
+      ...ownersOf('link', proof.crossings.map(item => item.link)));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
     if (proof?.kind === 'label-side') owner.push(...[proof.link, ...proof.blockers].map(id => ({ kind: 'link' as const, id })));
     if (proof?.kind === 'bundle-bent') {

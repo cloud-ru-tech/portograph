@@ -1,0 +1,17 @@
+# Expected: A small jog in the gap is not a straight drop. The named refusal keeps the row on one line.
+portograph: 2
+layout: {moveBeforeGrow: true, autoArrange: false}
+groups:
+  upper: {tier: 0, shape: row}
+  rack: {tier: 1, shape: row, lines: 2}
+nodes:
+  hub: {group: upper, size: {width: 210, height: 40}, ports: [{name: h0, side: bottom}, {name: h1, side: bottom}, {name: h2, side: bottom}, {name: h3, side: bottom}]}
+  reed: {group: rack, size: {width: 110, height: 40}}
+  flax: {group: rack, size: {width: 110, height: 40}}
+  moss: {group: rack, size: {width: 110, height: 40}}
+  fern: {group: rack, size: {width: 110, height: 40}}
+links:
+  - [hub.h0#1, reed, {route: orthogonal}]
+  - [hub.h1#1, flax, {route: orthogonal}]
+  - [hub.h2#1, moss, {route: orthogonal}]
+  - [hub.h3#1, fern, {route: orthogonal}]

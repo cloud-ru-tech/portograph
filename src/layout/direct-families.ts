@@ -4,14 +4,16 @@ import { EPS, intersection, samePoint, segmentDistance } from '../geometry/plana
 import { linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
 import { effectiveLayer } from '../score/model.js';
 import { parallelClearance } from '../score/gates.js';
-import { chordKind, chordVerdict, chordsApart, fixedPointRefusal, isRoutedChord, orthogonalLeg, SIDE_EDGE_SLACK, siblingStemCrowded } from './frame-paths.js';
+import { chordKind, chordKindBeforeWrap, chordVerdict, chordsApart, fixedPointRefusal, isRoutedChord, orthogonalLeg, SIDE_EDGE_SLACK, siblingStemCrowded } from './frame-paths.js';
 import { strictCrossing } from './read/crossings.js';
 import { findPort, STRAIGHT_PATH_CLEARANCE } from './row-paths.js';
 import { groupShape } from './grid.js';
 import { portId } from './skeleton-graph.js';
 import { chordGapNotes, plannedSegments, reservedRouted, tierGapPlan, tierGapPlans } from './gap-plan.js';
 import { tierGaps } from './gap-runs.js';
+import { touchesSelectedWrap } from './read/lines.js';
 import { clone } from './bundle-geometry.js';
+import { duoFrames } from './duo-frame.js';
 
 /**
  * Facing units link direct (architecture-2 ticket 22, slice 1).
@@ -69,7 +71,7 @@ export interface Member { link: LayoutLink; upper: 'from' | 'to'; lower: 'from' 
  * routed link, both ends in `row` units on adjacent occupied sub-tier bands, the upper port on `bottom` and the lower one on `top`.
  * Topology and frozen sides only, so a validator reads the same answer.
  */
-function memberOf(model: LayoutModel, link: LayoutLink, next: ReadonlyMap<number, number>): Member | undefined {
+function memberOf(model: LayoutModel, link: LayoutLink, next: ReadonlyMap<number, number>, beforeWrap = false): Member | undefined {
   if (link.layer !== 'routed' || effectiveLayer(link) !== 'routed' || !link.attachments || link.bundle !== undefined || link.removed === true) return undefined;
   if (link.technique === 'stub' || link.technique === 'mesh-bus' || link.spanHint === true) return undefined;
   // A fan family is decided in stage 1 and draws its members by its own rule, crossings and all (architecture-2 ticket 40): the fan wins.
@@ -77,7 +79,7 @@ function memberOf(model: LayoutModel, link: LayoutLink, next: ReadonlyMap<number
   const source = model.document.links[link.sourceIndex];
   if (source?.label) return undefined;
   if (source?.route !== undefined && source.route !== 'straight') return undefined;
-  if (chordKind(model, link) === undefined) return undefined;
+  if ((beforeWrap ? chordKindBeforeWrap(model, link) : chordKind(model, link)) === undefined) return undefined;
   const { from, to } = link.attachments;
   if (from.node === to.node) return undefined;
   const one = rowOf(model, from.node), two = rowOf(model, to.node);
@@ -110,11 +112,11 @@ function nextBands(model: LayoutModel): Map<number, number> {
  * The family candidates of a placed model. The links between two facing rows form a pair; the pair splits into one family per node of
  * its source side (the side with fewer nodes, the upper side on a tie). Sorted by gap, then by id (R3: never the link order).
  */
-export function familyCandidates(model: LayoutModel): FamilyCandidate[] {
+export function familyCandidates(model: LayoutModel, beforeWrap = false): FamilyCandidate[] {
   const next = nextBands(model);
   const pairs = new Map<string, Member[]>();
   for (const link of model.links) {
-    const member = memberOf(model, link, next);
+    const member = memberOf(model, link, next, beforeWrap);
     if (member === undefined) continue;
     const key = `${member.upperGroup}>${member.lowerGroup}`;
     const list = pairs.get(key) ?? [];
@@ -310,6 +312,7 @@ function familyVerdict(model: LayoutModel, members: readonly Member[], crossable
 
 
 interface Decided { families: DirectFamily[]; diagnostics: LayoutModel['diagnostics'] }
+type FamilyPlan = { candidate: FamilyCandidate; family: DirectFamily };
 interface FamilyClearance { index: number; crossable: ReadonlySet<string> }
 
 /**
@@ -348,12 +351,49 @@ function offerLegRefusalsTogether(model: LayoutModel, families: readonly DirectF
 }
 
 /**
+ * Duo frame room changes the spread of the feeds of a facing row. Test the triggered families
+ * together once on that placement: an undecided sibling's fallback leg must not block a chord
+ * when both feeds can stand straight. Publish nothing unless every chord clears the existing
+ * checks. Where that offer fails, the ordinary family search still holds the fallback legs.
+ */
+function holdFramedPair(model: LayoutModel, plans: readonly FamilyPlan[], refused: ReadonlyMap<string, DirectMemberReason>): boolean {
+  if (plans.length < 2) return false;
+  const chords: { link: LayoutLink; segment: PathSegment; family: string }[] = [];
+  for (const { candidate } of plans) for (const member of candidate.members) {
+    const link = linkOf(model, member.link.id);
+    if (refused.has(link.id)) return false;
+    const verdict = chordVerdict(model, link, SIDE_EDGE_SLACK);
+    if (!('segment' in verdict)) return false;
+    if (chords.some(other => other.family === candidate.id
+      && !membersApart(verdict.segment, other.segment, linkStrokeWidth(link), linkStrokeWidth(other.link)))) return false;
+    chords.push({ link, segment: verdict.segment, family: candidate.id });
+  }
+  const saved = chords.map(({ link }) => [link, link.path, link.technique] as const);
+  for (const { link, segment } of chords) makeChord(model, link, segment);
+  if (chords.every(({ link, segment }) => fixedPointRefusal(model, link, segment) === undefined)) return true;
+  for (const [link, path, technique] of saved) {
+    if (path === undefined) delete link.path; else link.path = path;
+    if (technique === undefined) delete link.technique; else link.technique = technique;
+  }
+  return false;
+}
+
+/**
  * The decision on the draft: every triggered member is made orthogonal, then each triggered family takes
  * its verdict in family order, its chords held for the families after it. Writes the paths; returns the records.
  */
-function decide(model: LayoutModel, plans: readonly { candidate: FamilyCandidate; family: DirectFamily }[], refused: ReadonlyMap<string, DirectMemberReason>): Decided {
+function decide(model: LayoutModel, plans: readonly FamilyPlan[], refused: ReadonlyMap<string, DirectMemberReason>): Decided {
   const diagnostics: LayoutModel['diagnostics'] = [];
   for (const { candidate, family } of plans) if (family.triggered) for (const member of candidate.members) makeOrthogonal(model, linkOf(model, member.link.id));
+  const framed = new Set(duoFrames(model).map(frame => frame.group));
+  const together = new Map<string, FamilyPlan[]>();
+  for (const plan of plans) if (plan.family.triggered
+    && (framed.has(plan.family.units.upper.group) || framed.has(plan.family.units.lower.group))) {
+    const pair = plan.candidate.pair, batch = together.get(pair) ?? [];
+    batch.push(plan);
+    together.set(pair, batch);
+  }
+  const heldPairs = new Set<string>();
   const families: DirectFamily[] = [];
   const settings: FamilyClearance[] = [];
   for (const { candidate, family } of plans) {
@@ -361,6 +401,13 @@ function decide(model: LayoutModel, plans: readonly { candidate: FamilyCandidate
     const members = candidate.members.map(member => ({ ...member, link: linkOf(model, member.link.id) }));
     const own = new Set(members.map(member => member.link.id));
     const crossable = new Set(candidate.pairMembers.map(member => member.link.id).filter(id => !own.has(id)));
+    const batch = together.get(candidate.pair);
+    if (batch !== undefined && batch[0]!.candidate.id === candidate.id && holdFramedPair(model, batch, refused)) heldPairs.add(candidate.pair);
+    if (heldPairs.has(candidate.pair)) {
+      families.push({ ...family, members: members.map(member => ({ link: member.link.id, mode: 'direct' })) });
+      settings.push({ index: families.length - 1, crossable });
+      continue;
+    }
     const verdict = familyVerdict(model, members.filter(member => !refused.has(member.link.id)), crossable);
     for (const member of members) if (refused.has(member.link.id)) verdict.reasons.set(member.link.id, refused.get(member.link.id)!);
     for (const member of members) if (verdict.direct.has(member.link.id)) makeChord(model, member.link, verdict.segments.get(member.link.id)!);
@@ -442,7 +489,14 @@ function refuseChordsNearNewLegs(model: LayoutModel, families: DirectFamily[], s
  * `refused`: the members a retry of 7f refuses, each with its reason (`crowds`, or `title` for a member a group title met on an axis).
  */
 export function planDirectFamilies(draft: LayoutModel, refused: ReadonlyMap<string, DirectMemberReason> = new Map()): void {
-  const candidates = familyCandidates(draft);
+  const hasWrap = draft.rowWraps !== undefined;
+  const candidates = familyCandidates(draft, hasWrap).filter(candidate => {
+    if (!hasWrap || !candidate.members.some(member => touchesSelectedWrap(draft, member.link))) return true;
+    draft.diagnostics.push({ stage: 'placement', severity: 'info', code: 'DIRECT_FAMILY_DECLINED',
+      message: `The direct family ${candidate.id} is declined: wrapped-row.`,
+      owners: candidate.members.map(member => member.link.owner) });
+    return false;
+  });
   const counted = new Map<string, ReturnType<typeof orthogonalCounterfactual>>();
   const plans = candidates.map(candidate => {
     if (!counted.has(candidate.pair)) counted.set(candidate.pair, orthogonalCounterfactual(draft, candidate.gap, candidate.pairMembers));

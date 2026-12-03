@@ -1,0 +1,30 @@
+# Expected: An idle bottom slot gives down offsets 17.5, 47.5. The row offsets are 0, 59, 164.5, 223.5.
+portograph: 2
+groups:
+  lower: {tier: 2, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+  upper: {tier: 0, shape: bar}
+nodes:
+  rail: {group: lower, label: ""}
+  member3: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom, order: 1}, {name: downB, side: bottom, order: 2}]}
+  member2: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom, order: 1}, {name: downB, side: bottom, order: 2}]}
+  member1: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom, order: 1}, {name: downB, side: bottom, order: 2}]}
+  member0: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom, order: 1}, {name: downB, side: bottom, order: 2}]}
+  beam: {group: upper, label: ""}
+links:
+  - [member3.downB#1, rail, {route: orthogonal}]
+  - [member3.downA#1, rail, {route: orthogonal}]
+  - [beam, member3, {route: orthogonal}]
+  - [beam, member3, {route: orthogonal}]
+  - [member2.downB#1, rail, {route: orthogonal}]
+  - [member2.downA#1, rail, {route: orthogonal}]
+  - [beam, member2, {route: orthogonal}]
+  - [beam, member2, {route: orthogonal}]
+  - [member1.downB#1, rail, {route: orthogonal}]
+  - [member1.downA#1, rail, {route: orthogonal}]
+  - [beam, member1, {route: orthogonal}]
+  - [beam, member1, {route: orthogonal}]
+  - [member0.downB#1, rail, {route: orthogonal}]
+  - [member0.downA#1, rail, {route: orthogonal}]
+  - [beam, member0, {route: orthogonal}]
+  - [beam, member0, {route: orthogonal}]

@@ -6,7 +6,7 @@ import { findPort } from '../row-paths.js';
 import { portId } from '../skeleton-graph.js';
 import { nodeTier } from './tier.js';
 import { chainBlockOf, columnUnitId } from './chain.js';
-import { placedWrapOf } from './lines.js';
+import { inPlacedWrap, placedWrapOf } from './lines.js';
 import { chordHubOf } from './stagger.js';
 
 /**
@@ -47,10 +47,12 @@ export function centringFeeds(model: LayoutModel, tier: number, authority: numbe
       const held = chainBlockOf(model, childRef.node);
       if (held !== undefined && chainBlockOf(model, parentRef.node) !== held && columnUnitId(model, model.document.nodes[parentRef.node]!.group) !== held) continue;
       const parent = findPort(model, parentRef)!, child = findPort(model, childRef)!;
-      // A bar takes its slots from the reserved stagger, so it cannot also dictate the child's old x.
-      const childGroup = model.document.nodes[childRef.node]!.group;
-      if ((model.staggerRows?.some(row => row.group === childGroup) || placedWrapOf(model, childGroup) !== undefined)
-        && model.document.groups[model.document.nodes[parentRef.node]!.group]!.shape === 'bar') continue;
+      // A plain hub owes no seat or growth to a wrapped feed, in either reading direction.
+      // Keep the existing bar-feed rule: the bar itself reads the wrapped slots in 7d.
+      const childGroup = model.document.nodes[childRef.node]!.group, parentGroup = model.document.nodes[parentRef.node]!.group;
+      const childBar = model.document.groups[childGroup]!.shape === 'bar', parentBar = model.document.groups[parentGroup]!.shape === 'bar';
+      if ((model.staggerRows?.some(row => row.group === childGroup) || placedWrapOf(model, childGroup) !== undefined) && parentBar) continue;
+      if (!childBar && !parentBar && (inPlacedWrap(model, childRef.node) || inPlacedWrap(model, parentRef.node))) continue;
       // A compact hub's member link is a routed chord (dense-16x9 ticket 03, slice C): stage 5 seated the hub, and 7c neither moves the hub
       // over the member nor the member under the hub.
       if (chordHubOf(model, link) !== undefined) continue;

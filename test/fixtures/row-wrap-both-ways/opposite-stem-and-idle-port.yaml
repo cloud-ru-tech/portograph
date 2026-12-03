@@ -1,0 +1,50 @@
+# Expected: The row wraps. The lower routed port takes the seat before the idle port.
+portograph: 2
+groups:
+  upper:
+    tier: 0
+    shape: bar
+  shelf:
+    tier: 1
+    shape: row
+    lines: 2
+  lower:
+    tier: 2
+    shape: bar
+nodes:
+  beam:
+    group: upper
+    label: ""
+  member0:
+    group: shelf
+    label: ""
+    size:
+      width: 50
+      height: 40
+  member1:
+    group: shelf
+    label: ""
+    size:
+      width: 65
+      height: 40
+    ports:
+      - name: idle
+        side: bottom
+  member2:
+    group: shelf
+    label: ""
+    size:
+      width: 50
+      height: 40
+  rail:
+    group: lower
+    label: ""
+links:
+  - - beam
+    - member1
+    - weight: 24
+      route: orthogonal
+  - - member1
+    - rail
+    - weight: 24
+      route: orthogonal

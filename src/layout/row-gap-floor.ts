@@ -11,7 +11,7 @@ import { nodeGap } from './skeleton-graph.js';
 export const PILL_WIRE_GAP = 8;
 
 /** How far the widest named pill on `side` of node `id` reaches past the face, with half its stroke. */
-function pillProtrusion(model: LayoutModel, id: string, side: Side): number {
+export function pillProtrusion(model: LayoutModel, id: string, side: Side): number {
   return Math.max(0, ...model.nodes[id]!.ports
     .filter(port => port.side === side && port.ref.anonymous !== true)
     .map(port => measurePortPill(port.ref.name!).width / 2 + DEFAULT_STROKE_WIDTHS.pill / 2));

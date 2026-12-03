@@ -5,7 +5,7 @@ import type { LayoutModel } from '../../src/index.js';
 import { resolve, restoreLayoutModel, sidesOne, sizeNodes, skeleton, sidesTwo } from '../../src/internal.js';
 import { columnCandidates } from '../../src/layout/column-arrangement.js';
 import { floatComponents } from '../../src/layout/lift.js';
-import { dropsBothWays, plainHubEnds, wrapUnits } from '../../src/resolve/wrap-requests.js';
+import { wrapUnits } from '../../src/resolve/wrap-requests.js';
 import { createEnv } from '../../src/pipeline/env.js';
 import { fitWidthBudget } from '../../src/pipeline/width-budget.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
@@ -40,7 +40,6 @@ const cases = [
   ['a-wrap-with-a-shared-port', declined('shared-port', [port('h'), link('h:feed->a'), link('h:feed->b')])],
   ['a-wrap-with-a-group-link', declined('group-link', [link('h->a'), link('h->b'), link('j->a'), link('j->b')])],
   ['a-wrap-with-overlay-over-bodies-off', declined('overlay-option-off', [link('a->b')])],
-  ['a-wrap-with-an-external-bundle', declined('unbuilt-plain-hub', [link('a->z'), link('a->z@2')])],
   ['a-wrap-in-a-canton', declined('unbuilt-canton', [row], ['row#0'])],
   [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
   ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],
@@ -175,7 +174,7 @@ it.each(['early', 'frozen'] as const)('%s restore checks requests against the do
     check({ wrapRequests: undefined }, /wrap requests/i);
     check({ wrapRequests: [{ ...line('key', 1), source: 'upper', cells: ['upper'] }] }, /wrap requests/i);
     check({ wrapRequests: [declined('ranks', [row])] }, /wrap requests/i);
-    check({ wrapRequests: [declined('unbuilt-plain-hub', [row])] }, /wrap requests/i);
+    check({ wrapRequests: [declined('end-face', [row])] }, /wrap requests/i);
     check({ wrapInput: { refused: [{ source: 'upper', refusal: 'bands', text: 'Fixture refusal' }] } }, /wrapInput.*upper/i);
     check({ wrapInput: { refused: [{ source: 'row', refusal: 'bar-slot', text: 'Fixture refusal' }] },
       wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: 'bar-slot', text: 'Fixture refusal' }] }, /wrapInput.*row/i);
@@ -211,22 +210,14 @@ it('frozen restore refuses two members on separate lines at the same x', async (
   expect(() => restored(model)).toThrow(/one line/i);
 });
 
-it('tests the plain-hub and both-ways predicates while routed-end takes precedence', () => {
+it('selects a plain hub and a bar with the same routed attachments', () => {
   for (const yaml of twins('a-wrap-with-a-routed-end')) {
-    const model = resolve(parse(yaml));
-    const routed = model.links[0]!;
-    const { from: far, to: own } = routed.attachments!;
-    const up = { link: routed, own, far, way: 'up' } as const;
-    expect(plainHubEnds(model, [up])).toEqual([]);
-    model.document.groups.upper!.shape = 'row';
-    expect(plainHubEnds(model, [up])).toEqual([up]);
-
-    const down = { ...up, way: 'down' } as const;
-    expect(dropsBothWays([up])).toBe(false);
-    expect(dropsBothWays([up, down])).toBe(true);
-    expect(dropsBothWays([up, { ...down, link: { ...routed, layer: 'overlay' } }])).toBe(false);
-    expect(plainHubEnds(model, [{ ...up, way: 'level' }])).toEqual([]);
-    expect(wrapUnits(model, model.groups.row!)).toEqual([['a'], ['b']]);
+    const bar = resolve(parse(yaml));
+    const plain = resolve(parse(yaml.replace('shape: bar', 'shape: row')));
+    expect(bar.wrapRequests?.[0]?.state).toBe('wrap');
+    expect(plain.wrapRequests).toEqual(bar.wrapRequests);
+    expect(plain.links.map(link => link.attachments)).toEqual(bar.links.map(link => link.attachments));
+    expect(wrapUnits(plain, plain.groups.row!)).toEqual([['a'], ['b']]);
   }
 });
 

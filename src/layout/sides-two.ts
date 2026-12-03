@@ -1,7 +1,9 @@
+import { keptDuoEntries } from '../resolve/duos.js';
+import { duoFrameGap, duoFrameReservation, type DuoFrames } from './duo-frame.js';
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
 import { facingPillFloor } from './row-gap-floor.js';
 import { placeRowWraps } from './placed-wrap.js';
-import { inheritTestWrapRefusals, placedWrapOf, selectedWrap } from './read/lines.js';
+import { keepsWrapFarSlots, inheritTestWrapRefusals, placedWrapOf, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -29,7 +31,7 @@ import { rebuildNodeGeometry } from './node-geometry.js';
 import { DuoPlacementRefusal, PlacementRefusal, SideHintRefusal } from './placement-refusal.js';
 import { farEndOwner } from './far-end-order.js';
 import { carriesTitle, nodeObstacleReach, nudgingDistance, portStemReach, routedStroke, sideStemReach, stemReach } from './bands.js';
-import { MEMBER_GAP, fanEnd, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
+import { MEMBER_GAP, fanEnd, fanPitch, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
 import { laneSource, laneWidth, reservedCorridorX, transitTiers } from './lanes.js';
 import { fitRegionGroup, placementWarning } from './regions.js';
 import { approachReach, endPort } from './approach.js';
@@ -687,7 +689,7 @@ function carryBundlePairs(model: LayoutModel, links: readonly LayoutLink[]): boo
  * facing link's label floor. Before the topology freeze only that straight label floor is known;
  * rows asks for detour stems after levelling, and later readers keep the same floor.
  */
-export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>): number {
+export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>, frames?: DuoFrames): number {
   const strip = duoGap(model, a, b, duoWidths);
   if (strip !== undefined) return strip;
   // One rule for the obstacle reach, shared with the leg classifier, so the room reserved here and
@@ -774,8 +776,10 @@ export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = 
   const fans = Math.max(reachA ? reachA + stemReach(model, model.nodes[b]!) : 0,
     reachB ? reachB + stemReach(model, model.nodes[a]!) : 0, shared);
   // A flat block member's chord keeps the node clearance from the corner of the next node of its row (`blockRowGaps`, dense-16x9 ticket 04).
-  return Math.max(facingPillFloor(model, a, b),
-    passByStem(b, 'left', a), passByStem(a, 'right', b), turning, fans, rowLabelGap(model, a, b, labelDetours), blockRowGap(model, a, b));
+  const label = rowLabelGap(model, a, b, labelDetours);
+  const frame = duoFrameGap(model, a, b, (left, right) => duoGap(model, left, right, duoWidths)!, frames);
+  return Math.max(facingPillFloor(model, a, b), passByStem(b, 'left', a), passByStem(a, 'right', b), turning, fans,
+    label + (label === 0 ? 0 : frame.labelExtra), blockRowGap(model, a, b), frame.floor);
 }
 
 /**
@@ -921,7 +925,7 @@ export function faceKeyReads(model: LayoutModel, sort: FaceSort, node: string, s
  * (`sortFace`), a bus port last; a face the ledger gives a far-end order (ticket 07) seated in it; then the authored ports in their seats
  * (`seatAuthored`). Writes nothing. The stage-5 loop and the seat set at stage 6 (`resortFaces`) call it (R1).
  */
-export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side: Side): { ordered: LayoutPort[]; turned: boolean } {
+export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side: Side): { ordered: LayoutPort[]; before: LayoutPort[]; turned: boolean } {
   const ports = model.nodes[node]!.ports.filter(port => port.side === side);
   const far = (ref: PortRef): number => sort.faceKey(ref, side);
   // The bus port is the last port in engine order on its side, after a peerless port too (`sortFace`; an authored `order:` still wins below).
@@ -937,19 +941,23 @@ export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side
   const usePlanned = turnScope(model, node, side) ? sort.planned : sort.plainTurns;
   const plain = usePlanned === sort.plainTurns ? undefined : sorted(sort.plainTurns);
   let face = sorted(usePlanned), turned = false;
+  const before = seatAuthored(plain ?? face);
+  const refs = (value: LayoutPort[]) => seatAuthored(value).map(port => port.ref);
+  if (plain !== undefined && !keepsWrapFarSlots(model, refs(plain), refs(face))) face = plain;
   // A face the ledger gives a far-end order (ticket 07) is seated in it, and is no turn-ordered face: the order came from final positions, not from the planned turns.
   const reserved = (model.farEndOrder ?? []).find(item => item.node === node && item.side === side);
   if (reserved !== undefined) {
     // A face that another owner holds is never seated by this order (the proposal leaves it out; a ledger that names it is refused by name, R5).
     const owner = farEndOwner(model, node, side);
     if (owner !== undefined) farEndDeclined(reserved, `the face belongs to ${owner === 'turn' ? 'the turn order' : `a ${owner}`}`);
+    if (!keepsWrapFarSlots(model, before.map(port => port.ref), reserved.ports)) farEndDeclined(reserved, 'a far-line port keeps its slot');
     face = farEndSeating(face, reserved);
   }
   else if (plain !== undefined && plain.some((port, index) => port !== face[index])) turned = true;
   const ordered = seatAuthored(face);
   // The seats of the authored ports may move the sequence: the face then stands in an order the ledger did not reserve, and the record could not back it.
   if (reserved !== undefined && ordered.some((port, index) => key(port.ref) !== key(reserved.ports[index]!))) farEndDeclined(reserved, 'the authored ports take other seats than the reserved order gives');
-  return { ordered, turned };
+  return { ordered, before, turned };
 }
 
 /** The keys of every mesh-bus port (`busOfPort` answers a bus for exactly these). A caller that sorts many faces reads it once. */
@@ -999,6 +1007,39 @@ export function lanePitchFloors(model: LayoutModel): Map<string, { node: string;
     floors.set(id, { node: ref.node, side, width });
   }
   return floors;
+}
+
+/** Reserve the scalar pitch on the actual member faces. No pair entry feeds this fixed point. */
+export function reserveStageFiveFacePitches(model: LayoutModel): LayoutLink[][] {
+  reserveRoutedFacePitches(model);
+  // Transit corridors are wider than the ordinary port pitch. Reserve that capacity on the end the
+  // lane aligns to (7a) before allocation, so consecutive feeds can retain their own x coordinates.
+  for (const { width, ...face } of lanePitchFloors(model).values()) {
+    const node = model.nodes[face.node]!;
+    node.sidePitch![face.side] = Math.max(node.sidePitch![face.side]!, width);
+  }
+  // Bundle membership and link widths are already known. Reserve their minimum side capacity
+  // before lanes freeze, rather than discovering a larger row width in stage 7e.
+  // The invariant of the bundle pitch (dense-16x9 ticket 04, review 4): the common scalar pitch of a bundle is computed from intrinsic member
+  // pitches only, the stroke pitch and the scalar `sidePitch` of each member face, and it is computed to its fixed point before any pair is
+  // carried. A pair requirement never enters a scalar: the carry below writes pair entries only (`carryBundlePairs`), and this loop reads no
+  // pair entry. So a pair floor cannot become a face-wide minimum through a bundle, at either end.
+  const bundleLinks = model.bundles.map(bundle => model.links.filter(link => link.bundle === bundle.id));
+  let pitchChanged = true;
+  while (pitchChanged) {
+    pitchChanged = false;
+    for (const links of bundleLinks) {
+      const ports = links.flatMap(link => [link.attachments!.from, link.attachments!.to])
+        .map(ref => model.nodes[ref.node]!.ports.find(port => key(port.ref) === key(ref))!);
+      const pitch = Math.max(fanPitch(links),
+        ...ports.map(port => model.nodes[port.ref.node]!.sidePitch![port.side!]!));
+      for (const port of ports) {
+        const node = model.nodes[port.ref.node]!;
+        if (node.sidePitch![port.side!]! < pitch) { node.sidePitch![port.side!] = pitch; pitchChanged = true; }
+      }
+    }
+  }
+  return bundleLinks;
 }
 
 /** Resolve all direction votes, resize and repack in skeleton order; retain the returned snapshot. */
@@ -1084,34 +1125,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
   }
   for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) delete port.sizingSide;
-  reserveRoutedFacePitches(model);
-  // Transit corridors are wider than the ordinary port pitch. Reserve that capacity on the end the
-  // lane aligns to (7a) before allocation, so consecutive feeds can retain their own x coordinates.
-  for (const { width, ...face } of lanePitchFloors(model).values()) {
-    const node = model.nodes[face.node]!;
-    node.sidePitch![face.side] = Math.max(node.sidePitch![face.side]!, width);
-  }
-  // Bundle membership and link widths are already known. Reserve their minimum side capacity
-  // before lanes freeze, rather than discovering a larger row width in stage 7e.
-  // The invariant of the bundle pitch (dense-16x9 ticket 04, review 4): the common scalar pitch of a bundle is computed from intrinsic member
-  // pitches only, the stroke pitch and the scalar `sidePitch` of each member face, and it is computed to its fixed point before any pair is
-  // carried. A pair requirement never enters a scalar: the carry below writes pair entries only (`carryBundlePairs`), and this loop reads no
-  // pair entry. So a pair floor cannot become a face-wide minimum through a bundle, at either end.
-  const bundleLinks = model.bundles.map(bundle => model.links.filter(link => link.bundle === bundle.id));
-  let pitchChanged = true;
-  while (pitchChanged) {
-    pitchChanged = false;
-    for (const links of bundleLinks) {
-      const ports = links.flatMap(link => [link.attachments!.from, link.attachments!.to])
-        .map(ref => model.nodes[ref.node]!.ports.find(port => key(port.ref) === key(ref))!);
-      const pitch = Math.max(16 + Math.max(DEFAULT_STROKE_WIDTHS.path, ...links.map(linkStrokeWidth)),
-        ...ports.map(port => model.nodes[port.ref.node]!.sidePitch![port.side!]!));
-      for (const port of ports) {
-        const node = model.nodes[port.ref.node]!;
-        if (node.sidePitch![port.side!]! < pitch) { node.sidePitch![port.side!] = pitch; pitchChanged = true; }
-      }
-    }
-  }
+  const bundleLinks = reserveStageFiveFacePitches(model);
   // Then the pairs, to their own fixed point (two bundles may share a face): pair entries only, read by no scalar.
   for (let carried = true; carried;) {
     carried = false;
@@ -1126,6 +1140,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   const columns = reserveColumns(model, arrange.mode, arrange.mode === 'decide' ? arrange.declined : undefined);
   if (columns.plans.length) sizeNodes(model);
   const duoWidths = new Map<string, DuoWidth>();
+  const duoFrames = new Map(keptDuoEntries(model).map(([id, duo]) => [id, duoFrameReservation(model, duo)]));
   for (const groupId of orderedGroupIds(model.document)) {
     const group = model.groups[groupId]!, order = group.rowOrder ?? group.nodes;
     const column = columns.plans.find(plan => plan.group === groupId);
@@ -1140,7 +1155,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
     let x = group.bounds!.x + spacing.padding;
     for (const [index, id] of order.entries()) {
-      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths);
+      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths, duoFrames);
       const node = model.nodes[id]!;
       const dx = x - node.bounds!.x;
       for (const port of node.ports) if (port.anchor) port.anchor.x += dx;
@@ -1181,10 +1196,16 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   } : normalSort;
   // The faces that a planned first turn moved (ticket 24): the order with the turns differs from the order with the overlay brackets alone.
   const turned: { node: string; side: Side }[] = [];
+  const wrapBefore: { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[] = [];
+  const captureWrapFaces = model.wrapRequests?.some(request => request.state === 'wrap');
   const sortOrder = orderedNodeIds(model.document);
   for (const id of visitOrder(model, [...sortOrder.filter(item => leaders.has(item)), ...sortOrder.filter(item => !leaders.has(item))], mixed, leaders)) {
     for (const side of SIDE_TIE_ORDER) {
       const face = orderFace(model, sort, id, side), ordered = seatWrapBundleReferences(face.ordered, references);
+      if (captureWrapFaces && (side === 'top' || side === 'bottom') && face.before.length) {
+        const ports = seatWrapBundleReferences(face.before, references).map(port => port.ref);
+        wrapBefore.push({ node: id, side, ports });
+      }
       if (face.turned) turned.push({ node: id, side });
       ordered.forEach((port, index) => { port.engineOrder = index; });
       const seated = ordered.filter(port => port.anchor !== undefined);
@@ -1204,9 +1225,10 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals, wrapSlotGroups);
-  const { records: duos, resized } = placeDuos(model, duoWidths);
-  if (resized === true) {
-    for (const group of Object.values(model.groups)) fitRegionGroup(model, group);
+  const { records: duos, resized } = placeDuos(model, duoWidths, duoFrames);
+  if (resized === true || duoFrames.size > 0) {
+    for (const group of Object.values(model.groups)) fitRegionGroup(model, group, duoFrames);
+    if (duoFrames.size > 0) separateFramedTiersBesideFlanks(model);
     sweepTiers(model);
     stackBands(model, true);
     rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
@@ -1214,7 +1236,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';
-    freezePortTopology(draft, nodeFloors, turned, duos);
+    freezePortTopology(draft, nodeFloors, turned, duos, wrapBefore);
   }, columns, arrange.mode === 'decide');
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
@@ -1224,5 +1246,5 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     return worseSeparations(now, then).map(reason => ({ owners: now.get(reason)!.owners, reason }));
   });
   model.stage = 'sides-two';
-  return freezePortTopology(model, nodeFloors, turned, duos);
+  return freezePortTopology(model, nodeFloors, turned, duos, wrapBefore);
 }

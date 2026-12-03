@@ -1,0 +1,22 @@
+# Expected: The hub feeds both rows. Only the unwrapped feeds may seat on its face.
+portograph: 2
+layout: {moveBeforeGrow: true, autoArrange: false}
+groups:
+  calm: {tier: 1, shape: row}
+  rack: {tier: 1, shape: row, lines: 2}
+  upper: {tier: 0, shape: row}
+nodes:
+  thyme: {group: calm}
+  mint: {group: calm}
+  fern: {group: rack, size: {width: 110, height: 40}}
+  moss: {group: rack, size: {width: 110, height: 40}}
+  flax: {group: rack, size: {width: 110, height: 40}}
+  reed: {group: rack, size: {width: 110, height: 40}}
+  hub: {group: upper, size: {width: 110, height: 40}, ports: [{name: h0, side: bottom}, {name: h1, side: bottom}, {name: h2, side: bottom}, {name: h3, side: bottom}, {name: h4, side: bottom}, {name: h5, side: bottom}]}
+links:
+  - [hub.h5#1, thyme, {route: orthogonal}]
+  - [hub.h4#1, mint, {route: orthogonal}]
+  - [hub.h3#1, fern, {route: orthogonal}]
+  - [hub.h2#1, moss, {route: orthogonal}]
+  - [hub.h1#1, flax, {route: orthogonal}]
+  - [hub.h0#1, reed, {route: orthogonal}]

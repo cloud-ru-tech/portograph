@@ -28,6 +28,7 @@ import { allBut, copyWithShared } from './trial-copy.js';
 import { closeCantons, columnShifts, FRAME_PACK_SEPARATION_HELD, keepOutShifts, holdColumnAxes, packBesideRows } from './columns.js';
 import { deriveFrames } from './frames.js';
 import { bandHeldBy, bottom, fitRegionGroup, GROUP_PADDING, groupPadding, placementWarning, rebuildRegions, right } from './regions.js';
+import { duoFrames } from './duo-frame.js';
 import { withLayoutMutation } from './mutation.js';
 import { effectiveLayer } from '../score/model.js';
 import { LINK_LABEL_GEOMETRY, besideRunLabelBox, describedLink, labelBorders, linkLabelSize, haloSize, isDiagonalRun, labelWindowDeficit, labelYieldsFault, longestRun, overlayLabelsSuppressed, recordLabelYields, reservedLinkRuns, labelGrowth } from './link-labels.js';
@@ -481,7 +482,9 @@ function chordCrossings(model: LayoutModel, link: LayoutModel['links'][number]):
   const segment = link.path!.segments[0]!, half = linkStrokeWidth(link) / 2, result: { band: LabelBand; bounds: Rect }[] = [];
   // A diagonal chord may cross a title (ticket 162, ADR-0023): it takes no room in any band. A vertical one keeps its crossings.
   if (diagonalMayCross(segment, GROUP_TITLE)) return result;
-  for (const band of model.labelBands) {
+  const bands = model.freeze?.placedDuos === undefined ? model.labelBands
+    : [...model.labelBands, ...duoFrames(model).flatMap(frame => frame.band ?? [])];
+  for (const band of bands) {
     const bounds = crossingRect(segment, band.bounds.y, bottom(band.bounds), half);
     if (bounds && bounds.x <= right(band.bounds) && right(bounds) >= band.bounds.x) result.push({ band, bounds });
   }
@@ -566,11 +569,15 @@ function legRects(model: LayoutModel): ForbiddenRect[] {
     const tiers = cantonTiers(model, band.group), edge = band.side === 'top' ? tiers.first : tiers.last;
     return new Set(frameSubtreeCells(model.document, band.group).filter(cell => model.groups[cell]?.tier === edge).flatMap(cell => model.groups[cell]!.nodes));
   };
-  return legRectsFor(model, model.labelBands.map(band => ({ id: band.group, bounds: band.bounds, side: band.side, members: membersOf(band) })));
+  const groups = model.labelBands.map(band => ({ id: band.group, bounds: band.bounds, side: band.side, members: membersOf(band) }));
+  const duos = duoFrames(model).flatMap(({ duo, band, title }) => band === undefined ? [] : [
+    { id: band.id, bounds: band.bounds, side: band.side, members: new Set([duo.left, duo.right]), ports: new Set(title!.feeds) },
+  ]);
+  return legRectsFor(model, [...groups, ...duos]);
 }
 
 /** A title band, or the strip that stands for it before 7f: where it is, on which edge, and the nodes whose ports on that edge draw a leg through it. */
-export interface LegBand { id?: string; bounds: Rect; side: 'top' | 'bottom'; members: ReadonlySet<string> }
+export interface LegBand { id?: string; bounds: Rect; side: 'top' | 'bottom'; members: ReadonlySet<string>; ports?: ReadonlySet<string> }
 
 /**
  * `legRects` for the given bands; `skip` leaves out the legs of one link.
@@ -585,8 +592,9 @@ export function legRectsFor(model: LayoutModel, owned: readonly LegBand[], skip?
       const ref = link.attachments[end], port = findPort(model, ref);
       if (!port?.anchor || (port.side !== 'top' && port.side !== 'bottom')) continue;
       const anchor = port.anchor;
-      for (const { side, bounds: box, members } of owned) {
+      for (const { side, bounds: box, members, ports } of owned) {
         if (side !== port.side || !members.has(ref.node)) continue;
+        if (ports !== undefined && !ports.has(portId(ref))) continue;
         if (anchor.x < box.x - PLACEMENT_EPS || anchor.x > right(box) + PLACEMENT_EPS) continue;
         const y = Math.min(anchor.y, box.y), far = Math.max(anchor.y, bottom(box));
         result.push({ id: `${link.id}:leg:${end}`, bounds: { x: anchor.x - stroke / 2, y, width: stroke, height: far - y }, clearance: GROUP_LABEL_LINK_CLEARANCE, links: [link.id] });
@@ -670,6 +678,13 @@ function titleSlots(model: LayoutModel): TitleSlot[] {
       text, band, start, limit: right(holder) - GROUP_LABEL_GEOMETRY.horizontalInset - width,
       centre: holder.x + (holder.width - width) / 2, gap: band.side === 'bottom' ? tier : tier - 1 };
   });
+  for (const { id, duo, group, band } of duoFrames(model)) {
+    if (band === undefined) continue;
+    const text = duo.label!, width = measurement(text).width, holder = band.bounds, tier = model.groups[group]!.tier!;
+    slots.push({ id: `label:duo:${id}`, owner: band.owner, text, band,
+      start: holder.x + GROUP_LABEL_GEOMETRY.horizontalInset, limit: right(holder) - GROUP_LABEL_GEOMETRY.horizontalInset - width,
+      centre: holder.x + (holder.width - width) / 2, gap: band.side === 'bottom' ? tier : tier - 1 });
+  }
   // Last key: the label id, unique per band.
   return slots.sort((a, b) => a.gap - b.gap || a.id.localeCompare(b.id));
 }
@@ -680,6 +695,12 @@ function titleCandidates(slot: TitleSlot, blockers: readonly ForbiddenRect[], wi
     item.bounds.x - (item.clearance ?? 0) - width - LABEL_CLEARANCE_STEP, right(item.bounds) + (item.clearance ?? 0) + LABEL_CLEARANCE_STEP])]
     .filter(x => x >= slot.start - PLACEMENT_EPS && x <= slot.limit + PLACEMENT_EPS)
     .sort((a, b) => Math.abs(a - slot.centre) - Math.abs(b - slot.centre) || a - b);
+}
+
+/** A clear span exists exactly when a candidate avoids all blockers. Shared by writing and checking a duo's yield. */
+function freeTitleX(slot: TitleSlot, blockers: readonly ForbiddenRect[], box: Rect,
+  candidates = titleCandidates(slot, blockers, box.width)): number | undefined {
+  return candidates.find(x => !blockers.some(item => meets(item, { ...box, x })));
 }
 
 /** The title label at left edge `x`, with the crossing record. */
@@ -707,7 +728,7 @@ export function placeGroupTitles(model: LayoutModel): void {
     const y = slot.band.bounds.y + GROUP_LABEL_GEOMETRY.verticalInset;
     const box = (x: number): Rect => ({ x, y, width: measured.width, height: measured.height });
     const candidates = titleCandidates(slot, blockers, measured.width);
-    const free = candidates.find(x => !blockers.some(item => meets(item, box(x))));
+    const free = freeTitleX(slot, blockers, box(slot.centre), candidates);
     const hard = blockers.filter(item => item.hard === true);
     // A title wider than its band less the insets (a box no floor holds: a group with no nodes, a box the lanes hold) stands at the left inset.
     const x = free ?? candidates.find(at => !hard.some(item => meets(item, box(at)))) ?? Math.max(slot.start, Math.min(slot.limit, slot.centre));
@@ -729,7 +750,7 @@ export function placeGroupTitles(model: LayoutModel): void {
 function groupTitlesFault(model: LayoutModel): string | undefined {
   const titles = model.labels.filter(label => label.role === 'group'), slots = titleSlots(model);
   if (titles.length !== slots.length) return `${titles.length} group titles stand for ${slots.length} label bands`;
-  for (const slot of slots) {
+  for (const [index, slot] of slots.entries()) {
     const label = titles.find(item => item.id === slot.id);
     if (label === undefined || label.bounds === undefined) return `the title of ${slot.band.group} is missing`;
     if (label.crossedBy === undefined) return `${slot.id} carries no crossing record`;
@@ -738,7 +759,8 @@ function groupTitlesFault(model: LayoutModel): string | undefined {
     if (Math.abs(bounds.y - y) > PLACEMENT_EPS || bounds.x < slot.start - PLACEMENT_EPS || bounds.x > Math.max(slot.start, slot.limit) + PLACEMENT_EPS) {
       return `${slot.id} at x ${bounds.x}, y ${bounds.y} stands outside its band (x ${slot.start} to ${slot.limit}, y ${y})`;
     }
-    const blockers = titleBlockers(model, titles.filter(item => item !== label));
+    const prior = slot.owner.kind === 'duo' ? new Set(slots.slice(0, index).map(item => item.id)) : undefined;
+    const blockers = titleBlockers(model, titles.filter(item => prior === undefined ? item !== label : prior.has(item.id)));
     const text = blockers.find(item => item.hard === true && rectOverlap(item.bounds, bounds));
     // A title may stand on text only where no candidate x of its band is clear of it (a feasibility proof, not a choice: the validator's
     // blockers hold every placed title, a superset of the placement's, so it finds a clear x only where the placement found one).
@@ -746,8 +768,14 @@ function groupTitlesFault(model: LayoutModel): string | undefined {
     const clear = text === undefined ? undefined : titleCandidates(slot, blockers, bounds.width).find(x => !hard.some(item => meets(item, at(x))));
     if (text !== undefined && clear !== undefined) return `${slot.id} stands on ${text.id} where x ${clear} is clear of text`;
     if (label.yield === undefined && blockers.some(item => meets(item, bounds))) return `${slot.id} records no yield and meets ${blockers.find(item => meets(item, bounds))!.id}`;
+    if (slot.owner.kind === 'duo' && label.yield === 'halo' && freeTitleX(slot, blockers, bounds) !== undefined) {
+      return `${slot.id} records a halo where its title has a clear span`;
+    }
     const expected = label.yield === undefined ? [] : crossings(model, blockers, bounds);
     if (!equal(label.crossedBy, expected)) return `${slot.id} records crossedBy [${label.crossedBy.join(', ')}] and is crossed by [${expected.join(', ')}]`;
+    if (slot.owner.kind === 'duo' && !equal(label, titleLabel(slot, bounds.x, expected, label.yield === 'halo'))) {
+      return `${slot.id} differs from its reserved title band`;
+    }
   }
   return undefined;
 }

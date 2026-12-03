@@ -1,0 +1,26 @@
+# Expected (ticket 13, D5): The leaf duo shares a frame with its title at the bottom.
+portograph: 2
+profile: network
+groups:
+  spines: {tier: 0, shape: row, label: Spines}
+  leaves: {tier: 1, shape: row, label: Leaves}
+nodes:
+  sp-1: {group: spines, label: Spine 1, class: switch}
+  sp-2: {group: spines, label: Spine 2, class: switch}
+  lf-1a: {group: leaves, label: Leaf 1A, class: switch, ports: [peer1, peer2]}
+  lf-1b: {group: leaves, label: Leaf 1B, class: switch, ports: [peer1, peer2]}
+  lf-2: {group: leaves, label: Leaf 2, class: switch}
+  lf-3: {group: leaves, label: Leaf 3, class: switch}
+duos:
+  first: {nodes: [lf-1a, lf-1b], label: Pair 01}
+links:
+  - [sp-1, lf-1a]
+  - [sp-2, lf-1a]
+  - [sp-1, lf-1b]
+  - [sp-2, lf-1b]
+  - [sp-1, lf-2]
+  - [sp-2, lf-2]
+  - [sp-1, lf-3]
+  - [sp-2, lf-3]
+  - [lf-1a.peer1, lf-1b.peer1, {label: peer-link}]
+  - [lf-1a.peer2, lf-1b.peer2, {label: keepalive}]

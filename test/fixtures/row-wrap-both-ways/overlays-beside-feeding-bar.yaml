@@ -1,0 +1,125 @@
+# Expected: The same-tier approach crosses the feeding bar span. The row retries on one line.
+portograph: 2
+layout:
+  overlayOverBodies: true
+groups:
+  extra:
+    tier: 0
+    shape: bar
+  shelf:
+    tier: 1
+    shape: row
+    lines: 2
+  other:
+    tier: 2
+    shape: row
+  crown:
+    tier: 2
+    shape: bar
+nodes:
+  amber:
+    group: crown
+    ports:
+      - s0
+      - s1
+      - s2
+      - s3
+      - s4
+      - s5
+      - s6
+      - s7
+      - sa
+      - sb
+      - ta
+      - tb
+  leaf0:
+    group: shelf
+    size:
+      width: 170
+      height: 40
+    ports:
+      - p0
+      - p1
+  leaf1:
+    group: shelf
+    size:
+      width: 170
+      height: 40
+    ports:
+      - p0
+      - p1
+  leaf2:
+    group: shelf
+    size:
+      width: 170
+      height: 40
+    ports:
+      - p0
+      - p1
+  leaf3:
+    group: shelf
+    size:
+      width: 170
+      height: 40
+    ports:
+      - p0
+      - p1
+  s:
+    group: other
+    ports:
+      - a
+      - b
+  t:
+    group: other
+    ports:
+      - a
+      - b
+  beam:
+    group: extra
+    label: ""
+links:
+  - - amber.s0#1
+    - leaf0.p0#1
+    - route: orthogonal
+  - - amber.s1#1
+    - leaf0.p1#1
+    - route: orthogonal
+  - - amber.s2#1
+    - leaf1.p0#1
+    - route: orthogonal
+  - - amber.s3#1
+    - leaf1.p1#1
+    - route: orthogonal
+  - - amber.s4#1
+    - leaf2.p0#1
+    - route: orthogonal
+  - - amber.s5#1
+    - leaf2.p1#1
+    - route: orthogonal
+  - - amber.s6#1
+    - leaf3.p0#1
+    - route: orthogonal
+  - - amber.s7#1
+    - leaf3.p1#1
+    - route: orthogonal
+  - - amber.sa
+    - s.a
+    - route: orthogonal
+  - from: leaf0
+    to: s
+    route: overlay
+  - from: leaf1
+    to: s
+    route: overlay
+  - - amber.ta
+    - t.a
+    - route: orthogonal
+  - from: leaf2
+    to: t
+    route: overlay
+  - from: leaf3
+    to: t
+    route: overlay
+  - - beam
+    - leaf0
+    - route: orthogonal

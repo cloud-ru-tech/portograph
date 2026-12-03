@@ -1,0 +1,27 @@
+# Expected (ticket 13, D5): The framed row keeps all feeds straight and four crossings.
+portograph: 2
+groups:
+  upper: {tier: 0, shape: row}
+  lower: {tier: 1, shape: row}
+nodes:
+  t0: {group: upper}
+  t1: {group: upper}
+  t2: {group: upper}
+  l0: {group: lower}
+  l1: {group: lower}
+  l2: {group: lower}
+  l3: {group: lower}
+  l4: {group: lower}
+duos:
+  pair: {nodes: [l0, l1], label: Two service nodes for the application}
+links:
+  - [l0, l1]
+  - [t0, l0]
+  - [t0, l1]
+  - [t0, l3]
+  - [t0, l4]
+  - [t1, l0]
+  - [t1, l1]
+  - [t1, l2]
+  - [t2, l2]
+  - [t2, l4]

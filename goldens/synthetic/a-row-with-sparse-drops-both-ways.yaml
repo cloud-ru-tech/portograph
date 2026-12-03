@@ -1,4 +1,4 @@
-# Expected: A routed up end and a routed down end decline with unbuilt-both-ways.
+# Expected: Four uplinks and one downlink stand straight on two lines between the bars.
 portograph: 2
 groups:
   beams: {tier: 0, shape: bar}

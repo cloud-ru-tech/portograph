@@ -1,4 +1,5 @@
 import { compareId } from '../layout/skeleton-graph.js';
+import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import { DuoPlacementRefusal, rowPlacementRefusal, WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The first placement run and the state the rounds start from. The ledger starts with what the test options force; a trunk join that the run finds blocked is declined by one
@@ -66,6 +67,9 @@ for (;;) {
   }
   try {
     first = await env.timed('place', () => env.place(kept));
+    // A plain far-line end has no verdict until the height solve has installed its part. Catch its
+    // typed refusal in the same bounded baseline retry that catches the stage-5 and bar proofs.
+    if (baseline && hasPlainWrapStems(first)) await env.bands(first);
     if (baseline) {
       if (first.wrapInput === undefined) delete env.wrapInput; else env.wrapInput = first.wrapInput;
     }
@@ -213,7 +217,7 @@ if (chosen.length) {
   // A stagger refusal or a producer refusal in 7f declines the trial's lines by name: every model here is a trial. Any other error (a deadline
   // included) ends the command.
   const banded = async (model: LayoutModel): Promise<LayoutModel | Error> => {
-    try { return (await env.bands(model, true)).model; } catch (error) { if (staggerRefusal(error) || producerRefusal(error)) return error; throw error; }
+    try { return (await env.bands(model, true)).model; } catch (error) { if (rowPlacementRefusal(error) || staggerRefusal(error) || producerRefusal(error)) return error; throw error; }
   };
   interface Trial { rows: readonly string[]; model: LayoutModel; banded: LayoutModel | Error; state: Snapshot }
   const saved = snapshot(), rowsOf = new Map(first.staggerRows!.map(row => [row.group, row])), record = first.groupArrangements!;
@@ -286,7 +290,7 @@ const trial = async (model: LayoutModel): Promise<LayoutModel | undefined> => {
   const taken = takenTrial(ran, model);
   if (taken !== undefined) return taken.banded;
   let banded: LayoutModel | Error;
-  try { banded = (await env.bands(model, true)).model; } catch (error) { if (staggerRefusal(error) || producerRefusal(error)) banded = error as Error; else throw error; }
+  try { banded = (await env.bands(model, true)).model; } catch (error) { if (rowPlacementRefusal(error) || staggerRefusal(error) || producerRefusal(error)) banded = error as Error; else throw error; }
   ran = { model, banded };
   return banded instanceof Error ? undefined : banded;
 };
