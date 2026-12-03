@@ -10,6 +10,7 @@ import { firstDifference, comparable, reversed } from '../../scripts/r3-lib.mjs'
 import { LINK_LABEL_CODES, produceLinkLabels, resolve, restoreFinalLayout, restoreLayoutModel, serializeLayoutModel } from '../../src/internal.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
+import { EXTERIOR_GAP_GRAIN, leastHoldingFloor } from '../../src/layout/wrap-label-gaps.js';
 
 // Field ticket 28, review 1: the records and claims a sorted save may carry before or after the stage that owns them.
 const fixture = (name: string) => readFileSync(new URL('../../goldens/synthetic/' + name + '.yaml', import.meta.url), 'utf8');
@@ -47,11 +48,11 @@ it('a final save refuses a give-up record that names a far-line label', async ()
   expect(() => restoreFinalLayout(save(short))).toThrow(new RegExp(link.id + ' needs [0-9.]+ px along its tier gap window'));
   // The same save with the give-up record: a far-line room is never given up, so the record is forged.
   short.labelRoomUnsettled = [link.id];
-  expect(() => restoreFinalLayout(save(short))).toThrow(new RegExp('gave up is forged: ' + link.id + ' is a far-line label'));
+  expect(() => restoreFinalLayout(save(short))).toThrow(new RegExp('gave up is forged: ' + link.id + ' is an exterior label of a placed wrap'));
   // On a model whose room holds, the record is refused for the same reason.
   const holding = structuredClone(model);
   holding.labelRoomUnsettled = [link.id];
-  expect(() => restoreFinalLayout(save(holding))).toThrow(new RegExp('gave up is forged: ' + link.id + ' is a far-line label'));
+  expect(() => restoreFinalLayout(save(holding))).toThrow(new RegExp('gave up is forged: ' + link.id + ' is an exterior label of a placed wrap'));
 });
 
 it('an early save refuses a link label that stage 9 owns', async () => {
@@ -149,4 +150,49 @@ it.each([
   const { counters } = score(model).snapshot;
   expect(counters.linkOverForeignName).toBe(0);
   expect(counters.pillOverNodeName).toBe(0);
+});
+
+// Field ticket 28, re-check 2, finding 1: the labels that compete for one exterior gap are reserved together, at the least gap that holds them.
+it.each(['five-overlay-labels-of-a-wrap-share-their-gap', 'five-overlay-labels-of-a-wrap-share-their-gap-reversed'])('%s', async name => {
+  const yaml = fixture(name), model = await lay(yaml), flat = await lay(oneLine(yaml));
+  expect(model.rowWraps?.[0]?.lines).toBe(5);
+  for (const link of model.links) {
+    const label = model.labels.find(item => item.role === 'link' && item.owner.kind === 'link' && item.owner.id === link.id)!;
+    expect(label.omitted).toBeUndefined();
+    expect(label.text).toBe(model.document.links[link.sourceIndex]!.label);
+  }
+  const { gates, omitted, shortened, linkName, pillName } = quality(model);
+  expect({ gates, omitted, shortened, linkName, pillName }).toEqual({ gates: [], omitted: 0, shortened: 0, linkName: 0, pillName: 0 });
+  expect(quality(flat)).toMatchObject({ omitted: 0, shortened: 0 });
+  // The growth names the exterior labels that set it, and stays below the 360 px gap of the review's probe.
+  const grown = model.diagnostics.find(item => item.code === 'TIER_GAP_GROWN')!;
+  expect(grown.message).toMatch(/set by the exterior labels of a placed wrap/);
+  expect(model.groups.row!.bounds!.y - bottom(model.groups.far!.bounds!)).toBeLessThan(360);
+  expect(restoreLayoutModel(save(model)).labels).toEqual(model.labels);
+});
+
+it('the least floor of an exterior label gap is found to its grain', () => {
+  const threshold = 237.3, base = 70.1;
+  const found = leastHoldingFloor(base, base + 750, floor => floor >= base + threshold)!;
+  expect(found).toBeGreaterThanOrEqual(base + threshold);
+  expect(found - EXTERIOR_GAP_GRAIN).toBeLessThan(base + threshold);
+  // A gap that no floor up to the cap holds asks for nothing.
+  expect(leastHoldingFloor(base, base + 100, () => false)).toBeUndefined();
+});
+
+// Field ticket 28, re-check 2, finding 3: the give-up record of an overlay label of a placed wrap is forged, as for a far-line label.
+it('a final save refuses a give-up record that names an overlay label of a placed wrap', async () => {
+  const input = fixture('a-label-on-each-line-of-an-overlay-wrap')
+    .replace(', label: Aster', '').replace('label: Birch', 'label: B').replace(', label: Cedar', '');
+  const model = await lay(input);
+  const link = model.links.find(item => model.document.links[item.sourceIndex]!.label)!;
+  expect(restoreFinalLayout(save(model)).labelRoomUnsettled).toBeUndefined();
+  model.document.links[link.sourceIndex]!.label = 'Birch uplink through the north distribution panel';
+  model.labels = model.labels.filter(label => !['link', 'legend', 'mesh-bus'].includes(label.role ?? ''));
+  model.diagnostics = model.diagnostics.filter(note => !(LINK_LABEL_CODES as readonly string[]).includes(note.code));
+  delete model.legend;
+  produceLinkLabels(model);
+  expect(() => restoreFinalLayout(save(model))).toThrow(new RegExp(link.id + ' needs [0-9.]+ px along its tier gap window'));
+  model.labelRoomUnsettled = [link.id];
+  expect(() => restoreFinalLayout(save(model))).toThrow(new RegExp('gave up is forged: ' + link.id + ' is an exterior label of a placed wrap'));
 });

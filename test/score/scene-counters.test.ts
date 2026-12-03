@@ -95,6 +95,32 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     expect(overlayLayer).toBeGreaterThan(diagramLayer);
   });
 
+  it('tests the painted stroke of an overlay against the part of the name outside its body (field ticket 28, re-check 2)', async () => {
+    // A 24 px overlay runs behind transit: the name stands wholly inside its body, so the mask hides all paint over it.
+    const wide = await run(fixture('scene-counter-link-over-foreign-name').replace('to: edge-c, class: sync', 'to: edge-c, weight: 16, class: sync'));
+    const chord = wide.links.find(item => item.attachments?.from.node === 'edge-a' && item.attachments.to.node === 'edge-c')!;
+    expect(chord.path!.strokeWidth).toBe(24);
+    expect(score(wide).snapshot.counters.linkOverForeignName).toBe(0);
+    // The same wire as a routed link is not masked: its stroke covers the name.
+    const routed = structuredClone(wide), line = routed.links.find(item => item.id === chord.id)!;
+    line.layer = line.path!.layer = 'routed';
+    expect(score(routed).snapshot.counters.linkOverForeignName).toBe(1);
+
+    // A 15 px overlay 0.25 px inside the top edge of transit, its name 0.25 px above the body: the centreline is under the body,
+    // but the stroke outside the body reaches 7.25 px above it, across the name.
+    const model = await run(fixture('scene-counter-link-over-foreign-name'));
+    const edge = structuredClone(model), body = edge.nodes.transit!.bounds!;
+    const name = edge.labels.find(label => label.role === 'node' && label.owner.kind === 'node' && label.owner.id === 'transit')!;
+    const overlay = edge.links.find(item => item.id === chord.id)!;
+    for (const segment of overlay.path!.segments) segment.from.y = segment.to.y = body.y + 0.25;
+    overlay.path!.strokeWidth = 15;
+    name.bounds = { ...name.bounds!, y: body.y - name.bounds!.height - 0.25 };
+    expect(score(edge).snapshot.counters.linkOverForeignName).toBe(1);
+    // A stroke 0.25 px inside the edge whose paint ends before the name stays hidden.
+    overlay.path!.strokeWidth = 0.25;
+    expect(score(edge).snapshot.counters.linkOverForeignName).toBe(0);
+  });
+
   it('counts pillOverNodeName (own node and foreign node) on scene-counter-pill-over-node-name', async () => {
     const clean = await run(fixture('scene-counter-pill-over-node-name'));
     const cleanReport = score(clean).snapshot;
