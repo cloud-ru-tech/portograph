@@ -732,9 +732,16 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   // so reordering the links does not move a binding; the layout model keeps its positional ids.
   const stableIds = linkIds(document);
   const stableId = (link: LayoutLink): string => stableIds[link.sourceIndex] ?? link.id;
+  // Count every member of an authored link, even when it does not draw a cell.
+  const groupMemberCounts = new Map<number, number>();
+  for (const link of layout.links) {
+    if (link.from.group === undefined && link.to.group === undefined) continue;
+    groupMemberCounts.set(link.sourceIndex, (groupMemberCounts.get(link.sourceIndex) ?? 0) + 1);
+  }
   const memberCell = (kind: 'link' | 'linkLabel' | 'overlayMark', link: LayoutLink, ...parts: string[]): string => {
-    // The members share one binding. Each member's cells use its concrete ends.
-    const expanded = link.from.group !== undefined || link.to.group !== undefined ? link.attachments : undefined;
+    // Keep the existing IDs for single members, including the suffix at an authored junction.
+    const count = groupMemberCounts.get(link.sourceIndex) ?? 0;
+    const expanded = count > 1 || (count === 1 && link.junctionEnd !== undefined) ? link.attachments : undefined;
     return cellId(kind, stableId(link), ...(expanded ? ['member', endpointId(expanded.from), endpointId(expanded.to)] : []), ...parts);
   };
   const linkBinding = (link: LayoutLink, run?: { index: number; count: number }, own?: LayoutLabel): Binding => {

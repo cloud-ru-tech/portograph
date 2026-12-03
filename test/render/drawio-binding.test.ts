@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { drawio, layout, parse, restoreFinalLayout, serializeLayoutModel } from '../../src/index.js';
@@ -56,6 +57,42 @@ const ids = (xml: string, prefix: string): string[] => allIds(xml).filter(id => 
 
 describe('draw.io expanded group links (field ticket 58)', () => {
   const yaml = readFileSync(new URL('../../goldens/synthetic/a-saved-group-link-keeps-its-declaration-order.yaml', import.meta.url), 'utf8');
+
+  // SHA-256 of the full `render --format drawio` XML at dev 8ab59bf0.
+  it.each([
+    ['routed', '', '0d2ef3a74d2446f54fc0c386f98c1e1542b4deb8428a4c2a6d0493ce79e00606'],
+    ['overlay', ', {route: overlay}', '7f1a9009eec7b3ac636f33c606383163051cc7adb2e82013fe1e85bc49eb90d9'],
+  ])('keeps the dev XML bytes for a single-member %s expansion', async (_kind, route, digest) => {
+    const xml = await render(`portograph: 2
+groups:
+  upper: { tier: 0 }
+  tray: { tier: 1 }
+nodes:
+  src: { group: upper, ports: [p] }
+  dst: { group: tray }
+links:
+  - [src.p, tray${route}]
+`);
+    expect(createHash('sha256').update(xml).digest('hex')).toBe(digest);
+  }, 60000);
+
+  it('keeps the dev XML bytes for a single-member expansion at an authored junction', async () => {
+    const xml = await render(`portograph: 2
+layout: { autoArrange: false }
+groups:
+  head: { tier: 0 }
+  left: { tier: 1 }
+  right: { tier: 1 }
+nodes:
+  src: { group: head, ports: [{ name: p, side: bottom, junction: true }] }
+  dst: { group: left }
+  other: { group: right, ports: [{ name: p, side: top }] }
+links:
+  - [src.p, left, { id: peer }]
+  - [src.p, other.p]
+`);
+    expect(createHash('sha256').update(xml).digest('hex')).toBe('2ecaafa76a552cea74ffa11171491433a5a1dfa610adba066b35348fd4e0a482');
+  }, 60000);
 
   it('gives each group-link member a stable cell id and binds both of its ends', async () => {
     const expected = [
