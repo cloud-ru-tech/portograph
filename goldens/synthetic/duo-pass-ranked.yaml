@@ -1,0 +1,20 @@
+# Expected (ticket 13, D4 fix): in a ranked group a level link from a duo node past its partner refuses the duo (pass); no link is removed.
+portograph: 2
+groups:
+  pod: {tier: 0}
+nodes:
+  top1: {group: pod}
+  a: {group: pod, ports: [p]}
+  b: {group: pod, ports: [p]}
+  c: {group: pod}
+  bot: {group: pod}
+duos:
+  d: {nodes: [a, b], label: Pair}
+links:
+  - [top1, a]
+  - [top1, b]
+  - [top1, c]
+  - [a.p, b.p, {label: peer link}]
+  - [a, bot]
+  - [b, bot]
+  - [c, bot]

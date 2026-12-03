@@ -1,0 +1,17 @@
+# Expected (ticket 13, D4 fix): a level link from a duo node past its partner refuses the duo (pass); the sheet lays out as without the duo and keeps every link.
+portograph: 2
+groups:
+  row: {tier: 0, shape: row}
+nodes:
+  west: {group: row}
+  lf1: {group: row, ports: [peer]}
+  lf2: {group: row, ports: [peer]}
+  east: {group: row}
+duos:
+  leaves: {nodes: [lf1, lf2]}
+links:
+  - [west, lf1]
+  - [lf1.peer, lf2.peer, {label: peer-link}]
+  - [lf2, east]
+  - [west, lf2]
+  - [lf1, east]

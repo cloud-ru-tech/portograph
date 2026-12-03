@@ -1,6 +1,8 @@
 import type { PortRef, Side } from '../../model/index.js';
 import type { LayoutGroup, LayoutModel } from '../../model/layout.js';
-import { keptDuoLinkIds, keptDuos } from '../../resolve/duos.js';
+import { keptDuoEntries, keptDuoLinkIds, keptDuos } from '../../resolve/duos.js';
+import { duoLevelLink } from './duo-strip-witness.js';
+import { peerSide } from './peer-side.js';
 import { groupShape } from '../grid.js';
 import { portId } from '../skeleton-graph.js';
 import { orderTools } from './row-order.js';
@@ -51,4 +53,23 @@ export function duoGroups(model: LayoutModel): ReadonlySet<string> {
     const group = duoSeatGroup(model, duo);
     return group === undefined ? [] : [group.id];
   }));
+}
+
+/**
+ * The links that leave a duo node toward its partner and pass the partner (pair.md Section 6 and Section 8, `pass`): a level link whose
+ * far node votes the facing face. Such an end leaves by the top or bottom face, and no reservation holds the run past the partner.
+ * The stage-5 writer refuses the duo with them, and the validator reads the same predicate (R1).
+ */
+export function duoPassLinks(model: LayoutModel): { duo: string; link: string }[] {
+  const kept = keptDuoEntries(model);
+  if (!kept.length) return [];
+  const duoLinks = keptDuoLinkIds(model), result: { duo: string; link: string }[] = [];
+  for (const [id, duo] of kept) for (const link of model.links) {
+    if (duoLinks.has(link.id) || link.removed === true) continue;
+    const own = duoLevelLink(model, duo, link);
+    if (own === undefined) continue;
+    const far = link.attachments!.from.node === own ? link.attachments!.to.node : link.attachments!.from.node;
+    if (peerSide(model, own, far) === duoFace(duo, own)) result.push({ duo: id, link: link.id });
+  }
+  return result;
 }

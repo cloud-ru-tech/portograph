@@ -14,7 +14,7 @@ The free stack takes the order that the face-order round reserved on a facing fa
 
 `freeze.placedDuos` records each strip in coordinates relative to the left facing edge. It names each stable link, its slot, pitch and label place. The coordinate origin follows a common translation without another seat decision. The move and growth guards keep the two facing edges and the span of the strip fixed relative to one another.
 
-Stage 7a excludes the strip from lane placement. If a fixed lane cannot move away, the lane writer names the duo and the lane owner. Each retry removes at least one new duo, which bounds the number of retries by the number of authored duos. A later stage reads the label place and does not choose it again.
+Stage 7a excludes the strip from lane placement. If a fixed lane cannot move away, the lane writer names the duo and the lane owner. A routed level link from a duo node past its partner has no reservation for its run over or under the partner, so stage 5 refuses the duo with `pass` and names the link. Each retry removes at least one new duo, which bounds the number of retries by the number of authored duos. A later stage reads the label place and does not choose it again.
 
 Each duo link takes one horizontal row path between the ends that the shared path-end rule gives. Stage 8 receives that path fixed. Publication and restore check the same record against the geometry and ignore diagnostics. No-duo layouts keep their original path through the pipeline.
 

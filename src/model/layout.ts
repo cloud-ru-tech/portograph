@@ -643,7 +643,9 @@ export interface DuoStripBlocker {
 }
 export interface DuoStripWitness { strip: Rect; blocker: DuoStripBlocker }
 export type DuoRefusal = { id: string; reason: 'seat'; text: string }
-  | ({ id: string; reason: 'strip'; text: string } & DuoStripWitness);
+  | ({ id: string; reason: 'strip'; text: string } & DuoStripWitness)
+  /** A routed level link from a duo node passes the partner (pair.md Section 8, `pass`): its run past the partner has no reservation. */
+  | { id: string; reason: 'pass'; text: string; link: string };
 export interface DuoInput {
   refused: DuoRefusal[];
   /**

@@ -1,0 +1,20 @@
+# Expected (ticket 13, D4 fix): the reversed twin of duo-pass-ranked; the same refusal and the same links.
+portograph: 2
+groups:
+  pod: {tier: 0}
+nodes:
+  bot: {group: pod}
+  c: {group: pod}
+  b: {group: pod, ports: [p]}
+  a: {group: pod, ports: [p]}
+  top1: {group: pod}
+duos:
+  d: {nodes: [a, b], label: Pair}
+links:
+  - [c, bot]
+  - [b, bot]
+  - [a, bot]
+  - [a.p, b.p, {label: peer link}]
+  - [top1, c]
+  - [top1, b]
+  - [top1, a]

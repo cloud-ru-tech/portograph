@@ -63,7 +63,8 @@ export class WrapPlacementRefusal extends PlacementRefusal {
 export class DuoPlacementRefusal extends PlacementRefusal {
   constructor(readonly refused: DuoInput['refused'], stage = 'skeleton') {
     super('duo', refused.map(({ id, reason, text }) => `Duo ${id} (${reason}): ${text}`).join(', '),
-      { stage, owners: refused.flatMap(entry => [{ kind: 'duo' as const, id: entry.id }, ...(entry.reason === 'strip' ? [entry.blocker.owner] : [])]) });
+      { stage, owners: refused.flatMap(entry => [{ kind: 'duo' as const, id: entry.id },
+        ...(entry.reason === 'strip' ? [entry.blocker.owner] : entry.reason === 'pass' ? [{ kind: 'link' as const, id: entry.link }] : [])]) });
   }
 }
 

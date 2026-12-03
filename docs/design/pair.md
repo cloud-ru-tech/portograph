@@ -214,8 +214,11 @@ finite stack capacity before comparing them with the body.
 
 **Position.** Stage 5 stands the stack once, on both faces, centred on the common span of the two
 faces (the two nodes share the row's top; with unequal heights the common span is the shorter
-face). Both ends of each link get one y. `levelFacingPorts` (`src/layout/rows.ts:195`) skips the
-faces of a duo, as it skips a placed wrap today.
+face). Both ends of each link get one y. Each face keeps the two end insets that stage 3 reserved on
+it (`portEndInsets`, R1): the first link stands below the larger top inset, and each body ends at
+least its own bottom inset below the last link. A body that is too short for this grows taller at
+stage 5, and its other faces stand again on the new height. `levelFacingPorts`
+(`src/layout/rows.ts:195`) skips the faces of a duo, as it skips a placed wrap today.
 
 **Path.** Each duo link is one straight horizontal segment between the two path ends of the shared
 path-end rule: a pinned row path
@@ -261,10 +264,13 @@ An unused port with an authored facing side also declines the duo (`inner-face`)
 | an authored `side` that names the facing face | the duo is declined (`inner-face`) |
 | a side hint, a lane hint or a course end that would give the facing face | refused: `hintRefusal` (`src/layout/side-hints.ts:25`) gets the reason `duo`; the course filters read the same predicate |
 
-A level link from a duo node to a node beyond its partner therefore leaves by the top or the bottom
-face and is planned by the rules that exist for such a link in a row (a row bypass, a U part of the
-tier gap plan). In a wrapped row it is a link between units and declines the row (`link-inside`,
-N4).
+A routed level link from a duo node to a node beyond its partner (the far node votes the facing face)
+would leave by the top or the bottom face and pass the partner. No existing reservation holds that
+run: the row bypass needs a lateral end with a stem in the gap toward the far node, and that gap is
+the strip; a `u-turn` course needs both ends on one top or bottom face and a tier gap on that face.
+So the stage-5 writer of the faces refuses the duo with `pass` (Section 8), and the sheet lays out as
+without the duo. An overlay link is not refused: its derived path goes round the bodies. In a wrapped
+row such a link is a link between units and declines the row (`link-inside`, N4).
 
 ## Section 7: The duo in each arrangement
 
@@ -325,6 +331,7 @@ refused duo, all in one batch (R4).
 |---|---|
 | `seat` | stage 4 cannot seat the two nodes side by side in a free row or in their one frame cell. A plain flanked row, a flank that would split the pair, a ring of kept neighbour pairs, and lack of room all refuse the seat. |
 | `strip` | stage 7a cannot keep a fixed lane clear of the strip: the lane writer has no other place for the lane. The owners are the duo and the lane owner. No stage-5 guard refuses the strip today (Section 16, Q1). |
+| `pass` | stage 5 finds a routed level link from a duo node to a node beyond its partner (Section 6). The owners are the duo and the link. Restore checks that the link exists, is routed, has exactly one end on the duo and, once the sub-tiers are final, is level. |
 
 ## Section 9: The records and the validator
 

@@ -12,15 +12,15 @@ import { rebuildNodeGeometry } from './node-geometry.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { pathEnd } from './path-end.js';
 import { DuoPlacementRefusal } from './placement-refusal.js';
-import { lateralPillInset } from './port-insets.js';
+import { portEndInsets } from './port-insets.js';
 import { findPort } from './row-paths.js';
-import { labelPillReach, rowLabelNeed } from './row-label-room.js';
-import { compareId, nodeGap, portId } from './skeleton-graph.js';
+import { rowLabelNeed } from './row-label-room.js';
+import { facingPillFloor } from './row-gap-floor.js';
+import { compareId, portId } from './skeleton-graph.js';
 import { readableStripBox as readable } from './read/duo-strip-witness.js';
+import { duoPassLinks } from './read/duo.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
-// The facing pills retain the same visible wire as other row neighbours (pair.md §3).
-export const PILL_WIRE_GAP = 8;
 
 type Duo = ReturnType<typeof keptDuoEntries>[number][1];
 type End = { key: string; link: LayoutLink; left: LayoutPort; right: LayoutPort };
@@ -66,16 +66,8 @@ function labelFloor(model: LayoutModel, end: End, place: DuoLabelPlace): number 
   return place === 'on' ? on : on - 2 * (labelGeometry.shortenMargin - labelGeometry.halo);
 }
 
-function bareWidth(model: LayoutModel, duo: Duo): number {
-  const reach = (id: string, side: 'right' | 'left'): number => Math.max(0, ...model.nodes[id]!.ports
-    .filter(port => port.side === side && port.ref.anonymous !== true)
-    .map(port => labelPillReach(port) + DEFAULT_STROKE_WIDTHS.pill / 2));
-  const a = reach(duo.left, 'right'), b = reach(duo.right, 'left');
-  return Math.max(nodeGap(model, duo.left, duo.right), a + b + (a > 0 && b > 0 ? PILL_WIRE_GAP : 0));
-}
-
 function widthFor(model: LayoutModel, duo: Duo, ends: End[], places: ReadonlyMap<string, DuoLabelPlace>): number {
-  return Math.max(bareWidth(model, duo), ...ends.map(end => {
+  return Math.max(facingPillFloor(model, duo.left, duo.right), ...ends.map(end => {
     const place = places.get(end.key);
     return place === undefined ? 0 : labelFloor(model, end, place);
   }));
@@ -133,10 +125,16 @@ function stackGeometry(model: LayoutModel, duo: Duo, ends: End[], places: Readon
     if (over > 0) return Math.max(pitch, over + Math.max(labelHalf(a), half(a.link) + labelGeometry.normalGap));
     return Math.max(pitch, Math.max(labelHalf(a), half(a.link)) + Math.max(labelHalf(b), half(b.link)));
   });
-  const corner = Math.max(lateralPillInset(left, 'right'), lateralPillInset(right, 'left'));
-  const low = Math.max(corner, head), high = Math.max(corner, bottom === undefined ? 0 : labelHalf(bottom));
+  // Each facing face keeps the two end insets stage 3 reserved on it (`portEndInsets`, R1). The two bodies share their top, so the first link
+  // stands below the larger top inset, and each body ends at least its own bottom inset below the last link.
+  const insetA = portEndInsets(left, 'right'), insetB = portEndInsets(right, 'left'), foot = bottom === undefined ? 0 : labelHalf(bottom);
+  const low = Math.max(insetA.low, insetB.low, head), highA = Math.max(insetA.high, foot), highB = Math.max(insetB.high, foot);
   const span = steps.reduce((sum, step) => sum + step, 0);
-  return { steps, span, height: low + span + high, topAt: (height: number) => Math.max(low, Math.min(height - high - span, (height - span) / 2)) };
+  return { steps, span,
+    /** The height each body needs to hold the stack. */
+    needs: [low + span + highA, low + span + highB] as const,
+    /** The top of the stack: centred on the common span of the two faces, and inside the insets of both. */
+    topAt: (ha: number, hb: number) => Math.max(low, Math.min(Math.min(ha - highA, hb - highB) - span, (Math.min(ha, hb) - span) / 2)) };
 }
 
 /** Hold one stack, on both faces. `width` was decided as the row was packed. */
@@ -155,14 +153,16 @@ export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWid
     const { places, width } = widthOffer;
     const stack = stackGeometry(model, duo, ends, places);
     const { steps } = stack;
-    for (const node of [a, b]) if (ends.length && node.bounds!.height < stack.height) {
+    for (const [index, node] of [a, b].entries()) if (ends.length && node.bounds!.height < stack.needs[index]!) {
       resized = true;
-      node.size!.height = stack.height;
-      node.bounds!.height = stack.height;
+      node.size!.height = stack.needs[index]!;
+      node.bounds!.height = stack.needs[index]!;
+      // The other faces of a taller body stand again on the new height; the stack below sets the facing face.
+      rebuildNodeGeometry(model, [node.id], 'from-slots');
     }
     const height = Math.min(a.bounds!.height, b.bounds!.height);
     const record: PlacedDuo = { id, strip: { x0: 0, x1: width, y0: 0, y1: height }, links: [] };
-    let y = stack.topAt(height);
+    let y = stack.topAt(a.bounds!.height, b.bounds!.height);
     for (const [i, end] of ends.entries()) {
       end.left.engineOrder = i;
       end.right.engineOrder = i;
@@ -292,8 +292,8 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
       }
     }
     const stack = stackGeometry(model, duo, ordered, places);
-    if (height + PLACEMENT_EPS < stack.height && ordered.length) return { id, why: 'strip height does not hold the stack' };
-    let y = stack.topAt(height);
+    if (ordered.length && (a.bounds.height + PLACEMENT_EPS < stack.needs[0] || b.bounds.height + PLACEMENT_EPS < stack.needs[1])) return { id, why: 'strip height does not hold the stack' };
+    let y = stack.topAt(a.bounds.height, b.bounds.height);
     for (const [i, seat] of record.links.entries()) {
       const pitch = stack.steps[i];
       if (!same(seat.y, y) || (pitch === undefined ? seat.pitch !== undefined : seat.pitch === undefined || !same(seat.pitch, pitch))) {
@@ -308,6 +308,8 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
     }
     const foreign = foreignInStrip(model, duo, ends, strip);
     if (foreign !== undefined) return { id, why: `${foreign} meets the strip` };
+    const pass = duoPassLinks(model).find(item => item.duo === id);
+    if (pass !== undefined) return { id, why: `${pass.link} passes the partner` };
   }
   for (const id of kept.keys()) if (!seen.has(id)) return { id, why: 'missing record' };
 }
