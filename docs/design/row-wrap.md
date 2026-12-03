@@ -677,6 +677,18 @@ wrapped box and the box of its far end (`wrapOverlayLabelInterval`, through
 `exteriorLabelInterval`), and the 7f solve opens that gap for the turned label. Before this, 7f
 measured the whole chord and counted the room inside the bodies, and stage 9 omitted the label.
 
+The labels that stand in one exterior gap compete for it (ticket 28, re-check 2). 7f reserves the
+largest room that one label asks, but chords that converge on one line need more: stage 9 places
+their labels in link order, and each is an obstacle for the next. So, at the end of 7f, stage 9
+places the exterior labels on a copy, on the paths placement reserved (`exteriorLabelFaults`).
+When it omits or shortens one, the gap takes the least floor, to 1 px, at which stage 9 places
+them all whole (`reserveExteriorLabelGaps`, `leastHoldingFloor`): the floor doubles from the
+growth the gap takes anyway, and bisection closes in. The solve starts again from the pre-solve
+draft each time, as for an authored junction label. The cap is the sum of the label lengths. A
+gap that no floor up to the cap settles keeps its growth, and stage 9 decides. The growth note
+names the labels (`TIER_GAP_GROWN`). The chord order stays as it is (ticket 54). On the five-line
+example (`five-overlay-labels-of-a-wrap-share-their-gap`) the gap is 345 px, not 130 px.
+
 ## Section 6: The wrap unit (the contract for ticket 13)
 
 A wrap unit is what the fill counts and what a stem corridor never enters.
@@ -1093,8 +1105,10 @@ More rules, each with its reference and its owner:
   Stage 9 keeps the published segment index for the label's support, even for one vertical that
   passes through the row. If the exterior interval is still too short, the usual shortening and
   omission rules apply there. No fallback takes a span inside the row.
-  A far-line label is never given up to stage 9 (`labelRoomUnsettled`): its exterior run grows
-  one to one with the gap, so the solve settles it, and restore refuses a record that names one.
+  An exterior label, of a far-line drop or of an overlay link that leaves the row's tier, is never
+  given up to stage 9 (`labelRoomUnsettled`): its exterior run grows one to one with the gap, so
+  the solve settles it. The writer and restore read one rule (`labelRoomMayBeGivenUp`), so restore
+  refuses a record that names one.
   The record is 7f's: a save of an earlier stage that holds one is refused.
 - **The side of a drop label** (ticket 28, review 1). A wrap puts the drops of all lines side by
   side in one gap. Stage 9 stands the label of a vertical run beside it, first right, then left,

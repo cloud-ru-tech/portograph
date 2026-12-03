@@ -184,7 +184,7 @@ it('the least floor of an exterior label gap is found to its grain', () => {
 it('a final save refuses a give-up record that names an overlay label of a placed wrap', async () => {
   const input = fixture('a-label-on-each-line-of-an-overlay-wrap')
     .replace(', label: Aster', '').replace('label: Birch', 'label: B').replace(', label: Cedar', '');
-  const model = await lay(input);
+  const model = structuredClone(await lay(input));
   const link = model.links.find(item => model.document.links[item.sourceIndex]!.label)!;
   expect(restoreFinalLayout(save(model)).labelRoomUnsettled).toBeUndefined();
   model.document.links[link.sourceIndex]!.label = 'Birch uplink through the north distribution panel';

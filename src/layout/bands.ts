@@ -49,7 +49,7 @@ import { straightOverlaysAsDrawn as straightOverlays } from './read/overlay-stra
 import { straightFell, tapVerdict } from './objective.js';
 import { rowLabelNeed, rowLabelSplit } from './row-label-room.js';
 import { facingTitleGapsHold } from './gap-band.js';
-import { exteriorLabelInterval, exteriorLabelRun, farLineLabelInterval, type LabelInterval } from './wrap-label-room.js';
+import { exteriorLabelInterval, exteriorLabelRun, labelRoomMayBeGivenUp, type LabelInterval } from './wrap-label-room.js';
 
 export { GROUP_LABEL_GEOMETRY } from './title-room.js';
 const OUTWARD: Record<Side, Point> = {
@@ -1289,8 +1289,9 @@ export function gapLabelDeficits(model: LayoutModel): Map<number, number> {
  * link of the model, once, in link order (R5). Whether the room was short when 7f gave it up is not read again: the later 7f moves may
  * lengthen the run, and a room given up stays given up (R1). The label placement decides: with no window the label may lie across a
  * border (`LINK_LABEL_ON_BORDER`), and stage 9's collision test refuses a place on a link.
- * A far-line label of a placed wrap is never given up (`farLineLabelInterval`, field ticket 28): its exterior run grows one to one with
- * its tier gap, so the solve always settles it. A record that names one is forged, also when its room is short now.
+ * An exterior label of a placed wrap, a far-line drop or an overlay link, is never given up (`labelRoomMayBeGivenUp`, field ticket 28, the
+ * rule the writer reads): its exterior run grows one to one with its tier gap, so the solve settles it. A record that names one is
+ * forged, also when its room is short now.
  */
 export function labelRoomUnsettledFault(model: LayoutModel): string | undefined {
   const record = model.labelRoomUnsettled;
@@ -1300,7 +1301,7 @@ export function labelRoomUnsettledFault(model: LayoutModel): string | undefined 
   for (const [at, name] of record.entries()) {
     const link = model.links[order.get(name) ?? -1];
     if (link === undefined || !describedLink(model, link, suppressed)) return `${name} is not a described link of the model`;
-    if (farLineLabelInterval(model, link) !== undefined) return `${name} is a far-line label, whose room 7f never gives up`;
+    if (!labelRoomMayBeGivenUp(model, link)) return `${name} is an exterior label of a placed wrap, whose room 7f never gives up`;
     if (at > 0 && order.get(record[at - 1]!)! >= order.get(name)!) return `${name} repeats a name or stands out of link order`;
   }
   return undefined;

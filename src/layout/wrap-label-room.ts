@@ -61,6 +61,17 @@ export function exteriorLabelInterval(model: LayoutModel, link: LayoutLink): Lab
 }
 
 /**
+ * Whether 7f may give up the label room of `link` (ticket 27). It may not for an exterior label of a placed wrap (field ticket 28): a
+ * routed far-line drop or an overlay link that leaves the row's tier. Its window is the part of its run inside the gap between the
+ * wrapped box and the far box (`exteriorLabelInterval`), which grows at least one to one with that gap, so the tier-gap solve settles it;
+ * a room still short is refused at publication by the reservation replay. The writer (`giveUpGapRooms`) and the guard of the record
+ * (`labelRoomUnsettledFault`) read this one rule (R1, R5): a record that names such a label is one the writer cannot produce.
+ */
+export function labelRoomMayBeGivenUp(model: LayoutModel, link: LayoutLink): boolean {
+  return exteriorLabelInterval(model, link) === undefined;
+}
+
+/**
  * A far-line member of a placed bundle asks for its exterior label room like any other far-line link (ADR-0014 rule 2, amended by
  * field ticket 28). Its label must stand outside the wrapped box, and only placement can open that gap. 7e keeps the other bundle
  * members. 7f, stage 9 and both restore checks read this one test and `farLineLabelInterval` (R1).

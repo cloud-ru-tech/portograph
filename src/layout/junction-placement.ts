@@ -20,6 +20,7 @@ import { rebuildRegionGeometry } from './region-rebuild.js';
 import { moveGroup, rebuildBands } from './skeleton-geometry.js';
 import { bandGap } from './skeleton-graph.js';
 import { PLACEMENT_EPS } from './tolerance.js';
+import { reserveExteriorLabelGaps } from './wrap-label-gaps.js';
 import { GROUP_EDGE_LINK_CLEARANCE } from '../theme/geometry.js';
 
 /**
@@ -252,18 +253,34 @@ function authoredLabelFaults(model: LayoutModel): JunctionFault[] {
 const LABEL_GAP_STEP = 100;
 const LABEL_GAP_CAP = 600;
 
-/** Re-solve the gaps on the pre-solve draft when final chords, borders or yields shorten a member label. */
+/**
+ * Re-solve the gaps on the pre-solve draft when final chords, borders or yields shorten a member label, or when the exterior labels of a
+ * placed wrap compete for one gap (`reserveExteriorLabelGaps`, field ticket 28).
+ */
 export function reserveAuthoredLabelGaps(
   model: LayoutModel, place: (demand?: AuthoredLabelGapDemand) => void, abortAt?: () => void,
 ): void {
-  if (!model.links.some(link => link.junctionEnd !== undefined && model.document.links[link.sourceIndex]?.label)) {
+  const junctions = model.links.some(link => link.junctionEnd !== undefined && model.document.links[link.sourceIndex]?.label);
+  if (!junctions && !model.rowWraps?.length) {
     place();
     return;
   }
   const start = candidateCopy(model);
   const minimum = new Map<number, number>(), reserved = new Map<number, number>();
-  const demand = { minimum, reserved };
+  const demand: AuthoredLabelGapDemand = { minimum, reserved, setBy: new Map() };
   place(demand);
+  const replace = (): void => {
+    abortAt?.();
+    adoptTrial(model, candidateCopy(start));
+    reserved.clear();
+    place(demand);
+  };
+  if (junctions) reserveJunctionLabelGaps(model, demand, replace);
+  if (model.rowWraps?.length) reserveExteriorLabelGaps(model, demand, replace, () => !junctions || authoredLabelFaults(model).length === 0);
+}
+
+/** Raise the floor of a gap by a step while a junction member label is shortened; refuse at the cap. */
+function reserveJunctionLabelGaps(model: LayoutModel, { minimum, reserved }: AuthoredLabelGapDemand, replace: () => void): void {
   const initial = new Map(reserved);
   let faults = authoredLabelFaults(model);
   const cap = `label room at the ${LABEL_GAP_CAP} px additional tier-gap demand limit`;
@@ -286,10 +303,7 @@ export function reserveAuthoredLabelGaps(
       raised = true;
     }
     if (!raised) refuse(model, firstCapped!, cap);
-    abortAt?.();
-    adoptTrial(model, candidateCopy(start));
-    reserved.clear();
-    place(demand);
+    replace();
     faults = authoredLabelFaults(model);
   }
   if (faults.length) refuse(model, faults[0]!, initial.size ? cap : 'label room with no tier gap to grow');

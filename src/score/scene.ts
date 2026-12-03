@@ -2,7 +2,7 @@ import { type Area, areaBounds, areaOverlap } from '../geometry/oriented.js';
 import { linkIds } from '../model/index.js';
 import type { LayoutLink, LayoutModel, LayoutPort, PathSegment, Rect } from '../model/index.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
-import { type Span, apart, contains, pathSpan, piecesOutside, rectOverlap, rectSpan, segmentHitsArea } from './geometry.js';
+import { type Span, apart, contains, partsOutside, pathSpan, rectOverlap, rectSpan, segmentHitsArea } from './geometry.js';
 import { effectiveLayer, endpoints, labelArea, linkVisible, meshBusRuns } from './model.js';
 import type { ScoreAdvisory } from './types.js';
 
@@ -50,14 +50,14 @@ interface DrawnWire {
 
 /**
  * Whether a drawn wire paints over a node name (counter 2). The one predicate of the counter and of every reader that asks it.
- * A masked (overlay) wire under the body that carries the name is hidden there (owner ruling, field ticket 28, 2026-12-03: an overlay
- * chord may pass under a body; the body paints over it and the name stays readable), so only its pieces outside that body count.
- * A wire over a name that stands outside its body, or a routed wire, counts as before.
+ * A masked (overlay) wire is cut out of the body that carries the name (owner ruling, field ticket 28, 2026-12-03: an overlay chord may
+ * pass under a body; the body paints over it and the name stays readable). So its painted stroke, the centreline with half the stroke on
+ * each side, is tested against the part of the name outside that body, the part the mask leaves on show (`partsOutside`). A routed wire
+ * is not masked: its stroke is tested against the whole name.
  */
 export function wireOverName(segments: readonly PathSegment[], stroke: number, masked: boolean, name: Area, body: Rect | undefined): boolean {
-  const reach = stroke / 2;
-  return segments.some(segment => (masked && body !== undefined ? piecesOutside(segment, body) : [segment])
-    .some(piece => segmentHitsArea(piece, name, reach)));
+  const shown = masked && body !== undefined ? partsOutside(name, body) : [name];
+  return shown.some(part => segments.some(segment => segmentHitsArea(segment, part, stroke / 2)));
 }
 
 /**

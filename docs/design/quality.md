@@ -100,8 +100,10 @@ pairs in `snapshot.advisories` (`target: 0, relation: '<='`) whenever a counter 
   non-incident node's measured name box (`role: 'node'`). Group titles, link labels and node descriptions
   are excluded (a straight diagonal may cross titles and link labels with a halo). An overlay wire (a link
   or a mesh-bus piece) under the body that carries the name is hidden there: the SVG masks the overlay out
-  of every body, and the body paints over it (owner ruling, field ticket 28, 2026-12-03). Only its pieces
-  outside that body count (`wireOverName`). A wire over a name in open space stays a defect. Draw.io draws
+  of every body, and the body paints over it (owner ruling, field ticket 28, 2026-12-03). So its painted stroke
+  is tested against the part of the name outside that body, the part the mask leaves on show (`wireOverName`);
+  a wide stroke behind a name inside its body counts nothing, and a stroke under the body edge whose paint
+  reaches a name outside it counts. A wire over a name in open space stays a defect. Draw.io draws
   the overlay layer on top until field ticket 55.
 - `pillOverNodeName`: rendered port pills overlapping a visible node name box (their own node or another).
 - `pillOverPill`: unordered pairs of distinct rendered port pills whose boxes overlap.
