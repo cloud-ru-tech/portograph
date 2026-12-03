@@ -3,8 +3,8 @@
  *
  * Usage: npm run r3 -- <sheet.yaml>...      (builds dist/ first; see docs/gates.md)
  *
- * Each sheet is laid out as written, with its `links` in the reverse order and with its `nodes` in the
- * reverse order, the way `portograph render` lays out (the built library; `corpus` does the same). For
+ * Each sheet is checked as written, with its `links` in the reverse order and with its `nodes` in the
+ * reverse order, with the same built library as `portograph render`. R3 can reuse the written layout from corpus. For
  * each reversal one line is printed: `<sheet>\t<links|nodes>\tSAME`, or the first differing JSON path of
  * the layout without `runtime` and without `document` (the echoed input), with the two values. An order that fell back to the option-off
  * run of `layout.moveBeforeGrow` prints `FALLBACK <code>` (dense-16x9 tickets 45 and 56), unless `FALLBACK_SHEETS` lists the sheet.
@@ -20,36 +20,56 @@
 import { readFileSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import process from 'node:process';
-import { elapsed, failure, FALLBACK_SHEETS, openPipeline, ROOT, withGateLock } from './gate-lib.mjs';
+import { elapsed, failure, FALLBACK_SHEETS, ROOT, withGateLock } from './gate-lib.mjs';
 import { checkSheet, comparable } from './r3-lib.mjs';
+import { openWrittenCache } from './r3-cache.mjs';
+import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
+
+const writtenCache = isSheetWorker ? openWrittenCache() : undefined;
+
+async function verifySheet(pipeline, sheet, index, count) {
+  process.stderr.write('r3: ' + (index + 1) + '/' + count + ' ' + sheet + '\n');
+  const lay = async (text) => comparable(pipeline.api, await pipeline.layout(pipeline.api.parse(text)));
+  const path = resolve(sheet);
+  // A corpus sheet is listed by its path, a sweep sheet by its name (dense-16x9 ticket 56).
+  const listed = FALLBACK_SHEETS.has(relative(ROOT, path)) || FALLBACK_SHEETS.has(basename(sheet, '.yaml'));
+  let reused = false;
+  const checked = await checkSheet({
+    read: () => readFileSync(path, 'utf8'),
+    readWritten: (source) => {
+      const layout = writtenCache?.read(path, source);
+      reused = layout !== undefined;
+      return layout;
+    },
+    lay, describe: failure, listed,
+  });
+  return { ...checked, reused };
+}
 
 async function main(sheets) {
   if (sheets.length === 0 || sheets.some((sheet) => sheet.startsWith('-'))) throw new Error('usage: npm run r3 -- <sheet.yaml>...');
   const start = performance.now();
-  const pipeline = await openPipeline();
-  let bad = 0;
-  const say = (sheet, kind, text) => process.stdout.write(`${sheet}\t${kind}\t${text}\n`);
-  try {
-    for (const [index, sheet] of sheets.entries()) {
-      process.stderr.write(`r3: ${index + 1}/${sheets.length} ${sheet}\n`);
-      const lay = async (text) => comparable(pipeline.api, await pipeline.layout(pipeline.api.parse(text)));
-      // A corpus sheet is listed by its path, a sweep sheet by its name (`FALLBACK_SHEETS`, dense-16x9 ticket 56).
-      const listed = FALLBACK_SHEETS.has(relative(ROOT, resolve(sheet))) || FALLBACK_SHEETS.has(basename(sheet, '.yaml'));
-      const checked = await checkSheet({ read: () => readFileSync(resolve(sheet), 'utf8'), lay, describe: failure, listed });
-      bad += checked.bad;
-      for (const [kind, text] of checked.lines) say(sheet, kind, text);
-    }
-  } finally {
-    pipeline.close();
+  const results = await sheetPool(new URL(import.meta.url), sheets, {
+    directory: process.cwd(),
+    timingsPath: process.env.PORTOGRAPH_GATE_TIMINGS,
+    count: sheetWorkers('PORTOGRAPH_R3_WORKERS'),
+  });
+  for (const [index, result] of results.entries()) {
+    for (const [kind, text] of result.lines) process.stdout.write(sheets[index] + '\t' + kind + '\t' + text + '\n');
   }
-  process.stderr.write(`r3: ${sheets.length} sheets in ${elapsed(start)}\n`);
-  return bad === 0 ? 0 : 1;
+  const reused = results.filter((result) => result.reused).length;
+  process.stderr.write('r3: ' + sheets.length + ' sheets in ' + elapsed(start) + ', reused ' + reused + ' written layouts\n');
+  return results.some((result) => result.bad > 0) ? 1 : 0;
 }
 
-withGateLock(() => main(process.argv.slice(2))).then(
-  (code) => { process.exitCode = code; },
-  (error) => {
-    process.stderr.write(`r3: ${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 2;
-  },
-);
+if (isSheetWorker) {
+  await runSheetWorker(verifySheet);
+} else {
+  withGateLock(() => main(process.argv.slice(2))).then(
+    (code) => { process.exitCode = code; },
+    (error) => {
+      process.stderr.write('r3: ' + (error instanceof Error ? error.message : String(error)) + '\n');
+      process.exitCode = 2;
+    },
+  );
+}
