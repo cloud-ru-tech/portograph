@@ -5,7 +5,7 @@ import { expectedRowPath, findPort } from './row-paths.js';
 import { equationEnds, equationKind } from './read/seat-equation.js';
 import { portId } from './skeleton-graph.js';
 import { portKey } from './sides-one.js';
-import { ofKind, reservation, seatSetFault, type ReservationOf, type SeatEquation, type SeatSetPayload } from './reservations.js';
+import { duoPairsOf, ofKind, reservation, seatSetFault, splitPair, type ReservationOf, type SeatEquation, type SeatSetPayload } from './reservations.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { movedOpen, resortFaces, type Resorted } from './free-slots.js';
 import { belowReader } from './feed-order.js';
@@ -354,6 +354,7 @@ interface Stage { model: LayoutModel; group: LayoutGroup; base: readonly string[
 function stageLeaf(stage: Stage, leaf: Pick<Leaf, 'order' | 'xs'>, pills = false): { undo: () => void; faces: Resorted['faces'] } | string {
   const { model, group } = stage;
   if (placedWrapOf(model, group.id) !== undefined) return 'a wrapped row';
+  if (model.duos !== undefined && splitPair(duoPairsOf(model.reservations, group.id), leaf.order) !== undefined) return 'the order splits a duo';
   const was = group.rowOrder, moved = movedOpen(stage.open, stage.base, leaf.order);
   const back = (): void => { if (moved.size) { if (was === undefined) delete group.rowOrder; else group.rowOrder = was; } };
   if (moved.size) group.rowOrder = [...leaf.order];

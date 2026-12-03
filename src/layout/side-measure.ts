@@ -154,9 +154,9 @@ export function measureSides(model: LayoutModel, kept7e: LayoutModel, refused: R
       const peer = ends[1 - index]!, node = nodes[ref.node]!, key = portKey(ref);
       const port = node.ports.find(item => portKey(item.ref) === key);
       if (port === undefined || port.sideHint === true || (port.side !== 'top' && port.side !== 'bottom')) continue;
-      if (hintRefusal(model, ref) !== undefined || node.bounds === undefined || nodes[peer.node]?.bounds === undefined) continue;
+      if (node.bounds === undefined || nodes[peer.node]?.bounds === undefined) continue;
       const side = facingSide(centreOf(node.bounds).x, centreOf(nodes[peer.node]!.bounds!).x) as 'left' | 'right';
-      if (refused.has(refusedKey(key, side))) continue;
+      if (hintRefusal(model, ref, side) !== undefined || refused.has(refusedKey(key, side))) continue;
       laterals.push({ ref, key, side });
     }
     if (laterals.length === 0) continue;

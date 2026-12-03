@@ -5,6 +5,7 @@ import { effectiveLayer, endpoints } from '../score/model.js';
 import { DEFAULT_STROKE_WIDTHS, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { portSideCapacity } from './port-insets.js';
 import { portKey, SIDE_TIE_ORDER } from './sides-one.js';
+import { duoFaces } from './read/duo.js';
 
 const resolvedStroke = (link: LayoutLink): number => link.strokeWidth ?? DEFAULT_STROKE_WIDTHS.path;
 const halfStrokes = (one: number, two: number): number => (one + two) / 2;
@@ -35,8 +36,11 @@ Generator<{ node: LayoutNode; side: Side; floor: number; count: number }> {
   if (!model.links.some(link => effectiveLayer(link) === 'routed' && short(base, resolvedStroke(link)))) return;
 
   const strokes = indexed ?? routedPortStrokes(model);
+  const facing = duoFaces(model);
   for (const node of Object.values(model.nodes)) {
     for (const side of SIDE_TIE_ORDER) {
+      // The duo face reserves stroke clearance by pair, without raising its end insets.
+      if (facing.get(node.id) === side) continue;
       let widest: number | undefined, second: number | undefined, count = 0;
       for (const port of node.ports) {
         if ((port.side ?? port.sizingSide) === side) count++;

@@ -570,7 +570,8 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | Fixture | Expected |
 |---|---|
 | [duo-declined](synthetic/duo-declined.yaml), [reversed](synthetic/duo-declined-reversed.yaml) | The authored outer face declines the duo with reason `side`. The links keep their normal layout. |
-| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three routed links give one kept duo with a free stack order and no bundle. |
+| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three labelled links give one free stack, no bundle, and a 65 px floor on the facing faces. |
+| [duo-seat-row](synthetic/duo-seat-row.yaml), [reversed](synthetic/duo-seat-row-reversed.yaml) | The endpoints of a duo are adjacent in authored left-to-right order even when the base row separates them. |
 
 ### Row wrap requests (ticket 22)
 

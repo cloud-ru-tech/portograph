@@ -6,6 +6,7 @@ import { busOfPort } from './bus.js';
 import { authoredSide, groupShape } from './grid.js';
 import { portKey, tiedPortComponents } from './sides-one.js';
 import { SideHintRefusal } from './placement-refusal.js';
+import { duoMoveRefusal } from './read/duo.js';
 
 /**
  * Side hints (docs/design/side-faces.md, Sections 3, 4 and 7): the lateral side an engine measure asks a port to take in the next placement
@@ -22,7 +23,8 @@ const describe = (ref: PortRef): string => `${ref.node}.${ref.anonymous === true
  * `top` or `bottom`) and 7 (the link is bent now) are the caller's: item 1 needs the stage-5 side of an undecided port, item 7 a placed model.
  * The same reader serves stage 2 and `restoreLayoutModel`, so a hint is refused for the same reason in both.
  */
-export function hintRefusal(model: LayoutModel, ref: PortRef): string | undefined {
+export function hintRefusal(model: LayoutModel, ref: PortRef, side?: Side): string | undefined {
+  if (duoMoveRefusal(model, ref, side) !== undefined) return 'duo';
   const key = portKey(ref);
   // A course owns the face of its ports (ticket 15): the side round offers no hint on one, as on an author side.
   if (model.nodes[ref.node]?.ports.some(port => portKey(port.ref) === key && port.courseHint === true)) return 'the port is owned by a course';
@@ -64,7 +66,7 @@ export function checkSideHints(model: LayoutModel, hints: SideHints): void {
     const port = model.nodes[node]?.ports.find(item => portKey(item.ref) === key);
     if (port === undefined) throw new SideHintRefusal(`Side hint names a port the document does not have: ${key}`);
     if (side !== 'left' && side !== 'right') throw new SideHintRefusal(`Side hint on ${describe(port.ref)} must be left or right`);
-    const why = hintRefusal(model, port.ref);
+    const why = hintRefusal(model, port.ref, side);
     if (why !== undefined) throw new SideHintRefusal(`Side hint on ${describe(port.ref)} refused: ${why}`);
   }
 }

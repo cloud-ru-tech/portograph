@@ -109,7 +109,7 @@ export interface LayoutPort extends OwnedElement {
  * from either neighbour, so that a member chord beside it passes the tip of its stem (dense-16x9 ticket 29, `courseLegPitch`); a body end is
  * no chord and keeps no `leg` pitch.
  */
-export interface PairPitch { rule: 'fan' | 'block' | 'leg'; ports: string[]; min: number }
+export interface PairPitch { rule: 'fan' | 'block' | 'leg' | 'duo'; ports: string[]; min: number }
 
 export interface LayoutNode extends OwnedElement {
   id: string;
@@ -129,7 +129,7 @@ export interface LayoutNode extends OwnedElement {
    * stand side by side on a face keep the larger of the face's `sidePitch` and every entry that names them; the capacity of the face is the sum
    * of its pair pitches, never the largest one times the gaps. Absent, or no entry for a face: every pair of that face keeps `sidePitch`.
    */
-  pairPitch?: Partial<Record<'top' | 'bottom', PairPitch[]>>;
+  pairPitch?: Partial<Record<Side, PairPitch[]>>;
   /** Occupied corners only. Absent before sizing, or when no perpendicular named faces meet.
    * Sizing records the separating axis; later geometry must preserve it (R1/R2). */
   portCorners?: { lateral: 'left' | 'right'; horizontal: 'top' | 'bottom'; axis: 'x' | 'y'; clearance: number }[];
@@ -609,6 +609,8 @@ export interface LayoutRuntime {
 export interface PlacementInputs {
   /** The command's row wrap input. Absent when the run has no bit or refusal to record. */
   wrapInput: WrapInput;
+  /** Named duo seat refusals from the first placement. Absent means no seat was refused. */
+  duoInput: DuoInput;
   /**
    * The gap the aspect choice of the complete placement gave each flat solid block (`chooseFlatGaps` in pipeline/initial.ts): read by
    * `reserveBlockGaps` in 7e. Absent: every flat gap at its floor.
@@ -631,7 +633,8 @@ export interface PlacementInputs {
 /** The name of one placement input (`PlacementInputs`). */
 export type PlacementInputField = keyof PlacementInputs;
 
-export type DuoDecline = 'rank' | 'route' | 'side' | 'inner-face' | 'order';
+export type DuoDecline = 'rank' | 'route' | 'side' | 'inner-face' | 'shared-port' | 'order';
+export interface DuoInput { refused: { id: string; reason: 'seat'; text: string }[] }
 
 /** Stage 1 leaves a free stack to the face order of stage 5. */
 export type DuoStack = { kind: 'free' } | { kind: 'authored'; links: string[] };
@@ -1242,6 +1245,7 @@ export interface LayoutFreeze {
   /** Stage-5 decisions for titled groups with an authored side. Absent when there are no such requests. */
   titleSides?: AuthoredTitleSide[];
   wrapInput?: WrapInput;
+  duoInput?: DuoInput;
   wrapRequests?: WrapRequest[];
   rowWraps?: PlacedWrap[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */

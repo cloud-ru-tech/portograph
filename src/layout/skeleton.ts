@@ -6,7 +6,8 @@ import { UNBOUNDED_BUDGET, type Budget } from '../pipeline/budget.js';
 import { PlacementRefusal } from './placement-refusal.js';
 import { buildSkeletonGraph } from './skeleton-graph.js';
 import { orderByOverlay, orderFramesByOverlay } from './overlay-order.js';
-import { seatBundleNeighbours, validateBundleNeighbours } from './bundle-neighbours.js';
+import { seatBundleNeighbours, validateBundleNeighbours, validateDuoSeats } from './bundle-neighbours.js';
+import { DuoSeatRefusal } from './placement-refusal.js';
 import { orderByCorridors, validateRowOrderDecisions } from './corridor-order.js';
 import { orderByFeeds, refreshFeedOrders, settlePullsAndFeeds, validateFeedOrders, withdrawBrokenGroupOrders } from './feed-order.js';
 import { seatSiblingFrameEnds, siblingRowsFault } from './sibling-frames.js';
@@ -114,7 +115,7 @@ export async function skeleton(model: LayoutModel, options: SkeletonOptions = {}
     // A group order of the joint order (ticket 72) that the frame order broke is withdrawn by name before the check (R6).
     withdrawBrokenGroupOrders(work);
     const sibling = siblingRowsFault(work);
-    const errors = [...validateSkeletonBands(work), ...validateRowOrderDecisions(work), ...validateFeedOrders(work), ...validateBundleNeighbours(work),
+    const errors = [...validateSkeletonBands(work), ...validateRowOrderDecisions(work), ...validateFeedOrders(work), ...validateBundleNeighbours(work), ...validateDuoSeats(work),
       ...(sibling === undefined ? [] : [`The sibling rows do not hold: ${sibling}`])];
     if (errors.length) throw new SkeletonError(errors.join('; '));
     work.stage = 'skeleton';
@@ -122,6 +123,7 @@ export async function skeleton(model: LayoutModel, options: SkeletonOptions = {}
     Object.assign(model, work);
     return model;
   } catch (error) {
+    if (error instanceof DuoSeatRefusal) throw error;
     model.diagnostics = work.diagnostics;
     if (work.fallbackUsed) model.fallbackUsed = true;
     if (work.deadlineHit) model.deadlineHit = true;

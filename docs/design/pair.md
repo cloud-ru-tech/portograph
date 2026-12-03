@@ -192,25 +192,25 @@ and checks the same tie-break at each step.
 **Pitch.** For two neighbours, `i` above `j`, with strokes `s` and `t`:
 
 ```
-pitch(i, j) = max( q,                         face pitch: 12 px anonymous, 15 px named (portPitch)
+pitch(i, j) = max( q,                         the larger pill pitch of the two faces (portPitch)
                    10 + (s + t) / 2,          G6, two parallel routed runs
-                   s/2 + t/2 + 2 * 4 + 11 )   only when j has a label: the label of j above j,
-                                              4 px from each stroke (normalGap), 11 px high
+                   11 + 2 * 2 )               only when both neighbours have an on-line label
 ```
 
-With default strokes and a label: 20.5 px. The top link with a label also needs `s/2 + 4 + 11` px
-above it, inside the common span of the two faces, so that every label stands between the two
-bodies. This is the rule of Q1 as recommended (label above its run, ADR-0014 rule 1). With the
-other choice of Q1 (the label on the line, the line cut under it) the third term is
-`11 + 2 * halo = 15` px between two labelled neighbours.
+The line is cut where its label stands. The on-line label takes no extra top room.
+If a later stage must move a label above its link, the pitch term becomes
+`s/2 + t/2 + 2 * 4 + 11` px, with `s/2 + 4 + 11` px above a labelled top link.
+That fallback belongs to D4 (Section 16, Q1).
 
 **Sizing** (stage 3). The pitches are known from the document: strokes, labels, pills. Stage 3
-reads the stack span plus the top room and the end insets as the floor of the facing face. A node
+reads one stack span for both faces. Each face adds its own two end insets. A node
 can grow taller for its stack; it never grows wider for it (owner, 2026-11-03: "no stretched
-nodes"). The faces carry the pitches as pair pitches with the rule `duo`. Today
-`LayoutNode.pairPitch` holds only the top and bottom faces (`facePairPitches`,
-`src/layout/pair-pitch.ts:13-15`); ticket D3 extends it to the two facing faces of a duo node, and
-every reader keeps to `neighbourPitch` (R1).
+nodes"). Each facing face carries `duo` pair pitches. Stage 3 reserves each possible neighbour
+pair before the seat order exists. Readers use `neighbourPitch` (R1).
+The span sums the largest pitches up to the number of gaps. A pair can occupy only
+one gap, even if its links are heavier. This bound reads the same pitches on both faces,
+not either face's scalar. Early restore checks the corner records, measured pitch and
+finite stack capacity before comparing them with the body.
 
 **Position.** Stage 5 stands the stack once, on both faces, centred on the common span of the two
 faces (the two nodes share the row's top; with unequal heights the common span is the shorter
@@ -220,10 +220,10 @@ faces of a duo, as it skips a placed wrap today.
 **Path.** Each duo link is one straight horizontal segment from anchor to anchor: a pinned row path
 (`expectedRowPath`, `src/layout/row-paths.ts:231`). Stage 8 receives it fixed (P6).
 
-| Three links, `weight: 4, 2, 1` (strokes 6, 3, 1.5), labels above | Pitches | Span plus top room |
+| Three links, `weight: 4, 2, 1` (strokes 6, 3, 1.5), on-line labels | Pitches | Face floor |
 |---|---|---|
-| heaviest at the top: 40G, 10G, 1G | 23.5, 21.25 | 62.75 px; the 86 px node of today holds it |
-| heaviest in the middle: 10G, 40G, 1G | 23.5, 22.75 | 64.25 px |
+| named ports | 15, 15 | 65 px: 30 px span and two 17.5 px insets |
+| anonymous ports | 15, 15 | 62 px: 30 px span and two 16 px insets |
 
 ## Section 5: The frame and the title
 
@@ -312,6 +312,7 @@ holds is the reason.
 | `route` | a duo link has `route: bundle` or `route: merge` |
 | `side` | a duo link has an authored `side` that is not its facing face |
 | `inner-face` | a non-duo attachment or an unused port has an authored `side` that names a facing face |
+| `shared-port` | a duo link and any other link share one concrete port |
 | `order` | the authored port orders of the two facing faces disagree |
 
 **Refusals** (stages 4 and 5). The warning `DUO_REFUSED` names the duo and the reason. The command
@@ -321,7 +322,7 @@ refused duo, all in one batch (R4).
 
 | Reason | When |
 |---|---|
-| `seat` | stage 4 cannot seat the two nodes side by side (`reseatRow` has no room, or the duo and the kept bundle pairs close a ring) |
+| `seat` | stage 4 cannot seat the two nodes side by side in a free row or in their one frame cell. A plain flanked row, a flank that would split the pair, a ring of kept neighbour pairs, and lack of room all refuse the seat. |
 | `strip` | at stage 5 something that stage 5 must keep stands in the gap between the two nodes: a fixed lane, a fan row of a lateral port of a third node, or a flank |
 
 ## Section 9: The records and the validator
@@ -331,9 +332,13 @@ R1: each decision is stored once; every later reader reads the record.
 | Record | Writer | Content |
 |---|---|---|
 | `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
-| `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side |
+| `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side at the same top |
 | `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, the common span `y0`, `y1`), each link with its `y` and the pitch to the next, the frame box and the title side when the duo has a label |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
+
+The seat writer and restore read the same check. The row order must list every member once.
+The members must have finite, positive boxes. The two tops must agree within `PLACEMENT_EPS`.
+When the row is a frame cell, its box must be readable and must contain both bodies.
 
 **`validateDuos`** runs at publication and at every restore (early and after the freeze). It reads
 the records and the geometry, never a diagnostic (R5). It refuses by name when:
@@ -420,8 +425,8 @@ the base.
 |---|---|---|---|
 | D1 | **The key and the words** | `duos` in the parser and the schema doc; the errors and the warning of Section 8; GLOSSARY.md and CONTEXT.md (Section 1.1); `row-wrap.md` says "duo" where it says "pair" for the unit (R8). `schema.md` says "accepted; no effect before D4"; D4 removes the sentence. | One parse test for each error, the warning and each accepted form; the layout of a sheet with `duos` equals the layout of the sheet without it; hash parity. |
 | D2 | **Stage 1** | `model.duos`; duo links; the five declines in their order; `groupBundles` skips duo links; authored or free stack (Q2); `wrapUnits`; `link-inside` and `end-face` skip duo links; restore by id (R11). A wrap request with a kept duo declines with reason `duo`. D6 removes this temporary reason. | One test for each decline, and one where two declines hold (the first wins); a duo of three links forms no bundle; one wrap unit per kept duo; sorted-keys restore; missing, duplicate and unexpected duo ids refused. |
-| D3 | **Stages 2 to 4** | Facing faces fixed; other ends off them (Section 6); `hintRefusal` reason `duo`; the `duo` pair pitches on the facing faces and the height floor; the `duoSeat` writer through the bundle neighbours writer, also for a rank cell and a canton member; the stagger and column exclusion. First step: report whether `reseatRow` seats a rank cell and a canton member; if not, the ticket names the predicate that fails and gives the refusal `seat` for it. | A duo whose nodes the base order splits stands side by side; a bundle pair that conflicts with a duo is dropped; a ring gives `seat`; the facing face of the weight fixture is 62.75 px of stack and top room; `groupArrangements` reason `duo`. |
-| D4 | **Stages 5 to 8 and the validator** | The strip in `rowGap` (duo link labels admitted); the stack stood once; `levelFacingPorts` skips; pinned straight paths; `freeze.placedDuos`; the move and growth guards; `validateDuos`; `RESERVATION_CHECKS`; the refusal `strip`; ADR-0029 "A duo reserves its strip at placement". | The firewall fixture: strip 89.1 px, no `LINK_LABEL_OMITTED`, G1 to G9 pass; the weight fixture: strip 34.4 px, pitches 23.5 and 21.25, no `LINK_LABEL_SHORTENED`; each validator rule of Section 9 refuses a forged model (a moved node, a widened strip, a foreign segment in the strip, an injected diagnostic); `npm run gate:branch` with hash parity. |
+| D3 | **Stages 2 to 4** | Facing faces fixed; other ends off them (Section 6); `hintRefusal` reason `duo`; the `duo` pair pitches on the facing faces and the height floor; the `duoSeat` writer through the bundle neighbours writer, also for a rank cell and a canton member; the stagger and column exclusion. First step: report whether `reseatRow` seats a rank cell and a canton member; if not, the ticket names the predicate that fails and gives the refusal `seat` for it. | A duo whose nodes the base order splits stands side by side; a bundle pair that conflicts with a duo is dropped; a ring gives `seat`; the facing face of the weight fixture is 65 px, or 62 px with anonymous ports; `groupArrangements` reason `duo`. |
+| D4 | **Stages 5 to 8 and the validator** | The strip in `rowGap` (duo link labels admitted); the stack stood once; `levelFacingPorts` skips; pinned straight paths; `freeze.placedDuos`; the move and growth guards; `validateDuos`; the refusal `strip`; ADR-0029 "A duo reserves its strip at placement". | The firewall fixture: strip 89.1 px, no `LINK_LABEL_OMITTED`, G1 to G9 pass; the weight fixture: strip 34.4 px, pitches 23.5 and 21.25, no `LINK_LABEL_SHORTENED`; each validator rule of Section 9 refuses a forged model (a moved node, a widened strip, a foreign segment in the strip, an injected diagnostic); `npm run gate:branch` with hash parity. |
 | D5 | **Labels, frame and title** | Stage 9 places duo link labels by the rule Q1 chooses, from the reservation's function (R1); the frame box, the title edge (ADR-0011, `titleSide`), the title reservation; SVG `g.duo`. | `fw-duo`, `row4-duo` and the weight fixture rendered with `npm run png` and read against `quality.md`; the title of a leaf duo with uplinks stands at the bottom; `titleSide: top` moves it. |
 | D6 | **The duo in a wrapped row** | The unit box function and the predicate that restore uses for it (`row-wrap.md` Section 6, items 3 and 5); the frame as the hull. Needs row wrap ticket 23 (merged) and, for uplinks, 24 (overlay) or 25 (routed under bars). | The four widths of Section 7 (583.9, 533.9, 483.9 and the one-line values) to the quarter pixel in a `wrapPlan` test; `wrap-duo` rendered; G1 to G9 pass. |
 | D7 | **draw.io** | `pg-duo` on nodes and links, the `duo` cell and its title, the contract doc. | The export of the row fixture opened by the draw.io CLI; every edge end binds to a cell; `pg-duo` read back for both nodes and every duo link; hash parity of the export for sheets without `duos`. |
@@ -446,7 +451,9 @@ Each question is a visual judgment. The pictures are pairs of the same sheet.
 - No code was written. The widths of Sections 3 and 7 are computed from the constants of
   `row-wrap.md` Section 2 and from measured text (`measureText`, 9 px). The "after" pictures are
   composed geometry, not pipeline output.
-- That `reseatRow` seats a rank cell and a canton member is not checked (D3, first step).
+- D3 checks a rank cell and a canton member. The writer bypasses `freeRow` only in the one
+  frame cell that owns both duo nodes. A plain flanked row refuses the seat. A frame cell
+  uses column mode before the pack. The cells, canton members and flanks keep their order.
 - The gap between a duo frame and its neighbour is taken as the node gap. The tier band gap between
   frames may apply instead; D5 measures it.
 - The brief of this ticket says that row wrap gives a pair node "only its outer lateral face"

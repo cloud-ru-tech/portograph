@@ -1,5 +1,5 @@
 import { compareId } from '../layout/skeleton-graph.js';
-import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
+import { DuoSeatRefusal, rowPlacementRefusal, WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The first placement run and the state the rounds start from. The ledger starts with what the test options force; a trunk join that the run finds blocked is declined by one
  * re-run, which shares `MAX_RERUNS` (mesh-bus.md, section 12.4).
@@ -71,6 +71,15 @@ for (;;) {
     }
     break;
   } catch (error) {
+    if (error instanceof DuoSeatRefusal && baseline) {
+      // One retry per refused duo at most: the failed run names a nonempty batch of new ids.
+      const refused = new Map(env.duoInput?.refused.map(entry => [entry.id, entry]));
+      if (error.refused.some(entry => refused.has(entry.id))) throw error;
+      for (const entry of error.refused) refused.set(entry.id, entry);
+      env.duoInput = { refused: [...refused.values()].sort((a, b) => compareId(a.id, b.id)) };
+      if (!env.exemptPlacing) env.duoProbes = (env.duoProbes ?? 0) + 1;
+      continue;
+    }
     if (error instanceof WrapPlacementRefusal && searchWraps && env.wrapInput?.spent !== true) {
       const refused = new Map(env.wrapInput?.refused?.map(entry => [entry.source, entry]));
       const additions = error.refused.filter(entry => !refused.has(entry.source));
@@ -158,7 +167,7 @@ const legNotes: Diagnostic[] = [];
     let refusal: Error | undefined;
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (!(error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error))) throw error;
+      if (!(rowPlacementRefusal(error) || staggerRefusal(error) || producerRefusal(error))) throw error;
       refusal = error as Error;
     } finally { env.exemptPlacing--; }
     // The exit is the premise itself (`unheldSteepBlocks`, the reader the 7e postconditions refuse a run by and restore checks): a placement that holds its whole
@@ -222,7 +231,7 @@ if (chosen.length) {
     // cap as it starts (`env.exemptPlacing`), so the rounds after the gate have the placements they would have had without it (R4: one count).
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (error instanceof WrapPlacementRefusal || (rows.length && (staggerRefusal(error) || producerRefusal(error)))) return error as Error;
+      if (rowPlacementRefusal(error) || (rows.length && (staggerRefusal(error) || producerRefusal(error)))) return error as Error;
       throw error;
     } finally { env.exemptPlacing--; }
     return { rows, model: first, banded: await banded(first), state: snapshot() };
@@ -314,7 +323,7 @@ if ((first.blockReservations ?? []).some(record => record.mode === 'flat')) {
     // Each placement of the round, its retries included, is credited outside the cap as it starts (`env.exemptPlacing`).
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (!(error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error))) throw error;
+      if (!(rowPlacementRefusal(error) || staggerRefusal(error) || producerRefusal(error))) throw error;
       refused = (error as Error).message;
     } finally { env.exemptPlacing--; }
     if (refused !== undefined) {
@@ -349,7 +358,7 @@ if (flat.length) {
     // checks the cap: a command that spent its allowance before still has this trial (R4; review 1, finding 2).
     env.exemptPlacing = (env.exemptPlacing ?? 0) + 1;
     try { await placeFirst(); } catch (error) {
-      if (!(error instanceof WrapPlacementRefusal || staggerRefusal(error) || producerRefusal(error))) throw error;
+      if (!(rowPlacementRefusal(error) || staggerRefusal(error) || producerRefusal(error))) throw error;
       refused = (error as Error).message;
     } finally { env.exemptPlacing--; }
     const chosenBanded = refused === undefined ? await trial(first) : undefined, chosenBox = chosenBanded === undefined ? undefined : canvasExtent(chosenBanded);

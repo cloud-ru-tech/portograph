@@ -46,9 +46,9 @@ export function measureLaneSides(model: LayoutModel, nodes: LayoutModel['nodes']
       const peer = ends[1 - index]!, node = pass.nodes[ref.node]!, key = portKey(ref);
       const port = node.ports.find(item => portKey(item.ref) === key);
       if (port === undefined || port.sideHint === true || (port.side !== 'top' && port.side !== 'bottom') || taken.has(key)) continue;
-      if (hintRefusal(model, ref) !== undefined || node.bounds === undefined || pass.nodes[peer.node]?.bounds === undefined) continue;
+      if (node.bounds === undefined || pass.nodes[peer.node]?.bounds === undefined) continue;
       const side = facingSide(centreOf(node).x, centreOf(pass.nodes[peer.node]!).x) as 'left' | 'right';
-      if (refused.has(refusedKey(key, side))) continue;
+      if (hintRefusal(model, ref, side) !== undefined || refused.has(refusedKey(key, side))) continue;
       const lateral: ChordLateral = { ref, key, side };
       const result = moved(node, lateral, centreOf(pass.nodes[peer.node]!).y);
       if (result === undefined) { laneTrace.on?.({ ev: 'attempt', link: link.id, port: key, offered: false, why: 'no slot on the lateral face' }); continue; }
