@@ -1023,10 +1023,11 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // (pair.md Section 8, `pass`). This writer of the faces refuses the duo by name, and the command retries without it (R4).
   const passing = duoPassLinks(model);
   if (passing.length) {
-    const byDuo = new Map<string, string>();
-    for (const { duo, link } of passing) if (!byDuo.has(duo)) byDuo.set(duo, link);
-    throw new DuoPlacementRefusal([...byDuo].sort(([a], [b]) => compareId(a, b)).map(([id, link]) => ({ id, reason: 'pass' as const, link,
-      text: `${link} leaves a duo node past its partner, and no reservation holds that run` })), 'sides-two');
+    const byDuo = new Map<string, (typeof passing)[number]>();
+    for (const item of passing) if (!byDuo.has(item.duo)) byDuo.set(item.duo, item);
+    // The record keeps the seat that proves the pass: the retry has no such seat (R5).
+    throw new DuoPlacementRefusal([...byDuo].sort(([a], [b]) => compareId(a, b)).map(([id, { link, seat }]) => ({ id, reason: 'pass' as const, link,
+      seat: JSON.parse(JSON.stringify(seat)) as typeof seat, text: `${link} leaves a duo node past its partner, and no reservation holds that run` })), 'sides-two');
   }
   // Ports one bundle ties at a node vote as one component and take one side (ticket 35); a side a
   // tied port already carries — authored, or decided by stage 2 — binds the whole component.

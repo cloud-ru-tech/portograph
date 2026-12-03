@@ -177,7 +177,7 @@ export function duoInputFault(model: LayoutModel): string | undefined {
     if (entry == null || typeof entry !== 'object' || typeof entry.id !== 'string' || !['seat', 'strip', 'pass'].includes(entry.reason) || typeof entry.text !== 'string' || !entry.text.length) return 'invalid duo refusal';
     const duo = model.duos?.byId[entry.id];
     if (duo?.state !== 'kept') return `unexpected duo refusal for ${entry.id}`;
-    const fault = entry.reason === 'strip' ? duoWitnessFault(model, duo, entry) : entry.reason === 'pass' ? duoPassFault(model, duo, entry.link) : undefined;
+    const fault = entry.reason === 'strip' ? duoWitnessFault(model, duo, entry) : entry.reason === 'pass' ? duoPassFault(model, duo, entry) : undefined;
     if (fault !== undefined) return `${entry.id}: ${fault}`;
     if (seen.has(entry.id)) return `duplicate duo refusal for ${entry.id}`;
     seen.add(entry.id);

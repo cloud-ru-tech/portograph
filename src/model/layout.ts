@@ -644,8 +644,22 @@ export interface DuoStripBlocker {
 export interface DuoStripWitness { strip: Rect; blocker: DuoStripBlocker }
 export type DuoRefusal = { id: string; reason: 'seat'; text: string }
   | ({ id: string; reason: 'strip'; text: string } & DuoStripWitness)
-  /** A routed level link from a duo node passes the partner (pair.md Section 8, `pass`): its run past the partner has no reservation. */
-  | { id: string; reason: 'pass'; text: string; link: string };
+  /**
+   * A routed level link from a duo node passes the partner (pair.md Section 8, `pass`): its run past the partner has no reservation. `seat` is the
+   * stage-5 fact the face vote read for the far end (`PeerSeat`): the retry has no such seat, so restore checks the fact, not the retry.
+   */
+  | { id: string; reason: 'pass'; text: string; link: string; seat: PassSeat };
+/**
+ * What the stage-5 face vote reads to say which face of a node a peer votes (`peerSeat`, `seatSide`): the two sub-tiers, the flank side of the
+ * flank end, the packed boxes inside a grid, the order of the one row both stand in, or the two centres x of two groups of one sub-tier.
+ */
+export type PeerSeat = { kind: 'tier'; own: number; far: number }
+  | { kind: 'flank'; end: 'own' | 'far'; align: 'left' | 'right' }
+  | { kind: 'grid'; own: Rect; far: Rect }
+  | { kind: 'row'; order: string[] }
+  | { kind: 'centre'; own: number; far: number };
+/** The seats a level link can have: only these can vote a lateral face (`duoPassLinks`). */
+export type PassSeat = Extract<PeerSeat, { kind: 'flank' | 'row' | 'centre' }>;
 export interface DuoInput {
   refused: DuoRefusal[];
   /**

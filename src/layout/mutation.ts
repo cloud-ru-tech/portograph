@@ -260,7 +260,7 @@ function resolveSavedDocument(model: LayoutModel): LayoutModel {
   if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
   const options: ResolveOptions = {
     ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput, allowTestWrapRefusals: acceptsTestWrapRefusals(model) }),
-    ...(model.duoInput === undefined ? {} : { duos: model.duoInput }),
+    ...(model.duoInput === undefined ? {} : { duos: model.duoInput, ...(model.reservations === undefined ? {} : { reservations: model.reservations }) }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.

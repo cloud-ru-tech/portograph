@@ -20,7 +20,8 @@ import { PLACEMENT_EPS } from './tolerance.js';
  */
 
 export const isBypassCourse = (course: Course): boolean => course.kind === 'bypass';
-export const bypassLaneId = (link: string, index: 0 | 1): string => `gap-lane:${link}:${index}`;
+import { bypassLaneId } from './lane-kind.js';
+export { bypassLaneId };
 /** The bypass course of a link, if it has one. */
 export const bypassOf = (model: LayoutModel, link: string): Course | undefined => model.courses?.find(course => course.link === link && isBypassCourse(course));
 
