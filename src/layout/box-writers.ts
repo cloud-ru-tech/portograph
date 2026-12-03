@@ -119,4 +119,5 @@ export const BOX_WRITERS: readonly BoxWriter[] = [
   { id: 'W11', file: 'src/layout/end-trim.ts', fn: 'untrimmedModel', guard: { kind: 'scratch', why: 'rebuilds the pre-trim geometry on a copy' } },
   { id: 'W41', file: 'src/layout/centre.ts', fn: 'farEndShifted', guard: { kind: 'scratch', why: 'translates a far-end row on a copy, its frames derived again, that blockMoveRefusal reads before holdFarEnds (W40) moves the row after the chord freeze (dense-16x9 ticket 57)' } },
   { id: 'W42', file: 'src/layout/junction-placement.ts', fn: 'moveJudge', guard: { kind: 'guarded', by: 'holdsMove and separationsBrokenBy, then centring, port order, label room, junction corridors and the 7f postconditions on a copy' } },
+  { id: 'W43', file: 'src/layout/overlay-place.ts', fn: 'seatWrapOverlayHeads', guard: { kind: 'guarded', by: 'the member walls, holdsMove, holdsHead and saveGroups undo' } },
 ];

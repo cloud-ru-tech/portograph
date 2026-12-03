@@ -13,6 +13,7 @@ import { SIDE_TIE_ORDER } from './sides-one.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import { orderedNodeIds } from '../model/model.js';
 import { pointTurns } from '../geometry/planar.js';
+import { hasPlacedCantonWrap } from './read/lines.js';
 
 /**
  * Overlay ports nest (architecture-2 tickets 23 and 24, user 2026-10-23): on one face, the ports of overlay detours that arrive by parallel
@@ -53,6 +54,7 @@ export function nestOverlayPorts(model: LayoutModel, holds: (model: LayoutModel)
     if (ports.length > 1 && ports.some(detour)) faces.push({ node: id, ports });
   }
   if (!faces.length) return [];
+  const wrapped = hasPlacedCantonWrap(model);
   // The paths of the last measure, by link id: a pair is traded only when its two paths cross or share a track now.
   let drawnPaths = new Map<string, Point[]>();
   const measure = (): number[] => {
@@ -65,7 +67,8 @@ export function nestOverlayPorts(model: LayoutModel, holds: (model: LayoutModel)
     const shares = sharedTrackPairs(links.map((link, index) => ({ points: points[index]!, strokeWidth: linkStrokeWidth(link) }))).length;
     const bent = points.filter(item => item.length > 2).length, turns = points.reduce((sum, item) => sum + pointTurns(item), 0);
     const crossings = overlayCrossingPoints(links.map((link, index) => drawn(points[index]!, [portKey(link.attachments!.from), portKey(link.attachments!.to)])));
-    return [bent, turns, shares, crossings];
+    const pairs = wrapped ? overlayCrossingPairs(points.map(item => item.slice(1).map((to, at) => ({ from: item[at]!, to })))) : 0;
+    return [bent, turns, shares, crossings, pairs];
   };
   const trade = (node: string, one: LayoutPort, two: LayoutPort): void => {
     // Both are free ports, so both have an anchor and an engine order (`free`).
@@ -94,7 +97,7 @@ export function nestOverlayPorts(model: LayoutModel, holds: (model: LayoutModel)
         tried = true; trials++;
         trade(face.node, one, two);
         const next = measure();
-        if (better(next, current) && guard(model)) { current = next; any = true; moved.add(portId(one.ref)).add(portId(two.ref)); }
+        if (next[4]! <= current[4]! && better(next, current) && guard(model)) { current = next; any = true; moved.add(portId(one.ref)).add(portId(two.ref)); }
         else trade(face.node, one, two);
       }
       if (!any) break;

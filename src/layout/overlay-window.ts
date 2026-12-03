@@ -4,6 +4,7 @@ import type { PortRef } from '../model/document.js';
 import { EPS } from '../geometry/planar.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import { chordEnds, chordPoints, sharedBlockers, straightBetween, withMovingBlockers, type OverlayEnd, type OverlayShape } from './overlay-paths.js';
+import { hasPlacedCantonWrap } from './read/lines.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { gains, lazyCount, profiles, reading, recordTaps, tapVerdict, verdictTap, type Reading } from './objective.js';
 import { drawn, drawnCrossings, overlayCrossingPoints, portKey, type Drawn } from './read/crossings.js';
@@ -115,6 +116,7 @@ export { portKey, drawn, drawnCrossings, overlayCrossingPoints as overlayCrossin
 interface Counted { link: LayoutLink; head: OverlayEnd; tail: OverlayEnd; moves: 'head' | 'tail' | undefined }
 
 const shiftEnd = (end: OverlayEnd, dx: number): OverlayEnd => ({
+  ...end,
   anchor: { x: end.anchor.x + dx, y: end.anchor.y }, box: { ...end.box, x: end.box.x + dx },
   pill: end.pill && { ...end.pill, x: end.pill.x + dx }, face: { x: end.face.x + dx, y: end.face.y },
   clear: { x: end.clear.x + dx, y: end.clear.y }, out: end.out, step: end.step, stroke: end.stroke,
@@ -147,7 +149,7 @@ type WindowKey = (string | number | boolean | undefined)[];
 /** The exact inputs of the window read in their read order. The key owns scalar values, even when a later pass moves the same boxes. */
 function windowKey(model: LayoutModel, group: LayoutGroup, input: WindowInput): WindowKey {
   const { settled, mean, range, overlays } = input;
-  const key: WindowKey = [mean, range.low, range.high, group.tier, group.nodes.length];
+  const key: WindowKey = [mean, range.low, range.high, group.tier, group.nodes.length, hasPlacedCantonWrap(model)];
   const box = (bounds: Rect | undefined): void => {
     if (bounds === undefined) key.push(undefined);
     else key.push(bounds.x, bounds.y, bounds.width, bounds.height);
@@ -235,6 +237,7 @@ export function createOverlayWindowReader(): OverlayWindowReader {
  */
 export function windowTarget(model: LayoutModel, group: LayoutGroup, input: WindowInput): { target: number; gained: number; saved: number } {
   const groupOf = (node: string): string => model.document.nodes[node]!.group;
+  const paintedPills = hasPlacedCantonWrap(model);
   const box = group.bounds!, centre = box.x + box.width / 2;
   const { settled } = input;
   const mine = new Set(group.nodes);
@@ -262,7 +265,7 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
       if (!settled.has(groupOf(from.node)) || !settled.has(groupOf(to.node))) continue;
       const low = Math.min(ends.head.face.y, ends.tail.face.y), high = Math.max(ends.head.face.y, ends.tail.face.y);
       const rows = high > box.y + PLACEMENT_EPS && low < box.y + box.height - PLACEMENT_EPS;
-      const points = chordPoints(ends.head, ends.tail, bare);
+      const points = chordPoints(ends.head, ends.tail, bare, undefined, paintedPills);
       fixed.push({ link, ...ends, rows, points, drawn: drawn(points, [portKey(from), portKey(to)]) });
       if (rows) counted.push({ link, ...ends, moves: undefined });
     }
@@ -274,7 +277,7 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
   for (const id of group.nodes) {
     const node = model.nodes[id]!;
     if (node.bounds) shapesOfGroup.push({ ...node.bounds });
-    for (const port of node.ports) if (port.pill && port.ref.anonymous !== true) shapesOfGroup.push({ ...port.pill.bounds, pill: true });
+    for (const port of node.ports) if (port.pill && port.ref.anonymous !== true) shapesOfGroup.push({ ...port.pill.bounds, pill: true, node: id });
   }
   const keys = (link: LayoutLink): [string, string] => [portKey(link.attachments!.from), portKey(link.attachments!.to)];
   /** The blockers with the group's own shapes shifted by `dx`. */
@@ -287,7 +290,7 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
   let meanFlags: boolean[] | undefined;
   const scoreAt = (x: number, atLeast: number): Score => {
     const dx = x - centre, blockers = blockersAt(dx);
-    const flags = counted.map(item => { const [head, tail] = endsAt(item, dx); return straightBetween(head, tail, blockers) !== undefined; });
+    const flags = counted.map(item => { const [head, tail] = endsAt(item, dx); return straightBetween(head, tail, blockers, 'refused', paintedPills) !== undefined; });
     const straight = flags.filter(Boolean).length;
     meanFlags ??= flags;
     const bendsMean = flags.some((flag, index) => !flag && meanFlags![index]);
@@ -297,12 +300,12 @@ export function windowTarget(model: LayoutModel, group: LayoutGroup, input: Wind
     counted.forEach((item, index) => {
       if (item.moves === undefined) return;
       const [head, tail] = endsAt(item, dx);
-      paths.push(drawn(flags[index]! ? [head.face, tail.face] : chordPoints(head, tail, blockers), keys(item.link)));
+      paths.push(drawn(flags[index]! ? [head.face, tail.face] : chordPoints(head, tail, blockers, undefined, paintedPills), keys(item.link)));
     });
     let crossings = overlayCrossingPoints(paths);
     // A link between two settled nodes that passes the group's rows may bend round a shifted shape of the group: it is read at `x`, the rest as they stand.
     for (const item of fixed) {
-      const other = item.rows ? drawn(chordPoints(item.head, item.tail, blockers), item.drawn.ports) : item.drawn;
+      const other = item.rows ? drawn(chordPoints(item.head, item.tail, blockers, undefined, paintedPills), item.drawn.ports) : item.drawn;
       for (const path of paths) crossings += drawnCrossings(path, other);
     }
     return { crossings, straight, bendsMean };

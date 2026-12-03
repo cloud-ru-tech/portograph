@@ -1,5 +1,6 @@
 import type { LayoutModel, Owner, RoomGuards, RunTally } from '../../model/layout.js';
-import { SCENE_COUNTER_KEYS, sceneCounters } from '../../score/scene.js';
+import { sceneCounters } from '../../score/scene.js';
+import { SCENE_COUNTER_KEYS } from '../../score/types.js';
 import { overlayFreeGroups } from '../columns.js';
 import { effectiveLayer, paintedWires } from '../../score/model.js';
 import { overlayCrossingPairs } from './crossings.js';

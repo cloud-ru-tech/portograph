@@ -1,0 +1,102 @@
+portograph: 2
+groups:
+  west:
+    label: West
+  core:
+    tier: 1
+    label: Core
+    shape: bar
+  alpha:
+    tier: 2
+    canton: west
+    label: Alpha
+  beta:
+    tier: 2
+    canton: west
+    label: Beta
+    shape: row
+    lines: 2
+  gamma:
+    tier: 2
+    canton: west
+    label: Gamma
+  lab:
+    tier: 3
+    canton: west
+    label: Lab
+  rim:
+    tier: 0
+    label: Rim
+nodes:
+  probe:
+    group: rim
+    class: server
+    label: Probe
+  core1:
+    group: rim
+    class: router
+    label: Core one
+  hub:
+    group: core
+    class: router
+    label: Hub
+  core2:
+    group: rim
+    class: router
+    label: Core two
+  core3:
+    group: rim
+    class: router
+    label: Core three
+  al-gw:
+    group: alpha
+    class: router
+    label: Alpha gateway
+  be-gw:
+    group: beta
+    class: router
+    label: Beta gateway
+  ga-gw:
+    group: gamma
+    class: router
+    label: Gamma gateway
+  lab-srv:
+    group: lab
+    class: server
+    label: Lab server
+  b-extra:
+    group: beta
+    label: Second leaf
+  b-third:
+    group: beta
+    label: Third leaf
+links:
+  - - hub
+    - al-gw
+    - route: orthogonal
+  - - hub
+    - be-gw
+    - route: orthogonal
+  - - hub
+    - ga-gw
+    - route: orthogonal
+  - - al-gw
+    - lab-srv
+    - route: orthogonal
+  - from: probe
+    to: be-gw
+    class: flow
+  - from: al-gw
+    to: ga-gw
+    class: flow
+  - from: al-gw
+    to: ga-gw
+    class: flow
+  - - hub
+    - b-extra
+    - route: orthogonal
+  - - hub
+    - b-third
+    - route: orthogonal
+layout:
+  overlayOverBodies: true
