@@ -12,6 +12,7 @@ import { centreContext, centreViolations, nameOpenCentring, refreshAlignmentDecl
 import { type LaneFollow, sideLaneFindings, spanLaneFindings, rebuildLaneExtents, reseatLanes } from './lanes.js';
 import { seatWrapOverlayHeads, stepLinklessOutOfChords } from './overlay-place.js';
 import { createOverlayWindowReader, type OverlayWindowReader } from './overlay-window.js';
+import { createChordBoxDistances, type ChordBoxDistances } from './chord-boxes.js';
 import { type AdoptedCopy, stepOverChords } from './chord-clear.js';
 import { rebuildRegionGeometry } from './region-rebuild.js';
 import { alignLinkedGroupGridAndPack, closeCantonsAndSettle, settleKeepOut, placeGroupTitles, produceGroupLabelBands, resyncLabelBands, labelBorders, roomHolds, roomLikelyHolds, gapLabelDeficits } from './bands.js';
@@ -78,19 +79,19 @@ function revisionOf(model: LayoutModel): string {
  */
 const replaysOn = new WeakMap<LayoutModel, number>();
 /** The grid and the label bands, settled again: the part of a replay that does not rebuild the regions. No title stands in 7f (ticket 54). */
-export function replayGridAndBands(model: LayoutModel, hold?: ReadonlySet<string>): void {
-  timed('grid-pack', () => alignLinkedGroupGridAndPack(model, undefined, hold));
-  timed('bands', () => resyncLabelBands(model));
+export function replayGridAndBands(model: LayoutModel, hold?: ReadonlySet<string>, distances?: ChordBoxDistances): void {
+  timed('grid-pack', () => alignLinkedGroupGridAndPack(model, undefined, hold, distances));
+  timed('bands', () => resyncLabelBands(model, distances));
 }
 /**
  * The replay a move of groups is followed by: the regions, the grid and the label bands. This is the one place that names it; `settleRound`,
  * the rounds below and the chord trials all call it.
  */
-export function replayRegions(model: LayoutModel, deferOpenCentringNames = false, readWindow?: OverlayWindowReader): void {
+export function replayRegions(model: LayoutModel, deferOpenCentringNames = false, readWindow?: OverlayWindowReader, distances?: ChordBoxDistances): void {
   attemptCounters.replays++;
   replaysOn.set(model, (replaysOn.get(model) ?? 0) + 1);
-  rebuildRegionGeometry(model, undefined, undefined, true, true, deferOpenCentringNames, readWindow);
-  replayGridAndBands(model);
+  rebuildRegionGeometry(model, undefined, undefined, true, true, deferOpenCentringNames, readWindow, distances);
+  replayGridAndBands(model, undefined, distances);
 }
 
 /** The codes a replay reads from the list or writes to it: a diagnostic of one of these, added after the copy was taken, could change what the replay does. */
@@ -132,19 +133,19 @@ export function adoptSettled(model: LayoutModel, copy: LayoutModel, baseDiagnost
  * Each runs with its replay under the judge of a move after the freeze (`judgedMove`, dense-16x9 ticket 31): one that would take a block member off
  * its reservation is refused whole, and reads as a step that moved nothing.
  */
-function closeUpAndKeepOut(model: LayoutModel, tap?: (step: SettleStep, changed: boolean) => void, deferOpenCentringNames = false): number {
+function closeUpAndKeepOut(model: LayoutModel, tap?: (step: SettleStep, changed: boolean) => void, deferOpenCentringNames = false, distances?: ChordBoxDistances): number {
   const shift = judged(model, 'close-up', () => {
     const moved = timed('close-cantons', () => closeCantonsAndSettle(model));
-    if (moved > 0) replayRegions(model, deferOpenCentringNames);
+    if (moved > 0) replayRegions(model, deferOpenCentringNames, undefined, distances);
     return moved;
-  }, 0);
+  }, 0, undefined, distances);
   tap?.('close-up', shift > 0);
   // A frame edge a foreign drop would run along is moved off it before anything is planned in the geometry (ticket 75).
   const kept = judged(model, 'keep-out', () => {
     const moved = timed('keep-out', () => settleKeepOut(model));
-    if (moved) replayRegions(model, deferOpenCentringNames);
+    if (moved) replayRegions(model, deferOpenCentringNames, undefined, distances);
     return moved;
-  }, false);
+  }, false, undefined, distances);
   tap?.('keep-out', kept);
   return shift;
 }
@@ -153,12 +154,12 @@ function closeUpAndKeepOut(model: LayoutModel, tap?: (step: SettleStep, changed:
  * `judgedMove` on a model of this attempt: a refused mover also gives back the replays it counted on the model, and what `restored` gives back
  * (the state of the chord step outside the model).
  */
-function judged<T>(model: LayoutModel, pass: string, run: () => T, refused: T, restored?: () => void): T {
+function judged<T>(model: LayoutModel, pass: string, run: () => T, refused: T, restored?: () => void, distances?: ChordBoxDistances): T {
   const replays = replaysOn.get(model);
   return judgedMove(model, pass, run, refused, () => {
     if (replays === undefined) replaysOn.delete(model); else replaysOn.set(model, replays);
     restored?.();
-  });
+  }, distances);
 }
 
 /**
@@ -169,17 +170,17 @@ function judged<T>(model: LayoutModel, pass: string, run: () => T, refused: T, r
  * copy to see what a move settles into. It returns the shift of the close-ups. It reserves no label room: the producer and the tier-gap solve
  * do (ADR-0014 r2, decision review ticket DR-02).
  */
-export function settleRound(model: LayoutModel, tap?: (step: SettleStep, changed: boolean) => void, deferOpenCentringNames = false): number {
+export function settleRound(model: LayoutModel, tap?: (step: SettleStep, changed: boolean) => void, deferOpenCentringNames = false, distances?: ChordBoxDistances): number {
   attemptCounters.settleCalls++;
-  return closeUpAndKeepOut(model, tap, deferOpenCentringNames);
+  return closeUpAndKeepOut(model, tap, deferOpenCentringNames, distances);
 }
 
 /** What the step over a chord judges a move by: the replays and a round of `settleRound`, which is what the next round does. */
-export function trialSettle(probe: LayoutModel, deferOpenCentringNames = false, readWindow?: OverlayWindowReader): SettleReading {
+export function trialSettle(probe: LayoutModel, deferOpenCentringNames = false, readWindow?: OverlayWindowReader, distances?: ChordBoxDistances): SettleReading {
   return timed('trial-settle', () => {
-    timed('replay-first', () => replayRegions(probe, deferOpenCentringNames, readWindow));
+    timed('replay-first', () => replayRegions(probe, deferOpenCentringNames, readWindow, distances));
     const steps: SettleReading['steps'] = [];
-    const shift = timed('settle-round', () => settleRound(probe, (step, changed) => { steps.push([step, changed]); }, deferOpenCentringNames));
+    const shift = timed('settle-round', () => settleRound(probe, (step, changed) => { steps.push([step, changed]); }, deferOpenCentringNames, distances));
     return { shift, steps };
   });
 }
@@ -195,6 +196,7 @@ export interface SettleReading { shift: number; steps: [SettleStep, boolean][] }
  * the caller validates and freezes it after this returns.
  */
 export function placementAttempt(draft: LayoutModel, options: AttemptOptions = {}): void {
+  const distances = createChordBoxDistances();
   attemptCounters.attempts++; attemptCounters.in7f++;
   try {
     // A direct member that 7f's later moves bring within the clearance of a fallback's planned part is not unfrozen: the attempt is run again
@@ -208,7 +210,7 @@ export function placementAttempt(draft: LayoutModel, options: AttemptOptions = {
     // does not own.
     for (const id of refusedChordsOf(draft.reservations ?? [])) { chordRefused.set(id, 'crowds'); refused.set(id, 'crowds'); }
     for (let retry = 0; ; retry++) {
-      attemptBody(draft, options, refused, chordRefused);
+      attemptBody(draft, options, refused, chordRefused, distances);
       const crowded = crowdedDirectMembers(draft).filter(id => !refused.has(id));
       // A straight fan member is crowded the same way, and refused the same way (architecture-2 ticket 40): it falls back alone, as `crowds`, or
       // as `stem` when it still passes a sibling fallback's stem. No group title crowds a chord: a title yields to it (ticket 54).
@@ -239,8 +241,10 @@ export function placementAttempt(draft: LayoutModel, options: AttemptOptions = {
   } finally { attemptCounters.in7f--; }
 }
 
-function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: ReadonlyMap<string, DirectMemberReason> = new Map(), chordRefused: ReadonlyMap<string, FanFallbackReason> = new Map()): void {
+function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: ReadonlyMap<string, DirectMemberReason>, chordRefused: ReadonlyMap<string, FanFallbackReason>,
+  distances?: ChordBoxDistances): void {
   const { abortAt, trace } = options, moves = options.moves !== false;
+  const replayBands = (model: LayoutModel, hold?: ReadonlySet<string>): void => replayGridAndBands(model, hold, distances);
   const note = (pass: string, verdict: string): void => { if (trace) trace({ pass, revision: revisionOf(draft), verdict }); };
   // The ledger (architecture ticket 13, phase 1): what each step loses and gains, read only when a test or the trace asks for it.
   const ledger = ledgerOn(trace !== undefined), entry = startAttemptEntry(ledger);
@@ -264,7 +268,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   note('direct-families', String(draft.directFamilies?.length ?? 0));
   freezeChords(draft, fanReasons);
   note('freeze-chords', 'done');
-  produceGroupLabelBands(draft);
+  produceGroupLabelBands(draft, distances);
   note('group-label-bands', 'done');
   account('freeze');
   abortAt?.();
@@ -275,7 +279,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   let closed = false, again = false;
   const movers = new Set<string>();
   let readWindow: OverlayWindowReader | undefined;
-  const settleChordTrial = (probe: LayoutModel): SettleReading => trialSettle(probe, true, readWindow ??= createOverlayWindowReader());
+  const settleChordTrial = (probe: LayoutModel): SettleReading => trialSettle(probe, true, readWindow ??= createOverlayWindowReader(), distances);
   /** The settled copy of the last move of the chord step, once the draft has taken it: the next round reads its settling and does not settle again. */
   let taken: SettleReading | undefined;
   /** Whether the rounds replayed the draft: a replay of the draft itself, or a settled copy the draft took (it ran the replay and a round). */
@@ -295,7 +299,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
       for (const [step] of taken.steps) tapped(step);
       shift = taken.shift;
       taken = undefined;
-    } else shift = settleRound(draft, tapped, true);
+    } else shift = settleRound(draft, tapped, true, distances);
     if (attemptTimings.on) attemptTimings.hooks.base?.(draft);
     closed = shift < CANTON_CREEP;
     attemptCounters.rounds++; entry.rounds++;
@@ -319,9 +323,9 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
       account(`round-${round}:chords`);
       // The copy that judged the last kept move has the replay and the next round's settling done: the draft takes it (ticket 13, phase 2).
       adopted = cleared && kept.adopted !== undefined && adoptSettled(draft, kept.adopted.copy, kept.adopted.baseDiagnostics, kept.adopted.original);
-      if (!adopted && (linkless || cleared)) replayRegions(draft, true);
+      if (!adopted && (linkless || cleared)) replayRegions(draft, true, undefined, distances);
       return true;
-    }, false, saveChordState(draft, movers));
+    }, false, saveChordState(draft, movers), distances);
     if (!stepped) { linkless = false; cleared = false; adopted = false; }
     if (linkless || cleared) lastAttempt.moved = true;
     if (cleared) { attemptCounters.chordRoundsMoved++; entry.chordRoundsMoved++; }
@@ -334,8 +338,8 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   // the centring left its non-convergence or a violation the publication would refuse; a step keeps every vertical it reached, so the extra passes
   // give none up. One replay (R4). A replay of a trial copy (the chord step's judge) is not a replay of the draft.
   if (moves && !tookCopy && (replaysOn.get(draft) ?? 0) === draftReplays
-    && (draft.diagnostics.some(d => d.code === 'PLACEMENT_NON_CONVERGENCE') || centreViolations(draft).length > 0)) {
-    judged(draft, 'tail centring', () => replayRegions(draft, true), undefined);
+    && (draft.diagnostics.some(d => d.code === 'PLACEMENT_NON_CONVERGENCE') || centreViolations(draft, false, undefined, distances).length > 0)) {
+    judged(draft, 'tail centring', () => replayRegions(draft, true, undefined, distances), undefined, undefined, distances);
     note('tail:centring', 'settled');
   }
   if (ledger) {
@@ -416,7 +420,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
       // 29.03 px here. The accepted model is the trial itself, so nothing is re-derived twice. No title
       // stands yet: the titles are placed after this, and yield to the corridors (ticket 54).
       // The candidate is derived once, on a copy that has the grid and the bands replayed, and judged there by `judges.laneReseat` (decide.ts, kind `lane-reseat`).
-      if (chooseReseat(draft, heldLanes, followedLanes, replayGridAndBands, seated?.undo)) {
+      if (chooseReseat(draft, heldLanes, followedLanes, replayBands, seated?.undo)) {
         attemptCounters.reseat.adopted++;
         note('reseat-lanes', 'adopted');
       } else {
@@ -428,7 +432,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
       }
     } else { seated?.undo(); attemptCounters.reseat.none++; note('reseat-lanes', 'none'); }
     seated?.settle(draft);
-  }, undefined);
+  }, undefined, undefined, distances);
   // A perimeter lane's x is derived from the boxes over its span (ADR-0010, amendment of ticket 15, phase 4): the settling above can move a box after the last
   // replay, so the lane is read once more on the geometry that publishes.
   if (draft.lanes.some(lane => lane.kind === 'perimeter')) rebuildLaneExtents(draft);
@@ -440,10 +444,10 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   // centring the attempt declined (a replay that bent a chord no longer bends it), so the result keeps the centring findings it had or fewer, the
   // set test `chooseReseat` makes too (R2; snack-theme ticket 159).
   // A trade or a seat that would take a block member off its reservation is refused by the judge of a move after the freeze (dense-16x9 ticket 31).
-  const centring = new Set(centreViolations(draft)), gapLabels = gapLabelDeficits(draft), blockFaults = blockReservationFaults(draft);
-  const portsHold = (model: LayoutModel): boolean => roomHolds(model, gapLabels) && centreViolations(model).every(item => centring.has(item))
-    && blockMoveRefusal(blockFaults, model) === undefined;
-  if (moves && seatWrapOverlayHeads(draft, portsHold)) resyncLabelBands(draft);
+  const centring = new Set(centreViolations(draft, false, undefined, distances)), gapLabels = gapLabelDeficits(draft), blockFaults = blockReservationFaults(draft, distances);
+  const portsHold = (model: LayoutModel): boolean => roomHolds(model, gapLabels) && centreViolations(model, false, undefined, distances).every(item => centring.has(item))
+    && blockMoveRefusal(blockFaults, model, distances) === undefined;
+  if (moves && seatWrapOverlayHeads(draft, portsHold)) resyncLabelBands(draft, distances);
   nestOverlayPorts(draft, portsHold, roomLikelyHolds);
   // Two overlay end runs of different nodes that would stand on one track (ticket 26): a free port of the two takes a seat on its face one
   // track pitch from the other run, under the same guard as the nest, so the track is reserved where the ports are seated.
@@ -451,7 +455,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   reserveAuthoredLabelGaps(draft, demand => {
     // Solve the gaps after the last ordinary move in x and before the titles (architecture-2 ticket 57). After growth, a held chord
     // whose slope changed may cross a group with no links, so the linkless step runs once more (ticket 76).
-    timed('solve-tier-gaps', () => solveTierGaps(draft, replayGridAndBands, model => moves && stepLinklessOutOfChords(model), demand));
+    timed('solve-tier-gaps', () => solveTierGaps(draft, replayBands, model => moves && stepLinklessOutOfChords(model), demand));
     note('solve-tier-gaps', 'done');
     // Trim each body to its ports and its content, so sibling groups can close up to fill the freed width (architecture-2 tickets 68 and 69).
     // The test tap records what the replay must build again from the stored trim and close-up (R1).

@@ -1,5 +1,6 @@
 import { inPlacedWrap, placedWrapOf } from './read/lines.js';
 import { blockMoveRefusal, blockReservationFaults } from './block-checks.js';
+import type { ChordBoxDistances } from './chord-boxes.js';
 import { applySeatSet, applySeatSets, clampFarEndShift, nameFarEndClamp, seatFarEndRange, seatSetNodes, seatSetOf, SEAT_WALL_COLUMN, takeSeatSetMoves, withdrawSeatSet, type FarEndRange, type SeatWall } from './seat-set.js';
 import { liftedGroups } from './lift.js';
 import { portEndInsets, portSideCapacity } from './port-insets.js';
@@ -544,6 +545,8 @@ export function farEndRangeOutside(model: LayoutModel, moving: readonly string[]
 }
 /** Reusable bounded producer. The caller shares one budget across all ordered placement replay. */
 export interface CentreContext {
+  /** The caller's exact distance reader. Absent outside a 7f attempt. */
+  distances?: ChordBoxDistances | undefined;
   steps: { tier: number; authority: number }[];
   winners: Map<string, string>;
   groupOrder: Map<number, string[]>;
@@ -556,7 +559,7 @@ export interface CentreContext {
   walls: ReadonlyMap<string, CellWindow>;
 }
 /** Everything one centring pass reads but never writes: step order, winners, group order, lane windows. */
-export function centreContext(model: LayoutModel, anchor: number, columns: readonly FrameColumn[] = frameColumns(model)): CentreContext {
+export function centreContext(model: LayoutModel, anchor: number, columns: readonly FrameColumn[] = frameColumns(model), distances?: ChordBoxDistances): CentreContext {
   const tiers = model.tierBands.map(band => band.tier), index = tiers.indexOf(anchor);
   const plainSteps = [...tiers.slice(index + 1).map((tier, i) => ({ tier, authority: tiers[index + i]! })),
     ...tiers.slice(0, index).reverse().map((tier, i) => ({ tier, authority: tiers[index - i]! }))];
@@ -597,7 +600,7 @@ export function centreContext(model: LayoutModel, anchor: number, columns: reado
     if (flank.flank!.align === 'left') limit.low = Math.max(limit.low, right(flank.bounds!) + bandGap(model));
     else limit.high = Math.min(limit.high, flank.bounds!.x - bandGap(model));
   }
-  return { steps, winners, groupOrder, limits, flankLimits, columns, walls: besideWalls(model) };
+  return { distances, steps, winners, groupOrder, limits, flankLimits, columns, walls: besideWalls(model) };
 }
 /**
  * The window a group of `tier` may never leave. A fixed lane of 7a stays on the side that holds it,
@@ -715,10 +718,10 @@ function packClear(model: LayoutModel, context: CentreContext, tier: number, gro
   }
   // After the chord freeze the pack is judged as every move is (`blockMoveRefusal`, 33 review 1): it runs after a refused step gives its group
   // back, so the step's own judge does not read it. A pack the judge refuses is undone and named as a pack the lanes refuse.
-  const blockBefore = model.frozenChords !== undefined && model.blockReservations?.length ? blockReservationFaults(model) : undefined;
+  const blockBefore = model.frozenChords !== undefined && model.blockReservations?.length ? blockReservationFaults(model, context.distances) : undefined;
   const undo = blockBefore === undefined ? undefined : exactUndo(model, [group]);
   moveGroup(model, group, low - group.bounds!.x, 0);
-  const refusal = blockBefore === undefined ? undefined : blockMoveRefusal(blockBefore, model);
+  const refusal = blockBefore === undefined ? undefined : blockMoveRefusal(blockBefore, model, context.distances);
   if (refusal === undefined) return;
   undo!();
   placementWarning(model, 'CENTRE_TIER_PACK_INFEASIBLE',
@@ -1451,7 +1454,7 @@ function centreGroupStepChecked(model: LayoutModel, context: CentreContext, tier
   // The step's whole write set, read where it began (33 review 1): its group's box, its nodes with their anchors and pills, the labels the
   // rebuild below writes from its geometry, and the warnings it names. A step that does not stand gives all of them back.
   const labels = [...model.labels], diagnostics = [...model.diagnostics];
-  const blockBefore = model.frozenChords !== undefined && model.blockReservations?.length ? blockReservationFaults(model) : undefined;
+  const blockBefore = model.frozenChords !== undefined && model.blockReservations?.length ? blockReservationFaults(model, context.distances) : undefined;
   const result = centreGroupStepRaw(model, context, tier, list, id, previous, warn, tail, rowSeat, ahead);
   rebuildNodeGeometry(model, model.groups[id]!.nodes, 'current');
   const now = straightChordIds(model);
@@ -1461,7 +1464,7 @@ function centreGroupStepChecked(model: LayoutModel, context: CentreContext, tier
   // siblingLimit: the move and resize guards share this producer replay (R1, R2). It runs only for a step that changed its group.
   const stands = after !== undefined && [...after].every(item => breached.has(item))
     && rowRoomKeptByStep(model, snapshot, JSON.stringify({ group: model.groups[id]!, nodes: model.groups[id]!.nodes.map(node => model.nodes[node]!) }) === text)
-    && (blockBefore === undefined || blockMoveRefusal(blockBefore, model) === undefined);
+    && (blockBefore === undefined || blockMoveRefusal(blockBefore, model, context.distances) === undefined);
   tapVerdict('centreGroupStep', () => `${stands} ${now.size}/${held.size}`);
   if (stands) return { ...result, carry: { held: now, breached: after } };
   // A seat set whose step does not stand is withdrawn whole (dense-16x9 ticket 36): the geometry given back below is not its seats.
@@ -1957,11 +1960,11 @@ export function stepReader(model: LayoutModel, context: CentreContext): StepRead
  * publishes from the one the passes left (the centre rule's transaction rebuild, `rebuildAfterEdit`) and returns it: it runs before every final check,
  * and the check reads what it returns, so the check reads what the publication reads (dense-16x9 ticket 38, R1, R2).
  */
-export function centreDraft(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel, readWindow?: OverlayWindowReader): void {
-  centreDraftFound(model, budget, publish, readWindow);
+export function centreDraft(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel, readWindow?: OverlayWindowReader, distances?: ChordBoxDistances): void {
+  centreDraftFound(model, budget, publish, readWindow, distances);
 }
 /** `centreDraft`, and the finding set of its final check (the centre rule reads it for `centreCheckTrace`). */
-function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel, readWindow?: OverlayWindowReader): readonly string[] {
+function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: () => LayoutModel, readWindow?: OverlayWindowReader, distances?: ChordBoxDistances): readonly string[] {
   // The record of the alignment targets starts empty at the centre rule's input (architecture-2 ticket 66); every later run of the passes reads and
   // writes the one record (a replay of 7f too), and 7f drops it after its last centring reading.
   // A later run on a model whose centre rule ran no producer (a hand-made transaction) records no target and declines none, and says so (R6),
@@ -1981,7 +1984,7 @@ function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: ()
   // centring has left the partners (ticket 143): a window read in a pass is read on geometry that a later step moves. All three follow every run
   // of the passes below, the last one too.
   const passes = (): void => {
-    timed('centre-passes', () => centrePasses(model, budget));
+    timed('centre-passes', () => centrePasses(model, budget, distances));
     const anchorTier = model.anchorTier;
     if (anchorTier !== undefined && model.tierBands.some(band => band.tier === anchorTier)) {
       const context = centreContext(model, anchorTier);
@@ -2011,7 +2014,7 @@ function centreDraftFound(model: LayoutModel, budget: CentreBudget, publish?: ()
   // `ahead` as the passes read it) finds the step would now take, is settled by the passes the budget has left (snack-theme ticket 157).
   // A round that changes neither the geometry nor what the check finds is a stall the passes cannot see: the rounds stop there and keep the
   // rest of the shared budget for the stages after 7c (ADR-0010). Each round spends a pass, so the rounds end on the budget too (R4).
-  const check = (): string[] => { const view = publish?.() ?? model; return timed('centre-violations', () => centreViolations(view, true)); };
+  const check = (): string[] => { const view = publish?.() ?? model; return timed('centre-violations', () => centreViolations(view, true, undefined, distances)); };
   let rounds = 0;
   // The one exit of the rounds (dense-16x9 ticket 38, review 1). Every way out (settled, stalled, the budget spent before or during the rounds)
   // ends on a final reading of the geometry: `read`, the reading of a check that ran after the last pass, or a check run here. With `publish` the
@@ -2135,7 +2138,7 @@ function feedPorts(model: LayoutModel): Set<string> {
   }
   return result;
 }
-function centrePasses(model: LayoutModel, budget: CentreBudget): void {
+function centrePasses(model: LayoutModel, budget: CentreBudget, distances?: ChordBoxDistances): void {
   if (!Number.isSafeInteger(budget.remaining) || !Number.isSafeInteger(budget.passes) || budget.remaining < 0
     || budget.passes < 0 || budget.remaining + budget.passes > 8) throw new Error('Centering requires one shared eight-pass budget');
   const anchor = selectAnchorTier(model);
@@ -2149,12 +2152,12 @@ function centrePasses(model: LayoutModel, budget: CentreBudget): void {
   // The first run has no windows: the partners stand where the skeleton left them, and a window read there fixes an x that the order rules
   // of the passes below read (ticket 143). The runs after a pass of steps read the partners where centring left them.
   placeOverlayFree(model, columns, false);
-  let context = centreContext(model, anchor, columns), built = geometry(model);
+  let context = centreContext(model, anchor, columns, distances), built = geometry(model);
   // The parents below the anchor tier spread over their children before the first step (architecture-2 ticket 32): the steps read the spread rows.
   if (reserveParentSpreads(model, context, columns)) {
     settleRows(model);
     rebuildRegions(model);
-    context = centreContext(model, anchor, columns); built = geometry(model);
+    context = centreContext(model, anchor, columns, distances); built = geometry(model);
   }
   reserveAlignedExtents(model, context);
   let unresolved = new Set<string>(), ran = false;
@@ -2208,11 +2211,11 @@ function centrePasses(model: LayoutModel, budget: CentreBudget): void {
       // point of the passes is a fixed point of the step only when the publication check, which
       // replays each step on a context built where the model now stands, agrees. When it does not,
       // the next pass reads a context built from the geometry that stands now.
-      if (!timed('centre-violations', () => centreViolations(model, true)).length) return;
+      if (!timed('centre-violations', () => centreViolations(model, true, undefined, distances)).length) return;
       const now = geometry(model);
       if (now.every((value, i) => Math.abs(value - built[i]!) <= 0.5)) break;
       columns = frameColumns(model);
-      context = centreContext(model, anchor, columns); built = now;
+      context = centreContext(model, anchor, columns, distances); built = now;
     }
   }
   if (settleRows(model)) rebuildRegions(model);
@@ -2220,7 +2223,7 @@ function centrePasses(model: LayoutModel, budget: CentreBudget): void {
   // check still found an alignment the step would move (a stall the passes cannot see). A fixed point
   // that the check confirms returns above. A run that entered with no budget left has measured
   // nothing, so it reports only what the check finds off its feed.
-  if (ran || timed('centre-violations', () => centreViolations(model, true)).length > 0) reportStall(model, [...unresolved]);
+  if (ran || timed('centre-violations', () => centreViolations(model, true, undefined, distances)).length > 0) reportStall(model, [...unresolved]);
 }
 /** The link a centring item names; undefined for an item that no link of the model owns. The item text starts with its feed's link id (`readCentreViolations`). */
 export function centreItemLink(model: LayoutModel, item: string): string | undefined {
@@ -2314,8 +2317,8 @@ const TRIAL_SHARED = ['document', 'links', 'groupLinks', 'meshBuses', 'lanes', '
  * diagnostic proves nothing, and one port's genuine blockage excuses no other port. Ports that later rules own — bar
  * drops and endpoints (7d), ports any bundle member uses (7e) — are not compared.
  */
-export function centreViolations(model: LayoutModel, ahead = false, shared?: CentreContext): string[] {
-  return withSharedLinkKinds(() => readCentreViolations(model, ahead, shared, shared === undefined, false));
+export function centreViolations(model: LayoutModel, ahead = false, shared?: CentreContext, distances = shared?.distances): string[] {
+  return withSharedLinkKinds(() => readCentreViolations(model, ahead, shared, shared === undefined, false, distances));
 }
 /**
  * The publication check (`validateRegionClaims`): `centreViolations`, and for every group it replays, a face where the replay declines a target the
@@ -2384,13 +2387,13 @@ function otherRuleOwns(model: LayoutModel, ahead: boolean): (feed: Feed, child: 
     return isBar(feed.child.ref.node) || isBar(feed.parent.ref.node);
   };
 }
-function readCentreViolations(model: LayoutModel, ahead: boolean, shared: CentreContext | undefined, reuse: boolean, targets: boolean): string[] {
+function readCentreViolations(model: LayoutModel, ahead: boolean, shared: CentreContext | undefined, reuse: boolean, targets: boolean, distances?: ChordBoxDistances): string[] {
   // The replay reads the geometry its producer decided on (R1): the bodies and boxes before the end trim of 7f (architecture-2 ticket 68). A
   // narrower sibling would let it keep a target the producer could not keep. A context built on the trimmed boxes is not read.
-  if (model.bodyTrims !== undefined) return readCentreViolations(untrimmedModel(model), ahead, undefined, reuse, targets);
+  if (model.bodyTrims !== undefined) return readCentreViolations(untrimmedModel(model), ahead, undefined, reuse, targets, distances);
   const anchor = model.anchorTier;
   if (anchor === undefined || !model.tierBands.some(band => band.tier === anchor)) return [];
-  const context = shared ?? centreContext(model, anchor);
+  const context = shared ?? centreContext(model, anchor, undefined, distances);
   const owns = otherRuleOwns(model, ahead);
   const read = centreCheckTrace.owner === undefined ? undefined : ++ownerReads;
   const asRead = <T>(run: () => T): T => { const outer = ownerRead; ownerRead = read; try { return run(); } finally { ownerRead = outer; } };

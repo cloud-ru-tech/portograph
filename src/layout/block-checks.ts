@@ -1,4 +1,4 @@
-import { chordBoxFaults, chordBoxRefusal } from './chord-boxes.js';
+import { chordBoxFaults, chordBoxRefusal, type ChordBoxDistances } from './chord-boxes.js';
 import { chordEnds } from './overlay-paths.js';
 import type { Point } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel } from '../model/layout.js';
@@ -70,7 +70,7 @@ export type BlockReading = ReadonlyMap<string, readonly BlockFault[]>;
  * link id with all its faults, the first first. Empty before the freeze. Read the stored floor; do not choose a new cap or boundary mode at
  * publication.
  */
-export function blockReservationFaults(model: LayoutModel): Map<string, BlockFault[]> {
+export function blockReservationFaults(model: LayoutModel, distances?: ChordBoxDistances): Map<string, BlockFault[]> {
   const faults = new Map<string, BlockFault[]>();
   const families = model.fanFamilies?.filter(family => family.kind === 'solid') ?? [];
   if (!families.length || model.frozenChords === undefined) return faults;
@@ -89,7 +89,7 @@ export function blockReservationFaults(model: LayoutModel): Map<string, BlockFau
           || entry.floor > entry.target + EPS || entry.chosen + EPS < entry.floor)) { faults.set(family.id, [record(`${family.id} has an unreadable reservation`)]); continue; }
     const frozen = new Set(model.frozenChords);
     for (const member of family.members) {
-      const found = memberFaults(model, member.link, entry, frozen.has(member.link));
+      const found = memberFaults(model, member.link, entry, frozen.has(member.link), distances);
       if (found.length && !faults.has(member.link)) faults.set(member.link, found);
     }
   }
@@ -109,11 +109,11 @@ export function blockReservationsFault(model: LayoutModel): string | undefined {
  * compare) and its key gains no other fault. So a residue inside the tolerance passes and no drift can add up past it. A move that touches
  * no block member adds no fault, so it is never refused here.
  */
-export function blockMoveRefusal(before: BlockReading | LayoutModel, after: LayoutModel): { key: string; fault: string } | undefined {
-  const faults = blockReservationFaults(after);
+export function blockMoveRefusal(before: BlockReading | LayoutModel, after: LayoutModel, distances?: ChordBoxDistances): { key: string; fault: string } | undefined {
+  const faults = blockReservationFaults(after, distances);
   if (!faults.size) return undefined;
   // The model the move began on is read only when the result has a fault: most moves leave none.
-  const found = before instanceof Map ? before as BlockReading : blockReservationFaults(before as LayoutModel);
+  const found = before instanceof Map ? before as BlockReading : blockReservationFaults(before as LayoutModel, distances);
   for (const [key, list] of faults) {
     const stood = found.get(key);
     for (const fault of list) {
@@ -177,7 +177,7 @@ function rowRoomFaults(model: LayoutModel, link: LayoutLink, chord: { from: Poin
   return faults;
 }
 
-function memberFaults(model: LayoutModel, id: string, entry: NonNullable<LayoutModel['blockReservations']>[number], straight: boolean): BlockFault[] {
+function memberFaults(model: LayoutModel, id: string, entry: NonNullable<LayoutModel['blockReservations']>[number], straight: boolean, distances?: ChordBoxDistances): BlockFault[] {
   const link = model.links.find(item => item.id === id);
   if (!link?.attachments) return [{ constraint: 'endpoints', fault: `${id} has no endpoints`, short: 0 }];
   const ports = Object.values(link.attachments).map(ref => findPort(model, ref));
@@ -194,7 +194,7 @@ function memberFaults(model: LayoutModel, id: string, entry: NonNullable<LayoutM
   }
   const [a, b] = ports.map(port => port!.anchor!);
   const boxes = (from: Point, to: Point, sideExit: boolean): void => {
-    for (const box of chordBoxFaults(model, link, { from, to, owner: link.owner }, 0, sideExit)) {
+    for (const box of chordBoxFaults(model, link, { from, to, owner: link.owner }, 0, sideExit, distances)) {
       // A box clearance short by the tolerance or less holds; an edge the chord leaves by a face with no edge has no measure, and is a fault.
       if (box.short > blockAllowance(box.entry) || box.constraint.endsWith(':face')) faults.push({ constraint: `box:${box.constraint}`, fault: `${id} lost its reserved box clearance (${box.entry})`, short: box.short });
     }
