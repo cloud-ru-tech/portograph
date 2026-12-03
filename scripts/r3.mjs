@@ -30,13 +30,14 @@ const writtenCache = isSheetWorker ? openWrittenCache() : undefined;
 async function verifySheet(pipeline, sheet, index, count) {
   process.stderr.write('r3: ' + (index + 1) + '/' + count + ' ' + sheet + '\n');
   const lay = async (text) => comparable(pipeline.api, await pipeline.layout(pipeline.api.parse(text)));
+  const path = resolve(sheet);
   // A corpus sheet is listed by its path, a sweep sheet by its name (dense-16x9 ticket 56).
-  const listed = FALLBACK_SHEETS.has(relative(ROOT, resolve(sheet))) || FALLBACK_SHEETS.has(basename(sheet, '.yaml'));
+  const listed = FALLBACK_SHEETS.has(relative(ROOT, path)) || FALLBACK_SHEETS.has(basename(sheet, '.yaml'));
   let reused = false;
   const checked = await checkSheet({
-    read: () => readFileSync(resolve(sheet), 'utf8'),
+    read: () => readFileSync(path, 'utf8'),
     readWritten: (source) => {
-      const layout = writtenCache?.read(source);
+      const layout = writtenCache?.read(path, source);
       reused = layout !== undefined;
       return layout;
     },

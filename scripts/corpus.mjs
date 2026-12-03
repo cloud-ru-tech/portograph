@@ -42,7 +42,7 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { COLUMNS, ROOT, elapsed, failure, isCorpusSheet, layoutHash, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
-import { openWrittenCache } from './r3-cache.mjs';
+import { openWrittenCache, startWrittenCache } from './r3-cache.mjs';
 import { comparable } from './r3-lib.mjs';
 import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
 
@@ -84,7 +84,7 @@ export function row(file, model, snapshot, hash) {
 
 const TIMING_COLUMNS = ['file', 'totalMs', 'parseMs', 'layoutMs', 'scoreMs', 'status'];
 
-const writtenCache = isSheetWorker ? openWrittenCache() : undefined;
+const writtenCache = isSheetWorker ? openWrittenCache(undefined, process.env.PORTOGRAPH_R3_CACHE_RUN) : undefined;
 
 /** Measure one sheet. Only the parent writes the two TSV files. */
 async function measureSheet(pipeline, file, index, count) {
@@ -128,7 +128,7 @@ async function measureSheet(pipeline, file, index, count) {
     line = file + '\t' + failure(error);
     status = error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'ERROR';
   }
-  if (status === 'ok' && writtenCache !== undefined) writtenCache.write(source, comparable(pipeline.api, model));
+  if (status === 'ok' && !fallback && writtenCache !== undefined) writtenCache.write(file, source, comparable(pipeline.api, model));
   const totalMs = performance.now() - sheetStart;
   return { file, totalMs, line, fallback, choice,
     timing: [file, totalMs.toFixed(1), parseMs.toFixed(1), layoutMs.toFixed(1), scoreMs.toFixed(1), status].join('\t') };
@@ -139,10 +139,13 @@ async function main(argv) {
   const timingsOut = out + '.timings.tsv';
   const files = sheets(join(ROOT, 'goldens')).filter(isCorpusSheet);
   const start = performance.now();
+  const count = sheetWorkers('PORTOGRAPH_CORPUS_WORKERS');
+  const run = startWrittenCache();
   const timings = await sheetPool(new URL(import.meta.url), files, {
     directory: ROOT,
     timingsPath: process.env.PORTOGRAPH_GATE_TIMINGS ?? timingsOut,
-    count: sheetWorkers('PORTOGRAPH_CORPUS_WORKERS'),
+    count,
+    env: run === undefined ? process.env : { ...process.env, PORTOGRAPH_R3_CACHE_RUN: run },
   });
   writeFileSync(out, [COLUMNS.join('\t'), ...timings.map((item) => item.line), ''].join('\n'));
   writeFileSync(timingsOut, [TIMING_COLUMNS.join('\t'), ...timings.map((item) => item.timing), ''].join('\n'));

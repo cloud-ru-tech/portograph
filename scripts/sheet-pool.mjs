@@ -62,7 +62,7 @@ export function sheetOrder(files, directory, timingsPath) {
 const WORKER_ARG = '--sheet-worker';
 
 /** Run exactly one task per sheet. Each child process owns a warm pipeline. */
-export async function sheetPool(url, files, { directory, timingsPath, count }) {
+export async function sheetPool(url, files, { directory, timingsPath, count, env = process.env }) {
   const jobs = sheetOrder(files, directory, timingsPath);
   const results = new Array(files.length);
   const children = [];
@@ -71,7 +71,7 @@ export async function sheetPool(url, files, { directory, timingsPath, count }) {
   try {
     await Promise.all(Array.from({ length: Math.min(count, jobs.length) }, async () => {
       // The ELK web-worker shim needs a process main thread to start solver workers.
-      const child = fork(fileURLToPath(url), [WORKER_ARG], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+      const child = fork(fileURLToPath(url), [WORKER_ARG], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
       const exited = new Promise((done) => {
         child.once('exit', done);
         child.once('error', () => { if (child.pid === undefined) done(); });

@@ -52,7 +52,7 @@ jobs:
         run: npm run lint
 
       # Through scripts/test-runner.mjs, as everywhere: on Linux it takes the lock with util-linux flock.
-      # The runner VM runs nothing else: two vitest workers (the local default is one). About 26 min on one worker locally (0.3.0).
+      # Use two Vitest workers, the same count as the local default.
       - name: Test
         env:
           PORTOGRAPH_TEST_WORKERS: "2"
