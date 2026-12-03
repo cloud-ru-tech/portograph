@@ -9,6 +9,7 @@ import { stemPairProofHolds } from './wrap-face-geometry.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
 type BarCrossing = Extract<WrapRefusalProof, { kind: 'overlay-beyond-bar' }>['crossings'][number];
+type BarApproach = BarCrossing & { beside: boolean };
 const crossingId = ({ link, bar }: BarCrossing): string => JSON.stringify([link, bar]);
 // Bar id is the last key when one link crosses two bars.
 const crossingOrder = (a: BarCrossing, b: BarCrossing): number => compareId(a.link, b.link) || compareId(a.bar, b.bar);
@@ -32,22 +33,24 @@ export function wrapDropsOf(model: LayoutModel, group: string): WrapDrop[] {
   return drops.sort((a, b) => compareId(portId(a.own), portId(b.own)) || compareId(a.link.id, b.link.id));
 }
 
-/** A member gap cannot reserve the approach of an overlay link beyond a bar that feeds the row. */
-export function overlaysBeyondBars(model: LayoutModel, group: string, drops: readonly WrapDrop[] = wrapDropsOf(model, group)): BarCrossing[] {
+/** Resolved owners of approaches that may need room across a bar feeding the row. */
+export function overlayBarApproaches(model: LayoutModel, group: string, drops: readonly WrapDrop[]): BarApproach[] {
   const tier = model.groups[group]!.tier!;
   const bars = [...new Set(drops.map(drop => model.document.nodes[drop.far.node]!.group))]
     .filter(id => model.document.groups[id]?.shape === 'bar').sort(compareId);
   if (!bars.length) return [];
-  const crossings: BarCrossing[] = [];
+  const crossings: BarApproach[] = [];
   for (const link of model.links) {
     if (link.layer !== 'overlay' || link.technique === 'stub' || !link.attachments) continue;
     const [a, b] = [link.attachments.from, link.attachments.to].map(ref => model.document.nodes[ref.node]!.group);
     if (a === b || (a !== group && b !== group)) continue;
-    const far = model.groups[(a === group ? b : a)!]?.tier;
+    const target = (a === group ? b : a)!;
+    const far = model.groups[target]?.tier;
     if (far === undefined) continue;
     for (const bar of bars) {
       const between = model.groups[bar]!.tier!;
-      if (between > Math.min(tier, far) && between < Math.max(tier, far)) crossings.push({ link: link.id, bar });
+      const beside = between === far && target !== bar;
+      if (beside || (between > Math.min(tier, far) && between < Math.max(tier, far))) crossings.push({ link: link.id, bar, beside });
     }
   }
   return crossings.sort(crossingOrder);
@@ -102,9 +105,12 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
   const drops = wrapDropsOf(model, group);
   if (proof.kind === 'overlay-beyond-bar') {
-    const expected = new Set(overlaysBeyondBars(model, group, drops).map(crossingId));
-    if (!expected.size || !Array.isArray(proof.crossings) || proof.crossings.length !== expected.size) return false;
-    return proof.crossings.every(crossing => crossing && expected.delete(crossingId(crossing)));
+    const expected = new Map(overlayBarApproaches(model, group, drops).map(item => [crossingId(item), item]));
+    if (!Array.isArray(proof.crossings) || !proof.crossings.length) return false;
+    if (!proof.crossings.every(crossing => crossing && expected.delete(crossingId(crossing)))) return false;
+    // An intervening tier always lacks an approach reservation. Only a sibling
+    // on that tier can clear on the placed x span and be absent from the refusal.
+    return [...expected.values()].every(item => item.beside);
   }
   if (proof.kind === 'face-pitch') {
     if (!Array.isArray(proof.links) || proof.links.length !== 2 || proof.links[0] === proof.links[1]

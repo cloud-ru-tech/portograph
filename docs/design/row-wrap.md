@@ -657,15 +657,14 @@ With the option on, these are the decisions (the contract of ticket 24):
   point away from each other, and a run in the group padding or in the interline gap. Its track
   comes from the path derivation at 7f, and ticket 24's separator moves it. Other wraps rely
   on that separator without the extra room.
-- **Overlays beyond a feeding bar.** After the routed bar proof, stage 5 refuses a wrap with an
-  overlay link from a member to a tier beyond a bar that supplies a routed drop of the row.
-  The stage-5 gaps hold runs
-  between members, not horizontal approaches beside the far tier's pills. A far approach can
-  also need a different turn before it reaches the bar. No member gap or wrap padding can
-  reserve both in general. The refusal `overlay-beyond-bar` names each link and crossed feeding
-  bar. The placement driver retries on one line. An overlay to a bar itself or to a tier before
-  the bar does not raise this refusal. Restore rejects a placed wrap with the same unsupported
-  approach.
+- **Overlays across a feeding bar.** After the routed bar proof, stage 5 checks approaches to
+  other groups. It refuses an overlay beyond a bar that supplies a routed drop of the row.
+  An overlay to a separate group on the bar's tier must approach beside the bar. Placement
+  checks the span from anchor to anchor against the placed bar and the x positions its drops
+  reserve. The member gaps have no room for turns and pill clearance across that span.
+  The refusal `overlay-beyond-bar` names the links and bars. The placement driver retries on
+  one line. An overlay to the bar itself or to a tier before the bar does not raise this
+  refusal. The validator and restore check the same limit on a placed wrap.
 - **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
   published path has more than one segment, once for each link, and gives each the info note
   `ROW_WRAP_CHORD_BENT`. Stage 9 reads the selected route, including a reused ordinary route.
@@ -1186,7 +1185,7 @@ failed:
 | `bundle-order` | 2 or 5 | the held face, exposing port, constraining keys and bundle | a newly allotted or deferred side puts an authored key inside a bundle block | 32 |
 | `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | has both named drops on the same node face | 25 |
 | `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has opposite routed stems whose local stage-5 seats do not clear | 26 |
-| `overlay-beyond-bar` | 5 | each overlay link and the feeding bar it crosses | has a member overlay to a tier beyond such a bar | 26 |
+| `overlay-beyond-bar` | 5–7e | each overlay link and the feeding bar on its approach | has no reserved approach past a feeding bar, including to a separate group on the bar's tier | 26 |
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
 | `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
 | `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
@@ -1198,11 +1197,15 @@ failed:
 
 For `stem-pair` the message names the unit and both links with their faces. It gives the measured
 and required distances. The proof holds the body size, face orders and scalar pitches of the
-unit. Restore checks the face ports by ID against the resolved inputs. It measures the body's
-initial capacity and stage-5 size with the sizing rule. A larger claimed body can line up
-opposing stems, so a lower bound is not enough. Restore derives each held anchor and uses
-the same opposite-stem predicate as placement. The nearest points are the anchors. Restore does not place
-the failed row or its feeding bars again.
+unit. Restore checks the face ports by ID against the resolved inputs. Stage 5 and restore
+reserve scalar pitches through the same bundle member faces and measure the body with the
+same sizing rule. A larger claimed body can line up opposing stems, so a lower bound is not
+enough. When the member's height cannot clear the stems on its own, its held faces sort by
+reference coordinates from measured ports in source order. The stage-5 sorter puts idle
+ports last, keeps authored seats and keeps each keyed bundle in its common order. Restore
+reads that order and never uses an index from the proof to seat a port. It derives each held
+anchor and uses the same opposite-stem predicate as placement. The nearest points are the
+anchors. Restore does not place the failed row or its feeding bars again.
 
 For `bundle-order` the proof names the stage that refused (`phase`). Restore reads the stage from
 the stage-2 rule for the exposing port alone (`sidesOneSettles`): stage 2 settles the side when a

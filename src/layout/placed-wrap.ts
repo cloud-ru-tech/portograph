@@ -1,5 +1,6 @@
 import { assignedBundleOrderFault } from './wrap-bundle-order.js';
-import { orderWrappedBundleMembers } from './bundle-geometry.js';
+import { barReach } from './bars.js';
+import { orderWrappedBundleMembers, seatWrapBundleBlocks } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
@@ -20,8 +21,8 @@ import { findPort } from './row-paths.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { overlaysBeyondBars, provedRefusal } from './wrap-refusal-proof.js';
-import { heldSlots, stemPairGeometry } from './wrap-face-geometry.js';
+import { overlayBarApproaches, provedRefusal } from './wrap-refusal-proof.js';
+import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
@@ -43,24 +44,7 @@ function seatBundleBlocks(model: LayoutModel, drops: readonly WrapDrop[]): void 
     .map(({ own, side }) => [JSON.stringify([own.node, side]), { node: model.nodes[own.node]!, side }]));
   for (const { node, side } of faces.values()) {
     const { ports } = faceSlots(node, side);
-    const blocks = new Map<string, typeof ports>();
-    for (const port of ports) {
-      const id = portId(port.ref), key = bundleOf.get(id) ?? id;
-      const block = blocks.get(key) ?? [];
-      block.push(port); blocks.set(key, block);
-    }
-    const pending = [...blocks.values()].map(block => ({
-      block, low: Math.min(...block.flatMap(port => port.authorOrder ?? [])),
-      high: Math.max(...block.flatMap(port => port.authorOrder ?? [])),
-    }));
-    // The first existing slot of a block is the last tie-break. An unconstrained port can keep its
-    // old place unless that would divide a block. Strict authored ranks are not traded.
-    let index = 0;
-    while (pending.length) {
-      const at = pending.findIndex(item => !pending.some(other => other !== item && other.low < item.high));
-      if (at < 0) throw new Error('Authored order divides a bundle block on ' + node.id + '.' + side);
-      for (const port of pending.splice(at, 1)[0]!.block) port.engineOrder = index++;
-    }
+    seatWrapBundleBlocks(ports, bundleOf).forEach((port, index) => { port.engineOrder = index; });
   }
 }
 
@@ -202,6 +186,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
   if (conflict !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(conflict) }]);
   seatBundleBlocks(model, drops);
+  orderOppositeStemSeats(model, drops);
   const held = heldClusters(model, drops, true);
   if (held.length) rebuildNodeGeometry(model, order, 'current');
   const pitch = facePitchFault(model, drops);
@@ -290,7 +275,23 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
 }
 
 function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapDrop[]) {
-  const crossings = overlaysBeyondBars(model, group, drops);
+  const approaches = overlayBarApproaches(model, group, drops);
+  if (!approaches.length) return undefined;
+  const links = new Map(model.links.map(link => [link.id, link]));
+  const spans = new Map<string, { x: number; width: number }>();
+  const crossings = approaches.filter(({ link, bar, beside }) => {
+    // Through a whole intervening tier the member gap never owns the external run.
+    if (!beside) return true;
+    const overlay = links.get(link)!, ends = overlay.attachments!;
+    // A group beside the bar can be approached without sharing its room. Prove the
+    // approach stays beside the bar, including the seats its routed drops will hold.
+    const span = spans.get(bar) ?? (stageReached(model.stage, 'bars') ? model.groups[bar]!.bounds! : barReach(model, bar)!);
+    spans.set(bar, span);
+    const from = findPort(model, ends.from)!.anchor!.x, to = findPort(model, ends.to)!.anchor!.x;
+    const half = linkStrokeWidth(overlay) / 2;
+    return Math.max(from, to) + half >= span.x - PLACEMENT_EPS
+      && Math.min(from, to) - half <= span.x + span.width + PLACEMENT_EPS;
+  }).map(({ link, bar }) => ({ link, bar }));
   return crossings.length ? provedRefusal({ kind: 'overlay-beyond-bar', crossings }) : undefined;
 }
 
@@ -459,7 +460,10 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
         refused.push({ source: request.source, ...bar });
       }
       const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
-      if (overlay !== undefined) fail(5, overlay.text);
+      if (overlay !== undefined) {
+        if (barFailure === 'invalid') fail(5, overlay.text);
+        refused.push({ source: request.source, ...overlay });
+      }
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {
@@ -474,5 +478,6 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
     if (!Array.isArray(held) || held.length || !Array.isArray(stems) || stems.length
       || model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
         && [link.attachments.from.node, link.attachments.to.node].some(node => model.document.nodes[node]?.group === id))) fail(8, 'a wrap without routed ends holds a routed end, cluster or stem');
-  }  if (refused.length) throw new WrapPlacementRefusal(refused, model.stage);
+  }
+  if (refused.length) throw new WrapPlacementRefusal(refused, model.stage);
 }

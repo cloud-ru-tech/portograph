@@ -29,7 +29,7 @@ import { rebuildNodeGeometry } from './node-geometry.js';
 import { DuoPlacementRefusal, PlacementRefusal, SideHintRefusal } from './placement-refusal.js';
 import { farEndOwner } from './far-end-order.js';
 import { carriesTitle, nodeObstacleReach, nudgingDistance, portStemReach, routedStroke, sideStemReach, stemReach } from './bands.js';
-import { MEMBER_GAP, fanEnd, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
+import { MEMBER_GAP, fanEnd, fanPitch, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
 import { laneSource, laneWidth, reservedCorridorX, transitTiers } from './lanes.js';
 import { fitRegionGroup, placementWarning } from './regions.js';
 import { approachReach, endPort } from './approach.js';
@@ -1000,6 +1000,39 @@ export function lanePitchFloors(model: LayoutModel): Map<string, { node: string;
   return floors;
 }
 
+/** Reserve the scalar pitch on the actual member faces. No pair entry feeds this fixed point. */
+export function reserveStageFiveFacePitches(model: LayoutModel): LayoutLink[][] {
+  reserveRoutedFacePitches(model);
+  // Transit corridors are wider than the ordinary port pitch. Reserve that capacity on the end the
+  // lane aligns to (7a) before allocation, so consecutive feeds can retain their own x coordinates.
+  for (const { width, ...face } of lanePitchFloors(model).values()) {
+    const node = model.nodes[face.node]!;
+    node.sidePitch![face.side] = Math.max(node.sidePitch![face.side]!, width);
+  }
+  // Bundle membership and link widths are already known. Reserve their minimum side capacity
+  // before lanes freeze, rather than discovering a larger row width in stage 7e.
+  // The invariant of the bundle pitch (dense-16x9 ticket 04, review 4): the common scalar pitch of a bundle is computed from intrinsic member
+  // pitches only, the stroke pitch and the scalar `sidePitch` of each member face, and it is computed to its fixed point before any pair is
+  // carried. A pair requirement never enters a scalar: the carry below writes pair entries only (`carryBundlePairs`), and this loop reads no
+  // pair entry. So a pair floor cannot become a face-wide minimum through a bundle, at either end.
+  const bundleLinks = model.bundles.map(bundle => model.links.filter(link => link.bundle === bundle.id));
+  let pitchChanged = true;
+  while (pitchChanged) {
+    pitchChanged = false;
+    for (const links of bundleLinks) {
+      const ports = links.flatMap(link => [link.attachments!.from, link.attachments!.to])
+        .map(ref => model.nodes[ref.node]!.ports.find(port => key(port.ref) === key(ref))!);
+      const pitch = Math.max(fanPitch(links),
+        ...ports.map(port => model.nodes[port.ref.node]!.sidePitch![port.side!]!));
+      for (const port of ports) {
+        const node = model.nodes[port.ref.node]!;
+        if (node.sidePitch![port.side!]! < pitch) { node.sidePitch![port.side!] = pitch; pitchChanged = true; }
+      }
+    }
+  }
+  return bundleLinks;
+}
+
 /** Resolve all direction votes, resize and repack in skeleton order; retain the returned snapshot. */
 /**
  * `arrange` is the stage-5 arrangement input (ticket 51): `decide` on the first placement run of a command, with the groups a later stage of a
@@ -1083,34 +1116,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
   }
   for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) delete port.sizingSide;
-  reserveRoutedFacePitches(model);
-  // Transit corridors are wider than the ordinary port pitch. Reserve that capacity on the end the
-  // lane aligns to (7a) before allocation, so consecutive feeds can retain their own x coordinates.
-  for (const { width, ...face } of lanePitchFloors(model).values()) {
-    const node = model.nodes[face.node]!;
-    node.sidePitch![face.side] = Math.max(node.sidePitch![face.side]!, width);
-  }
-  // Bundle membership and link widths are already known. Reserve their minimum side capacity
-  // before lanes freeze, rather than discovering a larger row width in stage 7e.
-  // The invariant of the bundle pitch (dense-16x9 ticket 04, review 4): the common scalar pitch of a bundle is computed from intrinsic member
-  // pitches only, the stroke pitch and the scalar `sidePitch` of each member face, and it is computed to its fixed point before any pair is
-  // carried. A pair requirement never enters a scalar: the carry below writes pair entries only (`carryBundlePairs`), and this loop reads no
-  // pair entry. So a pair floor cannot become a face-wide minimum through a bundle, at either end.
-  const bundleLinks = model.bundles.map(bundle => model.links.filter(link => link.bundle === bundle.id));
-  let pitchChanged = true;
-  while (pitchChanged) {
-    pitchChanged = false;
-    for (const links of bundleLinks) {
-      const ports = links.flatMap(link => [link.attachments!.from, link.attachments!.to])
-        .map(ref => model.nodes[ref.node]!.ports.find(port => key(port.ref) === key(ref))!);
-      const pitch = Math.max(16 + Math.max(DEFAULT_STROKE_WIDTHS.path, ...links.map(linkStrokeWidth)),
-        ...ports.map(port => model.nodes[port.ref.node]!.sidePitch![port.side!]!));
-      for (const port of ports) {
-        const node = model.nodes[port.ref.node]!;
-        if (node.sidePitch![port.side!]! < pitch) { node.sidePitch![port.side!] = pitch; pitchChanged = true; }
-      }
-    }
-  }
+  const bundleLinks = reserveStageFiveFacePitches(model);
   // Then the pairs, to their own fixed point (two bundles may share a face): pair entries only, read by no scalar.
   for (let carried = true; carried;) {
     carried = false;

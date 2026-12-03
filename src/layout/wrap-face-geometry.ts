@@ -1,18 +1,18 @@
-import { portPitch } from '../geometry/index.js';
-import { belowClearance, near } from '../geometry/planar.js';
-import type { LayoutLink, LayoutModel, LayoutNode, WrapRefusalProof, WrapStemPairGeometry } from '../model/layout.js';
+import { near } from '../geometry/planar.js';
+import type { PortRef } from '../model/document.js';
+import type { Side } from '../model/geometry.js';
+import type { LayoutModel, LayoutNode, WrapRefusalProof, WrapStemPairGeometry } from '../model/layout.js';
+import { orderedGroupIds } from '../model/model.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
-import { measurePortPill } from '../text/index.js';
-import { fanPitch } from './bundle-geometry.js';
-import { routedFaceFloors, routedPairFloor, routedPortStrokes } from './face-pitch.js';
+import { seatWrapBundleBlocks, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
 import { authoredSide } from './grid-chains.js';
-import { transitTiers, laneSource, laneWidth } from './lanes.js';
-import { faceSlots } from './node-geometry.js';
+import { faceSlots, placeFaceFromSlots } from './node-geometry.js';
 import { portEndInsets } from './port-insets.js';
 import { oppositeStemClearance } from './row-wrap.js';
-import { assignInitialSides, portKey, SIDE_TIE_ORDER } from './sides-one.js';
+import { assignInitialSides, SIDE_TIE_ORDER } from './sides-one.js';
+import { faceSortKey, orderFace, portPeers, reserveStageFiveFacePitches, seatAuthored, type FaceSort } from './sides-two.js';
 import { sizeNode, sizeNodes } from './size.js';
-import { portId } from './skeleton-graph.js';
+import { compareId, portId, SKELETON_SPACING } from './skeleton-graph.js';
 import type { WrapDrop } from './wrap-refusal-proof.js';
 
 type StemProof = Extract<WrapRefusalProof, { kind: 'stem-pair' }>;
@@ -30,7 +30,8 @@ export function stemPairGeometry(node: LayoutNode): WrapStemPairGeometry {
   const { width, height } = node.bounds!;
   const faces = {} as WrapStemPairGeometry['faces'];
   for (const side of SIDE_TIE_ORDER) {
-    faces[side] = { ports: faceSlots(node, side).ports.map(port => portId(port.ref)), pitch: node.sidePitch![side]! };
+    const ids = faceSlots(node, side).ports.map(port => portId(port.ref));
+    faces[side] = { ports: side === 'top' || side === 'bottom' ? ids : ids.sort(compareId), pitch: node.sidePitch![side]! };
   }
   return { width, height, faces };
 }
@@ -57,102 +58,101 @@ function initialSeatModel(model: LayoutModel): LayoutModel {
   return sizeNodes(initial);
 }
 
-/** A bundle copies a scalar floor. Each possible floor must have a resolved source in the connected bundles. */
-function bundlePitchSources(model: LayoutModel, initial: LayoutModel, owner: string) {
-  const members = new Map<string, LayoutLink[]>(), incident = new Map<string, Set<string>>();
-  for (const link of model.links) {
-    if (link.bundle === undefined || link.attachments === undefined) continue;
-    const list = members.get(link.bundle) ?? [];
-    list.push(link); members.set(link.bundle, list);
-    for (const end of Object.values(link.attachments)) {
-      const set = incident.get(end.node) ?? new Set<string>();
-      set.add(link.bundle); incident.set(end.node, set);
+/** Reference coordinates for a held face, from measured ports in source order. No failed skeleton is needed. */
+function stemReferenceModel(initial: LayoutModel): LayoutModel {
+  const reference = { ...initial };
+  delete reference.reservations;
+  delete reference.farEndOrder;
+  const tierX = new Map<number, number>();
+  for (const id of orderedGroupIds(reference.document)) {
+    const group = reference.groups[id]!, tier = group.tier!;
+    let x = tierX.get(tier) ?? 0;
+    for (const id of group.nodes) {
+      const node = reference.nodes[id]!;
+      node.bounds = { x, y: 0, ...node.size! };
+      x += node.bounds.width + SKELETON_SPACING.padding;
+      for (const port of node.ports) port.side ??= port.sizingSide!;
+      for (const side of SIDE_TIE_ORDER) {
+        const ports = seatAuthored(node.ports.filter(port => port.side === side));
+        ports.forEach((port, index) => { port.engineOrder = index; });
+        placeFaceFromSlots(node, side);
+      }
     }
+    tierX.set(tier, x);
   }
-  const pitches = new Set<number>(), floors = new Map<string, number>(), nodes = new Set([owner]);
-  // Set traversal visits each owner added to the connected bundle component once.
-  for (const node of nodes) for (const id of incident.get(node) ?? []) {
-    if (floors.has(id)) continue;
-    const links = members.get(id)!;
-    const floor = fanPitch(links);
-    floors.set(id, floor);
-    pitches.add(floor);
-    for (const link of links) for (const end of Object.values(link.attachments!)) nodes.add(end.node);
-  }
-  const routed = routedPortStrokes(model);
-  for (const id of nodes) {
-    const node = initial.nodes[id]!;
-    for (const pitch of Object.values(node.sidePitch!)) pitches.add(pitch);
-    for (const port of node.ports) if (port.ref.anonymous !== true) pitches.add(portPitch([measurePortPill(port.ref.name)]));
-    const strokes = node.ports.flatMap(port => routed.get(portKey(port.ref)) ?? []);
-    for (const [at, one] of strokes.entries()) for (let next = at + 1; next < strokes.length; next++) {
-      const pitch = routedPairFloor(one, strokes[next]!);
-      if (pitch !== undefined) pitches.add(pitch);
-    }
-  }
-  for (const link of model.links) if (transitTiers(model, link).length && nodes.has(laneSource(model, link).node)) {
-    pitches.add(laneWidth(model, link));
-  }
-  return { pitches, floors };
+  return reference;
 }
 
-/** Check a possible local stage-5 seat, using resolved ports and sizing rules but no skeleton or row placement. */
+/** Stage 5 and restore sort the held faces with the same far keys, idle seats, and authored bundle blocks. */
+function readStemOrder(reference: LayoutModel, target: LayoutNode, drops: readonly WrapDrop[]) {
+  // Stage 1 has not yet oriented the bundles when it checks a saved refusal.
+  const hub = new Map(drops.flatMap(({ far, link }) => link.bundle === undefined ? [] : [[link.bundle, far.node] as const]));
+  const bundles = reference.bundles.filter(bundle => hub.has(bundle.id)).map<LayoutModel['bundles'][number]>(bundle =>
+    hub.get(bundle.id) === bundle.nodes[0] ? bundle : { ...bundle, nodes: [bundle.nodes[1], bundle.nodes[0]] });
+  const refs = wrapBundleReferences(reference, bundles);
+  const far = faceSortKey(reference, portPeers(reference));
+  const noTurns = new Map(), sort: FaceSort = { faceKey: (ref: PortRef, side: Side) =>
+    refs.get(portId(ref))?.far ?? far(ref, side), planned: noTurns, plainTurns: noTurns, buses: new Set<string>(), reads: {} };
+  const draft = { ...reference, nodes: { ...reference.nodes, [target.id]: target } };
+  const bundleOf = new Map(drops.flatMap(({ own, link }) => link.bundle === undefined ? [] : [[portId(own), link.bundle] as const]));
+  return (side: 'top' | 'bottom') => {
+    const { ordered } = orderFace(draft, sort, target.id, side);
+    return seatWrapBundleBlocks(seatWrapBundleReferences(ordered, refs), bundleOf);
+  };
+}
+
+/** A local stem-pair proof can only matter when body height alone is not enough. Hold its reference order before testing clearance. */
+export function orderOppositeStemSeats(model: LayoutModel, drops: readonly WrapDrop[]): void {
+  let reference: LayoutModel | undefined;
+  for (const id of new Set(drops.map(drop => drop.own.node))) {
+    const node = model.nodes[id]!, own = drops.filter(drop => drop.own.node === id);
+    const widest = (side: 'top' | 'bottom') => Math.max(...own.filter(drop => drop.side === side).map(drop => linkStrokeWidth(drop.link)));
+    const top = widest('top'), bottom = widest('bottom');
+    if (!Number.isFinite(top) || !Number.isFinite(bottom)
+      || oppositeStemClearance({ x: 0, y: 0 }, { x: 0, y: node.bounds!.height }, top, bottom).clears) continue;
+    const order = readStemOrder(reference ??= stemReferenceModel(initialSeatModel(model)), node, own);
+    for (const side of ['top', 'bottom'] as const) order(side).forEach((port, index) => { port.engineOrder = index; });
+  }
+}
+
+/** Check the face identities, then derive pitch, body size and seat order without installing a saved index. */
 function witnessedNode(model: LayoutModel, proof: StemProof, drops: readonly WrapDrop[]): LayoutNode | undefined {
-  const source = model.nodes[proof.node]!, geometry = proof.geometry;
+  const geometry = proof.geometry;
   if (!geometry || !positive(geometry.width) || !positive(geometry.height) || !geometry.faces
     || Object.keys(geometry.faces).length !== SIDE_TIE_ORDER.length) return undefined;
-  const initial = initialSeatModel(model), measured = initial.nodes[proof.node]!;
-  const node: LayoutNode = { ...measured, ports: [], sidePitch: {} };
+  const reference = stemReferenceModel(initialSeatModel(model)), measured = reference.nodes[proof.node]!;
+  const node: LayoutNode = { ...measured, sidePitch: { ...measured.sidePitch! }, ports: measured.ports.map(port => ({ ...port })) };
   delete node.portCorners;
-  const earlySides = new Map(measured.ports.map(port => [portId(port.ref), port.side]));
-  const unused = new Map(source.ports.map(port => [portId(port.ref), port]));
-  const ownDrops = drops.filter(drop => drop.own.node === node.id);
-  const dropSide = new Map(ownDrops.map(drop => [portId(drop.own), drop.side]));
-  const bundleOf = new Map(ownDrops.map(drop => [portId(drop.own), drop.link.bundle]));
+  const own = drops.filter(drop => drop.own.node === node.id);
+  const dropSide = new Map(own.map(drop => [portId(drop.own), drop.side]));
+  const unused = new Map(node.ports.map(port => [portId(port.ref), port]));
   for (const side of SIDE_TIE_ORDER) {
     const face = geometry.faces[side];
     if (!face || !Array.isArray(face.ports) || !positive(face.pitch) || Object.keys(face).length !== 2) return undefined;
-    let order = -Infinity;
-    let activeBundle: string | undefined;
-    const seenBundles = new Set<string>();
-    for (const [engineOrder, id] of face.ports.entries()) {
+    for (const id of face.ports) {
       const port = unused.get(id);
       if (!port) return undefined;
-      const fixed = authoredSide(model, port.ref) ?? dropSide.get(id) ?? earlySides.get(id);
-      if (fixed !== undefined && side !== fixed) return undefined;
-      const bundle = bundleOf.get(id);
-      if (bundle !== activeBundle && bundle !== undefined) {
-        if (seenBundles.has(bundle)) return undefined;
-        seenBundles.add(bundle);
-      }
-      activeBundle = bundle;
-      if (port.authorOrder !== undefined) {
-        if (port.authorOrder < order) return undefined;
-        order = port.authorOrder;
-      }
+      const fixed = authoredSide(model, port.ref) ?? dropSide.get(id) ?? (port.sizingSide === undefined ? port.side : undefined);
+      if (fixed !== undefined ? side !== fixed : side !== 'left' && side !== 'right') return undefined;
       unused.delete(id);
-      node.ports.push({ ...port, side, engineOrder });
+      port.side = side;
     }
-    node.sidePitch![side] = face.pitch;
   }
   if (unused.size) return undefined;
-  const strokes = new Map([...routedFaceFloors({ ...model, nodes: { [node.id]: node } })].map(({ side, floor }) => [side, floor]));
-  const pills = (ports: LayoutNode['ports']) => ports.flatMap(port => port.ref.anonymous === true ? [] : [measurePortPill(port.ref.name)]);
-  const shared = ownDrops.some(drop => drop.link.bundle !== undefined) ? bundlePitchSources(model, initial, node.id) : undefined;
-  for (const side of SIDE_TIE_ORDER) {
-    const onFace = node.ports.filter(port => port.side === side), pitch = node.sidePitch![side]!;
-    const transit = ownDrops.filter(({ link }) => transitTiers(model, link).length && laneSource(model, link).node === node.id)
-      .filter(drop => drop.side === side).map(({ link }) => laneWidth(model, link));
-    const bundles = ownDrops.filter(drop => drop.side === side && drop.link.bundle !== undefined);
-    const localPitch = Math.max(portPitch(pills(onFace)), strokes.get(side) ?? 0, measured.sidePitch![side]!, ...transit,
-      ...bundles.map(drop => shared!.floors.get(drop.link.bundle!)!));
-    if (!near(pitch, localPitch) && (!bundles.length || belowClearance(pitch, localPitch) || !shared?.pitches.has(pitch))) return undefined;
-  }
-  // Use the writer's resize on this body alone. A larger claimed body can bring
-  // two opposing clusters into alignment, so a lower bound on its size is not enough.
-  sizeNode({ ...initial, stage: 'skeleton', nodes: { [node.id]: node } }, node.id);
+  // Copy the sizing inputs by face. The writer reserves on these same concrete endpoint pairs.
+  const pitchModel = { ...reference, nodes: { ...reference.nodes, [node.id]: node }, stage: 'skeleton' as const };
+  reserveStageFiveFacePitches(pitchModel);
+  sizeNode(pitchModel, node.id);
   const { width, height } = node.size!;
   if (!near(width, geometry.width) || !near(height, geometry.height)) return undefined;
+  for (const side of SIDE_TIE_ORDER) if (!near(node.sidePitch![side]!, geometry.faces[side].pitch)) return undefined;
+  const order = readStemOrder(reference, node, own);
+  for (const side of SIDE_TIE_ORDER) {
+    const ordered = side === 'top' || side === 'bottom' ? order(side)
+      : node.ports.filter(port => port.side === side).sort((a, b) => compareId(portId(a.ref), portId(b.ref)));
+    if (ordered.some((port, at) => portId(port.ref) !== geometry.faces[side].ports[at])) return undefined;
+    ordered.forEach((port, index) => { port.engineOrder = index; });
+  }
   return { ...node, bounds: { x: 0, y: 0, width, height } };
 }
 

@@ -187,6 +187,50 @@ it('restores a genuine stem-pair refusal whose faces take the bundle pitch', asy
   for (const stage of [early, final]) expect(restoreLayoutModel(sortedSave(stage)).wrapInput).toEqual(final.wrapInput);
 });
 
+const forgedStemSeats = [
+  ['opposite-faces-with-different-bundle-pitches', 58, 174, 124, 138],
+  ['opposite-stem-and-idle-port', 46, 49, 17.5, 32.5],
+] as const;
+it.each(forgedStemSeats.flatMap(([name, ...seats]) =>
+  (['resolve', 'link-labels'] as const).map(boundary => [name, boundary, seats] as const)))(
+  'rejects a fabricated seat on %s at %s', async (name, boundary, [need, genuineTop, genuineBottom, forgedSeat]) => {
+    const yaml = fixture(name), wrapped = await lay(yaml);
+    const node = wrapped.nodes.member1!;
+    const wrap = wrapped.rowWraps![0]!;
+    const upper = wrap.held.find(face => face.node === node.id && face.side === 'top')!;
+    const lower = wrap.held.find(face => face.node === node.id && face.side === 'bottom')!;
+    expect([upper.x[0], lower.x.at(-1)]).toEqual([genuineTop, genuineBottom]);
+    const top = wrapped.links.find(link => portId(link.attachments!.to) === upper.ports[0])!;
+    const bottom = wrapped.links.find(link => portId(link.attachments!.from) === lower.ports.at(-1))!;
+    const faces = Object.fromEntries((['top', 'bottom', 'left', 'right'] as const).map(side => [side, {
+      ports: node.ports.filter(port => port.side === side).sort((a, b) => a.engineOrder! - b.engineOrder!).map(port => portId(port.ref)),
+      pitch: node.sidePitch![side]!,
+    }])) as Extract<WrapRefusalProof, { kind: 'stem-pair' }>['geometry']['faces'];
+    const copied = name === 'opposite-faces-with-different-bundle-pitches';
+    if (copied) faces.top.pitch = faces.bottom.pitch;
+    else faces.bottom.ports.reverse();
+    const proof = { kind: 'stem-pair', node: node.id, top: top.id, bottom: bottom.id, need,
+      distance: Math.hypot(copied ? forgedSeat - genuineBottom : genuineTop - forgedSeat, node.size!.height),
+      geometry: { ...node.size!, faces } } as const;
+    const stage = boundary === 'resolve' ? resolve(parse(yaml)) : await lay(flat(yaml));
+    expect(() => restoreLayoutModel(sortedSave(withStemRefusal(stage, proof))), stage.stage).toThrow(/wrapInput.*stem-pair/i);
+  },
+);
+
+it.each(['overlays-beside-feeding-bar', 'overlays-beside-feeding-bar-single-drops'])('%s keeps the one-line clearance', async name => {
+  const yaml = fixture(name), result = await lay(yaml), control = await lay(flat(yaml));
+  const { counters, gates } = score(result).snapshot, before = score(control).snapshot;
+  expect(counters.linkOverForeignPill).toBe(before.counters.linkOverForeignPill);
+  expect(counters.overlayTrackShares ?? 0).toBe(before.counters.overlayTrackShares ?? 0);
+  expect(gates.G4).toEqual(before.gates.G4);
+  expect(gates.G6).toEqual(before.gates.G6);
+  expect(result.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'overlay-beyond-bar' });
+  const diagnostic = result.diagnostics.find(note => note.code === 'ROW_WRAP_REFUSED')!;
+  expect(diagnostic.owners).toEqual(expect.arrayContaining([{ kind: 'group', id: 'shelf' }, { kind: 'group', id: 'crown' }]));
+  expect(diagnostic.owners?.some(owner => owner.kind === 'link')).toBe(true);
+  expect(restoreLayoutModel(sortedSave(result)).wrapInput).toEqual(result.wrapInput);
+});
+
 it.each([
   ['', 'overlay-beyond-bar'],
   ['-reversed', 'bar-slot'],
