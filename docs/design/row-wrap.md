@@ -1086,6 +1086,10 @@ More rules, each with its reference and its owner:
   Stage 9 keeps the published segment index for the label's support, even for one vertical that
   passes through the row. If the exterior interval is still too short, the usual shortening and
   omission rules apply there. No fallback takes a span inside the row.
+  A far-line member of a placed bundle (ticket 32) is no exception: 7f reserves its exterior room
+  through the same writer and interval (`farLineBundleMember`, an amendment to ADR-0014 rule 2).
+  Its label must stand outside the wrapped box, and 7e cannot open the gap. A near-line member
+  and every member of an unwrapped bundle keep rule 2: no label room.
 - **Feed order and G5** (tickets 25 and 27). The clusters keep the row order in x, so the far
   anchors of one wrapped row keep the order they have on one line. That says nothing about a hub
   that also feeds another row, or about a face order that a later round proposes (Section 4, open

@@ -7,6 +7,9 @@ import { bands, bars, bundles, centre, flanks, lanes, linkLabels, produceLinkLab
 import { pathBends } from '../../src/layout/objective.js';
 import { farEndOwner } from '../../src/layout/far-end-order.js';
 import { refused } from '../../src/layout/course-measure.js';
+import { describedLink } from '../../src/layout/run-label-box.js';
+import { labelRoomHolds } from '../../src/layout/bands.js';
+import { findPort } from '../../src/layout/row-paths.js';
 import { laneFaceOrder } from '../../src/layout/turn-order.js';
 import { belowClearance, bottom, right, visibleClearance } from '../../src/geometry/planar.js';
 import { areaBounds, areaOverlap } from '../../src/geometry/oriented.js';
@@ -213,4 +216,120 @@ it('the room choice can keep its improvement without moving a labelled wrap memb
     expect(bottom(areaBounds(labelArea(label)))).toBeLessThan(model.groups.shelf!.bounds!.y);
     expect(restoreLayoutModel(save(model)).rowWraps).toEqual(model.rowWraps);
   }
+});
+
+const bundled = 'a-label-of-a-far-line-bundle-member-stands-outside-the-row';
+const withoutBundleLabels = (yaml: string) => yaml.replace(/, \{label: [^}]+\}/g, '');
+const leafEnd = (model: LayoutModel, link: LayoutModel['links'][number]) =>
+  link.attachments!.from.node.startsWith('leaf') ? link.attachments!.from : link.attachments!.to;
+
+it('a far-line member of a wrapped bundle gets its exterior label room at 7f', async () => {
+  for (const yaml of twins(bundled)) {
+    const model = await lay(yaml), flat = await lay(oneLine(yaml)), bare = await lay(withoutBundleLabels(yaml));
+    const wrap = kept(model), box = model.groups.shelf!.bounds!, bar = model.groups.crown!.bounds!;
+    expect(model.bundles.length).toBe(4);
+    // Rule 2 of ADR-0014 holds for the one-line control: no bundle member asks for room there.
+    expect(flat.rowWraps).toBeUndefined();
+    expect(flat.links.filter(link => link.bundle !== undefined && describedLink(flat, link))).toEqual([]);
+    const far = new Set(wrap.stems.map(stem => stem.link));
+    const labelled = model.links.filter(link => link.bundle !== undefined && model.document.links[link.sourceIndex]!.label);
+    for (const link of labelled) expect(describedLink(model, link)).toBe(far.has(link.id));
+    const farLabelled = labelled.filter(link => far.has(link.id));
+    expect(farLabelled.length).toBeGreaterThan(0);
+    expect(labelled.length).toBeGreaterThan(farLabelled.length);
+    // The gap below the row grew for the label: the bare wrap is the same row without the text.
+    kept(bare);
+    expect(bar.y - bottom(box)).toBeGreaterThan(bare.groups.crown!.bounds!.y - bottom(bare.groups.shelf!.bounds!));
+    expect(quality(model)).toEqual(quality(flat));
+    expect(quality(model)).toMatchObject({ omitted: 0, shortened: 0 });
+    for (const link of farLabelled) {
+      const label = model.labels.find(item => item.owner.kind === 'link' && item.owner.id === link.id)!;
+      expect(label.text).toBe(model.document.links[link.sourceIndex]!.label);
+      expect(label.support).toEqual({ kind: 'link-segment', link: link.id, segment: 0 });
+      expect(link.path?.segments).toHaveLength(1);
+      expect(pathBends(link)).toBe(0);
+      const bounds = areaBounds(labelArea(label));
+      expect(bounds.y).toBeGreaterThan(bottom(box));
+      expect(bottom(bounds)).toBeLessThan(bar.y);
+      expect(findPort(model, leafEnd(model, link))!.sideHint).toBeUndefined();
+      expect(refused(model, link)).toBe(true);
+    }
+    expect(labelRoomHolds(model)).toBe(true);
+    const saved = restoreLayoutModel(save(model));
+    expect(saved.labels).toEqual(model.labels);
+    expect(saved.rowWraps).toEqual(model.rowWraps);
+    expect(firstDifference(projection(model), projection(await lay(reversed(yaml, 'links'))))).toBeUndefined();
+    // Move the bar declaration after the leaves without reversing the authored row.
+    const amber = yaml.match(/^ {2}amber:[^\n]*\n/m)![0];
+    const moved = yaml.replace(amber, '').replace('links:\n', amber + 'links:\n');
+    expect(firstDifference(projection(model), projection(await lay(moved)))).toBeUndefined();
+  }
+});
+
+it('the label room check reads a far-line bundle member, at 7f and on restore', async () => {
+  const yaml = fixture(bundled), labelled = resolve(parse(yaml));
+  let model = sidesTwo(await (async () => {
+    const sized = sizeNodes(sidesOne(resolve(parse(withoutBundleLabels(yaml)))));
+    await skeleton(sized, { createAttempt });
+    return sized;
+  })());
+  for (const step of [rows, lanes, flanks, centre, bars, bundles, bands]) model = step(model);
+  kept(model);
+  expect(labelRoomHolds(model)).toBe(true);
+  // Give the bare 7f model the authored labels: its gap below the row is short for them.
+  const forged = structuredClone(model);
+  forged.document.links = labelled.document.links;
+  const member = forged.links.find(link => link.bundle !== undefined && model.rowWraps![0]!.stems.some(stem => stem.link === link.id)
+    && forged.document.links[link.sourceIndex]!.label)!;
+  expect(describedLink(forged, member)).toBe(true);
+  expect(labelRoomHolds(forged)).toBe(false);
+  expect(() => restoreLayoutModel(save(forged))).toThrow(/shorter than the run its label reserved: link-1 needs [0-9.]+ px along its tier gap window/);
+});
+
+it('a label keeps every other decline reason and its owners', () => {
+  const label = (yaml: string) => yaml.replace(/^( {2}- \[[^\]\n{]*?)(\]|, \{ ?)/gm, (_, head: string, tail: string) =>
+    tail === ']' ? head + ', {label: Tag}]' : head + ', {label: Tag, ');
+  const duo = (yaml: string) => yaml.replace('links:', 'duos: {twain: {nodes: [leaf0, leaf1]}}\nlinks:');
+  const cases: [string, (yaml: string) => string, string][] = [
+    ['a-wrap-with-overlay-over-bodies-off', yaml => yaml, 'overlay-option-off'],
+    ['a-bundle-to-a-plain-hub-keeps-one-line', yaml => yaml, 'unbuilt-plain-hub'],
+    ['a-wrap-with-a-shared-port', yaml => yaml, 'shared-port'],
+    ['named-ports-widen-the-line-gap', duo, 'duo'],
+  ];
+  for (const [name, edit, reason] of cases) {
+    const plain = resolve(parse(edit(fixture(name)))), text = label(edit(fixture(name)));
+    expect(text).toContain('label: Tag');
+    const model = resolve(parse(text));
+    expect(model.links.some(link => model.document.links[link.sourceIndex]!.label === 'Tag')).toBe(true);
+    expect(plain.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason });
+    expect(model.wrapRequests).toEqual(plain.wrapRequests);
+  }
+  // The label alone no longer declines: the old unbuilt-label fixture wraps.
+  expect(resolve(parse(fixture('a-wrap-with-a-link-label'))).wrapRequests?.[0]).toMatchObject({ state: 'wrap' });
+});
+
+it('each returned stage of a labelled wrapped bundle restores from a sorted save', async () => {
+  const recall = (model: LayoutModel) => {
+    const restored = restoreLayoutModel(save(model));
+    expect(restored.stage).toBe(model.stage);
+    expect(restored.links).toEqual(model.links);
+    expect(restored.bundles).toEqual(model.bundles);
+    expect(restored.rowWraps).toEqual(model.rowWraps);
+    expect(restored.labels).toEqual(model.labels);
+  };
+  const resolved = resolve(parse(fixture(bundled))), sides = sidesOne(resolved), sized = sizeNodes(sides);
+  for (const early of [resolved, sides, sized]) recall(early);
+  await skeleton(sized, { createAttempt });
+  recall(sized);
+  let model = sidesTwo(sized);
+  recall(model);
+  for (const step of [rows, lanes, flanks, centre, bars, bundles, bands]) {
+    model = step(model);
+    recall(model);
+  }
+  model = await route(model, { createAttempt: createAvoidAttempt });
+  recall(model);
+  model = linkLabels(model);
+  recall(model);
+  expect(model.labels.filter(label => label.role === 'link' && !label.omitted)).toHaveLength(4);
 });

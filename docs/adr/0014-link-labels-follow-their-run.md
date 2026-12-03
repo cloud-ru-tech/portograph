@@ -59,3 +59,14 @@ nothing routing would have to discover was left unreserved.
 Consequences: fixtures with authored labels change (fitting-link-label's "uplink" now runs along
 its drop). The golden has no link labels and is byte-identical. A straight bundle member
 (ADR-0017, ticket 26) extends rule 1 with the segment's own angle under the same gravity flip.
+
+Amendment (field ticket 28, 2026-12-03, coordinator ruling): rule 2 has one exception to "except
+bundle members". A bundle member that is a far-line drop of a placed row wrap (a stem of the placed
+wrap, `farLineBundleMember`) counts like every other far-line link. 7f reserves its label room in
+the gap outside the wrapped box, through the same writer and the same interval
+(`farLineLabelInterval`) that `docs/design/row-wrap.md` Section 9 gives other far-line links. 7f,
+stage 9 and both restore checks read that one interval. Why: the drop passes through the wrapped
+box, and its label must stand outside that box. 7e fixes the straight drop but cannot open the gap
+between the tiers, so only placement can reserve the room. Scope: far-line members of a wrapped
+bundle only. A near-line member of a wrapped bundle and every member of an unwrapped bundle keep
+rule 2 unchanged.

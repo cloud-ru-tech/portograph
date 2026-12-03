@@ -1605,8 +1605,8 @@ export { labelBorders };
  * rejects) adds both stroke-aware stems and the anchor-side pill protrusion. A held routed chord keeps
  * its straight run and reserves its turned label window from the current anchors. Every authored label on
  * a drawn link counts — bars, overlay links whose labels are not suppressed — except bundle members,
- * whose geometry 7e owns. Self-links, same-tier links through top/bottom ports and pairs whose ports do
- * not face each other are diagnosed and left to the stage 9 ladder. Room beyond a reserved lane is inserted,
+ * whose geometry 7e owns, other than a far-line member of a placed wrap (`farLineBundleMember`). Self-links, same-tier links through
+ * top/bottom ports and pairs whose ports do not face each other are diagnosed and left to the stage 9 ladder. Room beyond a reserved lane is inserted,
  * and the lane moves out with it (`insertRoomAt`). A label also stays in one region (ticket 19): on every run a label rides, one window
  * between the borders the run crosses must hold it (`labelWindowRoom`), and the growth is the larger of the two.
  * `only: 'rows'` reads the row rooms alone (the row branch and the hinted overlay L): the across-run and track rooms and the rest of the
