@@ -1,5 +1,4 @@
 import { onDuoLine } from '../layout/duo-strip.js';
-import { LINK_LABEL_GEOMETRY } from '../layout/link-label-geometry.js';
 import { checkOptions } from './check-options.js';
 import type { Point, Rect } from '../model/geometry.js';
 import type {
@@ -24,7 +23,7 @@ import { GeometryLocks, haloCss, sheetClassWashCss, themeCss } from './theme.js'
 import { legendKeyRadius, themeById } from '../profiles/network/themes.js';
 import type { Theme } from '../profiles/network/themes.js';
 import { authorClass, classes, element, escapeStyle, escapeText, num } from './svg.js';
-import { boxClasses, frameTitled, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, pathRuns, svgClass } from './shared.js';
+import { boxClasses, frameTitled, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, pathRuns, svgClass, withLabelHalo } from './shared.js';
 import { legendLineOverlay } from '../layout/legend.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 
@@ -192,8 +191,7 @@ function onLineCutout(model: LayoutModel, label: LayoutLabel): Cutout | undefine
   const link = model.links.find(link => link.id === support.link);
   const segment = link?.path?.segments[support.segment];
   if (link !== undefined && onDuoLine(model, label, link, support.segment)) {
-    const { x, y, width, height } = label.bounds, halo = LINK_LABEL_GEOMETRY.halo;
-    return { box: { x: x - halo, y: y - halo, width: width + 2 * halo, height: height + 2 * halo } };
+    return { box: withLabelHalo(label.bounds) };
   }
   if (segment === undefined || !isDirect(segment)) return undefined;
   return turnedCutout(label);
@@ -311,12 +309,12 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
   }).join('') + duos.map(({ id, duo, bounds }) => {
     const { authored, uniform } = duoPaint.get(id)!;
     const title = duoTitles.find(label => label.owner.kind === 'duo' && label.owner.id === id);
-    return element('g', { class: classes('duo', authored), 'data-id': id,
+    return element('g', { class: svgClass.duo(authored), 'data-id': id,
       ...(uniform ? { 'data-node-class': uniform } : {}) },
     (duo.label === undefined ? '' : element('title', {}, escapeText(duo.label)))
     + element('rect', { class: classes(svgClass.groupBox(authored, uniform), locks.stroke(DEFAULT_STROKE_WIDTHS.group)),
       ...bounds, rx: theme.radii.group, ry: theme.radii.group })
-    + (title === undefined ? '' : textElement(title, locks, classes('group-label', halo(title)), id, classes('duo-label', authored, uniform))));
+    + (title === undefined ? '' : textElement(title, locks, classes('group-label', halo(title)), id, svgClass.duoLabel(authored, uniform))));
   }).join('');
 
   /**
@@ -540,10 +538,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
 
   const overlayVisible = drawn.some(link => effectiveLayer(link) === 'overlay') || buses.length > 0;
   // The duo title paints with its frame, below the wires. Keep its halo clear in both wire layers.
-  const duoCuts = duoTitles.map(label => {
-    const { x, y, width, height } = label.bounds!, pad = LINK_LABEL_GEOMETRY.halo;
-    return maskRect(false, { x: x - pad, y: y - pad, width: width + 2 * pad, height: height + 2 * pad });
-  }).join('');
+  const duoCuts = duoTitles.map(label => maskRect(false, withLabelHalo(label.bounds!))).join('');
   const routedInner = duoCuts ? maskRect(true, canvas) + duoCuts : '';
   const duoMaskId = maskId('pg-duo-title-mask', routedInner);
   const duoMask = routedInner ? { mask: `url(#${duoMaskId})` } : {};

@@ -53,6 +53,96 @@ const objects = (xml: string): Bound[] =>
 const allIds = (xml: string): string[] => [...xml.matchAll(/<(?:object|mxCell)\b[^>]*?\sid="([^"]*)"/g)].map(match => decode(match[1]!));
 const ids = (xml: string, prefix: string): string[] => allIds(xml).filter(id => id.startsWith(prefix)).sort();
 
+describe('draw.io duos', () => {
+  const fixture = (name: string): string =>
+    readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
+
+  it('nests an untitled row duo, but not its neighbour, and keeps anonymous terminals bound', async () => {
+    const xml = await render(fixture('duo-seat-row'));
+    const cells = new Map(objects(xml).map(cell => [cell.attributes.id, cell]));
+    const frame = cells.get('pg-duo~ridge-pair');
+    expect(frame?.attributes).toMatchObject({ 'pg-kind': 'duo', 'pg-id': 'ridge-pair', label: '' });
+    expect(frame?.body).toContain('parent="pg-group~ridge"');
+    expect(cells.has('pg-duoTitle~ridge-pair')).toBe(false);
+    for (const id of ['cedar', 'larch']) {
+      const node = cells.get(`pg-node~${id}`);
+      expect(node?.attributes['pg-duo']).toBe('ridge-pair');
+      expect(node?.body).toContain('parent="pg-duo~ridge-pair"');
+      expect(xml.indexOf('id="pg-duo~ridge-pair"')).toBeLessThan(xml.indexOf(`id="pg-node~${id}"`));
+    }
+    expect(cells.get('pg-node~alder')?.attributes).not.toHaveProperty('pg-duo');
+    expect(cells.get('pg-node~alder')?.body).toContain('parent="pg-group~ridge"');
+    const peer = cells.get('pg-link~peer');
+    expect(peer?.attributes['pg-duo']).toBe('ridge-pair');
+    expect(peer?.body).toContain('source="pg-node~cedar"');
+    expect(peer?.body).toContain('target="pg-node~larch"');
+    expect(peer?.body).toContain('parent="pg-layer~links"');
+  }, 60000);
+
+  it('keeps the whole named stack on its pills with its labels and duo id', async () => {
+    const xml = await render(fixture('duo-three-links'));
+    const cells = new Map(objects(xml).map(cell => [cell.attributes.id, cell]));
+    for (const [id, port, label] of [['first', 'one', '40G'], ['second', 'two', '10G'], ['third', 'three', '1G']]) {
+      const link = cells.get(`pg-link~${id}`);
+      expect(link?.attributes).toMatchObject({ 'pg-kind': 'link', 'pg-id': id, 'pg-duo': 'ridge-pair', label });
+      for (const [end, node] of [['source', 'elm'], ['target', 'yew']]) {
+        const pill = `pg-port~${node}~${port}~1`;
+        expect(link?.body).toContain(`${end}="${pill}"`);
+        expect(cells.get(pill)?.attributes['pg-kind']).toBe('port');
+      }
+    }
+  }, 60000);
+
+  it.each(['top', 'bottom'] as const)('keeps the title in the measured %s band', async side => {
+    const yaml = fixture('row4-duo').replace('label: Pair 01', `label: Pair 01, titleSide: ${side}, meta: {area: "pine & oak"}`);
+    const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const xml = drawio(model);
+    const cells = new Map(objects(xml).map(cell => [cell.attributes.id, cell]));
+    const frame = cells.get('pg-duo~first');
+    const title = cells.get('pg-duoTitle~first');
+    expect(frame?.attributes).toMatchObject({ 'pg-kind': 'duo', 'pg-id': 'first', area: 'pine & oak' });
+    expect(title?.attributes).toMatchObject({ 'pg-kind': 'duo-title', 'pg-of': 'first', label: 'Pair 01' });
+    expect(title?.body).toContain('parent="pg-duo~first"');
+    const geometry = (cell: Bound | undefined) => attributesOf(cell?.body.match(/<mxGeometry\b[^>]+/)?.[0] ?? '');
+    const top = Number(geometry(frame).y) + Number(geometry(title).y);
+    const measured = model.labels.find(label => label.owner.kind === 'duo' && label.owner.id === 'first')!;
+    expect(top).toBeCloseTo(measured.bounds!.y - model.groups.leaves!.bounds!.y);
+    const feed = cells.get('pg-link~sp-1->lf-1a');
+    expect(feed?.attributes['pg-kind']).toBe('link');
+    expect(feed?.attributes).not.toHaveProperty('pg-duo');
+  }, 60000);
+
+  it('cuts each line under its label, including the overlay link in the titled duo', async () => {
+    const xml = await render(fixture('drawio-duo-title'));
+    const cells = new Map(objects(xml).map(cell => [cell.attributes.id, cell]));
+    expect(cells.get('pg-duoTitle~grove')?.attributes.label).toBe('Beech & Birch');
+    for (const [port, label, layer] of [['sync', 'Sync', 'links'], ['state', 'State', 'overlay']]) {
+      const link = cells.get(`pg-link~beech:${port}->birch:${port}`);
+      expect(link?.attributes).toMatchObject({ 'pg-duo': 'grove', label });
+      expect(link?.body).toContain(`parent="pg-layer~${layer}"`);
+      expect(link?.body).toMatch(/dashPattern=[0-9]/);
+      expect(link?.body).toContain('labelBackgroundColor=none');
+    }
+  }, 60000);
+
+  it('honours the reserved above-line label in both export modes', async () => {
+    const model = await layout(parse(fixture('fw-duo')), {
+      createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testDuoStripGuards: ['edge-firewalls'],
+    });
+    const xml = drawio(model);
+    expect(xml).toBe(drawio(model, { labels: 'measured' }));
+    const link = objects(xml).find(cell => cell.attributes.id === 'pg-link~alder:ha->birch:ha');
+    expect(link?.attributes).toMatchObject({ 'pg-duo': 'edge-firewalls', label: 'HA' });
+    expect(link?.body).not.toContain('dashPattern=');
+    expect(Number(link?.body.match(/<mxGeometry\b[^>]*\sy="([^"]+)"/)?.[1])).toBeGreaterThan(0);
+  }, 60000);
+
+  it.each(['duo-declined', 'duo-pass-row'])('writes no duo binding for %s', async name => {
+    const xml = await render(fixture(name));
+    expect(xml).not.toMatch(/pg-duo=|pg-kind="duo/);
+  }, 60000);
+});
+
 describe('draw.io binding', () => {
   it('keeps a tab, a newline and a carriage return in a meta value', async () => {
     const xml = await render(sheet(`${first}\n${second}`).replace('meta: {zone: lab,', 'meta: {note: "a\\nb\\tc\\rd", zone: lab,'));

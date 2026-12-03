@@ -65,6 +65,9 @@ import { dotEnds } from './anonymous-end.js';
 import { endpointId, linkIds } from '../model/link-ids.js';
 import { orderedNodeIds } from '../model/model.js';
 import { isDirect } from '../layout/link-labels.js';
+import { duoFrames } from '../layout/duo-frame.js';
+import { onDuoLine } from '../layout/duo-strip.js';
+import { duoLinksByIdentity } from '../resolve/duo-links.js';
 import { authoredChord, junctionDotRadius } from '../layout/authored-junction.js';
 import { legendLineOverlay, nodeSymbolIds } from '../layout/legend.js';
 import { iconKey, iconPath } from '../profiles/network/icons.js';
@@ -84,7 +87,7 @@ import { ovalStrokePoints, overlayStrokeMask } from './drawio-overlay-mask.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 import { authorClass, classes, element, num } from './svg.js';
 import {
-  PaintSheet, boxClasses, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, paintPath, pathRuns, svgClass,
+  PaintSheet, boxClasses, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, paintPath, pathRuns, svgClass, withLabelHalo,
   type ElementPaint, type PaintPath,
 } from './shared.js';
 
@@ -732,6 +735,13 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   // so reordering the links does not move a binding; the layout model keeps its positional ids.
   const stableIds = linkIds(document);
   const stableId = (link: LayoutLink): string => stableIds[link.sourceIndex] ?? link.id;
+  const duos = duoFrames(layout);
+  const duoByNode = new Map(duos.flatMap(frame => [[frame.duo.left, frame], [frame.duo.right, frame]] as const));
+  const duoByLink = new Map<string, string>();
+  if (duos.length > 0) {
+    const members = duoLinksByIdentity(layout);
+    for (const { id, duo } of duos) for (const member of duo.links) duoByLink.set(members.get(member)!.id, id);
+  }
   const memberCell = (kind: 'link' | 'linkLabel', link: LayoutLink, ...parts: string[]): string => {
     // An expanded authored link still has one binding, with a different cell for each concrete member.
     const expanded = link.junctionEnd !== undefined && (link.from.group !== undefined || link.to.group !== undefined)
@@ -740,12 +750,14 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   };
   const linkBinding = (link: LayoutLink, run?: { index: number; count: number }, own?: LayoutLabel): Binding => {
     const source = document.links[link.sourceIndex];
+    const duo = duoByLink.get(link.id);
     // Text the link carries and does not draw: an omitted label, a group-link's members, and the full text of a shortened label.
     const text = [...linkTooltipLines(layout, link), ...(own ? [shortenedText(own)] : [])].filter(line => line !== undefined).join('\n');
     return withTooltip(binding({
       'pg-kind': 'link', 'pg-id': stableId(link),
       'pg-from': endpointId(source?.from ?? link.from), 'pg-to': endpointId(source?.to ?? link.to),
       ...classBinding(source?.class),
+      ...(duo === undefined ? {} : { 'pg-duo': duo }),
       ...(run ? { 'pg-run': String(run.index), 'pg-runs': String(run.count) } : {}),
     }, source?.meta), text);
   };
@@ -857,19 +869,26 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   const nodeTextPath = (nodeClass: string | undefined, role: 'node-label' | 'node-description'): PaintPath =>
     paintPath.inNode(root, nodeClass, classes(role, nodeClass));
   /** The text of the labels layer at `box`: its halo depth class is the one the SVG gives it (`boxesBehind`). */
+  const halo = (box: Rect): string => svgClass.halo(boxesBehind(backdrops, centre(box)));
   const labelPath = (structural: string, box: Rect, authored: string | undefined): PaintPath =>
-    paintPath.label(root, classes(structural, svgClass.halo(boxesBehind(shapes, centre(box))), authored));
+    paintPath.label(root, classes(structural, halo(box), authored));
 
   /** A dash pattern the model states in absolute pixels; `fixDash` stops draw.io scaling it. */
   const dashEntries = (dash: string | undefined): Readonly<Record<string, StyleValue>> =>
     dash === undefined || dash === 'none' ? {} : { dashed: 1, fixDash: 1, dashPattern: dash };
 
-  const overlayBodies = Object.values(layout.nodes).flatMap(node => node.bounds ? [shiftRect(node.bounds)] : []);
+  const duoTitles = new Map(layout.labels.flatMap(label => label.owner.kind === 'duo' && label.role === 'group'
+    && !label.omitted && label.bounds ? [[label.owner.id, label] as const] : []));
+  const titleCuts = [...duoTitles.values()].map(title => shiftRect(withLabelHalo(title.bounds!)));
+  const overlayCuts = [...titleCuts, ...Object.values(layout.nodes).flatMap(node => node.bounds ? [shiftRect(node.bounds)] : [])];
   // Cut the stroke, not the connector. The labels, native end dots and bindings remain attached.
-  const overlayDashEntries = (id: string, points: readonly Point[], width: number, dash: string | undefined): Readonly<Record<string, StyleValue>> => {
-    const masked = overlayStrokeMask(points, overlayBodies, width, dash);
-    if (masked?.simplified) options.onDiagnostic?.({ stage: 'render', severity: 'warning', code: 'DRAWIO_OVERLAY_DASH_LIMIT',
-      message: `draw.io draws ${id} with solid spans between its body cutouts because its dash pattern is too fine to export.` });
+  const wireDashEntries = (id: string, points: readonly Point[], width: number, dash: string | undefined, overlay: boolean,
+    labelCut?: Rect): Readonly<Record<string, StyleValue>> => {
+    const cuts = overlay ? overlayCuts : titleCuts;
+    const masked = overlayStrokeMask(points, labelCut === undefined ? cuts : [...cuts, labelCut], width, dash);
+    if (masked?.simplified) options.onDiagnostic?.({ stage: 'render', severity: 'warning',
+      code: overlay ? 'DRAWIO_OVERLAY_DASH_LIMIT' : 'DRAWIO_DUO_DASH_LIMIT',
+      message: `draw.io draws ${id} with solid spans between its ${overlay && titleCuts.length === 0 && labelCut === undefined ? 'body ' : ''}cutouts because its dash pattern is too fine to export.` });
     return dashEntries(masked?.pattern ?? dash);
   };
 
@@ -898,6 +917,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   // A frame is drawn in its cells' place, and a cell never is (ranked-groups spec, section 2). A parent
   // frame comes before its child, and a box that lies on another after it (frame-order.ts).
   const shapes = groupShapes(layout);
+  const backdrops = [...shapes, ...duos];
   /**
    * The halo of a text outside node bodies (ticket 162), as draw.io can state it. A plain-text label has no outline: `textShadow` with no
    * offset draws a soft glow through which a crossing line still shows (measured with the drawio CLI, 2026-10-31), so a text in the
@@ -906,7 +926,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
    * of its own can cover a line drawn above it: the link paints over it. A bus label lies under the Links layer, so a routed link that
    * crosses it paints over its backdrop.
    */
-  const backdrop = (point: Point): string => dual(of => backdropColour(theme.paint[of], boxesBehind(shapes, point)));
+  const backdrop = (point: Point): string => dual(of => backdropColour(theme.paint[of], boxesBehind(backdrops, point)));
   // A frame nests as the model nests it: a zone in a location, a location in a continent. Its cell is a
   // child of its parent frame's cell, stated from that cell's top-left, so a parent moved by hand carries
   // its children; a group that no frame holds stays on the diagram layer. `startSize` shifts nothing here.
@@ -983,15 +1003,36 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     }
   }
 
+  for (const { id, group, bounds } of duos) {
+    const parent = shapes.find(shape => shape.id === (layout.groups[group]!.frame ?? group))!;
+    const { authored, uniform } = boxClasses(layout, parent);
+    const ancestry = [root, 'groups', svgClass.duo(authored)];
+    const box = shiftRect(bounds), cell = cellId('duo', id);
+    vertex(cell, cellId('group', parent.id), styleString([], {
+      container: 1, collapsible: 0, rounded: 1,
+      absoluteArcSize: 1, arcSize: theme.radii.group * 2,
+      ...shapePaint([...ancestry, svgClass.groupBox(authored, uniform)]), strokeWidth: DEFAULT_STROKE_WIDTHS.group,
+    }), relative(box, shift(parent.bounds)), undefined, {},
+    binding({ 'pg-kind': 'duo', 'pg-id': id }, document.duos?.byId[id]?.meta));
+    const title = duoTitles.get(id);
+    if (title !== undefined) {
+      const bounds = title.bounds!;
+      const path = [...ancestry, classes('group-label', halo(bounds), svgClass.duoLabel(authored, uniform))];
+      textCell(cellId('duoTitle', id), cell, title, relative(shiftRect(bounds), box),
+        textPaint(path), undefined, undefined, undefined, { 'pg-kind': 'duo-title', 'pg-of': id });
+    }
+  }
+
   const symbolIds = nodeSymbolIds(layout);
   for (const id of orderedNodeIds(document)) {
     const node = layout.nodes[id]!;
     // A node hangs under its frame when its cell has one, and under its own group otherwise.
     const cell = layout.groups[document.nodes[id]!.group]!;
     const frame = cell.frame === undefined ? undefined : layout.frames?.find(item => item.id === cell.frame);
-    const group = cellId('group', frame?.id ?? cell.id);
+    const duo = duoByNode.get(id);
+    const group = duo === undefined ? cellId('group', frame?.id ?? cell.id) : cellId('duo', duo.id);
     const box = shiftRect(node.bounds!);
-    const origin = shift(frame?.box ?? cell.bounds!);
+    const origin = shift(duo?.bounds ?? frame?.box ?? cell.bounds!);
     const authored = authorClass(document.nodes[id]?.class);
     // Every port anchor is mirrored into `points=` so the editor offers the anchors the pipeline
     // actually used. It constrains nothing — the edges pin themselves — but without it a user
@@ -1073,6 +1114,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     binding({
       'pg-kind': 'node', 'pg-id': id,
       ...classBinding(document.nodes[id]?.class),
+      ...(duo === undefined ? {} : { 'pg-duo': duo.id }),
       // The legend's own id for this node's symbol, without its `symbol:` prefix, so the two cannot drift.
       ...(symbolIds.has(id) ? { 'pg-symbol': part(symbolIds.get(id)!.slice('symbol:'.length)) } : {}),
     }, document.nodes[id]?.meta));
@@ -1325,7 +1367,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     }), relative({ x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2 }, host.box));
     const style = styleString([], {
       edgeStyle: 'none', rounded: 0, startArrow: 'none', endArrow: 'none',
-      strokeColor: stroke, strokeWidth: junction.strokeWidth, ...stub.style, ...centrePin('entry'),
+      strokeColor: stroke, strokeWidth: junction.strokeWidth, ...wireDashEntries(cell, [stub.at, at], junction.strokeWidth, undefined, false),
+      ...stub.style, ...centrePin('entry'),
     });
     edgeCell(cellId('junctionStem', ref.node, ref.name!, String(ref.ordinal)), layerId('links'), style, [stub.at, at], {
       source: stub.cell, target: cell,
@@ -1338,7 +1381,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   /** Where a link label sits: on its supporting segment, or the box stage 9 measured. */
   const labelPoint = (label: LayoutLabel, link: LayoutLink): Point => {
     const measured = centre(shiftRect(label.bounds!));
-    if (placement !== 'on-run' || label.support?.kind !== 'link-segment') return measured;
+    if (duoByLink.has(link.id) || placement !== 'on-run' || label.support?.kind !== 'link-segment') return measured;
     const first = link.path!.segments[label.support.segment], last = link.path!.segments[label.support.through ?? label.support.segment];
     if (first === undefined || last === undefined) return measured;
     const support = { from: first.from, to: last.to };
@@ -1369,12 +1412,13 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   const labelStyle = (label: LayoutLabel, at: Point, carrier: 'edge' | 'child', link: LayoutLink): Readonly<Record<string, StyleValue>> => {
     // A label on a direct line (ticket 16) lies on it in either mode, so it always hides the line behind its glyphs.
     const segment = label.support?.kind === 'link-segment' ? link.path?.segments[label.support.segment] : undefined;
-    const on = label.support?.kind === 'link-segment' && (placement === 'on-run' || label.onLine === true && segment !== undefined && isDirect(segment));
+    const duo = duoByLink.has(link.id);
+    const on = !duo && label.support?.kind === 'link-segment' && (placement === 'on-run' || label.onLine === true && segment !== undefined && isDirect(segment));
     const multiplicity = label.support?.kind === 'merge-run';
     return {
       // A label hides a line behind its glyphs (ticket 16 on its own line, ticket 162 under a diagonal that crosses it), and the honest
       // colour to do that with is whatever is really behind it: the group fills composited over the canvas, or the canvas (`backdrop`).
-      labelBackgroundColor: backdrop({ x: at.x + canvas.x, y: at.y + canvas.y }),
+      labelBackgroundColor: duo ? 'none' : backdrop({ x: at.x + canvas.x, y: at.y + canvas.y }),
       ...(on ? { spacing: LABEL_MARGIN } : {}),
       align: 'center', verticalAlign: 'middle',
       fontFamily: fontOf(label), fontSize: labelSize(label),
@@ -1538,6 +1582,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       // It is tested on both polylines, as `square` is. Only a run with a bend keeps the orthogonal style.
       const straight = isStraight(points) && isStraight(shown[index]!.points);
       const square = !straight && axisAligned(points) && axisAligned(shown[index]!.points);
+      const labelCut = carried && duoByLink.has(link.id) && onDuoLine(layout, carried.label, link, 0)
+        ? shiftRect(withLabelHalo(carried.label.bounds!)) : undefined;
       // A connector holds one polyline; a path whose segment chain breaks becomes one connector per
       // run, each dangling where the chain did. Only the ends that are really ends are pinned.
       const style = styleString([], {
@@ -1549,8 +1595,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         // The line is seen at its `stroke-opacity` (the overlay's, `.overlay-line`) times every `opacity` above it. An overlay
         // connector always states it.
         opacity: overlay ? Math.round(alpha(linePath, 'stroke-opacity') * 100) : percent(alpha(linePath, 'stroke-opacity')),
-        ...(overlay ? overlayDashEntries(id, ovalStrokePoints(shown[index]!.points,
-          source !== undefined && bare.includes('from'), target !== undefined && bare.includes('to')), width, dash) : dashEntries(dash)),
+        ...wireDashEntries(id, ovalStrokePoints(shown[index]!.points,
+          source !== undefined && bare.includes('from'), target !== undefined && bare.includes('to')), width, dash, overlay, labelCut),
         ...(source ? dotMarker(link, 'from') : {}),
         ...(target ? dotMarker(link, 'to') : {}),
         ...(source?.style ?? {}),
@@ -1647,7 +1693,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         strokeColor: colour(busPath, 'stroke'),
         strokeWidth: width,
         opacity: Math.round(alpha(busPath, 'stroke-opacity') * 100),
-        ...overlayDashEntries(id, points, width, single(busPath, paint => paint.get('stroke-dasharray'))),
+        ...wireDashEntries(id, points, width, single(busPath, paint => paint.get('stroke-dasharray')), true),
         ...extra,
       });
     };

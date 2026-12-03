@@ -8,6 +8,7 @@ import type { PathSegment } from '../model/layout.js';
 import { samePoint } from '../geometry/planar.js';
 import type { Frame, LayoutLabel, LayoutLink, LayoutModel } from '../model/layout.js';
 import { frameNodes } from '../layout/frames.js';
+import { LINK_LABEL_GEOMETRY } from '../layout/link-labels.js';
 import type { GroupShape } from './frame-order.js';
 import { LEGEND_DEFAULT_CLASS } from '../profiles/network/theme.js';
 import type { ThemeMode } from '../profiles/network/theme.js';
@@ -100,6 +101,8 @@ export const legendSwatchClass = (kind: 'symbol' | 'line' | 'port', key: string)
 export const svgClass = {
   root: (profile: string | undefined): string => classes('portograph', authorClass(profile)),
   group: (groupClass: string | undefined): string => classes('group', groupClass),
+  duo: (groupClass: string | undefined): string => classes('duo', groupClass),
+  duoLabel: (groupClass: string | undefined, uniform: string | undefined): string => classes('duo-label', groupClass, uniform),
   groupBox: (groupClass: string | undefined, uniform: string | undefined): string => classes('group-box', groupClass, uniform),
   node: (nodeClass: string | undefined): string => classes('node', nodeClass),
   nodeBody: (nodeClass: string | undefined, wash: string | undefined): string => classes('node-body', nodeClass, wash),
@@ -114,6 +117,12 @@ export const svgClass = {
   halo: (depth: number): string => classes(HALO_CLASS, haloDepthClass(depth)),
   legendEntry: (kind: string, key: string): string => classes('legend-entry', `legend-${kind}`, authorClass(key)),
 } as const;
+
+/** A duo title or an on-line duo label cuts paint under its measured box and halo. */
+export function withLabelHalo({ x, y, width, height }: Rect): Rect {
+  const pad = LINK_LABEL_GEOMETRY.halo;
+  return { x: x - pad, y: y - pad, width: width + 2 * pad, height: height + 2 * pad };
+}
 
 /** One element's path: the class attributes from the SVG root to it, root first. */
 export type PaintPath = readonly string[];
