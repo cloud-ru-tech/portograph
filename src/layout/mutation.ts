@@ -1,6 +1,6 @@
 import { duoFrameGroupRoom } from './duo-frame.js';
-import { placedDuosFault } from './duo-strip.js';
-import type { PortRef } from '../model/document.js';
+import { duoPath, placedDuoLink, placedDuosFault } from './duo-strip.js';
+import type { NormalisedDocument, PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
@@ -417,6 +417,12 @@ function validateTechniques(model: LayoutModel, baseline: LayoutModel): void {
     if (prior === undefined) throw new Error('Missing baseline link ' + link.id);
     const expected = prior.technique;
     const authored = model.document.links[link.sourceIndex]!.route;
+    if (authored === undefined && link.layer === 'overlay' && model.duos !== undefined
+      && stages.indexOf(model.stage) >= stages.indexOf('rows') && placedDuoLink(model, link)) {
+      same(link.technique, 'straight', 'Pinned overlay duo link must be straight');
+      same(link.path, duoPath(model, link), 'Pinned overlay duo path differs from its reserved ends');
+      continue;
+    }
     // Only a rule with a landed validator may select a technique; today that is the rows rule for its candidates.
     const geometrySelected = authored === undefined && link.layer === 'routed' && !link.bundle
       && ((stages.indexOf(model.stage) >= stages.indexOf('rows') && rowPathCandidate(model, link))
@@ -1105,9 +1111,10 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
 function boundedWrapTrialHistory(trial: LayoutModel, remaining: number): boolean {
   const entries = trial.wrapInput?.refused;
   return entries === undefined || (Array.isArray(entries) && entries.every(entry => {
-    const proof = entry?.proof as { trial?: { layout?: LayoutModel } } | undefined;
+    const proof = entry?.proof as { trial?: { layout?: LayoutModel; control?: LayoutModel } } | undefined;
     if (proof?.trial === undefined) return true;
-    return remaining > 0 && !!proof.trial?.layout && boundedWrapTrialHistory(proof.trial.layout, remaining - 1);
+    return remaining > 0 && !!proof.trial?.layout && boundedWrapTrialHistory(proof.trial.layout, remaining - 1)
+      && (proof.trial.control === undefined || boundedWrapTrialHistory(proof.trial.control, remaining - 1));
   }));
 }
 
@@ -1118,8 +1125,9 @@ const BAR_TRIAL_STAGES: readonly LayoutStage[] = ['sides-two', 'rows', 'lanes', 
  * A stem or installed-slot refusal keeps the checkpoint its boundary rejected. Check it as a saved layout of the same sheet with this
  * member still wrapped, and return the bar refusals that the row-wrap check raises on it for this member. No placement runs.
  */
-export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel): WrapRefusalProof[] | undefined {
-  if (!BAR_TRIAL_STAGES.includes(trial?.stage) || !trial.document || !trial.freeze || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
+export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel, preflight: boolean): WrapRefusalProof[] | undefined {
+  if (!BAR_TRIAL_STAGES.includes(trial?.stage) || preflight && trial.stage !== 'sides-two'
+    || !trial.document || !trial.freeze || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
   const document = { ...trial.document, savedOrder: undefined }, current = { ...model.document, savedOrder: undefined };
   if (!equal(document, current)) return undefined;
   const { value: checked, faults } = collectingWrapBarFaults(() => verifyRestoredModel(clone(trial)));
@@ -1129,6 +1137,19 @@ export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: La
     || !equal(orderedFrameIds(checked.document), orderedFrameIds(model.document))
     || !checked.rowWraps?.some(wrap => wrap.group === group)) return undefined;
   return faults.flatMap(entry => entry.source === source && entry.proof !== undefined ? [entry.proof] : []);
+}
+
+/** A split claim can only read the row that the checked stage-4 run actually published. */
+export function checkedWrapSkeletonTrial(model: LayoutModel, group: string, trial: LayoutModel): LayoutModel | undefined {
+  if (trial?.stage !== 'skeleton' || !trial.document || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
+  const document = { ...trial.document, savedOrder: undefined }, current = { ...model.document, savedOrder: undefined };
+  if (!equal(document, current)) return undefined;
+  const checked = verifyRestoredModel(clone(trial));
+  if (!equal(orderedGroupIds(checked.document), orderedGroupIds(model.document))
+    || !equal(orderedNodeIds(checked.document), orderedNodeIds(model.document))
+    || !equal(orderedFrameIds(checked.document), orderedFrameIds(model.document))
+    || !checked.wrapRequests?.some(request => request.state === 'wrap' && request.group === group)) return undefined;
+  return checked;
 }
 
 /** A refusal keeps a stage-7f publication of the same sheet with this member still wrapped. */
@@ -1143,6 +1164,17 @@ export function checkedWrapOverlayTrial(model: LayoutModel, group: string, trial
     || !equal(orderedNodeIds(checked.document), orderedNodeIds(model.document))
     || !equal(orderedFrameIds(checked.document), orderedFrameIds(model.document))
     || !checked.rowWraps?.some(wrap => wrap.group === group)) return undefined;
+  return checked;
+}
+
+/** A separate, checked 7f run has only the compared requests changed to one line. */
+export function checkedWrapOverlayControl(document: NormalisedDocument, trial: LayoutModel): LayoutModel | undefined {
+  if (trial?.stage !== 'bands' || !trial.document || !trial.freeze?.placement || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
+  if (!equal({ ...document, savedOrder: undefined }, { ...trial.document, savedOrder: undefined })) return undefined;
+  const checked = verifyRestoredModel(clone(trial));
+  if (!equal(orderedGroupIds(checked.document), orderedGroupIds(document))
+    || !equal(orderedNodeIds(checked.document), orderedNodeIds(document))
+    || !equal(orderedFrameIds(checked.document), orderedFrameIds(document))) return undefined;
   return checked;
 }
 

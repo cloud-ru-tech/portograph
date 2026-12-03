@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
-import type { LayoutModel } from '../../src/model/layout.js';
+import type { LayoutModel, WrapRefusalProof } from '../../src/model/layout.js';
 import { duoFrames } from '../../src/layout/duo-frame.js';
 import { restoreLayoutModel, withLayoutMutation } from '../../src/layout/mutation.js';
 import { resolve } from '../../src/resolve/index.js';
@@ -19,6 +19,8 @@ import { bundles } from '../../src/layout/bundles.js';
 import { bands } from '../../src/layout/bands.js';
 import { route } from '../../src/route/index.js';
 import { linkLabels } from '../../src/layout/link-labels.js';
+import { portId } from '../../src/layout/skeleton-graph.js';
+import { wrapRefusalText } from '../../src/layout/wrap-refusal-proof.js';
 import { placed, createAttempt } from './phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -32,6 +34,11 @@ const frame = (model: LayoutModel) => model.freeze?.placedDuos?.find(duo => duo.
 function scoreTriple(model: LayoutModel): number[] {
   const { counts, metrics, counters } = score(model).snapshot;
   return [counts.routed.turns + counts.overlay.turns, metrics.crossings.count, counters.overlayTrackShares ?? 0];
+}
+
+function overlayCosts(model: LayoutModel): number[] {
+  const { counts, counters } = score(model).snapshot;
+  return [counts.overlay.turns, counts.overlay.crossings.pairs, counters.overlayTrackShares ?? 0];
 }
 
 const readers = (model: LayoutModel) => [restoreLayoutModel, ...(['link-labels', 'validate', 'emit'].includes(model.stage) ? [restoreFinalLayout] : [])];
@@ -166,12 +173,13 @@ it('assigns a free overlay wrap one slot per duo and restores that assignment by
   expect(() => restoreLayoutModel(sorted(saved))).toThrow(/unexpected.*seat/);
 });
 
-it('keeps an overlay away from a strip corner without losing the wrapped row', async () => {
+it('keeps one line when moving six intact duos adds overlay cost', async () => {
   const source = readFileSync(new URL('../fixtures/duo-wrap/overlay-corner.yaml', import.meta.url), 'utf8');
   const model = await draw(source);
-  expect(model.rowWraps?.[0]?.units).toHaveLength(6);
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'overlay-cost' });
   expect(model.removedLinks ?? []).toEqual([]);
-  expect(scoreTriple(model)).toEqual([12, 0, 0]);
+  const one = await draw(source.replace('lines: 2', 'lines: 1'));
+  expect(overlayCosts(model)).toEqual(overlayCosts(one));
   expect(restoreFinalLayout(sorted(model)).rowWraps).toEqual(model.rowWraps);
 });
 
@@ -182,4 +190,101 @@ it('reserves the one-line span of a canton feed past a wrapped duo', async () =>
   expect(model.rowWraps?.[0]).toMatchObject({ group: 'shelf#0', lines: 3, feedSpan: 847.5 });
   expect(model.rowWraps![0]!.units).toContainEqual(['s0', 's1']);
   expect(restoreLayoutModel(sorted(model)).rowWraps).toEqual(model.rowWraps);
+});
+
+const reviewSheet = (name: string): string => readFileSync(new URL('../fixtures/duo-wrap/' + name + '.yaml', import.meta.url), 'utf8');
+
+it.each([
+  ['abort-opp-wrap', 'stem-pair'],
+  ['stroke-48-same-wrap', 'face-pitch'],
+  ['stroke-24-opposite-wrap', 'stem-blocked'],
+  ['clean-clear-wrap', 'stem-blocked'],
+])('%s returns the one-line drawing and a measured %s refusal', async (name, reason) => {
+  const source = reviewSheet(name);
+  const model = await draw(source);
+  const request = model.wrapRequests?.find(item => item.source === 'row');
+  expect(request).toMatchObject({ state: 'refused', refusal: reason });
+  expect(model.rowWraps ?? []).toEqual([]);
+  const one = await draw(source.replace('lines: 2', 'lines: 1'));
+  expect(scoreTriple(model)).toEqual(scoreTriple(one));
+  expect(score(model).snapshot.gates).toEqual(score(one).snapshot.gates);
+  if (name === 'abort-opp-wrap' || name === 'clean-clear-wrap') expect(score(model).snapshot.passed).toBe(true);
+  for (const restore of readers(model)) expect(restore(sorted(model)).wrapRequests).toEqual(model.wrapRequests);
+});
+
+it.each([
+  ['small-one', { kind: 'unit-apart', group: 'row', order: ['a', 'c', 'b'] }, 'Row row does not seat each wrap unit in one run.'],
+  ['two-one', { kind: 'stem-blocked', link: 'link-1', blocker: { kind: 'duo', id: 'cd' } }, 'link-1 does not clear duo cd.'],
+] as const)('rejects a fabricated retry on %s at each boundary', async (name, proof, text) => {
+  for (const model of await stages(reviewSheet(name))) for (const restore of readers(model)) {
+    const forged = structuredClone(model);
+    forged.document.groups.row!.lines = 2;
+    const records = {
+      wrapInput: { refused: [{ source: 'row', refusal: proof.kind, text, proof }] },
+      wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: proof.kind, text }],
+    };
+    Object.assign(forged, records);
+    if (forged.freeze !== undefined) Object.assign(forged.freeze, records);
+    expect(() => restore(sorted(forged)), model.stage).toThrow(/refusal/i);
+  }
+});
+
+it('does not buy two lines at the price of worse overlays', async () => {
+  const [wrapped, one, control] = await Promise.all(['wrap', 'one', 'control'].map(name => draw(reviewSheet('idle-3-' + name))));
+  expect(overlayCosts(one!)).toEqual([0, 0, 0]);
+  expect(overlayCosts(control!)).toEqual(overlayCosts(one!));
+  expect(control!.rowWraps?.[0]?.lines).toBe(2);
+  expect(overlayCosts(wrapped!)).toEqual(overlayCosts(one!));
+  expect(wrapped!.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'overlay-cost' });
+  expect(restoreFinalLayout(sorted(wrapped!)).wrapRequests).toEqual(wrapped!.wrapRequests);
+  for (const restore of readers(wrapped!)) {
+    const forged = structuredClone(wrapped!);
+    for (const record of [forged, forged.freeze!]) {
+      const proof = record.wrapInput!.refused![0]!.proof!;
+      if (proof.kind !== 'overlay-cost') throw new Error('Expected the overlay comparison');
+      proof.cost.wrapped.bends += 2;
+      record.wrapInput!.refused![0]!.text = wrapRefusalText(proof);
+      Object.assign(record.wrapRequests![0]!, { text: wrapRefusalText(proof) });
+    }
+    expect(() => restore(sorted(forged))).toThrow(/refusal overlay-cost/);
+  }
+});
+
+it('does not let a real stage-4 checkpoint certify a different unit order', async () => {
+  const source = reviewSheet('small-one').replace('lines: 1', 'lines: 2');
+  const stage4 = await skeleton(sizeNodes(sidesOne(resolve(parse(source)))), { createAttempt });
+  expect(stage4.groups.row!.rowOrder).toEqual(['a', 'b', 'c']);
+  const proof: WrapRefusalProof = { kind: 'unit-apart', group: 'row', order: ['a', 'c', 'b'], trial: { layout: stage4 } };
+  expect(() => resolve(parse(source), { wraps: { refused: [{ source: 'row', refusal: proof.kind, text: wrapRefusalText(proof), proof }] } }))
+    .toThrow(/refusal unit-apart/);
+});
+
+it('does not let a real stage-5 seat certify a blocker on the wrong line', async () => {
+  const source = reviewSheet('two-one').replace('lines: 1', 'lines: 2');
+  const stage5 = await placed(source);
+  expect(stage5.rowWraps?.[0]?.units).toEqual([['a', 'b'], ['c', 'd']]);
+  const ends = stage5.links.find(link => link.id === 'link-1')!.attachments!;
+  const own = [ends.from, ends.to].find(ref => ref.node === 'a')!;
+  const proof: WrapRefusalProof = {
+    kind: 'stem-blocked', link: 'link-1', blocker: { kind: 'duo', id: 'cd' },
+    preflight: { end: { node: 'a', port: portId(own), link: 'link-1', side: 'top' }, distance: 0, need: 11.5 },
+    trial: { layout: stage5 },
+  };
+  expect(() => resolve(parse(source), { wraps: { refused: [{ source: 'row', refusal: proof.kind, text: wrapRefusalText(proof), proof }] } }))
+    .toThrow(/refusal stem-blocked/);
+});
+
+it.each([['one', 0], ['wrap', 2]] as const)('installs and restores the pinned sync duo path on %s', async (name, lines) => {
+  const source = readFileSync(new URL('../../goldens/synthetic/duo-sync-' + name + '.yaml', import.meta.url), 'utf8');
+  const model = await draw(source);
+  expect(model.rowWraps?.[0]?.lines ?? 0).toBe(lines);
+  expect(model.links[0]).toMatchObject({ layer: 'overlay', path: { segments: [expect.any(Object)] } });
+  expect(score(model).snapshot.passed).toBe(true);
+  for (const stage of await stages(source)) for (const restore of readers(stage)) expect(restore(sorted(stage)).links).toEqual(stage.links);
+});
+
+it('names duos in the link-inside note when the sheet has not declared a duo', async () => {
+  const model = await draw(reviewSheet('link-inside'));
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'link-inside' });
+  expect(model.diagnostics.some(item => item.message.includes('duos:'))).toBe(true);
 });

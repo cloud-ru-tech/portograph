@@ -1,0 +1,11 @@
+portograph: 2
+groups:
+  up: {tier: 0, shape: bar, label: ''}
+  row: {tier: 1, shape: row, label: '', lines: 2}
+nodes:
+  h: {group: up, label: ''}
+  a: {group: row, label: '', size: {width: 50, height: 100}}
+  b: {group: row, label: '', size: {width: 50, height: 100}}
+  c: {group: row}
+duos: {ab: {nodes: [a, b]}}
+links: [[a,b], [h, a, {weight: 40}]]

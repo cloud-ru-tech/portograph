@@ -6,7 +6,7 @@ import { equal } from '../model/json-equality.js';
 import { orderedFrameIds, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapFailureMeasurement, WrapFailureObservation, WrapOverlayClaim, WrapOverlayTrial, WrapProofRun,
-  WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
+  WrapOverlayCostProof, WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
 import type { Point, Rect } from '../model/geometry.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { groupHasEndpoint, linkVisible } from '../score/model.js';
@@ -14,7 +14,8 @@ import { placedWrapOf, stemOf, wrapCanton } from './read/lines.js';
 import { strictCrossing } from './read/crossings.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
-import { checkedWrapBarTrial, checkedWrapOverlayTrial } from './mutation.js';
+import { checkedWrapBarTrial, checkedWrapOverlayTrial, checkedWrapOverlayControl, checkedWrapSkeletonTrial } from './mutation.js';
+import { duoOverlayControlDocument, duoOverlayRefusal, duoOverlayTargets, wrapOverlayCost } from './duo-wrap-overlay.js';
 import { publishedOverlayPath, sharedBlockers } from './overlay-paths.js';
 import { nodeTierIfAny } from './read/tier.js';
 import { nudgingDistance } from './bands.js';
@@ -113,6 +114,15 @@ export function countedBundleMerge(model: LayoutModel, bundle: string): boolean 
 }
 
 export function wrapRefusalText(proof: WrapRefusalProof): string {
+  if ('preflight' in proof) {
+    const { distance, need } = proof.preflight;
+    const room = ' Measures ' + distance + ' px and needs ' + need + ' px.';
+    if (proof.kind === 'stem-blocked') {
+      return proof.link + ' at ' + portIdName(proof.preflight.end.port) + ' does not clear ' + proof.blocker.kind
+        + ' ' + (proof.blocker.kind === 'port' ? portIdName(proof.blocker.id) : proof.blocker.id) + '.' + room;
+    }
+    return proof.preflight.ends.map(end => end.link + ' at ' + portIdName(end.port)).join(' and ') + ' do not clear each other.' + room;
+  }
   switch (proof.kind) {
     case 'unit-apart': return 'Row ' + proof.group + ' does not seat each wrap unit in one run.';
     case 'face-pitch': return proof.node + '.' + proof.side + ' gives ' + proof.links.join(' and ')
@@ -152,6 +162,13 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
     case 'overlay-crossed': return proof.links.join(' and ') + ' still cross when the row wraps.';
     case 'overlay-pill': return proof.link + ' does not clear the painted pill ' + portIdName(proof.port) + '.';
+    case 'overlay-cost': {
+      if (proof.why === 'control') return 'The one-line overlay control does not keep the same duo units.';
+      const { wrapped, oneLine } = proof.cost;
+      return 'The wrap adds overlay cost over one line (bends ' + wrapped.bends + ' vs ' + oneLine.bends
+        + ', crossing pairs ' + wrapped.pairs + ' vs ' + oneLine.pairs + ', crossing points ' + wrapped.points + ' vs ' + oneLine.points
+        + ', track shares ' + wrapped.shares + ' vs ' + oneLine.shares + ').';
+    }
     case 'label-side': return proof.link + ' has no side for its label beside ' + proof.blockers.join(', ') + '.';
   }
 }
@@ -195,15 +212,27 @@ function overlayWrapProofHolds(model: LayoutModel, group: string, proof: WrapOve
   return one !== undefined && port?.pill !== undefined && wrapHitsPill(trial, group, one.link, one.piece, port.ref, port.pill.bounds);
 }
 
+function overlayCostProofHolds(model: LayoutModel, group: string, proof: WrapOverlayCostProof): boolean {
+  if (proof.group !== group || proof.trial?.layout === undefined || proof.trial.control === undefined) return false;
+  const wrapped = checkedWrapOverlayTrial(model, group, proof.trial.layout);
+  if (wrapped === undefined || !duoOverlayTargets(wrapped).some(request => request.group === group)) return false;
+  const oneLine = checkedWrapOverlayControl(duoOverlayControlDocument(wrapped), proof.trial.control);
+  if (oneLine === undefined) return false;
+  const cost = { wrapped: wrapOverlayCost(wrapped), oneLine: wrapOverlayCost(oneLine) };
+  return equal(proof.cost, cost) && duoOverlayRefusal(wrapped, oneLine, cost) === proof.why
+    && (proof.why === 'worse' || proof.why === 'control');
+}
+
 /**
  * A stem or installed-slot refusal holds only if the row-wrap check, run on its own checked checkpoint, raises the same proof there.
  * The blocker, the stem corridor, the wanted x and the installed x are then read from that geometry, not from the record (R5).
  */
-function barTrialProofHolds(model: LayoutModel, group: string, proof: Extract<WrapRefusalProof, { kind: 'stem-blocked' | 'bar-slot' }>): boolean {
+function barTrialProofHolds(model: LayoutModel, group: string,
+  proof: Extract<WrapRefusalProof, { kind: 'stem-blocked' | 'bar-slot' }> | Extract<WrapRefusalProof, { preflight: object }>): boolean {
   const { trial, ...claim } = proof;
   if (trial === null || typeof trial !== 'object' || Object.keys(trial).some(key => key !== 'layout')) return false;
   if (claim.kind === 'bar-slot' && claim.why !== 'installed') return false;
-  const raised = checkedWrapBarTrial(model, group, trial.layout);
+  const raised = checkedWrapBarTrial(model, group, trial.layout, 'preflight' in claim);
   return raised !== undefined && raised.some(item => equal(item, claim));
 }
 
@@ -271,6 +300,7 @@ function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: Wrap
 
 /** Bind each claim to the producing scene, using IDs before comparing any geometry. */
 function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop, proof: WrapRefusalProof): boolean {
+  if ('preflight' in proof) return false;
   if (!(proof.kind === 'stem-shape' || proof.kind === 'bundle-bent' && proof.why === 'plain-path'
     || proof.kind === 'stem-blocked' && proof.blocker?.kind === 'node-label')) return true;
   const m = proof.measurement, seat = proof.seat, observed = m?.observed;
@@ -350,15 +380,24 @@ function spanHolds(seat: WrapStemSeat, span: unknown): span is [number, number] 
   return interval(span) && near(span[0], Math.min(seat.own.x, seat.far.x)) && near(span[1], Math.max(seat.own.x, seat.far.x));
 }
 
-/** Check the topology of the recorded owners, without trying to replay the failed placement. */
+/** The order is the physical order of the stage-4 group, not a permutation supplied by the refusal. */
+export function wrapUnitOrderFault(model: LayoutModel, group: string): string[] | undefined {
+  const row = model.stage === 'skeleton' ? model.groups[group] : undefined;
+  if (row === undefined || !Array.isArray(row.rowOrder) || !row.nodes.every(id => box(model.nodes[id]?.bounds))) return undefined;
+  const byX = [...row.nodes].sort((a, b) => model.nodes[a]!.bounds!.x - model.nodes[b]!.bounds!.x || compareId(a, b));
+  if (!equal(row.rowOrder, byX) || standingWrapUnits(wrapUnits(model, row), byX) !== undefined) return undefined;
+  return byX;
+}
+
+/** Check the recorded verdict on its owning data, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
   if (proof.kind === 'unit-apart') {
-    const units = wrapUnits(model, model.groups[group]!);
-    const members = new Set(units.flat());
-    return proof.group === group && Array.isArray(proof.order) && new Set(proof.order).size === members.size
-      && proof.order.length === members.size && proof.order.every(node => members.has(node))
-      && standingWrapUnits(units, proof.order) === undefined;
+    if (proof.group !== group || proof.trial?.layout === undefined || !Array.isArray(proof.order)) return false;
+    const trial = checkedWrapSkeletonTrial(model, group, proof.trial.layout);
+    return trial !== undefined && equal(wrapUnitOrderFault(trial, group), proof.order);
   }
+  if ('preflight' in proof) return barTrialProofHolds(model, group, proof);
+  if (proof.kind === 'overlay-cost') return overlayCostProofHolds(model, group, proof);
   if (proof.kind === 'overlay-crossed' || proof.kind === 'overlay-pill') {
     return overlayWrapProofHolds(model, group, proof);
   }
@@ -433,16 +472,17 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     // Every corridor and bar-crossing blocker is found on a checkpoint and keeps it (above).
     case 'stem-blocked': {
       const blocker = proof.blocker;
-      if (blocker?.kind === 'duo') {
-        const duo = model.duos?.byId[blocker.id];
-        return duo?.state === 'kept' && model.document.nodes[duo.left]?.group === group
-          && drop.own.node !== duo.left && drop.own.node !== duo.right;
-      }
+      if (blocker?.kind === 'duo') return false; // The frame must be measured on the failed checkpoint.
       // A bar stem's corridor or bar-crossing blocker keeps its checkpoint (above). Without one, only the stage-5 plan's blocker
       // stands: a near-line member of the same row. A plain-hub stem (ticket 27) keeps its measured seat instead.
       if (model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar') {
-        return blocker !== null && typeof blocker === 'object' && blocker.kind === 'node' && typeof blocker.id === 'string'
-          && blocker.id !== drop.own.node && blocker.id !== drop.far.node && model.document.nodes[blocker.id]?.group === model.document.nodes[drop.own.node]?.group;
+        if (blocker?.kind === 'node-label') {
+          // A bar label is checked on the actual placed row while writing the failed checkpoint.
+          if (placedWrapOf(model, group) === undefined) return false;
+        } else {
+          return blocker !== null && typeof blocker === 'object' && blocker.kind === 'node' && typeof blocker.id === 'string'
+            && blocker.id !== drop.own.node && blocker.id !== drop.far.node && model.document.nodes[blocker.id]?.group === model.document.nodes[drop.own.node]?.group;
+        }
       }
       if (blocker === null || typeof blocker !== 'object' || typeof blocker.id !== 'string') return false;
       switch (blocker.kind) {

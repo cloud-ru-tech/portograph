@@ -576,6 +576,8 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three labelled links stand on both faces at pitches of 15 px, with a 65 px face floor. The duo frame has no title. |
 | [duo-weighted-mixed-faces](synthetic/duo-weighted-mixed-faces.yaml), [reversed](synthetic/duo-weighted-mixed-faces-reversed.yaml) | A named face and an anonymous face install one stack at 16, 15 and 15 px. All four links pass G6. |
 | [duo-seat-row](synthetic/duo-seat-row.yaml), [reversed](synthetic/duo-seat-row-reversed.yaml) | The endpoints of a duo are adjacent in authored left-to-right order even when the base row separates them. |
+| [wrap-duo](synthetic/wrap-duo.yaml) | Four framed duos take four slots on two lines. All eight bar drops and all four inner links stay straight. |
+| [duo-sync-one](synthetic/duo-sync-one.yaml), [duo-sync-wrap](synthetic/duo-sync-wrap.yaml) | A sync link keeps its fixed overlay path inside the duo on one line and on two lines. |
 | [duo-pass-row](synthetic/duo-pass-row.yaml), [reversed](synthetic/duo-pass-row-reversed.yaml) | A routed level link from a duo node past its partner refuses the duo (`pass`). The sheet lays out as without the duo and keeps every link. |
 | [duo-pass-ranked](synthetic/duo-pass-ranked.yaml), [reversed](synthetic/duo-pass-ranked-reversed.yaml) | The same refusal in a ranked group. No link is removed. |
 

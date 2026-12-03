@@ -7,14 +7,14 @@ import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { barReach } from './bars.js';
 import { orderWrappedBundleMembers, seatWrapBundleBlocks } from './bundle-geometry.js';
 import { orderedNodeIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
-import type { LayoutModel, PlacedWrap, WrapRefusalProof, WrapRequest } from '../model/layout.js';
+import type { LayoutModel, PlacedWrap, WrapDropSeatId, WrapRefusalProof, WrapRequest, WrapReservationClaim } from '../model/layout.js';
 import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
 import { fitRegionGroup } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
-import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapUnit } from './row-wrap.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapPlanRefusal, type WrapPort, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf, wrapCanton, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
@@ -29,7 +29,7 @@ import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { overlayBarApproaches, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
+import { overlayBarApproaches, provedRefusal, wrapRefusalText, wrapUnitOrderFault } from './wrap-refusal-proof.js';
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
@@ -126,12 +126,23 @@ function measuredUnits(model: LayoutModel, units: readonly string[][], boxes: re
     const hull = duo ? { low: box.x - reach, high: right(box) + reach } : obstacleX(model, id);
     const cluster = (side: Held['side']) => unit.flatMap(member => (ends.get(member) ?? []).filter(end => end.side === side).map(end => {
       const anchor = findPort(model, end.own)!.anchor!;
-      return { node: member, link: end.link.id, offset: anchor.x - box.x, y: anchor.y - box.y, stroke: linkStrokeWidth(end.link) };
+      return { node: member, id: portId(end.own), link: end.link.id, offset: anchor.x - box.x, y: anchor.y - box.y, stroke: linkStrokeWidth(end.link) };
     }));
+    const local = (rect: Rect): Rect => ({ ...rect, x: rect.x - box.x, y: rect.y - box.y });
+    const members = duo ? unit.flatMap((id): NonNullable<WrapUnit['members']> => {
+      const { bounds, ports, strokeWidth, layer } = model.nodes[id]!;
+      return [
+        ...(layer === 'overlay' ? [] : [{ kind: 'body' as const, node: id, id, rect: local(bounds!), stroke: strokeWidth ?? DEFAULT_STROKE_WIDTHS.node }]),
+        ...ports.flatMap(port => port.pill === undefined || port.pill.layer === 'overlay' ? [] : [{
+          kind: 'pill' as const, node: id, id: portId(port.ref), rect: local(port.pill.bounds), stroke: DEFAULT_STROKE_WIDTHS.pill,
+        }]),
+      ];
+    }) : undefined;
     return { width: box.width, height: box.height, baselineTop: box.y - originY,
       topReach: duo ? 0 : wrapPillReach(model, id, 'top'), bottomReach: duo ? 0 : wrapPillReach(model, id, 'bottom'),
       lo: hull.low - box.x, hi: hull.high - box.x, up: cluster('top'), down: cluster('bottom'),
       bodyStroke: Math.max(...unit.map(member => model.nodes[member]!.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node)),
+      ...(members === undefined ? {} : { members }),
       // The duo frame already encloses the pills and the strip.
       pills: duo ? [] : node.ports.flatMap(port => {
         if (port.pill === undefined || port.pill.layer === 'overlay') return [];
@@ -235,8 +246,7 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
 function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
   const standing = standingWrapUnits(request.units, order);
-  if (standing === undefined) throw new WrapPlacementRefusal([{ source: request.source,
-    ...provedRefusal({ kind: 'unit-apart', group: request.group, order: [...order] }) }]);
+  if (standing === undefined) throw new Error('lost-lines: phase two changed the unit order of ' + request.group);
   const feedSpan = cantonFeedSpan(model, group, order, frames);
   const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
@@ -258,12 +268,11 @@ function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): Pl
   rebuildNodeGeometry(model, order, 'current');
   const shifted = wrapUnitBoxes(model, group, standing, frames)!;
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs,
-    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) });
+    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) }, standing.some(unit => unit.length === 2));
   if (plan.state !== 'placed') {
     if (plan.reason === 'stem-blocked') {
       const blockedBy = standing[plan.blocker]!;
-      const duo = blockedBy.length === 2 ? keptDuoEntries(model).find(([, duo]) => duo.left === blockedBy[0]) : undefined;
-      const blocker = duo === undefined ? { kind: 'node' as const, id: blockedBy[0]! } : { kind: 'duo' as const, id: duo[0] };
+      const blocker = { kind: 'node' as const, id: blockedBy[0]! };
       throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({ kind: 'stem-blocked', link: plan.port.link, blocker }) }]);
     }
     if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
@@ -290,6 +299,19 @@ function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): Pl
   const sides = labelSideFault(model, result, drops);
   if (sides !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(sides) }]);
   return result;
+}
+
+/** Check the order on the stage-4 record itself, before phase two changes any geometry. */
+export function proveWrapUnitOrders(model: LayoutModel): void {
+  if (model.duos === undefined) return;
+  const refused = (model.wrapRequests ?? []).flatMap(request => {
+    if (request.state !== 'wrap') return [];
+    const order = wrapUnitOrderFault(model, request.group);
+    return order === undefined ? [] : [{ source: request.source, ...provedRefusal({
+      kind: 'unit-apart', group: request.group, order, trial: { layout: wrapCheckpoint(model) },
+    }) }];
+  });
+  if (refused.length) throw new WrapPlacementRefusal(refused);
 }
 
 function translatePlainWrap(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): void {
@@ -423,12 +445,36 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
   proveWrapBars(model);
 }
 
-/** A stem or installed-slot refusal keeps the checkpoint it was found on, so restore can check it on that geometry (R5). */
-function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T): T {
+function wrapCheckpoint(model: LayoutModel): SavedLayout {
+  return JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } })) as SavedLayout;
+}
+
+/** A clearance or installed-slot refusal keeps the checkpoint it was found on (R5). */
+function withWrapTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T): T {
   const proof = fault.proof;
-  if (proof?.kind !== 'stem-blocked' && !(proof?.kind === 'bar-slot' && proof.why === 'installed')) return fault;
-  const layout: SavedLayout = JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } }));
-  return { ...fault, proof: { ...proof, trial: { layout } } };
+  if (proof === undefined || !('preflight' in proof) && proof.kind !== 'stem-blocked' && !(proof.kind === 'bar-slot' && proof.why === 'installed')) return fault;
+  return { ...fault, proof: { ...proof, trial: { layout: wrapCheckpoint(model) } } };
+}
+
+function reservationClaim(model: LayoutModel, units: readonly string[][], drops: readonly WrapDrop[], fault: WrapPlanRefusal): WrapReservationClaim {
+  const end = (port: WrapPort): WrapDropSeatId => {
+    const drop = drops.find(drop => port.id === portId(drop.own) && port.link === drop.link.id)!;
+    return { node: port.node, port: port.id!, link: port.link, side: drop.side };
+  };
+  if (fault.reason === 'stem-blocked') {
+    const blockedBy = units[fault.blocker]!;
+    const duo = blockedBy.length === 2 ? keptDuoEntries(model).find(([, duo]) => duo.left === blockedBy[0]) : undefined;
+    const member = fault.member;
+    const blocker = member !== undefined
+      ? { kind: member.kind === 'pill' ? 'port' as const : 'node' as const, id: member.id }
+      : duo === undefined ? { kind: 'node' as const, id: blockedBy[0]! } : { kind: 'duo' as const, id: duo[0] };
+    return { kind: 'stem-blocked', link: fault.port.link, blocker, preflight: {
+      end: end(fault.port), distance: fault.distance, need: fault.requiredDistance,
+    } };
+  }
+  const ends = [end(fault.ports[0]), end(fault.ports[1])] as [WrapDropSeatId, WrapDropSeatId];
+  return { kind: fault.reason, preflight: { ends, ...(fault.reason === 'stem-pair'
+    ? { distance: fault.distance, need: fault.requiredDistance } : { distance: fault.pitch, need: fault.requiredPitch }) } };
 }
 
 function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapDrop[]) {
@@ -461,6 +507,8 @@ export function proveWrapBars(model: LayoutModel): void {
   const refused = (model.wrapRequests ?? []).flatMap(request => {
     if (request.state !== 'wrap') return [];
     const wrap = placedWrapOf(model, request.group)!;
+    // The full stage-5 publication checks a duo's finite stems before it predicts the bar slots.
+    if (wrap.units.some(unit => unit.length === 2)) return [];
     const drops = wrapDropsOf(model, wrap.group);
     const bar = wrapBarFault(model, wrap, drops, 'predict');
     if (bar?.proof?.kind === 'stem-blocked') return [];
@@ -627,12 +675,22 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       }
       const fault = installedWrapFault({ units: geometry, lines, nodeGaps: gaps.pairs, ...trackInput },
         measured, group!.bounds!);
-      if (fault !== undefined) fail(5, fault.reason === 'spacing' ? units[fault.later]!.join('/') + ' does not clear ' + units[fault.earlier]!.join('/') : fault.reason);
+      if (fault !== undefined) {
+        if (fault.reason === 'spacing') fail(5, units[fault.later]!.join('/') + ' does not clear ' + units[fault.earlier]!.join('/'));
+        else if (model.stage === 'sides-two' && units.some(unit => unit.length === 2)) {
+          const entry = { source: request.source, ...provedRefusal(reservationClaim(model, units, drops, fault)) };
+          if (!collectWrapBarFault(entry)) {
+            if (barFailure === 'invalid') fail(5, entry.text);
+            refused.push(withWrapTrial(model, entry));
+          }
+          continue;
+        } else fail(5, fault.reason);
+      }
       const installed = stageReached(model.stage, 'bars');
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
       if (bar !== undefined && !collectWrapBarFault({ source: request.source, ...bar })) {
         if (barFailure === 'invalid') fail(7, bar.text);
-        refused.push({ source: request.source, ...withBarTrial(model, bar) });
+        refused.push({ source: request.source, ...withWrapTrial(model, bar) });
       }
       const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
       if (overlay !== undefined) {

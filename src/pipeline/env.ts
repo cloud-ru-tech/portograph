@@ -18,6 +18,10 @@ import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import { hasAutoWrap, hasKeyedWrap } from '../layout/read/lines.js';
 import { needsCantonOverlayProof, proveCantonOverlays } from '../layout/canton-wrap-overlay.js';
+import { duoOverlayControlDocument, duoOverlayRefusal, duoOverlayTargets, wrapOverlayCost } from '../layout/duo-wrap-overlay.js';
+import { provedRefusal } from '../layout/wrap-refusal-proof.js';
+import { serializeLayoutModel, type SavedLayout } from '../model/model.js';
+import { firstState } from './initial.js';
 
 /** What stage 7f did to a model, with the copy of its first settled state (`lastAttempt`): phase 3b's trigger. */
 export interface Banded { model: LayoutModel; moved: boolean; unmoved: LayoutModel | undefined }
@@ -103,7 +107,7 @@ export interface Env {
   bands(model7e: LayoutModel, trial?: true): Promise<Banded>;
 }
 
-export function createEnv(document: NormalisedDocument, options: LayoutOptions): Env {
+export function createEnv(document: NormalisedDocument, options: LayoutOptions, checkDuoOverlays = true): Env {
   // The initial retry and the driver can ask about the same immutable prefix.
   // Keep the 7f result on that snapshot, not on the document or on the attempt counter.
   const wrapBands = new WeakMap<LayoutModel, Banded>();
@@ -125,17 +129,56 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
   };
   const trialAbort = (stage: string): void => { if (budget.remainingMs() <= 0) throw new CommandDeadlineError(0, stage); };
   const previews = new WeakMap<LayoutModel, Banded>();
+  const overlayControls = new Map<string, Promise<LayoutModel>>();
   const band = (model7e: LayoutModel): Banded => {
     const model = bands(model7e, () => trialAbort('bands'), options.attemptTrace);
     return { model, moved: lastAttempt.moved, unmoved: lastAttempt.unmoved };
   };
   const provePlacement = async (model: LayoutModel): Promise<LayoutModel> => {
-    if (!needsCantonOverlayProof(model)) return model;
+    const canton = needsCantonOverlayProof(model);
+    const duoTargets = checkDuoOverlays ? duoOverlayTargets(model) : [];
+    if (!canton && duoTargets.length === 0) return model;
     // Check the preview inside the placement run so its existing refusal budget applies. The
     // next reader of this immutable placement reuses the actual 7f result, not a second run.
     trialAbort('bands');
-    const preview = await timed('canton-wrap-preview', () => band(model));
-    try { proveCantonOverlays(preview.model); }
+    let preview: Banded;
+    try {
+      preview = await timed(canton ? 'canton-wrap-preview' : 'duo-wrap-preview', () => band(model));
+      if (canton) proveCantonOverlays(preview.model);
+      if (duoTargets.length > 0) {
+        const wrapped = wrapOverlayCost(preview.model);
+        // Zero is a lower bound. Only a nonzero candidate needs a separate one-line placement.
+        if (wrapped.bends || wrapped.pairs || wrapped.points || wrapped.shares) {
+          const controlDocument = duoOverlayControlDocument(preview.model), key = JSON.stringify(controlDocument);
+          let known = overlayControls.get(key);
+          if (known === undefined) {
+            known = timed('duo-wrap-one-line', async () => {
+              const inputs = { ...options };
+              delete inputs.fixedWraps;
+              delete inputs.wrapSlotTrial;
+              delete inputs.onProgress;
+              delete inputs.attemptTrace;
+              delete inputs.chordRoom;
+              // Only placement runs for the control. No route, no nested overlay-cost comparisons.
+              const control = createEnv(controlDocument, inputs, false);
+              const placed = await firstState(control);
+              return (await control.bands(placed.kept7e)).model;
+            });
+            overlayControls.set(key, known);
+          }
+          const oneLine = await known;
+          const cost = { wrapped, oneLine: wrapOverlayCost(oneLine) };
+          const why = duoOverlayRefusal(preview.model, oneLine, cost);
+          if (why !== undefined) {
+            const save = (model: LayoutModel): SavedLayout => JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } })) as SavedLayout;
+            const trial = { layout: save(preview.model), control: save(oneLine) };
+            throw new WrapPlacementRefusal(duoTargets.map(({ source, group }) => ({ source,
+              ...provedRefusal({ kind: 'overlay-cost', group, why, cost, trial }),
+            })), 'bundles');
+          }
+        }
+      }
+    }
     catch (error) {
       if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
       throw error;

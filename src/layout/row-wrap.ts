@@ -10,6 +10,7 @@ export type WrapPort = {
   readonly stroke: number;
   readonly node: string;
   readonly link: string;
+  readonly id?: string;
 };
 
 type WrapUnitY = {
@@ -28,6 +29,8 @@ export type WrapUnit = WrapUnitY & {
   readonly bodyStroke?: number;
   /** Routed pills in unit coordinates. A tagged overlay pill takes no clearance. */
   readonly pills?: readonly { rect: Rect; stroke: number; layer?: 'routed' | 'overlay' }[];
+  /** Body and pill boxes inside a duo hull. The hull itself only blocks other units. */
+  readonly members?: readonly (MemberObstacle & { rect: Rect; stroke: number })[];
 };
 
 export type WrapPlanInput = {
@@ -74,9 +77,10 @@ type StemBlockedRefusal = {
   port: WrapPort;
   distance: number;
   requiredDistance: number;
+  member?: MemberObstacle;
 };
 
-type WrapPlanRefusal = FacePitchRefusal | StemPairRefusal | StemBlockedRefusal;
+export type WrapPlanRefusal = FacePitchRefusal | StemPairRefusal | StemBlockedRefusal;
 export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | WrapPlanRefusal;
 
 /** Give each unit its one-based line and period in row order. */
@@ -115,7 +119,8 @@ type Side = 'top' | 'bottom';
 type Span = { low: number; high: number };
 type Footprint = { x: Span; y: Span; stroke: number };
 type Stem = Footprint & { kind: 'stem'; port: WrapPort; face: Side; segment: PathSegment };
-type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect };
+type MemberObstacle = { kind: 'body' | 'pill'; node: string; id: string };
+type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect; member?: MemberObstacle };
 type Primitive = Stem | Obstacle;
 type Clearance = { minimum: number; halfStrokes: number };
 type MoveConstraint = { earlier: number; later: number; lowerBound: number };
@@ -153,10 +158,12 @@ function obstaclesOf(unit: WrapUnit, top: number): Obstacle[] {
     kind: 'body', x: { low: 0, high: unit.width }, y: { low: top, high: top + unit.height },
     stroke: unit.bodyStroke ?? DEFAULT_STROKE_WIDTHS.node, rect: { x: 0, y: top, width: unit.width, height: unit.height },
   };
-  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke }): Obstacle => ({
-    kind: 'pill', x: { low: rect.x, high: rect.x + rect.width },
-    y: { low: top + rect.y, high: top + rect.y + rect.height }, stroke, rect: { ...rect, y: top + rect.y },
-  }))];
+  const obstacle = (kind: Obstacle['kind'], rect: Rect, stroke: number, member?: MemberObstacle): Obstacle => ({
+    kind, x: { low: rect.x, high: rect.x + rect.width }, y: { low: top + rect.y, high: top + rect.y + rect.height },
+    stroke, rect: { ...rect, y: top + rect.y }, ...(member === undefined ? {} : { member }),
+  });
+  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke }) => obstacle('pill', rect, stroke)),
+    ...(unit.members ?? []).map(({ kind, node, id, rect, stroke }) => obstacle(kind, rect, stroke, { kind, node, id }))];
 }
 
 /** All stem pairs and all stem-to-foreign-obstacle pairs, once each. */
@@ -164,7 +171,10 @@ function* primitivePairs(earlier: readonly Primitive[], later: readonly Primitiv
   const same = earlier === later;
   for (const [at, first] of earlier.entries()) for (let next = same ? at + 1 : 0; next < later.length; next++) {
     const second = later[next]!;
-    if (same ? first.kind === 'stem' && second.kind === 'stem' : first.kind === 'stem' || second.kind === 'stem') {
+    if (same ? first.kind === 'stem' && (second.kind === 'stem'
+      || (second.member !== undefined && (second.kind === 'body' ? second.member.node !== first.port.node : second.member.id !== first.port.id)))
+      : (first.kind === 'stem' || first.member === undefined) && (second.kind === 'stem' || second.member === undefined)
+        && (first.kind === 'stem' || second.kind === 'stem')) {
       yield [first, second];
     }
   }
@@ -221,6 +231,7 @@ function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[],
     if (!wrapClearanceHolds(distance, clearance)) return {
       state: 'refused', reason: 'stem-blocked', unit: first.kind === 'stem' ? a : b,
       blocker: first.kind === 'stem' ? b : a, port: stem.port, distance, requiredDistance,
+      ...(obstacle.member === undefined ? {} : { member: obstacle.member }),
     };
   }
   return undefined;
@@ -289,10 +300,12 @@ function translated(primitive: Primitive, left: number): Primitive {
 /** Which reader a unit pair test is counted for (Section 16): the plan, or the validator that reads the installed row. */
 type PairReader = 'planPairs' | 'validatorPairs';
 
-function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number, reader: PairReader): WrapPlanRefusal | undefined {
+function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number, reader: PairReader,
+  deferLocal = false): WrapPlanRefusal | undefined {
   // Every relevant pair includes a unit in the candidate period. Check it even when both primitives moved together.
   for (let later = first; later < end; later++) for (let earlier = 0; earlier <= later; earlier++) {
     attemptCounters.wrapCost[reader]++;
+    if (deferLocal && earlier === later) continue;
     const refusal = pairRefusal(installed[earlier]!, installed[later]!, earlier, later);
     if (refusal !== undefined) return refusal;
   }
@@ -318,7 +331,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
+export function wrapPlan(input: WrapPlanInput, checkAtFreeze = false): WrapPlanResult {
   const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
@@ -339,9 +352,12 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
   for (const [at, unit] of units.entries()) {
     const top = placements.tops[at]!;
     const stems = stemsOf(unit, top, rowTop, rowBottom);
-    const refusal = pairRefusal(stems, stems, at, at);
+    const primitives = [...stems, ...obstaclesOf(unit, top)];
+    // Both ends stand in one rigid unit. Moving the unit cannot fix the conflict.
+    // Stage 5 can defer this check until the seats and the refused geometry can freeze together.
+    const refusal = checkAtFreeze ? undefined : pairRefusal(primitives, primitives, at, at);
     if (refusal !== undefined) return refusal;
-    measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
+    measured.push({ line: positions[at]!.line, unit, primitives });
   }
 
   const offsets = units.map(() => 0);
@@ -367,9 +383,12 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
       for (let at = first; at < end; at++) {
         installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, offsets[at]! + origin));
       }
-      const refusal = installedRefusal(installed, first, end, 'planPairs');
+      const refusal = installedRefusal(installed, first, end, 'planPairs', checkAtFreeze);
       if (refusal === undefined) break;
-      if (retry === MAX_ORIGIN_RETRIES) return refusal;
+      if (retry === MAX_ORIGIN_RETRIES) {
+        if (checkAtFreeze) break;
+        return refusal;
+      }
       // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.
       origin = nextUp(origin + END_CLEARANCE_STEP);
     }

@@ -1,0 +1,6 @@
+portograph: 2
+layout: {overlayOverBodies: true}
+groups: {row: {tier: 0, shape: row, lines: 2}}
+nodes: {a: {group: row}, b: {group: row}, c: {group: row}}
+duos: {ab: {nodes: [a, b]}}
+links: [[a, b, {class: sync}]]

@@ -3,6 +3,16 @@ import { pathBends, routedBends, routedFamily } from '../layout/objective.js';
 import { drawn, overlayCrossingPairs, overlayCrossingPoints, portKey, type Drawn } from '../layout/read/crossings.js';
 import { effectiveLayer, routed } from './model.js';
 import type { ScoreCounts } from './types.js';
+import { sharedTrackPairs } from '../layout/overlay-tracks.js';
+import { linkStrokeWidth } from '../theme/geometry.js';
+
+/** Counts pairs on published overlay tracks, not the drawn mesh-bus runs. */
+export function overlayTrackShares(links: readonly LayoutLink[]): number {
+  return sharedTrackPairs(links.filter(link => effectiveLayer(link) === 'overlay' && link.removed !== true
+    && link.meshBus === undefined && (link.path?.segments.length ?? 0) > 0)
+    .map(link => ({ points: [link.path!.segments[0]!.from, ...link.path!.segments.map(segment => segment.to)],
+      strokeWidth: linkStrokeWidth(link) }))).length;
+}
 
 /**
  * The raw counts of each link family, beside Q and never inside it (Q reads only the routed layer). The score evaluates the published

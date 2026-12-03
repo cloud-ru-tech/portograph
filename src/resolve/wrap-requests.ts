@@ -244,6 +244,13 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
   }
   if (!requests.length) return;
   const refused = new Map(input?.refused?.map(entry => [entry.source, entry]));
+  const distinctOwners = new Set<string>();
+  if (requests.some(request => request.state === 'declined' && request.reason === 'link-inside')) {
+    const { linkOwnerIds } = indexEnds(model);
+    for (const link of model.links) if (link.layer === 'routed' && link.attachments!.from.node !== link.attachments!.to.node) {
+      distinctOwners.add(linkOwnerIds.get(link.id)!);
+    }
+  }
   let spent = false;
   model.wrapRequests = requests.map(request => {
     const { source, requested, cells } = request;
@@ -255,7 +262,7 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     if (request.state === 'declined') {
       const names = request.owners.map(item => item.kind === 'port' ? portIdName(item.id) : 'id' in item ? item.id : item.node);
       const detail = request.reason === 'overlay-option-off' ? ' (layout.overlayOverBodies is off)'
-        : request.reason === 'link-inside' && model.duos !== undefined ? ' (use duos: to keep an inner link in one unit)' : '';
+        : request.reason === 'link-inside' && names.some(id => distinctOwners.has(id)) ? ' (use duos: to keep an inner link in one unit)' : '';
       model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_DECLINED', owners: request.owners,
         message: source + ' keeps one line. Reason ' + request.reason + detail + '. Owners ' + names.join(', ') + '.' });
     }
@@ -274,7 +281,15 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     if (proof?.kind === 'stem-blocked' && proof.blocker.kind === 'node-label') {
       owner.push({ kind: 'link', id: proof.link }, { kind: 'node', id: proof.blocker.id });
     }
-    if (proof?.kind === 'stem-pair') owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
+    if (proof?.kind === 'stem-pair' && !('preflight' in proof)) {
+      owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
+    }
+    if (proof !== undefined && 'preflight' in proof) {
+      const ends = proof.kind === 'stem-blocked' ? [proof.preflight.end] : proof.preflight.ends;
+      owner.push(...[...new Set(ends.map(end => end.node))].sort(compareId).map(id => ({ kind: 'node' as const, id })),
+        ...ownersOf('port', ends.map(end => end.port)),
+        ...ownersOf('link', ends.map(end => end.link)));
+    }
     if (proof?.kind === 'overlay-beyond-bar') owner.push(...ownersOf('group', proof.crossings.map(item => item.bar)),
       ...ownersOf('link', proof.crossings.map(item => item.link)));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));

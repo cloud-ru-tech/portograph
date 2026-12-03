@@ -2,7 +2,7 @@ import { keptDuoEntries } from '../resolve/duos.js';
 import { duoFrameGap, duoFrameReservation, type DuoFrames } from './duo-frame.js';
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
 import { facingPillFloor } from './row-gap-floor.js';
-import { placeRowWraps } from './placed-wrap.js';
+import { placeRowWraps, proveWrapUnitOrders } from './placed-wrap.js';
 import { keepsWrapFarSlots, inheritTestWrapRefusals, placedWrapOf, selectedWrap, wrapLines } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
@@ -1052,6 +1052,7 @@ export function reserveStageFiveFacePitches(model: LayoutModel): LayoutLink[][] 
 export type Arrange = { mode: 'decide'; declined: ReadonlyMap<string, string> } | { mode: 'keep' };
 export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>, wrapSlotGroups?: ReadonlySet<string>): LayoutModel {
   if (model.stage !== 'skeleton' || model.freeze) throw new Error('Phase-two sides require the skeleton stage');
+  proveWrapUnitOrders(model);
   const peers = portPeers(model);
   const facing = duoFaces(model);
   // The votes of one undecided port, from where its peers sit.
