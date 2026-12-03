@@ -1,4 +1,4 @@
-import { selectedWrap } from './read/lines.js';
+import { selectedWrap, touchesSelectedWrap } from './read/lines.js';
 import type { PortRef } from '../model/document.js';
 import type { Side } from '../model/geometry.js';
 import type { Diagnostic, LayoutModel, LayoutPort } from '../model/layout.js';
@@ -43,8 +43,8 @@ export function hintRefusal(model: LayoutModel, ref: PortRef): string | undefine
   if (authoredSide(model, ref) !== undefined) return 'the port has an author side';
   const group = model.document.nodes[ref.node]!.group;
   if (selectedWrap(model, group) !== undefined) return 'the node stands in a selected wrap';
-  // Stage 2 applies hints before stage 5 places a selected wrap. Neither end of its overlay link takes a hint.
-  if (link.layer === 'overlay' && ends(link).some(end => selectedWrap(model, model.document.nodes[end.node]!.group) !== undefined)) {
+  // Stage 2 applies hints before stage 5 places a selected wrap. Neither end of its link takes a hint.
+  if (touchesSelectedWrap(model, link)) {
     return 'the other end stands in a selected wrap';
   }
   const shape = groupShape(model, group);

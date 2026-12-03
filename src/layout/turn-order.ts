@@ -1,3 +1,4 @@
+import { heldFace } from './read/lines.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Side } from '../model/geometry.js';
 import type { Course, Diagnostic, LayoutLink, LayoutModel, LayoutPort } from '../model/layout.js';
@@ -358,6 +359,7 @@ const linksAtPort = (model: LayoutModel, ref: PortRef): LayoutLink[] => model.li
  * course of any kind, a side or gap lane, a span chord): stage 5 placed those, and 7a leaves the face as it is.
  */
 export function laneFaceOrder(model: LayoutModel, node: string, side: Side): LayoutPort[] | undefined {
+  if ((side === 'top' || side === 'bottom') && heldFace(model, node, side) !== undefined) return undefined;
   const ports = model.nodes[node]!.ports.filter(port => port.side === side);
   if (ports.length < 2 || ports.some(port => port.anchor === undefined) || !turnScope(model, node, side)) return undefined;
   const group = model.document.nodes[node]?.group;

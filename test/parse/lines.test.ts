@@ -83,7 +83,7 @@ it('keeps the stagger with no key and records a one-line request for each author
   for (const [lines, decision] of [
     ['auto', { state: 'one-line', why: 'no-budget' }],
     [1, { state: 'one-line', why: 'key' }],
-    [3, { state: 'declined', reason: 'unbuilt-routed-end' }],
+    [3, { state: 'declined', reason: 'unbuilt-plain-hub' }],
   ] as const) {
     const authored = source.replace('leaves: { tier: 1 }', 'leaves: { tier: 1, lines: ' + lines + ' }');
     const model = await run(authored);

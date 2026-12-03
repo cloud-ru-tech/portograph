@@ -1,5 +1,5 @@
 import { belowClearance, boundingBox, nextUp, segmentDistance, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
-import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
+import { DEFAULT_STROKE_WIDTHS, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import type { PathSegment, Rect } from '../model/index.js';
 import { GROUP_LABEL_GEOMETRY } from './title-room.js';
 
@@ -166,7 +166,8 @@ function* primitivePairs(earlier: readonly Primitive[], later: readonly Primitiv
 
 function clearanceBetween(earlier: Primitive, later: Primitive): Clearance {
   return {
-    minimum: earlier.kind === 'pill' || later.kind === 'pill' ? 0 : GROUP_LABEL_GEOMETRY.nodeClearance,
+    minimum: earlier.kind === 'pill' || later.kind === 'pill' ? 0
+      : earlier.kind === 'stem' && later.kind === 'stem' ? PARALLEL_LINK_CLEARANCE : GROUP_LABEL_GEOMETRY.nodeClearance,
     halfStrokes: (earlier.stroke + later.stroke) / 2,
   };
 }
@@ -269,6 +270,23 @@ function installedRefusal(installed: readonly (readonly Primitive[])[], first: n
     if (refusal !== undefined) return refusal;
   }
   return undefined;
+}
+
+/** Read the column and finite-stem rules on installed geometry without choosing new positions. */
+export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[], row: Rect): WrapPlanRefusal | { reason: 'spacing'; earlier: number; later: number } | undefined {
+  const { units, lines, nodeGaps, rowGaps } = input;
+  const { positions } = wrapFill(units.length, lines);
+  const measured = units.map((unit, at) => ({ line: positions[at]!.line, unit, primitives: [
+    ...stemsOf(unit, boxes[at]!.y, row.y, row.y + row.height), ...obstaclesOf(unit, boxes[at]!.y),
+  ] }));
+  for (const [later, b] of measured.entries()) for (let earlier = 0; earlier < later; earlier++) {
+    const samePeriod = positions[earlier]!.period === positions[later]!.period;
+    const a = measured[earlier]!;
+    if (a.line === b.line && later - earlier !== lines) continue;
+    const room = columnRoom(a, b, samePeriod, nodeGaps[earlier]![later]!, rowGaps[later]!);
+    if (belowClearance(boxes[later]!.x - boxes[earlier]!.x, room)) return { reason: 'spacing', earlier, later };
+  }
+  return installedRefusal(measured.map(({ primitives }, at) => primitives.map(primitive => translated(primitive, boxes[at]!.x))), 0, boxes.length);
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */

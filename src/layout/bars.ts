@@ -3,7 +3,7 @@ import type { LayoutLink, LayoutModel, LayoutNode, LayoutPort, PathSegment, Poin
 import { orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { equal } from '../model/json-equality.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
-import { nodeGap, portId } from './skeleton-graph.js';
+import { compareId, nodeGap, portId } from './skeleton-graph.js';
 import { splitUnderJunctions, treeCohorts } from './bundle-geometry.js';
 import { bandHeldBy, groupInsets, placementWarning } from './regions.js';
 import { findPort } from './row-paths.js';
@@ -12,6 +12,7 @@ import { PLACEMENT_EPS } from './tolerance.js';
 import { BAR_PADDING, barLabelFloor } from './bar-width.js';
 import { portEndInsets, portSideCapacity } from './port-insets.js';
 import { neighbourPitch } from './pair-pitch.js';
+import { inSelectedWrap } from './read/lines.js';
 
 const MIN_STEM = 15;
 const FOREIGN_NODE_CLEARANCE = 10;
@@ -36,6 +37,7 @@ interface PortSlot {
   documentIndex: number;
   pitch: number;
   links: BarLink[];
+  wrapped: boolean;
   slot: number;
 }
 
@@ -63,13 +65,16 @@ function adjacentLaneX(model: LayoutModel, item: BarLink): number | undefined {
   return lanes[0]?.x;
 }
 
-function desiredX(model: LayoutModel, links: BarLink[], port: LayoutPort): number {
+function desiredX(model: LayoutModel, links: BarLink[], port: LayoutPort, servesWrap: boolean): number {
   if (!links.length) return port.anchor!.x;
   const positions = links.map(item => adjacentLaneX(model, item) ?? item.external.anchor!.x);
+  // A shared unwrapped slot on this bar must offer the same mean after a reversal (R3).
+  if (servesWrap) positions.sort((a, b) => a - b);
   return positions.reduce((sum, x) => sum + x, 0) / positions.length;
 }
 
 function authorConstrainedOrder(items: PortSlot[]): PortSlot[] {
+  const servesWrap = items.some(item => item.wrapped);
   const outgoing = new Map<PortSlot, PortSlot[]>(), indegree = new Map(items.map(item => [item, 0]));
   for (const side of ['top', 'bottom'] as const) {
     const authored = items.filter(item => item.port.side === side && item.port.authorOrder !== undefined)
@@ -81,7 +86,10 @@ function authorConstrainedOrder(items: PortSlot[]): PortSlot[] {
     }
   }
   const result: PortSlot[] = [], pending = new Set(items);
-  const compare = (a: PortSlot, b: PortSlot): number => a.desired - b.desired || a.sourceIndex - b.sourceIndex || a.documentIndex - b.documentIndex;
+  // A wrapped slot loses a tie to a slot outside the wrap; stable port id is the last key on that bar (R3).
+  const compare = (a: PortSlot, b: PortSlot): number => a.desired - b.desired || (servesWrap
+    ? Number(a.wrapped) - Number(b.wrapped) || compareId(portId(a.port.ref), portId(b.port.ref))
+    : a.sourceIndex - b.sourceIndex || a.documentIndex - b.documentIndex);
   while (pending.size) {
     const next = [...pending].filter(item => indegree.get(item) === 0).sort(compare)[0];
     if (!next) throw new Error('Bar author order contains a cycle');
@@ -91,26 +99,41 @@ function authorConstrainedOrder(items: PortSlot[]): PortSlot[] {
   return result;
 }
 
-function slotsForNode(model: LayoutModel, node: LayoutNode, links: BarLink[]): PortSlot[] {
+export function slotsForNode(model: LayoutModel, node: LayoutNode, links: BarLink[]): PortSlot[] {
   const byPort = new Map<string, BarLink[]>();
   for (const item of links) {
     const key = portId(item.port.ref), list = byPort.get(key) ?? [];
     list.push(item); byPort.set(key, list);
   }
-  const items = node.ports.flatMap((port, documentIndex) => port.side === 'top' || port.side === 'bottom' ? [{
-    port,
-    desired: desiredX(model, byPort.get(portId(port.ref)) ?? [], port),
-    sourceIndex: Math.min(...(byPort.get(portId(port.ref)) ?? []).map(item => item.link.sourceIndex), Number.MAX_SAFE_INTEGER),
-    documentIndex,
-    pitch: node.sidePitch![port.side]!,
-    links: byPort.get(portId(port.ref)) ?? [],
-    slot: 0,
-  }] : []);
+  const servesWrap = model.wrapRequests !== undefined && links.some(item => inSelectedWrap(model, item.external.ref.node));
+  const items = node.ports.flatMap((port, documentIndex) => {
+    if (port.side !== 'top' && port.side !== 'bottom') return [];
+    const peers = byPort.get(portId(port.ref)) ?? [];
+    return [{
+      port,
+      desired: desiredX(model, peers, port, servesWrap),
+      sourceIndex: Math.min(...peers.map(item => item.link.sourceIndex), Number.MAX_SAFE_INTEGER),
+      documentIndex,
+      pitch: node.sidePitch![port.side]!,
+      links: peers,
+      wrapped: servesWrap && peers.some(item => inSelectedWrap(model, item.external.ref.node)),
+      slot: 0,
+    }];
+  });
   let prior: PortSlot | undefined;
-  for (const item of authorConstrainedOrder(items)) {
+  const ordered = authorConstrainedOrder(items);
+  for (const item of ordered) {
     // Two ports of one face keep their neighbour pitch (`neighbourPitch`: the face pitch, or a pair pitch above it).
     const gap = prior !== undefined && prior.port.side === item.port.side ? Math.max(prior.pitch, item.pitch, neighbourPitch(node, item.port.side!, prior.port.ref, item.port.ref)) : 12;
     item.slot = prior === undefined ? item.desired : Math.max(item.desired, prior.slot + gap);
+    prior = item;
+  }
+  return ordered;
+}
+
+/** Report only slots the installer actually fans out, never a speculative slot read. */
+function reportFannedSlots(model: LayoutModel, items: readonly PortSlot[]): void {
+  for (const item of items) {
     if (item.links.length && item.slot > item.desired + PLACEMENT_EPS) {
       const owners = item.links.map(link => link.link.owner);
       if (!model.diagnostics.some(diagnostic => diagnostic.code === 'BAR_SOURCE_FAN'
@@ -119,9 +142,7 @@ function slotsForNode(model: LayoutModel, node: LayoutNode, links: BarLink[]): P
         message: `Fanned ${item.port.ref.node}.${item.port.ref.name ?? 'anonymous'}#${item.port.ref.ordinal} from x=${item.desired} to pitch-safe x=${item.slot}.`,
       });
     }
-    prior = item;
   }
-  return items;
 }
 
 function overlapMoreThanHalf(a: { min: number; max: number }, b: { min: number; max: number }): boolean {
@@ -172,11 +193,12 @@ function barGap(model: LayoutModel, upper: LayoutNode, lower: LayoutNode, links:
 }
 
 /** The slots, merged spans and width floors of the bars of one group, from the source anchors as they stand. The one place a bar's span is decided (7d shapes with it, `barReach` reserves with it). */
-function barSpanPlan(model: LayoutModel, group: LayoutModel['groups'][string], allLinks: BarLink[]): { slots: Map<string, PortSlot[]>; spans: Map<string, { min: number; max: number }>; floors: Map<string, number> } {
+function barSpanPlan(model: LayoutModel, group: LayoutModel['groups'][string], allLinks: BarLink[], report: boolean): { slots: Map<string, PortSlot[]>; spans: Map<string, { min: number; max: number }>; floors: Map<string, number> } {
   const nodes = group.nodes.map(id => model.nodes[id]!);
   const slots = new Map<string, PortSlot[]>(), spans = new Map<string, { min: number; max: number }>(), floors = new Map<string, number>();
   for (const node of nodes) {
     const nodeSlots = slotsForNode(model, node, allLinks.filter(item => item.bar.id === node.id));
+    if (report) reportFannedSlots(model, nodeSlots);
     slots.set(node.id, nodeSlots);
     const xs = nodeSlots.map(item => item.slot);
     const labelText = node.ports.length ? model.document.nodes[node.id]!.label : model.document.groups[group.id]!.label ?? '';
@@ -203,7 +225,10 @@ export function barReach(model: LayoutModel, groupId: string): { x: number; widt
   const group = model.groups[groupId];
   if (group === undefined || group.nodes.length === 0 || model.document.groups[groupId]?.shape !== 'bar') return undefined;
   const allLinks = model.links.map(link => barLink(model, link)).filter((item): item is BarLink => item !== undefined);
-  const { spans, floors } = barSpanPlan(model, group, allLinks), inset = groupInsets(model, group);
+  // Keep the legacy bar-reach notes unless this bar group serves a routed wrap.
+  const legacyNotes = model.wrapRequests === undefined || !allLinks.some(item =>
+    model.document.nodes[item.bar.id]!.group === groupId && inSelectedWrap(model, item.external.ref.node));
+  const { spans, floors } = barSpanPlan(model, group, allLinks, legacyNotes), inset = groupInsets(model, group);
   const boxes = group.nodes.map(id => { const node = model.nodes[id]!, span = spans.get(id)!;
     return { x: span.min, width: Math.max(node.sizeFloor!.width, horizontalCapacity(node), floors.get(id)!, span.max - span.min) }; });
   const minX = Math.min(...boxes.map(box => box.x)), maxX = Math.max(...boxes.map(box => box.x + box.width));
@@ -219,7 +244,7 @@ export function shapeBars(model: LayoutModel): void {
   for (const groupId of orderedGroupIds(model.document)) {
     if (model.document.groups[groupId]!.shape !== 'bar') continue;
     const group = model.groups[groupId]!, nodes = group.nodes.map(id => model.nodes[id]!);
-    const { slots, spans, floors } = barSpanPlan(model, group, allLinks);
+    const { slots, spans, floors } = barSpanPlan(model, group, allLinks, true);
     const gaps = nodes.slice(0, -1).map((node, index) => barGap(model, node, nodes[index + 1]!, allLinks));
     const originalGroup = { ...group.bounds! }, inset = groupInsets(model, group);
     let y = group.bounds!.y + inset.top;

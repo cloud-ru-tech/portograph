@@ -1,0 +1,32 @@
+# Expected: Four uplinks on each held face stay at its end, at their own pitch.
+# The order of the bars is authored. The reversed twin reverses the stack.
+portograph: 2
+groups:
+  beams: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  beam0: {group: beams, ports: [{name: p0, side: bottom}, {name: p1, side: bottom}, {name: p2, side: bottom}, {name: p3, side: bottom}]}
+  beam1: {group: beams, ports: [{name: p0, side: bottom}, {name: p1, side: bottom}, {name: p2, side: bottom}, {name: p3, side: bottom}]}
+  beam2: {group: beams, ports: [{name: p0, side: bottom}, {name: p1, side: bottom}, {name: p2, side: bottom}, {name: p3, side: bottom}]}
+  beam3: {group: beams, ports: [{name: p0, side: bottom}, {name: p1, side: bottom}, {name: p2, side: bottom}, {name: p3, side: bottom}]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1, feed2, feed3]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1, feed2, feed3]}
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1, feed2, feed3]}
+  leaf3: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1, feed2, feed3]}
+links:
+  - [beam0.p0#1, leaf0.feed0#1, {route: orthogonal}]
+  - [beam1.p0#1, leaf0.feed1#1, {route: orthogonal}]
+  - [beam2.p0#1, leaf0.feed2#1, {route: orthogonal}]
+  - [beam3.p0#1, leaf0.feed3#1, {route: orthogonal}]
+  - [beam0.p1#1, leaf1.feed0#1, {route: orthogonal}]
+  - [beam1.p1#1, leaf1.feed1#1, {route: orthogonal}]
+  - [beam2.p1#1, leaf1.feed2#1, {route: orthogonal}]
+  - [beam3.p1#1, leaf1.feed3#1, {route: orthogonal}]
+  - [beam0.p2#1, leaf2.feed0#1, {route: orthogonal}]
+  - [beam1.p2#1, leaf2.feed1#1, {route: orthogonal}]
+  - [beam2.p2#1, leaf2.feed2#1, {route: orthogonal}]
+  - [beam3.p2#1, leaf2.feed3#1, {route: orthogonal}]
+  - [beam0.p3#1, leaf3.feed0#1, {route: orthogonal}]
+  - [beam1.p3#1, leaf3.feed1#1, {route: orthogonal}]
+  - [beam2.p3#1, leaf3.feed2#1, {route: orthogonal}]
+  - [beam3.p3#1, leaf3.feed3#1, {route: orthogonal}]

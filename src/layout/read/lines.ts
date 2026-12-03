@@ -1,5 +1,8 @@
+import { bottom } from '../../geometry/planar.js';
+import { portId } from '../skeleton-graph.js';
+import { SideHintRefusal } from '../placement-refusal.js';
 import type { NormalisedDocument } from '../../model/document.js';
-import type { LayoutLink, LayoutModel, PlacedWrap, WrapRequest } from '../../model/layout.js';
+import type { LayoutLink, LayoutModel, PathSegment, PlacedWrap, WrapRequest } from '../../model/layout.js';
 
 /** The request whose cells include this layout group. */
 export function wrapRequestOf(model: LayoutModel, group: string): WrapRequest | undefined {
@@ -47,6 +50,36 @@ export function inPlacedWrap(model: LayoutModel, node: string): boolean {
 export function touchesPlacedWrap(model: LayoutModel, link: LayoutLink): boolean {
   const ends = link.attachments;
   return ends !== undefined && (inPlacedWrap(model, ends.from.node) || inPlacedWrap(model, ends.to.node));
+}
+
+export function inSelectedWrap(model: LayoutModel, node: string): boolean {
+  const group = model.document.nodes[node]?.group;
+  return group !== undefined && selectedWrap(model, group) !== undefined;
+}
+
+export function touchesSelectedWrap(model: LayoutModel, link: LayoutLink): boolean {
+  return model.wrapRequests !== undefined && link.attachments !== undefined
+    && (inSelectedWrap(model, link.attachments.from.node) || inSelectedWrap(model, link.attachments.to.node));
+}
+
+export function checkWrapSpans(model: LayoutModel, ids: ReadonlySet<string>): void {
+  if (model.wrapRequests === undefined || !ids.size) return;
+  for (const link of model.links) if (ids.has(link.id) && touchesSelectedWrap(model, link)) {
+    throw new SideHintRefusal('Span hint on ' + link.id + ' touches a selected wrap', { code: 'span', owners: [link.owner] });
+  }
+}
+
+/** The live corridor is relative to the installed anchors and group box, not absolute saved coordinates. */
+export function stemOf(model: LayoutModel, link: LayoutLink, end: 'from' | 'to'): PathSegment | undefined {
+  const ref = link.attachments?.[end];
+  if (!ref) return undefined;
+  const group = model.document.nodes[ref.node]?.group;
+  if (group === undefined) return undefined;
+  const stem = placedWrapOf(model, group)?.stems.find(item => item.link === link.id && item.port === portId(ref));
+  if (!stem) return undefined;
+  const from = model.nodes[ref.node]?.ports.find(port => portId(port.ref) === stem.port)?.anchor;
+  const box = model.groups[group]?.bounds;
+  return from && box ? { from, to: { x: from.x, y: stem.side === 'top' ? box.y : bottom(box) }, owner: link.owner } : undefined;
 }
 
 // A live snapshot can carry its command's test authority. It is never written to JSON.

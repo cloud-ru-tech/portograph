@@ -1,0 +1,15 @@
+# Expected: Authored bar slots reverse the far-line order and refuse the wrap by name.
+portograph: 2
+layout: {feedOrder: false, corridorRowOrder: false, farEndPull: false}
+groups:
+  shelf: {tier: 0, shape: row, lines: 3}
+  beams: {tier: 1, shape: bar}
+nodes:
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  beam0: {group: beams, ports: [{name: p0, side: top, order: 15}, {name: p1, side: top, order: 5}, {name: p2, side: top, order: 20}]}
+links:
+  - [beam0.p2#1, leaf2.feed0#1]
+  - [beam0.p1#1, leaf1.feed0#1]
+  - [beam0.p0#1, leaf0.feed0#1]

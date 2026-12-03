@@ -1,3 +1,4 @@
+import { wrapProofHolds, wrapRefusalText } from '../layout/wrap-refusal-proof.js';
 import { orderedFrameIds } from '../model/declaration-order.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
@@ -187,7 +188,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
-    ['unbuilt-routed-end', () => linkOwners(drops)],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
     ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],
   ];
@@ -213,7 +213,7 @@ function requestsOf(model: LayoutModel, budget: boolean): WrapRequest[] {
   });
 }
 
-function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean, allowTest: boolean): string | undefined {
+function inputFault(model: LayoutModel, input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean, allowTest: boolean): string | undefined {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return 'expected a record';
   if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget')) return 'unknown field';
   if (Object.hasOwn(input, 'budget') && (input.budget !== true || !requests.some(request => request.requested === 'auto'))) {
@@ -225,14 +225,20 @@ function inputFault(input: WrapInput, requests: readonly WrapRequest[], allowUnu
     if (!Array.isArray(input.refused) || input.refused.length === 0) return 'refused must be a nonempty list';
     let previous: string | undefined;
     for (const entry of input.refused) {
-      if (entry === null || typeof entry !== 'object' || Object.keys(entry).length !== 3
+      if (entry === null || typeof entry !== 'object' || Object.keys(entry).some(key => !['source', 'refusal', 'text', 'proof'].includes(key))
         || typeof entry.source !== 'string' || typeof entry.text !== 'string' || entry.text.length === 0
         || typeof entry.refusal !== 'string') return 'malformed refusal';
       if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order at ' + entry.source;
       if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
       if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
-      if (entry.refusal !== 'bands' && !(entry.refusal === 'test' && allowTest)) {
-        return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal;
+      const request = requests.find(item => item.source === entry.source);
+      const group = request?.state === 'wrap' ? request.group : undefined;
+      const proof = entry.proof;
+      if (entry.refusal === 'bands' || (entry.refusal === 'test' && allowTest)) {
+        if (proof !== undefined) return 'source ' + entry.source + ' has unexpected proof for ' + entry.refusal;
+      } else if (group === undefined || proof === null || typeof proof !== 'object' || proof.kind !== entry.refusal
+        || !wrapProofHolds(model, group, proof) || entry.text !== wrapRefusalText(proof)) {
+        return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal + ' with those owners';
       }
       previous = entry.source;
     }
@@ -248,14 +254,14 @@ export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined 
   if (input === undefined) return undefined;
   // Only an auto request reads a budget-only record. Other inputs must prove source eligibility.
   if (input?.budget === true && Object.keys(input).length === 1 && hasAutoWrap(model.document)) return undefined;
-  return inputFault(input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
+  return inputFault(model, input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
 }
 
 /** Stage 1 owns the requests. Read the attachments before any mesh bus rewrites them. */
 export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = false): void {
   const requests = requestsOf(model, input?.budget === true);
   if (input !== undefined) {
-    const fault = inputFault(input, requests, true, allowTest);
+    const fault = inputFault(model, input, requests, true, allowTest);
     if (fault !== undefined) throw new Error('Invalid wrapInput: ' + fault);
   }
   if (!requests.length) return;

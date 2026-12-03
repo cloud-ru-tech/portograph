@@ -44,7 +44,6 @@ const cases = [
   ['a-wrap-with-a-link-label', declined('unbuilt-label', [link('h->a')])],
   ['a-wrap-in-a-canton', declined('unbuilt-canton', [row], ['row#0'])],
   [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
-  ['a-wrap-with-a-routed-end', declined('unbuilt-routed-end', [link('h->a')])],
   ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],
 ] as const;
 
@@ -177,7 +176,7 @@ it.each(['early', 'frozen'] as const)('%s restore checks requests against the do
     check({ wrapRequests: undefined }, /wrap requests/i);
     check({ wrapRequests: [{ ...line('key', 1), source: 'upper', cells: ['upper'] }] }, /wrap requests/i);
     check({ wrapRequests: [declined('ranks', [row])] }, /wrap requests/i);
-    check({ wrapRequests: [declined('unbuilt-routed-end', [row])] }, /wrap requests/i);
+    check({ wrapRequests: [declined('unbuilt-plain-hub', [row])] }, /wrap requests/i);
     check({ wrapInput: { refused: [{ source: 'upper', refusal: 'bands', text: 'Fixture refusal' }] } }, /wrapInput.*upper/i);
     check({ wrapInput: { refused: [{ source: 'row', refusal: 'bar-slot', text: 'Fixture refusal' }] },
       wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: 'bar-slot', text: 'Fixture refusal' }] }, /wrapInput.*row/i);
