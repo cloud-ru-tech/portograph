@@ -670,7 +670,14 @@ export interface DuoInput {
 }
 export type DuoLabelPlace = 'on' | 'above';
 export interface PlacedDuoLink { link: string; y: number; pitch?: number; label?: DuoLabelPlace }
+/** The box is anchored to the live member bounds, so it travels with the duo without another placement. */
+export interface PlacedDuoFrame {
+  box: { padding: number; minWidth: number; leftPills: Record<Side, number>; rightPills: Record<Side, number> };
+  /** Absent means no title band. */
+  title?: { side: 'top' | 'bottom'; height: number; feeds: string[]; shoulder?: 'left' | 'right' };
+}
 export interface PlacedDuo {
+  frame: PlacedDuoFrame;
   id: string;
   /** Coordinates are relative to the top of the left node's facing edge. */
   strip: { x0: number; x1: number; y0: number; y1: number };

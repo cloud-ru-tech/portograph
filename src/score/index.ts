@@ -3,7 +3,7 @@ import { counts } from './counts.js';
 import { gates } from './gates.js';
 import { EPS } from './geometry.js';
 import { advisories, metrics, weightedScore } from './metrics.js';
-import { effectiveLayer, groupBoxes, labelArea, labelCrossesBorder, segments, validate } from './model.js';
+import { effectiveLayer, linkLabelBorders, labelArea, labelCrossesBorder, segments, validate } from './model.js';
 import { sharedTrackPairs } from '../layout/overlay-tracks.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import type { ScoreAssertion, ScoreCounters, ScoreOptions, ScoreReport } from './types.js';
@@ -22,7 +22,7 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
   if (options.baseline !== undefined && (!Number.isFinite(options.baseline) || options.baseline < 0 || options.baseline > 1)) throw new Error('Approved baseline must be finite and within [0, 1]');
   validate(layout);
   const routed = segments(layout);
-  const borders = groupBoxes(layout);
+  const borders = linkLabelBorders(layout);
   const labelBorderCrossings = layout.labels.filter(label => label.role === 'link' && !label.omitted && label.bounds !== undefined)
     .reduce((sum, label) => sum + borders.filter(box => labelCrossesBorder(labelArea(label), box.bounds)).length, 0);
   // The published overlay paths, mesh-bus members left out: two detours never share a track (ticket 23), and this counts the pairs that do.

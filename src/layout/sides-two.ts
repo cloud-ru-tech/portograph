@@ -1,3 +1,5 @@
+import { keptDuoEntries } from '../resolve/duos.js';
+import { duoFrameGap, duoFrameReservation, type DuoFrames } from './duo-frame.js';
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
 import { facingPillFloor } from './row-gap-floor.js';
 import { placeRowWraps } from './placed-wrap.js';
@@ -687,7 +689,7 @@ function carryBundlePairs(model: LayoutModel, links: readonly LayoutLink[]): boo
  * facing link's label floor. Before the topology freeze only that straight label floor is known;
  * rows asks for detour stems after levelling, and later readers keep the same floor.
  */
-export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>): number {
+export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>, frames?: DuoFrames): number {
   const strip = duoGap(model, a, b, duoWidths);
   if (strip !== undefined) return strip;
   // One rule for the obstacle reach, shared with the leg classifier, so the room reserved here and
@@ -774,8 +776,10 @@ export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = 
   const fans = Math.max(reachA ? reachA + stemReach(model, model.nodes[b]!) : 0,
     reachB ? reachB + stemReach(model, model.nodes[a]!) : 0, shared);
   // A flat block member's chord keeps the node clearance from the corner of the next node of its row (`blockRowGaps`, dense-16x9 ticket 04).
-  return Math.max(facingPillFloor(model, a, b),
-    passByStem(b, 'left', a), passByStem(a, 'right', b), turning, fans, rowLabelGap(model, a, b, labelDetours), blockRowGap(model, a, b));
+  const label = rowLabelGap(model, a, b, labelDetours);
+  const frame = duoFrameGap(model, a, b, (left, right) => duoGap(model, left, right, duoWidths)!, frames);
+  return Math.max(facingPillFloor(model, a, b), passByStem(b, 'left', a), passByStem(a, 'right', b), turning, fans,
+    label + (label === 0 ? 0 : frame.labelExtra), blockRowGap(model, a, b), frame.floor);
 }
 
 /**
@@ -1132,6 +1136,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   const columns = reserveColumns(model, arrange.mode, arrange.mode === 'decide' ? arrange.declined : undefined);
   if (columns.plans.length) sizeNodes(model);
   const duoWidths = new Map<string, DuoWidth>();
+  const duoFrames = new Map(keptDuoEntries(model).map(([id, duo]) => [id, duoFrameReservation(model, duo)]));
   for (const groupId of orderedGroupIds(model.document)) {
     const group = model.groups[groupId]!, order = group.rowOrder ?? group.nodes;
     const column = columns.plans.find(plan => plan.group === groupId);
@@ -1146,7 +1151,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
     let x = group.bounds!.x + spacing.padding;
     for (const [index, id] of order.entries()) {
-      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths);
+      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths, duoFrames);
       const node = model.nodes[id]!;
       const dx = x - node.bounds!.x;
       for (const port of node.ports) if (port.anchor) port.anchor.x += dx;
@@ -1210,9 +1215,10 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals, wrapSlotGroups);
-  const { records: duos, resized } = placeDuos(model, duoWidths);
-  if (resized === true) {
-    for (const group of Object.values(model.groups)) fitRegionGroup(model, group);
+  const { records: duos, resized } = placeDuos(model, duoWidths, duoFrames);
+  if (resized === true || duoFrames.size > 0) {
+    for (const group of Object.values(model.groups)) fitRegionGroup(model, group, duoFrames);
+    if (duoFrames.size > 0) separateFramedTiersBesideFlanks(model);
     sweepTiers(model);
     stackBands(model, true);
     rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');

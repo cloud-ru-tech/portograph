@@ -1,0 +1,31 @@
+portograph: 2
+groups:
+  upper:
+    tier: 0
+    shape: row
+  lower:
+    tier: 1
+    shape: row
+nodes:
+  a:
+    group: lower
+  b:
+    group: lower
+  feed0:
+    group: upper
+  feed1:
+    group: upper
+duos:
+  pair:
+    nodes:
+      - a
+      - b
+    label: Service nodes for the application
+    titleSide: top
+links:
+  - - a
+    - b
+  - - feed0
+    - a
+  - - feed1
+    - a
