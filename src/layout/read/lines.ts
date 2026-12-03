@@ -1,3 +1,5 @@
+import type { PortRef } from '../../model/document.js';
+import { nodeTierIfAny } from './tier.js';
 import { bottom } from '../../geometry/planar.js';
 import { portId } from '../skeleton-graph.js';
 import { SideHintRefusal } from '../placement-refusal.js';
@@ -82,6 +84,32 @@ export function inSelectedWrap(model: LayoutModel, node: string): boolean {
 export function touchesSelectedWrap(model: LayoutModel, link: LayoutLink): boolean {
   return model.wrapRequests !== undefined && link.attachments !== undefined
     && (inSelectedWrap(model, link.attachments.from.node) || inSelectedWrap(model, link.attachments.to.node));
+}
+
+/** A face order may move an unowned slot, but no member or far port of a far-line end. */
+export function keepsWrapFarSlots(model: LayoutModel, before: readonly PortRef[], after: readonly PortRef[]): boolean {
+  if (!model.wrapRequests?.some(request => request.state === 'wrap') || before.length < 2) return true;
+  const changed = new Set(before.filter((ref, i) => after[i] === undefined || portId(ref) !== portId(after[i]!)).map(portId));
+  if (!changed.size) return true;
+  for (const link of model.links) {
+    if (link.layer !== 'routed' || link.attachments === undefined) continue;
+    for (const [own, far] of [[link.attachments.from, link.attachments.to], [link.attachments.to, link.attachments.from]] as const) {
+      if (!changed.has(portId(far))) continue;
+      const group = model.document.nodes[own.node]!.group, request = selectedWrap(model, group);
+      if (request === undefined) continue;
+      const wrap = placedWrapOf(model, group);
+      if (wrap !== undefined) {
+        if (wrap.stems.some(stem => stem.link === link.id && stem.port === portId(own))) return false;
+        continue;
+      }
+      // Stage 5 reads its stage-4 order before the wrap stands.
+      const at = model.groups[group]!.rowOrder?.indexOf(own.node) ?? -1;
+      const a = nodeTierIfAny(model, own.node), b = nodeTierIfAny(model, far.node);
+      if (at >= 0 && a !== undefined && b !== undefined && a !== b
+        && at % request.lines !== (a > b ? 0 : request.lines - 1)) return false;
+    }
+  }
+  return true;
 }
 
 export function checkWrapSpans(model: LayoutModel, ids: ReadonlySet<string>): void {

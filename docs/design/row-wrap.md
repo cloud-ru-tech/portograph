@@ -522,16 +522,27 @@ This does not change the authored order of the bar stack. The contract:
 
 **A plain hub.** A wrapped row widens no hub.
 
-- The wrap never calls `seatFeeds` (`stagger.ts:191-269`), which widens an ordinary parent over
-  its drops. No hub is moved or sized by stage 5 for a wrap.
+- The wrap never calls `seatFeeds`, which widens an ordinary parent over its drops. Stage 5 does
+  not move or size the hub. A feed with a wrapped end owes no seat or spread in 7c, in either
+  growth mode. An unwrapped feed of the same hub keeps its usual rights.
+- The far port of a far-line end keeps its slot in the lane turn and the far-end round. A free
+  face of the hub can take an order that keeps those slots. G5 still reads the actual far anchors.
 - A far-line end whose hub port does not stand over it takes a **stepped part** in the tier gap.
   The gap plan takes a top or bottom port as a tip (`src/layout/gap-plan.ts:1234-1237`), at
   `anchor.y +- stemPlan.depth`, which for a far line lies inside the band. That gives no promise
   of two bends: a small offset is a jogged drop, a cycle or a foreign shared run leaves a residual
   for the router, a Z has more turns (`gap-plan.ts:805-809`, `872-877`, `1333-1348`). Ticket 27
   accepts the row on the **installed** plan: the allowed shapes are the straight drop and the
-  stepped part whose leg at the member is the stem interval, whole. Every other shape (a residual,
-  a jog inside the row, a Z, a transit lane) refuses the row by name (`stem-shape`).
+  stepped part whose leg at the member covers the whole stem interval. A jogged drop refuses
+  even if its jog stands outside the row. A Z, a residual, an owned transit lane or a part that
+  needs a router connector also refuses the row by name (`stem-shape`). A foreign through-lane
+  that makes the part residual refuses the row and names the lane's link. The wrap does not
+  reserve room to detour around that lane.
+- At the end of 7f the writer records the full path of each accepted plain-hub stem in
+  `freeze.wrapGapPaths`, by link id. Publication checks the installed shape and the whole stem.
+  The router gets no connector for that link. Restore checks the record and, where the link has
+  a published path, its agreement with the record. A plain bundle can seat its far block only
+  within the hub's existing face room. A bent bundle refuses by name (`bundle-bent`).
 - A direct family, a fan family and a complete solid block whose row is wrapped are declined
   whole, by name (ruling Q6). A single chord or span to an owned far-line end is no candidate
   either (`spanCandidate`, `src/layout/frame-paths.ts:165-170`; `span-measure.ts:65-69`).
@@ -809,7 +820,8 @@ no rule would wrap (a refusal of an unkeyed, declined or `lines: 1` group is a f
   (`src/pipeline/place.ts:42`, beside `declinedSolidBlocks`).
 - `detectMeshBuses` gets the groups in the state `wrap` (Section 5). `detectFanFamilies` and
   `detectSolidBlocks` get them from ticket 27 on; before ticket 27 a row with a routed end to a
-  plain hub is declined (`unbuilt-plain-hub`), so no family meets a wrapped row.
+  plain hub can wrap. A direct family, fan family or solid block that meets a selected wrap
+  declines whole (`wrapped-row`).
 - A group on one line (`one-line`, `declined`, `refused`) keeps its bus, its families and its
   blocks, as with no key. Ticket 22 puts no request in the state `wrap`, so it declines no bus.
 
@@ -1163,7 +1175,6 @@ shipped ticket declines keeps its reason.
 | 11 | `unbuilt-canton` (until ticket 30) | The row is a rank cell of a frame. | the source |
 | 12 | `unbuilt-auto` (until ticket 29) | `lines: auto` with a budget. | the source |
 | 14 | `unbuilt-routed-end` (until ticket 25) | A routed up or down end. | the links |
-| 15 | `unbuilt-plain-hub` (until ticket 27) | A routed up or down end whose far node is in no bar group. | the links |
 | 17 | `unbuilt-placement` (ticket 22 only) | Every request that would be `wrap`. Ticket 23 removes it. | the source |
 
 **Refusals** (`ROW_WRAP_REFUSED`), raised from stage 5 on, each with the row and the thing that
@@ -1197,8 +1208,10 @@ vote. Then the phase must be `sides-one`, else `sides-two`. Restore allots no si
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.
 
-A refusal of 7f (`stem-shape` from the gap plan) is ticket 27's open point: 7f runs after `place`,
-and ticket 27 says how that refusal reaches the first run.
+The first run with a plain far-line end reads its 7f result inside the same bounded retry as the
+stage-5 proof. It saves the refusal witness and retries on one line. Both restore paths check the
+witness against the resolved ends and the saved measurements. Neither assigns a gap row again.
+A trial that cannot keep the wrap leaves the previous placement in place.
 
 `lost-lines` is no refusal. It is the error of `validateRowWraps` (Section 7).
 
@@ -1347,8 +1360,7 @@ cannot be made to read the held anchors without a change of the block order rule
 
 Accept: `a-leaf-with-two-links-to-one-bar-wraps`; `two-bundles-on-one-face-stand-side-by-side`
 (four units of 110 px on two lines: 0, 82.75, 185.5, 268.25); `a-bundle-and-a-single-link-on-one-face`;
-`a-bundle-to-a-plain-hub-that-stays-bent-refuses-the-row` (after ticket 27; before it the row has
-`unbuilt-plain-hub`); G6 `bundle-member-gap` and `parallel-clearance` hold; no member grew; the
+`a-bundle-to-a-plain-hub-keeps-one-line` (ticket 27, refusal `bundle-bent`); G6 `bundle-member-gap` and `parallel-clearance` hold; no member grew; the
 width table row of Section 11 as a unit test of ticket 21's plan.
 
 ## Section 14: Rulings (owner, 2026-12-01)

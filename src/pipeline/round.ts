@@ -4,6 +4,7 @@ import { rowPlacementRefusal } from '../layout/placement-refusal.js';
  * what must hold at the final 7e, how a routed trial is judged, what a kept trial changes and what a refused one says. `open` places the trial and `close` checks, bands, routes,
  * judges and commits it; a round decides nothing about the order of the placements, which is the driver's.
  */
+import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import type { Diagnostic, LayoutModel } from '../model/index.js';
 import { attemptCounters } from '../layout/attempt-counters.js';
 import { producerRefusal } from '../layout/placement-refusal.js';
@@ -111,7 +112,7 @@ export interface Opened { ledger: Reservations; trial7e: LayoutModel }
  * trial's stagger rows do not hold there, dense-16x9 ticket 22 review), else what the round tolerates.
  */
 const withdraws = <O>(round: Round<O>, error: unknown, phase: 'place' | 'bands'): boolean =>
-  producerRefusal(error) || (phase === 'place' && rowPlacementRefusal(error))
+  producerRefusal(error) || rowPlacementRefusal(error)
   || (phase === 'bands' && staggerRefusal(error)) || round.tolerates(error, phase);
 
 const refuse = <O>(env: Env, s: State, round: Round<O>, o: O, r: Refusal): Refusal => { round.refuse(env, s, o, r); return r; };
@@ -220,6 +221,12 @@ async function closeTrial<O>(env: Env, s: State, round: Round<O>, o: O, { ledger
   }
   let t: Trial;
   if (!round.routed) {
+    if (hasPlainWrapStems(trial7e)) {
+      try { await env.bands(trial7e, true); } catch (error) {
+        if (!rowPlacementRefusal(error)) throw error;
+        return refuse(env, s, round, o, { at: 'bands', why: error.message, error });
+      }
+    }
     t = { ledger, trial7e, trial: trial7e, routedTrial: trial7e, moved: false, unmoved: undefined };
   } else {
     try {

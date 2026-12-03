@@ -2,6 +2,8 @@ import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
+import { WrapPlacementRefusal } from './placement-refusal.js';
+import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
 import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
@@ -484,6 +486,10 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   validateStaggerRows(model);
   // Up to 7e the placement writer can withdraw the wrap before a snapshot with an invalid drop is returned.
   validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bundles') ? 'refuse' : 'invalid');
+  const transit = plainTransitFaults(model)[0];
+  if (transit !== undefined) throw new Error('lost-lines: ' + transit.text);
+  const wrapPath = wrapGapPathFault(model);
+  if (wrapPath !== undefined) throw new Error('lost-lines: ' + wrapPath);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
   validateChordRoom(model);
@@ -1000,6 +1006,9 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     model.rowWraps = model.wrapRequests!.flatMap(request => request.state === 'wrap' ? [records.get(request.group)!] : []);
     model.freeze.rowWraps = clone(model.rowWraps);
   }
+  const wrapPath = wrapGapPathFault(model);
+  if (wrapPath !== undefined) throw new Error('lost-lines: ' + wrapPath);
+  model.freeze?.wrapGapPaths?.sort(wrapGapPathOrder);
   if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;
@@ -1448,6 +1457,13 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   if (rule === 'bundles' || rule === 'bands') judgePostconditions(model, draft, rule);
   draft.stage = rule;
   draft.runtime.stages.push({ stage: rule, durationMs: Date.now() - started });
-  if (rule === 'bands') draft.freeze!.placement = clone(placement(draft));
+  if (rule === 'lanes') {
+    const refused = plainTransitFaults(draft);
+    if (refused.length) throw new WrapPlacementRefusal(refused, rule);
+  }
+  if (rule === 'bands') {
+    reservePlainWrapPaths(draft);
+    draft.freeze!.placement = clone(placement(draft));
+  }
   return protect(draft, model, intermediate && INTERMEDIATE_RULES.has(rule));
 }

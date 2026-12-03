@@ -212,7 +212,13 @@ function chordGroups(model: LayoutModel, link: LayoutLink): [string, string] | u
   return [a, b];
 }
 
-function chordKindOf(model: LayoutModel, link: LayoutLink, assumeSpan = false): ChordKind | undefined {
+/** Read the natural family relation before a selected wrap claims its member links. */
+export function chordKindBeforeWrap(model: LayoutModel, link: LayoutLink): ChordKind | undefined {
+  return chordKindOf(model, link, false, true);
+}
+
+function chordKindOf(model: LayoutModel, link: LayoutLink, assumeSpan = false, beforeWrap = false): ChordKind | undefined {
+  if (!beforeWrap && touchesSelectedWrap(model, link)) return undefined;
   const groups = chordGroups(model, link);
   if (groups === undefined) return undefined;
   const { from, to } = link.attachments!;

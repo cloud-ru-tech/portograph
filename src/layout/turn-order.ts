@@ -1,4 +1,4 @@
-import { heldFace } from './read/lines.js';
+import { heldFace, keepsWrapFarSlots } from './read/lines.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Side } from '../model/geometry.js';
 import type { Course, Diagnostic, LayoutLink, LayoutModel, LayoutPort } from '../model/layout.js';
@@ -381,7 +381,8 @@ export function laneFaceOrder(model: LayoutModel, node: string, side: Side): Lay
   const sorted = [...current].sort((a, b) => isBus(a) - isBus(b) || by(slots.get(a)!, slots.get(b)!));
   const authored = sorted.filter(port => port.authorOrder !== undefined).sort((a, b) => a.authorOrder! - b.authorOrder!);
   let next = 0;
-  return sorted.map(port => (port.authorOrder === undefined ? port : authored[next++]!));
+  const order = sorted.map(port => (port.authorOrder === undefined ? port : authored[next++]!));
+  return keepsWrapFarSlots(model, current.map(port => port.ref), order.map(port => port.ref)) ? order : undefined;
 }
 
 /** The most rounds the 7a pass takes to reach an order that no face would change again. */

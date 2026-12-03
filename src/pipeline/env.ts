@@ -14,6 +14,8 @@ import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js
 import type { LayoutOptions } from './options.js';
 import type { DuoInput, FlatBlockGap, BlockBoxPad, BlockRowGap, GroupArrangement, GroupLift, StaggerRow, WrapInput } from '../model/layout.js';
 import { FAN_ROUNDS, MAX_RERUNS } from './limits.js';
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
+import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import { hasAutoWrap, hasKeyedWrap } from '../layout/read/lines.js';
 
 /** What stage 7f did to a model, with the copy of its first settled state (`lastAttempt`): phase 3b's trigger. */
@@ -101,6 +103,7 @@ export interface Env {
 }
 
 export function createEnv(document: NormalisedDocument, options: LayoutOptions): Env {
+  const wrapBands = new WeakMap<LayoutModel, Banded>();
   const clock = options.clock, now = (): number => clock ? clock.now() : Date.now();
   const budget = options.budget ?? UNBOUNDED_BUDGET;
   const report: Env['report'] = (stage, started, trial) =>
@@ -142,8 +145,17 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
       return routed;
     },
     bands: async (model7e, trial) => {
-      const banded = await timed(trial === undefined ? 'bands' : 'bands-trial', () => step('bands', () => bands(model7e, () => trialAbort('bands'), options.attemptTrace), trial));
-      return { model: banded, moved: lastAttempt.moved, unmoved: lastAttempt.unmoved };
+      const known = wrapBands.get(model7e);
+      if (known !== undefined) return known;
+      try {
+        const banded = await timed(trial === undefined ? 'bands' : 'bands-trial', () => step('bands', () => bands(model7e, () => trialAbort('bands'), options.attemptTrace), trial));
+        const result = { model: banded, moved: lastAttempt.moved, unmoved: lastAttempt.unmoved };
+        if (hasPlainWrapStems(model7e)) wrapBands.set(model7e, result);
+        return result;
+      } catch (error) {
+        if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+        throw error;
+      }
     },
   };
   return env;

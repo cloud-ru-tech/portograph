@@ -21,6 +21,10 @@ export function farLineDrops(wrap: PlacedWrap, drops: readonly WrapDrop[]): Wrap
   return drops.filter(drop => line.get(drop.own.node) !== (drop.side === 'top' ? 0 : wrap.lines - 1));
 }
 
+export function isPlainDrop(model: LayoutModel, drop: WrapDrop): boolean {
+  return model.document.groups[model.document.nodes[drop.far.node]!.group]!.shape !== 'bar';
+}
+
 export function stemRecord({ link, own, side }: WrapDrop): PlacedWrap['stems'][number] {
   return { link: link.id, node: own.node, port: portId(own), side };
 }
@@ -62,7 +66,7 @@ function sourceOfBlocker(model: LayoutModel, owner: Owner | undefined): WrapBloc
   }
 }
 
-function corridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
+export function wrapStemCorridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
   const { link, end } = drop, stem = stemOf(model, link, end);
   if (!stem) throw new Error('Missing far-line stem of ' + link.id);
   const refusal: NonNullable<CorridorOptions['refusal']> = {};
@@ -107,14 +111,33 @@ function neighbouringBarFault(model: LayoutModel, drops: readonly WrapDrop[], ca
   return undefined;
 }
 
+export function plainBundleFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
+  const { link, own, far } = drop;
+  if (link.bundle === undefined) return undefined;
+  const wanted = findPort(model, own)!.anchor!.x, farX = findPort(model, far)!.anchor!.x;
+  const given = near(wanted, farX) ? link.path?.segments.flatMap(run => [run.from.x, run.to.x]).find(x => !near(wanted, x)) : farX;
+  return given === undefined ? undefined : provedRefusal({
+    kind: 'bundle-bent', why: 'plain-path', link: link.id, bundle: link.bundle, port: portId(far), wanted, given,
+  });
+}
+
 /** Stage 5 predicts the slots. From 7d onward, also prove what the final bar rebuild installed. */
-export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readonly WrapDrop[], phase: 'predict' | 'installed'): DropFault | undefined {
-  const far = farLineDrops(wrap, drops);
-  if (!drops.length) return undefined;
+export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, allDrops: readonly WrapDrop[], phase: 'predict' | 'installed'): DropFault | undefined {
+  const far = farLineDrops(wrap, allDrops);
   for (const drop of far) {
-    const blocked = corridorFault(model, drop);
+    // At 7e a plain bundle must keep its path straight. Report its own shape before
+    // judging the corridors that a bent member can take from its siblings.
+    if (isPlainDrop(model, drop) && drop.link.bundle !== undefined && stageReached(model.stage, 'bundles')) {
+      const bent = plainBundleFault(model, drop);
+      if (bent !== undefined) return bent;
+    }
+  }
+  for (const drop of far) {
+    const blocked = wrapStemCorridorFault(model, drop);
     if (blocked !== undefined) return blocked;
   }
+  const drops = allDrops.filter(drop => !isPlainDrop(model, drop));
+  if (!drops.length) return undefined;
   const installed = phase === 'installed';
   const stems = new Set(far.map(drop => drop.link.id));
   const candidates = model.links.flatMap(link => {

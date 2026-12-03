@@ -56,7 +56,10 @@ export function qualifyingRefusal(error: unknown): error is PlacementRefusal {
 export class WrapPlacementRefusal extends PlacementRefusal {
   constructor(readonly refused: NonNullable<WrapInput['refused']>, stage = 'sides-two') {
     super('wrap', refused.map(({ source, refusal, text }) => source + ' (' + refusal + '): ' + text).join('; '),
-      { stage, owners: refused.map(({ source }) => ({ kind: 'group', id: source })) });
+      { stage, owners: refused.flatMap(({ source, proof }): Owner[] => [{ kind: 'group', id: source },
+        ...(proof?.kind === 'stem-shape' ? [{ kind: 'link' as const, id: proof.link },
+          { kind: 'port' as const, id: proof.own }, { kind: 'port' as const, id: proof.far },
+          ...(proof.witness.shape === 'foreign-lane' ? [{ kind: 'link' as const, id: proof.witness.link }] : [])] : [])]) });
   }
 }
 

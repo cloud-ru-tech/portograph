@@ -1,5 +1,5 @@
 import { placeRowWraps } from './placed-wrap.js';
-import { inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
+import { keepsWrapFarSlots, inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -941,12 +941,15 @@ export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side
   const usePlanned = turnScope(model, node, side) ? sort.planned : sort.plainTurns;
   const plain = usePlanned === sort.plainTurns ? undefined : sorted(sort.plainTurns);
   let face = sorted(usePlanned), turned = false;
+  const refs = (value: LayoutPort[]) => seatAuthored(value).map(port => port.ref);
+  if (plain !== undefined && !keepsWrapFarSlots(model, refs(plain), refs(face))) face = plain;
   // A face the ledger gives a far-end order (ticket 07) is seated in it, and is no turn-ordered face: the order came from final positions, not from the planned turns.
   const reserved = (model.farEndOrder ?? []).find(item => item.node === node && item.side === side);
   if (reserved !== undefined) {
     // A face that another owner holds is never seated by this order (the proposal leaves it out; a ledger that names it is refused by name, R5).
     const owner = farEndOwner(model, node, side);
     if (owner !== undefined) farEndDeclined(reserved, `the face belongs to ${owner === 'turn' ? 'the turn order' : `a ${owner}`}`);
+    if (!keepsWrapFarSlots(model, refs(plain ?? face), reserved.ports)) farEndDeclined(reserved, 'a far-line port keeps its slot');
     face = farEndSeating(face, reserved);
   }
   else if (plain !== undefined && plain.some((port, index) => port !== face[index])) turned = true;

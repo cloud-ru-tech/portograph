@@ -1,5 +1,5 @@
 import { authoredSide } from './grid-chains.js';
-import { belowClearance, near } from '../geometry/planar.js';
+import { belowClearance, near, EPS, horizontal, vertical } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
@@ -7,6 +7,8 @@ import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
+import { nodeTierIfAny } from './read/tier.js';
+import { nudgingDistance } from './bands.js';
 import { wrapClearanceHolds } from './row-wrap.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
@@ -58,9 +60,20 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
     case 'bundle-bent': {
       const subject = proof.bundle + ' at ' + portIdName(proof.port);
       if (proof.why === 'counted-merge') return subject + ' cannot keep ' + proof.link + ' straight with a counted merge.';
-      if (proof.why === 'bar-member') return subject + ' wants x=' + proof.wanted + ', got x=' + proof.given + '.';
+      if (proof.why === 'bar-member' || proof.why === 'plain-path') return subject + ' wants x=' + proof.wanted + ', got x=' + proof.given + '.';
       return subject + ' cannot keep the neighbouring drop ' + proof.displaced.link + ' straight. '
         + portIdName(proof.displaced.port) + ' wants x=' + proof.displaced.wanted + ', got x=' + proof.displaced.given + '.';
+    }
+    case 'stem-shape': {
+      const w = proof.witness;
+      const shape = w.shape === 'transit' ? 'a transit lane on sub-tier ' + w.tier
+        : w.shape === 'foreign-lane' ? 'a residual across the lane of ' + w.link + ' on sub-tier ' + w.tier
+        : w.shape === 'residual' ? 'a residual (' + w.reason + ')'
+        : w.shape === 'connector' ? 'a router connector (' + proof.link + '#' + w.part + ')'
+        : w.shape === 'jog' ? 'a jogged drop, offset ' + w.dx + ' px'
+        : w.shape === 'unfit' ? 'an unfit gap (' + w.available + ' px, needs ' + w.needed + ' px)'
+        : w.shape === 'missing' ? 'no part of the installed gap plan' : 'a ' + w.shape + ' part';
+      return proof.link + ' at ' + portIdName(proof.own) + ' to ' + portIdName(proof.far) + ' has ' + shape + '.';
     }
     case 'bar-slot': return proof.link + ' at ' + portIdName(proof.port) + ' wants x=' + proof.wanted
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
@@ -95,10 +108,13 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined) return false;
   switch (proof.kind) {
+    case 'stem-shape': return stemShapeWitnessHolds(model, drop, proof);
     case 'far-face': return proof.own === portId(drop.own) && proof.far === portId(drop.far);
     case 'bundle-bent': {
       if (typeof proof.bundle !== 'string' || drop.link.bundle !== proof.bundle || proof.port !== portId(drop.far)) return false;
       if (proof.why === 'counted-merge') return model.document.links[drop.link.sourceIndex]?.route === 'merge' && countedBundleMerge(model, proof.bundle);
+      if (proof.why === 'plain-path') return finite(proof.wanted) && finite(proof.given) && !near(proof.wanted, proof.given)
+        && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar';
       if (proof.why === 'bar-member') return finite(proof.wanted) && finite(proof.given) && !near(proof.wanted, proof.given)
         && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
       if (proof.why !== 'bar-neighbour' || !proof.displaced || typeof proof.displaced !== 'object'
@@ -151,4 +167,48 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     }
     default: return false;
   }
+}
+
+/** The skipped resolved band, including when the save precedes the skeleton. */
+function crossesTier(model: LayoutModel, link: LayoutLink, tier: number): boolean {
+  if (!Number.isInteger(tier) || link.layer !== 'routed' || link.junctionEnd !== undefined || !link.attachments) return false;
+  const from = nodeTierIfAny(model, link.attachments.from.node), to = nodeTierIfAny(model, link.attachments.to.node);
+  return from !== undefined && to !== undefined && tier > Math.min(from, to) && tier < Math.max(from, to)
+    && Object.values(model.groups).some(group => group.tier === tier);
+}
+
+/** Check an installed failure against the resolved attachments and its saved measurements. */
+function stemShapeWitnessHolds(model: LayoutModel, drop: WrapDrop, proof: Extract<WrapRefusalProof, { kind: 'stem-shape' }>): boolean {
+  const w = proof.witness, hub = model.document.nodes[drop.far.node]!.group;
+  const row = model.document.nodes[drop.own.node]!.group, members = model.groups[row]!.nodes, order = proof.rowOrder;
+  if (!Array.isArray(order) || order.length !== members.length || new Set(order).size !== order.length
+    || order.some(id => !members.includes(id))) return false;
+  const lines = Math.min(Number(model.document.groups[row]!.lines), members.length);
+  const ownAt = order.indexOf(drop.own.node);
+  if (!Number.isInteger(lines) || lines < 2 || ownAt < 0 || ownAt % lines === (drop.side === 'top' ? 0 : lines - 1)) return false;
+  if (proof.own !== portId(drop.own) || proof.far !== portId(drop.far) || model.document.groups[hub]!.shape === 'bar'
+    || !w || typeof w !== 'object') return false;
+  if (w.shape === 'transit') return crossesTier(model, drop.link, w.tier);
+  if (drop.link.bundle !== undefined || Object.values(model.groups).some(group => group.tier !== undefined && crossesTier(model, drop.link, group.tier))) return false;
+  if (w.shape === 'jog') return finite(w.dx) && w.dx > EPS && w.dx < nudgingDistance(model) - EPS;
+  if (w.shape === 'foreign-lane') {
+    const link = model.links.find(item => item.id === w.link && item.id !== drop.link.id);
+    const interval = (x: unknown): x is [number, number] => Array.isArray(x) && x.length === 2
+      && finite(x[0]) && finite(x[1]) && x[0] <= x[1];
+    return link !== undefined && crossesTier(model, link, w.tier)
+      && interval(w.span) && interval(w.wall) && w.wall[0] < w.wall[1]
+      && w.span[1] > w.wall[0] - EPS && w.span[0] < w.wall[1] + EPS;
+  }
+  if (w.shape === 'residual') return w.reason === 'leg-blocked' || w.reason === 'row-cycle' || w.reason === 'crosses-shared-run';
+  if (w.shape === 'unfit') return finite(w.needed) && finite(w.available) && w.available > 0 && belowClearance(w.available, w.needed);
+  if (w.shape === 'connector') return Number.isInteger(w.part) && w.part >= 0 && w.part <= 3;
+  if (w.shape === 'missing') return true;
+  if (!Array.isArray(w.points) || !w.points.every(p => p && finite(p.x) && finite(p.y)) || !finite(w.edge)) return false;
+  if (w.shape === 'z' || w.shape === 'u') {
+    return w.points.length === (w.shape === 'z' ? 6 : 4)
+      && w.points.slice(1).every((to, i) => (i % 2 === 0 ? vertical : horizontal)({ from: w.points[i]!, to, owner: drop.link.owner }));
+  }
+  if (w.shape !== 'short-leg' || w.points.length !== 4) return false;
+  const turn = w.points[drop.end === 'from' ? 1 : 2]!;
+  return drop.side === 'top' ? w.edge < turn.y - EPS : w.edge > turn.y + EPS;
 }

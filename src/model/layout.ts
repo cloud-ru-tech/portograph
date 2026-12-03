@@ -1190,18 +1190,30 @@ export interface SiblingRow {
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
-  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
-  | 'unbuilt-plain-hub';
+  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';
 
 export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
+/** Data that can prove the refusal of a far-line path without assigning a lane or a gap row again. */
+export type WrapStemWitness =
+  | { shape: 'transit'; tier: number }
+  | { shape: 'jog'; dx: number }
+  | { shape: 'foreign-lane'; link: string; tier: number; span: [number, number]; wall: [number, number] }
+  | { shape: 'residual'; reason: 'leg-blocked' | 'row-cycle' | 'crosses-shared-run' }
+  | { shape: 'z' | 'u' | 'short-leg'; points: Point[]; edge: number }
+  | { shape: 'unfit'; needed: number; available: number }
+  | { shape: 'connector'; part: number }
+  | { shape: 'missing' };
+
 export type WrapRefusalProof =
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number }
   | { kind: 'far-face'; link: string; own: string; far: string }
   | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker }
+  | { kind: 'stem-shape'; link: string; own: string; far: string; rowOrder: string[]; witness: WrapStemWitness }
+  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'plain-path'; wanted: number; given: number }
   | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }
@@ -1255,6 +1267,8 @@ export interface LayoutFreeze {
   duoInput?: DuoInput;
   wrapRequests?: WrapRequest[];
   rowWraps?: PlacedWrap[];
+  /** Fully reserved plain-hub paths, by link id. Absent when there are none. Stage 7f writes them. */
+  wrapGapPaths?: { link: string; shape: 'drop' | 'stepped'; points: Point[] }[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */
   staggerRows?: StaggerRow[];
   /** Stage-5 feed splits (ticket 73), absent when the model has no record. */

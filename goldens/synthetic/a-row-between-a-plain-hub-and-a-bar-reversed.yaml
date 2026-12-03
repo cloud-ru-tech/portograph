@@ -1,0 +1,21 @@
+# Expected: A plain hub and a bar feed the same two lines. The bar drops are straight.
+portograph: 2
+layout: {moveBeforeGrow: true, autoArrange: false}
+groups:
+  lower: {tier: 2, shape: bar}
+  rack: {tier: 1, shape: row, lines: 2}
+  upper: {tier: 0, shape: row}
+nodes:
+  rail: {group: lower, label: ""}
+  fern: {group: rack, size: {width: 110, height: 40}}
+  moss: {group: rack, size: {width: 110, height: 40}}
+  flax: {group: rack, size: {width: 110, height: 40}}
+  reed: {group: rack, size: {width: 110, height: 40}}
+  hub: {group: upper, size: {width: 110, height: 40}, ports: [{name: h0, side: bottom}, {name: h1, side: bottom}, {name: h2, side: bottom}, {name: h3, side: bottom}]}
+links:
+  - [fern, rail, {route: orthogonal}]
+  - [reed, rail, {route: orthogonal}]
+  - [hub.h3#1, fern, {route: orthogonal}]
+  - [hub.h2#1, moss, {route: orthogonal}]
+  - [hub.h1#1, flax, {route: orthogonal}]
+  - [hub.h0#1, reed, {route: orthogonal}]

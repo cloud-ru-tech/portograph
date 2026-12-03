@@ -1088,7 +1088,7 @@ function spreadPlans(model: LayoutModel, tier: number, authority: number): { nod
   const groupOf = (node: string): string => model.document.nodes[node]!.group;
   // The members and parents of a seat set stand fixed (dense-16x9 ticket 36, slice 1): a spread would move a port its equations read.
   const owned = seatSetNodes(model);
-  const fixed = (node: string): boolean => { const group = groupOf(node); return owned.has(node) || model.document.groups[group]!.shape === 'bar' || Boolean(model.groups[group]!.flank) || isGridGroup(model, group); };
+  const fixed = (node: string): boolean => { const group = groupOf(node); return inPlacedWrap(model, node) || owned.has(node) || model.document.groups[group]!.shape === 'bar' || Boolean(model.groups[group]!.flank) || isGridGroup(model, group); };
   const portFeeds = new Map<string, number>(), parentsOf = new Map<string, Set<string>>(), byParent = new Map<string, Feed[]>();
   for (const feed of list) {
     portFeeds.set(feed.key, (portFeeds.get(feed.key) ?? 0) + 1);
