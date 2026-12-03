@@ -87,7 +87,7 @@ import { ovalStrokePoints, overlayStrokeMask } from './drawio-overlay-mask.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 import { authorClass, classes, element, num } from './svg.js';
 import {
-  PaintSheet, boxClasses, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, paintPath, pathRuns, svgClass, withLabelHalo,
+  PaintSheet, boxClasses, duoLabelCutout, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, paintPath, pathRuns, svgClass, withLabelHalo,
   type ElementPaint, type PaintPath,
 } from './shared.js';
 
@@ -1583,7 +1583,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       const straight = isStraight(points) && isStraight(shown[index]!.points);
       const square = !straight && axisAligned(points) && axisAligned(shown[index]!.points);
       const labelCut = carried && duoByLink.has(link.id) && onDuoLine(layout, carried.label, link, 0)
-        ? shiftRect(withLabelHalo(carried.label.bounds!)) : undefined;
+        ? shiftRect(duoLabelCutout(carried.label.bounds!, width)) : undefined;
       // A connector holds one polyline; a path whose segment chain breaks becomes one connector per
       // run, each dangling where the chain did. Only the ends that are really ends are pinned.
       const style = styleString([], {

@@ -125,6 +125,27 @@ describe('draw.io duos', () => {
     }
   }, 60000);
 
+  it.each([
+    [10, 'routed'], [11, 'routed'], [10, 'overlay'], [11, 'overlay'],
+  ] as const)('cuts a weight-%i %s duo link under its label without losing either terminal', async (weight, layer) => {
+    const xml = await render(`portograph: 2
+groups: {row: {tier: 0, shape: row}}
+nodes: {elm: {group: row, ports: [peer]}, yew: {group: row, ports: [peer]}}
+duos: {pair: {nodes: [elm, yew], label: Two switches}}
+links: [[elm.peer, yew.peer, {label: Heartbeat, weight: ${weight}${layer === 'overlay' ? ', class: sync, route: overlay' : ''}}]]
+`);
+    const link = objects(xml).find(cell => cell.attributes.id === 'pg-link~elm:peer->yew:peer');
+    expect(link?.attributes).toMatchObject({ 'pg-duo': 'pair', label: 'Heartbeat' });
+    expect(link?.body).toContain(`strokeWidth=${weight * 1.5};`);
+    expect(link?.body).toContain('source="pg-port~elm~peer~1"');
+    expect(link?.body).toContain('target="pg-port~yew~peer~1"');
+    const spans = link?.body.match(/dashPattern=([^;"]+)/)?.[1]?.split(' ').map(Number);
+    expect(spans).toBeDefined();
+    expect(spans?.[0]).toBeGreaterThan(0);
+    expect(spans?.[1]).toBeGreaterThan(0);
+    expect(spans?.[2]).toBeGreaterThan(0);
+  }, 60000);
+
   it('honours the reserved above-line label in both export modes', async () => {
     const model = await layout(parse(fixture('fw-duo')), {
       createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testDuoStripGuards: ['edge-firewalls'],

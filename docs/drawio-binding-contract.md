@@ -152,6 +152,7 @@ cell, a child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"
 A duo title is a plain text cell with `pg-kind="duo-title"`, `pg-of="<duo id>"` and the title as its
 `label`. It is a child of the duo frame and sits in the reserved top or bottom band. An untitled duo
 has a frame but no title cell. A duo link label keeps its measured place in both label modes.
+An on-line duo label cuts the full painted stroke under its measured label and halo.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 

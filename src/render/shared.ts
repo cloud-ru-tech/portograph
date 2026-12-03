@@ -5,7 +5,7 @@
  */
 import type { Rect } from '../model/geometry.js';
 import type { PathSegment } from '../model/layout.js';
-import { samePoint } from '../geometry/planar.js';
+import { EPS, samePoint } from '../geometry/planar.js';
 import type { Frame, LayoutLabel, LayoutLink, LayoutModel } from '../model/layout.js';
 import { frameNodes } from '../layout/frames.js';
 import { LINK_LABEL_GEOMETRY } from '../layout/link-labels.js';
@@ -122,6 +122,14 @@ export const svgClass = {
 export function withLabelHalo({ x, y, width, height }: Rect): Rect {
   const pad = LINK_LABEL_GEOMETRY.halo;
   return { x: x - pad, y: y - pad, width: width + 2 * pad, height: height + 2 * pad };
+}
+
+/** An on-line duo label cuts the full height of its horizontal stroke. */
+export function duoLabelCutout(bounds: Rect, strokeWidth: number): Rect {
+  const box = withLabelHalo(bounds);
+  // Keep the stroke inside the cut when draw.io translates the box and line into page space.
+  const extra = (strokeWidth - box.height) / 2 + EPS;
+  return extra <= 0 ? box : { ...box, y: box.y - extra, height: box.height + 2 * extra };
 }
 
 /** One element's path: the class attributes from the SVG root to it, root first. */

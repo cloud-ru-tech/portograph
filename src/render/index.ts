@@ -23,7 +23,7 @@ import { GeometryLocks, haloCss, sheetClassWashCss, themeCss } from './theme.js'
 import { legendKeyRadius, themeById } from '../profiles/network/themes.js';
 import type { Theme } from '../profiles/network/themes.js';
 import { authorClass, classes, element, escapeStyle, escapeText, num } from './svg.js';
-import { boxClasses, frameTitled, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, pathRuns, svgClass, withLabelHalo } from './shared.js';
+import { boxClasses, duoLabelCutout, frameTitled, groupLabelClasses, iconGlyphBox, legendSwatchClass, linkClassToken, pathRuns, svgClass, withLabelHalo } from './shared.js';
 import { legendLineOverlay } from '../layout/legend.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 
@@ -191,7 +191,7 @@ function onLineCutout(model: LayoutModel, label: LayoutLabel): Cutout | undefine
   const link = model.links.find(link => link.id === support.link);
   const segment = link?.path?.segments[support.segment];
   if (link !== undefined && onDuoLine(model, label, link, support.segment)) {
-    return { box: withLabelHalo(label.bounds) };
+    return { box: duoLabelCutout(label.bounds, linkStrokeWidth(link)) };
   }
   if (segment === undefined || !isDirect(segment)) return undefined;
   return turnedCutout(label);
