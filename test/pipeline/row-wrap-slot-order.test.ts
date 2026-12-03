@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { layout, parse, type LayoutModel } from '../../src/index.js';
 import { resolve, restoreLayoutModel, serializeLayoutModel, sidesOne, sizeNodes, skeleton } from '../../src/internal.js';
 import { validateRowWraps } from '../../src/layout/placed-wrap.js';
@@ -8,11 +8,15 @@ import { portId } from '../../src/layout/skeleton-graph.js';
 import { reversed } from '../../scripts/r3-lib.mjs';
 import { pathBends } from '../../src/layout/objective.js';
 import { strictCrossing } from '../../src/layout/read/crossings.js';
+import * as slotSearch from '../../src/layout/wrap-slot-order.js';
+import * as scene from '../../src/layout/read/chord-room.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
 const fixture = (name: string): string => readFileSync(new URL('../../goldens/synthetic/' + name + '.yaml', import.meta.url), 'utf8');
-const lay = (yaml: string) => layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const lay = (yaml: string, extra?: Parameters<typeof layout>[1]) => layout(parse(yaml), {
+  createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, ...extra,
+});
 
 function overlayPairs(model: LayoutModel): number {
   const links = model.links.filter(link => link.layer === 'overlay' && link.path && link.meshBus === undefined && !link.removed);
@@ -71,6 +75,53 @@ it('keeps the stage-4 assignment and does not reserve new slots when corridor or
     expect(wrap.units.flat()).toEqual(draw.groups[wrap.group]!.rowOrder);
     expect(wrap.slotOrder).toBeUndefined();
   }
+});
+
+it.each(scene.ROOM_GUARD_KEYS)('declines a slot trial when the shared %s counter rises', async key => {
+  const roomGuards = scene.roomGuards;
+  // Real layouts supply the geometry. Increase one score input at a time to exercise every guard.
+  const read = vi.spyOn(scene, 'roomGuards').mockImplementation(model => {
+    const guards = roomGuards(model);
+    return { ...guards, [key]: model.rowWraps?.some(wrap => wrap.slotOrder !== undefined) ? guards[key] + 10 : guards[key] };
+  });
+  try {
+    const draw = await lay(fixture(ticket));
+    expect(draw.rowWraps?.[0]?.slotOrder).toBeUndefined();
+    expect(overlayPairs(draw)).toBe(6);
+  } finally { read.mockRestore(); }
+});
+
+it('does not finish another layout when stage 5 offers the standing slots', async () => {
+  const source = fixture(ticket);
+  const runs = async (yaml: string) => {
+    const stages = { rows: 0, 'link-labels': 0 };
+    const model = await lay(yaml, { onProgress: ({ stage }) => {
+      if (stage === 'rows' || stage === 'link-labels') stages[stage]++;
+    } });
+    return { model, stages };
+  };
+  const standing = await runs(source.replace('layout: {', 'layout: { corridorRowOrder: false,'));
+  const search = vi.spyOn(slotSearch, 'chooseWrapSlotOrder').mockReturnValue(undefined);
+  try {
+    const actual = await runs(source);
+    expect(search).toHaveBeenCalled();
+    expect(actual.model.rowWraps?.[0]?.slotOrder).toBeUndefined();
+    expect(overlayPairs(actual.model)).toBe(6);
+    expect(actual.stages).toEqual(standing.stages);
+  } finally { search.mockRestore(); }
+});
+
+it('names the sheet-size cap before trying a new slot order', async () => {
+  const source = fixture(ticket);
+  // 13 nodes and 12 links in the ticket plus 126 isolated nodes gives 151 items.
+  const extra = Array.from({ length: 126 }, (_, at) => `  unused${at}: { group: spare }`).join('\n');
+  const yaml = source.replace('nodes:', '  spare: { tier: 2, shape: grid }\nnodes:')
+    .replace('links:', extra + '\nlinks:');
+  const draw = await lay(yaml);
+  expect(draw.rowWraps?.[0]?.slotOrder).toBeUndefined();
+  expect(draw.diagnostics).toContainEqual(expect.objectContaining({
+    code: 'ROW_WRAP_SLOT_SIZE_CAPPED', owners: [{ kind: 'group', id: 'row' }],
+  }));
 });
 
 function sortedKeys(value: unknown): unknown {

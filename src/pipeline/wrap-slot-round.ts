@@ -2,6 +2,10 @@ import type { LayoutModel } from '../model/layout.js';
 import { keptWrapSlotImprovement } from '../layout/wrap-slot-order.js';
 import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { readFaceOrderTrial } from '../layout/settled-face-judge.js';
+import { guardRise, roomGuards, ROOM_SIZE_CAP } from '../layout/read/chord-room.js';
+
+/** One extra whole-sheet layout has the same size limit as the room trial. */
+export const WRAP_SLOT_SIZE_CAP = ROOM_SIZE_CAP;
 
 /** The owner permits better chord geometry at equal bends and canvas, with no new loss. */
 export function keepsWrapSlotTrial(base: LayoutModel, next: LayoutModel): boolean {
@@ -26,5 +30,6 @@ export function keepsWrapSlotTrial(base: LayoutModel, next: LayoutModel): boolea
     && after.snapshot.counters.removedLinkIds.every(id => removed.has(id))
     && !next.labels.some(label => label.omitted && !omitted.has(label.id))
     && !base.labels.some(label => !label.omitted && !drawn.has(label.id))
+    && guardRise(roomGuards(base), roomGuards(next)) === undefined
     && !(next.moveBeforeGrowRun?.failure !== undefined && base.moveBeforeGrowRun?.failure === undefined);
 }

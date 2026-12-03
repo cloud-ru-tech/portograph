@@ -33,7 +33,8 @@ import { decideFaceOrder } from './face-order-round.js';
 import { roomFaceOrderFault } from '../layout/settled-face-judge.js';
 import type { FaceOrderOffer } from '../layout/settled-face-order.js';
 import { wrapSlotTargets } from '../layout/wrap-slot-order.js';
-import { keepsWrapSlotTrial } from './wrap-slot-round.js';
+import { keepsWrapSlotTrial, WRAP_SLOT_SIZE_CAP } from './wrap-slot-round.js';
+import { NoWrapSlotChange } from './place.js';
 
 export { MAX_RERUNS, PlacementBudgetExceeded } from './limits.js';
 export { CommandDeadlineError, createBudget, UNBOUNDED_BUDGET } from './budget.js';
@@ -70,7 +71,7 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
   // The face order and the room record are the command's to write.
   delete given.faceOrderInput;
   delete given.chordRoom;
-  delete given.wrapSlotGroups;
+  delete given.wrapSlotTrial;
   const close = openRowReadingMemo();
   try {
     const baseline = await finishedLayout(document, given, settleFaces);
@@ -79,16 +80,24 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
     // One whole trial, with the same budget. Stage 5 proposes slots, and the final drawing judges them.
     const kept = withHeld(baseline, targets.notes);
     if (targets.groups.size === 0) return kept;
+    const owners: Owner[] = [...targets.groups].map(id => ({ kind: 'group', id }));
+    const size = liftSize(baseline.document);
+    if (size > WRAP_SLOT_SIZE_CAP) return withHeld(kept, [{
+      stage: 'placement', severity: 'info', code: 'ROW_WRAP_SLOT_SIZE_CAPPED',
+      message: `Keep the stage-4 slots: the sheet has ${size} nodes and links, above the trial limit of ${WRAP_SLOT_SIZE_CAP}.`,
+      owners,
+    }]);
     try {
-      const next = await finishedLayout(document, { ...given, wrapSlotGroups: targets.groups }, settleFaces);
+      const next = await finishedLayout(document, { ...given, wrapSlotTrial: { groups: targets.groups } }, settleFaces);
       return keepsWrapSlotTrial(baseline, next) ? withHeld(next, targets.notes) : kept;
     } catch (error) {
+      if (error instanceof NoWrapSlotChange) return kept;
       const cause = describeThrown(error);
       return withHeld(kept, [{
         stage: 'placement', severity: qualifyingRefusal(error) || deadlineIn(error) !== undefined ? 'info' : 'warning',
         code: 'ROW_WRAP_SLOT_TRIAL_SKIPPED',
         message: 'Keep the stage-4 slots: ' + cause.message,
-        owners: [...targets.groups].map(id => ({ kind: 'group', id })),
+        owners,
       }]);
     }
   } finally { close(); }

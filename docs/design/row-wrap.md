@@ -680,10 +680,15 @@ chords per member, count the proper intersections between chords on both faces. 
 at most eight units and 32 chords in one row. When either bound stops the search, keep the
 stage-4 slots and give `ROW_WRAP_SLOT_SEARCH_LIMIT` for that row.
 
-The geometric search proposes slots. The complete placement and route check the result once
-against the ordinary run, under the same far-face order. Keep the trial only if it lowers the
-crossing count at equal canvas dimensions and bends. It must keep all links and labels that
-the ordinary run draws. A tie keeps the stage-4 slots. No routing stage can change the assignment.
+The slot trial can run only on a sheet with at most 150 nodes and links in total. Above this
+limit, keep the stage-4 slots and give `ROW_WRAP_SLOT_SIZE_CAPPED`. If stage 5 places every
+target row in its standing slots, stop the trial there.
+
+The complete placement and route check a different proposal against the ordinary run.
+The far-face order stays fixed. Keep the trial only if it lowers the crossing count at equal
+canvas dimensions and bends. It must keep the links and labels that the ordinary run draws.
+None of the five shared scene counters or the count of mixed crossings on painted wires
+can rise. A tie keeps the stage-4 slots. No routing stage can change the assignment.
 
 **Open point: the label of an overlay link of a wrapped row.** The label room (`bands.ts:1250`,
 `1625`) and the label yields (`src/layout/link-labels.ts:80`) read `overlayPath`, which is not the
