@@ -33,7 +33,7 @@ export function wrapDropsOf(model: LayoutModel, group: string): WrapDrop[] {
 }
 
 /** A member gap cannot reserve the approach of an overlay link beyond a bar that feeds the row. */
-export function overlaysBeyondBars(model: LayoutModel, group: string, drops = wrapDropsOf(model, group)): BarCrossing[] {
+export function overlaysBeyondBars(model: LayoutModel, group: string, drops: readonly WrapDrop[] = wrapDropsOf(model, group)): BarCrossing[] {
   const tier = model.groups[group]!.tier!;
   const bars = [...new Set(drops.map(drop => model.document.nodes[drop.far.node]!.group))]
     .filter(id => model.document.groups[id]?.shape === 'bar').sort(compareId);

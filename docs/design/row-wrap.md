@@ -657,8 +657,9 @@ With the option on, these are the decisions (the contract of ticket 24):
   point away from each other, and a run in the group padding or in the interline gap. Its track
   comes from the path derivation at 7f, and ticket 24's separator moves it. Other wraps rely
   on that separator without the extra room.
-- **Overlays beyond a feeding bar.** Stage 5 refuses a wrap with an overlay link from a member
-  to a tier beyond a bar that supplies a routed drop of the row. The stage-5 gaps hold runs
+- **Overlays beyond a feeding bar.** After the routed bar proof, stage 5 refuses a wrap with an
+  overlay link from a member to a tier beyond a bar that supplies a routed drop of the row.
+  The stage-5 gaps hold runs
   between members, not horizontal approaches beside the far tier's pills. A far approach can
   also need a different turn before it reaches the bar. No member gap or wrap padding can
   reserve both in general. The refusal `overlay-beyond-bar` names each link and crossed feeding

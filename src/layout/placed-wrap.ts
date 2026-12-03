@@ -20,7 +20,7 @@ import { findPort } from './row-paths.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { overlaysBeyondBars, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
+import { overlaysBeyondBars, provedRefusal } from './wrap-refusal-proof.js';
 import { heldSlots, stemPairGeometry } from './wrap-face-geometry.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
@@ -201,9 +201,6 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
   const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
   if (conflict !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(conflict) }]);
-  const crossings = overlaysBeyondBars(model, group.id, drops);
-  if (crossings.length) throw new WrapPlacementRefusal([{ source: request.source,
-    ...provedRefusal({ kind: 'overlay-beyond-bar', crossings }) }]);
   seatBundleBlocks(model, drops);
   const held = heldClusters(model, drops, true);
   if (held.length) rebuildNodeGeometry(model, order, 'current');
@@ -292,13 +289,19 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
   proveWrapBars(model);
 }
 
-/** Refuse a placement before it publishes if the bar does not keep its reserved straight drop. */
+function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapDrop[]) {
+  const crossings = overlaysBeyondBars(model, group, drops);
+  return crossings.length ? provedRefusal({ kind: 'overlay-beyond-bar', crossings }) : undefined;
+}
+
+/** Before publication, keep the routed bar proofs ahead of the overlay approach limit. */
 export function proveWrapBars(model: LayoutModel): void {
   if (!model.rowWraps?.length) return;
   const refused = (model.wrapRequests ?? []).flatMap(request => {
     if (request.state !== 'wrap') return [];
     const wrap = placedWrapOf(model, request.group)!;
-    const fault = wrapBarFault(model, wrap, wrapDropsOf(model, wrap.group), 'predict');
+    const drops = wrapDropsOf(model, wrap.group);
+    const fault = wrapBarFault(model, wrap, drops, 'predict') ?? beyondBarFault(model, wrap.group, drops);
     return fault === undefined ? [] : [{ source: request.source, ...fault }];
   });
   if (refused.length) throw new WrapPlacementRefusal(refused);
@@ -355,8 +358,6 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
     }
     const drops = wrapDropsOf(model, id);
     if (drops.length) {
-      const crossings = overlaysBeyondBars(model, id, drops);
-      if (crossings.length) fail(5, wrapRefusalText({ kind: 'overlay-beyond-bar', crossings }));
       const face = wrapFaceFault(model, drops);
       if (face !== undefined) fail(6, face.text);
       for (const drop of drops) if (drop.link.bundle !== undefined && stageReached(model.stage, 'bundles')
@@ -457,6 +458,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
         if (barFailure === 'invalid') fail(7, bar.text);
         refused.push({ source: request.source, ...bar });
       }
+      const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
+      if (overlay !== undefined) fail(5, overlay.text);
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {

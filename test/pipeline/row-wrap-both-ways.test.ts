@@ -139,23 +139,27 @@ it.each(['resolve', 'link-labels'] as const)('rejects a stem-pair witness copied
   expect(() => restoreLayoutModel(sortedSave(stage)), stage.stage).toThrow(/wrapInput.*stem-pair/i);
 });
 
-it('keeps beyond-bar overlay runs off foreign pills and separate from each other', async () => {
+it.each([
+  ['', 'overlay-beyond-bar'],
+  ['-reversed', 'bar-slot'],
+] as const)('keeps beyond-bar overlay runs clear on the one-line retry%s by %s', async (suffix, refusal) => {
   const measure = (model: LayoutModel) => {
     const { counters } = score(model).snapshot;
     return [counters.linkOverForeignPill, counters.overlayTrackShares ?? 0];
   };
-  for (const yaml of twins('a-row-keeps-one-line-for-overlays-beyond-its-bar')) {
-    const control = await lay(yaml.replace('"lines":2', '"lines":1'));
-    expect(measure(control)).toEqual([0, 0]);
-    const model = await lay(yaml);
-    expect(measure(model)).toEqual([0, 0]);
-    expect(model.links.map(link => link.path)).toEqual(control.links.map(link => link.path));
-    expect(model.wrapRequests).toEqual([expect.objectContaining({ state: 'refused', refusal: 'overlay-beyond-bar' })]);
+  const yaml = sheet('a-row-keeps-one-line-for-overlays-beyond-its-bar' + suffix);
+  const control = await lay(yaml.replace('"lines":2', '"lines":1'));
+  expect(measure(control)).toEqual([0, 0]);
+  const model = await lay(yaml);
+  expect(measure(model)).toEqual([0, 0]);
+  expect(model.links.map(link => link.path)).toEqual(control.links.map(link => link.path));
+  expect(model.wrapRequests).toEqual([expect.objectContaining({ state: 'refused', refusal })]);
+  if (refusal === 'overlay-beyond-bar') {
     const owners = model.diagnostics.find(note => note.code === 'ROW_WRAP_REFUSED')?.owners;
     expect(owners?.filter(owner => owner.kind === 'group')).toEqual([{ kind: 'group', id: 'shelf' }, { kind: 'group', id: 'crown' }]);
     expect(owners?.filter(owner => owner.kind === 'link')).toHaveLength(4);
-    expect(restoreLayoutModel(sortedSave(model)).wrapInput).toEqual(model.wrapInput);
   }
+  expect(restoreLayoutModel(sortedSave(model)).wrapInput).toEqual(model.wrapInput);
 });
 
 it('rejects an impossible saved seat for a free overlay port even after bands', async () => {

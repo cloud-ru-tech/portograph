@@ -1,4 +1,4 @@
-# Expected: The row refuses overlay-beyond-bar. No overlay shares a track or crosses a foreign pill.
+# Expected: The bar slot proof refuses first. On one line, no overlay shares a track or crosses a foreign pill.
 portograph: 2
 layout: {"overlayOverBodies":true}
 groups:
