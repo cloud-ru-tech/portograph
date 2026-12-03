@@ -15,6 +15,7 @@ import { moveGroup, rebuildBands, span, union } from './skeleton-geometry.js';
 import { registerRuleGeometryRebuild } from './rule-geometry-hook.js';
 import { moveBeforeGrow } from './read/move-before-grow.js';
 import type { OverlayWindowReader } from './overlay-window.js';
+import { provePlainBundleSlots } from './wrap-drops.js';
 
 const barStages = ['bars', 'bundles', 'bands', 'route', 'link-labels', 'validate', 'emit'];
 
@@ -92,7 +93,10 @@ export function rebuildRegionGeometry(draft: LayoutModel, budget?: CentreBudget,
     timed('row-paths', () => rebuildRowPaths(draft));
     timed('flank-paths', () => rebuildFlankPaths(draft));
     if (barsReady) timed('bar-drops', () => rebuildBarDrops(draft));
-    if (bundlesReady) timed('bundle-paths', () => rebuildBundlePaths(draft));
+    if (bundlesReady) timed('bundle-paths', () => {
+      provePlainBundleSlots(draft);
+      rebuildBundlePaths(draft);
+    });
     if (budget) timed('centre-flag', () => flagUnverifiedCentring(draft, deferOpenCentringNames));
     // A rebuild that centres nothing (the centre rule's own transaction) still moves what depends on the centring: the regions, the lanes and the
     // node geometry. Where the centre step recorded a stall, the alignments it left open are named again on the geometry the rebuild leaves, so the

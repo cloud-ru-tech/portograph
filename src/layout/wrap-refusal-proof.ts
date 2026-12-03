@@ -1,15 +1,16 @@
 import { authoredSide } from './grid-chains.js';
-import { belowClearance, near, EPS, horizontal, vertical, visibleClearance } from '../geometry/planar.js';
+import { belowClearance, near, EPS, horizontal, vertical, visibleClearance, bottom, segmentRectDistance, right, samePoint } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.js';
+import type { LayoutLink, LayoutModel, WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
 import { nodeTierIfAny } from './read/tier.js';
 import { nudgingDistance } from './bands.js';
 import { wrapClearanceHolds } from './row-wrap.js';
+import type { Point, Rect } from '../model/geometry.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
 
@@ -87,6 +88,49 @@ export function provedRefusal(proof: WrapRefusalProof) {
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const point = (p: Point | undefined): p is Point => !!p && finite(p.x) && finite(p.y);
+const box = (r: Rect | undefined): r is Rect => !!r && finite(r.x) && finite(r.y)
+  && finite(r.width) && r.width > 0 && finite(r.height) && r.height > 0;
+const interval = (x: unknown): x is [number, number] => Array.isArray(x) && x.length === 2
+  && finite(x[0]) && finite(x[1]) && x[0] <= x[1];
+
+/** The producer and the retry reader accept the same proof. */
+export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, proof: WrapRefusalProof): ReturnType<typeof provedRefusal> {
+  const group = model.document.nodes[drop.own.node]!.group;
+  if (!wrapProofHolds(model, group, proof)) throw new Error('Invalid failed wrap measurement for ' + drop.link.id + ': ' + proof.kind);
+  return provedRefusal(proof);
+}
+
+/** A stored failed row can be checked even after a retry placed a different row. */
+function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | undefined): seat is WrapStemSeat {
+  if (!seat || !Array.isArray(seat.rowOrder) || !point(seat.own) || !point(seat.far) || !finite(seat.edge)
+    || seat.ownPort !== portId(drop.own) || seat.farPort !== portId(drop.far)
+    || !box(seat.ownBox) || !box(seat.farBox)) return false;
+  const onFace = (p: Point, body: Rect, top: boolean): boolean => near(p.y, top ? body.y : bottom(body))
+    && p.x >= body.x - EPS && p.x <= right(body) + EPS;
+  if (!onFace(seat.own, seat.ownBox, drop.side === 'top') || !onFace(seat.far, seat.farBox, drop.side === 'bottom')) return false;
+  const row = model.document.nodes[drop.own.node]!.group, members = model.groups[row]!.nodes, order = seat.rowOrder;
+  if (order.length !== members.length || new Set(order).size !== order.length || order.some(id => !members.includes(id))) return false;
+  const live = model.rowWraps?.find(wrap => wrap.group === row);
+  if (live !== undefined && live.units.flat().some((id, i) => order[i] !== id)) return false;
+  const lines = Math.min(Number(model.document.groups[row]!.lines), members.length);
+  const ownAt = order.indexOf(drop.own.node), sign = drop.side === 'top' ? -1 : 1;
+  return Number.isInteger(lines) && lines > 1 && ownAt >= 0 && seat.line === ownAt % lines
+    && seat.line !== (drop.side === 'top' ? 0 : lines - 1)
+    && (seat.edge - seat.own.y) * sign > EPS && (seat.far.y - seat.edge) * sign > EPS;
+}
+
+function gapHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat, gap: WrapStemGap | undefined): gap is WrapStemGap {
+  const a = nodeTierIfAny(model, drop.own.node), b = nodeTierIfAny(model, drop.far.node);
+  return gap !== undefined && gap !== null && a !== undefined && b !== undefined
+    && gap.above === Math.min(a, b) && gap.below === Math.max(a, b) && gap.part === drop.link.id + '#0'
+    && finite(gap.low) && finite(gap.high) && gap.high > gap.low + EPS
+    && gap.low >= Math.min(seat.own.y, seat.far.y) - EPS && gap.high <= Math.max(seat.own.y, seat.far.y) + EPS;
+}
+
+function spanHolds(seat: WrapStemSeat, span: unknown): span is [number, number] {
+  return interval(span) && near(span[0], Math.min(seat.own.x, seat.far.x)) && near(span[1], Math.max(seat.own.x, seat.far.x));
+}
 
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
@@ -115,8 +159,14 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     case 'bundle-bent': {
       if (typeof proof.bundle !== 'string' || drop.link.bundle !== proof.bundle || proof.port !== portId(drop.far)) return false;
       if (proof.why === 'counted-merge') return model.document.links[drop.link.sourceIndex]?.route === 'merge' && countedBundleMerge(model, proof.bundle);
-      if (proof.why === 'plain-path') return finite(proof.wanted) && finite(proof.given) && !near(proof.wanted, proof.given)
-        && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar';
+      if (proof.why === 'plain-path') {
+        const { seat, turn } = proof;
+        return model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar'
+          && farSeatHolds(model, drop, seat) && finite(proof.wanted) && finite(proof.given)
+          && near(proof.wanted, seat.own.x) && !near(proof.wanted, proof.given)
+          && (near(proof.given, seat.far.x) || (point(turn) && near(proof.given, turn.x)
+            && turn.y >= Math.min(seat.own.y, seat.far.y) - EPS && turn.y <= Math.max(seat.own.y, seat.far.y) + EPS));
+      }
       if (proof.why === 'bar-member') return finite(proof.wanted) && finite(proof.given) && !near(proof.wanted, proof.given)
         && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
       if (proof.why !== 'bar-neighbour' || !proof.displaced || typeof proof.displaced !== 'object'
@@ -157,9 +207,13 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
         case 'node-label': {
           const node = Object.hasOwn(model.document.nodes, blocker.id) ? model.document.nodes[blocker.id] : undefined;
           const text = blocker.role === 'node' ? node?.label : blocker.role === 'description' ? node?.description : undefined;
-          return text !== undefined && text.trim().length > 0 && model.nodes[blocker.id]?.layer !== 'overlay'
-            && finite(blocker.distance) && blocker.distance >= 0
-            && belowClearance(visibleClearance(blocker.distance, linkStrokeWidth(drop.link) / 2), 0);
+          const ownerTier = nodeTierIfAny(model, blocker.id), ownTier = nodeTierIfAny(model, drop.own.node);
+          if (text === undefined || !text.trim().length || model.nodes[blocker.id]?.layer === 'overlay'
+            || ownerTier === undefined || ownerTier !== ownTier || blocker.tier !== ownerTier
+            || !farSeatHolds(model, drop, proof.seat) || !box(blocker.bounds) || !finite(blocker.distance)) return false;
+          const { own, edge } = proof.seat;
+          const distance = segmentRectDistance({ from: own, to: { x: own.x, y: edge }, owner: drop.link.owner }, blocker.bounds);
+          return near(blocker.distance, distance) && belowClearance(visibleClearance(distance, linkStrokeWidth(drop.link) / 2), 0);
         }
         case 'group': return blocker.id !== group && blocker.id !== model.document.nodes[drop.far.node]!.group
           && (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id));
@@ -188,36 +242,46 @@ function crossesTier(model: LayoutModel, link: LayoutLink, tier: number): boolea
 
 /** Check an installed failure against the resolved attachments and its saved measurements. */
 function stemShapeWitnessHolds(model: LayoutModel, drop: WrapDrop, proof: Extract<WrapRefusalProof, { kind: 'stem-shape' }>): boolean {
-  const w = proof.witness, hub = model.document.nodes[drop.far.node]!.group;
-  const row = model.document.nodes[drop.own.node]!.group, members = model.groups[row]!.nodes, order = proof.rowOrder;
-  if (!Array.isArray(order) || order.length !== members.length || new Set(order).size !== order.length
-    || order.some(id => !members.includes(id))) return false;
-  const lines = Math.min(Number(model.document.groups[row]!.lines), members.length);
-  const ownAt = order.indexOf(drop.own.node);
-  if (!Number.isInteger(lines) || lines < 2 || ownAt < 0 || ownAt % lines === (drop.side === 'top' ? 0 : lines - 1)) return false;
-  if (proof.own !== portId(drop.own) || proof.far !== portId(drop.far) || model.document.groups[hub]!.shape === 'bar'
+  const w = proof.witness, hub = model.document.nodes[drop.far.node]!.group, seat = proof.seat;
+  if (!farSeatHolds(model, drop, seat) || !Array.isArray(proof.rowOrder)
+    || seat.rowOrder.length !== proof.rowOrder.length || seat.rowOrder.some((id, i) => proof.rowOrder[i] !== id)
+    || proof.own !== portId(drop.own) || proof.far !== portId(drop.far) || model.document.groups[hub]!.shape === 'bar'
     || !w || typeof w !== 'object') return false;
-  if (w.shape === 'transit') return crossesTier(model, drop.link, w.tier);
+  if (w.shape === 'transit') return proof.gap === undefined && crossesTier(model, drop.link, w.tier);
   if (drop.link.bundle !== undefined || Object.values(model.groups).some(group => group.tier !== undefined && crossesTier(model, drop.link, group.tier))) return false;
-  if (w.shape === 'jog') return finite(w.dx) && w.dx > EPS && w.dx < nudgingDistance(model) - EPS;
+  const gap = proof.gap;
+  if (!gapHolds(model, drop, seat, gap)) return false;
+  if (w.shape === 'jog') return finite(w.dx) && near(w.dx, Math.abs(seat.own.x - seat.far.x))
+    && w.dx > EPS && w.dx < nudgingDistance(model) - EPS && finite(w.turn)
+    && w.turn > Math.min(seat.own.y, seat.far.y) && w.turn < Math.max(seat.own.y, seat.far.y);
   if (w.shape === 'foreign-lane') {
-    const link = model.links.find(item => item.id === w.link && item.id !== drop.link.id);
-    const interval = (x: unknown): x is [number, number] => Array.isArray(x) && x.length === 2
-      && finite(x[0]) && finite(x[1]) && x[0] <= x[1];
-    return link !== undefined && crossesTier(model, link, w.tier)
-      && interval(w.span) && interval(w.wall) && w.wall[0] < w.wall[1]
+    const link = model.links.find(item => item.id === w.link && item.id !== drop.link.id), keep = nudgingDistance(model);
+    return link !== undefined && crossesTier(model, link, w.tier) && w.tier >= gap.above && w.tier <= gap.below
+      && spanHolds(seat, w.span) && box(w.bounds) && interval(w.wall)
+      && near(w.wall[0], w.bounds.x - keep) && near(w.wall[1], right(w.bounds) + keep)
+      && w.bounds.y <= gap.low + EPS && bottom(w.bounds) >= gap.high - EPS
       && w.span[1] > w.wall[0] - EPS && w.span[0] < w.wall[1] + EPS;
   }
-  if (w.shape === 'residual') return w.reason === 'leg-blocked' || w.reason === 'row-cycle' || w.reason === 'crosses-shared-run';
-  if (w.shape === 'unfit') return finite(w.needed) && finite(w.available) && w.available > 0 && belowClearance(w.available, w.needed);
-  if (w.shape === 'connector') return Number.isInteger(w.part) && w.part >= 0 && w.part <= 3;
-  if (w.shape === 'missing') return true;
-  if (!Array.isArray(w.points) || !w.points.every(p => p && finite(p.x) && finite(p.y)) || !finite(w.edge)) return false;
+  if (w.shape === 'residual') return spanHolds(seat, w.span)
+    && (w.reason === 'leg-blocked' || w.reason === 'row-cycle' || w.reason === 'crosses-shared-run');
+  if (w.shape === 'unfit') return finite(w.needed) && finite(w.available) && w.available >= gap.high - gap.low - EPS && belowClearance(w.available, w.needed);
+  if (w.shape === 'connector') {
+    const [from, to] = drop.end === 'from' ? [seat.own, seat.far] : [seat.far, seat.own];
+    return w.part === 0 && point(w.from) && point(w.to) && samePoint(w.from, from) && samePoint(w.to, to);
+  }
+  if (w.shape === 'outside-gap') return finite(w.y)
+    && w.y > Math.min(seat.own.y, seat.far.y) && w.y < Math.max(seat.own.y, seat.far.y)
+    && (w.y < gap.low - EPS || w.y > gap.high + EPS);
+  if (w.shape === 'missing' || !Array.isArray(w.points) || !w.points.every(point) || !finite(w.edge) || !near(w.edge, seat.edge)) return false;
   if (w.shape === 'z' || w.shape === 'u') {
     return w.points.length === (w.shape === 'z' ? 6 : 4)
       && w.points.slice(1).every((to, i) => (i % 2 === 0 ? vertical : horizontal)({ from: w.points[i]!, to, owner: drop.link.owner }));
   }
-  if (w.shape !== 'short-leg' || w.points.length !== 4) return false;
-  const turn = w.points[drop.end === 'from' ? 1 : 2]!;
-  return drop.side === 'top' ? w.edge < turn.y - EPS : w.edge > turn.y + EPS;
+  if (w.shape !== 'short-leg' || w.points.length !== 4 || !finite(w.ownNeed) || !finite(w.farNeed)
+    || w.ownNeed <= 0 || w.farNeed <= 0) return false;
+  const points = drop.end === 'from' ? w.points : [...w.points].reverse();
+  if (!samePoint(points[0]!, seat.own) || !samePoint(points[3]!, seat.far)) return false;
+  const sign = drop.side === 'top' ? -1 : 1;
+  return belowClearance((points[1]!.y - seat.own.y) * sign, Math.max((seat.edge - seat.own.y) * sign, w.ownNeed))
+    || belowClearance((seat.far.y - points[2]!.y) * sign, w.farNeed);
 }

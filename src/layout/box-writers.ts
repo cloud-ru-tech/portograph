@@ -72,6 +72,7 @@ export const BOX_WRITERS: readonly BoxWriter[] = [
   { id: 'S18', file: 'src/layout/skeleton-geometry.ts', fn: 'placeFlanksAndPeers', guard: { kind: 'pre-7a' } },
   { id: 'S19', file: 'src/layout/stagger.ts', fn: 'seatOnce', guard: { kind: 'pre-7a' } },
   { id: 'S20', file: 'src/layout/placed-wrap.ts', fn: 'placeRowWraps', guard: { kind: 'pre-7a' } },
+  { id: 'S21', file: 'src/layout/placed-wrap.ts', fn: 'seatNearPlainBundles', guard: { kind: 'pre-7a' } },
   // 7a and 7b: the rule checks of the transaction see these writes.
   { id: 'W01', file: 'src/layout/lanes.ts', fn: 'reserveTransitLanes', guard: { kind: 'guarded', by: 'the lanes rule checks of mutate (whole-group x translation, occupied intermediate tiers, fixed transit sources); the kinds begin here' } },
   { id: 'W02', file: 'src/layout/flanks.ts', fn: 'alignFlanks', guard: { kind: 'guarded', by: 'the flanks rule checks of mutate (no x translation, a common y translation of the flank group)' } },

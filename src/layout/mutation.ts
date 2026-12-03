@@ -5,7 +5,7 @@ import { validateStaggerRows } from './stagger.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
 import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
-import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
+import { keepsWrapSlots, readWrapFarSlots, checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
@@ -44,7 +44,7 @@ import { rebuildRowPaths, rowPathCandidate } from './row-paths.js';
 import { flankPathCandidate, rebuildFlankPaths, normalizePrimaryBundlePorts, flankPair } from './flanks.js';
 import { heldSourceGroups, rebuildLaneExtents, validateLanes, transitTiers } from './lanes.js';
 import { freezeChords, spanCandidate } from './frame-paths.js';
-import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
+import { faceKey, faceSequence, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
 import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
 import { courseWrapRefusal, isCourseLane, sameCourses, validateCourses } from './courses.js';
 import { rebuildFrames } from './frames.js';
@@ -772,9 +772,39 @@ function validateSpans(model: LayoutModel, frozen: readonly string[] | undefined
   same(hinted.map(link => link.id), frozen ?? [], 'Frozen span hints changed');
   if (frozen !== undefined && new Set(frozen).size !== frozen.length) throw new Error('Span hints name a link twice');
 }
+/** The saved backing slots must still be held, even when the ledger agrees with a changed order. */
+function validateWrapFarSlots(model: LayoutModel): void {
+  if (!model.freeze) return;
+  const saved = model.freeze.wrapFarSlots, expected = readWrapFarSlots(model);
+  const fail = (): never => { throw new Error('A plain-hub far-end order moved a protected slot'); };
+  if (!expected.length) {
+    if (saved !== undefined) fail();
+    return;
+  }
+  if (!Array.isArray(saved) || saved.length !== expected.length) fail();
+  const byId = new Map(saved!.map(slot => [slot?.port, slot])), byFace = new Map<string, NonNullable<typeof saved>>();
+  if (byId.size !== expected.length) fail();
+  for (const { port, node, side } of expected) {
+    const slot = byId.get(port);
+    if (!slot || slot.node !== node || slot.side !== side || !Number.isInteger(slot.index) || slot.index < 0) fail();
+    const key = faceKey(node, side), list = byFace.get(key);
+    if (list === undefined) byFace.set(key, [slot!]);
+    else list.push(slot!);
+  }
+  for (const slots of byFace.values()) {
+    const { node, side } = slots[0]!;
+    if (!keepsWrapSlots(slots, faceSequence(model, node, side, 'engine') ?? [])) fail();
+  }
+  for (const face of [...model.freeze.farEndOrder ?? [], ...model.freeze.turnOrder ?? []]) {
+    const slots = byFace.get(faceKey(face.node, face.side));
+    if (slots !== undefined && (!Array.isArray(face.ports) || !keepsWrapSlots(slots, face.ports))) fail();
+  }
+}
+
 function validateFreeze(model: LayoutModel): void {
   const freeze = model.freeze;
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
+  validateWrapFarSlots(model);
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
   same(model.duoInput, freeze.duoInput, 'Frozen duo input changed');
@@ -841,6 +871,8 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (model.duoInput !== undefined) result.freeze.duoInput = clone(model.duoInput);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
+  const farSlots = readWrapFarSlots(model);
+  if (farSlots.length) result.freeze.wrapFarSlots = farSlots.sort((a, b) => compareId(a.port, b.port));
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -1006,6 +1038,8 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     model.rowWraps = model.wrapRequests!.flatMap(request => request.state === 'wrap' ? [records.get(request.group)!] : []);
     model.freeze.rowWraps = clone(model.rowWraps);
   }
+  validateWrapFarSlots(model);
+  model.freeze?.wrapFarSlots?.sort((a, b) => compareId(a.port, b.port));
   const wrapPath = wrapGapPathFault(model);
   if (wrapPath !== undefined) throw new Error('lost-lines: ' + wrapPath);
   model.freeze?.wrapGapPaths?.sort(wrapGapPathOrder);

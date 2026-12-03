@@ -525,8 +525,10 @@ This does not change the authored order of the bar stack. The contract:
 - The wrap never calls `seatFeeds`, which widens an ordinary parent over its drops. Stage 5 does
   not move or size the hub. A feed with a wrapped end owes no seat or spread in 7c, in either
   growth mode. An unwrapped feed of the same hub keeps its usual rights.
-- The far port of a far-line end keeps its slot in the lane turn and the far-end round. A free
-  face of the hub can take an order that keeps those slots. G5 still reads the actual far anchors.
+- The far port of a far-line end keeps its slot in the lane turn and the far-end round. Stage 5
+  stores the port id and its face slot index. A free face can take an order that keeps those slots.
+  Restore checks the installed order and both order records against the stored slots. G5 still reads
+  the actual far anchors.
 - A far-line end whose hub port does not stand over it takes a **stepped part** in the tier gap.
   The gap plan takes a top or bottom port as a tip (`src/layout/gap-plan.ts:1234-1237`), at
   `anchor.y +- stemPlan.depth`, which for a far line lies inside the band. That gives no promise
@@ -538,11 +540,19 @@ This does not change the authored order of the bar stack. The contract:
   needs a router connector also refuses the row by name (`stem-shape`). A foreign through-lane
   that makes the part residual refuses the row and names the lane's link. The wrap does not
   reserve room to detour around that lane.
+  A refusal saves the failed row order, member line, terminal positions and, for a gap
+  decision, the gap and part identity. A lane witness has to reach over that gap. A name
+  witness has to meet the stem in its tier. A missing part without a measured cause is
+  not a refusal witness. The retry reader checks these facts without placing the row again.
 - At the end of 7f the writer records the full path of each accepted plain-hub stem in
   `freeze.wrapGapPaths`, by link id. Publication checks the installed shape and the whole stem.
   The router gets no connector for that link. Restore checks the record and, where the link has
-  a published path, its agreement with the record. A plain bundle can seat its far block only
-  within the hub's existing face room. A bent bundle refuses by name (`bundle-bent`).
+  a published path, its agreement with the record. The step keeps the installed gap row and
+  clears the reserved normal at both ends. A plain bundle can seat its far block only within
+  the hub's existing face room. 7e checks the settled slots before it builds the channel.
+  A bent far-line bundle refuses by name (`bundle-bent`). Stage 5 can translate the whole row
+  to keep a near-line bundle straight when all its bundle members agree on the shift and the
+  row fits between its neighbours. The shift moves no hub or other row.
 - A direct family, a fan family and a complete solid block whose row is wrapped are declined
   whole, by name (ruling Q6). A single chord or span to an owned far-line end is no candidate
   either (`spanCandidate`, `src/layout/frame-paths.ts:165-170`; `span-measure.ts:65-69`).

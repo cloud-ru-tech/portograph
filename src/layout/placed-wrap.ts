@@ -2,7 +2,7 @@ import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { orderWrappedBundleMembers } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
-import { belowClearance, right, bottom } from '../geometry/planar.js';
+import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
@@ -21,7 +21,7 @@ import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { provedRefusal } from './wrap-refusal-proof.js';
-import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
+import { facePitchFault, farLineDrops, isPlainDrop, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
 type Held = PlacedWrap['held'][number];
@@ -247,6 +247,26 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   return result;
 }
 
+/** Use a common near-line bundle x only where the whole row fits without moving a hub or another row. */
+function seatNearPlainBundles(model: LayoutModel, groups: LayoutModel['groups'][string][], placed: readonly PlacedWrap[]): void {
+  for (const [at, group] of groups.entries()) {
+    const wrap = placed.find(item => item.group === group.id);
+    if (wrap === undefined) continue;
+    const drops = wrapDropsOf(model, group.id);
+    if (drops.some(drop => !isPlainDrop(model, drop))) continue;
+    const bundles = drops.filter(drop => drop.link.bundle !== undefined);
+    if (!bundles.length || farLineDrops(wrap, bundles).length === bundles.length
+      || bundles.some(({ far }) => placed.some(item => item.group === model.document.nodes[far.node]!.group))) continue;
+    const shifts = bundles.map(({ own, far }) => findPort(model, far)!.anchor!.x - findPort(model, own)!.anchor!.x);
+    const dx = shifts[0]!;
+    if (near(dx, 0) || shifts.some(value => !near(value, dx))) continue;
+    const prior = groups[at - 1], next = groups[at + 1], gap = bandGap(model);
+    if (prior !== undefined && belowClearance(group.bounds!.x + dx - right(prior.bounds!), gap)) continue;
+    if (next !== undefined && belowClearance(next.bounds!.x - right(group.bounds!) - dx, gap)) continue;
+    moveGroup(model, group, dx, 0);
+  }
+}
+
 /** Stage 5 starts with final sides and sizes. It moves members, then closes up and stacks complete bands. */
 export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<string>): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap');
@@ -276,6 +296,7 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
       moveGroup(model, group, x - group.bounds!.x, 0);
       x += group.bounds!.width + bandGap(model);
     }
+    seatNearPlainBundles(model, groups, placed);
   }
   stackBands(model, true);
   rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');

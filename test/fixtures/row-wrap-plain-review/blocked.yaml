@@ -1,0 +1,26 @@
+{
+  portograph: 2,
+  layout: {},
+  groups: { upper: { tier: 0 }, rack: { tier: 1, lines: 3 }, calm: { tier: 1 } },
+  nodes:
+    {
+      hub0: { group: upper, size: { width: 110, height: 40 } },
+      hub1: { group: upper, size: { width: 55, height: 40 } },
+      leaf0: { group: rack },
+      leaf1: { group: rack },
+      leaf2: { group: rack },
+      leaf3: { group: rack, size: { width: 110, height: 40 } },
+      leaf4: { group: rack },
+      side0: { group: calm },
+      side1: { group: calm }
+    },
+  links:
+    [
+      [ hub1, leaf2, { route: orthogonal } ],
+      [ hub1, leaf2, { route: orthogonal } ],
+      [ hub0, side0, { route: orthogonal } ],
+      [ hub0, side1, { route: orthogonal } ],
+      [ hub1, leaf4 ],
+      [ hub1, leaf4 ]
+    ]
+}

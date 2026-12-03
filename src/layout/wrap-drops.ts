@@ -1,4 +1,4 @@
-import type { LayoutModel, Owner, PathSegment, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
+import type { LayoutModel, Owner, PathSegment, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof, WrapStemSeat } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
 import { belowClearance, near, samePoint, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
@@ -6,11 +6,12 @@ import { segmentHitsArea } from '../score/geometry.js';
 import { labelArea } from '../score/model.js';
 import { MEMBER_GAP } from './bundle-geometry.js';
 import { barLink, slotsForNode } from './bars.js';
-import { transitTiers } from './read/tier.js';
-import { stemOf } from './read/lines.js';
+import { nodeTier, transitTiers } from './read/tier.js';
+import { placedWrapOf, stemOf } from './read/lines.js';
 import { findPort, straightCorridorClear, type CorridorOptions } from './row-paths.js';
 import { compareId, portId } from './skeleton-graph.js';
-import { countedBundleMerge, provedRefusal, type WrapDrop } from './wrap-refusal-proof.js';
+import { WrapPlacementRefusal } from './placement-refusal.js';
+import { checkedWrapRefusal, countedBundleMerge, provedRefusal, wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
 
 export { wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
 type Refusal = NonNullable<WrapInput['refused']>[number];
@@ -66,6 +67,15 @@ function sourceOfBlocker(model: LayoutModel, owner: Owner | undefined): WrapBloc
   }
 }
 
+export function failedStemSeat(model: LayoutModel, drop: WrapDrop): WrapStemSeat {
+  const wrap = placedWrapOf(model, model.document.nodes[drop.own.node]!.group)!;
+  const rowOrder = wrap.units.flat();
+  const stem = stemOf(model, drop.link, drop.end)!;
+  return { rowOrder, line: rowOrder.indexOf(drop.own.node) % wrap.lines, own: { ...stem.from },
+    ownPort: portId(drop.own), farPort: portId(drop.far), ownBox: { ...model.nodes[drop.own.node]!.bounds! },
+    farBox: { ...model.nodes[drop.far.node]!.bounds! }, far: { ...findPort(model, drop.far)!.anchor! }, edge: stem.to.y };
+}
+
 export function wrapStemCorridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
   const { link, end } = drop, stem = stemOf(model, link, end);
   if (!stem) throw new Error('Missing far-line stem of ' + link.id);
@@ -75,10 +85,13 @@ export function wrapStemCorridorFault(model: LayoutModel, drop: WrapDrop): DropF
       ? model.labels.find(item => item.id === refusal.blocker) : undefined;
     // The own body cannot block its terminal. Its text can still lie inside a wide stroke.
     const blocker = label?.owner.kind === 'node' && label.bounds !== undefined && (label.role === 'node' || label.role === 'description')
-      ? { kind: 'node-label' as const, id: label.owner.id, role: label.role, distance: segmentRectDistance(stem, label.bounds) }
+      ? { kind: 'node-label' as const, id: label.owner.id, role: label.role, distance: segmentRectDistance(stem, label.bounds),
+        tier: nodeTier(model, label.owner.id), bounds: { ...label.bounds } }
       : sourceOfBlocker(model, refusal.owner);
     if (blocker === undefined) throw new Error(link.id + ' has a stem blocker with no resolved owner: ' + refusal.blocker);
-    return provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
+    return blocker.kind === 'node-label'
+      ? checkedWrapRefusal(model, drop, { kind: 'stem-blocked', link: link.id, blocker, seat: failedStemSeat(model, drop) })
+      : provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
   }
   return undefined;
 }
@@ -116,14 +129,32 @@ function neighbouringBarFault(model: LayoutModel, drops: readonly WrapDrop[], ca
   return undefined;
 }
 
-export function plainBundleFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
-  const { link, own, far } = drop;
+function plainBundleFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
+  const { link, far } = drop;
   if (link.bundle === undefined) return undefined;
-  const wanted = findPort(model, own)!.anchor!.x, farX = findPort(model, far)!.anchor!.x;
-  const given = near(wanted, farX) ? link.path?.segments.flatMap(run => [run.from.x, run.to.x]).find(x => !near(wanted, x)) : farX;
-  return given === undefined ? undefined : provedRefusal({
-    kind: 'bundle-bent', why: 'plain-path', link: link.id, bundle: link.bundle, port: portId(far), wanted, given,
+  const seat = failedStemSeat(model, drop);
+  const wanted = seat.own.x;
+  const turn = near(wanted, seat.far.x)
+    ? link.path?.segments.flatMap(run => [run.from, run.to]).find(point => !near(wanted, point.x)) : undefined;
+  const given = turn?.x ?? seat.far.x;
+  return near(wanted, given) ? undefined : checkedWrapRefusal(model, drop, {
+    kind: 'bundle-bent', why: 'plain-path', link: link.id, bundle: link.bundle, port: portId(far), wanted, given, seat,
+    ...(turn === undefined ? {} : { turn: { ...turn } }),
   });
+}
+
+/** Check the installed hub slots before the channel writer can fail on a bend the wrap forbids. */
+export function provePlainBundleSlots(model: LayoutModel): void {
+  if (!model.rowWraps?.length) return;
+  const refused = model.rowWraps.flatMap(wrap => {
+    for (const drop of farLineDrops(wrap, wrapDropsOf(model, wrap.group))) {
+      if (!isPlainDrop(model, drop) || drop.link.bundle === undefined) continue;
+      const fault = plainBundleFault(model, drop);
+      if (fault !== undefined) return [{ source: wrap.group, ...fault }];
+    }
+    return [];
+  });
+  if (refused.length) throw new WrapPlacementRefusal(refused, 'bundles');
 }
 
 /** Stage 5 predicts the slots. From 7d onward, also prove what the final bar rebuild installed. */
