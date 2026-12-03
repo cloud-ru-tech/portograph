@@ -1902,6 +1902,11 @@ or immutable lane; local slots remain valid and the bundle bends instead.
 
 ### 7f — group label bands, tier gap room, group label bands again
 
+One 7f attempt shares exact foreign-box distances across its centring replays and their trial copies. The reader keeps the last
+distance for a chord and box only while both ordered endpoints and all four box coordinates match exactly. It drops the oldest
+inserted chord or box at its count limit. It does not keep a box object or a fault. Publication, restore and other attempts do not
+read its memo.
+
 7f does these things, in this order (architecture-2 ticket 57): it reserves the height of the group label bands on the y axis only
 (`topUpBandClearance`); it runs the rounds (the close-up of the cantons, the keep-out, the steps over a chord), which
 grow no tier gap; when the rounds did not replay the draft and the centring left its non-convergence or a violation the publication would

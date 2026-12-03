@@ -1,5 +1,6 @@
 import type { LayoutModel } from '../model/layout.js';
 import { blockMoveRefusal, blockReservationFaults } from './block-checks.js';
+import type { ChordBoxDistances } from './chord-boxes.js';
 import { placementWarning } from './regions.js';
 
 /** The code of the note that a mover after the freeze of 7f was refused for a block reservation it would break (dense-16x9 ticket 31). */
@@ -14,11 +15,11 @@ export const POST_FREEZE_MOVE_REFUSED = 'POST_FREEZE_MOVE_REFUSED';
  * and gives its member no other fault. Before the freeze, and on a sheet with no solid block, the mover
  * runs unjudged and nothing is copied.
  */
-export function judgedMove<T>(model: LayoutModel, pass: string, run: () => T, refused: T, restored?: () => void): T {
+export function judgedMove<T>(model: LayoutModel, pass: string, run: () => T, refused: T, restored?: () => void, distances?: ChordBoxDistances): T {
   if (model.frozenChords === undefined || !model.blockReservations?.length) return run();
-  const before = blockReservationFaults(model), saved = JSON.parse(JSON.stringify(model)) as LayoutModel;
+  const before = blockReservationFaults(model, distances), saved = JSON.parse(JSON.stringify(model)) as LayoutModel;
   const value = run();
-  const refusal = blockMoveRefusal(before, model);
+  const refusal = blockMoveRefusal(before, model, distances);
   if (refusal === undefined) return value;
   for (const key of Object.keys(model)) if (!(key in saved)) delete (model as unknown as Record<string, unknown>)[key];
   Object.assign(model, saved);
