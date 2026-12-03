@@ -18,7 +18,7 @@ describe('the fixes that read layout.moveBeforeGrow (ADR-0027)', () => {
     const model = await publish(sheet('synthetic/an-overlay-row-label-keeps-clear-of-both-group-borders'));
     expect(model.document.layout?.moveBeforeGrow).toBe(true);
     expect(model.removedLinks ?? []).toEqual([]);
-  }, 120000);
+  });
 
   it('the centre rule\'s rebuild names its open alignments: the NTP sheet publishes', async () => {
     // Without the naming in the rebuild the publication refuses it: "Centring invariant violated" at a port of loc5crt003.

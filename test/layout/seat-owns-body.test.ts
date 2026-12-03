@@ -54,7 +54,7 @@ describe('the seat owns the body (ADR-0027)', () => {
     expect(Math.round(model.canvas!.width)).toBe(613);
     expect(Math.round(model.canvas!.height)).toBe(484);
     expect(bends(model)).toBe(7);
-  }, 120000);
+  });
 
   it('a-step-keeps-the-vertical-it-reached keeps its verticals with no gate failed and settles', async () => {
     const model = await run(read('synthetic/a-step-keeps-the-vertical-it-reached'));
@@ -64,13 +64,13 @@ describe('the seat owns the body (ADR-0027)', () => {
     expect(model.links.every(link => link.path!.segments.length === 1)).toBe(true);
     expect(failed(model)).toEqual([]);
     expect(spent(model)).toBe(false);
-  }, 120000);
+  });
 
   it('private-datacenter-spine-leaf settles with at most 10 bends', async () => {
     const model = await run(read('real/private-datacenter-spine-leaf'));
     expect(bends(model)).toBeLessThanOrEqual(10);
     expect(spent(model)).toBe(false);
-  }, 120000);
+  });
 
   it('a-corridor-moves-after-the-grid-settles publishes, and its seat record equals its replay', async () => {
     const model = await run(read('synthetic/a-corridor-moves-after-the-grid-settles'));
@@ -102,13 +102,13 @@ links: [[a.p, c.q, {route: orthogonal}], [b.p, c.p, {route: orthogonal}]]`))))))
       // The kept port of the seat of c stands off its feed: the seat record check refuses it before the centring replay does (review 1 of ticket 02).
       expect(() => restoreLayoutModel(JSON.stringify(slid)), `slide ${dx}`).toThrow(/alignment seat record is forged: c: the kept port .* stands at x .*, not at its feed x/);
     }
-  }, 60000);
+  });
 
   it('the feedOrder:false copy of a-group-shift-leaves-a-chord-clear-of-a-lane-middle-tier-first settles, and each seated body keeps one width', async () => {
     const model = await run(withoutJointOrder(read('synthetic/a-group-shift-leaves-a-chord-clear-of-a-lane-middle-tier-first')));
     expect(spent(model)).toBe(false);
     for (const [id, seat] of Object.entries(model.alignmentSeats!)) expect(model.nodes[id]!.bounds!.width, id).toBeLessThanOrEqual(seat.width + 1e-6);
-  }, 120000);
+  });
 
   it('replays its record: restore is a fixed point, and the reversed links give the same seats (R1, R3)', async () => {
     const text = withoutJointOrder(read('synthetic/a-face-aligns-one-port-and-leaves-a-chord-port-in-place-middle-tier-first'));
@@ -163,7 +163,7 @@ links: [[a.p, c.q, {route: orthogonal}], [b.p, c.p, {route: orthogonal}]]`))))))
         await layout(parse(withoutJointOrder(read('synthetic/a-group-shift-leaves-a-chord-clear-of-a-lane-middle-tier-first'))),
           { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt, testCourses: courses });
       } finally { if (sink === undefined) delete targetTap.sink; else targetTap.sink = sink; }
-    }, 120000);
+    });
 
     it('the close-up after the trim does not take snk0 off the lane of link-13 it enters straight', () => {
       // The trim frees width beside edge-near, and the close-up would move edge-near toward edge-far. The perimeter lane of link-13 does not
