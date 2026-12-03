@@ -71,7 +71,7 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     const report = score(model).snapshot;
     expect(report.passed).toBe(true);
     expect(report.counters.removedLinks).toBe(0);
-    // The chord crosses the name box of transit inside transit's body: the SVG masks it there, and the body paints over it.
+    // The chord crosses the name box of transit inside its body, which hides the chord in both outputs.
     const chord = model.links.find(item => item.attachments?.from.node === 'edge-a' && item.attachments.to.node === 'edge-c')!, name = model.labels.find(label => label.role === 'node' && label.owner.kind === 'node' && label.owner.id === 'transit')!;
     expect(wireOverName(chord.path!.segments, 2, false, labelArea(name), undefined)).toBe(true);
     expect(fiveCounts(model)).toEqual([0, 0, 0, 0, 0]);
@@ -82,8 +82,7 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     expect(score(open).snapshot.counters.linkOverForeignName).toBe(1);
     expect(score(open).snapshot.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['edge-a->edge-c', 'transit']]);
 
-    // SVG masks the overlay under crossed node bodies; draw.io places the overlay layer above the diagram layer without a mask.
-    // The counter follows the owner ruling for both outputs; draw.io hides the chord under the body from field ticket 55 on.
+    // SVG masks the chord. In draw.io, the Diagram layer paints over the Overlay layer.
     const svg = render(model);
     expect(svg).toMatch(/<mask id="pg-overlay-mask[^"]*"/);
     expect(svg).toMatch(/mask="url\(#pg-overlay-mask[^"]*\)"/);
@@ -91,8 +90,8 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     expect(xml).toContain('pg-id="edge-a-&gt;edge-c"');
     const diagramLayer = xml.indexOf('value="Diagram"');
     const overlayLayer = xml.indexOf('value="Overlay"');
-    expect(diagramLayer).toBeGreaterThan(-1);
-    expect(overlayLayer).toBeGreaterThan(diagramLayer);
+    expect(overlayLayer).toBeGreaterThan(-1);
+    expect(diagramLayer).toBeGreaterThan(overlayLayer);
   });
 
   it('tests the painted stroke of an overlay against the part of the name outside its body (field ticket 28, re-check 2)', async () => {

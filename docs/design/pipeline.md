@@ -3230,6 +3230,10 @@ point, so an approach end is pinned on the tangential edge), and chooses `edgeSt
 waypoints and the pinned polyline, both exactly: an end off its stem is never hidden by a style
 fallback.
 
+**Overlay paint order.** SVG masks overlay wires under node bodies. In draw.io, the Overlay layer
+paints before the Diagram layer, so node bodies cover the wires (field ticket 55). Group fills can
+tint the overlay. The Links layer still paints after the Diagram layer, and edge bindings stay the same.
+
 **A mesh bus** (ticket 84) is one `<g class="mesh-bus overlay <class>" data-id data-members>` in the masked overlay layer: one `<path>` for the bar
 and one per stub, each `link-line overlay-line <class>`, so the class stroke and dash apply; a `<title>` lists the members, the dissolved
 group-links and the members' authored labels. The member `<g class="link">` elements are not emitted, and one endpoint mark per stub is drawn

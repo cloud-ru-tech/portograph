@@ -106,16 +106,14 @@ pairs in `snapshot.advisories` (`target: 0, relation: '<='`) whenever a counter 
   of every body, and the body paints over it (owner ruling, field ticket 28, 2026-12-03). So its painted stroke
   is tested against the part of the name outside that body, the part the mask leaves on show (`wireOverName`);
   a wide stroke behind a name inside its body counts nothing, and a stroke under the body edge whose paint
-  reaches a name outside it counts. A wire over a name in open space stays a defect. Draw.io draws
-  the overlay layer on top until field ticket 55.
+  reaches a name outside it counts. A wire over a name in open space stays a defect. In draw.io,
+  the Diagram layer paints over the Overlay layer (field ticket 55).
 - `pillOverNodeName`: rendered port pills overlapping a visible node name box (their own node or another).
 - `pillOverPill`: unordered pairs of distinct rendered port pills whose boxes overlap.
 - `nodeOutsideFrame`: nodes whose rectangle is not contained inside the drawn frame of their group
   (`Frame.box` for a rank cell, `LayoutGroup.bounds` for a plain group).
 
-Counters 1 and 2 measure a geometric crossing of a visible wire with the target box **before SVG masking**:
-the SVG renderer masks an overlay line under a crossed node body while draw.io draws the overlay layer on
-top of nodes, and the crossing chord is a defect in both. They count unique `(logical link or bus id,
+The pill counter measures crossings before SVG masking. Both counters count unique `(logical link or bus id,
 target)` pairs, not individual drawn marks (for example, a counted merge trunk painted once in SVG and per
 member in draw.io is counted per logical member link). Advisory link ids use the stable authored/endpoint id (`linkIds(document)[sourceIndex]`), matching draw.io;
 mesh-bus hits carry a score-only `bus:<id>` namespace (for example `bus:mesh-bus-1`) so a generated bus id

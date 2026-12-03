@@ -864,17 +864,10 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     dash === undefined || dash === 'none' ? {} : { dashed: 1, fixDash: 1, dashPattern: dash };
 
   // ---- layers -----------------------------------------------------------------------------
-  // mxGraph paints in tree order and a container paints with its children, so the SVG renderer's
-  // z-order cannot be reproduced cell by cell: a group box must sit under the links and its own
-  // nodes over them, and those are one subtree. Layers carry what can be carried.
-  //
-  // Everything therefore paints above the group boxes. That is the right way round — between 45%
-  // and 63% of routed length runs inside a group box on the measured diagrams, and the group fill
-  // is translucent, so links underneath would be washed out rather than merely re-ordered. The
-  // same reasoning puts the overlay layer above the diagram: below it, an overlay stroke is all
-  // but invisible. The SVG masks overlay strokes out of the boxes they would obscure; mxGraph has
-  // no mask, so they are drawn over instead of under.
-  const LAYERS = ['canvas', 'diagram', 'overlay', 'links', 'labels', 'legend'] as const;
+  // The draw.io CLI paints layers in root order. The Diagram layer covers overlay strokes at
+  // node bodies, where SVG uses a mask (ticket 55). Group fills can tint the overlay because
+  // the groups and their nodes paint together. Routed links stay above the Diagram layer.
+  const LAYERS = ['canvas', 'overlay', 'diagram', 'links', 'labels', 'legend'] as const;
   const LAYER_NAMES: Readonly<Record<(typeof LAYERS)[number], string>> = {
     canvas: 'Canvas', overlay: 'Overlay', diagram: 'Diagram', links: 'Links', labels: 'Labels', legend: 'Legend',
   };
@@ -899,7 +892,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   /**
    * The halo of a text outside node bodies (ticket 162), as draw.io can state it. A plain-text label has no outline: `textShadow` with no
    * offset draws a soft glow through which a crossing line still shows (measured with the drawio CLI, 2026-10-31), so a text in the
-   * labels layer, or a bus label under the overlay layer, takes a backdrop in the colour behind it instead (`backdropColour`, the SVG
+   * labels layer, or a bus label in the Overlay layer, takes a backdrop in the colour behind it instead (`backdropColour`, the SVG
    * halo's colour). A group title, crossed or not, is a child of its group in the diagram layer (DX-06), under the links, and no backdrop
    * of its own can cover a line drawn above it: the link paints over it. A bus label lies under the Links layer, so a routed link that
    * crosses it paints over its backdrop.

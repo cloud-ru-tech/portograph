@@ -238,14 +238,12 @@ describe('draw.io export', () => {
       for (const cell of new Set([...containers, ...declared])) expect(cell.style['recursiveResize'], cell.id).toBe('0');
     }, 60000);
 
-  it('stacks the layers so nothing a group box would wash out is painted beneath it', async () => {
+  it('puts overlays below node bodies and keeps routed links above them', async () => {
     const model = await pipeline(fixture('drawio-constructs'));
     const xml = drawio(model);
     const all = cells(xml);
     const order = [...all.keys()].filter(key => key.startsWith('pg-layer~'));
-    // mxGraph paints in tree order, so layer declaration order is z-order. A container paints with
-    // its children, so this stack is the only place the SVG renderer's z-order can be expressed.
-    expect(order).toEqual([id('layer', 'canvas'), id('layer', 'diagram'), id('layer', 'overlay'),
+    expect(order).toEqual([id('layer', 'canvas'), id('layer', 'overlay'), id('layer', 'diagram'),
       id('layer', 'links'), id('layer', 'labels'), id('layer', 'legend')]);
     const overlay = model.links.find(link => link.technique === 'overlay' || link.layer === 'overlay')!;
     expect(layerOf(all, id('link', stable(model, overlay.id)))).toBe(id('layer', 'overlay'));
