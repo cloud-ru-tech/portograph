@@ -1,0 +1,73 @@
+portograph: 2
+layout:
+  overlayOverBodies: true
+groups:
+  zone:
+    label: Zone
+  head:
+    tier: 0
+    canton: zone
+    label: Head
+  shelf:
+    tier: 1
+    canton: zone
+    lines: 2
+    label: Shelf
+  other:
+    canton: zone
+    tier: 1
+    label: Other
+nodes:
+  mast:
+    group: head
+    size:
+      width: 120
+      height: 44
+  tarn:
+    group: shelf
+    size:
+      width: 120
+      height: 44
+    ports:
+      - name: feed
+        side: bottom
+  vale:
+    group: shelf
+    size:
+      width: 120
+      height: 44
+    ports:
+      - name: feed
+        side: top
+  wold:
+    group: shelf
+    size:
+      width: 120
+      height: 44
+    ports:
+      - name: feed
+        side: left
+  yarn:
+    group: shelf
+    size:
+      width: 120
+      height: 44
+    ports:
+      - name: feed
+        side: right
+  sill2:
+    group: other
+    label: Sibling
+links:
+  - from: mast
+    to: tarn.feed
+    class: sync
+  - from: mast
+    to: vale.feed
+    class: sync
+  - from: mast
+    to: wold.feed
+    class: sync
+  - from: mast
+    to: yarn.feed
+    class: sync

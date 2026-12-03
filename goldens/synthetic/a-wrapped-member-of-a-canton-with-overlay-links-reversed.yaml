@@ -1,0 +1,19 @@
+# Expected (field ticket 30): a-wrapped-member-of-a-canton-with-overlay-links with the groups, the nodes and the
+# links declared in reverse (R3).
+portograph: 2
+layout: { overlayOverBodies: true }
+groups:
+  shelf: { tier: 1, canton: zone, lines: 2, label: Shelf }
+  head: { tier: 0, canton: zone, label: Head }
+  zone: { label: Zone }
+nodes:
+  yarn: { group: shelf, size: { width: 120, height: 44 } }
+  wold: { group: shelf, size: { width: 120, height: 44 } }
+  vale: { group: shelf, size: { width: 120, height: 44 } }
+  tarn: { group: shelf, size: { width: 120, height: 44 } }
+  mast: { group: head, size: { width: 120, height: 44 } }
+links:
+  - { from: mast, to: yarn, class: sync }
+  - { from: mast, to: wold, class: sync }
+  - { from: mast, to: vale, class: sync }
+  - { from: mast, to: tarn, class: sync }

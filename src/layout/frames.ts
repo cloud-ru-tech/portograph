@@ -6,6 +6,7 @@ import { groupPadding } from './regions.js';
 import { GROUP_PADDING } from './group-padding.js';
 import { union } from './skeleton-geometry.js';
 import { laneRunKind } from './lane-kind.js';
+import { placedWrapOf } from './read/lines.js';
 
 /**
  * The gap between a child frame and a cell that stands beside it on a row, a cell of its parent or of a sibling child frame
@@ -45,6 +46,8 @@ export function cellReach(model: LayoutModel, id: string): Rect {
   // A cell box wider than its bodies (the linked-group grid, a label) is part of the frame; the column
   // clearance of `columnReach` moves boxes and never widens them, so it stays out.
   const x = Math.min(box.x, leftmost - pad.left - GROUP_PADDING);
+  const feedSpan = placedWrapOf(model, id)?.feedSpan;
+  if (feedSpan !== undefined) rightmost = Math.max(rightmost, leftmost + feedSpan);
   const end = Math.max(box.x + box.width, rightmost + pad.right + GROUP_PADDING);
   return { x, y: box.y, width: end - x, height: box.height };
 }

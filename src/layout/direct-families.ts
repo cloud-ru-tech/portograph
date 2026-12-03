@@ -4,7 +4,7 @@ import { EPS, intersection, samePoint, segmentDistance } from '../geometry/plana
 import { linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
 import { effectiveLayer } from '../score/model.js';
 import { parallelClearance } from '../score/gates.js';
-import { chordKind, chordKindBeforeWrap, chordVerdict, fixedPointRefusal, isRoutedChord, orthogonalLeg, SIDE_EDGE_SLACK, siblingStemCrowded } from './frame-paths.js';
+import { chordKind, chordKindBeforeWrap, chordVerdict, chordsApart, fixedPointRefusal, isRoutedChord, orthogonalLeg, SIDE_EDGE_SLACK, siblingStemCrowded } from './frame-paths.js';
 import { strictCrossing } from './read/crossings.js';
 import { findPort, STRAIGHT_PATH_CLEARANCE } from './row-paths.js';
 import { groupShape } from './grid.js';
@@ -313,6 +313,42 @@ function familyVerdict(model: LayoutModel, members: readonly Member[], crossable
 
 interface Decided { families: DirectFamily[]; diagnostics: LayoutModel['diagnostics'] }
 type FamilyPlan = { candidate: FamilyCandidate; family: DirectFamily };
+interface FamilyClearance { index: number; crossable: ReadonlySet<string> }
+
+/**
+ * Offer the remaining leg refusals together before the freeze (field ticket 56).
+ * Refuse both members of an incompatible pair. A refusal adds its legs to the next pass.
+ */
+function offerLegRefusalsTogether(model: LayoutModel, families: readonly DirectFamily[], settings: readonly FamilyClearance[], refused: ReadonlyMap<string, DirectMemberReason>): void {
+  let open = settings.flatMap(({ index, crossable }) => {
+    const family = families[index]!;
+    const held = family.members.filter(entry => entry.mode === 'direct').map(entry => linkOf(model, entry.link));
+    return family.members.flatMap(entry => {
+      if (entry.mode !== 'orthogonal' || entry.reason !== 'leg' || refused.has(entry.link)) return [];
+      const link = linkOf(model, entry.link), verdict = chordVerdict(model, link, SIDE_EDGE_SLACK);
+      if (!('segment' in verdict)) return [];
+      const { segment } = verdict, stroke = linkStrokeWidth(link);
+      if (held.some(other => !membersApart(segment, other.path!.segments[0]!, stroke, linkStrokeWidth(other)))) return [];
+      return [{ entry, index, crossable, link, segment, stroke }];
+    });
+  });
+  // Only the members still under trial hide their legs. Each pass keeps the set or removes at least one member (R4, bound: the initial set size).
+  while (open.length > 0) {
+    const undecided = new Set(open.map(item => item.link.id));
+    const next = open.filter(item => fixedPointRefusal(model, item.link, item.segment, undecided, item.crossable) === undefined
+      && open.every(other => item === other || (item.index === other.index
+        ? membersApart(item.segment, other.segment, item.stroke, other.stroke) : chordsApart(model, item, other))));
+    if (next.length === open.length) {
+      for (const { link, segment, entry } of next) {
+        makeChord(model, link, segment);
+        entry.mode = 'direct';
+        delete entry.reason;
+      }
+      return;
+    }
+    open = next;
+  }
+}
 
 /**
  * Duo frame room changes the spread of the feeds of a facing row. Test the triggered families
@@ -359,7 +395,7 @@ function decide(model: LayoutModel, plans: readonly FamilyPlan[], refused: Reado
   }
   const heldPairs = new Set<string>();
   const families: DirectFamily[] = [];
-  const settings: { index: number; crossable: ReadonlySet<string> }[] = [];
+  const settings: FamilyClearance[] = [];
   for (const { candidate, family } of plans) {
     if (!family.triggered) { families.push(family); continue; }
     const members = candidate.members.map(member => ({ ...member, link: linkOf(model, member.link.id) }));
@@ -407,6 +443,7 @@ function decide(model: LayoutModel, plans: readonly FamilyPlan[], refused: Reado
       }
     }
   }
+  offerLegRefusalsTogether(model, families, settings, refused);
   // A refused member is orthogonal now, and its legs are new walls. A held chord the decision did not judge beside them (a labelled chord, a chord
   // outside every family, a direct member of another family) may stand within the clearance of such a leg: G6 would fail it, and no later rule
   // looks again. So every held chord near the leg of an orthogonal member takes the fixed point again (with its family's crossable legs), and a
@@ -417,7 +454,7 @@ function decide(model: LayoutModel, plans: readonly FamilyPlan[], refused: Reado
 const linkOf = (model: LayoutModel, id: string): LayoutLink => model.links.find(link => link.id === id)!;
 
 /** See the note at the end of `decide`: the held chords within the clearance of an orthogonal member's leg take the fixed point again. */
-function refuseChordsNearNewLegs(model: LayoutModel, families: DirectFamily[], settings: readonly { index: number; crossable: ReadonlySet<string> }[]): void {
+function refuseChordsNearNewLegs(model: LayoutModel, families: DirectFamily[], settings: readonly FamilyClearance[]): void {
   const walls = new Set(families.filter(family => family.triggered).flatMap(family => family.members.filter(member => member.mode === 'orthogonal').map(member => member.link)));
   const memberOf = (id: string): { family: DirectFamily; crossable: ReadonlySet<string> } | undefined => {
     for (const { index, crossable } of settings) if (families[index]!.members.some(member => member.link === id)) return { family: families[index]!, crossable };

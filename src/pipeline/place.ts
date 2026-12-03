@@ -47,7 +47,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
     abort?.(stage);
     try { return env.step(stage, run); }
     catch (error) {
-      if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+      if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
       throw error;
     }
   };

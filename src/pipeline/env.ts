@@ -7,7 +7,7 @@ import type { LayoutModel, LayoutStage, NormalisedDocument, Size } from '../mode
 import { place } from './place.js';
 import { bands } from '../layout/bands.js';
 import type { ElkClock } from '../layout/elk-worker.js';
-import { lastAttempt } from '../layout/attempt-counters.js';
+import { attemptCounters, lastAttempt } from '../layout/attempt-counters.js';
 import type { Reservations } from '../layout/reservations.js';
 import { route, ROUTE_BUDGET_MS } from '../route/index.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
@@ -17,6 +17,7 @@ import { FAN_ROUNDS, MAX_RERUNS } from './limits.js';
 import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import { hasAutoWrap, hasKeyedWrap } from '../layout/read/lines.js';
+import { needsCantonOverlayProof, proveCantonOverlays } from '../layout/canton-wrap-overlay.js';
 
 /** What stage 7f did to a model, with the copy of its first settled state (`lastAttempt`): phase 3b's trigger. */
 export interface Banded { model: LayoutModel; moved: boolean; unmoved: LayoutModel | undefined }
@@ -123,6 +124,25 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
     return result;
   };
   const trialAbort = (stage: string): void => { if (budget.remainingMs() <= 0) throw new CommandDeadlineError(0, stage); };
+  const previews = new WeakMap<LayoutModel, Banded>();
+  const band = (model7e: LayoutModel): Banded => {
+    const model = bands(model7e, () => trialAbort('bands'), options.attemptTrace);
+    return { model, moved: lastAttempt.moved, unmoved: lastAttempt.unmoved };
+  };
+  const provePlacement = async (model: LayoutModel): Promise<LayoutModel> => {
+    if (!needsCantonOverlayProof(model)) return model;
+    // Check the preview inside the placement run so its existing refusal budget applies. The
+    // next reader of this immutable placement reuses the actual 7f result, not a second run.
+    trialAbort('bands');
+    const preview = await timed('canton-wrap-preview', () => band(model));
+    try { proveCantonOverlays(preview.model); }
+    catch (error) {
+      if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
+      throw error;
+    }
+    previews.set(model, preview);
+    return model;
+  };
   const env: Env = {
     ...(options.fixedWraps !== undefined ? { wrapInput: JSON.parse(JSON.stringify(options.fixedWraps)) as WrapInput }
       : options.wrapBudget && hasAutoWrap(document) ? { wrapInput: { budget: true } } : {}),
@@ -130,7 +150,10 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
     wrapKeyed: hasKeyedWrap(document), document, options, budget, clock, now, report, step, timed, trialAbort, placements: 0, reruns: 0, blockProbes: 0, wrapProbes: 0, wrapStarts: 0, gateRuns: 0, farEndRuns: 0, stage3Sizes: new WeakMap(), maxReruns: options.testMaxReruns ?? MAX_RERUNS,
     // The cap on placements per command: the first run and the effective re-run budget (the fan rounds at the start run within FAN_ROUNDS even with a budget of 0).
     placeCap: Math.max(options.testMaxReruns ?? MAX_RERUNS, FAN_ROUNDS) + 1,
-    place: (reservations, abort) => place(env, reservations, abort),
+    place: (reservations, abort) => {
+      const placed = place(env, reservations, abort);
+      return env.wrapKeyed ? placed.then(provePlacement) : placed;
+    },
     route: async (model, trial, publish) => {
       if (budget.remainingMs() <= 0) throw new CommandDeadlineError(0, 'route');
       const started = now();
@@ -151,12 +174,12 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
       const known = wrapBands.get(model7e);
       if (known !== undefined) return known;
       try {
-        const banded = await timed(trial === undefined ? 'bands' : 'bands-trial', () => step('bands', () => bands(model7e, () => trialAbort('bands'), options.attemptTrace), trial));
-        const result = { model: banded, moved: lastAttempt.moved, unmoved: lastAttempt.unmoved };
+        // A wrapped canton member's placement already ran this 7f result as its preview (field ticket 30): reuse it.
+        const result = await timed(trial === undefined ? 'bands' : 'bands-trial', () => step('bands', () => previews.get(model7e) ?? band(model7e), trial));
         if (hasPlainWrapStems(model7e)) wrapBands.set(model7e, result);
         return result;
       } catch (error) {
-        if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+        if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
         throw error;
       }
     },

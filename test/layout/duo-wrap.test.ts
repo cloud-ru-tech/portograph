@@ -174,3 +174,12 @@ it('keeps an overlay away from a strip corner without losing the wrapped row', a
   expect(scoreTriple(model)).toEqual([12, 0, 0]);
   expect(restoreFinalLayout(sorted(model)).rowWraps).toEqual(model.rowWraps);
 });
+
+it('reserves the one-line span of a canton feed past a wrapped duo', async () => {
+  const base = readFileSync(new URL('../../goldens/synthetic/a-canton-holds-a-taller-member.yaml', import.meta.url), 'utf8');
+  const model = await placed(base + 'duos: {shelf-duo: {nodes: [s0, s1], label: Canopy}}\n'
+    + 'links: [[s0, s1], [crag, dune]]\n');
+  expect(model.rowWraps?.[0]).toMatchObject({ group: 'shelf#0', lines: 3, feedSpan: 847.5 });
+  expect(model.rowWraps![0]!.units).toContainEqual(['s0', 's1']);
+  expect(restoreLayoutModel(sorted(model)).rowWraps).toEqual(model.rowWraps);
+});

@@ -229,7 +229,8 @@ it('a body 0.5 px too close names the stem owner and blocker', async () => {
   expect(fault?.refusal).toBe('stem-blocked');
   expect(fault?.text).toContain(first.link);
   expect(fault?.text).toContain(blocker);
-  expect(() => proveWrapBars(model)).toThrow(/shelf.*stem-blocked/);
+  // Stage 5 leaves a blocked stem to the check at the sides-two publication, where the refusal keeps its checkpoint (R5).
+  expect(() => proveWrapBars(model)).not.toThrow();
 });
 
 it('restore rejects a routed wrap course, hint or span in its early and frozen saves', async () => {
@@ -347,7 +348,8 @@ it('a fixed drop does not cross the name on an intervening bar', async () => {
     expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'stem-blocked', text: expect.stringContaining('name on bar ' + crossed) });
     expect(score(model).snapshot.gates.G3.passed).toBe(true);
     expect(() => restoreLayoutModel(sortedSave(model))).not.toThrow();
-    const early = resolve(parse(yaml), { wraps: model.wrapInput! });
+    // The saved document holds the run's effective growth setting; a stem refusal's checkpoint is checked against it.
+    const early = resolve(model.document, { wraps: model.wrapInput! });
     expect(() => restoreLayoutModel(sortedSave(early))).not.toThrow();
   }
   for (const clear of twins('a-far-line-node-under-a-bar-drops-straight')) {
@@ -489,7 +491,8 @@ it.each(['early', 'final'] as const)('a sorted %s save cannot exchange two idle 
 
 it.each(['early', 'final'] as const)('a sorted %s refusal rejects an anonymous blocker port without a pill or label', async stage => {
   const yaml = fixture('a-drop-cannot-cross-a-named-bar-name'), final = await lay(yaml);
-  const model = stage === 'early' ? resolve(parse(yaml), { wraps: final.wrapInput! }) : final;
+  // The saved document holds the run's effective growth setting; a stem refusal's checkpoint is checked against it.
+  const model = stage === 'early' ? resolve(final.document, { wraps: final.wrapInput! }) : final;
   const draft = structuredClone(model), port = draft.nodes.leaf0!.ports[0]!;
   const original = draft.wrapInput!.refused![0]!.proof;
   expect(original).toMatchObject({ kind: 'stem-blocked', blocker: { kind: 'bar-name' } });

@@ -1,0 +1,20 @@
+# Expected (field ticket 30): The sibling of a-wrapped-member-of-a-canton with overlay links (ticket 24). The member
+# shelf of the canton zone wraps to two lines; the overlay links from mast in the member head reserve nothing and
+# take no course. With lines 1 the bends, the crossings and the track shares are the same.
+portograph: 2
+layout: { overlayOverBodies: true }
+groups:
+  zone: { label: Zone }
+  head: { tier: 0, canton: zone, label: Head }
+  shelf: { tier: 1, canton: zone, lines: 2, label: Shelf }
+nodes:
+  mast: { group: head, size: { width: 120, height: 44 } }
+  tarn: { group: shelf, size: { width: 120, height: 44 } }
+  vale: { group: shelf, size: { width: 120, height: 44 } }
+  wold: { group: shelf, size: { width: 120, height: 44 } }
+  yarn: { group: shelf, size: { width: 120, height: 44 } }
+links:
+  - { from: mast, to: tarn, class: sync }
+  - { from: mast, to: vale, class: sync }
+  - { from: mast, to: wold, class: sync }
+  - { from: mast, to: yarn, class: sync }
