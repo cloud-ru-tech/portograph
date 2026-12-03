@@ -255,8 +255,8 @@ joins the cluster of its face. An overlay end joins no cluster and reserves noth
 **3.3 The fill.** With `n` units and the key `N`: `L = min(n, N)` lines. Unit `i` (from 1) stands
 on line `((i - 1) mod L) + 1`, in period `ceil(i / L)`. Every line holds a unit. Only the last
 period may be short; its units stand on lines 1 to `m`. A break falls only between two wrap units.
-The fill keeps the row order of stage 4. Left edges are nondecreasing within each period, and each
-line keeps the row order. A later period may start left of the last unit of the preceding period.
+The fill starts with the row order of stage 4. A free overlay wrap can reserve a different
+assignment to the same slots (Section 5). Left edges are nondecreasing within each period and line. A later period may start left of the last unit of the preceding period.
 The plan is not called for `n < 2` or `L < 2` (Section 1, the order of the decisions).
 
 | Units, key | Lines of the units |
@@ -603,8 +603,8 @@ With the option on, these are the decisions (the contract of ticket 24):
   away does not have to move a full pitch. It keeps both faces and does not grow the gap.
 - **The row order.** The overlay pass of 7c orders the nodes of a row that has no routed link by
   their overlay partners and packs them again on one line (`orderNodes`,
-  `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap: the row order is
-  stage 4's. Every other writer of that file moves a whole group (`moveGroup`,
+  `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap. The wrap keeps the
+  slot order that stage 5 reserved. Every other writer of that file moves a whole group (`moveGroup`,
   `overlay-place.ts:426`, `629`, `664`), which is legal.
 - **Canton heads and pill clearance.** At 7f a free head can move within its canton, between the
   same walls, to clear a fan that goes to a wrapped member. The head keeps its port slots and sides.
@@ -694,6 +694,33 @@ gap that no floor up to the cap settles keeps its growth, and stage 9 decides. T
 names the labels (`TIER_GAP_GROWN`). The chord order stays as it is (ticket 54). On the five-line
 example (`five-overlay-labels-of-a-wrap-share-their-gap`) the gap is 345 px, not 130 px.
 
+### Chord slot order (ticket 54)
+
+Stage 4 keeps its row order. Stage 5 can assign the wrap units of a free overlay row to
+different slots of the same fill. It keeps the original slots when `layout.corridorRowOrder`
+is false, a hard order holds the row, the units are not interchangeable, or the row has a held face.
+
+An external chord must leave and enter a horizontal face. The far face keeps its authored
+keys, then its parser order for the remaining ports. The choice reads that sequence before
+it searches. Placement checks the same sequence after the free-port trades.
+
+With one chord per member, find a shortest perfect matching of members and slots in O(n³).
+Two properly crossing segments can exchange endpoints and become shorter. This proves zero
+proper crossings when the member endpoints have equal offsets in their slots. For several
+chords per member, count the proper intersections between chords on both faces. Search
+at most eight units and 32 chords in one row. When either bound stops the search, keep the
+stage-4 slots and give `ROW_WRAP_SLOT_SEARCH_LIMIT` for that row.
+
+The slot trial can run only on a sheet with at most 150 nodes and links in total. Above this
+limit, keep the stage-4 slots and give `ROW_WRAP_SLOT_SIZE_CAPPED`. If stage 5 places every
+target row in its standing slots, stop the trial there.
+
+The complete placement and route check a different proposal against the ordinary run.
+The far-face order stays fixed. Keep the trial only if it lowers the crossing count at equal
+canvas dimensions and bends. It must keep the links and labels that the ordinary run draws.
+None of the five shared scene counters or the count of mixed crossings on painted wires
+can rise. A tie keeps the stage-4 slots. No routing stage can change the assignment.
+
 ## Section 6: The wrap unit (the contract for ticket 13)
 
 A wrap unit is what the fill counts and what a stem corridor never enters.
@@ -775,7 +802,11 @@ type WrapRequest = { source: string; requested: 'auto' | number; cells: string[]
 interface PlacedWrap {
   group: string;        // the layout group; equal to the request's
   lines: number;        // L; equal to the request's
-  units: string[][];    // the wrap units in the row order of stage 4, each with its nodes in row order
+  units: string[][];    // the wrap units in slot order, each with its nodes in row order
+  slotOrder?: {         // absent when the stage-4 order stands (ticket 54)
+    seats: { node: string; slot: number }[]; // the bijection by node id, zero-based
+    farFaces: { node: string; side: 'top' | 'bottom'; ports: string[] }[];
+  };
   widths: number[];     // the box width of each unit
   offsets: number[];    // the left edge of each unit, less the least left edge
   tops: number[];       // the least node top of each line, less that of line 1
@@ -794,6 +825,10 @@ interface PlacedWrap {
   order.
 - `wrapRequests` is absent exactly when no group writes the key. `rowWraps` is absent when no
   request is in the state `wrap`. `wrapInput`: see "What is serialized" below.
+- The slot reservation is separate from stage 4's record. Its seats are matched by node id.
+  The wrap validator checks the request membership, the slot bijection, the face sequence and
+  the installed geometry. Restore checks the reservation in both saved copies. A save before
+  stage 5 cannot carry a placed wrap.
 - A row of tickets 23 and 24 has no cluster and no far-line end: `held` and `stems` are empty.
   Ticket 25 writes them.
 
@@ -919,7 +954,7 @@ reads it first.
 | `admit` (`src/layout/column-arrangement.ts:51`) | may this group be a column | The same reason, before the other tests. `reserveColumns` runs before the wrap is placed (`sides-two.ts:1126`), so the test reads the request, not the placed wrap. | 22 |
 | `liftUnits` (`src/layout/lift.ts:77-106`) | may this unit rise | A unit with a keyed group is out of scope ("a keyed row"), as a bar is. | 22 |
 | `packRowsOf` (`src/layout/grid.ts:522-530`) | the rows a repack walks | A new first branch: `wrapLines` of a placed wrap. The stagger branch stays; it returns near then far, and near is the lower line of a stagger that exits downward (`stagger.ts:598-614`), so it is no "top to bottom" answer and is not replaced. Readers: `centre.ts:1149`, `1709`. | 23 |
-| `rowNeighbour` (`sides-two.ts:93-103`) | the next node on the row | It indexes `rowOrder`, so `packRowsOf` does not change it. For a group with `selectedWrap`: the node `L` units before or after in `rowOrder`, when the row has it (with duos: the member of that unit at the facing end). The fill is a function of the row order and `L`, so the answer holds before and after stage 5. | 23 |
+| `rowNeighbour` (`sides-two.ts:93-103`) | the next node on the row | It indexes the slot order of a placed wrap, else `rowOrder`. For a selected wrap, the neighbour in one line is `L` slots before or after its slot. | 23 |
 | `validatePlacementStructure` (`mutation.ts:288-296`) | does x follow the row order | A new branch for a placed wrap: left edges rise in row order **inside each line**. The stagger and column branch (centres) stays. | 23 |
 | the freeze and its comparison (`mutation.ts:665`, `683-688`, `708-718`) | did a frozen record change | `wrapInput`, `wrapRequests` and `rowWraps` are copied and compared like `staggerRows`. | 22, 23 |
 | stage 6: flatten and repack (`src/layout/rows.ts:42`, `105`); the pair levelling and the second repack (`rows.ts:192-234`) (r) | may the row be packed on one line | Skip a placed wrap. A move of the whole group stays legal. | 23 |
@@ -1137,8 +1172,8 @@ More rules, each with its reference and its owner:
   (`stagger.ts:191-269`). A row whose parent is a member of a selected wrap is no stagger
   candidate ("its parent stands in a wrapped row"). A row of tickets 23 and 24 has no routed link,
   so no member of it is a parent.
-- **R3.** The wrap adds no order of its own: the row order is stage 4's, the face order stage 5's.
-  The records are sorted by id (Section 7). Every fixture of Section 13 has a twin with the nodes,
+- **R3.** Stage 4 keeps its row order. Stage 5 can reserve a different slot assignment for a
+  free overlay wrap (Section 5). The records are sorted by id (Section 7). Every fixture of Section 13 has a twin with the nodes,
   the groups and the links declared in reverse; the twin is compared by the projections that the
   R3 gate reads (`npm run r3`), not by its bytes.
 - **Cantons** (ticket 30). A member of a canton may write `lines`, and it wraps as a plain row does.
@@ -1360,6 +1395,8 @@ A row of a case that no shipped ticket builds is declined by a temporary reason 
 | 29 | **`lines: auto` and the budget** | Section 8, with `chooseLines` of ticket 21. Removes `unbuilt-auto`. | The open points of Section 8. | `a-row-wraps-to-the-width-budget`; `a-sheet-inside-its-budget-is-not-wrapped`; `a-budget-that-no-count-meets-is-unmet`; `a-wrapped-row-with-no-budget-keeps-one-line`; `two-auto-rows-of-one-tier-share-the-allowance`; `two-tiers-each-take-their-own-allowance`; a plateau; a one-line first run kept over the budget; a wide band that cannot shrink; the growth-choice run; an `auto` row with a mesh bus that chooses one line keeps its bus. |
 | 30 | **Cantons, the cost guard, the counters** | The wrapped member of a canton; the measure found no predicate that fails, so no `canton-seat` (Section 9, "Cantons"). The cost test of Section 16, on a sheet made by a helper of the test (not by ticket 31's generator). The counters for ticket 08. Removes `unbuilt-canton`. | The band and the frame checks of stage 6 for a member that became taller (`rows.ts:64-77`). Done: none fails. | `a-wrapped-member-of-a-canton` and its sibling `a-wrapped-member-of-a-canton-with-overlay-links`; `a-canton-holds-a-taller-member` (in place of `a-canton-that-cannot-hold-a-taller-member`); the cost test (`test/pipeline/row-wrap-cost.test.ts`). |
 | 31 | **The generator and the owner's renders** | `scripts/gen-fabric.mjs` gets `--bars`, `--lines`, `--overlay-only`, `--lag` and `--pairs`, so that each row of Section 12 has a sheet. Before and after pairs (`npm run gate:pairs`) for 4 x 24 and 4 x 72 in each mode; the before sheet has no key, so the base accepts it. `pipeline.md` Stage 5; ADR-0028 "A row wraps into lines in echelon". | - | The owner reads the pairs. |
+
+| 54 | **Chord slot order** | Section 5. Stage 5 assigns a free overlay wrap to the same slots. | Measure proper chord crossings with the far face fixed. | The ticket sheet and its twin draw zero overlay crossing pairs. The two multi-chord sheets draw 14 and 18. The canvas, bends and labels stay. |
 
 Order: 20, 21, 22, 23, 24, 25, 32; then 26, 27, 28 and 30 in any order; then 29; then 31. Ticket 13
 (the duo) can start after ticket 23; its fixture with uplinks needs the ticket of those uplinks.

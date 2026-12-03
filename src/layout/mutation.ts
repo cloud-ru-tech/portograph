@@ -3,6 +3,7 @@ import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
+import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
 import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
@@ -1013,6 +1014,8 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
       wrap.held.sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
       for (const face of wrap.held) face.slots.sort(heldSlotOrder);
       wrap.stems.sort((a, b) => compareId(a.port, b.port));
+      wrap.slotOrder?.seats.sort(wrapSlotSeatOrder);
+      wrap.slotOrder?.farFaces.sort(wrapFarFaceOrder);
     }
     const records = new Map(model.rowWraps.map(wrap => [wrap.group, wrap]));
     assertSameRecords(model.freeze.rowWraps ?? [], model.rowWraps, wrap => wrap.group, 'Frozen row wraps changed');

@@ -71,6 +71,14 @@ export function heldBundleMember(model: LayoutModel, bundle: { nodes: readonly s
   });
 }
 
+/** The reach beyond a line that the wrap plan reserves for a member's pills. */
+export function wrapPillReach(model: LayoutModel, id: string, side: 'top' | 'bottom'): number {
+  const node = model.nodes[id]!, box = node.bounds!;
+  return Math.max(0, ...node.ports.flatMap(port => port.pill === undefined ? [] : [
+    side === 'top' ? box.y - port.pill.bounds.y : bottom(port.pill.bounds) - bottom(box),
+  ]));
+}
+
 export function wrapLines(placed: PlacedWrap): string[][] {
   const lines: string[][] = Array.from({ length: placed.lines }, () => []);
   placed.units.forEach((unit, at) => lines[at % placed.lines]!.push(...unit));

@@ -45,7 +45,7 @@ export const OVERLAY_WINDOW_TAKEN = 'OVERLAY_WINDOW_TAKEN';
  *   cluster rule of Abacus), so two groups with one target stand either side of it.
  * - **A free node** of a group in which no node has a routed link is ordered inside its group by the
  *   same key, and the row is repacked from its left edge with `rowGap`. Only the order changes; a
- *   group whose new row would not fit its old box keeps its order. A placed wrap keeps its stage-4 order.
+ *   group whose new row would not fit its old box keeps its order. A placed wrap keeps the slots stage 5 reserved.
  *
  * Routed geometry never moves for it. A group that has any routed link to another group is a
  * fixed wall for the sweep, so are a flank, a bar, the column of a frame (a rank cell is walled by

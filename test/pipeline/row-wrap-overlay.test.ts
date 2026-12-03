@@ -51,7 +51,13 @@ it('a wrapped row with overlay links only keeps the stage-5 face slots and takes
     const seated = vi.spyOn(seat, 'seatOverlayEnds'), traded = vi.spyOn(nest, 'nestOverlayPorts');
     try {
       const draw = await lay(yaml), one = await lay(oneLine(yaml));
-      expect(draw.rowWraps).toEqual(model.rowWraps);
+      const shape = ({ units, slotOrder, ...geometry }: NonNullable<LayoutModel['rowWraps']>[number]) => {
+        void units; void slotOrder;
+        return geometry;
+      };
+      // Ticket 54 can change the assignment, but not the slots or the stage-4 order.
+      expect(draw.rowWraps?.map(shape)).toEqual(model.rowWraps?.map(shape));
+      expect(draw.groups.row!.rowOrder).toEqual(model.groups.row!.rowOrder);
       expect(slots(draw, 'row')).toEqual(slots(one, 'row'));
       expect(slots(draw, 'row')).toEqual(slots(model, 'row'));
       expect(seated.mock.results.flatMap(item => item.type === 'return' ? item.value : [])).toEqual([]);
