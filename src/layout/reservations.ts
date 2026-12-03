@@ -1196,7 +1196,8 @@ export const RESERVATION_CHECKS: { readonly [K in ReservationKind]: KindCheck } 
   groupOrder: everywhere((item, model) => groupOrderFailure(item, model)),
   corridorSide: everywhere((item, model) => corridorSideFailure(item, model)),
   bundleNeighbours: everywhere((item, model) => bundleNeighboursFailure(item, model)),
-  duoSeat: everywhere((item, model) => duoSeatFailure(item, model)),
+  // The writer and all three ledger readers check the seat here. The placement freeze checks the strip and its paths.
+  duoSeat: everywhere(duoSeatFailure),
 };
 /**
  * The placement inputs that stand in model fields outside the ledger (dense-16x9 ticket 04, slice 3; `PlacementInputs`): the gaps of the flat
@@ -1212,7 +1213,7 @@ export const FIELD_CHECKS: { readonly [K in PlacementInputField]: { readonly pre
   blockRowGaps: { predicate: blockRowGapsFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
   steepBlocks: { predicate: steepBlocksFault, at: { round: NO_ROUND_WRITES, final: true, early: true } },
   wrapInput: { predicate: wrapInputFault, at: { round: 'the command passes the same input to every run', final: true, early: true } },
-  duoInput: { predicate: duoInputFault, at: { round: 'the command passes the same seat refusals to every run', final: true, early: true } },
+  duoInput: { predicate: duoInputFault, at: { round: 'the command passes the same duo refusals to every run', final: true, early: true } },
 };
 /** The first field of `FIELD_CHECKS` whose record fails the check `reader` makes on `model`, with why, or `undefined`. */
 export function fieldFailure(model: LayoutModel, reader: keyof KindCheck['at']): string | undefined {

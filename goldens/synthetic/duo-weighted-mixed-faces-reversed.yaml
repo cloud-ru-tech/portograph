@@ -1,0 +1,14 @@
+# Expected (ticket 13, D4): One stack with pitches 16, 15 and 15 px, without a G6 finding.
+portograph: 2
+groups:
+  ridge: {tier: 0, shape: row}
+nodes:
+  elm: {group: ridge, ports: [a, b, c, d]}
+  yew: {group: ridge}
+duos:
+  pair: {nodes: [elm, yew]}
+links:
+  - [elm.d, yew, {id: fourth}]
+  - [elm.c, yew, {id: third}]
+  - [elm.b, yew, {id: second, weight: 4}]
+  - [elm.a, yew, {id: first, weight: 4}]

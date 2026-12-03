@@ -1,3 +1,4 @@
+import { placedDuoLink } from '../layout/duo-strip.js';
 import type { Point } from '../model/geometry.js';
 import type { LayoutLabel, LayoutLink, LayoutModel, PathSegment } from '../model/layout.js';
 import { equal } from '../model/json-equality.js';
@@ -346,6 +347,7 @@ export function validateRoutedPaths(model: LayoutModel, requireComplete = false)
     if (!equal(expected, path.strokeWidth)) {
       throw new Error(`Path width on ${link.id} contradicts its resolved link width`);
     }
+    if (placedDuoLink(model, link)) continue; // The strip validator checks this fixed path.
     if (effectiveLayer(link) !== 'routed') {
       // An overlay link is never routed: its path is derived from the boxes placement reserved, so
       // the one deterministic producer is re-run and the published geometry has to be exactly it.

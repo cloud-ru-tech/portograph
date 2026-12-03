@@ -1,3 +1,4 @@
+import { duoFaces } from './read/duo.js';
 import { inPlacedWrap } from './read/lines.js';
 import { blockMoveRefusal, blockReservationFaults, type BlockReading } from './block-checks.js';
 /**
@@ -57,7 +58,8 @@ export function trimmedBody(model: LayoutModel, id: string, box: Rect): Rect | u
     high = Math.max(high, Math.max(...xs) + inset.high);
   }
   // A lateral face keeps its x: its ports stand on it, so the span reaches it.
-  const leftFace = node.ports.some(port => port.side === 'left'), rightFace = node.ports.some(port => port.side === 'right');
+  const facing = model.freeze?.placedDuos === undefined ? undefined : duoFaces(model).get(id);
+  const leftFace = facing === 'left' || node.ports.some(port => port.side === 'left'), rightFace = facing === 'right' || node.ports.some(port => port.side === 'right');
   if (leftFace && rightFace) return undefined;
   if (leftFace) low = Math.min(low, box.x);
   if (rightFace) high = Math.max(high, right(box));

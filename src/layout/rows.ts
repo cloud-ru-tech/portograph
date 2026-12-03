@@ -1,3 +1,4 @@
+import { placedDuoPartners } from './duo-strip.js';
 import { inPlacedWrap, placedWrapOf } from './read/lines.js';
 import type { Rect, Side } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel, LayoutNode } from '../model/layout.js';
@@ -102,6 +103,7 @@ export function labelSpans(model: LayoutModel, order: readonly string[]): { left
  */
 export function repackOverlaps(draft: LayoutModel, labelDetours = true, solve = false, declined: ReadonlyMap<string, string> = new Map()): void {
   const gap = bandGap(draft);
+  const partners = placedDuoPartners(draft);
   // First every row group takes the width its nodes need; then the columns of the frames move apart as
   // wholes (ranked-groups ticket 12); only then does a sweep push what is left, a group with no frame.
   for (const band of draft.tierBands) {
@@ -110,6 +112,7 @@ export function repackOverlaps(draft: LayoutModel, labelDetours = true, solve = 
       const order = group.rowOrder ?? group.nodes;
       const spans = labelDetours ? labelSpans(draft, order) : [];
       for (let i = 1; i < order.length; i++) {
+        if (partners.get(order[i - 1]!) === order[i]) continue;
         const prior = draft.nodes[order[i - 1]!]!.bounds!, node = draft.nodes[order[i]!]!;
         let minimum = right(prior) + rowGap(draft, order[i - 1]!, order[i]!, labelDetours);
         // Earlier ends constrain this span, not every gap it crosses. The left-to-right sweep then keeps all adjacent floors.
@@ -119,8 +122,10 @@ export function repackOverlaps(draft: LayoutModel, labelDetours = true, solve = 
           if (needed > 0) minimum = Math.max(minimum, right(draft.nodes[left]!.bounds!) + needed);
         }
         if (node.bounds!.x < minimum - PLACEMENT_EPS) {
-          moveNode(draft, order[i]!, minimum - node.bounds!.x, 0);
-          rebuildNodeGeometry(draft, [order[i]!], 'current');
+          const id = order[i]!, partner = partners.get(id), dx = minimum - node.bounds!.x;
+          const moving = partner === undefined ? [id] : [id, partner];
+          for (const member of moving) moveNode(draft, member, dx, 0);
+          rebuildNodeGeometry(draft, moving, 'current');
         }
       }
       fitGroupBox(draft, group);

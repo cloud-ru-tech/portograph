@@ -8,7 +8,7 @@ export { gatherPairs };
 import { orderTools, reseatRow } from './overlay-order.js';
 import { bundleNeighboursFailure, duoSeatFailure, duoSeatIdsFault, ofKind, reservation, splitPair, type Reservation } from './reservations.js';
 import { duoSeatGroup } from './read/duo.js';
-import { DuoSeatRefusal } from './placement-refusal.js';
+import { DuoPlacementRefusal } from './placement-refusal.js';
 
 type Pair = readonly [string, string];
 
@@ -98,7 +98,7 @@ export function seatBundleNeighbours(model: LayoutModel): void {
       else if (entry.owner.kind === 'duo') refuse(entry.owner.id, fault);
     }
   }
-  if (refused.length) throw new DuoSeatRefusal(refused.sort((a, b) => compareId(a.id, b.id)));
+  if (refused.length) throw new DuoPlacementRefusal(refused.sort((a, b) => compareId(a.id, b.id)));
   if (entries.length) model.reservations = [...(model.reservations ?? []), ...entries];
 }
 

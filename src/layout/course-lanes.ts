@@ -29,7 +29,8 @@ export const tierGapUTurn = (model: LayoutModel, link: string): Course | undefin
   model.courses?.find(course => course.link === link && isUTurnCourse(course) && course.runs.length === 1 && course.runs[0] === 'u');
 /** The lane course of a link: a perimeter or column-gap course. An approach course and a u-turn course have no lane, so they are not read here. */
 export const courseOf = (model: LayoutModel, link: string): Course | undefined => model.courses?.find(course => course.link === link && !isApproachCourse(course) && !isUTurnCourse(course));
-export const perimeterLaneId = (link: string): string => `perimeter:${link}`;
+import { perimeterLaneId } from './lane-kind.js';
+export { perimeterLaneId };
 /** The perimeter lane of a link, if its course owns one. */
 export const courseLaneOf = (model: LayoutModel, link: string): Lane | undefined => model.lanes.find(lane => lane.kind === 'perimeter' && lane.owner.kind === 'link' && lane.owner.id === link);
 
