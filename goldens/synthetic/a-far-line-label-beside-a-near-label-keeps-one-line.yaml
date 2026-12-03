@@ -1,0 +1,15 @@
+# Expected (ticket 28, review 1): The near label and the far-line label would need one strip of the gap, so the wrap refuses label-side and the row keeps one line with both labels.
+portograph: 2
+groups:
+  beams: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  u: {group: beams}
+  w: {group: beams}
+  a: {group: shelf, size: {width: 160, height: 45}}
+  b: {group: shelf, size: {width: 160, height: 45}}
+links:
+  - [u, a, {route: orthogonal}]
+  - [w, a, {route: orthogonal, label: Near feed}]
+  - [u, b, {route: orthogonal, label: Far feed through the north distribution panel}]
+  - [w, b, {route: orthogonal}]
