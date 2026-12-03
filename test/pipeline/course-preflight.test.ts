@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parse, serializeLayoutModel } from '../../src/index.js';
+import { parse, score, serializeLayoutModel } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { attemptCounters, resetAttemptCounters } from '../../src/layout/attempt-counters.js';
 import { PlacementRefusal } from '../../src/layout/placement-refusal.js';
@@ -73,24 +73,23 @@ describe('course 7e preflight', () => {
     expect(events).toEqual(['refuse:bands:route timed out']);
   });
 
-  it('refuses the doomed course trial at 7e on goldens/real/private-datacenter-spine-leaf.yaml with an identical layout hash', async () => {
+  it('needs no course preflight when the first freeze removes every bend', async () => {
     resetAttemptCounters();
-    // Read as main read it before the move-before-grow default (dense-16x9 ticket 45): with the default the centring moves a node before it
-    // grows one, and the sheet asks for no course trial that 7e refuses. The doomed trial is the premise here.
+    // Keep the option-off control. On dev 12f5a149 it had four bent links, ten bends and a course that preflight refused.
+    // Field ticket 56 freezes the chords together and leaves no course to offer. The canton fixture below still checks a doomed offer.
     const model = await layoutBeforeFaceOrderForTest(withTheOldDefault(parse(spineLeafYaml)), options);
-    expect(attemptCounters.coursePreflight.checked).toBeGreaterThanOrEqual(1);
-    expect(attemptCounters.coursePreflight.refusedAt7e).toBeGreaterThanOrEqual(1);
+    expect(attemptCounters.coursePreflight).toEqual({ checked: 0, refusedAt7e: 0 });
     expect(attemptCounters.attempts).toBe(1);
-    // Dense-16x9 ticket 04 (slice 1): only the pitch records moved (fan floors stored as `pairPitch` and `pairFloor`, the face pitch the base
-    // pitch); every node, port, path and label is the same (56f38cf75727 before). Review 1 of slice 1 writes the fan floor on every pair of
-    // the face's ports: again only the records move (17e350ee17c2 before). Slice 2 reserves the sheet's two blocks together (main declined them
-    // as interacting-blocks): twelve members straight, 9 px taller (f6e67a88cd23 before). Dense-16x9 ticket 32, review 1: the pair of the
-    // firewall row and the spine row is already a minimum and records its joint premise (two rowOrder entries); the geometry is the same
-    // (58164b95287a before).
-    // Dense-16x9 ticket 45: the document echoes the opt-out the test writes (`layout.moveBeforeGrow: false`); without that echo the layout is main's.
+    const snapshot = score(model).snapshot;
+    expect(snapshot.counts.routed.turns + snapshot.counts.overlay.turns).toBe(0);
+    expect(snapshot.metrics.crossings.count).toBe(11);
+    expect(snapshot.counters.overlayTrackShares ?? 0).toBe(0);
+    expect(snapshot.counters.removedLinks).toBe(0);
+    expect(Object.values(snapshot.gates).flatMap(gate => gate.violations)).toEqual([]);
+    // Omit the opt-out echo from the layout hash (dense-16x9 ticket 45). Dev's old hash was 5d3e4b78ae7e.
     const document = { ...model.document };
     delete document.layout;
-    expect(layoutHash({ ...model, document })).toBe('5d3e4b78ae7e');
+    expect(layoutHash({ ...model, document })).toBe('b0f81f642af0');
   }, 60000);
 
   it('refuses the doomed course trial at 7e on goldens/synthetic/three-canton-groups-close-up-to-a-band-gap.yaml identically to bypassing preflight', async () => {
