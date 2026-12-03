@@ -634,8 +634,9 @@ export interface PlacementInputs {
 export type PlacementInputField = keyof PlacementInputs;
 
 export type DuoDecline = 'rank' | 'route' | 'side' | 'inner-face' | 'shared-port' | 'order';
+/** The fixed lane of stage 7a that has no other place than the strip (pair.md Section 8, `strip`). */
 export interface DuoStripBlocker {
-  kind: 'lane' | 'flank' | 'box' | 'fan';
+  kind: 'lane';
   id: string;
   owner: Owner;
   bounds: Rect;
@@ -643,7 +644,14 @@ export interface DuoStripBlocker {
 export interface DuoStripWitness { strip: Rect; blocker: DuoStripBlocker }
 export type DuoRefusal = { id: string; reason: 'seat'; text: string }
   | ({ id: string; reason: 'strip'; text: string } & DuoStripWitness);
-export interface DuoInput { refused: DuoRefusal[] }
+export interface DuoInput {
+  refused: DuoRefusal[];
+  /**
+   * Test only (`LayoutOptions.testDuoStripGuards`): the kept duos whose on-line strip width a guard refuses, sorted. No stage-5 guard
+   * refuses the width on a real sheet today (pair.md Section 16, Q1). Each labelled link of such a duo stands above its link.
+   */
+  testStripGuards?: string[];
+}
 export type DuoLabelPlace = 'on' | 'above';
 export interface PlacedDuoLink { link: string; y: number; pitch?: number; label?: DuoLabelPlace }
 export interface PlacedDuo {
@@ -651,8 +659,6 @@ export interface PlacedDuo {
   /** Coordinates are relative to the top of the left node's facing edge. */
   strip: { x0: number; x1: number; y0: number; y1: number };
   links: PlacedDuoLink[];
-  /** The placement draft that refused the on-line width. Present only for an above label. */
-  widthGuard?: DuoStripWitness;
 }
 
 /** Stage 1 leaves a free stack to the face order of stage 5. */

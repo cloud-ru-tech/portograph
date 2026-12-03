@@ -76,7 +76,7 @@ for (;;) {
       const refused = new Map(env.duoInput?.refused.map(entry => [entry.id, entry]));
       if (error.refused.some(entry => refused.has(entry.id))) throw error;
       for (const entry of error.refused) refused.set(entry.id, entry);
-      env.duoInput = { refused: [...refused.values()].sort((a, b) => compareId(a.id, b.id)) };
+      env.duoInput = { ...env.duoInput, refused: [...refused.values()].sort((a, b) => compareId(a.id, b.id)) };
       if (!env.exemptPlacing) env.duoProbes = (env.duoProbes ?? 0) + 1;
       continue;
     }

@@ -1,13 +1,12 @@
 import { rectOverlap, segmentRectDistance } from '../geometry/planar.js';
 import type { Rect } from '../model/geometry.js';
 import { equal } from '../model/json-equality.js';
-import { stageReached, type DuoLabelPlace, type DuoRefusal, type DuoStripBlocker, type DuoStripWitness, type Owner, type LayoutLabel, type LayoutLink, type LayoutModel, type LayoutPort, type PlacedDuo } from '../model/layout.js';
+import { stageReached, type DuoLabelPlace, type DuoRefusal, type DuoStripWitness, type Owner, type LayoutLabel, type LayoutLink, type LayoutModel, type LayoutPort, type PlacedDuo } from '../model/layout.js';
 import { duoLinksByIdentity } from '../resolve/duo-links.js';
 import { keptDuoEntries } from '../resolve/duos.js';
 import { effectiveLayer } from '../score/model.js';
 import { measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
-import { groupShape } from './grid.js';
 import { LINK_LABEL_GEOMETRY as labelGeometry } from './link-label-geometry.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { neighbourPitch } from './pair-pitch.js';
@@ -17,7 +16,7 @@ import { lateralPillInset } from './port-insets.js';
 import { findPort } from './row-paths.js';
 import { labelPillReach, rowLabelNeed } from './row-label-room.js';
 import { compareId, nodeGap, portId } from './skeleton-graph.js';
-import { duoWitnessFault, readableStripBox as readable } from './read/duo-strip-witness.js';
+import { readableStripBox as readable } from './read/duo-strip-witness.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
 // The facing pills retain the same visible wire as other row neighbours (pair.md §3).
@@ -25,7 +24,7 @@ export const PILL_WIRE_GAP = 8;
 
 type Duo = ReturnType<typeof keptDuoEntries>[number][1];
 type End = { key: string; link: LayoutLink; left: LayoutPort; right: LayoutPort };
-export type DuoWidth = { width: number; places: ReadonlyMap<string, DuoLabelPlace>; widthGuard?: DuoStripWitness };
+export type DuoWidth = { width: number; places: ReadonlyMap<string, DuoLabelPlace> };
 const right = (box: Rect): number => box.x + box.width;
 const same = (a: number, b: number): boolean => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= PLACEMENT_EPS;
 
@@ -48,7 +47,7 @@ export function duoGap(model: LayoutModel, left: string, right: string, offers?:
   if (entry === undefined) return undefined;
   const saved = model.freeze?.placedDuos?.find(duo => duo.id === entry[0]);
   if (saved !== undefined) return saved.strip.x1;
-  const offer = duoWidth(model, entry[1], endsOf(model, entry[1]));
+  const offer = duoWidth(model, entry[0], entry[1], endsOf(model, entry[1]));
   offers?.set(entry[0], offer);
   return offer.width;
 }
@@ -82,51 +81,41 @@ function widthFor(model: LayoutModel, duo: Duo, ends: End[], places: ReadonlyMap
   }));
 }
 
-/** The only obstacles a stage-5 width offer can move neither with the pair nor with its row. */
-function fixedBlocker(model: LayoutModel, duo: Duo, strip: Rect): DuoStripBlocker | undefined {
-  const lane = model.lanes.find(lane => rectOverlap(strip, lane.bounds));
-  if (lane !== undefined) return { kind: 'lane', id: lane.id, owner: lane.owner, bounds: { ...lane.bounds } };
-  const boxes = Object.values(model.groups).flatMap(group => {
-    if (group.nodes.includes(duo.left) || group.nodes.includes(duo.right) || !readable(group.bounds) || !rectOverlap(strip, group.bounds)) return [];
-    const shape = groupShape(model, group.id);
-    const kind = group.flank !== undefined ? 'flank' : shape === 'grid' || shape === 'bar' ? 'box' : undefined;
-    return kind === undefined ? [] : [{ kind, id: group.id, owner: group.owner, bounds: { ...group.bounds } } satisfies DuoStripBlocker];
-  });
-  return boxes.sort((a, b) => a.bounds.x - b.bounds.x || compareId(a.id, b.id))[0];
+/**
+ * Q1 (pair.md Section 16): a label stands on its link, and the strip grows to hold it. A label stands above its link only when a
+ * named guard refuses the on-line width. No stage-5 guard refuses it on a real sheet today; the one guard is the test record
+ * `duoInput.testStripGuards`. The writer, the width and the validator read this one predicate (R1).
+ */
+function labelPlaces(model: LayoutModel, id: string, ends: readonly End[]): Map<string, DuoLabelPlace> {
+  const place: DuoLabelPlace = model.duoInput?.testStripGuards?.includes(id) === true ? 'above' : 'on';
+  return new Map(ends.flatMap(end => labelText(model, end.link) === undefined ? [] : [[end.key, place] as const]));
 }
 
-function widthWitness(model: LayoutModel, duo: Duo, width: number): DuoStripWitness | undefined {
-  const a = model.nodes[duo.left]?.bounds, b = model.nodes[duo.right]?.bounds;
-  if (!readable(a) || !readable(b)) return undefined;
-  const strip = { x: right(a), y: a.y, width, height: Math.min(a.height, b.height) };
-  const blocker = fixedBlocker(model, duo, strip);
-  return blocker === undefined ? undefined : { strip, blocker };
+function duoWidth(model: LayoutModel, id: string, duo: Duo, ends: End[]): DuoWidth {
+  const places = labelPlaces(model, id, ends);
+  return { places, width: widthFor(model, duo, ends, places) };
 }
 
-function duoWidth(model: LayoutModel, duo: Duo, ends: End[]): DuoWidth {
-  const on = Math.max(bareWidth(model, duo), ...ends.map(end => labelText(model, end.link) ? labelFloor(model, end, 'on') : 0));
-  const guard = widthWitness(model, duo, on);
-  const places = new Map(ends.flatMap(end => {
-    if (labelText(model, end.link) === undefined) return [];
-    const offered = guard === undefined ? undefined : { ...guard.strip, width: labelFloor(model, end, 'on') };
-    return [[end.key, offered !== undefined && rectOverlap(offered, guard!.blocker.bounds) ? 'above' : 'on'] as const];
-  }));
-  return { places, width: widthFor(model, duo, ends, places), ...(guard === undefined ? {} : { widthGuard: guard }) };
-}
-
-/** Stage 5 honours authored order first, then the post-sort left face. The right face breaks a tie.
- * Before the face has engine slots, the parser's concrete port order is meaningful. Link id is last. */
+/**
+ * The stack order (pair.md Section 16, Q2). An authored order wins. Else the order that the face-order round reserved on a
+ * facing face (`farEndOrder`, field ticket 46; the left face first). Else the parser's port order, the left face first. The
+ * stable link identity is the last key (R3). Weight sets no order. The writer and the validator read this one function (R1).
+ */
 function orderStack(model: LayoutModel, duo: Duo, ends: End[]): End[] {
   if (duo.stack.kind === 'authored') {
     const byId = new Map(ends.map(end => [end.key, end]));
     return duo.stack.links.map(id => byId.get(id)!);
   }
-  const offered = (node: string, side: 'left' | 'right'): boolean =>
-    model.farEndOrder?.some(face => face.node === node && face.side === side) === true;
-  const first = !offered(duo.left, 'right') && offered(duo.right, 'left') ? 'right' : 'left';
-  const second = first === 'left' ? 'right' : 'left';
-  const slot = (port: LayoutPort): number => port.engineOrder ?? model.nodes[port.ref.node]!.ports.indexOf(port);
-  return [...ends].sort((a, b) => slot(a[first]) - slot(b[first]) || slot(a[second]) - slot(b[second]) || compareId(a.key, b.key));
+  const reserved = (node: string, side: 'left' | 'right') => model.farEndOrder?.find(face => face.node === node && face.side === side);
+  const faces = [reserved(duo.left, 'right'), reserved(duo.right, 'left')] as const;
+  const held = (face: (typeof faces)[number], port: LayoutPort): number => {
+    if (face === undefined) return 0;
+    const at = face.ports.findIndex(ref => portId(ref) === portId(port.ref));
+    return at < 0 ? Infinity : at;
+  };
+  const declared = (port: LayoutPort): number => model.nodes[port.ref.node]!.ports.indexOf(port);
+  return [...ends].sort((a, b) => held(faces[0], a.left) - held(faces[0], b.left) || held(faces[1], a.right) - held(faces[1], b.right)
+    || declared(a.left) - declared(b.left) || declared(a.right) - declared(b.right) || compareId(a.key, b.key));
 }
 
 const half = (link: LayoutLink): number => linkStrokeWidth({ strokeWidth: link.strokeWidth ?? DEFAULT_STROKE_WIDTHS.path }) / 2;
@@ -154,7 +143,7 @@ function stackGeometry(model: LayoutModel, duo: Duo, ends: End[], places: Readon
 export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWidth>): { records?: PlacedDuo[]; resized?: true } {
   const kept = keptDuoEntries(model);
   if (!kept.length) return {};
-  const byLink = duoLinksByIdentity(model), refused: DuoRefusal[] = [];
+  const byLink = duoLinksByIdentity(model);
   const placed: PlacedDuo[] = [];
   const moved: string[] = [];
   let resized = false;
@@ -163,7 +152,7 @@ export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWid
     const ends = orderStack(model, duo, endsOf(model, duo, byLink));
     const widthOffer = widths.get(id);
     if (widthOffer === undefined) throw new Error(`Duo ${id} has no width reservation from rowGap`);
-    const { places, width, widthGuard } = widthOffer;
+    const { places, width } = widthOffer;
     const stack = stackGeometry(model, duo, ends, places);
     const { steps } = stack;
     for (const node of [a, b]) if (ends.length && node.bounds!.height < stack.height) {
@@ -172,11 +161,7 @@ export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWid
       node.bounds!.height = stack.height;
     }
     const height = Math.min(a.bounds!.height, b.bounds!.height);
-    const held = widthGuard === undefined ? undefined : { ...widthGuard, strip: { ...widthGuard.strip, width } };
-    const witness = held !== undefined && rectOverlap(held.strip, held.blocker.bounds) ? held : widthWitness(model, duo, width);
-    if (witness !== undefined) { refused.push(stripRefusal(id, witness)); continue; }
-    const record: PlacedDuo = { id, strip: { x0: 0, x1: width, y0: 0, y1: height }, links: [],
-      ...(widthGuard !== undefined && [...places.values()].includes('above') ? { widthGuard } : {}) };
+    const record: PlacedDuo = { id, strip: { x0: 0, x1: width, y0: 0, y1: height }, links: [] };
     let y = stack.topAt(height);
     for (const [i, end] of ends.entries()) {
       end.left.engineOrder = i;
@@ -190,7 +175,6 @@ export function placeDuos(model: LayoutModel, widths: ReadonlyMap<string, DuoWid
     moved.push(duo.left, duo.right);
     placed.push(record);
   }
-  if (refused.length) throw new DuoPlacementRefusal(refused, 'sides-two');
   rebuildNodeGeometry(model, moved, 'current');
   return { records: placed, ...(resized ? { resized: true } : {}) };
 }
@@ -232,8 +216,8 @@ export function duoLabelBox(run: ReturnType<typeof duoPath>['segments'][number],
 
 /** Rule 6. This is a geometry check, not an exemption based on a diagnostic. */
 function foreignInStrip(model: LayoutModel, duo: Duo, ends: End[], strip: Rect): string | undefined {
-  const fixed = fixedBlocker(model, duo, strip);
-  if (fixed !== undefined) return `${fixed.kind} ${fixed.id}`;
+  const lane = model.lanes.find(lane => rectOverlap(strip, lane.bounds));
+  if (lane !== undefined) return `lane ${lane.id}`;
   const links = new Set(ends.map(({ link }) => link.id));
   for (const node of Object.values(model.nodes)) if (node.id !== duo.left && node.id !== duo.right) {
     if (readable(node.bounds) && rectOverlap(strip, node.bounds)) return `body ${node.id}`;
@@ -278,24 +262,20 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
       && rectOverlap(strip, model.nodes[node]!.bounds!))) return { id, why: 'another body stands between the duo' };
     const ends = endsOf(model, duo, byLink), endById = new Map(ends.map(end => [end.key, end]));
     if (!Array.isArray(record.links) || record.links.length !== ends.length) return { id, why: 'unreadable or incomplete stack' };
-    const guard = record.widthGuard;
-    if (guard !== undefined && duoWitnessFault(model, duo, guard) !== undefined) return { id, why: 'invalid label width refusal' };
+    const wanted = labelPlaces(model, id, ends);
     const members = new Set<string>(), places = new Map<string, DuoLabelPlace>(), ordered: End[] = [];
     for (const [i, seat] of record.links.entries()) {
       const end = seat == null ? undefined : endById.get(seat.link);
       if (end === undefined || members.has(seat.link)) return { id, why: 'unexpected or repeated stack member' };
       const text = labelText(model, end.link);
       if (text === undefined ? seat.label !== undefined : seat.label !== 'on' && seat.label !== 'above') return { id, why: `unreadable label place on ${end.link.id}` };
-      if (seat.label !== undefined) {
-        const blocked = guard !== undefined && rectOverlap({ ...guard.strip, width: labelFloor(model, end, 'on') }, guard.blocker.bounds);
-        if ((seat.label === 'above') !== blocked) return { id, why: `label place on ${end.link.id} does not match the width refusal` };
-      }
+      if (seat.label !== wanted.get(end.key)) return { id, why: `label place on ${end.link.id} does not match its guard record` };
       if (seat.label !== undefined) places.set(end.key, seat.label);
       members.add(seat.link);
       ordered.push(end);
       const y = strip.y + seat.y;
       if (end.left.engineOrder !== i || end.right.engineOrder !== i || !same(end.left.anchor?.y ?? NaN, y) || !same(end.right.anchor?.y ?? NaN, y)
-        || (duo.stack.kind === 'authored' && duo.stack.links[i] !== seat.link)) return { id, why: `stack order or level differs on ${end.link.id}` };
+        || orderStack(model, duo, ends)[i] !== end) return { id, why: `stack order or level differs on ${end.link.id}` };
       if (stageReached(model.stage, 'rows')) {
         const expected = duoPath(model, end.link), run = expected.segments[0]!;
         if (end.link.removed === true || !equal(end.link.path, expected)) return { id, why: `path differs on ${end.link.id}` };
@@ -311,9 +291,6 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
         }
       }
     }
-    if (guard !== undefined && (![...places.values()].includes('above') || !same(guard.strip.width,
-      widthFor(model, duo, ends, new Map(ends.filter(end => labelText(model, end.link) !== undefined).map(end => [end.key, 'on']))))
-      || rectOverlap({ ...guard.strip, width: s.x1 }, guard.blocker.bounds))) return { id, why: 'invalid label width refusal' };
     const stack = stackGeometry(model, duo, ordered, places);
     if (height + PLACEMENT_EPS < stack.height && ordered.length) return { id, why: 'strip height does not hold the stack' };
     let y = stack.topAt(height);
