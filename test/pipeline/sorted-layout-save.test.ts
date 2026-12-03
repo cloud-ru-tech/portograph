@@ -8,16 +8,11 @@ import type { LayoutModel } from '../../src/model/layout.js';
 import { resolve } from '../../src/resolve/index.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
+import { CARD_CLOSE_UP, expectSortedSaveSvg, sortKeys } from './sorted-layout-save-fixture.js';
 
 const corpus = new URL('../../goldens/synthetic/', import.meta.url);
 const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 const read = (file: string) => parse(readFileSync(new URL(file, corpus), 'utf8'));
-
-/** Treat objects as unordered and keep every array in the order the producer wrote it. */
-const sortKeys = (json: string): string => JSON.stringify(JSON.parse(json), (_key, value: unknown) =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, (value as Record<string, unknown>)[key]]))
-    : value);
 
 const witnesses = [
   ['group-link', 'a-saved-group-link-keeps-its-declaration-order.yaml'],
@@ -341,10 +336,9 @@ links: []`));
 const files = readdirSync(corpus).filter(file => file.endsWith('.yaml') && file !== 'stage-inputs.yaml').sort();
 // Cover the whole file list at a fixed stride. A full pass would run hundreds of extra layouts.
 const SAMPLE_STRIDE = 19;
-const sample = files.filter((_, index) => index % SAMPLE_STRIDE === 0);
+// The slow project tests the card close-up even when the stride skips it.
+const sample = files.filter((file, index) => index % SAMPLE_STRIDE === 0 && file !== CARD_CLOSE_UP);
 
 it.each(sample)('restores a byte-equal SVG with sorted keys for %s', async file => {
-  const original = await layout(read(file), options);
-  const restored = restoreFinalLayout(sortKeys(serializeLayoutModel(original)));
-  expect(render(restored)).toBe(render(original));
+  expectSortedSaveSvg(await layout(read(file), options));
 });

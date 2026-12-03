@@ -415,14 +415,4 @@ describe('the overlay review inputs', () => {
       message: expect.stringContaining('retry limit'),
     });
   }, 60000);
-
-  it('keeps the card fixture at its lower overlay crossing count', async () => {
-    const input = readFileSync(new URL('../../goldens/synthetic/a-refused-close-up-of-card-nodes-keeps-the-node-labels-in-order.yaml',
-      import.meta.url), 'utf8');
-    const model = await layout(parse(input), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
-    const { counters, counts } = score(model).snapshot;
-    expect(counts.routed).toMatchObject({ bent: 6, turns: 12, crossings: 3 });
-    expect(counts.overlay).toMatchObject({ turns: 30, crossings: { pairs: 85, points: 90 } });
-    expect(counters.overlayTrackShares ?? 0).toBe(0);
-  }, 60000);
 });
