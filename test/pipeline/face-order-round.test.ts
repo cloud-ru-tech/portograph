@@ -4,14 +4,14 @@ import { layout, parse, restoreFinalLayout, score, serializeLayoutModel, type La
 import { layoutBeforeFaceOrderForTest } from '../../src/pipeline/index.js';
 import { strictCrossing } from '../../src/layout/read/crossings.js';
 import { pathBends } from '../../src/layout/objective.js';
-import { createColdAttempt } from '../layout/phase-two-fixture.js';
+import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { reversed } from '../../scripts/r3-lib.mjs';
 
 it('exchanges the two existing overlay slots without bending either link', async () => {
   const file = 'a-settled-overlay-face-exchanges-two-slots', node = 'juniper', a = 'patch', b = 'keeper';
   const text = readFileSync(new URL(`../../goldens/synthetic/${file}.yaml`, import.meta.url), 'utf8');
-  const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
+  const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
   const model = await layout(parse(text), options);
   const ends = (peer: string) => {
     const link = model.links.find(item => {
@@ -49,7 +49,7 @@ it('exchanges the two existing overlay slots without bending either link', async
 
 it('exchanges mixed slots without losing the settled overlay courses', async () => {
   const text = readFileSync(new URL('../../goldens/synthetic/a-settled-mixed-face-exchanges-two-slots.yaml', import.meta.url), 'utf8');
-  const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
+  const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
   const doc = parse(text);
   const base = await layoutBeforeFaceOrderForTest(doc, options), model = await layout(doc, options);
   expect(model.nodes['fir-c']!.bounds!.width).toBe(base.nodes['fir-c']!.bounds!.width);

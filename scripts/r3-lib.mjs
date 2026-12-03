@@ -162,7 +162,7 @@ export function firstDifference(a, b, allowed) {
 
 /**
  * The R3 lines of one sheet: `{ lines: [[kind, text]], bad }`. `read()` gives the sheet text and `lay(text)` the comparable layout;
- * `describe(error)` words a failure. An unreadable sheet or a failed first layout is one `written` line, so the run goes on to the next sheet.
+ * `describe(error)` words a failure. Optional readWritten(text) provides the comparable layout from corpus.\n * An unreadable sheet or a failed first layout is one `written` line, so the run goes on to the next sheet.
  * A reversal that cannot be made is `SKIP <reason>`; `bad` counts the reversals that differ and the failures.
  *
  * A layout of any order that fell back to the option-off run of `layout.moveBeforeGrow` (dense-16x9 tickets 45 and 56: `moveBeforeGrowRun`
@@ -174,14 +174,14 @@ export const fallbackOf = (layout) => {
   const failure = layout?.moveBeforeGrowRun?.failure;
   return failure === undefined ? undefined : typeof failure?.code === 'string' ? failure.code : '?';
 };
-export async function checkSheet({ read, lay, describe, listed = false }) {
+export async function checkSheet({ read, readWritten = () => undefined, lay, describe, listed = false }) {
   const lines = [];
   let bad = 0;
   let source;
   let written;
   try {
     source = read();
-    written = await lay(source);
+    written = readWritten(source) ?? await lay(source);
   } catch (error) {
     return { lines: [['written', describe(error)]], bad: 1 };
   }

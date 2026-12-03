@@ -7,10 +7,10 @@ import { PlacementRefusal } from '../../src/layout/placement-refusal.js';
 import { strictCrossing } from '../../src/layout/read/crossings.js';
 import { linkVisible, meshBusRuns } from '../../src/score/model.js';
 import { readFaceOrderTrial, judgeFaceOrder } from '../../src/layout/settled-face-judge.js';
-import { createColdAttempt } from '../layout/phase-two-fixture.js';
+import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
-const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
+const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 const root = new URL('../fixtures/face-order-review/', import.meta.url);
 const fixture = (name: string) => parse(readFileSync(new URL(name + '.yaml', root), 'utf8'));
 const golden = (name: string) => parse(readFileSync(new URL('../../goldens/synthetic/' + name + '.yaml', import.meta.url), 'utf8'));
