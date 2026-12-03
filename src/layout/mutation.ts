@@ -994,7 +994,6 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   restoreWrapRequestOrder(model, baseline);
   // Check membership and both copies before returning the producer's request order.
   validateRowWraps(model);
-  validateDerivedFrames(model);
   if (model.rowWraps !== undefined && model.freeze !== undefined) {
     if (model.freeze.rowWraps === undefined) throw new Error('Frozen row wraps changed');
     validateRowWraps({ ...model, rowWraps: model.freeze.rowWraps });
@@ -1014,6 +1013,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     if (titleSides.length) model.freeze.titleSides = titleSides;
   }
   const restored = protect(model, baseline);
+  validateDerivedFrames(restored);
   // A saved final layout never holds the trial run of a room choice (field-2026-12 ticket 45, review 1): the command judges it first. Read
   // after the record check of every publication, so a record that is forged in another way is named by that check.
   const unjudged = unjudgedRoom(model);

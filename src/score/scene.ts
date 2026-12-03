@@ -4,7 +4,7 @@ import type { LayoutLink, LayoutModel, LayoutPort, PathSegment, Rect } from '../
 import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
 import { type Span, apart, contains, pathSpan, rectOverlap, rectSpan, segmentHitsArea } from './geometry.js';
 import { endpoints, labelArea, linkVisible, meshBusRuns } from './model.js';
-import type { ScoreAdvisory } from './types.js';
+import { SCENE_COUNTER_KEYS, type ScoreAdvisory } from './types.js';
 
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const comparePairs = (a: readonly [string, string], b: readonly [string, string]): number =>
@@ -27,14 +27,6 @@ export interface SceneCounterFindings {
   /** `[nodeId, frameOrGroupId]` where a node rectangle is not contained inside the drawn frame of its group. */
   nodeOutsideFrame: [string, string][];
 }
-
-export const SCENE_COUNTER_KEYS = [
-  'linkOverForeignPill',
-  'linkOverForeignName',
-  'pillOverNodeName',
-  'pillOverPill',
-  'nodeOutsideFrame',
-] as const;
 
 interface DrawnWire {
   /** Stable advisory identity: `linkIds(document)[sourceIndex]` (falling back to `link.id`) for links, or `bus:<bus.id>` (score-only namespace) for mesh buses. */

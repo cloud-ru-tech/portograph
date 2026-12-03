@@ -13,7 +13,8 @@ import { sceneAdvisories, sceneCounters } from './scene.js';
 import { rowWrapCounts } from '../layout/read/wrap-counts.js';
 
 export type { GateId, GateResult, GateViolation, ScoreAdvisory, ScoreAssertion, ScoreCounters, ScoreCounts, ScoreMetrics, ScoreOptions, ScoreReport, ScoreSnapshot } from './types.js';
-export { pillId, sceneAdvisories, sceneCounters, SCENE_COUNTER_KEYS } from './scene.js';
+export { pillId, sceneAdvisories, sceneCounters } from './scene.js';
+export { SCENE_COUNTER_KEYS } from './types.js';
 export type { SceneCounterFindings } from './scene.js';
 
 /** Validate and score final model geometry. Timings never participate in the snapshot or Q. */
