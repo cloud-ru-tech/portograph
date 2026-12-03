@@ -1,6 +1,6 @@
 /**
  * Lint step (retro 2026-11, ticket 01): no test in a heavy or slow file of `vite.config.ts` sets a limit below that of its project
- * (docs/gates.md). The heavy and slow projects run one file at a time with a long limit because their tests are slow, and the same
+ * (docs/gates.md). The heavy and slow projects have a long limit because their tests are slow, and the same
  * commit ran 1.5 times slower on one CI runner than on the next: an own limit below the project's is the first to fail there.
  */
 import { dirname, join } from 'node:path';

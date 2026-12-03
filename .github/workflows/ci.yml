@@ -58,7 +58,7 @@ jobs:
           PORTOGRAPH_TEST_WORKERS: "2"
           # The host health check guards a shared workstation; a CI VM runs only this job, so the load limit is lifted.
           PORTOGRAPH_MAX_LOAD: "100"
-          # The runner stops the suite at 45 min by default; the suite took 44 min on Node 24 (0.3.0; no Node 26 run is measured yet). 120 min, inside the job limit.
+          # Use 120 min in CI, inside the job limit. The runner default is 90 min.
           PORTOGRAPH_TEST_TIMEOUT_MS: "7200000"
         run: npm test
 

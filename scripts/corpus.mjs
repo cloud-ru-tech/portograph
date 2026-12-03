@@ -37,11 +37,14 @@
  * line `<file>\tERROR <message>`; one that passes the per-sheet deadline (`PORTOGRAPH_GATE_DEADLINE`
  * seconds, default 120) gets `<file>\tTIMEOUT after <n> s` and the run goes on.
  */
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { COLUMNS, ROOT, elapsed, failure, isCorpusSheet, layoutHash, openPipeline, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
+import { COLUMNS, ROOT, elapsed, failure, isCorpusSheet, layoutHash, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
+import { openWrittenCache } from './r3-cache.mjs';
+import { comparable } from './r3-lib.mjs';
+import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
 
 const sceneCell = (value) => (value === undefined ? '-' : String(value));
 
@@ -81,72 +84,81 @@ export function row(file, model, snapshot, hash) {
 
 const TIMING_COLUMNS = ['file', 'totalMs', 'parseMs', 'layoutMs', 'scoreMs', 'status'];
 
+const writtenCache = isSheetWorker ? openWrittenCache() : undefined;
+
+/** Measure one sheet. Only the parent writes the two TSV files. */
+async function measureSheet(pipeline, file, index, count) {
+  process.stderr.write('corpus: ' + (index + 1) + '/' + count + ' ' + file + '\n');
+  let line;
+  let parseMs = 0;
+  let layoutMs = 0;
+  let scoreMs = 0;
+  let status = 'ok';
+  let fallback = false;
+  let choice = false;
+  let source;
+  let model;
+  const sheetStart = performance.now();
+  try {
+    source = readFileSync(join(ROOT, file), 'utf8');
+    const parseStart = performance.now();
+    let parsed;
+    try {
+      parsed = pipeline.api.parse(source);
+    } finally {
+      parseMs = performance.now() - parseStart;
+    }
+    const layoutStart = performance.now();
+    try {
+      model = await pipeline.layout(parsed);
+    } finally {
+      layoutMs = performance.now() - layoutStart;
+    }
+    const scoreStart = performance.now();
+    let snapshot;
+    try {
+      snapshot = pipeline.api.score(model).snapshot;
+    } finally {
+      scoreMs = performance.now() - scoreStart;
+    }
+    line = row(file, model, snapshot, layoutHash(pipeline.api, model));
+    fallback = model.moveBeforeGrowRun?.failure !== undefined;
+    choice = model.moveBeforeGrowRun?.choice !== undefined;
+  } catch (error) {
+    line = file + '\t' + failure(error);
+    status = error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'ERROR';
+  }
+  if (status === 'ok' && writtenCache !== undefined) writtenCache.write(source, comparable(pipeline.api, model));
+  const totalMs = performance.now() - sheetStart;
+  return { file, totalMs, line, fallback, choice,
+    timing: [file, totalMs.toFixed(1), parseMs.toFixed(1), layoutMs.toFixed(1), scoreMs.toFixed(1), status].join('\t') };
+}
+
 async function main(argv) {
   const out = outputArgument(argv, 'npm run corpus -- <out.tsv>');
-  const timingsOut = `${out}.timings.tsv`;
+  const timingsOut = out + '.timings.tsv';
   const files = sheets(join(ROOT, 'goldens')).filter(isCorpusSheet);
   const start = performance.now();
-  const pipeline = await openPipeline();
-  writeFileSync(out, `${COLUMNS.join('\t')}\n`);
-  writeFileSync(timingsOut, `${TIMING_COLUMNS.join('\t')}\n`);
-  const timings = [];
-  let fallbacks = 0;
-  let choices = 0;
-  try {
-    for (const [index, file] of files.entries()) {
-      process.stderr.write(`corpus: ${index + 1}/${files.length} ${file}\n`);
-      let line;
-      let parseMs = 0;
-      let layoutMs = 0;
-      let scoreMs = 0;
-      let status = 'ok';
-      const sheetStart = performance.now();
-      try {
-        const text = readFileSync(join(ROOT, file), 'utf8');
-        const parseStart = performance.now();
-        let parsed;
-        try {
-          parsed = pipeline.api.parse(text);
-        } finally {
-          parseMs = performance.now() - parseStart;
-        }
-        const layoutStart = performance.now();
-        let model;
-        try {
-          model = await pipeline.layout(parsed);
-        } finally {
-          layoutMs = performance.now() - layoutStart;
-        }
-        const scoreStart = performance.now();
-        let snapshot;
-        try {
-          snapshot = pipeline.api.score(model).snapshot;
-        } finally {
-          scoreMs = performance.now() - scoreStart;
-        }
-        line = row(file, model, snapshot, layoutHash(pipeline.api, model));
-        if (model.moveBeforeGrowRun?.failure !== undefined) fallbacks++;
-        if (model.moveBeforeGrowRun?.choice !== undefined) choices++;
-      } catch (error) {
-        line = `${file}\t${failure(error)}`;
-        status = error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'ERROR';
-      }
-      const totalMs = performance.now() - sheetStart;
-      appendFileSync(out, `${line}\n`);
-      appendFileSync(timingsOut, `${[file, totalMs.toFixed(1), parseMs.toFixed(1), layoutMs.toFixed(1), scoreMs.toFixed(1), status].join('\t')}\n`);
-      timings.push({ file, totalMs });
-    }
-  } finally {
-    pipeline.close();
-  }
-  process.stderr.write(`corpus: ${files.length} sheets in ${elapsed(start)} -> ${out}; ${fallbacks} fell back to the option-off run; ${choices} kept it by the growth choice\n`);
+  const timings = await sheetPool(new URL(import.meta.url), files, {
+    directory: ROOT,
+    timingsPath: process.env.PORTOGRAPH_GATE_TIMINGS ?? timingsOut,
+    count: sheetWorkers('PORTOGRAPH_CORPUS_WORKERS'),
+  });
+  writeFileSync(out, [COLUMNS.join('\t'), ...timings.map((item) => item.line), ''].join('\n'));
+  writeFileSync(timingsOut, [TIMING_COLUMNS.join('\t'), ...timings.map((item) => item.timing), ''].join('\n'));
+  const fallbacks = timings.filter((item) => item.fallback).length;
+  const choices = timings.filter((item) => item.choice).length;
+  process.stderr.write('corpus: ' + files.length + ' sheets in ' + elapsed(start) + ' -> ' + out +
+    '; ' + fallbacks + ' fell back to the option-off run; ' + choices + ' kept it by the growth choice\n');
   const slowest = [...timings].sort((a, b) => b.totalMs - a.totalMs || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, 5);
   if (slowest.length > 0) {
     process.stderr.write(`slowest 5: ${slowest.map((entry) => `${entry.file} (${entry.totalMs.toFixed(1)} ms)`).join(', ')}\n`);
   }
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (isSheetWorker) {
+  await runSheetWorker(measureSheet);
+} else if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   withGateLock(() => main(process.argv.slice(2))).then(
     () => { process.exitCode = 0; },
     (error) => {

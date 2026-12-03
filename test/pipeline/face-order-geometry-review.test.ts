@@ -7,11 +7,11 @@ import { CHORD_ROOM_DECLINED, drawnMixedCrossings, roomChoiceTest } from '../../
 import { straightFaceMatches } from '../../src/layout/read/face-crossings.js';
 import { readFaceOrderTrial, judgeFaceOrder } from '../../src/layout/settled-face-judge.js';
 import { proposeFaceOrders, readFaceOrderGeometry } from '../../src/layout/settled-face-order.js';
-import { createColdAttempt } from '../layout/phase-two-fixture.js';
+import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { scene } from '../render/fixture.js';
 
-const options = { createElkAttempt: createColdAttempt, createRouteAttempt: createAvoidAttempt };
+const options = { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt };
 const golden = (name: string) => parse(readFileSync(new URL('../../goldens/' + name + '.yaml', import.meta.url), 'utf8'));
 
 // The controlled trial from the review. The overlay moves from the merge trunk

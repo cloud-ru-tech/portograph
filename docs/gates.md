@@ -12,9 +12,9 @@ npm test -- test/pipeline/turn-order.test.ts
 
 Never call `vitest run` raw. `npm run lint` fails on a raw `vitest run` in `scripts/` or `package.json`, and `vite.config.ts` refuses a vitest load that does not hold the lock.
 
-`npm test` runs three vitest projects in turn: `default` (parallel), `heavy` and `slow` (one file at a time). `heavyFiles` and `slowFiles` in `vite.config.ts` list the files of the last two. A failing project does not skip the next ones. A test has 30 s in `default`, 180 s in `heavy` and 600 s in `slow`. A per-test timeout overrides this budget, so do not give a test in a `heavy` or `slow` file a timeout below its project's: the same commit ran 1.5x slower on one CI runner than on the next. `npm run lint` fails on such a test (`scripts/check-test-limits.mjs`); remove its own limit.
+`npm test` runs three vitest projects in turn: `default` and `heavy` (parallel), then `slow` (one file at a time). `heavyFiles` and `slowFiles` in `vite.config.ts` list the files of the last two. A failing project does not skip the next ones. A test has 30 s in `default`, 180 s in `heavy` and 600 s in `slow`. A per-test timeout overrides this budget, so do not give a test in a `heavy` or `slow` file a timeout below its project's: the same commit ran 1.5x slower on one CI runner than on the next. `npm run lint` fails on such a test (`scripts/check-test-limits.mjs`); remove its own limit.
 
-The runner starts vitest in its own process group, with `--maxWorkers=$PORTOGRAPH_TEST_WORKERS` (default 1) and a wall-clock limit (`PORTOGRAPH_TEST_TIMEOUT_MS`, default 45 min). On exit, failure, Ctrl-C or timeout, it stops the whole group and checks that no member remains before it frees the lock.
+The runner starts vitest in its own process group, with `--maxWorkers=$PORTOGRAPH_TEST_WORKERS` (default 2) and a wall-clock limit (`PORTOGRAPH_TEST_TIMEOUT_MS`, default 90 min). On exit, failure, Ctrl-C or timeout, it stops the whole group and checks that no member remains before it frees the lock.
 
 ## One heavy job at a time
 
@@ -35,6 +35,20 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 | `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side and flags every sheet that is worse. |
 | `npm run gate:pairs -- <base.tsv> <head.tsv> --base-bin <bin> --head-bin <bin>` | Renders the sheets that the two files judge most worse and most better, before and after, into one `index.html`. |
 | `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out as written, with `links` reversed and with `nodes` reversed. Prints `SAME` or the first differing JSON path. An order that falls back to the option-off run of `layout.moveBeforeGrow` prints `FALLBACK <code>` unless `FALLBACK_SHEETS` lists the sheet (dense-16x9 tickets 45 and 56). |
+
+`corpus` and `r3` each use two workers by default. Set `PORTOGRAPH_CORPUS_WORKERS` or
+`PORTOGRAPH_R3_WORKERS` to an integer from 1 to 4 to change its pool size. The lane lock covers every
+worker. Workers take the longest sheets first, using successful times from
+`PORTOGRAPH_GATE_TIMINGS` when set. `corpus` otherwise uses the previous `<out.tsv>.timings.tsv`.
+Sheets without a time follow in order of decreasing file size. The corpus TSV stays sorted by
+file. R3 lines stay in argument order.
+
+`gate:branch` uses the base timings if there are no earlier timings for the head output.
+Its R3 phase reuses the successful written layouts from that gate's corpus. It still runs
+both reversals and checks the written layout for fallback. It runs the written layout if
+there is no cache entry for the current YAML, build and deadline. To measure this reuse by
+hand, set `PORTOGRAPH_R3_CACHE_DIR` to a new private scratch directory for both commands.
+Pass the new corpus timings to R3 as `PORTOGRAPH_GATE_TIMINGS`, then remove the directory.
 
 The corpus file has a header line and these columns: `file Q X Xf W gates warn routed fb edge ob bends side removed labelBorder track fallback choice hash linkPill linkName pillName pillPill nodeFrame`. Every number is the scorer's. `Q` is the score; it is printed and never judged. `gates` lists the error gates with a violation, or `-`. `bends` counts the real bends of every kept link. `removed` counts the links that stage 8 removed. `fallback` is 1 when a sheet that writes no `layout.moveBeforeGrow` ran with the default on and published the option-off run (dense-16x9 ticket 56), else 0; the corpus script also prints the count. A base written before the column is reused, and its missing column reads as 0. `choice` is 1 when such a sheet completed both runs and the growth choice kept the option-off run (dense-16x9 ticket 60), else 0; a choice is no fallback, `gate:compare` prints a changed `choice` cell and judges it by nothing, and the sheet is judged on its geometry columns as any other. A base written before `choice` is reused too: the compare reads only the columns both files have. `hash` is 12 hex digits of the sha256 of the layout JSON without runtime stages or the file-only `declarationOrder` and `document.savedOrder` records. A geometry change moves it. The five trailing columns are the scene-defect counters (field-2026-12 ticket 08): `linkPill` (`linkOverForeignPill`), `linkName` (`linkOverForeignName`), `pillName` (`pillOverNodeName`), `pillPill` (`pillOverPill`) and `nodeFrame` (`nodeOutsideFrame`). When a base is measured by a scorer that lacks these fields, `corpus.mjs` writes `-` (unavailable) instead of `0`. `gate:compare` prints any change in them side by side and judges them by nothing; against an unavailable base (either a warm legacy TSV without the columns or a cold base with `-`), a non-zero head value prints as `- -> N` without judgement, and a `0` stays quiet so cold and warm base caches give identical output.
 
