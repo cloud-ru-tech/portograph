@@ -286,6 +286,9 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     if (proof?.kind === 'bundle-bent' && proof.why === 'plain-path') {
       owner.push({ kind: 'bundle', id: proof.bundle }, { kind: 'link', id: proof.link }, { kind: 'port', id: proof.port });
     }
+    if (proof?.kind === 'stem-blocked' && proof.blocker.kind === 'node-label') {
+      owner.push({ kind: 'link', id: proof.link }, { kind: 'node', id: proof.blocker.id });
+    }
     if (proof?.kind === 'stem-pair') owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
     if (proof?.kind === 'bundle-bent') {

@@ -103,6 +103,8 @@ export interface Env {
 }
 
 export function createEnv(document: NormalisedDocument, options: LayoutOptions): Env {
+  // The initial retry and the driver can ask about the same immutable prefix.
+  // Keep the 7f result on that snapshot, not on the document or on the attempt counter.
   const wrapBands = new WeakMap<LayoutModel, Banded>();
   const clock = options.clock, now = (): number => clock ? clock.now() : Date.now();
   const budget = options.budget ?? UNBOUNDED_BUDGET;

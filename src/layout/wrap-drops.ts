@@ -1,6 +1,6 @@
 import type { LayoutModel, Owner, PathSegment, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
-import { belowClearance, near, samePoint, visibleClearance } from '../geometry/planar.js';
+import { belowClearance, near, samePoint, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { labelArea } from '../score/model.js';
@@ -71,7 +71,12 @@ export function wrapStemCorridorFault(model: LayoutModel, drop: WrapDrop): DropF
   if (!stem) throw new Error('Missing far-line stem of ' + link.id);
   const refusal: NonNullable<CorridorOptions['refusal']> = {};
   if (!straightCorridorClear(model, link, stem, { refusal, wrapStem: true, publishedPaths: stageReached(model.stage, 'route') })) {
-    const blocker = sourceOfBlocker(model, refusal.owner);
+    const label = refusal.reason === 'corridor' && refusal.owner?.kind === 'node'
+      ? model.labels.find(item => item.id === refusal.blocker) : undefined;
+    // The own body cannot block its terminal. Its text can still lie inside a wide stroke.
+    const blocker = label?.owner.kind === 'node' && label.bounds !== undefined && (label.role === 'node' || label.role === 'description')
+      ? { kind: 'node-label' as const, id: label.owner.id, role: label.role, distance: segmentRectDistance(stem, label.bounds) }
+      : sourceOfBlocker(model, refusal.owner);
     if (blocker === undefined) throw new Error(link.id + ' has a stem blocker with no resolved owner: ' + refusal.blocker);
     return provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
   }

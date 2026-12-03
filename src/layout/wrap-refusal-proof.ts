@@ -1,5 +1,5 @@
 import { authoredSide } from './grid-chains.js';
-import { belowClearance, near, EPS, horizontal, vertical } from '../geometry/planar.js';
+import { belowClearance, near, EPS, horizontal, vertical, visibleClearance } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
@@ -52,7 +52,9 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
       + ' (bottom) ' + proof.distance + ' px between stems. They need ' + proof.need + ' px.';
     case 'far-face': return proof.link + ' needs facing ports ' + portIdName(proof.own) + ' and ' + portIdName(proof.far) + '.';
     case 'stem-blocked': {
-      const { kind, id } = proof.blocker, name = kind === 'bar-name' ? 'the name on bar' : kind;
+      const { kind, id } = proof.blocker;
+      const name = kind === 'bar-name' ? 'the name on bar' : kind === 'node-label'
+        ? (proof.blocker.role === 'node' ? 'the name on node' : 'the description on node') : kind;
       return proof.link + ' does not clear ' + name + ' ' + (kind === 'port' ? portIdName(id) : id) + '.';
     }
     case 'bundle-order': return proof.node + '.' + proof.side + ' orders '
@@ -152,6 +154,13 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
         case 'port': return blocker.id !== portId(drop.own) && blocker.id !== portId(drop.far)
           && Object.values(model.nodes).some(node => node.ports.some(port => port.ref.anonymous !== true
             && port.layer !== 'overlay' && portId(port.ref) === blocker.id));
+        case 'node-label': {
+          const node = Object.hasOwn(model.document.nodes, blocker.id) ? model.document.nodes[blocker.id] : undefined;
+          const text = blocker.role === 'node' ? node?.label : blocker.role === 'description' ? node?.description : undefined;
+          return text !== undefined && text.trim().length > 0 && model.nodes[blocker.id]?.layer !== 'overlay'
+            && finite(blocker.distance) && blocker.distance >= 0
+            && belowClearance(visibleClearance(blocker.distance, linkStrokeWidth(drop.link) / 2), 0);
+        }
         case 'group': return blocker.id !== group && blocker.id !== model.document.nodes[drop.far.node]!.group
           && (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id));
         case 'link': return blocker.id !== drop.link.id && model.links.some(link => link.id === blocker.id && link.layer === 'routed');

@@ -1195,7 +1195,9 @@ export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-t
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';
 
-export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
+export type WrapBlocker =
+  | { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string }
+  | { kind: 'node-label'; id: string; role: 'node' | 'description'; distance: number };
 /** Data that can prove the refusal of a far-line path without assigning a lane or a gap row again. */
 export type WrapStemWitness =
   | { shape: 'transit'; tier: number }

@@ -281,3 +281,17 @@ it('keeps wrapped overlay ends free of courses and side hints in either room run
     expect(tally(result)).toEqual([8, 0, 0, 0, 0, 0]);
   }
 });
+
+it('retries when a heavy far stem reaches its own node name', async () => {
+  const yaml = sheet('a-row-cycle-with-no-free-middle-is-left-to-the-router')
+    .replace('lower: { tier: 1', 'lower: { lines: 2, tier: 1')
+    .replace('v: { group: lower,', 'v: { size: {width: 100, height: 55}, group: lower,')
+    .replace('weight: 12', 'weight: 20');
+  const model = await lay(yaml), flat = await lay(control(yaml));
+  expect(model.rowWraps).toBeUndefined();
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'stem-blocked' });
+  expect(model.wrapInput?.refused?.[0]?.proof).toMatchObject({ kind: 'stem-blocked', blocker: { kind: 'node-label', id: 'h2', role: 'node' } });
+  expect(tally(model)).toEqual(tally(flat));
+  expect(model.links.map(link => link.path)).toEqual(flat.links.map(link => link.path));
+  expect(restoreLayoutModel(sortedSave(model)).wrapInput).toEqual(model.wrapInput);
+});

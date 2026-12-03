@@ -855,7 +855,9 @@ inputs, and compare what resolve says with what the model says:
   of their owners. Both restore paths match them to the resolved drops and check the recorded
   text against the proof. `test` outside a test run is rejected. The failed geometry is not
   built again. A port blocker must be able to draw a routed pill or its label. An anonymous port
-  draws neither. This is like the declined solid block, which resolve copies only for a family
+  draws neither. A node body cannot block its own stem. A heavy stroke may still reach its
+  node's name or description. The proof names that label and gives the measured distance. This
+  is like the declined solid block, which resolve copies only for a family
   it detects (`src/resolve/solid-blocks.ts:89-101`).
 - **Restore requires valid reserved geometry, not the compact result.** The rules below are lower
   bounds and equalities with the record. A sheet whose third unit stands at 461.5 in place of
