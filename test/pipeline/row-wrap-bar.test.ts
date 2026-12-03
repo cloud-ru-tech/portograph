@@ -84,7 +84,6 @@ it.each([
   ['an-idle-bar-port-pushes-a-slot', 'bar-slot', 'refused'],
   ['a-bar-port-shared-with-another-row', 'shared-port', 'declined'],
   ['two-ends-on-one-bar-port-keep-the-row-on-one-line', 'shared-port', 'declined'],
-  ['a-routed-row-that-feeds-both-ways-keeps-one-line', 'unbuilt-both-ways', 'declined'],
   ['an-authored-side-away-from-the-hub-keeps-one-line', 'end-face', 'declined'],
   ['a-routed-end-to-a-plain-hub-keeps-one-line', 'unbuilt-plain-hub', 'declined'],
 ] as const)('%s keeps one line with a named reason', async (name, reason, state) => {
@@ -504,20 +503,22 @@ it.each(['early', 'final'] as const)('a sorted %s refusal rejects an anonymous b
   expect(() => restoreLayoutModel(sortedSave(draft))).toThrow(/wrapInput.*stem-blocked.*owners/i);
 });
 
-it('only 7f lets eligible overlay ports exchange slots on a held face', async () => {
+it.each([true, false])('only 7f lets eligible overlay ports of equal size (%s) exchange held slots', async sameSize => {
+  const second = sameSize ? 'tint' : 'tone', ordinal = sameSize ? 2 : 1;
   const yaml = fixture('a-mixed-face-with-an-unused-end-slot')
     .replace('{name: tint, side: top, order: 1}, {name: idle, side: top, order: 2}',
-      '{name: tint, side: top}, {name: tone, side: top}')
-    + '  - [leaf2, leaf0.tone#1, {route: overlay}]\n';
+      '{name: tint, side: top}, {name: ' + second + ', side: top}')
+    + '  - [leaf2, leaf0.' + second + '#' + ordinal + ', {route: overlay}]\n';
   const live = bars(centre(flanks(lanes(rows(await placed(yaml))))));
   expect(live.rowWraps?.[0]?.lines).toBe(2);
   const draft = structuredClone(live);
-  const a = draft.nodes.leaf0!.ports.find(port => port.ref.name === 'tint')!;
-  const b = draft.nodes.leaf0!.ports.find(port => port.ref.name === 'tone')!;
+  const a = draft.nodes.leaf0!.ports.find(port => port.ref.name === 'tint' && port.ref.ordinal === 1)!;
+  const b = draft.nodes.leaf0!.ports.find(port => port.ref.name === second && port.ref.ordinal === ordinal)!;
   [a.anchor!.x, b.anchor!.x] = [b.anchor!.x, a.anchor!.x];
   [a.engineOrder, b.engineOrder] = [b.engineOrder!, a.engineOrder!];
   rebuildNodeGeometry(draft, ['leaf0'], 'current');
-  expect(() => validateRowWraps(draft)).toThrow(/held port leaf0\.(tint|tone)#1/);
+  expect(() => validateRowWraps(draft)).toThrow(/held port leaf0\.(tint|tone)#[12]/);
   draft.stage = 'bands';
-  expect(() => validateRowWraps(draft)).not.toThrow();
+  if (sameSize) expect(() => validateRowWraps(draft)).not.toThrow();
+  else expect(() => validateRowWraps(draft)).toThrow(/has no stage-5 seat/);
 });

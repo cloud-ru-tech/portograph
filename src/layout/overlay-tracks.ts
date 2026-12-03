@@ -221,7 +221,8 @@ export function trackRoomBetween(model: LayoutModel, left: string, rightNode: st
  * runs whose spans overlap can thus stand one pitch apart, so every pair of member runs that can share the gap has room to separate.
  * A pair on one line with a unit between them is left out: a body stands in that gap. So is a pair of one period: its units stand on
  * different lines and are not ordered left to right. A row with one member overlay link reserves nothing: a run shares a track only
- * with another run.
+ * with another run. This room is for member links only. The wrap writer refuses an approach
+ * beyond a feeding bar (`overlaysBeyondBars`, Section 5 of row-wrap.md).
  */
 export function memberTrackRooms(model: LayoutModel, order: readonly string[], lines: number): number[][] {
   const at = new Map(order.map((id, index) => [id, index]));

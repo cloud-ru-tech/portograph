@@ -1,0 +1,32 @@
+# Expected: The held bottom face keeps the stage-5 seat of its free overlay port.
+portograph: 2
+layout: {overlayOverBodies: true}
+groups:
+  upper: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+  lower: {tier: 2, shape: bar}
+nodes:
+  beam: {group: upper, label: ""}
+  member0: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom}, {name: downB, side: bottom, order: 2}]}
+  member1: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom}, {name: downB, side: bottom, order: 2}]}
+  member2: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom}, {name: downB, side: bottom, order: 2}]}
+  member3: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [{name: downA, side: bottom, order: 0}, {name: idle, side: bottom}, {name: downB, side: bottom, order: 2}]}
+  rail: {group: lower, label: ""}
+links:
+  - [beam, member0, {route: orthogonal}]
+  - [beam, member0, {route: orthogonal}]
+  - [member0.downA#1, rail, {route: orthogonal}]
+  - [member0.downB#1, rail, {route: orthogonal}]
+  - [beam, member1, {route: orthogonal}]
+  - [beam, member1, {route: orthogonal}]
+  - [member1.downA#1, rail, {route: orthogonal}]
+  - [member1.downB#1, rail, {route: orthogonal}]
+  - [beam, member2, {route: orthogonal}]
+  - [beam, member2, {route: orthogonal}]
+  - [member2.downA#1, rail, {route: orthogonal}]
+  - [member2.downB#1, rail, {route: orthogonal}]
+  - [beam, member3, {route: orthogonal}]
+  - [beam, member3, {route: orthogonal}]
+  - [member3.downA#1, rail, {route: orthogonal}]
+  - [member3.downB#1, rail, {route: orthogonal}]
+  - {from: member0.idle, to: member2.idle, route: overlay}

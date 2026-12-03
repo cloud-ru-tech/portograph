@@ -1,0 +1,15 @@
+# Expected: Two opposite stems on one unit need 46 px. The row refuses with stem-pair.
+portograph: 2
+groups:
+  lower: {tier: 2, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+  upper: {tier: 0, shape: bar}
+nodes:
+  rail: {group: lower, label: ""}
+  member2: {group: shelf, label: "", size: {width: 50, height: 40}}
+  member1: {group: shelf, label: "", size: {width: 50, height: 40}}
+  member0: {group: shelf, label: "", size: {width: 50, height: 40}}
+  beam: {group: upper, label: ""}
+links:
+  - [member1, rail, {weight: 24, route: orthogonal}]
+  - [beam, member1, {weight: 24, route: orthogonal}]
