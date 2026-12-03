@@ -1,0 +1,15 @@
+# Expected: The opposite stems clear 46 px. The row keeps two lines.
+portograph: 2
+groups:
+  upper: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+  lower: {tier: 2, shape: bar}
+nodes:
+  beam: {group: upper, label: ""}
+  member0: {group: shelf, label: "", size: {width: 160, height: 40}}
+  member1: {group: shelf, label: "", size: {width: 160, height: 40}}
+  member2: {group: shelf, label: "", size: {width: 160, height: 40}}
+  rail: {group: lower, label: ""}
+links:
+  - [beam, member1, {weight: 24, route: orthogonal}]
+  - [member1, rail, {weight: 24, route: orthogonal}]

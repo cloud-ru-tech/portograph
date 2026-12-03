@@ -584,16 +584,16 @@ With the option on, these are the decisions (the contract of ticket 24):
 - **The port trade of 7f is legal.** `nestOverlayPorts` exchanges the slots of two free overlay
   ports of one face and one pill size (`src/layout/overlay-nest.ts:37-41`, `125-142`). A port with
   a routed link is not free, so the trade moves no cluster port and no anchor of a held run leaves
-  its slot. The placed wrap records the cluster ports only (Section 7), so a trade changes nothing
-  that the validator compares.
+  its slot. The placed wrap keeps the stage-5 seat of each port by ID (Section 7).
+  A trade can replace a port at that seat index only with an equal-size free port.
 - **The end seat of 7f is legal.** After the trade, `seatOverlayEnds`
   (`src/layout/overlay-seat.ts:39`; `placement-attempt.ts:442-445`) moves a free overlay port
   along its face and pushes free neighbours on. A port with a routed link is never free, the order
   of the face and the neighbour pitches stay, the last port stays inside the end insets
   (`overlay-seat.ts:23-31`), and the seat runs under its guard `holds`. So it moves no cluster
   port, and members of a wrap are not left out of it. Both the trade and the seat may change the
-  final offset of an overlay port, so a test compares the slots of a face with no cluster at the
-  end of stage 5, and final offsets only where neither fired.
+  live offset of a free overlay port. Restore checks its saved offset against the stage-5 face
+  run in saved x order. It also checks the live insets and neighbour pitches.
 - **A separated track uses existing 7f room.** A vertical middle run in the side padding
   of a placed wrap can ask for more padding after the other detours take their tracks.
   Stage 7f keeps that need with `trackRoomPadding`. The stage-8 reader uses only the
@@ -657,6 +657,14 @@ With the option on, these are the decisions (the contract of ticket 24):
   point away from each other, and a run in the group padding or in the interline gap. Its track
   comes from the path derivation at 7f, and ticket 24's separator moves it. Other wraps rely
   on that separator without the extra room.
+- **Overlays beyond a feeding bar.** Stage 5 refuses a wrap with an overlay link from a member
+  to a tier beyond a bar that supplies a routed drop of the row. The stage-5 gaps hold runs
+  between members, not horizontal approaches beside the far tier's pills. A far approach can
+  also need a different turn before it reaches the bar. No member gap or wrap padding can
+  reserve both in general. The refusal `overlay-beyond-bar` names each link and crossed feeding
+  bar. The placement driver retries on one line. An overlay to a bar itself or to a tier before
+  the bar does not raise this refusal. Restore rejects a placed wrap with the same unsupported
+  approach.
 - **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
   published path has more than one segment, once for each link, and gives each the info note
   `ROW_WRAP_CHORD_BENT`. Stage 9 reads the selected route, including a reused ordinary route.
@@ -867,9 +875,10 @@ inputs, and compare what resolve says with what the model says:
      foreign bodies and routed pills and all finite stem pairs, including those of a single
      unit. Use the actual anchor heights and the same distance test as placement;
   6. stage 5 stores the offset of every port on a held face by port id, including idle ports.
-     Restore checks each offset against its port, not the saved seat order. The recorded clusters
-     still keep the routed ports and their order. From 7f on, free overlay ports may trade or seat
-     as in Section 5, while the run keeps both insets and each neighbour pitch.
+     Restore matches each port by ID and checks its saved offset against a stage-5 seat. The
+     recorded clusters still keep the routed ports and their order. From 7f on, a free overlay port
+     can occupy a different live offset. Only an equal-size free port can take its seat index.
+     The live run keeps both insets and each neighbour pitch.
      The two faces of one unit keep the finite distance of 3.5 using their actual anchors;
   7. from ticket 25: each `stems` entry keeps the obligation of 3.9 where a path exists. The
      writer and restore at `sides-two`, `rows`, `lanes`, `flanks` or `centre` use the same slot
@@ -1175,7 +1184,8 @@ failed:
 | `unit-apart` | 5 | the unit and the node between its nodes | has a unit of two nodes | 13 |
 | `bundle-order` | 2 or 5 | the held face, exposing port, constraining keys and bundle | a newly allotted or deferred side puts an authored key inside a bundle block | 32 |
 | `face-pitch` | 5 | the node, the face, the two links, the pitch they have and need | has both named drops on the same node face | 25 |
-| `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has a unit with routed up and down ends | 26 |
+| `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has opposite routed stems whose local stage-5 seats do not clear | 26 |
+| `overlay-beyond-bar` | 5 | each overlay link and the feeding bar it crosses | has a member overlay to a tier beyond such a bar | 26 |
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
 | `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
 | `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
@@ -1186,8 +1196,11 @@ failed:
 | `test` | 5 | the row (`testWrapRefusals`) | is selected, and only inside a run with that test option (Section 7) | 23 |
 
 For `stem-pair` the message names the unit and both links with their faces. It gives the measured
-and required distances. Restore matches each link by id to its face on the unit. It checks the
-distance against the body height floor and the resolved link strokes. It does not seat the ports again.
+and required distances. The proof holds the body size, face orders and scalar pitches of the
+unit. Restore checks port identities, authored constraints, size and pitch against the resolved
+inputs. It derives the held anchor on each face and uses the same opposite-stem predicate as
+placement. The nearest points of the outward stems are their anchors. Restore does not place
+the failed row or its feeding bars again.
 
 For `bundle-order` the proof names the stage that refused (`phase`). Restore reads the stage from
 the stage-2 rule for the exposing port alone (`sidesOneSettles`): stage 2 settles the side when a

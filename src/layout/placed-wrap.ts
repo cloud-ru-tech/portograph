@@ -1,7 +1,7 @@
 import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { orderWrappedBundleMembers } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
-import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
+import type { LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
@@ -18,20 +18,14 @@ import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
 import { findPort } from './row-paths.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
-import { freeOverlayPorts } from './overlay-nest.js';
+import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { provedRefusal } from './wrap-refusal-proof.js';
+import { overlaysBeyondBars, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
+import { heldSlots, stemPairGeometry } from './wrap-face-geometry.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
 type Held = PlacedWrap['held'][number];
-
-function heldSlots(node: LayoutNode, side: Held['side']) {
-  const box = node.bounds!, { ports, slots } = faceSlots(node, side);
-  const inset = portEndInsets(node, side);
-  const dx = side === 'top' ? box.width - inset.high - slots.at(-1)! : inset.low - slots[0]!;
-  return { ports, offsets: slots.map(offset => offset + dx) };
-}
 
 export const heldSlotOrder = (a: Held['slots'][number], b: Held['slots'][number]): number => compareId(a.port, b.port);
 
@@ -207,6 +201,9 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
   const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
   if (conflict !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(conflict) }]);
+  const crossings = overlaysBeyondBars(model, group.id, drops);
+  if (crossings.length) throw new WrapPlacementRefusal([{ source: request.source,
+    ...provedRefusal({ kind: 'overlay-beyond-bar', crossings }) }]);
   seatBundleBlocks(model, drops);
   const held = heldClusters(model, drops, true);
   if (held.length) rebuildNodeGeometry(model, order, 'current');
@@ -228,7 +225,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
       const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
       throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
         kind: 'stem-pair', node: a.node, top: (firstAbove ? a : b).link, bottom: (firstAbove ? b : a).link,
-        distance: plan.distance, need: plan.requiredDistance,
+        distance: plan.distance, need: plan.requiredDistance, geometry: stemPairGeometry(model.nodes[a.node]!),
       }) }]);
     }
     // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
@@ -358,6 +355,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
     }
     const drops = wrapDropsOf(model, id);
     if (drops.length) {
+      const crossings = overlaysBeyondBars(model, id, drops);
+      if (crossings.length) fail(5, wrapRefusalText({ kind: 'overlay-beyond-bar', crossings }));
       const face = wrapFaceFault(model, drops);
       if (face !== undefined) fail(6, face.text);
       for (const drop of drops) if (drop.link.bundle !== undefined && stageReached(model.stage, 'bundles')
@@ -408,7 +407,7 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           const id = portId(port.ref), label = portIdName(id), x = port.anchor!.x - box.x;
           const seat = seats.get(id);
           if (seat === undefined) fail(6, 'missing slot for held port ' + label);
-          if (!free(port) && (!nearPosition(x, seat!) || !nearPosition(seat!, expectedSlots.get(id)!))) {
+          if (!free(port) && !nearPosition(x, seat!)) {
             fail(6, 'held port ' + label + ' moved or lost its inset');
           }
           // Free overlay ports may change slots only in 7f. Even then the run keeps
@@ -417,6 +416,18 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           if (belowClearance(x, inset.low) || belowClearance(box.width - x, inset.high)
             || (prior !== undefined && belowClearance(port.anchor!.x - prior.anchor!.x,
               neighbourPitch(node, cluster.side, prior.ref, port.ref)))) fail(6, 'held port ' + label + ' lost its room');
+        }
+        // The saved x order is the stage-5 order. A later trade can substitute only an
+        // equal-size free port at an index. A later seat can move x but cannot change that index.
+        const saved = ports.map(port => ({ port, x: seats.get(portId(port.ref))! }))
+          .sort((a, b) => a.x - b.x || compareId(portId(a.port.ref), portId(b.port.ref)));
+        const original = { ...node, ports: saved.map(({ port }, engineOrder) => ({ ...port, engineOrder })) };
+        const possible = heldSlots(original, cluster.side).offsets;
+        for (const [at, { port, x }] of saved.entries()) {
+          const live = ports[at]!;
+          if (!nearPosition(x, possible[at]!) || (port !== live && !(free(port) && free(live) && sameOverlaySeatSize(port, live)))) {
+            fail(6, 'held port ' + portIdName(portId(port.ref)) + ' has no stage-5 seat');
+          }
         }
       }
       const expected = farLineDrops(wrap!, drops).map(stemRecord);

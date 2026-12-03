@@ -33,6 +33,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
+- A row keeps one line when an overlay link needs an approach beyond one of its feeding bars. The refusal names the link and bar. Restore also checks the local geometry of opposite-stem refusals and the original seats of free overlay ports on held faces.
 - Placement reserves 10 px of visible clearance between routed ends on the same face. Sizing uses the stroke floor before the skeleton when the sides are known. Restore checks the pitch even after a route removal.
 - Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.
 - Stage 1 also uses the stored order when it reads the saved document alone. Invalid order records name the missing, duplicate or unexpected ID.

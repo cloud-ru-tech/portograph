@@ -1,15 +1,17 @@
 import { authoredSide } from './grid-chains.js';
-import { belowClearance, near } from '../geometry/planar.js';
+import { near } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
-import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
-import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
-import { wrapClearanceHolds } from './row-wrap.js';
+import { stemPairProofHolds } from './wrap-face-geometry.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
+type BarCrossing = Extract<WrapRefusalProof, { kind: 'overlay-beyond-bar' }>['crossings'][number];
+const crossingId = ({ link, bar }: BarCrossing): string => JSON.stringify([link, bar]);
+// Bar id is the last key when one link crosses two bars.
+const crossingOrder = (a: BarCrossing, b: BarCrossing): number => compareId(a.link, b.link) || compareId(a.bar, b.bar);
 
 /** Read the resolved routed drops in stable own-port order. Resolve checks row eligibility separately. */
 export function wrapDropsOf(model: LayoutModel, group: string): WrapDrop[] {
@@ -28,6 +30,27 @@ export function wrapDropsOf(model: LayoutModel, group: string): WrapDrop[] {
   }
   // An eligible face has one link per port. Link id is the last key when probing a bad record.
   return drops.sort((a, b) => compareId(portId(a.own), portId(b.own)) || compareId(a.link.id, b.link.id));
+}
+
+/** A member gap cannot reserve the approach of an overlay link beyond a bar that feeds the row. */
+export function overlaysBeyondBars(model: LayoutModel, group: string, drops = wrapDropsOf(model, group)): BarCrossing[] {
+  const tier = model.groups[group]!.tier!;
+  const bars = [...new Set(drops.map(drop => model.document.nodes[drop.far.node]!.group))]
+    .filter(id => model.document.groups[id]?.shape === 'bar').sort(compareId);
+  if (!bars.length) return [];
+  const crossings: BarCrossing[] = [];
+  for (const link of model.links) {
+    if (link.layer !== 'overlay' || link.technique === 'stub' || !link.attachments) continue;
+    const [a, b] = [link.attachments.from, link.attachments.to].map(ref => model.document.nodes[ref.node]!.group);
+    if (a === b || (a !== group && b !== group)) continue;
+    const far = model.groups[(a === group ? b : a)!]?.tier;
+    if (far === undefined) continue;
+    for (const bar of bars) {
+      const between = model.groups[bar]!.tier!;
+      if (between > Math.min(tier, far) && between < Math.max(tier, far)) crossings.push({ link: link.id, bar });
+    }
+  }
+  return crossings.sort(crossingOrder);
 }
 
 const barSlotText = {
@@ -53,6 +76,8 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
       const { kind, id } = proof.blocker, name = kind === 'bar-name' ? 'the name on bar' : kind;
       return proof.link + ' does not clear ' + name + ' ' + (kind === 'port' ? portIdName(id) : id) + '.';
     }
+    case 'overlay-beyond-bar': return 'No reserved overlay approach for '
+      + [...proof.crossings].sort(crossingOrder).map(({ link, bar }) => link + ' beyond bar ' + bar).join(', ') + '.';
     case 'bundle-order': return proof.node + '.' + proof.side + ' orders '
       + proof.ports.map(portIdName).join(', ') + ' across ' + proof.bundles.join(', ') + '.';
     case 'bundle-bent': {
@@ -76,21 +101,17 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
   const drops = wrapDropsOf(model, group);
+  if (proof.kind === 'overlay-beyond-bar') {
+    const expected = new Set(overlaysBeyondBars(model, group, drops).map(crossingId));
+    if (!expected.size || !Array.isArray(proof.crossings) || proof.crossings.length !== expected.size) return false;
+    return proof.crossings.every(crossing => crossing && expected.delete(crossingId(crossing)));
+  }
   if (proof.kind === 'face-pitch') {
     if (!Array.isArray(proof.links) || proof.links.length !== 2 || proof.links[0] === proof.links[1]
       || !finite(proof.pitch) || !finite(proof.need) || proof.pitch < 0 || proof.need <= proof.pitch) return false;
     return proof.links.every(id => drops.some(drop => drop.link.id === id && drop.own.node === proof.node && drop.side === proof.side));
   }
-  if (proof.kind === 'stem-pair') {
-    const top = drops.find(drop => drop.own.node === proof.node && drop.link.id === proof.top && drop.side === 'top');
-    const bottom = drops.find(drop => drop.own.node === proof.node && drop.link.id === proof.bottom && drop.side === 'bottom');
-    if (!top || !bottom || !finite(proof.distance)) return false;
-    const halfStrokes = (linkStrokeWidth(top.link) + linkStrokeWidth(bottom.link)) / 2;
-    // Both anchors are on one body. Its height is a lower bound on their finite stem distance.
-    const heightFloor = Math.max(NODE_CONTENT_GEOMETRY.minHeight, model.document.nodes[proof.node]!.size?.height ?? 0);
-    return !belowClearance(proof.distance, heightFloor) && proof.need === PARALLEL_LINK_CLEARANCE + halfStrokes
-      && !wrapClearanceHolds(proof.distance, { minimum: PARALLEL_LINK_CLEARANCE, halfStrokes });
-  }
+  if (proof.kind === 'stem-pair') return stemPairProofHolds(model, proof, drops);
   if (proof.kind === 'bundle-order') return bundleOrderProofHolds(model, drops, proof);
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined) return false;

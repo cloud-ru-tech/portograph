@@ -117,7 +117,7 @@ export function plainHubEnds(model: LayoutModel, ends: readonly WrapEnd[]): Wrap
   return dropsOf(ends).filter(end => model.document.groups[model.document.nodes[end.far.node]!.group]!.shape !== 'bar');
 }
 
-function ownersOf(kind: 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
+function ownersOf(kind: 'group' | 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
   return [...new Set(ids)].sort(compareId).map(id => ({ kind, id }));
 }
 
@@ -286,6 +286,8 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     const reason = entry?.refusal ?? 'retries-spent';
     const proof = entry?.proof;
     if (proof?.kind === 'stem-pair') owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
+    if (proof?.kind === 'overlay-beyond-bar') owner.push(...ownersOf('group', proof.crossings.map(item => item.bar)),
+      ...ownersOf('link', proof.crossings.map(item => item.link)));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
     if (proof?.kind === 'bundle-bent') {
       owner.push({ kind: 'bundle', id: proof.bundle }, { kind: 'port', id: proof.port });
