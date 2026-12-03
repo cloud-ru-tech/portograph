@@ -1,0 +1,22 @@
+# Expected (field ticket 28, re-check 2): the row wraps into five lines, and the five chords from mira converge on the first line. Their
+# labels compete for one exterior gap, so 7f reserves the least gap in which stage 9 places all five whole, not the largest single
+# room. Every label is drawn whole; ports, bends and crossings stay as on one line.
+# In node reversal checks, keep the authored row order; the twin also reverses that order.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 1, shape: row, lines: 5 }
+  far: { tier: 0, shape: row }
+nodes:
+  e: { group: row, size: { width: 110, height: 40 } }
+  d: { group: row, size: { width: 110, height: 40 } }
+  c: { group: row, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 } }
+  mira: { group: far, size: { width: 180, height: 40 } }
+links:
+  - { from: mira, to: e, class: sync, label: Elm distribution circuit }
+  - { from: mira, to: d, class: sync, label: Delta distribution circuit }
+  - { from: mira, to: c, class: sync, label: Cedar distribution circuit }
+  - { from: mira, to: b, class: sync, label: Birch distribution circuit }
+  - { from: mira, to: a, class: sync, label: Aster distribution circuit }

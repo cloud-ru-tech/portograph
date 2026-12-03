@@ -1,4 +1,4 @@
-# Expected (ticket 22): The label on the link declines unbuilt-label.
+# Expected (ticket 28): The labelled link to the bar no longer declines the wrap.
 portograph: 2
 layout: { autoArrange: false }
 groups:

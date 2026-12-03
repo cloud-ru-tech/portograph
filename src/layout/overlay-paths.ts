@@ -10,7 +10,7 @@ import type { Drawn } from './read/crossings.js';
 import { bodiesOf, forks, onOneTrack, paddingOf, reachBeyond, sharedTrackPairs, TrackIndex, trackRuns } from './overlay-tracks.js';
 import type { TrackPath } from './overlay-tracks.js';
 import { extentMeets, RectangleIndex, type RectangleExtent } from './rectangle-index.js';
-import { placedWrapOf, wrapLines } from './read/lines.js';
+import { placedWrapOf, touchesPlacedWrap, wrapLines } from './read/lines.js';
 import { findPort } from './row-paths.js';
 import { linkLayer } from './link-layer.js';
 import { courseGeometry, ringsOf } from './course-lanes.js';
@@ -593,7 +593,8 @@ export function chordPoints(one: OverlayEnd, two: OverlayEnd, blockers: ShapeQue
  * passed over. A title band and a frame edge are no overlay blocker at all (an overlay chord lies under a title), so they never
  * make a link qualify or fail to.
  *
- * Only stage 8 reads this (through `publishedOverlayPath`). Placement and every other reader of `overlayPath` keep the ordinary rule.
+ * The route producer reads this through `publishedOverlayPath`. The label room of a placed wrap also reads that path.
+ * Other placement readers of `overlayPath` keep the ordinary rule.
  */
 export function overlayOverBodies(model: LayoutModel, link: LayoutLink, blockers: ShapeQuery): string[] | undefined {
   if (model.document.layout?.overlayOverBodies !== true || link.meshBus !== undefined || !link.attachments) return undefined;
@@ -631,7 +632,7 @@ export function bodiesPassedOver(model: LayoutModel, link: LayoutLink, path: Lay
 
 /**
  * The overlay path stage 8 publishes: `overlayPath`, except that under `layout.overlayOverBodies` a link blocked by node bodies alone is
- * the one straight segment from face to face. Placement never calls this; it reads `overlayPath`.
+ * the one straight segment from face to face. Only the label room of a placed wrap uses this variant in placement.
  */
 export function publishedOverlayPath(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): LayoutPath {
   const ordinary = overlayPath(model, link, blockers);
@@ -641,6 +642,16 @@ export function publishedOverlayPath(model: LayoutModel, link: LayoutLink, block
   const read = chordEnds(model, link)!;
   const segment = { from: { ...read.head.face }, to: { ...read.tail.face }, owner: { ...link.owner } };
   return { ...ordinary, segments: [segment] };
+}
+
+/** An overlay label of a placed wrap can try other points on its run when the usual centre meets text. */
+export function slidesOnWrappedOverlay(model: LayoutModel, link: LayoutLink): boolean {
+  return link.layer === 'overlay' && model.rowWraps !== undefined && touchesPlacedWrap(model, link);
+}
+
+/** Read the published path for label room on a placed wrap. Other rows keep the ordinary path. */
+export function overlayLabelPath(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): LayoutPath {
+  return (slidesOnWrappedOverlay(model, link) ? publishedOverlayPath : overlayPath)(model, link, blockers);
 }
 
 /**
