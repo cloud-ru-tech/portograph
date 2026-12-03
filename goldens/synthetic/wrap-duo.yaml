@@ -1,0 +1,34 @@
+# Expected (ticket 13 D6): Four framed duos on two lines, with straight drops from the bar.
+portograph: 2
+profile: network
+groups:
+  spine: { tier: 0, shape: bar, label: Spine plane }
+  leaves: { tier: 1, shape: row, lines: 2, label: Leaves }
+nodes:
+  sp: { group: spine, label: Spine plane, class: switch }
+  lf-1a: { group: leaves, label: Leaf 1A, class: switch }
+  lf-1b: { group: leaves, label: Leaf 1B, class: switch }
+  lf-2a: { group: leaves, label: Leaf 2A, class: switch }
+  lf-2b: { group: leaves, label: Leaf 2B, class: switch }
+  lf-3a: { group: leaves, label: Leaf 3A, class: switch }
+  lf-3b: { group: leaves, label: Leaf 3B, class: switch }
+  lf-4a: { group: leaves, label: Leaf 4A, class: switch }
+  lf-4b: { group: leaves, label: Leaf 4B, class: switch }
+duos:
+  pair-1: {nodes: [lf-1a, lf-1b], label: Pair 01}
+  pair-2: {nodes: [lf-2a, lf-2b], label: Pair 02}
+  pair-3: {nodes: [lf-3a, lf-3b], label: Pair 03}
+  pair-4: {nodes: [lf-4a, lf-4b], label: Pair 04}
+links:
+  - [sp, lf-1a]
+  - [sp, lf-1b]
+  - [sp, lf-2a]
+  - [sp, lf-2b]
+  - [sp, lf-3a]
+  - [sp, lf-3b]
+  - [sp, lf-4a]
+  - [sp, lf-4b]
+  - [lf-1a, lf-1b]
+  - [lf-2a, lf-2b]
+  - [lf-3a, lf-3b]
+  - [lf-4a, lf-4b]

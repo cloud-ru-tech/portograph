@@ -1237,7 +1237,7 @@ export interface SiblingRow {
 }
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
-export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
+export type WrapDecline = 'ranks' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-canton' | 'unbuilt-auto';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
@@ -1264,7 +1264,7 @@ export interface WrapStemGap {
 }
 
 export type WrapBlocker =
-  | { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string }
+  | { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name' | 'duo'; id: string }
   | { kind: 'node-label'; id: string; role: 'node' | 'description'; distance: number; tier?: number; bounds?: Rect };
 /** Data that can prove the refusal of a far-line path without assigning a lane or a gap row again. */
 export type WrapStemWitness =
@@ -1306,6 +1306,7 @@ export type WrapStemPairGeometry = Size & {
   faces: Record<Side, { ports: string[]; pitch: number }>;
 };
 export type WrapRefusalProof = (
+  | { kind: 'unit-apart'; group: string; order: string[] }
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number; geometry: WrapStemPairGeometry }
   | { kind: 'far-face'; link: string; own: string; far: string }
@@ -1338,6 +1339,7 @@ export type WrapRequest = { source: string; requested: 'auto' | number; cells: s
 
 /** The stage-5 assignment of a free overlay wrap. The stage-4 row order remains unchanged. */
 export interface WrapSlotOrder {
+  /** One seat per unit, keyed by its first node. */
   seats: { node: string; slot: number }[];
   farFaces: { node: string; side: 'top' | 'bottom'; ports: string[] }[];
 }
@@ -1352,7 +1354,7 @@ export interface PlacedWrap {
   widths: number[];
   offsets: number[];
   tops: number[];
-  /** Each unit top relative to the least node top of its line. */
+  /** Each unit top relative to the least unit top of its line. */
   yOffsets: number[];
   heights: number[];
   held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[];

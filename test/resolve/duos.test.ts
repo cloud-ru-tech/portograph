@@ -122,10 +122,10 @@ describe('stage 1 duo membership and stack', () => {
     }
   });
 
-  it('counts the kept duo as one unit and declines placement until D6', () => {
+  it('selects a wrap with the kept duo as one unit', () => {
     const model = read(rack.replace('shape: row', 'shape: row, lines: 2') + duo + 'links: [[yew, elm]]\n');
     expect(wrapUnits(model, model.groups.ridge!)).toEqual([['ash'], ['elm', 'yew']]);
-    expect(model.wrapRequests).toEqual([expect.objectContaining({ state: 'declined', reason: 'duo' })]);
+    expect(model.wrapRequests).toEqual([expect.objectContaining({ state: 'wrap', lines: 2, units: [['ash'], ['elm', 'yew']] })]);
   });
 
   it('does not count a declined duo as a unit or exempt its links from link-inside', () => {

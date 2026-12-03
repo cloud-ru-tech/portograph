@@ -1,3 +1,4 @@
+import { standingWrapUnits, wrapUnitIndex, wrapUnits } from './wrap-unit.js';
 import { authoredSide } from './grid-chains.js';
 import { belowClearance, near, EPS, horizontal, vertical, visibleClearance, bottom, segmentRectDistance, right, samePoint } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
@@ -79,6 +80,7 @@ export function countedBundleMerge(model: LayoutModel, bundle: string): boolean 
 
 export function wrapRefusalText(proof: WrapRefusalProof): string {
   switch (proof.kind) {
+    case 'unit-apart': return 'Row ' + proof.group + ' does not seat each wrap unit in one run.';
     case 'face-pitch': return proof.node + '.' + proof.side + ' gives ' + proof.links.join(' and ')
       + ' ' + proof.pitch + ' px pitch. They need ' + proof.need + ' px.';
     case 'stem-pair': return proof.node + ' gives ' + proof.top + ' (top) and ' + proof.bottom
@@ -135,7 +137,7 @@ export function failedStemSeat(model: LayoutModel, drop: WrapDrop): WrapStemSeat
   const wrap = placedWrapOf(model, group.id)!;
   const rowOrder = [...group.rowOrder!];
   const stem = stemOf(model, drop.link, drop.end)!;
-  return { rowOrder, line: rowOrder.indexOf(drop.own.node) % wrap.lines, own: { ...stem.from },
+  return { rowOrder, line: wrapUnitIndex(wrap.units, drop.own.node) % wrap.lines, own: { ...stem.from },
     ownPort: portId(drop.own), farPort: portId(drop.far), ownBox: { ...model.nodes[drop.own.node]!.bounds! },
     farBox: { ...model.nodes[drop.far.node]!.bounds! }, far: { ...findPort(model, drop.far)!.anchor! }, edge: stem.to.y };
 }
@@ -178,8 +180,10 @@ function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: Wrap
     || !far || far.node !== drop.far.node || far.side !== (drop.side === 'top' ? 'bottom' : 'top') || !point(far.anchor)
     || !box(ownBox) || !box(farBox)
     || ownBox.x < m.row.x - EPS || ownBox.y < m.row.y - EPS || right(ownBox) > right(m.row) + EPS || bottom(ownBox) > bottom(m.row) + EPS) return undefined;
-  const lines = Math.min(Number(model.document.groups[group]!.lines), m.order.length);
-  return { rowOrder: m.order, line: m.order.indexOf(drop.own.node) % lines,
+  const standing = standingWrapUnits(wrapUnits(model, model.groups[group]!), m.order);
+  if (standing === undefined) return undefined;
+  const lines = Math.min(Number(model.document.groups[group]!.lines), standing.length);
+  return { rowOrder: m.order, line: wrapUnitIndex(standing, drop.own.node) % lines,
     own: own.anchor, far: far.anchor, ownPort, farPort, ownBox, farBox, edge: drop.side === 'top' ? m.row.y : bottom(m.row) };
 }
 
@@ -243,8 +247,10 @@ function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | u
   if (order.length !== members.length || new Set(order).size !== order.length || order.some(id => !members.includes(id))) return false;
   const live = model.rowWraps?.find(wrap => wrap.group === row);
   if (live !== undefined && live.units.flat().some((id, i) => order[i] !== id)) return false;
-  const lines = Math.min(Number(model.document.groups[row]!.lines), members.length);
-  const ownAt = order.indexOf(drop.own.node), sign = drop.side === 'top' ? -1 : 1;
+  const standing = standingWrapUnits(wrapUnits(model, model.groups[row]!), order);
+  if (standing === undefined) return false;
+  const lines = Math.min(Number(model.document.groups[row]!.lines), standing.length);
+  const ownAt = wrapUnitIndex(standing, drop.own.node), sign = drop.side === 'top' ? -1 : 1;
   return Number.isInteger(lines) && lines > 1 && ownAt >= 0 && seat.line === ownAt % lines
     && seat.line !== (drop.side === 'top' ? 0 : lines - 1)
     && (seat.edge - seat.own.y) * sign > EPS && (seat.far.y - seat.edge) * sign > EPS;
@@ -264,6 +270,13 @@ function spanHolds(seat: WrapStemSeat, span: unknown): span is [number, number] 
 
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
+  if (proof.kind === 'unit-apart') {
+    const units = wrapUnits(model, model.groups[group]!);
+    const members = new Set(units.flat());
+    return proof.group === group && Array.isArray(proof.order) && new Set(proof.order).size === members.size
+      && proof.order.length === members.size && proof.order.every(node => members.has(node))
+      && standingWrapUnits(units, proof.order) === undefined;
+  }
   const drops = wrapDropsOf(model, group);
   if (proof.kind === 'overlay-beyond-bar') {
     const expected = new Map(overlayBarApproaches(model, group, drops).map(item => [crossingId(item), item]));
@@ -348,6 +361,11 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
           const { own, edge } = proof.seat;
           const distance = segmentRectDistance({ from: own, to: { x: own.x, y: edge }, owner: drop.link.owner }, blocker.bounds);
           return near(blocker.distance, distance) && belowClearance(visibleClearance(distance, linkStrokeWidth(drop.link) / 2), 0);
+        }
+        case 'duo': {
+          const duo = model.duos?.byId[blocker.id];
+          return duo?.state === 'kept' && model.document.nodes[duo.left]?.group === group
+            && drop.own.node !== duo.left && drop.own.node !== duo.right;
         }
         case 'group': return blocker.id !== group && blocker.id !== model.document.nodes[drop.far.node]!.group
           && (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id));

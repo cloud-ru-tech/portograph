@@ -6,7 +6,9 @@ import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInpu
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
 import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../layout/read/lines.js';
-import { keptDuos } from './duos.js';
+import { wrapUnits } from '../layout/wrap-unit.js';
+
+export { wrapUnits };
 
 type Requested = WrapRequest['requested'];
 type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
@@ -30,19 +32,6 @@ function wrapSources(model: LayoutModel): WrapSource[] {
   // Source id is the total order. A source exists once, as a group or a frame.
   return sources.sort((a, b) => compareId(a.source, b.source))
     .map(source => ({ ...source, hasChild: parents.has(source.source) }));
-}
-
-/** A kept duo is one unit. List each unit at its first member in node id order. */
-export function wrapUnits(model: LayoutModel, group: LayoutGroup): string[][] {
-  const paired = new Map(keptDuos(model).flatMap(({ left, right }) => {
-    const unit = [left, right];
-    return [[left, unit] as const, [right, unit] as const];
-  }));
-  return [...group.nodes].sort(compareId).flatMap(id => {
-    const unit = paired.get(id);
-    if (unit === undefined) return [[id]];
-    return id === (compareId(unit[0]!, unit[1]!) < 0 ? unit[0] : unit[1]) ? [unit] : [];
-  });
 }
 
 type LinkEnd = Omit<WrapEnd, 'way'>;
@@ -157,8 +146,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
   if (source.cells.length !== 1 || source.hasChild) return { state: 'declined', reason: 'ranks', owners: sourceOwners };
   const group = model.groups[source.cells[0]!]!;
   const units = wrapUnits(model, group);
-  // D6 removes this decline when stage 5 can place both nodes of the unit together.
-  if (units.some(unit => unit.length > 1)) return { state: 'declined', reason: 'duo', owners: sourceOwners };
   if (units.length < 2) return { state: 'declined', reason: 'one-unit', owners: sourceOwners };
   const index = readIndex();
   const linkOwners = (ends: readonly WrapEnd[]): Owner[] => ownersOf('link', ends.map(end => index.linkOwnerIds.get(end.link.id)!));
@@ -224,12 +211,12 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
       if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
       if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
       const request = requests.find(item => item.source === entry.source);
-      const group = request?.state === 'wrap' ? request.group : undefined;
+      const wrap = request?.state === 'wrap' ? request : undefined;
       const proof = entry.proof;
       if (entry.refusal === 'bands' || (entry.refusal === 'test' && allowTest)) {
         if (proof !== undefined) return 'source ' + entry.source + ' has unexpected proof for ' + entry.refusal;
-      } else if (group === undefined || proof === null || typeof proof !== 'object' || proof.kind !== entry.refusal
-        || !wrapProofHolds(model, group, proof) || entry.text !== wrapRefusalText(proof)) {
+      } else if (wrap === undefined || proof === null || typeof proof !== 'object' || proof.kind !== entry.refusal
+        || !wrapProofHolds(model, wrap.group, proof) || entry.text !== wrapRefusalText(proof)) {
         return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal + ' with those owners';
       }
       previous = entry.source;
@@ -268,7 +255,8 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     }
     if (request.state === 'declined') {
       const names = request.owners.map(item => item.kind === 'port' ? portIdName(item.id) : 'id' in item ? item.id : item.node);
-      const detail = request.reason === 'overlay-option-off' ? ' (layout.overlayOverBodies is off)' : '';
+      const detail = request.reason === 'overlay-option-off' ? ' (layout.overlayOverBodies is off)'
+        : request.reason === 'link-inside' && model.duos !== undefined ? ' (use duos: to keep an inner link in one unit)' : '';
       model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_DECLINED', owners: request.owners,
         message: source + ' keeps one line. Reason ' + request.reason + detail + '. Owners ' + names.join(', ') + '.' });
     }

@@ -468,7 +468,9 @@ export function duoSeatFailure(item: Reservation, model: LayoutModel): string | 
     if (id === left || id === right) continue;
     const body = model.nodes[id]?.bounds;
     if (!readableSeatBox(body)) return `${id} has no readable box in ${groupId}`;
-    if (body.x < b.x - PLACEMENT_EPS && body.x + body.width > a.x + a.width + PLACEMENT_EPS) {
+    const missesStripY = model.rowWraps?.some(wrap => wrap.group === groupId) === true
+      && (body.y >= a.y + Math.min(a.height, b.height) - PLACEMENT_EPS || body.y + body.height <= a.y + PLACEMENT_EPS);
+    if (!missesStripY && body.x < b.x - PLACEMENT_EPS && body.x + body.width > a.x + a.width + PLACEMENT_EPS) {
       return `${id} stands between ${left} and ${right}`;
     }
   }

@@ -57,7 +57,7 @@ export function facePitchFault(model: LayoutModel, drops: readonly WrapDrop[]): 
 
 function sourceOfBlocker(model: LayoutModel, owner: Owner | undefined): WrapBlocker | undefined {
   switch (owner?.kind) {
-    case 'node': case 'port': case 'group': case 'link': case 'bundle': return { kind: owner.kind, id: owner.id };
+    case 'node': case 'port': case 'group': case 'link': case 'bundle': case 'duo': return { kind: owner.kind, id: owner.id };
     case 'barCross': return { kind: 'node', id: owner.node };
     case 'mesh-bus': {
       const member = model.meshBuses?.find(bus => bus.id === owner.id)?.members[0];

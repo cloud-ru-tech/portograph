@@ -1,3 +1,8 @@
+import type { Rect } from '../model/geometry.js';
+import { keptDuoEntries, keptDuoLinkIds } from '../resolve/duos.js';
+import type { DuoFrames } from './duo-frame.js';
+import { standingWrapUnits, wrapUnitBoxes } from './wrap-unit.js';
+import { nodeObstacleReach } from './bands.js';
 import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { barReach } from './bars.js';
 import { orderWrappedBundleMembers, seatWrapBundleBlocks } from './bundle-geometry.js';
@@ -77,24 +82,27 @@ function heldClusters(model: LayoutModel, drops: readonly WrapDrop[], install: b
   });
 }
 
-function measuredUnits(model: LayoutModel, order: readonly string[], drops: readonly WrapDrop[], originY: number): WrapUnit[] {
+function measuredUnits(model: LayoutModel, units: readonly string[][], boxes: readonly Rect[], drops: readonly WrapDrop[], originY: number): WrapUnit[] {
   const ends = new Map<string, WrapDrop[]>();
   for (const drop of drops) {
     const list = ends.get(drop.own.node) ?? [];
     list.push(drop);
     ends.set(drop.own.node, list);
   }
-  return order.map(id => {
-    const node = model.nodes[id]!, box = node.bounds!, hull = obstacleX(model, id);
-    const cluster = (side: Held['side']) => (ends.get(id) ?? []).filter(end => end.side === side).map(end => {
+  return units.map((unit, at) => {
+    const id = unit[0]!, node = model.nodes[id]!, box = boxes[at]!, duo = unit.length === 2;
+    const reach = duo ? Math.max(...unit.map(member => nodeObstacleReach(model, model.nodes[member]!))) : 0;
+    const hull = duo ? { low: box.x - reach, high: right(box) + reach } : obstacleX(model, id);
+    const cluster = (side: Held['side']) => unit.flatMap(member => (ends.get(member) ?? []).filter(end => end.side === side).map(end => {
       const anchor = findPort(model, end.own)!.anchor!;
-      return { node: id, link: end.link.id, offset: anchor.x - box.x, y: anchor.y - box.y, stroke: linkStrokeWidth(end.link) };
-    });
+      return { node: member, link: end.link.id, offset: anchor.x - box.x, y: anchor.y - box.y, stroke: linkStrokeWidth(end.link) };
+    }));
     return { width: box.width, height: box.height, baselineTop: box.y - originY,
-      topReach: wrapPillReach(model, id, 'top'), bottomReach: wrapPillReach(model, id, 'bottom'),
+      topReach: duo ? 0 : wrapPillReach(model, id, 'top'), bottomReach: duo ? 0 : wrapPillReach(model, id, 'bottom'),
       lo: hull.low - box.x, hi: hull.high - box.x, up: cluster('top'), down: cluster('bottom'),
-      bodyStroke: node.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node,
-      pills: node.ports.flatMap(port => {
+      bodyStroke: Math.max(...unit.map(member => model.nodes[member]!.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node)),
+      // The duo frame already encloses the pills and the strip.
+      pills: duo ? [] : node.ports.flatMap(port => {
         if (port.pill === undefined || port.pill.layer === 'overlay') return [];
         const rect = port.pill.bounds;
         return [{ rect: { ...rect, x: rect.x - box.x, y: rect.y - box.y }, stroke: DEFAULT_STROKE_WIDTHS.pill }];
@@ -102,10 +110,10 @@ function measuredUnits(model: LayoutModel, order: readonly string[], drops: read
   });
 }
 
-function measureGaps(model: LayoutModel, order: readonly string[]): { pairs: number[][]; max: number } {
+function measureGaps(model: LayoutModel, units: readonly string[][]): { pairs: number[][]; max: number } {
   let max = 0;
-  const pairs = order.map((a, i) => order.map((b, j) => {
-    const gap = j > i ? nodeGap(model, a, b) : 0;
+  const pairs = units.map((a, i) => units.map((b, j) => {
+    const gap = j > i ? nodeGap(model, a.at(-1)!, b[0]!) : 0;
     max = Math.max(max, gap);
     return gap;
   }));
@@ -121,16 +129,32 @@ function moveMember(model: LayoutModel, id: string, x: number, y: number): void 
   }
 }
 
-function wrapTrackInput(model: LayoutModel, order: readonly string[], lines: number, drops: readonly WrapDrop[]) {
+function moveUnit(model: LayoutModel, unit: readonly string[], box: Rect, x: number, y: number): void {
+  if (unit.length === 1) { moveMember(model, unit[0]!, x, y); return; }
+  const dx = x - box.x, dy = y - box.y;
+  for (const id of unit) {
+    const body = model.nodes[id]!.bounds!;
+    moveMember(model, id, body.x + dx, body.y + dy);
+  }
+}
+
+/** Translate the row's body-to-body gap to the space between the two installed unit boxes. */
+function wrapUnitGap(model: LayoutModel, earlier: string[], later: string[], a: Rect, b: Rect, tracks: boolean, frames?: DuoFrames): number {
+  const left = earlier.at(-1)!, rightNode = later[0]!;
+  const gap = rowGap(model, left, rightNode, false, undefined, frames);
+  const room = tracks ? Math.max(gap, trackRoomBetween(model, left, rightNode)) : gap;
+  if (earlier.length === 1 && later.length === 1) return room;
+  const reach = right(a) - right(model.nodes[left]!.bounds!) + (model.nodes[rightNode]!.bounds!.x - b.x);
+  return Math.max(nodeGap(model, left, rightNode), room - reach);
+}
+
+function wrapTrackInput(model: LayoutModel, units: readonly string[][], boxes: readonly Rect[], lines: number, drops: readonly WrapDrop[], frames?: DuoFrames) {
   const tracks = drops.some(drop => drop.link.bundle !== undefined)
     || (drops.some(drop => drop.side === 'top') && drops.some(drop => drop.side === 'bottom'));
-  const rowGaps = order.map((node, at) => {
-    if (at < lines) return 0;
-    const previous = order[at - lines]!, gap = rowGap(model, previous, node, false);
-    return tracks ? Math.max(gap, trackRoomBetween(model, previous, node)) : gap;
-  });
+  const rowGaps = units.map((unit, at) => at < lines ? 0
+    : wrapUnitGap(model, units[at - lines]!, unit, boxes[at - lines]!, boxes[at]!, tracks, frames));
   // Both-way and bundled drops can widen the gaps between facing exits (Section 5, "Track separation").
-  return { rowGaps, ...(tracks ? { trackRooms: memberTrackRooms(model, order, lines) } : {}) };
+  return { rowGaps, ...(tracks ? { trackRooms: memberTrackRooms(model, units, lines, boxes) } : {}) };
 }
 
 function lineTops(tops: readonly number[], lines: number): number[] {
@@ -177,8 +201,11 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
   }
 }
 
-function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
+function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
+  const standing = standingWrapUnits(request.units, order);
+  if (standing === undefined) throw new WrapPlacementRefusal([{ source: request.source,
+    ...provedRefusal({ kind: 'unit-apart', group: request.group, order: [...order] }) }]);
   const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
   const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
@@ -189,18 +216,24 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   if (held.length) rebuildNodeGeometry(model, order, 'current');
   const pitch = facePitchFault(model, drops);
   if (pitch !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...pitch }]);
-  const boxes = order.map(id => model.nodes[id]!.bounds!);
+  const boxes = wrapUnitBoxes(model, group, standing, frames);
+  if (boxes === undefined) throw new Error('lost-lines: ' + request.group + ' has an unreadable unit box');
   const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y));
-  const units = measuredUnits(model, order, drops, y);
-  const fill = wrapFill(units.length, request.lines), gaps = measureGaps(model, order);
+  const units = measuredUnits(model, standing, boxes, drops, y);
+  const fill = wrapFill(units.length, request.lines), gaps = measureGaps(model, standing);
   const { tops } = wrapLinesY(units, fill, gaps.max);
-  for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
+  for (const [at, unit] of standing.entries()) moveUnit(model, unit, boxes[at]!, boxes[at]!.x, y + tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
-  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(model, order, request.lines, drops) });
+  const shifted = wrapUnitBoxes(model, group, standing, frames)!;
+  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs,
+    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) });
   if (plan.state !== 'placed') {
-    if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
-      kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
-    }) }]);
+    if (plan.reason === 'stem-blocked') {
+      const blockedBy = standing[plan.blocker]!;
+      const duo = blockedBy.length === 2 ? keptDuoEntries(model).find(([, duo]) => duo.left === blockedBy[0]) : undefined;
+      const blocker = duo === undefined ? { kind: 'node' as const, id: blockedBy[0]! } : { kind: 'duo' as const, id: duo[0] };
+      throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({ kind: 'stem-blocked', link: plan.port.link, blocker }) }]);
+    }
     if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
       const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
       throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
@@ -211,11 +244,11 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
     // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
     throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
   }
-  for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
+  for (const [at, unit] of standing.entries()) moveUnit(model, unit, shifted[at]!, x + plan.offsets[at]!, y + plan.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
-  fitRegionGroup(model, group);
+  fitRegionGroup(model, group, frames);
   const top = lineTops(plan.tops, request.lines);
-  const result: PlacedWrap = { group: group.id, lines: request.lines, units: order.map(id => [id]),
+  const result: PlacedWrap = { group: group.id, lines: request.lines, units: standing,
     widths: units.map(unit => unit.width), offsets: plan.offsets,
     tops: top.map(value => value - top[0]!),
     yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
@@ -290,7 +323,7 @@ function seatPlainHubDrops(model: LayoutModel, groups: LayoutModel['groups'][str
 }
 
 /** Stage 5 starts with final sides and sizes. It moves members, then closes up and stacks complete bands. */
-export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<string>, slotGroups?: ReadonlySet<string>): void {
+export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<string>, slotGroups?: ReadonlySet<string>, frames?: DuoFrames): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap');
   if (!requests?.length) return;
   const refused = requests.filter(request => testRefusals?.has(request.source));
@@ -303,7 +336,7 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     band.groups.map(id => model.groups[id]!).sort((a, b) => a.bounds!.x - b.bounds!.x || compareId(a.id, b.id)));
   const refusedRows: WrapPlacementRefusal['refused'] = [];
   const placed = requests.flatMap(request => {
-    try { return [placeRow(model, request)]; }
+    try { return [placeRow(model, request, frames)]; }
     catch (error) {
       if (!(error instanceof WrapPlacementRefusal)) throw error;
       refusedRows.push(...error.refused);
@@ -337,17 +370,19 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
   }
   // Decide before moving either end of a chord. The fill has already reserved all slot geometry.
   const choices = placed.flatMap(wrap => {
-    const order = slotGroups?.has(wrap.group) ? chooseWrapSlotOrder(model, wrap) : undefined;
+    const order = slotGroups?.has(wrap.group) ? chooseWrapSlotOrder(model, wrap, frames) : undefined;
     return order === undefined ? [] : [{ wrap, order }];
   });
   const reseated: string[] = [];
   for (const { wrap, order } of choices) {
-    const boxes = wrap.units.map(([node]) => ({ ...model.nodes[node!]!.bounds! }));
+    const group = model.groups[wrap.group]!;
+    const slots = wrapUnitBoxes(model, group, wrap.units, frames)!.map(box => ({ ...box }));
+    const byId = new Map(wrap.units.map((unit, at) => [unit[0]!, { unit, box: slots[at]! }]));
     for (const { node, slot } of order.seats) {
-      const box = boxes[slot]!;
-      moveMember(model, node, box.x, box.y);
-      wrap.units[slot] = [node];
-      reseated.push(node);
+      const { unit, box } = byId.get(node)!, target = slots[slot]!;
+      moveUnit(model, unit, box, target.x, target.y);
+      wrap.units[slot] = unit;
+      reseated.push(...unit);
     }
     wrap.slotOrder = order;
   }
@@ -410,21 +445,21 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       fail(1, 'missing record or wrong line count');
     }
     const { units, offsets, tops, yOffsets, widths, heights, lines, held, stems } = wrap!;
-    const standing = group?.rowOrder, count = request.units.length;
-    const members = new Set(request.units.flat());
-    const validUnits = Array.isArray(units) && units.length === count
-      && units.every(unit => Array.isArray(unit) && unit.length === 1 && typeof unit[0] === 'string');
-    if (!validUnits || !Array.isArray(standing) || standing.length !== count || new Set(standing).size !== count
-      || members.size !== count || standing.some(node => !members.has(node) || model.nodes[node]?.id !== node)) {
+    const order = group?.rowOrder;
+    const standing = Array.isArray(order) ? standingWrapUnits(request.units, order) : undefined;
+    const validUnits = Array.isArray(units) && units.length === request.units.length
+      && units.every(unit => Array.isArray(unit) && unit.every(node => typeof node === 'string' && model.nodes[node]?.id === node));
+    const seated = validUnits ? standingWrapUnits(request.units, units.flat()) : undefined;
+    if (standing === undefined || seated === undefined
+      || units.some((unit, at) => unit.length !== seated[at]?.length)
+      || (wrap!.slotOrder === undefined && units.some((unit, at) => unit[0] !== standing[at]?.[0]))) {
       fail(2, 'units do not match rowOrder and the request');
     }
-    const order = units.flat();
-    if (wrap!.slotOrder === undefined && order.some((node, at) => node !== standing![at])) fail(2, 'units do not match rowOrder');
     const slotFault = wrapSlotOrderFault(model, request, wrap!);
     if (slotFault !== undefined) fail(2, slotFault);
-    const boxes = order.map(node => model.nodes[node]?.bounds);
-    if (boxes.some(box => box === undefined)) fail(3, 'a unit has no bounds');
-    const measured = boxes as NonNullable<(typeof boxes)[number]>[];
+    const boxes = wrapUnitBoxes(model, group!, units);
+    if (boxes === undefined) fail(3, 'a unit has no readable bounds');
+    const measured = boxes!;
     const x = Math.min(...measured.map(box => box.x));
     const top = lineTops(measured.map(box => box.y), lines);
     for (const [field, stored, actual, near] of [
@@ -437,15 +472,15 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       if (!Array.isArray(stored) || stored.length !== actual.length
         || !stored.every((value, at) => Number.isFinite(value) && near(value, actual[at]!))) fail(3, field);
     }
-    const gaps = measureGaps(model, order!);
+    const gaps = measureGaps(model, units), drops = wrapDropsOf(model, id);
+    const geometry = measuredUnits(model, units, measured, drops, top[0]!);
     for (let line = 1; line < lines; line++) {
-      const above = order!.filter((_, at) => at % lines === line - 1), below = order!.filter((_, at) => at % lines === line);
-      const low = Math.max(...above.map(node => bottom(model.nodes[node]!.bounds!)));
-      const gap = gaps.max + Math.max(...above.map(node => wrapPillReach(model, node, 'bottom')))
-        + Math.max(...below.map(node => wrapPillReach(model, node, 'top')));
+      const above = geometry.filter((_, at) => at % lines === line - 1), below = geometry.filter((_, at) => at % lines === line);
+      const low = Math.max(...measured.filter((_, at) => at % lines === line - 1).map(bottom));
+      const gap = gaps.max + Math.max(...above.map(unit => unit.bottomReach)) + Math.max(...below.map(unit => unit.topReach));
       if (belowClearance(top[line]! - low, gap)) fail(4, 'line ' + (line + 1) + ' does not clear the line above');
     }
-    const drops = wrapDropsOf(model, id);
+    const trackInput = wrapTrackInput(model, units, measured, lines, drops);
     if (drops.length) {
       const face = wrapFaceFault(model, drops);
       if (face !== undefined) fail(6, face.text);
@@ -540,10 +575,9 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           fail(8, 'wrong stem identity ' + stem.port + ' on ' + stem.link);
         }
       }
-      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs,
-        ...wrapTrackInput(model, order!, lines, drops) },
+      const fault = installedWrapFault({ units: geometry, lines, nodeGaps: gaps.pairs, ...trackInput },
         measured, group!.bounds!);
-      if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
+      if (fault !== undefined) fail(5, fault.reason === 'spacing' ? units[fault.later]!.join('/') + ' does not clear ' + units[fault.earlier]!.join('/') : fault.reason);
       const installed = stageReached(model.stage, 'bars');
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
       if (bar !== undefined) {
@@ -562,12 +596,13 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       if (Math.floor(i / lines) === Math.floor(j / lines)) {
         if (b.x < a.x - PLACEMENT_EPS) fail(5, 'units are out of order in one period');
       } else if (i % lines !== j % lines || j - i === lines) {
-        const gap = j - i === lines ? rowGap(model, order![i]!, order![j]!, false) : gaps.pairs[i]![j]!;
-        if (belowClearance(b.x - right(a), gap)) fail(5, order![j]! + ' does not clear ' + order![i]!);
+        const gap = j - i === lines ? trackInput.rowGaps[j]! : gaps.pairs[i]![j]!;
+        if (belowClearance(b.x - right(a), gap)) fail(5, units[j]!.join('/') + ' does not clear ' + units[i]!.join('/'));
       }
     }
+    const inner = keptDuoLinkIds(model);
     if (!Array.isArray(held) || held.length || !Array.isArray(stems) || stems.length
-      || model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
+      || model.links.some(link => link.layer === 'routed' && !inner.has(link.id) && link.attachments !== undefined
         && [link.attachments.from.node, link.attachments.to.node].some(node => model.document.nodes[node]?.group === id))) fail(8, 'a wrap without routed ends holds a routed end, cluster or stem');
   }
   if (refused.length) throw new WrapPlacementRefusal(refused, model.stage);

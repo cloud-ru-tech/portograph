@@ -1,4 +1,4 @@
-import { duoPath, duoStrips, placedDuoLink } from './duo-strip.js';
+import { duoPath, duoStrips, meetsDuoStrip, placedDuoLink } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, Owner, PathSegment } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
@@ -12,7 +12,6 @@ import { expectedFramePath, fanFamilyOf, isRoutedChord, levelCrossChord, routedC
 import { nodeTierIfAny } from './read/tier.js';
 import { admitFanFamilies, makeFanOrthogonal } from './fan-admission.js';
 import { diagonalMayCross } from './diagonal-text.js';
-import { PLACEMENT_EPS } from './tolerance.js';
 
 /**
  * Coordinate magnitude beyond which an obstacle is measured instead of rejected.
@@ -138,7 +137,6 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
   options: CorridorOptions = {}): boolean {
   // The corridor has to clear this link's own resolved width, not the theme default: a weighted
   // path measured at 1.5 px would be pinned where G6 then fails it.
-  if (!placedDuoLink(model, link) && duoStrips(model).some(({ bounds }) => segmentRectDistance(segment, bounds) <= PLACEMENT_EPS)) return false;
   const stroke = options.stroke ?? linkStrokeWidth(link);
   const ends = link.attachments;
   if (!ends) return false;
@@ -149,6 +147,8 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
     if (options.refusal) { options.refusal.reason = reason; options.refusal.blocker = blocker; options.refusal.owner = owner; }
     return false;
   };
+  const strip = !placedDuoLink(model, link) ? duoStrips(model).find(({ bounds }) => meetsDuoStrip(segment, bounds)) : undefined;
+  if (strip !== undefined) return refuse('body', strip.id, { kind: 'duo', id: strip.id });
   const ownsObstacle = (owner: { kind: string; id?: string }): boolean => owner.kind === 'link' && owner.id === link.id;
   // The corridor is closed by whatever comes nearer than a clearance, so anything further than the
   // clearance from the segment's own bounding box cannot close it. Rejecting such a shape by four

@@ -1050,6 +1050,11 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   }
   const baseline = validateDocument(model);
   restoreWrapRequestOrder(model, baseline);
+  // Check the duo producer before either copy of a wrap reads its frame as a hull.
+  if (model.rowWraps !== undefined && model.duos !== undefined) {
+    const fault = placedDuosFault(model);
+    if (fault !== undefined) throw new Error(`Duo ${fault.id}: ${fault.why}`);
+  }
   // Check membership and both copies before returning the producer's request order.
   validateRowWraps(model);
   if (model.rowWraps !== undefined && model.freeze !== undefined) {

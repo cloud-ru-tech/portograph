@@ -755,7 +755,6 @@ A wrap unit is what the fill counts and what a stem corridor never enters.
 
 1. **Membership is stage 1.** `wrapUnits(model, group)` is the one function that lists the units,
    from the topology. It returns each kept duo as one unit and each other node as one unit.
-   D2 can read the units but declines the wrap with reason `duo`. D6 removes this temporary reason.
    The wrap request carries the units as sets.
 2. **Adjacency is stage 4.** The nodes of a unit must be one run of the row order. Stage 5 checks
    it and refuses the row by name when a unit is not one run (`unit-apart`). Stage 1 cannot
@@ -832,13 +831,13 @@ interface PlacedWrap {
   lines: number;        // L; equal to the request's
   units: string[][];    // the wrap units in slot order, each with its nodes in row order
   slotOrder?: {         // absent when the stage-4 order stands (ticket 54)
-    seats: { node: string; slot: number }[]; // the bijection by node id, zero-based
+    seats: { node: string; slot: number }[]; // one seat per unit, keyed by its first node, zero-based
     farFaces: { node: string; side: 'top' | 'bottom'; ports: string[] }[];
   };
   widths: number[];     // the box width of each unit
   offsets: number[];    // the left edge of each unit, less the least left edge
-  tops: number[];       // the least node top of each line, less that of line 1
-  yOffsets: number[];   // the top of each unit, less the least node top of its line
+  tops: number[];       // the least unit top of each line, less that of line 1
+  yOffsets: number[];   // the top of each unit, less the least unit top of its line
   heights: number[];   // the box height of each unit
   held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[];
     slots: { port: string; x: number }[] }[]; // the routed cluster in face order and every stage-5 slot by port id
@@ -1249,7 +1248,6 @@ shipped ticket declines keeps its reason.
 | # | Reason | The object and the rule | Owners named |
 |---|---|---|---|
 | 1 | `ranks` | The source became two or more rank cells, or has a child frame. | the source |
-| 1a | `duo` (until ticket 13 D6) | The row holds a kept duo. The wrap placer cannot yet move its two nodes as one. | the source |
 | 2 | `one-unit` | Fewer than two wrap units. | the source |
 | 3 | `link-inside` | A routed link of the class "between units" (ruling N4). A routed self-link also declines the row because its loop needs room. A duo link is "inside a unit" and is not read. | the links |
 | 4 | `same-tier-link` | A routed end of the class "level". Such an end has no facing face. | the links |

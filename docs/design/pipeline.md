@@ -651,6 +651,10 @@ raise it later and never lower it.
 
 ## Stage 5 — sides, phase two; resize; repack
 
+For a row with a wrapped duo, stage 5 reserves the strip, frame and title band before the wrap.
+The fill takes the frame as one unit box. A slot change moves both members together.
+Placement and restore project the same frame and check the same unit membership.
+
 Ticket 83 reserves the block pitch before sizing (since dense-16x9 ticket 04 a neighbour-pair pitch of each member port, `LayoutNode.pairPitch`; sizing, the alignment allowance and the trim read the sum of the pair pitches of a face, `pairExcess`) and, until dense-16x9 ticket 04 slice 3, rejected a provably over-cap span at the end of stage 5; a block past the cap now stays (a flat block, 7e). It records declaration ties in the stage-4 row draft, preserving foreign-group slots and carrying the parents' geometric order through the terminal follower tier. Terminal follower rows are then fitted jointly on a draft: seats that add or deepen a sibling/frame spacing violation all decline by name before any node moves. Each refusal restores that row and rechecks the remaining proposals; the loop is bounded by the number of candidate rows.
 
 Immediately after the skeleton, before anything is pinned. Undecided same-tier directions take

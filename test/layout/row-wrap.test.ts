@@ -578,3 +578,21 @@ describe('row wrap uses clear stem corridors', () => {
     })).toThrow();
   });
 });
+
+describe('the four-duo mock-up in pair.md Section 7', () => {
+  it.each([
+    { padding: 0, oneLine: 613.9, twoLines: 483.9 },
+    { padding: 10, oneLine: 693.9, twoLines: 533.9 },
+    { padding: 20, oneLine: 773.9, twoLines: 583.9 },
+  ])('holds the one-line and two-line widths with $padding px of padding', ({ padding, oneLine, twoLines }) => {
+    // Measured leaves in the mock-up, with an anonymous 21.5 px strip.
+    const left = 57.986328125, right = 57.8544921875, strip = 21.5;
+    const width = left + strip + right + 2 * padding;
+    const sample = unit(width, { up: [
+      ...cluster([padding + left - 16], 1.5, 'west'),
+      ...cluster([padding + left + strip + right - 16], 1.5, 'east'),
+    ] });
+    expect(Math.abs(4 * width + 3 * NODE_GAP - oneLine)).toBeLessThan(0.25);
+    expect(Math.abs(expectPlan(row(repeated(4, sample), 2)).envelope.width - twoLines)).toBeLessThan(0.25);
+  });
+});

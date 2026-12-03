@@ -1,4 +1,4 @@
-import { duoPath, duoStrips, placedDuoLink } from './duo-strip.js';
+import { duoPath, duoStrips, meetsDuoStrip, placedDuoLink } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Rect, Side } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, PathSegment } from '../model/layout.js';
@@ -39,12 +39,13 @@ const NORMAL: Readonly<Record<Side, Point>> = {
 
 /** Every node body and every drawn port pill: the shapes an overlay link goes round. */
 export type OverlayShape = Rect & { readonly pill?: true; readonly strip?: true };
-export type OverlayBlockers = RectangleIndex<OverlayShape>;
+export type OverlayBlockers = RectangleIndex<OverlayShape> & { strips?: readonly Rect[] };
 /** A shape reader can extend the hull directly when its indexed bounds are the shapes' own bounds. */
 export type ShapeQuery = Pick<OverlayBlockers, 'some'> & {
   extendHull?: (window: RectangleExtent, hull: RectangleExtent) => void;
+  strips?: readonly Rect[];
 };
-type IndexedShapeQuery = Required<ShapeQuery>;
+type IndexedShapeQuery = ShapeQuery & Required<Pick<ShapeQuery, 'extendHull'>>;
 
 /** Every body and drawn pill of the model, in a fresh index the caller owns. */
 export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>): OverlayBlockers {
@@ -56,8 +57,11 @@ export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>):
       if (port.pill && port.ref.anonymous !== true) boxes.push({ bounds: port.pill.bounds, value: { ...port.pill.bounds, pill: true } });
     }
   }
-  for (const { bounds } of duoStrips(model)) boxes.push({ bounds, value: { ...bounds, strip: true } });
-  return new RectangleIndex(boxes);
+  const strips = duoStrips(model).map(strip => strip.bounds);
+  for (const bounds of strips) boxes.push({ bounds, value: { ...bounds, strip: true } });
+  const index: OverlayBlockers = new RectangleIndex(boxes);
+  if (strips.length) index.strips = strips;
+  return index;
 }
 
 /**
@@ -124,6 +128,7 @@ export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): 
   const view: IndexedShapeQuery = {
     some: (bounds, predicate, work, padding) => index.some(bounds, predicate, work, padding),
     extendHull: (window, hull) => index.extendExtent(window, hull, undefined, EPS),
+    ...(model.freeze?.placedDuos === undefined ? {} : { strips: boxes.filter(box => box.value.strip === true).map(box => box.bounds) }),
   };
   kept.unshift({ signature, boxes, view });
   if (kept.length > BLOCKER_CACHE_SIZE) kept.pop();
@@ -134,6 +139,7 @@ export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): 
 export function withMovingBlockers(fixed: IndexedShapeQuery, shifted: readonly OverlayShape[]): IndexedShapeQuery {
   let index: OverlayBlockers | undefined;
   return {
+    ...(fixed.strips === undefined ? {} : { strips: fixed.strips }),
     some: (bounds, predicate, work, padding) => fixed.some(bounds, predicate, work, padding) || shifted.some(shape => predicate(shape)),
     extendHull(window, hull) {
       fixed.extendHull(window, hull);
@@ -363,6 +369,11 @@ export function growDetourHull(hull: RectangleExtent, step: number, blockers: Sh
   }
 }
 
+/** Unlike a body, the reserved strip also refuses a touch on an edge or corner. */
+function hitsStrip(blockers: ShapeQuery, from: Point, to: Point): boolean {
+  return blockers.strips?.some(shape => meetsDuoStrip({ from, to }, shape)) === true;
+}
+
 /**
  * The route between the two cleared ends, or `undefined` when no candidate clears even the two end
  * boxes.
@@ -471,8 +482,9 @@ function between(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, colle
   // own answer, which tests every body. The retrace test reads the whole drawn polyline, stubs included, because that is
   // where the retrace lives; the box tests read the part between the cleared ends, because the
   // stubs are the port's own reserved outward reach and cross nothing else.
+  const clearsStrips = (points: readonly Point[]): boolean => blockers.strips === undefined || everySegment(whole(points), (one, two) => hitsStrip(blockers, one, two));
   const candidates = ways.map(way => compact([from, ...way, to]))
-    .filter(points => axisAligned(points) && !retraces(whole(points)) && bends(points));
+    .filter(points => axisAligned(points) && !retraces(whole(points)) && bends(points) && clearsStrips(points));
   // Ticket 34: two ends that face one way and are level on that side. The straight branch refused the segment along their faces, and
   // every way above collapses onto the line the two cleared ends share, which `bends` refuses. The U the user asked for goes up out
   // of each face, along one run, and down. The run stands one clearance beyond the furthest shape across its span (`levelRun`), so
@@ -480,7 +492,7 @@ function between(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, colle
   // clears every shape and rides no face; it is then the shortest way, and the ends-only fall-backs never take it (a body between two
   // level side ports keeps the way round of ticket 86).
   const run = head.out.x === tail.out.x && head.out.y === tail.out.y ? levelRun(from, to, head.out, step, blockers) : undefined;
-  const level = run !== undefined && axisAligned(run) && bends(whole(run)) && !retraces(whole(run)) && clearOfAll(run)
+  const level = run !== undefined && axisAligned(run) && bends(whole(run)) && !retraces(whole(run)) && clearOfAll(run) && clearsStrips(run)
     && !ridesAFace(run[run.length > 2 ? 1 : 0]!, run[run.length > 2 ? 2 : 1]!, blockers, Math.max(head.stroke, tail.stroke)) ? run : undefined;
   const shortest = (clear: (points: readonly Point[]) => boolean): Point[] | undefined => {
     let best: { points: Point[]; length: number } | undefined;
@@ -548,7 +560,7 @@ export function straightBetween(head: OverlayEnd, tail: OverlayEnd, blockers: Sh
   /** Whether the segment leaves this end outward rather than turning back into its own port. */
   const leaves = (end: OverlayEnd, towards: Point, away: Point): boolean =>
     (towards.x - away.x) * end.out.x + (towards.y - away.y) * end.out.y >= -EPS;
-  if (!leaves(head, to, from) || !leaves(tail, from, to)) return undefined;
+  if (!leaves(head, to, from) || !leaves(tail, from, to) || hitsStrip(blockers, from, to)) return undefined;
   // The link's own two pills, matched by **geometry** rather than by object identity. The index is
   // usually built from the very model these ends were read from, so identity would work today — and
   // would fail silently the first time a caller passed an index built from a structurally equal
@@ -607,7 +619,10 @@ export function overlayOverBodies(model: LayoutModel, link: LayoutLink, blockers
   const ownBodies = own.map(id => model.nodes[id]?.bounds);
   const same = (a: Rect, b: Rect | undefined): boolean => b !== undefined && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
   // The ordinary test, minus every body that is not one of the link's own two.
-  const pillsAndOwn: ShapeQuery = { some: (window, test) => blockers.some(window, box => (box.pill === true || box.strip === true || ownBodies.some(body => same(box, body))) && test(box)) };
+  const pillsAndOwn: ShapeQuery = {
+    some: (window, test) => blockers.some(window, box => (box.pill === true || box.strip === true || ownBodies.some(body => same(box, body))) && test(box)),
+    ...(blockers.strips === undefined ? {} : { strips: blockers.strips }),
+  };
   if (straightBetween(one, two, pillsAndOwn) === undefined) return undefined;
   const passed = bodiesUnder(model, link, [one.face, two.face]);
   return passed.length ? passed : undefined;
