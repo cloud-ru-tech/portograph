@@ -25,6 +25,11 @@ import { CommandDeadlineError } from './budget.js';
 import { PlacementBudgetExceeded } from './limits.js';
 import type { Env } from './env.js';
 
+/** Stage 5 kept every slot. End the optional command before it starts the later stages. */
+export class NoWrapSlotChange extends Error {
+  constructor() { super('Stage 5 kept the standing slots'); }
+}
+
 /**
  * Stages 1 to 7e, the placement the chords are decided on before 7f grows a gap, and so the placement a fan is measured on. Its one input is the ledger
  * (`src/layout/reservations.ts`): the pitch and node floors, side faces, lane owners, courses, spanning chords, turn order and declined trunks the run must keep, written on the
@@ -119,7 +124,13 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const arrange: Arrange = env.arranged ? { mode: 'keep' } : { mode: 'decide', declined: env.declinedArrangements ?? new Map() };
   const hook = env.options.testWrapRefusals;
   const refused = hook === undefined ? undefined : new Set(hook.filter(item => item.at === env.placements).map(item => item.group));
-  let model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused));
+  const slotTrial = env.options.wrapSlotTrial;
+  let model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused, slotTrial?.groups));
+  if (slotTrial && !slotTrial.proposed) {
+    const wraps = model.rowWraps ?? [];
+    if (wraps.some(wrap => wrap.slotOrder !== undefined)) slotTrial.proposed = true;
+    else if ([...slotTrial.groups].every(group => wraps.some(wrap => wrap.group === group))) throw new NoWrapSlotChange();
+  }
   // The groups stage 5 of this run chose itself (tickets 51 and 52): its staggers (not rows the width-budget search gave) and its columns.
   env.arrangedRows = arrange.mode === 'decide' && model.groupArrangements !== undefined
     ? [...(env.staggerRows?.length ? [] : (model.staggerRows ?? []).map(row => row.group)),

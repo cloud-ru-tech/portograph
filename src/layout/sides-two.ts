@@ -1,7 +1,7 @@
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
 import { facingPillFloor } from './row-gap-floor.js';
 import { placeRowWraps } from './placed-wrap.js';
-import { keepsWrapFarSlots, inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
+import { keepsWrapFarSlots, inheritTestWrapRefusals, placedWrapOf, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -99,7 +99,8 @@ function rowNeighbour(model: LayoutModel, node: string, side: 'left' | 'right'):
   // `groupShape`, not the authored shape: a group that declined the grid is packed by the rows rule
   // and so does have gaps `rowGap` sized, and reading it as a non-row would break that read-back.
   if (!group || group.flank || groupShape(model, id) !== 'row') return undefined;
-  const order = group.rowOrder ?? group.nodes;
+  const placed = placedWrapOf(model, id);
+  const order = placed?.units.flat() ?? group.rowOrder ?? group.nodes;
   const at = order.indexOf(node);
   if (at < 0) return undefined;
   const step = selectedWrap(model, id)?.lines ?? 1;
@@ -1010,7 +1011,7 @@ export function lanePitchFloors(model: LayoutModel): Map<string, { node: string;
  * run before refused and why; `keep` on every later run, which keeps the record and rows it is given and decides nothing.
  */
 export type Arrange = { mode: 'decide'; declined: ReadonlyMap<string, string> } | { mode: 'keep' };
-export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>): LayoutModel {
+export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>, wrapSlotGroups?: ReadonlySet<string>): LayoutModel {
   if (model.stage !== 'skeleton' || model.freeze) throw new Error('Phase-two sides require the skeleton stage');
   const peers = portPeers(model);
   const facing = duoFaces(model);
@@ -1212,7 +1213,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // Final sides and bounds exist here, before the freeze: stage 5 picks the arrangement of each group on a draft (ticket 51). The seat
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
-  placeRowWraps(model, testWrapRefusals);
+  placeRowWraps(model, testWrapRefusals, wrapSlotGroups);
   const { records: duos, resized } = placeDuos(model, duoWidths);
   if (resized === true) {
     for (const group of Object.values(model.groups)) fitRegionGroup(model, group);

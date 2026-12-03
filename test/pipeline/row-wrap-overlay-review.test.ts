@@ -116,8 +116,16 @@ it.each([
   'a-wrapped-row-reserves-vertical-overlay-track-room', 'an-overlay-link-of-a-wrapped-row-takes-no-course',
 ])('%s separates overlay tracks without changing the wrap or ports', async name => {
   const yaml = fixture(name);
+  // Since the name counter reads a crossing hidden under a body as none (field ticket 28), the room in x (ticket 45) straightens the
+  // separated track of the second sheet. The separation is read on the sheet without the room; the room drawing shares no track either.
+  const roomOff = name === 'an-overlay-link-of-a-wrapped-row-takes-no-course';
+  if (roomOff) {
+    const roomy = await lay(yaml);
+    expect(roomy.chordRoom?.choice?.groups).toBeDefined();
+    expect(score(roomy).snapshot.counters.overlayTrackShares ?? 0).toBe(0);
+  }
   for (const text of [yaml, reversed(yaml, 'links')]) {
-    const model = await lay(text);
+    const model = await lay(text, roomOff ? { testRoomOff: true } : {});
     expect(model.rowWraps?.[0]?.lines).toBe(2);
     expect(score(model).snapshot.counters.overlayTrackShares ?? 0).toBe(0);
     const row = model.groups.row!;
