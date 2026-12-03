@@ -636,7 +636,7 @@ With the option on, these are the decisions (the contract of ticket 24):
   exists, `shared-port`: no trunk will join the two, so the link is a foreign link on that port.
   A trunk joins only buses that exist. A row on one line (one line, declined or refused) keeps its
   bus.
-- **Track separation.** A bundled wrap reserves room at stage 5 for each vertical overlay run
+- **Track separation.** A wrap with bundled or both-way drops reserves room at stage 5 for each vertical overlay run
   that stands in a gap between two bodies, so 7f never discovers it:
   - Between neighbours of a line, the gap holds both pill reaches, two overlay port clearances and
     one track pitch for each pair of opposing overlay exits (`trackRoomBetween`).
@@ -655,8 +655,8 @@ With the option on, these are the decisions (the contract of ticket 24):
   bodies and pills. It never makes a late cut through the wrapped row.
   A detour round a body is not reserved: a link between units of one period, a link whose faces
   point away from each other, and a run in the group padding or in the interline gap. Its track
-  comes from the path derivation at 7f, and ticket 24's separator moves it. A row without a
-  bundle (ticket 24) has the same limit.
+  comes from the path derivation at 7f, and ticket 24's separator moves it. Other wraps rely
+  on that separator without the extra room.
 - **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
   published path has more than one segment, once for each link, and gives each the info note
   `ROW_WRAP_CHORD_BENT`. Stage 9 reads the selected route, including a reused ordinary route.
@@ -839,7 +839,7 @@ inputs, and compare what resolve says with what the model says:
   (`src/layout/reservations.ts:1113-1118`; early and final; no round writes it) with the predicate
   `wrapInputFault`: the shape and the order; each owner of `refused` is a keyed source, named once,
   whose request without that entry would be `wrap`; and the refusal is one that this source can
-  raise, by the column "attainable" of Section 10. The four routed refusals carry a typed proof
+  raise, by the column "attainable" of Section 10. The routed refusals carry a typed proof
   of their owners. Both restore paths match them to the resolved drops and check the recorded
   text against the proof. `test` outside a test run is rejected. The failed geometry is not
   built again. A port blocker must be able to draw a routed pill or its label. An anonymous port
@@ -1164,7 +1164,6 @@ shipped ticket declines keeps its reason.
 | 12 | `unbuilt-auto` (until ticket 29) | `lines: auto` with a budget. | the source |
 | 14 | `unbuilt-routed-end` (until ticket 25) | A routed up or down end. | the links |
 | 15 | `unbuilt-plain-hub` (until ticket 27) | A routed up or down end whose far node is in no bar group. | the links |
-| 16 | `unbuilt-both-ways` (until ticket 26) | Routed up ends and routed down ends in one row. | the source |
 | 17 | `unbuilt-placement` (ticket 22 only) | Every request that would be `wrap`. Ticket 23 removes it. | the source |
 
 **Refusals** (`ROW_WRAP_REFUSED`), raised from stage 5 on, each with the row and the thing that
@@ -1186,8 +1185,9 @@ failed:
 | `no-gain` | 5 | the row (`auto` chose one line) | writes `lines: auto` | 29 |
 | `test` | 5 | the row (`testWrapRefusals`) | is selected, and only inside a run with that test option (Section 7) | 23 |
 
-For `stem-pair` the message names both links and faces and gives their measured and required
-distances. Restore checks that the source has a unit with routed ends on opposite faces (Section 7).
+For `stem-pair` the message names the unit and both links with their faces. It gives the measured
+and required distances. Restore matches each link by id to its face on the unit. It checks the
+distance against the body height floor and the resolved link strokes. It does not seat the ports again.
 
 For `bundle-order` the proof names the stage that refused (`phase`). Restore reads the stage from
 the stage-2 rule for the exposing port alone (`sidesOneSettles`): stage 2 settles the side when a

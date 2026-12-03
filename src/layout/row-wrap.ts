@@ -177,7 +177,8 @@ function clearanceBetween(earlier: Primitive, later: Primitive): Clearance {
   };
 }
 
-function clears(distance: number, { minimum, halfStrokes }: Clearance): boolean {
+/** Apply the G6 distance predicate to an installed pair or to its saved refusal witness. */
+export function wrapClearanceHolds(distance: number, { minimum, halfStrokes }: Clearance): boolean {
   return distance >= 0 && !belowClearance(visibleClearance(distance, halfStrokes), minimum);
 }
 
@@ -186,11 +187,11 @@ function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[],
     const clearance = clearanceBetween(first, second);
     // Half the installed horizontal gap is a conservative lower bound. Measure pairs near the threshold.
     const horizontal = Math.max(first.x.low - second.x.high, second.x.low - first.x.high);
-    if (clears(horizontal / 2, clearance)) continue;
+    if (wrapClearanceHolds(horizontal / 2, clearance)) continue;
     const requiredDistance = clearance.minimum + clearance.halfStrokes;
     if (first.kind === 'stem' && second.kind === 'stem') {
       const distance = segmentDistance(first.segment, second.segment);
-      if (clears(distance, clearance)) continue;
+      if (wrapClearanceHolds(distance, clearance)) continue;
       const ports = [first.port, second.port] as const;
       if (a === b && first.face === second.face) return {
         state: 'refused', reason: 'face-pitch', unit: a, side: first.face,
@@ -205,7 +206,7 @@ function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[],
     const obstacle = first.kind === 'stem' ? second : first;
     if (stem.kind !== 'stem' || obstacle.kind === 'stem') throw new Error('row wrap expected a stem and a foreign obstacle');
     const distance = segmentRectDistance(stem.segment, obstacle.rect);
-    if (!clears(distance, clearance)) return {
+    if (!wrapClearanceHolds(distance, clearance)) return {
       state: 'refused', reason: 'stem-blocked', unit: first.kind === 'stem' ? a : b,
       blocker: first.kind === 'stem' ? b : a, port: stem.port, distance, requiredDistance,
     };
@@ -218,11 +219,11 @@ function horizontalRoom(earlier: Primitive, later: Primitive): number {
   const clearance = clearanceBetween(earlier, later);
   const required = clearance.minimum + clearance.halfStrokes;
   const vertical = Math.max(0, earlier.y.low - later.y.high, later.y.low - earlier.y.high);
-  if (clears(vertical, clearance)) return -Infinity;
+  if (wrapClearanceHolds(vertical, clearance)) return -Infinity;
   if (vertical === 0) return required;
   const projected = Math.sqrt(Math.max(0, (required - vertical) * (required + vertical)));
   const lower = Math.floor(projected / END_CLEARANCE_STEP) * END_CLEARANCE_STEP;
-  return clears(Math.hypot(lower, vertical), clearance) ? lower : lower + END_CLEARANCE_STEP;
+  return wrapClearanceHolds(Math.hypot(lower, vertical), clearance) ? lower : lower + END_CLEARANCE_STEP;
 }
 
 function columnRoom(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number, trackRoom = 0): number {

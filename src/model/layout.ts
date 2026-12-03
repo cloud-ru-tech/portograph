@@ -1191,7 +1191,7 @@ export interface SiblingRow {
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
-  | 'duo' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
+  | 'unbuilt-plain-hub';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';
@@ -1199,6 +1199,7 @@ export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 
 export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
 export type WrapRefusalProof =
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
+  | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number }
   | { kind: 'far-face'; link: string; own: string; far: string }
   | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker }
   | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }

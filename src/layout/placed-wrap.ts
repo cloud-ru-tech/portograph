@@ -145,17 +145,16 @@ function moveMember(model: LayoutModel, id: string, x: number, y: number): void 
   }
 }
 
-function wrappedLineGaps(model: LayoutModel, order: readonly string[], lines: number, bundles: boolean): number[] {
-  return order.map((node, at) => {
+function wrapTrackInput(model: LayoutModel, order: readonly string[], lines: number, drops: readonly WrapDrop[]) {
+  const tracks = drops.some(drop => drop.link.bundle !== undefined)
+    || (drops.some(drop => drop.side === 'top') && drops.some(drop => drop.side === 'bottom'));
+  const rowGaps = order.map((node, at) => {
     if (at < lines) return 0;
     const previous = order[at - lines]!, gap = rowGap(model, previous, node, false);
-    return bundles ? Math.max(gap, trackRoomBetween(model, previous, node)) : gap;
+    return tracks ? Math.max(gap, trackRoomBetween(model, previous, node)) : gap;
   });
-}
-
-/** A bundled wrap reserves the room of every member overlay run between facing side exits (Section 5, "Track separation"). */
-function bundledTrackRooms(model: LayoutModel, order: readonly string[], lines: number, bundles: boolean): { trackRooms?: number[][] } {
-  return bundles ? { trackRooms: memberTrackRooms(model, order, lines) } : {};
+  // Both-way and bundled drops can widen the gaps between facing exits (Section 5, "Track separation").
+  return { rowGaps, ...(tracks ? { trackRooms: memberTrackRooms(model, order, lines) } : {}) };
 }
 
 function lineTops(tops: readonly number[], lines: number): number[] {
@@ -220,14 +219,19 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const { tops } = wrapLinesY(units, fill, gaps.max);
   for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
-  const gapsOnLine = wrappedLineGaps(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined));
-  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine,
-    ...bundledTrackRooms(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined)) });
+  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(model, order, request.lines, drops) });
   if (plan.state !== 'placed') {
     if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
       kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
     }) }]);
-    // The preflight above checks same-face pitch. This ticket never selects both-way drops.
+    if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
+      const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
+      throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
+        kind: 'stem-pair', node: a.node, top: (firstAbove ? a : b).link, bottom: (firstAbove ? b : a).link,
+        distance: plan.distance, need: plan.requiredDistance,
+      }) }]);
+    }
+    // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
     throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
   }
   for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
@@ -432,9 +436,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           fail(8, 'wrong stem identity ' + stem.port + ' on ' + stem.link);
         }
       }
-      const rowGaps = wrappedLineGaps(model, order!, lines, bundleOf.size > 0);
-      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps,
-        ...bundledTrackRooms(model, order!, lines, bundleOf.size > 0) },
+      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs,
+        ...wrapTrackInput(model, order!, lines, drops) },
         measured, group!.bounds!);
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');

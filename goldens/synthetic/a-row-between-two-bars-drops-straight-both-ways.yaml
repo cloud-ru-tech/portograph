@@ -1,0 +1,30 @@
+# Expected: The two anonymous ends on each face give row offsets 0, 39.5, 145, 184.5.
+portograph: 2
+groups:
+  upper: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+  lower: {tier: 2, shape: bar}
+nodes:
+  beam: {group: upper, label: ""}
+  member0: {group: shelf, label: "", size: {width: 110, height: 44}}
+  member1: {group: shelf, label: "", size: {width: 110, height: 44}}
+  member2: {group: shelf, label: "", size: {width: 110, height: 44}}
+  member3: {group: shelf, label: "", size: {width: 110, height: 44}}
+  rail: {group: lower, label: ""}
+links:
+  - [beam, member0, {route: orthogonal}]
+  - [beam, member0, {route: orthogonal}]
+  - [member0, rail, {route: orthogonal}]
+  - [member0, rail, {route: orthogonal}]
+  - [beam, member1, {route: orthogonal}]
+  - [beam, member1, {route: orthogonal}]
+  - [member1, rail, {route: orthogonal}]
+  - [member1, rail, {route: orthogonal}]
+  - [beam, member2, {route: orthogonal}]
+  - [beam, member2, {route: orthogonal}]
+  - [member2, rail, {route: orthogonal}]
+  - [member2, rail, {route: orthogonal}]
+  - [beam, member3, {route: orthogonal}]
+  - [beam, member3, {route: orthogonal}]
+  - [member3, rail, {route: orthogonal}]
+  - [member3, rail, {route: orthogonal}]

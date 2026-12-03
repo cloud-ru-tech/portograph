@@ -84,7 +84,6 @@ it.each([
   ['an-idle-bar-port-pushes-a-slot', 'bar-slot', 'refused'],
   ['a-bar-port-shared-with-another-row', 'shared-port', 'declined'],
   ['two-ends-on-one-bar-port-keep-the-row-on-one-line', 'shared-port', 'declined'],
-  ['a-routed-row-that-feeds-both-ways-keeps-one-line', 'unbuilt-both-ways', 'declined'],
   ['an-authored-side-away-from-the-hub-keeps-one-line', 'end-face', 'declined'],
   ['a-routed-end-to-a-plain-hub-keeps-one-line', 'unbuilt-plain-hub', 'declined'],
 ] as const)('%s keeps one line with a named reason', async (name, reason, state) => {

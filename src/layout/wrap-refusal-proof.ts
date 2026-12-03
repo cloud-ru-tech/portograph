@@ -1,10 +1,13 @@
 import { authoredSide } from './grid-chains.js';
-import { near } from '../geometry/planar.js';
+import { belowClearance, near } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
+import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
+import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
+import { wrapClearanceHolds } from './row-wrap.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
 
@@ -43,6 +46,8 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
   switch (proof.kind) {
     case 'face-pitch': return proof.node + '.' + proof.side + ' gives ' + proof.links.join(' and ')
       + ' ' + proof.pitch + ' px pitch. They need ' + proof.need + ' px.';
+    case 'stem-pair': return proof.node + ' gives ' + proof.top + ' (top) and ' + proof.bottom
+      + ' (bottom) ' + proof.distance + ' px between stems. They need ' + proof.need + ' px.';
     case 'far-face': return proof.link + ' needs facing ports ' + portIdName(proof.own) + ' and ' + portIdName(proof.far) + '.';
     case 'stem-blocked': {
       const { kind, id } = proof.blocker, name = kind === 'bar-name' ? 'the name on bar' : kind;
@@ -75,6 +80,16 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     if (!Array.isArray(proof.links) || proof.links.length !== 2 || proof.links[0] === proof.links[1]
       || !finite(proof.pitch) || !finite(proof.need) || proof.pitch < 0 || proof.need <= proof.pitch) return false;
     return proof.links.every(id => drops.some(drop => drop.link.id === id && drop.own.node === proof.node && drop.side === proof.side));
+  }
+  if (proof.kind === 'stem-pair') {
+    const top = drops.find(drop => drop.own.node === proof.node && drop.link.id === proof.top && drop.side === 'top');
+    const bottom = drops.find(drop => drop.own.node === proof.node && drop.link.id === proof.bottom && drop.side === 'bottom');
+    if (!top || !bottom || !finite(proof.distance)) return false;
+    const halfStrokes = (linkStrokeWidth(top.link) + linkStrokeWidth(bottom.link)) / 2;
+    // Both anchors are on one body. Its height is a lower bound on their finite stem distance.
+    const heightFloor = Math.max(NODE_CONTENT_GEOMETRY.minHeight, model.document.nodes[proof.node]!.size?.height ?? 0);
+    return !belowClearance(proof.distance, heightFloor) && proof.need === PARALLEL_LINK_CLEARANCE + halfStrokes
+      && !wrapClearanceHolds(proof.distance, { minimum: PARALLEL_LINK_CLEARANCE, halfStrokes });
   }
   if (proof.kind === 'bundle-order') return bundleOrderProofHolds(model, drops, proof);
   const drop = drops.find(item => item.link.id === proof.link);
