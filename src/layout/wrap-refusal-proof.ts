@@ -242,8 +242,11 @@ export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: Wr
   observed: WrapFailureObservation): ReturnType<typeof provedRefusal> {
   const group = model.document.nodes[drop.own.node]!.group;
   const refs = [drop.own, drop.far];
+  const wrap = placedWrapOf(model, group)!;
+  const auto = model.wrapRequests?.some(request => request.requested === 'auto' && request.cells.includes(group));
   const proof: WrapRefusalProof = { ...claim, measurement: {
     input: wrapMeasurementInput(model), source: group, link: drop.link.id,
+    ...(auto ? { lines: wrap.lines } : {}),
     order: [...model.groups[group]!.rowOrder!], row: { ...model.groups[group]!.bounds! },
     ports: Object.fromEntries(refs.map(ref => {
       const port = findPort(model, ref)!;
@@ -258,6 +261,16 @@ export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: Wr
 
 const identical = (a: unknown, b: unknown): boolean => digestOf(a) === digestOf(b);
 
+function measuredCount(model: LayoutModel, group: string, count: number, failed?: number): number | undefined {
+  const requested = model.document.groups[group]!.lines
+    ?? model.document.frames?.[model.groups[group]!.frame ?? '']?.lines;
+  const live = placedWrapOf(model, group);
+  const picked = requested === 'auto' ? failed : typeof requested === 'number' ? Math.min(requested, count) : undefined;
+  if (picked === undefined || !Number.isInteger(picked) || picked < 2 || picked > count
+    || (live !== undefined && live.lines !== picked)) return undefined;
+  return picked;
+}
+
 /** Project the claimed seat from the failed row and its independently measured terminals. */
 function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: WrapFailureMeasurement): WrapStemSeat | undefined {
   const ownPort = portId(drop.own), farPort = portId(drop.far);
@@ -268,7 +281,8 @@ function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: Wrap
     || !far || far.node !== drop.far.node || far.side !== (drop.side === 'top' ? 'bottom' : 'top') || !point(far.anchor)
     || !box(ownBox) || !box(farBox)
     || ownBox.x < m.row.x - EPS || ownBox.y < m.row.y - EPS || right(ownBox) > right(m.row) + EPS || bottom(ownBox) > bottom(m.row) + EPS) return undefined;
-  const lines = Math.min(Number(model.document.groups[group]!.lines), m.order.length);
+  const lines = measuredCount(model, group, m.order.length, m.lines);
+  if (lines === undefined) return undefined;
   return { rowOrder: m.order, line: m.order.indexOf(drop.own.node) % lines,
     own: own.anchor, far: far.anchor, ownPort, farPort, ownBox, farBox, edge: drop.side === 'top' ? m.row.y : bottom(m.row) };
 }
@@ -322,7 +336,7 @@ function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop,
 }
 
 /** A stored failed row can be checked even after a retry placed a different row. */
-function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | undefined): seat is WrapStemSeat {
+function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | undefined, measuredLines?: number): seat is WrapStemSeat {
   if (!seat || !Array.isArray(seat.rowOrder) || !point(seat.own) || !point(seat.far) || !finite(seat.edge)
     || seat.ownPort !== portId(drop.own) || seat.farPort !== portId(drop.far)
     || !box(seat.ownBox) || !box(seat.farBox)) return false;
@@ -333,9 +347,9 @@ function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | u
   if (order.length !== members.length || new Set(order).size !== order.length || order.some(id => !members.includes(id))) return false;
   const live = model.rowWraps?.find(wrap => wrap.group === row);
   if (live !== undefined && live.units.flat().some((id, i) => order[i] !== id)) return false;
-  const lines = Math.min(Number(model.document.groups[row]!.lines), members.length);
+  const lines = measuredCount(model, row, members.length, measuredLines);
   const ownAt = order.indexOf(drop.own.node), sign = drop.side === 'top' ? -1 : 1;
-  return Number.isInteger(lines) && lines > 1 && ownAt >= 0 && seat.line === ownAt % lines
+  return lines !== undefined && ownAt >= 0 && seat.line === ownAt % lines
     && seat.line !== (drop.side === 'top' ? 0 : lines - 1)
     && (seat.edge - seat.own.y) * sign > EPS && (seat.far.y - seat.edge) * sign > EPS;
 }
@@ -392,7 +406,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
       if (proof.why === 'plain-path') {
         const { seat, turn } = proof;
         return model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar'
-          && farSeatHolds(model, drop, seat) && finite(proof.wanted) && finite(proof.given)
+          && farSeatHolds(model, drop, seat, proof.measurement?.lines) && finite(proof.wanted) && finite(proof.given)
           && near(proof.wanted, seat.own.x) && !near(proof.wanted, proof.given)
           && (near(proof.given, seat.far.x) || (point(turn) && near(proof.given, turn.x)
             && turn.y >= Math.min(seat.own.y, seat.far.y) - EPS && turn.y <= Math.max(seat.own.y, seat.far.y) + EPS));
@@ -449,7 +463,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
           const ownerTier = nodeTierIfAny(model, blocker.id), ownTier = nodeTierIfAny(model, drop.own.node);
           if (text === undefined || !text.trim().length || model.nodes[blocker.id]?.layer === 'overlay'
             || ownerTier === undefined || ownerTier !== ownTier || blocker.tier !== ownerTier
-            || !farSeatHolds(model, drop, proof.seat) || !box(blocker.bounds) || !finite(blocker.distance)) return false;
+            || !farSeatHolds(model, drop, proof.seat, proof.measurement?.lines) || !box(blocker.bounds) || !finite(blocker.distance)) return false;
           const { own, edge } = proof.seat;
           const distance = segmentRectDistance({ from: own, to: { x: own.x, y: edge }, owner: drop.link.owner }, blocker.bounds);
           return near(blocker.distance, distance) && belowClearance(visibleClearance(distance, linkStrokeWidth(drop.link) / 2), 0);
@@ -484,7 +498,7 @@ function crossesTier(model: LayoutModel, link: LayoutLink, tier: number): boolea
 /** Check an installed failure against the resolved attachments and its saved measurements. */
 function stemShapeWitnessHolds(model: LayoutModel, drop: WrapDrop, proof: Extract<WrapRefusalProof, { kind: 'stem-shape' }>): boolean {
   const w = proof.witness, hub = model.document.nodes[drop.far.node]!.group, seat = proof.seat;
-  if (!farSeatHolds(model, drop, seat) || !Array.isArray(proof.rowOrder)
+  if (!farSeatHolds(model, drop, seat, proof.measurement?.lines) || !Array.isArray(proof.rowOrder)
     || seat.rowOrder.length !== proof.rowOrder.length || seat.rowOrder.some((id, i) => proof.rowOrder[i] !== id)
     || proof.own !== portId(drop.own) || proof.far !== portId(drop.far) || model.document.groups[hub]!.shape === 'bar'
     || !w || typeof w !== 'object') return false;

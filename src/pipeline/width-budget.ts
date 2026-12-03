@@ -4,14 +4,14 @@ import type { NormalisedDocument } from '../model/document.js';
 import type { LayoutOptions } from './options.js';
 import { score } from '../score/index.js';
 import { staggerCandidates } from '../layout/stagger.js';
-import { publishAutoFit, republishLayoutModel } from '../layout/mutation.js';
+import { autoBudgetCheckpoint, publishAutoFit, republishLayoutModel } from '../layout/mutation.js';
 import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { pathBends } from '../layout/objective.js';
 import { isDeadlineError } from './deadline.js';
 import { chordHubOf } from '../layout/read/stagger.js';
 import { carryFit } from './publication-fit.js';
 import { hasAutoWrap } from '../layout/read/lines.js';
-import { compareId } from '../layout/skeleton-graph.js';
+import { autoAllowances } from '../layout/wrap-width-proof.js';
 
 type Run = (document: NormalisedDocument, options: LayoutOptions, rows?: StaggerRow[]) => Promise<LayoutModel>;
 /** At most two complete auto fits per effective growth command (R4). */
@@ -24,23 +24,6 @@ export function replayAutoWraps(model: LayoutModel): WrapInput | undefined {
   const auto = { ...input.auto };
   delete auto.fits;
   return { ...input, auto };
-}
-
-/** Measure each tier band on the first run. A frame's margins stand in canvas minus band. */
-function autoAllowances(model: LayoutModel, target: number): Record<string, number> {
-  const groups = new Map((model.wrapRequests ?? []).flatMap(request => request.requested === 'auto' && request.cells.length === 1
-    && request.state === 'one-line' && request.why === 'budget-probe'
-    ? [[request.cells[0]!, request.source] as const] : []));
-  const result: [string, number][] = [];
-  for (const band of model.tierBands) {
-    const rows = band.groups.filter(id => groups.has(id)).sort(compareId)
-      .map(id => ({ source: groups.get(id)!, width: model.groups[id]!.bounds!.width }));
-    const sum = rows.reduce((total, row) => total + row.width, 0);
-    if (!sum) continue;
-    const width = band.bounds!.width, room = target - (model.canvas!.width - width), fixed = width - sum;
-    for (const row of rows) result.push([row.source, room <= 0 ? 0 : Math.max(0, room - fixed) * row.width / sum]);
-  }
-  return Object.fromEntries(result.sort(([a], [b]) => compareId(a, b)));
 }
 
 function keepsAutoTrial(first: ReturnType<typeof score>['snapshot'], trial: LayoutModel): boolean {
@@ -85,7 +68,9 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
   const notes: Diagnostic[] = [];
   if (keyed && options.fixedWraps === undefined) {
     const firstReport = score(first).snapshot;
+    const basis = autoBudgetCheckpoint(first);
     let target = budget;
+    let overshoot: string | undefined;
     for (let fit = 0; fit < WRAP_FITS; fit++) {
       const allowances = autoAllowances(first, target);
       if (!Object.keys(allowances).length) break;
@@ -93,11 +78,13 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
       try {
         const trial = await run(document, { ...liftOptions,
           ...(document.layout?.autoArrange === false ? {} : { fixedLifts: first.groupLifts ?? [] }),
-          wrapAuto: { limit: budget, allowances } });
+          wrapAuto: { limit: budget, allowances, basis: { first: basis, ...(overshoot === undefined ? {} : { overshoot }) } } });
         const valid = keepsAutoTrial(firstReport, trial);
         if (valid && trial.canvas!.width < best.canvas!.width - PLACEMENT_EPS) best = trial;
         if (best.canvas!.width <= budget) break;
-        target -= (valid ? trial : best).canvas!.width - budget;
+        const measured = valid ? trial : best;
+        target -= measured.canvas!.width - budget;
+        if (fit + 1 < WRAP_FITS) overshoot = measured === first ? 'first' : autoBudgetCheckpoint(measured);
       } catch (error) {
         if (isDeadlineError(error)) throw error;
         notes.push({ stage: 'placement', severity: 'warning', code: 'ROW_WRAP_AUTO_FIT_REFUSED', owners,
@@ -113,7 +100,9 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
     if (row === undefined) break;
     tried.add(row.group);
     let trial: LayoutModel;
-    const trialOptions = best.wrapRequests === undefined ? liftOptions : { ...liftOptions, fixedWraps: best.wrapInput ?? {} };
+    const fixedWraps = best.wrapInput?.auto === undefined ? best.wrapInput ?? {}
+      : { ...best.wrapInput, auto: { ...best.wrapInput.auto, staggerTrial: true as const } };
+    const trialOptions = best.wrapRequests === undefined ? liftOptions : { ...liftOptions, fixedWraps };
     try { trial = await run(document, trialOptions, [...(best.staggerRows ?? []), row]); }
     catch (error) {
       // A deadline ends the command; it never chooses which geometry to publish (R4).

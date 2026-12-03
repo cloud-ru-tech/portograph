@@ -6,11 +6,13 @@ import { orderedNodeIds, serializeLayoutModel, type SavedLayout } from '../model
 import type { LayoutModel, PlacedWrap, WrapAutoChoice, WrapRefusalProof, WrapRequest } from '../model/layout.js';
 import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
+import { equal } from '../model/json-equality.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
-import { fitRegionGroup, wrapBoxInsets } from './regions.js';
+import { fitRegionGroup, groupInsets, GROUP_PADDING, wrapBoxInsets } from './regions.js';
+import { ownTitleFloor, titleRoom } from './title-room.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
-import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, wrapPlanSeatsHold, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf, wrapCanton, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
@@ -41,7 +43,7 @@ type Held = PlacedWrap['held'][number];
  * A member with no routed end keeps its one-line span when the canton carries a routed feed past its tier.
  * An overlay end on the member does not hold the routed feed, so it does not give up the room.
  */
-function cantonFeedSpan(model: LayoutModel, group: LayoutModel['groups'][string], order: readonly string[]): number | undefined {
+export function cantonFeedSpan(model: LayoutModel, group: LayoutModel['groups'][string], order: readonly string[]): number | undefined {
   const canton = wrapCanton(model, group);
   if (canton === undefined) return undefined;
   const members = new Set(order), tier = group.tier!;
@@ -218,10 +220,11 @@ function planFailure(plan: Extract<WrapPlanResult, { state: 'refused' }>, model:
 }
 
 function chooseAutoWrap(model: LayoutModel, request: Selected, order: readonly string[], x: number, y: number,
-  measure: (draft: LayoutModel, lines: number) => WrapPlanResult): Extract<WrapPlanResult, { state: 'placed' }> {
+  feedSpan: number | undefined, measure: (draft: LayoutModel, lines: number) => WrapPlanResult): Extract<WrapPlanResult, { state: 'placed' }> {
   const { source, group } = request, auto = model.wrapInput!.auto!, allowance = auto.allowances![source]!;
   const members = order.map(node => ({ node, width: model.nodes[node]!.bounds!.width, height: model.nodes[node]!.bounds!.height }));
-  const choice: WrapAutoChoice = { source, members, lines: 1, inset: wrapBoxInsets(model, model.groups[group]!), probes: [{
+  const preflight = Object.fromEntries(order.map(id => [id, JSON.parse(JSON.stringify(model.nodes[id])) as LayoutModel['nodes'][string]]));
+  const choice: WrapAutoChoice = { source, members, preflight, lines: 1, inset: wrapBoxInsets(model, model.groups[group]!, feedSpan), probes: [{
     lines: 1,
     seats: order.map(node => ({ node, x: model.nodes[node]!.bounds!.x - x, y: model.nodes[node]!.bounds!.y - y })),
   }] };
@@ -271,7 +274,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
     rebuildNodeGeometry(draft, order, 'current');
     return wrapPlan({ units, lines, nodeGaps: gaps.pairs, ...wrapTrackInput(draft, order, lines, drops) });
   };
-  const plan = request.lines === 0 ? chooseAutoWrap(model, request, order, x, y, measure) : measure(model, request.lines);
+  const plan = request.lines === 0 ? chooseAutoWrap(model, request, order, x, y, feedSpan, measure) : measure(model, request.lines);
   if (plan.state !== 'placed') throw new WrapPlacementRefusal([{ source: request.source, ...planFailure(plan, model, order, request.source) }]);
   for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
@@ -303,6 +306,81 @@ function wrapRowDraft(model: LayoutModel, group: LayoutModel['groups'][string]):
       ({ ...port, ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor } }) })) };
   }
   return draft;
+}
+
+/** Bind the observed plan coordinates to the tight bounds of the measured row. */
+export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice: WrapAutoChoice): string | undefined {
+  const order = choice.members.map(item => item.node), group = model.groups[groupId]!, ids = new Set(order);
+  const nodes = { ...model.nodes, ...choice.preflight };
+  // Resolve can preserve a mesh bus on a refused row. These observations were made with the row selected.
+  const links = model.links.map(link => {
+    if (link.meshBus === undefined || link.attachments === undefined
+      || ![link.attachments.from.node, link.attachments.to.node].some(id => ids.has(id))) return link;
+    const unbussed = { ...link };
+    delete unbussed.meshBus;
+    if (link.from.node !== undefined && link.to.node !== undefined) unbussed.attachments = { from: link.from, to: link.to };
+    return unbussed;
+  });
+  const measured = { ...model, nodes, links };
+  const drops = wrapDropsOf(measured, groupId), origin = Math.min(...order.map(id => nodes[id]!.bounds!.y));
+  const pills = wrapRowDraft(measured, group);
+  rebuildNodeGeometry(pills, order, 'current');
+  for (const id of order) {
+    const byId = new Map(pills.nodes[id]!.ports.map(port => [portId(port.ref), port.pill]));
+    if (nodes[id]!.ports.some(port => !equal(port.pill, byId.get(portId(port.ref))))) return 'preflight pill bounds differ on ' + id;
+  }
+  const installed = placedWrapOf(model, groupId);
+  const held = heldClusters(measured, drops, false);
+  for (const face of held) {
+    const node = nodes[face.node]!, x = node.bounds!.x;
+    const offsets = new Map(node.ports.map(port => [portId(port.ref), port.anchor?.x]));
+    const standing = installed?.held.find(item => item.node === face.node && item.side === face.side);
+    for (const slot of face.slots) {
+      if (!near(offsets.get(slot.port) ?? Infinity, x + slot.x)) return 'preflight held port moved on ' + face.node;
+      if (standing && !standing.slots.some(item => item.port === slot.port && near(item.x, slot.x))) return 'preflight differs from the held port ' + slot.port;
+    }
+  }
+  const units = measuredUnits(measured, order, drops, origin), gaps = measureGaps(measured, order);
+  const base = choice.probes[0]!;
+  if (!('seats' in base)) return 'missing one-line probe';
+  const x = Math.min(...order.map(id => nodes[id]!.bounds!.x));
+  if (base.seats.some(seat => !near(seat.x, nodes[seat.node]!.bounds!.x - x) || !near(seat.y, nodes[seat.node]!.bounds!.y - origin))) {
+    return 'one-line probe differs from its measured bodies';
+  }
+  // There is no bus on the measured row or later label padding. Padding and
+  // the title floor are read from the same measured scene as the selector.
+  const clean: LayoutModel = { ...measured, labelBands: [] };
+  delete clean.labelPadding;
+  delete clean.meshBuses;
+  delete clean.busBands;
+  const { left, right, top, bottom } = groupInsets(clean, group), inset = choice.inset;
+  const span = cantonFeedSpan(clean, group, order), minWidth = Math.max(ownTitleFloor(clean, group),
+    span === undefined ? 0 : span + left + right);
+  const canton = wrapCanton(clean, group), title = canton === undefined ? undefined : clean.document.frames?.[canton]?.label;
+  // A canton title can transfer its share between siblings after this
+  // measurement. The cell cannot reserve more than the title's entire room.
+  const maxWidth = Math.max(minWidth, title === undefined ? 0 : titleRoom(title) - 2 * GROUP_PADDING);
+  if (!near(inset.width, left + right) || !near(inset.height, top + bottom)
+    || belowClearance(inset.minWidth, minWidth) || belowClearance(maxWidth, inset.minWidth)) {
+    return 'probe inset or title floor differs from the measured row';
+  }
+  for (const probe of choice.probes.slice(1)) {
+    if (!('seats' in probe)) continue;
+    // Project the known y coordinates for readers of room. No stage, solver
+    // or seat writer runs. The certificate checks these y coordinates too.
+    const atProbe = { ...measured, nodes: { ...measured.nodes } };
+    for (const seat of probe.seats) {
+      const node = measured.nodes[seat.node]!, y = origin + seat.y, dy = y - node.bounds!.y;
+      atProbe.nodes[seat.node] = { ...node, bounds: { ...node.bounds!, y }, ports: node.ports.map(port => ({
+        ...port,
+        ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor, y: port.anchor.y + dy } }),
+        ...(port.pill === undefined ? {} : { pill: { ...port.pill, bounds: { ...port.pill.bounds, y: port.pill.bounds.y + dy } } }),
+      })) };
+    }
+    if (!wrapPlanSeatsHold({ units, lines: probe.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(atProbe, order, probe.lines, drops) },
+      probe.seats.map(seat => seat.x), probe.seats.map(seat => seat.y), near)) return 'probe ' + probe.lines + ' differs from its tight bounds';
+  }
+  return undefined;
 }
 
 function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {

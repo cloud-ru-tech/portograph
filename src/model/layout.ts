@@ -1293,6 +1293,8 @@ export interface WrapFailureMeasurement {
   input: string;
   source: string;
   link: string;
+  /** The count of the rejected auto placement, rather than a number made from the authored key. */
+  lines?: number;
   /** The order stage 4 published, before the row occupied two lines. */
   order: string[];
   row: Rect;
@@ -1346,6 +1348,8 @@ export interface WrapAutoChoice {
   lines: number;
   /** Stage-4 order and the measured bodies, shared by every count. */
   members: { node: string; width: number; height: number }[];
+  /** Measured local bodies and port geometry before the selector moves a member. */
+  preflight: Record<string, LayoutNode>;
   /** The stage-5 cell insets and title floor, in pixels. */
   inset: { width: number; height: number; minWidth: number };
   probes: ({ lines: number; seats: { node: string; x: number; y: number }[] }
@@ -1357,6 +1361,10 @@ export interface WrapAutoInput {
   /** Absent on the first, one-line run. An entry selects a source for the stage-5 selector. */
   allowances?: Record<string, number>;
   choices?: WrapAutoChoice[];
+  /** Checked publication of the first command run, and the overshoot source for fit two. */
+  basis?: { first: string; overshoot?: 'first' | string };
+  /** The outer width search gave this run legacy stagger rows. */
+  staggerTrial?: true;
   /** Only the width driver writes this, after the one-line canvas fits. */
   fits?: true;
 }

@@ -8,7 +8,7 @@ import { WrapPlacementRefusal } from './placement-refusal.js';
 import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
-import { autoBodiesFault, oneLineAutoBodies } from './wrap-auto.js';
+import { autoBodiesFault, autoFirstFitHolds, oneLineAutoBodies } from './wrap-auto.js';
 import { keepsWrapSlots, readWrapFarSlots, checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
@@ -995,8 +995,8 @@ export function republishLayoutModel(source: LayoutModel, updates: Republication
 /** The width driver has now measured the published first canvas. Keep that proof with its one-line requests. */
 export function publishAutoFit(source: LayoutModel): LayoutModel {
   const auto = source.wrapInput?.auto;
-  if (auto === undefined || auto.allowances !== undefined || auto.fits === true) return source;
-  if (!protectedModels.has(source) || source.stage !== 'link-labels' || source.canvas === undefined || source.canvas.width > auto.limit) {
+  if (auto === undefined || auto.allowances !== undefined || auto.fits === true || auto.staggerTrial === true) return source;
+  if (!protectedModels.has(source) || !autoFirstFitHolds(source, auto.limit)) {
     throw new Error('Cannot mark an unproved auto width fit');
   }
   const model = JSON.parse(serializeLayoutModel(source)) as SavedLayout;
@@ -1008,6 +1008,53 @@ export function publishAutoFit(source: LayoutModel): LayoutModel {
   model.freeze!.wrapRequests = clone(model.wrapRequests!);
   inheritTestWrapRefusals(source, model);
   return verifyRestoredModel(model);
+}
+
+// The same immutable publication is read at several boundaries. Keep only the
+// last few checked snapshots, never an unchecked string supplied by restore.
+const AUTO_BUDGET_CHECKPOINT_CACHE = 8;
+const autoBudgetCheckpoints = new Map<string, LayoutModel>();
+function rememberAutoCheckpoint(key: string, model: LayoutModel): void {
+  autoBudgetCheckpoints.set(key, model);
+  if (autoBudgetCheckpoints.size > AUTO_BUDGET_CHECKPOINT_CACHE) {
+    autoBudgetCheckpoints.delete(autoBudgetCheckpoints.keys().next().value!);
+  }
+}
+
+function autoBudgetDocument({ document }: LayoutModel) {
+  // The checkpoint carries its own declaration order. Ignore redundant map order fields here.
+  return { ...document, groupOrder: orderedGroupIds(document), nodeOrder: orderedNodeIds(document),
+    frameOrder: orderedFrameIds(document), savedOrder: undefined };
+}
+
+export function autoBudgetCheckpoint(model: LayoutModel): string {
+  if (!protectedModels.has(model) || model.stage !== 'link-labels') throw new Error('Auto budget needs a protected publication');
+  const save = JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } })) as SavedLayout;
+  delete save.document.groupOrder;
+  delete save.document.nodeOrder;
+  delete save.document.frameOrder;
+  const key = JSON.stringify(save, (_key, value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => compareId(a, b))) : value);
+  rememberAutoCheckpoint(key, model);
+  return key;
+}
+
+/** Check the published geometry, without running a placement or a route. A second fit can name only a first fit. */
+export function checkedAutoBudgetPublication(model: LayoutModel, saved: string, limit: number, first?: string): LayoutModel | undefined {
+  if (typeof saved !== 'string') return undefined;
+  let checkpoint: SavedLayout;
+  try { checkpoint = autoBudgetCheckpoints.get(saved) ?? JSON.parse(saved) as SavedLayout; }
+  catch (cause) { throw new Error('Invalid auto allowance checkpoint', { cause }); }
+  const auto = checkpoint?.wrapInput?.auto;
+  if (checkpoint?.stage !== 'link-labels' || checkpoint.canvas === undefined || !checkpoint.document
+    || auto?.limit !== limit || auto.fits === true || auto.staggerTrial === true
+    || (first === undefined ? auto.basis !== undefined || auto.allowances !== undefined
+      : auto.basis?.first !== first || auto.basis.overshoot !== undefined)) return undefined;
+  // Reject a recursive or out-of-run checkpoint before inspecting its records.
+  const checked = protectedModels.has(checkpoint) ? checkpoint : verifyRestoredModel(checkpoint);
+  if (!equal(autoBudgetDocument(model), autoBudgetDocument(checked))) return undefined;
+  rememberAutoCheckpoint(saved, checked);
+  return checked;
 }
 
 function verifyRestoredModel(model: SavedLayout): LayoutModel {

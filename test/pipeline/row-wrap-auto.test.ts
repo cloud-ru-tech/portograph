@@ -127,7 +127,7 @@ it('keeps a no-gain row and its bus while another row wraps', async () => {
       if (!('seats' in probe)) throw new Error('Count 2 has no geometry');
       probe.seats.at(-1)!.x += 10;
     }
-    expect(() => restoreLayoutModel(JSON.stringify(sortedKeys(saved)))).toThrow(/column bounds/);
+    expect(() => restoreLayoutModel(JSON.stringify(sortedKeys(saved)))).toThrow(/bounds/);
   }
 });
 

@@ -342,7 +342,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
+function measurePlan(input: WrapPlanInput) {
   const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
@@ -364,9 +364,57 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
     const top = placements.tops[at]!;
     const stems = stemsOf(unit, top, rowTop, rowBottom);
     const refusal = pairRefusal(stems, stems, at, at);
-    if (refusal !== undefined) return refusal;
+    if (refusal !== undefined) return { refusal };
     measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
   }
+  return { fill, placements, measured };
+}
+
+/** Check the tight bounds of an existing plan. This reader does not choose seats. */
+export function wrapPlanSeatsHold(input: WrapPlanInput, xs: readonly number[], ys: readonly number[],
+  same: (a: number, b: number) => boolean): boolean {
+  const { units } = input, read = measurePlan(input);
+  if ('refusal' in read) return false;
+  const { fill: { lineCount }, placements, measured } = read;
+  if (xs.length !== units.length || ys.length !== units.length || ys.some((y, at) => !same(y, placements.tops[at]!))) return false;
+  const installed: Primitive[][] = [];
+  for (let first = 0; first < units.length; first += lineCount) {
+    const end = Math.min(first + lineCount, units.length), origin = xs[first]!;
+    let lower = 0;
+    for (let later = first; later < end; later++) {
+      const local = xs[later]! - origin;
+      let inner = 0;
+      for (let earlier = first; earlier < later; earlier++) {
+        inner = Math.max(inner, xs[earlier]! - origin + moveConstraint(earlier, later, measured, input, lineCount, true).lowerBound);
+      }
+      if (!same(local, inner)) return false;
+      for (let earlier = 0; earlier < first; earlier++) {
+        lower = Math.max(lower, xs[earlier]! + moveConstraint(earlier, later, measured, input, lineCount, false).lowerBound - local);
+      }
+    }
+    // At an exact rounding edge the writer can advance only past a rejected origin.
+    for (let retry = 0; ; retry++) {
+      for (let at = first; at < end; at++) {
+        installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, xs[at]! - origin + lower));
+      }
+      const refusal = installedRefusal(installed, first, end, 'validatorPairs');
+      if (refusal === undefined) {
+        if (!same(origin, lower)) return false;
+        break;
+      }
+      if (retry === MAX_ORIGIN_RETRIES) return false;
+      lower = nextUp(lower + END_CLEARANCE_STEP);
+    }
+  }
+  return true;
+}
+
+/** Plan a row of two or more lines from its measured boxes, faces and gaps. */
+export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
+  const { units } = input, read = measurePlan(input);
+  if (read.refusal !== undefined) return read.refusal;
+  const { fill, placements, measured } = read;
+  const { lineCount } = fill;
 
   const offsets = units.map(() => 0);
   const installed: Primitive[][] = [];

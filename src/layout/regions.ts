@@ -160,9 +160,10 @@ function cantonTitleFloor(model: LayoutModel, group: LayoutGroup): number {
   return titleRoom(label) - 2 * GROUP_PADDING - row.slice(1).reduce((sum, cell) => sum + cell.width, 0);
 }
 /** Read the same cell room as contentBox, for the hypothetical bounds of an auto wrap. */
-export function wrapBoxInsets(model: LayoutModel, group: LayoutGroup): { width: number; height: number; minWidth: number } {
+export function wrapBoxInsets(model: LayoutModel, group: LayoutGroup, feedSpan = 0): { width: number; height: number; minWidth: number } {
   const { left, right, top, bottom } = groupInsets(model, group);
-  return { width: left + right, height: top + bottom, minWidth: Math.max(0, ownTitleFloor(model, group), cantonTitleFloor(model, group)) };
+  return { width: left + right, height: top + bottom,
+    minWidth: Math.max(feedSpan > 0 ? feedSpan + left + right : 0, ownTitleFloor(model, group), cantonTitleFloor(model, group)) };
 }
 export function fitRegionGroup(model: LayoutModel, group: LayoutGroup, pending?: DuoFrames): void {
   if (!group.nodes.length) return;

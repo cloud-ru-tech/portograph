@@ -3,8 +3,9 @@ import { stageReached } from '../model/layout.js';
 import { boundingBox, near } from '../geometry/planar.js';
 import { chooseLines, plainWrapSeatsHold, wrapFill, wrapLinesY } from './row-wrap.js';
 import { wrapBoxInsets } from './regions.js';
-import { compareId, nodeGap } from './skeleton-graph.js';
+import { compareId, nodeGap, portId } from './skeleton-graph.js';
 import { wrapPillReach } from './read/lines.js';
+import { autoProbeSeatsFault } from './placed-wrap.js';
 
 /** Per source, per fit run. Section 8 measures 373,176 unit pair visits at this bound. */
 export const AUTO_WRAP_UNIT_CAP = 72;
@@ -37,12 +38,30 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
     || !choice.inset || !['width', 'height', 'minWidth'].every(key => {
       const value = choice.inset[key as keyof typeof choice.inset];
       return Number.isFinite(value) && value >= 0;
-    }) || !Array.isArray(choice.members) || !Array.isArray(choice.probes)
+    }) || !Array.isArray(choice.members) || !Array.isArray(choice.probes) || !choice.preflight || Array.isArray(choice.preflight)
     || choice.members.length !== count || choice.probes.length !== count) return fail('invalid preflight');
   const members = new Set(request.units.flat());
+  if (Object.keys(choice.preflight).length !== count) return fail('invalid preflight body owners');
   for (const member of choice.members) {
     if (!member || !members.delete(member.node) || !Number.isFinite(member.width) || member.width <= 0
       || !Number.isFinite(member.height) || member.height <= 0) return fail('invalid measured body');
+    const node = choice.preflight[member.node], actual = model.nodes[member.node], bounds = node?.bounds;
+    const authored = model.document.nodes[member.node]?.size;
+    if (!node || node.id !== member.node || !actual || !bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)
+      || !near(bounds.width, member.width) || !near(bounds.height, member.height) || !Array.isArray(node.ports)
+      || (authored?.width !== undefined && member.width < authored.width)
+      || (authored?.height !== undefined && member.height < authored.height)
+      || node.strokeWidth !== actual.strokeWidth) return fail('invalid preflight body on ' + member.node);
+    const ids = new Set(actual.ports.map(port => portId(port.ref)));
+    if (choice.lines === 1) for (const link of model.links) if (link.meshBus !== undefined) {
+      // The one-line mesh bus can fold several resolved ports into one.
+      // Its source endpoints still name the ports of the selected preflight.
+      for (const end of [link.from, link.to]) if (end.node === member.node) ids.add(portId(end));
+    }
+    if (node.ports.some(port => !port?.ref || !ids.delete(portId(port.ref)) || !port.anchor
+      || !Number.isFinite(port.anchor.x) || !Number.isFinite(port.anchor.y)) || ids.size) {
+      return fail('invalid preflight ports on ' + member.node);
+    }
   }
   const order = choice.members.map(item => item.node);
   for (const [at, probe] of choice.probes.entries()) {
@@ -56,10 +75,14 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
       return fail('invalid count refusal');
     }
   }
+  const certificate = autoProbeSeatsFault(model, group, choice);
+  if (certificate !== undefined) return fail(certificate);
   if (autoWrapChoice(choice, allowance) !== choice.lines) return fail('the preflight does not select this count');
   if (!stageReached(model.stage, 'sides-two')) return undefined;
   const owner = model.groups[group], row = model.rowWraps?.find(item => item.group === group);
-  if (owner?.rowOrder?.some((id, at) => id !== order[at]) || owner?.rowOrder?.length !== count) return fail('the row order changed');
+  if (choice.lines > 1 && (owner?.rowOrder?.some((id, at) => id !== order[at]) || owner?.rowOrder?.length !== count)) {
+    return fail('the row order changed');
+  }
   const backing = choice.lines === 1 ? model.freeze?.wrapAutoBodies?.find(item => item.source === source) : undefined;
   const backingSizes = new Map(Array.isArray(backing?.members) ? backing.members.map(member => [member?.node, member]) : []);
   for (const member of choice.members) {
@@ -97,7 +120,7 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
     if (probe.seats.some((seat, at) => !near(seat.x - x, row.offsets[at]!)
       || !near(seat.y - y, row.tops[at % row.lines]! + row.yOffsets[at]!))) return fail('the installed seats changed');
     if (model.stage === 'sides-two') {
-      const inset = wrapBoxInsets(model, owner!);
+      const inset = wrapBoxInsets(model, owner!, row.feedSpan);
       // The title of a canton can shift its floor to another cell after the wrap stands.
       if (!near(inset.width, choice.inset.width) || !near(inset.height, choice.inset.height)
         || (owner!.frame === undefined && !near(inset.minWidth, choice.inset.minWidth))) return fail('the reserved insets changed');
@@ -130,9 +153,9 @@ export function autoBodiesFault(model: LayoutModel): string | undefined {
   for (const record of records) {
     if (!record || !ids.delete(record.source) || !Array.isArray(record.members)) return 'unexpected or duplicate auto body source ' + record?.source;
     const request = model.wrapRequests?.find(item => item.source === record.source);
-    const order = request === undefined ? undefined : model.groups[request.cells[0]!]?.rowOrder;
-    if (!order || order.length !== record.members.length
-      || record.members.some((item, index) => !item || item.node !== order[index]
+    const members = new Set(request === undefined ? [] : model.groups[request.cells[0]!]?.nodes);
+    if (members.size !== record.members.length
+      || record.members.some(item => !item || !members.delete(item.node)
         || !Number.isFinite(item.width) || item.width <= 0 || !Number.isFinite(item.height) || item.height <= 0)) {
       return 'invalid auto body owners for ' + record.source;
     }
@@ -142,4 +165,11 @@ export function autoBodiesFault(model: LayoutModel): string | undefined {
     })) return 'auto body size differs on ' + record.source;
   }
   return undefined;
+}
+
+export function autoFirstFitHolds(model: LayoutModel, limit: number): boolean {
+  return stageReached(model.stage, 'link-labels') && model.canvas !== undefined && model.canvas.width <= limit
+    && model.wrapInput?.auto?.staggerTrial !== true
+    && (model.staggerRows ?? []).every(row => model.document.layout?.autoArrange !== false
+      && model.groupArrangements?.[row.group]?.chosen === 'stagger');
 }

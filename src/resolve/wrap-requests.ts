@@ -7,7 +7,8 @@ import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
 import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../layout/read/lines.js';
 import { keptDuos } from './duos.js';
-import { AUTO_WRAP_UNIT_CAP, autoWrapChoiceFault } from '../layout/wrap-auto.js';
+import { AUTO_WRAP_UNIT_CAP, autoFirstFitHolds, autoWrapChoiceFault } from '../layout/wrap-auto.js';
+import { autoAllowanceFault } from '../layout/wrap-width-proof.js';
 import { stageReached } from '../model/layout.js';
 
 type Requested = WrapRequest['requested'];
@@ -217,7 +218,8 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
   const automatic = new Map(requests.filter(request => request.requested === 'auto').map(request => [request.source, request]));
   if (Object.hasOwn(input, 'auto')) {
     if (input.budget !== true || !auto || Array.isArray(auto) || !Number.isFinite(auto.limit) || auto.limit <= 0
-      || Object.keys(auto).some(key => !['limit', 'allowances', 'choices', 'fits'].includes(key))) return 'invalid auto budget';
+      || Object.keys(auto).some(key => !['limit', 'allowances', 'choices', 'fits', 'basis', 'staggerTrial'].includes(key))) return 'invalid auto budget';
+    if (Object.hasOwn(auto, 'staggerTrial') && auto.staggerTrial !== true) return 'invalid auto stagger trial';
     if (Object.hasOwn(auto, 'fits') && (auto.fits !== true || auto.allowances !== undefined || auto.choices !== undefined)) return 'invalid auto fits record';
     if (Object.hasOwn(auto, 'allowances')) {
       if (!auto.allowances || typeof auto.allowances !== 'object' || Array.isArray(auto.allowances)) return 'invalid auto allowances';
@@ -225,6 +227,8 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
         if (!automatic.has(source) || !Number.isFinite(value) || value < 0) return 'invalid auto allowance for ' + source;
       }
     }
+    const allowanceFault = autoAllowanceFault(model, auto);
+    if (allowanceFault !== undefined) return allowanceFault;
     if (Object.hasOwn(auto, 'choices')) {
       if (!Array.isArray(auto.choices) || !auto.choices.length) return 'invalid auto choices';
       let prior: string | undefined;
@@ -287,7 +291,7 @@ export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined 
   if (input?.budget === true && Object.keys(input).length === 1 && hasAutoWrap(model.document)) return undefined;
   const fault = inputFault(model, input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
   if (fault !== undefined) return fault;
-  if (input.auto?.fits === true && (model.stage !== 'link-labels' || model.canvas === undefined || model.canvas.width > input.auto.limit)) {
+  if (input.auto?.fits === true && !autoFirstFitHolds(model, input.auto.limit)) {
     return 'auto fits requires a published canvas within the budget';
   }
   if (stageReached(model.stage, 'sides-two')) for (const request of model.wrapRequests ?? []) {

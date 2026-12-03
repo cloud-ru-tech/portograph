@@ -146,7 +146,7 @@ it('the width driver passes the budget bit to its stagger trial and keeps it on 
     expect(restored(result)).toHaveProperty('wrapInput', { budget: true });
     const staggered = await layout(document, options);
     expect(staggered.staggerRows?.map(item => item.group)).toEqual(['row']);
-    expect(restored(staggered).wrapInput).toEqual({ budget: true, auto: { limit: document.layout!.maxWidth! } });
+    expect(restored(staggered).wrapInput).toEqual({ budget: true, auto: { limit: document.layout!.maxWidth!, staggerTrial: true } });
     expect(staggered.wrapRequests).toEqual([expect.objectContaining({ source: 'spare', why: 'budget-probe' })]);
   }
 });
