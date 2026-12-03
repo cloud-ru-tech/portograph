@@ -34,6 +34,8 @@ export const CORNER_RADII = {
 export const linkStrokeWidth = (link: Pick<LayoutLink, 'path' | 'strokeWidth'>): number =>
   link.path?.strokeWidth ?? link.strokeWidth ?? DEFAULT_STROKE_WIDTHS.path;
 
+export const pillPaintReach = (stroke: number): number => stroke / 2 + DEFAULT_STROKE_WIDTHS.pill / 2;
+
 /** The width a new path for this link must carry; omitted when it is the shared default. */
 export function pathStrokeWidth(link: Pick<LayoutLink, 'path' | 'strokeWidth'>): Pick<LayoutPath, 'strokeWidth'> {
   const width = linkStrokeWidth(link);

@@ -70,7 +70,10 @@ describe('two rank rows of one frame are ordered together (dense-16x9 ticket 32)
     expect(order(model, 'core#0')).toEqual(['a1', 'a2', 'b2', 'b1']);
     expect(order(model, 'lower')).toEqual(['c1', 'c5', 'c4', 'c0', 'c3', 'c2']);
     expect(between(model, 'core#0', 'lower')).toBe(2);
-    expect(score(model).snapshot.counts.routed.crossings).toBe(2);
+    const { counts, gates } = score(model).snapshot;
+    expect(counts.routed.crossings).toBe(2);
+    expect(counts.routed.turns).toBe(0); // Field ticket 56: the freeze holds four chords that their fallback legs used to refuse.
+    expect(gates.G6.violations).toEqual([]);
     expect(model.groups['lower']!.rowOrderDecision?.rule).toBe('feed-order');
   }, 120000);
 

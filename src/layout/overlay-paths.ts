@@ -4,13 +4,14 @@ import type { Point, Rect, Side } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, PathSegment } from '../model/layout.js';
 import { readCache } from '../model/read-cache.js';
 import { bottom, EPS, retracingRuns, right, samePoint, segmentRectDistance } from '../geometry/planar.js';
-import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, overlayPortClearance, overlayTrackPitch, pathStrokeWidth } from '../theme/geometry.js';
+import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, overlayPortClearance, overlayTrackPitch, pathStrokeWidth, pillPaintReach } from '../theme/geometry.js';
+import { segmentHitsArea } from '../score/geometry.js';
 import { drawn, drawnCrossings, overlayCrossingPairs, portKey } from './read/crossings.js';
 import type { Drawn } from './read/crossings.js';
 import { bodiesOf, forks, onOneTrack, paddingOf, reachBeyond, sharedTrackPairs, TrackIndex, trackRuns } from './overlay-tracks.js';
 import type { TrackPath } from './overlay-tracks.js';
 import { extentMeets, RectangleIndex, type RectangleExtent } from './rectangle-index.js';
-import { placedWrapOf, touchesPlacedWrap, wrapLines } from './read/lines.js';
+import { hasPlacedCantonWrap, placedWrapOf, touchesPlacedWrap, wrapLines } from './read/lines.js';
 import { findPort } from './row-paths.js';
 import { linkLayer } from './link-layer.js';
 import { courseGeometry, ringsOf } from './course-lanes.js';
@@ -37,8 +38,8 @@ const NORMAL: Readonly<Record<Side, Point>> = {
   top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 },
 };
 
-/** Every node body and every drawn port pill: the shapes an overlay link goes round. */
-export type OverlayShape = Rect & { readonly pill?: true; readonly strip?: true };
+/** A node body, drawn port pill or placed duo strip that an overlay link goes round. */
+export type OverlayShape = Rect & { readonly pill?: true; readonly node?: string; readonly strip?: true };
 export type OverlayBlockers = RectangleIndex<OverlayShape>;
 /** A shape reader can extend the hull directly when its indexed bounds are the shapes' own bounds. */
 export type ShapeQuery = Pick<OverlayBlockers, 'some'> & {
@@ -53,7 +54,7 @@ export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>):
     if (skip?.has(id)) continue;
     if (node.bounds) boxes.push({ bounds: node.bounds, value: node.bounds });
     for (const port of node.ports) {
-      if (port.pill && port.ref.anonymous !== true) boxes.push({ bounds: port.pill.bounds, value: { ...port.pill.bounds, pill: true } });
+      if (port.pill && port.ref.anonymous !== true) boxes.push({ bounds: port.pill.bounds, value: { ...port.pill.bounds, pill: true, node: id } });
     }
   }
   for (const { bounds } of duoStrips(model)) boxes.push({ bounds, value: { ...bounds, strip: true } });
@@ -66,12 +67,12 @@ export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>):
  * read methods, and the cache lives and dies with the model, never beyond one layout. A body is held as a copy.
  */
 const BLOCKER_CACHE_SIZE = 8;
-const cachedBlockers = new WeakMap<LayoutModel, { signature: number[]; boxes: { bounds: Rect; value: OverlayShape }[]; view: IndexedShapeQuery }[]>();
+type BlockerKey = readonly (number | string)[];
+const cachedBlockers = new WeakMap<LayoutModel, { signature: BlockerKey; boxes: { bounds: Rect; value: OverlayShape }[]; view: IndexedShapeQuery }[]>();
 const sharedBlockersCache = readCache('overlaySharedBlockers');
-const sameNumber = (a: number, b: number): boolean => a === b && (a !== 0 || 1 / a === 1 / b);
-function sameSignature(a: readonly number[], b: readonly number[]): boolean {
+function sameSignature(a: BlockerKey, b: BlockerKey): boolean {
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (!sameNumber(a[i]!, b[i]!)) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
   return true;
 }
 function blockerBoxes(model: LayoutModel, skip?: ReadonlySet<string>): { bounds: Rect; value: OverlayShape }[] {
@@ -85,7 +86,7 @@ function blockerBoxes(model: LayoutModel, skip?: ReadonlySet<string>): { bounds:
     for (const port of node.ports) {
       if (port.pill && port.ref.anonymous !== true) {
         const pill = port.pill.bounds;
-        boxes.push({ bounds: { ...pill }, value: { ...pill, pill: true } });
+        boxes.push({ bounds: { ...pill }, value: { ...pill, pill: true, node: id } });
       }
     }
   }
@@ -93,20 +94,23 @@ function blockerBoxes(model: LayoutModel, skip?: ReadonlySet<string>): { bounds:
   return boxes;
 }
 export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): IndexedShapeQuery {
-  const signature: number[] = [];
+  const signature: (number | string)[] = [];
   for (const [id, node] of Object.entries(model.nodes)) {
     if (skip?.has(id)) continue;
+    signature.push(id);
     const body = node.bounds;
     if (body) signature.push(1, body.x, body.y, body.width, body.height);
     else signature.push(0);
     const at = signature.length;
     signature.push(0);
+    let pills = 0;
     for (const port of node.ports) {
       if (!port.pill || port.ref.anonymous === true) continue;
       const pill = port.pill.bounds;
-      signature[at]!++;
+      pills++;
       signature.push(pill.x, pill.y, pill.width, pill.height);
     }
+    signature[at] = pills;
   }
   for (const { bounds: b } of duoStrips(model)) signature.push(b.x, b.y, b.width, b.height);
   let kept = cachedBlockers.get(model);
@@ -248,7 +252,7 @@ const polylineLength = (points: readonly Point[]): number => points.slice(1)
  * draws none: the straight branch drops its own two pills from the shapes it tests against, and a
  * node body is not one of them.
  */
-export interface OverlayEnd { anchor: Point; box: Rect; pill: Rect | undefined; face: Point; clear: Point; out: Point; step: number; stroke: number }
+export interface OverlayEnd { anchor: Point; box: Rect; pill: Rect | undefined; face: Point; clear: Point; out: Point; step: number; stroke: number; node?: string }
 
 /** `strokeWidth` is the link's (`linkStrokeWidth`): the step out of the face is that link's overlay port clearance. */
 export function overlayEnd(node: LayoutNode, port: LayoutPort, strokeWidth: number = DEFAULT_STROKE_WIDTHS.path): OverlayEnd | undefined {
@@ -262,7 +266,7 @@ export function overlayEnd(node: LayoutNode, port: LayoutPort, strokeWidth: numb
   const depth = Math.abs((out.x !== 0 ? port.anchor.x : port.anchor.y) - face);
   const outward = (by: number): Point => ({ x: port.anchor!.x + out.x * by, y: port.anchor!.y + out.y * by });
   const step = overlayPortClearance(strokeWidth);
-  return { anchor: { ...port.anchor }, box, pill,
+  return { anchor: { ...port.anchor }, box, pill, node: node.id,
     face: outward(depth), clear: outward(depth + step), out, step, stroke: strokeWidth };
 }
 
@@ -543,7 +547,7 @@ function between(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, colle
  * `faces` is `'refused'` for every overlay link (ticket 34). The routed **straight** technique reads this test through `straightChord`
  * with `'ridden'`: the user's ruling names the overlay alone, so a routed chord along a face keeps its 2026-09-16 verdict.
  */
-export function straightBetween(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, faces: FaceRule = 'refused'): Point[] | undefined {
+export function straightBetween(head: OverlayEnd, tail: OverlayEnd, blockers: ShapeQuery, faces: FaceRule = 'refused', paintedPills = false): Point[] | undefined {
   const from = head.face, to = tail.face;
   /** Whether the segment leaves this end outward rather than turning back into its own port. */
   const leaves = (end: OverlayEnd, towards: Point, away: Point): boolean =>
@@ -556,9 +560,12 @@ export function straightBetween(head: OverlayEnd, tail: OverlayEnd, blockers: Sh
   // that would mean two ports drawn on top of each other, so equal geometry is the same pill.
   const own = (box: Rect): boolean => [head.pill, tail.pill].some(pill => pill !== undefined
     && pill.x === box.x && pill.y === box.y && pill.width === box.width && pill.height === box.height);
-  const window: Rect = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y),
-    width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) };
-  if (blockers.some(window, box => !own(box) && crosses(from, to, box))) return undefined;
+  const reach = paintedPills ? pillPaintReach(Math.max(head.stroke, tail.stroke)) : 0;
+  const window: Rect = { x: Math.min(from.x, to.x) - reach, y: Math.min(from.y, to.y) - reach,
+    width: Math.abs(to.x - from.x) + 2 * reach, height: Math.abs(to.y - from.y) + 2 * reach };
+  if (blockers.some(window, box => !own(box) && (paintedPills && box.pill === true
+    && (box.node === undefined || (box.node !== head.node && box.node !== tail.node))
+    ? segmentHitsArea({ from, to, owner: { kind: 'link', id: '' } }, box, reach) : crosses(from, to, box)))) return undefined;
   // Ticket 34: a segment that runs along a face, the own pills' and bodies' included, is not straight-clear. Two ports level on one
   // side take the orthogonal branch, a U one overlay port clearance beyond the pill tips (`between`, `levelRun`).
   if (faces === 'refused' && ridesAFace(from, to, blockers, Math.max(head.stroke, tail.stroke))) return undefined;
@@ -572,12 +579,12 @@ export function straightBetween(head: OverlayEnd, tail: OverlayEnd, blockers: Sh
  * The polyline of an overlay link from two ends: the straight segment, or the orthogonal derivation where a shape stands on it.
  * `overlayPath` draws exactly this; the window rule of `placeOverlayFree` (ticket 147) reads it for a shifted end, without a model copy.
  */
-export function chordPoints(one: OverlayEnd, two: OverlayEnd, blockers: ShapeQuery, ways?: Point[][]): Point[] {
+export function chordPoints(one: OverlayEnd, two: OverlayEnd, blockers: ShapeQuery, ways?: Point[][], paintedPills = false): Point[] {
   const { head, tail } = tooClose(one, two)
     ? { head: { ...one, clear: one.face }, tail: { ...two, clear: two.face } }
     : { head: one, tail: two };
   const found: Point[][] = [];
-  const straight = straightBetween(head, tail, blockers);
+  const straight = straightBetween(head, tail, blockers, 'refused', paintedPills);
   const middle = straight ?? between(head, tail, blockers, ways === undefined ? undefined : found);
   // `ways` collects, face to face, every way round that clears every shape, shortest first (ticket 23).
   ways?.push(...found.map(points => straighten(compact([head.face, ...points, tail.face]))));
@@ -602,13 +609,14 @@ export function overlayOverBodies(model: LayoutModel, link: LayoutLink, blockers
   if (!read) return undefined;
   const one = read.head, two = read.tail;
   // Already straight by the ordinary rule: nothing is passed over.
-  if (straightBetween(one, two, blockers) !== undefined) return undefined;
+  const paintedPills = hasPlacedCantonWrap(model);
+  if (straightBetween(one, two, blockers, 'refused', paintedPills) !== undefined) return undefined;
   const own = [link.attachments.from.node, link.attachments.to.node];
   const ownBodies = own.map(id => model.nodes[id]?.bounds);
   const same = (a: Rect, b: Rect | undefined): boolean => b !== undefined && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
   // The ordinary test, minus every body that is not one of the link's own two.
-  const pillsAndOwn: ShapeQuery = { some: (window, test) => blockers.some(window, box => (box.pill === true || box.strip === true || ownBodies.some(body => same(box, body))) && test(box)) };
-  if (straightBetween(one, two, pillsAndOwn) === undefined) return undefined;
+  const keptBlockers: ShapeQuery = { some: (window, test) => blockers.some(window, box => (box.pill === true || box.strip === true || ownBodies.some(body => same(box, body))) && test(box)) };
+  if (straightBetween(one, two, keptBlockers, 'refused', paintedPills) === undefined) return undefined;
   const passed = bodiesUnder(model, link, [one.face, two.face]);
   return passed.length ? passed : undefined;
 }
@@ -741,7 +749,7 @@ function derivedPoints(model: LayoutModel, link: LayoutLink, blockers?: ShapeQue
   const ends = [{ end: one, port: from! }, { end: two, port: to! }]
     .map(({ end, port }) => end ? { ...end.face } : { ...port.anchor! });
   const found: Point[][] = [];
-  const built = one && two && shapes ? chordPoints(one, two, shapes, ways === undefined ? undefined : found) : ends;
+  const built = one && two && shapes ? chordPoints(one, two, shapes, ways === undefined ? undefined : found, hasPlacedCantonWrap(model)) : ends;
   // Two pill faces that meet exactly leave the tooClose branch nothing between them and `compact`
   // drops the repeat, so the one point is restated as the degenerate segment it is: a published
   // path is never empty, and both ends of this one are still the face the gate names.
@@ -1417,7 +1425,8 @@ export function straightChord(model: LayoutModel, link: LayoutLink, blockers?: S
   const read = chordEnds(model, link);
   if (!read) return undefined;
   const { head: one, tail: two } = read;
-  if (!geometryOnly && !straightBetween(one, two, blockers ?? sharedBlockers(model), faceRule(link))) return undefined;
+  if (!geometryOnly && !straightBetween(one, two, blockers ?? sharedBlockers(model), faceRule(link),
+    linkLayer(link) === 'overlay' && hasPlacedCantonWrap(model))) return undefined;
   return { from: { ...one.face }, to: { ...two.face } };
 }
 

@@ -1,3 +1,4 @@
+import { attemptCounters } from '../layout/attempt-counters.js';
 /**
  * The pipeline seam: one normalised document in, one final layout model out.
  *
@@ -381,6 +382,7 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
     return decideLifts(document, options, opts => layoutOnce(document, opts, staggerRows));
   }
   if (staggerRows !== undefined) env.staggerRows = staggerRows;
+  attemptCounters.wrapCost.runs++;
   const state = await firstState(env);
   await drive(env, state);
   // The state to publish: a held chord the plan names crowded falls back before a gate finding is published (one bounded replay).

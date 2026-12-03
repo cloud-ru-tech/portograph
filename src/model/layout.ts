@@ -1238,10 +1238,10 @@ export interface SiblingRow {
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
-  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-canton';
+  | 'group-link' | 'overlay-option-off' | 'bundle-order';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
-  | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'canton-seat' | 'no-gain' | 'test';
+  | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'overlay-crossed' | 'overlay-pill' | 'no-gain' | 'test';
 
 /** Failed placement facts, independent of the later one-line run. */
 export interface WrapStemSeat {
@@ -1301,6 +1301,21 @@ export interface WrapFailureMeasurement {
   observed: WrapFailureObservation;
 }
 
+export type WrapProofRun = Pick<PathSegment, 'from' | 'to'>;
+export type WrapOverlayClaim = { kind: 'overlay-crossed'; links: [string, string]; pieces: [number, number] }
+  | { kind: 'overlay-pill'; link: string; port: string; piece: number };
+/** The rejected stage-7f checkpoint and the overlay paths the writer measured there, keyed by link. */
+export interface WrapOverlayTrial {
+  layout: LayoutModel;
+  paths: { link: string; path: LayoutPath }[];
+}
+/**
+ * The rejected checkpoint of a stage boundary whose row-wrap check raised a stem or installed-slot refusal. Restore checks it as a saved
+ * layout and runs the same bar check on it; the refusal holds only if that check raises the same proof (CODING_STANDARDS R5).
+ */
+export interface WrapBarTrial {
+  layout: LayoutModel;
+}
 export type WrapStemPairGeometry = Size & {
   /** Local face orders, independent of the row offset and the bar positions. */
   faces: Record<Side, { ports: string[]; pitch: number }>;
@@ -1309,11 +1324,13 @@ export type WrapRefusalProof = (
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number; geometry: WrapStemPairGeometry }
   | { kind: 'far-face'; link: string; own: string; far: string }
-  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker; seat?: WrapStemSeat }
+  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker; seat?: WrapStemSeat; trial?: WrapBarTrial }
+  | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path';
+      trial?: WrapBarTrial }
   | { kind: 'stem-shape'; link: string; own: string; far: string; rowOrder: string[]; seat?: WrapStemSeat; gap?: WrapStemGap; witness: WrapStemWitness }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'plain-path'; wanted: number; given: number; seat?: WrapStemSeat; turn?: Point }
   | { kind: 'overlay-beyond-bar'; crossings: { link: string; bar: string }[] }
-  | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }
+  | (WrapOverlayClaim & { trial: WrapOverlayTrial })
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }
@@ -1378,6 +1395,8 @@ export interface PlacedWrap {
   /** Each unit top relative to the least node top of its line. */
   yOffsets: number[];
   heights: number[];
+  /** One-line body span held for the canton feeds that pass a linkless member. */
+  feedSpan?: number;
   held: { node: string; side: 'top' | 'bottom'; ports: string[]; x: number[];
     /** Stage-5 seat of each port on the face, sorted by port id. Only free overlay ports can move in 7f. */
     slots: { port: string; x: number }[] }[];

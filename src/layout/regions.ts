@@ -12,6 +12,7 @@ import { frameTitleChoice, ownTitleFloor, titleRoom } from './title-room.js';
 import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { readCache } from '../model/read-cache.js';
 import { isCantonFrame } from './read/canton.js';
+import { placedWrapOf } from './read/lines.js';
 
 export const right = (box: Rect): number => box.x + box.width;
 export const bottom = (box: Rect): number => box.y + box.height;
@@ -118,17 +119,19 @@ export function groupDuoFrameRoom(model: LayoutModel, group: LayoutGroup, pendin
  */
 export function contentBox(model: LayoutModel, group: LayoutGroup, pending?: DuoFrames): Rect {
   const box = union(group.nodes.map(id => model.nodes[id]!.bounds!)), inset = groupInsets(model, group);
+  // A wrapped canton member keeps its one-line span when a routed feed passes its tier (field ticket 30).
+  const span = Math.max(box.width, placedWrapOf(model, group.id)?.feedSpan ?? 0);
   if (pending?.size || model.freeze?.placedDuos !== undefined) {
     const room = groupDuoFrameRoom(model, group, pending, inset);
     if (room.length) {
       room.push({ x: box.x - inset.left, y: box.y - inset.top,
-        width: box.width + inset.left + inset.right, height: box.height + inset.top + inset.bottom });
+        width: span + inset.left + inset.right, height: box.height + inset.top + inset.bottom });
       const fitted = union(room);
       const extra = Math.max(0, ownTitleFloor(model, group) - fitted.width, cantonTitleFloor(model, group) - fitted.width);
       return { ...fitted, x: fitted.x - extra / 2, width: fitted.width + extra };
     }
   }
-  const width = box.width + inset.left + inset.right, extra = Math.max(0, ownTitleFloor(model, group) - width, cantonTitleFloor(model, group) - width);
+  const width = span + inset.left + inset.right, extra = Math.max(0, ownTitleFloor(model, group) - width, cantonTitleFloor(model, group) - width);
   return { x: box.x - inset.left - extra / 2, y: box.y - inset.top, width: width + extra, height: box.height + inset.top + inset.bottom };
 }
 /** The width of a group's nodes and insets, without a title floor. */

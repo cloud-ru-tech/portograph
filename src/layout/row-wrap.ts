@@ -1,3 +1,4 @@
+import { attemptCounters } from './attempt-counters.js';
 import { belowClearance, boundingBox, nextUp, segmentDistance, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import type { PathSegment, Point, Rect } from '../model/index.js';
@@ -309,9 +310,13 @@ function translated(primitive: Primitive, left: number): Primitive {
   return { ...primitive, x: { low: rect.x, high: rect.x + rect.width }, rect };
 }
 
-function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number): WrapPlanRefusal | undefined {
+/** Which reader a unit pair test is counted for (Section 16): the plan, or the validator that reads the installed row. */
+type PairReader = 'planPairs' | 'validatorPairs';
+
+function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number, reader: PairReader): WrapPlanRefusal | undefined {
   // Every relevant pair includes a unit in the candidate period. Check it even when both primitives moved together.
   for (let later = first; later < end; later++) for (let earlier = 0; earlier <= later; earlier++) {
+    attemptCounters.wrapCost[reader]++;
     const refusal = pairRefusal(installed[earlier]!, installed[later]!, earlier, later);
     if (refusal !== undefined) return refusal;
   }
@@ -329,10 +334,11 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
     const samePeriod = positions[earlier]!.period === positions[later]!.period;
     const a = measured[earlier]!;
     if (a.line === b.line && later - earlier !== lines) continue;
+    attemptCounters.wrapCost.validatorPairs++;
     const room = columnRoom(a, b, samePeriod, nodeGaps[earlier]![later]!, rowGaps[later]!, trackRooms?.[earlier]?.[later]);
     if (belowClearance(boxes[later]!.x - boxes[earlier]!.x, room)) return { reason: 'spacing', earlier, later };
   }
-  return installedRefusal(measured.map(({ primitives }, at) => primitives.map(primitive => translated(primitive, boxes[at]!.x))), 0, boxes.length);
+  return installedRefusal(measured.map(({ primitives }, at) => primitives.map(primitive => translated(primitive, boxes[at]!.x))), 0, boxes.length, 'validatorPairs');
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
@@ -371,10 +377,12 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
     for (let later = first; later < end; later++) {
       const inside: MoveConstraint[] = [];
       for (let earlier = first; earlier < later; earlier++) {
+        attemptCounters.wrapCost.planPairs++;
         inside.push(moveConstraint(earlier, later, measured, input, lineCount, true));
       }
       offsets[later] = leastMove(inside, offsets);
       for (let earlier = 0; earlier < first; earlier++) {
+        attemptCounters.wrapCost.planPairs++;
         outside.push(moveConstraint(earlier, later, measured, input, lineCount, false));
       }
     }
@@ -383,7 +391,7 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
       for (let at = first; at < end; at++) {
         installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, offsets[at]! + origin));
       }
-      const refusal = installedRefusal(installed, first, end);
+      const refusal = installedRefusal(installed, first, end, 'planPairs');
       if (refusal === undefined) break;
       if (retry === MAX_ORIGIN_RETRIES) return refusal;
       // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.

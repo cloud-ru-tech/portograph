@@ -10,7 +10,7 @@ import { freezeFanKeepers } from './bundle-junctions.js';
 import { seatLaneSources } from './parent-stand.js';
 import { centreContext, centreViolations, nameOpenCentring, refreshAlignmentDeclines, refreshWindowDeclines } from './centre.js';
 import { type LaneFollow, sideLaneFindings, spanLaneFindings, rebuildLaneExtents, reseatLanes } from './lanes.js';
-import { stepLinklessOutOfChords } from './overlay-place.js';
+import { seatWrapOverlayHeads, stepLinklessOutOfChords } from './overlay-place.js';
 import { createOverlayWindowReader, type OverlayWindowReader } from './overlay-window.js';
 import { createChordBoxDistances, type ChordBoxDistances } from './chord-boxes.js';
 import { type AdoptedCopy, stepOverChords } from './chord-clear.js';
@@ -447,6 +447,7 @@ function attemptBody(draft: LayoutModel, options: AttemptOptions, refused: Reado
   const centring = new Set(centreViolations(draft, false, undefined, distances)), gapLabels = gapLabelDeficits(draft), blockFaults = blockReservationFaults(draft, distances);
   const portsHold = (model: LayoutModel): boolean => roomHolds(model, gapLabels) && centreViolations(model, false, undefined, distances).every(item => centring.has(item))
     && blockMoveRefusal(blockFaults, model, distances) === undefined;
+  if (moves && seatWrapOverlayHeads(draft, portsHold)) resyncLabelBands(draft, distances);
   nestOverlayPorts(draft, portsHold, roomLikelyHolds);
   // Two overlay end runs of different nodes that would stand on one track (ticket 26): a free port of the two takes a seat on its face one
   // track pitch from the other run, under the same guard as the nest, so the track is reserved where the ports are seated.

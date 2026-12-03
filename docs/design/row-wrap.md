@@ -631,6 +631,11 @@ With the option on, these are the decisions (the contract of ticket 24):
   `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap. The wrap keeps the
   slot order that stage 5 reserved. Every other writer of that file moves a whole group (`moveGroup`,
   `overlay-place.ts:426`, `629`, `664`), which is legal.
+- **Canton heads and pill clearance.** At 7f a free head can move within its canton, between the
+  same walls, to clear a fan that goes to a wrapped member. The head keeps its port slots and sides.
+  The move must clear a crossing pair or a foreign pill contact without adding either or adding turns.
+  A straight overlay on a sheet with a wrapped canton member tests both half strokes at a foreign
+  pill. Its shape query includes that reach, also for the over-body branch.
 - **No course and no side hint.** A link with an end on a member of a placed wrap is no candidate
   of the overlay-course round (the filter `eligible` in `src/layout/course-measure.ts`). The
   routed-course filter `refused` also excludes that link. It has a predicate test in ticket 24
@@ -1037,6 +1042,9 @@ inside a placement run (`place`, stages 1 to 7e): by the proof of stage 5, by th
 stage 6, by 7d for a bar slot. It is a `PlacementRefusal` of the kind `wrap` with the refused
 source groups as owners. 7f raises none: a cut is not offered (above), and a record that does not
 hold is an error.
+For overlay links on a sheet with a wrapped canton member, the placement writer previews 7f.
+It refuses a member that still has crossing overlay feeds or a painted foreign pill contact.
+It names the links or the link and pill. The next reader of the same placement reuses the preview.
 
 `placeOnce` is not called once. `firstState` calls it for the first accepted placement
 (`src/pipeline/initial.ts:117-118`) and then again for comparisons: the leg-pitch round
@@ -1164,7 +1172,7 @@ First-step measurements:
 | 1 resolve | `wrapUnits`; the classes of 3.2; `planWraps`; the key on the frame (Section 7). |
 | 2 sides, 3 size, 4 skeleton | Stage 2 refuses `bundle-order` if an allotted port takes a face where its authored key splits a bundle block. Neither sizing nor the skeleton changes. Stage 4 sees one row and gives the row order. A port of a member of a selected wrap takes no side hint (`hintRefusal`). |
 | 5 sides two | Checks newly assigned sides for `bundle-order` before it seats a bundle. Gives keyed bundles a shared reference order before either end takes slots. Places the wraps after the last `rebuildNodeGeometry(..., 'current')` and before `arrangeGroups` (`sides-two.ts:1198-1202`), so a stagger draft is judged on a model that has them. For each selected wrap: the held faces (3.4), the y of the lines (3.8), the row gaps, the plan (3.6), the install, `fitRegionGroup`. Then once: the tier closed up as `seatOnce` does (`stagger.ts:620-626`), `stackBands`, the proof (Section 4), the placed wraps. No node is sized. |
-| 6 rows | A placed wrap is not flattened or repacked. A canton member: ticket 30. |
+| 6 rows | A placed wrap is not flattened or repacked. A canton member is no exception (ticket 30): no new code. |
 | 7a lanes | No change. A far-line stem is no lane. |
 | 7c centring | The row moves only as one box. A member gets no seat: no slide, no growth, no alignment of a port inside its body. |
 | 7d bars | The check of Section 4 after the last bar rebuild (ticket 25). The bar also keeps its neighbouring direct drops straight. A slot that does not reach a bundled member or a neighbouring direct drop refuses with `bundle-bent`. |
@@ -1220,10 +1228,23 @@ More rules, each with its reference and its owner:
   free overlay wrap (Section 5). The records are sorted by id (Section 7). Every fixture of Section 13 has a twin with the nodes,
   the groups and the links declared in reverse; the twin is compared by the projections that the
   R3 gate reads (`npm run r3`), not by its bytes.
-- **Cantons** (ticket 30). A member of a canton may write `lines`. A canton is out of the seat-set
-  solver already (`seat-set.ts:89-97`), and its band reads `gapBandDemand` (`rows.ts:64-75`).
-  Ticket 30 finds the predicate that fails when a taller member does not fit (the band, the frame
-  containment or the separation of two frames) and names the refusal `canton-seat` after it.
+- **Cantons** (ticket 30). A member of a canton may write `lines`, and it wraps as a plain row does.
+  Ticket 30 measured the three predicates that a taller member could fail, on ten sheets
+  (the comments of ticket 30), and none fails, so no refusal `canton-seat` exists (owner
+  ruling 2026-12-03). The band: `stackBands` in stage 5 and `reseatBands` in stage 6
+  (`rows.ts:66-86`) seat each band at the bottom of the band above plus the larger of the tier gap
+  and `gapBandDemand`, so a taller member makes its band taller and every lower band moves;
+  `gapBandDemand` reads title and bus bands, not a member height. The frame containment: the member
+  frame and the canton frame are derived after placement (`deriveFrames`), so they grow with the
+  member. The separation of two frames: in y the bands keep it; in x a wrap only makes the member
+  narrower, and stage 5 does not close up a band with a frame (`placed-wrap.ts`, `placeRowWraps`), so
+  the frame column rules of stages 6 and 7f stand. The seat-set solver reads no wrapped row
+  (`seatSetScope`). A later change of stage 6 that lets a taller member fail adds the refusal.
+  A member with no routed end keeps its one-line span when a routed link of the canton passes its tier. An overlay end on the member does not give up that room.
+  Stage 5 records the span in `feedSpan`. The cell and its frame hold the span even where the bodies
+  leave that room free. A keyed sibling row still runs the stage-4 member-order pass. Its overlay
+  body proxy does not split linked siblings on account of a cross-tier overlay of the keyed member
+  when the author lets overlays pass over bodies.
 - **`moveBeforeGrow`.** The rules above hold in both modes.
 
 **The known problems of B, and the rule for each:**
@@ -1273,7 +1294,6 @@ shipped ticket declines keeps its reason.
 | 7 | `group-link` | A routed end out of the row is a member of a group-link (7d draws it as no bar link). | the links |
 | 8 | `overlay-option-off` | `overlayOverBodies` is not `true`, and an overlay link has one end on a member and the other outside that member's unit. | the links |
 | 9 | `bundle-order` | On a held face, strict authored order keys interleave two bundle blocks, or put a single routed drop or a port with an authored side inside a bundle block. A bundle between units is `link-inside`. Links with `route: straight` or `route: orthogonal` are not bundle members. | the constraining face ports and bundles |
-| 11 | `unbuilt-canton` (until ticket 30) | The row is a rank cell of a frame. | the source |
 | 14 | `unbuilt-routed-end` (until ticket 25) | A routed up or down end. | the links |
 | 17 | `unbuilt-placement` (ticket 22 only) | Every request that would be `wrap`. Ticket 23 removes it. | the source |
 
@@ -1289,12 +1309,13 @@ failed:
 | `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has opposite routed stems whose local stage-5 seats do not clear | 26 |
 | `overlay-beyond-bar` | 5–7e | each overlay link and the feeding bar on its approach | has no reserved approach past a feeding bar, including to a separate group on the bar's tier | 26 |
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
-| `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
-| `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
+| `stem-blocked` | 5 (plan), 5–7e (corridor, bar crossing) | the link and the blocker | has that routed drop; a plan blocker is a node of the row; a corridor or crossing blocker is raised again on the kept checkpoint | 25, 30 |
+| `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port; `installed` is raised again on the kept checkpoint | 25, 30 |
+| `overlay-crossed` | 7e, on a 7f preview | the two overlay links | is in a canton and both links feed its row | 30 |
+| `overlay-pill` | 7e, on a 7f preview | the overlay link and the foreign pill | is in a canton and owns a link end or the pill | 30 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
 | `bundle-bent` | 5–7e | the bundle and the end that cannot keep its fixed path | its bar cannot hold its member slots or a neighbouring direct drop, or its bundle needs a counted merge | 32 |
 | `label-side` | 5 | the labelled drop and every drop or label that blocks both sides | has that labelled routed drop and the blockers are other drops of the row on the same face | 28 |
-| `canton-seat` | 6 | the frame and the predicate | is a cell of a frame | 30 |
 | `no-gain` | 5 | the row (`auto` chose one line) | writes `lines: auto` | 29 |
 | `test` | 5 | the row (`testWrapRefusals`) | is selected, and only inside a run with that test option (Section 7) | 23 |
 
@@ -1315,6 +1336,28 @@ the stage-2 rule for the exposing port alone (`sidesOneSettles`): stage 2 settle
 grid chain, a duo face or a lift face fixes it, or when its tier votes win against every lateral
 vote. Then the phase must be `sides-one`, else `sides-two`. Restore allots no side.
 
+For `overlay-crossed` and `overlay-pill` the proof names the link and its path piece by index,
+and for a pill the named port. The refusal keeps the rejected stage-7f checkpoint and the named
+paths. Restore checks the checkpoint against the same document and wrapped member, validates
+the whole path of each named link against that geometry, and reads any pill from the checked port.
+It then uses the writer's crossing or painted-contact predicate on those pieces. Restore does
+not rerun placement or the router.
+
+A `stem-blocked` refusal from the stem corridor or from a bar crossing, and a `bar-slot` refusal
+with the reason `installed`, are found by the row-wrap check of a stage boundary from the freeze
+to 7e (`validateRowWraps`). The refusal keeps that rejected checkpoint. Stage 5 does not refuse a
+blocked stem itself: the check at the sides-two publication refuses it, where the model is a
+complete checkpoint. Restore checks the checkpoint as a saved layout of the same document with
+the member still wrapped, runs the same row-wrap check on it to the end, and accepts the refusal
+only if that check raises the same proof for the member. The blocker, the stem corridor, the
+wanted x (the member port) and the installed x (the bar port) thus come from checked geometry,
+not from the record. For a drop to a bar, the one stem refusal without a checkpoint is the
+stage-5 plan's: a near-line member of the same row blocks the far-line stem in every plan.
+Restore accepts it only for a node of that row. A drop to a plain hub (ticket 27) can also be
+refused by the 7f gap paths, which keep no checkpoint: that refusal keeps its measured seat
+(`WrapStemSeat`), and a frame that owns an end of the link is no blocker. A `bar-slot` refusal for
+`transit`, `prediction` or `path` keeps its earlier check.
+
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.
 
@@ -1327,8 +1370,16 @@ A trial that cannot keep the wrap leaves the previous placement in place.
 
 A declined or refused authored key is a warning and a drawing, not an error (ruling Q5).
 
+Ticket 30 removed the decline `unbuilt-canton`. The refusal `canton-seat` that this table had for
+it was never built: no stage can raise it (Section 9, "Cantons"), and restore rejects a stored
+`canton-seat` as a refusal with no owner.
+
 Counters for ticket 08: wrapped rows, lines, far-line ends, bent overlay links of wrapped rows,
-wrap probes.
+wrap probes. Ticket 30: the first four are `snapshot.counters.rowWraps` of the score (`rows`, `lines`,
+`farLineEnds`, `bentOverlay`; present only when a group writes `lines`), read from the published
+model; `bentOverlay` and the note `ROW_WRAP_CHORD_BENT` read one predicate (`bentWrapChords`,
+`pathBends`). The wrap probes are a count of the command, not of the model:
+`attemptCounters.wrapCost.probes` (and `starts`, `env.wrapStarts`).
 
 ## Section 11: Width
 
@@ -1405,7 +1456,7 @@ A row of a case that no shipped ticket builds is declined by a temporary reason 
 | 27 | **Plain hubs** | Section 4 (plain hub): the allowed shapes, `stem-shape`, how a 7f refusal reaches the first run, the hub's seat and growth, the families and blocks declined by resolve, the chord and span candidates, G5 on a hub that feeds two rows, a row that is itself a parent. | The last three rows of the open points of Section 4. | `a-far-line-node-under-a-plain-hub-takes-a-stepped-part` (the gap height by the formula); `a-wrapped-row-widens-no-hub` (both modes of `moveBeforeGrow`); `a-complete-block-into-a-wrapped-row-is-declined`; `a-hub-that-feeds-a-wrapped-and-an-unwrapped-row`; `a-wrapped-row-that-is-a-parent`; `a-residual-refuses-the-row`. |
 | 28 | **Titles and labels of routed far-line links** | Section 9: the label support of a far-line link outside the group box, also when the link is one segment and when the part outside is too short; the title on a strip that every stem crosses. Removes `unbuilt-label`. It is no first protection: tickets 24 to 27 and 32 ship no label on a link of a wrapped row before it. | Stage 9 on a vertical that passes the row (`link-labels.ts:691-752`): where the label of a far-line link stands today. | `a-title-stands-on-a-span-free-of-stems`; `a-title-with-no-free-span-takes-its-halo`; `a-label-of-a-far-line-link-stands-outside-the-row`; `a-far-line-link-too-short-outside-the-row`. |
 | 29 | **`lines: auto` and the budget** | Section 8, with `chooseLines` of ticket 21. | The open points of Section 8. | `a-row-wraps-to-the-width-budget`; `a-sheet-inside-its-budget-is-not-wrapped`; `a-budget-that-no-count-meets-is-unmet`; `a-wrapped-row-with-no-budget-keeps-one-line`; `two-auto-rows-of-one-tier-share-the-allowance`; `two-tiers-each-take-their-own-allowance`; a plateau; a one-line first run kept over the budget; a wide band that cannot shrink; the growth-choice run; an `auto` row with a mesh bus that chooses one line keeps its bus. |
-| 30 | **Cantons, the cost guard, the counters** | The wrapped member of a canton, with `canton-seat` named after the predicate that fails. The cost test of Section 16, on a sheet made by a helper of the test (not by ticket 31's generator). The counters for ticket 08. Removes `unbuilt-canton`. | The band and the frame checks of stage 6 for a member that became taller (`rows.ts:64-77`). | `a-wrapped-member-of-a-canton` and its sibling; `a-canton-that-cannot-hold-a-taller-member`; the cost test. |
+| 30 | **Cantons, the cost guard, the counters** | The wrapped member of a canton; the measure found no predicate that fails, so no `canton-seat` (Section 9, "Cantons"). The cost test of Section 16, on a sheet made by a helper of the test (not by ticket 31's generator). The counters for ticket 08. Removes `unbuilt-canton`. | The band and the frame checks of stage 6 for a member that became taller (`rows.ts:64-77`). Done: none fails. | `a-wrapped-member-of-a-canton` and its sibling `a-wrapped-member-of-a-canton-with-overlay-links`; `a-canton-holds-a-taller-member` (in place of `a-canton-that-cannot-hold-a-taller-member`); the cost test (`test/pipeline/row-wrap-cost.test.ts`). |
 | 31 | **The generator and the owner's renders** | `scripts/gen-fabric.mjs` gets `--bars`, `--lines`, `--overlay-only`, `--lag` and `--pairs`, so that each row of Section 12 has a sheet. Before and after pairs (`npm run gate:pairs`) for 4 x 24 and 4 x 72 in each mode; the before sheet has no key, so the base accepts it. `pipeline.md` Stage 5; ADR-0028 "A row wraps into lines in echelon". | - | The owner reads the pairs. |
 
 | 54 | **Chord slot order** | Section 5. Stage 5 assigns a free overlay wrap to the same slots. | Measure proper chord crossings with the far face fixed. | The ticket sheet and its twin draw zero overlay crossing pairs. The two multi-chord sheets draw 14 and 18. The canvas, bends and labels stay. |
@@ -1543,6 +1594,11 @@ The field's concern: more lines must not cost more time.
   batches (`attempt-counters.ts`). The pair tests of the plan and of the validator are counted
   and reported. The wall time is recorded beside them, not asserted. Equal counts on one topology
   are a regression guard, not a proof of equal cost.
+- **The test** (`test/pipeline/row-wrap-cost.test.ts`): a bar of 12 ports over 12 leaves, and a
+  yard below with links that go to the router. At 2 and at 6 lines, and at `lines: 1`: 2 complete
+  runs, 2 placement starts, 0 probes, 2 ELK runs, 2 router batches with 4 connectors. Pair tests: the
+  plan 288 at both counts, the validator 2852 at 2 lines and 3312 at 6. The counters are
+  `attemptCounters.wrapCost` (`attempt-counters.ts`).
 
 The cost of a sheet with 400 overlay links and nodes of 24 to 46 ports is ticket 09's question.
 The wrap removes only the cost of the holder tiers.
@@ -1563,7 +1619,7 @@ open point has an owner ticket and a first step in the section named.
 | 7e with a held face | `bundle-geometry.ts:80-119`, `529-664`; not `applyBundleOrder`, not `bundle-paths.ts` | 32 (Section 13) |
 | The writers marked (r) in Section 7 | the second review's inventory | 23, 25, 27, as marked |
 | `decideLifts`, the growth choice and the budget fits | `pipeline/index.ts:50-70`, `210-228`, `width-budget.ts:14-84` | 29 (Section 8) |
-| The canton band and frame checks of stage 6 | `seat-set.ts:84-100`, `rows.ts:36-50` | 30 |
+| The canton band and frame checks of stage 6 | measured by ticket 30: none fails for a taller member (Section 9) | 30, done |
 | `overlayEndFixed` and the other tests of the overlay-course filter | `course-measure.ts:484-500` | 24 |
 
 `dev-0.5.0` at 4e70ae5f has the same `src` and `scripts` as `main` at 4dc6d6e2, so the line

@@ -54,6 +54,20 @@ it('marks only a published first run that fits', async () => {
   }
 });
 
+it('gives a canton member its cell allowance and counts the frame margins once', async () => {
+  for (const yaml of twin('an-auto-canton-member-keeps-its-frame')) {
+    const model = await draw(yaml);
+    expect(widths(model)).toEqual([['left#0', 2]]);
+    expect(model.wrapInput?.auto?.allowances).toEqual({ left: 495 });
+    expect(model.canvas!.width).toBe(566.5);
+    expect(model.frames?.find(frame => frame.id === 'zone')?.box.width).toBe(541.5);
+    const explicit = await draw(yaml.replace('lines: auto', 'lines: 2'));
+    expect(render(model)).toBe(render(explicit));
+    const saved = serializeLayoutModel(model);
+    expect(render(restoreLayoutModel(JSON.stringify(sortedKeys(JSON.parse(saved)))))).toBe(render(model));
+  }
+});
+
 it.each(['a-budget-that-no-count-meets-is-unmet', 'an-auto-row-stops-at-the-first-plateau'])(
   '%s takes three lines and names the actual width', async name => {
     for (const yaml of twin(name)) {

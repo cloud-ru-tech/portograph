@@ -166,7 +166,8 @@ it.each([
     expect(score(model).snapshot.metrics.crossings.count).toBe(score(control).snapshot.metrics.crossings.count);
     expect(score(model).snapshot.metrics.bends.total).toBe(score(control).snapshot.metrics.bends.total);
     expect(restoreLayoutModel(sortedSave(model)).wrapRequests).toEqual(model.wrapRequests);
-    expect(restoreLayoutModel(sortedSave(resolve(parse(yaml), { wraps: model.wrapInput! }))).wrapRequests).toEqual(model.wrapRequests);
+    // The saved document holds the run's effective growth setting; a stem refusal's checkpoint is checked against it.
+    expect(restoreLayoutModel(sortedSave(resolve(model.document, { wraps: model.wrapInput! }))).wrapRequests).toEqual(model.wrapRequests);
   }
 });
 
