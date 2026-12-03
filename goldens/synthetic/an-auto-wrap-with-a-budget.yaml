@@ -1,4 +1,4 @@
-# Expected (ticket 22): The budgeted row declines unbuilt-auto.
+# Expected (ticket 22): The one-line canvas fits the budget.
 portograph: 2
 layout: { maxWidth: 500, autoArrange: false }
 groups:

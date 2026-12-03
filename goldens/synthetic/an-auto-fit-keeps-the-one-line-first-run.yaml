@@ -1,0 +1,11 @@
+# Expected (ticket 29): A legend wider than the budget keeps the first canvas at the width tie.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 800}
+groups:
+  leaf: {"tier": 0, "lines": "auto"}
+nodes:
+  leaf00: {"group": "leaf", "size": {"width": 110, "height": 50}, "class": "observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment"}
+  leaf01: {"group": "leaf", "size": {"width": 110, "height": 50}, "class": "observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment"}
+  leaf02: {"group": "leaf", "size": {"width": 110, "height": 50}, "class": "observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment"}
+  leaf03: {"group": "leaf", "size": {"width": 110, "height": 50}, "class": "observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment-observatory-relay-segment"}
+  leaf04: {"group": "leaf", "size": {"width": 110, "height": 50}, "class": "switch"}

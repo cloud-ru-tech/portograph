@@ -8,6 +8,7 @@ import { WrapPlacementRefusal } from './placement-refusal.js';
 import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
+import { autoBodiesFault, oneLineAutoBodies } from './wrap-auto.js';
 import { keepsWrapSlots, readWrapFarSlots, checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
@@ -820,6 +821,8 @@ function validateFreeze(model: LayoutModel): void {
   validateWrapFarSlots(model);
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
+  const autoBodies = autoBodiesFault(model);
+  if (autoBodies !== undefined) throw new Error('Frozen wrap input: ' + autoBodies);
   same(model.duoInput, freeze.duoInput, 'Frozen duo input changed');
   validateWrapRequests(freeze.wrapRequests, model.wrapRequests, 'Frozen wrap requests changed');
   assertSameRecords(freeze.rowWraps ?? [], model.rowWraps ?? [], wrap => wrap.group, 'Frozen row wraps changed');
@@ -886,6 +889,8 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (placedDuos !== undefined) result.freeze.placedDuos = clone(placedDuos);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
+  const autoBodies = oneLineAutoBodies(model);
+  if (autoBodies.length) result.freeze.wrapAutoBodies = autoBodies;
   const farSlots = readWrapFarSlots(model);
   if (farSlots.length) {
     const faces = new Set(farSlots.map(slot => faceKey(slot.node, slot.side)));
@@ -976,6 +981,24 @@ export function republishLayoutModel(source: LayoutModel, updates: Republication
   // Serialize only the owning snapshot and its allowed updates. The witnesses preserve its live declaration order.
   const model = JSON.parse(serializeLayoutModel({ ...source, ...pick(updates, republicationFields) })) as SavedLayout;
   if (protectedModels.has(source)) inheritTestWrapRefusals(source, model);
+  return verifyRestoredModel(model);
+}
+
+/** The width driver has now measured the published first canvas. Keep that proof with its one-line requests. */
+export function publishAutoFit(source: LayoutModel): LayoutModel {
+  const auto = source.wrapInput?.auto;
+  if (auto === undefined || auto.allowances !== undefined || auto.fits === true) return source;
+  if (!protectedModels.has(source) || source.stage !== 'link-labels' || source.canvas === undefined || source.canvas.width > auto.limit) {
+    throw new Error('Cannot mark an unproved auto width fit');
+  }
+  const model = JSON.parse(serializeLayoutModel(source)) as SavedLayout;
+  model.wrapInput!.auto!.fits = true;
+  for (const request of model.wrapRequests ?? []) {
+    if (request.state === 'one-line' && request.why === 'budget-probe') request.why = 'fits';
+  }
+  model.freeze!.wrapInput = clone(model.wrapInput!);
+  model.freeze!.wrapRequests = clone(model.wrapRequests!);
+  inheritTestWrapRefusals(source, model);
   return verifyRestoredModel(model);
 }
 

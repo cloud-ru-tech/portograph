@@ -256,6 +256,30 @@ function columnRoomWithoutTracks(earlier: MeasuredUnit, later: MeasuredUnit, sam
   return room;
 }
 
+/** A rectangular row with no stems or pills has no internal period shift.
+ * Each period after the first touches at least one of the bounds of its preceding periods.
+ * Read the certificate without constructing or moving a period.
+ */
+export function plainWrapSeatsHold(widths: readonly number[], lines: number, xs: readonly number[],
+  gap: (earlier: number, later: number) => number, same: (a: number, b: number) => boolean): boolean {
+  // nodeGap is a constant plus the half stroke of each body. Split it at
+  // member zero and keep the greatest bound from the preceding periods.
+  const before = widths.map((_, at) => gap(at, 0) - gap(0, 0));
+  const after = widths.map((_, at) => gap(0, at));
+  let frontier = -Infinity;
+  for (let first = 0; first < widths.length; first += lines) {
+    const end = Math.min(first + lines, widths.length), x = xs[first]!;
+    let reach = -Infinity;
+    for (let later = first; later < end; later++) {
+      if (!same(xs[later]!, x)) return false;
+      reach = Math.max(reach, after[later]!);
+    }
+    if (!same(x, Math.max(0, frontier + reach))) return false;
+    for (let at = first; at < end; at++) frontier = Math.max(frontier, x + widths[at]! + before[at]!);
+  }
+  return true;
+}
+
 function moveConstraint(earlier: number, later: number, measured: readonly MeasuredUnit[], input: WrapPlanInput,
   lineCount: number, samePeriod: boolean): MoveConstraint {
   const a = measured[earlier]!, b = measured[later]!;
@@ -377,13 +401,17 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
 type Box = { width: number; height: number };
 
 /** Read the group box at index L for L lines. Index 0 is unused. */
-export function chooseLines(boxes: readonly [undefined, Box, ...Box[]], allowance: number): number {
+export function chooseLines(boxes: readonly [undefined, Box, ...(Box | undefined)[]], allowance: number): number {
   for (let lines = 1; lines < boxes.length; lines++) {
-    if (boxes[lines]!.width <= allowance) return lines;
+    const box = boxes[lines];
+    if (box !== undefined && box.width <= allowance) return lines;
   }
-  for (let lines = 1; lines < boxes.length - 1; lines++) {
-    const one = boxes[lines]!, next = boxes[lines + 1]!;
-    if (one.width - next.width <= next.height - one.height) return lines;
+  let count = 1;
+  for (let lines = 2; lines < boxes.length; lines++) {
+    const one = boxes[count]!, next = boxes[lines];
+    if (next === undefined) continue;
+    if (one.width - next.width <= next.height - one.height) break;
+    count = lines;
   }
-  return boxes.length - 1;
+  return count;
 }

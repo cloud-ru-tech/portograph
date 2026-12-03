@@ -1,4 +1,4 @@
-import { wrapDropsOf, wrapProofHolds, wrapRefusalText } from '../layout/wrap-refusal-proof.js';
+import { autoCountNotes, wrapDropsOf, wrapProofHolds, wrapRefusalText } from '../layout/wrap-refusal-proof.js';
 import { bundleOrderConflicts } from '../layout/wrap-bundle-order.js';
 import { orderedFrameIds } from '../model/declaration-order.js';
 import type { PortRef } from '../model/document.js';
@@ -7,6 +7,8 @@ import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
 import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../layout/read/lines.js';
 import { keptDuos } from './duos.js';
+import { AUTO_WRAP_UNIT_CAP, autoWrapChoiceFault } from '../layout/wrap-auto.js';
+import { stageReached } from '../model/layout.js';
 
 type Requested = WrapRequest['requested'];
 type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
@@ -181,7 +183,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
         ...ownersOf('bundle', faults.flatMap(item => item.bundles.map(id => index.bundleOwnerIds.get(id)!)))];
     }],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
-    ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
   ];
   for (const [reason, readOwners] of rules) {
     const owners = readOwners();
@@ -201,18 +202,48 @@ function requestsOf(model: LayoutModel, budget: boolean): WrapRequest[] {
     const result = decline(model, source, () => index ??= indexEnds(model));
     if (result !== undefined) return { ...request, ...result };
     const group = cells[0]!, units = wrapUnits(model, model.groups[group]!);
-    return { ...request, state: 'wrap', group, lines: Math.min(units.length, Number(requested)), units };
+    return { ...request, state: 'wrap', group, lines: requested === 'auto' ? 0 : Math.min(units.length, requested), units };
   });
 }
 
 function inputFault(model: LayoutModel, input: WrapInput, requests: readonly WrapRequest[], allowUnusedSpent: boolean, allowTest: boolean): string | undefined {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return 'expected a record';
-  if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget')) return 'unknown field';
+  if (Object.keys(input).some(key => key !== 'refused' && key !== 'spent' && key !== 'budget' && key !== 'auto')) return 'unknown field';
   if (Object.hasOwn(input, 'budget') && (input.budget !== true || !requests.some(request => request.requested === 'auto'))) {
     return 'budget must be true and name a sheet with lines: auto';
   }
   const eligible = new Set(requests.filter(request => request.state === 'wrap').map(request => request.source));
   const sources = new Set(requests.map(request => request.source));
+  const auto = input.auto;
+  const automatic = new Map(requests.filter(request => request.requested === 'auto').map(request => [request.source, request]));
+  if (Object.hasOwn(input, 'auto')) {
+    if (input.budget !== true || !auto || Array.isArray(auto) || !Number.isFinite(auto.limit) || auto.limit <= 0
+      || Object.keys(auto).some(key => !['limit', 'allowances', 'choices', 'fits'].includes(key))) return 'invalid auto budget';
+    if (Object.hasOwn(auto, 'fits') && (auto.fits !== true || auto.allowances !== undefined || auto.choices !== undefined)) return 'invalid auto fits record';
+    if (Object.hasOwn(auto, 'allowances')) {
+      if (!auto.allowances || typeof auto.allowances !== 'object' || Array.isArray(auto.allowances)) return 'invalid auto allowances';
+      for (const [source, value] of Object.entries(auto.allowances)) {
+        if (!automatic.has(source) || !Number.isFinite(value) || value < 0) return 'invalid auto allowance for ' + source;
+      }
+    }
+    if (Object.hasOwn(auto, 'choices')) {
+      if (!Array.isArray(auto.choices) || !auto.choices.length) return 'invalid auto choices';
+      let prior: string | undefined;
+      for (const choice of auto.choices) {
+        const request = automatic.get(choice?.source), allowance = auto.allowances?.[choice?.source];
+        if (request?.state !== 'wrap' || !Object.hasOwn(auto.allowances ?? {}, choice.source) || allowance === undefined
+          || choice.lines === 1 || request.units.length > AUTO_WRAP_UNIT_CAP
+          || (prior !== undefined && compareId(prior, choice.source) >= 0)) return 'unexpected or duplicate auto count for ' + choice?.source;
+        const fault = autoWrapChoiceFault(model, request, choice, allowance);
+        if (fault !== undefined) return fault;
+        if (choice.probes.some(probe => 'failure' in probe && !wrapProofHolds(model, request.group, probe.failure))) {
+          return 'invalid auto count refusal for ' + choice.source;
+        }
+        prior = choice.source;
+      }
+    }
+  }
+  for (const [source] of automatic) if (!Object.hasOwn(auto?.allowances ?? {}, source)) eligible.delete(source);
   if (Object.hasOwn(input, 'refused')) {
     if (!Array.isArray(input.refused) || input.refused.length === 0) return 'refused must be a nonempty list';
     let previous: string | undefined;
@@ -222,12 +253,21 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
         || typeof entry.refusal !== 'string') return 'malformed refusal';
       if (previous !== undefined && compareId(previous, entry.source) >= 0) return 'refusals must be unique and in source order at ' + entry.source;
       if (!sources.has(entry.source)) return 'the refusal names unkeyed source ' + entry.source;
+      if (auto?.choices?.some(choice => choice.source === entry.source)) return 'auto source is placed and refused: ' + entry.source;
       if (!eligible.delete(entry.source)) return 'source ' + entry.source + ' cannot wrap';
       const request = requests.find(item => item.source === entry.source);
       const group = request?.state === 'wrap' ? request.group : undefined;
       const proof = entry.proof;
       if (entry.refusal === 'bands' || (entry.refusal === 'test' && allowTest)) {
         if (proof !== undefined) return 'source ' + entry.source + ' has unexpected proof for ' + entry.refusal;
+      } else if (proof?.kind === 'no-gain') {
+        const allowance = auto?.allowances?.[entry.source];
+        const why = 'source ' + entry.source + ' cannot raise refusal no-gain';
+        if (entry.refusal !== 'no-gain' || request?.state !== 'wrap' || request.requested !== 'auto' || allowance === undefined
+          || proof.choice?.lines !== 1 || entry.text !== wrapRefusalText(proof)) return why;
+        const fault = autoWrapChoiceFault(model, request, proof.choice, allowance);
+        if (fault !== undefined) return why + ': ' + fault;
+        if (proof.choice.probes.some(probe => 'failure' in probe && !wrapProofHolds(model, request.group, probe.failure))) return why;
       } else if (group === undefined || proof === null || typeof proof !== 'object' || proof.kind !== entry.refusal
         || !wrapProofHolds(model, group, proof) || entry.text !== wrapRefusalText(proof)) {
         return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal + ' with those owners';
@@ -246,7 +286,18 @@ export function wrapInputFault(model: LayoutModel, input: WrapInput | undefined 
   if (input === undefined) return undefined;
   // Only an auto request reads a budget-only record. Other inputs must prove source eligibility.
   if (input?.budget === true && Object.keys(input).length === 1 && hasAutoWrap(model.document)) return undefined;
-  return inputFault(model, input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
+  const fault = inputFault(model, input, requestsOf(model, input?.budget === true), false, acceptsTestWrapRefusals(model));
+  if (fault !== undefined) return fault;
+  if (input.auto?.fits === true && (model.stage !== 'link-labels' || model.canvas === undefined || model.canvas.width > input.auto.limit)) {
+    return 'auto fits requires a published canvas within the budget';
+  }
+  if (stageReached(model.stage, 'sides-two')) for (const request of model.wrapRequests ?? []) {
+    if (request.state === 'wrap' && request.requested === 'auto'
+      && !input.auto?.choices?.some(choice => choice.source === request.source && choice.lines === request.lines)) {
+      return 'missing auto line count for ' + request.source;
+    }
+  }
+  return undefined;
 }
 
 /** Stage 1 owns the requests. Read the attachments before any mesh bus rewrites them. */
@@ -258,10 +309,21 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
   }
   if (!requests.length) return;
   const refused = new Map(input?.refused?.map(entry => [entry.source, entry]));
+  const auto = input?.auto, choices = new Map(auto?.choices?.map(choice => [choice.source, choice.lines]));
+  for (const choice of auto?.choices ?? []) model.diagnostics.push(...autoCountNotes(choice));
   let spent = false;
   model.wrapRequests = requests.map(request => {
     const { source, requested, cells } = request;
     const owner: Owner[] = [{ kind: 'group', id: source }];
+    if (requested === 'auto' && input?.budget === true) {
+      const count = cells.length === 1 ? wrapUnits(model, model.groups[cells[0]!]!).length : 0;
+      if (count > AUTO_WRAP_UNIT_CAP) {
+        model.diagnostics.push({ stage: 'placement', severity: 'info', code: 'ROW_WRAP_AUTO_SIZE_CAPPED', owners: owner,
+          message: source + ' keeps one line. The row has ' + count + ' units and the selector limit is ' + AUTO_WRAP_UNIT_CAP + '.' });
+        return { source, requested, cells, state: 'one-line', why: 'auto-capped' };
+      }
+      if (!Object.hasOwn(auto?.allowances ?? {}, source)) return { source, requested, cells, state: 'one-line', why: auto?.fits ? 'fits' : 'budget-probe' };
+    }
     if (request.state === 'one-line' && request.why === 'no-budget') {
       model.diagnostics.push({ stage: 'model', severity: 'info', code: 'ROW_WRAP_NO_BUDGET',
         owners: owner, message: source + ' keeps one line because the command has no width budget.' });
@@ -274,9 +336,10 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     }
     if (request.state !== 'wrap') return request;
     const entry = refused.get(source);
-    if (entry === undefined && input?.spent !== true) return request;
+    if (entry === undefined && input?.spent !== true) return requested === 'auto' ? { ...request, lines: choices.get(source) ?? 0 } : request;
     const reason = entry?.refusal ?? 'retries-spent';
     const proof = entry?.proof;
+    if (proof?.kind === 'no-gain') model.diagnostics.push(...autoCountNotes(proof.choice));
     if (proof?.kind === 'stem-shape') {
       owner.push({ kind: 'link', id: proof.link }, ...ownersOf('port', [proof.own, proof.far]));
       if (proof.witness.shape === 'foreign-lane') owner.push({ kind: 'link', id: proof.witness.link });
@@ -306,6 +369,7 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     ...(input?.budget === true ? { budget: true } : {}),
     ...(input?.refused !== undefined ? { refused: input.refused.map(entry => ({ ...entry })) } : {}),
     ...(spent ? { spent: true } : {}),
+    ...(auto === undefined ? {} : { auto }),
   };
   if (Object.keys(held).length) model.wrapInput = held;
   if (held.refused?.some(entry => entry.refusal === 'test')) markTestWrapRefusals(model);

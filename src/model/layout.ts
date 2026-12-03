@@ -1238,7 +1238,7 @@ export interface SiblingRow {
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
-  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-canton' | 'unbuilt-auto';
+  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-canton';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'canton-seat' | 'no-gain' | 'test';
@@ -1321,18 +1321,41 @@ export type WrapRefusalProof = (
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-neighbour';
       displaced: { link: string; port: string; wanted: number; given: number } }
   /** Field ticket 28: no side beside the drop holds the label of `link`; `blockers` are the drops and labels on both sides. */
-  | { kind: 'label-side'; link: string; blockers: string[] }) & { measurement?: WrapFailureMeasurement };
+  | { kind: 'label-side'; link: string; blockers: string[] }
+  | { kind: 'no-gain'; choice: WrapAutoChoice }) & { measurement?: WrapFailureMeasurement };
+
+export interface WrapAutoChoice {
+  source: string;
+  lines: number;
+  /** Stage-4 order and the measured bodies, shared by every count. */
+  members: { node: string; width: number; height: number }[];
+  /** The stage-5 cell insets and title floor, in pixels. */
+  inset: { width: number; height: number; minWidth: number };
+  probes: ({ lines: number; seats: { node: string; x: number; y: number }[] }
+    | { lines: number; failure: WrapRefusalProof })[];
+}
+
+export interface WrapAutoInput {
+  limit: number;
+  /** Absent on the first, one-line run. An entry selects a source for the stage-5 selector. */
+  allowances?: Record<string, number>;
+  choices?: WrapAutoChoice[];
+  /** Only the width driver writes this, after the one-line canvas fits. */
+  fits?: true;
+}
 
 export interface WrapInput {
   refused?: { source: string; refusal: WrapRefusal; text: string; proof?: WrapRefusalProof }[];
   spent?: true;
   budget?: true;
+  auto?: WrapAutoInput;
 }
 
 export type WrapRequest = { source: string; requested: 'auto' | number; cells: string[] } & (
-  | { state: 'one-line'; why: 'key' | 'no-budget' | 'spent' }
+  | { state: 'one-line'; why: 'key' | 'no-budget' | 'spent' | 'budget-probe' | 'fits' | 'auto-capped' }
   | { state: 'declined'; reason: WrapDecline; owners: Owner[] }
   | { state: 'refused'; refusal: WrapRefusal; text: string }
+  /** Zero means that the auto selector has not run yet. Only a stage before stage 5 can hold it. */
   | { state: 'wrap'; group: string; lines: number; units: string[][] }
 );
 
@@ -1378,6 +1401,8 @@ export interface LayoutFreeze {
   placedDuos?: PlacedDuo[];
   wrapRequests?: WrapRequest[];
   rowWraps?: PlacedWrap[];
+  /** Body sizes on the one-line retry, before centring can grow them. */
+  wrapAutoBodies?: { source: string; members: WrapAutoChoice['members'] }[];
   /** Stage-5 backing slots of the plain-hub ends of far stems, by port id. */
   wrapFarSlots?: { port: string; node: string; side: 'top' | 'bottom'; index: number }[];
   /** Before the first optional order, by face. This is the backing of wrapFarSlots. */

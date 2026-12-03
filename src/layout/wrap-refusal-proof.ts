@@ -3,7 +3,7 @@ import { belowClearance, near, EPS, horizontal, vertical, visibleClearance, bott
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedFrameIds, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, WrapRefusalProof, WrapStemGap, WrapStemSeat, WrapFailureObservation, WrapFailureMeasurement } from '../model/layout.js';
+import type { Diagnostic, LayoutLink, LayoutModel, WrapAutoChoice, WrapRefusalProof, WrapStemGap, WrapStemSeat, WrapFailureObservation, WrapFailureMeasurement } from '../model/layout.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import { nodeTierIfAny } from './read/tier.js';
@@ -79,6 +79,7 @@ export function countedBundleMerge(model: LayoutModel, bundle: string): boolean 
 
 export function wrapRefusalText(proof: WrapRefusalProof): string {
   switch (proof.kind) {
+    case 'no-gain': return proof.choice.source + ' chooses one line at its allowance.';
     case 'face-pitch': return proof.node + '.' + proof.side + ' gives ' + proof.links.join(' and ')
       + ' ' + proof.pitch + ' px pitch. They need ' + proof.need + ' px.';
     case 'stem-pair': return proof.node + ' gives ' + proof.top + ' (top) and ' + proof.bottom
@@ -120,6 +121,13 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
 
 export function provedRefusal(proof: WrapRefusalProof) {
   return { refusal: proof.kind, text: wrapRefusalText(proof), proof };
+}
+
+export function autoCountNotes(choice: WrapAutoChoice): Diagnostic[] {
+  return choice.probes.flatMap(probe => 'failure' in probe ? [{
+    stage: 'placement', severity: 'info', code: 'ROW_WRAP_AUTO_COUNT_REFUSED', owners: [{ kind: 'group', id: choice.source }],
+    message: choice.source + ' cannot use ' + probe.lines + ' lines. ' + wrapRefusalText(probe.failure),
+  }] : []);
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -264,6 +272,8 @@ function spanHolds(seat: WrapStemSeat, span: unknown): span is [number, number] 
 
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
+  // The selector check belongs to wrapInput, where both the measured geometry and its allowance stand.
+  if (proof.kind === 'no-gain') return false;
   const drops = wrapDropsOf(model, group);
   if (proof.kind === 'overlay-beyond-bar') {
     const expected = new Map(overlayBarApproaches(model, group, drops).map(item => [crossingId(item), item]));

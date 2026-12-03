@@ -2,14 +2,14 @@ import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { barReach } from './bars.js';
 import { orderWrappedBundleMembers, seatWrapBundleBlocks } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
-import type { LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
+import type { LayoutModel, PlacedWrap, WrapAutoChoice, WrapRequest } from '../model/layout.js';
 import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
-import { fitRegionGroup } from './regions.js';
+import { fitRegionGroup, wrapBoxInsets } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
-import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapUnit } from './row-wrap.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
@@ -24,11 +24,12 @@ import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { overlayBarApproaches, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
+import { autoCountNotes, overlayBarApproaches, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
 import { facePitchFault, farLineDrops, isPlainDrop, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
+import { autoChoiceOrder, autoWrapChoice } from './wrap-auto.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
 type Held = PlacedWrap['held'][number];
@@ -177,6 +178,52 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
   }
 }
 
+function planFailure(plan: Extract<WrapPlanResult, { state: 'refused' }>, model: LayoutModel, order: readonly string[], source: string) {
+  if (plan.reason === 'stem-blocked') return provedRefusal({
+    kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
+  });
+  if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
+    const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
+    return provedRefusal({
+      kind: 'stem-pair', node: a.node, top: (firstAbove ? a : b).link, bottom: (firstAbove ? b : a).link,
+      distance: plan.distance, need: plan.requiredDistance, geometry: stemPairGeometry(model.nodes[a.node]!),
+    });
+  }
+  // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
+  throw new Error('lost-lines: ' + source + ' failed its preflight ' + plan.reason);
+}
+
+function chooseAutoWrap(model: LayoutModel, request: Selected, order: readonly string[], x: number, y: number,
+  measure: (draft: LayoutModel, lines: number) => WrapPlanResult): Extract<WrapPlanResult, { state: 'placed' }> {
+  const { source, group } = request, auto = model.wrapInput!.auto!, allowance = auto.allowances![source]!;
+  const members = order.map(node => ({ node, width: model.nodes[node]!.bounds!.width, height: model.nodes[node]!.bounds!.height }));
+  const choice: WrapAutoChoice = { source, members, lines: 1, inset: wrapBoxInsets(model, model.groups[group]!), probes: [{
+    lines: 1,
+    seats: order.map(node => ({ node, x: model.nodes[node]!.bounds!.x - x, y: model.nodes[node]!.bounds!.y - y })),
+  }] };
+  const plans = new Map<number, Extract<WrapPlanResult, { state: 'placed' }>>();
+  let firstFailure: ReturnType<typeof planFailure> | undefined;
+  for (let lines = 2; lines <= order.length; lines++) {
+    const draft = wrapRowDraft(model, model.groups[group]!);
+    const plan = measure(draft, lines);
+    if (plan.state === 'refused') {
+      const failure = planFailure(plan, draft, order, source);
+      firstFailure ??= failure;
+      choice.probes.push({ lines, failure: failure.proof });
+      continue;
+    }
+    plans.set(lines, plan);
+    choice.probes.push({ lines, seats: order.map((node, at) => ({ node, x: plan.offsets[at]!, y: plan.tops[at]! })) });
+  }
+  if (!plans.size && firstFailure !== undefined) throw new WrapPlacementRefusal([{ source, ...firstFailure }]);
+  choice.lines = autoWrapChoice(choice, allowance);
+  if (choice.lines === 1) throw new WrapPlacementRefusal([{ source, ...provedRefusal({ kind: 'no-gain', choice }) }]);
+  model.diagnostics.push(...autoCountNotes(choice));
+  request.lines = choice.lines;
+  auto.choices = [...auto.choices ?? [], choice].sort(autoChoiceOrder);
+  return plans.get(choice.lines)!;
+}
+
 function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
   const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
@@ -192,25 +239,15 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const boxes = order.map(id => model.nodes[id]!.bounds!);
   const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y));
   const units = measuredUnits(model, order, drops, y);
-  const fill = wrapFill(units.length, request.lines), gaps = measureGaps(model, order);
-  const { tops } = wrapLinesY(units, fill, gaps.max);
-  for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
-  rebuildNodeGeometry(model, order, 'current');
-  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(model, order, request.lines, drops) });
-  if (plan.state !== 'placed') {
-    if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
-      kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
-    }) }]);
-    if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
-      const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
-      throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
-        kind: 'stem-pair', node: a.node, top: (firstAbove ? a : b).link, bottom: (firstAbove ? b : a).link,
-        distance: plan.distance, need: plan.requiredDistance, geometry: stemPairGeometry(model.nodes[a.node]!),
-      }) }]);
-    }
-    // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
-    throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
-  }
+  const gaps = measureGaps(model, order);
+  const measure = (draft: LayoutModel, lines: number): WrapPlanResult => {
+    const { tops } = wrapLinesY(units, wrapFill(units.length, lines), gaps.max);
+    for (const [at, id] of order.entries()) moveMember(draft, id, boxes[at]!.x, y + tops[at]!);
+    rebuildNodeGeometry(draft, order, 'current');
+    return wrapPlan({ units, lines, nodeGaps: gaps.pairs, ...wrapTrackInput(draft, order, lines, drops) });
+  };
+  const plan = request.lines === 0 ? chooseAutoWrap(model, request, order, x, y, measure) : measure(model, request.lines);
+  if (plan.state !== 'placed') throw new WrapPlacementRefusal([{ source: request.source, ...planFailure(plan, model, order, request.source) }]);
   for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group);
@@ -232,7 +269,7 @@ function translatePlainWrap(model: LayoutModel, group: LayoutModel['groups'][str
   rebuildNodeGeometry(model, group.nodes, 'current');
 }
 
-function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {
+function wrapRowDraft(model: LayoutModel, group: LayoutModel['groups'][string]): LayoutModel {
   const local = { ...group, bounds: { ...group.bounds! } };
   const draft = { ...model, groups: { ...model.groups, [group.id]: local }, nodes: { ...model.nodes }, labels: [...model.labels] };
   for (const id of group.nodes) {
@@ -240,7 +277,12 @@ function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string]
     draft.nodes[id] = { ...node, bounds: { ...node.bounds! }, ports: node.ports.map(port =>
       ({ ...port, ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor } }) })) };
   }
-  translatePlainWrap(draft, local, dx);
+  return draft;
+}
+
+function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {
+  const draft = wrapRowDraft(model, group);
+  translatePlainWrap(draft, draft.groups[group.id]!, dx);
   return draft;
 }
 
@@ -406,7 +448,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
   for (const request of requests) {
     const id = request.group, group = model.groups[id], wrap = placedWrapOf(model, id);
     const fail = (rule: number, text: string): never => named(id, rule, text);
-    if (wrap === undefined || wrap.lines !== request.lines || request.lines !== Math.min(request.units.length, Number(request.requested))) {
+    if (wrap === undefined || wrap.lines !== request.lines || request.lines < 2 || request.lines > request.units.length
+      || (request.requested !== 'auto' && request.lines !== Math.min(request.units.length, request.requested))) {
       fail(1, 'missing record or wrong line count');
     }
     const { units, offsets, tops, yOffsets, widths, heights, lines, held, stems } = wrap!;

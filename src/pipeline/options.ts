@@ -28,6 +28,8 @@ export interface LayoutOptions {
   wrapSlotTrial?: { groups: ReadonlySet<string>; proposed?: true };
   /** The width driver sets this on every run after it removes maxWidth from the document. */
   wrapBudget?: true;
+  /** The width driver gives stage 5 the allowances of this fit run. */
+  wrapAuto?: NonNullable<WrapInput['auto']>;
   /**
    * Parse diagnostics, passed straight to `resolve`. Omitting them silently drops every source
    * path and warning the parser produced, so a CLI or any other orchestrator must pass them.
