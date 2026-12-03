@@ -573,7 +573,7 @@ export function fixedPointRefusal(model: LayoutModel, link: LayoutLink, segment:
   let stems: StemCache | undefined;
   for (const other of model.links) {
     if (other.id === link.id || other.layer !== 'routed' || other.technique === 'stub' || !other.attachments || other.removed === true) continue;
-    // The span offer reads every candidate as a chord to be (ticket 22): the legs of the ones not yet decided are no wall.
+    // The span offer and the direct-family batch read undecided members without their fallback legs (field ticket 56).
     if (isRoutedChord(model, other) || undecided?.has(other.id)) continue;
     for (const end of ['from', 'to'] as const) {
       const leg = orthogonalLeg(model, other, end);

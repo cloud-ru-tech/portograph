@@ -1937,8 +1937,10 @@ when a later pack moves the child or finds it packed. Placement reserves the gap
 
 **Direct families come first** (architecture-2 ticket 22; `docs/design/routed-chords.md`, Section 15). Before `freezeChords`,
 `planDirectFamilies` counts the orthogonal crossings of each facing pair on a copy, and decides each triggered family's chords
-together, at any angle, before the freeze; it records them (`directFamilies`, triggered families only) and moves nothing. The
-freeze holds the accepted members. After 7f,
+together, at any angle, before the freeze. It offers the remaining members refused for a leg as one set (field ticket 56).
+An undecided member contributes no fallback leg. The same clearance check reads the held chords and tests each candidate pair.
+A refusal puts its legs back for the next pass. Each pass reduces the set or accepts it, so the first set size bounds the work (R4).
+The rule records the result (`directFamilies`, triggered families only) and moves nothing. The freeze holds the accepted members. After 7f,
 a member that makes a G6 finding with any segment reserved for a final path (a planned part, a stem, a lane run or its mouth, a
 row-gap leg, a shared run, a stored path or another held chord; `crowdedDirectMembers` reads `reservedRouted` through
 `parallelClearance`, dense-16x9 ticket 14 slice 2) is refused, and the attempt runs again with it refused (`orthogonal`, reason

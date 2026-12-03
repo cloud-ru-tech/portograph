@@ -1,0 +1,31 @@
+# Expected (field ticket 56): the freeze holds link-6, link-9 and link-10 without placement re-runs.
+# The three chords clear each other. Their fallback legs would refuse the chords. G6 passes.
+portograph: 2
+groups:
+  leaf: {tier: 1, shape: row}
+  srv: {tier: 2, shape: row}
+nodes:
+  lf0: {group: leaf, ports: [peer, ka]}
+  lf1: {group: leaf, ports: [peer, ka]}
+  lf2: {group: leaf, ports: [peer, ka]}
+  lf3: {group: leaf, ports: [peer, ka]}
+  sv0: {group: srv}
+  sv1: {group: srv}
+  sv2: {group: srv}
+  sv3: {group: srv}
+duos:
+  pair0: {nodes: [lf0, lf1]}
+  pair2: {nodes: [lf2, lf3]}
+links:
+  - [lf0.peer, lf1.peer, {label: peer-link}]
+  - [lf0.ka, lf1.ka, {label: keepalive}]
+  - [lf2.peer, lf3.peer, {label: peer-link}]
+  - [lf2.ka, lf3.ka, {label: keepalive}]
+  - [lf0, sv0]
+  - [lf0, sv1]
+  - [lf1, sv1]
+  - [lf1, sv2]
+  - [lf2, sv2]
+  - [lf2, sv3]
+  - [lf3, sv3]
+  - [lf3, sv0]

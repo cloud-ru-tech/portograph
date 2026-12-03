@@ -36,6 +36,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
+- Stage 7f tests direct family chord candidates together when their fallback legs refuse them. The final paths still pass the same clearance checks.
 - Placement reserves 10 px of visible clearance between routed ends on the same face. Sizing uses the stroke floor before the skeleton when the sides are known. Restore checks the pitch even after a route removal.
 - Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.
 - Stage 1 also uses the stored order when it reads the saved document alone. Invalid order records name the missing, duplicate or unexpected ID.
