@@ -105,6 +105,12 @@ export function groupInsets(model: LayoutModel, group: LayoutGroup): { top: numb
   }
   return inset;
 }
+
+/** The room a row holds for its duo frames, including this group's live title inset. */
+export function groupDuoFrameRoom(model: LayoutModel, group: LayoutGroup, pending?: DuoFrames, inset = groupInsets(model, group)): Rect[] {
+  return duoFrameGroupRoom(model, group, inset, groupPadding(model, group), pending);
+}
+
 /**
  * The box a group's content asks for: its nodes and the group insets (the title band, padding rows and bus room among them), at least as wide
  * as its own title and the two title insets (`ownTitleFloor`), centred on the nodes. `fitRegionGroup` fits a group to it, so the title width is
@@ -113,7 +119,7 @@ export function groupInsets(model: LayoutModel, group: LayoutGroup): { top: numb
 export function contentBox(model: LayoutModel, group: LayoutGroup, pending?: DuoFrames): Rect {
   const box = union(group.nodes.map(id => model.nodes[id]!.bounds!)), inset = groupInsets(model, group);
   if (pending?.size || model.freeze?.placedDuos !== undefined) {
-    const room = duoFrameGroupRoom(model, group, inset, groupPadding(model, group), pending);
+    const room = groupDuoFrameRoom(model, group, pending, inset);
     if (room.length) {
       room.push({ x: box.x - inset.left, y: box.y - inset.top,
         width: box.width + inset.left + inset.right, height: box.height + inset.top + inset.bottom });

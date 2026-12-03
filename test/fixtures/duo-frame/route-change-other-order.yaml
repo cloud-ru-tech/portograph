@@ -1,0 +1,37 @@
+portograph: 2
+groups:
+  upper:
+    tier: 0
+    shape: row
+  lower:
+    tier: 1
+    shape: row
+nodes:
+  b:
+    group: upper
+  a:
+    group: upper
+  c:
+    group: lower
+  d:
+    group: lower
+  e:
+    group: lower
+duos:
+  pair:
+    nodes:
+      - c
+      - d
+links:
+  - - c
+    - d
+  - - a
+    - c
+  - - a
+    - d
+  - - a
+    - e
+  - - b
+    - c
+  - - b
+    - e

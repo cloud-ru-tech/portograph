@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
-import { restoreLayoutModel } from '../../src/layout/mutation.js';
+import { restoreLayoutModel, withLayoutMutation } from '../../src/layout/mutation.js';
 import { duoFrames } from '../../src/layout/duo-frame.js';
 import { labelArea, labelCrossesBorder } from '../../src/score/model.js';
 import type { LayoutModel } from '../../src/model/layout.js';
@@ -11,7 +11,7 @@ import { placed, createAttempt } from './phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
 const fixture = (name: string) => readFileSync(new URL(
-  name.startsWith('duo-framed-feeds') ? `../../goldens/synthetic/${name}.yaml` : `../fixtures/duo-frame/${name}.yaml`,
+  name.startsWith('duo-framed-feeds') || name === 'fw-duo' ? `../../goldens/synthetic/${name}.yaml` : `../fixtures/duo-frame/${name}.yaml`,
   import.meta.url,
 ), 'utf8');
 const draw = (source: string) => layout(parse(source), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
@@ -113,4 +113,61 @@ it('puts the painted title inside its SVG duo group', async () => {
   const svg = render(await draw(fixture('two-feeds')));
   const group = /<g class="duo[^"]*" data-id="pair"[^>]*>(.*?)<\/g>/.exec(svg)?.[1];
   expect(group).toMatch(/<text[^>]+group-label/);
+});
+
+it.each(['single-member-2', 'single-member-3'])('keeps the top title beside the separate ports of %s', async name => {
+  const model = await draw(fixture(name));
+  expect(duoFrames(model)[0]!.band!.side).toBe('top');
+  expect(model.labels.find(item => item.owner.kind === 'duo')!.crossedBy).toEqual([]);
+  const { counts, gates } = score(model).snapshot;
+  expect(counts.routed.turns).toBe(0);
+  expect(counts.routed.crossings).toBe(0);
+  expect(gates.G3.violations).toEqual([]);
+  expect(() => restoreFinalLayout(sorted(saved(model)))).not.toThrow();
+});
+
+it('chooses the same lower crossing order around the duo from either declaration order', async () => {
+  for (const name of ['route-change', 'route-change-other-order']) {
+    const stage = await placed(fixture(name));
+    expect(stage.groups.upper!.rowOrder).toEqual(['b', 'a']);
+    expect(stage.groups.lower!.rowOrder).toEqual(['e', 'c', 'd']);
+  }
+  const a = await draw(fixture('route-change'));
+  const b = await draw(fixture('route-change-other-order'));
+  for (const model of [a, b]) {
+    const { counts, counters } = score(model).snapshot;
+    expect(counts.routed.turns).toBe(0);
+    expect(counts.routed.crossings).toBe(1);
+    expect(counters.removedLinks).toBe(0);
+    expect(model.canvas).toMatchObject({ width: 282, height: 301 });
+    expect(() => restoreFinalLayout(sorted(saved(model)))).not.toThrow();
+  }
+  expect(a.groups.upper!.rowOrder).toEqual(b.groups.upper!.rowOrder);
+  expect(a.groups.lower!.rowOrder).toEqual(b.groups.lower!.rowOrder);
+});
+
+it('keeps the authored row order when the corridor order is off', async () => {
+  const yaml = fixture('route-change-other-order').replace('portograph: 2', 'portograph: 2\nlayout: {corridorRowOrder: false}');
+  const model = await draw(yaml);
+  expect(model.groups.upper!.rowOrder).toEqual(['b', 'a']);
+  expect(model.groups.lower!.rowOrder).toEqual(['c', 'd', 'e']);
+  expect(score(model).snapshot.counts.routed.crossings).toBe(2);
+});
+
+it.each([10, 23])('refuses a parent title inset shortened by %i px in both sorted saves', async shift => {
+  const draft = saved(await draw(fixture('fw-duo').replace('shape: row', 'shape: row, label: edge')));
+  for (const copy of [draft, draft.freeze!.placement!]) {
+    const parent = copy.groups.edge!;
+    for (const box of [parent.bounds!, copy.tierBands[0]!.bounds!]) {
+      box.y += shift;
+      box.height -= shift;
+    }
+    copy.labelBands.find(band => band.group === 'edge')!.bounds.y += shift;
+    copy.labels.find(label => label.owner.kind === 'group' && label.owner.id === 'edge')!.bounds!.y += shift;
+  }
+  draft.canvas!.y += shift;
+  draft.canvas!.height -= shift;
+  expect(() => restoreLayoutModel(sorted(draft))).toThrow(/duo edge-firewalls.*padding/i);
+  expect(() => restoreFinalLayout(sorted(draft))).toThrow(/duo edge-firewalls.*padding/i);
+  expect(() => withLayoutMutation(draft, 'validate', () => {})).toThrow(/duo edge-firewalls.*padding/i);
 });

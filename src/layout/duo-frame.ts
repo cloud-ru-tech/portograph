@@ -37,10 +37,11 @@ export function duoFrameReservation(model: LayoutModel, duo: Duo): PlacedDuoFram
   const feeds = edge.map(([id]) => id).sort();
   const fed = new Set(edge.map(([, { node }]) => node));
   const fans = new Set(edge.filter(([, { count }]) => count > 1).map(([, { node }]) => node));
-  // Hold a title-wide span beyond shared feed arms, or beside both feeds on an authored edge.
-  // Use the fan's outer side first. Otherwise both members have a feed and the left edge wins.
+  // Hold a title-wide span beside a fan or several ports on one member, or beside both
+  // members on an authored edge. Use the fan's outer side first. A tie takes the left.
   const shoulder = fans.has(duo.left) ? 'left' : fans.has(duo.right) ? 'right'
-    : duo.titleSide !== undefined && fed.size === 2 ? 'left' : undefined;
+    : edge.length > 1 && (fed.size === 1 || duo.titleSide !== undefined)
+      ? fed.has(duo.left) ? 'left' : 'right' : undefined;
   return { box, title: { side, feeds, height: measureTitle(label).height + GROUP_LABEL_GEOMETRY.bandExtra,
     ...(shoulder === undefined ? {} : { shoulder }) } };
 }

@@ -7,8 +7,8 @@ import { keptDuoEntries } from '../resolve/duos.js';
 import { effectiveLayer } from '../score/model.js';
 import { measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
-import { duoFrameFault, duoFrameGap, duoFrameGroupRoom, duoFrames, type DuoFrames } from './duo-frame.js';
-import { groupPadding } from './regions.js';
+import { duoFrameFault, duoFrameGap, duoFrames, type DuoFrames } from './duo-frame.js';
+import { groupDuoFrameRoom } from './regions.js';
 import { LINK_LABEL_GEOMETRY as labelGeometry } from './link-label-geometry.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { neighbourPitch } from './pair-pitch.js';
@@ -325,8 +325,7 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
     const group = model.groups[frame.group]!;
     if (!checkedRows.has(group.id)) {
       checkedRows.add(group.id);
-      const pad = groupPadding(model, group, false);
-      if (duoFrameGroupRoom(model, group, pad, pad).some(room => !contains(group.bounds!, room))) {
+      if (groupDuoFrameRoom(model, group).some(room => !contains(group.bounds!, room))) {
         return { id: frame.id, why: 'containing row loses the padding around its duo frame' };
       }
       const order = group.rowOrder ?? group.nodes;

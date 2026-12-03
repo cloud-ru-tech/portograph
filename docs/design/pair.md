@@ -242,9 +242,10 @@ the frame again in D8 (Section 16, Q3).
   once. A leaf duo with uplinks gets its title at the bottom. That is what the field draws by
   hand today (report 0.4, item 6).
 - **The title** is measured, reserved and placed by the rules of a group title (`quality.md`,
-  checklist item 5; ADR-0023). Stage 5 holds space beside shared feed arms or beside the two
-  members when both feed the authored edge. If no clear span remains, a vertical or diagonal
-  link may cross the title and it gets the halo. A horizontal segment through the text fails G3.
+  checklist item 5; ADR-0023). Stage 5 holds space beside shared feed arms, beside several feed
+  ports on one member, or beside both members that feed the authored edge. If no clear span
+  remains, a vertical or diagonal link may cross the title and it gets the halo. A horizontal
+  segment through the text fails G3.
 - **The frame is no group.** It has no rank, no column, no feed order and no tier band. In a row it
   is the box of the unit. The gap between a duo frame and its row neighbour is the node gap.
 - **Paint.** The frame paints as a child frame of its group (`group-box` with the node class of the
@@ -253,9 +254,11 @@ the frame again in D8 (Section 16, Q3).
 A duo frame in a group frame nests like a child frame: the group grows by the padding around it
 (the mock-ups do this). Stage 5 measures the frame insets and title width before packing the row.
 The frame box follows the two bodies when they move together or grow outwards. Placement reads
-the same box for the row gap, the containing group and the link-label windows. The frame adds no
-routing obstacle. Triggered direct families of facing rows with a duo can offer all their chords
-together before the freeze. They keep the offer only if every chord clears the existing checks.
+the same box for the row gap, the containing group's live title inset and the link-label windows.
+The frame adds no routing obstacle. Stage 4 compares the orders of a small pair of facing free
+rows with a duo and only local feeds. The duo can move as one unit. The trial does not grow the
+rows. Triggered direct families of facing rows with a duo can offer all their chords together
+before the freeze. They keep the offer only if every chord clears the existing checks.
 
 ## Section 6: The faces a duo keeps for other links
 
