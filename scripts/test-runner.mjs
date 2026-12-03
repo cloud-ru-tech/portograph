@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { runJob } from './test-runner-lib.mjs';
+import { expandTestProjectArgs, TEST_PROJECT_GROUPS } from './test-project-args.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const vitest = join(dirname(createRequire(join(root, 'package.json')).resolve('vitest/package.json')), 'vitest.mjs');
@@ -27,8 +28,7 @@ const frameChordsInCorpus = args.includes('--frame-chords-in-corpus');
 const rest = args.filter(argument => argument !== '--full' && argument !== '--frame-chords-in-corpus');
 const reporter = full ? ['--reporter=default'] : [];
 const make = (extra, cap = workers) => ({ command: process.execPath, args: [vitest, 'run', `--maxWorkers=${cap}`, ...reporter, ...extra] });
-const groups = [['default', 'isolated'], ['heavy', 'heavy-isolated'], ['slow', 'slow-isolated']];
-const steps = rest.length > 0 ? [make(rest)] : groups.map(projects =>
+const steps = rest.length > 0 ? [make(expandTestProjectArgs(rest))] : TEST_PROJECT_GROUPS.map(projects =>
   make(projects.flatMap(project => ['--project', project]), projects[0] === 'slow' ? '1' : workers));
 
 const dir = mkdtempSync(join(tmpdir(), 'pg-test-goldens-'));

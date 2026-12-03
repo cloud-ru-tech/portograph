@@ -1,11 +1,28 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
 import { describe, expect, it } from 'vitest';
-import { readCacheCounts, resetReadCacheCounts } from '../../src/model/read-cache.js';
+import { checkReadCaches, readCacheCounts, resetReadCacheCounts } from '../../src/model/read-cache.js';
 import { attemptTimings, resetAttemptTimings } from '../../src/layout/attempt-timings.js';
 import { moveBeforeGrowDefaultTest } from '../../src/layout/read/move-before-grow.js';
 import { layoutGolden } from './golden-cache.js';
 
 const sheet = 'goldens/synthetic/a-chord-holds-clearance-along-a-neighbours-whole-leg.yaml';
 const misses = () => Object.values(readCacheCounts()).reduce((sum, count) => sum + count.misses, 0);
+
+async function withEmptyCache(check: (dir: string) => Promise<void>): Promise<void> {
+  const prior = process.env.PORTOGRAPH_TEST_GOLDEN_DIR;
+  const dir = mkdtempSync(join(tmpdir(), 'pg-golden-check-'));
+  process.env.PORTOGRAPH_TEST_GOLDEN_DIR = dir;
+  try {
+    await check(dir);
+  } finally {
+    if (prior === undefined) delete process.env.PORTOGRAPH_TEST_GOLDEN_DIR;
+    else process.env.PORTOGRAPH_TEST_GOLDEN_DIR = prior;
+    rmSync(dir, { force: true, recursive: true });
+  }
+}
 
 describe('the golden layout cache', () => {
   it('returns a separate deep copy and rejects a write to it', async () => {
@@ -29,6 +46,25 @@ describe('the golden layout cache', () => {
     const custom = await layoutGolden(sheet, {});
     expect(misses()).toBeGreaterThan(0);
     expect({ ...custom, runtime: undefined }).toEqual({ ...standard, runtime: undefined });
+  });
+
+  it.each(['all', 'sampled'] as const)('runs the pipeline inside an outer %s read-cache check', async mode => {
+    const saved = await layoutGolden(sheet);
+    resetReadCacheCounts();
+    await checkReadCaches(() => layoutGolden(sheet), mode);
+    const checked = Object.values(readCacheCounts()).reduce((sum, count) => sum + count.checked, 0);
+    expect(checked).toBeGreaterThan(0);
+    expect(await layoutGolden(sheet)).toEqual(saved);
+  });
+
+  it('refuses a cached result with the wrong input key', async () => {
+    await withEmptyCache(async dir => {
+      await layoutGolden(sheet);
+      const file = join(dir, readdirSync(dir)[0]!);
+      const entry = deserialize(readFileSync(file)) as object;
+      writeFileSync(file, serialize({ ...entry, key: 'wrong key' }));
+      await expect(layoutGolden(sheet)).rejects.toThrow(/Invalid shared golden result/);
+    });
   });
 
   it('runs the pipeline for each progress callback', async () => {

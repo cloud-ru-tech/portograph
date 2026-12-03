@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDefaults, defineConfig } from 'vitest/config';
 import dts from 'vite-plugin-dts';
+import ts from 'typescript';
 import { heldLock } from './scripts/test-runner-lib.mjs';
 
 // Tests run only through scripts/test-runner.mjs (host-wide lock, a worker cap, group kill). A raw
@@ -46,10 +47,25 @@ function publicNames(): string[] {
 }
 
 // Module mocks, spies and global stubs must not see the module graph from another file.
-const needsIsolation = /@isolated-test|\.\s*(?:mock|doMock|unmock|doUnmock|resetModules|stubEnv|stubGlobal|hoisted|spyOn|useFakeTimers)\s*\(/;
+const isolationMethods = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'resetModules', 'stubEnv', 'stubGlobal', 'hoisted', 'spyOn', 'useFakeTimers', 'setSystemTime']);
+function needsIsolation(file: string, text: string): boolean {
+  if (/@isolated-test\b/.test(text)) return true;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  function visit(node: ts.Node): boolean | undefined {
+    if (ts.isCallExpression(node)) {
+      const target = node.expression;
+      const name = ts.isPropertyAccessExpression(target) ? target.name.text
+        : ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression.text : undefined;
+      if (name !== undefined && isolationMethods.has(name)) return true;
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return visit(source) === true;
+}
+
 const testRoot = new URL('./test/', import.meta.url);
 const isolatedFiles = readdirSync(testRoot, { recursive: true, encoding: 'utf8' })
-  .filter(file => file.endsWith('.test.ts') && needsIsolation.test(readFileSync(new URL(file, testRoot), 'utf8')))
+  .filter(file => file.endsWith('.test.ts') && needsIsolation(file, readFileSync(new URL(file, testRoot), 'utf8')))
   .map(file => 'test/' + file);
 
 const reuse = {

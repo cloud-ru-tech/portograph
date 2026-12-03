@@ -20,6 +20,7 @@ A failed group does not stop the next group. A test can set a longer limit.
 
 Each group has a project that reuses modules and a project that isolates files.
 The isolated projects are `isolated`, `heavy-isolated` and `slow-isolated`.
+Select a whole timeout group with `npm test -- --project slow` (or `default` or `heavy`).
 The config sends module mocks, spies and global stubs to the isolated projects.
 Add `// @isolated-test` if a file changes shared state through a helper.
 Restore layout hooks, taps and traces after each test that sets them.
@@ -27,10 +28,11 @@ Each reusable fork keeps one warm ELK worker and one warm libavoid worker.
 The worker setup closes both after a failed test. The fork closes them on exit.
 
 Use `layoutGolden` for a read-only test of unmodified golden YAML with the standard solver options.
-The runner creates a private cache for one `npm test` run. The cache key includes the sheet path,
-the YAML and the collation locale. The cache gives each reader a separate, frozen deep copy.
+The runner creates a private cache for one `npm test` run. The key includes the run, build, standard
+solver setup, sheet path, YAML and collation settings. The cache rejects a fallback or cut layout.
+It gives each reader a separate, frozen deep copy.
 Use `structuredClone` before you edit that copy. The helper uses a live layout when a caller supplies
-options, or when a hook, tap or trace is active. Tests of independent solver runs call `layout` directly.
+options, or when a hook, tap, trace or read-cache check is active. Tests of independent solver runs call `layout` directly.
 
 The runner starts vitest in its own process group, with `--maxWorkers=$PORTOGRAPH_TEST_WORKERS` (default 2) and a wall-clock limit (`PORTOGRAPH_TEST_TIMEOUT_MS`, default 90 min). On exit, failure, Ctrl-C or timeout, it stops the whole group and checks that no member remains before it frees the lock.
 
