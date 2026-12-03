@@ -1,24 +1,29 @@
 import type { LayoutModel, Owner, PathSegment, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
-import { belowClearance, near, samePoint, visibleClearance } from '../geometry/planar.js';
+import { belowClearance, near, samePoint, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { labelArea } from '../score/model.js';
 import { MEMBER_GAP } from './bundle-geometry.js';
 import { barLink, slotsForNode } from './bars.js';
-import { transitTiers } from './read/tier.js';
+import { nodeTier, transitTiers } from './read/tier.js';
 import { stemOf } from './read/lines.js';
 import { findPort, straightCorridorClear, type CorridorOptions } from './row-paths.js';
 import { compareId, portId } from './skeleton-graph.js';
-import { countedBundleMerge, provedRefusal, type WrapDrop } from './wrap-refusal-proof.js';
+import { WrapPlacementRefusal } from './placement-refusal.js';
+import { checkedWrapRefusal, countedBundleMerge, failedStemSeat, provedRefusal, wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
 
-export { wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
+export { failedStemSeat, wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
 type Refusal = NonNullable<WrapInput['refused']>[number];
 type DropFault = Omit<Refusal, 'source'>;
 
 export function farLineDrops(wrap: PlacedWrap, drops: readonly WrapDrop[]): WrapDrop[] {
   const line = new Map(wrap.units.flatMap((unit, at) => unit.map(node => [node, at % wrap.lines] as const)));
   return drops.filter(drop => line.get(drop.own.node) !== (drop.side === 'top' ? 0 : wrap.lines - 1));
+}
+
+export function isPlainDrop(model: LayoutModel, drop: WrapDrop): boolean {
+  return model.document.groups[model.document.nodes[drop.far.node]!.group]!.shape !== 'bar';
 }
 
 export function stemRecord({ link, own, side }: WrapDrop): PlacedWrap['stems'][number] {
@@ -62,14 +67,25 @@ function sourceOfBlocker(model: LayoutModel, owner: Owner | undefined): WrapBloc
   }
 }
 
-function corridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
+export function wrapStemCorridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
   const { link, end } = drop, stem = stemOf(model, link, end);
   if (!stem) throw new Error('Missing far-line stem of ' + link.id);
   const refusal: NonNullable<CorridorOptions['refusal']> = {};
   if (!straightCorridorClear(model, link, stem, { refusal, wrapStem: true, publishedPaths: stageReached(model.stage, 'route') })) {
-    const blocker = sourceOfBlocker(model, refusal.owner);
+    const label = refusal.reason === 'corridor' && refusal.owner?.kind === 'node'
+      ? model.labels.find(item => item.id === refusal.blocker) : undefined;
+    // The own body cannot block its terminal. Its text can still lie inside a wide stroke.
+    const blocker = label?.owner.kind === 'node' && label.bounds !== undefined && (label.role === 'node' || label.role === 'description')
+      ? { kind: 'node-label' as const, id: label.owner.id, role: label.role, distance: segmentRectDistance(stem, label.bounds),
+        tier: nodeTier(model, label.owner.id), bounds: { ...label.bounds } }
+      : sourceOfBlocker(model, refusal.owner);
     if (blocker === undefined) throw new Error(link.id + ' has a stem blocker with no resolved owner: ' + refusal.blocker);
-    return provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
+    return blocker.kind === 'node-label'
+      ? checkedWrapRefusal(model, drop, { kind: 'stem-blocked', link: link.id, blocker, seat: failedStemSeat(model, drop) }, {
+        kind: 'label', label: { ...label!, bounds: { ...label!.bounds! } },
+        node: { id: blocker.id, bounds: { ...model.nodes[blocker.id]!.bounds! }, insets: { ...model.nodes[blocker.id]!.contentInsets! } },
+      })
+      : provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
   }
   return undefined;
 }
@@ -107,14 +123,51 @@ function neighbouringBarFault(model: LayoutModel, drops: readonly WrapDrop[], ca
   return undefined;
 }
 
+function plainBundleFault(model: LayoutModel, drop: WrapDrop): DropFault | undefined {
+  const { link, far } = drop;
+  if (link.bundle === undefined) return undefined;
+  const seat = failedStemSeat(model, drop);
+  const wanted = seat.own.x;
+  const turn = near(wanted, seat.far.x)
+    ? link.path?.segments.flatMap(run => [run.from, run.to]).find(point => !near(wanted, point.x)) : undefined;
+  const given = turn?.x ?? seat.far.x;
+  return near(wanted, given) ? undefined : checkedWrapRefusal(model, drop, {
+    kind: 'bundle-bent', why: 'plain-path', link: link.id, bundle: link.bundle, port: portId(far), wanted, given, seat,
+    ...(turn === undefined ? {} : { turn: { ...turn } }),
+  }, { kind: 'bundle', segments: (link.path?.segments ?? []).map(run => ({ from: { ...run.from }, to: { ...run.to } })) });
+}
+
+/** Check the installed hub slots before the channel writer can fail on a bend the wrap forbids. */
+export function provePlainBundleSlots(model: LayoutModel): void {
+  if (!model.rowWraps?.length) return;
+  const refused = model.rowWraps.flatMap(wrap => {
+    for (const drop of farLineDrops(wrap, wrapDropsOf(model, wrap.group))) {
+      if (!isPlainDrop(model, drop) || drop.link.bundle === undefined) continue;
+      const fault = plainBundleFault(model, drop);
+      if (fault !== undefined) return [{ source: wrap.group, ...fault }];
+    }
+    return [];
+  });
+  if (refused.length) throw new WrapPlacementRefusal(refused, 'bundles');
+}
+
 /** Stage 5 predicts the slots. From 7d onward, also prove what the final bar rebuild installed. */
-export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readonly WrapDrop[], phase: 'predict' | 'installed'): DropFault | undefined {
-  const far = farLineDrops(wrap, drops);
-  if (!drops.length) return undefined;
+export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, allDrops: readonly WrapDrop[], phase: 'predict' | 'installed'): DropFault | undefined {
+  const far = farLineDrops(wrap, allDrops);
   for (const drop of far) {
-    const blocked = corridorFault(model, drop);
+    // At 7e a plain bundle must keep its path straight. Report its own shape before
+    // judging the corridors that a bent member can take from its siblings.
+    if (isPlainDrop(model, drop) && drop.link.bundle !== undefined && stageReached(model.stage, 'bundles')) {
+      const bent = plainBundleFault(model, drop);
+      if (bent !== undefined) return bent;
+    }
+  }
+  for (const drop of far) {
+    const blocked = wrapStemCorridorFault(model, drop);
     if (blocked !== undefined) return blocked;
   }
+  const drops = allDrops.filter(drop => !isPlainDrop(model, drop));
+  if (!drops.length) return undefined;
   const installed = phase === 'installed';
   const stems = new Set(far.map(drop => drop.link.id));
   const candidates = model.links.flatMap(link => {

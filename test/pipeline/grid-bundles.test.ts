@@ -1,18 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, score } from '../../src/index.js';
+import { parse, score } from '../../src/index.js';
 import { resolve, restoreLayoutModel } from '../../src/internal.js';
 import type { LayoutModel } from '../../src/index.js';
 import { checkChainPair, checkStackedChannel, members, prepareBundleGeometry } from '../../src/layout/bundle-geometry.js';
 import { bandGap } from '../../src/layout/skeleton-graph.js';
 import { gridCells, gridRowGaps, groupShape } from '../../src/layout/grid.js';
 import { findPort } from '../../src/layout/row-paths.js';
-import { createAttempt } from '../layout/phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 
 /** Architecture ticket 23: a bundle in a grid turns to follow the stack. */
-const fixture = (name: string) => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (name: string) => layout(parse(fixture(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string) => layoutGolden(`goldens/synthetic/${name}.yaml`);
 const box = (model: LayoutModel, id: string) => model.nodes[id]!.bounds!;
 const side = (model: LayoutModel, link: number, end: 'from' | 'to') => findPort(model, model.links.find(item => item.id === `link-${link}`)!.attachments![end])!.side;
 const counts = (model: LayoutModel) => score(model).snapshot.counts;

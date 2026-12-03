@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { describe, expect, it } from 'vitest';
 import type { Rect } from '../../src/index.js';
-import { layout, parse, render, score } from '../../src/index.js';
+import { render, score } from '../../src/index.js';
 import { separateFrameColumns } from '../../src/layout/columns.js';
 import { moveGroup } from '../../src/layout/skeleton-geometry.js';
 import { rows } from '../../src/layout/rows.js';
 import { placed } from '../layout/phase-two-fixture.js';
-import { createAttempt } from '../layout/phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 
 const fixture = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
 const right = (box: Rect): number => box.x + box.width;
@@ -18,7 +17,7 @@ const placedThroughRows = async (yaml: string) => rows(await placed(yaml));
 
 describe('four locations, each with a zone', () => {
   it('the frames stay disjoint columns, no frame holds a foreign node, G9 passes and the sheet renders', async () => {
-    const model = await layout(parse(fixture('four-locations-each-with-a-zone')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const model = await layoutGolden('goldens/synthetic/four-locations-each-with-a-zone.yaml');
     expect(model.diagnostics.filter(diagnostic => diagnostic.severity === 'error')).toEqual([]);
     const frames = model.frames!, tops = frames.filter(frame => frame.parent === undefined);
     expect(tops.map(frame => frame.id).sort()).toEqual(['a', 'b', 'c', 'd']);
@@ -38,7 +37,7 @@ describe('four locations, each with a zone', () => {
   }, 60000);
 
   it('a grid group of the same tier stands fixed: layout does not throw', async () => {
-    const model = await layout(parse(fixture('a-grid-group-stands-fixed-beside-frames')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const model = await layoutGolden('goldens/synthetic/a-grid-group-stands-fixed-beside-frames.yaml');
     expect(model.diagnostics.filter(diagnostic => diagnostic.severity === 'error')).toEqual([]);
     expect(model.groups.spares!.nodes).toEqual(['sp1', 'sp2']);
   }, 60000);

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, Rect } from '../../src/index.js';
 import { layout, parse, score } from '../../src/index.js';
@@ -15,8 +16,7 @@ import { createAvoidAttempt } from '../route/fixture.js';
 import { orthogonalLinks } from '../orthogonal-links.js';
 import { verdictTap } from '../../src/layout/objective.js';
 
-const run = (name: string): Promise<LayoutModel> => layout(parse(readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8')),
-  { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${name}.yaml`);
 const right = (box: Rect): number => box.x + box.width;
 const cantonBoxes = (model: LayoutModel): Rect[] => model.frames!.filter(frame => frame.kind === 'canton').map(frame => frame.box).sort((a, b) => a.x - b.x);
 const gaps = (model: LayoutModel): number[] => cantonBoxes(model).slice(1).map((box, i) => box.x - right(cantonBoxes(model)[i]!));
@@ -145,7 +145,7 @@ describe('cantons close up to a band gap (ranked-groups ticket 65)', () => {
   // the end of the overlay chord link-61 that had stopped the growth of loc-a2-gw toward its feed; the passes had stood, so publication threw
   // `Centring invariant violated: link-15`. A model the windows move is checked again and settled by the passes the budget has left.
   it('the overlay windows placed after the centring passes leave no alignment the step would move', async () => {
-    const model = await layout(parse(readFileSync(new URL('../../goldens/synthetic/a-refused-close-up-keeps-the-node-labels-in-order.yaml', import.meta.url), 'utf8')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const model = await layoutGolden('goldens/synthetic/a-refused-close-up-keeps-the-node-labels-in-order.yaml');
     expect(model.diagnostics.filter(item => item.severity === 'error')).toEqual([]);
     expect(model.diagnostics.filter(item => item.code === 'PLACEMENT_NON_CONVERGENCE')).toEqual([]);
     expect(centreViolations(model)).toEqual([]);

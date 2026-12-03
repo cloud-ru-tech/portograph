@@ -1,6 +1,7 @@
 import { orderedNodeIds } from '../model/model.js';
 import type { FanFamily, LayoutLink, LayoutModel } from '../model/layout.js';
 import { faintLinkClass } from '../profiles/network/theme.js';
+import { selectedWrap } from '../layout/read/lines.js';
 import { groupShape } from '../layout/grid.js';
 import { portId } from '../layout/skeleton-graph.js';
 
@@ -39,8 +40,8 @@ export function detectSolidBlocks(model: LayoutModel, excluded: ReadonlyMap<stri
       if (ranks.some(rank => rank === undefined) || Math.abs(ranks[0]! - ranks[1]!) !== 1) cohort.skew = true;
     }
   }
-  const declined = (links: LayoutLink[], reason: string): void => {
-    model.diagnostics.push({ stage: 'model', severity: 'info', code: 'SOLID_BLOCK_DECLINED', message: `Solid block declines ${reason}.`, owners: links.map(link => link.owner) });
+  const declined = (links: LayoutLink[], reason: string, id?: string): void => {
+    model.diagnostics.push({ stage: 'model', severity: 'info', code: 'SOLID_BLOCK_DECLINED', message: `Solid block${id === undefined ? '' : ' ' + id} declines ${reason}.`, owners: links.map(link => link.owner) });
   };
   const candidates: FanFamily[] = [];
   for (const cohort of cohorts.values()) {
@@ -93,9 +94,10 @@ export function detectSolidBlocks(model: LayoutModel, excluded: ReadonlyMap<stri
   const overlaps = new Set(kept.filter(a => kept.some(b => a !== b && a.members.some(member => b.members.some(other => other.link === member.link)))).map(family => family.id));
   // Blocks that share a node, a face or a tier gap are kept together: placement reserves their pitch and gap jointly (by pair and by maximum).
   const accepted = kept.filter(family => {
-    const reason = excluded.get(family.id);
+    const reason = excluded.get(family.id) ?? ([...family.hubs, ...family.farNodes ?? []]
+      .some(id => selectedWrap(model, model.document.nodes[id]!.group) !== undefined) ? 'wrapped-row' : undefined);
     if (reason) {
-      declined(model.links.filter(link => family.members.some(member => member.link === link.id)), reason);
+      declined(model.links.filter(link => family.members.some(member => member.link === link.id)), reason, reason === 'wrapped-row' ? family.id : undefined);
       if (excluded.has(family.id)) (model.declinedSolidBlocks ??= []).push({ family: family.id, reason });
     }
     return reason === undefined && !overlaps.has(family.id);

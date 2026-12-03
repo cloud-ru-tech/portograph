@@ -33,10 +33,10 @@ it('keeps the keyed lift unit in its bands when its members are all in a child f
 
 it.each([1, 0])('early restore rejects the forged keyed lift when the stored band is %s', band => {
   const model = resolve(parse(yaml('early-lift-forgery')));
-  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'unbuilt-plain-hub' });
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'wrap' });
   model.groupLifts = [{ units: ['tray'], members: ['tray'], tiers: [1], from: [1], to: [0], offset: 1, side: 'left',
     straight: ['link-1'], reason: 'rose', sideEntry: ['link-1'] }];
-  Object.assign(model.wrapRequests![0]!, { reason: 'same-tier-link' });
+  Object.assign(model.wrapRequests![0]!, { state: 'declined', reason: 'same-tier-link' });
   model.groups.tray!.tier = band;
   expect(() => restore(model)).toThrow(/lift.*keyed row/i);
 });
@@ -89,10 +89,12 @@ it('matches early expanded link records by ID when their array order changes', (
 });
 
 it('uses the authored ID when reversing nodes changes a layout link ID', () => {
-  const source = yaml('r3-owner');
+  const eligible = yaml('r3-owner');
+  expect(resolve(parse(eligible)).wrapRequests?.[0]?.state).toBe('wrap');
+  const source = eligible.replace('tier: 0', 'tier: 1');
   for (const text of [source, reversed(source, 'nodes'), reversed(source, 'links')]) {
     const model = resolve(parse(text));
-    expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-plain-hub', owners: [{ kind: 'link', id: 'plain' }, { kind: 'link', id: 'visible' }] });
+    expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'same-tier-link', owners: [{ kind: 'link', id: 'plain' }, { kind: 'link', id: 'visible' }] });
   }
 });
 
@@ -101,7 +103,7 @@ it('numbered ports keep the resolved end and the wrap request when nodes are rev
     .replace('  - - head.feed\n    - jade', '  - - head.feed#1\n    - jade');
   const original = resolve(parse(source));
   const twin = resolve(parse(reversed(source, 'nodes')));
-  expect(original.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-plain-hub', owners: [{ kind: 'link', id: 'head:feed#2->fern' }] });
+  expect(original.wrapRequests?.[0]).toMatchObject({ state: 'wrap' });
   expect(twin.wrapRequests).toEqual(original.wrapRequests);
 });
 
@@ -111,14 +113,15 @@ it('implicit port allocation can change the resolved end and the wrap request', 
   const original = resolve(parse(source));
   const twin = resolve(parse(reversed(source, 'nodes')));
   expect(original.wrapRequests?.[0]).toMatchObject({ reason: 'end-face', owners: [{ kind: 'port', id: 'port:["head",false,"feed",1]' }] });
-  expect(twin.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-plain-hub' });
+  expect(twin.wrapRequests?.[0]).toMatchObject({ state: 'wrap' });
 });
 
 it.each([
   ['case-7', 'group-link', 'link', 'north->rack[head->fern]'],
-  ['case-9', 'unbuilt-plain-hub', 'link', 'head->fern'],
+  ['case-9', 'same-tier-link', 'link', 'head->fern'],
 ] as const)('keeps stable owners for %s under node reversal', (name, reason, kind, id) => {
-  const source = yaml(name);
+  const originalSource = yaml(name);
+  const source = name === 'case-9' ? originalSource.replace('tier: 0', 'tier: 1') : originalSource;
   const original = resolve(parse(source));
   const twin = resolve(parse(reversed(source, 'nodes')));
   expect(original.wrapRequests?.[0]).toMatchObject({ reason, owners: expect.arrayContaining([{ kind, id }]) });

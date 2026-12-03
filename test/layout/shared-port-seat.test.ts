@@ -1,12 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { layoutGolden } from './golden-cache.js';
 import { describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
-import { createAttempt } from './phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 
-const run = (name: string): Promise<LayoutModel> =>
-  layout(parse(readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${name}.yaml`);
 const portX = (model: LayoutModel, node: string, name: string): number => model.nodes[node]!.ports.find(port => port.ref.name === name)!.anchor!.x;
 const remainders = (model: LayoutModel): string[] => model.diagnostics.filter(d => d.code === 'CENTRE_FAN_REMAINDER').map(d => d.message.split(' ')[0]!);
 

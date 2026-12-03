@@ -1,4 +1,4 @@
-# Expected: The bundle to a plain hub keeps one line until ticket 27.
+# Expected: The row takes two lines and keeps both plain-hub bundle members straight.
 portograph: 2
 layout: { autoArrange: false }
 groups:

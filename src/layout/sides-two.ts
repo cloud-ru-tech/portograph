@@ -3,7 +3,7 @@ import { duoFrameGap, duoFrameReservation, type DuoFrames } from './duo-frame.js
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
 import { facingPillFloor } from './row-gap-floor.js';
 import { placeRowWraps } from './placed-wrap.js';
-import { inheritTestWrapRefusals, placedWrapOf, selectedWrap } from './read/lines.js';
+import { keepsWrapFarSlots, inheritTestWrapRefusals, placedWrapOf, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -925,7 +925,7 @@ export function faceKeyReads(model: LayoutModel, sort: FaceSort, node: string, s
  * (`sortFace`), a bus port last; a face the ledger gives a far-end order (ticket 07) seated in it; then the authored ports in their seats
  * (`seatAuthored`). Writes nothing. The stage-5 loop and the seat set at stage 6 (`resortFaces`) call it (R1).
  */
-export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side: Side): { ordered: LayoutPort[]; turned: boolean } {
+export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side: Side): { ordered: LayoutPort[]; before: LayoutPort[]; turned: boolean } {
   const ports = model.nodes[node]!.ports.filter(port => port.side === side);
   const far = (ref: PortRef): number => sort.faceKey(ref, side);
   // The bus port is the last port in engine order on its side, after a peerless port too (`sortFace`; an authored `order:` still wins below).
@@ -941,19 +941,23 @@ export function orderFace(model: LayoutModel, sort: FaceSort, node: string, side
   const usePlanned = turnScope(model, node, side) ? sort.planned : sort.plainTurns;
   const plain = usePlanned === sort.plainTurns ? undefined : sorted(sort.plainTurns);
   let face = sorted(usePlanned), turned = false;
+  const before = seatAuthored(plain ?? face);
+  const refs = (value: LayoutPort[]) => seatAuthored(value).map(port => port.ref);
+  if (plain !== undefined && !keepsWrapFarSlots(model, refs(plain), refs(face))) face = plain;
   // A face the ledger gives a far-end order (ticket 07) is seated in it, and is no turn-ordered face: the order came from final positions, not from the planned turns.
   const reserved = (model.farEndOrder ?? []).find(item => item.node === node && item.side === side);
   if (reserved !== undefined) {
     // A face that another owner holds is never seated by this order (the proposal leaves it out; a ledger that names it is refused by name, R5).
     const owner = farEndOwner(model, node, side);
     if (owner !== undefined) farEndDeclined(reserved, `the face belongs to ${owner === 'turn' ? 'the turn order' : `a ${owner}`}`);
+    if (!keepsWrapFarSlots(model, before.map(port => port.ref), reserved.ports)) farEndDeclined(reserved, 'a far-line port keeps its slot');
     face = farEndSeating(face, reserved);
   }
   else if (plain !== undefined && plain.some((port, index) => port !== face[index])) turned = true;
   const ordered = seatAuthored(face);
   // The seats of the authored ports may move the sequence: the face then stands in an order the ledger did not reserve, and the record could not back it.
   if (reserved !== undefined && ordered.some((port, index) => key(port.ref) !== key(reserved.ports[index]!))) farEndDeclined(reserved, 'the authored ports take other seats than the reserved order gives');
-  return { ordered, turned };
+  return { ordered, before, turned };
 }
 
 /** The keys of every mesh-bus port (`busOfPort` answers a bus for exactly these). A caller that sorts many faces reads it once. */
@@ -1192,10 +1196,16 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   } : normalSort;
   // The faces that a planned first turn moved (ticket 24): the order with the turns differs from the order with the overlay brackets alone.
   const turned: { node: string; side: Side }[] = [];
+  const wrapBefore: { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[] = [];
+  const captureWrapFaces = model.wrapRequests?.some(request => request.state === 'wrap');
   const sortOrder = orderedNodeIds(model.document);
   for (const id of visitOrder(model, [...sortOrder.filter(item => leaders.has(item)), ...sortOrder.filter(item => !leaders.has(item))], mixed, leaders)) {
     for (const side of SIDE_TIE_ORDER) {
       const face = orderFace(model, sort, id, side), ordered = seatWrapBundleReferences(face.ordered, references);
+      if (captureWrapFaces && (side === 'top' || side === 'bottom') && face.before.length) {
+        const ports = seatWrapBundleReferences(face.before, references).map(port => port.ref);
+        wrapBefore.push({ node: id, side, ports });
+      }
       if (face.turned) turned.push({ node: id, side });
       ordered.forEach((port, index) => { port.engineOrder = index; });
       const seated = ordered.filter(port => port.anchor !== undefined);
@@ -1226,7 +1236,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';
-    freezePortTopology(draft, nodeFloors, turned, duos);
+    freezePortTopology(draft, nodeFloors, turned, duos, wrapBefore);
   }, columns, arrange.mode === 'decide');
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
@@ -1236,5 +1246,5 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     return worseSeparations(now, then).map(reason => ({ owners: now.get(reason)!.owners, reason }));
   });
   model.stage = 'sides-two';
-  return freezePortTopology(model, nodeFloors, turned, duos);
+  return freezePortTopology(model, nodeFloors, turned, duos, wrapBefore);
 }

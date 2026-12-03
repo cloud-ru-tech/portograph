@@ -292,7 +292,6 @@ it('a label keeps every other decline reason and its owners', () => {
   const duo = (yaml: string) => yaml.replace('links:', 'duos: {twain: {nodes: [leaf0, leaf1]}}\nlinks:');
   const cases: [string, (yaml: string) => string, string][] = [
     ['a-wrap-with-overlay-over-bodies-off', yaml => yaml, 'overlay-option-off'],
-    ['a-bundle-to-a-plain-hub-keeps-one-line', yaml => yaml, 'unbuilt-plain-hub'],
     ['a-wrap-with-a-shared-port', yaml => yaml, 'shared-port'],
     ['named-ports-widen-the-line-gap', duo, 'duo'],
   ];
@@ -304,6 +303,10 @@ it('a label keeps every other decline reason and its owners', () => {
     expect(plain.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason });
     expect(model.wrapRequests).toEqual(plain.wrapRequests);
   }
+  const plainHub = fixture('a-bundle-to-a-plain-hub-keeps-one-line');
+  const request = resolve(parse(plainHub)).wrapRequests;
+  expect(request?.[0]).toMatchObject({ state: 'wrap' });
+  expect(resolve(parse(label(plainHub))).wrapRequests).toEqual(request);
   // The label alone no longer declines: the old unbuilt-label fixture wraps.
   expect(resolve(parse(fixture('a-wrap-with-a-link-label'))).wrapRequests?.[0]).toMatchObject({ state: 'wrap' });
 });

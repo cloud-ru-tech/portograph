@@ -1,4 +1,4 @@
-import { heldFace } from './read/lines.js';
+import { heldFace, keepsWrapFarSlots } from './read/lines.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Side } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, LayoutPort } from '../model/layout.js';
@@ -192,7 +192,14 @@ export function proposeFarEndOrder(model: LayoutModel, held: readonly FarEndFace
     done.add(name);
     const owned = owner(face.node, face.side), stale = faceFails(model, face.node, face.side, index, decisions), settled = heldBy.get(name);
     const followed = leads(face), moved = followed.filter(item => sequences.has(faceKey(item.leader.node, item.leader.side)));
-    if (!stale && moved.length === 0) { if (settled !== undefined && owned === undefined) { proposal.faces.push({ ...face, ports: settled.ports }); sequences.set(name, settled.ports); } continue; }
+    const currentRefs = engineSequence(model, face.node, face.side) ?? [];
+    if (!stale && moved.length === 0) {
+      if (settled !== undefined && owned === undefined && keepsWrapFarSlots(model, currentRefs, settled.ports)) {
+        proposal.faces.push({ ...face, ports: settled.ports });
+        sequences.set(name, settled.ports);
+      }
+      continue;
+    }
     if (owned !== undefined) { if (stale) proposal.owned.push({ ...face, owner: owned }); continue; }
     // A follower reads where its leader's ports will stand: the slot of the leader's new order, or the anchor the leader's port has now.
     const follows = new Map<string, number>();
@@ -206,7 +213,11 @@ export function proposeFarEndOrder(model: LayoutModel, held: readonly FarEndFace
     }
     const sequence = faceSequence(model, face.node, face.side, index, follows);
     if (sequence === undefined) continue;
-    const current = engineSequence(model, face.node, face.side)!.map(portId);
+    if (!keepsWrapFarSlots(model, currentRefs, sequence)) {
+      if (stale) proposal.owned.push({ ...face, owner: 'wrap' });
+      continue;
+    }
+    const current = currentRefs.map(portId);
     if (sequence.map(portId).join() === current.join() && !stale) continue;
     proposal.faces.push({ ...face, ports: sequence });
     sequences.set(name, sequence);

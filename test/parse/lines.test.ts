@@ -75,7 +75,7 @@ it('keeps the valid fixture layout when group and node declarations are reversed
   expect(firstDifference(written, twin)).toBeUndefined();
 });
 
-it('keeps the stagger with no key and records a one-line request for each authored form', async () => {
+it('keeps the stagger with no key and honours each authored form', async () => {
   const source = fixture('a-wide-row-staggers-at-the-default-aim.yaml');
   const baseline = await run(source);
   expect(baseline.groupArrangements?.leaves?.chosen).toBe('stagger');
@@ -83,7 +83,7 @@ it('keeps the stagger with no key and records a one-line request for each author
   for (const [lines, decision] of [
     ['auto', { state: 'one-line', why: 'no-budget' }],
     [1, { state: 'one-line', why: 'key' }],
-    [3, { state: 'declined', reason: 'unbuilt-plain-hub' }],
+    [3, { state: 'wrap', lines: 3 }],
   ] as const) {
     const authored = source.replace('leaves: { tier: 1 }', 'leaves: { tier: 1, lines: ' + lines + ' }');
     const model = await run(authored);

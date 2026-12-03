@@ -1,3 +1,4 @@
+import { layoutGolden } from '../layout/golden-cache.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, PathSegment } from '../../src/index.js';
@@ -16,8 +17,7 @@ const straightLine = (segment: PathSegment): boolean => segment.from.x !== segme
 const bottomOf = (model: LayoutModel, node: string): number => model.nodes[node]!.bounds!.y + model.nodes[node]!.bounds!.height;
 
 describe('a held chord is a wall from stage 7f on', () => {
-  const load = (name: string) => layout(parse(readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8')),
-    { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+  const load = (name: string) => layoutGolden(`goldens/synthetic/${name}.yaml`);
 
   it('keeps every chord it held, and the router removes nothing', async () => {
     for (const name of ['a-re-seated-band-carries-its-bar-and-flank', NAME]) {
@@ -34,7 +34,7 @@ describe('a held chord is a wall from stage 7f on', () => {
   });
 
   it('refuses a move that puts a body on a held chord, and names the link', async () => {
-    const model = await run(source);
+    const model = await layoutGolden(`goldens/synthetic/${NAME}.yaml`);
     const id = model.frozenChords![0]!, link = model.links.find(item => item.id === id)!;
     const chord = link.path!.segments[0]!, ends = new Set([link.attachments!.from.node, link.attachments!.to.node]);
     const other = Object.values(model.nodes).find(node => !ends.has(node.id))!;
@@ -68,7 +68,7 @@ describe('a held chord is a wall from stage 7f on', () => {
 describe('a stem blocks a chord only while its link stays orthogonal (ticket 88)', () => {
   const name = 'a-stem-of-a-link-that-turns-straight-does-not-block-a-chord';
   it('turns both links straight where the greedy order refused the earlier one', async () => {
-    const model = await run(readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8'));
+    const model = await layoutGolden(`goldens/synthetic/${name}.yaml`);
     for (const [from, to] of [['n1', 'n4'], ['n1', 'n3']]) {
       const link = linkOf(model, from!, to!);
       expect(link.technique, link.id).toBe('straight');
@@ -82,7 +82,7 @@ describe('a stem blocks a chord only while its link stays orthogonal (ticket 88)
 
 describe('a link inside one frame is a straight segment', () => {
   it('with the feed order on, Middle stands first (fed by Gateways 1 and 2) and every link is straight, the West-East peer link too (ticket 25)', async () => {
-    const model = await run(source);
+    const model = await layoutGolden(`goldens/synthetic/${NAME}.yaml`);
     expect(model.groups['site#1']!.rowOrder).toEqual(['mid', 'west', 'east']);
     expect(linkOf(model, 'west', 'east').technique).toBe('straight');
     const { counts, metrics } = score(model).snapshot;
@@ -123,7 +123,7 @@ describe('a link inside one frame is a straight segment', () => {
   });
 
   it('reserves no lane, no gap run and no stem for a straight link', async () => {
-    const model = await run(source);
+    const model = await layoutGolden(`goldens/synthetic/${NAME}.yaml`);
     const ids = new Set(['gw1:west', 'gw1:mid', 'gw2:mid', 'gw3:east', 'mid:access']
       .map(key => linkOf(model, key.split(':')[0]!, key.split(':')[1]!).id));
     expect(model.lanes.filter(lane => lane.owner.kind === 'link' && ids.has(lane.owner.id))).toEqual([]);
@@ -132,7 +132,7 @@ describe('a link inside one frame is a straight segment', () => {
   });
 
   it('does not grow the tier gaps for a straight link', async () => {
-    const straight = await run(source);
+    const straight = await layoutGolden(`goldens/synthetic/${NAME}.yaml`);
     // The same links authored orthogonal keep today's route and today's gaps.
     const links = source.slice(source.indexOf('links:'));
     const inside = links.replace(/ {2}- \[(gw\d|mid), (\w+)\]/g, '  - { from: $1, to: $2, route: orthogonal }');
@@ -146,7 +146,7 @@ describe('a link inside one frame is a straight segment', () => {
   });
 
   it('passes every gate with the straight links in place', async () => {
-    const model = await run(source);
+    const model = await layoutGolden(`goldens/synthetic/${NAME}.yaml`);
     const result = score(model);
     expect(result.snapshot.gates.G2.violations).toEqual([]);
     expect(result.snapshot.gates.G4.violations).toEqual([]);
