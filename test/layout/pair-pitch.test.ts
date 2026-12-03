@@ -84,8 +84,14 @@ describe('the neighbour-pair pitch of a face', () => {
     expect(pairPitchFault(face(2, { bottom: [{ rule: 'fan', ports: [key(0)], min: 20 }] }))).toContain('unreadable');
     expect(pairPitchFault(face(2, { bottom: [{ rule: 'block', ports: [key(7)], min: 20 }] }))).toContain('unreadable');
     expect(pairPitchFault(face(2, { bottom: [{ rule: 'block', ports: [key(0)], min: Number.NaN }] }))).toContain('unreadable');
-    expect(pairPitchFault(face(2, { left: [{ rule: 'block', ports: [key(0)], min: 20 }] } as unknown as LayoutNode['pairPitch']))).toContain('pair pitches on left');
+    expect(pairPitchFault(face(2, { left: [{ rule: 'block', ports: [key(0)], min: 20 }] }))).toContain('pair pitches on left');
     expect(pairPitchFault(face(2, { bottom: [{ rule: 'block', ports: [key(0)], min: 20 }] }))).toBeUndefined();
+  });
+
+  it('only admits duo pairs on lateral faces', () => {
+    const duo = { rule: 'duo' as const, ports: [key(0), key(1)].sort(), min: 15 };
+    expect(pairPitchFault(face(2, { right: [duo] }))).toBeUndefined();
+    expect(pairPitchFault(face(2, { top: [duo] }))).toContain('duo pair pitches on top');
   });
 });
 

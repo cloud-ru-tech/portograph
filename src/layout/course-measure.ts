@@ -8,6 +8,7 @@ import { carriesTitle, GROUP_LABEL_GEOMETRY } from './bands.js';
 import { contentBox } from './regions.js';
 import { gapGeometry, gapPolyline } from './course-gap.js';
 import { authoredSide, groupShape } from './grid.js';
+import { duoMoveRefusal } from './read/duo.js';
 import { crossingsOf, overlayCrossingPairs, polylinesCross, strictCrossing } from './read/crossings.js';
 import { linkFacts, overlayFacts, type EndFacts, type LinkFacts } from './read/courses.js';
 import { profiles, drawnOverlays, read, pathBends, reading, routedFamily, routedBends, compare, lazyCount, type Reading } from './objective.js';
@@ -82,7 +83,7 @@ export function refused(model: LayoutModel, link: LayoutLink): boolean {
   if (link.groupLink !== undefined || link.technique === 'stub' || (route !== undefined && route !== 'straight')) return true;
   for (const which of ['from', 'to'] as const) {
     const ref = link.attachments?.[which];
-    if (ref === undefined || authoredSide(model, ref) !== undefined) return true;
+    if (ref === undefined || authoredSide(model, ref) !== undefined || duoMoveRefusal(model, ref) !== undefined) return true;
     const group = model.document.nodes[ref.node]!.group, shape = groupShape(model, group);
     if (shape === 'grid' || shape === 'bar') return true;
   }
@@ -239,6 +240,7 @@ export function perimeterBest(base: LayoutModel, link: LayoutLink, found: LinkFa
       const ends = (end: EndFacts, mode: Mode, isUpper: boolean): { face: Side; mode: Mode } =>
         ({ face: mode === 'natural' ? end.side : mode === 'side' ? s : isUpper ? 'top' : 'bottom', mode });
       const U = ends(upper, a, true), L = ends(lower, b, false);
+      if (duoMoveRefusal(base, upper.ref, U.face) !== undefined || duoMoveRefusal(base, lower.ref, L.face) !== undefined) continue;
       const fromUpper = found.from === upper, first = fromUpper ? U : L, last = fromUpper ? L : U;
       const runs: Course['runs'] = [...(first.mode === 'padding' ? ['padding' as const] : []), ...(first.mode === 'natural' ? ['tier-gap' as const] : []), 'perimeter',
         ...(last.mode === 'natural' ? ['tier-gap' as const] : []), ...(last.mode === 'padding' ? ['padding' as const] : [])];
@@ -470,7 +472,8 @@ export interface OverlayOffer {
 /** Whether an end of an overlay link is a port that a course may not move: an author side, or a port that a hint or a course already owns. */
 function overlayEndFixed(model: LayoutModel, link: LayoutLink, which: 'from' | 'to'): boolean {
   const ref = link.attachments![which], port = findPort(model, ref);
-  return port === undefined || port.sideHint === true || port.laneHint === true || port.courseHint === true || authoredSide(model, ref) !== undefined;
+  return port === undefined || port.sideHint === true || port.laneHint === true || port.courseHint === true
+    || authoredSide(model, ref) !== undefined || duoMoveRefusal(model, ref) !== undefined;
 }
 
 /**

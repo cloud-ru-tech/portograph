@@ -25,12 +25,14 @@ import { coursePortFaces, portKey, sidesOne, SIDE_TIE_ORDER } from './sides-one.
 import { validateRoutedTerminalClearance } from '../score/gates.js';
 import { sizeNodes } from './size.js';
 import { reserveRoutedFacePitches, routedFaceClears, routedFaceFloors, routedPortStrokes } from './face-pitch.js';
+import { duoPitchFault } from './duo-pitch.js';
+import { duoFaces, duoPorts } from './read/duo.js';
 import { lateralPillInset, portSideCapacity, validatePortCorners } from './port-insets.js';
 import { neighbourPitch, pairPitchFault } from './pair-pitch.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { measureText } from '../text/index.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
-import { compareId, nodeGap } from './skeleton-graph.js';
+import { compareId, nodeGap, portId } from './skeleton-graph.js';
 import { groupShape } from './grid.js';
 import { checkSideHints, hintRefusal } from './side-hints.js';
 import { SideHintRefusal } from './placement-refusal.js';
@@ -257,6 +259,7 @@ function resolveSavedDocument(model: LayoutModel): LayoutModel {
   if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
   const options: ResolveOptions = {
     ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput, allowTestWrapRefusals: acceptsTestWrapRefusals(model) }),
+    ...(model.duoInput === undefined ? {} : { duos: model.duoInput }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
@@ -364,8 +367,8 @@ function validatePlacementStructure(model: LayoutModel): void {
   }
 }
 /** Read the same eligibility as stage 2, without judging a natural side until stage 5 has voted. */
-function validateHintEligibility(model: LayoutModel, ref: PortRef): void {
-  const why = hintRefusal(model, ref);
+function validateHintEligibility(model: LayoutModel, ref: PortRef, side?: Side): void {
+  const why = hintRefusal(model, ref, side);
   if (why !== undefined) throw new SideHintRefusal(`Side hint on ${ref.node}.${ref.name ?? '#'}${ref.ordinal} is not allowed: ${why}`);
 }
 
@@ -385,7 +388,7 @@ function validateSideHints(model: LayoutModel, resolved: LayoutModel): void {
     if (port.sideHint !== true) continue;
     if (port.side !== 'left' && port.side !== 'right') throw new SideHintRefusal(`Side hint on ${name} is not a lateral side`);
     if (port.naturalSide !== 'top' && port.naturalSide !== 'bottom') throw new SideHintRefusal(`Side hint on ${name} has a lateral natural side`);
-    validateHintEligibility(resolved, port.ref);
+    validateHintEligibility(resolved, port.ref, port.side);
     // The natural side is the one the run's rule gives a single-link candidate: `bottom` for a peer on a later tier, `top` for an earlier one.
     const link = model.links.find(item => [item.attachments!.from, item.attachments!.to].some(end => portKey(end) === portKey(port.ref)))!;
     const peer = portKey(link.attachments!.from) === portKey(port.ref) ? link.attachments!.to.node : link.attachments!.from.node;
@@ -653,6 +656,9 @@ function validateGeometry(model: LayoutModel): void {
   const routedStrokes = routedPortStrokes(model);
   reserveRoutedFacePitches(expected, routedStrokes);
   sizeNodes(expected);
+  const facing = duoFaces(model), duoEnds = duoPorts(model);
+  const duoPitch = duoPitchFault(model, true);
+  if (duoPitch !== undefined) throw new Error(duoPitch);
   // The leg pitches of the course ports are the ones the rule gives (dense-16x9 ticket 29, R5): the producer's own function.
   if (stages.indexOf(model.stage) >= stages.indexOf('sides-two')) {
     const legs = courseLegPitchFault(model);
@@ -660,6 +666,8 @@ function validateGeometry(model: LayoutModel): void {
   }
   for (const id of orderedNodeIds(model.document)) {
     const node = model.nodes[id]!, measured = expected.nodes[id]!, box = node.bounds;
+    const inner = facing.get(id);
+    if (inner !== undefined && node.ports.some(port => (port.side === inner) !== duoEnds.has(portId(port.ref)))) throw new Error(`Invalid duo face on ${id}.${inner}`);
     validatePortCorners(node);
     const pairs = pairPitchFault(node);
     if (pairs !== undefined) throw new Error(pairs);
@@ -689,7 +697,7 @@ function validateGeometry(model: LayoutModel): void {
       if (pitch === undefined || pitch < measured.sidePitch![side]!) throw new Error(`Invalid measured pitch on ${id}.${side}`);
       const horizontal = side === 'top' || side === 'bottom';
       const length = horizontal ? box.width : box.height;
-      if (length + PLACEMENT_EPS < portSideCapacity(node, side, ports.length, pitch)) throw new Error(`Port capacity exceeds ${id}.${side}`);
+      if (length + PLACEMENT_EPS < checkedPortSideCapacity(node, side, ports.length, pitch)) throw new Error(`Port capacity exceeds ${id}.${side}`);
       const corner = lateralPillInset(node, side);
       let prior = -Infinity, authored = -Infinity;
       for (const [index, port] of ports.entries()) {
@@ -763,6 +771,7 @@ function validateFreeze(model: LayoutModel): void {
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
+  same(model.duoInput, freeze.duoInput, 'Frozen duo input changed');
   validateWrapRequests(freeze.wrapRequests, model.wrapRequests, 'Frozen wrap requests changed');
   assertSameRecords(freeze.rowWraps ?? [], model.rowWraps ?? [], wrap => wrap.group, 'Frozen row wraps changed');
   if ((model.rowWraps === undefined) !== (freeze.rowWraps === undefined)) throw new Error('Frozen row wraps changed');
@@ -823,6 +832,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   const floored = orderedNodeIds(model.document).filter(id => nodeFloors?.has(id));
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
   if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
+  if (model.duoInput !== undefined) result.freeze.duoInput = clone(model.duoInput);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
@@ -837,13 +847,24 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   return protect(result, baseline);
 }
 
+/** The restore checks cannot compare a body against an unreadable inset or span. */
+function checkedPortSideCapacity(...args: Parameters<typeof portSideCapacity>): number {
+  const capacity = portSideCapacity(...args);
+  if (!Number.isFinite(capacity)) throw new Error(`Invalid port capacity on ${args[0].id}.${args[1]}`);
+  return capacity;
+}
+
 /**
  * The pitch records of a model restored before stage 5 (dense-16x9 ticket 04, R5, R6): the pair pitches name ports of their node and read,
  * and from stage 3 on each top and bottom face fits the sum of its pitches. `validateEarlyReservations` checks the floors of the ledger.
  */
 function validateEarlyPitches(model: LayoutModel): void {
   const at = stages.indexOf(model.stage);
+  const duoPitch = duoPitchFault(model, at >= stages.indexOf('size'));
+  if (duoPitch !== undefined) throw new Error(duoPitch);
+  const facing = duoFaces(model);
   for (const node of Object.values(model.nodes ?? {})) {
+    if (at >= stages.indexOf('size') || node.portCorners !== undefined) validatePortCorners(node, false);
     const fault = pairPitchFault(node);
     if (fault !== undefined) throw new Error(fault);
     // A leg pitch belongs to a u-turn course end (dense-16x9 ticket 29), and courses stand from stage 6 on: before it no reader can check one,
@@ -861,15 +882,20 @@ function validateEarlyPitches(model: LayoutModel): void {
     const pitch = node.sidePitch?.[side];
     if (pitch === undefined || pitch < floor) throw new Error(`Invalid measured pitch on ${node.id}.${side}`);
     const length = side === 'top' || side === 'bottom' ? node.size?.width : node.size?.height;
-    if (length === undefined || length + PLACEMENT_EPS < portSideCapacity(node, side, count, pitch)) {
+    if (length === undefined || length + PLACEMENT_EPS < checkedPortSideCapacity(node, side, count, pitch)) {
       throw new Error(`Port capacity exceeds ${node.id}.${side}`);
     }
   }
   for (const node of Object.values(model.nodes)) {
     if (node.size === undefined || node.sidePitch === undefined) throw new Error(`Missing size on ${node.id}`);
-    for (const side of ['top', 'bottom'] as const) {
+    for (const side of ['top', 'bottom', ...([facing.get(node.id)].filter(side => side !== undefined))] as const) {
       const count = node.ports.filter(port => (port.side ?? port.sizingSide) === side).length;
-      if (count && node.size.width + PLACEMENT_EPS < portSideCapacity(node, side, count)) throw new Error(`Port capacity exceeds ${node.id}.${side}`);
+      if (!count) continue;
+      const length = side === 'top' || side === 'bottom' ? node.size.width : node.size.height;
+      const capacity = checkedPortSideCapacity(node, side, count);
+      const box = side === facing.get(node.id) ? node.bounds?.height : undefined;
+      if (!Number.isFinite(length) || length + PLACEMENT_EPS < capacity
+        || (box !== undefined && Number.isFinite(box) && box + PLACEMENT_EPS < capacity)) throw new Error(`Port capacity exceeds ${node.id}.${side}`);
     }
   }
 }
@@ -900,7 +926,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   if (!model || !stages.includes(model.stage) || !model.runtime || !Array.isArray(model.runtime.stages)) throw new Error('Invalid layout model');
   restoreDeclarationOrder(model);
   validateSavedDuos(model.document);
-  if (model.stage === 'normalised' && model.duos !== undefined) throw new Error('Duo records require stage 1');
+  if (model.stage === 'normalised' && (model.duos !== undefined || model.duoInput !== undefined)) throw new Error('Duo records require stage 1');
   // Every `meta` map of the saved document obeys the rules of the YAML reader (`documentMetaFault`, R1), at every stage: the draw.io writer
   // puts a key into an attribute name, and a key it cannot write must be refused here, with its field path (R6).
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
@@ -922,9 +948,12 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     }
     const hints = sideHintsOf(ledger);
     if (model.stage === 'normalised' || model.stage === 'resolve') checkSideHints(resolved, hints);
+    const rebuildSides = model.stage !== 'normalised' && model.stage !== 'resolve';
+    const pendingFaces = (rebuildSides || resolved.duos !== undefined) ? coursePortFaces(resolved, pendingCourses) : undefined;
+    if (resolved.duos !== undefined) coursePortFaces(resolved, model.courses ?? []);
     if (model.stage !== 'normalised') {
       const produced = model.stage === 'resolve' ? resolved
-        : sidesOne(resolved, hints, laneKeysOf(ledger), coursePortFaces(resolved, pendingCourses));
+        : sidesOne(resolved, hints, laneKeysOf(ledger), pendingFaces);
       validateResolvedRecords(model, produced);
       restoreWrapRequestOrder(model, produced);
       for (const id of orderedNodeIds(model.document)) {
@@ -934,7 +963,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
         node.ports = produced.nodes[id]!.ports.map(port => {
           const key = portKey(port.ref), actual = stored.get(key)!;
           // Name a stored hint that cannot be replayed before comparing the side decision.
-          if (actual.sideHint === true) validateHintEligibility(resolved, actual.ref);
+          if (actual.sideHint === true) validateHintEligibility(resolved, actual.ref, actual.side);
           same(pick(actual, fields), pick(port, fields), `Saved side decision differs from placement for ${key}`);
           return actual;
         });

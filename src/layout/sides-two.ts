@@ -16,6 +16,7 @@ import { EPS } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { sizeNodes } from './size.js';
 import { reserveRoutedFacePitches } from './face-pitch.js';
+import { duoFaces, duoNaturalSide } from './read/duo.js';
 import { bandGap, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
@@ -1013,6 +1014,7 @@ export type Arrange = { mode: 'decide'; declined: ReadonlyMap<string, string> } 
 export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>): LayoutModel {
   if (model.stage !== 'skeleton' || model.freeze) throw new Error('Phase-two sides require the skeleton stage');
   const peers = portPeers(model);
+  const facing = duoFaces(model);
   // The votes of one undecided port, from where its peers sit.
   const voteFor = (id: string, port: LayoutPort): Record<Side, number> => {
     const node = model.nodes[id]!, group = model.groups[model.document.nodes[id]!.group]!;
@@ -1063,14 +1065,16 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     if (decided.size > 1) throw new Error(`Bundle members at ${members[0]!.id} leave on different decided sides`);
     const votes = { bottom: 0, right: 0, top: 0, left: 0 };
     for (const { id, port } of members) for (const side of SIDE_TIE_ORDER) votes[side] += voteFor(id, port)[side];
-    const chosen: Side = decided.size ? [...decided][0]! : SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom');
+    const chosen: Side = decided.size ? [...decided][0]! : duoNaturalSide(facing.get(members[0]!.id),
+      SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom'));
     for (const { port } of members) port.side = chosen;
   }
   // A hinted port whose natural side stage 2 could only estimate takes the side its vote gives now, before the bus edge reads it (side-faces.md, Section 7).
   for (const id of orderedNodeIds(model.document)) for (const port of model.nodes[id]!.ports) {
     if ((port.sideHint !== true && port.courseHint !== true) || port.sizingSide === undefined) continue;
     const votes = voteFor(id, port);
-    const natural = SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom' as Side);
+    const natural = duoNaturalSide(facing.get(id),
+      SIDE_TIE_ORDER.reduce((best, side) => votes[side] > votes[best] ? side : best, 'bottom' as Side));
     if (port.courseHint === true) { if (natural === port.side) throw new SideHintRefusal(`Course face on ${id}.${port.ref.name ?? '#'}${port.ref.ordinal} refused: it is the natural side ${natural}`); port.naturalSide = natural; continue; }
     if (natural !== 'top' && natural !== 'bottom') throw new SideHintRefusal(`Side hint on ${id}.${port.ref.name ?? '#'}${port.ref.ordinal} refused: its natural side is ${natural}`);
     port.naturalSide = natural;
@@ -1206,11 +1210,11 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals);
-  if (arrange.mode === 'decide') arrangeGroups(model, arrange.declined, draft => {
+  arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';
     freezePortTopology(draft, nodeFloors, turned);
-  }, columns);
+  }, columns, arrange.mode === 'decide');
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
   reserveFeedSplits(model);

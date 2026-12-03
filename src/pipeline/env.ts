@@ -12,7 +12,7 @@ import type { Reservations } from '../layout/reservations.js';
 import { route, ROUTE_BUDGET_MS } from '../route/index.js';
 import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js';
 import type { LayoutOptions } from './options.js';
-import type { FlatBlockGap, BlockBoxPad, BlockRowGap, GroupArrangement, GroupLift, StaggerRow, WrapInput } from '../model/layout.js';
+import type { DuoInput, FlatBlockGap, BlockBoxPad, BlockRowGap, GroupArrangement, GroupLift, StaggerRow, WrapInput } from '../model/layout.js';
 import { FAN_ROUNDS, MAX_RERUNS } from './limits.js';
 import { hasAutoWrap, hasKeyedWrap } from '../layout/read/lines.js';
 
@@ -21,6 +21,9 @@ export interface Banded { model: LayoutModel; moved: boolean; unmoved: LayoutMod
 
 export interface Env {
   wrapInput?: WrapInput;
+  duoInput?: DuoInput;
+  /** One credited failed baseline start for each nonempty batch of new duo seat refusals. */
+  duoProbes?: number;
   readonly wrapKeyed: boolean;
   /** Failed baseline starts credited outside the cap. */
   wrapProbes: number;

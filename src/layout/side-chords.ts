@@ -78,9 +78,10 @@ export function measureChordSides(model: LayoutModel, nodes: LayoutModel['nodes'
       const peer = ends[1 - index]!, node = pass.nodes[ref.node]!, key = portKey(ref);
       const port = node.ports.find(item => portKey(item.ref) === key);
       if (port === undefined || port.sideHint === true || (port.side !== 'top' && port.side !== 'bottom')) { rejects.push(`${ref.node} end: port side ${port?.side}${port?.sideHint === true ? ' (hinted)' : ''}, no lateral candidate`); continue; }
-      const why = hintRefusal(model, ref);
-      if (why !== undefined || node.bounds === undefined || pass.nodes[peer.node]?.bounds === undefined) { rejects.push(`${ref.node} end: ${why ?? 'no box'}`); continue; }
-      const side = facingSide(centreOf(node).x, centreOf(pass.nodes[peer.node]!).x) as 'left' | 'right';
+      const peerBox = pass.nodes[peer.node]?.bounds;
+      const side = node.bounds === undefined || peerBox === undefined ? undefined : facingSide(centreOf(node).x, centreOf(pass.nodes[peer.node]!).x) as 'left' | 'right';
+      const why = hintRefusal(model, ref, side);
+      if (why !== undefined || node.bounds === undefined || side === undefined) { rejects.push(`${ref.node} end: ${why ?? 'no box'}`); continue; }
       if (refused.has(refusedKey(key, side))) { rejects.push(`${ref.node} end: ${side} refused earlier`); continue; }
       laterals.push({ ref, key, side });
     }

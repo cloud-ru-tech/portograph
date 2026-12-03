@@ -1,4 +1,4 @@
-# Expected (ticket 13, D2): Three routed links form a duo stack record and no bundle.
+# Expected (ticket 13, D2 and D3): Three labelled links form one free stack, not a bundle. Each facing face reserves 65 px.
 portograph: 2
 groups:
   ridge: { tier: 0, shape: row }
@@ -8,6 +8,6 @@ nodes:
 duos:
   ridge-pair: { nodes: [elm, yew] }
 links:
-  - [elm.one, yew.one, {id: first}]
-  - [elm.two, yew.two, {id: second, weight: 2}]
-  - [elm.three, yew.three, {id: third}]
+  - [elm.one, yew.one, {id: first, label: 40G, weight: 4}]
+  - [elm.two, yew.two, {id: second, label: 10G, weight: 2}]
+  - [elm.three, yew.three, {id: third, label: 1G}]

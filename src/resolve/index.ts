@@ -1,5 +1,6 @@
 import { detectSolidBlocks } from './solid-blocks.js';
-import { keptDuoLinkIds, resolveDuos, restoreDuos } from './duos.js';
+import { duoInputFault, keptDuoLinkIds, resolveDuos, restoreDuos } from './duos.js';
+import type { DuoInput } from '../model/layout.js';
 import { planWraps } from './wrap-requests.js';
 import {
   createLayoutModel, groupNodeIds, orderedFrameIds, orderedGroupIds, orderedNodeIds, unsupportedMessage,
@@ -18,6 +19,7 @@ import { findTheme, unknownThemeMessage } from '../profiles/network/themes.js';
 export interface ResolveOptions {
   /** The command input for row wrap. */
   wraps?: WrapInput;
+  duos?: DuoInput;
   /** The command enabled the stage-5 test hook. Never inferred from saved input. */
   allowTestWrapRefusals?: boolean;
   /** Pass parseWithDiagnostics().diagnostics here at the orchestrator boundary. */
@@ -460,6 +462,15 @@ function resolveDocument(input: NormalisedDocument, options: ResolveOptions, rea
   // the final model is searched for mesh buses: rows exist only once the groups are cells.
   const final = expanded === undefined ? model : prepare(expanded, options);
   readDuos(final);
+  if (options.duos !== undefined) {
+    final.duoInput = options.duos;
+    const fault = duoInputFault(final);
+    if (fault !== undefined) throw new Error(`Invalid duo input: ${fault}`);
+    for (const { id, reason, text } of options.duos.refused) {
+      final.diagnostics.push({ stage: 'placement', severity: 'warning', code: 'DUO_REFUSED',
+        message: `Duo ${id} is refused (${reason}): ${text}`, owners: [{ kind: 'duo', id }] });
+    }
+  }
   const duoLinks = hasDuos ? keptDuoLinkIds(final) : undefined;
   if (hasDuos) finishBundles(final, duoLinks);
   // The bands of the lifted groups (D-Q5) are stage-4 input: set before the sides, the mesh buses and the fan families read them.

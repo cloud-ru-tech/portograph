@@ -9,6 +9,8 @@ import { seatLifts } from './lift.js';
 import { packFrameColumns, type Column } from './columns.js';
 import { GROUP_PADDING } from './regions.js';
 import { bottom, contains as rectContains, EPS, nextUp, rectOverlap, right } from '../geometry/planar.js';
+import { duoSeatsOf, splitPair } from './reservations.js';
+import { DuoSeatRefusal } from './placement-refusal.js';
 
 /**
  * The same comparators the published gates use, at the same tolerance. `gates.ts:107` has always
@@ -216,6 +218,11 @@ export function placeFlanksAndPeers(model: LayoutModel, orderColumns?: (columns:
       order = order.filter(id => id !== peer);
       if (group.flank!.align === 'left') order.unshift(peer); else order.push(peer);
     }
+    // The flank keeps its usual order. If that splits a duo in a frame cell, refuse the seat.
+    const refused = duoSeatsOf(model.reservations, peerGroup.id).flatMap(({ owner, payload: { left, right } }) =>
+      owner.kind === 'duo' && splitPair([[left, right]], order) !== undefined
+        ? [{ id: owner.id, reason: 'seat' as const, text: `the flank order of ${peerGroup.id} splits ${left} and ${right}` }] : []);
+    if (refused.length) throw new DuoSeatRefusal(refused.sort((a, b) => compareId(a.id, b.id)));
     // The `unshift`/`push` above is the row's answer, and it is **not** the grid's: reading order
     // packs a ragged row against the left, so pushing a right flank's peer last would leave it in
     // column 0 of a partial last row, and the lateral link would run the width of the group box to

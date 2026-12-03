@@ -18,6 +18,7 @@ type DuoInput = {
   members: Member[];
   split: boolean;
   innerFace: boolean;
+  sharedPort?: boolean;
 };
 
 /** Read the concrete attachments before a mesh bus can move their ports. */
@@ -41,8 +42,16 @@ function duoInputs(model: LayoutModel, source: NonNullable<LayoutModel['document
   const identities = new Map([...duoLinksByIdentity(model)].map(([id, link]) => [link, id]));
   const duoPorts = new Set<string>();
   const readPort = (ref: PortRef) => ports.get(portId(ref))!;
+  const seen = new Map<string, string>();
+  const shared = new Set<string>();
   for (const link of model.links) {
     const { from, to } = link.attachments!;
+    for (const ref of [from, to]) {
+      if (!ends.has(ref.node)) continue;
+      const key = portId(ref), previous = seen.get(key);
+      if (previous !== undefined && previous !== link.id) shared.add(key);
+      seen.set(key, link.id);
+    }
     const a = ends.get(from.node), b = ends.get(to.node);
     if (a !== undefined && a.duo === b?.duo && a.index !== b.index) {
       const [left, right] = a.index === 0 ? [readPort(from), readPort(to)] : [readPort(to), readPort(from)];
@@ -59,6 +68,10 @@ function duoInputs(model: LayoutModel, source: NonNullable<LayoutModel['document
   for (const [id, port] of ports) {
     const { duo, index } = ends.get(port.ref.node)!;
     if (port.side === facing[index] && !duoPorts.has(id)) duo.innerFace = true;
+  }
+  for (const input of inputs.values()) {
+    input.sharedPort = input.members.some(({ link }) =>
+      [link.attachments!.from, link.attachments!.to].some(ref => shared.has(portId(ref))));
   }
   return inputs;
 }
@@ -89,6 +102,7 @@ const checks: readonly [DuoDecline, Check][] = [
   })],
   ['side', input => input.members.some(member => member.wrongSide)],
   ['inner-face', input => input.innerFace],
+  ['shared-port', input => input.sharedPort === true],
   ['order', input => authoredOrdersConflict(input.members)],
 ];
 
@@ -133,11 +147,29 @@ export function resolveDuos(model: LayoutModel): void {
   model.duos = { byId: Object.fromEntries(records), order: [...source.order] };
 }
 
-export function keptDuos(model: LayoutModel): Extract<LayoutDuo, { state: 'kept' }>[] {
-  return model.duos?.order.flatMap(id => {
+export function keptDuoEntries(model: LayoutModel): [string, Extract<LayoutDuo, { state: 'kept' }>][] {
+  if (model.duos === undefined) return [];
+  const refused = new Set(model.duoInput?.refused.map(entry => entry.id));
+  return model.duos.order.flatMap(id => {
     const duo = model.duos!.byId[id]!;
-    return duo.state === 'kept' ? [duo] : [];
-  }) ?? [];
+    return duo.state === 'kept' && !refused.has(id) ? [[id, duo]] : [];
+  });
+}
+
+export const keptDuos = (model: LayoutModel) => keptDuoEntries(model).map(([, duo]) => duo);
+
+/** Shape and ownership of the command's refusal input. A diagnostic does not withdraw a seat. */
+export function duoInputFault(model: LayoutModel): string | undefined {
+  const input = model.duoInput;
+  if (input === undefined) return undefined;
+  if (!map(input) || !Array.isArray(input.refused) || !input.refused.length) return 'expected one or more seat refusals';
+  const seen = new Set<string>();
+  for (const entry of input.refused) {
+    if (!map(entry) || typeof entry.id !== 'string' || entry.reason !== 'seat' || typeof entry.text !== 'string' || !entry.text.length) return 'invalid seat refusal';
+    if (model.duos?.byId[entry.id]?.state !== 'kept') return `unexpected seat refusal for ${entry.id}`;
+    if (seen.has(entry.id)) return `duplicate seat refusal for ${entry.id}`;
+    seen.add(entry.id);
+  }
 }
 
 export function keptDuoLinkIds(model: LayoutModel): ReadonlySet<string> {

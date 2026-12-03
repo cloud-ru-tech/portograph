@@ -174,6 +174,11 @@ unresolved peer directions, commit the known winner only if allocating all unres
 either lateral side cannot change that winner, including tie priority. Otherwise defer its side
 and retain only a provisional sizing side. Stage 5 recomputes its majority from all peers.
 
+**A kept duo** fixes its member ports on the facing faces. A foreign end whose natural side
+would be a facing face takes `top`. Only peers in the same sub-tier vote for a lateral side. An unused
+port takes one of the other three faces. Side hints, lane hints and courses read the same face
+refusal (`duo`). See [the duo design](pair.md), Section 6.
+
 **A mesh bus port** (`docs/design/mesh-bus.md`, ticket 83) has only same-row peers and would take `left`/`right`, but a bus stands on a horizontal
 edge. Stage 2 gives it a provisional bus edge for sizing (`sizingSide`): `busSide` (`bus.ts`) with term 1 over every node of the row, read
 from the stage-2 sides (a port with no side yet counts by its sizing side), because the row's order and so the span are not known before
@@ -198,6 +203,9 @@ The face capacity is `(count - 1) × pitch + low inset + high inset` (`portEndIn
 Stage 5 replaces provisional choices after final sides and pitches, before the topology freeze.
 All later face installers consume the stored insets; publication and restore guard the chosen axis,
 including after body growth. An unoccupied corner has no record. Routing discovers no corner room (ticket 156).
+A duo face holds the `duo` neighbour-pair pitches, including 15 px between two labelled links.
+Both faces use the larger pill pitch for the same stack span. Each face adds its own end insets.
+The capacity increases height only. Early restore checks the measured pitch and capacity (ticket 13, D3).
 The content interior reserves, on each side, the larger of the 10 px content padding and the
 largest named pill's inward half-extent plus 4 px. Anonymous ports add no such inset. Store those
 content insets so placement centres the icon/text blocks in the remaining interior, which may be
@@ -312,6 +320,13 @@ and not left for a later stage to discover.
    cell keeps neighbours a peer link joins already (*feed order*), and the author places a canton.
    Fixture: `a-row-seats-the-two-ends-of-a-bundle-side-by-side`. Two faults, and **two different answers**, because the measurements give two
    different answers.
+
+   **A duo can also take a seat in the one frame cell that holds both nodes.** Outside a cell it
+   needs a free row. The same writer puts the pair side by side at the same top without moving any
+   cell, canton member or flank out of order. An enclosed bundle in a free row yields a seat that
+   the duo owns. A ring of the remaining pairs or lack of room refuses the duo by name (`seat`).
+   The ledger holds each `duoSeat` by duo id. Later row orders and restore check the same seat.
+   The row does not offer a stagger or a column.
 
    **A bundle: decide its direction before the rows are stacked** (architecture ticket 23, Q117). Its
    members turn in a **channel**, the space between the two endpoint bodies along the bundle's own
