@@ -69,12 +69,14 @@ it('keeps the shortfall of a hinted cross-tier L and skips the path without the 
     delete to.sideHint;
     // Keep the yield decision fixed. This counts only the path reads of the row branch.
     model.labelYields ??= {};
-    const path = vi.spyOn(paths, 'overlayPath');
+    // The row branch reads the path through `overlayLabelPath` (field ticket 28), which calls `overlayPath` inside its own module, out of a
+    // spy's reach: count the reads through both exports.
+    const path = vi.spyOn(paths, 'overlayPath'), labelPath = vi.spyOn(paths, 'overlayLabelPath');
     try {
       expect(guard.rowRoomShortOf(model)).toEqual([]);
       // The reference still computes the path. Only that read may reach the path of this link.
-      expect(path.mock.calls.filter(([, item]) => item.id === link.id)).toHaveLength(1);
-    } finally { path.mockRestore(); }
+      expect([...path.mock.calls, ...labelPath.mock.calls].filter(([, item]) => item.id === link.id)).toHaveLength(1);
+    } finally { path.mockRestore(); labelPath.mockRestore(); }
   });
   expect(compared).toBeGreaterThan(1);
 });

@@ -21,7 +21,8 @@ import { findPort } from './row-paths.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { provedRefusal } from './wrap-refusal-proof.js';
+import { provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
+import { labelSideFault } from './wrap-label-sides.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 import { groupHasEndpoint } from '../score/model.js';
 
@@ -260,6 +261,9 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
     yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
     heights: units.map(unit => unit.height), held, stems: [], ...(feedSpan === undefined ? {} : { feedSpan }) };
   result.stems = farLineDrops(result, drops).map(stemRecord);
+  // Each labelled drop needs a side for its label (field ticket 28): refused here, the row keeps one line on the retry.
+  const sides = labelSideFault(model, result, drops);
+  if (sides !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(sides) }]);
   return result;
 }
 
@@ -385,6 +389,9 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       }
       const pitch = facePitchFault(model, drops);
       if (pitch !== undefined) fail(6, pitch.text);
+      // The writer's predicate on the far lines the units give, not on the stored stems (R1, R5).
+      const sides = labelSideFault(model, { stems: farLineDrops(wrap!, drops).map(stemRecord) }, drops);
+      if (sides !== undefined) fail(6, wrapRefusalText(sides));
       const recorded = (face: Held) => JSON.stringify([face.node, face.side]);
       const clusters = heldClusters(model, drops, false);
       if (!Array.isArray(held)) fail(8, 'missing held face list');

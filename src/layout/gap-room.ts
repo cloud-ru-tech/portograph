@@ -3,6 +3,7 @@ import type { LayoutModel } from '../model/layout.js';
 import { EPS } from '../geometry/planar.js';
 import { centreViolations } from './centre.js';
 import { junctionGapGrowth } from './authored-junction.js';
+import { labelRoomMayBeGivenUp } from './wrap-label-room.js';
 import { cantonTiers, gridPairsApart, reserveLinkLabelRoom, tierGapShortfall, type LinkLabelShortfall } from './bands.js';
 import { facingTitleGapsHold } from './gap-band.js';
 import { chordGapNotes, tierGapPlans, type GapPlan, type ResidualReason } from './gap-plan.js';
@@ -118,8 +119,10 @@ export const LABEL_SOLVE_READS = 4;
 
 /** A 7f label trial feeds floors to the solve and reads the growth it reserves, by upper tier. */
 export interface AuthoredLabelGapDemand {
-  minimum: ReadonlyMap<number, number>;
+  minimum: Map<number, number>;
   reserved: Map<number, number>;
+  /** What set a floor of `minimum`, by upper tier, for the growth note; authored junction labels when none is named. */
+  setBy: Map<number, string>;
 }
 
 /**
@@ -176,7 +179,7 @@ export function solveTierGaps(
     if (extra <= EPS) continue;
     const fan = fanRoom(gap), authored = labelFloor(gap);
     const byLabel = label !== undefined && label.deficit > Math.max(plan.growth, fan, authored) + EPS;
-    const setBy = byLabel ? `the label of ${label.link}` : authored > Math.max(plan.growth, fan) ? 'authored junction labels'
+    const setBy = byLabel ? `the label of ${label.link}` : authored > Math.max(plan.growth, fan) ? authoredLabels?.setBy.get(gap.above) ?? 'authored junction labels'
       : fan > plan.growth ? 'authored junction clearance' : plan.setBy;
     grown.set(gap.below, { extra, setBy });
   }
@@ -289,7 +292,9 @@ function xCoordinates(model: LayoutModel): Map<string, number> {
 function giveUpGapRooms(model: LayoutModel, links: readonly string[], why: string): void {
   const order = new Map(model.links.map((link, at) => [link.id, at]));
   const byOrder = (a: string, b: string): number => order.get(a)! - order.get(b)!;
-  const fresh = [...new Set(links)].sort(byOrder);
+  // An exterior label of a placed wrap (field ticket 28) is never given up (`labelRoomMayBeGivenUp`, the rule the guard of the record reads).
+  const fresh = [...new Set(links)].filter(id => labelRoomMayBeGivenUp(model, model.links[order.get(id)!]!)).sort(byOrder);
+  if (!fresh.length) return;
   model.labelRoomUnsettled = [...new Set([...(model.labelRoomUnsettled ?? []), ...fresh])].sort(byOrder);
   model.diagnostics.push({ stage: 'placement', severity: 'warning', code: 'LINK_LABEL_ROOM_UNSETTLED', owners: fresh.map(id => ({ kind: 'link' as const, id })),
     message: `The label room of ${fresh.join(', ')} ${why}; it is given up, and the label placement decides; with no window the label may lie across a border.` });
