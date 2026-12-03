@@ -112,7 +112,7 @@ function dropsOf(ends: readonly WrapEnd[]): WrapEnd[] {
   return ends.filter(end => end.link.layer === 'routed' && (end.way === 'up' || end.way === 'down'));
 }
 
-function ownersOf(kind: 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
+function ownersOf(kind: 'group' | 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
   return [...new Set(ids)].sort(compareId).map(id => ({ kind, id }));
 }
 
@@ -288,6 +288,8 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
       owner.push({ kind: 'link', id: proof.link }, { kind: 'node', id: proof.blocker.id });
     }
     if (proof?.kind === 'stem-pair') owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
+    if (proof?.kind === 'overlay-beyond-bar') owner.push(...ownersOf('group', proof.crossings.map(item => item.bar)),
+      ...ownersOf('link', proof.crossings.map(item => item.link)));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
     if (proof?.kind === 'label-side') owner.push(...[proof.link, ...proof.blockers].map(id => ({ kind: 'link' as const, id })));
     if (proof?.kind === 'bundle-bent') {

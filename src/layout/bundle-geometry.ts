@@ -131,11 +131,11 @@ function orderDistinct(model: LayoutModel, bundle: Bundle, member?: string): voi
 type Reference = { bundle: string; rank: number; far: number };
 
 /** Read the common keyed bundle order before either end receives stage-5 slots. */
-export function wrapBundleReferences(model: LayoutModel): ReadonlyMap<string, Reference> {
+export function wrapBundleReferences(model: LayoutModel,
+  bundles?: readonly Bundle[]): ReadonlyMap<string, Reference> {
   const refs = new Map<string, Reference>();
-  if (model.wrapRequests === undefined) return refs;
-  for (const bundle of model.bundles) {
-    if (wrapBundleHub(model, bundle) === undefined) continue;
+  if (bundles === undefined && model.wrapRequests === undefined) return refs;
+  for (const bundle of bundles ?? model.bundles.filter(bundle => wrapBundleHub(model, bundle) !== undefined)) {
     const order = distinctMembers(model, bundle, (a, b) =>
       (a.a.authorOrder ?? Infinity) - (b.a.authorOrder ?? Infinity)
       || (a.b.authorOrder ?? Infinity) - (b.b.authorOrder ?? Infinity)
@@ -149,6 +149,27 @@ export function wrapBundleReferences(model: LayoutModel): ReadonlyMap<string, Re
     }
   }
   return refs;
+}
+
+/** Move whole blocks without trading strict authored seats. The first existing slot breaks ties. */
+export function seatWrapBundleBlocks(ports: LayoutPort[], bundleOf: ReadonlyMap<string, string>): LayoutPort[] {
+  const blocks = new Map<string, LayoutPort[]>();
+  for (const port of ports) {
+    const id = portId(port.ref), key = bundleOf.get(id) ?? id;
+    const block = blocks.get(key) ?? [];
+    block.push(port); blocks.set(key, block);
+  }
+  const pending = [...blocks.values()].map(block => ({
+    block, low: Math.min(...block.flatMap(port => port.authorOrder ?? [])),
+    high: Math.max(...block.flatMap(port => port.authorOrder ?? [])),
+  }));
+  const ordered: LayoutPort[] = [];
+  while (pending.length) {
+    const at = pending.findIndex(item => !pending.some(other => other !== item && other.low < item.high));
+    if (at < 0) throw new Error('Authored order divides a bundle block on ' + ports[0]!.ref.node + '.' + ports[0]!.side);
+    ordered.push(...pending.splice(at, 1)[0]!.block);
+  }
+  return ordered;
 }
 
 /** Give both ends the reference order within the face slots, without overriding an authored key. */

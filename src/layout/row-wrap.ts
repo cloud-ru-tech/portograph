@@ -1,6 +1,6 @@
 import { belowClearance, boundingBox, nextUp, segmentDistance, segmentRectDistance, visibleClearance } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
-import type { PathSegment, Rect } from '../model/index.js';
+import type { PathSegment, Point, Rect } from '../model/index.js';
 import { GROUP_LABEL_GEOMETRY } from './title-room.js';
 
 export type WrapPort = {
@@ -182,6 +182,13 @@ export function wrapClearanceHolds(distance: number, { minimum, halfStrokes }: C
   return distance >= 0 && !belowClearance(visibleClearance(distance, halfStrokes), minimum);
 }
 
+/** Opposite stems on one node point away from each other. Their nearest points are the anchors. */
+export function oppositeStemClearance(top: Point, bottom: Point, topStroke: number, bottomStroke: number) {
+  const distance = Math.hypot(top.x - bottom.x, top.y - bottom.y);
+  const clearance = { minimum: PARALLEL_LINK_CLEARANCE, halfStrokes: (topStroke + bottomStroke) / 2 };
+  return { distance, need: clearance.minimum + clearance.halfStrokes, clears: wrapClearanceHolds(distance, clearance) };
+}
+
 function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[], a: number, b: number): WrapPlanRefusal | undefined {
   for (const [first, second] of primitivePairs(earlier, later)) {
     const clearance = clearanceBetween(first, second);
@@ -190,8 +197,12 @@ function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[],
     if (wrapClearanceHolds(horizontal / 2, clearance)) continue;
     const requiredDistance = clearance.minimum + clearance.halfStrokes;
     if (first.kind === 'stem' && second.kind === 'stem') {
-      const distance = segmentDistance(first.segment, second.segment);
-      if (wrapClearanceHolds(distance, clearance)) continue;
+      const top = first.face === 'top' ? first : second, bottom = top === first ? second : first;
+      const opposite = a === b && top.face !== bottom.face && top.port.node === bottom.port.node
+        && top.segment.from.y <= bottom.segment.from.y;
+      const local = opposite ? oppositeStemClearance(top.segment.from, bottom.segment.from, top.stroke, bottom.stroke) : undefined;
+      const distance = local?.distance ?? segmentDistance(first.segment, second.segment);
+      if (local?.clears ?? wrapClearanceHolds(distance, clearance)) continue;
       const ports = [first.port, second.port] as const;
       if (a === b && first.face === second.face) return {
         state: 'refused', reason: 'face-pitch', unit: a, side: first.face,
