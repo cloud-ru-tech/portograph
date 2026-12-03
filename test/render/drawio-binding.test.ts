@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { drawio, layout, parse, restoreFinalLayout, serializeLayoutModel } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
+import { reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -52,6 +53,44 @@ const objects = (xml: string): Bound[] =>
 
 const allIds = (xml: string): string[] => [...xml.matchAll(/<(?:object|mxCell)\b[^>]*?\sid="([^"]*)"/g)].map(match => decode(match[1]!));
 const ids = (xml: string, prefix: string): string[] => allIds(xml).filter(id => id.startsWith(prefix)).sort();
+
+describe('draw.io expanded group links (field ticket 58)', () => {
+  const yaml = readFileSync(new URL('../../goldens/synthetic/a-saved-group-link-keeps-its-declaration-order.yaml', import.meta.url), 'utf8');
+
+  it('gives each group-link member a stable cell id and binds both of its ends', async () => {
+    const expected = [
+      ['pg-link~upper->tray~member~y~a', 'pg-node~y', 'pg-node~a'],
+      ['pg-link~upper->tray~member~y~b', 'pg-node~y', 'pg-node~b'],
+      ['pg-link~upper->tray~member~z~a', 'pg-node~z', 'pg-node~a'],
+      ['pg-link~upper->tray~member~z~b', 'pg-node~z', 'pg-node~b'],
+    ];
+    for (const source of [yaml, reversed(yaml, 'nodes')]) {
+      const xml = await render(source);
+      const cells = allIds(xml);
+      const unique = new Set(cells);
+      expect(unique.size).toBe(cells.length);
+      const links = objects(xml).filter(item => item.attributes['pg-kind'] === 'link');
+      expect(links.map(item => {
+        expect(item.attributes).toMatchObject({ 'pg-id': 'upper->tray', 'pg-from': 'upper', 'pg-to': 'tray' });
+        const { edge, source, target } = attributesOf(/<mxCell\b([^>]*)/.exec(item.body)![1]!);
+        expect(edge).toBe('1');
+        expect(unique.has(source!)).toBe(true);
+        expect(unique.has(target!)).toBe(true);
+        return [item.attributes.id, source, target];
+      }).sort()).toEqual(expected);
+    }
+  }, 60000);
+
+  it('gives each expanded overlay member its own named port mark', async () => {
+    const source = yaml.replace('z: { group: upper }', 'z: { group: upper, ports: [p] }')
+      .replace('[upper, tray, { route: group-link }]', '[z.p, tray, { route: overlay }]');
+    const xml = await render(source);
+    expect(ids(xml, 'pg-overlayMark~')).toEqual([
+      'pg-overlayMark~z:p->tray~member~z:p~a~from',
+      'pg-overlayMark~z:p->tray~member~z:p~b~from',
+    ]);
+  }, 60000);
+});
 
 describe('draw.io binding', () => {
   it('keeps a tab, a newline and a carriage return in a meta value', async () => {

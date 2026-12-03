@@ -732,10 +732,9 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   // so reordering the links does not move a binding; the layout model keeps its positional ids.
   const stableIds = linkIds(document);
   const stableId = (link: LayoutLink): string => stableIds[link.sourceIndex] ?? link.id;
-  const memberCell = (kind: 'link' | 'linkLabel', link: LayoutLink, ...parts: string[]): string => {
-    // An expanded authored link still has one binding, with a different cell for each concrete member.
-    const expanded = link.junctionEnd !== undefined && (link.from.group !== undefined || link.to.group !== undefined)
-      ? link.attachments : undefined;
+  const memberCell = (kind: 'link' | 'linkLabel' | 'overlayMark', link: LayoutLink, ...parts: string[]): string => {
+    // The members share one binding. Each member's cells use its concrete ends.
+    const expanded = link.from.group !== undefined || link.to.group !== undefined ? link.attachments : undefined;
     return cellId(kind, stableId(link), ...(expanded ? ['member', endpointId(expanded.from), endpointId(expanded.to)] : []), ...parts);
   };
   const linkBinding = (link: LayoutLink, run?: { index: number; count: number }, own?: LayoutLabel): Binding => {
@@ -1591,7 +1590,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         const at = shift(mark.at);
         const box = { x: at.x - OVERLAY_ENDPOINT_RADIUS, y: at.y - OVERLAY_ENDPOINT_RADIUS,
           width: 2 * OVERLAY_ENDPOINT_RADIUS, height: 2 * OVERLAY_ENDPOINT_RADIUS };
-        vertex(cellId('overlayMark', stableId(link), mark.end), mark.host?.cell ?? layerId('overlay'),
+        vertex(memberCell('overlayMark', link, mark.end), mark.host?.cell ?? layerId('overlay'),
           styleString(['ellipse'], {
             ...markPaint(paintPath.overlayEndpoint(root, authored)), points: '[]', ...FIXED, ...UNDELETABLE,
           }), mark.host ? relative(box, mark.host.box) : box);
