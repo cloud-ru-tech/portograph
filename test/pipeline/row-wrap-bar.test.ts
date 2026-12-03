@@ -414,7 +414,8 @@ it('restore rechecks a bar-slot conflict at every pre-bar boundary', async () =>
 it.each(['early', 'final'] as const)('a sorted %s save rejects unattainable refusal owners', async stage => {
   const yaml = fixture('an-idle-bar-port-pushes-a-slot');
   const final = await lay(yaml);
-  const model = stage === 'early' ? resolve(parse(yaml), { wraps: final.wrapInput! }) : final;
+  // The checkpoint keeps the effective movement setting, which the final document also records.
+  const model = stage === 'early' ? resolve(final.document, { wraps: final.wrapInput! }) : final;
   expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'bar-slot' });
   expect(() => restoreLayoutModel(sortedSave(model))).not.toThrow();
   const [first, second] = wrapDropsOf(model, 'shelf');
