@@ -16,7 +16,10 @@ import { NO_MOVE_EPS, PLACEMENT_EPS } from './tolerance.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
-import { findPort } from './row-paths.js';
+import { findPort, straightCorridorClear } from './row-paths.js';
+import { readFaces } from './far-end-faults.js';
+import { nudgingDistance } from './bands.js';
+import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
@@ -247,23 +250,65 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   return result;
 }
 
-/** Use a common near-line bundle x only where the whole row fits without moving a hub or another row. */
-function seatNearPlainBundles(model: LayoutModel, groups: LayoutModel['groups'][string][], placed: readonly PlacedWrap[]): void {
+function translatePlainWrap(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): void {
+  moveGroup(model, group, dx, 0);
+  rebuildNodeGeometry(model, group.nodes, 'current');
+}
+
+function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {
+  const local = { ...group, bounds: { ...group.bounds! } };
+  const draft = { ...model, groups: { ...model.groups, [group.id]: local }, nodes: { ...model.nodes }, labels: [...model.labels] };
+  for (const id of group.nodes) {
+    const node = model.nodes[id]!;
+    draft.nodes[id] = { ...node, bounds: { ...node.bounds! }, ports: node.ports.map(port =>
+      ({ ...port, ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor } }) })) };
+  }
+  translatePlainWrap(draft, local, dx);
+  return draft;
+}
+
+/** Prefer a feasible x where more ordinary drops or near bundle members reach an existing slot. */
+function seatPlainHubDrops(model: LayoutModel, groups: LayoutModel['groups'][string][], placed: readonly PlacedWrap[]): void {
   for (const [at, group] of groups.entries()) {
     const wrap = placed.find(item => item.group === group.id);
     if (wrap === undefined) continue;
     const drops = wrapDropsOf(model, group.id);
-    if (drops.some(drop => !isPlainDrop(model, drop))) continue;
-    const bundles = drops.filter(drop => drop.link.bundle !== undefined);
-    if (!bundles.length || farLineDrops(wrap, bundles).length === bundles.length
-      || bundles.some(({ far }) => placed.some(item => item.group === model.document.nodes[far.node]!.group))) continue;
-    const shifts = bundles.map(({ own, far }) => findPort(model, far)!.anchor!.x - findPort(model, own)!.anchor!.x);
-    const dx = shifts[0]!;
-    if (near(dx, 0) || shifts.some(value => !near(value, dx))) continue;
-    const prior = groups[at - 1], next = groups[at + 1], gap = bandGap(model);
-    if (prior !== undefined && belowClearance(group.bounds!.x + dx - right(prior.bounds!), gap)) continue;
-    if (next !== undefined && belowClearance(next.bounds!.x - right(group.bounds!) - dx, gap)) continue;
-    moveGroup(model, group, dx, 0);
+    const plain = drops.filter(drop => isPlainDrop(model, drop));
+    if (!plain.length || plain.some(drop => transitTiers(model, drop.link).length
+      || placed.some(item => item.group === model.document.nodes[drop.far.node]!.group))) continue;
+    const far = new Set(farLineDrops(wrap, plain).map(drop => drop.link.id));
+    const moves = plain.map(drop => ({ drop, dx: findPort(model, drop.far)!.anchor!.x - findPort(model, drop.own)!.anchor!.x }));
+    const farBundles = moves.filter(({ drop }) => drop.link.bundle !== undefined && far.has(drop.link.id));
+    const ordinary = moves.filter(({ drop }) => drop.link.bundle === undefined);
+    const nearBundles = moves.filter(({ drop }) => drop.link.bundle !== undefined && !far.has(drop.link.id));
+    if (!ordinary.length && !nearBundles.length) continue;
+    // Keep an already unfit baseline for the normal named retry. A trial never turns a step into a far-line jog.
+    const jog = (dx: number): boolean => !near(dx, 0) && Math.abs(dx) < nudgingDistance(model) - PLACEMENT_EPS;
+    if (ordinary.some(({ drop, dx }) => far.has(drop.link.id) && jog(dx))) continue;
+    const score = (dx: number): number => [...ordinary, ...nearBundles].filter(item => near(item.dx, dx)).length;
+    const base = score(0), prior = groups[at - 1], next = groups[at + 1], gap = bandGap(model);
+    const offers = [...new Set([...ordinary, ...nearBundles].map(item => item.dx))].filter(dx => score(dx) > base)
+      .sort((a, b) => score(b) - score(a) || Math.abs(a) - Math.abs(b) || a - b);
+    if (!offers.length) continue;
+    const routed = new Set(model.links.filter(link => link.layer === 'routed' && link.technique !== 'stub'));
+    const faces = [...new Set(plain.map(drop => drop.far.node).concat(group.nodes))];
+    const wrong = (draft: LayoutModel): number => readFaces(draft, routed, faces).reduce((sum, face) => sum + face.wrong.length, 0);
+    const baselineWrong = wrong(model);
+    for (const dx of offers) {
+      if (prior !== undefined && belowClearance(group.bounds!.x + dx - right(prior.bounds!), gap)) continue;
+      if (next !== undefined && belowClearance(next.bounds!.x - right(group.bounds!) - dx, gap)) continue;
+      if (farBundles.some(item => Math.abs(item.dx - dx) > Math.abs(item.dx) + PLACEMENT_EPS)
+        || nearBundles.some(item => near(item.dx, 0) && !near(dx, 0))
+        || ordinary.some(({ drop, dx: target }) => far.has(drop.link.id) && jog(target - dx))) continue;
+      const draft = plainWrapTrial(model, group, dx);
+      if (wrong(draft) > baselineWrong || wrapBarFault(draft, wrap, drops, 'predict') !== undefined) continue;
+      const hits = moves.some(({ drop, dx: target }) => near(target, dx)
+        && !straightCorridorClear(draft, drop.link, { from: findPort(draft, drop.own)!.anchor!,
+          to: findPort(draft, drop.far)!.anchor!, owner: drop.link.owner }));
+      if (hits) continue;
+      translatePlainWrap(model, group, dx);
+      break;
+    }
   }
 }
 
@@ -289,6 +334,7 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     }
   });
   if (refusedRows.length) throw new WrapPlacementRefusal(refusedRows);
+  model.rowWraps = placed;
   for (const groups of bands) {
     if (groups.some(group => group.frame !== undefined || group.flank !== undefined)) continue;
     let x = groups[0]!.bounds!.x;
@@ -296,7 +342,7 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
       moveGroup(model, group, x - group.bounds!.x, 0);
       x += group.bounds!.width + bandGap(model);
     }
-    seatNearPlainBundles(model, groups, placed);
+    seatPlainHubDrops(model, groups, placed);
   }
   stackBands(model, true);
   rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
@@ -312,7 +358,6 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     if (refused.length) throw new WrapPlacementRefusal(refused);
     throw new Error(faults.map(fault => fault.text).join('; '));
   }
-  model.rowWraps = placed;
   proveWrapBars(model);
 }
 

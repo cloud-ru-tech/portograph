@@ -775,10 +775,10 @@ function validateSpans(model: LayoutModel, frozen: readonly string[] | undefined
 /** The saved backing slots must still be held, even when the ledger agrees with a changed order. */
 function validateWrapFarSlots(model: LayoutModel): void {
   if (!model.freeze) return;
-  const saved = model.freeze.wrapFarSlots, expected = readWrapFarSlots(model);
+  const saved = model.freeze.wrapFarSlots, previous = model.freeze.wrapFarFaces, expected = readWrapFarSlots(model);
   const fail = (): never => { throw new Error('A plain-hub far-end order moved a protected slot'); };
   if (!expected.length) {
-    if (saved !== undefined) fail();
+    if (saved !== undefined || previous !== undefined) fail();
     return;
   }
   if (!Array.isArray(saved) || saved.length !== expected.length) fail();
@@ -791,9 +791,17 @@ function validateWrapFarSlots(model: LayoutModel): void {
     if (list === undefined) byFace.set(key, [slot!]);
     else list.push(slot!);
   }
-  for (const slots of byFace.values()) {
+  if (!Array.isArray(previous) || previous.length !== byFace.size) fail();
+  const priorByFace = new Map(previous!.map(face => [face && faceKey(face.node, face.side), face]));
+  if (priorByFace.size !== byFace.size) fail();
+  for (const [key, slots] of byFace) {
     const { node, side } = slots[0]!;
-    if (!keepsWrapSlots(slots, faceSequence(model, node, side, 'engine') ?? [])) fail();
+    const live = faceSequence(model, node, side, 'engine') ?? [];
+    const before = priorByFace.get(key)?.ports;
+    if (!Array.isArray(before) || before.length !== live.length || before.some(ref => !ref || ref.node !== node)) fail();
+    const ids = new Set(live.map(portId));
+    if (before!.some(ref => !ids.delete(portId(ref))) || ids.size) fail();
+    if (!keepsWrapSlots(slots, before!) || !keepsWrapSlots(slots, live)) fail();
   }
   for (const face of [...model.freeze.farEndOrder ?? [], ...model.freeze.turnOrder ?? []]) {
     const slots = byFace.get(faceKey(face.node, face.side));
@@ -855,7 +863,8 @@ function validateFreeze(model: LayoutModel): void {
 }
 
 /** Publish a clone. The caller must retain this immutable return value. */
-export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = []): LayoutModel {
+export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = [],
+  wrapBefore: readonly { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[] = []): LayoutModel {
   if (model.stage !== 'sides-two' || model.freeze) throw new Error('Topology can freeze only once at sides-two');
   jsonValue(model);
   const baseline = validateDocument(model);
@@ -872,7 +881,12 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
   const farSlots = readWrapFarSlots(model);
-  if (farSlots.length) result.freeze.wrapFarSlots = farSlots.sort((a, b) => compareId(a.port, b.port));
+  if (farSlots.length) {
+    const faces = new Set(farSlots.map(slot => faceKey(slot.node, slot.side)));
+    result.freeze.wrapFarFaces = clone(wrapBefore.filter(face => faces.has(faceKey(face.node, face.side))))
+      .sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
+    result.freeze.wrapFarSlots = farSlots.sort((a, b) => compareId(a.port, b.port));
+  }
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -1040,6 +1054,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   }
   validateWrapFarSlots(model);
   model.freeze?.wrapFarSlots?.sort((a, b) => compareId(a.port, b.port));
+  model.freeze?.wrapFarFaces?.sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
   const wrapPath = wrapGapPathFault(model);
   if (wrapPath !== undefined) throw new Error('lost-lines: ' + wrapPath);
   model.freeze?.wrapGapPaths?.sort(wrapGapPathOrder);

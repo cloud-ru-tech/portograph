@@ -1,16 +1,17 @@
 import type { Point } from '../model/geometry.js';
-import type { LayoutModel, WrapInput, WrapStemWitness, WrapStemGap } from '../model/layout.js';
+import type { LayoutModel, WrapInput, WrapStemWitness, WrapStemGap, WrapFailureObservation } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
 import { EPS, belowClearance, horizontal, near, pieceTurns, samePoint, vertical } from '../geometry/planar.js';
 import { planRoute } from '../route/plan.js';
 import { simplify } from '../route/paths.js';
+import { preRoute } from '../route/validate.js';
 import { laneRunKind } from './lane-kind.js';
 import { nudgingDistance } from './bands.js';
 import { plannedSegments, tierGapPlans, type GapPlan } from './gap-plan.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
 import { stemOf } from './read/lines.js';
 import { stemDepth } from './sides-two.js';
-import { tierGaps, type TierGap } from './gap-runs.js';
+import type { TierGap } from './gap-runs.js';
 import { nodeTier, transitTiers } from './read/tier.js';
 import { findPort } from './row-paths.js';
 import { compareId, portId } from './skeleton-graph.js';
@@ -19,6 +20,7 @@ import { checkedWrapRefusal } from './wrap-refusal-proof.js';
 
 type Seat = { source: string; drop: WrapDrop; rowOrder: string[] };
 type PathRecord = NonNullable<NonNullable<LayoutModel['freeze']>['wrapGapPaths']>[number];
+type Installed = ReadonlyArray<{ gap: TierGap; plan: GapPlan }>;
 type Refusal = NonNullable<WrapInput['refused']>[number];
 
 function seatsOf(model: LayoutModel): Seat[] {
@@ -29,11 +31,12 @@ function seatsOf(model: LayoutModel): Seat[] {
 export const hasPlainWrapStems = (model: LayoutModel): boolean => seatsOf(model).length > 0;
 export const wrapGapPathOrder = (a: PathRecord, b: PathRecord): number => compareId(a.link, b.link);
 
-const refusal = (model: LayoutModel, { source, drop, rowOrder }: Seat, witness: WrapStemWitness, gap?: WrapStemGap): Refusal =>
+const refusal = (model: LayoutModel, { source, drop, rowOrder }: Seat, observed: Extract<WrapFailureObservation, { kind: 'gap' | 'transit' }>): Refusal =>
   ({ source, ...checkedWrapRefusal(model, drop, {
     kind: 'stem-shape', link: drop.link.id, own: portId(drop.own), far: portId(drop.far), rowOrder,
-    seat: failedStemSeat(model, drop), witness, ...(gap === undefined ? {} : { gap }),
-  }) });
+    seat: failedStemSeat(model, drop),
+    ...(observed.kind === 'transit' ? { witness: { shape: 'transit', tier: observed.tier } } : { witness: observed.verdict, gap: observed.gap }),
+  }, observed) });
 
 function bySource(refused: Refusal[]): Refusal[] {
   const sources = new Set<string>();
@@ -49,7 +52,7 @@ export function plainTransitFaults(model: LayoutModel): Refusal[] {
   if (!stageReached(model.stage, 'lanes')) return [];
   return bySource(seatsOf(model).flatMap(seat => {
     const tier = transitTiers(model, seat.drop.link)[0];
-    return tier === undefined ? [] : [refusal(model, seat, { shape: 'transit', tier })];
+    return tier === undefined ? [] : [refusal(model, seat, { kind: 'transit', tier })];
   }));
 }
 
@@ -61,7 +64,7 @@ function pointsOf(runs: readonly { from: Point; to: Point }[]): Point[] {
 }
 
 /** The drawn path has facing terminals, the admitted shape, and no turn within either owned stem. */
-function pathHolds(model: LayoutModel, drop: WrapDrop, record: PathRecord, gaps: readonly TierGap[]): boolean {
+function pathHolds(model: LayoutModel, drop: WrapDrop, record: PathRecord, installed: Installed): boolean {
   const { shape, points, row } = record;
   if (!Array.isArray(points)) return false;
   const interval = stemOf(model, drop.link, drop.end);
@@ -84,9 +87,11 @@ function pathHolds(model: LayoutModel, drop: WrapDrop, record: PathRecord, gaps:
     || belowClearance((hub.anchor.y - hubTurn.y) * sign, stemDepth(model, hub))) return false;
   if (shape === 'drop') return row === undefined;
   const a = nodeTier(model, drop.own.node), b = nodeTier(model, drop.far.node);
-  const gap = gaps.find(item => item.above === Math.min(a, b) && item.below === Math.max(a, b));
-  return gap !== undefined && row !== undefined && row !== null && row.above === gap.above && row.below === gap.below
-    && near(row.y, turn.y) && row.y >= gap.low - EPS && row.y <= gap.high + EPS;
+  const fit = installed.find(({ gap }) => gap.above === Math.min(a, b) && gap.below === Math.max(a, b));
+  const part = fit?.plan.parts.find(item => item.id === drop.link.id + '#0' && item.link === drop.link.id);
+  return fit !== undefined && part?.shape === 'stepped' && row !== undefined && row !== null
+    && row.above === fit.gap.above && row.below === fit.gap.below && near(row.y, turn.y)
+    && near(row.y, part.rows[0]!) && row.y >= fit.gap.low - EPS && row.y <= fit.gap.high + EPS;
 }
 
 function foreignLane(model: LayoutModel, item: GapPlan['residual'][number], gap: { low: number; high: number }): WrapStemWitness | undefined {
@@ -126,7 +131,7 @@ export function reservePlainWrapPaths(model: LayoutModel): void {
     if (link.bundle !== undefined) {
       // The bundle pass has already checked the slots and its channel. Keep its fixed straight paths.
       const record = { link: link.id, shape: 'drop' as const, points };
-      if (link.path?.fixed !== true || !pathHolds(model, drop, record, gaps)) {
+      if (link.path?.fixed !== true || !pathHolds(model, drop, record, plans)) {
         throw new Error('Plain-hub bundle path changed after its channel was placed for ' + link.id);
       }
       records.set(link.id, record);
@@ -147,7 +152,7 @@ export function reservePlainWrapPaths(model: LayoutModel): void {
     } else if (part !== undefined && hasPart!.plan.growth > EPS) {
       const plan = hasPart!.plan;
       problem = { shape: 'unfit', needed: plan.height, available: plan.bandTop - plan.low };
-    } else if (part !== undefined && record !== undefined && !pathHolds(model, drop, record, gaps) && points.length === 4) {
+    } else if (part !== undefined && record !== undefined && !pathHolds(model, drop, record, plans) && points.length === 4) {
       const y = points[1]!.y;
       problem = gap !== undefined && (y < gap.low - EPS || y > gap.high + EPS) ? { shape: 'outside-gap', y }
         : { shape: 'short-leg', points, edge: interval.to.y,
@@ -157,8 +162,17 @@ export function reservePlainWrapPaths(model: LayoutModel): void {
       part: Number(connector.connector.slice(connector.connector.lastIndexOf('#') + 1)),
       from: { ...connector.from }, to: { ...connector.to } };
     if (problem !== undefined && gap !== undefined) {
-      failures.push(refusal(model, seat, problem, { ...gap, part: part?.id ?? residual?.id ?? link.id + '#0' }));
-    } else if (part !== undefined && record !== undefined && pathHolds(model, drop, record, gaps)) records.set(link.id, record);
+      const placed = part === undefined ? undefined : {
+        id: part.id, link: part.link, shape: part.shape, rows: [...part.rows],
+        ...(part.jog === undefined ? {} : { jog: part.jog }),
+        segments: plannedSegments(part, gap).map(run => ({ from: run.from, to: run.to })),
+      };
+      const failedGap: WrapStemGap = { ...gap, part: part?.id ?? residual?.id ?? link.id + '#0' };
+      failures.push(refusal(model, seat, { kind: 'gap', gap: failedGap, verdict: problem,
+        ...(placed === undefined ? {} : { part: placed }),
+        ...(residual === undefined ? {} : { residual: { id: residual.id, link: residual.link, reason: residual.reason } }),
+      }));
+    } else if (part !== undefined && record !== undefined && pathHolds(model, drop, record, plans)) records.set(link.id, record);
     else throw new Error('No measured cause or fixed plain-hub path for ' + link.id + ' in ' + source);
   }
   if (failures.length) throw new WrapPlacementRefusal(bySource(failures), 'bands');
@@ -176,7 +190,7 @@ export function reservePlainWrapPaths(model: LayoutModel): void {
   model.freeze!.wrapGapPaths = [...records.values()].sort(wrapGapPathOrder);
 }
 
-/** Writer and restore read the same geometry. Neither has to allocate a gap from a saved wrap. */
+/** Writer and restore read the same installed placement. No failed placement is run again. */
 export function wrapGapPathFault(model: LayoutModel): string | undefined {
   const saved = model.freeze?.wrapGapPaths;
   if (!stageReached(model.stage, 'bands')) return saved === undefined ? undefined : 'Premature plain-hub path record';
@@ -188,10 +202,10 @@ export function wrapGapPathFault(model: LayoutModel): string | undefined {
     if (!item || !expected.has(item.link) || records.has(item.link)) return 'Unexpected or duplicate plain-hub path ' + item?.link;
     records.set(item.link, item);
   }
-  const gaps = tierGaps(model);
+  const plans = tierGapPlans(preRoute(model));
   for (const { drop } of seats) {
     const record = records.get(drop.link.id);
-    if (!record || !pathHolds(model, drop, record, gaps)) return 'Plain-hub path does not hold for ' + drop.link.id;
+    if (!record || !pathHolds(model, drop, record, plans)) return 'Plain-hub path does not hold for ' + drop.link.id;
     if (!stageReached(model.stage, 'route')) continue;
     const points = pointsOf(drop.link.path?.segments ?? []);
     if (drop.link.removed === true || points.length !== record.points.length

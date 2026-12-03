@@ -1231,7 +1231,29 @@ export type WrapStemWitness =
   | { shape: 'connector'; part: number; from: Point; to: Point }
   | { shape: 'missing' };
 
-export type WrapRefusalProof =
+/** Physical observations retained from the failed run, separate from the refusal's claim. */
+export type WrapFailureObservation =
+  | { kind: 'transit'; tier: number }
+  | { kind: 'bundle'; segments: { from: Point; to: Point }[] }
+  | { kind: 'label'; label: LayoutLabel; node: { id: string; bounds: Rect; insets: NonNullable<LayoutNode['contentInsets']> } }
+  | { kind: 'gap'; gap: WrapStemGap; verdict: WrapStemWitness;
+      part?: { id: string; link: string; shape: 'drop' | 'stepped' | 'z' | 'u'; jog?: number; rows: number[];
+        segments: { from: Point; to: Point }[] };
+      residual?: { id: string; link: string; reason: string } };
+
+export interface WrapFailureMeasurement {
+  input: string;
+  source: string;
+  link: string;
+  /** The order stage 4 published, before the row occupied two lines. */
+  order: string[];
+  row: Rect;
+  ports: Record<string, { node: string; side: Side; anchor: Point }>;
+  bodies: Record<string, Rect>;
+  observed: WrapFailureObservation;
+}
+
+export type WrapRefusalProof = (
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number }
   | { kind: 'far-face'; link: string; own: string; far: string }
@@ -1244,7 +1266,7 @@ export type WrapRefusalProof =
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-member'; wanted: number; given: number }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-neighbour';
-      displaced: { link: string; port: string; wanted: number; given: number } };
+      displaced: { link: string; port: string; wanted: number; given: number } }) & { measurement?: WrapFailureMeasurement };
 
 export interface WrapInput {
   refused?: { source: string; refusal: WrapRefusal; text: string; proof?: WrapRefusalProof }[];
@@ -1293,6 +1315,8 @@ export interface LayoutFreeze {
   rowWraps?: PlacedWrap[];
   /** Stage-5 backing slots of the plain-hub ends of far stems, by port id. */
   wrapFarSlots?: { port: string; node: string; side: 'top' | 'bottom'; index: number }[];
+  /** Before the first optional order, by face. This is the backing of wrapFarSlots. */
+  wrapFarFaces?: { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[];
   /** Fully reserved plain-hub paths, by link id. Absent when there are none. Stage 7f writes them. */
   wrapGapPaths?: { link: string; shape: 'drop' | 'stepped'; points: Point[]; row?: { above: number; below: number; y: number } }[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */

@@ -49,7 +49,7 @@ it.each([true, false])('fixes the far stems without growing the hub (moveBeforeG
     // Floor or the highest packed row plus its lower need, Section 3 of tier-gap-rows.md.
     // These parts meet no foreign leg. Their only lower obstacle is the rack edge.
     const edge = GROUP_EDGE_LINK_CLEARANCE + DEFAULT_STROKE_WIDTHS.path / 2;
-    const required = Math.max(60, ...plan.parts.map(part => part.rows[0]! - gap.low + Math.max(edge, part.depth)));
+    const required = Math.max(60, ...plan.parts.filter(part => part.shape === 'stepped').map(part => part.rows[0]! - gap.low + Math.max(edge, part.depth)));
     expect(plan.height).toBeCloseTo(required, 6);
     expect(gap.high - gap.low).toBeGreaterThanOrEqual(required);
     expect(plan.growth).toBe(0);
@@ -87,12 +87,12 @@ const stage7e = async (yaml: string) => bundles(bars(centre(flanks(lanes(rows(aw
 const pass = (model: LayoutModel) => expect(Object.entries(score(model).snapshot.gates).filter(([, gate]) => !gate.passed)).toEqual([]);
 
 it.each([
-  ['a-far-line-node-under-a-plain-hub-takes-a-stepped-part', 8, 0, 0, 0],
+  ['a-far-line-node-under-a-plain-hub-takes-a-stepped-part', 6, 0, 0, 0],
   ['a-hub-that-feeds-a-wrapped-and-an-unwrapped-row', 8, 4, 0, 0],
-  ['a-row-between-a-plain-hub-and-a-bar', 8, 0, 0, 0],
-  ['a-wrapped-row-that-is-a-parent', 10, 0, 0, 0],
-  ['a-wrapped-row-widens-no-hub', 8, 0, 0, 0],
-  ['a-complete-block-into-a-wrapped-row-is-declined', 8, 0, 1, 1],
+  ['a-row-between-a-plain-hub-and-a-bar', 6, 0, 0, 0],
+  ['a-wrapped-row-that-is-a-parent', 8, 0, 0, 0],
+  ['a-wrapped-row-widens-no-hub', 6, 0, 0, 0],
+  ['a-complete-block-into-a-wrapped-row-is-declined', 6, 0, 1, 1],
 ] as const)('%s keeps both lines and pins the route against one line', async (name, turns, flatTurns, x, flatX) => {
   for (const yaml of twins(name)) {
     const model = await lay(yaml), flat = await lay(control(yaml));
@@ -278,7 +278,7 @@ it('keeps wrapped overlay ends free of courses and side hints in either room run
     expect(hintRefusal(result, overlay.attachments!.to)).toMatch(/wrap/);
     expect(result.reservations?.some(entry => entry.producer === 'faceOrder'
       && entry.kind === 'farEndOrder' && result.groups.rack!.nodes.includes(entry.payload.node)) ?? false).toBe(false);
-    expect(tally(result)).toEqual([8, 0, 0, 0, 0, 0]);
+    expect(tally(result)).toEqual([6, 0, 0, 0, 0, 0]);
   }
 });
 

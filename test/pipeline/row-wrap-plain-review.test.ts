@@ -7,6 +7,7 @@ import { layout } from '../../src/pipeline/index.js';
 import { score } from '../../src/score/index.js';
 import { portId } from '../../src/layout/skeleton-graph.js';
 import { findPort } from '../../src/layout/row-paths.js';
+import { failedStemSeat, wrapDropsOf } from '../../src/layout/wrap-drops.js';
 import { wrapRefusalText } from '../../src/layout/wrap-refusal-proof.js';
 import { createAttempt, placed } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
@@ -47,6 +48,9 @@ it.each(['sides-two', 'link-labels'] as const)('rejects moving an owned hub port
     owner: { kind: 'node', id: 'hub' }, producer: 'farEnd', revision: 1, activeFrom: 'sides-two', payload }];
   model.farEndOrder = [payload];
   model.freeze!.farEndOrder = [payload];
+  for (const slot of model.freeze!.wrapFarSlots!) {
+    slot.index = face.find(port => portId(port.ref) === slot.port)!.engineOrder!;
+  }
   if (stage === 'link-labels') {
     // Keep later geometry unchanged. The frozen order itself must fail before path checks.
     expect(() => restoreFinalLayout(save(model))).toThrow(/far-end order.*slot|plain-hub.*slot/i);
@@ -120,4 +124,58 @@ it('documents the straight two-line external bundle in both headers and the inde
   for (const suffix of ['', '-reversed']) expect(golden(external + suffix).split('\n')[0]).toMatch(/two lines.*straight/i);
   const index = readFileSync(new URL('../../goldens/README.md', import.meta.url), 'utf8');
   expect(index.split('\n').find(line => line.includes('[' + external + ']'))).toMatch(/two lines.*straight/i);
+});
+
+it.each(['u', 'row-cycle', 'copied-jog', 'copied-name'] as const)('rejects a grounded-looking %s refusal of a real step', async which => {
+  const yaml = golden(stepped), model = await lay(yaml);
+  const rec = model.freeze!.wrapGapPaths![0]!;
+  const drop = wrapDropsOf(model, 'rack').find(drop => drop.link.id === rec.link)!;
+  const seat = failedStemSeat(model, drop);
+  const jogged = await lay(golden('a-jogged-drop-refuses-a-wrap-even-outside-the-row'));
+  const genuine = jogged.wrapInput!.refused![0]!.proof!;
+  if (genuine.kind !== 'stem-shape') throw new Error('Expected the real jog witness');
+  const span: [number, number] = [Math.min(seat.own.x, seat.far.x), Math.max(seat.own.x, seat.far.x)];
+  if (which === 'copied-jog') { rejected(yaml, 'rack', genuine); return; }
+  if (which === 'copied-name') {
+    const label = model.labels.find(label => label.owner.kind === 'node' && label.owner.id === 'fern' && label.role === 'node')!;
+    rejected(yaml, 'rack', { kind: 'stem-blocked', link: rec.link, seat, blocker: {
+      kind: 'node-label', id: 'fern', tier: 1, role: 'node', distance: 0,
+      bounds: { ...label.bounds!, x: seat.own.x - 2, y: seat.own.y - 10 },
+    } });
+    return;
+  }
+  rejected(yaml, 'rack', { ...genuine, seat, witness: which === 'u'
+    ? { shape: 'u', points: rec.points, edge: seat.edge } : { shape: 'residual', reason: 'row-cycle', span } });
+});
+
+it.each(['', '-reversed'])('rejects a point off the real bundle path, with either row order (%s)', async suffix => {
+  const genuine = await lay(golden(external));
+  const drop = wrapDropsOf(genuine, 'row').find(drop => drop.link.id === 'link-1')!;
+  const seat = failedStemSeat(genuine, drop);
+  const turn = { x: seat.own.x + 1, y: (seat.own.y + seat.far.y) / 2 };
+  rejected(golden(external + suffix), 'row', {
+    kind: 'bundle-bent', why: 'plain-path', bundle: drop.link.bundle!, link: drop.link.id, port: seat.farPort,
+    wanted: seat.own.x, given: turn.x, turn, seat,
+  });
+});
+
+it.each(['between', 'another'] as const)('rejects a bands record and path coherently moved to %s row', async which => {
+  const model = structuredClone(bands(bundles(bars(centre(flanks(lanes(rows(await placed(golden(stepped))))))))));
+  const [rec, other] = model.freeze!.wrapGapPaths!;
+  const y = which === 'between' ? rec!.row!.y + 1 : other!.row!.y;
+  rec!.row!.y = rec!.points[1]!.y = rec!.points[2]!.y = y;
+  expect(() => restoreLayoutModel(save(model))).toThrow(/plain-hub.*(?:path|row)/i);
+});
+
+it.each([
+  ['ordinary stepped', golden(stepped), 'rack', 'hub', 6, 110],
+  ['ordinary single', fixture('single-shift'), 'row', 'z', 0, 50],
+  ['bundle and bar', fixture('mixed-shift'), 'row', 'z', 0, 55],
+] as const)('places %s nearer its existing hub slots', async (_name, yaml, row, hub, turns, width) => {
+  const model = await lay(yaml);
+  expect(model.rowWraps?.find(wrap => wrap.group === row)?.lines).toBe(2);
+  expect(model.nodes[hub]!.bounds!.width).toBe(width);
+  expect(score(model).snapshot.counts.routed.turns).toBe(turns);
+  expect(score(model).snapshot.counts.routed.crossings).toBe(0);
+  checkGates(model);
 });

@@ -3,13 +3,17 @@ import { belowClearance, near, EPS, horizontal, vertical, visibleClearance, bott
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
+import type { LayoutLink, LayoutModel, WrapRefusalProof, WrapStemGap, WrapStemSeat, WrapFailureObservation, WrapFailureMeasurement } from '../model/layout.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
 import { nodeTierIfAny } from './read/tier.js';
 import { nudgingDistance } from './bands.js';
 import { wrapClearanceHolds } from './row-wrap.js';
+import { digestOf, inputDigest } from './far-end-faults.js';
+import { placedWrapOf, stemOf } from './read/lines.js';
+import { findPort } from './row-paths.js';
+import { measureNodeContent, placeNodeContent } from './size.js';
 import type { Point, Rect } from '../model/geometry.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
@@ -94,11 +98,99 @@ const box = (r: Rect | undefined): r is Rect => !!r && finite(r.x) && finite(r.y
 const interval = (x: unknown): x is [number, number] => Array.isArray(x) && x.length === 2
   && finite(x[0]) && finite(x[1]) && x[0] <= x[1];
 
-/** The producer and the retry reader accept the same proof. */
-export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, proof: WrapRefusalProof): ReturnType<typeof provedRefusal> {
+/** Read the terminals and the row's preserved stage-4 order from the failed placement, not from its diagnostic. */
+export function failedStemSeat(model: LayoutModel, drop: WrapDrop): WrapStemSeat {
+  const group = model.groups[model.document.nodes[drop.own.node]!.group]!;
+  const wrap = placedWrapOf(model, group.id)!;
+  const rowOrder = [...group.rowOrder!];
+  const stem = stemOf(model, drop.link, drop.end)!;
+  return { rowOrder, line: rowOrder.indexOf(drop.own.node) % wrap.lines, own: { ...stem.from },
+    ownPort: portId(drop.own), farPort: portId(drop.far), ownBox: { ...model.nodes[drop.own.node]!.bounds! },
+    farBox: { ...model.nodes[drop.far.node]!.bounds! }, far: { ...findPort(model, drop.far)!.anchor! }, edge: stem.to.y };
+}
+
+/** The producer and the retry reader accept the same proof on the same captured geometry. */
+export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: WrapRefusalProof,
+  observed: WrapFailureObservation): ReturnType<typeof provedRefusal> {
   const group = model.document.nodes[drop.own.node]!.group;
+  const refs = [drop.own, drop.far];
+  const proof: WrapRefusalProof = { ...claim, measurement: {
+    input: inputDigest(model), source: group, link: drop.link.id,
+    order: [...model.groups[group]!.rowOrder!], row: { ...model.groups[group]!.bounds! },
+    ports: Object.fromEntries(refs.map(ref => {
+      const port = findPort(model, ref)!;
+      return [portId(ref), { node: ref.node, side: port.side!, anchor: { ...port.anchor! } }];
+    })),
+    bodies: Object.fromEntries(refs.map(ref => [ref.node, { ...model.nodes[ref.node]!.bounds! }])),
+    observed,
+  } };
   if (!wrapProofHolds(model, group, proof)) throw new Error('Invalid failed wrap measurement for ' + drop.link.id + ': ' + proof.kind);
   return provedRefusal(proof);
+}
+
+const identical = (a: unknown, b: unknown): boolean => digestOf(a) === digestOf(b);
+
+/** Project the claimed seat from the failed row and its independently measured terminals. */
+function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: WrapFailureMeasurement): WrapStemSeat | undefined {
+  const ownPort = portId(drop.own), farPort = portId(drop.far);
+  if (!m.ports || !m.bodies || !box(m.row) || !Array.isArray(m.order)
+    || Object.keys(m.ports).length !== 2 || Object.keys(m.bodies).length !== 2) return undefined;
+  const own = m.ports[ownPort], far = m.ports[farPort], ownBox = m.bodies[drop.own.node], farBox = m.bodies[drop.far.node];
+  if (!own || own.node !== drop.own.node || own.side !== drop.side || !point(own.anchor)
+    || !far || far.node !== drop.far.node || far.side !== (drop.side === 'top' ? 'bottom' : 'top') || !point(far.anchor)
+    || !box(ownBox) || !box(farBox)
+    || ownBox.x < m.row.x - EPS || ownBox.y < m.row.y - EPS || right(ownBox) > right(m.row) + EPS || bottom(ownBox) > bottom(m.row) + EPS) return undefined;
+  const lines = Math.min(Number(model.document.groups[group]!.lines), m.order.length);
+  return { rowOrder: m.order, line: m.order.indexOf(drop.own.node) % lines,
+    own: own.anchor, far: far.anchor, ownPort, farPort, ownBox, farBox, edge: drop.side === 'top' ? m.row.y : bottom(m.row) };
+}
+
+/** Bind each claim to the producing scene, using IDs before comparing any geometry. */
+function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop, proof: WrapRefusalProof): boolean {
+  if (!(proof.kind === 'stem-shape' || proof.kind === 'bundle-bent' && proof.why === 'plain-path'
+    || proof.kind === 'stem-blocked' && proof.blocker?.kind === 'node-label')) return true;
+  const m = proof.measurement, seat = proof.seat, observed = m?.observed;
+  if (!m || m.input !== inputDigest(model) || m.source !== group || m.link !== drop.link.id || !seat || !observed) return false;
+  const measured = measuredSeat(model, group, drop, m);
+  if (!measured || !identical(seat, measured)) return false;
+  if (placedWrapOf(model, group) !== undefined && !identical(measured, failedStemSeat(model, drop))) return false;
+  if (proof.kind === 'bundle-bent') {
+    if (observed.kind !== 'bundle' || !Array.isArray(observed.segments)) return false;
+    const runs = observed.segments;
+    if (runs.length && (runs.some((run, i) => !run || !point(run.from) || !point(run.to)
+      || (i > 0 && !samePoint(runs[i - 1]!.to, run.from)))
+      || !samePoint(runs[0]!.from, drop.end === 'from' ? seat.own : seat.far)
+      || !samePoint(runs.at(-1)!.to, drop.end === 'from' ? seat.far : seat.own))) return false;
+    return proof.turn === undefined ? near(proof.given, seat.far.x)
+      : runs.some(run => samePoint(run.from, proof.turn!) || samePoint(run.to, proof.turn!));
+  }
+  if (proof.kind === 'stem-blocked') {
+    const blocker = proof.blocker;
+    if (blocker.kind !== 'node-label' || observed.kind !== 'label') return false;
+    const { label, node } = observed;
+    const authored = model.document.nodes[blocker.id];
+    if (!authored || !label || !node || node.id !== blocker.id || !box(node.bounds)
+      || !node.insets || !(['top', 'right', 'bottom', 'left'] as const).every(side => finite(node.insets[side]) && node.insets[side] >= 0)
+      || label.owner?.kind !== 'node' || label.owner.id !== node.id || label.role !== blocker.role
+      || label.id !== `node:${JSON.stringify(node.id)}:${blocker.role}`) return false;
+    const content = measureNodeContent(authored, model.document, node.insets);
+    const expected = placeNodeContent(content, node.bounds, node.insets).find(item => item.block.kind === blocker.role);
+    return expected !== undefined && expected.block.kind !== 'icon' && expected.block.text === label.text
+      && identical(expected.bounds, label.bounds) && identical(label.bounds, blocker.bounds);
+  }
+  const w = proof.witness;
+  if (w?.shape === 'transit') return observed.kind === 'transit' && observed.tier === w.tier;
+  if (observed.kind !== 'gap' || !proof.gap || !identical(observed.gap, proof.gap) || !identical(observed.verdict, w)) return false;
+  const { part, residual } = observed;
+  if (part && (part.id !== proof.gap.part || part.link !== drop.link.id)) return false;
+  if (residual && (residual.id !== proof.gap.part || residual.link !== drop.link.id)) return false;
+  if (w.shape === 'residual') return !part && residual?.reason === w.reason;
+  if (w.shape === 'foreign-lane') return !part && residual?.reason === 'crosses-lane';
+  if (w.shape === 'u' || w.shape === 'z') return part?.shape === w.shape && Array.isArray(part.segments)
+    && part.segments.every(run => run && point(run.from) && point(run.to)) && identical(w.points,
+      part.segments.length ? [part.segments[0]!.from, ...part.segments.map(run => run.to)] : []);
+  if (w.shape === 'jog') return part?.shape === 'drop' && part.jog === w.turn;
+  return w.shape !== 'missing';
 }
 
 /** A stored failed row can be checked even after a retry placed a different row. */
@@ -152,7 +244,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
   }
   if (proof.kind === 'bundle-order') return bundleOrderProofHolds(model, drops, proof);
   const drop = drops.find(item => item.link.id === proof.link);
-  if (drop === undefined) return false;
+  if (drop === undefined || !measuredRefusalHolds(model, group, drop, proof)) return false;
   switch (proof.kind) {
     case 'stem-shape': return stemShapeWitnessHolds(model, drop, proof);
     case 'far-face': return proof.own === portId(drop.own) && proof.far === portId(drop.far);
@@ -274,7 +366,10 @@ function stemShapeWitnessHolds(model: LayoutModel, drop: WrapDrop, proof: Extrac
     && (w.y < gap.low - EPS || w.y > gap.high + EPS);
   if (w.shape === 'missing' || !Array.isArray(w.points) || !w.points.every(point) || !finite(w.edge) || !near(w.edge, seat.edge)) return false;
   if (w.shape === 'z' || w.shape === 'u') {
-    return w.points.length === (w.shape === 'z' ? 6 : 4)
+    if (w.points.length !== (w.shape === 'z' ? 6 : 4)) return false;
+    const first = Math.sign(w.points[1]!.y - w.points[0]!.y);
+    const last = Math.sign(w.points.at(-1)!.y - w.points.at(-2)!.y);
+    return (w.shape === 'u' ? first === -last : first === last)
       && w.points.slice(1).every((to, i) => (i % 2 === 0 ? vertical : horizontal)({ from: w.points[i]!, to, owner: drop.link.owner }));
   }
   if (w.shape !== 'short-leg' || w.points.length !== 4 || !finite(w.ownNeed) || !finite(w.farNeed)
