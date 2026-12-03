@@ -74,11 +74,6 @@ export function nestOverlayPorts(model: LayoutModel, holds: (model: LayoutModel)
     two.anchor = anchor; two.engineOrder = order;
     rebuildNodeGeometry(model, [node], 'current');
   };
-  const sameSize = (one: LayoutPort, two: LayoutPort): boolean => {
-    if (one.ref.anonymous === true || two.ref.anonymous === true) return one.ref.anonymous === two.ref.anonymous;
-    const a = measurePortPill(one.ref.name), b = measurePortPill(two.ref.name);
-    return a.width === b.width && a.height === b.height;
-  };
   const meet = (one: LayoutPort, two: LayoutPort): boolean => {
     const a = linkAt.get(portId(one.ref))!, b = linkAt.get(portId(two.ref))!;
     const pa = drawnPaths.get(a.id)!, pb = drawnPaths.get(b.id)!;
@@ -95,7 +90,7 @@ export function nestOverlayPorts(model: LayoutModel, holds: (model: LayoutModel)
       let any = false;
       for (const face of faces) for (let i = 0; i < face.ports.length; i++) for (let j = i + 1; j < face.ports.length; j++) {
         const one = face.ports[i]!, two = face.ports[j]!;
-        if (!sameSize(one, two) || !meet(one, two) || trials >= NEST_TRIALS) continue;
+        if (!sameOverlaySeatSize(one, two) || !meet(one, two) || trials >= NEST_TRIALS) continue;
         tried = true; trials++;
         trade(face.node, one, two);
         const next = measure();
@@ -118,6 +113,13 @@ export function nestOverlayPorts(model: LayoutModel, holds: (model: LayoutModel)
   // A trade rebuilt one node's pills and labels; the whole sheet is rebuilt in document order, as every other rebuild leaves it.
   if (tried) rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
   return [...moved].sort();
+}
+
+/** Two free ports can trade seats only when their pills have the same size, or both have no pill. */
+export function sameOverlaySeatSize(one: LayoutPort, two: LayoutPort): boolean {
+  if (one.ref.anonymous === true || two.ref.anonymous === true) return one.ref.anonymous === two.ref.anonymous;
+  const a = measurePortPill(one.ref.name), b = measurePortPill(two.ref.name);
+  return a.width === b.width && a.height === b.height;
 }
 
 /**

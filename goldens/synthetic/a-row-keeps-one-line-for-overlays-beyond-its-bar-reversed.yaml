@@ -1,0 +1,35 @@
+# Expected: The bar slot proof refuses first. On one line, no overlay shares a track or crosses a foreign pill.
+portograph: 2
+layout: {"overlayOverBodies":true}
+groups:
+  crown: {"tier":2,"shape":"bar"}
+  shelf: {"tier":1,"shape":"row","lines":2}
+  other: {"tier":3,"shape":"row"}
+  extra: {"tier":0,"shape":"bar"}
+nodes:
+  beam: {"group":"extra","label":""}
+  t: {"group":"other","ports":["a","b"]}
+  s: {"group":"other","ports":["a","b"]}
+  leaf3: {"group":"shelf","size":{"width":170,"height":40},"ports":["p0","p1"]}
+  leaf2: {"group":"shelf","size":{"width":170,"height":40},"ports":["p0","p1"]}
+  leaf1: {"group":"shelf","size":{"width":170,"height":40},"ports":["p0","p1"]}
+  leaf0: {"group":"shelf","size":{"width":170,"height":40},"ports":["p0","p1"]}
+  amber: {"group":"crown","ports":["s0","s1","s2","s3","s4","s5","s6","s7","sa","sb","ta","tb"]}
+links:
+  - ["beam","leaf0",{"route":"orthogonal"}]
+  - {"from":"leaf3","to":"t","route":"overlay"}
+  - {"from":"leaf2","to":"t","route":"overlay"}
+  - ["amber.tb","t.b",{"route":"orthogonal"}]
+  - ["amber.ta","t.a",{"route":"orthogonal"}]
+  - {"from":"leaf1","to":"s","route":"overlay"}
+  - {"from":"leaf0","to":"s","route":"overlay"}
+  - ["amber.sb","s.b",{"route":"orthogonal"}]
+  - ["amber.sa","s.a",{"route":"orthogonal"}]
+  - ["amber.s7#1","leaf3.p1#1",{"route":"orthogonal"}]
+  - ["amber.s6#1","leaf3.p0#1",{"route":"orthogonal"}]
+  - ["amber.s5#1","leaf2.p1#1",{"route":"orthogonal"}]
+  - ["amber.s4#1","leaf2.p0#1",{"route":"orthogonal"}]
+  - ["amber.s3#1","leaf1.p1#1",{"route":"orthogonal"}]
+  - ["amber.s2#1","leaf1.p0#1",{"route":"orthogonal"}]
+  - ["amber.s1#1","leaf0.p1#1",{"route":"orthogonal"}]
+  - ["amber.s0#1","leaf0.p0#1",{"route":"orthogonal"}]

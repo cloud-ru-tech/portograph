@@ -9,6 +9,17 @@ import { duoFaces } from './read/duo.js';
 
 const resolvedStroke = (link: LayoutLink): number => link.strokeWidth ?? DEFAULT_STROKE_WIDTHS.path;
 const halfStrokes = (one: number, two: number): number => (one + two) / 2;
+// G6's tolerance is for installed seats. Do not spend it on a nominal pitch.
+const short = (distance: number, half: number): boolean => visibleClearance(distance, half) < PARALLEL_LINK_CLEARANCE;
+
+/** The scalar floor two distinct routed ports can supply to their face. */
+export function routedPairFloor(one: number, two: number): number | undefined {
+  const half = halfStrokes(one, two);
+  if (!short(portPitch([]), half)) return undefined;
+  const sum = PARALLEL_LINK_CLEARANCE + half;
+  // Recover the full nominal clearance if the sum rounded down.
+  return short(sum, half) ? nextUp(sum) : sum;
+}
 
 /** Match resolved ends by port identity. Path geometry and route removal do not change the reservation. */
 export function routedPortStrokes(model: LayoutModel): ReadonlyMap<string, number> {
@@ -31,8 +42,6 @@ export function routedPortStrokes(model: LayoutModel): ReadonlyMap<string, numbe
 export function* routedFaceFloors(model: LayoutModel, indexed?: ReadonlyMap<string, number>):
 Generator<{ node: LayoutNode; side: Side; floor: number; count: number }> {
   const base = portPitch([]);
-  // The G6 tolerance is for installed seats. Do not spend it on a nominal pitch.
-  const short = (distance: number, half: number): boolean => visibleClearance(distance, half) < PARALLEL_LINK_CLEARANCE;
   if (!model.links.some(link => effectiveLayer(link) === 'routed' && short(base, resolvedStroke(link)))) return;
 
   const strokes = indexed ?? routedPortStrokes(model);
@@ -51,12 +60,8 @@ Generator<{ node: LayoutNode; side: Side; floor: number; count: number }> {
         else if (second === undefined || width > second) second = width;
       }
       if (widest === undefined || second === undefined) continue;
-      const half = halfStrokes(widest, second);
-      if (!short(base, half)) continue;
-      const sum = PARALLEL_LINK_CLEARANCE + half;
-      // The sum rounded down by at most half an ULP. Step out once if G6's subtraction
-      // does not recover the full clearance at that pitch.
-      yield { node, side, floor: short(sum, half) ? nextUp(sum) : sum, count };
+      const floor = routedPairFloor(widest, second);
+      if (floor !== undefined) yield { node, side, floor, count };
     }
   }
 }

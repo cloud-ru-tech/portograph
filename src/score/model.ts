@@ -1,3 +1,4 @@
+import { duoFrames } from '../layout/duo-frame.js';
 import type { Bundle, Junction, Layer, LayoutLabel, LayoutLink, LayoutModel, LayoutPort, MeshBus, PathSegment, PortRef, Rect } from '../model/index.js';
 import { type Area, areaInside, areaOverlap, isOriented } from '../geometry/oriented.js';
 import { frameSubtreeCells } from '../model/index.js';
@@ -28,6 +29,12 @@ export function groupBoxes(model: LayoutModel): { id: string; bounds: Rect }[] {
   const groups = Object.entries(model.groups).filter(([, group]) => group.frame === undefined && group.bounds && group.nodes.length)
     .map(([id, group]) => ({ id, bounds: group.bounds! }));
   return [...groups, ...(model.frames ?? []).map(frame => ({ id: frame.id, bounds: frame.box }))];
+}
+/** The painted borders used by labels only. A duo frame is not a routing obstacle. */
+export function linkLabelBorders(model: LayoutModel): { id: string; bounds: Rect }[] {
+  const boxes = groupBoxes(model);
+  for (const frame of duoFrames(model)) boxes.push({ id: 'duo:' + frame.id, bounds: frame.bounds });
+  return boxes;
 }
 /**
  * The area a label is tested by (architecture-2 ticket 20): the turned rectangle its text occupies when it records one

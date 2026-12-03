@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
-import type { LayoutModel, PlacedDuo } from '../../src/model/layout.js';
+import { stageReached, type LayoutModel, type PlacedDuo } from '../../src/model/layout.js';
 import type { Rect } from '../../src/model/geometry.js';
 import { createLayoutModel } from '../../src/model/model.js';
 import { restoreLayoutModel, withLayoutMutation } from '../../src/layout/mutation.js';
@@ -150,6 +150,25 @@ describe('duo strip', () => {
       const restored = restoreLayoutModel(sorted(model));
       expect(restored.stage).toBe(model.stage);
       expect(restored.freeze?.placedDuos).toEqual(model.freeze?.placedDuos);
+      if (stageReached(model.stage, 'sides-two')) {
+        expect(record(restored).frame).toBeDefined();
+        const forgeries = [
+          ['frame box', (item: PlacedDuo) => { item.frame.box.padding += 2; }],
+          ['title side', (item: PlacedDuo) => { item.frame.title!.side = 'bottom'; }],
+          ['title band', (item: PlacedDuo) => { item.frame.title!.height += 2; }],
+          ['title band', (item: PlacedDuo) => { item.frame.title!.feeds.push('foreign-port'); }],
+        ] as const;
+        for (const [part, forge] of forgeries) {
+          const draft = saved(restored);
+          forge(record(draft));
+          expect(() => restoreLayoutModel(sorted(draft)), model.stage).toThrow(new RegExp(`edge-firewalls.*${part}`));
+        }
+      } else {
+        const draft = saved(restored);
+        draft.labelBands.push({ id: 'label-band:duo:edge-firewalls', group: 'edge-firewalls', owner: { kind: 'duo', id: 'edge-firewalls' },
+          layer: 'routed', side: 'bottom', clearance: 0, bounds: { x: 0, y: 0, width: 400, height: 100 } });
+        expect(() => restoreLayoutModel(sorted(draft)), model.stage).toThrow(/edge-firewalls.*premature.*title band/i);
+      }
       return restored;
     };
     let model = read(createLayoutModel(document));

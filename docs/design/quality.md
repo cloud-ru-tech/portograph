@@ -300,7 +300,8 @@ limits, not a quality or workability claim (D11, decision review 2026-11-07).
    title edge. The automatic rule takes the edge with fewer incident link ports on their natural sides (ADR-0011).
    Placement reserves the height and places the title at the end of 7f. If no free span fits, a vertical drop or diagonal may cross the
    title. Placement records `crossedBy` and gives the title a halo. A horizontal segment through the text still fails G3 (ADR-0023).
-   No placement step bends a link to clear a title (D7).
+   No placement step bends a link to clear a title (D7). A duo title uses the same measure and edge rule.
+   Stage 5 reserves the duo frame and its title band. A duo with no label has a frame but no title.
 6. Colour encodes role or link property; the diagram survives removal of colour.
 7. Link property encoded consistently: weight = speed, style = class.
 8. No crossing that a topology rewrite could avoid — bar, stub, duplicated cloud. A complete solid block keeps its traceable X: no bus,

@@ -1,3 +1,4 @@
+import { keptDuoEntries } from '../resolve/duos.js';
 import { validateRowWraps } from './placed-wrap.js';
 /**
  * The feed split (architecture-2 ticket 73, stage 5): the room two sibling groups need to stand under their feeds is made in the feeding
@@ -95,6 +96,12 @@ function blockedSide(model: LayoutModel, side: readonly LayoutGroup[], at: numbe
   // (Step 0's P2 stretched one by 147 px). Bodies of the tiers beyond move whole or stay (`moveSide`).
   const through = side.filter(group => group.tier === authority).flatMap(group => group.nodes).find(id => { const body = model.nodes[id]!.bounds!; return body.x < at && right(body) > at; });
   if (through !== undefined) return `the split would stretch ${through}`;
+  if (model.duos !== undefined) {
+    const groups = new Set(side.map(group => group.id));
+    const splitDuo = keptDuoEntries(model).find(([, duo]) => groups.has(model.document.nodes[duo.left]!.group)
+      && movesInFeedSplit(model.nodes[duo.left]!.bounds!, at) !== movesInFeedSplit(model.nodes[duo.right]!.bounds!, at));
+    if (splitDuo !== undefined) return `the split would separate duo ${splitDuo[0]}`;
+  }
   const fixed = side.find(group => group.frame !== undefined || group.flank !== undefined || model.document.groups[group.id]?.canton !== undefined
     || model.document.groups[group.id]?.shape === 'bar' || isGridGroup(model, group.id) || Object.values(model.groups).some(other => other.frame === group.id || other.flank?.of === group.id));
   if (fixed !== undefined) return `${fixed.id} cannot move`;
@@ -103,11 +110,15 @@ function blockedSide(model: LayoutModel, side: readonly LayoutGroup[], at: numbe
   return undefined;
 }
 
+function movesInFeedSplit(body: { x: number; width: number }, at: number): boolean {
+  return body.x >= at || body.x + body.width / 2 > at;
+}
+
 /** Moves every body, port and box of the feeding side right of `at` by `width`. A box the line crosses keeps its empty part. */
 function moveSide(model: LayoutModel, side: readonly LayoutGroup[], at: number, width: number): void {
   // A body moves when it stands right of the line, or when the line crosses it left of its centre (only a body of a tier beyond the
   // authority: `blockedSide` declines the split through one of the authority tier). The order of the bodies stays, and no gap closes.
-  const moves = (body: { x: number; width: number }): boolean => body.x >= at || body.x + body.width / 2 > at;
+  const moves = (body: { x: number; width: number }): boolean => movesInFeedSplit(body, at);
   for (const group of side) {
     const box = group.bounds!, bodies = group.nodes.map(id => model.nodes[id]!.bounds!);
     if (box.x >= at) box.x += width;

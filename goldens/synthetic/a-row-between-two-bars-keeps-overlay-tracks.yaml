@@ -1,0 +1,20 @@
+# Expected: Overlay links between members keep separate tracks while both bars keep their drops.
+portograph: 2
+layout: {overlayOverBodies: true}
+groups:
+  upper: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+  lower: {tier: 2, shape: bar}
+nodes:
+  beam: {group: upper, label: "", ports: [f0]}
+  rail: {group: lower, label: "", ports: [s0, s1, s3]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1, z, feed]}
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1, z]}
+  leaf2: {group: shelf, size: {width: 110, height: 40}, ports: [x, z]}
+links:
+  - [beam.f0#1, leaf0.feed#1, {route: orthogonal}]
+  - [rail.s0#1, leaf0.p0#1, {route: orthogonal}]
+  - [rail.s1#1, leaf0.p1#1, {route: orthogonal}]
+  - [rail.s3#1, leaf1.p1#1, {route: orthogonal}]
+  - {from: "leaf1.z#1", to: "leaf2.z#1", class: sync}
+  - {from: "leaf0.z#1", to: "leaf2.x#1", class: sync}

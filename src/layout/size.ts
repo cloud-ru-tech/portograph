@@ -238,48 +238,51 @@ export function contentInsets(ports: readonly LayoutPort[], sideOf: (port: Layou
   return insets;
 }
 
+/** Measure one node on its assigned or estimated faces without placing it. */
+export function sizeNode(model: LayoutModel, id: string): void {
+  const node = model.nodes[id]!;
+  const authored = model.document.nodes[id]!;
+  const sides: Record<Side, { count: number; pills: Size[] }> = {
+    bottom: { count: 0, pills: [] }, right: { count: 0, pills: [] },
+    top: { count: 0, pills: [] }, left: { count: 0, pills: [] },
+  };
+  for (const port of node.ports) {
+    const side = port.side ?? port.sizingSide;
+    if (side === undefined) throw new Error(`Node ${id} has a port without a side or capacity estimate`);
+    sides[side].count++;
+    if (port.ref.anonymous !== true) sides[side].pills.push(measurePortPill(port.ref.name));
+  }
+  const insets = contentInsets(node.ports, port => port.side ?? port.sizingSide);
+  const pitch: Record<Side, number> = { bottom: 12, right: 12, top: 12, left: 12 };
+  for (const side of SIDE_TIE_ORDER) pitch[side] = Math.max(portPitch(sides[side].pills), node.sidePitch?.[side] ?? 0);
+  node.sidePitch = pitch;
+  node.contentInsets = insets;
+  const content = measureNodeContent(authored, model.document, insets);
+  node.contentSize = { width: content.width, height: content.height };
+  node.sizeFloor = {
+    width: Math.max(theme.minWidth, node.contentSize.width, authored.size?.width ?? 0, node.sizeFloor?.width ?? 0),
+    height: Math.max(theme.minHeight, node.contentSize.height, authored.size?.height ?? 0, node.sizeFloor?.height ?? 0),
+  };
+  const capacity = (side: Side): number => portSideCapacity(node, side, sides[side].count, pitch[side]);
+  reservePortCorners(node, Math.max(node.sizeFloor.width, node.size?.width ?? 0, capacity('top'), capacity('bottom')));
+  // From phase two on, a bar is as wide as the one bar rule asks at least (`bar-width.ts`); a bar with no ports reads the group label. Stage 3's estimate does not
+  // carry it, so ELK's input stays as it was; centring reserves the span 7d will give the bar, where it first knows it.
+  const bar = model.stage !== 'sides-one' && model.document.groups[authored.group]?.shape === 'bar'
+    ? Math.max(barLabelFloor(node.ports.length ? authored.label : model.document.groups[authored.group]!.label ?? ''),
+      ...(['top', 'bottom'] as const).map(side => barPortsFloor(sides[side].count, pitch[side]) + pairExcess(node, side, sides[side].count, pitch[side]))) : 0;
+  node.size = {
+    width: Math.max(node.sizeFloor.width, node.size?.width ?? 0, capacity('top'), capacity('bottom'), bar),
+    height: Math.max(node.sizeFloor.height, node.size?.height ?? 0, capacity('left'), capacity('right')),
+  };
+}
+
 /** Measure stage-3 floors and capacity in place; later resize passes may only grow sizes. */
 export function sizeNodes(model: LayoutModel): LayoutModel {
   if (model.stage === 'sides-one') {
     reserveDuoPitches(model);
     reserveRoutedFacePitches(model);
   }
-  for (const id of orderedNodeIds(model.document)) {
-    const node = model.nodes[id]!;
-    const authored = model.document.nodes[id]!;
-    const sides: Record<Side, { count: number; pills: Size[] }> = {
-      bottom: { count: 0, pills: [] }, right: { count: 0, pills: [] },
-      top: { count: 0, pills: [] }, left: { count: 0, pills: [] },
-    };
-    for (const port of node.ports) {
-      const side = port.side ?? port.sizingSide;
-      if (side === undefined) throw new Error(`Node ${id} has a port without a side or capacity estimate`);
-      sides[side].count++;
-      if (port.ref.anonymous !== true) sides[side].pills.push(measurePortPill(port.ref.name));
-    }
-    const insets = contentInsets(node.ports, port => port.side ?? port.sizingSide);
-    const pitch: Record<Side, number> = { bottom: 12, right: 12, top: 12, left: 12 };
-    for (const side of SIDE_TIE_ORDER) pitch[side] = Math.max(portPitch(sides[side].pills), node.sidePitch?.[side] ?? 0);
-    node.sidePitch = pitch;
-    node.contentInsets = insets;
-    const content = measureNodeContent(authored, model.document, insets);
-    node.contentSize = { width: content.width, height: content.height };
-    node.sizeFloor = {
-      width: Math.max(theme.minWidth, node.contentSize.width, authored.size?.width ?? 0, node.sizeFloor?.width ?? 0),
-      height: Math.max(theme.minHeight, node.contentSize.height, authored.size?.height ?? 0, node.sizeFloor?.height ?? 0),
-    };
-    const capacity = (side: Side): number => portSideCapacity(node, side, sides[side].count, pitch[side]);
-    reservePortCorners(node, Math.max(node.sizeFloor.width, node.size?.width ?? 0, capacity('top'), capacity('bottom')));
-    // From phase two on, a bar is as wide as the one bar rule asks at least (`bar-width.ts`); a bar with no ports reads the group label. Stage 3's estimate does not
-    // carry it, so ELK's input stays as it was; centring reserves the span 7d will give the bar, where it first knows it.
-    const bar = model.stage !== 'sides-one' && model.document.groups[authored.group]?.shape === 'bar'
-      ? Math.max(barLabelFloor(node.ports.length ? authored.label : model.document.groups[authored.group]!.label ?? ''),
-        ...(['top', 'bottom'] as const).map(side => barPortsFloor(sides[side].count, pitch[side]) + pairExcess(node, side, sides[side].count, pitch[side]))) : 0;
-    node.size = {
-      width: Math.max(node.sizeFloor.width, node.size?.width ?? 0, capacity('top'), capacity('bottom'), bar),
-      height: Math.max(node.sizeFloor.height, node.size?.height ?? 0, capacity('left'), capacity('right')),
-    };
-  }
+  for (const id of orderedNodeIds(model.document)) sizeNode(model, id);
   // The nodes of a grid chain (architecture ticket 23) share the widest width of the chain as a floor, so
   // their facing port blocks stand at one x and the bundle between them is straight.
   for (const chain of gridChains(model)) {

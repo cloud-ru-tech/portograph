@@ -563,14 +563,16 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 
 | Fixture | Expected |
 |---|---|
-| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The duo holds two full labels on its pinned links. The links form no bundle. |
+| [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The duo frame holds both nodes, their pills and two full labels on pinned links. The title is on top. |
+| [row4-duo](synthetic/row4-duo.yaml), [reversed](synthetic/row4-duo-reversed.yaml) | Four leaves share a row. The duo with uplinks has a frame and a bottom title. |
+| [duo-framed-feeds](synthetic/duo-framed-feeds.yaml), [reversed](synthetic/duo-framed-feeds-reversed.yaml) | The framed row keeps every feed straight and has four crossings. |
 
 ### Duo resolve (ticket 13, D2)
 
 | Fixture | Expected |
 |---|---|
 | [duo-declined](synthetic/duo-declined.yaml), [reversed](synthetic/duo-declined-reversed.yaml) | The authored outer face declines the duo with reason `side`. The links keep their normal layout. |
-| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three labelled links stand on both faces at pitches of 15 px, with a 65 px face floor. |
+| [duo-three-links](synthetic/duo-three-links.yaml), [reversed](synthetic/duo-three-links-reversed.yaml) | Three labelled links stand on both faces at pitches of 15 px, with a 65 px face floor. The duo frame has no title. |
 | [duo-weighted-mixed-faces](synthetic/duo-weighted-mixed-faces.yaml), [reversed](synthetic/duo-weighted-mixed-faces-reversed.yaml) | A named face and an anonymous face install one stack at 16, 15 and 15 px. All four links pass G6. |
 | [duo-seat-row](synthetic/duo-seat-row.yaml), [reversed](synthetic/duo-seat-row-reversed.yaml) | The endpoints of a duo are adjacent in authored left-to-right order even when the base row separates them. |
 | [duo-pass-row](synthetic/duo-pass-row.yaml), [reversed](synthetic/duo-pass-row-reversed.yaml) | A routed level link from a duo node past its partner refuses the duo (`pass`). The sheet lays out as without the duo and keeps every link. |
@@ -666,7 +668,13 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | [an-idle-bar-port-pushes-a-slot](synthetic/an-idle-bar-port-pushes-a-slot.yaml), [reversed](synthetic/an-idle-bar-port-pushes-a-slot-reversed.yaml) | An idle ordered bar port pushes a far-line slot and names the refusal. |
 | [a-bar-port-shared-with-another-row](synthetic/a-bar-port-shared-with-another-row.yaml), [reversed](synthetic/a-bar-port-shared-with-another-row-reversed.yaml) | A bar port shared with an overlay end from another row declines with shared-port. |
 | [two-ends-on-one-bar-port-keep-the-row-on-one-line](synthetic/two-ends-on-one-bar-port-keep-the-row-on-one-line.yaml), [reversed](synthetic/two-ends-on-one-bar-port-keep-the-row-on-one-line-reversed.yaml) | A routed and an overlay end on one bar port decline with shared-port. |
-| [a-routed-row-that-feeds-both-ways-keeps-one-line](synthetic/a-routed-row-that-feeds-both-ways-keeps-one-line.yaml), [reversed](synthetic/a-routed-row-that-feeds-both-ways-keeps-one-line-reversed.yaml) | A routed up end and a routed down end decline with unbuilt-both-ways. |
+| [a-row-with-sparse-drops-both-ways](synthetic/a-row-with-sparse-drops-both-ways.yaml), [reversed](synthetic/a-row-with-sparse-drops-both-ways-reversed.yaml) | Four uplinks and one downlink stand straight on two lines between the bars. |
+| [a-row-between-two-bars-drops-straight-both-ways](synthetic/a-row-between-two-bars-drops-straight-both-ways.yaml), [reversed](synthetic/a-row-between-two-bars-drops-straight-both-ways-reversed.yaml) | Two anonymous ports on each face give row offsets 0, 39.5, 145, 184.5 px. All drops are fixed vertical runs. |
+| [a-row-between-two-bars-with-unequal-pitches](synthetic/a-row-between-two-bars-with-unequal-pitches.yaml), [reversed](synthetic/a-row-between-two-bars-with-unequal-pitches-reversed.yaml) | The held bottom face keeps its idle seat. The row offsets are 0, 59, 164.5, 223.5 px. |
+| [a-port-with-links-both-ways-keeps-the-row-on-one-line](synthetic/a-port-with-links-both-ways-keeps-the-row-on-one-line.yaml), [reversed](synthetic/a-port-with-links-both-ways-keeps-the-row-on-one-line-reversed.yaml) | Opposite links on one member port decline with shared-port. |
+| [a-row-between-two-bars-keeps-overlay-tracks](synthetic/a-row-between-two-bars-keeps-overlay-tracks.yaml), [reversed](synthetic/a-row-between-two-bars-keeps-overlay-tracks-reversed.yaml) | Stage 5 reserves room between the bodies for separate overlay tracks. No wrapped port takes a course or side hint. |
+| [a-row-keeps-one-line-for-overlays-beyond-its-bar](synthetic/a-row-keeps-one-line-for-overlays-beyond-its-bar.yaml), [reversed](synthetic/a-row-keeps-one-line-for-overlays-beyond-its-bar-reversed.yaml) | Stage 5 refuses `overlay-beyond-bar`. With reversed members the earlier `bar-slot` refusal holds. Both retries match their one-line drawings and give no foreign pill hit or shared overlay track. |
+| [a-room-choice-keeps-a-both-way-bundle-wrap](synthetic/a-room-choice-keeps-a-both-way-bundle-wrap.yaml), [reversed](synthetic/a-room-choice-keeps-a-both-way-bundle-wrap-reversed.yaml) | The room choice keeps a wrap with bundled drops to both bars. |
 | [an-authored-side-away-from-the-hub-keeps-one-line](synthetic/an-authored-side-away-from-the-hub-keeps-one-line.yaml), [reversed](synthetic/an-authored-side-away-from-the-hub-keeps-one-line-reversed.yaml) | An authored right port declines with end-face before the plain-hub rule. |
 | [a-routed-end-to-a-plain-hub-keeps-one-line](synthetic/a-routed-end-to-a-plain-hub-keeps-one-line.yaml), [reversed](synthetic/a-routed-end-to-a-plain-hub-keeps-one-line-reversed.yaml) | A routed end to a plain hub declines with unbuilt-plain-hub. |
 | [a-stem-between-two-bodies-at-the-least-distance](synthetic/a-stem-between-two-bodies-at-the-least-distance.yaml), [reversed](synthetic/a-stem-between-two-bodies-at-the-least-distance-reversed.yaml) | The plan holds the minimum clearance beside both bodies. |

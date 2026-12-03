@@ -4,3 +4,5 @@
  * can read it before it is set.
  */
 export const GROUP_PADDING = 20;
+/** Pixels beyond a duo's bodies, pills and strip (pair.md Section 16, owner ruling Q4). */
+export const DUO_FRAME_PADDING = 10;

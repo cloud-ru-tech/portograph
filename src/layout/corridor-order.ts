@@ -6,6 +6,7 @@ import { straightLengthLimit } from './row-paths.js';
 import { rebuildBands } from './skeleton-geometry.js';
 import { jointRecord, orderJointFreeRows, type JointBudget } from './joint-order.js';
 import { PLACEMENT_EPS } from './tolerance.js';
+import { keptDuoEntries, keptDuoLinkIds } from '../resolve/duos.js';
 
 /** A row of at most this many nodes is judged in every order; a longer row in its adjacent swaps only. */
 export const ROW_ORDER_PERMUTED_NODES = 5;
@@ -28,6 +29,66 @@ function adjacentSwaps(items: readonly string[]): string[][] {
   return [[...items], ...items.slice(1).map((_, i) => [...items.slice(0, i), items[i + 1]!, items[i]!, ...items.slice(i + 2)])];
 }
 const sameOrder = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((node, i) => node === b[i]);
+
+/**
+ * Compare the two facing orders where a duo joins one or both free rows and the links stay in those rows.
+ * They have no transit corridor to trigger the ordinary sweep. Read the same draft port measure, with the
+ * duo as one directed unit. The box may not grow, and the draft's straight and blocked counts must stay equal.
+ */
+function orderFacingDuoRows(model: LayoutModel, draft: NonNullable<ReturnType<typeof readDraft>>,
+  turnable: (index: number) => LayoutGroup[], budget: JointBudget): boolean {
+  const duos = keptDuoEntries(model);
+  if (!duos.length || model.document.layout?.feedOrder === false) return false;
+  const partners = new Map(duos.map(([, duo]) => [duo.left, duo.right]));
+  const rightMembers = new Set(partners.values()), ownLinks = keptDuoLinkIds(model);
+  const { tiers, measureRange } = draft;
+  const orders = (group: LayoutGroup) => permutations(group.nodes.filter(node => !rightMembers.has(node)).sort(compareId))
+    .map(units => units.flatMap(node => partners.has(node) ? [node, partners.get(node)!] : [node]));
+  let moved = false;
+  for (let at = 0; at + 1 < tiers.length; at++) {
+    const groups = [turnable(at), turnable(at + 1)];
+    if (groups.some(rows => rows.length !== 1)) continue;
+    const upper = groups[0]![0]!, lower = groups[1]![0]!;
+    if (![...upper.nodes, ...lower.nodes].some(node => partners.has(node))) continue;
+    if (Object.values(model.groups).some(group => group !== upper && group !== lower && group.nodes.length > 0
+      && (group.tier === upper.tier || group.tier === lower.tier))) continue;
+    const members = new Set([...upper.nodes, ...lower.nodes]), up = new Set(upper.nodes);
+    const feeds = model.links.filter(link => link.attachments !== undefined && !ownLinks.has(link.id)
+      && (members.has(link.attachments.from.node) || members.has(link.attachments.to.node)));
+    if (feeds.length < 2 || feeds.some(link => {
+      const { from, to } = link.attachments!;
+      return link.layer !== 'routed' || link.meshBus !== undefined || link.bundle !== undefined || link.technique === 'stub'
+        || !members.has(from.node) || !members.has(to.node) || up.has(from.node) === up.has(to.node);
+    })) continue;
+    const rows = [upper, lower];
+    if (rows.some(group => group.nodes.length > ROW_ORDER_PERMUTED_NODES)) continue;
+    const top = orders(upper), bottom = orders(lower), count = top.length * bottom.length;
+    if (count > ROW_ORDER_STEP_CANDIDATES || budget.spent + count > ROW_ORDER_BUDGET) {
+      budget.caps.add(`the facing duo rows ${upper.id} and ${lower.id} exceed the row order budget`);
+      continue;
+    }
+    budget.spent += count;
+    const baseline = measureRange(at, at + 1, true), undo = saveGroups(model, rows);
+    let best: { upper: string[]; lower: string[]; crossings: number } | undefined;
+    let worst = baseline.crossings;
+    // Enumerate by id so equal candidates do not inherit an order from ELK or from the file.
+    for (const a of top) for (const b of bottom) {
+      const seated = reseatRow(model, upper, a, false) && reseatRow(model, lower, b, false);
+      const score = seated ? measureRange(at, at + 1, true) : undefined;
+      undo();
+      if (score === undefined || score.straight !== baseline.straight || score.blocked !== baseline.blocked) continue;
+      worst = Math.max(worst, score.crossings);
+      if (best === undefined || score.crossings < best.crossings) best = { upper: a, lower: b, crossings: score.crossings };
+    }
+    if (best === undefined || best.crossings > baseline.crossings || best.crossings === worst
+      || (sameOrder(best.upper, upper.rowOrder ?? upper.nodes) && sameOrder(best.lower, lower.rowOrder ?? lower.nodes))) continue;
+    if (!reseatRow(model, upper, best.upper, false) || !reseatRow(model, lower, best.lower, false)) {
+      throw new Error('A facing duo row order the corridor step measured could not be seated again');
+    }
+    moved = true;
+  }
+  return moved;
+}
 
 /**
  * The order of a free row counts the corridors through it (architecture-2 ticket 17).
@@ -158,6 +219,7 @@ export function orderByCorridors(model: LayoutModel): void {
   const at = tiers.indexOf(anchor);
   for (let k = at + 1; k < tiers.length; k++) step(k, k + 1 < tiers.length ? k + 1 : undefined);
   for (let k = at - 1; k >= 0; k--) step(k, k > 0 ? k - 1 : undefined);
+  if (orderFacingDuoRows(model, draft, turnable, budget)) moved = true;
 
   // The joint order (ticket 72): a free row with the group order of the outward sub-tier and the corridor sides, on the budget the sweeps left.
   const joint = model.document.layout?.feedOrder === false ? undefined

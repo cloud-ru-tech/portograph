@@ -670,7 +670,14 @@ export interface DuoInput {
 }
 export type DuoLabelPlace = 'on' | 'above';
 export interface PlacedDuoLink { link: string; y: number; pitch?: number; label?: DuoLabelPlace }
+/** The box is anchored to the live member bounds, so it travels with the duo without another placement. */
+export interface PlacedDuoFrame {
+  box: { padding: number; minWidth: number; leftPills: Record<Side, number>; rightPills: Record<Side, number> };
+  /** Absent means no title band. */
+  title?: { side: 'top' | 'bottom'; height: number; feeds: string[]; shoulder?: 'left' | 'right' };
+}
 export interface PlacedDuo {
+  frame: PlacedDuoFrame;
   id: string;
   /** Coordinates are relative to the top of the left node's facing edge. */
   strip: { x0: number; x1: number; y0: number; y1: number };
@@ -1232,16 +1239,22 @@ export interface SiblingRow {
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-canton' | 'unbuilt-auto'
-  | 'duo' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
+  | 'unbuilt-plain-hub';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
-  | 'bar-slot' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'canton-seat' | 'no-gain' | 'test';
+  | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'canton-seat' | 'no-gain' | 'test';
 
 export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
+export type WrapStemPairGeometry = Size & {
+  /** Local face orders, independent of the row offset and the bar positions. */
+  faces: Record<Side, { ports: string[]; pitch: number }>;
+};
 export type WrapRefusalProof =
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
+  | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number; geometry: WrapStemPairGeometry }
   | { kind: 'far-face'; link: string; own: string; far: string }
   | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker }
+  | { kind: 'overlay-beyond-bar'; crossings: { link: string; bar: string }[] }
   | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }

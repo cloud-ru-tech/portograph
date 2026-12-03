@@ -1,0 +1,51 @@
+# Expected: The row wraps. The two bundles reserve different pitches on opposite faces.
+portograph: 2
+groups:
+  upper:
+    tier: 0
+    shape: bar
+  shelf:
+    tier: 1
+    shape: row
+    lines: 2
+  lower:
+    tier: 2
+    shape: bar
+nodes:
+  beam:
+    group: upper
+    label: ""
+  member0:
+    group: shelf
+    label: ""
+    size:
+      width: 160
+      height: 40
+  member1:
+    group: shelf
+    label: ""
+    size:
+      width: 262
+      height: 40
+  member2:
+    group: shelf
+    label: ""
+    size:
+      width: 160
+      height: 40
+  rail:
+    group: lower
+    label: ""
+links:
+  - - beam
+    - member1
+    - weight: 24
+  - - beam
+    - member1
+    - weight: 24
+  - - member1
+    - rail
+    - weight: 40
+  - - member1
+    - rail
+    - weight: 40
