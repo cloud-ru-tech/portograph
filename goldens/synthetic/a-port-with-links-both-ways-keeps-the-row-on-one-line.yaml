@@ -1,0 +1,16 @@
+# Expected: The two links share one member port. The row declines with shared-port.
+portograph: 2
+groups:
+  upper: {tier: 0, shape: row}
+  shelf: {tier: 1, shape: row, lines: 2}
+  lower: {tier: 2, shape: bar}
+nodes:
+  beam: {group: upper, label: ""}
+  member0: {group: shelf, label: "", size: {width: 110, height: 44}}
+  member1: {group: shelf, label: "", size: {width: 110, height: 44}, ports: [shared]}
+  member2: {group: shelf, label: "", size: {width: 110, height: 44}}
+  rail: {group: lower, label: ""}
+links:
+  - [beam, member1.shared#1]
+  - [member1.shared#1, rail]
+  - [beam, member0]
