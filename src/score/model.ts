@@ -115,13 +115,18 @@ function consumerCells(model: LayoutModel, groupId: string): readonly string[] {
   const frames = model.document.frames ?? {};
   return Object.hasOwn(frames, groupId) ? frameSubtreeCells(model.document, groupId) : [groupId];
 }
+function hasEndpointIn(link: LayoutLink, members: ReadonlySet<string>): boolean {
+  const { from, to } = endpoints(link);
+  return members.has(from.node) || members.has(to.node);
+}
+/** An endpoint consumes its cell and each of its frames, even before a box or a lane exists. */
+export function groupHasEndpoint(model: LayoutModel, groupId: string, link: LayoutLink): boolean {
+  return hasEndpointIn(link, new Set(consumerCells(model, groupId).flatMap(id => model.groups[id]?.nodes ?? [])));
+}
 function computeGroupConsumers(model: LayoutModel, groupId: string, ids: readonly string[]): readonly string[] {
   const frames = model.document.frames ?? {};
   const members = new Set(ids.flatMap(id => model.groups[id]?.nodes ?? [])), owned = new Set(ids), result = new Set<string>();
-  for (const link of model.links) {
-    const ends = endpoints(link);
-    if (members.has(ends.from.node) || members.has(ends.to.node)) result.add(link.id);
-  }
+  for (const link of model.links) if (hasEndpointIn(link, members)) result.add(link.id);
   for (const drop of model.barDrops) if (drop.barCross.some(id => members.has(id))) result.add(drop.link);
   // A lane stands beside a cell for the link that owns it. For a plain group that link is a consumer of
   // the group. For a frame it is one only when the link ends in one of the frame's nodes (an own-frame
@@ -132,8 +137,8 @@ function computeGroupConsumers(model: LayoutModel, groupId: string, ids: readonl
     if (!frame) return true;
     // The first link of an id, as `find` gave it.
     if (byId === undefined) { byId = new Map(); for (const link of model.links) if (!byId.has(link.id)) byId.set(link.id, link); }
-    const link = byId.get(id), ends = link ? endpoints(link) : undefined;
-    return ends !== undefined && (members.has(ends.from.node) || members.has(ends.to.node));
+    const link = byId.get(id);
+    return link !== undefined && hasEndpointIn(link, members);
   };
   for (const lane of model.lanes) {
     // A span corridor stands in the band of the middle group, and its chord does not consume that group (architecture ticket 22).

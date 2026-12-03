@@ -10,7 +10,7 @@ import { transitTiers } from './read/tier.js';
 import { stemOf } from './read/lines.js';
 import { findPort, straightCorridorClear, type CorridorOptions } from './row-paths.js';
 import { compareId, portId } from './skeleton-graph.js';
-import { countedBundleMerge, provedRefusal, type WrapDrop } from './wrap-refusal-proof.js';
+import { countedBundleMerge, displacedBarSlot, provedRefusal, type WrapDrop } from './wrap-refusal-proof.js';
 
 export { wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
 type Refusal = NonNullable<WrapInput['refused']>[number];
@@ -142,7 +142,7 @@ export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readon
       }) : fault(why);
     if (slot === undefined || !near(source.x, slot)) return displaced(slot, 'prediction');
     if (!installed) continue;
-    if (!near(source.x, bar.x)) return displaced(bar.x, 'installed');
+    if (displacedBarSlot(source.x, bar.x)) return displaced(bar.x, 'installed');
     const reservation = link.bundle !== undefined && !stageReached(model.stage, 'bundles')
       ? model.barDrops.find(drop => drop.link === link.id) : undefined;
     const hint = reservation?.hint;

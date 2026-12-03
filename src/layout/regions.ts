@@ -11,6 +11,7 @@ import { frameTitleChoice, ownTitleFloor, titleRoom } from './title-room.js';
 import { frameSubtreeCells, orderedFrameIds } from '../model/model.js';
 import { readCache } from '../model/read-cache.js';
 import { isCantonFrame } from './read/canton.js';
+import { placedWrapOf } from './read/lines.js';
 
 export const right = (box: Rect): number => box.x + box.width;
 export const bottom = (box: Rect): number => box.y + box.height;
@@ -111,7 +112,8 @@ export function groupInsets(model: LayoutModel, group: LayoutGroup): { top: numb
  */
 export function contentBox(model: LayoutModel, group: LayoutGroup): Rect {
   const box = union(group.nodes.map(id => model.nodes[id]!.bounds!)), inset = groupInsets(model, group);
-  const width = box.width + inset.left + inset.right, extra = Math.max(0, ownTitleFloor(model, group) - width, cantonTitleFloor(model, group) - width);
+  const width = Math.max(box.width, placedWrapOf(model, group.id)?.feedSpan ?? 0) + inset.left + inset.right;
+  const extra = Math.max(0, ownTitleFloor(model, group) - width, cantonTitleFloor(model, group) - width);
   return { x: box.x - inset.left - extra / 2, y: box.y - inset.top, width: width + extra, height: box.height + inset.top + inset.bottom };
 }
 /** The width of a group's nodes and insets, without a title floor. */

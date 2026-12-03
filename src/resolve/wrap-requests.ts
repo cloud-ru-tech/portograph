@@ -291,6 +291,8 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     const reason = entry?.refusal ?? 'retries-spent';
     const proof = entry?.proof;
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
+    if (proof?.kind === 'overlay-crossed') owner.push(...ownersOf('link', proof.links));
+    if (proof?.kind === 'overlay-pill') owner.push({ kind: 'link', id: proof.link }, { kind: 'port', id: proof.port });
     if (proof?.kind === 'bundle-bent') {
       owner.push({ kind: 'bundle', id: proof.bundle }, { kind: 'port', id: proof.port });
       if (proof.why === 'bar-neighbour') owner.push({ kind: 'link', id: proof.displaced.link }, { kind: 'port', id: proof.displaced.port });

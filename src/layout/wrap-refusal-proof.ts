@@ -3,10 +3,38 @@ import { near } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.js';
+import type { LayoutLink, LayoutModel, WrapProofRun, WrapRefusalProof } from '../model/layout.js';
+import type { Rect } from '../model/geometry.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
+import { groupHasEndpoint } from '../score/model.js';
+import { wrapCanton } from './read/lines.js';
+import { strictCrossing } from './read/crossings.js';
+import { segmentHitsArea } from '../score/geometry.js';
+import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
+
+/** An installed bar port only fails its slot when its anchor stands away from the member port. */
+export const displacedBarSlot = (wanted: number, given: number): boolean => !near(wanted, given);
+
+/** An overlay fan through the named member has one remote head and separate wrapped ends. */
+export function wrapOverlayHead(model: LayoutModel, group: string, link: LayoutLink): string | undefined {
+  if (link.layer !== 'overlay' || link.technique === 'stub' || link.meshBus !== undefined || !link.attachments) return undefined;
+  const { from, to } = link.attachments, cell = (node: string) => model.document.nodes[node]?.group;
+  if (cell(from.node) === group && cell(to.node) !== group) return to.node;
+  if (cell(to.node) === group && cell(from.node) !== group) return from.node;
+  return undefined;
+}
+
+export function wrapOverlayPill(model: LayoutModel, group: string, link: LayoutLink, node: string): boolean {
+  const ends = link.attachments;
+  if (ends === undefined || link.layer !== 'overlay' || link.technique === 'stub' || link.meshBus !== undefined
+    || ends.from.node === node || ends.to.node === node) return false;
+  return [node, ends.from.node, ends.to.node].some(id => model.document.nodes[id]?.group === group);
+}
+
+export const paintedWrapContact = (link: LayoutLink, run: WrapProofRun, box: Rect): boolean =>
+  segmentHitsArea({ ...run, owner: link.owner }, box, pillPaintReach(linkStrokeWidth(link)));
 
 /** Read the resolved routed drops in stable own-port order. Resolve checks row eligibility separately. */
 export function wrapDropsOf(model: LayoutModel, group: string): WrapDrop[] {
@@ -59,6 +87,8 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
     }
     case 'bar-slot': return proof.link + ' at ' + portIdName(proof.port) + ' wants x=' + proof.wanted
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
+    case 'overlay-crossed': return proof.links.join(' and ') + ' still cross in the wrapped fan.';
+    case 'overlay-pill': return proof.link + ' does not clear the painted pill ' + portIdName(proof.port) + '.';
   }
 }
 
@@ -67,9 +97,28 @@ export function provedRefusal(proof: WrapRefusalProof) {
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const finiteRun = (run: WrapProofRun | undefined): run is WrapProofRun => run !== undefined
+  && finite(run?.from?.x) && finite(run?.from?.y) && finite(run?.to?.x) && finite(run?.to?.y);
 
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
+  if (proof.kind === 'overlay-crossed' || proof.kind === 'overlay-pill') {
+    if (wrapCanton(model, model.groups[group]) === undefined) return false;
+    if (proof.kind === 'overlay-crossed') {
+      if (!Array.isArray(proof.links) || proof.links.length !== 2 || compareId(proof.links[0], proof.links[1]) >= 0
+        || !Array.isArray(proof.runs) || proof.runs.length !== 2 || !finiteRun(proof.runs[0]) || !finiteRun(proof.runs[1])
+        || !strictCrossing(proof.runs[0], proof.runs[1])) return false;
+      const links = proof.links.map(id => model.links.find(link => link.id === id));
+      const heads = links.map(link => link === undefined ? undefined : wrapOverlayHead(model, group, link));
+      return heads[0] !== undefined && heads[0] === heads[1];
+    }
+    const link = model.links.find(item => item.id === proof.link);
+    const box = proof.box;
+    return link !== undefined && finiteRun(proof.run) && finite(box?.x) && finite(box?.y) && finite(box?.width) && finite(box?.height)
+      && box.width > 0 && box.height > 0 && paintedWrapContact(link, proof.run, box)
+      && Object.values(model.nodes).some(node => wrapOverlayPill(model, group, link, node.id)
+      && node.ports.some(port => port.ref.anonymous !== true && portId(port.ref) === proof.port));
+  }
   const drops = wrapDropsOf(model, group);
   if (proof.kind === 'face-pitch') {
     if (!Array.isArray(proof.links) || proof.links.length !== 2 || proof.links[0] === proof.links[1]
@@ -111,6 +160,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     }
     case 'bar-slot': return proof.port === portId(drop.far) && finite(proof.wanted)
       && (proof.given === null || finite(proof.given)) && Object.hasOwn(barSlotText, proof.why)
+      && (proof.why !== 'installed' || (proof.given !== null && displacedBarSlot(proof.wanted, proof.given)))
       && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
     case 'stem-blocked': {
       const blocker = proof.blocker;
@@ -121,8 +171,8 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
         case 'port': return blocker.id !== portId(drop.own) && blocker.id !== portId(drop.far)
           && Object.values(model.nodes).some(node => node.ports.some(port => port.ref.anonymous !== true
             && port.layer !== 'overlay' && portId(port.ref) === blocker.id));
-        case 'group': return blocker.id !== group && blocker.id !== model.document.nodes[drop.far.node]!.group
-          && (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id));
+        case 'group': return (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id))
+          && !groupHasEndpoint(model, blocker.id, drop.link);
         case 'link': return blocker.id !== drop.link.id && model.links.some(link => link.id === blocker.id && link.layer === 'routed');
         case 'bundle': return model.bundles.some(bundle => bundle.id === blocker.id && !bundle.members.includes(drop.link.id));
         case 'bar-name': {

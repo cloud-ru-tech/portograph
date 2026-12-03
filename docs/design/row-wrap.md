@@ -606,6 +606,11 @@ With the option on, these are the decisions (the contract of ticket 24):
   `src/layout/overlay-place.ts:492-519`). It returns at once for a placed wrap: the row order is
   stage 4's. Every other writer of that file moves a whole group (`moveGroup`,
   `overlay-place.ts:426`, `629`, `664`), which is legal.
+- **Canton heads and pill clearance.** At 7f a free head can move within its canton, between the
+  same walls, to clear a fan that goes to a wrapped member. The head keeps its port slots and sides.
+  The move must clear a crossing pair or a foreign pill contact without adding either or adding turns.
+  A straight overlay on a sheet with a wrapped canton member tests both half strokes at a foreign
+  pill. Its shape query includes that reach, also for the over-body branch.
 - **No course and no side hint.** A link with an end on a member of a placed wrap is no candidate
   of the overlay-course round (the filter `eligible` in `src/layout/course-measure.ts`). The
   routed-course filter `refused` also excludes that link. It has a predicate test in ticket 24
@@ -955,6 +960,9 @@ inside a placement run (`place`, stages 1 to 7e): by the proof of stage 5, by th
 stage 6, by 7d for a bar slot. It is a `PlacementRefusal` of the kind `wrap` with the refused
 source groups as owners. 7f raises none: a cut is not offered (above), and a record that does not
 hold is an error.
+For overlay links on a sheet with a wrapped canton member, the placement writer previews 7f.
+It refuses a member that still has crossing links in a fan or a painted foreign pill contact.
+It names the links or the link and pill. The next reader of the same placement reuses the preview.
 
 `placeOnce` is not called once. `firstState` calls it for the first accepted placement
 (`src/pipeline/initial.ts:117-118`) and then again for comparisons: the leg-pitch round
@@ -1118,6 +1126,11 @@ More rules, each with its reference and its owner:
   narrower, and stage 5 does not close up a band with a frame (`placed-wrap.ts`, `placeRowWraps`), so
   the frame column rules of stages 6 and 7f stand. The seat-set solver reads no wrapped row
   (`seatSetScope`). A later change of stage 6 that lets a taller member fail adds the refusal.
+  A linkless member keeps its one-line span when a routed link of the canton passes its tier.
+  Stage 5 records the span in `feedSpan`. The cell and its frame hold the span even where the bodies
+  leave that room free. A keyed sibling row still runs the stage-4 member-order pass. Its overlay
+  body proxy does not split linked siblings on account of a cross-tier overlay of the keyed member
+  when the author lets overlays pass over bodies.
 - **`moveBeforeGrow`.** The rules above hold in both modes.
 
 **The known problems of B, and the rule for each:**
@@ -1187,6 +1200,8 @@ failed:
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
 | `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
 | `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
+| `overlay-crossed` | 7e, on a 7f preview | the two overlay links | is in a canton and both links join its row to the same head | 30 |
+| `overlay-pill` | 7e, on a 7f preview | the overlay link and the foreign pill | is in a canton and owns a link end or the pill | 30 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
 | `bundle-bent` | 5–7e | the bundle and the end that cannot keep its fixed path | its bar cannot hold its member slots or a neighbouring direct drop, or its bundle needs a counted merge | 32 |
 | `no-gain` | 5 | the row (`auto` chose one line) | writes `lines: auto` | 29 |
@@ -1434,7 +1449,7 @@ The field's concern: more lines must not cost more time.
   and reported. The wall time is recorded beside them, not asserted. Equal counts on one topology
   are a regression guard, not a proof of equal cost.
 - **The test** (`test/pipeline/row-wrap-cost.test.ts`): a bar of 12 ports over 12 leaves, and a
-  yard below with links that go to the router. At 2 and at 6 lines, and at `lines: 1`: 3 complete
+  yard below with links that go to the router. At 2 and at 6 lines, and at `lines: 1`: 2 complete
   runs, 2 placement starts, 0 probes, 2 ELK runs, 2 router batches with 4 connectors. Pair tests: the
   plan 288 at both counts, the validator 2852 at 2 lines and 3312 at 6. The counters are
   `attemptCounters.wrapCost` (`attempt-counters.ts`).

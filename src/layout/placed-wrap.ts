@@ -11,7 +11,7 @@ import { fitRegionGroup } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
 import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
-import { placedWrapOf } from './read/lines.js';
+import { placedWrapOf, wrapCanton } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
 import { NO_MOVE_EPS, PLACEMENT_EPS } from './tolerance.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
@@ -23,9 +23,27 @@ import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { provedRefusal } from './wrap-refusal-proof.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
+import { groupHasEndpoint } from '../score/model.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
 type Held = PlacedWrap['held'][number];
+
+/** A linkless member keeps its one-line span when the canton carries a feed past its tier. */
+function cantonFeedSpan(model: LayoutModel, group: LayoutModel['groups'][string], order: readonly string[]): number | undefined {
+  const canton = wrapCanton(model, group);
+  if (canton === undefined) return undefined;
+  const members = new Set(order), tier = group.tier!;
+  const links = model.links.filter(link => link.attachments !== undefined && link.technique !== 'stub');
+  if (links.some(link => members.has(link.attachments!.from.node) || members.has(link.attachments!.to.node))) return undefined;
+  const tierOf = (node: string): number => model.groups[model.document.nodes[node]!.group]!.tier!;
+  if (!links.some(link => {
+    if (link.layer !== 'routed') return false;
+    const from = tierOf(link.attachments!.from.node), to = tierOf(link.attachments!.to.node);
+    return Math.min(from, to) < tier && tier < Math.max(from, to) && groupHasEndpoint(model, canton, link);
+  })) return undefined;
+  return order.reduce((span, id, at) => span + model.nodes[id]!.bounds!.width
+    + (at === 0 ? 0 : rowGap(model, order[at - 1]!, id, false)), 0);
+}
 
 function heldSlots(node: LayoutNode, side: Held['side']) {
   const box = node.bounds!, { ports, slots } = faceSlots(node, side);
@@ -205,6 +223,7 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
 
 function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
+  const feedSpan = cantonFeedSpan(model, group, order);
   const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
   const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
@@ -239,7 +258,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
     widths: units.map(unit => unit.width), offsets: plan.offsets,
     tops: top.map(value => value - top[0]!),
     yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
-    heights: units.map(unit => unit.height), held, stems: [] };
+    heights: units.map(unit => unit.height), held, stems: [], ...(feedSpan === undefined ? {} : { feedSpan }) };
   result.stems = farLineDrops(result, drops).map(stemRecord);
   return result;
 }
@@ -266,6 +285,8 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     }
   });
   if (refusedRows.length) throw new WrapPlacementRefusal(refusedRows);
+  model.rowWraps = placed;
+  for (const wrap of placed) if (wrap.feedSpan !== undefined) fitRegionGroup(model, model.groups[wrap.group]!);
   for (const groups of bands) {
     if (groups.some(group => group.frame !== undefined || group.flank !== undefined)) continue;
     let x = groups[0]!.bounds!.x;
@@ -288,7 +309,6 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     if (refused.length) throw new WrapPlacementRefusal(refused);
     throw new Error(faults.map(fault => fault.text).join('; '));
   }
-  model.rowWraps = placed;
   proveWrapBars(model);
 }
 
@@ -332,6 +352,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       || request.units.some(([node]) => !order.includes(node!))) fail(2, 'units do not match rowOrder and the request');
     const boxes = order!.map(node => model.nodes[node]?.bounds);
     if (boxes.some(box => box === undefined)) fail(3, 'a unit has no bounds');
+    const feedSpan = cantonFeedSpan(model, group!, order!);
+    if (wrap!.feedSpan !== feedSpan || (feedSpan !== undefined && group!.bounds!.width < feedSpan - PLACEMENT_EPS)) fail(3, 'canton feed span');
     const measured = boxes as NonNullable<(typeof boxes)[number]>[];
     const x = Math.min(...measured.map(box => box.x));
     const top = lineTops(measured.map(box => box.y), lines);

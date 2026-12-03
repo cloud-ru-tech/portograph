@@ -42,10 +42,12 @@ ${links}
 async function measure(lines: number) {
   resetAttemptCounters();
   const start = performance.now();
-  const model = await layout(parse(costSheet(lines)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+  let resolves = 0;
+  const model = await layout(parse(costSheet(lines)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
+    onProgress: ({ stage }) => { if (stage === 'resolve') resolves++; } });
   const ms = performance.now() - start;
   const { wrapCost } = attemptCounters;
-  return { model, ms, placeStarts: attemptCounters.placeStarts, ...wrapCost };
+  return { model, ms, resolves, placeStarts: attemptCounters.placeStarts, ...wrapCost };
 }
 
 it('a wrap of six lines costs the same counted work as a wrap of two lines on one topology', async () => {
@@ -66,6 +68,8 @@ it('a wrap of six lines costs the same counted work as a wrap of two lines on on
   const one = await measure(1);
   expect(one.model.rowWraps).toBeUndefined();
   expect(counted(one)).toEqual(counted(two));
+  expect(two.runs).toBe(2);
+  for (const run of [one, two, six]) expect(run.runs).toBe(run.resolves);
   expect(one.planPairs).toBe(0);
   expect(two.probes).toBe(0);
   // The router has work on this sheet, so the guard compares a count that could move.

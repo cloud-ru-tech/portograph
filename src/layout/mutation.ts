@@ -45,7 +45,7 @@ import { freezeChords, spanCandidate } from './frame-paths.js';
 import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
 import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
 import { courseWrapRefusal, isCourseLane, sameCourses, validateCourses } from './courses.js';
-import { rebuildFrames } from './frames.js';
+import { deriveFrames } from './frames.js';
 import { groupPadding, rebuildRegions } from './regions.js';
 import { CENTRE_ALIGNMENT_OPEN, centreCheckTrace, centreItemLink, fallenSeatFault, publishedCentreViolations, selectAnchorTier, withdrawFallenSeatsOf } from './centre.js';
 import { ALIGNMENT_TARGETS_DIFFER, alignmentSeatsFault, alignmentTargetsFault } from './alignment-targets.js';
@@ -138,6 +138,13 @@ function sameVertical(a: Rect, b: Rect): boolean {
   return (['x', 'width', 'height'] as const).every(key => Math.abs(now[key] - was[key]) <= PLACEMENT_EPS);
 }
 function same(a: unknown, b: unknown, message: string): void { if (!equal(a, b)) throw new Error(message); }
+function validateDerivedFrames(model: LayoutModel): void {
+  const expected = deriveFrames(model), message = 'Frames contradict the cell geometry they derive from';
+  if (expected === undefined && stages.indexOf(model.stage) < stages.indexOf('skeleton')) {
+    if (model.frames !== undefined) same(model.frames, [], message);
+  } else if (expected === undefined || model.frames === undefined) same(model.frames, expected, message);
+  else assertSameRecords(model.frames, expected, frame => frame.id, message);
+}
 function pick<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> {
   return Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]])) as Pick<T, K>;
 }
@@ -975,6 +982,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     validateChordRoom(model);
     // The order reservations stage 4 wrote hold on the stage-4 model (ticket 18 review): the stages before the freeze check them here.
     validateEarlyReservations(model);
+    validateDerivedFrames(model);
     // The sibling rows stage 4 decided (dense-16x9 ticket 06, slice C) hold on the stage-4 model, before stage 5 reads them for the u-turn courses; no
     // stage before 4 has one (R5, R6: a forged record is refused here, it never reaches a reader).
     if (model.siblingRows !== undefined && stages.indexOf(model.stage) < stages.indexOf('skeleton')) throw new Error(`The sibling rows do not hold: a ${model.stage} model has no record`);
@@ -986,6 +994,7 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   restoreWrapRequestOrder(model, baseline);
   // Check membership and both copies before returning the producer's request order.
   validateRowWraps(model);
+  validateDerivedFrames(model);
   if (model.rowWraps !== undefined && model.freeze !== undefined) {
     if (model.freeze.rowWraps === undefined) throw new Error('Frozen row wraps changed');
     validateRowWraps({ ...model, rowWraps: model.freeze.rowWraps });
@@ -1273,10 +1282,7 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   // Rebuild containing boxes and node content first, so every rule check below sees the final geometry.
   if (changed) { rebuildBoxes(draft); rebuildNodeGeometry(draft, orderedNodeIds(draft.document), 'current'); }
   // Frames are derived from cell boxes, like tier bands: a callback may not leave them off the cells.
-  const derived = { ...draft } as LayoutModel;
-  delete derived.frames;
-  rebuildFrames(derived);
-  same(draft.frames, derived.frames, 'Frames contradict the cell geometry they derive from');
+  validateDerivedFrames(draft);
   // Only the flanks rule reads the normalized order, so only it pays for the copy.
   const flankOrder = rule === 'flanks' ? clone(model) : undefined;
   if (flankOrder !== undefined) normalizePrimaryBundlePorts(flankOrder);

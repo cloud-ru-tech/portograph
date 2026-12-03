@@ -2,7 +2,8 @@ import { bottom } from '../../geometry/planar.js';
 import { portId } from '../skeleton-graph.js';
 import { SideHintRefusal } from '../placement-refusal.js';
 import type { NormalisedDocument } from '../../model/document.js';
-import type { LayoutLink, LayoutModel, PathSegment, PlacedWrap, WrapRequest } from '../../model/layout.js';
+import type { LayoutGroup, LayoutLink, LayoutModel, PathSegment, PlacedWrap, WrapRequest } from '../../model/layout.js';
+import { isCantonFrame } from './canton.js';
 
 /** The request whose cells include this layout group. */
 export function wrapRequestOf(model: LayoutModel, group: string): WrapRequest | undefined {
@@ -27,6 +28,16 @@ export function selectedWrap(model: LayoutModel, group: string): Extract<WrapReq
 
 export function placedWrapOf(model: LayoutModel, group: string): PlacedWrap | undefined {
   return model.rowWraps?.find(wrap => wrap.group === group);
+}
+
+/** The canton that directly holds this member cell, if any. */
+export function wrapCanton(model: LayoutModel, group: LayoutGroup | undefined): string | undefined {
+  const frames = model.document.frames, parent = group?.frame === undefined ? undefined : frames?.[group.frame]?.parent;
+  return parent !== undefined && isCantonFrame(model, parent) ? parent : undefined;
+}
+
+export function hasPlacedCantonWrap(model: LayoutModel): boolean {
+  return model.rowWraps?.some(wrap => wrapCanton(model, model.groups[wrap.group]) !== undefined) === true;
 }
 
 /** The held face, when stage 5 has a cluster to reserve on it. */
