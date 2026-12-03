@@ -1,3 +1,4 @@
+import { heldFace } from './read/lines.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Side } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, LayoutPort } from '../model/layout.js';
@@ -65,7 +66,7 @@ export function staleFaces(model: LayoutModel, routedLinks: ReadonlySet<LayoutLi
 }
 
 /** Who owns a face that the far-end round must leave alone, or `undefined` when the round may re-order it. */
-export type FarEndOwner = 'turn' | 'bar' | 'bundle' | 'bus' | 'block' | 'order';
+export type FarEndOwner = 'wrap' | 'turn' | 'bar' | 'bundle' | 'bus' | 'block' | 'order';
 
 /**
  * The owner of a face. A recorded first-turn face keeps ticket 05's order; a bar, a bundle member and a mesh-bus port have an order of their own; a port of a solid block
@@ -73,6 +74,7 @@ export type FarEndOwner = 'turn' | 'bar' | 'bundle' | 'bus' | 'block' | 'order';
  * are re-ordered around it, so that alone is no owner).
  */
 export function farEndOwner(model: LayoutModel, node: string, side: Side): FarEndOwner | undefined {
+  if ((side === 'top' || side === 'bottom') && heldFace(model, node, side) !== undefined) return 'wrap';
   if ((model.freeze?.turnOrder ?? []).some(face => face.node === node && face.side === side)) return 'turn';
   const group = model.document.nodes[node]?.group;
   if (group !== undefined && groupShape(model, group) === 'bar') return 'bar';

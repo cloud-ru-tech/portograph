@@ -1,0 +1,16 @@
+# Expected: The stem clears the routed lateral pill beside it.
+portograph: 2
+groups:
+  beams: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  beam0: {group: beams, ports: [{name: p0, side: bottom}, {name: p1, side: bottom}, {name: p2, side: bottom}, {name: p3, side: bottom}]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, {name: long-side-connector, side: right}]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf3: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+links:
+  - [beam0.p0#1, leaf0.feed0#1]
+  - [beam0.p1#1, leaf1.feed0#1]
+  - [beam0.p2#1, leaf2.feed0#1]
+  - [beam0.p3#1, leaf3.feed0#1]

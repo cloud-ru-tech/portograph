@@ -2,6 +2,7 @@ import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * Stages 1 to 7e: one placement run. Its one input is the reservation ledger; its one assertion is the placement budget.
  */
+import { checkWrapSpans } from '../layout/read/lines.js';
 import type { Course, LayoutModel, LayoutStage } from '../model/index.js';
 import type { PairPitch } from '../model/layout.js';
 import { addPairPitches } from '../layout/pair-pitch.js';
@@ -59,6 +60,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
     }
   }
   const courses = coursesOf(reservations), spans = spansOf(reservations);
+  checkWrapSpans(resolved, spans);
   for (const link of resolved.links) if (spans.has(link.id)) link.spanHint = true;
   const turn = turnOf(reservations);
   if (turn.all) resolved.turnOrder = true;
@@ -128,7 +130,12 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   model = stepIn('lanes', () => lanes(model)); account('lanes');
   model = stepIn('flanks', () => flanks(model)); account('flanks');
   model = stepIn('centre', () => centre(model)); account('centre');
-  model = stepIn('bars', () => bars(model)); account('bars');
+  try { model = stepIn('bars', () => bars(model)); }
+  catch (error) {
+    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+    throw error;
+  }
+  account('bars');
   model = stepIn('bundles', () => bundles(model)); account('bundles');
   env.stage3Sizes.set(model, sizes);
   // The premise of the input `steepBlocks` (dense-16x9 ticket 29) is judged by the 7e postconditions, before publication: a run that does not hold

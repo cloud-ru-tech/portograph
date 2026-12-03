@@ -1,0 +1,16 @@
+# Expected: An idle ordered bar port pushes a far-line slot and names the refusal.
+portograph: 2
+groups:
+  shelf: {tier: 1, shape: row, lines: 4}
+  beams: {tier: 0, shape: bar}
+nodes:
+  leaf3: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [feed0]}
+  beam0: {group: beams, size: {width: 800, height: 45}, ports: [{name: idle, side: bottom, order: 1}, {name: p0, side: bottom, order: 2}, {name: p1, side: bottom, order: 3}, {name: p2, side: bottom, order: 4}, {name: p3, side: bottom, order: 5}]}
+links:
+  - [beam0.p3#1, leaf3.feed0#1]
+  - [beam0.p2#1, leaf2.feed0#1]
+  - [beam0.p1#1, leaf1.feed0#1]
+  - [beam0.p0#1, leaf0.feed0#1]

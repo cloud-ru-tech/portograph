@@ -119,7 +119,7 @@ it.each([
     if (kind === 'tops') wrap.tops[1]! += 5;
     if (kind === 'reserved widths') wrap.widths[0] = 130;
     if (kind === 'reserved heights') wrap.heights[0] = 70;
-    if (kind === 'held') wrap.held.push({ node: 'a', side: 'top', x: [], ports: [] });
+    if (kind === 'held') wrap.held.push({ node: 'a', side: 'top', x: [], ports: [], slots: [] });
     if (kind === 'stems') wrap.stems.push({ node: 'a', side: 'top', port: 'a.p', link: 'not-a-link' });
   }
   expect(() => restoreLayoutModel(JSON.stringify(model))).toThrow(new RegExp('lost-lines.*rule ' + rule));

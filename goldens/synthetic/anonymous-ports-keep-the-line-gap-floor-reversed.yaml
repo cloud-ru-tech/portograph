@@ -1,0 +1,16 @@
+# Expected: Anonymous routed ports add no pill reach to the line gap.
+portograph: 2
+groups:
+  shelf: {tier: 1, shape: row, lines: 2}
+  beams: {tier: 0, shape: bar}
+nodes:
+  leaf3: {group: shelf, size: {width: 120, height: 44}}
+  leaf2: {group: shelf, size: {width: 120, height: 44}}
+  leaf1: {group: shelf, size: {width: 120, height: 44}}
+  leaf0: {group: shelf, size: {width: 120, height: 44}}
+  beam0: {group: beams}
+links:
+  - [beam0, leaf3, {route: orthogonal}]
+  - [beam0, leaf2, {route: orthogonal}]
+  - [beam0, leaf1, {route: orthogonal}]
+  - [beam0, leaf0, {route: orthogonal}]

@@ -1,0 +1,22 @@
+# Expected: The mirrored wrap keeps its far-line drops straight to the bars below.
+# The order of the bars is authored. The reversed twin reverses the stack.
+portograph: 2
+groups:
+  shelf: {tier: 0, shape: row, lines: 2}
+  beams: {tier: 1, shape: bar}
+nodes:
+  leaf3: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  beam1: {group: beams, ports: [{name: p0, side: top}, {name: p1, side: top}, {name: p2, side: top}, {name: p3, side: top}]}
+  beam0: {group: beams, ports: [{name: p0, side: top}, {name: p1, side: top}, {name: p2, side: top}, {name: p3, side: top}]}
+links:
+  - [beam1.p3#1, leaf3.feed1#1, {route: orthogonal}]
+  - [beam0.p3#1, leaf3.feed0#1, {route: orthogonal}]
+  - [beam1.p2#1, leaf2.feed1#1, {route: orthogonal}]
+  - [beam0.p2#1, leaf2.feed0#1, {route: orthogonal}]
+  - [beam1.p1#1, leaf1.feed1#1, {route: orthogonal}]
+  - [beam0.p1#1, leaf1.feed0#1, {route: orthogonal}]
+  - [beam1.p0#1, leaf0.feed1#1, {route: orthogonal}]
+  - [beam0.p0#1, leaf0.feed0#1, {route: orthogonal}]

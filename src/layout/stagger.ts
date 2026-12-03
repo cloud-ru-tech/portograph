@@ -20,6 +20,7 @@ import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
 import { rowGap } from './sides-two.js';
 import { laneWidth, occupied, selectAnchorTier } from './lanes.js';
 import { nodeTier } from './read/tier.js';
+import { inSelectedWrap } from './read/lines.js';
 import { STRAIGHT_PATH_CLEARANCE, straightCorridorClear } from './row-paths.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import { segmentDistance, segmentRectDistance } from '../geometry/planar.js';
@@ -95,7 +96,7 @@ export function staggerCandidates(model: LayoutModel): StaggerRow[] {
   return Object.values(model.groups).flatMap(group => {
     if (duos.has(group.id)) return [];
     const side = exitSide(model, group);
-    if (side === undefined || staggerOf(model, group.id) !== undefined) return [];
+    if (side === undefined || staggerOf(model, group.id) !== undefined || hasWrappedParent(model, group)) return [];
     const order = [...group.rowOrder!];
     return [{ group: group.id, order, far: [], side, pitches: [], step: 0 }];
   }).sort((a, b) => model.groups[b.group]!.bounds!.width - model.groups[a.group]!.bounds!.width || compareId(a.group, b.group));
@@ -801,6 +802,11 @@ export function wrapGateOwns(model: LayoutModel, group: LayoutGroup): boolean {
   return exitSide(model, group) !== undefined && rowReason(model, group, true) === undefined;
 }
 
+function hasWrappedParent(model: LayoutModel, group: LayoutGroup): boolean {
+  return model.wrapRequests !== undefined && group.nodes.some(id =>
+    memberLinks(model, id).some(link => inSelectedWrap(model, endsOf(link, id).far.node)));
+}
+
 /** The first rule that keeps `group` one row before any draft (ticket 51), or undefined when stage 5 may try it. */
 function rowReason(model: LayoutModel, group: LayoutGroup, candidate: boolean): string | undefined {
   if (wrapRequestOf(model, group.id) !== undefined) return 'the author set the lines';
@@ -809,6 +815,7 @@ function rowReason(model: LayoutModel, group: LayoutGroup, candidate: boolean): 
   if (group.flank) return 'a flank group';
   if (groupShape(model, group.id) !== 'row') return `a ${groupShape(model, group.id)} group`;
   if (group.nodes.length < 3) return 'fewer than three members';
+  if (hasWrappedParent(model, group)) return 'its parent stands in a wrapped row';
   if (!candidate) return 'its members do not all link out of the row through one horizontal face';
   // A member may have several links (dense-16x9 ticket 03, slice C), each a plain routed link: no group link, no stub or overlay, no bundle member,
   // no flank at the far end.
