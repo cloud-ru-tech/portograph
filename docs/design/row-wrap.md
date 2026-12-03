@@ -1341,7 +1341,7 @@ not from the record. For a drop to a bar, the one stem refusal without a checkpo
 stage-5 plan's: a near-line member of the same row blocks the far-line stem in every plan.
 Restore accepts it only for a node of that row. A drop to a plain hub (ticket 27) can also be
 refused by the 7f gap paths, which keep no checkpoint: that refusal keeps its measured seat
-(Section 9), and a frame that owns an end of the link is no blocker. A `bar-slot` refusal for
+(`WrapStemSeat`), and a frame that owns an end of the link is no blocker. A `bar-slot` refusal for
 `transit`, `prediction` or `path` keeps its earlier check.
 
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
