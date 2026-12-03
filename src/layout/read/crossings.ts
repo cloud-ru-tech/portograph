@@ -69,9 +69,10 @@ export type Trace = readonly { from: { x: number; y: number }; to: { x: number; 
  * touch at an end, and parallel segments, are no crossing. A pair counts once, and a pair that shares a port counts like any other. Read
  * by the 7f rank move (`chord-clear.ts`).
  */
-export function overlayCrossingPairs(paths: readonly Trace[]): number {
+export function overlayCrossingPairs(paths: readonly Trace[], includes?: (i: number, j: number) => boolean): number {
   let found = 0;
   for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) {
+    if (includes !== undefined && !includes(i, j)) continue;
     const meets = paths[i]!.some(a => paths[j]!.some(b => {
       // A crossing lies inside both segments, so boxes that do not meet hold none.
       if (Math.max(a.from.x, a.to.x) < Math.min(b.from.x, b.to.x) || Math.max(b.from.x, b.to.x) < Math.min(a.from.x, a.to.x)
@@ -124,8 +125,10 @@ export function drawnCrossings(one: Drawn, two: Drawn): number {
 }
 
 /** Mode `points`, over many: the crossings among drawn overlay links, each pair once. */
-export function overlayCrossingPoints(paths: readonly Drawn[]): number {
+export function overlayCrossingPoints(paths: readonly Drawn[], includes?: (i: number, j: number) => boolean): number {
   let count = 0;
-  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) count += drawnCrossings(paths[i]!, paths[j]!);
+  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) {
+    if (includes === undefined || includes(i, j)) count += drawnCrossings(paths[i]!, paths[j]!);
+  }
   return count;
 }

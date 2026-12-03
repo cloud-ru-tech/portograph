@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
-import type { LayoutModel, WrapRefusalProof } from '../../src/model/layout.js';
+import type { LayoutModel, WrapInput, WrapRefusalProof } from '../../src/model/layout.js';
+import type { NormalisedDocument } from '../../src/model/document.js';
 import { duoFrames } from '../../src/layout/duo-frame.js';
 import { restoreLayoutModel, withLayoutMutation } from '../../src/layout/mutation.js';
 import { resolve } from '../../src/resolve/index.js';
@@ -43,13 +44,13 @@ function overlayCosts(model: LayoutModel): number[] {
 
 const readers = (model: LayoutModel) => [restoreLayoutModel, ...(['link-labels', 'validate', 'emit'].includes(model.stage) ? [restoreFinalLayout] : [])];
 
-async function stages(source: string): Promise<LayoutModel[]> {
+async function stages(source: string | NormalisedDocument, wraps?: WrapInput): Promise<LayoutModel[]> {
   const out: LayoutModel[] = [];
   const keep = (model: LayoutModel) => {
     out.push(restoreLayoutModel(sorted(model)));
     return model;
   };
-  let model = keep(resolve(parse(source)));
+  let model = keep(resolve(typeof source === 'string' ? parse(source) : source, wraps === undefined ? {} : { wraps }));
   model = keep(sidesOne(model));
   model = keep(sizeNodes(model));
   model = keep(await skeleton(model, { createAttempt }));
@@ -215,6 +216,7 @@ it.each([
 it.each([
   ['small-one', { kind: 'unit-apart', group: 'row', order: ['a', 'c', 'b'] }, 'Row row does not seat each wrap unit in one run.'],
   ['two-one', { kind: 'stem-blocked', link: 'link-1', blocker: { kind: 'duo', id: 'cd' } }, 'link-1 does not clear duo cd.'],
+  ['two-one', { kind: 'stem-blocked', link: 'link-1', blocker: { kind: 'node', id: 'd' } }, 'link-1 does not clear node d.'],
 ] as const)('rejects a fabricated retry on %s at each boundary', async (name, proof, text) => {
   for (const model of await stages(reviewSheet(name))) for (const restore of readers(model)) {
     const forged = structuredClone(model);
@@ -287,4 +289,69 @@ it('names duos in the link-inside note when the sheet has not declared a duo', a
   const model = await draw(reviewSheet('link-inside'));
   expect(model.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'link-inside' });
   expect(model.diagnostics.some(item => item.message.includes('duos:'))).toBe(true);
+});
+
+it('requires the failed seat when a partner-body refusal is rewritten to name a lower-line node', async () => {
+  const sheet = reviewSheet('partner-gap-wrap'), authentic = await draw(sheet);
+  const proof = authentic.wrapInput?.refused?.[0]?.proof;
+  expect(proof).toMatchObject({ kind: 'stem-blocked', blocker: { id: 'b' },
+    preflight: { distance: 37.5, need: 43.75 }, trial: { layout: { stage: 'sides-two' } } });
+  if (proof?.kind !== 'stem-blocked') throw new Error('Expected the partner-body refusal');
+  const short = { kind: proof.kind, link: proof.link, blocker: { kind: 'node' as const, id: 'c' } };
+  const text = wrapRefusalText(short);
+  for (const model of await stages(authentic.document, authentic.wrapInput)) for (const restore of readers(model)) {
+    expect(restore(sorted(model)).wrapInput).toEqual(model.wrapInput);
+    const forged = structuredClone(model);
+    for (const record of [forged, forged.freeze].filter(item => item !== undefined)) {
+      Object.assign(record.wrapInput!.refused![0]!, { proof: short, text });
+      Object.assign(record.wrapRequests![0]!, { text });
+    }
+    expect(() => restore(sorted(forged)), model.stage).toThrow(/refusal stem-blocked/);
+  }
+});
+
+it('refuses only the overlay row that adds bends and crossings', async () => {
+  const sheet = reviewSheet('two-rows-22');
+  const model = await draw(sheet), control = await draw(sheet.replace('lines: 2', 'lines: 1'));
+  expect(model.wrapRequests?.find(item => item.source === 'row')).toMatchObject({ state: 'refused', refusal: 'overlay-cost' });
+  expect(model.wrapRequests?.find(item => item.source === 'light')).toMatchObject({ state: 'wrap', lines: 2 });
+  expect(model.wrapInput?.refused).toEqual([expect.objectContaining({ source: 'row', proof: expect.objectContaining({
+    group: 'row', cost: { wrapped: { bends: 4, pairs: 2, points: 2, shares: 0 }, oneLine: { bends: 0, pairs: 0, points: 0, shares: 0 } },
+    trial: expect.objectContaining({ control: expect.objectContaining({
+      rowWraps: [expect.objectContaining({ group: 'light', lines: 2 })],
+    }) }),
+  }) })]);
+  expect(model.rowWraps?.map(item => item.group)).toEqual(['light']);
+  expect(model.groups.light!.bounds!.width).toBeCloseTo(181.5, 1);
+  expect(overlayCosts(model)).toEqual([0, 0, 0]);
+  expect(score(model).snapshot.passed).toBe(true);
+  expect(render(model)).toBe(render(control));
+  for (const stage of await stages(sheet, model.wrapInput)) for (const restore of readers(stage)) {
+    expect(restore(sorted(stage)).wrapRequests).toEqual(stage.wrapRequests);
+  }
+});
+
+it('does not let the clean row borrow another row’s overlay refusal at any boundary', async () => {
+  const model = await draw(reviewSheet('two-rows-22'));
+  const paid = model.wrapInput?.refused?.find(item => item.source === 'row')?.proof;
+  if (paid?.kind !== 'overlay-cost') throw new Error('Expected the overlay comparison');
+  const sheet = reviewSheet('two-rows-22');
+  const lightRequest = '  light:\n    tier: 2\n    shape: row\n    lines: ';
+  const stagesWithLightOnOneLine = await stages(sheet.replace(lightRequest + '2', lightRequest + '1'));
+  const lightControl = stagesWithLightOnOneLine.find(stage => stage.stage === 'bands')!;
+  // Try the donor's comparison and a genuine one-line control of the wrong recipient.
+  for (const stage of stagesWithLightOnOneLine) for (const restore of readers(stage)) for (const control of [paid.trial.control, lightControl]) {
+    const proof = { ...paid, group: 'light', trial: { layout: paid.trial.layout, control } }, text = wrapRefusalText(proof);
+    const forged = structuredClone(stage);
+    forged.document.groups.light!.lines = 2;
+    for (const record of [forged, forged.freeze].filter(item => item !== undefined)) {
+      record.wrapInput = { refused: [{ source: 'light', refusal: proof.kind, text, proof }] };
+      Object.assign(record.wrapRequests!.find(item => item.source === 'light')!, {
+        requested: 2, state: 'refused', refusal: proof.kind, text,
+      });
+      const entry = record.wrapRequests!.find(item => item.source === 'light')!;
+      if ('why' in entry) delete (entry as { why?: string }).why;
+    }
+    expect(() => restore(sorted(forged)), stage.stage).toThrow(/refusal overlay-cost/);
+  }
 });

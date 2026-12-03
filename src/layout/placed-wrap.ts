@@ -147,7 +147,7 @@ function measuredUnits(model: LayoutModel, units: readonly string[][], boxes: re
       pills: duo ? [] : node.ports.flatMap(port => {
         if (port.pill === undefined || port.pill.layer === 'overlay') return [];
         const rect = port.pill.bounds;
-        return [{ rect: { ...rect, x: rect.x - box.x, y: rect.y - box.y }, stroke: DEFAULT_STROKE_WIDTHS.pill }];
+        return [{ rect: { ...rect, x: rect.x - box.x, y: rect.y - box.y }, stroke: DEFAULT_STROKE_WIDTHS.pill, port: portId(port.ref) }];
       }) };
   });
 }
@@ -268,13 +268,8 @@ function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): Pl
   rebuildNodeGeometry(model, order, 'current');
   const shifted = wrapUnitBoxes(model, group, standing, frames)!;
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs,
-    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) }, standing.some(unit => unit.length === 2));
+    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) }, standing.some(unit => unit.length === 2) ? 'all' : 'blocker');
   if (plan.state !== 'placed') {
-    if (plan.reason === 'stem-blocked') {
-      const blockedBy = standing[plan.blocker]!;
-      const blocker = { kind: 'node' as const, id: blockedBy[0]! };
-      throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({ kind: 'stem-blocked', link: plan.port.link, blocker }) }]);
-    }
     if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
       const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
       throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
@@ -465,9 +460,10 @@ function reservationClaim(model: LayoutModel, units: readonly string[][], drops:
     const blockedBy = units[fault.blocker]!;
     const duo = blockedBy.length === 2 ? keptDuoEntries(model).find(([, duo]) => duo.left === blockedBy[0]) : undefined;
     const member = fault.member;
-    const blocker = member !== undefined
-      ? { kind: member.kind === 'pill' ? 'port' as const : 'node' as const, id: member.id }
-      : duo === undefined ? { kind: 'node' as const, id: blockedBy[0]! } : { kind: 'duo' as const, id: duo[0] };
+    const pill = fault.pill ?? (member?.kind === 'pill' ? member.id : undefined);
+    const blocker = pill !== undefined ? { kind: 'port' as const, id: pill }
+      : member !== undefined ? { kind: 'node' as const, id: member.id }
+        : duo === undefined ? { kind: 'node' as const, id: blockedBy[0]! } : { kind: 'duo' as const, id: duo[0] };
     return { kind: 'stem-blocked', link: fault.port.link, blocker, preflight: {
       end: end(fault.port), distance: fault.distance, need: fault.requiredDistance,
     } };
@@ -677,7 +673,7 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
         measured, group!.bounds!);
       if (fault !== undefined) {
         if (fault.reason === 'spacing') fail(5, units[fault.later]!.join('/') + ' does not clear ' + units[fault.earlier]!.join('/'));
-        else if (model.stage === 'sides-two' && units.some(unit => unit.length === 2)) {
+        else if (model.stage === 'sides-two' && (fault.reason === 'stem-blocked' || units.some(unit => unit.length === 2))) {
           const entry = { source: request.source, ...provedRefusal(reservationClaim(model, units, drops, fault)) };
           if (!collectWrapBarFault(entry)) {
             if (barFailure === 'invalid') fail(5, entry.text);
@@ -689,12 +685,13 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       const installed = stageReached(model.stage, 'bars');
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
       if (bar !== undefined && !collectWrapBarFault({ source: request.source, ...bar })) {
-        if (barFailure === 'invalid') fail(7, bar.text);
+        const nodeAtBands = model.stage === 'bands' && bar.proof?.kind === 'stem-blocked' && bar.proof.blocker.kind === 'node';
+        if (barFailure === 'invalid' || model.stage === 'bands' && !nodeAtBands) fail(7, bar.text);
         refused.push({ source: request.source, ...withWrapTrial(model, bar) });
       }
       const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
       if (overlay !== undefined) {
-        if (barFailure === 'invalid') fail(5, overlay.text);
+        if (barFailure === 'invalid' || model.stage === 'bands') fail(5, overlay.text);
         refused.push({ source: request.source, ...overlay });
       }
       continue;

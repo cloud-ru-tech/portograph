@@ -15,7 +15,7 @@ import { strictCrossing } from './read/crossings.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
 import { checkedWrapBarTrial, checkedWrapOverlayTrial, checkedWrapOverlayControl, checkedWrapSkeletonTrial } from './mutation.js';
-import { duoOverlayControlDocument, duoOverlayRefusal, duoOverlayTargets, wrapOverlayCost } from './duo-wrap-overlay.js';
+import { duoOverlayControlDocument, duoOverlayRefusal, duoOverlayTargets, wrapOverlayCost, wrapOverlayOwners, wrapOverlayPaths } from './duo-wrap-overlay.js';
 import { publishedOverlayPath, sharedBlockers } from './overlay-paths.js';
 import { nodeTierIfAny } from './read/tier.js';
 import { nudgingDistance } from './bands.js';
@@ -215,11 +215,14 @@ function overlayWrapProofHolds(model: LayoutModel, group: string, proof: WrapOve
 function overlayCostProofHolds(model: LayoutModel, group: string, proof: WrapOverlayCostProof): boolean {
   if (proof.group !== group || proof.trial?.layout === undefined || proof.trial.control === undefined) return false;
   const wrapped = checkedWrapOverlayTrial(model, group, proof.trial.layout);
-  if (wrapped === undefined || !duoOverlayTargets(wrapped).some(request => request.group === group)) return false;
-  const oneLine = checkedWrapOverlayControl(duoOverlayControlDocument(wrapped), proof.trial.control);
+  if (wrapped === undefined) return false;
+  const request = duoOverlayTargets(wrapped).find(request => request.group === group);
+  if (request === undefined) return false;
+  const oneLine = checkedWrapOverlayControl(duoOverlayControlDocument(wrapped, request.source), proof.trial.control);
   if (oneLine === undefined) return false;
-  const cost = { wrapped: wrapOverlayCost(wrapped), oneLine: wrapOverlayCost(oneLine) };
-  return equal(proof.cost, cost) && duoOverlayRefusal(wrapped, oneLine, cost) === proof.why
+  const owners = wrapOverlayOwners(wrapped, request.group);
+  const cost = { wrapped: wrapOverlayCost(wrapOverlayPaths(wrapped), owners), oneLine: wrapOverlayCost(wrapOverlayPaths(oneLine), owners) };
+  return equal(proof.cost, cost) && duoOverlayRefusal(wrapped, oneLine, request, cost) === proof.why
     && (proof.why === 'worse' || proof.why === 'control');
 }
 
@@ -232,7 +235,7 @@ function barTrialProofHolds(model: LayoutModel, group: string,
   const { trial, ...claim } = proof;
   if (trial === null || typeof trial !== 'object' || Object.keys(trial).some(key => key !== 'layout')) return false;
   if (claim.kind === 'bar-slot' && claim.why !== 'installed') return false;
-  const raised = checkedWrapBarTrial(model, group, trial.layout, 'preflight' in claim);
+  const raised = checkedWrapBarTrial(model, group, trial.layout, 'preflight' in claim, claim.kind === 'stem-blocked' && claim.blocker?.kind === 'node');
   return raised !== undefined && raised.some(item => equal(item, claim));
 }
 
@@ -468,25 +471,14 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     case 'bar-slot': return proof.why !== 'installed' && proof.port === portId(drop.far) && finite(proof.wanted)
       && (proof.given === null || finite(proof.given)) && Object.hasOwn(barSlotText, proof.why)
       && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
-    // Only the stage-5 plan raises a stem refusal before a checkpoint exists: a near-line member of the same row blocks the far-line stem.
-    // Every corridor and bar-crossing blocker is found on a checkpoint and keeps it (above).
     case 'stem-blocked': {
       const blocker = proof.blocker;
-      if (blocker?.kind === 'duo') return false; // The frame must be measured on the failed checkpoint.
-      // A bar stem's corridor or bar-crossing blocker keeps its checkpoint (above). Without one, only the stage-5 plan's blocker
-      // stands: a near-line member of the same row. A plain-hub stem (ticket 27) keeps its measured seat instead.
-      if (model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar') {
-        if (blocker?.kind === 'node-label') {
-          // A bar label is checked on the actual placed row while writing the failed checkpoint.
-          if (placedWrapOf(model, group) === undefined) return false;
-        } else {
-          return blocker !== null && typeof blocker === 'object' && blocker.kind === 'node' && typeof blocker.id === 'string'
-            && blocker.id !== drop.own.node && blocker.id !== drop.far.node && model.document.nodes[blocker.id]?.group === model.document.nodes[drop.own.node]?.group;
-        }
-      }
+      if (blocker?.kind === 'node' || blocker?.kind === 'duo') return false; // A body or frame needs its failed checkpoint.
+      // The writer checks a bar's measured label before it attaches the failed checkpoint.
+      if (model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar'
+        && (blocker?.kind !== 'node-label' || placedWrapOf(model, group) === undefined)) return false;
       if (blocker === null || typeof blocker !== 'object' || typeof blocker.id !== 'string') return false;
       switch (blocker.kind) {
-        case 'node': return blocker.id !== drop.own.node && blocker.id !== drop.far.node && Object.hasOwn(model.document.nodes, blocker.id);
         // The corridor sees a port only through its routed pill or its label, never its anchor.
         case 'port': return blocker.id !== portId(drop.own) && blocker.id !== portId(drop.far)
           && Object.values(model.nodes).some(node => node.ports.some(port => port.ref.anonymous !== true

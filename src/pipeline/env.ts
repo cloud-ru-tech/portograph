@@ -18,7 +18,7 @@ import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import { hasAutoWrap, hasKeyedWrap } from '../layout/read/lines.js';
 import { needsCantonOverlayProof, proveCantonOverlays } from '../layout/canton-wrap-overlay.js';
-import { duoOverlayControlDocument, duoOverlayRefusal, duoOverlayTargets, wrapOverlayCost } from '../layout/duo-wrap-overlay.js';
+import { duoOverlayControlDocument, duoOverlayRefusal, duoOverlayTargets, wrapOverlayCost, wrapOverlayOwners, wrapOverlayPaths } from '../layout/duo-wrap-overlay.js';
 import { provedRefusal } from '../layout/wrap-refusal-proof.js';
 import { serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { firstState } from './initial.js';
@@ -129,7 +129,7 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions, 
   };
   const trialAbort = (stage: string): void => { if (budget.remainingMs() <= 0) throw new CommandDeadlineError(0, stage); };
   const previews = new WeakMap<LayoutModel, Banded>();
-  const overlayControls = new Map<string, Promise<LayoutModel>>();
+  const overlayControls = new Map<string, Promise<LayoutModel | undefined>>();
   const band = (model7e: LayoutModel): Banded => {
     const model = bands(model7e, () => trialAbort('bands'), options.attemptTrace);
     return { model, moved: lastAttempt.moved, unmoved: lastAttempt.unmoved };
@@ -146,10 +146,16 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions, 
       preview = await timed(canton ? 'canton-wrap-preview' : 'duo-wrap-preview', () => band(model));
       if (canton) proveCantonOverlays(preview.model);
       if (duoTargets.length > 0) {
-        const wrapped = wrapOverlayCost(preview.model);
-        // Zero is a lower bound. Only a nonzero candidate needs a separate one-line placement.
-        if (wrapped.bends || wrapped.pairs || wrapped.points || wrapped.shares) {
-          const controlDocument = duoOverlayControlDocument(preview.model), key = JSON.stringify(controlDocument);
+        const paths = wrapOverlayPaths(preview.model);
+        const refused: NonNullable<WrapInput['refused']> = [];
+        const save = (model: LayoutModel): SavedLayout => JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } })) as SavedLayout;
+        let failedLayout: SavedLayout | undefined;
+        for (const request of duoTargets) {
+          const owners = wrapOverlayOwners(preview.model, request.group);
+          const wrapped = wrapOverlayCost(paths, owners);
+          // Zero is a lower bound. Only a row with an owned cost needs a separate placement.
+          if (!wrapped.bends && !wrapped.pairs && !wrapped.points && !wrapped.shares) continue;
+          const controlDocument = duoOverlayControlDocument(preview.model, request.source), key = JSON.stringify(controlDocument);
           let known = overlayControls.get(key);
           if (known === undefined) {
             known = timed('duo-wrap-one-line', async () => {
@@ -161,22 +167,29 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions, 
               delete inputs.chordRoom;
               // Only placement runs for the control. No route, no nested overlay-cost comparisons.
               const control = createEnv(controlDocument, inputs, false);
-              const placed = await firstState(control);
-              return (await control.bands(placed.kept7e)).model;
+              try {
+                const placed = await firstState(control);
+                return (await control.bands(placed.kept7e)).model;
+              } catch (error) {
+                // A failed control has a different document. Its refusal cannot name a row in this run.
+                if (error instanceof WrapPlacementRefusal) return undefined;
+                throw error;
+              }
             });
             overlayControls.set(key, known);
           }
           const oneLine = await known;
-          const cost = { wrapped, oneLine: wrapOverlayCost(oneLine) };
-          const why = duoOverlayRefusal(preview.model, oneLine, cost);
+          if (oneLine === undefined) continue;
+          const cost = { wrapped, oneLine: wrapOverlayCost(wrapOverlayPaths(oneLine), owners) };
+          const why = duoOverlayRefusal(preview.model, oneLine, request, cost);
           if (why !== undefined) {
-            const save = (model: LayoutModel): SavedLayout => JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } })) as SavedLayout;
-            const trial = { layout: save(preview.model), control: save(oneLine) };
-            throw new WrapPlacementRefusal(duoTargets.map(({ source, group }) => ({ source,
-              ...provedRefusal({ kind: 'overlay-cost', group, why, cost, trial }),
-            })), 'bundles');
+            failedLayout ??= save(preview.model);
+            refused.push({ source: request.source, ...provedRefusal({ kind: 'overlay-cost', group: request.group, why, cost,
+              trial: { layout: failedLayout, control: save(oneLine) },
+            }) });
           }
         }
+        if (refused.length) throw new WrapPlacementRefusal(refused, 'bundles');
       }
     }
     catch (error) {

@@ -184,6 +184,9 @@ export function reservePlainWrapPaths(model: LayoutModel): void {
   }) };
   const blocked = seats.flatMap(({ source, drop }) => {
     const fault = wrapStemCorridorFault(drawn, drop);
+    // The body and the stem do not depend on these temporary paths. Publication reads
+    // their conflict on the complete bands checkpoint and can keep it for the retry.
+    if (fault?.proof?.kind === 'stem-blocked' && fault.proof.blocker.kind === 'node') return [];
     return fault === undefined ? [] : [{ source, ...fault }];
   });
   if (blocked.length) throw new WrapPlacementRefusal(bySource(blocked), 'bands');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EPS } from '../../src/geometry/planar.js';
-import { chooseLines, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
+import { chooseLines, installedWrapFault, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
 import type { WrapPlanInput, WrapPlanResult, WrapPort, WrapUnit } from '../../src/layout/row-wrap.js';
 import { createLayoutModel } from '../../src/model/model.js';
 import { parallelClearance } from '../../src/score/gates.js';
@@ -47,6 +47,16 @@ function expectPlan(input: WrapPlanInput) {
   expect(wrapPlan({ ...input, units: reversed })).toEqual(plan);
   return plan;
 }
+
+it('names the pill when a foreign stem clears the body but not its pill', () => {
+  const port = 'port:["lower",false,"west",1]';
+  const pill = { port, rect: { x: -30, y: 10, width: 4, height: 8 }, stroke: 1.5 };
+  const input = row([unit(40, { down: cluster([20]) }), unit(40, { pills: [pill] })], 2);
+  const boxes = [{ x: 0, y: 0, width: 40, height: 40 }, { x: 48, y: 80, width: 40, height: 40 }];
+  expect(installedWrapFault(input, boxes, { x: 0, y: 0, width: 88, height: 120 })).toMatchObject({
+    reason: 'stem-blocked', blocker: 1, pill: port, distance: 0,
+  });
+});
 
 describe('row wrap fill', () => {
   it.each([

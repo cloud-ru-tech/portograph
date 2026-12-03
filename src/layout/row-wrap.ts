@@ -28,7 +28,7 @@ export type WrapUnit = WrapUnitY & {
   readonly down: readonly WrapPort[];
   readonly bodyStroke?: number;
   /** Routed pills in unit coordinates. A tagged overlay pill takes no clearance. */
-  readonly pills?: readonly { rect: Rect; stroke: number; layer?: 'routed' | 'overlay' }[];
+  readonly pills?: readonly { rect: Rect; stroke: number; layer?: 'routed' | 'overlay'; port?: string }[];
   /** Body and pill boxes inside a duo hull. The hull itself only blocks other units. */
   readonly members?: readonly (MemberObstacle & { rect: Rect; stroke: number })[];
 };
@@ -78,6 +78,7 @@ type StemBlockedRefusal = {
   distance: number;
   requiredDistance: number;
   member?: MemberObstacle;
+  pill?: string;
 };
 
 export type WrapPlanRefusal = FacePitchRefusal | StemPairRefusal | StemBlockedRefusal;
@@ -120,7 +121,7 @@ type Span = { low: number; high: number };
 type Footprint = { x: Span; y: Span; stroke: number };
 type Stem = Footprint & { kind: 'stem'; port: WrapPort; face: Side; segment: PathSegment };
 type MemberObstacle = { kind: 'body' | 'pill'; node: string; id: string };
-type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect; member?: MemberObstacle };
+type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect; member?: MemberObstacle; port?: string };
 type Primitive = Stem | Obstacle;
 type Clearance = { minimum: number; halfStrokes: number };
 type MoveConstraint = { earlier: number; later: number; lowerBound: number };
@@ -162,7 +163,9 @@ function obstaclesOf(unit: WrapUnit, top: number): Obstacle[] {
     kind, x: { low: rect.x, high: rect.x + rect.width }, y: { low: top + rect.y, high: top + rect.y + rect.height },
     stroke, rect: { ...rect, y: top + rect.y }, ...(member === undefined ? {} : { member }),
   });
-  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke }) => obstacle('pill', rect, stroke)),
+  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke, port }) => ({
+    ...obstacle('pill', rect, stroke), ...(port === undefined ? {} : { port }),
+  })),
     ...(unit.members ?? []).map(({ kind, node, id, rect, stroke }) => obstacle(kind, rect, stroke, { kind, node, id }))];
 }
 
@@ -232,6 +235,7 @@ function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[],
       state: 'refused', reason: 'stem-blocked', unit: first.kind === 'stem' ? a : b,
       blocker: first.kind === 'stem' ? b : a, port: stem.port, distance, requiredDistance,
       ...(obstacle.member === undefined ? {} : { member: obstacle.member }),
+      ...(obstacle.port === undefined ? {} : { pill: obstacle.port }),
     };
   }
   return undefined;
@@ -331,7 +335,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput, checkAtFreeze = false): WrapPlanResult {
+export function wrapPlan(input: WrapPlanInput, freezeCheck: 'none' | 'blocker' | 'all' = 'none'): WrapPlanResult {
   const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
@@ -355,7 +359,7 @@ export function wrapPlan(input: WrapPlanInput, checkAtFreeze = false): WrapPlanR
     const primitives = [...stems, ...obstaclesOf(unit, top)];
     // Both ends stand in one rigid unit. Moving the unit cannot fix the conflict.
     // Stage 5 can defer this check until the seats and the refused geometry can freeze together.
-    const refusal = checkAtFreeze ? undefined : pairRefusal(primitives, primitives, at, at);
+    const refusal = freezeCheck === 'all' ? undefined : pairRefusal(primitives, primitives, at, at);
     if (refusal !== undefined) return refusal;
     measured.push({ line: positions[at]!.line, unit, primitives });
   }
@@ -383,10 +387,11 @@ export function wrapPlan(input: WrapPlanInput, checkAtFreeze = false): WrapPlanR
       for (let at = first; at < end; at++) {
         installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, offsets[at]! + origin));
       }
-      const refusal = installedRefusal(installed, first, end, 'planPairs', checkAtFreeze);
+      const refusal = installedRefusal(installed, first, end, 'planPairs', freezeCheck === 'all');
       if (refusal === undefined) break;
       if (retry === MAX_ORIGIN_RETRIES) {
-        if (checkAtFreeze) break;
+        // A named blocker needs the complete failed seat, even for a row of single nodes.
+        if (freezeCheck === 'all' || freezeCheck === 'blocker' && refusal.reason === 'stem-blocked') break;
         return refusal;
       }
       // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.

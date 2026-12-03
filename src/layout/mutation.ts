@@ -503,8 +503,8 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   same(model.duos, baseline.duos, 'Stored duo records changed after stage 1');
   validateOneLineRequests(model);
   validateStaggerRows(model);
-  // Up to 7e the placement writer can withdraw the wrap before a snapshot with an invalid drop is returned.
-  validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bundles') ? 'refuse' : 'invalid');
+  // Up to 7e placement can withdraw an invalid drop. At 7f only a newly blocked body can still withdraw it.
+  validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bands') ? 'refuse' : 'invalid');
   const transit = plainTransitFaults(model)[0];
   if (transit !== undefined) throw new Error('lost-lines: ' + transit.text);
   const wrapPath = wrapGapPathFault(model);
@@ -1125,8 +1125,8 @@ const BAR_TRIAL_STAGES: readonly LayoutStage[] = ['sides-two', 'rows', 'lanes', 
  * A stem or installed-slot refusal keeps the checkpoint its boundary rejected. Check it as a saved layout of the same sheet with this
  * member still wrapped, and return the bar refusals that the row-wrap check raises on it for this member. No placement runs.
  */
-export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel, preflight: boolean): WrapRefusalProof[] | undefined {
-  if (!BAR_TRIAL_STAGES.includes(trial?.stage) || preflight && trial.stage !== 'sides-two'
+export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel, preflight: boolean, nodeBlocker: boolean): WrapRefusalProof[] | undefined {
+  if ((!BAR_TRIAL_STAGES.includes(trial?.stage) && !(nodeBlocker && trial?.stage === 'bands')) || preflight && trial.stage !== 'sides-two'
     || !trial.document || !trial.freeze || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
   const document = { ...trial.document, savedOrder: undefined }, current = { ...model.document, savedOrder: undefined };
   if (!equal(document, current)) return undefined;
