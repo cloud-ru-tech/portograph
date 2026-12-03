@@ -13,5 +13,4 @@ links:
   - [west, lf1]
   - [lf1.peer, lf2.peer, {label: peer-link}]
   - [lf2, east]
-  - [west, lf2]
   - [lf1, east]

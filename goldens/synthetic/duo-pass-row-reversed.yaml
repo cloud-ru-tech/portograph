@@ -11,7 +11,6 @@ duos:
   leaves: {nodes: [lf1, lf2]}
 links:
   - [lf1, east]
-  - [west, lf2]
   - [lf2, east]
   - [lf1.peer, lf2.peer, {label: peer-link}]
   - [west, lf1]

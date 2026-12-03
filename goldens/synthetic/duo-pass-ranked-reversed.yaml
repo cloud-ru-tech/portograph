@@ -3,7 +3,6 @@ portograph: 2
 groups:
   pod: {tier: 0}
 nodes:
-  bot: {group: pod}
   c: {group: pod}
   b: {group: pod, ports: [p]}
   a: {group: pod, ports: [p]}
@@ -11,10 +10,7 @@ nodes:
 duos:
   d: {nodes: [a, b], label: Pair}
 links:
-  - [c, bot]
-  - [b, bot]
-  - [a, bot]
+  - [b, c]
   - [a.p, b.p, {label: peer link}]
-  - [top1, c]
   - [top1, b]
   - [top1, a]

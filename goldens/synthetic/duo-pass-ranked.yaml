@@ -7,14 +7,10 @@ nodes:
   a: {group: pod, ports: [p]}
   b: {group: pod, ports: [p]}
   c: {group: pod}
-  bot: {group: pod}
 duos:
   d: {nodes: [a, b], label: Pair}
 links:
   - [top1, a]
   - [top1, b]
-  - [top1, c]
   - [a.p, b.p, {label: peer link}]
-  - [a, bot]
-  - [b, bot]
-  - [c, bot]
+  - [b, c]

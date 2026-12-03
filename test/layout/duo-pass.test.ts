@@ -63,7 +63,7 @@ describe('duo pass refusal (F1)', () => {
     expect(model.freeze!.placedDuos).toBeUndefined();
     expect(model.links.filter(link => link.removed === true)).toEqual([]);
     expect(render(model)).toBe(render(control));
-    for (const gate of ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9']) expect(findings(model, gate)).toBeLessThanOrEqual(findings(control, gate));
+    for (const gate of ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9']) expect([gate, findings(model, gate), findings(control, gate)]).toEqual([gate, 0, 0]);
     expect(() => restoreFinalLayout(sorted(model))).not.toThrow();
   });
 
