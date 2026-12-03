@@ -49,7 +49,7 @@ import { straightOverlaysAsDrawn as straightOverlays } from './read/overlay-stra
 import { straightFell, tapVerdict } from './objective.js';
 import { rowLabelNeed, rowLabelSplit } from './row-label-room.js';
 import { facingTitleGapsHold } from './gap-band.js';
-import { exteriorLabelRun, farLineLabelInterval } from './wrap-label-room.js';
+import { exteriorLabelInterval, exteriorLabelRun, farLineLabelInterval, type LabelInterval } from './wrap-label-room.js';
 
 export { GROUP_LABEL_GEOMETRY } from './title-room.js';
 const OUTWARD: Record<Side, Point> = {
@@ -1289,6 +1289,8 @@ export function gapLabelDeficits(model: LayoutModel): Map<number, number> {
  * link of the model, once, in link order (R5). Whether the room was short when 7f gave it up is not read again: the later 7f moves may
  * lengthen the run, and a room given up stays given up (R1). The label placement decides: with no window the label may lie across a
  * border (`LINK_LABEL_ON_BORDER`), and stage 9's collision test refuses a place on a link.
+ * A far-line label of a placed wrap is never given up (`farLineLabelInterval`, field ticket 28): its exterior run grows one to one with
+ * its tier gap, so the solve always settles it. A record that names one is forged, also when its room is short now.
  */
 export function labelRoomUnsettledFault(model: LayoutModel): string | undefined {
   const record = model.labelRoomUnsettled;
@@ -1298,6 +1300,7 @@ export function labelRoomUnsettledFault(model: LayoutModel): string | undefined 
   for (const [at, name] of record.entries()) {
     const link = model.links[order.get(name) ?? -1];
     if (link === undefined || !describedLink(model, link, suppressed)) return `${name} is not a described link of the model`;
+    if (farLineLabelInterval(model, link) !== undefined) return `${name} is a far-line label, whose room 7f never gives up`;
     if (at > 0 && order.get(record[at - 1]!)! >= order.get(name)!) return `${name} repeats a name or stands out of link order`;
   }
   return undefined;
@@ -1399,11 +1402,11 @@ function insertRoomAt(model: LayoutModel, split: number, deficit: number, ownTie
  * when no growth at the split gives a window that holds it: a box that moves with the far end cuts the run.
  */
 function labelWindowRoom(model: LayoutModel, run: PathSegment | undefined, extent: number, split: number, farEndMoves = false,
-  turned?: { across: number; axis: 'x' | 'y'; link: LayoutLink }, atLeast = 0): number | undefined {
+  turned?: { across: number; axis: 'x' | 'y'; link: LayoutLink }, atLeast = 0, clip?: LabelInterval): number | undefined {
   if (run === undefined) return 0;
   const boxes = labelBorders(model);
-  if (turned === undefined) return labelWindowDeficit(boxes, run, extent, split, farEndMoves, undefined, atLeast);
-  return labelWindowDeficit(boxes, run, extent, split, farEndMoves, { across: turned.across, axis: turned.axis, links: reservedLinkRuns(model, turned.link.id) }, atLeast);
+  if (turned === undefined) return labelWindowDeficit(boxes, run, extent, split, farEndMoves, undefined, atLeast, clip);
+  return labelWindowDeficit(boxes, run, extent, split, farEndMoves, { across: turned.across, axis: turned.axis, links: reservedLinkRuns(model, turned.link.id) }, atLeast, clip);
 }
 
 /** The grain, in px, the room across a run is rounded up to, so a replay on the grown box finds the label clear (ticket 21). */
@@ -1676,15 +1679,20 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
           gapRoom.deficits.set(upperTier, { deficit, link: link.id });
         }
       };
-      const interval = farLineLabelInterval(model, link);
+      const interval = exteriorLabelInterval(model, link);
       if (interval !== undefined) {
         if (only === 'rows') continue;
-        // The fixed bar drop has these anchors at publication. The same clip keeps its stem out of stage 9's candidates.
-        const run = exteriorLabelRun(interval, { from: from.anchor, to: to.anchor, owner: link.owner });
-        const { split, farEndMoves } = labelGrowth(model, link);
-        const deficit = run === undefined ? undefined : labelWindowRoom(model, run, measured.width, split, farEndMoves,
-          undefined, gapRoom?.floors.get(upperTier) ?? 0);
-        if (deficit === undefined) unreserved('no exterior window of its far-line drop holds its label');
+        // The fixed bar drop has these anchors at publication, and an overlay link of a placed wrap draws its published chord
+        // (`overlayLabelPath`). The same clip keeps the part inside the wrapped box out of stage 9's candidates.
+        const whole = overlay ? overlayLongestRun(model, link) : { from: from.anchor, to: to.anchor, owner: link.owner };
+        const run = whole === undefined ? undefined : exteriorLabelRun(interval, whole);
+        const growth = labelGrowth(model, link);
+        // A chord carries its label on the line, turned (ticket 20): its windows read the turned box's height. The whole chord is grown
+        // and then clipped to the gap, since it turns as the gap opens.
+        const turned = run !== undefined && isDiagonalRun(run) ? { across: haloSize(measured).height, axis: growth.axis, link } : undefined;
+        const deficit = run === undefined ? undefined : labelWindowRoom(model, turned === undefined ? run : whole, measured.width, growth.split,
+          growth.farEndMoves, turned, gapRoom?.floors.get(upperTier) ?? 0, turned === undefined ? undefined : interval);
+        if (deficit === undefined) unreserved('no exterior window of its link outside the wrapped row holds its label');
         else if (deficit > PLACEMENT_EPS) {
           reserveGap(deficit);
           record(link, 'tier gap window', measured.width, measured.width - deficit);

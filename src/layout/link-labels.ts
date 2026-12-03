@@ -24,7 +24,7 @@ import { authoredChord, junctionChords } from './authored-junction.js';
 import { rowLabelSplit } from './row-label-room.js';
 import { isRoutedChord } from './frame-paths.js';
 import { type CrossedText, diagonalMayCross, LINK_LABEL } from './diagonal-text.js';
-import { exteriorLabelRun, farLineLabelInterval } from './wrap-label-room.js';
+import { exteriorLabelInterval, exteriorLabelRun, type LabelInterval } from './wrap-label-room.js';
 
 /**
  * The link geometry placement reserved, as the runs a label on a diagonal line keeps clear of (ticket 20, user decision 2026-10-23):
@@ -227,7 +227,7 @@ export function labelYieldsFault(model: LayoutModel): string | undefined {
  * `LABEL_WINDOW_GRAIN` so that a replay on the grown geometry finds the window holding.
  */
 export function labelWindowDeficit(boxes: readonly Rect[], run: PathSegment, extent: number, split: number, farEndMoves = false,
-  turned?: { across: number; axis: 'x' | 'y'; links?: readonly LinkRun[] }, atLeast = 0): number | undefined {
+  turned?: { across: number; axis: 'x' | 'y'; links?: readonly LinkRun[] }, atLeast = 0, clip?: LabelInterval): number | undefined {
   const vertical = Math.abs(run.to.x - run.from.x) <= EPS, horizontal = Math.abs(run.to.y - run.from.y) <= EPS;
   if (vertical && horizontal) return 0;
   const diagonal = !vertical && !horizontal;
@@ -241,8 +241,11 @@ export function labelWindowDeficit(boxes: readonly Rect[], run: PathSegment, ext
     // A reserved link run moves with the boxes: an end at or beyond the split moves on (a chord's or lane's lower end).
     const links = (turned?.links ?? []).map(link => ({ ...link, segment: {
       from: { ...link.segment.from, [axis]: moved(link.segment.from[axis]) }, to: { ...link.segment.to, [axis]: moved(link.segment.to[axis]) } } }));
-    return labelRunWindows(grown, { ...run, from: { ...run.from, [axis]: end(run.from[axis]) }, to: { ...run.to, [axis]: end(run.to[axis]) } },
-      turned?.across, links) ?? [];
+    const ridden = { ...run, from: { ...run.from, [axis]: end(run.from[axis]) }, to: { ...run.to, [axis]: end(run.to[axis]) } };
+    // `clip` (field ticket 28): the label stands only in the gap outside a wrapped box. The whole line turns with the growth, and the
+    // gap's bounds move with the boxes, so the line is clipped after it is grown, as stage 9 clips the published line.
+    const clipped = clip === undefined || axis !== 'y' ? ridden : exteriorLabelRun({ low: moved(clip.low), high: moved(clip.high) }, ridden);
+    return clipped === undefined ? [] : labelRunWindows(grown, clipped, turned?.across, links) ?? [];
   };
   const holds = (growth: number): boolean => windows(growth).some(window => windowHolds(window, extent));
   // `atLeast`: the growth the gap takes anyway (architecture-2 ticket 57). A window that holds unopened can break once the gap opens,
@@ -807,7 +810,7 @@ export function produceLinkLabels(model: LayoutModel): void {
     const branchIndex = link.junctionEnd === 'from' ? 1 : 0;
     const offered = branch !== undefined ? [{ segment: branch, first: branchIndex, last: branchIndex }]
       : drawable ? labelRuns(link.path!.segments) : [];
-    const interval = farLineLabelInterval(model, link);
+    const interval = exteriorLabelInterval(model, link);
     const runs = interval === undefined ? offered : offered.flatMap(run => {
       const segment = exteriorLabelRun(interval, run.segment);
       return segment === undefined ? [] : [{ ...run, segment }];

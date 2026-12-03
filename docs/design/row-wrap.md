@@ -670,6 +670,13 @@ If a label does not fit at the usual centre, stage 9 tries other centres beside 
 inside a region before it shortens the text. This moves no link, port or box. The remaining
 overlays keep their ordinary label rule.
 
+An overlay link that leaves a placed wrap for another tier is read like a routed far-line link
+(ticket 28, review 1). Its published chord can pass over the bodies of the other lines, and
+stage 9 never stands a label on a body. So 7f and stage 9 clip the chord to the gap between the
+wrapped box and the box of its far end (`wrapOverlayLabelInterval`, through
+`exteriorLabelInterval`), and the 7f solve opens that gap for the turned label. Before this, 7f
+measured the whole chord and counted the room inside the bodies, and stage 9 omitted the label.
+
 ## Section 6: The wrap unit (the contract for ticket 13)
 
 A wrap unit is what the fill counts and what a stem corridor never enters.
@@ -1086,6 +1093,16 @@ More rules, each with its reference and its owner:
   Stage 9 keeps the published segment index for the label's support, even for one vertical that
   passes through the row. If the exterior interval is still too short, the usual shortening and
   omission rules apply there. No fallback takes a span inside the row.
+  A far-line label is never given up to stage 9 (`labelRoomUnsettled`): its exterior run grows
+  one to one with the gap, so the solve settles it, and restore refuses a record that names one.
+  The record is 7f's: a save of an earlier stage that holds one is refused.
+- **The side of a drop label** (ticket 28, review 1). A wrap puts the drops of all lines side by
+  side in one gap. Stage 9 stands the label of a vertical run beside it, first right, then left,
+  in link order, and the labels of one gap share its height. Stage 5 reads the same order and the
+  same two boxes (`labelSideFault`): a labelled drop with no clear side refuses the wrap
+  (`label-side`) when the label or a blocker is a far-line drop, and the row keeps one line. Two
+  near-line labels that block each other are left to stage 9, as on one line. The validator reads
+  the same predicate.
   A far-line member of a placed bundle (ticket 32) is no exception: 7f reserves its exterior room
   through the same writer and interval (`farLineBundleMember`, an amendment to ADR-0014 rule 2).
   Its label must stand outside the wrapped box, and 7e cannot open the gap. A near-line member
@@ -1177,6 +1194,7 @@ failed:
 | `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
 | `bundle-bent` | 5–7e | the bundle and the end that cannot keep its fixed path | its bar cannot hold its member slots or a neighbouring direct drop, or its bundle needs a counted merge | 32 |
+| `label-side` | 5 | the labelled drop and every drop or label that blocks both sides | has that labelled routed drop and the blockers are other drops of the row on the same face | 28 |
 | `canton-seat` | 6 | the frame and the predicate | is a cell of a frame | 30 |
 | `no-gain` | 5 | the row (`auto` chose one line) | writes `lines: auto` | 29 |
 | `test` | 5 | the row (`testWrapRefusals`) | is selected, and only inside a run with that test option (Section 7) | 23 |

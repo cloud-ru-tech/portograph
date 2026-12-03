@@ -1194,7 +1194,7 @@ export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-t
   | 'duo' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
-  | 'bar-slot' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'canton-seat' | 'no-gain' | 'test';
+  | 'bar-slot' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'canton-seat' | 'no-gain' | 'test';
 
 export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
 export type WrapRefusalProof =
@@ -1207,7 +1207,9 @@ export type WrapRefusalProof =
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-member'; wanted: number; given: number }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-neighbour';
-      displaced: { link: string; port: string; wanted: number; given: number } };
+      displaced: { link: string; port: string; wanted: number; given: number } }
+  /** Field ticket 28: no side beside the drop holds the label of `link`; `blockers` are the drops and labels on both sides. */
+  | { kind: 'label-side'; link: string; blockers: string[] };
 
 export interface WrapInput {
   refused?: { source: string; refusal: WrapRefusal; text: string; proof?: WrapRefusalProof }[];

@@ -3,6 +3,7 @@ import type { LayoutModel } from '../model/layout.js';
 import { EPS } from '../geometry/planar.js';
 import { centreViolations } from './centre.js';
 import { junctionGapGrowth } from './authored-junction.js';
+import { farLineLabelInterval } from './wrap-label-room.js';
 import { cantonTiers, gridPairsApart, reserveLinkLabelRoom, tierGapShortfall, type LinkLabelShortfall } from './bands.js';
 import { facingTitleGapsHold } from './gap-band.js';
 import { chordGapNotes, tierGapPlans, type GapPlan, type ResidualReason } from './gap-plan.js';
@@ -289,7 +290,10 @@ function xCoordinates(model: LayoutModel): Map<string, number> {
 function giveUpGapRooms(model: LayoutModel, links: readonly string[], why: string): void {
   const order = new Map(model.links.map((link, at) => [link.id, at]));
   const byOrder = (a: string, b: string): number => order.get(a)! - order.get(b)!;
-  const fresh = [...new Set(links)].sort(byOrder);
+  // A far-line label (field ticket 28) is never given up: its exterior run grows one to one with the gap, so its room settles. A room still
+  // short is refused at publication by the reservation replay, by name (`labelRoomUnsettledFault`).
+  const fresh = [...new Set(links)].filter(id => farLineLabelInterval(model, model.links[order.get(id)!]!) === undefined).sort(byOrder);
+  if (!fresh.length) return;
   model.labelRoomUnsettled = [...new Set([...(model.labelRoomUnsettled ?? []), ...fresh])].sort(byOrder);
   model.diagnostics.push({ stage: 'placement', severity: 'warning', code: 'LINK_LABEL_ROOM_UNSETTLED', owners: fresh.map(id => ({ kind: 'link' as const, id })),
     message: `The label room of ${fresh.join(', ')} ${why}; it is given up, and the label placement decides; with no window the label may lie across a border.` });

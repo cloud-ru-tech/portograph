@@ -196,7 +196,9 @@ it('an overlay chord that is bent is counted once', async () => {
 it('the overlay eligible filter refuses a real offer for an end of a placed wrap', async () => {
   const name = 'an-overlay-link-of-a-wrapped-row-takes-no-course';
   for (const [index, yaml] of twins(name).entries()) {
-    const base = await lay(yaml, { testOverlayCourses: false });
+    // The room in x (ticket 45) straightens link-6 since the name counter reads hidden crossings as none (field ticket 28): the course
+    // filter is read on the sheet without the room, where the written order gives the bent baseline.
+    const base = await lay(yaml, { testOverlayCourses: false, testRoomOff: true });
     expect(base.rowWraps?.[0]?.lines).toBe(2);
     expect(measureOverlayCourses(base, base).courses).toEqual([]);
     const unwrapped = { ...base };

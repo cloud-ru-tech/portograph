@@ -59,3 +59,20 @@ export const segmentWithinReach = (segment: PathSegment, area: Area, reach: numb
  */
 export const segmentHitsArea = (segment: PathSegment, area: Area, reach: number): boolean =>
   areaSegment(segment, area) || (reach > 0 && segmentWithinReach(segment, area, reach));
+
+/**
+ * The pieces of `segment` outside the open interior of `box`, in order along the segment (Liang-Barsky clip of the inside part). A
+ * segment that never enters the interior is one piece; one that lies inside it whole is none.
+ */
+export function piecesOutside(segment: PathSegment, box: Rect): PathSegment[] {
+  const dx = segment.to.x - segment.from.x, dy = segment.to.y - segment.from.y;
+  let enter = 0, leave = 1;
+  for (const [p, q] of [[-dx, segment.from.x - box.x], [dx, right(box) - segment.from.x], [-dy, segment.from.y - box.y], [dy, bottom(box) - segment.from.y]] as const) {
+    if (Math.abs(p) <= EPS) { if (q <= EPS) return [segment]; continue; }
+    const t = q / p;
+    if (p < 0) enter = Math.max(enter, t); else leave = Math.min(leave, t);
+  }
+  if (leave - enter <= EPS) return [segment];
+  const at = (t: number) => ({ x: segment.from.x + dx * t, y: segment.from.y + dy * t });
+  return [...(enter > EPS ? [{ ...segment, to: at(enter) }] : []), ...(leave < 1 - EPS ? [{ ...segment, from: at(leave) }] : [])];
+}

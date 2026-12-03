@@ -2,8 +2,8 @@ import { type Area, areaBounds, areaOverlap } from '../geometry/oriented.js';
 import { linkIds } from '../model/index.js';
 import type { LayoutLink, LayoutModel, LayoutPort, PathSegment, Rect } from '../model/index.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
-import { type Span, apart, contains, pathSpan, rectOverlap, rectSpan, segmentHitsArea } from './geometry.js';
-import { endpoints, labelArea, linkVisible, meshBusRuns } from './model.js';
+import { type Span, apart, contains, pathSpan, piecesOutside, rectOverlap, rectSpan, segmentHitsArea } from './geometry.js';
+import { effectiveLayer, endpoints, labelArea, linkVisible, meshBusRuns } from './model.js';
 import type { ScoreAdvisory } from './types.js';
 
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -44,12 +44,27 @@ interface DrawnWire {
   segments: readonly PathSegment[];
   stroke: number;
   span: Span;
+  /** An overlay stroke: the SVG masks it out of every node body and pill, so the body paints over it. */
+  masked: boolean;
+}
+
+/**
+ * Whether a drawn wire paints over a node name (counter 2). The one predicate of the counter and of every reader that asks it.
+ * A masked (overlay) wire under the body that carries the name is hidden there (owner ruling, field ticket 28, 2026-12-03: an overlay
+ * chord may pass under a body; the body paints over it and the name stays readable), so only its pieces outside that body count.
+ * A wire over a name that stands outside its body, or a routed wire, counts as before.
+ */
+export function wireOverName(segments: readonly PathSegment[], stroke: number, masked: boolean, name: Area, body: Rect | undefined): boolean {
+  const reach = stroke / 2;
+  return segments.some(segment => (masked && body !== undefined ? piecesOutside(segment, body) : [segment])
+    .some(piece => segmentHitsArea(piece, name, reach)));
 }
 
 /**
  * Count the five scene defects on the final layout model, measuring geometric crossings of visible
- * wires before SVG masking (SVG masks an overlay under a body while draw.io draws it on top; the
- * crossing is a defect in both). Counters 1 and 2 count unique `(logical link or bus id, target)`
+ * wires. SVG masks an overlay under a body; draw.io draws it on top until field ticket 55. A pill
+ * crossing is a defect in both. A name crossing under the name's own body is not (owner ruling, field
+ * ticket 28: `wireOverName`). Counters 1 and 2 count unique `(logical link or bus id, target)`
  * pairs, not individual drawn marks, and include each wire's published `linkStrokeWidth` (plus the
  * pill outline half-width for pills).
  *
@@ -102,6 +117,7 @@ export function sceneCounters(model: LayoutModel): SceneCounterFindings {
       segments,
       stroke,
       span: pathSpan(segments),
+      masked: effectiveLayer(link) === 'overlay',
     });
   }
   for (const bus of model.meshBuses ?? []) {
@@ -117,6 +133,8 @@ export function sceneCounters(model: LayoutModel): SceneCounterFindings {
       segments: runs,
       stroke,
       span: pathSpan(runs),
+      // The bar, stubs, riser and joins are overlay strokes under the same mask.
+      masked: true,
     });
   }
   wires.sort((a, b) => compareStrings(a.id, b.id) || a.span.x - b.span.x || a.span.y - b.span.y);
@@ -133,7 +151,7 @@ export function sceneCounters(model: LayoutModel): SceneCounterFindings {
     }
     for (const name of nodeNames) {
       if (wire.incident.has(name.nodeId) || apart(wire.span, name.span, nameReach + 1)) continue;
-      if (wire.segments.some(seg => segmentHitsArea(seg, name.area, nameReach))) linkOverForeignName.push([wire.id, name.nodeId]);
+      if (wireOverName(wire.segments, wire.stroke, wire.masked, name.area, model.nodes[name.nodeId]?.bounds)) linkOverForeignName.push([wire.id, name.nodeId]);
     }
   }
   linkOverForeignPill.sort(comparePairs);

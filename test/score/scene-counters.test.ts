@@ -7,12 +7,31 @@ import { reversed } from '../../scripts/r3-lib.mjs';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 import { empty, link, node } from './fixtures.js';
+import { wireOverName } from '../../src/score/scene.js';
+import { EPS } from '../../src/geometry/planar.js';
+import { labelArea } from '../../src/score/model.js';
 
 const run = (yaml: string): Promise<LayoutModel> =>
   layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
+
+/**
+ * A copy with the name of `nodeId` moved out of its body, just left of it, onto the level run of the chord between `from` and `to`: a
+ * crossing in open space (owner ruling, field ticket 28: an overlay under the body that carries the name is hidden there).
+ */
+function nameInOpenSpace(model: LayoutModel, nodeId = 'transit', from = 'edge-a', to = 'edge-c'): LayoutModel {
+  const open = structuredClone(model), name = open.labels.find(label => label.role === 'node' && label.owner.kind === 'node' && label.owner.id === nodeId)!;
+  const body = open.nodes[nodeId]!.bounds!;
+  const chord = open.links.find(item => item.attachments?.from.node === from && item.attachments.to.node === to);
+  const level = chord?.path?.segments.find(segment => Math.abs(segment.to.y - segment.from.y) <= EPS
+    && Math.min(segment.from.x, segment.to.x) < body.x && Math.max(segment.from.x, segment.to.x) > body.x);
+  // Hidden or zero-width chords have no visible run: the name then stands where the chord would be.
+  const y = level?.from.y ?? body.y + body.height / 2;
+  name.bounds = { ...name.bounds!, x: body.x - name.bounds!.width - 2, y: y - name.bounds!.height / 2 };
+  return open;
+}
 
 const fiveCounts = (model: LayoutModel): [number, number, number, number, number] => {
   const c = score(model).snapshot.counters;
@@ -47,22 +66,24 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     expect(report.advisories.some(item => item.metric === 'linkOverForeignName')).toBe(false);
   });
 
-  it('counts linkOverForeignName on scene-counter-link-over-foreign-name and distinguishes SVG mask from draw.io overlay', async () => {
+  it('counts no linkOverForeignName for an overlay chord under the body that carries the name (owner ruling, field ticket 28)', async () => {
     const model = await run(fixture('scene-counter-link-over-foreign-name'));
     const report = score(model).snapshot;
     expect(report.passed).toBe(true);
     expect(report.counters.removedLinks).toBe(0);
-    expect(fiveCounts(model)).toEqual([0, 1, 0, 0, 0]);
-    expect(report.advisories.find(item => item.metric === 'linkOverForeignName')).toEqual({
-      metric: 'linkOverForeignName',
-      actual: 1,
-      target: 0,
-      relation: '<=',
-      elements: [['edge-a->edge-c', 'transit']],
-    });
+    // The chord crosses the name box of transit inside transit's body: the SVG masks it there, and the body paints over it.
+    const chord = model.links.find(item => item.attachments?.from.node === 'edge-a' && item.attachments.to.node === 'edge-c')!, name = model.labels.find(label => label.role === 'node' && label.owner.kind === 'node' && label.owner.id === 'transit')!;
+    expect(wireOverName(chord.path!.segments, 2, false, labelArea(name), undefined)).toBe(true);
+    expect(fiveCounts(model)).toEqual([0, 0, 0, 0, 0]);
+    expect(report.advisories.some(item => item.metric === 'linkOverForeignName')).toBe(false);
 
-    // Geometric crossing before SVG masking: SVG masks the overlay under crossed node bodies while
-    // draw.io places the overlay layer above the diagram layer without masking; both still count as 1.
+    // A name that stands in open space beside its body stays a defect: move transit's name onto the chord, left of the body.
+    const open = nameInOpenSpace(model);
+    expect(score(open).snapshot.counters.linkOverForeignName).toBe(1);
+    expect(score(open).snapshot.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['edge-a->edge-c', 'transit']]);
+
+    // SVG masks the overlay under crossed node bodies; draw.io places the overlay layer above the diagram layer without a mask.
+    // The counter follows the owner ruling for both outputs; draw.io hides the chord under the body from field ticket 55 on.
     const svg = render(model);
     expect(svg).toMatch(/<mask id="pg-overlay-mask[^"]*"/);
     expect(svg).toMatch(/mask="url\(#pg-overlay-mask[^"]*\)"/);
@@ -224,30 +245,28 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
     const report = score(model).snapshot;
     expect(report.passed).toBe(true);
     expect(report.counters.linkOverForeignPill).toBe(1);
-    expect(report.counters.linkOverForeignName).toBe(1);
+    // The pill stands outside the body and stays a defect; the name lies under the body, where the overlay is masked.
+    expect(report.counters.linkOverForeignName).toBe(0);
     expect(report.advisories.find(item => item.metric === 'linkOverForeignPill')?.elements).toEqual([
       ['chord', 'transit.uplink-port-01#1'],
-    ]);
-    expect(report.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([
-      ['chord', 'transit'],
     ]);
   });
 
   it('skips hidden overlays and zero-width strokes, matching SVG and draw.io visibility', async () => {
     const visibleYaml = fixture('scene-counter-link-over-foreign-name');
     const visibleModel = await run(visibleYaml);
-    expect(score(visibleModel).snapshot.counters.linkOverForeignName).toBe(1);
+    expect(score(nameInOpenSpace(visibleModel)).snapshot.counters.linkOverForeignName).toBe(1);
     expect(render(visibleModel)).toContain('class="link overlay');
     expect(drawio(visibleModel)).toContain('pg-id="edge-a-&gt;edge-c"');
 
-    const hiddenModel = await run(`${visibleYaml}\noverlays:\n  sync: hidden\n`);
+    const hiddenModel = nameInOpenSpace(await run(`${visibleYaml}\noverlays:\n  sync: hidden\n`));
     expect(score(hiddenModel).snapshot.counters.linkOverForeignName).toBe(0);
     expect(score(hiddenModel).snapshot.advisories.some(item => item.metric === 'linkOverForeignName')).toBe(false);
     expect(render(hiddenModel)).not.toContain('class="link overlay');
     expect(drawio(hiddenModel)).not.toContain('pg-id="edge-a-&gt;edge-c"');
 
     const zeroWeightYaml = visibleYaml.replace('{ from: edge-a, to: edge-c, class: sync }', '{ from: edge-a, to: edge-c, class: sync, weight: 0 }');
-    const zeroWeightModel = await run(zeroWeightYaml);
+    const zeroWeightModel = nameInOpenSpace(await run(zeroWeightYaml));
     expect(score(zeroWeightModel).snapshot.counters.linkOverForeignName).toBe(0);
   });
 
@@ -264,8 +283,7 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
     const foreignLabel = moved.labels.find(item => item.role === 'node' && item.owner.kind === 'node' && item.owner.id === 'f1')!;
     const dx = midX - (foreignLabel.bounds!.x + foreignLabel.bounds!.width / 2);
     const dy = midY - (foreignLabel.bounds!.y + foreignLabel.bounds!.height / 2);
-    foreignNode.bounds!.x += dx;
-    foreignNode.bounds!.y += dy;
+    // Only the name moves onto the bar, out of its body: a crossing in open space (owner ruling, field ticket 28).
     foreignLabel.bounds!.x += dx;
     foreignLabel.bounds!.y += dy;
     // Also place a pill on foreign node f1 touching the bus bar.
@@ -330,9 +348,12 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
       ...meshLinks,
     ].join('\n');
 
-    const model = await run(yaml);
+    const laid = await run(yaml);
+    expect(score(laid).snapshot.passed).toBe(true);
+    // Under transit's body the chord is hidden; its name moved out onto the chord is crossed in open space.
+    expect(score(laid).snapshot.counters.linkOverForeignName).toBe(0);
+    const model = nameInOpenSpace(laid);
     const cleanReport = score(model).snapshot;
-    expect(cleanReport.passed).toBe(true);
     expect(model.meshBuses?.some(bus => bus.id === 'mesh-bus-1')).toBe(true);
     expect(cleanReport.counters.linkOverForeignName).toBe(1);
     expect(cleanReport.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([
@@ -399,8 +420,9 @@ describe('stroke width, visibility, mesh buses, natural positives and advisory s
       '  - [edge-c, leaf-c]',
       '  - { id: peer, from: edge-a, to: edge-c, class: sync }',
     ].join('\n');
-    const written = score(await run(yaml)).snapshot;
-    const rev = score(await run(reversed(yaml, 'nodes'))).snapshot;
+    // The name of transit is moved out of its body onto the chord (owner ruling, field ticket 28).
+    const written = score(nameInOpenSpace(await run(yaml))).snapshot;
+    const rev = score(nameInOpenSpace(await run(reversed(yaml, 'nodes')))).snapshot;
     expect(written.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['peer', 'transit']]);
     expect(rev.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['peer', 'transit']]);
   });
@@ -468,6 +490,9 @@ describe('single-reason exclusions and counter invariants', () => {
 
     delete model.links[0]!.meshBus;
     expect(score(model).snapshot.counters.linkOverForeignPill).toBe(1);
+    // The overlay is hidden under c's body, where the name stands (owner ruling, field ticket 28); a name in open space counts.
+    expect(score(model).snapshot.counters.linkOverForeignName).toBe(0);
+    model.labels.find(item => item.id === 'node:"c":node')!.bounds = { x: 100, y: 24, width: 20, height: 12 };
     expect(score(model).snapshot.counters.linkOverForeignName).toBe(1);
   });
 
@@ -514,7 +539,11 @@ describe('single-reason exclusions and counter invariants', () => {
     ov.path!.layer = 'overlay';
     const afterOverlay = score(withOverlay).snapshot;
     expect(afterOverlay.counters.linkOverForeignPill).toBe(1);
-    expect(afterOverlay.counters.linkOverForeignName).toBe(1);
+    // Hidden under b's body (owner ruling, field ticket 28); b's name moved into open space on the line counts.
+    expect(afterOverlay.counters.linkOverForeignName).toBe(0);
+    const openName = structuredClone(withOverlay);
+    openName.labels.find(item => item.id === 'node:"b":node')!.bounds = { x: 320, y: 34, width: 20, height: 12 };
+    expect(score(openName).snapshot.counters.linkOverForeignName).toBe(1);
     expect(afterOverlay.passed).toBe(true);
     expect(afterOverlay.Q).toBe(beforeOverlay.Q);
   });

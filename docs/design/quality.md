@@ -98,7 +98,11 @@ pairs in `snapshot.advisories` (`target: 0, relation: '<='`) whenever a counter 
   (`port.pill.bounds`). Own end nodes of a link and nodes holding a member port on a mesh bus are exempt.
 - `linkOverForeignName`: the same visible wires whose painted stroke (`linkStrokeWidth / 2`) meets a
   non-incident node's measured name box (`role: 'node'`). Group titles, link labels and node descriptions
-  are excluded (a straight diagonal may cross titles and link labels with a halo).
+  are excluded (a straight diagonal may cross titles and link labels with a halo). An overlay wire (a link
+  or a mesh-bus piece) under the body that carries the name is hidden there: the SVG masks the overlay out
+  of every body, and the body paints over it (owner ruling, field ticket 28, 2026-12-03). Only its pieces
+  outside that body count (`wireOverName`). A wire over a name in open space stays a defect. Draw.io draws
+  the overlay layer on top until field ticket 55.
 - `pillOverNodeName`: rendered port pills overlapping a visible node name box (their own node or another).
 - `pillOverPill`: unordered pairs of distinct rendered port pills whose boxes overlap.
 - `nodeOutsideFrame`: nodes whose rectangle is not contained inside the drawn frame of their group
