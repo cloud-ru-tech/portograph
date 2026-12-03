@@ -1,3 +1,4 @@
+// @isolated-test The synthetic read caches stay registered until the worker exits.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';

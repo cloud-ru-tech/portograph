@@ -1,14 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { layoutGolden } from './golden-cache.js';
 import { describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { evaluate, termValue, worseSeparations, xCatalogue } from '../../src/layout/constraints/index.js';
 import type { Constraint } from '../../src/layout/constraints/index.js';
 import { bandGap } from '../../src/layout/skeleton-graph.js';
 import { COLUMN_SLACK } from '../../src/layout/columns.js';
 import { CELL_TO_CHILD_FRAME_GAP, FRAME_TO_FRAME_GAP } from '../../src/layout/frames.js';
-import { createAttempt } from './phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 import { CONSTRAINT_SHEETS } from './constraints-sheets.js';
 
 // Architecture ticket 05. The catalogue reads a published layout and fails only on KNOWN contracts: the hard separations that are
@@ -26,9 +23,7 @@ const KNOWN_OPEN: Record<string, string> = {};
 describe('the x constraint catalogue on published layouts', () => {
   for (const sheet of sheets) {
     it(`${sheet.split('/').pop()}: no known hard separation or containment is violated`, async () => {
-      const model = await layout(parse(readFileSync(new URL(`../../${sheet}.yaml`, import.meta.url), 'utf8')), {
-        createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
-      });
+      const model = await layoutGolden(`${sheet}.yaml`);
       const residuals = evaluate(model, xCatalogue(model));
       const name = sheet.split('/').pop()!;
       const broken = residuals.filter(item => item.violated && owed(item.constraint) && item.class === 'invariant-violation')

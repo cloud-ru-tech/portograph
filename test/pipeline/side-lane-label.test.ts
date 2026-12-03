@@ -1,16 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, score } from '../../src/index.js';
+import { score } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { labelRuns, LINK_LABEL_GEOMETRY } from '../../src/layout/link-labels.js';
 import { measureText } from '../../src/text/index.js';
-import { createAttempt } from '../layout/phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 
 /** Ticket 142 (docs/design/side-faces.md, Section 19.12, note 5): a lane link's label stands on the whole vertical run. */
 const NAME = 'a-side-lane-label-spans-the-collinear-pieces';
-const run = (): Promise<LayoutModel> => layout(parse(readFileSync(new URL(`../../goldens/synthetic/${NAME}.yaml`, import.meta.url), 'utf8')),
-  { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${NAME}.yaml`);
 const length = (s: { from: { x: number; y: number }; to: { x: number; y: number } }): number => Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
 
 describe('a side-lane link label stands on the run whose room was reserved (ticket 142)', () => {
