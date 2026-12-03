@@ -214,10 +214,14 @@ finite stack capacity before comparing them with the body.
 
 **Position.** Stage 5 stands the stack once, on both faces, centred on the common span of the two
 faces (the two nodes share the row's top; with unequal heights the common span is the shorter
-face). Both ends of each link get one y. `levelFacingPorts` (`src/layout/rows.ts:195`) skips the
-faces of a duo, as it skips a placed wrap today.
+face). Both ends of each link get one y. Each face keeps the two end insets that stage 3 reserved on
+it (`portEndInsets`, R1): the first link stands below the larger top inset, and each body ends at
+least its own bottom inset below the last link. A body that is too short for this grows taller at
+stage 5, and its other faces stand again on the new height. `levelFacingPorts`
+(`src/layout/rows.ts:195`) skips the faces of a duo, as it skips a placed wrap today.
 
-**Path.** Each duo link is one straight horizontal segment from anchor to anchor: a pinned row path
+**Path.** Each duo link is one straight horizontal segment between the two path ends of the shared
+path-end rule: a pinned row path
 (`expectedRowPath`, `src/layout/row-paths.ts:231`). Stage 8 receives it fixed (P6).
 
 | Three links, `weight: 4, 2, 1` (strokes 6, 3, 1.5), on-line labels | Pitches | Face floor |
@@ -260,10 +264,13 @@ An unused port with an authored facing side also declines the duo (`inner-face`)
 | an authored `side` that names the facing face | the duo is declined (`inner-face`) |
 | a side hint, a lane hint or a course end that would give the facing face | refused: `hintRefusal` (`src/layout/side-hints.ts:25`) gets the reason `duo`; the course filters read the same predicate |
 
-A level link from a duo node to a node beyond its partner therefore leaves by the top or the bottom
-face and is planned by the rules that exist for such a link in a row (a row bypass, a U part of the
-tier gap plan). In a wrapped row it is a link between units and declines the row (`link-inside`,
-N4).
+A routed level link from a duo node to a node beyond its partner (the far node votes the facing face)
+would leave by the top or the bottom face and pass the partner. No existing reservation holds that
+run: the row bypass needs a lateral end with a stem in the gap toward the far node, and that gap is
+the strip; a `u-turn` course needs both ends on one top or bottom face and a tier gap on that face.
+So the stage-5 writer of the faces refuses the duo with `pass` (Section 8), and the sheet lays out as
+without the duo. An overlay link is not refused: its derived path goes round the bodies. In a wrapped
+row such a link is a link between units and declines the row (`link-inside`, N4).
 
 ## Section 7: The duo in each arrangement
 
@@ -315,7 +322,7 @@ holds is the reason.
 | `shared-port` | a duo link and any other link share one concrete port |
 | `order` | the authored port orders of the two facing faces disagree |
 
-**Refusals** (stages 4 and 5). The warning `DUO_REFUSED` names the duo and the reason. The command
+**Refusals** (stages 4, 5 and 7a). The warning `DUO_REFUSED` names the duo and the reason. The command
 runs placement once more with the duo dropped, as the wrap input does for a refused row
 (`WrapInput.refused`, `src/model/layout.ts:1150-1154`). The count is bounded: one more run for each
 refused duo, all in one batch (R4).
@@ -323,7 +330,8 @@ refused duo, all in one batch (R4).
 | Reason | When |
 |---|---|
 | `seat` | stage 4 cannot seat the two nodes side by side in a free row or in their one frame cell. A plain flanked row, a flank that would split the pair, a ring of kept neighbour pairs, and lack of room all refuse the seat. |
-| `strip` | at stage 5 something that stage 5 must keep stands in the gap between the two nodes: a fixed lane, a fan row of a lateral port of a third node, or a flank |
+| `strip` | stage 7a cannot keep a fixed lane clear of the strip: the lane writer has no other place for the lane. The owners are the duo and the lane owner. The record names the lane, its owner and both boxes. Restore checks that the lane id is one that its writer can emit for that owner (a gap course owns `gap-lane:<link>:0`, a bypass `:0` and `:1`, a perimeter course `perimeter:<link>`) and that the ledger backs the owner (a course, a spanning chord or a lane owner), at every stage, stage 1 included: an absent ledger backs nothing, and the placement run gives `resolve` its ledger. No stage-5 guard refuses the strip today (Section 16, Q1). |
+| `pass` | stage 5 finds a routed level link from a duo node to a node beyond its partner (Section 6). The owners are the duo and the link. The record keeps the stage-5 seat that the face vote read for the far end (`PeerSeat`): the row order of the one row that holds both ends, the flank side of a flank end, or the two centres of two groups of one sub-tier. Restore checks that the link exists, is routed, has exactly one end on the duo and, once the sub-tiers are final, is level; that the seat fits the document (a row seat is an order of that row with the duo side by side, left first); and that the seat passes the same predicate as the writer (`seatPassesPartner`). It does not run the allocator. |
 
 ## Section 9: The records and the validator
 
@@ -333,7 +341,7 @@ R1: each decision is stored once; every later reader reads the record.
 |---|---|---|
 | `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
 | `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side at the same top |
-| `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, the common span `y0`, `y1`), each link with its `y` and the pitch to the next, the frame box and the title side when the duo has a label |
+| `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, `y0`, `y1`) and each link with its `y`, pitch to the next and label place. The top of the left facing edge is the origin. D5 adds the frame and title records. |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
 
 The seat writer and restore read the same check. The row order must list every member once.
@@ -347,13 +355,14 @@ the records and the geometry, never a diagnostic (R5). It refuses by name when:
    than `PLACEMENT_EPS`;
 2. the left node does not stand left of the right node, or a body of the group stands between them;
 3. the gap between the two facing faces differs from the recorded strip by more than `PLACEMENT_EPS`;
-4. a duo link is not one horizontal segment from facing anchor to facing anchor at its recorded `y`,
+4. a duo link is not one horizontal segment between the two path ends of the shared path-end rule
+   at its recorded `y`,
    or the stack order differs from the record, or a neighbour pitch is less than the recorded one;
 5. a port that is no duo link stands on a facing face;
 6. a segment of another link, a pill of a third node, a body, a lane or a label other than a duo
    link label meets the strip rectangle (`x0` to `x1`, `y0` to `y1`);
 7. a frame does not hold its two nodes, their pills, the strip labels and its title, or the title
-   stands on the other edge.
+   stands on the other edge (D5).
 
 `RESERVATION_CHECKS` (`src/layout/reservations.ts:1085`) gets one entry for `duoSeat`, with its one
 predicate `duoSeatFailure` (adjacency, order, nothing between), and the three readers say how they
@@ -389,11 +398,11 @@ to the two pills, as today.
 | 2 sides one | Duo links take their facing faces. Other ends of a duo node leave the facing faces (Section 6). Hints refused (D3). |
 | 3 size | The facing faces take the stack pitches as `duo` pair pitches; the node height floor reads them (D3). |
 | 4 skeleton | The duo seat (`duoSeat`). A row with a duo is no stagger and no column candidate (D3). |
-| 5 sides two | The strip through `rowGap` with duo link labels admitted; the stack stood once on both faces; the frame box; `freeze.placedDuos` (D4). |
+| 5 sides two | `rowGap` reserves the strip with its duo link labels. Stage 5 seats the stack on both faces and writes `freeze.placedDuos` (D4). D5 adds the frame box. |
 | 6 rows | `levelFacingPorts` skips duo faces. The repack moves a duo as one (D4). |
 | 7a to 7f | No lane or course in the strip. 7c moves a duo as one. The guards of Section 9 (D4). |
 | 8 route | Duo links are pinned straight paths (D4). |
-| 9 labels | Each duo link label stands as Q1 rules, centred in the strip; the frame title (D5). |
+| 9 labels | Each duo link label stands at the place stage 5 recorded under Q1 (D4). D5 adds the frame title. |
 | 10 validate | `validateDuos` (D4). |
 | 11 emit | SVG `g.duo` with the frame and title; draw.io (D7). |
 
@@ -427,7 +436,7 @@ the base.
 | D2 | **Stage 1** | `model.duos`; duo links; the five declines in their order; `groupBundles` skips duo links; authored or free stack (Q2); `wrapUnits`; `link-inside` and `end-face` skip duo links; restore by id (R11). A wrap request with a kept duo declines with reason `duo`. D6 removes this temporary reason. | One test for each decline, and one where two declines hold (the first wins); a duo of three links forms no bundle; one wrap unit per kept duo; sorted-keys restore; missing, duplicate and unexpected duo ids refused. |
 | D3 | **Stages 2 to 4** | Facing faces fixed; other ends off them (Section 6); `hintRefusal` reason `duo`; the `duo` pair pitches on the facing faces and the height floor; the `duoSeat` writer through the bundle neighbours writer, also for a rank cell and a canton member; the stagger and column exclusion. First step: report whether `reseatRow` seats a rank cell and a canton member; if not, the ticket names the predicate that fails and gives the refusal `seat` for it. | A duo whose nodes the base order splits stands side by side; a bundle pair that conflicts with a duo is dropped; a ring gives `seat`; the facing face of the weight fixture is 65 px, or 62 px with anonymous ports; `groupArrangements` reason `duo`. |
 | D4 | **Stages 5 to 8 and the validator** | The strip in `rowGap` (duo link labels admitted); the stack stood once; `levelFacingPorts` skips; pinned straight paths; `freeze.placedDuos`; the move and growth guards; `validateDuos`; the refusal `strip`; ADR-0029 "A duo reserves its strip at placement". | The firewall fixture: strip 89.1 px, no `LINK_LABEL_OMITTED`, G1 to G9 pass; the weight fixture: strip 34.4 px, pitches 23.5 and 21.25, no `LINK_LABEL_SHORTENED`; each validator rule of Section 9 refuses a forged model (a moved node, a widened strip, a foreign segment in the strip, an injected diagnostic); `npm run gate:branch` with hash parity. |
-| D5 | **Labels, frame and title** | Stage 9 places duo link labels by the rule Q1 chooses, from the reservation's function (R1); the frame box, the title edge (ADR-0011, `titleSide`), the title reservation; SVG `g.duo`. | `fw-duo`, `row4-duo` and the weight fixture rendered with `npm run png` and read against `quality.md`; the title of a leaf duo with uplinks stands at the bottom; `titleSide: top` moves it. |
+| D5 | **Frame and title** | The frame box, the title edge (ADR-0011, `titleSide`), the title reservation; SVG `g.duo`. | `fw-duo`, `row4-duo` and the weight fixture rendered with `npm run png` and read against `quality.md`; the title of a leaf duo with uplinks stands at the bottom; `titleSide: top` moves it. |
 | D6 | **The duo in a wrapped row** | The unit box function and the predicate that restore uses for it (`row-wrap.md` Section 6, items 3 and 5); the frame as the hull. Needs row wrap ticket 23 (merged) and, for uplinks, 24 (overlay) or 25 (routed under bars). | The four widths of Section 7 (583.9, 533.9, 483.9 and the one-line values) to the quarter pixel in a `wrapPlan` test; `wrap-duo` rendered; G1 to G9 pass. |
 | D7 | **draw.io** | `pg-duo` on nodes and links, the `duo` cell and its title, the contract doc. | The export of the row fixture opened by the draw.io CLI; every edge end binds to a cell; `pg-duo` read back for both nodes and every duo link; hash parity of the export for sheets without `duos`. |
 | D8 | **The owner's renders** | Before and after pairs (`npm run gate:pairs`) for the four cases of Section 12; the before sheet has no `duos`. | The owner reads the pairs. |
@@ -469,7 +478,7 @@ this section is correct.
 
 | # | Ruling | What changes |
 |---|---|---|
-| Q1 | **The label stands on its link; the line is cut under the text.** When there is no room, the strip grows. When the strip cannot grow, the label moves above its link. | Section 4: the third pitch term is `11 + 2 * halo = 15` px between two labelled neighbours. Section 3: the strip width keeps the straight floor of `rowLabelNeed` (the label on the line needs the same width), so "grow" is the normal case. The fallback: when a named guard refuses the strip width (Section 8 `strip` reasons, a frozen box), stage 5 places that label above its link, with the pitch term of Section 4 (label above). Stage 5 writes the choice per duo link in the placed duo record (`label: 'on' \| 'above'`, R1); stage 9 and the validator read it and never decide it again. |
+| Q1 | **The label stands on its link; the line is cut under the text.** When there is no room, the strip grows. When the strip cannot grow, the label moves above its link. | Section 4: the third pitch term is `11 + 2 * halo = 15` px between two labelled neighbours. Section 3: the strip width keeps the straight floor of `rowLabelNeed` (the label on the line needs the same width), so "grow" is the normal case. The fallback: when a named guard refuses the strip width (Section 8 `strip` reasons, a frozen box), stage 5 places that label above its link, with the pitch term of Section 4 (label above). Stage 5 writes the choice per duo link in the placed duo record (`label: 'on' \| 'above'`, R1); stage 9 and the validator read it and never decide it again. D4 (2026-12-03): no real stage-5 guard limits the strip today. After the stage-5 pack and sweep, no group, flank, body, lane or fan row can stand in the strip, so stage 5 grows the strip and writes `on` for every label. The `above` place, its pitch term, the record, the stage-9 consumer and the validator exist, and only a guard reaches them; in D4 the only guard is the test-only record `duoInput.testStripGuards`. The first real guard is expected with a width budget on a wrapped row (D6, with tickets 29 and 30). |
 | Q2 | **Weight sets no order.** Crossings and positions come first. | Section 4: the stack order is the order of the ports on the facing faces: an authored `order:`, else the order that the stage 5 face-order round gives (ticket 46), else the port order of the parser (a meaning of the document). The link id is the last key (R3). `weight` changes only the pitch. |
 | Q3 | **Every duo has a frame**, also a duo with no label (no title band then). Provisional: the owner said "looks better, but idk"; D8 shows the pairs again. | Section 5 (P7): the frame box exists for every duo; the title band only with a label. `DUO_KEY_UNUSED` stays for `titleSide` and `meta` without a label. |
 | Q4 | **The duo frame padding is 10 px.** | A new constant `DUO_FRAME_PADDING = 10` (px) beside the group padding in `src/layout/group-padding.ts`, with its owner line (R10). Section 7 widths: the wrapped row of four duos is 533.9 px. |

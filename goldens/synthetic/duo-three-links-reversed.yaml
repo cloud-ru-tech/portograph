@@ -1,4 +1,4 @@
-# Expected (ticket 13, D2 and D3): The reversed sheet keeps one free stack and reserves 65 px on each facing face.
+# Expected (ticket 13, D4): The three pinned links stand at two pitches of 15 px on both faces.
 portograph: 2
 groups:
   ridge: { tier: 0, shape: row }

@@ -1,3 +1,4 @@
+import { duoStrips } from '../layout/duo-strip.js';
 import type { Point, Rect } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, PathSegment } from '../model/layout.js';
 import { orderedNodeIds } from '../model/model.js';
@@ -157,6 +158,7 @@ function collector(): { push: (entry: RouteObstacle) => void; result: RouteObsta
 export function routeObstacles(model: LayoutModel): RouteObstacle[] {
   const { push, result } = collector();
   const stroke = routedStroke(model), half = stroke / 2;
+  for (const { id, bounds } of duoStrips(model)) push({ id: `duo:${id}`, bounds: expand(bounds, half), consumers: [] });
   for (const id of orderedNodeIds(model.document)) {
     const node = model.nodes[id]!;
     if (node.layer === 'overlay') continue;

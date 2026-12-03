@@ -1,3 +1,4 @@
+import { holdsDuoMembers, placedDuoLink } from './duo-strip.js';
 import { compareId } from './skeleton-graph.js';
 import type { Point, Rect, Side } from '../model/geometry.js';
 import { stemCache, stemDepth, stemDepthsFault } from './sides-two.js';
@@ -1342,6 +1343,12 @@ function unreservedLabel(model: LayoutModel, link: LayoutLink, why: string, grou
 }
 
 function canCutRoom(model: LayoutModel, link: LayoutLink, split: number, ownTier: number): boolean {
+  if (model.freeze?.placedDuos !== undefined) for (const group of Object.values(model.groups)) {
+    if (!holdsDuoMembers(model, group.nodes.filter(node => movesWithCut(model, group, node, split, ownTier)))) {
+      unreservedLabel(model, link, 'cannot move: the room would split a duo', group.id);
+      return false;
+    }
+  }
   const blocked = roomCutBlocked(model, split, ownTier);
   if (blocked === undefined) return true;
   unreservedLabel(model, link, 'cannot move: the room would split the wrapped row ' + blocked, blocked);
@@ -1544,7 +1551,7 @@ export function reserveAcrossRunRoom(model: LayoutModel, settle: (nodes: string[
   let read = runOf === riddenRun ? createOverlayTrackRunReader(model) : undefined;
   const roomsOf = (link: LayoutLink): (AcrossRunRoom | undefined)[] => {
     // A room 7f gave up (ticket 27, `labelRoomUnsettled`) asks for nothing across its run either.
-    if (unsettled.has(link.id)) return [];
+    if (unsettled.has(link.id) || placedDuoLink(model, link)) return [];
     const run = only === undefined && describedLink(model, link, suppressed) ? runOf(model, link) : undefined;
     const label = run === undefined ? undefined : acrossRunPadding(model, labelBorders(model), run, labelSize(model, link), linkStrokeWidth(link) / 2);
     return [label, ...trackRooms(model, link, read)];
@@ -1644,7 +1651,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
   let chords = junctionChords(model);
   for (const link of model.links) {
     // A bus member's label goes to the bus tooltip (mesh-bus.md, section 6): it asks for no room.
-    if (!describedLink(model, link, suppressed) || !link.attachments) continue;
+    if (placedDuoLink(model, link) || !describedLink(model, link, suppressed) || !link.attachments) continue;
     // A room 7f gave up (ticket 27) is not reserved again: the label placement decides, and with no window the label may lie across a
     // border (`LINK_LABEL_ON_BORDER`).
     if (unsettled.has(link.id)) {

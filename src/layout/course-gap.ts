@@ -14,7 +14,8 @@ import { findPort } from './row-paths.js';
  * This module is the one reader of that geometry: 7a, every replay, `validateLanes` and the course round's promise read it.
  */
 
-export const gapLaneId = (link: string): string => `gap-lane:${link}:0`;
+import { gapLaneId } from './lane-kind.js';
+export { gapLaneId };
 
 /** Whether the course runs through a column gap (and not round the outside): its lane is a column-gap lane. */
 export const isGapCourse = (course: Course): boolean => course.kind !== 'bypass' && course.runs.includes('gap') && !course.runs.includes('perimeter');

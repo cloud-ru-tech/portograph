@@ -1,3 +1,4 @@
+import { duoPath, duoStrips, placedDuoLink } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Rect, Side } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, PathSegment } from '../model/layout.js';
@@ -37,8 +38,8 @@ const NORMAL: Readonly<Record<Side, Point>> = {
   top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 },
 };
 
-/** Every node body and every drawn port pill: the shapes an overlay link goes round. */
-export type OverlayShape = Rect & { readonly pill?: true; readonly node?: string };
+/** A node body, drawn port pill or placed duo strip that an overlay link goes round. */
+export type OverlayShape = Rect & { readonly pill?: true; readonly node?: string; readonly strip?: true };
 export type OverlayBlockers = RectangleIndex<OverlayShape>;
 /** A shape reader can extend the hull directly when its indexed bounds are the shapes' own bounds. */
 export type ShapeQuery = Pick<OverlayBlockers, 'some'> & {
@@ -56,6 +57,7 @@ export function overlayBlockers(model: LayoutModel, skip?: ReadonlySet<string>):
       if (port.pill && port.ref.anonymous !== true) boxes.push({ bounds: port.pill.bounds, value: { ...port.pill.bounds, pill: true, node: id } });
     }
   }
+  for (const { bounds } of duoStrips(model)) boxes.push({ bounds, value: { ...bounds, strip: true } });
   return new RectangleIndex(boxes);
 }
 
@@ -88,6 +90,7 @@ function blockerBoxes(model: LayoutModel, skip?: ReadonlySet<string>): { bounds:
       }
     }
   }
+  for (const { bounds } of duoStrips(model)) boxes.push({ bounds, value: { ...bounds, strip: true } });
   return boxes;
 }
 export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): IndexedShapeQuery {
@@ -109,6 +112,7 @@ export function sharedBlockers(model: LayoutModel, skip?: ReadonlySet<string>): 
     }
     signature[at] = pills;
   }
+  for (const { bounds: b } of duoStrips(model)) signature.push(b.x, b.y, b.width, b.height);
   let kept = cachedBlockers.get(model);
   if (kept === undefined) cachedBlockers.set(model, kept = []);
   for (let i = 0; i < kept.length; i++) {
@@ -610,8 +614,8 @@ export function overlayOverBodies(model: LayoutModel, link: LayoutLink, blockers
   const ownBodies = own.map(id => model.nodes[id]?.bounds);
   const same = (a: Rect, b: Rect | undefined): boolean => b !== undefined && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
   // The ordinary test, minus every body that is not one of the link's own two.
-  const pillsAndOwn: ShapeQuery = { some: (window, test) => blockers.some(window, box => (box.pill === true || ownBodies.some(body => same(box, body))) && test(box)) };
-  if (straightBetween(one, two, pillsAndOwn, 'refused', paintedPills) === undefined) return undefined;
+  const keptBlockers: ShapeQuery = { some: (window, test) => blockers.some(window, box => (box.pill === true || box.strip === true || ownBodies.some(body => same(box, body))) && test(box)) };
+  if (straightBetween(one, two, keptBlockers, 'refused', paintedPills) === undefined) return undefined;
   const passed = bodiesUnder(model, link, [one.face, two.face]);
   return passed.length ? passed : undefined;
 }
@@ -639,6 +643,7 @@ export function bodiesPassedOver(model: LayoutModel, link: LayoutLink, path: Lay
  */
 export function publishedOverlayPath(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): LayoutPath {
   const ordinary = overlayPath(model, link, blockers);
+  if (placedDuoLink(model, link)) return ordinary;
   if (model.document.layout?.overlayOverBodies !== true) return ordinary;
   if (overlayOverBodies(model, link, blockers ?? sharedBlockers(model)) === undefined) return ordinary;
   const read = chordEnds(model, link)!;
@@ -684,6 +689,7 @@ export function publishedOverlayPath(model: LayoutModel, link: LayoutLink, block
  * leaves as it was.
  */
 export function overlayPath(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): LayoutPath {
+  if (placedDuoLink(model, link)) return duoPath(model, link);
   const along = link.meshBus === undefined ? undefined : busMemberPath(model, link);
   if (along !== undefined) return along;
   const base = derivedPoints(model, link, blockers);
@@ -699,6 +705,7 @@ export function overlayPath(model: LayoutModel, link: LayoutLink, blockers?: Sha
  * straight-chord readers of placement).
  */
 export function overlayBasePath(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery): LayoutPath {
+  if (placedDuoLink(model, link)) return duoPath(model, link);
   const along = link.meshBus === undefined ? undefined : busMemberPath(model, link);
   return along ?? pathOf(link, derivedPoints(model, link, blockers).points);
 }
@@ -713,6 +720,10 @@ const segmentsOf = (points: readonly Point[]): { from: Point; to: Point }[] => p
  * middle run (four points or more). A course is reserved geometry, and a straight segment has no run to move.
  */
 function derivedPoints(model: LayoutModel, link: LayoutLink, blockers?: ShapeQuery, ways?: Point[][]): { points: Point[]; movable: boolean } {
+  if (placedDuoLink(model, link)) {
+    const { from, to } = duoPath(model, link).segments[0]!;
+    return { points: [from, to], movable: false };
+  }
   const planned = overlayCoursePoints(model, link);
   if (planned !== undefined) return { points: planned, movable: false };
   const attachments = link.attachments!;

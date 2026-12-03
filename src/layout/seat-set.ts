@@ -1,3 +1,4 @@
+import { placedDuoPartners } from './duo-strip.js';
 import { placedWrapOf } from './read/lines.js';
 import { LAYOUT_STAGES, stageReached, type LayoutGroup, type LayoutLink, type LayoutModel, type LayoutPort } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
@@ -90,6 +91,8 @@ const linkKey = (link: LayoutLink): string => `${portId(link.attachments!.from)}
 /** Why the cell `group` is no seat-set row, or undefined: the solver cannot state its stagger, grid, canton or feeding chain. */
 export function seatSetScope(model: LayoutModel, group: LayoutGroup): string | undefined {
   if (placedWrapOf(model, group.id) !== undefined) return 'a wrapped row';
+  const duos = placedDuoPartners(model);
+  if (group.nodes.some(id => duos.has(id))) return 'a row with a reserved duo';
   if (group.frame === undefined) return 'not a rank cell';
   if (groupShape(model, group.id) !== 'row') return `a ${groupShape(model, group.id)} group`;
   if (model.staggerRows?.some(row => row.group === group.id)) return 'a staggered row';

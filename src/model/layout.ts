@@ -40,7 +40,7 @@ export interface LayoutLabel extends OwnedElement {
   port?: PortRef;
   role?: 'node' | 'description' | 'group' | 'link' | 'pill' | 'legend' | 'mesh-bus';
   support?: LabelSupport;
-  /** Set when the label lies on its own direct line (architecture 16): the line is no obstacle and is cut away under the text. */
+  /** Set when the label lies on its own direct line or its reserved duo link. SVG cuts that line under the text. */
   onLine?: true;
   fontFamily?: string;
   fontSize?: number;
@@ -609,7 +609,7 @@ export interface LayoutRuntime {
 export interface PlacementInputs {
   /** The command's row wrap input. Absent when the run has no bit or refusal to record. */
   wrapInput: WrapInput;
-  /** Named duo seat refusals from the first placement. Absent means no seat was refused. */
+  /** Named duo refusals from the first placement. Absent means no duo was refused. */
   duoInput: DuoInput;
   /**
    * The gap the aspect choice of the complete placement gave each flat solid block (`chooseFlatGaps` in pipeline/initial.ts): read by
@@ -634,7 +634,48 @@ export interface PlacementInputs {
 export type PlacementInputField = keyof PlacementInputs;
 
 export type DuoDecline = 'rank' | 'route' | 'side' | 'inner-face' | 'shared-port' | 'order';
-export interface DuoInput { refused: { id: string; reason: 'seat'; text: string }[] }
+/** The fixed lane of stage 7a that has no other place than the strip (pair.md Section 8, `strip`). */
+export interface DuoStripBlocker {
+  kind: 'lane';
+  id: string;
+  owner: Owner;
+  bounds: Rect;
+}
+export interface DuoStripWitness { strip: Rect; blocker: DuoStripBlocker }
+export type DuoRefusal = { id: string; reason: 'seat'; text: string }
+  | ({ id: string; reason: 'strip'; text: string } & DuoStripWitness)
+  /**
+   * A routed level link from a duo node passes the partner (pair.md Section 8, `pass`): its run past the partner has no reservation. `seat` is the
+   * stage-5 fact the face vote read for the far end (`PeerSeat`): the retry has no such seat, so restore checks the fact, not the retry.
+   */
+  | { id: string; reason: 'pass'; text: string; link: string; seat: PassSeat };
+/**
+ * What the stage-5 face vote reads to say which face of a node a peer votes (`peerSeat`, `seatSide`): the two sub-tiers, the flank side of the
+ * flank end, the packed boxes inside a grid, the order of the one row both stand in, or the two centres x of two groups of one sub-tier.
+ */
+export type PeerSeat = { kind: 'tier'; own: number; far: number }
+  | { kind: 'flank'; end: 'own' | 'far'; align: 'left' | 'right' }
+  | { kind: 'grid'; own: Rect; far: Rect }
+  | { kind: 'row'; order: string[] }
+  | { kind: 'centre'; own: number; far: number };
+/** The seats a level link can have: only these can vote a lateral face (`duoPassLinks`). */
+export type PassSeat = Extract<PeerSeat, { kind: 'flank' | 'row' | 'centre' }>;
+export interface DuoInput {
+  refused: DuoRefusal[];
+  /**
+   * Test only (`LayoutOptions.testDuoStripGuards`): the kept duos whose on-line strip width a guard refuses, sorted. No stage-5 guard
+   * refuses the width on a real sheet today (pair.md Section 16, Q1). Each labelled link of such a duo stands above its link.
+   */
+  testStripGuards?: string[];
+}
+export type DuoLabelPlace = 'on' | 'above';
+export interface PlacedDuoLink { link: string; y: number; pitch?: number; label?: DuoLabelPlace }
+export interface PlacedDuo {
+  id: string;
+  /** Coordinates are relative to the top of the left node's facing edge. */
+  strip: { x0: number; x1: number; y0: number; y1: number };
+  links: PlacedDuoLink[];
+}
 
 /** Stage 1 leaves a free stack to the face order of stage 5. */
 export type DuoStack = { kind: 'free' } | { kind: 'authored'; links: string[] };
@@ -1257,6 +1298,8 @@ export interface LayoutFreeze {
   titleSides?: AuthoredTitleSide[];
   wrapInput?: WrapInput;
   duoInput?: DuoInput;
+  /** Stage 5 positions in the duo’s own coordinates. Absent before stage 5 or without a kept duo. */
+  placedDuos?: PlacedDuo[];
   wrapRequests?: WrapRequest[];
   rowWraps?: PlacedWrap[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */

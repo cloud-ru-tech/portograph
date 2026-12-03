@@ -1,3 +1,4 @@
+import { onDuoLine } from '../layout/duo-strip.js';
 import type { Frame, LayoutLink, LayoutModel, LayoutNode, PathSegment } from '../model/index.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { EPS, apart, belowClearance, bottom, contains, horizontal, length, near, overlapSegment, rectDistance, rectOverlap, rectSpan, right, samePoint, segmentRect, segmentRectDistance, segmentSpan, segmentWithinReach, span, vertical, visibleClearance } from './geometry.js';
@@ -364,7 +365,7 @@ export function gates(model: LayoutModel, routed: Segment[], counters: ScoreCoun
       // renderer cuts that line away under the text: that segment is the label's own line, no hit.
       const own = label.onLine === true && label.support?.kind === 'link-segment' && label.owner.kind === 'link' && label.owner.id === label.support.link
         && label.support.link === s.link.id && s.index >= label.support.segment && s.index <= (label.support.through ?? label.support.segment);
-      if (own && !horizontal(s.segment) && !vertical(s.segment)) continue;
+      if (own && (!horizontal(s.segment) && !vertical(s.segment) || onDuoLine(model, label, s.link, s.index))) continue;
       // A diagonal may cross a group title or a link label (ticket 162, ADR-0023): no hit, the halo keeps the text readable.
       if (diagonalMayCross(s.segment, label)) continue;
       // A group title yields to the links it records as crossing it (architecture-2 ticket 54, ADR-0023): their segments are no hit, the halo

@@ -16,4 +16,3 @@ links:
   - { from: mast, to: vale.feed, class: sync }
   - { from: mast2, to: wold.feed, class: sync }
   - { from: mast, to: yarn.feed, class: sync }
-

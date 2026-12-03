@@ -81,6 +81,11 @@ export interface LayoutOptions {
   testBlockRoomBound?: number;
   /** Test only. Replaces `MAX_RERUNS` for one command. */
   testMaxReruns?: number;
+  /**
+   * Test only (pair.md Section 16, Q1): the duos whose on-line strip width a guard refuses. No stage-5 guard does so on a real sheet
+   * today; the command records the ids in `duoInput.testStripGuards`, and each labelled link of such a duo stands above its link.
+   */
+  testDuoStripGuards?: readonly string[];
   /** Test only. Refuse each named source at the given placement start. */
   testWrapRefusals?: readonly { group: string; at: number }[];
   /** A width-budget trial keeps its baseline's wrap policy and spends no wrap probe. */
