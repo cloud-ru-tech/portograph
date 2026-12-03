@@ -1195,6 +1195,7 @@ function separateWrappedTracks(model: LayoutModel, placed: NestMover[], fixed: r
   const sharing = new Set(sharedTrackPairs(paths).flatMap(pair => pair.map(([path]) => path)));
   if (sharing.size === 0) return;
   const gaps = wrappedTrackGaps(model);
+  const wrapped = (model.rowWraps ?? []).map(wrap => model.groups[wrap.group]!.bounds).filter(box => box !== undefined);
   for (const [at, item] of placed.entries()) {
     if (item.labelled || !sharing.has(at)) continue;
     const runs = new Map<number, Rect | undefined>();
@@ -1207,7 +1208,14 @@ function separateWrappedTracks(model: LayoutModel, placed: NestMover[], fixed: r
         continue;
       }
       const held = paddingOf(model, item.way[run.index]!, item.way[run.index + 1]!);
-      if (held !== undefined && !held.title && placedWrapOf(model, held.group) !== undefined) runs.set(run.index, undefined);
+      if (held !== undefined && !held.title && placedWrapOf(model, held.group) !== undefined) {
+        runs.set(run.index, undefined);
+        continue;
+      }
+      // A run inside a wrapped row can also move between bodies, but may not grow that gap.
+      const box = wrapped.find(box => run.at > box.x + EPS && run.at < right(box) - EPS
+        && run.low >= box.y - EPS && run.high <= bottom(box) + EPS);
+      if (box !== undefined) runs.set(run.index, box);
     }
     if (runs.size === 0) continue;
     const against = new TrackIndex();
@@ -1286,7 +1294,9 @@ function shiftOff(model: LayoutModel, base: Point[], stroke: number, held: Track
       // Tracks that were already offset by part of one pitch may need only the rest, not an entire extra pitch.
       if (gap !== undefined) offsets.push(...held.separationOffsets({ points, strokeWidth: stroke }, index));
       for (const by of offsets) {
-        if (gap !== undefined && (one.y + by <= gap.y + EPS || one.y + by >= bottom(gap) - EPS)) continue;
+        if (gap !== undefined && (horizontal
+          ? one.y + by <= gap.y + EPS || one.y + by >= bottom(gap) - EPS
+          : one.x + by <= gap.x + EPS || one.x + by >= right(gap) - EPS)) continue;
         const shift = (point: Point): Point => horizontal ? { x: point.x, y: point.y + by } : { x: point.x + by, y: point.y };
         const candidate = [...points.slice(0, index), shift(one), shift(two), ...points.slice(index + 2)];
         if (!keepsDirection(before, one, candidate[index - 1]!, candidate[index]!) || !keepsDirection(two, after, candidate[index + 1]!, candidate[index + 2]!)) continue;

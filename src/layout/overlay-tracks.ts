@@ -1,8 +1,9 @@
 import type { Point, Rect, Side } from '../model/geometry.js';
-import type { LayoutLink, LayoutModel } from '../model/layout.js';
+import type { LayoutLink, LayoutModel, LayoutPort } from '../model/layout.js';
 import { orderedGroupIds } from '../model/model.js';
-import { EPS, samePoint } from '../geometry/planar.js';
-import { DEFAULT_STROKE_WIDTHS, overlayTrackPitch } from '../theme/geometry.js';
+import { EPS, right, samePoint } from '../geometry/planar.js';
+import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, overlayPortClearance, overlayTrackPitch } from '../theme/geometry.js';
+import { portId } from './skeleton-graph.js';
 import { bandHeldBy } from './regions.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
@@ -185,6 +186,64 @@ export function bodiesOf(model: LayoutModel, nodes: readonly string[]): Rect {
 export function reachBeyond(bodies: Rect, side: Side, at: Point): number {
   return side === 'top' ? bodies.y - at.y : side === 'bottom' ? at.y - (bodies.y + bodies.height)
     : side === 'left' ? bodies.x - at.x : at.x - (bodies.x + bodies.width);
+}
+
+/**
+ * The interior counterpart of `trackRoomNeed`: room for two opposing overlay exits between
+ * neighbours on a wrapped line. Placement reserves both pill clearances and one track pitch.
+ * The 7f separator can then move the tracks inside that gap, without making a late cut.
+ */
+export function trackRoomBetween(model: LayoutModel, left: string, rightNode: string): number {
+  const edges = [left, rightNode] as const;
+  const strokes = new Map<string, number>();
+  for (const link of model.links) {
+    if (link.layer !== 'overlay' || link.meshBus !== undefined || !link.attachments) continue;
+    for (const ref of [link.attachments.from, link.attachments.to]) if (edges.includes(ref.node)) {
+      const key = portId(ref);
+      strokes.set(key, Math.max(strokes.get(key) ?? 0, linkStrokeWidth(link)));
+    }
+  }
+  const ends = edges.map((id, at) => model.nodes[id]!.ports.flatMap(port => {
+    const stroke = strokes.get(portId(port.ref));
+    if (stroke === undefined || !port.anchor || port.side !== (at === 0 ? 'right' : 'left')) return [];
+    const pill = port.pill?.bounds;
+    const reach = pill === undefined ? 0 : at === 0 ? right(pill) - port.anchor.x : port.anchor.x - pill.x;
+    return [{ stroke, reach }];
+  }));
+  return Math.max(0, ...ends[0]!.flatMap(a => ends[1]!.map(b => a.reach + b.reach
+    + overlayPortClearance(a.stroke) + overlayPortClearance(b.stroke) + overlayTrackPitch(a.stroke, b.stroke))));
+}
+
+/**
+ * The room between two units of a wrapped row for each overlay link that leaves the right face of an earlier unit (in `order`) for the
+ * left face of a later unit: both pill reaches, both port clearances and one track pitch to the widest member overlay stroke. Entry
+ * [i][j] is 0 when no such link joins units i and j. Each run then has a span of one pitch or more between its two cleared ends. Two
+ * runs whose spans overlap can thus stand one pitch apart, so every pair of member runs that can share the gap has room to separate.
+ * A pair on one line with a unit between them is left out: a body stands in that gap. So is a pair of one period: its units stand on
+ * different lines and are not ordered left to right. A row with one member overlay link reserves nothing: a run shares a track only
+ * with another run.
+ */
+export function memberTrackRooms(model: LayoutModel, order: readonly string[], lines: number): number[][] {
+  const at = new Map(order.map((id, index) => [id, index]));
+  const rooms = order.map(() => order.map(() => 0));
+  const links = model.links.filter(link => link.layer === 'overlay' && link.meshBus === undefined && link.attachments !== undefined
+    && at.has(link.attachments.from.node) && at.has(link.attachments.to.node));
+  if (links.length < 2) return rooms;
+  const widest = Math.max(...links.map(linkStrokeWidth));
+  const reach = (port: LayoutPort, side: 'left' | 'right'): number => port.anchor === undefined || port.pill === undefined ? 0
+    : side === 'right' ? right(port.pill.bounds) - port.anchor.x : port.anchor.x - port.pill.bounds.x;
+  for (const link of links) {
+    const ends = [link.attachments!.from, link.attachments!.to].map(ref => ({
+      index: at.get(ref.node)!, port: model.nodes[ref.node]!.ports.find(port => portId(port.ref) === portId(ref)) }));
+    const exit = ends.find(end => end.port?.side === 'right'), entry = ends.find(end => end.port?.side === 'left');
+    if (exit === undefined || entry === undefined || exit.index >= entry.index) continue;
+    if (Math.floor(exit.index / lines) === Math.floor(entry.index / lines)) continue;
+    if ((entry.index - exit.index) % lines === 0 && entry.index - exit.index !== lines) continue;
+    const stroke = linkStrokeWidth(link);
+    const room = reach(exit.port!, 'right') + reach(entry.port!, 'left') + 2 * overlayPortClearance(stroke) + overlayTrackPitch(stroke, widest);
+    rooms[exit.index]![entry.index] = Math.max(rooms[exit.index]![entry.index]!, room);
+  }
+  return rooms;
 }
 
 /** One edge's room for a moved overlay track (`trackRoomNeed`): the group, the edge, the padding it needs from the bodies to the box edge. */

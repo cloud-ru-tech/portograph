@@ -26,7 +26,7 @@ import { rebuildNodeGeometry } from './node-geometry.js';
 import { PlacementRefusal, SideHintRefusal } from './placement-refusal.js';
 import { farEndOwner } from './far-end-order.js';
 import { carriesTitle, nodeObstacleReach, nudgingDistance, portStemReach, routedStroke, sideStemReach, stemReach } from './bands.js';
-import { MEMBER_GAP, fanEnd } from './bundle-geometry.js';
+import { MEMBER_GAP, fanEnd, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
 import { laneSource, laneWidth, reservedCorridorX, transitTiers } from './lanes.js';
 import { fitRegionGroup, placementWarning } from './regions.js';
 import { approachReach, endPort } from './approach.js';
@@ -1184,13 +1184,16 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     if (set.kind === 'mixed' && held === 2) mixed.push(set);
   }
   // The ports of a face in the stage-5 engine order (`orderFace`, with what it reads once per model: `faceSortOf`).
-  const sort = faceSortOf(model, peers);
+  const normalSort = faceSortOf(model, peers), references = wrapBundleReferences(model);
+  const sort = references.size ? {
+    ...normalSort, faceKey: (ref: PortRef, side: Side) => references.get(portId(ref))?.far ?? normalSort.faceKey(ref, side),
+  } : normalSort;
   // The faces that a planned first turn moved (ticket 24): the order with the turns differs from the order with the overlay brackets alone.
   const turned: { node: string; side: Side }[] = [];
   const sortOrder = orderedNodeIds(model.document);
   for (const id of visitOrder(model, [...sortOrder.filter(item => leaders.has(item)), ...sortOrder.filter(item => !leaders.has(item))], mixed, leaders)) {
     for (const side of SIDE_TIE_ORDER) {
-      const face = orderFace(model, sort, id, side), ordered = face.ordered;
+      const face = orderFace(model, sort, id, side), ordered = seatWrapBundleReferences(face.ordered, references);
       if (face.turned) turned.push({ node: id, side });
       ordered.forEach((port, index) => { port.engineOrder = index; });
       const seated = ordered.filter(port => port.anchor !== undefined);

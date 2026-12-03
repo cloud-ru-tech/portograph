@@ -1,15 +1,16 @@
-import type { LayoutModel, Owner, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
+import type { LayoutModel, Owner, PathSegment, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
 import { belowClearance, near, samePoint, visibleClearance } from '../geometry/planar.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { labelArea } from '../score/model.js';
+import { MEMBER_GAP } from './bundle-geometry.js';
 import { barLink, slotsForNode } from './bars.js';
 import { transitTiers } from './read/tier.js';
 import { stemOf } from './read/lines.js';
 import { findPort, straightCorridorClear, type CorridorOptions } from './row-paths.js';
-import { portId } from './skeleton-graph.js';
-import { provedRefusal, type WrapDrop } from './wrap-refusal-proof.js';
+import { compareId, portId } from './skeleton-graph.js';
+import { countedBundleMerge, provedRefusal, type WrapDrop } from './wrap-refusal-proof.js';
 
 export { wrapDropsOf, type WrapDrop } from './wrap-refusal-proof.js';
 type Refusal = NonNullable<WrapInput['refused']>[number];
@@ -41,7 +42,8 @@ export function facePitchFault(model: LayoutModel, drops: readonly WrapDrop[]): 
     if (a.own.node !== b.own.node || a.side !== b.side) continue;
     const x = findPort(model, a.own)!.anchor!.x, y = findPort(model, b.own)!.anchor!.x;
     const halfStrokes = (linkStrokeWidth(a.link) + linkStrokeWidth(b.link)) / 2;
-    const pitch = Math.abs(x - y), minimum = PARALLEL_LINK_CLEARANCE;
+    const pitch = Math.abs(x - y);
+    const minimum = a.link.bundle !== undefined && a.link.bundle === b.link.bundle ? MEMBER_GAP : PARALLEL_LINK_CLEARANCE;
     if (belowClearance(visibleClearance(pitch, halfStrokes), minimum)) return provedRefusal({ kind: 'face-pitch',
       node: a.own.node, side: a.side, links: [a.link.id, b.link.id], pitch, need: minimum + halfStrokes });
   }
@@ -68,6 +70,39 @@ function corridorFault(model: LayoutModel, drop: WrapDrop): DropFault | undefine
     const blocker = sourceOfBlocker(model, refusal.owner);
     if (blocker === undefined) throw new Error(link.id + ' has a stem blocker with no resolved owner: ' + refusal.blocker);
     return provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
+  }
+  return undefined;
+}
+
+/**
+ * A bar serving a held bundle keeps each other direct drop at its source x as well.
+ * Idle slots can displace an ordinary drop after a wrap shrinks the feeding row,
+ * so the proof reads the complete allocation, not only wrapped port positions.
+ */
+function neighbouringBarFault(model: LayoutModel, drops: readonly WrapDrop[], candidates: NonNullable<ReturnType<typeof barLink>>[]): DropFault | undefined {
+  const members = drops.filter(drop => drop.link.bundle !== undefined);
+  if (!members.length) return undefined;
+  const own = new Set(drops.map(drop => drop.link.id));
+  const usage = new Map<string, number>();
+  for (const link of model.links) if (link.attachments) for (const end of [link.attachments.from, link.attachments.to]) {
+    const id = portId(end);
+    usage.set(id, (usage.get(id) ?? 0) + 1);
+  }
+  for (const id of [...new Set(members.map(drop => drop.far.node))].sort(compareId)) {
+    const member = members.find(drop => drop.far.node === id)!;
+    const neighbours = candidates.filter(item => item.bar.id === id && !own.has(item.link.id))
+      // Each direct port is distinct. Its id is the stable last key.
+      .sort((a, b) => compareId(portId(a.port.ref), portId(b.port.ref)));
+    for (const item of neighbours) {
+      const port = portId(item.port.ref), wanted = item.external.anchor!.x, given = item.port.anchor!.x;
+      const direction = item.port.side === 'top' ? 'bottom' : 'top';
+      if (item.external.side !== direction || transitTiers(model, item.link).length
+        || usage.get(port) !== 1 || usage.get(portId(item.external.ref)) !== 1
+        || (item.link.bundle !== undefined && countedBundleMerge(model, item.link.bundle))
+        || near(given, wanted)) continue;
+      return provedRefusal({ kind: 'bundle-bent', why: 'bar-neighbour', bundle: member.link.bundle!,
+        link: member.link.id, port: portId(member.far), displaced: { link: item.link.id, port, wanted, given } });
+    }
   }
   return undefined;
 }
@@ -101,13 +136,22 @@ export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readon
     });
     if (transitTiers(model, link).length || link.fixedSegments?.some(segment => segment.lane !== undefined)) return fault('transit');
     // A displaced facing slot adds a jog too, even though it has no far-line interval.
-    if (slot === undefined || !near(source.x, slot)) return fault('prediction');
+    const displaced = (given: number | undefined, why: 'prediction' | 'installed'): DropFault =>
+      given !== undefined && link.bundle !== undefined ? provedRefusal({
+        kind: 'bundle-bent', why: 'bar-member', bundle: link.bundle, link: link.id, port: farId, wanted: source.x, given,
+      }) : fault(why);
+    if (slot === undefined || !near(source.x, slot)) return displaced(slot, 'prediction');
     if (!installed) continue;
-    if (!near(source.x, bar.x)) return fault('installed');
-    const segments = link.path?.segments, run = segments?.[0];
+    if (!near(source.x, bar.x)) return displaced(bar.x, 'installed');
+    const reservation = link.bundle !== undefined && !stageReached(model.stage, 'bundles')
+      ? model.barDrops.find(drop => drop.link === link.id) : undefined;
+    const hint = reservation?.hint;
+    const run: PathSegment | undefined = hint?.length === 2
+      ? { from: hint[0]!, to: hint[1]!, owner: link.owner, barCross: reservation!.barCross }
+      : link.path?.segments.length === 1 ? link.path.segments[0] : undefined;
     const stem = stems.has(link.id) ? stemOf(model, link, end) : undefined;
     const from = end === 'from' ? source : bar, to = end === 'from' ? bar : source;
-    if (!link.path?.fixed || segments?.length !== 1 || run?.lane !== undefined || !run
+    if ((!reservation && !link.path?.fixed) || run?.lane !== undefined || !run
       || !samePoint(from, run.from) || !samePoint(to, run.to)
       || (stem !== undefined && (drop.side === 'top' ? bar.y > stem.to.y : bar.y < stem.to.y))) return fault('path');
     const group = model.document.nodes[drop.far.node]!.group;
@@ -122,5 +166,5 @@ export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readon
         blocker: { kind: foreign ? 'node' : 'bar-name', id: node } });
     }
   }
-  return undefined;
+  return installed ? neighbouringBarFault(model, drops, candidates) : undefined;
 }

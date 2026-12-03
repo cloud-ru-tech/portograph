@@ -1,0 +1,29 @@
+# Expected: A bundle stem that would hit an intervening bar name keeps the row on one line.
+portograph: 2
+groups:
+  crown: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  amber: {group: crown, label: Violet Crown, ports: [s0, s1, s2, s3, s4, s5, s6, s7]}
+  violet: {group: crown, label: Violet Crown, ports: [s0, s1, s2, s3, s4, s5, s6, s7]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1, p2, p3]}
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1, p2, p3]}
+  leaf2: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1, p2, p3]}
+  leaf3: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1, p2, p3]}
+links:
+  - [amber.s0#1, leaf0.p0#1]
+  - [amber.s1#1, leaf0.p1#1]
+  - [violet.s0#1, leaf0.p2#1]
+  - [violet.s1#1, leaf0.p3#1]
+  - [amber.s2#1, leaf1.p0#1]
+  - [amber.s3#1, leaf1.p1#1]
+  - [violet.s2#1, leaf1.p2#1]
+  - [violet.s3#1, leaf1.p3#1]
+  - [amber.s4#1, leaf2.p0#1]
+  - [amber.s5#1, leaf2.p1#1]
+  - [violet.s4#1, leaf2.p2#1]
+  - [violet.s5#1, leaf2.p3#1]
+  - [amber.s6#1, leaf3.p0#1]
+  - [amber.s7#1, leaf3.p1#1]
+  - [violet.s6#1, leaf3.p2#1]
+  - [violet.s7#1, leaf3.p3#1]

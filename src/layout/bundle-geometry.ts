@@ -4,7 +4,7 @@ import { repackOverlaps } from './rows.js';
 import { applyBundleOrder } from './bundle-order.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { findPort } from './row-paths.js';
-import { bandGap, portId } from './skeleton-graph.js';
+import { bandGap, compareId, portId } from './skeleton-graph.js';
 import { fitRegionGroup, bottom, groupInsets, right } from './regions.js';
 import { moveGroup, rebuildBands } from './skeleton-geometry.js';
 import { holdsMove, holdsNodeMove } from './move-reservations.js';
@@ -16,6 +16,8 @@ import { BUNDLE_EDGE_EPS, PLACEMENT_EPS, SIGN_EPS } from './tolerance.js';
 import { sidePillBodyReach } from './pill-reach.js';
 import { portEndInsets, portSideCapacity } from './port-insets.js';
 import { faceExcess, neighbourPitch, runPitches } from './pair-pitch.js';
+
+import { heldBundleMember, wrapBundleHub } from './read/lines.js';
 
 export const MEMBER_GAP = 16;
 export const MIN_STEM = 15;
@@ -93,7 +95,7 @@ function sorted(ports: LayoutPort[], preferred: (p: LayoutPort) => number, unrel
   return result;
 }
 /** Joint common order for distinct endpoint pairs, constrained by both authored partial orders. */
-function orderDistinct(model: LayoutModel, bundle: Bundle): void {
+function distinctMembers(model: LayoutModel, bundle: Bundle, prefer: (a: Member, b: Member) => number): Member[] | undefined {
   const list = members(model, bundle);
   if (new Set(list.map(m => portId(m.a.ref))).size !== list.length || new Set(list.map(m => portId(m.b.ref))).size !== list.length) return;
   const pending = new Set(list), order: Member[] = [];
@@ -101,11 +103,18 @@ function orderDistinct(model: LayoutModel, bundle: Bundle): void {
     const ready = [...pending].filter(m => ![...pending].some(n => (['a', 'b'] as const).some(end =>
       n[end].side === m[end].side && n[end].authorOrder !== undefined && m[end].authorOrder !== undefined && n[end].authorOrder! < m[end].authorOrder!)));
     if (!ready.length) return; // Unequal authored keys force real crossovers.
-    ready.sort((a, b) => a.a.engineOrder! - b.a.engineOrder! || a.link.sourceIndex - b.link.sourceIndex);
+    ready.sort(prefer);
     pending.delete(ready[0]!); order.push(ready[0]!);
   }
+  return order;
+}
+
+function orderDistinct(model: LayoutModel, bundle: Bundle, member?: string): void {
+  const order = distinctMembers(model, bundle, (a, b) => a.a.engineOrder! - b.a.engineOrder! || a.link.sourceIndex - b.link.sourceIndex);
+  if (!order) return;
   for (const end of ['a', 'b'] as const) {
     const ports = order.map(m => m[end]);
+    if (member !== undefined && ports[0]!.ref.node !== member) continue;
     if (new Set(ports.map(p => p.side)).size !== 1) continue;
     const node = model.nodes[ports[0]!.ref.node]!, side = ports[0]!.side;
     const existing = node.ports.filter(p => p.side === side).sort((a, b) => a.engineOrder! - b.engineOrder!);
@@ -116,6 +125,49 @@ function orderDistinct(model: LayoutModel, bundle: Bundle): void {
     const coords = existing.map(coordinate);
     proposed.forEach((p, i) => { p.engineOrder = i; p.anchor![axis(p.side!)] = coords[i]!; });
   }
+}
+
+type Reference = { bundle: string; rank: number; far: number };
+
+/** Read the common keyed bundle order before either end receives stage-5 slots. */
+export function wrapBundleReferences(model: LayoutModel): ReadonlyMap<string, Reference> {
+  const refs = new Map<string, Reference>();
+  if (model.wrapRequests === undefined) return refs;
+  for (const bundle of model.bundles) {
+    if (wrapBundleHub(model, bundle) === undefined) continue;
+    const order = distinctMembers(model, bundle, (a, b) =>
+      (a.a.authorOrder ?? Infinity) - (b.a.authorOrder ?? Infinity)
+      || (a.b.authorOrder ?? Infinity) - (b.b.authorOrder ?? Infinity)
+      // The reference face's port id is the last key. The other end cannot share that port here.
+      || compareId(portId(a.a.ref), portId(b.a.ref)));
+    if (!order?.every(item => (item.a.side === 'top' || item.a.side === 'bottom')
+      && (item.b.side === 'top' || item.b.side === 'bottom') && item.a.side !== item.b.side)) continue;
+    for (const [rank, item] of order.entries()) for (const [own, far] of [[item.a, item.b], [item.b, item.a]] as const) {
+      const box = model.nodes[far.ref.node]!.bounds!;
+      refs.set(portId(own.ref), { bundle: bundle.id, rank, far: box.x + box.width / 2 });
+    }
+  }
+  return refs;
+}
+
+/** Give both ends the reference order within the face slots, without overriding an authored key. */
+export function seatWrapBundleReferences(ports: LayoutPort[], refs: ReadonlyMap<string, Reference>): LayoutPort[] {
+  if (!refs.size) return ports;
+  const byBundle = new Map<string, { at: number; port: LayoutPort; rank: number }[]>();
+  for (const [at, port] of ports.entries()) {
+    const ref = refs.get(portId(port.ref));
+    if (ref === undefined) continue;
+    const list = byBundle.get(ref.bundle) ?? [];
+    list.push({ at, port, rank: ref.rank }); byBundle.set(ref.bundle, list);
+  }
+  if (!byBundle.size) return ports;
+  const proposed = [...ports];
+  for (const list of byBundle.values()) {
+    const ordered = [...list].sort((a, b) => a.rank - b.rank);
+    list.forEach(({ at }, i) => { proposed[at] = ordered[i]!.port; });
+  }
+  const authored = proposed.flatMap(port => port.authorOrder ?? []);
+  return authored.some((value, i) => i > 0 && value < authored[i - 1]!) ? ports : proposed;
 }
 
 /** The stable id of the junction at `depth` on a shared port; 7d names it before 7e builds it (ADR-0016). */
@@ -526,8 +578,17 @@ export function checkChainPair(model: LayoutModel, bundle: Bundle): void {
 }
 
 /** Order only (architecture ticket 12): the common order of every bundle's ports, with no capacity, pitch, path or envelope. Centring reads it before it seats a port. */
+export function orderWrappedBundleMembers(model: LayoutModel, members: ReadonlyMap<string, string>): void {
+  for (const bundle of model.bundles) {
+    const member = members.get(bundle.id);
+    // Shared-port incidence declined at resolve. Only the distinct member order applies.
+    if (member !== undefined) orderDistinct(model, bundle, member);
+  }
+}
+
 export function orderBundles(model: LayoutModel): void {
   for (const bundle of model.bundles) {
+    if (heldBundleMember(model, bundle) !== undefined) continue;
     // A bundle whose search spent its budget keeps the order centring read: a later run starts from another order and could pick a better one than the seats saw.
     if (model.diagnostics.some(d => d.code === 'BUNDLE_ORDER_OPTIMIZATION_LIMIT' && d.owners?.some(o => o.kind === 'bundle' && o.id === bundle.id))) continue;
     orderDistinct(model, bundle); applyBundleOrder(model, bundle);
@@ -570,6 +631,12 @@ export function prepareBundleGeometry(model: LayoutModel): void {
   };
   const done = new Set<string>();
   const block = (bundle: Bundle, lower?: number): void => {
+    const held = heldBundleMember(model, bundle);
+    if (held !== undefined) {
+      // Stage 5 owns the member face. The bar has one slot per member, at the same x.
+      bundle.lead = held;
+      return;
+    }
     const list = members(model, bundle);
     if (!facing(list)) return;
     const tangent = axis(list[0]!.a.side!);
