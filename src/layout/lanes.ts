@@ -1,3 +1,4 @@
+import { duoStrips, refuseDuoLanes, stripInWay } from './duo-strip.js';
 import { measurePortPill } from '../text/index.js';
 import { equal } from '../model/json-equality.js';
 import { readCache } from '../model/read-cache.js';
@@ -1693,6 +1694,7 @@ export function allocateLanes(model: LayoutModel): void {
   rebuildNodeGeometry(model, Object.keys(model.nodes), 'current');
   rebuildRegions(model);
   rebuildLaneExtents(model);
+  refuseDuoLanes(model, model.lanes);
 }
 /**
  * Stage 7a, after the transit lanes: the span corridors of the spanning chords (architecture ticket 22, docs/design/routed-chords.md, Section 14.3). One corridor per transited
@@ -1719,7 +1721,11 @@ function reserveSpanCorridors(model: LayoutModel, pending: Lane[], occ: (group: 
       // The groups the lane-stage guard holds (`heldSourceGroups`) do not move here either: a push of one is refused as the
       // corridor that cannot be opened, not thrown by the guard later (ticket 17 found a span trial that pushed one).
       const shifts = groups.slice(0, split).every(isLeft) ? marginTranslations(group => spanWall(model, group, link), groups, split, x, width, prior, heldSourceGroups(model), false, true) : undefined;
-      if (shifts === undefined) throw new SpanReservationRefusal(`The corridor of ${link.id} cannot be opened in tier ${tier}: a unit or a lane stands in it and cannot move aside`);
+      if (shifts === undefined) {
+        // A hinted span has one immutable x. The normal push tried to open its corridor first.
+        refuseDuoLanes(model, [{ id: spanLaneId(link.id, tier), owner: link.owner, bounds: box }]);
+        throw new SpanReservationRefusal(`The corridor of ${link.id} cannot be opened in tier ${tier}: a unit or a lane stands in it and cannot move aside`);
+      }
       shift(link, groups, shifts);
       const host = [...groups].sort((a, b) => Math.abs(x - (a.bounds!.x + a.bounds!.width / 2)) - Math.abs(x - (b.bounds!.x + b.bounds!.width / 2)))[0]!;
       const moved = spanCorridor(model, link, tier);
@@ -1805,6 +1811,8 @@ function sideLaneRefusal(model: LayoutModel, link: LayoutLink, port: PortRef, x:
   }
   for (const frame of model.frames ?? []) if (!holding.includes(frame) && across(frame.box)) return 'frame';
   for (const lane of pending) if (across(lane.bounds)) return 'lane';
+  const strip = stripInWay(model, span);
+  if (strip !== undefined) return `duo ${strip.id}`;
   // The vertical run.
   for (const other of Object.values(model.groups)) {
     if (other.tier !== group.tier || other.bounds === undefined) continue;
@@ -1828,6 +1836,7 @@ function pickSideLane(model: LayoutModel, link: LayoutLink, port: PortRef, pendi
   for (const other of Object.values(model.groups)) if (other.tier === group.tier && other.bounds !== undefined) addBox(occ(other, link));
   for (const frame of model.frames ?? []) addBox(frame.box);
   for (const lane of pending) if (lane.tier === group.tier) addBox(lane.bounds);
+  for (const { bounds } of duoStrips(model)) if (bounds.y < bottom(group.bounds!) && bottom(bounds) > group.bounds!.y) addBox(bounds);
   const own = occ(group, link);
   const inner = dir > 0 ? right(own) : own.x;
   const exterior = [...edges].filter(x => dir * (x - (inner + dir * half)) >= -PLACEMENT_EPS).sort((a, b) => Math.abs(a - farX) - Math.abs(b - farX) || dir * (a - b));
@@ -1958,7 +1967,10 @@ function reserveGapLanes(model: LayoutModel, pending: Lane[], occ: (group: Layou
       const link = model.links.find(item => item.id === course.link);
       if (link === undefined) throw new CourseRefusal(`Course on ${course.link} cannot reserve a bypass`);
       const admitted = admitBypassLanes(model, link, course, pending, laneWidth(model, link));
-      if ('why' in admitted) throw new CourseRefusal(admitted.why);
+      if ('why' in admitted) {
+        if (admitted.blockedLane !== undefined) refuseDuoLanes(model, [admitted.blockedLane]);
+        throw new CourseRefusal(admitted.why);
+      }
       pending.push(...admitted.lanes);
       continue;
     }
@@ -1967,6 +1979,7 @@ function reserveGapLanes(model: LayoutModel, pending: Lane[], occ: (group: Layou
     if (link === undefined) throw new CourseRefusal(`Course on ${course.link} cannot reserve a column-gap lane`);
     const admitted = admitGapLane(model, link, course, pending, occ);
     if ('why' in admitted) throw new CourseRefusal(admitted.why);
+    refuseDuoLanes(model, [admitted.lane]);
     pending.push(admitted.lane);
   }
 }
@@ -1994,6 +2007,7 @@ export function admitGapLane(model: LayoutModel, link: LayoutLink, course: Cours
   for (const other of Object.values(model.groups)) if (other.id !== group.id && other.tier === group.tier && other.bounds !== undefined && other.nodes.length > 0) boxes.push(occ(other, link));
   for (const frame of model.frames ?? []) if (!holding.includes(frame) && meets(frame.box)) boxes.push(frame.box);
   for (const lane of pending) if (lane.tier === group.tier) boxes.push(lane.bounds);
+  for (const { bounds } of duoStrips(model)) if (meets(bounds)) boxes.push(bounds);
   const beyond = boxes.filter(box => dir > 0 ? box.x >= inner - PLACEMENT_EPS : right(box) <= inner + PLACEMENT_EPS);
   if (beyond.length === 0) return { why: `No unit stands beside the lateral end of ${link.id}: the column is the perimeter's` };
   const limit = dir > 0 ? Math.min(...beyond.map(box => box.x)) : Math.max(...beyond.map(box => right(box)));

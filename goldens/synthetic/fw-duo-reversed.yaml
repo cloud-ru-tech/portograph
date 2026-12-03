@@ -1,4 +1,4 @@
-# Expected (ticket 13, D1 and D2): Record the duo. Its two links form no bundle.
+# Expected (ticket 13, D4): The strip holds both full labels on straight, pinned links.
 portograph: 2
 groups:
   edge: { tier: 0, shape: row }

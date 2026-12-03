@@ -1,8 +1,44 @@
 import type { LayoutLink, LayoutModel, PathSegment } from '../model/layout.js';
+import type { Rect } from '../model/geometry.js';
 import { EPS, segmentRectDistance } from '../geometry/planar.js';
 import { GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { groupBoxes, groupConsumers } from '../score/model.js';
 import { findPort } from './row-paths.js';
+
+type ForeignBoxDistance = (boxId: string, segment: PathSegment, box: Rect) => number;
+export type ChordBoxDistances = (linkId: string) => ForeignBoxDistance;
+const CHORD_DISTANCE_LIMIT = 128, BOX_DISTANCE_LIMIT = 64;
+const uncachedDistance: ForeignBoxDistance = (_id, segment, box) => segmentRectDistance(segment, box);
+type DistanceEntry = [number, number, number, number, number, number, number, number, number];
+
+/**
+ * One 7f attempt owns the memo. It passes the reader to its replays and their trial copies, never into the model.
+ * The link and box ids select a slot. The key is both ordered endpoints and the four rectangle values, all the
+ * inputs of `segmentRectDistance`. Copy or in-place edits miss if any value changes. Keep the last reading per pair.
+ * Drop the oldest inserted chord or box when its map is full (R4). A hit or replacement keeps its insertion order.
+ */
+export function createChordBoxDistances(testMiss?: () => void): ChordBoxDistances {
+  const chords = new Map<string, ForeignBoxDistance>();
+  return linkId => {
+    const known = chords.get(linkId);
+    if (known !== undefined) return known;
+    const boxes = new Map<string, DistanceEntry>();
+    const read: ForeignBoxDistance = (id, segment, box) => {
+      const entry = boxes.get(id), { from, to } = segment, { x, y, width, height } = box;
+      if (entry !== undefined && Object.is(entry[0], from.x) && Object.is(entry[1], from.y)
+        && Object.is(entry[2], to.x) && Object.is(entry[3], to.y) && Object.is(entry[4], x)
+        && Object.is(entry[5], y) && Object.is(entry[6], width) && Object.is(entry[7], height)) return entry[8];
+      const distance = segmentRectDistance(segment, box);
+      if (entry === undefined && boxes.size === BOX_DISTANCE_LIMIT) boxes.delete(boxes.keys().next().value!);
+      boxes.set(id, [from.x, from.y, to.x, to.y, x, y, width, height, distance]);
+      testMiss?.();
+      return distance;
+    };
+    if (chords.size === CHORD_DISTANCE_LIMIT) chords.delete(chords.keys().next().value!);
+    chords.set(linkId, read);
+    return read;
+  };
+}
 
 /** The ids of the groups, frames and parents above them that hold this node. */
 export function chordHolders(model: LayoutModel, node: string): Set<string> {
@@ -37,19 +73,21 @@ export function chordBoxRefusal(model: LayoutModel, link: LayoutLink, segment: P
 export interface ChordBoxFault { readonly entry: 'edge' | 'frame'; readonly constraint: string; readonly short: number }
 
 /** Every box the chord does not clear, in the order of `groupBoxes`. */
-export function chordBoxFaults(model: LayoutModel, link: LayoutLink, segment: PathSegment, sideSlack = 0, sideExit = false): ChordBoxFault[] {
+export function chordBoxFaults(model: LayoutModel, link: LayoutLink, segment: PathSegment, sideSlack = 0, sideExit = false, distances?: ChordBoxDistances): ChordBoxFault[] {
   const faults: ChordBoxFault[] = [];
-  scanChordBoxes(model, link, segment, sideSlack, sideExit, 0, fault => { faults.push(fault); return false; });
+  scanChordBoxes(model, link, segment, sideSlack, sideExit, 0, fault => { faults.push(fault); return false; }, distances);
   return faults;
 }
 
 /** The one reading of `chordBoxRefusal` and `chordBoxFaults`: `visit` gets each box the chord does not clear, and stops the scan by returning true. */
-function scanChordBoxes(model: LayoutModel, link: LayoutLink, segment: PathSegment, sideSlack: number, sideExit: boolean, reserve: number, visit: (fault: ChordBoxFault) => boolean): void {
+function scanChordBoxes(model: LayoutModel, link: LayoutLink, segment: PathSegment, sideSlack: number, sideExit: boolean, reserve: number,
+  visit: (fault: ChordBoxFault) => boolean, distances?: ChordBoxDistances): void {
   const ends = link.attachments!, stroke = linkStrokeWidth(link);
   const from = chordHolders(model, ends.from.node), to = chordHolders(model, ends.to.node);
   const sides = { from: findPort(model, ends.from)?.side, to: findPort(model, ends.to)?.side };
   const dx = segment.to.x - segment.from.x, dy = segment.to.y - segment.from.y;
   const margin = GROUP_EDGE_LINK_CLEARANCE - EPS;
+  const distance = distances?.(link.id) ?? uncachedDistance;
   /** The fault of an edge the chord must cross at `along` within [low, high] of the edge's span, where `t` is where on the chord it meets the edge line. */
   const crossing = (id: string, t: number, along: number, low: number, high: number, miss: number, edge = 'edge'): ChordBoxFault | undefined => {
     if (!(t >= -EPS && t <= 1 + EPS)) return { entry: 'edge', constraint: `${id}:${edge}:reach`, short: miss };
@@ -61,7 +99,7 @@ function scanChordBoxes(model: LayoutModel, link: LayoutLink, segment: PathSegme
     if (one && two) continue;
     if (!one && !two) {
       // `reserve`: the margin an admission adds to a gate-backed clearance (`blockReserve` in tolerance.ts); 0 for the judge and the validator.
-      const short = GROUP_EDGE_LINK_CLEARANCE + reserve + stroke / 2 - segmentRectDistance(segment, bounds);
+      const short = GROUP_EDGE_LINK_CLEARANCE + reserve + stroke / 2 - distance(id, segment, bounds);
       if (short > EPS && !groupConsumers(model, id).includes(link.id) && visit({ entry: 'frame', constraint: `${id}:frame`, short })) return;
       continue;
     }

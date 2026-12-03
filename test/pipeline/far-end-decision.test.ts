@@ -52,7 +52,7 @@ describe('a far-end order a full trial measures worse is decided once (dense-16x
     expect(decided.every(face => face.wrong.length > 0 && !face.fails)).toBe(true);
     // The saved layout restores with the record.
     expect(() => restoreLayoutModel(JSON.stringify(model))).not.toThrow();
-  }, 120000);
+  });
 
   it('a stale or forged record buys nothing (R5)', async () => {
     const model = await run(text(FIXTURE));
@@ -70,7 +70,7 @@ describe('a far-end order a full trial measures worse is decided once (dense-16x
     const named = missing.reservations!.find(item => item.id === entry.id) as unknown as { payload: { pairs: string[][] } };
     named.payload.pairs = [['nowhere', named.payload.pairs[0]![1]!]];
     expect(() => restoreLayoutModel(JSON.stringify(missing))).toThrow(/names a port it does not hold/);
-  }, 120000);
+  });
 
   // The census cases of ticket 49 class A with `layout.moveBeforeGrow`: the seats move the far ends after stage 5, the trial is declined, G5 reads the decision.
   for (const [name, form] of [['v7-0-0', 'as written'], ['v5-0-1', 'nodes reversed']] as const) {
@@ -79,7 +79,7 @@ describe('a far-end order a full trial measures worse is decided once (dense-16x
       const model = await run(form === 'as written' ? yaml : reversedNodes(yaml));
       expect(g5(model)).toEqual([]);
       expect(farEndDecisionsOf(model.reservations ?? []).length).toBeGreaterThan(0);
-    }, 120000);
+    });
   }
 });
 
@@ -157,7 +157,7 @@ describe('a far-end decision excuses a face only with the evidence that earned i
       expect(g5(model)).toEqual(['port-order src0']);
       expect(g5(restoreFinalLayout(JSON.stringify(model)))).toEqual(['port-order src0']);
     } finally { spy.mockRestore(); }
-  }, 120000);
+  });
 });
 
 // Ticket 49 review 2: no trial carries a decision, only a 7f refusal of 7f itself or a new error decides, and restore reads the proposal and measures the baseline.
@@ -204,7 +204,7 @@ describe('a far-end decision earns its evidence on the trial and holds it at res
       expect(farEndDecisionsOf(model.reservations ?? []).map(entry => entry.payload.reason)).not.toContain('postcondition-7f');
       expect(g5(restoreFinalLayout(JSON.stringify(model)))).toContain('port-order src0');
     } finally { spy.mockRestore(); }
-  }, 120000);
+  });
 
   it('a trial with a new warning and no new error decides nothing', async () => {
     let event: { routedBase: LayoutModel; routedTrial: LayoutModel; faces: FarEndFace[] } | undefined;
@@ -228,7 +228,7 @@ describe('a far-end decision earns its evidence on the trial and holds it at res
     const state = { kept: [], sideNotes: [] } as unknown as Parameters<typeof farEnd.refuse>[1];
     farEnd.refuse({ placements: 1, options: {} } as unknown as Parameters<typeof farEnd.refuse>[0], state, { current: base, faces: event!.faces, verdict, decisions: new Map(), split: false }, { at: 'verdict', why: verdict.reason });
     expect(farEndDecisionsOf(state.kept)).toEqual([]);
-  }, 120000);
+  });
 
   it('restore refuses a proposal that asks for the standing order or names a face twice', async () => {
     const model = await run(text(FIXTURE));
@@ -241,7 +241,7 @@ describe('a far-end decision earns its evidence on the trial and holds it at res
       expect(g5(forged)).toContain('port-order src0');
       expect(() => restoreFinalLayout(JSON.stringify(forged))).toThrow(refused);
     }
-  }, 120000);
+  });
 
   it('restore measures the baseline tally from the saved model', async () => {
     const model = await run(text(FIXTURE)), forged = copy(model), entry = forged.reservations!.find(item => item.kind === 'farEndDecision') as unknown as Entry;
@@ -249,7 +249,7 @@ describe('a far-end decision earns its evidence on the trial and holds it at res
     entry.payload.tallies.base = { routed: { bent: 0, turns: 0 }, overlay: { bent: 0, turns: 0 }, crossings: 0 };
     entry.payload.tallies.trial = { routed: { bent: 4, turns: 8 }, overlay: { bent: 0, turns: 0 }, crossings: 0 };
     expect(() => restoreFinalLayout(JSON.stringify(forged))).toThrow(/names a baseline tally the model does not have/);
-  }, 120000);
+  });
 });
 
 describe('a far-end decision holds only the proposal the far-end round generates (dense-16x9 ticket 49, review 3)', () => {
@@ -275,7 +275,7 @@ describe('a far-end decision holds only the proposal the far-end round generates
       expect(g5(forged)).toEqual(['port-order src0']);
       expect(() => restoreFinalLayout(JSON.stringify(forged))).toThrow(/the proposal is not the one the far-end round generates on the sheet/);
     }
-  }, 120000);
+  });
 
   it('a reader that throws inside the trial\'s 7f postcondition decides nothing; a measured 7f refusal decides (finding 2)', async () => {
     const outcome = async (mode: 'reader' | 'geometry'): Promise<{ injected: boolean; reasons: string[] }> => {
@@ -324,7 +324,7 @@ describe('a far-end decision holds only the proposal the far-end round generates
       const byDefault = await run(sweep(name));
       expect(byDefault.moveBeforeGrowRun?.choice).toBeDefined();
       expect(g5(byDefault)).toEqual([]);
-    }, 120000);
+    });
   }
   // Since the move-before-grow default (dense-16x9 ticket 45) the sheet runs with the option on: the follow-up is declined as before and records
   // nothing, and G5 stands on three faces (lab6slb002 passes; four faces with the option off).
@@ -390,6 +390,6 @@ describe('a single link between two re-ordered faces can leave the far-end round
       const byDefault = await run(formed(sweep(name)));
       expect(byDefault.moveBeforeGrowRun?.choice).toBeDefined();
       expect(g5(byDefault)).toEqual([]);
-    }, 120000);
+    });
   }
 });

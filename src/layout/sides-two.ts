@@ -1,3 +1,5 @@
+import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
+import { facingPillFloor } from './row-gap-floor.js';
 import { placeRowWraps } from './placed-wrap.js';
 import { keepsWrapFarSlots, inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
@@ -16,14 +18,15 @@ import { EPS } from '../geometry/planar.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { sizeNodes } from './size.js';
 import { reserveRoutedFacePitches } from './face-pitch.js';
-import { duoFaces, duoNaturalSide } from './read/duo.js';
-import { bandGap, nodeGap, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
+import { duoFaces, duoNaturalSide, duoPassLinks } from './read/duo.js';
+import { peerSide } from './read/peer-side.js';
+import { bandGap, compareId, portId, SKELETON_SPACING as spacing } from './skeleton-graph.js';
 import { moveGroup, stackBands } from './skeleton-geometry.js';
 import { besideGap, separateFrameColumns } from './columns.js';
 import { planSiblingUTurns } from './sibling-frames.js';
 import { deriveFrames } from './frames.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
-import { PlacementRefusal, SideHintRefusal } from './placement-refusal.js';
+import { DuoPlacementRefusal, PlacementRefusal, SideHintRefusal } from './placement-refusal.js';
 import { farEndOwner } from './far-end-order.js';
 import { carriesTitle, nodeObstacleReach, nudgingDistance, portStemReach, routedStroke, sideStemReach, stemReach } from './bands.js';
 import { MEMBER_GAP, fanEnd, seatWrapBundleReferences, wrapBundleReferences } from './bundle-geometry.js';
@@ -45,11 +48,7 @@ import { PLACEMENT_EPS } from './tolerance.js';
 import { rowLabelGap } from './row-label-room.js';
 const key = portId;
 
-/**
- * Visible wire between two facing named pills. Without it the two pills' outer edges meet and the
- * link between them is drawn entirely behind them, which is a connection a reader cannot see.
- */
-export const PILL_WIRE_GAP = 8;
+export { PILL_WIRE_GAP } from './row-gap-floor.js';
 
 /** How far a node's routing obstacle reaches beyond one side: its clearance, or an outward pill. */
 function sideReach(model: LayoutModel, id: string, side: Side): number {
@@ -687,10 +686,9 @@ function carryBundlePairs(model: LayoutModel, links: readonly LayoutLink[]): boo
  * facing link's label floor. Before the topology freeze only that straight label floor is known;
  * rows asks for detour stems after levelling, and later readers keep the same floor.
  */
-export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined): number {
-  const protrusion = (id: string, side: Side): number => Math.max(0, ...model.nodes[id]!.ports
-    .filter(port => port.side === side && port.ref.anonymous !== true)
-    .map(port => measurePortPill(port.ref.name!).width / 2 + DEFAULT_STROKE_WIDTHS.pill / 2));
+export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>): number {
+  const strip = duoGap(model, a, b, duoWidths);
+  if (strip !== undefined) return strip;
   // One rule for the obstacle reach, shared with the leg classifier, so the room reserved here and
   // the ports it is reserved for can never be measured differently.
   const reach = (id: string, side: Side): number => sideReach(model, id, side);
@@ -726,9 +724,6 @@ export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = 
       && (peers.get(key(port.ref)) ?? []).some(({ peer }) => !entersNeighbour(peer) && passes(port.anchor!.y, peer)));
     return blocked ? sideStemReach(model, owner, side) + reach(neighbour, facing) : 0;
   };
-  const left = protrusion(a, 'right'), right = protrusion(b, 'left');
-  // Only a facing *pair* of pills needs the wire. One pill opposite a bare side has nothing to be
-  // separated from, so it keeps the ordinary stroke-aware node clearance.
   // Every leg turning in the gap needs the gate clearance to the next; a side stands one stem off
   // its node when it contributes a leg or receives a jogging link (its approach stem lies in the
   // gap too), and only its plain obstacle reach otherwise.
@@ -778,7 +773,7 @@ export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = 
   const fans = Math.max(reachA ? reachA + stemReach(model, model.nodes[b]!) : 0,
     reachB ? reachB + stemReach(model, model.nodes[a]!) : 0, shared);
   // A flat block member's chord keeps the node clearance from the corner of the next node of its row (`blockRowGaps`, dense-16x9 ticket 04).
-  return Math.max(nodeGap(model, a, b), left + right + (left > 0 && right > 0 ? PILL_WIRE_GAP : 0),
+  return Math.max(facingPillFloor(model, a, b),
     passByStem(b, 'left', a), passByStem(a, 'right', b), turning, fans, rowLabelGap(model, a, b, labelDetours), blockRowGap(model, a, b));
 }
 
@@ -1021,29 +1016,23 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   const facing = duoFaces(model);
   // The votes of one undecided port, from where its peers sit.
   const voteFor = (id: string, port: LayoutPort): Record<Side, number> => {
-    const node = model.nodes[id]!, group = model.groups[model.document.nodes[id]!.group]!;
     const votes = { bottom: 0, right: 0, top: 0, left: 0 };
     for (const peer of peers.get(key(port.ref)) ?? []) {
-      const other = model.nodes[peer.node]!, otherGroup = model.groups[model.document.nodes[peer.node]!.group]!;
-      let side: Side;
-      if (otherGroup.tier! > group.tier!) side = 'bottom';
-      else if (otherGroup.tier! < group.tier!) side = 'top';
-      else if (otherGroup.flank && !group.flank) side = otherGroup.flank.align;
-      else if (group.flank && !otherGroup.flank) side = group.flank.align === 'left' ? 'right' : 'left';
-      // Inside a grid a peer may stand above or below as well as beside, so the vote reads the
-      // packed geometry: a peer that shares this node's row votes left or right, one that does not
-      // votes top or bottom. A `row` group has only one row and keeps the row-order answer.
-      else if (otherGroup.id === group.id && isGridGroup(model, group.id)) {
-        const own = node.bounds!, box = other.bounds!;
-        side = Math.min(own.y + own.height, box.y + box.height) > Math.max(own.y, box.y)
-          ? (box.x < own.x ? 'left' : 'right') : (box.y < own.y ? 'top' : 'bottom');
-      }
-      else if (otherGroup.id === group.id) side = group.rowOrder!.indexOf(peer.node) < group.rowOrder!.indexOf(id) ? 'left' : 'right';
-      else side = other.bounds!.x + other.bounds!.width / 2 < node.bounds!.x + node.bounds!.width / 2 ? 'left' : 'right';
+      const side = peerSide(model, id, peer.node);
       votes[side]++;
     }
     return votes;
   };
+  // A level link from a duo node past its partner would leave by the top or bottom face, and no reservation holds its run past the partner
+  // (pair.md Section 8, `pass`). This writer of the faces refuses the duo by name, and the command retries without it (R4).
+  const passing = duoPassLinks(model);
+  if (passing.length) {
+    const byDuo = new Map<string, (typeof passing)[number]>();
+    for (const item of passing) if (!byDuo.has(item.duo)) byDuo.set(item.duo, item);
+    // The record keeps the seat that proves the pass: the retry has no such seat (R5).
+    throw new DuoPlacementRefusal([...byDuo].sort(([a], [b]) => compareId(a, b)).map(([id, { link, seat }]) => ({ id, reason: 'pass' as const, link,
+      seat: JSON.parse(JSON.stringify(seat)) as typeof seat, text: `${link} leaves a duo node past its partner, and no reservation holds that run` })), 'sides-two');
+  }
   // Ports one bundle ties at a node vote as one component and take one side (ticket 35); a side a
   // tied port already carries — authored, or decided by stage 2 — binds the whole component.
   const components = tiedPortComponents(model);
@@ -1139,6 +1128,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // again, and the repack below seats the column. Without a column nothing changes.
   const columns = reserveColumns(model, arrange.mode, arrange.mode === 'decide' ? arrange.declined : undefined);
   if (columns.plans.length) sizeNodes(model);
+  const duoWidths = new Map<string, DuoWidth>();
   for (const groupId of orderedGroupIds(model.document)) {
     const group = model.groups[groupId]!, order = group.rowOrder ?? group.nodes;
     const column = columns.plans.find(plan => plan.group === groupId);
@@ -1153,7 +1143,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
     let x = group.bounds!.x + spacing.padding;
     for (const [index, id] of order.entries()) {
-      if (index) x += rowGap(model, order[index - 1]!, id);
+      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths);
       const node = model.nodes[id]!;
       const dx = x - node.bounds!.x;
       for (const port of node.ports) if (port.anchor) port.anchor.x += dx;
@@ -1223,10 +1213,17 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals);
+  const { records: duos, resized } = placeDuos(model, duoWidths);
+  if (resized === true) {
+    for (const group of Object.values(model.groups)) fitRegionGroup(model, group);
+    sweepTiers(model);
+    stackBands(model, true);
+    rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
+  }
   arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';
-    freezePortTopology(draft, nodeFloors, turned, wrapBefore);
+    freezePortTopology(draft, nodeFloors, turned, duos, wrapBefore);
   }, columns, arrange.mode === 'decide');
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
@@ -1236,5 +1233,5 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     return worseSeparations(now, then).map(reason => ({ owners: now.get(reason)!.owners, reason }));
   });
   model.stage = 'sides-two';
-  return freezePortTopology(model, nodeFloors, turned, wrapBefore);
+  return freezePortTopology(model, nodeFloors, turned, duos, wrapBefore);
 }

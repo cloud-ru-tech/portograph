@@ -1,0 +1,16 @@
+# Expected (ticket 13, D4 fix): the reversed twin of duo-pass-row; the same refusal and the same links.
+portograph: 2
+groups:
+  row: {tier: 0, shape: row}
+nodes:
+  east: {group: row}
+  lf2: {group: row, ports: [peer]}
+  lf1: {group: row, ports: [peer]}
+  west: {group: row}
+duos:
+  leaves: {nodes: [lf1, lf2]}
+links:
+  - [lf1, east]
+  - [lf2, east]
+  - [lf1.peer, lf2.peer, {label: peer-link}]
+  - [west, lf1]

@@ -16,6 +16,7 @@ import { registerRuleGeometryRebuild } from './rule-geometry-hook.js';
 import { moveBeforeGrow } from './read/move-before-grow.js';
 import type { OverlayWindowReader } from './overlay-window.js';
 import { provePlainBundleSlots } from './wrap-drops.js';
+import type { ChordBoxDistances } from './chord-boxes.js';
 
 const barStages = ['bars', 'bundles', 'bands', 'route', 'link-labels', 'validate', 'emit'];
 
@@ -61,7 +62,8 @@ function rebuildBarGeometry(draft: LayoutModel, before: readonly TierBand[] = dr
  * transaction. The checked transaction invokes this finalizer after geometry callbacks. Callbacks
  * use individual geometry producers; the transaction owns derived row/flank path writes.
  */
-export function rebuildRegionGeometry(draft: LayoutModel, budget?: CentreBudget, beforeBarBands?: readonly TierBand[], bundlesReady = ['bundles', 'bands', 'route', 'link-labels', 'validate', 'emit'].includes(draft.stage), centre = true, deferOpenCentringNames = false, readWindow?: OverlayWindowReader): void {
+export function rebuildRegionGeometry(draft: LayoutModel, budget?: CentreBudget, beforeBarBands?: readonly TierBand[], bundlesReady = ['bundles', 'bands', 'route', 'link-labels', 'validate', 'emit'].includes(draft.stage), centre = true, deferOpenCentringNames = false,
+  readWindow?: OverlayWindowReader, distances?: ChordBoxDistances): void {
   timed('rebuild-region-geometry', () => {
     if (bundlesReady) {
       timed('bundle-prep', () => {
@@ -77,7 +79,7 @@ export function rebuildRegionGeometry(draft: LayoutModel, budget?: CentreBudget,
     timed('regions', () => rebuildRegions(draft));
     timed('lane-extents', () => rebuildLaneExtents(draft));
     if (budget) {
-      timed('centre-draft', () => centreDraft(draft, budget!, undefined, readWindow));
+      timed('centre-draft', () => centreDraft(draft, budget!, undefined, readWindow, distances));
       if (bundlesReady) timed('bundle-prep', () => prepareBundleGeometry(draft));
       if (barsReady) timed('bar-geometry', () => rebuildBarGeometry(draft));
       timed('regions', () => rebuildRegions(draft));

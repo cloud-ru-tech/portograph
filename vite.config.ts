@@ -4,7 +4,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 import dts from 'vite-plugin-dts';
 import { heldLock } from './scripts/test-runner-lib.mjs';
 
-// Tests run only through scripts/test-runner.mjs (host-wide lock, one worker, group kill). A raw
+// Tests run only through scripts/test-runner.mjs (host-wide lock, a worker cap, group kill). A raw
 // `npx vitest`, `vitest` or startVitest call loads this config without the held lock and stops here.
 if ((process.env.VITEST !== undefined || /node_modules[\\/]vitest[\\/]/.test(process.argv[1] ?? '')) && heldLock() === undefined) {
   throw new Error('vitest runs only through `npm test` (scripts/test-runner.mjs); see docs/gates.md');
@@ -47,22 +47,26 @@ function publicNames(): string[] {
 
 const slowFiles = [
   'test/cli/e2e.test.ts',
+  'test/layout/chord-box-distance.test.ts',
   'test/layout/regions-review.test.ts',
+  'test/layout/row-only-label-room.test.ts',
   'test/pipeline/frame-chord-leg.test.ts',
 ];
 
-// Files with one test over 15 s in a loaded run (measured 2026-10-25). They run alone, after the default
-// project, with a 180 s test timeout; the parallel pool no longer starves them.
+// Files with a long test or a long total run. They use the worker pool after the default project.
 const heavyFiles = [
+  'test/layout/alignment-move-first.test.ts',
   'test/layout/centre-scale.test.ts',
   'test/layout/constraints.test.ts',
   'test/layout/move-reservations-oracle.test.ts',
+  'test/layout/opt-in-fixes.test.ts',
+  'test/layout/reseat-lane-sides.test.ts',
+  'test/layout/seat-owns-body.test.ts',
   'test/pipeline/canton-close-up.test.ts',
   'test/pipeline/canton-walls.test.ts',
   'test/pipeline/chord-clear.test.ts',
   'test/pipeline/chord-room-lift.test.ts',
-  'test/pipeline/chord-room-review.test.ts',
-  'test/pipeline/chord-room-drawn.test.ts',
+  'test/pipeline/far-end-decision.test.ts',
   'test/pipeline/flat-gap-premise.test.ts',
   'test/pipeline/min-separation-writers.test.ts',
   'test/pipeline/overlay-window.test.ts',
@@ -128,8 +132,8 @@ export default defineConfig({
     testTimeout: 30000,
     projects: [
       { extends: true, test: { name: 'default', include: ['test/**/*.test.ts'], exclude: [...configDefaults.exclude, ...slowFiles, ...heavyFiles] } },
-      // Files with a test over 15 s: one at a time, 180 s per test (a test without its own timeout does not fail at 30 s under load).
-      { extends: true, test: { name: 'heavy', include: heavyFiles, fileParallelism: false, testTimeout: 180000 } },
+      // Use the worker pool, with 180 s per test unless the test sets a longer limit.
+      { extends: true, test: { name: 'heavy', include: heavyFiles, fileParallelism: true, testTimeout: 180000 } },
       // Files that take minutes alone: run one at a time after the default project, so a loaded run cannot starve them.
       { extends: true, test: { name: 'slow', include: slowFiles, fileParallelism: false, testTimeout: 600000 } },
     ],

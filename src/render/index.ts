@@ -1,3 +1,5 @@
+import { onDuoLine } from '../layout/duo-strip.js';
+import { LINK_LABEL_GEOMETRY } from '../layout/link-label-geometry.js';
 import { checkOptions } from './check-options.js';
 import type { Point, Rect } from '../model/geometry.js';
 import type {
@@ -186,7 +188,12 @@ function turnedCutout(label: LayoutLabel): Cutout | undefined {
 function onLineCutout(model: LayoutModel, label: LayoutLabel): Cutout | undefined {
   if (label.role !== 'link' || label.onLine !== true || label.support?.kind !== 'link-segment' || !label.bounds || !label.lines?.length) return undefined;
   const support = label.support;
-  const segment = model.links.find(link => link.id === support.link)?.path?.segments[support.segment];
+  const link = model.links.find(link => link.id === support.link);
+  const segment = link?.path?.segments[support.segment];
+  if (link !== undefined && onDuoLine(model, label, link, support.segment)) {
+    const { x, y, width, height } = label.bounds, halo = LINK_LABEL_GEOMETRY.halo;
+    return { box: { x: x - halo, y: y - halo, width: width + 2 * halo, height: height + 2 * halo } };
+  }
   if (segment === undefined || !isDirect(segment)) return undefined;
   return turnedCutout(label);
 }

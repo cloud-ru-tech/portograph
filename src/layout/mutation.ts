@@ -1,3 +1,4 @@
+import { placedDuosFault } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
@@ -14,7 +15,7 @@ import { assertSameRecords, equal } from '../model/json-equality.js';
 import { verifyAuthoredJunctions } from './authored-junction.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
-import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, WrapRequest } from '../model/layout.js';
+import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { restoreDeclarationOrder } from './restore-order.js';
@@ -261,7 +262,7 @@ function resolveSavedDocument(model: LayoutModel): LayoutModel {
   if (model.groupLifts !== undefined && !Array.isArray(model.groupLifts)) throw new Error('Group lift record must be a list');
   const options: ResolveOptions = {
     ...(model.wrapInput === undefined ? {} : { wraps: model.wrapInput, allowTestWrapRefusals: acceptsTestWrapRefusals(model) }),
-    ...(model.duoInput === undefined ? {} : { duos: model.duoInput }),
+    ...(model.duoInput === undefined ? {} : { duos: model.duoInput, ...(model.reservations === undefined ? {} : { reservations: model.reservations }) }),
     ...(model.declinedTrunks === undefined ? {} : { declinedTrunks: new Map(model.declinedTrunks.map(key => [key, 'declined'] as const)) }),
     ...(model.declinedSolidBlocks === undefined ? {} : { declinedSolidBlocks: new Map(model.declinedSolidBlocks.map(item => [item.family, item.reason])) }),
     // D-Q5: the lifted bands are the document's bands moved by the record; `applyLifts` refuses a record the document does not give.
@@ -481,6 +482,8 @@ function validateOneLineRequests(model: LayoutModel): void {
 /** Every protected result passes this same boundary, including direct freeze and restore. */
 function validatePublication(model: LayoutModel, baseline: LayoutModel, intermediate = false): void {
   verifyJsonValue(model);
+  const duoFault = placedDuosFault(model);
+  if (duoFault !== undefined) throw new Error(`Duo ${duoFault.id}: ${duoFault.why}`);
   same(model.duos, baseline.duos, 'Stored duo records changed after stage 1');
   validateOneLineRequests(model);
   validateStaggerRows(model);
@@ -864,7 +867,7 @@ function validateFreeze(model: LayoutModel): void {
 
 /** Publish a clone. The caller must retain this immutable return value. */
 export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = [],
-  wrapBefore: readonly { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[] = []): LayoutModel {
+  placedDuos?: PlacedDuo[], wrapBefore: readonly { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[] = []): LayoutModel {
   if (model.stage !== 'sides-two' || model.freeze) throw new Error('Topology can freeze only once at sides-two');
   jsonValue(model);
   const baseline = validateDocument(model);
@@ -878,6 +881,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
   if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
   if (model.duoInput !== undefined) result.freeze.duoInput = clone(model.duoInput);
+  if (placedDuos !== undefined) result.freeze.placedDuos = clone(placedDuos);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
   const farSlots = readWrapFarSlots(model);

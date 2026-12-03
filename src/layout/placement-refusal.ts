@@ -63,16 +63,17 @@ export class WrapPlacementRefusal extends PlacementRefusal {
   }
 }
 
-export class DuoSeatRefusal extends PlacementRefusal {
-  constructor(readonly refused: DuoInput['refused']) {
-    super('duo', refused.map(({ id, text }) => `Duo ${id} (seat): ${text}`).join(', '),
-      { stage: 'skeleton', owners: refused.map(({ id }) => ({ kind: 'duo', id })) });
+export class DuoPlacementRefusal extends PlacementRefusal {
+  constructor(readonly refused: DuoInput['refused'], stage = 'skeleton') {
+    super('duo', refused.map(({ id, reason, text }) => `Duo ${id} (${reason}): ${text}`).join(', '),
+      { stage, owners: refused.flatMap(entry => [{ kind: 'duo' as const, id: entry.id },
+        ...(entry.reason === 'strip' ? [entry.blocker.owner] : entry.reason === 'pass' ? [{ kind: 'link' as const, id: entry.link }] : [])]) });
   }
 }
 
 /** A trial that cannot keep a row reservation leaves the earlier placement in place. */
-export const rowPlacementRefusal = (error: unknown): error is WrapPlacementRefusal | DuoSeatRefusal =>
-  error instanceof WrapPlacementRefusal || error instanceof DuoSeatRefusal;
+export const rowPlacementRefusal = (error: unknown): error is WrapPlacementRefusal | DuoPlacementRefusal =>
+  error instanceof WrapPlacementRefusal || error instanceof DuoPlacementRefusal;
 
 /** A placement run refused a side hint (not a candidate, a lateral vote, a floor below the content). The side round drops the offer; every other error is a bug. */
 export class SideHintRefusal extends PlacementRefusal {
