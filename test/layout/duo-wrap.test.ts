@@ -1,3 +1,4 @@
+// @isolated-test: the restore cases share this file's stage snapshots.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
