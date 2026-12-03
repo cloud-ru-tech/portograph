@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { layout, parse, render, restoreFinalLayout, score, serializeLayoutModel } from '../../src/index.js';
-import { restoreLayoutModel, withLayoutMutation } from '../../src/layout/mutation.js';
+import { republishLayoutModel, restoreLayoutModel } from '../../src/layout/mutation.js';
 import { duoFrames } from '../../src/layout/duo-frame.js';
 import { labelArea, labelCrossesBorder } from '../../src/score/model.js';
 import type { LayoutModel } from '../../src/model/layout.js';
@@ -169,5 +169,5 @@ it.each([10, 23])('refuses a parent title inset shortened by %i px in both sorte
   draft.canvas!.height -= shift;
   expect(() => restoreLayoutModel(sorted(draft))).toThrow(/duo edge-firewalls.*padding/i);
   expect(() => restoreFinalLayout(sorted(draft))).toThrow(/duo edge-firewalls.*padding/i);
-  expect(() => withLayoutMutation(draft, 'validate', () => {})).toThrow(/duo edge-firewalls.*padding/i);
+  expect(() => republishLayoutModel(draft, {})).toThrow(/duo edge-firewalls.*padding/i);
 });
