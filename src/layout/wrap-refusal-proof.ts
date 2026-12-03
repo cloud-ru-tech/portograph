@@ -92,6 +92,7 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
     }
     case 'bar-slot': return proof.link + ' at ' + portIdName(proof.port) + ' wants x=' + proof.wanted
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
+    case 'label-side': return proof.link + ' has no side for its label beside ' + proof.blockers.join(', ') + '.';
   }
 }
 
@@ -122,6 +123,11 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined) return false;
   switch (proof.kind) {
+    // A blocker is another drop of the row on the same face; the label is authored (`labelSideFault`).
+    case 'label-side': return (model.document.links[drop.link.sourceIndex]?.label ?? '') !== '' && Array.isArray(proof.blockers)
+      && proof.blockers.length > 0 && new Set(proof.blockers).size === proof.blockers.length
+      && proof.blockers.every((id, at) => typeof id === 'string' && id !== drop.link.id && (at === 0 || compareId(proof.blockers[at - 1]!, id) < 0)
+        && drops.some(item => item.link.id === id && item.side === drop.side));
     case 'far-face': return proof.own === portId(drop.own) && proof.far === portId(drop.far);
     case 'bundle-bent': {
       if (typeof proof.bundle !== 'string' || drop.link.bundle !== proof.bundle || proof.port !== portId(drop.far)) return false;

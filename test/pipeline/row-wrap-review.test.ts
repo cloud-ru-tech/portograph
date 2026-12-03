@@ -92,7 +92,7 @@ it('uses the authored ID when reversing nodes changes a layout link ID', () => {
   const source = yaml('r3-owner');
   for (const text of [source, reversed(source, 'nodes'), reversed(source, 'links')]) {
     const model = resolve(parse(text));
-    expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-label', owners: [{ kind: 'link', id: 'visible' }] });
+    expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-plain-hub', owners: [{ kind: 'link', id: 'plain' }, { kind: 'link', id: 'visible' }] });
   }
 });
 
@@ -116,7 +116,7 @@ it('implicit port allocation can change the resolved end and the wrap request', 
 
 it.each([
   ['case-7', 'group-link', 'link', 'north->rack[head->fern]'],
-  ['case-9', 'unbuilt-label', 'link', 'head->fern'],
+  ['case-9', 'unbuilt-plain-hub', 'link', 'head->fern'],
 ] as const)('keeps stable owners for %s under node reversal', (name, reason, kind, id) => {
   const source = yaml(name);
   const original = resolve(parse(source));

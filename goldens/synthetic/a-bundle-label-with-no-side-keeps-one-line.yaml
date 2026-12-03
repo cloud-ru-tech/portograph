@@ -1,0 +1,14 @@
+# Expected (ticket 28, review 1): The far-line label finds no side between the near label and its own bundle neighbour, so the wrap refuses label-side and the row keeps one line with both labels.
+portograph: 2
+groups:
+  crown: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  amber: {group: crown, ports: [s0, s1, s2, s3]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+links:
+  - [amber.s0#1, leaf0.p0#1]
+  - [amber.s1#1, leaf0.p1#1, {label: "Elm\nSpare"}]
+  - [amber.s2#1, leaf1.p0#1, {label: "Oak\nFeed"}]
+  - [amber.s3#1, leaf1.p1#1]
