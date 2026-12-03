@@ -482,8 +482,8 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   same(model.duos, baseline.duos, 'Stored duo records changed after stage 1');
   validateOneLineRequests(model);
   validateStaggerRows(model);
-  // Up to 7d the placement writer can withdraw the wrap before a snapshot with an invalid slot is returned.
-  validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bars') ? 'refuse' : 'invalid');
+  // Up to 7e the placement writer can withdraw the wrap before a snapshot with an invalid drop is returned.
+  validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bundles') ? 'refuse' : 'invalid');
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
   validateChordRoom(model);

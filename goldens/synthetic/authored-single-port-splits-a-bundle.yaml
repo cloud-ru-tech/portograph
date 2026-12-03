@@ -1,0 +1,25 @@
+# Expected: An authored single drop between two bundle members keeps the row on one line.
+# Expected: The single drop and both bundle members keep the bundle face pitch.
+portograph: 2
+groups:
+  crown: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  amber: {group: crown, ports: [s0, s1, s2, s3, s4, s5, s6, s7, t0, t1, t2, t3]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [{name: p0, order: 1}, {name: p1, order: 3}, {name: p2, order: 2}]}
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [{name: p0, order: 1}, {name: p1, order: 3}, {name: p2, order: 2}]}
+  leaf2: {group: shelf, size: {width: 110, height: 40}, ports: [{name: p0, order: 1}, {name: p1, order: 3}, {name: p2, order: 2}]}
+  leaf3: {group: shelf, size: {width: 110, height: 40}, ports: [{name: p0, order: 1}, {name: p1, order: 3}, {name: p2, order: 2}]}
+links:
+  - [amber.s0#1, leaf0.p0#1]
+  - [amber.s1#1, leaf0.p1#1]
+  - [amber.s2#1, leaf1.p0#1]
+  - [amber.s3#1, leaf1.p1#1]
+  - [amber.s4#1, leaf2.p0#1]
+  - [amber.s5#1, leaf2.p1#1]
+  - [amber.s6#1, leaf3.p0#1]
+  - [amber.s7#1, leaf3.p1#1]
+  - [amber.t0#1, leaf0.p2#1, {route: orthogonal}]
+  - [amber.t1#1, leaf1.p2#1, {route: orthogonal}]
+  - [amber.t2#1, leaf2.p2#1, {route: orthogonal}]
+  - [amber.t3#1, leaf3.p2#1, {route: orthogonal}]

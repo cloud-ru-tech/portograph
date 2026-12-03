@@ -1,4 +1,5 @@
-import { wrapProofHolds, wrapRefusalText } from '../layout/wrap-refusal-proof.js';
+import { wrapDropsOf, wrapProofHolds, wrapRefusalText } from '../layout/wrap-refusal-proof.js';
+import { bundleOrderConflicts } from '../layout/wrap-bundle-order.js';
 import { orderedFrameIds } from '../model/declaration-order.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
@@ -183,7 +184,12 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     ['shared-port', () => sharedPortOwners(drops, index.portLinks)],
     ['group-link', () => linkOwners(drops.filter(end => end.link.groupLink !== undefined))],
     ['overlay-option-off', () => model.document.layout?.overlayOverBodies === true ? [] : linkOwners(overlay)],
-    ['unbuilt-bundle', () => ownersOf('bundle', drops.flatMap(end => end.link.bundle === undefined ? [] : [index.bundleOwnerIds.get(end.link.bundle)!]))],
+    ['bundle-order', () => {
+      if (!drops.some(end => end.link.bundle !== undefined)) return [];
+      const faults = bundleOrderConflicts(model, wrapDropsOf(model, group.id));
+      return [...ownersOf('port', faults.flatMap(item => item.ports)),
+        ...ownersOf('bundle', faults.flatMap(item => item.bundles.map(id => index.bundleOwnerIds.get(id)!)))];
+    }],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
@@ -282,6 +288,12 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     const entry = refused.get(source);
     if (entry === undefined && input?.spent !== true) return request;
     const reason = entry?.refusal ?? 'retries-spent';
+    const proof = entry?.proof;
+    if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
+    if (proof?.kind === 'bundle-bent') {
+      owner.push({ kind: 'bundle', id: proof.bundle }, { kind: 'port', id: proof.port });
+      if (proof.why === 'bar-neighbour') owner.push({ kind: 'link', id: proof.displaced.link }, { kind: 'port', id: proof.displaced.port });
+    }
     model.diagnostics.push({ stage: 'model', severity: 'warning', code: 'ROW_WRAP_REFUSED', owners: owner,
       message: source + ' keeps one line. Refusal ' + reason + (entry === undefined ? '.' : '. ' + entry.text) });
     if (entry !== undefined) return { source, requested, cells, state: 'refused', refusal: entry.refusal, text: entry.text };

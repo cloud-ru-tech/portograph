@@ -1,3 +1,4 @@
+import { wrapBundleHub } from '../layout/read/lines.js';
 import { detectSolidBlocks } from './solid-blocks.js';
 import { duoInputFault, keptDuoLinkIds, resolveDuos, restoreDuos } from './duos.js';
 import type { DuoInput } from '../model/layout.js';
@@ -477,6 +478,11 @@ function resolveDocument(input: NormalisedDocument, options: ResolveOptions, rea
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
   planWraps(final, options.wraps, options.allowTestWrapRefusals);
   const wrapped = new Set(final.wrapRequests?.flatMap(request => request.state === 'wrap' ? [request.group] : []));
+  // The reference end of a keyed bar bundle stays the same on selection and on retry.
+  if (final.wrapRequests !== undefined) for (const bundle of final.bundles) {
+    const hub = wrapBundleHub(final, bundle);
+    if (hub === bundle.nodes[1]) bundle.nodes = [bundle.nodes[1], bundle.nodes[0]];
+  }
   detectMeshBuses(final, options.declinedTrunks, wrapped, duoLinks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);
