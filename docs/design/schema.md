@@ -260,7 +260,9 @@ must also serve an ordinary routed arrival, or whose label or departure clearanc
 
 Write each duo under its own id. The duo id has its own namespace. `duos: {}` is the same as no `duos` key.
 A kept duo stands side by side in its row. Placement reserves a strip for its straight links and their labels.
-A duo declined or refused by layout leaves its nodes to lay out separately.
+A kept duo draws a frame around its two nodes. A label gives the frame a title. Without
+`titleSide`, the title stands on the horizontal edge with fewer routed link ports. A tie takes
+the top. A duo declined or refused by layout leaves its nodes to lay out separately.
 
 | Key | Type | Notes |
 |---|---|---|

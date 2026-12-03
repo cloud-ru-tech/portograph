@@ -117,12 +117,7 @@ export function plainHubEnds(model: LayoutModel, ends: readonly WrapEnd[]): Wrap
   return dropsOf(ends).filter(end => model.document.groups[model.document.nodes[end.far.node]!.group]!.shape !== 'bar');
 }
 
-export function dropsBothWays(ends: readonly WrapEnd[]): boolean {
-  const drops = dropsOf(ends);
-  return drops.some(end => end.way === 'up') && drops.some(end => end.way === 'down');
-}
-
-function ownersOf(kind: 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
+function ownersOf(kind: 'group' | 'link' | 'port' | 'bundle', ids: Iterable<string>): Owner[] {
   return [...new Set(ids)].sort(compareId).map(id => ({ kind, id }));
 }
 
@@ -192,7 +187,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     }],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
-    ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],
   ];
   for (const [reason, readOwners] of rules) {
     const owners = readOwners();
@@ -288,6 +282,9 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     if (entry === undefined && input?.spent !== true) return request;
     const reason = entry?.refusal ?? 'retries-spent';
     const proof = entry?.proof;
+    if (proof?.kind === 'stem-pair') owner.push({ kind: 'node', id: proof.node }, ...ownersOf('link', [proof.top, proof.bottom]));
+    if (proof?.kind === 'overlay-beyond-bar') owner.push(...ownersOf('group', proof.crossings.map(item => item.bar)),
+      ...ownersOf('link', proof.crossings.map(item => item.link)));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
     if (proof?.kind === 'overlay-crossed') owner.push(...ownersOf('link', proof.links));
     if (proof?.kind === 'overlay-pill') owner.push({ kind: 'link', id: proof.link }, { kind: 'port', id: proof.port });

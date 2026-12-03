@@ -1,0 +1,11 @@
+portograph: 2
+groups:
+  row: {tier: 0, shape: row}
+nodes:
+  a: {group: row}
+  b: {group: row}
+  c: {group: row, ports: {side: left, list: [external-interface]}}
+duos:
+  pair: {nodes: [a, b], label: The service pair outside its members}
+links:
+  - [a,b]

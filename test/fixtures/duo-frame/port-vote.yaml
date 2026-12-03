@@ -1,0 +1,22 @@
+portograph: 2
+groups:
+  upper: {tier: 0, shape: row}
+  centre: {tier: 1, shape: row}
+  lower: {tier: 2, shape: row}
+nodes:
+  u1: {group: upper}
+  u2: {group: upper}
+  u3: {group: upper}
+  a: {group: centre, ports: [{name: ingress, side: top}]}
+  b: {group: centre, ports: [{name: one, side: bottom}, {name: two, side: bottom}]}
+  d1: {group: lower}
+  d2: {group: lower}
+duos:
+  pair: {nodes: [a, b], label: Service pair}
+links:
+  - [a, b]
+  - [u1, a.ingress]
+  - [u2, a.ingress]
+  - [u3, a.ingress]
+  - [b.one, d1]
+  - [b.two, d2]

@@ -1,0 +1,12 @@
+portograph: 2
+groups:
+  ridge: {tier: 0, shape: row}
+nodes:
+  a: {group: ridge}
+  b: {group: ridge}
+  c: {group: ridge}
+duos:
+  pair: {nodes: [a, b], label: The service pair in row}
+links:
+  - [a, b]
+  - [b, c, {label: Handoff}]

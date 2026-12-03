@@ -5,7 +5,7 @@ import type { LayoutModel } from '../../src/index.js';
 import { resolve, restoreLayoutModel, sidesOne, sizeNodes, skeleton, sidesTwo } from '../../src/internal.js';
 import { columnCandidates } from '../../src/layout/column-arrangement.js';
 import { floatComponents } from '../../src/layout/lift.js';
-import { dropsBothWays, plainHubEnds, wrapUnits } from '../../src/resolve/wrap-requests.js';
+import { plainHubEnds, wrapUnits } from '../../src/resolve/wrap-requests.js';
 import { createEnv } from '../../src/pipeline/env.js';
 import { fitWidthBudget } from '../../src/pipeline/width-budget.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
@@ -210,7 +210,7 @@ it('frozen restore refuses two members on separate lines at the same x', async (
   expect(() => restored(model)).toThrow(/one line/i);
 });
 
-it('tests the plain-hub and both-ways predicates while routed-end takes precedence', () => {
+it('the plain-hub decline reads only routed drops outside the bar', () => {
   for (const yaml of twins('a-wrap-with-a-routed-end')) {
     const model = resolve(parse(yaml));
     const routed = model.links[0]!;
@@ -220,10 +220,7 @@ it('tests the plain-hub and both-ways predicates while routed-end takes preceden
     model.document.groups.upper!.shape = 'row';
     expect(plainHubEnds(model, [up])).toEqual([up]);
 
-    const down = { ...up, way: 'down' } as const;
-    expect(dropsBothWays([up])).toBe(false);
-    expect(dropsBothWays([up, down])).toBe(true);
-    expect(dropsBothWays([up, { ...down, link: { ...routed, layer: 'overlay' } }])).toBe(false);
+    expect(plainHubEnds(model, [{ ...up, link: { ...routed, layer: 'overlay' } }])).toEqual([]);
     expect(plainHubEnds(model, [{ ...up, way: 'level' }])).toEqual([]);
     expect(wrapUnits(model, model.groups.row!)).toEqual([['a'], ['b']]);
   }

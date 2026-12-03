@@ -12,7 +12,6 @@ import { added, gateFindings } from '../trial-findings.js';
 import { FINAL_STAGES } from '../mutation.js';
 import { PLACEMENT_EPS } from '../tolerance.js';
 import { isTally, sameTally } from './move-before-grow.js';
-import { LIFT_SIZE_CAP } from '../lift.js';
 
 /**
  * Room in x for the straight chord (field-2026-12 ticket 45, owner ruling 2026-12-02 "Room in x"): the judge, the notes and the record check of
@@ -32,8 +31,9 @@ export const CHORD_ROOM_SIZE_CAPPED = 'CHORD_ROOM_SIZE_CAPPED';
  * The size cap of the room trial, in nodes plus links (`liftSize`): the cap of the lift trials (`LIFT_SIZE_CAP`, 150), for the same reason. A
  * trial is one more whole pipeline run, and the sheets above the cap are the ones a run takes minutes for (the corpus has two, the NTP
  * sheet and a 151-item sheet; every sheet at or under the cap lays out in under 20 s). A count, not a clock (R4).
+ * Read the live export: copying the value while the modules load can read it before `lift` sets it.
  */
-export const ROOM_SIZE_CAP = LIFT_SIZE_CAP;
+export { LIFT_SIZE_CAP as ROOM_SIZE_CAP } from '../lift.js';
 /** The stage of the four notes: the command writes them, the record check reads them. */
 export const ROOM_STAGE = 'placement';
 
