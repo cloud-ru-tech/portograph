@@ -9,6 +9,7 @@ import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
 import { paddingOf } from './overlay-tracks.js';
 import { deriveFrames } from './frames.js';
 import { PLACEMENT_EPS } from './tolerance.js';
+import { farLineBundleMember } from './wrap-label-room.js';
 
 /**
  * Where a link label stands beside a run, read off the geometry alone: the windows of a run, the box stage 9 tries on one side of
@@ -187,10 +188,11 @@ export function isDiagonalRun(run: PathSegment): boolean {
 /**
  * Whether a link's authored label asks for room and a place: it has text, draws a line of its own (no stub, bundle member or bus
  * member), is not removed, and is not a suppressed overlay label. 7f (`reserveLinkLabelRoom`) and the label bands read this one test.
+ * A far-line member of a placed bundle draws its own straight drop and is described (`farLineBundleMember`, ADR-0014 amendment).
  */
 export function describedLink(model: LayoutModel, link: LayoutLink, suppressed = overlayLabelsSuppressed(model)): boolean {
   const text = model.document.links[link.sourceIndex]?.label;
-  return !!text && link.removed !== true && link.technique !== 'stub' && !link.bundle && link.meshBus === undefined
+  return !!text && link.removed !== true && link.technique !== 'stub' && (!link.bundle || farLineBundleMember(model, link)) && link.meshBus === undefined
     && link.attachments !== undefined && !(effectiveLayer(link) === 'overlay' && suppressed);
 }
 

@@ -2551,6 +2551,11 @@ pre-solve draft. A member can ask for up to 600 px of extra growth beyond the fi
 reservation in each gap it crosses. A member that still lacks room names the limit and its
 owners in `JUNCTION_NO_ROOM`. The accepted placement records one root in `junctions` and a
 fixed path per member.
+The same trial opens a shared exterior gap of a placed wrap (field ticket 28): when stage 9, on a
+copy, would omit or shorten one of the labels in that gap, the gap takes the least floor, to 1 px,
+at which it places them all whole (`reserveExteriorLabelGaps`; row-wrap.md, Section 5). A gap that
+no floor up to the sum of the label lengths settles keeps its growth. The search never takes a
+result that shortens a junction member label.
 The stem reaches past each source frame it crosses by the usual bend clearance. Placement
 checks the closest far-group seats on both sides when a chord needs to clear a wall or a port
 half-plane. A wider probe is refined toward the obstruction before it can supply a seat.

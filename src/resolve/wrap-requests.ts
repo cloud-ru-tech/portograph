@@ -190,8 +190,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
       return [...ownersOf('port', faults.flatMap(item => item.ports)),
         ...ownersOf('bundle', faults.flatMap(item => item.bundles.map(id => index.bundleOwnerIds.get(id)!)))];
     }],
-    // Ticket 28 must reserve label room before a labelled overlay can leave a unit of a placed wrap.
-    ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
@@ -292,6 +290,7 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     const reason = entry?.refusal ?? 'retries-spent';
     const proof = entry?.proof;
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
+    if (proof?.kind === 'label-side') owner.push(...[proof.link, ...proof.blockers].map(id => ({ kind: 'link' as const, id })));
     if (proof?.kind === 'bundle-bent') {
       owner.push({ kind: 'bundle', id: proof.bundle }, { kind: 'port', id: proof.port });
       if (proof.why === 'bar-neighbour') owner.push({ kind: 'link', id: proof.displaced.link }, { kind: 'port', id: proof.displaced.port });

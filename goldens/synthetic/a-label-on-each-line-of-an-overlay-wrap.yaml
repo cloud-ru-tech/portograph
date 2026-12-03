@@ -1,4 +1,4 @@
-# Expected (ticket 24): The row declines unbuilt-label and keeps room for all three labels on one line.
+# Expected (ticket 28): The row wraps into three lines and places all three overlay labels without a course or side hint.
 portograph: 2
 layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
 groups:

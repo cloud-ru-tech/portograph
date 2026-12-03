@@ -5,7 +5,7 @@
 export * from '../geometry/planar.js';
 
 import type { PathSegment, Rect } from '../model/index.js';
-import { type Area, areaSegment, areaSegmentDistance } from '../geometry/oriented.js';
+import { type Area, areaBounds, areaInside, areaSegment, areaSegmentDistance, isOriented } from '../geometry/oriented.js';
 import { EPS, bottom, right } from '../geometry/planar.js';
 
 /** A rejection box kept by its far edges; `measurable` is false beyond `REJECT_LIMIT`. */
@@ -59,3 +59,24 @@ export const segmentWithinReach = (segment: PathSegment, area: Area, reach: numb
  */
 export const segmentHitsArea = (segment: PathSegment, area: Area, reach: number): boolean =>
   areaSegment(segment, area) || (reach > 0 && segmentWithinReach(segment, area, reach));
+
+/**
+ * The parts of `area` outside the open interior of `box`: up to four upright bands round the part they share, in order (above, below,
+ * left, right). An upright area or one turned by a right angle is cut exactly. An area at another angle is kept whole unless `box`
+ * holds it whole, so a reader of the result can count a part that is hidden but never misses one that shows.
+ */
+export function partsOutside(area: Area, box: Rect): Area[] {
+  if (areaInside(area, box)) return [];
+  if (isOriented(area) && Math.abs(Math.sin(area.degrees * Math.PI / 90)) > EPS) return [area];
+  const rect = areaBounds(area);
+  const top = Math.max(rect.y, box.y), low = Math.min(bottom(rect), bottom(box));
+  const left = Math.max(rect.x, box.x), far = Math.min(right(rect), right(box));
+  if (low - top <= EPS || far - left <= EPS) return [rect];
+  const bands: Rect[] = [
+    { x: rect.x, y: rect.y, width: rect.width, height: top - rect.y },
+    { x: rect.x, y: low, width: rect.width, height: bottom(rect) - low },
+    { x: rect.x, y: top, width: left - rect.x, height: low - top },
+    { x: far, y: top, width: right(rect) - far, height: low - top },
+  ];
+  return bands.filter(band => band.width > EPS && band.height > EPS);
+}

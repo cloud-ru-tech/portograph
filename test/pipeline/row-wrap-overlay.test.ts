@@ -8,7 +8,8 @@ import { findPort } from '../../src/layout/row-paths.js';
 import { portId } from '../../src/layout/skeleton-graph.js';
 import { planRoute } from '../../src/route/index.js';
 import { areaOverlap } from '../../src/geometry/oriented.js';
-import { labelArea } from '../../src/score/model.js';
+import { labelArea, paintedWires } from '../../src/score/model.js';
+import { overlayCrossingPairs } from '../../src/layout/read/crossings.js';
 import { measureOverlayCourses, refused } from '../../src/layout/course-measure.js';
 import { overlayChordAdmitted } from '../../src/layout/frame-paths.js';
 import { createAttempt, placed } from '../layout/phase-two-fixture.js';
@@ -61,13 +62,17 @@ it('a wrapped row with overlay links only keeps the stage-5 face slots and takes
   }
 });
 
-it('a labelled overlay link from each line declines the wrap until label room is built', async () => {
+it('a labelled overlay link from each line keeps its wrap and all three labels', async () => {
   for (const yaml of twins('a-label-on-each-line-of-an-overlay-wrap')) {
     const model = await lay(yaml);
-    expect(model.rowWraps).toBeUndefined();
-    const owners = ['a', 'b', 'c'].map(node => ({ kind: 'link', id: 'mira->' + node }));
-    expect(model.wrapRequests).toEqual([expect.objectContaining({ state: 'declined', reason: 'unbuilt-label', owners })]);
-    expect(model.diagnostics).toContainEqual(expect.objectContaining({ code: 'ROW_WRAP_DECLINED', owners }));
+    expect(model.rowWraps?.[0]?.lines).toBe(3);
+    const flat = await lay(oneLine(yaml));
+    expect(model.links.map(pathBends)).toEqual(flat.links.map(pathBends));
+    const crossings = (draw: LayoutModel) => overlayCrossingPairs(paintedWires(draw).map(wire => wire.segments));
+    expect(crossings(model)).toBe(crossings(flat));
+    expect(model.courses).toBeUndefined();
+    expect(Object.values(model.nodes).flatMap(node => node.ports).some(port => port.sideHint || port.courseHint)).toBe(false);
+    expect(model.diagnostics.filter(note => note.code === 'LINK_LABEL_SHORTENED' || note.code === 'LINK_LABEL_ON_BORDER')).toEqual([]);
     const labels = model.labels.filter(label => label.role === 'link');
     expect(labels.map(label => label.text).sort()).toEqual(['Aster', 'Birch', 'Cedar']);
     for (const label of labels) {
@@ -191,7 +196,9 @@ it('an overlay chord that is bent is counted once', async () => {
 it('the overlay eligible filter refuses a real offer for an end of a placed wrap', async () => {
   const name = 'an-overlay-link-of-a-wrapped-row-takes-no-course';
   for (const [index, yaml] of twins(name).entries()) {
-    const base = await lay(yaml, { testOverlayCourses: false });
+    // The room in x (ticket 45) straightens link-6 since the name counter reads hidden crossings as none (field ticket 28): the course
+    // filter is read on the sheet without the room, where the written order gives the bent baseline.
+    const base = await lay(yaml, { testOverlayCourses: false, testRoomOff: true });
     expect(base.rowWraps?.[0]?.lines).toBe(2);
     expect(measureOverlayCourses(base, base).courses).toEqual([]);
     const unwrapped = { ...base };
