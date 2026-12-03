@@ -587,7 +587,6 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | [a-wrap-with-a-shared-port](synthetic/a-wrap-with-a-shared-port.yaml), [reversed](synthetic/a-wrap-with-a-shared-port-reversed.yaml) | The shared far port and its links decline shared-port. |
 | [a-wrap-with-a-group-link](synthetic/a-wrap-with-a-group-link.yaml), [reversed](synthetic/a-wrap-with-a-group-link-reversed.yaml) | The routed group-link members decline group-link. |
 | [a-wrap-with-overlay-over-bodies-off](synthetic/a-wrap-with-overlay-over-bodies-off.yaml), [reversed](synthetic/a-wrap-with-overlay-over-bodies-off-reversed.yaml) | The overlay link declines overlay-option-off. |
-| [a-wrap-with-an-external-bundle](synthetic/a-wrap-with-an-external-bundle.yaml), [reversed](synthetic/a-wrap-with-an-external-bundle-reversed.yaml) | The external bundle declines unbuilt-bundle. |
 | [a-wrap-with-a-link-label](synthetic/a-wrap-with-a-link-label.yaml), [reversed](synthetic/a-wrap-with-a-link-label-reversed.yaml) | The labelled link to the bar no longer declines the wrap. |
 | [a-wrap-with-an-external-bundle](synthetic/a-wrap-with-an-external-bundle.yaml), [reversed](synthetic/a-wrap-with-an-external-bundle-reversed.yaml) | The bundle to a plain hub keeps one line until ticket 27. |
 | [a-leaf-with-two-links-to-one-bar-wraps](synthetic/a-leaf-with-two-links-to-one-bar-wraps.yaml), [reversed](synthetic/a-leaf-with-two-links-to-one-bar-wraps-reversed.yaml) | One bundle per leaf, two lines, straight drops. |
@@ -604,7 +603,6 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 | [a-counted-merge-keeps-the-row-on-one-line](synthetic/a-counted-merge-keeps-the-row-on-one-line.yaml), [reversed](synthetic/a-counted-merge-keeps-the-row-on-one-line-reversed.yaml) | A counted merge needs turns and keeps one line. |
 | [a-bundle-wrap-keeps-its-ports-in-the-room-choice](synthetic/a-bundle-wrap-keeps-its-ports-in-the-room-choice.yaml), [reversed](synthetic/a-bundle-wrap-keeps-its-ports-in-the-room-choice-reversed.yaml) | The overlay room choice keeps a routed bundle wrap. |
 | [a-bundled-wrap-reserves-room-for-crossing-overlay-tracks](synthetic/a-bundled-wrap-reserves-room-for-crossing-overlay-tracks.yaml), [reversed](synthetic/a-bundled-wrap-reserves-room-for-crossing-overlay-tracks-reversed.yaml) | Two overlay runs between units of different periods and lines keep separate tracks. |
-| [a-wrap-with-a-link-label](synthetic/a-wrap-with-a-link-label.yaml), [reversed](synthetic/a-wrap-with-a-link-label-reversed.yaml) | The label on the link declines unbuilt-label. |
 | [a-wrap-in-a-canton](synthetic/a-wrap-in-a-canton.yaml), [reversed](synthetic/a-wrap-in-a-canton-reversed.yaml) | The canton member declines unbuilt-canton. |
 | [an-auto-wrap-with-a-budget](synthetic/an-auto-wrap-with-a-budget.yaml), [reversed](synthetic/an-auto-wrap-with-a-budget-reversed.yaml) | The budgeted row declines unbuilt-auto. |
 | [an-auto-wrap-without-a-budget](synthetic/an-auto-wrap-without-a-budget.yaml), [reversed](synthetic/an-auto-wrap-without-a-budget-reversed.yaml) | The row stays on one line and reports no budget. |
