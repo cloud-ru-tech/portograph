@@ -1283,7 +1283,6 @@ export type WrapStemWitness =
 export type WrapFailureObservation =
   | { kind: 'transit'; tier: number }
   | { kind: 'bundle'; segments: { from: Point; to: Point }[] }
-  | { kind: 'label'; label: LayoutLabel; node: { id: string; bounds: Rect; insets: NonNullable<LayoutNode['contentInsets']> } }
   | { kind: 'gap'; gap: WrapStemGap; verdict: WrapStemWitness;
       part?: { id: string; link: string; shape: 'drop' | 'stepped' | 'z' | 'u'; jog?: number; rows: number[];
         segments: { from: Point; to: Point }[] };
@@ -1314,6 +1313,8 @@ export interface WrapOverlayTrial {
  */
 export interface WrapBarTrial {
   layout: LayoutModel;
+  /** The valid publication immediately before a refusal after the topology freeze. */
+  before?: LayoutModel;
 }
 export type WrapStemPairGeometry = Size & {
   /** Local face orders, independent of the row offset and the bar positions. */

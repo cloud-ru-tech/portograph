@@ -1331,18 +1331,22 @@ not rerun placement or the router.
 
 From the stage-5 freeze to 7e, the row-wrap check keeps a rejected checkpoint for a blocked
 stem, a bar-slot refusal or a bent bar drop. If the stage-5 plan finds a blocked stem, it
-finishes the draft row so the freeze can test the actual blocker. Restore checks the same
-document and wrapped row, then reads the same predicates on the checked checkpoint. It does
-not plan the row again.
+finishes the draft row so the freeze can test the actual blocker. A refusal after the freeze
+also keeps the immediately preceding publication. Restore checks that the predecessor could
+publish with the same wraps. It collects all faults of the rejected boundary before it checks
+the claim for the named row. It does not plan the row again.
 
 The stem check reads the installed member boxes and port anchors. The bar check reads the
 skipped tiers or fixed lane runs for `transit`, the slot allocator for `prediction`, and the
 installed drop by link ID for `path`. It reads the installed member and bar anchors for a bent
 neighbour. A bent member uses the predicted or installed bar slot, whichever failed first.
-The refusal must give the same owners, reason and coordinates as the check.
+The refusal must give the same owners, reason and coordinates as the check. A counted merge
+stops stage 7e before it derives paths, so that predecessor cannot certify an installed path
+refusal.
 
-The plain-hub gap check in 7f keeps its own refusal records (ticket 27). A label that blocks
-its stem keeps the measured seat (`WrapStemSeat`). A frame that owns an end is no blocker.
+The plain-hub gap check in 7f keeps its own gap refusal records (ticket 27). A blocked stem
+keeps the rejected bands checkpoint. Restore reads the reserved paths and the far-line stem
+from the checked checkpoint and uses the same corridor predicate as the writer.
 
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.

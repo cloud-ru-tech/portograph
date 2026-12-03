@@ -380,11 +380,11 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
 }
 
 /** Keep the rejected checkpoint, not a second copy of the geometry the predicate reads (R5). */
-function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T): T {
+export function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T, before?: LayoutModel): T {
   const proof = fault.proof;
   if (proof === undefined || !usesBarTrial(proof)) return fault;
-  const layout: SavedLayout = JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } }));
-  return { ...fault, proof: { ...proof, trial: { layout } } };
+  const save = (snapshot: LayoutModel): SavedLayout => JSON.parse(serializeLayoutModel({ ...snapshot, runtime: { stages: [] } }));
+  return { ...fault, proof: { ...proof, trial: { layout: save(model), ...(before === undefined ? {} : { before: save(before) }) } } };
 }
 
 function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapDrop[]) {
@@ -409,7 +409,7 @@ function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapD
 }
 
 /** One net under the writers. Compare the reserved geometry with the installed geometry, not with a new plan. */
-export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid'): void {
+export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid', before?: LayoutModel): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap') ?? [];
   if (!requests.length && model.rowWraps === undefined) return;
   const named = (group: string, rule: number, text: string): never => { throw new Error('lost-lines: ' + group + ' rule ' + rule + ' (' + text + ')'); };
@@ -419,7 +419,7 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
   const refuse = (request: Selected, rule: number, fault: Omit<(typeof refused)[number], 'source'>): void => {
     if (collectWrapBarFault({ source: request.source, ...fault })) return;
     if (barFailure === 'invalid') named(request.group, rule, fault.text);
-    refused.push({ source: request.source, ...withBarTrial(model, fault) });
+    refused.push({ source: request.source, ...withBarTrial(model, fault, before) });
   };
   const free = stageReached(model.stage, 'bands') && model.rowWraps?.some(wrap => wrap?.held?.length)
     ? freeOverlayPorts(model).free : () => false;
@@ -579,10 +579,7 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
       if (bar !== undefined) refuse(request, 7, bar);
       const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
-      if (overlay !== undefined) {
-        if (barFailure === 'invalid') fail(5, overlay.text);
-        refused.push({ source: request.source, ...overlay });
-      }
+      if (overlay !== undefined) refuse(request, 5, overlay);
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {

@@ -42,7 +42,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
-- Layout restore checks each bar-slot and bar-bundle refusal against the rejected row. It also checks which member blocked a stem in the stage-5 plan. Earlier saves without this evidence must be laid out again.
+- Layout restore checks a refused stem, bar slot or bar bundle against the rejected row. A refusal after the freeze also keeps its preceding publication. Two rows can fall back to one line in the same pass.
 - Draw.io cuts overlay strokes where their full width fits inside a node body, even when the body has no fill. Partly overlapping strokes stay visible. Group fills do not hide overlay wires or their labels. End dots stay whole. Routed links and edge bindings do not change.
 - Stage 7f tests direct family chord candidates together when their fallback legs refuse them. The final paths still pass the same clearance checks.
 - A row keeps one line when an overlay link needs an approach across one of its feeding bars. This includes an approach to a separate group on the bar's tier. The refusal names the link and bar. Restore derives the pitch and port order of opposite-stem refusals and checks the original seats of free overlay ports on held faces.
