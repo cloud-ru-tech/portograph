@@ -38,12 +38,13 @@
  * seconds, default 120) gets `<file>\tTIMEOUT after <n> s` and the run goes on.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { COLUMNS, ROOT, elapsed, failure, isCorpusSheet, layoutHash, outputArgument, sheets, withGateLock } from './gate-lib.mjs';
 import { openWrittenCache, startWrittenCache } from './r3-cache.mjs';
 import { comparable } from './r3-lib.mjs';
+import { checkFrameChordSheet, checkFrameChordTotals, frameChordSheets } from './frame-chord-sweep.ts';
 import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
 
 const sceneCell = (value) => (value === undefined ? '-' : String(value));
@@ -84,6 +85,8 @@ export function row(file, model, snapshot, hash) {
 
 const TIMING_COLUMNS = ['file', 'totalMs', 'parseMs', 'layoutMs', 'scoreMs', 'status'];
 
+const checkFrameChordsInWorker = isSheetWorker && process.env.PORTOGRAPH_CORPUS_FRAME_CHORDS === '1';
+const frameChordDirectory = new URL('../goldens/synthetic/', import.meta.url);
 const writtenCache = isSheetWorker ? openWrittenCache(undefined, process.env.PORTOGRAPH_R3_CACHE_RUN) : undefined;
 
 /** Measure one sheet. Only the parent writes the two TSV files. */
@@ -98,6 +101,9 @@ async function measureSheet(pipeline, file, index, count) {
   let choice = false;
   let source;
   let model;
+  let frameChord;
+  let frameChordError;
+  const frameChordName = checkFrameChordsInWorker && /^goldens\/synthetic\/[^/]+\.yaml$/.test(file) ? basename(file) : undefined;
   const sheetStart = performance.now();
   try {
     source = readFileSync(join(ROOT, file), 'utf8');
@@ -114,6 +120,7 @@ async function measureSheet(pipeline, file, index, count) {
     } finally {
       layoutMs = performance.now() - layoutStart;
     }
+    if (frameChordName !== undefined) frameChord = checkFrameChordSheet(pipeline.api, model, frameChordName);
     const scoreStart = performance.now();
     let snapshot;
     try {
@@ -126,27 +133,43 @@ async function measureSheet(pipeline, file, index, count) {
     choice = model.moveBeforeGrowRun?.choice !== undefined;
   } catch (error) {
     line = file + '\t' + failure(error);
+    if (frameChordName !== undefined && frameChord === undefined) {
+      frameChordError = file + ': ' + (error instanceof Error ? error.message : String(error));
+    }
     status = error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'ERROR';
   }
   if (status === 'ok' && !fallback && writtenCache !== undefined) writtenCache.write(file, source, comparable(pipeline.api, model));
   const totalMs = performance.now() - sheetStart;
-  return { file, totalMs, line, fallback, choice,
+  return { file, totalMs, line, fallback, choice, frameChord,
+    frameChordError,
     timing: [file, totalMs.toFixed(1), parseMs.toFixed(1), layoutMs.toFixed(1), scoreMs.toFixed(1), status].join('\t') };
 }
 
 async function main(argv) {
-  const out = outputArgument(argv, 'npm run corpus -- <out.tsv>');
+  const checkFrameChords = argv.at(-1) === '--check-frame-chords';
+  const out = outputArgument(checkFrameChords ? argv.slice(0, -1) : argv, 'npm run corpus -- <out.tsv> [--check-frame-chords]');
   const timingsOut = out + '.timings.tsv';
   const files = sheets(join(ROOT, 'goldens')).filter(isCorpusSheet);
   const start = performance.now();
   const count = sheetWorkers('PORTOGRAPH_CORPUS_WORKERS');
   const run = startWrittenCache();
+  const env = { ...process.env };
+  if (run !== undefined) env.PORTOGRAPH_R3_CACHE_RUN = run;
+  env.PORTOGRAPH_CORPUS_FRAME_CHORDS = checkFrameChords ? '1' : '0';
   const timings = await sheetPool(new URL(import.meta.url), files, {
     directory: ROOT,
     timingsPath: process.env.PORTOGRAPH_GATE_TIMINGS ?? timingsOut,
     count,
-    env: run === undefined ? process.env : { ...process.env, PORTOGRAPH_R3_CACHE_RUN: run },
+    env,
   });
+  if (checkFrameChords) {
+    const errors = timings.flatMap(item => item.frameChordError === undefined ? [] : [item.frameChordError]);
+    if (errors.length > 0) throw new Error('frame chord sweep failed:\n' + errors.join('\n'));
+    const names = frameChordSheets(frameChordDirectory);
+    const checked = timings.flatMap(item => item.frameChord === undefined ? [] : [item.frameChord]);
+    const { legs, chords } = checkFrameChordTotals(names, checked);
+    process.stdout.write(`corpus: frame chord sweep checked ${names.length} sheets, ${legs} legs and ${chords} chords\n`);
+  }
   writeFileSync(out, [COLUMNS.join('\t'), ...timings.map((item) => item.line), ''].join('\n'));
   writeFileSync(timingsOut, [TIMING_COLUMNS.join('\t'), ...timings.map((item) => item.timing), ''].join('\n'));
   const fallbacks = timings.filter((item) => item.fallback).length;

@@ -12,7 +12,25 @@ npm test -- test/pipeline/turn-order.test.ts
 
 Never call `vitest run` raw. `npm run lint` fails on a raw `vitest run` in `scripts/` or `package.json`, and `vite.config.ts` refuses a vitest load that does not hold the lock.
 
-`npm test` runs three vitest projects in turn: `default` and `heavy` (parallel), then `slow` (one file at a time). `heavyFiles` and `slowFiles` in `vite.config.ts` list the files of the last two. A failing project does not skip the next ones. A test has 30 s in `default`, 180 s in `heavy` and 600 s in `slow`. A per-test timeout overrides this budget, so do not give a test in a `heavy` or `slow` file a timeout below its project's: the same commit ran 1.5x slower on one CI runner than on the next. `npm run lint` fails on such a test (`scripts/check-test-limits.mjs`); remove its own limit.
+`npm test` runs three timeout groups in order: default (30 s), heavy (180 s), and slow (600 s).
+The default and heavy groups run files in parallel. The slow group runs one file at a time.
+`heavyFiles` and `slowFiles` in `vite.config.ts` list the files of the last two groups.
+A failed group does not stop the next group. A test can set a longer limit.
+`npm run lint` rejects a per-test limit below the heavy or slow group limit.
+
+Each group has a project that reuses modules and a project that isolates files.
+The isolated projects are `isolated`, `heavy-isolated` and `slow-isolated`.
+The config sends module mocks, spies and global stubs to the isolated projects.
+Add `// @isolated-test` if a file changes shared state through a helper.
+Restore layout hooks, taps and traces after each test that sets them.
+Each reusable fork keeps one warm ELK worker and one warm libavoid worker.
+The worker setup closes both after a failed test. The fork closes them on exit.
+
+Use `layoutGolden` for a read-only test of unmodified golden YAML with the standard solver options.
+The runner creates a private cache for one `npm test` run. The cache key includes the sheet path,
+the YAML and the collation locale. The cache gives each reader a separate, frozen deep copy.
+Use `structuredClone` before you edit that copy. The helper uses a live layout when a caller supplies
+options, or when a hook, tap or trace is active. Tests of independent solver runs call `layout` directly.
 
 The runner starts vitest in its own process group, with `--maxWorkers=$PORTOGRAPH_TEST_WORKERS` (default 2) and a wall-clock limit (`PORTOGRAPH_TEST_TIMEOUT_MS`, default 90 min). On exit, failure, Ctrl-C or timeout, it stops the whole group and checks that no member remains before it frees the lock.
 
@@ -51,6 +69,12 @@ To measure this reuse by hand, set `PORTOGRAPH_R3_CACHE_DIR` to a new private sc
 Pass the new corpus timings to R3 as `PORTOGRAPH_GATE_TIMINGS`, then remove the directory.
 
 The corpus file has a header line and these columns: `file Q X Xf W gates warn routed fb edge ob bends side removed labelBorder track fallback choice hash linkPill linkName pillName pillPill nodeFrame`. Every number is the scorer's. `Q` is the score; it is printed and never judged. `gates` lists the error gates with a violation, or `-`. `bends` counts the real bends of every kept link. `removed` counts the links that stage 8 removed. `fallback` is 1 when a sheet that writes no `layout.moveBeforeGrow` ran with the default on and published the option-off run (dense-16x9 ticket 56), else 0; the corpus script also prints the count. A base written before the column is reused, and its missing column reads as 0. `choice` is 1 when such a sheet completed both runs and the growth choice kept the option-off run (dense-16x9 ticket 60), else 0; a choice is no fallback, `gate:compare` prints a changed `choice` cell and judges it by nothing, and the sheet is judged on its geometry columns as any other. A base written before `choice` is reused too: the compare reads only the columns both files have. `hash` is 12 hex digits of the sha256 of the layout JSON without runtime stages or the file-only `declarationOrder` and `document.savedOrder` records. A geometry change moves it. The five trailing columns are the scene-defect counters (field-2026-12 ticket 08): `linkPill` (`linkOverForeignPill`), `linkName` (`linkOverForeignName`), `pillName` (`pillOverNodeName`), `pillPill` (`pillOverPill`) and `nodeFrame` (`nodeOutsideFrame`). When a base is measured by a scorer that lacks these fields, `corpus.mjs` writes `-` (unavailable) instead of `0`. `gate:compare` prints any change in them side by side and judges them by nothing; against an unavailable base (either a warm legacy TSV without the columns or a cold base with `-`), a non-zero head value prints as `- -> N` without judgement, and a `0` stays quiet so cold and warm base caches give identical output.
+
+The branch gate checks the synthetic frame-chord sweep on the layouts of the head corpus.
+The same check compares each published end leg with its bound and checks each chord against other tier bands.
+It refuses a missing or failed sheet. The corpus reports how many sheets, legs and chords it checked.
+The branch gate omits only the duplicate sweep in its test step. Plain `npm test`, including CI, runs it.
+To check the sweep by hand, run `npm run corpus -- <out.tsv> --check-frame-chords`.
 
 A sheet that fails to lay out gets `<file>\tERROR <message>`.
 

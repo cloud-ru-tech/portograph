@@ -1,19 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel } from '../../src/index.js';
-import { layout, parse, score } from '../../src/index.js';
+import { score } from '../../src/index.js';
 import { tierGapPlans } from '../../src/layout/gap-plan.js';
 import { GROUP_LABEL_GEOMETRY } from '../../src/layout/bands.js';
 import { GROUP_LABEL_LINK_CLEARANCE } from '../../src/theme/geometry.js';
-import { createAttempt } from '../layout/phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 
 /**
  * Ticket 66 widened a one-node group for a skewed leg under its title; architecture-2 ticket 54 replaced it: a title yields to the legs under
  * it (it slides to a free span, or takes the halo and records them), no group widens for it, and no leg is left to the router for it.
  */
-const run = (name: string): Promise<LayoutModel> => layout(parse(readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8')),
-  { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${name}.yaml`);
 const legBlocked = (model: LayoutModel): string[] => tierGapPlans(model).flatMap(({ plan }) => plan.residual.filter(item => item.reason === 'leg-blocked').map(item => item.link));
 
 describe('a skewed leg under a one-node title (ticket 66, as ticket 54 changed it)', () => {

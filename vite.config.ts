@@ -45,6 +45,20 @@ function publicNames(): string[] {
   return names;
 }
 
+// Module mocks, spies and global stubs must not see the module graph from another file.
+const needsIsolation = /@isolated-test|\.\s*(?:mock|doMock|unmock|doUnmock|resetModules|stubEnv|stubGlobal|hoisted|spyOn|useFakeTimers)\s*\(/;
+const testRoot = new URL('./test/', import.meta.url);
+const isolatedFiles = readdirSync(testRoot, { recursive: true, encoding: 'utf8' })
+  .filter(file => file.endsWith('.test.ts') && needsIsolation.test(readFileSync(new URL(file, testRoot), 'utf8')))
+  .map(file => 'test/' + file);
+
+const reuse = {
+  isolate: false,
+  pool: 'forks' as const,
+  provide: { reuseTestSolvers: true },
+  setupFiles: ['test/setup-reused-worker.ts'],
+};
+
 const slowFiles = [
   'test/cli/e2e.test.ts',
   'test/layout/chord-box-distance.test.ts',
@@ -131,11 +145,14 @@ export default defineConfig({
     // `npm run lint` fails on one (`scripts/check-test-limits.mjs`, which reads the projects below).
     testTimeout: 30000,
     projects: [
-      { extends: true, test: { name: 'default', include: ['test/**/*.test.ts'], exclude: [...configDefaults.exclude, ...slowFiles, ...heavyFiles] } },
+      { extends: true, test: { name: 'default', ...reuse, include: ['test/**/*.test.ts'], exclude: [...configDefaults.exclude, ...slowFiles, ...heavyFiles, ...isolatedFiles] } },
+      { extends: true, test: { name: 'isolated', isolate: true, include: isolatedFiles, exclude: [...configDefaults.exclude, ...slowFiles, ...heavyFiles] } },
       // Use the worker pool, with 180 s per test unless the test sets a longer limit.
-      { extends: true, test: { name: 'heavy', include: heavyFiles, fileParallelism: true, testTimeout: 180000 } },
+      { extends: true, test: { name: 'heavy', ...reuse, include: heavyFiles, exclude: [...configDefaults.exclude, ...isolatedFiles], fileParallelism: true, testTimeout: 180000 } },
+      { extends: true, test: { name: 'heavy-isolated', isolate: true, include: heavyFiles.filter(file => isolatedFiles.includes(file)), fileParallelism: true, testTimeout: 180000 } },
       // Files that take minutes alone: run one at a time after the default project, so a loaded run cannot starve them.
-      { extends: true, test: { name: 'slow', include: slowFiles, fileParallelism: false, testTimeout: 600000 } },
+      { extends: true, test: { name: 'slow', ...reuse, include: slowFiles, exclude: [...configDefaults.exclude, ...isolatedFiles], fileParallelism: false, sequence: { groupOrder: 1 }, testTimeout: 600000 } },
+      { extends: true, test: { name: 'slow-isolated', isolate: true, include: slowFiles.filter(file => isolatedFiles.includes(file)), fileParallelism: false, sequence: { groupOrder: 1 }, testTimeout: 600000 } },
     ],
   },
 });
