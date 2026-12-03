@@ -9,7 +9,7 @@ import { effectiveLayer, groupBoxes, labelArea, labelCrossesBorder } from '../sc
 import { type Area, type OrientedBox, areaBounds, areaDistance, areaSegment, areaSegmentDistance, isOriented, orientedBounds } from '../geometry/oriented.js';
 import { measureText } from '../text/index.js';
 import { CANVAS_MARGIN, DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
-import { type ShapeQuery, overlayPath, sharedBlockers, straightChord } from './overlay-paths.js';
+import { type ShapeQuery, overlayPath, sharedBlockers, slidesOnWrappedOverlay, straightChord } from './overlay-paths.js';
 import { drawnBoxes as paintedBoxes, produceLegend } from './legend.js';
 import { BUS_LABEL_FONT, BUS_LABEL_GAP, busCarriesLabel, busLabelText } from './bus-room.js';
 import { withLayoutMutation } from './mutation.js';
@@ -25,6 +25,7 @@ import { authoredChord, junctionChords } from './authored-junction.js';
 import { rowLabelSplit } from './row-label-room.js';
 import { isRoutedChord } from './frame-paths.js';
 import { type CrossedText, diagonalMayCross, LINK_LABEL } from './diagonal-text.js';
+import { exteriorLabelInterval, exteriorLabelRun, type LabelInterval } from './wrap-label-room.js';
 
 /**
  * The link geometry placement reserved, as the runs a label on a diagonal line keeps clear of (ticket 20, user decision 2026-10-23):
@@ -227,7 +228,7 @@ export function labelYieldsFault(model: LayoutModel): string | undefined {
  * `LABEL_WINDOW_GRAIN` so that a replay on the grown geometry finds the window holding.
  */
 export function labelWindowDeficit(boxes: readonly Rect[], run: PathSegment, extent: number, split: number, farEndMoves = false,
-  turned?: { across: number; axis: 'x' | 'y'; links?: readonly LinkRun[] }, atLeast = 0): number | undefined {
+  turned?: { across: number; axis: 'x' | 'y'; links?: readonly LinkRun[] }, atLeast = 0, clip?: LabelInterval): number | undefined {
   const vertical = Math.abs(run.to.x - run.from.x) <= EPS, horizontal = Math.abs(run.to.y - run.from.y) <= EPS;
   if (vertical && horizontal) return 0;
   const diagonal = !vertical && !horizontal;
@@ -241,8 +242,11 @@ export function labelWindowDeficit(boxes: readonly Rect[], run: PathSegment, ext
     // A reserved link run moves with the boxes: an end at or beyond the split moves on (a chord's or lane's lower end).
     const links = (turned?.links ?? []).map(link => ({ ...link, segment: {
       from: { ...link.segment.from, [axis]: moved(link.segment.from[axis]) }, to: { ...link.segment.to, [axis]: moved(link.segment.to[axis]) } } }));
-    return labelRunWindows(grown, { ...run, from: { ...run.from, [axis]: end(run.from[axis]) }, to: { ...run.to, [axis]: end(run.to[axis]) } },
-      turned?.across, links) ?? [];
+    const ridden = { ...run, from: { ...run.from, [axis]: end(run.from[axis]) }, to: { ...run.to, [axis]: end(run.to[axis]) } };
+    // `clip` (field ticket 28): the label stands only in the gap outside a wrapped box. The whole line turns with the growth, and the
+    // gap's bounds move with the boxes, so the line is clipped after it is grown, as stage 9 clips the published line.
+    const clipped = clip === undefined || axis !== 'y' ? ridden : exteriorLabelRun({ low: moved(clip.low), high: moved(clip.high) }, ridden);
+    return clipped === undefined ? [] : labelRunWindows(grown, clipped, turned?.across, links) ?? [];
   };
   const holds = (growth: number): boolean => windows(growth).some(window => windowHolds(window, extent));
   // `atLeast`: the growth the gap takes anyway (architecture-2 ticket 57). A window that holds unopened can break once the gap opens,
@@ -418,6 +422,8 @@ interface Placement {
 interface Supported {
   /** An authored junction tries the side of its chord before it uses the text halo on the line. */
   besideChord?: true;
+  /** Use another point in the reserved run when the midpoint meets text on a wrapped row. */
+  slideWithinRun?: true;
   segments: PathSegment[]; half: number; support: (index: number) => LabelSupport | undefined;
   /** The label placed: whether a diagonal may cross it (`diagonalMayCross`) reads its role and owner. */
   text: CrossedText;
@@ -538,15 +544,16 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
   // automatically rather than the first short stub of a segment; ties keep ladder order.
   let best: Placement | undefined;
   const passes: [second: boolean, slide: boolean][] = [[false, false], [true, false]];
-  if (supported.besideChord === true && !onLineAllowed && !shortened) passes.push([false, true], [true, true]);
+  const slideWrapped = supported.slideWithinRun === true && borders !== undefined;
+  if ((supported.besideChord === true && !onLineAllowed && !shortened) || slideWrapped) passes.push([false, true], [true, true]);
   for (const [second, slide] of passes) {
     for (const { segment, at, length } of ordered) {
-      if (slide && !isDirect(segment)) continue;
+      if (slide && !slideWrapped && !isDirect(segment)) continue;
       // A direct line carries its label on it (ticket 16), and has one place for it, so only the first
       // side pass tries. A line too short for the text on it, or crowded along its whole length, falls
       // back to the rule that held before: the box beside the line, at the line's angle when it is a
       // declared straight member, on the dominant axis otherwise.
-      if (onLineAllowed && isDirect(segment) && !second) {
+      if (!slide && onLineAllowed && isDirect(segment) && !second) {
         // With borders, a line a border cuts offers only its windows (ticket 20): a shortened text fits the longest one.
         const lineWindows = borders === undefined ? undefined : cutWindows(borders, segment, haloSize(measure(text)).height, supported.links);
         const longestOn = lineWindows === undefined ? Infinity : Math.max(0, ...lineWindows.map(window => window.to - window.from));
@@ -576,7 +583,8 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
       if (!shortened && shortenable && measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin > length + EPS) continue;
       const centre = runCentre(windows, segment, measured.width);
       if (centre === null) continue;
-      const centres = slide ? besideCentres(segment, length, measured.width) : [centre];
+      const centres = !slide ? [centre] : isDirect(segment) ? besideCentres(segment, length, measured.width)
+        : axisCentres(segment, measured.width, windows ?? labelRunWindows([], segment) ?? []);
       for (const atCentre of centres) {
         const { bounds, textRotation, turnedSize } = candidateBox(segment, supported.half, { width: measured.width, height: measured.height }, second, atCentre);
         const area = labelArea({ bounds, textRotation, ...(turnedSize ? { turnedSize } : {}) });
@@ -589,6 +597,26 @@ function placeLabel(index: ObstacleIndex, supported: Supported, text: string, sh
     }
   }
   return best;
+}
+
+/** Try the nearest centre, the window edges and the steps in between. No candidate expands a reserved window. */
+function* axisCentres(segment: PathSegment, extent: number, windows: readonly { from: number; to: number }[]): Iterable<Point> {
+  const vertical = Math.abs(segment.from.x - segment.to.x) <= EPS;
+  const at = (centre: number): Point => vertical ? { x: segment.from.x, y: centre } : { x: centre, y: segment.from.y };
+  const axis = vertical ? 'y' : 'x', mid = (segment.from[axis] + segment.to[axis]) / 2;
+  for (const window of windows) {
+    if (!windowHolds(window, extent)) continue;
+    const low = window.from + extent / 2, high = window.to - extent / 2;
+    const centre = Math.min(Math.max(mid, low), high);
+    yield at(centre);
+    // The span divided by the ordinary along-run step bounds the scan.
+    for (let step = LINK_LABEL_GEOMETRY.alongStep; step < Math.max(high - centre, centre - low); step += LINK_LABEL_GEOMETRY.alongStep) {
+      if (centre - step > low) yield at(centre - step);
+      if (centre + step < high) yield at(centre + step);
+    }
+    if (low < centre) yield at(low);
+    if (high > centre) yield at(high);
+  }
 }
 
 /** An authored chord tries nearby points beside the run before falling back to the text halo. */
@@ -795,10 +823,16 @@ export function produceLinkLabels(model: LayoutModel): void {
     const drawable = link.technique !== 'stub' && link.path !== undefined;
     const branch = authoredChord(link);
     const branchIndex = link.junctionEnd === 'from' ? 1 : 0;
-    const runs = branch !== undefined ? [{ segment: branch, first: branchIndex, last: branchIndex }]
+    const offered = branch !== undefined ? [{ segment: branch, first: branchIndex, last: branchIndex }]
       : drawable ? labelRuns(link.path!.segments) : [];
+    const interval = exteriorLabelInterval(model, link);
+    const runs = interval === undefined ? offered : offered.flatMap(run => {
+      const segment = exteriorLabelRun(interval, run.segment);
+      return segment === undefined ? [] : [{ ...run, segment }];
+    });
     emit(label, drawable ? { segments: runs.map(run => run.segment), half: halfStroke(link.path), text: label,
       ...(branch === undefined ? {} : { besideChord: true }),
+      ...(slidesOnWrappedOverlay(model, link) ? { slideWithinRun: true } : {}),
       support: at => ({ kind: 'link-segment', link: link.id, segment: runs[at]!.first,
         ...(runs[at]!.last > runs[at]!.first ? { through: runs[at]!.last } : {}) }),
       ...(runs.some(run => isDirect(run.segment)) ? linkRunsOf(link.id) : {}) } : undefined, true);

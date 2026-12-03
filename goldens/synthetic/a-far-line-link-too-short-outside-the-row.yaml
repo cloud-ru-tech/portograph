@@ -1,0 +1,21 @@
+# Expected: The short exterior interval grows in 7f without lending room inside the row.
+portograph: 2
+groups:
+  beams: {tier: 1, shape: bar}
+  shelf: {tier: 0, shape: row, label: Lower Shelf, lines: 2}
+nodes:
+  beam0: {group: beams, ports: [{name: p0, side: top}, {name: p1, side: top}, {name: p2, side: top}, {name: p3, side: top}]}
+  beam1: {group: beams, ports: [{name: p0, side: top}, {name: p1, side: top}, {name: p2, side: top}, {name: p3, side: top}]}
+  leaf0: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  leaf1: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  leaf2: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+  leaf3: {group: shelf, size: {width: 120, height: 44}, ports: [feed0, feed1]}
+links:
+  - [beam0.p0#1, leaf0.feed0#1, {id: beam0-leaf0, route: orthogonal}]
+  - [beam1.p0#1, leaf0.feed1#1, {id: beam1-leaf0, route: orthogonal, label: Aster feed circuit with the reserved span beside the lower shelf}]
+  - [beam0.p1#1, leaf1.feed0#1, {id: beam0-leaf1, route: orthogonal}]
+  - [beam1.p1#1, leaf1.feed1#1, {id: beam1-leaf1, route: orthogonal, label: Birch feed circuit with the reserved span beside the lower shelf}]
+  - [beam0.p2#1, leaf2.feed0#1, {id: beam0-leaf2, route: orthogonal}]
+  - [beam1.p2#1, leaf2.feed1#1, {id: beam1-leaf2, route: orthogonal}]
+  - [beam0.p3#1, leaf3.feed0#1, {id: beam0-leaf3, route: orthogonal}]
+  - [beam1.p3#1, leaf3.feed1#1, {id: beam1-leaf3, route: orthogonal}]

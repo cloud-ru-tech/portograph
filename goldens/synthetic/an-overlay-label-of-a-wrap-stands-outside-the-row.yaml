@@ -1,0 +1,15 @@
+# Expected (ticket 28, review 1): The label of the chord to the third line stands whole in the gap outside the row, not over the bodies the chord passes; 7f opens the gap for it.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  far: { tier: 0, shape: row }
+  row: { tier: 1, shape: row, lines: 3 }
+nodes:
+  mira: { group: far, size: { width: 180, height: 40 } }
+  a: { group: row, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  c: { group: row, size: { width: 110, height: 40 } }
+links:
+  - { from: mira, to: a, class: sync }
+  - { from: mira, to: b, class: sync }
+  - { from: mira, to: c, class: sync, label: Cedar distribution circuit }

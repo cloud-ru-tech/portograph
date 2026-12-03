@@ -1,6 +1,7 @@
-# Expected (field-2026-12 ticket 08): under `layout.overlayOverBodies`, an overlay chord from `edge-a`
-# to `edge-c` runs straight across the name box of `transit` (not one of its ends). Every gate G1-G9 passes,
-# `linkOverForeignName` is 1 and `linkOverForeignPill` is 0.
+# Expected (field-2026-12 ticket 08; field ticket 28 owner ruling): under `layout.overlayOverBodies`, an overlay chord from
+# `edge-a` to `edge-c` runs straight across the name box of `transit` (not one of its ends) inside transit's body. The body
+# paints over the masked overlay there, so `linkOverForeignName` is 0; the test moves the name into open space and counts 1.
+# Every gate G1-G9 passes and `linkOverForeignPill` is 0.
 # Test-only input; test/score/scene-counters.test.ts reads it.
 portograph: 2
 profile: network

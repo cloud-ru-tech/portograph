@@ -3,6 +3,7 @@ import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
+import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
 import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
@@ -936,6 +937,10 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   const metaFault = model.document === undefined ? undefined : documentMetaFault(model.document);
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
   validateDuoOccurrences(model.document);
+  // 7f writes the record of the label rooms it gave up (field ticket 28, R1): an earlier model holds none.
+  if (model.labelRoomUnsettled !== undefined && stages.indexOf(model.stage) < stages.indexOf('bands')) {
+    throw new Error(`The record of the label rooms 7f gave up requires stage bands; a ${model.stage} model holds one`);
+  }
   if (stages.indexOf(model.stage) < stages.indexOf('sides-two')) {
     if (model.freeze) throw new Error('Premature topology freeze');
     const resolved = resolveSavedDocument(model);
@@ -984,6 +989,8 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     if (model.siblingRows !== undefined && stages.indexOf(model.stage) < stages.indexOf('skeleton')) throw new Error(`The sibling rows do not hold: a ${model.stage} model has no record`);
     const sibling = siblingRowsFault(model);
     if (sibling !== undefined) throw new Error(`The sibling rows do not hold: ${sibling}`);
+    // A path, a lane or a generated label belongs to a later stage (field ticket 28, review 1): the frozen path refuses it by the same rule.
+    if (hasUnsupportedClaims(model as LayoutModel)) throw new Error(`A ${model.stage} model holds a claim of a later stage`);
     return model;
   }
   const baseline = validateDocument(model);
@@ -998,6 +1005,8 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
       wrap.held.sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
       for (const face of wrap.held) face.slots.sort(heldSlotOrder);
       wrap.stems.sort((a, b) => compareId(a.port, b.port));
+      wrap.slotOrder?.seats.sort(wrapSlotSeatOrder);
+      wrap.slotOrder?.farFaces.sort(wrapFarFaceOrder);
     }
     const records = new Map(model.rowWraps.map(wrap => [wrap.group, wrap]));
     assertSameRecords(model.freeze.rowWraps ?? [], model.rowWraps, wrap => wrap.group, 'Frozen row wraps changed');
