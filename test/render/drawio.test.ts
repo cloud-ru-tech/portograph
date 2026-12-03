@@ -15,7 +15,7 @@ import { NETWORK_THEME, washAssignment, washToken, portRolePaint } from '../../s
 import { themeById, themeLinkClass, themePortRole, themeWashFill } from '../../src/profiles/network/themes.js';
 import { route } from '../../src/route/index.js';
 import { effectiveLayer } from '../../src/score/model.js';
-import { OVERLAY_ENDPOINT_RADIUS } from '../../src/theme/geometry.js';
+import { ANONYMOUS_DOT_SIZE, OVERLAY_ENDPOINT_RADIUS } from '../../src/theme/geometry.js';
 import { OVERLAY_PILL_CLEARANCE } from '../../src/layout/overlay-paths.js';
 import { createAttempt, placed } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
@@ -238,18 +238,54 @@ describe('draw.io export', () => {
       for (const cell of new Set([...containers, ...declared])) expect(cell.style['recursiveResize'], cell.id).toBe('0');
     }, 60000);
 
-  it('puts overlays below node bodies and keeps routed links above them', async () => {
+  it('paints overlay strokes and bus labels over group fills without changing routed order', async () => {
     const model = await pipeline(fixture('drawio-constructs'));
     const xml = drawio(model);
     const all = cells(xml);
     const order = [...all.keys()].filter(key => key.startsWith('pg-layer~'));
-    expect(order).toEqual([id('layer', 'canvas'), id('layer', 'overlay'), id('layer', 'diagram'),
+    expect(order).toEqual([id('layer', 'canvas'), id('layer', 'diagram'), id('layer', 'overlay'),
       id('layer', 'links'), id('layer', 'labels'), id('layer', 'legend')]);
     const overlay = model.links.find(link => link.technique === 'overlay' || link.layer === 'overlay')!;
     expect(layerOf(all, id('link', stable(model, overlay.id)))).toBe(id('layer', 'overlay'));
     const routed = model.links.find(link => link.path && link.technique !== 'stub' && link.id !== overlay.id)!;
     expect(layerOf(all, id('link', stable(model, routed.id)))).toBe(id('layer', 'links'));
     for (const key of Object.keys(model.nodes)) expect(layerOf(all, id('node', key))).toBe(id('layer', 'diagram'));
+  }, 60000);
+
+  it('cuts the overlay stroke at a transparent body without breaking the connector or its dots', async () => {
+    const yaml = fixture('scene-counter-link-over-foreign-name')
+      .replace('profile: network', 'profile: network\ncss: |\n  .node-body {fill: none;}\n  .overlay-line {stroke-dasharray: none;}');
+    const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const all = cells(drawio(model));
+    const overlay = all.get(id('link', inFile('edge-a->edge-c')))!;
+    expect(overlay.source).toBe(id('node', 'edge-a'));
+    expect(overlay.target).toBe(id('node', 'edge-c'));
+    expect(overlay.style).toMatchObject({ startArrow: 'oval', endArrow: 'oval', fixDash: '1' });
+    const [paint, gap, resume] = overlay.style['dashPattern']!.split(' ').map(Number);
+    const strokeStart = model.nodes['edge-a']!.bounds!.x + model.nodes['edge-a']!.bounds!.width + ANONYMOUS_DOT_SIZE / 2;
+    const body = model.nodes['transit']!.bounds!;
+    expect(strokeStart + paint!).toBeCloseTo(body.x, 1);
+    expect(strokeStart + paint! + gap!).toBeCloseTo(body.x + body.width, 1);
+    expect(resume).toBeGreaterThan(0);
+  }, 60000);
+
+  it('keeps the author dash phase on both sides of a body cutout', async () => {
+    const yaml = fixture('scene-counter-link-over-foreign-name')
+      .replace('profile: network', 'profile: network\ncss: |\n  .overlay-line {stroke-dasharray: 4 2 3;}');
+    const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+    const overlay = cells(drawio(model)).get(id('link', inFile('edge-a->edge-c')))!;
+    const dash = overlay.style['dashPattern']!.split(' ').map(Number);
+    const painted = (distance: number): boolean => {
+      for (const [index, span] of dash.entries()) {
+        if (distance < span) return index % 2 === 0;
+        distance -= span;
+      }
+      throw new Error('The sample is past the dash pattern');
+    };
+    // Draw.io doubles the odd author pattern. Its on spans start at 0, 6 and 13 in a cycle of 18 px.
+    expect([0.5, 4.5, 6.5, 10.5, 13.5].map(painted)).toEqual([true, false, true, false, true]);
+    expect(painted(54.5)).toBe(false); // The pattern would have ink here, behind Transit.
+    expect([75.5, 76.5, 78.5, 85.5, 90.5].map(painted)).toEqual([true, false, true, true, true]);
   }, 60000);
 
   it('writes every label as plain text, so an SVG export draws native text', async () => {

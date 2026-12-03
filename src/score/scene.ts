@@ -62,7 +62,7 @@ export function wireOverName(segments: readonly PathSegment[], stroke: number, m
 
 /**
  * Count the five scene defects on the final layout model, measuring geometric crossings of visible
- * wires. SVG masks overlays under bodies. In draw.io, bodies paint over overlays (field ticket 55).
+ * wires. SVG masks overlays under bodies. Draw.io cuts the stroke there (field ticket 55).
  * An overlay crossing under the name's own body does not count (`wireOverName`). The pill counter
  * measures crossings before the mask. Counters 1 and 2 count unique `(logical link or bus id, target)`
  * pairs, not individual drawn marks, and include each wire's published `linkStrokeWidth` (plus the

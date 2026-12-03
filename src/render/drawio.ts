@@ -80,6 +80,7 @@ import { ANONYMOUS_DOT_SIZE, CORNER_RADII, DEFAULT_STROKE_WIDTHS, OVERLAY_ENDPOI
 import { boxesBehind, groupShapes } from './frame-order.js';
 import { backdropColour } from '../profiles/network/theme.js';
 import { checkOptions } from './check-options.js';
+import { ovalStrokePoints, overlayStrokeMask } from './drawio-overlay-mask.js';
 import { busTooltip, linkTooltipLines, shortenedText } from './tooltips.js';
 import { authorClass, classes, element, num } from './svg.js';
 import {
@@ -863,11 +864,19 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
   const dashEntries = (dash: string | undefined): Readonly<Record<string, StyleValue>> =>
     dash === undefined || dash === 'none' ? {} : { dashed: 1, fixDash: 1, dashPattern: dash };
 
+  const overlayBodies = Object.values(layout.nodes).flatMap(node => node.bounds ? [shiftRect(node.bounds)] : []);
+  // Cut the stroke, not the connector. The labels, native end dots and bindings remain attached.
+  const overlayDashEntries = (id: string, points: readonly Point[], width: number, dash: string | undefined): Readonly<Record<string, StyleValue>> => {
+    const masked = overlayStrokeMask(points, overlayBodies, width, dash);
+    if (masked?.simplified) options.onDiagnostic?.({ stage: 'render', severity: 'warning', code: 'DRAWIO_OVERLAY_DASH_LIMIT',
+      message: `draw.io draws ${id} with solid spans between its body cutouts because its dash pattern is too fine to export.` });
+    return dashEntries(masked?.pattern ?? dash);
+  };
+
   // ---- layers -----------------------------------------------------------------------------
-  // The draw.io CLI paints layers in root order. The Diagram layer covers overlay strokes at
-  // node bodies, where SVG uses a mask (ticket 55). Group fills can tint the overlay because
-  // the groups and their nodes paint together. Routed links stay above the Diagram layer.
-  const LAYERS = ['canvas', 'overlay', 'diagram', 'links', 'labels', 'legend'] as const;
+  // Draw.io paints each group with its children. Keep overlay strokes and their labels above
+  // group fills. Body cutouts are part of the overlay stroke, not of the layer order (ticket 55).
+  const LAYERS = ['canvas', 'diagram', 'overlay', 'links', 'labels', 'legend'] as const;
   const LAYER_NAMES: Readonly<Record<(typeof LAYERS)[number], string>> = {
     canvas: 'Canvas', overlay: 'Overlay', diagram: 'Diagram', links: 'Links', labels: 'Labels', legend: 'Legend',
   };
@@ -1457,12 +1466,15 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     }
     const linePath = paintPath.linkLine(root, authored, overlay);
     const lineStroke = colour(linePath, 'stroke');
+    const width = linkStrokeWidth(link);
+    const dash = single(linePath, paint => paint.get('stroke-dasharray'));
+    const bare = dotEnds(layout.document, link);
     // A bare end's dot is drawn in the connector's own stroke; the SVG dot takes its `.link-line` rules, so a rule that gives the
     // dot alone another stroke (`.link-dot`) is not carried and is named in the warning. The SVG dot states `stroke-dasharray:none`
     // inline and draw.io draws the end oval solid, so a dash the dot's rules give it is carried (field 2026-12 ticket 18). Each
     // mode the file carries is judged on its own, so a dark-only rule on the dot is named in an adaptive export too. The oval is
     // seen at the connector's one `opacity` (the line's, in `mode`), so the dot's stroke opacity is carried where it rounds to it.
-    if (dotEnds(layout.document, link).length) {
+    if (bare.length) {
       const dot = paintPath.linkDot(root, authored, overlay);
       const seen = (of: ThemeMode, path: PaintPath): number =>
         Math.round(sheet.peek(of, path).opacity() * Number(sheet.peek(of, path).get('stroke-opacity') ?? 1) * 100);
@@ -1533,11 +1545,12 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         jettySize: square ? 0 : undefined,
         rounded: 0, endArrow: 'none', startArrow: 'none',
         strokeColor: lineStroke,
-        strokeWidth: linkStrokeWidth(link),
+        strokeWidth: width,
         // The line is seen at its `stroke-opacity` (the overlay's, `.overlay-line`) times every `opacity` above it. An overlay
         // connector always states it.
         opacity: overlay ? Math.round(alpha(linePath, 'stroke-opacity') * 100) : percent(alpha(linePath, 'stroke-opacity')),
-        ...dashEntries(single(linePath, paint => paint.get('stroke-dasharray'))),
+        ...(overlay ? overlayDashEntries(id, ovalStrokePoints(shown[index]!.points,
+          source !== undefined && bare.includes('from'), target !== undefined && bare.includes('to')), width, dash) : dashEntries(dash)),
         ...(source ? dotMarker(link, 'from') : {}),
         ...(target ? dotMarker(link, 'to') : {}),
         ...(source?.style ?? {}),
@@ -1572,7 +1585,6 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         { end: 'from', at: seenFrom ?? ends[0]!.from, host: headHost },
         { end: 'to', at: seenTo ?? ends[ends.length - 1]!.to, host: tailHost },
       ] as const;
-      const bare = dotEnds(layout.document, link);
       for (const mark of marks) {
         // A bare end is closed by the connector's own oval, so it takes no second mark.
         if (bare.includes(mark.end) && (mark.end === 'from' ? head : tail)) continue;
@@ -1626,15 +1638,16 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     if (first === undefined) continue;
     // The bus takes the class of its first member, as the SVG's bus group does.
     const authored = linkClass(byId.get(bus.members[0]!) ?? first);
-    const stroke = (square: boolean, extra: Readonly<Record<string, StyleValue>> = {}, piece?: 'riser' | 'trunk'): string => {
+    const stroke = (id: string, points: readonly Point[], extra: Readonly<Record<string, StyleValue>>, piece?: 'riser' | 'trunk'): string => {
       const busPath = paintPath.busLine(root, authored, piece);
+      const width = linkStrokeWidth(first);
       return styleString([], {
-        edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
+        edgeStyle: 'none',
         rounded: 0, endArrow: 'none', startArrow: 'none',
         strokeColor: colour(busPath, 'stroke'),
-        strokeWidth: linkStrokeWidth(first),
+        strokeWidth: width,
         opacity: Math.round(alpha(busPath, 'stroke-opacity') * 100),
-        ...dashEntries(single(busPath, paint => paint.get('stroke-dasharray'))),
+        ...overlayDashEntries(id, points, width, single(busPath, paint => paint.get('stroke-dasharray'))),
         ...extra,
       });
     };
@@ -1721,7 +1734,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       const points = [head?.at ?? shift(stub.from), to];
       const end = jointAt(mine, to);
       // A stub is one straight run (port face to bar) and both its ends move with one node, so `edgeStyle=none` keeps it straight.
-      edgeCell(cellId('busStub', bus.id, stub.node), layerId('overlay'), stroke(false, { ...(head?.style ?? {}), ...exit, ...(end ? centred('entry') : {}) }), points,
+      const id = cellId('busStub', bus.id, stub.node);
+      edgeCell(id, layerId('overlay'), stroke(id, points, { ...(head?.style ?? {}), ...exit, ...(end ? centred('entry') : {}) }), points,
         { source: head?.cell, target: end, sourcePoint: head ? undefined : points[0], targetPoint: end ? undefined : points[1] }, undefined, busTip);
       vertex(cellId('busMark', bus.id, stub.node), pill?.cell ?? layerId('overlay'),
         styleString(['ellipse'], { ...markPaint(paintPath.overlayEndpoint(root, authorClass(bus.class))), points: '[]', ...FIXED, ...UNDELETABLE }),
@@ -1731,8 +1745,9 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const pieces: { id: string; points: Point[] }[] = [];
     for (let index = 0; index + 1 < mine.length; index++) {
       const a = mine[index]!, b = mine[index + 1]!;
-      pieces.push({ id: cellId('bus', bus.id, String(index)), points: [a.at, b.at] });
-      edgeCell(pieces[index]!.id, layerId('overlay'), stroke(false, pinned(a.id, b.id)), [a.at, b.at],
+      const id = cellId('bus', bus.id, String(index)), points = [a.at, b.at];
+      pieces.push({ id, points });
+      edgeCell(id, layerId('overlay'), stroke(id, points, pinned(a.id, b.id)), points,
         { source: a.id, target: b.id }, undefined, busTip);
     }
     // The riser of a join is one more edge between the two bars, exported with the upper bus (mesh-bus.md, section 11.7);
@@ -1741,7 +1756,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       const riser = [shift(bus.riser.from), shift(bus.riser.to)];
       const lower = layout.meshBuses?.find(other => other.id === bus.joined);
       const riserFrom = jointAt(mine, riser[0]!), riserTo = lower ? jointAt(spots(lower), riser[1]!) : undefined;
-      edgeCell(cellId('busRiser', bus.id), layerId('overlay'), stroke(false, pinned(riserFrom, riserTo), 'riser'), riser,
+      const id = cellId('busRiser', bus.id);
+      edgeCell(id, layerId('overlay'), stroke(id, riser, pinned(riserFrom, riserTo), 'riser'), riser,
         { source: riserFrom, target: riserTo, sourcePoint: riserFrom ? undefined : riser[0], targetPoint: riserTo ? undefined : riser[1] }, undefined, busTip);
     }
     // The trunk of a three-row join is `N - 1` pieces, one per pair of neighbouring bars, exported with the head bus (mesh-bus.md, section 12.7);
@@ -1752,7 +1768,8 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
       const ends = joins.map((at, index) => { const bar = bars[index]; return bar === undefined ? undefined : jointAt(spots(bar), shift(at)); });
       for (let index = 0; index + 1 < joins.length; index++) {
         const piece = [shift(joins[index]!), shift(joins[index + 1]!)], from = ends[index], to = ends[index + 1];
-        edgeCell(cellId('busTrunk', bus.id, String(index)), layerId('overlay'), stroke(false, pinned(from, to), 'trunk'), piece,
+        const id = cellId('busTrunk', bus.id, String(index));
+        edgeCell(id, layerId('overlay'), stroke(id, piece, pinned(from, to), 'trunk'), piece,
           { source: from, target: to, sourcePoint: from ? undefined : piece[0], targetPoint: to ? undefined : piece[1] }, undefined, busTip);
       }
     }

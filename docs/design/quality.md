@@ -106,8 +106,8 @@ pairs in `snapshot.advisories` (`target: 0, relation: '<='`) whenever a counter 
   of every body, and the body paints over it (owner ruling, field ticket 28, 2026-12-03). So its painted stroke
   is tested against the part of the name outside that body, the part the mask leaves on show (`wireOverName`);
   a wide stroke behind a name inside its body counts nothing, and a stroke under the body edge whose paint
-  reaches a name outside it counts. A wire over a name in open space stays a defect. In draw.io,
-  the Diagram layer paints over the Overlay layer (field ticket 55).
+  reaches a name outside it counts. A wire over a name in open space stays a defect. Draw.io cuts
+  overlay strokes at node bodies, including bodies without a fill (field ticket 55).
 - `pillOverNodeName`: rendered port pills overlapping a visible node name box (their own node or another).
 - `pillOverPill`: unordered pairs of distinct rendered port pills whose boxes overlap.
 - `nodeOutsideFrame`: nodes whose rectangle is not contained inside the drawn frame of their group

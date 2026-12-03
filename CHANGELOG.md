@@ -37,7 +37,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Fixed
 
-- Draw.io paints overlay links under node bodies so they do not cover the names inside. Routed links keep their paint order. Cell IDs, binding attributes and edge ends do not change.
+- Draw.io cuts overlay strokes at node bodies, even when the body has no fill. Group fills no longer hide overlay wires or their labels. End dots stay whole. Routed links and edge bindings do not change.
 - A row keeps one line when an overlay link needs an approach across one of its feeding bars. This includes an approach to a separate group on the bar's tier. The refusal names the link and bar. Restore derives the pitch and port order of opposite-stem refusals and checks the original seats of free overlay ports on held faces.
 - Placement reserves 10 px of visible clearance between routed ends on the same face. Sizing uses the stroke floor before the skeleton when the sides are known. Restore checks the pitch even after a route removal.
 - Layout saves keep declaration order in arrays. `score` and `render` can read a save after a JSON writer sorts its object keys.

@@ -82,16 +82,13 @@ describe('scene counters on synthetic fixtures (field-2026-12 ticket 08)', () =>
     expect(score(open).snapshot.counters.linkOverForeignName).toBe(1);
     expect(score(open).snapshot.advisories.find(item => item.metric === 'linkOverForeignName')?.elements).toEqual([['edge-a->edge-c', 'transit']]);
 
-    // SVG masks the chord. In draw.io, the Diagram layer paints over the Overlay layer.
+    // Both renderers cut the overlay stroke behind the body. Draw.io keeps the connector bound.
     const svg = render(model);
     expect(svg).toMatch(/<mask id="pg-overlay-mask[^"]*"/);
     expect(svg).toMatch(/mask="url\(#pg-overlay-mask[^"]*\)"/);
     const xml = drawio(model);
     expect(xml).toContain('pg-id="edge-a-&gt;edge-c"');
-    const diagramLayer = xml.indexOf('value="Diagram"');
-    const overlayLayer = xml.indexOf('value="Overlay"');
-    expect(overlayLayer).toBeGreaterThan(-1);
-    expect(diagramLayer).toBeGreaterThan(overlayLayer);
+    expect(xml).toMatch(/pg-id="edge-a-&gt;edge-c"[^>]*>\s*<mxCell[^>]*\bdashPattern=/);
   });
 
   it('tests the painted stroke of an overlay against the part of the name outside its body (field ticket 28, re-check 2)', async () => {
