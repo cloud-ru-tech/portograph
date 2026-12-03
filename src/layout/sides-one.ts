@@ -6,9 +6,11 @@ import { busOfPort, busSide, meshBuses } from './bus.js';
 import { chainSides } from './grid-chains.js';
 import { gridChains } from './grid.js';
 import { checkSideHints, NO_SIDE_HINTS, type SideHints } from './side-hints.js';
-import { SideHintRefusal } from './placement-refusal.js';
+import { SideHintRefusal, WrapPlacementRefusal } from './placement-refusal.js';
 import { liftFaces } from './lift.js';
 import { movesPort } from './course-rows.js';
+import { assignedBundleOrderFault } from './wrap-bundle-order.js';
+import { provedRefusal, wrapDropsOf } from './wrap-refusal-proof.js';
 import { duoFaces, duoMoveRefusal, duoNaturalSide, duoPorts } from './read/duo.js';
 import { portId } from './skeleton-graph.js';
 import { courseWrapRefusal } from './courses.js';
@@ -43,6 +45,41 @@ export function coursePortFaces(model: LayoutModel, courses: readonly Course[]):
 function winner(votes: Votes, fewest = false): Side {
   return SIDE_TIE_ORDER.reduce((best, side) =>
     (fewest ? votes[side] < votes[best] : votes[side] > votes[best]) ? side : best, 'bottom');
+}
+
+/** A known winner is safe only if either possible lateral total cannot displace it. Stage 2 then settles the side. */
+function safeVote(known: Votes, unresolved: number): boolean {
+  const selected = winner(known);
+  return known[selected] > 0 && (['left', 'right'] as const).every(side =>
+    winner({ ...known, [side]: known[side] + unresolved }) === selected);
+}
+
+/**
+ * Whether stage 2 settles the side of a linked port that has no authored side, no hint and no course face: a grid chain, a duo face or a
+ * lift face fixes it, or its tied votes are safe. The same rules as `assignInitialSides`, read for one port from the resolved links and
+ * the stage-2 face records. No side is allotted, so restore can read it (R1).
+ */
+export function sidesOneSettles(model: LayoutModel, ref: PortRef): boolean {
+  const key = portKey(ref);
+  if (chainSides(model, gridChains(model)).some(item => portKey(item.ref) === key)) return true;
+  if (duoFaces(model).has(ref.node) && duoPorts(model).has(portId(ref))) return true;
+  if (liftFaces(model).has(key)) return true;
+  const roots = tiedPortComponents(model), root = roots.get(key);
+  const tied = new Set(root === undefined ? [key] : [...roots].filter(([, value]) => value === root).map(([id]) => id));
+  const known = emptyVotes();
+  let unresolved = 0;
+  for (const link of model.links) {
+    const from = link.attachments?.from ?? (link.from.node !== undefined ? link.from : undefined);
+    const to = link.attachments?.to ?? (link.to.node !== undefined ? link.to : undefined);
+    if (from === undefined || to === undefined) continue;
+    const ends = portKey(from) === portKey(to) ? [[from, to]] : [[from, to], [to, from]];
+    for (const [own, peer] of ends) if (tied.has(portKey(own!))) {
+      const side = tierSide(model.groups[model.document.nodes[own!.node]!.group]!, model.groups[model.document.nodes[peer!.node]!.group]!);
+      if (side === undefined) unresolved++;
+      else known[side]++;
+    }
+  }
+  return safeVote(known, unresolved);
 }
 
 function tierSide(source: LayoutGroup, peer: LayoutGroup): Side | undefined {
@@ -86,7 +123,7 @@ export function tiedPortComponents(model: LayoutModel): Map<string, string> {
  * A course face (architecture ticket 15, Section 1) ranks above a hint: the port takes the face and records the side the rule gives as `naturalSide`, with `courseHint`.
  * The face may be any side but the natural one (it may point away from the peer); an author `side:` still wins, and the plan never offers a face on such a port.
  */
-export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, laneHints: ReadonlySet<string> = new Set(), courseFaces: ReadonlyMap<string, Side> = new Map()): LayoutModel {
+export function assignInitialSides(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, laneHints: ReadonlySet<string> = new Set(), courseFaces: ReadonlyMap<string, Side> = new Map()): void {
   if (model.stage !== 'resolve') throw new Error('Phase-one sides require the resolve stage');
   if (hints.size) checkSideHints(model, hints);
   // A chain of a grid (architecture ticket 23) stands one bundle end over the other: its member ports take
@@ -169,9 +206,7 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
         unused.push(port);
       } else {
         const selected = winner(entry.known);
-        // A known winner is safe only if either possible lateral total cannot displace it.
-        const safe = entry.known[selected] > 0 && (['left', 'right'] as const).every(side =>
-          winner({ ...entry.known, [side]: entry.known[side] + entry.unresolved }) === selected);
+        const safe = safeVote(entry.known, entry.unresolved);
         const natural = duoNaturalSide(faceOfDuo, safe ? selected : winner(entry.predicted));
         const hint = hints.get(portKey(port.ref)), face = courseFaces.get(portKey(port.ref));
         if (face !== undefined) {
@@ -216,6 +251,17 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
       if (port !== undefined && port.side === undefined) port.sizingSide = side;
     }
   }
+}
+
+/** Publish stage 2 only after the assigned held faces still admit whole bundle blocks. */
+export function sidesOne(model: LayoutModel, hints?: SideHints, laneHints?: ReadonlySet<string>, courseFaces?: ReadonlyMap<string, Side>): LayoutModel {
+  assignInitialSides(model, hints, laneHints, courseFaces);
+  const conflicts = (model.wrapRequests ?? []).flatMap(request => {
+    if (request.state !== 'wrap') return [];
+    const conflict = assignedBundleOrderFault(model, wrapDropsOf(model, request.group), 'sides-one');
+    return conflict === undefined ? [] : [{ source: request.source, ...provedRefusal(conflict) }];
+  });
+  if (conflicts.length) throw new WrapPlacementRefusal(conflicts, 'sides-one');
   model.stage = 'sides-one';
   return model;
 }

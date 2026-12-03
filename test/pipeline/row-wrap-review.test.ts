@@ -116,7 +116,7 @@ it('implicit port allocation can change the resolved end and the wrap request', 
 
 it.each([
   ['case-7', 'group-link', 'link', 'north->rack[head->fern]'],
-  ['case-9', 'unbuilt-bundle', 'bundle', 'bundle:["head->fern","head->fern@2"]'],
+  ['case-9', 'unbuilt-label', 'link', 'head->fern'],
 ] as const)('keeps stable owners for %s under node reversal', (name, reason, kind, id) => {
   const source = yaml(name);
   const original = resolve(parse(source));

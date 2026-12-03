@@ -1,0 +1,14 @@
+# Expected: An idle port with an authored order splits a bundle block and keeps the row on one line.
+portograph: 2
+groups:
+  crown: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [{name: p0, order: 1}, {name: p1, order: 3}, {name: idle, order: 2, side: top}]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [{name: p0, order: 1}, {name: p1, order: 3}, {name: idle, order: 2, side: top}]}
+  amber: {group: crown, ports: [s0, s1, s2, s3]}
+links:
+  - [amber.s3#1, leaf1.p1#1]
+  - [amber.s2#1, leaf1.p0#1]
+  - [amber.s1#1, leaf0.p1#1]
+  - [amber.s0#1, leaf0.p0#1]

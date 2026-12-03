@@ -1,3 +1,5 @@
+import { assignedBundleOrderFault } from './wrap-bundle-order.js';
+import { orderWrappedBundleMembers } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { LayoutNode, LayoutModel, PlacedWrap, WrapRequest } from '../model/layout.js';
 import { belowClearance, right, bottom } from '../geometry/planar.js';
@@ -15,6 +17,7 @@ import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
 import { findPort } from './row-paths.js';
+import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { provedRefusal } from './wrap-refusal-proof.js';
@@ -31,6 +34,41 @@ function heldSlots(node: LayoutNode, side: Held['side']) {
 }
 
 export const heldSlotOrder = (a: Held['slots'][number], b: Held['slots'][number]): number => compareId(a.port, b.port);
+
+function bundlePortsOf(drops: readonly WrapDrop[]): Map<string, string> {
+  return new Map(drops.flatMap(({ link, own }) => link.bundle === undefined ? [] : [[portId(own), link.bundle] as const]));
+}
+
+/** Keep each block in its 7e member order. Move whole blocks before the held run is installed. */
+function seatBundleBlocks(model: LayoutModel, drops: readonly WrapDrop[]): void {
+  const bundleOf = bundlePortsOf(drops);
+  if (!bundleOf.size) return;
+  orderWrappedBundleMembers(model,
+    new Map(drops.flatMap(({ link, own }) => link.bundle === undefined ? [] : [[link.bundle, own.node] as const])));
+  const faces = new Map(drops.filter(drop => drop.link.bundle !== undefined)
+    .map(({ own, side }) => [JSON.stringify([own.node, side]), { node: model.nodes[own.node]!, side }]));
+  for (const { node, side } of faces.values()) {
+    const { ports } = faceSlots(node, side);
+    const blocks = new Map<string, typeof ports>();
+    for (const port of ports) {
+      const id = portId(port.ref), key = bundleOf.get(id) ?? id;
+      const block = blocks.get(key) ?? [];
+      block.push(port); blocks.set(key, block);
+    }
+    const pending = [...blocks.values()].map(block => ({
+      block, low: Math.min(...block.flatMap(port => port.authorOrder ?? [])),
+      high: Math.max(...block.flatMap(port => port.authorOrder ?? [])),
+    }));
+    // The first existing slot of a block is the last tie-break. An unconstrained port can keep its
+    // old place unless that would divide a block. Strict authored ranks are not traded.
+    let index = 0;
+    while (pending.length) {
+      const at = pending.findIndex(item => !pending.some(other => other !== item && other.low < item.high));
+      if (at < 0) throw new Error('Authored order divides a bundle block on ' + node.id + '.' + side);
+      for (const port of pending.splice(at, 1)[0]!.block) port.engineOrder = index++;
+    }
+  }
+}
 
 /** Translate the whole face and keep its seats by id, apart from the routed cluster. */
 function heldClusters(model: LayoutModel, drops: readonly WrapDrop[], install: boolean): Held[] {
@@ -107,6 +145,19 @@ function moveMember(model: LayoutModel, id: string, x: number, y: number): void 
   }
 }
 
+function wrappedLineGaps(model: LayoutModel, order: readonly string[], lines: number, bundles: boolean): number[] {
+  return order.map((node, at) => {
+    if (at < lines) return 0;
+    const previous = order[at - lines]!, gap = rowGap(model, previous, node, false);
+    return bundles ? Math.max(gap, trackRoomBetween(model, previous, node)) : gap;
+  });
+}
+
+/** A bundled wrap reserves the room of every member overlay run between facing side exits (Section 5, "Track separation"). */
+function bundledTrackRooms(model: LayoutModel, order: readonly string[], lines: number, bundles: boolean): { trackRooms?: number[][] } {
+  return bundles ? { trackRooms: memberTrackRooms(model, order, lines) } : {};
+}
+
 function lineTops(tops: readonly number[], lines: number): number[] {
   const least = Array<number>(lines).fill(Infinity);
   for (const [at, top] of tops.entries()) {
@@ -155,6 +206,9 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
   const drops = wrapDropsOf(model, group.id), wrongFace = wrapFaceFault(model, drops);
   if (wrongFace !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...wrongFace }]);
+  const conflict = assignedBundleOrderFault(model, drops, 'sides-two');
+  if (conflict !== undefined) throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal(conflict) }]);
+  seatBundleBlocks(model, drops);
   const held = heldClusters(model, drops, true);
   if (held.length) rebuildNodeGeometry(model, order, 'current');
   const pitch = facePitchFault(model, drops);
@@ -166,8 +220,9 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   const { tops } = wrapLinesY(units, fill, gaps.max);
   for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
-  const gapsOnLine = order.map((id, at) => at < request.lines ? 0 : rowGap(model, order[at - request.lines]!, id, false));
-  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine });
+  const gapsOnLine = wrappedLineGaps(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined));
+  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine,
+    ...bundledTrackRooms(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined)) });
   if (plan.state !== 'placed') {
     if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
       kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
@@ -301,12 +356,16 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
     if (drops.length) {
       const face = wrapFaceFault(model, drops);
       if (face !== undefined) fail(6, face.text);
+      for (const drop of drops) if (drop.link.bundle !== undefined && stageReached(model.stage, 'bundles')
+        && model.bundles.find(bundle => bundle.id === drop.link.bundle)?.lead !== drop.own.node) {
+        fail(7, drop.link.bundle + ' does not name held member ' + drop.own.node + ' as its lead');
+      }
       const pitch = facePitchFault(model, drops);
       if (pitch !== undefined) fail(6, pitch.text);
       const recorded = (face: Held) => JSON.stringify([face.node, face.side]);
       const clusters = heldClusters(model, drops, false);
       if (!Array.isArray(held)) fail(8, 'missing held face list');
-      const expectedFaces = new Set(clusters.map(recorded));
+      const expectedFaces = new Set(clusters.map(recorded)), bundleOf = bundlePortsOf(drops);
       const byFace = new Map<string, Held>();
       for (const item of held) {
         if (!item || typeof item.node !== 'string' || (item.side !== 'top' && item.side !== 'bottom')) fail(8, 'invalid held face');
@@ -332,6 +391,15 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           seats.set(slot.port, slot.x);
         }
         const { ports } = faceSlots(node, cluster.side), inset = portEndInsets(node, cluster.side);
+        const blocks = new Map<string, { first: number; count: number }>();
+        for (const [at, port] of ports.entries()) {
+          const bundle = bundleOf.get(portId(port.ref));
+          if (bundle === undefined) continue;
+          const block = blocks.get(bundle) ?? { first: at, count: 0 };
+          if (at !== block.first + block.count) fail(6, bundle + ' is split on held face ' + key);
+          block.count++;
+          blocks.set(bundle, block);
+        }
         for (const [at, port] of ports.entries()) {
           const id = portId(port.ref), label = portIdName(id), x = port.anchor!.x - box.x;
           const seat = seats.get(id);
@@ -364,8 +432,9 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
           fail(8, 'wrong stem identity ' + stem.port + ' on ' + stem.link);
         }
       }
-      const rowGaps = order!.map((node, at) => at < lines ? 0 : rowGap(model, order![at - lines]!, node, false));
-      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps },
+      const rowGaps = wrappedLineGaps(model, order!, lines, bundleOf.size > 0);
+      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps,
+        ...bundledTrackRooms(model, order!, lines, bundleOf.size > 0) },
         measured, group!.bounds!);
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');

@@ -1,0 +1,20 @@
+# Expected: Two overlay links join leaf2 on the second line and leaf3 on the first line. Neither pair is a line neighbour.
+# The bundled wrap reserves room for both vertical runs between leaf2 and leaf3, so the two runs keep separate tracks.
+portograph: 2
+groups:
+  crown: {tier: 1, shape: bar}
+  shelf: {tier: 0, shape: row, lines: 2}
+nodes:
+  leaf3: {group: shelf, size: {width: 137, height: 40}, ports: [p0, p1, z0, qb1]}
+  leaf2: {group: shelf, size: {width: 109, height: 40}, ports: [p0, p1, zz-long-nameb0, z1]}
+  leaf1: {group: shelf, size: {width: 92, height: 40}, ports: [p0, p1]}
+  leaf0: {group: shelf, size: {width: 104, height: 40}, ports: [p0, p1]}
+  amber: {group: crown, ports: [s0, s1, s2, s3, s4, s5, s6, s7]}
+links:
+  - {from: leaf2.z1, to: leaf3.qb1, route: overlay}
+  - {from: leaf3.z0, to: leaf2.zz-long-nameb0, route: overlay}
+  - [amber.s3#1, leaf1.p1#1]
+  - [amber.s1#1, leaf0.p1#1]
+  - [amber.s0#1, leaf0.p0#1]
+layout:
+  overlayOverBodies: true

@@ -36,6 +36,11 @@ export type WrapPlanInput = {
   readonly nodeGaps: readonly (readonly number[])[];
   /** Entry j is the gap before unit j on its line. The first period has no entries to read. */
   readonly rowGaps: readonly number[];
+  /**
+   * Entry [i][j] for i < j: the least room from the right edge of unit i to the left edge of unit j that the overlay runs between
+   * them need (`memberTrackRooms`), or 0. A positive entry also puts unit j right of unit i when the two share a period.
+   */
+  readonly trackRooms?: readonly (readonly number[])[];
 };
 
 type Fill = { lineCount: number; positions: { line: number; period: number }[] };
@@ -220,7 +225,12 @@ function horizontalRoom(earlier: Primitive, later: Primitive): number {
   return clears(Math.hypot(lower, vertical), clearance) ? lower : lower + END_CLEARANCE_STEP;
 }
 
-function columnRoom(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number): number {
+function columnRoom(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number, trackRoom = 0): number {
+  const room = columnRoomWithoutTracks(earlier, later, samePeriod, nodeGap, rowGap);
+  return trackRoom > 0 ? Math.max(room, earlier.unit.width + trackRoom) : room;
+}
+
+function columnRoomWithoutTracks(earlier: MeasuredUnit, later: MeasuredUnit, samePeriod: boolean, nodeGap: number, rowGap: number): number {
   if (earlier.line === later.line) return earlier.unit.width + rowGap;
   const laterIsLower = later.line > earlier.line;
   const pastEarlier = laterIsLower ? later.unit.up : later.unit.down;
@@ -238,7 +248,7 @@ function moveConstraint(earlier: number, later: number, measured: readonly Measu
   lineCount: number, samePeriod: boolean): MoveConstraint {
   const a = measured[earlier]!, b = measured[later]!;
   const rowGap = later - earlier === lineCount ? input.rowGaps[later]! : -Infinity;
-  let lowerBound = columnRoom(a, b, samePeriod, input.nodeGaps[earlier]![later]!, rowGap);
+  let lowerBound = columnRoom(a, b, samePeriod, input.nodeGaps[earlier]![later]!, rowGap, input.trackRooms?.[earlier]?.[later]);
   for (const [first, second] of primitivePairs(a.primitives, b.primitives)) {
     lowerBound = Math.max(lowerBound, first.x.high - second.x.low + horizontalRoom(first, second));
   }
@@ -274,7 +284,7 @@ function installedRefusal(installed: readonly (readonly Primitive[])[], first: n
 
 /** Read the column and finite-stem rules on installed geometry without choosing new positions. */
 export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[], row: Rect): WrapPlanRefusal | { reason: 'spacing'; earlier: number; later: number } | undefined {
-  const { units, lines, nodeGaps, rowGaps } = input;
+  const { units, lines, nodeGaps, rowGaps, trackRooms } = input;
   const { positions } = wrapFill(units.length, lines);
   const measured = units.map((unit, at) => ({ line: positions[at]!.line, unit, primitives: [
     ...stemsOf(unit, boxes[at]!.y, row.y, row.y + row.height), ...obstaclesOf(unit, boxes[at]!.y),
@@ -283,7 +293,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
     const samePeriod = positions[earlier]!.period === positions[later]!.period;
     const a = measured[earlier]!;
     if (a.line === b.line && later - earlier !== lines) continue;
-    const room = columnRoom(a, b, samePeriod, nodeGaps[earlier]![later]!, rowGaps[later]!);
+    const room = columnRoom(a, b, samePeriod, nodeGaps[earlier]![later]!, rowGaps[later]!, trackRooms?.[earlier]?.[later]);
     if (belowClearance(boxes[later]!.x - boxes[earlier]!.x, room)) return { reason: 'spacing', earlier, later };
   }
   return installedRefusal(measured.map(({ primitives }, at) => primitives.map(primitive => translated(primitive, boxes[at]!.x))), 0, boxes.length);

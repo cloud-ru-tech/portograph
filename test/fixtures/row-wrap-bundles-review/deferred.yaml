@@ -1,0 +1,93 @@
+# Expected: A deferred overlay face reveals an authored-order conflict and the row retries on one line.
+portograph: 2
+groups:
+  crown:
+    tier: 0
+    shape: bar
+  shelf:
+    tier: 1
+    shape: row
+    lines: 2
+nodes:
+  amber:
+    group: crown
+    ports:
+      - s0
+      - s1
+      - s2
+      - s3
+      - s4
+      - s5
+      - s6
+      - s7
+      - o0
+      - o1
+  leaf0:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+      - l
+  leaf1:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - name: p0
+        order: 1
+      - name: p1
+        order: 3
+      - name: session
+        order: 2
+  leaf2:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+      - l
+  leaf3:
+    group: shelf
+    size:
+      width: 110
+      height: 40
+    ports:
+      - p0
+      - p1
+links:
+  - - amber.s0#1
+    - leaf0.p0#1
+  - - amber.s1#1
+    - leaf0.p1#1
+  - - amber.s2#1
+    - leaf1.p0#1
+  - - amber.s3#1
+    - leaf1.p1#1
+  - - amber.s4#1
+    - leaf2.p0#1
+  - - amber.s5#1
+    - leaf2.p1#1
+  - - amber.s6#1
+    - leaf3.p0#1
+  - - amber.s7#1
+    - leaf3.p1#1
+  - from: leaf1.session#1
+    to: leaf0.l#1
+    route: overlay
+  - from: leaf1.session#1
+    to: leaf2.l#1
+    route: overlay
+  - from: leaf1.session#1
+    to: amber.o0#1
+    route: overlay
+  - from: leaf1.session#1
+    to: amber.o1#1
+    route: overlay
+layout:
+  overlayOverBodies: true

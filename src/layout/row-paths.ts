@@ -7,7 +7,7 @@ import { DEFAULT_STROKE_WIDTHS, GROUP_EDGE_LINK_CLEARANCE, GROUP_LABEL_LINK_CLEA
 import { groupBoxes, groupConsumers } from '../score/model.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { groupShape } from './grid.js';
-import { joinFanTrees } from './bundle-geometry.js';
+import { MEMBER_GAP, joinFanTrees } from './bundle-geometry.js';
 import { expectedFramePath, fanFamilyOf, isRoutedChord, levelCrossChord, routedChordCandidate, standaloneChord, withLinkFacts } from './frame-paths.js';
 import { nodeTierIfAny } from './read/tier.js';
 import { admitFanFamilies, makeFanOrthogonal } from './fan-admission.js';
@@ -214,17 +214,21 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
     // A straight link inside one frame is no obstacle: like an overlay link it reads bodies only.
     if (other.id === link.id || other.layer === 'overlay' || (options.publishedPaths !== true && isRoutedChord(model, other))) continue;
     const otherStroke = linkStrokeWidth(other);
-    const runReach = STRAIGHT_PATH_CLEARANCE.path + (stroke + otherStroke) / 2 + 1;
+    const minimum = options.wrapStem && link.bundle !== undefined && other.bundle === link.bundle
+      ? MEMBER_GAP : STRAIGHT_PATH_CLEARANCE.path;
+    const runReach = minimum + (stroke + otherStroke) / 2 + 1;
     // A stage-8 remainder (`fixed: false`) is routed around this corridor, so it is not an
     // obstacle to the rule that reserved the corridor first. Re-deriving the pin against it would
     // let routing retract a placement decision, which the pipeline's load-bearing rule forbids.
     const foreign = other.path?.fixed === false && options.publishedPaths !== true ? [] : other.path?.segments ?? [];
     for (const run of [...foreign, ...(other.fixedSegments ?? [])]) {
       if (beyondRun(run, runReach)) continue;
-      if (belowClearance(visibleClearance(segmentDistance(segment, run), (stroke + otherStroke) / 2), STRAIGHT_PATH_CLEARANCE.path)) return refuse('corridor', other.id, other.owner);
+      if (belowClearance(visibleClearance(segmentDistance(segment, run), (stroke + otherStroke) / 2), minimum)) return refuse('corridor', other.id, other.owner);
     }
   }
   for (const bundle of blockers(model.bundles)) {
+    // The wrap's own bundle envelope includes this stem. Its siblings above still owe G6 clearance.
+    if (options.wrapStem && link.bundle === bundle.id) continue;
     for (const zone of [bundle.rows, bundle.envelope]) {
       if (zone && !beyond(zone, laneReach) && segmentRectDistance(segment, zone) < stroke / 2 - EPS) return refuse('corridor', bundle.id, { kind: 'bundle', id: bundle.id });
     }
