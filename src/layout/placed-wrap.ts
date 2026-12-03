@@ -17,7 +17,7 @@ import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
 import { findPort } from './row-paths.js';
-import { trackRoomBetween } from './overlay-tracks.js';
+import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { provedRefusal } from './wrap-refusal-proof.js';
@@ -153,6 +153,11 @@ function wrappedLineGaps(model: LayoutModel, order: readonly string[], lines: nu
   });
 }
 
+/** A bundled wrap reserves the room of every member overlay run between facing side exits (Section 5, "Track separation"). */
+function bundledTrackRooms(model: LayoutModel, order: readonly string[], lines: number, bundles: boolean): { trackRooms?: number[][] } {
+  return bundles ? { trackRooms: memberTrackRooms(model, order, lines) } : {};
+}
+
 function lineTops(tops: readonly number[], lines: number): number[] {
   const least = Array<number>(lines).fill(Infinity);
   for (const [at, top] of tops.entries()) {
@@ -216,7 +221,8 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   for (const [at, id] of order.entries()) moveMember(model, id, boxes[at]!.x, y + tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   const gapsOnLine = wrappedLineGaps(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined));
-  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine });
+  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs, rowGaps: gapsOnLine,
+    ...bundledTrackRooms(model, order, request.lines, drops.some(drop => drop.link.bundle !== undefined)) });
   if (plan.state !== 'placed') {
     if (plan.reason === 'stem-blocked') throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
       kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
@@ -427,7 +433,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
         }
       }
       const rowGaps = wrappedLineGaps(model, order!, lines, bundleOf.size > 0);
-      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps },
+      const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs, rowGaps,
+        ...bundledTrackRooms(model, order!, lines, bundleOf.size > 0) },
         measured, group!.bounds!);
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');

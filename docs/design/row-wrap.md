@@ -636,10 +636,27 @@ With the option on, these are the decisions (the contract of ticket 24):
   exists, `shared-port`: no trunk will join the two, so the link is a foreign link on that port.
   A trunk joins only buses that exist. A row on one line (one line, declined or refused) keeps its
   bus.
-- **Track separation.** A bundled wrap reserves two overlay pill clearances and one track pitch
-  between opposing overlay exits on neighbours of a line. The 7f track-room pass separates the
-  vertical runs within that room. It can move a run only inside its group and with its original
-  clearance from the bodies and pills. It never makes a late cut through the wrapped row.
+- **Track separation.** A bundled wrap reserves room at stage 5 for each vertical overlay run
+  that stands in a gap between two bodies, so 7f never discovers it:
+  - Between neighbours of a line, the gap holds both pill reaches, two overlay port clearances and
+    one track pitch for each pair of opposing overlay exits (`trackRoomBetween`).
+  - Between two units of different periods, each member overlay link from the right face of the
+    earlier unit to the left face of the later unit reserves the same room (`memberTrackRooms`,
+    the `trackRooms` input of `wrapPlan`), when the row has two or more member overlay links.
+    A single member link shares a track with no other member run. The later unit then stands that far right of the earlier
+    one. Each such run thus has a span of one pitch or more between its two cleared ends. Two
+    spans that overlap can hold two runs one pitch apart, so each pair of these runs can separate.
+    This holds for runs between units on different lines too.
+  - Units of one period are not ordered left to right, and two units of one line with a unit
+    between them have a body in that gap. Neither pair reserves a gap.
+
+  The validator reads the same rooms. The 7f track-room pass separates the vertical runs within
+  that room. It can move a run only inside its group and with its original clearance from the
+  bodies and pills. It never makes a late cut through the wrapped row.
+  A detour round a body is not reserved: a link between units of one period, a link whose faces
+  point away from each other, and a run in the group padding or in the interline gap. Its track
+  comes from the path derivation at 7f, and ticket 24's separator moves it. A row without a
+  bundle (ticket 24) has the same limit.
 - **The count.** Ticket 24 counts the overlay links with an end on a member of a placed wrap whose
   published path has more than one segment, once for each link, and gives each the info note
   `ROW_WRAP_CHORD_BENT`. Stage 9 reads the selected route, including a reused ordinary route.
@@ -1171,6 +1188,11 @@ failed:
 
 For `stem-pair` the message names both links and faces and gives their measured and required
 distances. Restore checks that the source has a unit with routed ends on opposite faces (Section 7).
+
+For `bundle-order` the proof names the stage that refused (`phase`). Restore reads the stage from
+the stage-2 rule for the exposing port alone (`sidesOneSettles`): stage 2 settles the side when a
+grid chain, a duo face or a lift face fixes it, or when its tier votes win against every lateral
+vote. Then the phase must be `sides-one`, else `sides-two`. Restore allots no side.
 
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.

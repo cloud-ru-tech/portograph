@@ -5,6 +5,7 @@ import { equal } from '../model/json-equality.js';
 import { authoredSide } from './grid-chains.js';
 import { compareId, portId } from './skeleton-graph.js';
 import type { WrapDrop } from './wrap-refusal-proof.js';
+import { sidesOneSettles } from './sides-one.js';
 
 type OrderProof = Extract<WrapRefusalProof, { kind: 'bundle-order' }>;
 type Face = Pick<OrderProof, 'node' | 'side'>;
@@ -79,15 +80,15 @@ export function bundleOrderProofHolds(model: LayoutModel, drops: readonly WrapDr
   if (port === undefined || !canExpose(model, drops, port.ref) || !Array.isArray(claimed.ports) || !claimed.ports.includes(exposing)) return false;
   const links = model.links.filter(link => link.attachments !== undefined
     && [link.attachments.from, link.attachments.to].some(ref => portId(ref) === exposing));
-  // An idle port is allotted in stage 2. A deferred vote can expose a conflict only if a peer on
-  // the named tier side can vote for it. No estimate, allocator or later geometry is read here.
+  // An idle port is allotted in stage 2. A linked port is settled in stage 2 only when its tier votes win against
+  // every lateral vote; else stage 5 settles it, and a peer on the named tier side must vote for that face.
+  // No estimate, allocator or later geometry is read here.
   const tier = model.groups[model.document.nodes[port.ref.node]!.group]!.tier!;
   const peers = links.flatMap(link => [link.attachments!.from, link.attachments!.to].filter(ref => portId(ref) !== exposing));
   const toward = peers.some(ref => {
     const other = model.groups[model.document.nodes[ref.node]!.group]!.tier!;
     return claimed.side === 'top' ? other < tier : other > tier;
   });
-  const lateralVote = peers.some(ref => model.groups[model.document.nodes[ref.node]!.group]!.tier === tier);
-  if (links.length ? !toward || (phase === 'sides-two' && !lateralVote) : phase !== 'sides-one') return false;
+  if (links.length ? !toward || (phase === 'sides-one') !== sidesOneSettles(model, port.ref) : phase !== 'sides-one') return false;
   return clashes(model, claimed, drops, candidate => portId(candidate.ref) === exposing).some(conflict => equal(conflict, claimed));
 }

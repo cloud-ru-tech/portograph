@@ -47,6 +47,41 @@ function winner(votes: Votes, fewest = false): Side {
     (fewest ? votes[side] < votes[best] : votes[side] > votes[best]) ? side : best, 'bottom');
 }
 
+/** A known winner is safe only if either possible lateral total cannot displace it. Stage 2 then settles the side. */
+function safeVote(known: Votes, unresolved: number): boolean {
+  const selected = winner(known);
+  return known[selected] > 0 && (['left', 'right'] as const).every(side =>
+    winner({ ...known, [side]: known[side] + unresolved }) === selected);
+}
+
+/**
+ * Whether stage 2 settles the side of a linked port that has no authored side, no hint and no course face: a grid chain, a duo face or a
+ * lift face fixes it, or its tied votes are safe. The same rules as `assignInitialSides`, read for one port from the resolved links and
+ * the stage-2 face records. No side is allotted, so restore can read it (R1).
+ */
+export function sidesOneSettles(model: LayoutModel, ref: PortRef): boolean {
+  const key = portKey(ref);
+  if (chainSides(model, gridChains(model)).some(item => portKey(item.ref) === key)) return true;
+  if (duoFaces(model).has(ref.node) && duoPorts(model).has(portId(ref))) return true;
+  if (liftFaces(model).has(key)) return true;
+  const roots = tiedPortComponents(model), root = roots.get(key);
+  const tied = new Set(root === undefined ? [key] : [...roots].filter(([, value]) => value === root).map(([id]) => id));
+  const known = emptyVotes();
+  let unresolved = 0;
+  for (const link of model.links) {
+    const from = link.attachments?.from ?? (link.from.node !== undefined ? link.from : undefined);
+    const to = link.attachments?.to ?? (link.to.node !== undefined ? link.to : undefined);
+    if (from === undefined || to === undefined) continue;
+    const ends = portKey(from) === portKey(to) ? [[from, to]] : [[from, to], [to, from]];
+    for (const [own, peer] of ends) if (tied.has(portKey(own!))) {
+      const side = tierSide(model.groups[model.document.nodes[own!.node]!.group]!, model.groups[model.document.nodes[peer!.node]!.group]!);
+      if (side === undefined) unresolved++;
+      else known[side]++;
+    }
+  }
+  return safeVote(known, unresolved);
+}
+
 function tierSide(source: LayoutGroup, peer: LayoutGroup): Side | undefined {
   if (source.tier === undefined || peer.tier === undefined) throw new Error('Phase-one sides require resolved tiers');
   if (peer.tier > source.tier) return 'bottom';
@@ -171,9 +206,7 @@ export function assignInitialSides(model: LayoutModel, hints: SideHints = NO_SID
         unused.push(port);
       } else {
         const selected = winner(entry.known);
-        // A known winner is safe only if either possible lateral total cannot displace it.
-        const safe = entry.known[selected] > 0 && (['left', 'right'] as const).every(side =>
-          winner({ ...entry.known, [side]: entry.known[side] + entry.unresolved }) === selected);
+        const safe = safeVote(entry.known, entry.unresolved);
         const natural = duoNaturalSide(faceOfDuo, safe ? selected : winner(entry.predicted));
         const hint = hints.get(portKey(port.ref)), face = courseFaces.get(portKey(port.ref));
         if (face !== undefined) {
