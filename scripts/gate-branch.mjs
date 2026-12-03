@@ -18,7 +18,8 @@
  * and the base files across lanes. See docs/gates.md.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
@@ -26,7 +27,7 @@ import { CORPUS_HEADERS, ensureBase, measure, startBaseBuild } from './gate-base
 import { isCorpusSheet, ROOT, withGateLock } from './gate-lib.mjs';
 import { changedSheets, newRemovals, worseRows } from './gate-rows.mjs';
 
-/** At most this many changed sheets get the R3 report; each takes three layouts. */
+/** At most this many changed sheets get the R3 report; each uses the written layout and two reversals. */
 const R3_MAX = 40;
 const USAGE = 'npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict]';
 
@@ -63,9 +64,16 @@ function failingTests(output) {
 // A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` treats missing and `-` scene cells identically as unavailable.
 export const hasHeader = (path) => existsSync(path) && CORPUS_HEADERS.includes(readFileSync(path, 'utf8').split('\n')[0]);
 
-function writeMeasurement(cwd, script, partial, target) {
+function writeMeasurement(cwd, script, partial, target, { cache, priorTimings } = {}) {
   say(`gate:branch: ${script} in ${cwd} -> ${target}`);
-  const result = run('npm', ['run', script, '--silent', '--', partial], cwd);
+  const env = { ...process.env };
+  if (script === 'corpus') {
+    const earlier = target + '.timings.tsv';
+    env.PORTOGRAPH_GATE_TIMINGS ??= existsSync(earlier) ? earlier : priorTimings ?? earlier;
+    if (cache === undefined) delete env.PORTOGRAPH_R3_CACHE_DIR;
+    else env.PORTOGRAPH_R3_CACHE_DIR = cache;
+  }
+  const result = run('npm', ['run', script, '--silent', '--', partial], cwd, env);
   if (!result.ok) throw new Stop(`${script} failed in ${cwd}\n${tail(result.out)}`);
 }
 
@@ -77,7 +85,7 @@ function prepareBase(sha) {
     : run('git', ['worktree', 'add', '--detach', worktree, sha]);
   if (!prepared.ok) throw new Stop(`cannot prepare the base worktree ${worktree}\n${tail(prepared.out)}`);
   // The base is measured with this branch's gate scripts, so both sides write the same columns even when main's scripts are older.
-  for (const file of ['corpus.mjs', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
+  for (const file of ['corpus.mjs', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'sheet-pool.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
   return worktree;
 }
 
@@ -96,11 +104,13 @@ async function buildBase(sha, tsv, sweep) {
  * any kind that falls back to the option-off run of `layout.moveBeforeGrow` on a sheet `FALLBACK_SHEETS` does not list (dense-16x9
  * tickets 45 and 56). A `nodes` reversal that only differs is reported.
  */
-function checkR3(files) {
+function checkR3(files, timings, cache) {
   if (files.length === 0) { say('r3: no sheet with a new hash'); return []; }
   const checked = files.slice(0, R3_MAX);
   say(`r3: ${checked.length} of ${files.length} changed sheets (a links difference or a refusal fails the gate; a nodes difference is a report)${files.length > checked.length ? `; the rest: npm run r3 -- <sheet>...` : ''}`);
-  const result = run('node', [join(ROOT, 'scripts', 'r3.mjs'), ...checked]);
+  const result = run('node', [join(ROOT, 'scripts', 'r3.mjs'), ...checked], ROOT, {
+    ...process.env, PORTOGRAPH_GATE_TIMINGS: timings, PORTOGRAPH_R3_CACHE_DIR: cache,
+  });
   const lines = result.stdout.trimEnd().split('\n').filter(Boolean);
   const different = lines.filter((line) => !/\t(SAME( .*)?|SKIP .*)$/.test(line));
   if (different.length > 0) say(`r3: ${different.length} of ${lines.length} reversals differ or failed:\n${different.join('\n')}`);
@@ -199,19 +209,25 @@ async function main(argv) {
   const slug = branch.replace(/[^\w.-]+/g, '-');
   const headTsv = `/tmp/pg-${slug}-${head}.tsv`;
   const headSweep = `/tmp/pg-${slug}-${head}-sweep.txt`;
-  await measure(ROOT, headTsv, headSweep, writeMeasurement);
+  const cache = mkdtempSync(join(tmpdir(), 'pg-r3-'));
+  try {
+    await measure(ROOT, headTsv, headSweep, (cwd, script, partial, target) =>
+      writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv' }));
 
-  const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
-  if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);
-  say(compared.stdout.trimEnd());
-  const rows = worseRows(compared.stdout);
-  for (const row of rows) {
-    // A head-only sheet that fails on a gate or on removed links says so in its own row; the sheet row alone adds nothing.
-    if (row.flag === 'NEW-FAIL' && row.head === 'only in head' && rows.some((other) => other.file === row.file && other !== row)) continue;
-    if (row.flag === 'NEW-FAIL') reasons.push(`NEW-FAIL ${row.file} ${row.column} ${row.head}`);
-    else if (strict || row.column !== 'W') reasons.push(`WORSE ${row.file} ${row.column} ${row.base} -> ${row.head}`);
+    const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
+    if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);
+    say(compared.stdout.trimEnd());
+    const rows = worseRows(compared.stdout);
+    for (const row of rows) {
+      // A head-only sheet that fails on a gate or on removed links says so in its own row; the sheet row alone adds nothing.
+      if (row.flag === 'NEW-FAIL' && row.head === 'only in head' && rows.some((other) => other.file === row.file && other !== row)) continue;
+      if (row.flag === 'NEW-FAIL') reasons.push(`NEW-FAIL ${row.file} ${row.column} ${row.head}`);
+      else if (strict || row.column !== 'W') reasons.push(`WORSE ${row.file} ${row.column} ${row.base} -> ${row.head}`);
+    }
+    reasons.push(...checkR3(changedSheets(compared.stdout), headTsv + '.timings.tsv', cache));
+  } finally {
+    rmSync(cache, { force: true, recursive: true });
   }
-  reasons.push(...checkR3(changedSheets(compared.stdout)));
 
   const diff = run('diff', [baseSweep, headSweep]);
   say(diff.stdout.trim() === '' ? 'sweep: no change' : `sweep diff:\n${diff.stdout.trimEnd()}`);

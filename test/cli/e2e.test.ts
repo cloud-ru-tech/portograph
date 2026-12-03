@@ -46,7 +46,7 @@ beforeAll(async () => {
   // A stand-in Verdana file, so the output of these tests does not depend on the fonts of the machine.
   mkdirSync(join(temp, 'fonts'));
   writeFileSync(join(temp, 'fonts', 'Verdana.ttf'), '');
-  await run('npm', ['run', 'build'], { cwd: root, timeout: 30000 });
+  await run(process.execPath, [join(root, 'scripts/ensure-build.mjs')], { cwd: root, timeout: 30000 });
   const result = await command(['render', golden, '--output', svgPath]);
   expect(result.code, result.stderr).toBe(0);
   expect(result.stdout).toBe('');
