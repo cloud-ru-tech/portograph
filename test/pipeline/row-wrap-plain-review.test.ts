@@ -31,6 +31,8 @@ it('retries a blocked far-line bundle and draws all six links', async () => {
   expect(result.links.map(link => link.path)).toEqual(control.links.map(link => link.path));
   expect(result.links.filter(link => link.path)).toHaveLength(6);
   checkGates(result);
+  const resolved = resolve(parse(yaml), { wraps: result.wrapInput! });
+  expect(restoreLayoutModel(save(JSON.parse(serializeLayoutModel(resolved)))).wrapRequests).toEqual(result.wrapRequests);
   expect(restoreFinalLayout(save(result)).wrapRequests).toEqual(result.wrapRequests);
 });
 

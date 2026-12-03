@@ -1,7 +1,7 @@
 import { authoredSide } from './grid-chains.js';
 import { belowClearance, near, EPS, horizontal, vertical, visibleClearance, bottom, segmentRectDistance, right, samePoint } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
-import { orderedNodeIds } from '../model/model.js';
+import { orderedFrameIds, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapRefusalProof, WrapStemGap, WrapStemSeat, WrapFailureObservation, WrapFailureMeasurement } from '../model/layout.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
@@ -10,7 +10,8 @@ import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
 import { nodeTierIfAny } from './read/tier.js';
 import { nudgingDistance } from './bands.js';
 import { wrapClearanceHolds } from './row-wrap.js';
-import { digestOf, inputDigest } from './far-end-faults.js';
+import { digestOf } from './far-end-faults.js';
+import { moveBeforeGrow } from './read/move-before-grow.js';
 import { placedWrapOf, stemOf } from './read/lines.js';
 import { findPort } from './row-paths.js';
 import { measureNodeContent, placeNodeContent } from './size.js';
@@ -109,13 +110,20 @@ export function failedStemSeat(model: LayoutModel, drop: WrapDrop): WrapStemSeat
     farBox: { ...model.nodes[drop.far.node]!.bounds! }, far: { ...findPort(model, drop.far)!.anchor! }, edge: stem.to.y };
 }
 
+/** Saved JSON adds an order envelope. The command can spell out the same effective growth mode. */
+function wrapMeasurementInput(model: LayoutModel): string {
+  const d = model.document;
+  const document = { ...d, savedOrder: undefined, layout: { ...d.layout, moveBeforeGrow: moveBeforeGrow(model) } };
+  return digestOf({ document, order: { groups: orderedGroupIds(d), nodes: orderedNodeIds(d), frames: orderedFrameIds(d) } });
+}
+
 /** The producer and the retry reader accept the same proof on the same captured geometry. */
 export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: WrapRefusalProof,
   observed: WrapFailureObservation): ReturnType<typeof provedRefusal> {
   const group = model.document.nodes[drop.own.node]!.group;
   const refs = [drop.own, drop.far];
   const proof: WrapRefusalProof = { ...claim, measurement: {
-    input: inputDigest(model), source: group, link: drop.link.id,
+    input: wrapMeasurementInput(model), source: group, link: drop.link.id,
     order: [...model.groups[group]!.rowOrder!], row: { ...model.groups[group]!.bounds! },
     ports: Object.fromEntries(refs.map(ref => {
       const port = findPort(model, ref)!;
@@ -150,7 +158,7 @@ function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop,
   if (!(proof.kind === 'stem-shape' || proof.kind === 'bundle-bent' && proof.why === 'plain-path'
     || proof.kind === 'stem-blocked' && proof.blocker?.kind === 'node-label')) return true;
   const m = proof.measurement, seat = proof.seat, observed = m?.observed;
-  if (!m || m.input !== inputDigest(model) || m.source !== group || m.link !== drop.link.id || !seat || !observed) return false;
+  if (!m || m.input !== wrapMeasurementInput(model) || m.source !== group || m.link !== drop.link.id || !seat || !observed) return false;
   const measured = measuredSeat(model, group, drop, m);
   if (!measured || !identical(seat, measured)) return false;
   if (placedWrapOf(model, group) !== undefined && !identical(measured, failedStemSeat(model, drop))) return false;
