@@ -1,16 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { layoutGolden } from './golden-cache.js';
 import { describe, expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { portId } from '../../src/layout/skeleton-graph.js';
 import { recentreSeatedFaces, seatedFaces } from '../../src/layout/face-centre.js';
-import { createAttempt } from './phase-two-fixture.js';
-import { createAvoidAttempt } from '../route/fixture.js';
 
 const NAME = 'a-widened-node-keeps-its-overlay-ports-centred-on-the-face';
 const EPS = 1e-6;
-const run = (): Promise<LayoutModel> =>
-  layout(parse(readFileSync(new URL(`../../goldens/synthetic/${NAME}.yaml`, import.meta.url), 'utf8')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${NAME}.yaml`);
 
 describe('the port block of a face (architecture ticket 10, defect D3)', () => {
   it('stands centred on a face that centring left alone while it widened the body', async () => {

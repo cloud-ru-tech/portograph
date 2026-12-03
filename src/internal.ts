@@ -54,7 +54,8 @@ export { rebuildNodeGeometry } from './layout/node-geometry.js';
 export { freezePortTopology, restoreLayoutModel, restoreFinalLayout, withLayoutMutation, FINAL_STAGES } from './layout/mutation.js';
 export type { PlacementRule } from './layout/mutation.js';
 export { rows } from './layout/rows.js';
-export { rebuildRowPaths, expectedRowPath, straightCorridorClear, facingPair, rowPathCandidate, STRAIGHT_PATH_CLEARANCE } from './layout/row-paths.js';
+export { isRoutedChord, orthogonalLeg } from './layout/frame-paths.js';
+export { findPort, rebuildRowPaths, expectedRowPath, straightCorridorClear, facingPair, rowPathCandidate, STRAIGHT_PATH_CLEARANCE } from './layout/row-paths.js';
 export type { FacingPair } from './layout/row-paths.js';
 
 export { lanes, allocateLanes, rebuildLaneExtents, laneWidth, validateLanes } from './layout/lanes.js';

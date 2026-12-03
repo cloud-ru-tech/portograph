@@ -67,8 +67,8 @@ describe('the room judge reads the drawn crossings (re-check 1)', () => {
   it('with every session hidden no drawn chord asks for room: no trial, and the sheet is the one without room', async () => {
     let trials = 0;
     roomChoiceTest.beforeTrial = () => { trials++; };
-    const model = await layout(parse(fixture(HIDDEN)), factories);
-    delete roomChoiceTest.beforeTrial;
+    let model: LayoutModel;
+    try { model = await layout(parse(fixture(HIDDEN)), factories); } finally { delete roomChoiceTest.beforeTrial; }
     const without = await off(HIDDEN);
     expect(trials).toBe(0);
     expect(roomAsked(without)).toEqual([]);

@@ -64,7 +64,7 @@ function failingTests(output) {
 // A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` treats missing and `-` scene cells identically as unavailable.
 export const hasHeader = (path) => existsSync(path) && CORPUS_HEADERS.includes(readFileSync(path, 'utf8').split('\n')[0]);
 
-function writeMeasurement(cwd, script, partial, target, { cache, priorTimings } = {}) {
+function writeMeasurement(cwd, script, partial, target, { cache, priorTimings, checkFrameChords = false } = {}) {
   say(`gate:branch: ${script} in ${cwd} -> ${target}`);
   const env = { ...process.env };
   if (script === 'corpus') {
@@ -73,8 +73,14 @@ function writeMeasurement(cwd, script, partial, target, { cache, priorTimings } 
     if (cache === undefined) delete env.PORTOGRAPH_R3_CACHE_DIR;
     else env.PORTOGRAPH_R3_CACHE_DIR = cache;
   }
-  const result = run('npm', ['run', script, '--silent', '--', partial], cwd, env);
+  const args = ['run', script, '--silent', '--', partial];
+  if (script === 'corpus' && checkFrameChords) args.push('--check-frame-chords');
+  const result = run('npm', args, cwd, env);
   if (!result.ok) throw new Stop(`${script} failed in ${cwd}\n${tail(result.out)}`);
+  if (script === 'corpus' && checkFrameChords) {
+    if (!result.stdout.startsWith('corpus: frame chord sweep checked ')) throw new Stop('head corpus did not run the frame chord sweep');
+    say(result.stdout.trimEnd());
+  }
 }
 
 function prepareBase(sha) {
@@ -85,7 +91,7 @@ function prepareBase(sha) {
     : run('git', ['worktree', 'add', '--detach', worktree, sha]);
   if (!prepared.ok) throw new Stop(`cannot prepare the base worktree ${worktree}\n${tail(prepared.out)}`);
   // The base is measured with this branch's gate scripts, so both sides write the same columns even when main's scripts are older.
-  for (const file of ['corpus.mjs', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'sheet-pool.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
+  for (const file of ['corpus.mjs', 'frame-chord-sweep.ts', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'sheet-pool.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
   return worktree;
 }
 
@@ -189,7 +195,7 @@ async function main(argv) {
   }
   if (skipTests) say('gate:branch: tests skipped');
   else {
-    const result = run('npm', ['test', '--silent']);
+    const result = run('npm', ['test', '--silent', '--', '--frame-chords-in-corpus']);
     if (!result.ok) throw new Stop(`tests failed\n${failingTests(result.out)}`);
     say('gate:branch: tests ok');
   }
@@ -212,7 +218,7 @@ async function main(argv) {
   const cache = mkdtempSync(join(tmpdir(), 'pg-r3-'));
   try {
     await measure(ROOT, headTsv, headSweep, (cwd, script, partial, target) =>
-      writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv' }));
+      writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv', checkFrameChords: true }));
 
     const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
     if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);

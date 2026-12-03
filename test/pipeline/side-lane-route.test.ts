@@ -1,3 +1,4 @@
+import { layoutGolden } from '../layout/golden-cache.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { layout, parse, score } from '../../src/index.js';
@@ -12,7 +13,7 @@ import { createAvoidAttempt } from '../route/fixture.js';
 
 /** Ticket 122 (docs/design/side-faces.md, Sections 10, 11 and 13, Q109): a side lane joins the tier-gap plan, the route, 7c and 7f, and the riser. */
 const source = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const run = (name: string): Promise<LayoutModel> => layout(parse(source(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const run = (name: string): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${name}.yaml`);
 const thaw = (model: LayoutModel): LayoutModel => JSON.parse(JSON.stringify(model)) as LayoutModel;
 const sideLane = (model: LayoutModel): Lane => model.lanes.find(lane => lane.kind === 'side')!;
 const ownerOf = (model: LayoutModel, lane: Lane): LayoutLink => model.links.find(link => link.id === (lane.owner as { id: string }).id)!;
@@ -96,7 +97,7 @@ describe('a side lane joins the tier-gap plan and the route (ticket 122)', () =>
   // Expected fail since the default flip, census class E (dense-16x9 ticket 45; a known defect of 0.3.0, ticket 15, the joint seat plan): the seat
   // stands m2 at one feed (303 px to 81 px wide), its port of link-18 leaves the side lane 7a reserved, and the link jogs 288 px back to it.
   it.fails('stands the far port of the riser fixture on its side lane', async () => {
-    const riser = await run(RISER);
+    const riser = await layout(parse(source(RISER)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
     expect(Math.abs(findFar(riser, ownerOf(riser, sideLane(riser)), sideLane(riser)).x - sideLane(riser).x)).toBeLessThan(1e-6);
   }, 120000);
 

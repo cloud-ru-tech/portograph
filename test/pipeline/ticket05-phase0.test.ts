@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { layout, parse } from '../../src/index.js';
 import { attemptTimings, resetAttemptTimings, type TimingHooks } from '../../src/layout/attempt-timings.js';
 import { replayRegions } from '../../src/layout/placement-attempt.js';
@@ -17,6 +17,8 @@ import { createAvoidAttempt } from '../route/fixture.js';
  *   A2_05_MODE=dirty A2_05_SHEET=<yaml path> A2_05_OUT=<json>   per-trial seed, changed set and closure estimate
  *   A2_05_MODE=idem  A2_05_SHEETS_FILE=<file holding a comma list of paths> A2_05_OUT=<json>   bit-idempotence of replayRegions and rebuildRegionGeometry
  */
+afterEach(() => { attemptTimings.on = false; resetAttemptTimings(); });
+
 const MODE = process.env.A2_05_MODE, OUT = process.env.A2_05_OUT ?? '/tmp/a2-05/out.json';
 const run = async (path: string): Promise<LayoutModel | undefined> => {
   const result = await layout(parse(readFileSync(path, 'utf8')), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
