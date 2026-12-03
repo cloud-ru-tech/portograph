@@ -13,6 +13,7 @@ import { sidePillTextReach } from './pill-reach.js';
 import { frameTitleChoice, GROUP_LABEL_GEOMETRY, LABEL_CLEARANCE_STEP, measureTitle } from './title-room.js';
 import { DEFAULT_STROKE_WIDTHS, GROUP_LABEL_LINK_CLEARANCE, linkStrokeWidth } from '../theme/geometry.js';
 import { createCentreBudget, type CentreBudget } from './centre.js';
+import type { ChordBoxDistances } from './chord-boxes.js';
 import { isSideLane, rebuildLaneExtents, riserKeepOutBreaches } from './lanes.js';
 import { PlacementRefusal } from './placement-refusal.js';
 import { holdsMove } from './move-reservations.js';
@@ -822,13 +823,13 @@ function packRowsAfterGrid(model: LayoutModel): boolean {
  * Returns whether the grid widened a box. With a shared `budget` the replay spends a pass of it. `hold` names pairs the grid leaves as they
  * stand and records as refused while they stay apart (the rebuild in y of the tier-gap solve, architecture-2 ticket 73).
  */
-export function alignLinkedGroupGridAndPack(model: LayoutModel, budget?: CentreBudget, hold?: ReadonlySet<string>): boolean {
+export function alignLinkedGroupGridAndPack(model: LayoutModel, budget?: CentreBudget, hold?: ReadonlySet<string>, distances?: ChordBoxDistances): boolean {
   // A warning of an earlier call is stale once a later call settles: it is raised again below when this one does not.
   model.diagnostics = model.diagnostics.filter(item => !(item.code === 'GROUP_GRID_NON_CONVERGENCE' && item.message.startsWith(GRID_PACK_WARNING)));
   let widened = false;
   const replay = (): void => {
     const passes = budget?.passes ?? 0;
-    rebuildRegionGeometry(model, budget, undefined, true);
+    rebuildRegionGeometry(model, budget, undefined, true, true, false, undefined, distances);
     if (budget !== undefined) consumeGrowthPass(budget, passes);
   };
   for (let round = 0; round < GRID_PACK_ROUNDS; round++) {
@@ -1624,7 +1625,8 @@ export function labelRoomHolds(model: LayoutModel): boolean {
   const shortfalls: LinkLabelShortfall[] = [];
   return !reserveLinkLabelRoom(clone(model), shortfalls) && !shortfalls.some(tierGapShortfall);
 }
-export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelShortfall[] = [], gapRoom?: TierGapLabelRoom, only?: 'rows'): boolean {
+export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelShortfall[] = [], gapRoom?: TierGapLabelRoom, only?: 'rows',
+  testReadDiscardedPaths = false): boolean {
   let changed = false;
   // What each reservation was for. The replay that refuses a published model throws on the return
   // value alone, and the sentence named neither the link nor the amount: three rebuilds to find one
@@ -1671,6 +1673,11 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     const required = measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin;
     const junctionChord = chords.get(link.id);
     if (fromGroup.tier !== toGroup.tier) {
+      const hintedOverlay = overlay && (from.sideHint === true || to.sideHint === true);
+      // Only a hinted overlay L can reserve row room across tiers. With neither port hinted, the overlay path cannot
+      // change the row-only guard's shortfalls or move a box. The tier-gap branch that needs its midpoint does not run.
+      // The test switch keeps the old read order for the guard differential.
+      if (only === 'rows' && !hintedOverlay && !testReadDiscardedPaths) continue;
       const [upper, lower, upperPort, lowerPort] = fromNode.bounds!.y <= toNode.bounds!.y ? [fromNode, toNode, from, to] : [toNode, fromNode, to, from];
       const upperTier = model.groups[model.document.nodes[upper.id]!.group]!.tier!;
       const reserveGap = (deficit: number): void => {
@@ -1702,7 +1709,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
       }
       const centre = overlay ? overlayRunMid(model, link, 'y') : (upperPort.anchor!.y + lowerPort.anchor!.y) / 2;
       // An overlay L out of a hinted lateral side (ticket 116): when its longest run is horizontal, the room is inserted at the split of that run.
-      const run = centre === undefined && overlay && (from.sideHint === true || to.sideHint === true) ? overlayLongestRun(model, link) : undefined;
+      const run = centre === undefined && hintedOverlay ? overlayLongestRun(model, link) : undefined;
       if (run !== undefined && overlayLabelPath(model, link).segments.length === 2 && Math.abs(run.to.y - run.from.y) <= PLACEMENT_EPS) {
         const short = required - Math.abs(run.to.x - run.from.x);
         // The split lies in the gap between the node that holds the vertical run (with its pill) and the lateral face, as in the same-tier branch: a
@@ -1854,8 +1861,8 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
 }
 
 /** Transaction-owned stage-7f producer. It replaces every affected claim before publication. */
-export function produceGroupLabelBands(model: LayoutModel): void {
-  produceGroupLabelBandsRaw(model);
+export function produceGroupLabelBands(model: LayoutModel, distances?: ChordBoxDistances): void {
+  produceGroupLabelBandsRaw(model, distances);
   // A routed port of a member row that 7f left within the riser keep-out is reported once, on the final geometry of the producer; the entries an earlier
   // call left are stale (mesh-bus.md, section 11.5). A title push is a move that must be made, so here the breach is a warning and not an error.
   model.diagnostics = model.diagnostics.filter(item => item.code !== 'MESH_BUS_RISER_KEEP_OUT');
@@ -1866,7 +1873,7 @@ export function produceGroupLabelBands(model: LayoutModel): void {
   // A forced move that put a foreign unit across a bar extension of a trunk is a warning (mesh-bus.md, section 12.5): the guard refuses an optional move only.
   reportTrunkCrossings(model);
 }
-function produceGroupLabelBandsRaw(model: LayoutModel): void {
+function produceGroupLabelBandsRaw(model: LayoutModel, distances?: ChordBoxDistances): void {
   // A frame whose extreme sub-tiers both belong to child frames has no cell of its own to hold a
   // title. It draws none, and says so.
   for (const id of orderedFrameIds(model.document)) {
@@ -1885,18 +1892,19 @@ function produceGroupLabelBandsRaw(model: LayoutModel): void {
   holdColumnsAfterPush(model);
   reserveLinkLabelRoom(model);
   const budget = createCentreBudget();
-  rebuildRegionGeometry(model, budget, undefined, true);
+  const replay = (): void => rebuildRegionGeometry(model, budget, undefined, true, true, false, undefined, distances);
+  replay();
   while (true) {
     // Linked groups share a grid before the bands are reserved in their (possibly wider) boxes, and
     // every described link keeps the run its label needs after whatever the replay moved. Either
     // movement, like a changed reservation, must replay the region producers (bars, paths) first.
-    alignLinkedGroupGridAndPack(model, budget);
+    alignLinkedGroupGridAndPack(model, budget, undefined, distances);
     const roomChanged = reserveLinkLabelRoom(model);
     // A replay that changes reserved outward geometry changes the reservation; refit before placing.
     const bandsChanged = syncBands(model);
     if ((bandsChanged || roomChanged) && budget.remaining > 0) {
       const passes = budget.passes;
-      rebuildRegionGeometry(model, budget, undefined, true);
+      replay();
       consumeGrowthPass(budget, passes);
       continue;
     }
@@ -1904,7 +1912,7 @@ function produceGroupLabelBandsRaw(model: LayoutModel): void {
       // Room moved geometry after the shared budget ran out: replay the producers once more with that
       // same spent budget (no fresh centring passes) so no claim is left stale, and say so — the final
       // gates decide the retained geometry.
-      rebuildRegionGeometry(model, budget, undefined, true);
+      replay();
       syncBands(model);
       if (!model.diagnostics.some(item => item.code === 'PLACEMENT_NON_CONVERGENCE')) model.diagnostics.push({
         stage: 'placement', severity: 'warning', code: 'PLACEMENT_NON_CONVERGENCE',
@@ -1915,7 +1923,7 @@ function produceGroupLabelBandsRaw(model: LayoutModel): void {
     // (ranked-groups ticket 65). A move replays the region producers, as any movement does.
     if (budget.remaining > 0 && closeCantonsAndSettle(model) > 0) {
       const passes = budget.passes;
-      rebuildRegionGeometry(model, budget, undefined, true);
+      replay();
       consumeGrowthPass(budget, passes);
       continue;
     }
@@ -1943,9 +1951,9 @@ function produceGroupLabelBandsRaw(model: LayoutModel): void {
  * `reserveLinkLabelRoom`: the producer drives that to its fixed point before returning, so it reports nothing outstanding on exactly the
  * path that moved geometry.
  */
-export function resyncLabelBands(model: LayoutModel): void {
+export function resyncLabelBands(model: LayoutModel, distances?: ChordBoxDistances): void {
   const reserved = clone(model.labelBands);
-  const reserveAgain = (): void => { model.labelBands = reserved; produceGroupLabelBands(model); };
+  const reserveAgain = (): void => { model.labelBands = reserved; produceGroupLabelBands(model, distances); };
   if (syncBands(model)) { reserveAgain(); return; }
   // A move of groups can move a separated overlay track (ticket 23): the joint separation reads every path, so a run the room held before
   // can need more after it, on any edge. A box that no longer holds a track's room gets it again (`reserveLinkLabelRoom`, as the
@@ -1953,7 +1961,7 @@ export function resyncLabelBands(model: LayoutModel): void {
   // band the moves leave out of step, or a track room still short after the replay, sends the replay to the full producer, which loops
   // until nothing changes.
   if (trackRoomShort(model) && reserveLinkLabelRoom(model)) {
-    rebuildRegionGeometry(model, undefined, undefined, true);
+    rebuildRegionGeometry(model, undefined, undefined, true, true, false, undefined, distances);
     if (syncBands(model) || trackRoomShort(model)) reserveAgain();
   }
 }
