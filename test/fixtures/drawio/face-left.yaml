@@ -1,0 +1,23 @@
+# Ticket 55. The 12 px overlay runs 1 px above Transit. A body cutout must not break it.
+portograph: 2
+css: |
+  .node-body {fill: none;}
+  .overlay-line {stroke: #ff0000; stroke-opacity: 1; stroke-dasharray: none;}
+profile: network
+layout:
+  overlayOverBodies: true
+groups:
+  upper: { tier: 0, label: Upper }
+  lower: { tier: 1, label: Lower }
+nodes:
+  edge-a: { group: upper, label: Edge A, ports: [{name: x, side: left}] }
+  transit: { group: upper, label: Transit }
+  edge-c: { group: upper, label: Edge C, ports: [{name: x, side: left}] }
+  leaf-a: { group: lower, label: Leaf A }
+  leaf-b: { group: lower, label: Leaf B }
+  leaf-c: { group: lower, label: Leaf C }
+links:
+  - [edge-a, leaf-a]
+  - [transit, leaf-b]
+  - [edge-c, leaf-c]
+  - { from: edge-a.x, to: edge-c.x, class: sync, weight: 8 }
