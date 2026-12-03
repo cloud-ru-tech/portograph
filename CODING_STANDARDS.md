@@ -73,10 +73,14 @@ Limit every exemption to the owner and the stage that prove it.
 A reservation kind has one entry in `RESERVATION_CHECKS` (`reservations.ts`): its one per-entry predicate, and for each reader (the round check,
 restore of a frozen model, restore before the freeze) whether it calls that predicate or why it reads the kind another way. A new kind does not
 compile without its entry; never add a predicate to one reader alone.
+A stored refusal witness or proof is a claim, not evidence. Bind each of its facts to geometry or a record that restore already validates
+by id (the installed path piece of that link and part, the measured owner box, the stage-4 order of the failed row, the reserved gap row),
+and check the claim with the writer's predicate on those facts. A check of shape alone (finite numbers, a known reason, four points that
+alternate) accepts a real fact with a false label or a fact copied from another owner.
 
 Evidence: m1-example-diagram ticket 19 (a forged `CENTRE_ALIGNMENT_INFEASIBLE` bypassed the invariant; an exemption covered sibling owners);
 architecture-2 ticket 16; ranked-groups ticket 114; dense-16x9 ticket 22 reviews 3 and 4 (a new kind checked by the round, then by final restore,
-and still not by early restore).
+and still not by early restore); field-2026-12 tickets 26, 27, 30 and 13 D4 (refusal witnesses checked for shape only).
 Check: inject the diagnostic into a violating model; the validator still throws. Test an exempt item beside a non-exempt item.
 
 ### R6. A guard that cannot read its input refuses. A skipped item gets a named diagnostic.
