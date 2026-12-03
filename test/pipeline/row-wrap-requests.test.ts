@@ -41,7 +41,6 @@ const cases = [
   ['a-wrap-with-a-group-link', declined('group-link', [link('h->a'), link('h->b'), link('j->a'), link('j->b')])],
   ['a-wrap-with-overlay-over-bodies-off', declined('overlay-option-off', [link('a->b')])],
   ['a-wrap-with-an-external-bundle', declined('unbuilt-bundle', [{ kind: 'bundle', id: 'bundle:["a->z","a->z@2"]' }])],
-  ['a-wrap-with-a-link-label', declined('unbuilt-label', [link('h->a')])],
   ['a-wrap-in-a-canton', declined('unbuilt-canton', [row], ['row#0'])],
   [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
   ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],

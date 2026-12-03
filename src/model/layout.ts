@@ -1190,7 +1190,7 @@ export interface SiblingRow {
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
-  | 'group-link' | 'overlay-option-off' | 'unbuilt-bundle' | 'unbuilt-label' | 'unbuilt-canton' | 'unbuilt-auto'
+  | 'group-link' | 'overlay-option-off' | 'unbuilt-bundle' | 'unbuilt-canton' | 'unbuilt-auto'
   | 'duo' | 'unbuilt-plain-hub' | 'unbuilt-both-ways';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'

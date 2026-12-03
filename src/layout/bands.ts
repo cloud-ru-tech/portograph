@@ -30,7 +30,7 @@ import { withLayoutMutation } from './mutation.js';
 import { effectiveLayer } from '../score/model.js';
 import { LINK_LABEL_GEOMETRY, besideRunLabelBox, describedLink, labelBorders, linkLabelSize, haloSize, isDiagonalRun, labelWindowDeficit, labelYieldsFault, longestRun, overlayLabelsSuppressed, recordLabelYields, reservedLinkRuns, labelGrowth } from './link-labels.js';
 import { junctionChords } from './authored-junction.js';
-import { createOverlayTrackRunReader, overlayPath, overlayTrackRuns, straightChord, type OverlayTrackRunReader } from './overlay-paths.js';
+import { createOverlayTrackRunReader, overlayLabelPath, overlayTrackRuns, straightChord, type OverlayTrackRunReader } from './overlay-paths.js';
 import { paddingOf, trackLabelHeight, trackLabelRoom, trackRoomNeed } from './overlay-tracks.js';
 import { chordKind, crossingRect, frozenLevelChordsFault, isRoutedChord, levelChordPartners } from './frame-paths.js';
 import { diagonalMayCross, GROUP_TITLE } from './diagonal-text.js';
@@ -49,6 +49,7 @@ import { straightOverlaysAsDrawn as straightOverlays } from './read/overlay-stra
 import { straightFell, tapVerdict } from './objective.js';
 import { rowLabelNeed, rowLabelSplit } from './row-label-room.js';
 import { facingTitleGapsHold } from './gap-band.js';
+import { exteriorLabelRun, farLineLabelInterval } from './wrap-label-room.js';
 
 export { GROUP_LABEL_GEOMETRY } from './title-room.js';
 const OUTWARD: Record<Side, Point> = {
@@ -1255,7 +1256,7 @@ function alignGrid(model: LayoutModel, honour?: ReadonlySet<string>, hold?: Read
  * about the *stub's* midpoint, inside the source pill — a run no label ever follows.
  */
 function overlayLongestRun(model: LayoutModel, link: LayoutLink): PathSegment | undefined {
-  return longestRun(overlayPath(model, link).segments);
+  return longestRun(overlayLabelPath(model, link).segments);
 }
 function overlayRunMid(model: LayoutModel, link: LayoutLink, axis: 'x' | 'y'): number | undefined {
   const run = overlayLongestRun(model, link);
@@ -1668,10 +1669,32 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     if (fromGroup.tier !== toGroup.tier) {
       const [upper, lower, upperPort, lowerPort] = fromNode.bounds!.y <= toNode.bounds!.y ? [fromNode, toNode, from, to] : [toNode, fromNode, to, from];
       const upperTier = model.groups[model.document.nodes[upper.id]!.group]!.tier!;
+      const reserveGap = (deficit: number): void => {
+        const was = gapRoom?.deficits.get(upperTier);
+        // Equal deficits name the smaller link id (R3).
+        if (gapRoom !== undefined && (was === undefined || deficit > was.deficit || (deficit === was.deficit && link.id < was.link))) {
+          gapRoom.deficits.set(upperTier, { deficit, link: link.id });
+        }
+      };
+      const interval = farLineLabelInterval(model, link);
+      if (interval !== undefined) {
+        if (only === 'rows') continue;
+        // The fixed bar drop has these anchors at publication. The same clip keeps its stem out of stage 9's candidates.
+        const run = exteriorLabelRun(interval, { from: from.anchor, to: to.anchor, owner: link.owner });
+        const { split, farEndMoves } = labelGrowth(model, link);
+        const deficit = run === undefined ? undefined : labelWindowRoom(model, run, measured.width, split, farEndMoves,
+          undefined, gapRoom?.floors.get(upperTier) ?? 0);
+        if (deficit === undefined) unreserved('no exterior window of its far-line drop holds its label');
+        else if (deficit > PLACEMENT_EPS) {
+          reserveGap(deficit);
+          record(link, 'tier gap window', measured.width, measured.width - deficit);
+        }
+        continue;
+      }
       const centre = overlay ? overlayRunMid(model, link, 'y') : (upperPort.anchor!.y + lowerPort.anchor!.y) / 2;
       // An overlay L out of a hinted lateral side (ticket 116): when its longest run is horizontal, the room is inserted at the split of that run.
       const run = centre === undefined && overlay && (from.sideHint === true || to.sideHint === true) ? overlayLongestRun(model, link) : undefined;
-      if (run !== undefined && overlayPath(model, link).segments.length === 2 && Math.abs(run.to.y - run.from.y) <= PLACEMENT_EPS) {
+      if (run !== undefined && overlayLabelPath(model, link).segments.length === 2 && Math.abs(run.to.y - run.from.y) <= PLACEMENT_EPS) {
         const short = required - Math.abs(run.to.x - run.from.x);
         // The split lies in the gap between the node that holds the vertical run (with its pill) and the lateral face, as in the same-tier branch: a
         // split at the middle of the run can fall inside a wide peer, which then moves with the lateral node and the run does not grow (review H2).
@@ -1756,9 +1779,7 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
       if (deficit <= PLACEMENT_EPS) continue;
       // The room across a tier gap is a term of the gap's height, which the one solve at the end of 7f sets (architecture-2 ticket 57):
       // the deficit is handed to it for the gap below the upper tier, and nothing moves here. The rows of a group keep the row branch below.
-      const was = gapRoom?.deficits.get(upperTier);
-      // Equal deficits name the link with the smaller id, so the name does not depend on the link order (R3).
-      if (gapRoom !== undefined && (was === undefined || deficit > was.deficit || (deficit === was.deficit && link.id < was.link))) gapRoom.deficits.set(upperTier, { deficit, link: link.id });
+      reserveGap(deficit);
       // The record names the figure that asks the growth: the label width against its gap window, or the run against its symmetric room.
       if ((windowed ?? 0) > required - room) record(link, 'tier gap window', measured.width, measured.width - windowed!);
       else record(link, 'tier gap', required, room);

@@ -641,21 +641,12 @@ With the option on, these are the decisions (the contract of ticket 24):
   The note names the link and gives no reason, because the path does not record a cause.
   A chord that meets a hub is ticket 15.
 
-**Open point: the label of an overlay link of a wrapped row.** The label room (`bands.ts:1250`,
-`1625`) and the label yields (`src/layout/link-labels.ts:80`) read `overlayPath`, which is not the
-published path under the option. That is today's behaviour for every link under the option. A
-wrapped row adds links that pass over bodies. First step of ticket 24, on a fixture with a
-labelled overlay link from each line: report, for the row on one line and wrapped, each label that
-is unplaced, that stands on a body, or that stands on another label. The outcome is fixed here:
-if the wrapped row has one such label more than the one-line row, ticket 24 ships the temporary
-decline `unbuilt-label` (a row with a labelled overlay link out of a unit keeps one line) and
-ticket 28 owns the rule. Else ticket 24 ships no decline and ticket 28 has nothing to do for
-overlay labels.
-
-Ticket 24 result: the one-line probe places Aster, Birch and Cedar without overlap. With the
-full course and side-hint guards, the wrapped probe omits Birch, and the other two labels do not
-overlap. The row declines with `unbuilt-label` and names all three links. Ticket 28 owns label
-room for overlay wraps.
+**Overlay labels** (ticket 28). Ticket 24's three-line probe placed all three labels on one line
+but omitted Birch after a wrap. For a placed wrap, label room reads the published overlay path
+(`overlayLabelPath`). The yield record still reads the ordinary path that the rounds judge.
+If a label does not fit at the usual centre, stage 9 tries other centres beside the run and
+inside a region before it shortens the text. This moves no link, port or box. The remaining
+overlays keep their ordinary label rule.
 
 ## Section 6: The wrap unit (the contract for ticket 13)
 
@@ -1066,12 +1057,13 @@ More rules, each with its reference and its owner:
   legs; with no free span it stands across them with its halo and records them, by the rule that
   exists (`bands.ts:545-558`). So a stem may cross the title band of its own row; the proof of
   Section 4 does not call that a block.
-- **Routed link labels** (ticket 28). Stage 9 offers every run of a path (`labelRuns`,
-  `src/layout/link-labels.ts:748`), and it may join runs and keep the first index
-  (`link-labels.ts:691-721`). A far-line link is one vertical, most of it inside the row. The part
-  inside the group box of the row is no label support; the label room, stage 9 and restore read
-  the same interval. Until ticket 28 a row with a labelled routed link out of a unit is declined
-  (`unbuilt-label`), so tickets 25 to 27 and 32 ship no label on a far-line link.
+- **Routed link labels** (ticket 28). `farLineLabelInterval` reads the live stem and the far box.
+  The usable vertical is the gap between the boxes. The group box of the wrap holds the stem,
+  and the far box can hold intervening bars. Neither interior lends length to the label. The
+  7f gap solve and stage 9 clip to the same interval. Both restore checks use those producers.
+  Stage 9 keeps the published segment index for the label's support, even for one vertical that
+  passes through the row. If the exterior interval is still too short, the usual shortening and
+  omission rules apply there. No fallback takes a span inside the row.
 - **Feed order and G5** (tickets 25 and 27). The clusters keep the row order in x, so the far
   anchors of one wrapped row keep the order they have on one line. That says nothing about a hub
   that also feeds another row, or about a face order that a later round proposes (Section 4, open
@@ -1137,7 +1129,6 @@ shipped ticket declines keeps its reason.
 | 7 | `group-link` | A routed end out of the row is a member of a group-link (7d draws it as no bar link). | the links |
 | 8 | `overlay-option-off` | `overlayOverBodies` is not `true`, and an overlay link has one end on a member and the other outside that member's unit. | the links |
 | 9 | `unbuilt-bundle` (until ticket 32) | A bundle (`link.bundle`) has an end on a member and its other end outside the row. A bundle between two units is `link-inside`. Two links with `route: straight` or `route: orthogonal` form no bundle (`groupBundles`, `resolve/index.ts:284-320`) and are not read here. | the bundle |
-| 10 | `unbuilt-label` (until ticket 28, for routed and overlay links) | A link with a label has one end on a member and the other outside that member's unit. | the links |
 | 11 | `unbuilt-canton` (until ticket 30) | The row is a rank cell of a frame. | the source |
 | 12 | `unbuilt-auto` (until ticket 29) | `lines: auto` with a budget. | the source |
 | 14 | `unbuilt-routed-end` (until ticket 25) | A routed up or down end. | the links |
@@ -1218,7 +1209,7 @@ from the code as a unit test, with these exact values.
 
 | Field shape | Wraps after | What it needs, and what keeps it on one line until then |
 |---|---|---|
-| Single leaves with routed uplinks under bars | **25**, when each leaf has one link to each bar. **32** when a leaf has two or more parallel links to one bar (a bundle, ruling R4). | A port of its own for each end, at both ends; the slot of each bar at the stem's x (Section 4). Before 25: `unbuilt-routed-end`. Before 32: `unbuilt-bundle`, and one leaf with a bundle is enough to keep the whole row on one line. Links with labels: **28** (`unbuilt-label`). Links down to hosts in the same row: **26**. Hosts under plain leaves (a row of hosts, each with one uplink to its leaf): **27**. |
+| Single leaves with routed uplinks under bars | **25**, when each leaf has one link to each bar. **32** when a leaf has two or more parallel links to one bar (a bundle, ruling R4). | A port of its own for each end, at both ends; the slot of each bar at the stem's x (Section 4). Before 25: `unbuilt-routed-end`. Before 32: `unbuilt-bundle`, and one leaf with a bundle is enough to keep the whole row on one line. Links with labels: **28**. Links down to hosts in the same row: **26**. Hosts under plain leaves (a row of hosts, each with one uplink to its leaf): **27**. |
 | Leaf duos (a routed duo link between two leaves) | **13**, and the ticket of the duo's uplinks: 24 for overlay uplinks under the option, 25 or 32 for routed uplinks under bars. | Until ticket 13 the link joins two units: `link-inside`. After it the duo is one unit, side by side (ruling R3). Routed uplinks gain 20 to 36 percent (Section 6). With overlay uplinks the units stand on shared columns. |
 | Overlay-only sheets with `overlayOverBodies: true` | **24**, for a row group that is no canton member. | Nothing is reserved; the row stands on shared columns. A labelled overlay link: **28**. A mesh among the members is drawn as overlay links, with no bus. With the option off the row is declined (`overlay-option-off`, ruling R2), in every ticket. |
 | The generator's iBGP leaf row (`scripts/gen-fabric.mjs:47-51`: `leafs` is a member of the canton `as65000`) | **30**, and with it: 24 for the sessions; 25 for the physical links if the spines are bars (`--bars`, ticket 31), else 27; 28 for the label that every session carries (`gen-fabric.mjs:68`); 26 or 27 for the host links. | Before 30: `unbuilt-canton`. The sheet has a routed link and an overlay session between each spine and leaf, so it is no overlay-only sheet. In `--mode ebgp` every leaf is a group of its own and no leaf row exists; only `hosts` is a row. |

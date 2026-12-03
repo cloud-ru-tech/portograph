@@ -184,8 +184,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     ['group-link', () => linkOwners(drops.filter(end => end.link.groupLink !== undefined))],
     ['overlay-option-off', () => model.document.layout?.overlayOverBodies === true ? [] : linkOwners(overlay)],
     ['unbuilt-bundle', () => ownersOf('bundle', drops.flatMap(end => end.link.bundle === undefined ? [] : [index.bundleOwnerIds.get(end.link.bundle)!]))],
-    // Ticket 28 must reserve label room before a labelled overlay can leave a unit of a placed wrap.
-    ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
     ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],

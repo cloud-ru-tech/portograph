@@ -92,7 +92,7 @@ it('uses the authored ID when reversing nodes changes a layout link ID', () => {
   const source = yaml('r3-owner');
   for (const text of [source, reversed(source, 'nodes'), reversed(source, 'links')]) {
     const model = resolve(parse(text));
-    expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-label', owners: [{ kind: 'link', id: 'visible' }] });
+    expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-plain-hub', owners: [{ kind: 'link', id: 'plain' }, { kind: 'link', id: 'visible' }] });
   }
 });
 
