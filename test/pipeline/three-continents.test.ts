@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { layoutGolden } from '../layout/golden-cache.js';
 import { describe, expect, it } from 'vitest';
 import type { LayoutModel, Rect } from '../../src/index.js';
 import { layout, parse, score } from '../../src/index.js';
@@ -15,7 +16,7 @@ const frameOf = (model: LayoutModel, id: string) => model.frames!.find(frame => 
 
 describe('three continents (canton-groups ticket 58, fixture 10)', () => {
   it('three canton frames a band gap apart, clients under their own canton, top row keeps its order and spacing', async () => {
-    const model = await run(source);
+    const model = await layoutGolden('goldens/synthetic/three-continents.yaml');
     expect(model.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
     const cantons = ['a', 'b', 'c'].map(id => frameOf(model, id));
     for (const canton of cantons) expect(canton.kind).toBe('canton');

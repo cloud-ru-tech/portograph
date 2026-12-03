@@ -18,6 +18,11 @@ const counts = new Map<string, ReadCacheTally>();
 const resetters: (() => void)[] = [];
 const DEFAULT_KEY = {};
 
+/** A caller that replaces the pipeline with saved results must not skip this scope. */
+export function readCacheCheckActive(): boolean {
+  return checkingAll > 0 || checkingSampled > 0;
+}
+
 /**
  * Runs `run` with cache checking enabled (`'all'` verifies every hit; `'sampled'` verifies hits 1, 2, 4, 8, ... per cache and model).
  * Nested and concurrent runs count up: if any active run requested `'all'`, full checking stays on until that run ends.
@@ -68,7 +73,7 @@ export function readCache(name: string): ReadCache {
     miss: () => { tally.misses++; },
     hit: (model, cached, compute) => {
       tally.hits++;
-      if (checkingAll === 0 && checkingSampled === 0) return cached;
+      if (!readCacheCheckActive()) return cached;
       if (checkingAll === 0) {
         const key = typeof model === 'object' && model !== null ? model : DEFAULT_KEY;
         const n = (hitCounts.get(key) ?? 0) + 1;

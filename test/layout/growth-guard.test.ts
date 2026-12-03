@@ -1,6 +1,6 @@
+import { layoutGolden } from './golden-cache.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { layout, parse } from '../../src/index.js';
 import type { LayoutModel } from '../../src/index.js';
 import { alignLinkedGroupGrid, forgedRefusals, alignLinkedGroupGridAndPack } from '../../src/layout/bands.js';
 import { exitsHoldGrowth, gapsHoldGrowth, GROWTH_GUARDS, lanesHoldGrowth } from '../../src/layout/growth-guard.js';
@@ -16,12 +16,11 @@ import { tierGapPlans } from '../../src/layout/gap-plan.js';
 import { lanes } from '../../src/layout/lanes.js';
 import { rebuildRegionGeometry } from '../../src/layout/region-rebuild.js';
 import { rows } from '../../src/layout/rows.js';
-import { createAvoidAttempt } from '../route/fixture.js';
-import { createAttempt, placed } from './phase-two-fixture.js';
+import { placed } from './phase-two-fixture.js';
 
 // Architecture ticket 16: a box grows only where its reservations allow, on both axes, and a finished model is judged for reserved room on its own.
 const read = (name: string): string => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
-const publish = (name: string): Promise<LayoutModel> => layout(parse(read(name)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
+const publish = (name: string): Promise<LayoutModel> => layoutGolden(`goldens/synthetic/${name}.yaml`);
 
 /** The flank stands 42.5 px shorter than its core, as it did before the grid grew it: the grid owes it a y-widening and no pack or flank move. */
 async function short(): Promise<LayoutModel> {
