@@ -1110,8 +1110,8 @@ function boundedWrapTrialHistory(trial: LayoutModel, remaining: number): boolean
 const BAR_TRIAL_STAGES: readonly LayoutStage[] = ['sides-two', 'rows', 'lanes', 'flanks', 'centre', 'bars', 'bundles'];
 
 /**
- * A stem or installed-slot refusal keeps the checkpoint its boundary rejected. Check it as a saved layout of the same sheet with this
- * member still wrapped, and return the bar refusals that the row-wrap check raises on it for this member. No placement runs.
+ * Check the rejected layout as a save of the same sheet with this member still wrapped.
+ * Return the refusals that the row-wrap check raises for that member. No placement runs.
  */
 export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel): WrapRefusalProof[] | undefined {
   if (!BAR_TRIAL_STAGES.includes(trial?.stage) || !trial.document || !trial.freeze || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;

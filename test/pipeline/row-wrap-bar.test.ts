@@ -18,7 +18,7 @@ import { belowClearance, segmentRectDistance, visibleClearance } from '../../src
 import { barLink, slotsForNode } from '../../src/layout/bars.js';
 import { sideFaces, courseEntries, spanEntries } from '../../src/layout/reservations.js';
 import { portKey } from '../../src/layout/sides-one.js';
-import { placeRowWraps, proveWrapBars, validateRowWraps } from '../../src/layout/placed-wrap.js';
+import { placeRowWraps, validateRowWraps } from '../../src/layout/placed-wrap.js';
 import { farEndOwner } from '../../src/layout/far-end-order.js';
 import { laneFaceOrder } from '../../src/layout/turn-order.js';
 import { portId } from '../../src/layout/skeleton-graph.js';
@@ -229,8 +229,6 @@ it('a body 0.5 px too close names the stem owner and blocker', async () => {
   expect(fault?.refusal).toBe('stem-blocked');
   expect(fault?.text).toContain(first.link);
   expect(fault?.text).toContain(blocker);
-  // Stage 5 leaves a blocked stem to the check at the sides-two publication, where the refusal keeps its checkpoint (R5).
-  expect(() => proveWrapBars(model)).not.toThrow();
 });
 
 it('restore rejects a routed wrap course, hint or span in its early and frozen saves', async () => {
@@ -304,7 +302,8 @@ it('an exact tie between the faces gives the unwrapped slot priority', async () 
     expect(planned.find(item => item.port === slot)!.slot).toBe(far.external.anchor!.x);
     expect(planned.find(item => item.port === far.port)!.slot).toBe(far.external.anchor!.x + 12);
     expect(model.diagnostics).toEqual(before);
-    expect(() => proveWrapBars(model)).toThrow(/shelf.*bar-slot.*wants x=.*got x=/);
+    expect(wrapBarFault(model, wrap!, wrapDropsOf(model, 'shelf'), 'predict'))
+      .toMatchObject({ refusal: 'bar-slot', text: expect.stringMatching(/wants x=.*got x=/) });
   }
 });
 

@@ -1310,8 +1310,7 @@ export interface WrapOverlayTrial {
   paths: { link: string; path: LayoutPath }[];
 }
 /**
- * The rejected checkpoint of a stage boundary whose row-wrap check raised a stem or installed-slot refusal. Restore checks it as a saved
- * layout and runs the same bar check on it; the refusal holds only if that check raises the same proof (CODING_STANDARDS R5).
+ * A checkpoint that the row-wrap check refused. Restore checks its geometry and uses the same predicate as the writer.
  */
 export interface WrapBarTrial {
   layout: LayoutModel;
@@ -1334,9 +1333,9 @@ export type WrapRefusalProof = (
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }
-  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-member'; wanted: number; given: number }
+  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-member'; wanted: number; given: number; trial?: WrapBarTrial }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-neighbour';
-      displaced: { link: string; port: string; wanted: number; given: number } }
+      displaced: { link: string; port: string; wanted: number; given: number }; trial?: WrapBarTrial }
   /** Field ticket 28: no side beside the drop holds the label of `link`; `blockers` are the drops and labels on both sides. */
   | { kind: 'label-side'; link: string; blockers: string[] }) & { measurement?: WrapFailureMeasurement };
 
