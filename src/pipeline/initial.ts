@@ -1,5 +1,6 @@
 import { attemptCounters } from '../layout/attempt-counters.js';
 import { compareId } from '../layout/skeleton-graph.js';
+import { WRAP_PROBES } from '../layout/read/lines.js';
 import { DuoPlacementRefusal, rowPlacementRefusal, WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
  * The first placement run and the state the rounds start from. The ledger starts with what the test options force; a trunk join that the run finds blocked is declined by one
@@ -52,7 +53,6 @@ let kept: Reservations = [...farEndEntries(options.faceOrderInput ?? [], 'faceOr
   // Whether every placement run orders the ports of a face by the planned first turn (ticket 24): forced by the test option, or set by a kept turn round.
   ...turnEntries(options.testTurnOrder === true, options.testTurnLinks ?? [], false, 'initial', 0, options.testTurnExcept ?? [])];
 // A trunk with no admissible side is declined by one placement re-run, which shares `MAX_RERUNS` (mesh-bus.md, section 12.4).
-const WRAP_PROBES = 2;
 const placeOnce = async (baseline = false): Promise<void> => {
 const searchWraps = baseline && options.fixedWraps === undefined && env.wrapKeyed;
 for (;;) {

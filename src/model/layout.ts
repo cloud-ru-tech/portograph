@@ -1239,13 +1239,19 @@ export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 
 
 export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
 export type WrapProofRun = Pick<PathSegment, 'from' | 'to'>;
+export type WrapOverlayClaim = { kind: 'overlay-crossed'; links: [string, string]; pieces: [number, number] }
+  | { kind: 'overlay-pill'; link: string; port: string; piece: number };
+/** The rejected stage-7f checkpoint and the overlay paths the writer measured there, keyed by link. */
+export interface WrapOverlayTrial {
+  layout: LayoutModel;
+  paths: { link: string; path: LayoutPath }[];
+}
 export type WrapRefusalProof =
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'far-face'; link: string; own: string; far: string }
   | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker }
   | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path' }
-  | { kind: 'overlay-crossed'; links: [string, string]; runs: [WrapProofRun, WrapProofRun] }
-  | { kind: 'overlay-pill'; link: string; port: string; run: WrapProofRun; box: Rect }
+  | (WrapOverlayClaim & { trial: WrapOverlayTrial })
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }

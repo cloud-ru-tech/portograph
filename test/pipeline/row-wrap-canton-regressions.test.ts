@@ -65,6 +65,36 @@ it('does not trade the pill contact for an overlay crossing between two heads', 
   expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'overlay-crossed' });
 });
 
+it('rejects off-canvas crossing pieces substituted for the named overlay feeds', async () => {
+  const final = await lay(probe('pill'));
+  // The saved run's document contains the effective move-before-grow setting of its checkpoint.
+  const early = resolve(final.document, { wraps: final.wrapInput! });
+  const offCanvas = [
+    { from: { x: -100, y: -100 }, to: { x: -98, y: -98 } },
+    { from: { x: -100, y: -98 }, to: { x: -98, y: -100 } },
+  ];
+  for (const [model, restore] of [[early, restoreLayoutModel], [final, restoreFinalLayout]] as const) {
+    expect(restore(saved(model)).wrapRequests?.[0]?.state).toBe('refused');
+    const forged = structuredClone(model), proof = forged.wrapInput?.refused?.[0]?.proof;
+    if (proof?.kind !== 'overlay-crossed') throw new Error('Expected the crossing proof');
+    for (const [index, path] of proof.trial.paths.entries()) {
+      Object.assign(path.path.segments[proof.pieces[index]!]!, offCanvas[index]);
+    }
+    if (forged.freeze !== undefined) forged.freeze.wrapInput = structuredClone(forged.wrapInput!);
+    expect(() => restore(saved(forged))).toThrow(/overlay-crossed/);
+  }
+});
+
+it('checks the refused checkpoint with the same measured pill check as a saved layout', async () => {
+  const model = structuredClone(await lay(probe('pill'))), proof = model.wrapInput?.refused?.[0]?.proof;
+  if (proof?.kind !== 'overlay-crossed') throw new Error('Expected the crossing proof');
+  const { layout } = proof.trial;
+  layout.nodes.wold!.ports[0]!.pill!.bounds.x += 3;
+  layout.freeze!.placement!.nodes.wold!.ports[0]!.pill!.bounds.x += 3;
+  model.freeze!.wrapInput = structuredClone(model.wrapInput!);
+  expect(() => restoreFinalLayout(saved(model))).toThrow(/Pills must match measured geometry/);
+});
+
 it('queries for painted pills outside the centreline query box', () => {
   const end = (x: number, y: number, direction: number): OverlayEnd => {
     const face = { x, y };
@@ -93,7 +123,7 @@ it('names both links if the authored remote order leaves the fan crossed', async
   expect(restoreFinalLayout(saved(model)).wrapRequests?.[0]?.state).toBe('refused');
   const forged = structuredClone(model), proof = forged.wrapInput?.refused?.[0]?.proof;
   if (proof?.kind !== 'overlay-crossed') throw new Error('Expected the crossing proof');
-  proof.runs[1] = proof.runs[0];
+  proof.pieces[1] = Number.MAX_SAFE_INTEGER;
   forged.freeze!.wrapInput = structuredClone(forged.wrapInput!);
   expect(() => restoreFinalLayout(saved(forged))).toThrow(/cannot raise refusal overlay-crossed/);
 });

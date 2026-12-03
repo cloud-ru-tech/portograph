@@ -4,7 +4,7 @@ import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations,
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
-import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines } from './read/lines.js';
+import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
@@ -15,7 +15,7 @@ import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
 import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
-import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
+import { orderedNodeIds, orderedGroupIds, orderedFrameIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { restoreDeclarationOrder } from './restore-order.js';
 import { resolve, resolveWithSavedDuos, type ResolveOptions } from '../resolve/index.js';
 import { validateDuoOccurrences } from '../model/duo-link-key.js';
@@ -1023,6 +1023,31 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   const unjudged = unjudgedRoom(model);
   if (unjudged !== undefined) throw new Error(`The chord room record is forged: ${unjudged}`);
   return restored;
+}
+
+/** A rejected checkpoint can contain an earlier refusal. Its history cannot outgrow the writer's probe cap. */
+function boundedWrapTrialHistory(trial: LayoutModel, remaining: number): boolean {
+  const entries = trial.wrapInput?.refused;
+  return entries === undefined || (Array.isArray(entries) && entries.every(entry => {
+    const proof = entry?.proof;
+    if (proof?.kind !== 'overlay-crossed' && proof?.kind !== 'overlay-pill') return true;
+    return remaining > 0 && !!proof.trial?.layout && boundedWrapTrialHistory(proof.trial.layout, remaining - 1);
+  }));
+}
+
+/** A refusal keeps a stage-7f publication of the same sheet with this member still wrapped. */
+export function checkedWrapOverlayTrial(model: LayoutModel, group: string, trial: LayoutModel): LayoutModel | undefined {
+  if (trial?.stage !== 'bands' || !trial.document || !trial.freeze?.placement || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
+  const document = { ...trial.document, savedOrder: undefined }, current = { ...model.document, savedOrder: undefined };
+  if (!equal(document, current)) return undefined;
+  // Use the ordinary checkpoint checks, including cell geometry, port identities and measured pills.
+  // No placement, stage 7f run or router is called on restore.
+  const checked = verifyRestoredModel(clone(trial));
+  if (!equal(orderedGroupIds(checked.document), orderedGroupIds(model.document))
+    || !equal(orderedNodeIds(checked.document), orderedNodeIds(model.document))
+    || !equal(orderedFrameIds(checked.document), orderedFrameIds(model.document))
+    || !checked.rowWraps?.some(wrap => wrap.group === group)) return undefined;
+  return checked;
 }
 
 /** The stages at which a layout is complete: stage 9 has published labels and the legend. */

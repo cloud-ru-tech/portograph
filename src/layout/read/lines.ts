@@ -5,6 +5,9 @@ import type { NormalisedDocument } from '../../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, PathSegment, PlacedWrap, WrapRequest } from '../../model/layout.js';
 import { isCantonFrame } from './canton.js';
 
+/** A command can keep this many failed wrap placements before it stops probing. */
+export const WRAP_PROBES = 2;
+
 /** The request whose cells include this layout group. */
 export function wrapRequestOf(model: LayoutModel, group: string): WrapRequest | undefined {
   return model.wrapRequests?.find(request => request.cells.includes(group));

@@ -1215,6 +1215,13 @@ the stage-2 rule for the exposing port alone (`sidesOneSettles`): stage 2 settle
 grid chain, a duo face or a lift face fixes it, or when its tier votes win against every lateral
 vote. Then the phase must be `sides-one`, else `sides-two`. Restore allots no side.
 
+For `overlay-crossed` and `overlay-pill` the proof names the link and its path piece by index,
+and for a pill the named port. The refusal keeps the rejected stage-7f checkpoint and the named
+paths. Restore checks the checkpoint against the same document and wrapped member, validates
+the whole path of each named link against that geometry, and reads any pill from the checked port.
+It then uses the writer's crossing or painted-contact predicate on those pieces. Restore does
+not rerun placement or the router.
+
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.
 

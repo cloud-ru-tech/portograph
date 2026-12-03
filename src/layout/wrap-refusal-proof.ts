@@ -2,15 +2,18 @@ import { authoredSide } from './grid-chains.js';
 import { near } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
+import { equal } from '../model/json-equality.js';
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, WrapProofRun, WrapRefusalProof } from '../model/layout.js';
+import type { LayoutLink, LayoutModel, WrapOverlayClaim, WrapOverlayTrial, WrapProofRun, WrapRefusalProof } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
-import { groupHasEndpoint } from '../score/model.js';
+import { groupHasEndpoint, linkVisible } from '../score/model.js';
 import { wrapCanton } from './read/lines.js';
 import { strictCrossing } from './read/crossings.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
+import { checkedWrapOverlayTrial } from './mutation.js';
+import { publishedOverlayPath, sharedBlockers } from './overlay-paths.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
 
@@ -24,15 +27,22 @@ export function wrapOverlayFeed(model: LayoutModel, group: string, link: LayoutL
   return (cell(from.node) === group) !== (cell(to.node) === group);
 }
 
-export function wrapOverlayPill(model: LayoutModel, group: string, link: LayoutLink, node: string): boolean {
+function wrapOverlayPill(model: LayoutModel, group: string, link: LayoutLink, node: string): boolean {
   const ends = link.attachments;
   if (ends === undefined || link.layer !== 'overlay' || link.technique === 'stub' || link.meshBus !== undefined
     || ends.from.node === node || ends.to.node === node) return false;
   return [node, ends.from.node, ends.to.node].some(id => model.document.nodes[id]?.group === group);
 }
 
-export const paintedWrapContact = (link: LayoutLink, run: WrapProofRun, box: Rect): boolean =>
-  segmentHitsArea({ ...run, owner: link.owner }, box, pillPaintReach(linkStrokeWidth(link)));
+export function crossedWrapFeeds(model: LayoutModel, group: string, one: LayoutLink, a: WrapProofRun, other: LayoutLink, b: WrapProofRun): boolean {
+  return wrapOverlayFeed(model, group, one) && wrapOverlayFeed(model, group, other) && strictCrossing(a, b);
+}
+
+export function wrapHitsPill(model: LayoutModel, group: string, link: LayoutLink, run: WrapProofRun, ref: PortRef, box: Rect): boolean {
+  const stroke = linkStrokeWidth(link);
+  return ref.anonymous !== true && wrapOverlayPill(model, group, link, ref.node)
+    && linkVisible(model, link) && stroke > 0 && segmentHitsArea({ ...run, owner: link.owner }, box, pillPaintReach(stroke));
+}
 
 /** Read the resolved routed drops in stable own-port order. Resolve checks row eligibility separately. */
 export function wrapDropsOf(model: LayoutModel, group: string): WrapDrop[] {
@@ -95,26 +105,44 @@ export function provedRefusal(proof: WrapRefusalProof) {
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-const finiteRun = (run: WrapProofRun | undefined): run is WrapProofRun => run !== undefined
-  && finite(run?.from?.x) && finite(run?.from?.y) && finite(run?.to?.x) && finite(run?.to?.y);
+const pieceNumber = (index: number): boolean => Number.isSafeInteger(index) && index >= 0;
+
+/** Find both path pieces or the pill on the checked trial. A claim carries IDs and indices, not coordinates. */
+function overlayWrapProofHolds(model: LayoutModel, group: string, proof: WrapOverlayClaim & { trial: WrapOverlayTrial }): boolean {
+  const keys = proof.kind === 'overlay-crossed' ? ['kind', 'trial', 'links', 'pieces'] : ['kind', 'trial', 'link', 'port', 'piece'];
+  if (Object.keys(proof).some(key => !keys.includes(key)) || wrapCanton(model, model.groups[group]) === undefined) return false;
+  if (proof.kind === 'overlay-crossed' && (!Array.isArray(proof.links) || proof.links.length !== 2
+    || proof.links.some(id => typeof id !== 'string') || compareId(proof.links[0], proof.links[1]) >= 0
+    || !Array.isArray(proof.pieces) || proof.pieces.length !== 2 || !proof.pieces.every(pieceNumber))) return false;
+  if (proof.kind === 'overlay-pill' && (typeof proof.link !== 'string' || typeof proof.port !== 'string' || !pieceNumber(proof.piece))) return false;
+  const ids = proof.kind === 'overlay-crossed' ? proof.links : [proof.link];
+  if (!Array.isArray(proof.trial?.paths) || proof.trial.paths.length !== ids.length
+    || proof.trial.paths.some((entry, index) => entry?.link !== ids[index])) return false;
+  const trial = checkedWrapOverlayTrial(model, group, proof.trial.layout);
+  if (trial === undefined) return false;
+  const blockers = sharedBlockers(trial);
+  const pathPiece = (id: string, index: number) => {
+    const link = trial.links.find(item => item.id === id);
+    const path = proof.trial.paths.find(item => item.link === id)?.path;
+    if (link?.layer !== 'overlay' || link.technique === 'stub' || link.removed === true
+      || link.meshBus !== undefined || link.attachments === undefined || path === undefined
+      || !equal(path, publishedOverlayPath(trial, link, blockers))) return undefined;
+    const piece = path.segments[index];
+    return piece === undefined ? undefined : { link, piece };
+  };
+  if (proof.kind === 'overlay-crossed') {
+    const one = pathPiece(proof.links[0], proof.pieces[0]), two = pathPiece(proof.links[1], proof.pieces[1]);
+    return one !== undefined && two !== undefined && crossedWrapFeeds(trial, group, one.link, one.piece, two.link, two.piece);
+  }
+  const one = pathPiece(proof.link, proof.piece);
+  const port = Object.values(trial.nodes).flatMap(node => node.ports).find(port => portId(port.ref) === proof.port);
+  return one !== undefined && port?.pill !== undefined && wrapHitsPill(trial, group, one.link, one.piece, port.ref, port.pill.bounds);
+}
 
 /** Check the topology of the recorded owners, without trying to replay the failed placement. */
 export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRefusalProof): boolean {
   if (proof.kind === 'overlay-crossed' || proof.kind === 'overlay-pill') {
-    if (wrapCanton(model, model.groups[group]) === undefined) return false;
-    if (proof.kind === 'overlay-crossed') {
-      if (!Array.isArray(proof.links) || proof.links.length !== 2 || compareId(proof.links[0], proof.links[1]) >= 0
-        || !Array.isArray(proof.runs) || proof.runs.length !== 2 || !finiteRun(proof.runs[0]) || !finiteRun(proof.runs[1])
-        || !strictCrossing(proof.runs[0], proof.runs[1])) return false;
-      const links = proof.links.map(id => model.links.find(link => link.id === id));
-      return links.every(link => link !== undefined && wrapOverlayFeed(model, group, link));
-    }
-    const link = model.links.find(item => item.id === proof.link);
-    const box = proof.box;
-    return link !== undefined && finiteRun(proof.run) && finite(box?.x) && finite(box?.y) && finite(box?.width) && finite(box?.height)
-      && box.width > 0 && box.height > 0 && paintedWrapContact(link, proof.run, box)
-      && Object.values(model.nodes).some(node => wrapOverlayPill(model, group, link, node.id)
-      && node.ports.some(port => port.ref.anonymous !== true && portId(port.ref) === proof.port));
+    return overlayWrapProofHolds(model, group, proof);
   }
   const drops = wrapDropsOf(model, group);
   if (proof.kind === 'face-pitch') {
