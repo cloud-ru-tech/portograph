@@ -48,6 +48,7 @@ function publicNames(): string[] {
 const slowFiles = [
   'test/cli/e2e.test.ts',
   'test/layout/regions-review.test.ts',
+  'test/layout/row-only-label-room.test.ts',
   'test/pipeline/frame-chord-leg.test.ts',
 ];
 

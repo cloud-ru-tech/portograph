@@ -1619,7 +1619,8 @@ export function labelRoomHolds(model: LayoutModel): boolean {
   const shortfalls: LinkLabelShortfall[] = [];
   return !reserveLinkLabelRoom(clone(model), shortfalls) && !shortfalls.some(tierGapShortfall);
 }
-export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelShortfall[] = [], gapRoom?: TierGapLabelRoom, only?: 'rows'): boolean {
+export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelShortfall[] = [], gapRoom?: TierGapLabelRoom, only?: 'rows',
+  testReadDiscardedPaths = false): boolean {
   let changed = false;
   // What each reservation was for. The replay that refuses a published model throws on the return
   // value alone, and the sentence named neither the link nor the amount: three rebuilds to find one
@@ -1666,11 +1667,16 @@ export function reserveLinkLabelRoom(model: LayoutModel, shortfalls: LinkLabelSh
     const required = measured.width + 2 * LINK_LABEL_GEOMETRY.shortenMargin;
     const junctionChord = chords.get(link.id);
     if (fromGroup.tier !== toGroup.tier) {
+      const hintedOverlay = overlay && (from.sideHint === true || to.sideHint === true);
+      // Only a hinted overlay L can reserve row room across tiers. With neither port hinted, the overlay path cannot
+      // change the row-only guard's shortfalls or move a box. The tier-gap branch that needs its midpoint does not run.
+      // The test switch keeps the old read order for the guard differential.
+      if (only === 'rows' && !hintedOverlay && !testReadDiscardedPaths) continue;
       const [upper, lower, upperPort, lowerPort] = fromNode.bounds!.y <= toNode.bounds!.y ? [fromNode, toNode, from, to] : [toNode, fromNode, to, from];
       const upperTier = model.groups[model.document.nodes[upper.id]!.group]!.tier!;
       const centre = overlay ? overlayRunMid(model, link, 'y') : (upperPort.anchor!.y + lowerPort.anchor!.y) / 2;
       // An overlay L out of a hinted lateral side (ticket 116): when its longest run is horizontal, the room is inserted at the split of that run.
-      const run = centre === undefined && overlay && (from.sideHint === true || to.sideHint === true) ? overlayLongestRun(model, link) : undefined;
+      const run = centre === undefined && hintedOverlay ? overlayLongestRun(model, link) : undefined;
       if (run !== undefined && overlayPath(model, link).segments.length === 2 && Math.abs(run.to.y - run.from.y) <= PLACEMENT_EPS) {
         const short = required - Math.abs(run.to.x - run.from.x);
         // The split lies in the gap between the node that holds the vertical run (with its pill) and the lateral face, as in the same-tier branch: a
