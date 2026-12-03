@@ -1,4 +1,4 @@
-# Expected (ticket 24): Twelve members stand on three lines with no held face or stem.
+# Expected (tickets 24 and 54): Twelve members stand on three lines with no held face or stem. Their overlay chords do not cross.
 portograph: 2
 layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
 groups:

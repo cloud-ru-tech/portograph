@@ -1265,11 +1265,19 @@ export type WrapRequest = { source: string; requested: 'auto' | number; cells: s
   | { state: 'wrap'; group: string; lines: number; units: string[][] }
 );
 
+/** The stage-5 assignment of a free overlay wrap. The stage-4 row order remains unchanged. */
+export interface WrapSlotOrder {
+  seats: { node: string; slot: number }[];
+  farFaces: { node: string; side: 'top' | 'bottom'; ports: string[] }[];
+}
+
 /** The geometry stage 5 reserves, relative to the left edge and the top of line 1. */
 export interface PlacedWrap {
   group: string;
   lines: number;
   units: string[][];
+  /** Absent when the stage-4 order stands. */
+  slotOrder?: WrapSlotOrder;
   widths: number[];
   offsets: number[];
   tops: number[];
