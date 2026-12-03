@@ -1,0 +1,22 @@
+# Expected (field ticket 30): The middle member shelf of the canton zone wraps to three lines and stands taller than
+# on one line. No band, frame or separation check fails: stages 5 and 6 seat each band by its height, so the member
+# foot and the plain tier group floor move down, the gap under the bottom title of zone keeps its band demand, and
+# the canton frame is derived round the taller member. No refusal canton-seat exists (row-wrap.md, Section 10).
+portograph: 2
+layout: { autoArrange: false }
+groups:
+  zone: { label: Zone, titleSide: bottom }
+  head: { tier: 0, canton: zone, label: Head }
+  shelf: { tier: 1, canton: zone, lines: 3, label: Shelf }
+  foot: { tier: 2, canton: zone, label: Foot }
+  floor: { tier: 3, label: Floor }
+nodes:
+  crag: { group: head, size: { width: 120, height: 44 } }
+  s0: { group: shelf, size: { width: 120, height: 44 } }
+  s1: { group: shelf, size: { width: 120, height: 60 } }
+  s2: { group: shelf, size: { width: 120, height: 44 } }
+  s3: { group: shelf, size: { width: 120, height: 44 } }
+  s4: { group: shelf, size: { width: 120, height: 44 } }
+  s5: { group: shelf, size: { width: 120, height: 44 } }
+  dune: { group: foot, size: { width: 120, height: 44 } }
+  moor: { group: floor, size: { width: 120, height: 44 } }

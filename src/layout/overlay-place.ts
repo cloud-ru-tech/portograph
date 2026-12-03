@@ -5,25 +5,27 @@ import { besideGap, frameColumns, overlayFreeGroups, type FrameColumn } from './
 import { groupShape } from './grid.js';
 import { occupiedOverhang, selectAnchorTier } from './lanes.js';
 import { holdsMove } from './move-reservations.js';
-import { crosses, sharedBlockers, overlayBasePath, straightChord } from './overlay-paths.js';
+import { crosses, sharedBlockers, overlayBasePath, publishedOverlayPath, straightChord } from './overlay-paths.js';
 import { saveGroups } from './overlay-order.js';
 import { nameFarEndClamp, seatFarEndRange } from './seat-set.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
 import { deriveFrames, FRAME_TO_FRAME_GAP } from './frames.js';
-import { GROUP_PADDING, groupInsets, placementWarning } from './regions.js';
+import { GROUP_PADDING, groupInsets, placementWarning, rebuildRegions } from './regions.js';
 import { rowGap } from './sides-two.js';
 import { bandGap, compareId } from './skeleton-graph.js';
-import { moveGroup } from './skeleton-geometry.js';
+import { moveGroup, rebuildBands } from './skeleton-geometry.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 import { windowTarget, type OverlayWindowReader, type Window } from './overlay-window.js';
 import { attemptCounters } from './attempt-counters.js';
 import { chooseStep } from './decide.js';
 import { drawnOverlays, gains, holds, lazyCount, profiles, read, reading, straightOf, tapVerdict, type Reading } from './objective.js';
 import { overlayCourse } from './courses.js';
-import { placedWrapOf } from './read/lines.js';
+import { hasPlacedCantonWrap, placedWrapOf, wrapCanton } from './read/lines.js';
 import { memberRoom } from './read/canton.js';
 import { duoPairsOf, splitPair } from './reservations.js';
+import { counts } from '../score/counts.js';
+import { sceneCounters } from '../score/scene.js';
 
 /** A free group stands where its overlay chords are straight and not at the mean of its partners (ticket 143, info). */
 export const OVERLAY_WINDOW_TAKEN = 'OVERLAY_WINDOW_TAKEN';
@@ -583,6 +585,73 @@ function targetRange(model: LayoutModel, tier: number, group: LayoutGroup, mean:
   const space = memberSpace(model, column, tier, memberIds), frame = space.box.get(group.frame)!, offset = centre - frame.x;
   const k = space.walls.filter(wall => (wall.low + wall.high) / 2 < mean).length, before = space.walls[k - 1], after = space.walls[k];
   return { low: Math.max(space.low, before ? before.high + before.gap : -Infinity) + offset, high: Math.min(space.high, after ? after.low - after.gap : Infinity) - frame.width + offset };
+}
+
+/** Fixed count of intervals in the head's legal window. The count does not depend on width. */
+const WRAP_HEAD_INTERVALS = 32;
+
+/** A free head can move inside its canton to clear the fan without trading the stage-5 ports. */
+export function seatWrapOverlayHeads(model: LayoutModel, holdsHead: (model: LayoutModel) => boolean): boolean {
+  if (!hasPlacedCantonWrap(model)) return false;
+  const overlays = drawnOverlays(model).filter(link => link.technique !== 'stub' && !link.removed);
+  const tierOf = (node: string): number => model.groups[model.document.nodes[node]!.group]!.tier!;
+  const incident = (node: string, link: LayoutLink): boolean => link.attachments?.from.node === node || link.attachments?.to.node === node;
+  const remote = (node: string, link: LayoutLink): string => link.attachments!.from.node === node ? link.attachments!.to.node : link.attachments!.from.node;
+  const measure = () => {
+    const blockers = sharedBlockers(model);
+    const links = overlays.map(link => ({ ...link, path: publishedOverlayPath(model, link, blockers) }));
+    const drawn = { ...model, links }, { crossings, bent, turns } = counts(drawn, 0).overlay;
+    return { pairs: crossings.pairs, bent, turns, pills: sceneCounters(drawn).linkOverForeignPill.length };
+  };
+  const routedAt = (tier: number): boolean => model.links.some(link => {
+    if (link.layer !== 'routed' || link.attachments === undefined) return false;
+    const a = tierOf(link.attachments.from.node), b = tierOf(link.attachments.to.node);
+    return Math.min(a, b) <= tier && tier <= Math.max(a, b);
+  });
+  let baseline: ReturnType<typeof measure> | undefined, moved = false;
+  for (const id of orderedNodeIds(model.document).sort(compareId)) {
+    const group = model.groups[model.document.nodes[id]!.group]!, tier = group.tier!;
+    const canton = wrapCanton(model, group);
+    if (canton === undefined || group.nodes.length !== 1 || placedWrapOf(model, group.id) !== undefined
+      || model.document.frames![group.frame!]!.cells.length !== 1) continue;
+    const fan = overlays.filter(link => incident(id, link));
+    if (fan.length < 2 || fan.some(link => overlayCourse(model, link)) || model.links.some(link => link.meshBus !== undefined && incident(id, link))) continue;
+    const target = model.groups[model.document.nodes[remote(id, fan[0]!)]!.group]!;
+    if (placedWrapOf(model, target.id) === undefined || wrapCanton(model, target) !== canton || target.tier === tier
+      || fan.some(link => model.document.nodes[remote(id, link)]!.group !== target.id)) continue;
+    // A feed through the head's tier would see the moved body. Do not disturb its placement here.
+    if (routedAt(tier)) continue;
+    baseline ??= measure();
+    if (baseline.pairs === 0 && baseline.pills === 0) break;
+    const box = { ...group.bounds! }, centre = box.x + box.width / 2;
+    const room = targetRange(model, tier, group, centre, [], undefined, [group.id], frameColumns(model));
+    if (room === undefined || room.high <= room.low + PLACEMENT_EPS) continue;
+    // Try the same finite set of positions for every head, nearest first. Keep both authored faces
+    // and the stage-5 slot order. No candidate can cross a wall or increase the tier's extent.
+    const positions = Array.from({ length: WRAP_HEAD_INTERVALS + 1 }, (_, at) => room.low + (room.high - room.low) * at / WRAP_HEAD_INTERVALS)
+      .sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre) || a - b);
+    const restore = saveGroups(model, [group]);
+    let best = baseline, take: (() => void) | undefined;
+    const rebuild = (): void => { rebuildNodeGeometry(model, [id], 'current'); rebuildBands(model); };
+    for (const at of positions) {
+      const dx = at - centre;
+      if (Math.abs(dx) <= PLACEMENT_EPS || !holdsMove(model, [{ group, bounds: { ...box, x: box.x + dx } }], false)) continue;
+      moveGroup(model, group, dx, 0);
+      rebuild();
+      const next = measure();
+      if (next.pairs <= best.pairs && next.pills <= best.pills && next.turns <= baseline.turns && next.bent <= baseline.bent
+        && (next.pairs < best.pairs || next.pills < best.pills) && holdsHead(model)) {
+        best = next;
+        take = saveGroups(model, [group]);
+      }
+      restore();
+      rebuild();
+      if (best.pairs === 0 && best.pills === 0) break;
+    }
+    if (take !== undefined) { take(); rebuild(); rebuildRegions(model); baseline = best; moved = true; }
+  }
+  if (baseline !== undefined) rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
+  return moved;
 }
 
 /**

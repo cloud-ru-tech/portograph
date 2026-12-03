@@ -1,3 +1,4 @@
+import { attemptCounters } from '../layout/attempt-counters.js';
 import type { Point } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel } from '../model/layout.js';
 import { GROUP_LABEL_LINK_CLEARANCE } from '../theme/geometry.js';
@@ -85,7 +86,13 @@ export async function routeBatches(model: LayoutModel, plan: RoutePlan, options:
   let outstanding: Set<string> | undefined;
   try {
     await withRouteSession(createAttempt, options.routeBudgetMs ?? ROUTE_BUDGET_MS, options.clock ?? systemRouteClock,
-      async route => {
+      async session => {
+        // Every request of the session is counted for the cost guard of the row wrap (row-wrap.md, Section 16).
+        const route = (request: RouteBatch): Promise<RoutedConnector[]> => {
+          attemptCounters.wrapCost.batches++;
+          attemptCounters.wrapCost.connectors += request.connectors.length;
+          return session(request);
+        };
         const protectedRuns: { obstacle: RouteObstacle; segment: { from: Point; to: Point } }[] = [];
         // Ownership batches run in a fixed order and every completed route protects the next batch.
         for (const [index, batch] of plan.batches.entries()) {

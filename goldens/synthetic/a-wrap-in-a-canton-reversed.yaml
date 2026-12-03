@@ -1,4 +1,4 @@
-# Expected (ticket 22): The canton member declines unbuilt-canton.
+# Expected (tickets 22 and 30): The canton member wraps to two lines as a plain row does; ticket 30 removed the decline unbuilt-canton.
 portograph: 2
 layout: { autoArrange: false }
 groups:

@@ -3,7 +3,7 @@
  * promise leaves are named, and the link labels are placed. It decides no layout.
  */
 import type { Diagnostic, LayoutModel } from '../model/index.js';
-import { touchesPlacedWrap } from '../layout/read/lines.js';
+import { bentWrapChords } from '../layout/read/wrap-counts.js';
 import { linkLabels } from '../layout/link-labels.js';
 import { declinedFanDiagnostics, measureFans } from '../layout/fan-spread.js';
 import { chordClearances, closedChordPairs } from '../layout/frame-paths.js';
@@ -72,8 +72,7 @@ export async function publish(env: Env, s: State): Promise<LayoutModel> {
   }
   // With the setting on, the kept model is routed once more to publish: a judged route carries the ordinary overlay paths.
   const published = await publicationRoute(env, s);
-  if (published.rowWraps !== undefined) for (const link of published.links) {
-    if (link.layer !== 'overlay' || (link.path?.segments.length ?? 0) <= 1 || !touchesPlacedWrap(published, link)) continue;
+  for (const link of bentWrapChords(published)) {
     lost.push({ stage: 'final-geometry', severity: 'info', code: 'ROW_WRAP_CHORD_BENT',
       message: `The overlay chord of ${link.id} is bent.`, owners: [{ ...link.owner }] });
   }

@@ -628,6 +628,10 @@ two lateral faces there is no angle floor (a slight tilt is fine). Overlay chord
   Ties: the shorter chords, then the port keys. A family decided first read the later families' members as
   legs; once all stand, a member refused for a leg or a chord takes its chord where it now holds and every
   held chord still holds beside it, in family and peer order until nothing changes.
+- **Leg refusals (field ticket 56).** The remaining candidates refused for a leg are offered together. The
+  check reads held chords and legs of links outside the set, not the candidates' fallback legs. It also checks
+  clearance between the candidates. Members of one family still cannot cross. Drop all refusals together and
+  test the rest with their legs back. Each pass reduces the set or accepts it, so the first set size bounds the work.
 - **Crowding.** The centring of 7f can still move x after the freeze and bring a direct member within the G6
   clearance of a segment reserved for a final path: a planned part, a stem, a lane, a leg, a shared run or another
   held chord, at each link's own stroke and through the gate's predicate (`crowdedDirectMembers`, `reservedRouted`;

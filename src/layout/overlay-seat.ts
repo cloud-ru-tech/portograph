@@ -9,7 +9,8 @@ import { overlayBasePath, publishedOverlayPath, sharedBlockers } from './overlay
 import { sharedTrackPairs, trackRuns } from './overlay-tracks.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { portEndInsets } from './port-insets.js';
-import { drawn, overlayCrossingPoints, portKey } from './read/crossings.js';
+import { drawn, overlayCrossingPairs, overlayCrossingPoints, portKey } from './read/crossings.js';
+import { hasPlacedCantonWrap } from './read/lines.js';
 import { portId } from './skeleton-graph.js';
 import { PLACEMENT_EPS } from './tolerance.js';
 
@@ -40,6 +41,7 @@ import { PLACEMENT_EPS } from './tolerance.js';
 export function seatOverlayEnds(model: LayoutModel, holds: (model: LayoutModel) => boolean = () => true): string[] {
   const { links, free } = freeOverlayPorts(model);
   if (links.length < 2) return [];
+  const wrapped = hasPlacedCantonWrap(model);
   const strokes = links.map(link => linkStrokeWidth(link));
   const portOf = (link: LayoutLink, end: 'from' | 'to'): LayoutPort | undefined => {
     const ref = link.attachments![end], key = portId(ref);
@@ -55,12 +57,13 @@ export function seatOverlayEnds(model: LayoutModel, holds: (model: LayoutModel) 
   // keys, and the links that publish straight, by index. One reading for the straight test and the judge (R1).
   const measure = (): { keys: number[]; straight: Set<number> } => {
     const shapes = sharedBlockers(model);
-    const points = links.map(link => pointsOf(publishedOverlayPath(model, link, shapes).segments));
+    const traces = links.map(link => publishedOverlayPath(model, link, shapes).segments);
+    const points = traces.map(pointsOf);
     const shares = sharedTrackPairs(points.map((item, index) => ({ points: item, strokeWidth: strokes[index]! }))).length;
     const bent = points.filter(item => item.length > 2).length, turns = points.reduce((sum, item) => sum + pointTurns(item), 0);
     const crossings = overlayCrossingPoints(links.map((link, index) => drawn(points[index]!, [portKey(link.attachments!.from), portKey(link.attachments!.to)])));
     const straight = new Set(points.flatMap((item, index) => (item.length <= 2 ? [index] : [])));
-    return { keys: [shares, bent, turns, crossings], straight };
+    return { keys: [shares, bent, turns, crossings, wrapped ? overlayCrossingPairs(traces) : 0], straight };
   };
   let current = facts();
   if (!current.length) return [];

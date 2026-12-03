@@ -9,7 +9,7 @@ import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../l
 import { keptDuos } from './duos.js';
 
 type Requested = WrapRequest['requested'];
-type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
+type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean };
 type Decline = Pick<Extract<WrapRequest, { state: 'declined' }>, 'state' | 'reason' | 'owners'>;
 type WrapWay = 'inside-unit' | 'between-units' | 'level' | 'up' | 'down';
 type WrapEnd = { link: LayoutLink; own: PortRef; far: PortRef; way: WrapWay };
@@ -18,12 +18,12 @@ function wrapSources(model: LayoutModel): WrapSource[] {
   const { groups, frames = {} } = model.document;
   const sources: WrapSource[] = [];
   for (const [source, group] of Object.entries(groups)) if (group.lines !== undefined) {
-    sources.push({ source, requested: group.lines, cells: [source], framed: false, hasChild: false });
+    sources.push({ source, requested: group.lines, cells: [source], hasChild: false });
   }
   for (const source of orderedFrameIds(model.document)) {
     const frame = frames[source]!;
     if (frame.lines === undefined) continue;
-    sources.push({ source, requested: frame.lines, cells: [...frame.cells], framed: true, hasChild: false });
+    sources.push({ source, requested: frame.lines, cells: [...frame.cells], hasChild: false });
   }
   if (sources.length === 0) return sources;
   const parents = new Set([...Object.values(groups), ...Object.values(frames)].map(item => item.parent));
@@ -180,7 +180,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
       return [...ownersOf('port', faults.flatMap(item => item.ports)),
         ...ownersOf('bundle', faults.flatMap(item => item.bundles.map(id => index.bundleOwnerIds.get(id)!)))];
     }],
-    ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
   ];
   for (const [reason, readOwners] of rules) {
@@ -291,6 +290,8 @@ export function planWraps(model: LayoutModel, input?: WrapInput, allowTest = fal
     if (proof?.kind === 'overlay-beyond-bar') owner.push(...ownersOf('group', proof.crossings.map(item => item.bar)),
       ...ownersOf('link', proof.crossings.map(item => item.link)));
     if (proof?.kind === 'bundle-order') owner.push(...ownersOf('port', proof.ports), ...ownersOf('bundle', proof.bundles));
+    if (proof?.kind === 'overlay-crossed') owner.push(...ownersOf('link', proof.links));
+    if (proof?.kind === 'overlay-pill') owner.push({ kind: 'link', id: proof.link }, { kind: 'port', id: proof.port });
     if (proof?.kind === 'label-side') owner.push(...[proof.link, ...proof.blockers].map(id => ({ kind: 'link' as const, id })));
     if (proof?.kind === 'bundle-bent') {
       owner.push({ kind: 'bundle', id: proof.bundle }, { kind: 'port', id: proof.port });

@@ -17,6 +17,7 @@ import { faceOffsets, facePairPitches } from './pair-pitch.js';
 import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
 import { isCantonUnit } from './read/canton.js';
 import { overlayCourse } from './courses.js';
+import { wrapRequestOf } from './read/lines.js';
 import { seatedNeighboursOf, feedingRowsOf, rowOrderOf, splitPair } from './reservations.js';
 import { orderTools } from './read/row-order.js';
 export { orderTools };
@@ -241,14 +242,16 @@ export function readDraft(model: LayoutModel) {
    * `aligned` reads a link inside one sub-tier, when an end stands in a rank cell, on the row the cells will share,
    * and also counts `blocked`: the routed links inside one sub-tier with a body between their ends.
    */
-  const measureRange = (low: number, high: number, aligned = false, crossOnly = false): { crossings: number; straight: number; blocked: number } => {
+  const measureRange = (low: number, high: number, aligned = false, crossOnly = false, overBodies?: ReadonlySet<string>): { crossings: number; straight: number; blocked: number } => {
     memo.groups.clear(); memo.port.clear(); delete memo.key;
     let crossings = 0;
     for (let a = low - 1; a <= high; a++) if (a >= 0 && a + 1 < tiers.length) crossings += regionCrossings(a, a + 1);
     const boxes = bodies(), rows = aligned ? rowBoxes() : undefined;
     const spanning = drawn.filter(pair => !(crossOnly && tierOf(pair.from) === tierOf(pair.to) && isRow(groupOf(pair.from)) && isRow(groupOf(pair.to))) && Math.min(tierOf(pair.from), tierOf(pair.to)) <= high && Math.max(tierOf(pair.from), tierOf(pair.to)) >= low);
     const inside = rows === undefined ? [] : routed.filter(pair => onRow(pair) && tierOf(pair.from) >= low && tierOf(pair.from) <= high);
-    return { crossings, straight: spanning.filter(pair => straight(pair, boxes, rows)).length, blocked: inside.filter(pair => !straightOnRow(pair, rows!)).length };
+    return { crossings, straight: spanning.filter(pair => (overBodies !== undefined && tierOf(pair.from) !== tierOf(pair.to)
+      && (overBodies.has(groupOf(pair.from).id) || overBodies.has(groupOf(pair.to).id))) || straight(pair, boxes, rows)).length,
+    blocked: inside.filter(pair => !straightOnRow(pair, rows!)).length };
   };
   const measure = (tier: number): { crossings: number; straight: number; blocked: number } => measureRange(index.get(tier)!, index.get(tier)!);
   /** `items` sorted by key where a key exists; an item with no key keeps its slot, a tie keeps the old order. */
@@ -384,8 +387,8 @@ function rowTools(model: LayoutModel, draft: NonNullable<ReturnType<typeof readD
     return count;
   };
   /** The measures a chained order is judged by: the acceptance of the draft (cross-tier links only) and the neighbours on the row. */
-  const readChain = (low: number, high: number): ReturnType<typeof measureRange> & { near: number } =>
-    ({ ...measureRange(low, high, true, true), near: adjacent(low, high) });
+  const readChain = (low: number, high: number, overBodies?: ReadonlySet<string>): ReturnType<typeof measureRange> & { near: number } =>
+    ({ ...measureRange(low, high, true, true, overBodies), near: adjacent(low, high) });
   /** Whether a chained order stands: routed crossings, blocked routed links and straight cross-tier links do not worsen, and more row links are neighbours. */
   const gains = (before: ReturnType<typeof readChain>, after: ReturnType<typeof readChain>): boolean =>
     after.crossings <= before.crossings && after.blocked <= before.blocked && after.straight >= before.straight && after.near > before.near;
@@ -709,7 +712,11 @@ export function orderFramesByOverlay(model: LayoutModel, columns: Map<string, Co
     const below = low(tier) > anchor;
     rows.sort((a, b) => below ? a[0]!.range[0] - b[0]!.range[0] : b[0]!.range[0] - a[0]!.range[0]);
     const all = rows.flat(), cells = all.flatMap(member => member.cells.map(cell => model.groups[cell]!));
-    const undo = saveGroups(model, cells), before = chained ? tools.readChain(from, to) : measureRange(from, to, true), turned: string[] = [];
+    // On a keyed member the wrap can withdraw a course, but the body-only proxy must not
+    // split its siblings on account of that overlay. The author lets the chord pass bodies.
+    const overBodies = chained && model.wrapRequests !== undefined && model.document.layout?.overlayOverBodies === true
+      ? new Set(cells.filter(cell => wrapRequestOf(model, cell.id) !== undefined).map(cell => cell.id)) : undefined;
+    const undo = saveGroups(model, cells), before = chained ? tools.readChain(from, to, overBodies) : measureRange(from, to, true), turned: string[] = [];
     for (const [at, slots] of rows.entries()) {
       // A row further from the anchor follows this one, so it is left out of the key as a row of the same order is.
       const inside = new Set(rows.slice(at).flat().flatMap(member => member.nodes));
@@ -724,7 +731,7 @@ export function orderFramesByOverlay(model: LayoutModel, columns: Map<string, Co
     }
     if (!turned.length) return;
     if (chained) {
-      if (tools.gains(before as ReturnType<typeof tools.readChain>, tools.readChain(from, to))) moved = true; else undo();
+      if (tools.gains(before as ReturnType<typeof tools.readChain>, tools.readChain(from, to, overBodies))) moved = true; else undo();
       return;
     }
     const verdict = judge(before as ReturnType<typeof measureRange>, measureRange(from, to, true));

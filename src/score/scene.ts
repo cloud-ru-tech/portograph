@@ -1,10 +1,10 @@
 import { type Area, areaBounds, areaOverlap } from '../geometry/oriented.js';
 import { linkIds } from '../model/index.js';
 import type { LayoutLink, LayoutModel, LayoutPort, PathSegment, Rect } from '../model/index.js';
-import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
+import { linkStrokeWidth, pillPaintReach } from '../theme/geometry.js';
 import { type Span, apart, contains, partsOutside, pathSpan, rectOverlap, rectSpan, segmentHitsArea } from './geometry.js';
 import { effectiveLayer, endpoints, labelArea, linkVisible, meshBusRuns } from './model.js';
-import type { ScoreAdvisory } from './types.js';
+import { SCENE_COUNTER_KEYS, type ScoreAdvisory } from './types.js';
 
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const comparePairs = (a: readonly [string, string], b: readonly [string, string]): number =>
@@ -27,14 +27,6 @@ export interface SceneCounterFindings {
   /** `[nodeId, frameOrGroupId]` where a node rectangle is not contained inside the drawn frame of its group. */
   nodeOutsideFrame: [string, string][];
 }
-
-export const SCENE_COUNTER_KEYS = [
-  'linkOverForeignPill',
-  'linkOverForeignName',
-  'pillOverNodeName',
-  'pillOverPill',
-  'nodeOutsideFrame',
-] as const;
 
 interface DrawnWire {
   /** Stable advisory identity: `linkIds(document)[sourceIndex]` (falling back to `link.id`) for links, or `bus:<bus.id>` (score-only namespace) for mesh buses. */
@@ -139,11 +131,10 @@ export function sceneCounters(model: LayoutModel): SceneCounterFindings {
   }
   wires.sort((a, b) => compareStrings(a.id, b.id) || a.span.x - b.span.x || a.span.y - b.span.y);
 
-  const pillHalfStroke = DEFAULT_STROKE_WIDTHS.pill / 2;
   const linkOverForeignPill: [string, string][] = [];
   const linkOverForeignName: [string, string][] = [];
   for (const wire of wires) {
-    const pillReach = wire.stroke / 2 + pillHalfStroke;
+    const pillReach = pillPaintReach(wire.stroke);
     const nameReach = wire.stroke / 2;
     for (const pill of pills) {
       if (wire.incident.has(pill.nodeId) || apart(wire.span, pill.span, pillReach + 1)) continue;
