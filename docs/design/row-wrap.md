@@ -1198,9 +1198,10 @@ failed:
 
 For `stem-pair` the message names the unit and both links with their faces. It gives the measured
 and required distances. The proof holds the body size, face orders and scalar pitches of the
-unit. Restore checks port identities, authored constraints, size and pitch against the resolved
-inputs. It derives the held anchor on each face and uses the same opposite-stem predicate as
-placement. The nearest points of the outward stems are their anchors. Restore does not place
+unit. Restore checks the face ports by ID against the resolved inputs. It measures the body's
+initial capacity and stage-5 size with the sizing rule. A larger claimed body can line up
+opposing stems, so a lower bound is not enough. Restore derives each held anchor and uses
+the same opposite-stem predicate as placement. The nearest points are the anchors. Restore does not place
 the failed row or its feeding bars again.
 
 For `bundle-order` the proof names the stage that refused (`phase`). Restore reads the stage from

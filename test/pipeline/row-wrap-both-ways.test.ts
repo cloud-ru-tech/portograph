@@ -15,6 +15,7 @@ import { farEndOwner } from '../../src/layout/far-end-order.js';
 import { hintRefusal } from '../../src/layout/side-hints.js';
 import { touchesPlacedWrap } from '../../src/layout/read/lines.js';
 import { liftUnits } from '../../src/layout/lift.js';
+import { portId } from '../../src/layout/skeleton-graph.js';
 import type { LayoutModel, WrapRefusalProof } from '../../src/model/layout.js';
 
 const sheet = (name: string) => readFileSync(new URL('../../goldens/synthetic/' + name + '.yaml', import.meta.url), 'utf8');
@@ -119,15 +120,10 @@ it('retries on one line when opposite stems of one unit cannot clear each other'
   }
 });
 
-it.each(['resolve', 'link-labels'] as const)('rejects a stem-pair witness copied to a wider body at %s', async boundary => {
-  const narrow = await lay(fixture('opposite-stems-of-one-unit-too-close'));
-  const original = narrow.wrapInput!.refused![0]!.proof!;
-  if (original.kind !== 'stem-pair') throw new Error('Missing stem-pair proof');
-  const refusal = { source: 'shelf', ...provedRefusal({ ...original, distance: 41 }) };
+function withStemRefusal(snapshot: LayoutModel, proof: Extract<WrapRefusalProof, { kind: 'stem-pair' }>): LayoutModel {
+  const refusal = { source: 'shelf', ...provedRefusal(proof) };
   const wrapInput = { refused: [refusal] };
-  const yaml = fixture('opposite-stems-clear');
-  expect((await lay(yaml)).rowWraps?.[0]?.lines).toBe(2);
-  const stage = structuredClone(boundary === 'resolve' ? resolve(parse(yaml)) : await lay(flat(yaml)));
+  const stage = structuredClone(snapshot);
   stage.document.groups.shelf!.lines = 2;
   stage.wrapInput = wrapInput;
   stage.wrapRequests = [{ source: 'shelf', requested: 2, cells: ['shelf'], state: 'refused',
@@ -136,7 +132,59 @@ it.each(['resolve', 'link-labels'] as const)('rejects a stem-pair witness copied
     stage.freeze.wrapInput = wrapInput;
     stage.freeze.wrapRequests = stage.wrapRequests;
   }
-  expect(() => restoreLayoutModel(sortedSave(stage)), stage.stage).toThrow(/wrapInput.*stem-pair/i);
+  return stage;
+}
+
+it.each(['resolve', 'link-labels'] as const)('rejects a stem-pair witness copied to a wider body at %s', async boundary => {
+  const narrow = await lay(fixture('opposite-stems-of-one-unit-too-close'));
+  const original = narrow.wrapInput!.refused![0]!.proof!;
+  if (original.kind !== 'stem-pair') throw new Error('Missing stem-pair proof');
+  const yaml = fixture('opposite-stems-clear');
+  expect((await lay(yaml)).rowWraps?.[0]?.lines).toBe(2);
+  const stage = boundary === 'resolve' ? resolve(parse(yaml)) : await lay(flat(yaml));
+  const forged = withStemRefusal(stage, { ...original, distance: 41 });
+  expect(() => restoreLayoutModel(sortedSave(forged)), stage.stage).toThrow(/wrapInput.*stem-pair/i);
+});
+
+it.each(['resolve', 'link-labels'] as const)('rejects a fabricated wider stage-5 seat at %s', async boundary => {
+  const yaml = fixture('opposite-stems-clear').replaceAll('width: 160', 'width: 135')
+    .replace('  - [member1, rail, {weight: 24, route: orthogonal}]', [
+      '  - [beam, member1, {weight: 24, route: orthogonal}]',
+      '  - [member1, rail, {weight: 24, route: orthogonal}]',
+      '  - [member1, rail, {weight: 24, route: orthogonal}]',
+    ].join('\n'));
+  const stage = boundary === 'resolve' ? resolve(parse(yaml)) : await lay(flat(yaml));
+  const top = stage.links.filter(link => link.attachments!.to.node === 'member1');
+  const bottom = stage.links.filter(link => link.attachments!.from.node === 'member1');
+  // At width 135 the closest pair is 23 px apart in x and 40 px in y, so it clears.
+  // The forged width 158 lines up the two inner stems and makes the distance 40 px.
+  const forged = withStemRefusal(stage, {
+    kind: 'stem-pair', node: 'member1', top: top[0]!.id, bottom: bottom[1]!.id, distance: 40, need: 46,
+    geometry: {
+      width: 158, height: 40,
+      faces: { top: { ports: top.map(link => portId(link.attachments!.to)), pitch: 46 },
+        bottom: { ports: bottom.map(link => portId(link.attachments!.from)), pitch: 46 },
+        left: { ports: [], pitch: 12 }, right: { ports: [], pitch: 12 } },
+    },
+  });
+  expect(() => restoreLayoutModel(sortedSave(forged)), stage.stage).toThrow(/wrapInput.*stem-pair/i);
+});
+
+it('restores a genuine stem-pair refusal whose faces take the bundle pitch', async () => {
+  const yaml = fixture('opposite-stems-clear').split('links:')[0]!.replaceAll('width: 160', 'width: 124') + `links:
+  - [beam, member1, {weight: 24}]
+  - [beam, member1, {weight: 24}]
+  - [member1, rail, {weight: 24}]
+  - [member1, rail, {weight: 24}]
+`;
+  const final = await lay(yaml);
+  expect(final.wrapRequests).toEqual([expect.objectContaining({ state: 'refused', refusal: 'stem-pair' })]);
+  expect(final.wrapInput!.refused![0]!.proof).toMatchObject({
+    geometry: { width: 124, height: 40, faces: { top: { pitch: 52 }, bottom: { pitch: 52 } } },
+    need: 46, distance: 40,
+  });
+  const early = resolve(parse(yaml), { wraps: final.wrapInput! });
+  for (const stage of [early, final]) expect(restoreLayoutModel(sortedSave(stage)).wrapInput).toEqual(final.wrapInput);
 });
 
 it.each([

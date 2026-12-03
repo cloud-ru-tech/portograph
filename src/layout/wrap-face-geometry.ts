@@ -1,18 +1,17 @@
 import { portPitch } from '../geometry/index.js';
 import { belowClearance, near } from '../geometry/planar.js';
-import type { LayoutModel, LayoutNode, WrapRefusalProof, WrapStemPairGeometry } from '../model/layout.js';
-import { NODE_CONTENT_GEOMETRY } from '../theme/content.js';
+import type { LayoutLink, LayoutModel, LayoutNode, WrapRefusalProof, WrapStemPairGeometry } from '../model/layout.js';
 import { linkStrokeWidth } from '../theme/geometry.js';
 import { measurePortPill } from '../text/index.js';
 import { fanPitch } from './bundle-geometry.js';
-import { routedFaceFloors } from './face-pitch.js';
+import { routedFaceFloors, routedPairFloor, routedPortStrokes } from './face-pitch.js';
 import { authoredSide } from './grid-chains.js';
 import { transitTiers, laneSource, laneWidth } from './lanes.js';
 import { faceSlots } from './node-geometry.js';
-import { portEndInsets, portSideCapacity, reservePortCorners } from './port-insets.js';
+import { portEndInsets } from './port-insets.js';
 import { oppositeStemClearance } from './row-wrap.js';
-import { SIDE_TIE_ORDER } from './sides-one.js';
-import { contentInsets, measureNodeContent } from './size.js';
+import { assignInitialSides, portKey, SIDE_TIE_ORDER } from './sides-one.js';
+import { sizeNode, sizeNodes } from './size.js';
 import { portId } from './skeleton-graph.js';
 import type { WrapDrop } from './wrap-refusal-proof.js';
 
@@ -38,27 +37,95 @@ export function stemPairGeometry(node: LayoutNode): WrapStemPairGeometry {
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+/** Recover the size the body carries into stage 5. Read source ports and stage-2 votes, not the failed skeleton. */
+function initialSeatModel(model: LayoutModel): LayoutModel {
+  const nodes = Object.fromEntries(Object.entries(model.nodes).map(([id, source]) => {
+    const node: LayoutNode = { ...source, ports: source.ports.map(port => {
+      const clean = { ...port }, authored = authoredSide(model, port.ref);
+      if (authored === undefined) delete clean.side; else clean.side = authored;
+      delete clean.sizingSide; delete clean.engineOrder; delete clean.anchor; delete clean.pill;
+      delete clean.sideHint; delete clean.laneHint; delete clean.courseHint; delete clean.naturalSide;
+      return clean;
+    }) };
+    delete node.bounds; delete node.size; delete node.sizeFloor;
+    delete node.sidePitch; delete node.pairPitch; delete node.portCorners;
+    return [id, node];
+  }));
+  const initial: LayoutModel = { ...model, stage: 'resolve', nodes };
+  assignInitialSides(initial);
+  initial.stage = 'sides-one';
+  return sizeNodes(initial);
+}
+
+/** A bundle copies a scalar floor. Each possible floor must have a resolved source in the connected bundles. */
+function bundlePitchSources(model: LayoutModel, initial: LayoutModel, owner: string) {
+  const members = new Map<string, LayoutLink[]>(), incident = new Map<string, Set<string>>();
+  for (const link of model.links) {
+    if (link.bundle === undefined || link.attachments === undefined) continue;
+    const list = members.get(link.bundle) ?? [];
+    list.push(link); members.set(link.bundle, list);
+    for (const end of Object.values(link.attachments)) {
+      const set = incident.get(end.node) ?? new Set<string>();
+      set.add(link.bundle); incident.set(end.node, set);
+    }
+  }
+  const pitches = new Set<number>(), floors = new Map<string, number>(), nodes = new Set([owner]);
+  // Set traversal visits each owner added to the connected bundle component once.
+  for (const node of nodes) for (const id of incident.get(node) ?? []) {
+    if (floors.has(id)) continue;
+    const links = members.get(id)!;
+    const floor = fanPitch(links);
+    floors.set(id, floor);
+    pitches.add(floor);
+    for (const link of links) for (const end of Object.values(link.attachments!)) nodes.add(end.node);
+  }
+  const routed = routedPortStrokes(model);
+  for (const id of nodes) {
+    const node = initial.nodes[id]!;
+    for (const pitch of Object.values(node.sidePitch!)) pitches.add(pitch);
+    for (const port of node.ports) if (port.ref.anonymous !== true) pitches.add(portPitch([measurePortPill(port.ref.name)]));
+    const strokes = node.ports.flatMap(port => routed.get(portKey(port.ref)) ?? []);
+    for (const [at, one] of strokes.entries()) for (let next = at + 1; next < strokes.length; next++) {
+      const pitch = routedPairFloor(one, strokes[next]!);
+      if (pitch !== undefined) pitches.add(pitch);
+    }
+  }
+  for (const link of model.links) if (transitTiers(model, link).length && nodes.has(laneSource(model, link).node)) {
+    pitches.add(laneWidth(model, link));
+  }
+  return { pitches, floors };
+}
+
 /** Check a possible local stage-5 seat, using resolved ports and sizing rules but no skeleton or row placement. */
 function witnessedNode(model: LayoutModel, proof: StemProof, drops: readonly WrapDrop[]): LayoutNode | undefined {
   const source = model.nodes[proof.node]!, geometry = proof.geometry;
   if (!geometry || !positive(geometry.width) || !positive(geometry.height) || !geometry.faces
     || Object.keys(geometry.faces).length !== SIDE_TIE_ORDER.length) return undefined;
-  const node: LayoutNode = { ...source, ports: [], bounds: { x: 0, y: 0, width: geometry.width, height: geometry.height }, sidePitch: {} };
+  const initial = initialSeatModel(model), measured = initial.nodes[proof.node]!;
+  const node: LayoutNode = { ...measured, ports: [], sidePitch: {} };
   delete node.portCorners;
-  // Neither a duo, a course nor a solid block owns a drop of the row to a bar.
-  delete node.pairPitch;
+  const earlySides = new Map(measured.ports.map(port => [portId(port.ref), port.side]));
   const unused = new Map(source.ports.map(port => [portId(port.ref), port]));
   const ownDrops = drops.filter(drop => drop.own.node === node.id);
   const dropSide = new Map(ownDrops.map(drop => [portId(drop.own), drop.side]));
+  const bundleOf = new Map(ownDrops.map(drop => [portId(drop.own), drop.link.bundle]));
   for (const side of SIDE_TIE_ORDER) {
     const face = geometry.faces[side];
     if (!face || !Array.isArray(face.ports) || !positive(face.pitch) || Object.keys(face).length !== 2) return undefined;
     let order = -Infinity;
+    let activeBundle: string | undefined;
+    const seenBundles = new Set<string>();
     for (const [engineOrder, id] of face.ports.entries()) {
       const port = unused.get(id);
       if (!port) return undefined;
-      const fixed = authoredSide(model, port.ref) ?? dropSide.get(id);
+      const fixed = authoredSide(model, port.ref) ?? dropSide.get(id) ?? earlySides.get(id);
       if (fixed !== undefined && side !== fixed) return undefined;
+      const bundle = bundleOf.get(id);
+      if (bundle !== activeBundle && bundle !== undefined) {
+        if (seenBundles.has(bundle)) return undefined;
+        seenBundles.add(bundle);
+      }
+      activeBundle = bundle;
       if (port.authorOrder !== undefined) {
         if (port.authorOrder < order) return undefined;
         order = port.authorOrder;
@@ -69,39 +136,24 @@ function witnessedNode(model: LayoutModel, proof: StemProof, drops: readonly Wra
     node.sidePitch![side] = face.pitch;
   }
   if (unused.size) return undefined;
-  const authored = model.document.nodes[node.id]!, content = measureNodeContent(authored, model.document, contentInsets(node.ports, port => port.side));
-  const { width, height } = geometry;
-  // The row body takes its width before the corner choice. An x corner is chosen
-  // only when the centred face already holds it. A y corner changes no width.
-  reservePortCorners(node, width);
-  if (belowClearance(width, Math.max(NODE_CONTENT_GEOMETRY.minWidth, authored.size?.width ?? 0, content.width))
-    || belowClearance(height, Math.max(NODE_CONTENT_GEOMETRY.minHeight, authored.size?.height ?? 0, content.height))) return undefined;
   const strokes = new Map([...routedFaceFloors({ ...model, nodes: { [node.id]: node } })].map(({ side, floor }) => [side, floor]));
   const pills = (ports: LayoutNode['ports']) => ports.flatMap(port => port.ref.anonymous === true ? [] : [measurePortPill(port.ref.name)]);
-  const allPills = portPitch(pills(node.ports));
-  // A bundle can propagate the largest scalar reservation in its component. It cannot
-  // invent a new floor above the room from pills, strokes, bundles and transit lanes.
-  const bundleLimit = (): number => {
-    const routed = model.links.filter(link => link.layer === 'routed');
-    return Math.max(fanPitch(routed),
-      ...Object.values(model.nodes).map(member => portPitch(pills(member.ports))),
-      ...routed.filter(link => transitTiers(model, link).length).map(link => laneWidth(model, link)));
-  };
-  const sharedLimit = ownDrops.some(drop => drop.link.bundle !== undefined) ? bundleLimit() : 0;
+  const shared = ownDrops.some(drop => drop.link.bundle !== undefined) ? bundlePitchSources(model, initial, node.id) : undefined;
   for (const side of SIDE_TIE_ORDER) {
     const onFace = node.ports.filter(port => port.side === side), pitch = node.sidePitch![side]!;
-    const minPitch = Math.max(portPitch(pills(onFace)), strokes.get(side) ?? 0);
     const transit = ownDrops.filter(({ link }) => transitTiers(model, link).length && laneSource(model, link).node === node.id)
       .filter(drop => drop.side === side).map(({ link }) => laneWidth(model, link));
-    const bundled = ownDrops.some(drop => drop.side === side && drop.link.bundle !== undefined);
-    // Phase-one size estimates can carry a pill pitch to another face. Bundle pitch can
-    // also carry a far face's pitch. A plain face with one routed port supplies no stroke pitch.
-    const limit = Math.max(minPitch, allPills, ...transit, bundled ? sharedLimit : 0);
-    if (belowClearance(pitch, minPitch) || belowClearance(limit, pitch)
-      || (onFace.length && belowClearance(side === 'top' || side === 'bottom' ? width : height,
-        portSideCapacity(node, side, onFace.length, pitch)))) return undefined;
+    const bundles = ownDrops.filter(drop => drop.side === side && drop.link.bundle !== undefined);
+    const localPitch = Math.max(portPitch(pills(onFace)), strokes.get(side) ?? 0, measured.sidePitch![side]!, ...transit,
+      ...bundles.map(drop => shared!.floors.get(drop.link.bundle!)!));
+    if (!near(pitch, localPitch) && (!bundles.length || belowClearance(pitch, localPitch) || !shared?.pitches.has(pitch))) return undefined;
   }
-  return node;
+  // Use the writer's resize on this body alone. A larger claimed body can bring
+  // two opposing clusters into alignment, so a lower bound on its size is not enough.
+  sizeNode({ ...initial, stage: 'skeleton', nodes: { [node.id]: node } }, node.id);
+  const { width, height } = node.size!;
+  if (!near(width, geometry.width) || !near(height, geometry.height)) return undefined;
+  return { ...node, bounds: { x: 0, y: 0, width, height } };
 }
 
 /** Rebuild the two anchors from the local seat witness and apply the placement predicate. */
