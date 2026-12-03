@@ -1,3 +1,4 @@
+import { holdsDuoMembers } from './duo-strip.js';
 /**
  * The move checks as derived reservations (architecture 2, ticket 03).
  *
@@ -101,6 +102,7 @@ function holdsMoveEntry(entry: Reservation, model: LayoutModel, proposed: Propos
  * derived only when the guards before it have passed, as the guards were chained. `only` limits the check to some kinds (a test of one guard).
  */
 export function holdsMove(model: LayoutModel, proposed: ProposedMove, report = true, only?: readonly MoveKind[]): boolean {
+  if (!proposed.every(item => holdsDuoMembers(model, item.group.nodes))) return false;
   for (const [kind, make] of MAKERS) {
     if (only !== undefined && !only.includes(kind)) continue;
     for (const entry of make(model, proposed)) if (!holdsMoveEntry(entry, model, proposed, report)) return false;

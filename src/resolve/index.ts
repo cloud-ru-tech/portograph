@@ -21,6 +21,11 @@ export interface ResolveOptions {
   /** The command input for row wrap. */
   wraps?: WrapInput;
   duos?: DuoInput;
+  /**
+   * The reservation ledger of the run (or of the saved model a restore replays). Only the check of `duos` reads it: a `strip` refusal names a lane
+   * whose owner the ledger must back (`duoWitnessFault`). The placement run writes the ledger on the model itself.
+   */
+  reservations?: LayoutModel['reservations'];
   /** The command enabled the stage-5 test hook. Never inferred from saved input. */
   allowTestWrapRefusals?: boolean;
   /** Pass parseWithDiagnostics().diagnostics here at the orchestrator boundary. */
@@ -465,7 +470,7 @@ function resolveDocument(input: NormalisedDocument, options: ResolveOptions, rea
   readDuos(final);
   if (options.duos !== undefined) {
     final.duoInput = options.duos;
-    const fault = duoInputFault(final);
+    const fault = duoInputFault(options.reservations === undefined ? final : { ...final, reservations: options.reservations });
     if (fault !== undefined) throw new Error(`Invalid duo input: ${fault}`);
     for (const { id, reason, text } of options.duos.refused) {
       final.diagnostics.push({ stage: 'placement', severity: 'warning', code: 'DUO_REFUSED',

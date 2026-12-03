@@ -142,7 +142,16 @@ describe('checkSheet', () => {
     const nodes = async (text: string) => (text.indexOf('b: {}') < text.indexOf('a: {}') ? off : on);
     expect(await checkSheet({ read: () => sheet, lay: nodes, describe: describe_ })).toEqual({ lines: [['links', 'SAME'], ['nodes', 'FALLBACK centring']], bad: 1 });
     // Every order falls back: one written line, and the reversals compare as before.
-    expect(await checkSheet({ read: () => sheet, lay: async () => off, describe: describe_ })).toEqual({ lines: [['written', 'FALLBACK centring'], ['links', 'SAME'], ['nodes', 'SAME']], bad: 1 });
+    const expected = { lines: [['written', 'FALLBACK centring'], ['links', 'SAME'], ['nodes', 'SAME']], bad: 1 };
+    expect(await checkSheet({ read: () => sheet, lay: async () => off, describe: describe_ })).toEqual(expected);
+    const laid: string[] = [];
+    expect(await checkSheet({
+      read: () => sheet,
+      readWritten: text => text === sheet ? off : undefined,
+      lay: async text => { laid.push(text); return off; },
+      describe: describe_,
+    })).toEqual(expected);
+    expect(laid).toEqual([reversed(sheet, 'links'), reversed(sheet, 'nodes')]);
     // A listed sheet: no FALLBACK line; the nodes reversal is then a plain difference.
     const listed = await checkSheet({ read: () => sheet, lay: nodes, describe: describe_, listed: true });
     expect(listed.lines.map(([kind, text]) => [kind, text.startsWith('FALLBACK')])).toEqual([['links', false], ['nodes', false]]);

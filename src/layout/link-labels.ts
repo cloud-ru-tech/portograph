@@ -1,3 +1,4 @@
+import { duoLabelBox, duoLabelMeasure, duoLinkSeats } from './duo-strip.js';
 import type { Point, Rect } from '../model/geometry.js';
 import type {
   Bundle, Diagnostic, LabelSupport, LayoutLabel, LayoutLink, LayoutModel, LayoutPath, Owner, PathSegment,
@@ -795,7 +796,21 @@ export function produceLinkLabels(model: LayoutModel): void {
   };
   const ordered = model.links.some(beforeAxis)
     ? [...model.links.filter(beforeAxis), ...model.links.filter(link => !beforeAxis(link))] : model.links;
+  const duoSeats = duoLinkSeats(model);
+  // Place the labels stage 5 reserved before the general ladder sees their boxes.
+  for (const link of model.links) {
+    const seat = duoSeats.get(link.id), text = model.document.links[link.sourceIndex]?.label;
+    if (seat?.label === undefined || !text) continue;
+    const label = baseLabel(`label:link:${link.id}`, link.owner, effectiveLayer(link), text);
+    const measured = duoLabelMeasure(text);
+    const final = placedLabel(label, { text, lines: measured.lines, lineHeight: measured.lineHeight, textRotation: 0,
+      bounds: duoLabelBox(link.path!.segments[0]!, link, seat.label, text), ...(seat.label === 'on' ? { onLine: true as const } : {}), segment: 0 },
+    { kind: 'link-segment', link: link.id, segment: 0 });
+    produced.push(final);
+    index.add(labelObstacle(final));
+  }
   for (const link of ordered) {
+    if (duoSeats.has(link.id)) continue;
     const text = model.document.links[link.sourceIndex]?.label;
     if (text === undefined || text === '') continue;
     // A removed link (ticket 24) has no path to label; its removal diagnostic already names it.

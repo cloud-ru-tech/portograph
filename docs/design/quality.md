@@ -51,6 +51,9 @@ axis-aligned segments by line and sweeping intervals. The sweep is O(S log S + K
 K overlapping pairs; it never scans every unrelated segment pair. Dense overlaps can require
 quadratic output, so the reporting cost cannot be bounded by O(S log S) alone.
 
+A duo label reserved on its horizontal link cuts that link under the text. G3 and SVG read the same
+placement record and the same supporting segment. This cut does not apply to a foreign segment.
+
 An authored junction keeps the port's perpendicular stem and one chord to each far port's
 outward face. G5 accepts the chord only for the member of that joint. G7 checks each endpoint at
 the point its producer uses. G4 exempts copies of the verified shared stem. G6 accepts the

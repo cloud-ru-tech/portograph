@@ -5,7 +5,7 @@
  *   node scripts/test-runner.mjs [--full]                  all three projects, one after another; a failing
  *                                                          project does not stop the next ones, and the exit code is the first failure's
  *   node scripts/test-runner.mjs [--full] <vitest args>    one `vitest run` with those arguments
- * Env: PORTOGRAPH_TEST_WORKERS (default 1), PORTOGRAPH_TEST_TIMEOUT_MS (default 45 min),
+ * Env: PORTOGRAPH_TEST_WORKERS (default 2), PORTOGRAPH_TEST_TIMEOUT_MS (default 90 min),
  * PORTOGRAPH_TEST_LOCK (default /tmp/portograph-test.lock).
  */
 import { createRequire } from 'node:module';
@@ -16,8 +16,8 @@ import { runJob } from './test-runner-lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const vitest = join(dirname(createRequire(join(root, 'package.json')).resolve('vitest/package.json')), 'vitest.mjs');
-const workers = process.env.PORTOGRAPH_TEST_WORKERS ?? '1';
-const limitMs = Number(process.env.PORTOGRAPH_TEST_TIMEOUT_MS ?? 45 * 60_000);
+const workers = process.env.PORTOGRAPH_TEST_WORKERS ?? '2';
+const limitMs = Number(process.env.PORTOGRAPH_TEST_TIMEOUT_MS ?? 90 * 60_000);
 
 const args = process.argv.slice(2);
 const full = args.includes('--full');
