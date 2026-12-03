@@ -72,7 +72,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const hints = sideHintsOf(reservations), laneKeys = laneKeysOf(reservations);
   try { stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, coursePortFaces(resolved, courses))); }
   catch (error) {
-    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+    if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
     throw error;
   }
   if (courses.length) resolved.courses = JSON.parse(JSON.stringify(courses)) as Course[];
@@ -120,7 +120,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   try {
     model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused));
   } catch (error) {
-    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+    if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
     throw error;
   }
   // The groups stage 5 of this run chose itself (tickets 51 and 52): its staggers (not rows the width-budget search gave) and its columns.
@@ -139,7 +139,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
     model = stepIn('bundles', () => bundles(model)); account('bundles');
   }
   catch (error) {
-    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+    if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
     throw error;
   }
   env.stage3Sizes.set(model, sizes);

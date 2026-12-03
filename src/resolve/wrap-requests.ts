@@ -9,7 +9,7 @@ import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../l
 import { keptDuos } from './duos.js';
 
 type Requested = WrapRequest['requested'];
-type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean; framed: boolean };
+type WrapSource = { source: string; requested: Requested; cells: string[]; hasChild: boolean };
 type Decline = Pick<Extract<WrapRequest, { state: 'declined' }>, 'state' | 'reason' | 'owners'>;
 type WrapWay = 'inside-unit' | 'between-units' | 'level' | 'up' | 'down';
 type WrapEnd = { link: LayoutLink; own: PortRef; far: PortRef; way: WrapWay };
@@ -18,12 +18,12 @@ function wrapSources(model: LayoutModel): WrapSource[] {
   const { groups, frames = {} } = model.document;
   const sources: WrapSource[] = [];
   for (const [source, group] of Object.entries(groups)) if (group.lines !== undefined) {
-    sources.push({ source, requested: group.lines, cells: [source], framed: false, hasChild: false });
+    sources.push({ source, requested: group.lines, cells: [source], hasChild: false });
   }
   for (const source of orderedFrameIds(model.document)) {
     const frame = frames[source]!;
     if (frame.lines === undefined) continue;
-    sources.push({ source, requested: frame.lines, cells: [...frame.cells], framed: true, hasChild: false });
+    sources.push({ source, requested: frame.lines, cells: [...frame.cells], hasChild: false });
   }
   if (sources.length === 0) return sources;
   const parents = new Set([...Object.values(groups), ...Object.values(frames)].map(item => item.parent));
@@ -192,7 +192,6 @@ function decline(model: LayoutModel, source: WrapSource, readIndex: () => Return
     }],
     // Ticket 28 must reserve label room before a labelled overlay can leave a unit of a placed wrap.
     ['unbuilt-label', () => linkOwners(outsideUnit.filter(end => (model.document.links[end.link.sourceIndex]!.label ?? '').length > 0))],
-    ['unbuilt-canton', () => source.framed ? sourceOwners : []],
     ['unbuilt-auto', () => source.requested === 'auto' ? sourceOwners : []],
     ['unbuilt-plain-hub', () => linkOwners(plainHubEnds(model, ends))],
     ['unbuilt-both-ways', () => dropsBothWays(ends) ? sourceOwners : []],

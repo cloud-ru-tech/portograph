@@ -1,3 +1,4 @@
+import { attemptCounters } from '../layout/attempt-counters.js';
 import { compareId } from '../layout/skeleton-graph.js';
 import { DuoSeatRefusal, rowPlacementRefusal, WrapPlacementRefusal } from '../layout/placement-refusal.js';
 /**
@@ -87,6 +88,7 @@ for (;;) {
       for (const entry of additions) refused.set(entry.source, entry);
       env.wrapInput = { ...env.wrapInput, refused: [...refused.values()].sort((a, b) => compareId(a.source, b.source)) };
       env.wrapProbes++;
+      attemptCounters.wrapCost.probes++;
       continue;
     }
     if (error instanceof SolidBlockRefusal) {

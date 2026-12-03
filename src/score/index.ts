@@ -10,6 +10,7 @@ import type { ScoreAssertion, ScoreCounters, ScoreOptions, ScoreReport } from '.
 import { riserCrossings } from '../layout/bus.js';
 import { routedTrunkCrossings } from '../layout/trunk.js';
 import { sceneAdvisories, sceneCounters } from './scene.js';
+import { rowWrapCounts } from '../layout/read/wrap-counts.js';
 
 export type { GateId, GateResult, GateViolation, ScoreAdvisory, ScoreAssertion, ScoreCounters, ScoreCounts, ScoreMetrics, ScoreOptions, ScoreReport, ScoreSnapshot } from './types.js';
 export { pillId, sceneAdvisories, sceneCounters, SCENE_COUNTER_KEYS } from './scene.js';
@@ -30,6 +31,7 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
     .filter(link => effectiveLayer(link) === 'overlay' && link.removed !== true && link.meshBus === undefined && link.path !== undefined && link.path.segments.length > 0)
     .map(link => ({ points: [link.path!.segments[0]!.from, ...link.path!.segments.map(segment => segment.to)], strokeWidth: linkStrokeWidth(link) }))).length;
   const scene = sceneCounters(layout);
+  const rowWraps = rowWrapCounts(layout);
   const removedLinkIds = layout.links.filter(l => l.removed === true).map(l => l.id);
   const counters: ScoreCounters = {
     overlaps: 0, bundledLength: 0, barCross: 0, labelHits: 0, labelsOmitted: layout.labels.filter(l => l.omitted).length,
@@ -42,6 +44,7 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
     nodeOutsideFrame: scene.nodeOutsideFrame.length,
     ...(labelBorderCrossings ? { labelBorderCrossings } : {}),
     ...(overlayTrackShares ? { overlayTrackShares } : {}),
+    ...(rowWraps !== undefined ? { rowWraps } : {}),
     ...(layout.meshBuses?.length ? { meshBuses: layout.meshBuses.length } : {}),
     ...(layout.meshBuses?.some(bus => bus.riser !== undefined) ? { meshBusRisers: layout.meshBuses.filter(bus => bus.riser !== undefined).length, riserCrossings: layout.meshBuses.reduce((sum, bus) => sum + riserCrossings(layout, bus), 0) } : {}),
     ...(layout.meshBuses?.some(bus => bus.trunk !== undefined) ? { meshBusTrunks: layout.meshBuses.filter(bus => bus.trunk !== undefined).length, trunkCrossings: layout.meshBuses.reduce((sum, bus) => sum + (bus.trunk === undefined ? 0 : routedTrunkCrossings(layout, bus)), 0) } : {}),

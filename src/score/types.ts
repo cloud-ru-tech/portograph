@@ -35,6 +35,12 @@ export interface ScoreCounters {
   labelBorderCrossings?: number;
   /** Pairs of runs of two overlay paths that share a track (`sharedTrackPairs`, architecture-2 ticket 23): collinear, nearer than the overlay track pitch, overlapping or meeting end to end. Mesh-bus members are left out (their bar is shared by design). Present only when one pair is; no gate reads it. */
   overlayTrackShares?: number;
+  /**
+   * The row wrap counters for ticket 08 (row-wrap.md, Section 10; field-2026-12 ticket 30): placed wraps, their lines, their far-line ends and
+   * their bent overlay links. Present only when a group writes `lines`; no gate reads it. The wrap probes are a count of the command, not of
+   * the model: `attemptCounters.wrapCost.probes`.
+   */
+  rowWraps?: { rows: number; lines: number; farLineEnds: number; bentOverlay: number };
   /** The mesh buses drawn; present only when there is one, so a model without a bus keeps the counters it always had. */
   meshBuses?: number;
   /** The routed segments that cross a mesh bus riser (mesh-bus.md, section 11.5); no gate reads them. */

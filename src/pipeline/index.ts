@@ -1,3 +1,4 @@
+import { attemptCounters } from '../layout/attempt-counters.js';
 /**
  * The pipeline seam: one normalised document in, one final layout model out.
  *
@@ -335,6 +336,7 @@ export function fallsBack(error: unknown, budget: Budget): error is PlacementRef
 /** One complete pipeline run; the width-budget trials share the caller's command deadline. */
 async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, staggerRows?: StaggerRow[]): Promise<LayoutModel> {
   const env = createEnv(document, options);
+  attemptCounters.wrapCost.runs++;
   // D-Q5 (ticket 08): the group lift is decided on the published results of whole command runs (`decideLifts`); each trial run applies its record.
   // A document with no float component in the first slice has nothing to decide: one run, no record (as `groupArrangements` when stage 5 has
   // nothing to choose). A component that holds a flank, a bar or a canton member is no candidate of the rule.

@@ -1,3 +1,4 @@
+import { attemptCounters } from './attempt-counters.js';
 import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { orderWrappedBundleMembers } from './bundle-geometry.js';
 import { orderedNodeIds } from '../model/model.js';
@@ -446,6 +447,7 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {
+      attemptCounters.wrapCost.validatorPairs++;
       const a = measured[i]!;
       if (Math.floor(i / lines) === Math.floor(j / lines)) {
         if (b.x < a.x - PLACEMENT_EPS) fail(5, 'units are out of order in one period');

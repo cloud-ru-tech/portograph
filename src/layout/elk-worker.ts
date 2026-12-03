@@ -1,4 +1,5 @@
 import ElkImport from 'elkjs/lib/elk-api.js';
+import { attemptCounters } from './attempt-counters.js';
 import type { ElkNode } from './elk-graph.js';
 
 export interface ElkAttempt {
@@ -85,6 +86,7 @@ export async function runElkAttempt(graph: ElkNode, createAttempt: CreateElkAtte
 ): Promise<ElkNode> {
   if (!Number.isFinite(deadlineMs) || deadlineMs <= 0) throw new Error('ELK deadline must be positive and finite');
   validateOptions(graph);
+  attemptCounters.wrapCost.elk++;
   const attempt = createAttempt();
   let timer: unknown;
   let terminated = false;

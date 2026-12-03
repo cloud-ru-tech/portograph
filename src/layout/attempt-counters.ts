@@ -67,6 +67,13 @@ export interface AttemptCounters {
   chordRoundsMoved: number;
   /** What the reseat of the lanes decided at the end of 7f. */
   reseat: { adopted: number; refused: number; none: number };
+  /**
+   * The cost guard of the row wrap (row-wrap.md, Section 16; field-2026-12 ticket 30). `runs`: complete pipeline runs of the command (`layoutOnce`:
+   * the first, the lift, width, room and growth trials). `probes` and `starts`: the command's `env.wrapProbes` and `env.wrapStarts`, summed
+   * over its runs. `planPairs` and `validatorPairs`: the unit pairs that `wrapPlan` and the validator (`installedWrapFault`, rule 5 of
+   * `validateRowWraps`) test. `elk`: ELK layouts asked. `batches` and `connectors`: router requests and the connectors in them.
+   */
+  wrapCost: { runs: number; probes: number; starts: number; planPairs: number; validatorPairs: number; elk: number; batches: number; connectors: number };
   /** Set by a test (or by the trace) to read the invalidations that need a read of the model. */
   ledger: boolean;
   /** Depth of `placementAttempt` runs now on the stack: a producer counts its 7f work only inside one. */
@@ -118,9 +125,13 @@ const zeroInvalidations = (): Invalidations => ({ closeUpReopened: 0, overlayStr
   preRoutedChordLost: 0, preOverlayStraightLost: 0, preOverlayStraightGained: 0, bodyOnFrozenChord: 0, heldProbeMoved: 0, shortGapsAfterRounds: 0,
   overlayWindowsKept: 0, fanReruns: 0, sideReruns: 0, cantonNonConvergence: 0 });
 
+function zeroWrapCost(): AttemptCounters['wrapCost'] {
+  return { runs: 0, probes: 0, starts: 0, planPairs: 0, validatorPairs: 0, elk: 0, batches: 0, connectors: 0 };
+}
+
 export const attemptCounters: AttemptCounters = { settleCalls: 0, centringPasses: 0, candidateCopies: 0, validationReplays: 0, replays: 0, settledTrials: 0,
   cheapTrials: 0, centreCheckFallbacks: 0, centreStallRounds: 0, centreCarry: { carried: 0, fresh: 0 }, gapSolves: 0, gapPlan: { calls: 0, computes: 0, memoHits: 0, edgeVisits: 0 }, parentFeedReads: { calls: 0, computes: 0 }, placeRuns: 0, placeStarts: 0, farEndStarts: 0, attempts: 0, crowdRetries: 0, seatRetries: 0, seatWithdrawals: 0, seatWallWithdrawals: 0, coursePreflight: { checked: 0, refusedAt7e: 0 }, rounds: 0, openRounds: 0, chordRoundsMoved: 0, reseat: { adopted: 0, refused: 0, none: 0 },
-  ledger: false, in7f: 0, invalidations: zeroInvalidations(), placements: [], attemptLog: [] };
+  wrapCost: zeroWrapCost(), ledger: false, in7f: 0, invalidations: zeroInvalidations(), placements: [], attemptLog: [] };
 
 /** Zeroes every count. The `ledger` switch stays as the caller set it. */
 export function resetAttemptCounters(): void {
@@ -128,6 +139,6 @@ export function resetAttemptCounters(): void {
   c.settleCalls = 0; c.centringPasses = 0; c.candidateCopies = 0; c.validationReplays = 0;
   c.replays = 0; c.settledTrials = 0; c.cheapTrials = 0; c.centreCheckFallbacks = 0; c.centreStallRounds = 0; c.centreCarry = { carried: 0, fresh: 0 }; c.gapSolves = 0; c.gapPlan = { calls: 0, computes: 0, memoHits: 0, edgeVisits: 0 }; c.parentFeedReads = { calls: 0, computes: 0 }; c.placeRuns = 0; c.placeStarts = 0; c.farEndStarts = 0;
   c.attempts = 0; c.crowdRetries = 0; c.seatRetries = 0; c.seatWithdrawals = 0; c.seatWallWithdrawals = 0; c.coursePreflight = { checked: 0, refusedAt7e: 0 }; c.rounds = 0; c.openRounds = 0; c.chordRoundsMoved = 0;
-  c.reseat = { adopted: 0, refused: 0, none: 0 }; c.in7f = 0; c.invalidations = zeroInvalidations();
+  c.reseat = { adopted: 0, refused: 0, none: 0 }; c.wrapCost = zeroWrapCost(); c.in7f = 0; c.invalidations = zeroInvalidations();
   c.placements = []; c.attemptLog = [];
 }

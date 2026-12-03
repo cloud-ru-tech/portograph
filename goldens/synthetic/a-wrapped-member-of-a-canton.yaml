@@ -1,0 +1,21 @@
+# Expected (field ticket 30): The member shelf of the canton zone wraps to two lines as a plain row does. Each leaf
+# takes its drop from the bar straight, the canton frame grows with the taller member, and foot stands below it.
+# The canton member takes no course, no side hint and no far-end order on its held faces.
+portograph: 2
+groups:
+  beams: { tier: 0, shape: bar, label: Beams }
+  zone: { label: Zone }
+  shelf: { tier: 1, canton: zone, shape: row, lines: 2, label: Shelf }
+  foot: { tier: 2, canton: zone, label: Foot }
+nodes:
+  beam0: { group: beams, ports: [{ name: p0, side: bottom }, { name: p1, side: bottom }, { name: p2, side: bottom }, { name: p3, side: bottom }] }
+  leaf0: { group: shelf, size: { width: 120, height: 44 }, ports: [feed0] }
+  leaf1: { group: shelf, size: { width: 120, height: 44 }, ports: [feed0] }
+  leaf2: { group: shelf, size: { width: 120, height: 44 }, ports: [feed0] }
+  leaf3: { group: shelf, size: { width: 120, height: 44 }, ports: [feed0] }
+  sill: { group: foot, size: { width: 120, height: 44 } }
+links:
+  - [beam0.p0#1, leaf0.feed0#1, { route: orthogonal }]
+  - [beam0.p1#1, leaf1.feed0#1, { route: orthogonal }]
+  - [beam0.p2#1, leaf2.feed0#1, { route: orthogonal }]
+  - [beam0.p3#1, leaf3.feed0#1, { route: orthogonal }]
