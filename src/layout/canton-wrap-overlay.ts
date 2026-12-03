@@ -5,7 +5,7 @@ import { publishedOverlayPath, sharedBlockers } from './overlay-paths.js';
 import { strictCrossing } from './read/crossings.js';
 import { hasPlacedCantonWrap, wrapCanton } from './read/lines.js';
 import { compareId, portId } from './skeleton-graph.js';
-import { paintedWrapContact, provedRefusal, wrapOverlayHead, wrapOverlayPill } from './wrap-refusal-proof.js';
+import { paintedWrapContact, provedRefusal, wrapOverlayFeed, wrapOverlayPill } from './wrap-refusal-proof.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
 
 const overlay = (link: LayoutModel['links'][number]): boolean => link.layer === 'overlay' && link.technique !== 'stub'
@@ -26,16 +26,11 @@ export function proveCantonOverlays(model: LayoutModel): void {
     : [[pillId(node.id, port), { ref: port.ref, box: port.pill.bounds }] as const])));
   const contacts = sceneCounters({ ...model, links }).linkOverForeignPill;
   const fault = (group: string): WrapRefusalProof | undefined => {
-    const heads = new Map<string, typeof links>();
-    for (const link of links) {
-      const head = wrapOverlayHead(model, group, link);
-      if (head === undefined) continue;
-      const fan = heads.get(head) ?? [];
-      for (const other of fan) for (const a of other.path.segments) for (const b of link.path.segments) if (strictCrossing(a, b)) {
-        return { kind: 'overlay-crossed', links: [other.id, link.id], runs: [runOf(a), runOf(b)] };
+    const feeds = links.filter(link => wrapOverlayFeed(model, group, link));
+    for (const [at, one] of feeds.entries()) for (const other of feeds.slice(at + 1)) {
+      for (const a of one.path.segments) for (const b of other.path.segments) if (strictCrossing(a, b)) {
+        return { kind: 'overlay-crossed', links: [one.id, other.id], runs: [runOf(a), runOf(b)] };
       }
-      fan.push(link);
-      heads.set(head, fan);
     }
     for (const [linkId, pill] of contacts) {
       const link = byId.get(linkId), port = pills.get(pill);

@@ -17,13 +17,11 @@ export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'fro
 /** An installed bar port only fails its slot when its anchor stands away from the member port. */
 export const displacedBarSlot = (wanted: number, given: number): boolean => !near(wanted, given);
 
-/** An overlay fan through the named member has one remote head and separate wrapped ends. */
-export function wrapOverlayHead(model: LayoutModel, group: string, link: LayoutLink): string | undefined {
-  if (link.layer !== 'overlay' || link.technique === 'stub' || link.meshBus !== undefined || !link.attachments) return undefined;
+/** An overlay feed has exactly one end in the named member. Its other end can share a head. */
+export function wrapOverlayFeed(model: LayoutModel, group: string, link: LayoutLink): boolean {
+  if (link.layer !== 'overlay' || link.technique === 'stub' || link.meshBus !== undefined || !link.attachments) return false;
   const { from, to } = link.attachments, cell = (node: string) => model.document.nodes[node]?.group;
-  if (cell(from.node) === group && cell(to.node) !== group) return to.node;
-  if (cell(to.node) === group && cell(from.node) !== group) return from.node;
-  return undefined;
+  return (cell(from.node) === group) !== (cell(to.node) === group);
 }
 
 export function wrapOverlayPill(model: LayoutModel, group: string, link: LayoutLink, node: string): boolean {
@@ -87,7 +85,7 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
     }
     case 'bar-slot': return proof.link + ' at ' + portIdName(proof.port) + ' wants x=' + proof.wanted
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
-    case 'overlay-crossed': return proof.links.join(' and ') + ' still cross in the wrapped fan.';
+    case 'overlay-crossed': return proof.links.join(' and ') + ' still cross when the row wraps.';
     case 'overlay-pill': return proof.link + ' does not clear the painted pill ' + portIdName(proof.port) + '.';
   }
 }
@@ -109,8 +107,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
         || !Array.isArray(proof.runs) || proof.runs.length !== 2 || !finiteRun(proof.runs[0]) || !finiteRun(proof.runs[1])
         || !strictCrossing(proof.runs[0], proof.runs[1])) return false;
       const links = proof.links.map(id => model.links.find(link => link.id === id));
-      const heads = links.map(link => link === undefined ? undefined : wrapOverlayHead(model, group, link));
-      return heads[0] !== undefined && heads[0] === heads[1];
+      return links.every(link => link !== undefined && wrapOverlayFeed(model, group, link));
     }
     const link = model.links.find(item => item.id === proof.link);
     const box = proof.box;

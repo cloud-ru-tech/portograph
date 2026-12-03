@@ -57,6 +57,14 @@ it('keeps an overlay away from the painted corner of a foreign pill', async () =
   expect(score(await lay(yaml)).snapshot.counters.linkOverForeignPill).toBe(0);
 });
 
+it('does not trade the pill contact for an overlay crossing between two heads', async () => {
+  const yaml = probe('pill');
+  expect(score(await lay(control(yaml))).snapshot.counts.overlay.crossings.pairs).toBe(0);
+  const model = await lay(yaml);
+  expect(score(model).snapshot.counts.overlay.crossings.pairs).toBe(0);
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'overlay-crossed' });
+});
+
 it('queries for painted pills outside the centreline query box', () => {
   const end = (x: number, y: number, direction: number): OverlayEnd => {
     const face = { x, y };

@@ -961,7 +961,7 @@ stage 6, by 7d for a bar slot. It is a `PlacementRefusal` of the kind `wrap` wit
 source groups as owners. 7f raises none: a cut is not offered (above), and a record that does not
 hold is an error.
 For overlay links on a sheet with a wrapped canton member, the placement writer previews 7f.
-It refuses a member that still has crossing links in a fan or a painted foreign pill contact.
+It refuses a member that still has crossing overlay feeds or a painted foreign pill contact.
 It names the links or the link and pill. The next reader of the same placement reuses the preview.
 
 `placeOnce` is not called once. `firstState` calls it for the first accepted placement
@@ -1200,7 +1200,7 @@ failed:
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
 | `stem-blocked` | 5, 7d | the link and the blocker | has that routed drop and the blocker is a resolved owner it does not attach to | 25 |
 | `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port | 25 |
-| `overlay-crossed` | 7e, on a 7f preview | the two overlay links | is in a canton and both links join its row to the same head | 30 |
+| `overlay-crossed` | 7e, on a 7f preview | the two overlay links | is in a canton and both links feed its row | 30 |
 | `overlay-pill` | 7e, on a 7f preview | the overlay link and the foreign pill | is in a canton and owns a link end or the pill | 30 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
 | `bundle-bent` | 5–7e | the bundle and the end that cannot keep its fixed path | its bar cannot hold its member slots or a neighbouring direct drop, or its bundle needs a counted merge | 32 |
