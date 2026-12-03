@@ -1,4 +1,4 @@
-# Expected (ticket 22): The external bundle declines unbuilt-bundle.
+# Expected: The bundle to a plain hub keeps one line until ticket 27.
 portograph: 2
 layout: { autoArrange: false }
 groups:

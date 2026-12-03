@@ -17,6 +17,8 @@ import { sidePillBodyReach } from './pill-reach.js';
 import { portEndInsets, portSideCapacity } from './port-insets.js';
 import { faceExcess, neighbourPitch, runPitches } from './pair-pitch.js';
 
+import { heldBundleMember } from './read/lines.js';
+
 export const MEMBER_GAP = 16;
 export const MIN_STEM = 15;
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -93,7 +95,7 @@ function sorted(ports: LayoutPort[], preferred: (p: LayoutPort) => number, unrel
   return result;
 }
 /** Joint common order for distinct endpoint pairs, constrained by both authored partial orders. */
-function orderDistinct(model: LayoutModel, bundle: Bundle): void {
+function orderDistinct(model: LayoutModel, bundle: Bundle, member?: string): void {
   const list = members(model, bundle);
   if (new Set(list.map(m => portId(m.a.ref))).size !== list.length || new Set(list.map(m => portId(m.b.ref))).size !== list.length) return;
   const pending = new Set(list), order: Member[] = [];
@@ -106,6 +108,7 @@ function orderDistinct(model: LayoutModel, bundle: Bundle): void {
   }
   for (const end of ['a', 'b'] as const) {
     const ports = order.map(m => m[end]);
+    if (member !== undefined && ports[0]!.ref.node !== member) continue;
     if (new Set(ports.map(p => p.side)).size !== 1) continue;
     const node = model.nodes[ports[0]!.ref.node]!, side = ports[0]!.side;
     const existing = node.ports.filter(p => p.side === side).sort((a, b) => a.engineOrder! - b.engineOrder!);
@@ -526,8 +529,17 @@ export function checkChainPair(model: LayoutModel, bundle: Bundle): void {
 }
 
 /** Order only (architecture ticket 12): the common order of every bundle's ports, with no capacity, pitch, path or envelope. Centring reads it before it seats a port. */
+export function orderWrappedBundleMembers(model: LayoutModel, members: ReadonlyMap<string, string>): void {
+  for (const bundle of model.bundles) {
+    const member = members.get(bundle.id);
+    // Shared-port incidence declined at resolve. Only the distinct member order applies.
+    if (member !== undefined) orderDistinct(model, bundle, member);
+  }
+}
+
 export function orderBundles(model: LayoutModel): void {
   for (const bundle of model.bundles) {
+    if (heldBundleMember(model, bundle) !== undefined) continue;
     // A bundle whose search spent its budget keeps the order centring read: a later run starts from another order and could pick a better one than the seats saw.
     if (model.diagnostics.some(d => d.code === 'BUNDLE_ORDER_OPTIMIZATION_LIMIT' && d.owners?.some(o => o.kind === 'bundle' && o.id === bundle.id))) continue;
     orderDistinct(model, bundle); applyBundleOrder(model, bundle);
@@ -570,6 +582,12 @@ export function prepareBundleGeometry(model: LayoutModel): void {
   };
   const done = new Set<string>();
   const block = (bundle: Bundle, lower?: number): void => {
+    const held = heldBundleMember(model, bundle);
+    if (held !== undefined) {
+      // Stage 5 owns the member face. The bar has one slot per member, at the same x.
+      bundle.lead = held;
+      return;
+    }
     const list = members(model, bundle);
     if (!facing(list)) return;
     const tangent = axis(list[0]!.a.side!);

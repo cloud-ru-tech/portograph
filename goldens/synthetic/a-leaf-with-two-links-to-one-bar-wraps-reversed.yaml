@@ -1,0 +1,21 @@
+# Expected: The bundle blocks keep their held slots on both lines.
+# In node reversal checks, keep the authored row and bar order; the twin also reverses those orders.
+portograph: 2
+groups:
+  crown: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  leaf3: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+  leaf2: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+  amber: {group: crown, ports: [s0, s1, s2, s3, s4, s5, s6, s7]}
+links:
+  - [amber.s7#1, leaf3.p1#1]
+  - [amber.s6#1, leaf3.p0#1]
+  - [amber.s5#1, leaf2.p1#1]
+  - [amber.s4#1, leaf2.p0#1]
+  - [amber.s3#1, leaf1.p1#1]
+  - [amber.s2#1, leaf1.p0#1]
+  - [amber.s1#1, leaf0.p1#1]
+  - [amber.s0#1, leaf0.p0#1]

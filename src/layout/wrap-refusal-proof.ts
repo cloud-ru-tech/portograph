@@ -1,3 +1,7 @@
+import { equal } from '../model/json-equality.js';
+import { assignInitialSides } from './sides-one.js';
+import { resolveWithSavedDuos } from '../resolve/index.js';
+import { bundleOrderConflicts } from './wrap-bundle-order.js';
 import { orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, WrapRefusalProof } from '../model/layout.js';
@@ -31,6 +35,11 @@ const barSlotText = {
   path: 'The path is not a fixed vertical drop across the reserved interval.',
 } as const;
 
+/** Two or more authored merge members require a counted trunk and thus turns. */
+export function countedBundleMerge(model: LayoutModel, bundle: string): boolean {
+  return model.links.filter(link => link.bundle === bundle && model.document.links[link.sourceIndex]?.route === 'merge').length > 1;
+}
+
 export function wrapRefusalText(proof: WrapRefusalProof): string {
   switch (proof.kind) {
     case 'face-pitch': return proof.node + '.' + proof.side + ' gives ' + proof.links.join(' and ')
@@ -40,6 +49,9 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
       const { kind, id } = proof.blocker, name = kind === 'bar-name' ? 'the name on bar' : kind;
       return proof.link + ' does not clear ' + name + ' ' + (kind === 'port' ? portIdName(id) : id) + '.';
     }
+    case 'bundle-order': return proof.node + '.' + proof.side + ' orders '
+      + proof.ports.map(portIdName).join(', ') + ' across ' + proof.bundles.join(', ') + '.';
+    case 'bundle-bent': return proof.bundle + ' at ' + portIdName(proof.port) + ' cannot keep ' + proof.link + ' straight with a counted merge.';
     case 'bar-slot': return proof.link + ' at ' + portIdName(proof.port) + ' wants x=' + proof.wanted
       + ', got x=' + String(proof.given ?? 'none') + '. ' + barSlotText[proof.why];
   }
@@ -59,10 +71,21 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
       || !finite(proof.pitch) || !finite(proof.need) || proof.pitch < 0 || proof.need <= proof.pitch) return false;
     return proof.links.every(id => drops.some(drop => drop.link.id === id && drop.own.node === proof.node && drop.side === proof.side));
   }
+  if (proof.kind === 'bundle-order') {
+    // Reproduce the first side assignment without installing any refusal or asking stage 2 to retry.
+    // A selected row has no attached side hint, course or mesh bus.
+    const preview = resolveWithSavedDuos(model.document, model.duos,
+      model.groupLifts === undefined ? {} : { groupLifts: model.groupLifts });
+    assignInitialSides(preview);
+    return bundleOrderConflicts(preview, wrapDropsOf(preview, group), 'assigned').some(fault => equal(fault, proof));
+  }
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined) return false;
   switch (proof.kind) {
     case 'far-face': return proof.own === portId(drop.own) && proof.far === portId(drop.far);
+    case 'bundle-bent': return proof.why === 'counted-merge' && typeof proof.bundle === 'string' && drop.link.bundle === proof.bundle
+      && proof.port === portId(drop.far) && model.document.links[drop.link.sourceIndex]?.route === 'merge'
+      && countedBundleMerge(model, proof.bundle);
     case 'bar-slot': return proof.port === portId(drop.far) && finite(proof.wanted)
       && (proof.given === null || finite(proof.given)) && Object.hasOwn(barSlotText, proof.why)
       && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';

@@ -6,9 +6,11 @@ import { busOfPort, busSide, meshBuses } from './bus.js';
 import { chainSides } from './grid-chains.js';
 import { gridChains } from './grid.js';
 import { checkSideHints, NO_SIDE_HINTS, type SideHints } from './side-hints.js';
-import { SideHintRefusal } from './placement-refusal.js';
+import { SideHintRefusal, WrapPlacementRefusal } from './placement-refusal.js';
 import { liftFaces } from './lift.js';
 import { movesPort } from './course-rows.js';
+import { bundleOrderConflicts } from './wrap-bundle-order.js';
+import { provedRefusal, wrapDropsOf } from './wrap-refusal-proof.js';
 import { courseWrapRefusal } from './courses.js';
 
 /** Complete tie priority for direction votes and unused-port allocation. */
@@ -81,7 +83,7 @@ export function tiedPortComponents(model: LayoutModel): Map<string, string> {
  * A course face (architecture ticket 15, Section 1) ranks above a hint: the port takes the face and records the side the rule gives as `naturalSide`, with `courseHint`.
  * The face may be any side but the natural one (it may point away from the peer); an author `side:` still wins, and the plan never offers a face on such a port.
  */
-export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, laneHints: ReadonlySet<string> = new Set(), courseFaces: ReadonlyMap<string, Side> = new Map()): LayoutModel {
+export function assignInitialSides(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, laneHints: ReadonlySet<string> = new Set(), courseFaces: ReadonlyMap<string, Side> = new Map()): void {
   if (model.stage !== 'resolve') throw new Error('Phase-one sides require the resolve stage');
   if (hints.size) checkSideHints(model, hints);
   // A chain of a grid (architecture ticket 23) stands one bundle end over the other: its member ports take
@@ -208,6 +210,17 @@ export function sidesOne(model: LayoutModel, hints: SideHints = NO_SIDE_HINTS, l
       if (port !== undefined && port.side === undefined) port.sizingSide = side;
     }
   }
+}
+
+/** Publish stage 2 only after the assigned held faces still admit whole bundle blocks. */
+export function sidesOne(model: LayoutModel, hints?: SideHints, laneHints?: ReadonlySet<string>, courseFaces?: ReadonlyMap<string, Side>): LayoutModel {
+  assignInitialSides(model, hints, laneHints, courseFaces);
+  const conflicts = (model.wrapRequests ?? []).flatMap(request => {
+    if (request.state !== 'wrap') return [];
+    const conflict = bundleOrderConflicts(model, wrapDropsOf(model, request.group), 'assigned')[0];
+    return conflict === undefined ? [] : [{ source: request.source, ...provedRefusal(conflict) }];
+  });
+  if (conflicts.length) throw new WrapPlacementRefusal(conflicts, 'sides-one');
   model.stage = 'sides-one';
   return model;
 }

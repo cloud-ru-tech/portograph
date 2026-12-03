@@ -1,9 +1,10 @@
-import type { LayoutModel, Owner, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
+import type { LayoutModel, Owner, PathSegment, PlacedWrap, WrapBlocker, WrapInput, WrapRefusalProof } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
 import { belowClearance, near, samePoint, visibleClearance } from '../geometry/planar.js';
 import { linkStrokeWidth, PARALLEL_LINK_CLEARANCE } from '../theme/geometry.js';
 import { segmentHitsArea } from '../score/geometry.js';
 import { labelArea } from '../score/model.js';
+import { MEMBER_GAP } from './bundle-geometry.js';
 import { barLink, slotsForNode } from './bars.js';
 import { transitTiers } from './read/tier.js';
 import { stemOf } from './read/lines.js';
@@ -41,7 +42,8 @@ export function facePitchFault(model: LayoutModel, drops: readonly WrapDrop[]): 
     if (a.own.node !== b.own.node || a.side !== b.side) continue;
     const x = findPort(model, a.own)!.anchor!.x, y = findPort(model, b.own)!.anchor!.x;
     const halfStrokes = (linkStrokeWidth(a.link) + linkStrokeWidth(b.link)) / 2;
-    const pitch = Math.abs(x - y), minimum = PARALLEL_LINK_CLEARANCE;
+    const pitch = Math.abs(x - y);
+    const minimum = a.link.bundle !== undefined && a.link.bundle === b.link.bundle ? MEMBER_GAP : PARALLEL_LINK_CLEARANCE;
     if (belowClearance(visibleClearance(pitch, halfStrokes), minimum)) return provedRefusal({ kind: 'face-pitch',
       node: a.own.node, side: a.side, links: [a.link.id, b.link.id], pitch, need: minimum + halfStrokes });
   }
@@ -104,10 +106,15 @@ export function wrapBarFault(model: LayoutModel, wrap: PlacedWrap, drops: readon
     if (slot === undefined || !near(source.x, slot)) return fault('prediction');
     if (!installed) continue;
     if (!near(source.x, bar.x)) return fault('installed');
-    const segments = link.path?.segments, run = segments?.[0];
+    const reservation = link.bundle !== undefined && !stageReached(model.stage, 'bundles')
+      ? model.barDrops.find(drop => drop.link === link.id) : undefined;
+    const hint = reservation?.hint;
+    const run: PathSegment | undefined = hint?.length === 2
+      ? { from: hint[0]!, to: hint[1]!, owner: link.owner, barCross: reservation!.barCross }
+      : link.path?.segments.length === 1 ? link.path.segments[0] : undefined;
     const stem = stems.has(link.id) ? stemOf(model, link, end) : undefined;
     const from = end === 'from' ? source : bar, to = end === 'from' ? bar : source;
-    if (!link.path?.fixed || segments?.length !== 1 || run?.lane !== undefined || !run
+    if ((!reservation && !link.path?.fixed) || run?.lane !== undefined || !run
       || !samePoint(from, run.from) || !samePoint(to, run.to)
       || (stem !== undefined && (drop.side === 'top' ? bar.y > stem.to.y : bar.y < stem.to.y))) return fault('path');
     const group = model.document.nodes[drop.far.node]!.group;

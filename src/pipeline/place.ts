@@ -70,7 +70,11 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const farEnd = farEndOrderOf(reservations);
   if (farEnd.length > 0) resolved.farEndOrder = farEnd;
   const hints = sideHintsOf(reservations), laneKeys = laneKeysOf(reservations);
-  stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, coursePortFaces(resolved, courses)));
+  try { stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, coursePortFaces(resolved, courses))); }
+  catch (error) {
+    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+    throw error;
+  }
   if (courses.length) resolved.courses = JSON.parse(JSON.stringify(courses)) as Course[];
   // An approach (ticket 15, phase 6) is stored on the link and in its course; the port keeps its side.
   for (const course of courses) {
@@ -130,13 +134,14 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   model = stepIn('lanes', () => lanes(model)); account('lanes');
   model = stepIn('flanks', () => flanks(model)); account('flanks');
   model = stepIn('centre', () => centre(model)); account('centre');
-  try { model = stepIn('bars', () => bars(model)); }
+  try {
+    model = stepIn('bars', () => bars(model)); account('bars');
+    model = stepIn('bundles', () => bundles(model)); account('bundles');
+  }
   catch (error) {
     if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
     throw error;
   }
-  account('bars');
-  model = stepIn('bundles', () => bundles(model)); account('bundles');
   env.stage3Sizes.set(model, sizes);
   // The premise of the input `steepBlocks` (dense-16x9 ticket 29) is judged by the 7e postconditions, before publication: a run that does not hold
   // a block of it is refused there by name (`PostconditionRefusal`, kind `steepBlocks`).

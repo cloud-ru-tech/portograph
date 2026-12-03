@@ -466,6 +466,13 @@ function resolveDocument(input: NormalisedDocument, options: ResolveOptions, rea
   if (options.groupLifts !== undefined) { applyLifts(final, options.groupLifts); final.groupLifts = JSON.parse(JSON.stringify(options.groupLifts)) as GroupLift[]; }
   planWraps(final, options.wraps, options.allowTestWrapRefusals);
   const wrapped = new Set(final.wrapRequests?.flatMap(request => request.state === 'wrap' ? [request.group] : []));
+  // A held bundle reads the hub's face first, regardless of how nodes of different tiers are interleaved.
+  // Keep the unkeyed bundle orientation unchanged; it is part of the legacy block's order.
+  if (wrapped.size) for (const bundle of final.bundles) {
+    const first = final.document.nodes[bundle.nodes[0]]!.group;
+    const second = final.document.nodes[bundle.nodes[1]]!.group;
+    if (wrapped.has(first) && !wrapped.has(second)) bundle.nodes = [bundle.nodes[1], bundle.nodes[0]];
+  }
   detectMeshBuses(final, options.declinedTrunks, wrapped, duoLinks);
   // The fan families read the resolved links and the frames, so they are found on the final model too (architecture-2 ticket 40).
   detectFanFamilies(final);

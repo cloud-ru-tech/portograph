@@ -35,6 +35,14 @@ export function heldFace(model: LayoutModel, node: string, side: 'top' | 'bottom
   return group === undefined ? undefined : placedWrapOf(model, group)?.held.find(face => face.node === node && face.side === side);
 }
 
+/** A selected bundle's held member end. The bar's face stays under the bar slot writer. */
+export function heldBundleMember(model: LayoutModel, bundle: { nodes: readonly string[] }): string | undefined {
+  return model.rowWraps === undefined ? undefined : bundle.nodes.find(id => {
+    const group = model.document.nodes[id]?.group;
+    return group !== undefined && placedWrapOf(model, group)?.held.some(face => face.node === id);
+  });
+}
+
 export function wrapLines(placed: PlacedWrap): string[][] {
   const lines: string[][] = Array.from({ length: placed.lines }, () => []);
   placed.units.forEach((unit, at) => lines[at % placed.lines]!.push(...unit));
