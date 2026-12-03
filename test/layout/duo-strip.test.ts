@@ -156,12 +156,18 @@ describe('duo strip', () => {
           ['frame box', (item: PlacedDuo) => { item.frame.box.padding += 2; }],
           ['title side', (item: PlacedDuo) => { item.frame.title!.side = 'bottom'; }],
           ['title band', (item: PlacedDuo) => { item.frame.title!.height += 2; }],
+          ['title band', (item: PlacedDuo) => { item.frame.title!.feeds.push('foreign-port'); }],
         ] as const;
         for (const [part, forge] of forgeries) {
           const draft = saved(restored);
           forge(record(draft));
           expect(() => restoreLayoutModel(sorted(draft)), model.stage).toThrow(new RegExp(`edge-firewalls.*${part}`));
         }
+      } else {
+        const draft = saved(restored);
+        draft.labelBands.push({ id: 'label-band:duo:edge-firewalls', group: 'edge-firewalls', owner: { kind: 'duo', id: 'edge-firewalls' },
+          layer: 'routed', side: 'bottom', clearance: 0, bounds: { x: 0, y: 0, width: 400, height: 100 } });
+        expect(() => restoreLayoutModel(sorted(draft)), model.stage).toThrow(/edge-firewalls.*premature.*title band/i);
       }
       return restored;
     };

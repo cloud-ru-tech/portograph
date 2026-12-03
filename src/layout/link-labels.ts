@@ -5,7 +5,7 @@ import type {
 } from '../model/layout.js';
 import { equal } from '../model/json-equality.js';
 import { EPS, bottom, contains, right, segmentDistance } from '../geometry/planar.js';
-import { effectiveLayer, groupBoxes, labelArea, labelCrossesBorder } from '../score/model.js';
+import { effectiveLayer, linkLabelBorders, labelArea, labelCrossesBorder } from '../score/model.js';
 import { type Area, type OrientedBox, areaBounds, areaDistance, areaSegment, areaSegmentDistance, isOriented, orientedBounds } from '../geometry/oriented.js';
 import { measureText } from '../text/index.js';
 import { CANVAS_MARGIN, DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
@@ -715,7 +715,7 @@ export function produceLinkLabels(model: LayoutModel): void {
    * label across a border still beats a shortened one. Placement reserved the window
    * (`reserveLinkLabelRoom`), so a label that crosses a border is reported (`LINK_LABEL_ON_BORDER`).
    */
-  const borders = groupBoxes(model);
+  const borders = linkLabelBorders(model);
   const walls = borders.map(item => item.bounds);
   const emit = (label: LayoutLabel, supported: Supported | undefined, shortenable: boolean): void => {
     const rung = (shortened: boolean, overlayCounts: boolean, bordersCount: boolean, refusal?: { border: boolean }): Placement | undefined => {

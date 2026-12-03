@@ -4,8 +4,9 @@ import { equal } from '../model/json-equality.js';
 import type { LayoutDuo, LayoutGroup, LayoutModel, PlacedDuoFrame, LabelBand } from '../model/layout.js';
 import { keptDuoEntries } from '../resolve/duos.js';
 import { DUO_FRAME_PADDING, GROUP_PADDING } from './group-padding.js';
-import { automaticMemberTitleEdge } from './read/title-edge.js';
+import { duoTitlePorts } from './read/title-edge.js';
 import { pillProtrusion } from './row-gap-floor.js';
+import { nodeGap } from './skeleton-graph.js';
 import { GROUP_LABEL_GEOMETRY, measureTitle, titleRoom } from './title-room.js';
 
 type Duo = Pick<LayoutDuo, 'left' | 'right' | 'label' | 'titleSide'>;
@@ -23,10 +24,25 @@ export function duoFrameReservation(model: LayoutModel, duo: Duo): PlacedDuoFram
   const label = duo.label;
   const box = { padding: DUO_FRAME_PADDING, minWidth: label === undefined ? 0 : titleRoom(label),
     leftPills: pills(duo.left), rightPills: pills(duo.right) };
-  return label === undefined ? { box } : { box, title: {
-    side: duo.titleSide ?? automaticMemberTitleEdge(model, [duo.left, duo.right]),
-    height: measureTitle(label).height + GROUP_LABEL_GEOMETRY.bandExtra,
-  } };
+  if (label === undefined) return { box };
+  const ports = duoTitlePorts(model, new Set([duo.left, duo.right]));
+  const votes = { top: 0, bottom: 0 };
+  for (const { port } of ports.values()) {
+    const side = port.naturalSide ?? port.side;
+    if (side === 'top' || side === 'bottom') votes[side]++;
+  }
+  const side = duo.titleSide ?? (votes.top > votes.bottom ? 'bottom' : 'top');
+  // The actual faces hold the feed legs. The natural sides cast the title vote (ADR-0011).
+  const edge = [...ports].filter(([, { port }]) => port.side === side);
+  const feeds = edge.map(([id]) => id).sort();
+  const fed = new Set(edge.map(([, { node }]) => node));
+  const fans = new Set(edge.filter(([, { count }]) => count > 1).map(([, { node }]) => node));
+  // Hold a title-wide span beyond shared feed arms, or beside both feeds on an authored edge.
+  // Use the fan's outer side first. Otherwise both members have a feed and the left edge wins.
+  const shoulder = fans.has(duo.left) ? 'left' : fans.has(duo.right) ? 'right'
+    : duo.titleSide !== undefined && fed.size === 2 ? 'left' : undefined;
+  return { box, title: { side, feeds, height: measureTitle(label).height + GROUP_LABEL_GEOMETRY.bandExtra,
+    ...(shoulder === undefined ? {} : { shoulder }) } };
 }
 
 /**
@@ -34,9 +50,10 @@ export function duoFrameReservation(model: LayoutModel, duo: Duo): PlacedDuoFram
  * not take room from the row neighbour on the other side of the duo.
  */
 export function duoFrameSides(frame: PlacedDuoFrame, leftWidth: number, strip: number, rightWidth: number): { left: number; right: number } {
-  const { box } = frame, half = (box.minWidth - strip) / 2;
-  return { left: Math.max(box.leftPills.left + box.padding, half - leftWidth),
-    right: Math.max(box.rightPills.right + box.padding, half - rightWidth) };
+  const { box, title } = frame, half = (box.minWidth - strip) / 2;
+  const pad = (side: 'left' | 'right', pills: number) => pills + box.padding + (title?.shoulder === side ? box.minWidth : 0);
+  return { left: Math.max(pad('left', box.leftPills.left), half - leftWidth),
+    right: Math.max(pad('right', box.rightPills.right), half - rightWidth) };
 }
 
 /** Project the reserved box onto the live faces. This is a translation/extent read, not another seat or title choice. */
@@ -67,7 +84,7 @@ export function duoFrames(model: LayoutModel, pending?: DuoFrames, group?: Layou
     const frame = records.get(id), holder = model.document.nodes[duo.left]!.group;
     if (frame === undefined || (group !== undefined && group.id !== holder)) return [];
     const bounds = frameBounds(frame, model.nodes[duo.left]!.bounds!, model.nodes[duo.right]!.bounds!);
-    return [{ id, duo, group: holder, bounds, band: frame.title === undefined ? undefined : frameBand(id, frame.title, bounds) }];
+    return [{ id, duo, group: holder, bounds, title: frame.title, band: frame.title === undefined ? undefined : frameBand(id, frame.title, bounds) }];
   });
 }
 
@@ -86,6 +103,27 @@ export function duoFrameGroupRoom(model: LayoutModel, group: LayoutGroup, inset:
   });
 }
 
+/** The body-gap floor at the outer edge of a framed row unit, and the extra reach a link label must clear. */
+export function duoFrameGap(model: LayoutModel, a: string, b: string, stripWidth: (left: string, right: string) => number,
+  pending?: DuoFrames): { floor: number; labelExtra: number } {
+  if (pending === undefined && model.freeze?.placedDuos === undefined) return { floor: 0, labelExtra: 0 };
+  const records = frameRecords(model, pending);
+  const width = (node: string) => pending === undefined ? model.nodes[node]!.bounds!.width : model.nodes[node]!.size!.width;
+  let left: number | undefined, right: number | undefined;
+  for (const [id, duo] of keptDuoEntries(model)) {
+    if (duo.right !== a && duo.left !== b) continue;
+    const frame = records.get(id);
+    if (frame === undefined) continue;
+    const sides = duoFrameSides(frame, width(duo.left), stripWidth(duo.left, duo.right), width(duo.right));
+    if (duo.right === a) left = sides.right;
+    if (duo.left === b) right = sides.left;
+  }
+  if (left === undefined && right === undefined) return { floor: 0, labelExtra: 0 };
+  const pillA = pillProtrusion(model, a, 'right'), pillB = pillProtrusion(model, b, 'left');
+  return { floor: nodeGap(model, a, b) + (left ?? pillA) + (right ?? pillB),
+    labelExtra: (left === undefined ? 0 : left - pillA) + (right === undefined ? 0 : right - pillB) };
+}
+
 /** Rule 7. Check the reserved box, band and witnesses on the geometry this stage publishes. */
 export function duoFrameFault(model: LayoutModel, duo: Duo, group: LayoutGroup, frame: PlacedDuoFrame, id: string, links: ReadonlySet<string>): string | undefined {
   const expected = duoFrameReservation(model, duo);
@@ -98,6 +136,9 @@ export function duoFrameFault(model: LayoutModel, duo: Duo, group: LayoutGroup, 
   if (!group.bounds || !contains(group.bounds, bounds)) return 'frame box stands outside its row';
   const foreign = group.nodes.find(node => node !== duo.left && node !== duo.right && rectOverlap(bounds, model.nodes[node]!.bounds!));
   if (foreign !== undefined) return `frame box contains foreign node ${foreign}`;
+  const pill = group.nodes.find(node => node !== duo.left && node !== duo.right
+    && model.nodes[node]!.ports.some(port => port.pill !== undefined && rectOverlap(bounds, port.pill.bounds)));
+  if (pill !== undefined) return `foreign pill on ${pill} meets the frame border`;
   if ([a, b].some(node => node.ports.some(port => port.pill !== undefined && !contains(bounds, port.pill.bounds)))) return 'frame box does not hold its pills';
   const escaped = model.labels.find(label => label.role === 'link' && label.owner.kind === 'link'
     && links.has(label.owner.id) && label.bounds !== undefined && !contains(bounds, label.bounds));

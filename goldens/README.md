@@ -565,6 +565,7 @@ Ticket 83 rule fixtures, retaining the prototype filenames:
 |---|---|
 | [fw-duo](synthetic/fw-duo.yaml), [reversed](synthetic/fw-duo-reversed.yaml) | The duo frame holds both nodes, their pills and two full labels on pinned links. The title is on top. |
 | [row4-duo](synthetic/row4-duo.yaml), [reversed](synthetic/row4-duo-reversed.yaml) | Four leaves share a row. The duo with uplinks has a frame and a bottom title. |
+| [duo-framed-feeds](synthetic/duo-framed-feeds.yaml), [reversed](synthetic/duo-framed-feeds-reversed.yaml) | The framed row keeps every feed straight and has four crossings. |
 
 ### Duo resolve (ticket 13, D2)
 

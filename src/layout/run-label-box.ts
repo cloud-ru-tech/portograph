@@ -2,7 +2,7 @@ import type { Point, Rect } from '../model/geometry.js';
 import type { LayoutLink, LayoutModel, PathSegment } from '../model/layout.js';
 import { EPS, bottom, right, segmentDistance } from '../geometry/planar.js';
 import { type OrientedBox, orientedBounds } from '../geometry/oriented.js';
-import { effectiveLayer, groupBoxes, labelCrossesBorder } from '../score/model.js';
+import { effectiveLayer, linkLabelBorders, labelCrossesBorder } from '../score/model.js';
 import { measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS } from '../theme/geometry.js';
 import { LINK_LABEL_GEOMETRY } from './link-label-geometry.js';
@@ -23,7 +23,7 @@ export const LABEL_BORDER_REACH = LINK_LABEL_GEOMETRY.borderMargin + DEFAULT_STR
 /**
  * The pieces of an axis-aligned run where a link label may stand, as ascending intervals along the
  * run's axis: the run less the shorten margin at each end, less every stretch within `borderMargin`
- * of the stroke of a drawn group or frame border (`groupBoxes`). A run that goes along a side edge
+ * of the stroke of a drawn group or frame border (`linkLabelBorders`). A run that goes along a side edge
  * within that distance loses the whole edge. A diagonal run has windows for a label on its line when
  * `across`, the height of the label's turned box, is given (`diagonalWindows`, ticket 20); without it,
  * and for a run of no length, `undefined`.
@@ -279,7 +279,7 @@ export function linkLabelSize(model: LayoutModel, link: LayoutLink): { width: nu
 
 /** The drawn group and frame borders a link label stays clear of, read in placement with the frames derived afresh. */
 export function labelBorders(model: LayoutModel): Rect[] {
-  return groupBoxes({ ...model, frames: deriveFrames(model) ?? model.frames ?? [] }).map(item => item.bounds);
+  return linkLabelBorders({ ...model, frames: deriveFrames(model) ?? model.frames ?? [] }).map(item => item.bounds);
 }
 
 /** Overlay labels are suppressed strictly above this density (overlay links per node). */

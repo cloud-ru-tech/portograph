@@ -1,4 +1,4 @@
-import { rectOverlap, segmentRectDistance } from '../geometry/planar.js';
+import { contains, rectOverlap, segmentRectDistance } from '../geometry/planar.js';
 import type { Rect } from '../model/geometry.js';
 import { equal } from '../model/json-equality.js';
 import { stageReached, type DuoLabelPlace, type DuoRefusal, type DuoStripWitness, type Owner, type LayoutLabel, type LayoutLink, type LayoutModel, type LayoutPort, type PlacedDuo } from '../model/layout.js';
@@ -7,7 +7,8 @@ import { keptDuoEntries } from '../resolve/duos.js';
 import { effectiveLayer } from '../score/model.js';
 import { measureText } from '../text/index.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
-import { duoFrameFault, duoFrames, type DuoFrames } from './duo-frame.js';
+import { duoFrameFault, duoFrameGap, duoFrameGroupRoom, duoFrames, type DuoFrames } from './duo-frame.js';
+import { groupPadding } from './regions.js';
 import { LINK_LABEL_GEOMETRY as labelGeometry } from './link-label-geometry.js';
 import { rebuildNodeGeometry } from './node-geometry.js';
 import { neighbourPitch } from './pair-pitch.js';
@@ -236,6 +237,9 @@ function foreignInStrip(model: LayoutModel, duo: Duo, ends: End[], strip: Rect):
 /** The writer and both restore paths read this predicate. Rules 1 to 7 read its geometry. */
 export function placedDuosFault(model: LayoutModel): { id: string; why: string } | undefined {
   const records = model.freeze?.placedDuos;
+  // Duo title bands project from the frame reservation. They never enter the group-band array.
+  const misplaced = model.labelBands?.find(band => band.owner?.kind === 'duo');
+  if (misplaced !== undefined) return { id: misplaced.group, why: 'premature or misplaced duo title band in group bands' };
   if (!stageReached(model.stage, 'sides-two')) return records === undefined ? undefined : { id: 'placedDuos', why: 'requires stage 5' };
   const kept = new Map(keptDuoEntries(model));
   if (records === undefined && !kept.size) return undefined;
@@ -316,7 +320,24 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
   }
   for (const id of kept.keys()) if (!seen.has(id)) return { id, why: 'missing record' };
   const frames = duoFrames(model);
+  const checkedRows = new Set<string>();
   for (const [i, frame] of frames.entries()) {
+    const group = model.groups[frame.group]!;
+    if (!checkedRows.has(group.id)) {
+      checkedRows.add(group.id);
+      const pad = groupPadding(model, group, false);
+      if (duoFrameGroupRoom(model, group, pad, pad).some(room => !contains(group.bounds!, room))) {
+        return { id: frame.id, why: 'containing row loses the padding around its duo frame' };
+      }
+      const order = group.rowOrder ?? group.nodes;
+      for (let at = 1; at < order.length; at++) {
+        const a = order[at - 1]!, b = order[at]!;
+        const { floor } = duoFrameGap(model, a, b, (left, right) => duoGap(model, left, right)!);
+        if (floor > 0 && model.nodes[b]!.bounds!.x - right(model.nodes[a]!.bounds!) < floor - PLACEMENT_EPS) {
+          return { id: frame.id, why: 'row neighbour gap is short at the duo frame' };
+        }
+      }
+    }
     const overlap = frames.slice(0, i).find(other => rectOverlap(frame.bounds, other.bounds));
     if (overlap !== undefined) return { id: frame.id, why: `frame box overlaps duo ${overlap.id}` };
   }

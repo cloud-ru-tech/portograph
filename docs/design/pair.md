@@ -78,7 +78,7 @@ Words for `GLOSSARY.md` and `CONTEXT.md` (ticket D1):
 | **duo link** | A link with one end on each node of a duo. It runs straight across the duo strip. _Avoid_: peer link (in GLOSSARY.md a peer link is a rank term: a link that does not lengthen a rank path). |
 | **duo strip** | The reserved space between the two facing lateral faces of a duo. It holds the duo links, their pills and their labels, and nothing else. |
 | **duo stack** | The duo links of one duo, one above the other, in one order on both faces. |
-| **duo frame** | The box around a duo that has a label. It carries the label as its title. A duo frame is no group. |
+| **duo frame** | The box around a kept duo. A label gives the frame a title. A duo frame is no group. |
 
 ### 1.2 The YAML form
 
@@ -86,7 +86,7 @@ A top-level map, like `groups` and `nodes`:
 
 ```yaml
 duos:
-  fw:  { nodes: [fw-1, fw-2] }                        # no label: no frame
+  fw:  { nodes: [fw-1, fw-2] }                        # no label: an untitled frame
   p01: { nodes: [lf-1a, lf-1b], label: Pair 01 }      # a frame with the title "Pair 01"
   p02: { nodes: [lf-2a, lf-2b], label: Pair 02, titleSide: top, meta: { rack: r2 } }
 links:
@@ -97,7 +97,7 @@ links:
 | Key | Type | Meaning |
 |---|---|---|
 | `nodes` | list of two node ids | Required. The left node, then the right node. Both in one group. |
-| `label` | string | Optional. With it the duo has a frame and a title (Section 5). The coercion and the warning `LABEL_COERCED` are those of a group label. An empty or white-space label is no label. |
+| `label` | string | Optional. It gives the duo frame a title (Section 5). The coercion and the warning `LABEL_COERCED` are those of a group label. An empty or white-space label is no label. |
 | `titleSide` | `top` \| `bottom` | Optional, only with a label. The edge of the title, as for a group. |
 | `meta` | map | Optional, only with a label. Written on the duo cell of the draw.io export (Section 10). |
 
@@ -238,11 +238,13 @@ the frame again in D8 (Section 16, Q3).
   padding on each side and a band on the title edge when there is a title (Section 16, Q4).
   A long title widens the frame, not the strip.
 - **The title edge.** `titleSide` when written. Else the rule of ADR-0011: the edge opposite the
-  links, by the count of incident ports on the two edges. A leaf duo with uplinks gets its title at
-  the bottom; that is what the field draws by hand today (report 0.4, item 6).
+  links, by the count of distinct incident routed ports on their natural sides. A shared port counts
+  once. A leaf duo with uplinks gets its title at the bottom. That is what the field draws by
+  hand today (report 0.4, item 6).
 - **The title** is measured, reserved and placed by the rules of a group title (`quality.md`,
-  checklist item 5; ADR-0023): a vertical or diagonal link may cross it, and the title gets the
-  halo; a horizontal segment through the text fails G3.
+  checklist item 5; ADR-0023). Stage 5 holds space beside shared feed arms or beside the two
+  members when both feed the authored edge. If no clear span remains, a vertical or diagonal
+  link may cross the title and it gets the halo. A horizontal segment through the text fails G3.
 - **The frame is no group.** It has no rank, no column, no feed order and no tier band. In a row it
   is the box of the unit. The gap between a duo frame and its row neighbour is the node gap.
 - **Paint.** The frame paints as a child frame of its group (`group-box` with the node class of the
@@ -251,7 +253,9 @@ the frame again in D8 (Section 16, Q3).
 A duo frame in a group frame nests like a child frame: the group grows by the padding around it
 (the mock-ups do this). Stage 5 measures the frame insets and title width before packing the row.
 The frame box follows the two bodies when they move together or grow outwards. Placement reads
-the same box for the row gap and the containing group. The frame adds no routing obstacle.
+the same box for the row gap, the containing group and the link-label windows. The frame adds no
+routing obstacle. Triggered direct families of facing rows with a duo can offer all their chords
+together before the freeze. They keep the offer only if every chord clears the existing checks.
 
 ## Section 6: The faces a duo keeps for other links
 
@@ -343,7 +347,7 @@ R1: each decision is stored once; every later reader reads the record.
 |---|---|---|
 | `model.duos` | stage 1 | `byId` and the authored `order`. Each record holds the left node, the right node, the stable duo link identities, the label and the title side. Translate the identities to the current model links before use. A `kept` duo has an authored or free stack. A `declined` duo has a reason and no stack. Absent: no duos. Empty: not used. |
 | `duoSeat` reservation | stage 4 | the duo id and the two nodes; the row order holds them side by side at the same top |
-| `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, `y0`, `y1`) and each link with its `y`, pitch to the next and label place. The top of the left facing edge is the origin. The frame records the box insets and width floor, and the side and height of an optional title band. |
+| `freeze.placedDuos` | stage 5 | for each kept duo: the strip (`x0`, `x1`, `y0`, `y1`) and each link with its `y`, pitch to the next and label place. The top of the left facing edge is the origin. The frame records the box insets and width floor, plus the side, height and feed ports of an optional title band. |
 | `freeze.duoInput` | the command | the refused duos and their reasons, as `wrapInput` |
 
 The seat writer and restore read the same check. The row order must list every member once.
@@ -406,7 +410,7 @@ to the two pills, as today.
 | 8 route | Duo links are pinned straight paths (D4). |
 | 9 labels | Each duo link label stands at the place stage 5 recorded under Q1 (D4). The duo title stays at the position read from 7f (D5). |
 | 10 validate | `validateDuos` (D4). |
-| 11 emit | SVG `g.duo` with the frame and title; draw.io (D7). |
+| 11 emit | SVG `g.duo` contains the frame and its visible title. The wire layers cut under the title so its halo stays clear. draw.io (D7). |
 
 ## Section 12: Mock-ups
 

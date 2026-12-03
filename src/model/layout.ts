@@ -674,7 +674,7 @@ export interface PlacedDuoLink { link: string; y: number; pitch?: number; label?
 export interface PlacedDuoFrame {
   box: { padding: number; minWidth: number; leftPills: Record<Side, number>; rightPills: Record<Side, number> };
   /** Absent means no title band. */
-  title?: { side: 'top' | 'bottom'; height: number };
+  title?: { side: 'top' | 'bottom'; height: number; feeds: string[]; shoulder?: 'left' | 'right' };
 }
 export interface PlacedDuo {
   frame: PlacedDuoFrame;

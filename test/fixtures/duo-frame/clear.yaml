@@ -1,0 +1,14 @@
+portograph: 2
+groups:
+  upper: {tier: 0, shape: row}
+  lower: {tier: 1, shape: row}
+nodes:
+  router: {group: upper}
+  a: {group: lower}
+  b: {group: lower}
+duos:
+  pair: {nodes: [a, b], label: Pair, titleSide: top}
+links:
+  - [router, a, {route: orthogonal}]
+  - [router, b, {route: orthogonal}]
+  - [a, b]

@@ -300,6 +300,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     haloDepths.push(depth);
     return svgClass.halo(depth);
   };
+  const duoTitles = layout.labels.filter(label => label.owner.kind === 'duo' && label.role === 'group' && !label.omitted && label.bounds !== undefined);
   const groups = shapes.map(box => {
     const { authored, uniform } = boxClasses(layout, box);
     return element('g', { class: svgClass.group(authored), 'data-id': box.id,
@@ -309,11 +310,13 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
       rx: theme.radii.group, ry: theme.radii.group }));
   }).join('') + duos.map(({ id, duo, bounds }) => {
     const { authored, uniform } = duoPaint.get(id)!;
+    const title = duoTitles.find(label => label.owner.kind === 'duo' && label.owner.id === id);
     return element('g', { class: classes('duo', authored), 'data-id': id,
       ...(uniform ? { 'data-node-class': uniform } : {}) },
     (duo.label === undefined ? '' : element('title', {}, escapeText(duo.label)))
     + element('rect', { class: classes(svgClass.groupBox(authored, uniform), locks.stroke(DEFAULT_STROKE_WIDTHS.group)),
-      ...bounds, rx: theme.radii.group, ry: theme.radii.group }));
+      ...bounds, rx: theme.radii.group, ry: theme.radii.group })
+    + (title === undefined ? '' : textElement(title, locks, classes('group-label', halo(title)), id, classes('duo-label', authored, uniform))));
   }).join('');
 
   /**
@@ -452,13 +455,11 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
       (crossed ? '' : body) + icon + text + pills);
   }).join('');
 
-  const groupLabels = layout.labels.filter(label => label.role === 'group' && !label.omitted)
+  const groupLabels = layout.labels.filter(label => label.role === 'group' && !label.omitted && label.owner.kind !== 'duo')
     .map(label => {
       const frame = label.owner.kind === 'group' ? frameTitled(layout, label) : undefined;
       return textElement(label, locks, classes('group-label', halo(label)), label.owner.kind === 'barCross' ? label.owner.node : (frame?.id ?? label.owner.id),
-        label.owner.kind === 'duo'
-          ? classes('duo-label', duoPaint.get(label.owner.id)?.authored, duoPaint.get(label.owner.id)?.uniform)
-          : groupLabelClasses(layout, label));
+        groupLabelClasses(layout, label));
     }).join('');
   const linkLabels = layout.labels.filter(label => label.role === 'link' && labelDrawn(layout, label, visible))
     .map(label => {
@@ -538,10 +539,18 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     }).join('')) : '';
 
   const overlayVisible = drawn.some(link => effectiveLayer(link) === 'overlay') || buses.length > 0;
+  // The duo title paints with its frame, below the wires. Keep its halo clear in both wire layers.
+  const duoCuts = duoTitles.map(label => {
+    const { x, y, width, height } = label.bounds!, pad = LINK_LABEL_GEOMETRY.halo;
+    return maskRect(false, { x: x - pad, y: y - pad, width: width + 2 * pad, height: height + 2 * pad });
+  }).join('');
+  const routedInner = duoCuts ? maskRect(true, canvas) + duoCuts : '';
+  const duoMaskId = maskId('pg-duo-title-mask', routedInner);
+  const duoMask = routedInner ? { mask: `url(#${duoMaskId})` } : {};
   const overlayInner = overlayVisible
-    ? maskRect(true, canvas) + maskedBoxes(layout, visible).map(cut => maskRect(false, cut.box, cut.turn)).join('') : '';
+    ? maskRect(true, canvas) + maskedBoxes(layout, visible).map(cut => maskRect(false, cut.box, cut.turn)).join('') + duoCuts : '';
   const overlayMaskId = maskId(MASK_ID, overlayInner);
-  const mask = overlayVisible ? maskElement(overlayMaskId, overlayInner) : '';
+  const mask = (overlayVisible ? maskElement(overlayMaskId, overlayInner) : '') + (routedInner ? maskElement(duoMaskId, routedInner) : '');
 
   const symbols = [...icons].sort().map(name => element('symbol',
     { id: `pg-icon-${name}`, viewBox: '0 0 24 24' }, element('path', { d: iconPath(name) }))).join('');
@@ -553,7 +562,7 @@ export function render(layout: LayoutModel, options: RenderOptions = {}): string
     + element('g', { class: 'groups' }, groups)
     + (overlayPaths ? element('g', { class: 'overlay-links', mask: `url(#${overlayMaskId})` }, overlayPaths) : '')
     + (crossedBodies.length ? element('g', { class: 'nodes crossed-bars' }, crossedBodies.join('')) : '')
-    + element('g', { class: 'links' }, junctionStems + routedPaths + trunks)
+    + element('g', { class: 'links', ...duoMask }, junctionStems + routedPaths + trunks)
     + element('g', { class: 'nodes' }, nodes)
     + (dots ? element('g', { class: 'link-dots' }, dots) : '')
     + element('g', { class: 'labels' }, groupLabels + linkLabels + busLabels.join(''))

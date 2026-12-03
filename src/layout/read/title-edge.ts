@@ -2,6 +2,7 @@ import type { GroupTitleSide } from '../../model/document.js';
 import type { LayoutGroup, LayoutModel } from '../../model/layout.js';
 import { frameNodes } from '../frames.js';
 import { findPort } from '../row-paths.js';
+import { portId } from '../skeleton-graph.js';
 
 /**
  * Shared readers: the edge a title takes (ADR-0011): the horizontal edge with fewer routed link ports, so the title sits opposite
@@ -42,10 +43,21 @@ export function groupTitleEdge(model: LayoutModel, group: LayoutGroup): GroupTit
 
 /** Mode `boundary-crossing ports`: the edge of a frame's title, before any title is moved. Reads every node of the frame's cells and child frames. */
 export function automaticFrameTitleEdge(model: LayoutModel, frame: string): GroupTitleSide {
-  return automaticMemberTitleEdge(model, frameNodes(model, frame));
+  return countPorts(model, new Set(frameNodes(model, frame)), true);
 }
 
-/** The boundary-crossing port vote for any named set of nodes, including a duo. */
-export function automaticMemberTitleEdge(model: LayoutModel, members: readonly string[]): GroupTitleSide {
-  return countPorts(model, new Set(members), true);
+/** The routed ports crossing the duo boundary, each port once even when it feeds a fan. */
+export function duoTitlePorts(model: LayoutModel, members: ReadonlySet<string>) {
+  const ports = new Map<string, { node: string; port: NonNullable<ReturnType<typeof findPort>>; count: number }>();
+  for (const link of model.links) {
+    if (link.layer !== 'routed' || link.technique === 'stub' || !link.attachments) continue;
+    const { from, to } = link.attachments;
+    if (members.has(from.node) === members.has(to.node)) continue;
+    const ref = members.has(from.node) ? from : to, port = findPort(model, ref);
+    if (port === undefined) continue;
+    const id = portId(ref), prior = ports.get(id);
+    if (prior === undefined) ports.set(id, { node: ref.node, port, count: 1 });
+    else prior.count++;
+  }
+  return ports;
 }
