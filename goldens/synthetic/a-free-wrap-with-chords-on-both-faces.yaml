@@ -1,0 +1,29 @@
+# Expected (ticket 54): Six equal members take slots on two lines. Their straight chords cross in 14 pairs.
+portograph: 2
+layout: { overlayOverBodies: true, autoArrange: false, moveBeforeGrow: false }
+groups:
+  row: { tier: 1, shape: row, lines: 2 }
+  one: { tier: 0, shape: row }
+  two: { tier: 2, shape: row }
+nodes:
+  a: { group: row, size: { width: 110, height: 40 } }
+  b: { group: row, size: { width: 110, height: 40 } }
+  c: { group: row, size: { width: 110, height: 40 } }
+  d: { group: row, size: { width: 110, height: 40 } }
+  e: { group: row, size: { width: 110, height: 40 } }
+  f: { group: row, size: { width: 110, height: 40 } }
+  hub_one: { group: one, size: { width: 200, height: 40 }, ports: [{ name: a, order: 1 }, { name: b, order: 2 }, { name: c, order: 3 }, { name: d, order: 4 }, { name: e, order: 5 }, { name: f, order: 6 }] }
+  hub_two: { group: two, size: { width: 200, height: 40 }, ports: [{ name: a, order: 1 }, { name: b, order: 2 }, { name: c, order: 3 }, { name: d, order: 4 }, { name: e, order: 5 }, { name: f, order: 6 }] }
+links:
+  - [a, hub_one.d, { class: sync }]
+  - [a, hub_two.c, { class: sync }]
+  - [b, hub_one.a, { class: sync }]
+  - [b, hub_two.f, { class: sync }]
+  - [c, hub_one.f, { class: sync }]
+  - [c, hub_two.a, { class: sync }]
+  - [d, hub_one.b, { class: sync }]
+  - [d, hub_two.d, { class: sync }]
+  - [e, hub_one.e, { class: sync }]
+  - [e, hub_two.b, { class: sync }]
+  - [f, hub_one.c, { class: sync }]
+  - [f, hub_two.e, { class: sync }]

@@ -11,7 +11,7 @@ import { fitRegionGroup } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
 import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
-import { placedWrapOf } from './read/lines.js';
+import { placedWrapOf, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
 import { NO_MOVE_EPS, PLACEMENT_EPS } from './tolerance.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
@@ -24,6 +24,7 @@ import { neighbourPitch } from './pair-pitch.js';
 import { overlayBarApproaches, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
+import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
 import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 
 type Selected = Extract<WrapRequest, { state: 'wrap' }>;
@@ -87,7 +88,7 @@ function measuredUnits(model: LayoutModel, order: readonly string[], drops: read
       return { node: id, link: end.link.id, offset: anchor.x - box.x, y: anchor.y - box.y, stroke: linkStrokeWidth(end.link) };
     });
     return { width: box.width, height: box.height, baselineTop: box.y - originY,
-      topReach: pillReach(model, id, 'top'), bottomReach: pillReach(model, id, 'bottom'),
+      topReach: wrapPillReach(model, id, 'top'), bottomReach: wrapPillReach(model, id, 'bottom'),
       lo: hull.low - box.x, hi: hull.high - box.x, up: cluster('top'), down: cluster('bottom'),
       bodyStroke: node.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node,
       pills: node.ports.flatMap(port => {
@@ -96,13 +97,6 @@ function measuredUnits(model: LayoutModel, order: readonly string[], drops: read
         return [{ rect: { ...rect, x: rect.x - box.x, y: rect.y - box.y }, stroke: DEFAULT_STROKE_WIDTHS.pill }];
       }) };
   });
-}
-
-function pillReach(model: LayoutModel, id: string, side: 'top' | 'bottom'): number {
-  const node = model.nodes[id]!, box = node.bounds!;
-  return Math.max(0, ...node.ports.flatMap(port => port.pill === undefined ? [] : [
-    side === 'top' ? box.y - port.pill.bounds.y : bottom(port.pill.bounds) - bottom(box),
-  ]));
 }
 
 function measureGaps(model: LayoutModel, order: readonly string[]): { pairs: number[][]; max: number } {
@@ -231,7 +225,7 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
 }
 
 /** Stage 5 starts with final sides and sizes. It moves members, then closes up and stacks complete bands. */
-export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<string>): void {
+export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<string>, slotGroups?: ReadonlySet<string>): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap');
   if (!requests?.length) return;
   const refused = requests.filter(request => testRefusals?.has(request.source));
@@ -275,6 +269,23 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     throw new Error(faults.map(fault => fault.text).join('; '));
   }
   model.rowWraps = placed;
+  // Decide before moving either end of a chord. The fill has already reserved all slot geometry.
+  const choices = placed.flatMap(wrap => {
+    const order = slotGroups?.has(wrap.group) ? chooseWrapSlotOrder(model, wrap) : undefined;
+    return order === undefined ? [] : [{ wrap, order }];
+  });
+  const reseated: string[] = [];
+  for (const { wrap, order } of choices) {
+    const boxes = wrap.units.map(([node]) => ({ ...model.nodes[node!]!.bounds! }));
+    for (const { node, slot } of order.seats) {
+      const box = boxes[slot]!;
+      moveMember(model, node, box.x, box.y);
+      wrap.units[slot] = [node];
+      reseated.push(node);
+    }
+    wrap.slotOrder = order;
+  }
+  if (reseated.length) rebuildNodeGeometry(model, reseated, 'current');
   proveWrapBars(model);
 }
 
@@ -333,12 +344,19 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       fail(1, 'missing record or wrong line count');
     }
     const { units, offsets, tops, yOffsets, widths, heights, lines, held, stems } = wrap!;
-    const order = group?.rowOrder, count = request.units.length;
+    const standing = group?.rowOrder, count = request.units.length;
+    const members = new Set(request.units.flat());
     const validUnits = Array.isArray(units) && units.length === count
       && units.every(unit => Array.isArray(unit) && unit.length === 1 && typeof unit[0] === 'string');
-    if (!validUnits || order === undefined || order.length !== count || !units.every(([node], at) => node === order[at])
-      || request.units.some(([node]) => !order.includes(node!))) fail(2, 'units do not match rowOrder and the request');
-    const boxes = order!.map(node => model.nodes[node]?.bounds);
+    if (!validUnits || !Array.isArray(standing) || standing.length !== count || new Set(standing).size !== count
+      || members.size !== count || standing.some(node => !members.has(node) || model.nodes[node]?.id !== node)) {
+      fail(2, 'units do not match rowOrder and the request');
+    }
+    const order = units.flat();
+    if (wrap!.slotOrder === undefined && order.some((node, at) => node !== standing![at])) fail(2, 'units do not match rowOrder');
+    const slotFault = wrapSlotOrderFault(model, request, wrap!);
+    if (slotFault !== undefined) fail(2, slotFault);
+    const boxes = order.map(node => model.nodes[node]?.bounds);
     if (boxes.some(box => box === undefined)) fail(3, 'a unit has no bounds');
     const measured = boxes as NonNullable<(typeof boxes)[number]>[];
     const x = Math.min(...measured.map(box => box.x));
@@ -357,8 +375,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
     for (let line = 1; line < lines; line++) {
       const above = order!.filter((_, at) => at % lines === line - 1), below = order!.filter((_, at) => at % lines === line);
       const low = Math.max(...above.map(node => bottom(model.nodes[node]!.bounds!)));
-      const gap = gaps.max + Math.max(...above.map(node => pillReach(model, node, 'bottom')))
-        + Math.max(...below.map(node => pillReach(model, node, 'top')));
+      const gap = gaps.max + Math.max(...above.map(node => wrapPillReach(model, node, 'bottom')))
+        + Math.max(...below.map(node => wrapPillReach(model, node, 'top')));
       if (belowClearance(top[line]! - low, gap)) fail(4, 'line ' + (line + 1) + ' does not clear the line above');
     }
     const drops = wrapDropsOf(model, id);
