@@ -101,10 +101,10 @@ it.each([
   expect(restoreLayoutModel(JSON.stringify(original)).wrapRequests).toEqual(original.wrapRequests);
 });
 
-it('a bundle to a plain hub stays on one line until the plain-hub ticket', async () => {
+it('a bundle to a plain hub that stays bent refuses the row', async () => {
   for (const suffix of ['', '-reversed']) {
     const model = await lay(fixture('a-bundle-to-a-plain-hub-keeps-one-line' + suffix));
-    expect(model.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'unbuilt-plain-hub', owners: Array(8).fill(expect.objectContaining({ kind: 'link' })) });
+    expect(model.wrapRequests?.[0]).toMatchObject({ state: 'refused', refusal: 'bundle-bent' });
     expect(model.rowWraps).toBeUndefined();
   }
 });

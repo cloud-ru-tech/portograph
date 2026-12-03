@@ -14,9 +14,10 @@ import { CommandDeadlineError, UNBOUNDED_BUDGET, type Budget } from './budget.js
 import type { LayoutOptions } from './options.js';
 import type { DuoInput, FlatBlockGap, BlockBoxPad, BlockRowGap, GroupArrangement, GroupLift, StaggerRow, WrapInput } from '../model/layout.js';
 import { FAN_ROUNDS, MAX_RERUNS } from './limits.js';
+import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
+import { hasPlainWrapStems } from '../layout/wrap-gap-paths.js';
 import { hasAutoWrap, hasKeyedWrap } from '../layout/read/lines.js';
 import { needsCantonOverlayProof, proveCantonOverlays } from '../layout/canton-wrap-overlay.js';
-import { WrapPlacementRefusal } from '../layout/placement-refusal.js';
 
 /** What stage 7f did to a model, with the copy of its first settled state (`lastAttempt`): phase 3b's trigger. */
 export interface Banded { model: LayoutModel; moved: boolean; unmoved: LayoutModel | undefined }
@@ -103,6 +104,9 @@ export interface Env {
 }
 
 export function createEnv(document: NormalisedDocument, options: LayoutOptions): Env {
+  // The initial retry and the driver can ask about the same immutable prefix.
+  // Keep the 7f result on that snapshot, not on the document or on the attempt counter.
+  const wrapBands = new WeakMap<LayoutModel, Banded>();
   const clock = options.clock, now = (): number => clock ? clock.now() : Date.now();
   const budget = options.budget ?? UNBOUNDED_BUDGET;
   const report: Env['report'] = (stage, started, trial) =>
@@ -166,8 +170,19 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
       report('route', started, trial);
       return routed;
     },
-    bands: (model7e, trial) => timed(trial === undefined ? 'bands' : 'bands-trial',
-      () => step('bands', () => previews.get(model7e) ?? band(model7e), trial)),
+    bands: async (model7e, trial) => {
+      const known = wrapBands.get(model7e);
+      if (known !== undefined) return known;
+      try {
+        // A wrapped canton member's placement already ran this 7f result as its preview (field ticket 30): reuse it.
+        const result = await timed(trial === undefined ? 'bands' : 'bands-trial', () => step('bands', () => previews.get(model7e) ?? band(model7e), trial));
+        if (hasPlainWrapStems(model7e)) wrapBands.set(model7e, result);
+        return result;
+      } catch (error) {
+        if (error instanceof WrapPlacementRefusal) { env.wrapStarts++; attemptCounters.wrapCost.starts++; }
+        throw error;
+      }
+    },
   };
   return env;
 }

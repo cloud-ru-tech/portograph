@@ -4,7 +4,7 @@ import { barReach } from './bars.js';
 import { orderWrappedBundleMembers, seatWrapBundleBlocks } from './bundle-geometry.js';
 import { orderedNodeIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import type { LayoutModel, PlacedWrap, WrapRefusalProof, WrapRequest } from '../model/layout.js';
-import { belowClearance, right, bottom } from '../geometry/planar.js';
+import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
@@ -18,7 +18,10 @@ import { NO_MOVE_EPS, PLACEMENT_EPS } from './tolerance.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth } from '../theme/geometry.js';
 import { stageReached } from '../model/layout.js';
 import { portEndInsets } from './port-insets.js';
-import { findPort } from './row-paths.js';
+import { findPort, straightCorridorClear } from './row-paths.js';
+import { readFaces } from './far-end-faults.js';
+import { nudgingDistance } from './bands.js';
+import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
@@ -26,7 +29,7 @@ import { overlayBarApproaches, provedRefusal, wrapRefusalText } from './wrap-ref
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
-import { facePitchFault, farLineDrops, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
+import { facePitchFault, farLineDrops, isPlainDrop, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
 import { groupHasEndpoint } from '../score/model.js';
 import { collectWrapBarFault } from './wrap-bar-collect.js';
 
@@ -249,6 +252,68 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
   return result;
 }
 
+function translatePlainWrap(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): void {
+  moveGroup(model, group, dx, 0);
+  rebuildNodeGeometry(model, group.nodes, 'current');
+}
+
+function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {
+  const local = { ...group, bounds: { ...group.bounds! } };
+  const draft = { ...model, groups: { ...model.groups, [group.id]: local }, nodes: { ...model.nodes }, labels: [...model.labels] };
+  for (const id of group.nodes) {
+    const node = model.nodes[id]!;
+    draft.nodes[id] = { ...node, bounds: { ...node.bounds! }, ports: node.ports.map(port =>
+      ({ ...port, ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor } }) })) };
+  }
+  translatePlainWrap(draft, local, dx);
+  return draft;
+}
+
+/** Prefer a feasible x where more ordinary drops or near bundle members reach an existing slot. */
+function seatPlainHubDrops(model: LayoutModel, groups: LayoutModel['groups'][string][], placed: readonly PlacedWrap[]): void {
+  for (const [at, group] of groups.entries()) {
+    const wrap = placed.find(item => item.group === group.id);
+    if (wrap === undefined) continue;
+    const drops = wrapDropsOf(model, group.id);
+    const plain = drops.filter(drop => isPlainDrop(model, drop));
+    if (!plain.length || plain.some(drop => transitTiers(model, drop.link).length
+      || placed.some(item => item.group === model.document.nodes[drop.far.node]!.group))) continue;
+    const far = new Set(farLineDrops(wrap, plain).map(drop => drop.link.id));
+    const moves = plain.map(drop => ({ drop, dx: findPort(model, drop.far)!.anchor!.x - findPort(model, drop.own)!.anchor!.x }));
+    const farBundles = moves.filter(({ drop }) => drop.link.bundle !== undefined && far.has(drop.link.id));
+    const ordinary = moves.filter(({ drop }) => drop.link.bundle === undefined);
+    const nearBundles = moves.filter(({ drop }) => drop.link.bundle !== undefined && !far.has(drop.link.id));
+    if (!ordinary.length && !nearBundles.length) continue;
+    // Keep an already unfit baseline for the normal named retry. A trial never turns a step into a far-line jog.
+    const jog = (dx: number): boolean => !near(dx, 0) && Math.abs(dx) < nudgingDistance(model) - PLACEMENT_EPS;
+    if (ordinary.some(({ drop, dx }) => far.has(drop.link.id) && jog(dx))) continue;
+    const score = (dx: number): number => [...ordinary, ...nearBundles].filter(item => near(item.dx, dx)).length;
+    const base = score(0), prior = groups[at - 1], next = groups[at + 1], gap = bandGap(model);
+    const offers = [...new Set([...ordinary, ...nearBundles].map(item => item.dx))].filter(dx => score(dx) > base)
+      .sort((a, b) => score(b) - score(a) || Math.abs(a) - Math.abs(b) || a - b);
+    if (!offers.length) continue;
+    const routed = new Set(model.links.filter(link => link.layer === 'routed' && link.technique !== 'stub'));
+    const faces = [...new Set(plain.map(drop => drop.far.node).concat(group.nodes))];
+    const wrong = (draft: LayoutModel): number => readFaces(draft, routed, faces).reduce((sum, face) => sum + face.wrong.length, 0);
+    const baselineWrong = wrong(model);
+    for (const dx of offers) {
+      if (prior !== undefined && belowClearance(group.bounds!.x + dx - right(prior.bounds!), gap)) continue;
+      if (next !== undefined && belowClearance(next.bounds!.x - right(group.bounds!) - dx, gap)) continue;
+      if (farBundles.some(item => Math.abs(item.dx - dx) > Math.abs(item.dx) + PLACEMENT_EPS)
+        || nearBundles.some(item => near(item.dx, 0) && !near(dx, 0))
+        || ordinary.some(({ drop, dx: target }) => far.has(drop.link.id) && jog(target - dx))) continue;
+      const draft = plainWrapTrial(model, group, dx);
+      if (wrong(draft) > baselineWrong || wrapBarFault(draft, wrap, drops, 'predict') !== undefined) continue;
+      const hits = moves.some(({ drop, dx: target }) => near(target, dx)
+        && !straightCorridorClear(draft, drop.link, { from: findPort(draft, drop.own)!.anchor!,
+          to: findPort(draft, drop.far)!.anchor!, owner: drop.link.owner }));
+      if (hits) continue;
+      translatePlainWrap(model, group, dx);
+      break;
+    }
+  }
+}
+
 /** Stage 5 starts with final sides and sizes. It moves members, then closes up and stacks complete bands. */
 export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<string>, slotGroups?: ReadonlySet<string>): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap');
@@ -280,6 +345,7 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
       moveGroup(model, group, x - group.bounds!.x, 0);
       x += group.bounds!.width + bandGap(model);
     }
+    seatPlainHubDrops(model, groups, placed);
   }
   stackBands(model, true);
   rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');

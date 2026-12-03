@@ -1238,13 +1238,69 @@ export interface SiblingRow {
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
 export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
-  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-auto'
-  | 'unbuilt-plain-hub';
+  | 'group-link' | 'overlay-option-off' | 'bundle-order' | 'unbuilt-auto';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
   | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'overlay-crossed' | 'overlay-pill' | 'no-gain' | 'test';
 
-export type WrapBlocker = { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string };
+/** Failed placement facts, independent of the later one-line run. */
+export interface WrapStemSeat {
+  rowOrder: string[];
+  line: number;
+  own: Point;
+  far: Point;
+  ownPort: string;
+  farPort: string;
+  ownBox: Rect;
+  farBox: Rect;
+  edge: number;
+}
+export interface WrapStemGap {
+  above: number;
+  below: number;
+  low: number;
+  high: number;
+  part: string;
+}
+
+export type WrapBlocker =
+  | { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string }
+  | { kind: 'node-label'; id: string; role: 'node' | 'description'; distance: number; tier?: number; bounds?: Rect };
+/** Data that can prove the refusal of a far-line path without assigning a lane or a gap row again. */
+export type WrapStemWitness =
+  | { shape: 'transit'; tier: number }
+  | { shape: 'jog'; dx: number; turn?: number }
+  | { shape: 'foreign-lane'; link: string; tier: number; span: [number, number]; wall: [number, number]; bounds?: Rect }
+  | { shape: 'residual'; reason: 'leg-blocked' | 'row-cycle' | 'crosses-shared-run'; span: [number, number] }
+  | { shape: 'z' | 'u'; points: Point[]; edge: number }
+  | { shape: 'short-leg'; points: Point[]; edge: number; ownNeed: number; farNeed: number }
+  | { shape: 'outside-gap'; y: number }
+  | { shape: 'unfit'; needed: number; available: number }
+  | { shape: 'connector'; part: number; from: Point; to: Point }
+  | { shape: 'missing' };
+
+/** Physical observations retained from the failed run, separate from the refusal's claim. */
+export type WrapFailureObservation =
+  | { kind: 'transit'; tier: number }
+  | { kind: 'bundle'; segments: { from: Point; to: Point }[] }
+  | { kind: 'label'; label: LayoutLabel; node: { id: string; bounds: Rect; insets: NonNullable<LayoutNode['contentInsets']> } }
+  | { kind: 'gap'; gap: WrapStemGap; verdict: WrapStemWitness;
+      part?: { id: string; link: string; shape: 'drop' | 'stepped' | 'z' | 'u'; jog?: number; rows: number[];
+        segments: { from: Point; to: Point }[] };
+      residual?: { id: string; link: string; reason: string } };
+
+export interface WrapFailureMeasurement {
+  input: string;
+  source: string;
+  link: string;
+  /** The order stage 4 published, before the row occupied two lines. */
+  order: string[];
+  row: Rect;
+  ports: Record<string, { node: string; side: Side; anchor: Point }>;
+  bodies: Record<string, Rect>;
+  observed: WrapFailureObservation;
+}
+
 export type WrapProofRun = Pick<PathSegment, 'from' | 'to'>;
 export type WrapOverlayClaim = { kind: 'overlay-crossed'; links: [string, string]; pieces: [number, number] }
   | { kind: 'overlay-pill'; link: string; port: string; piece: number };
@@ -1264,13 +1320,15 @@ export type WrapStemPairGeometry = Size & {
   /** Local face orders, independent of the row offset and the bar positions. */
   faces: Record<Side, { ports: string[]; pitch: number }>;
 };
-export type WrapRefusalProof =
+export type WrapRefusalProof = (
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number; geometry: WrapStemPairGeometry }
   | { kind: 'far-face'; link: string; own: string; far: string }
-  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker; trial?: WrapBarTrial }
+  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker; seat?: WrapStemSeat; trial?: WrapBarTrial }
   | { kind: 'bar-slot'; link: string; port: string; wanted: number; given: number | null; why: 'transit' | 'prediction' | 'installed' | 'path';
       trial?: WrapBarTrial }
+  | { kind: 'stem-shape'; link: string; own: string; far: string; rowOrder: string[]; seat?: WrapStemSeat; gap?: WrapStemGap; witness: WrapStemWitness }
+  | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'plain-path'; wanted: number; given: number; seat?: WrapStemSeat; turn?: Point }
   | { kind: 'overlay-beyond-bar'; crossings: { link: string; bar: string }[] }
   | (WrapOverlayClaim & { trial: WrapOverlayTrial })
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
@@ -1280,7 +1338,7 @@ export type WrapRefusalProof =
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'bar-neighbour';
       displaced: { link: string; port: string; wanted: number; given: number } }
   /** Field ticket 28: no side beside the drop holds the label of `link`; `blockers` are the drops and labels on both sides. */
-  | { kind: 'label-side'; link: string; blockers: string[] };
+  | { kind: 'label-side'; link: string; blockers: string[] }) & { measurement?: WrapFailureMeasurement };
 
 export interface WrapInput {
   refused?: { source: string; refusal: WrapRefusal; text: string; proof?: WrapRefusalProof }[];
@@ -1339,6 +1397,12 @@ export interface LayoutFreeze {
   placedDuos?: PlacedDuo[];
   wrapRequests?: WrapRequest[];
   rowWraps?: PlacedWrap[];
+  /** Stage-5 backing slots of the plain-hub ends of far stems, by port id. */
+  wrapFarSlots?: { port: string; node: string; side: 'top' | 'bottom'; index: number }[];
+  /** Before the first optional order, by face. This is the backing of wrapFarSlots. */
+  wrapFarFaces?: { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[];
+  /** Fully reserved plain-hub paths, by link id. Absent when there are none. Stage 7f writes them. */
+  wrapGapPaths?: { link: string; shape: 'drop' | 'stepped'; points: Point[]; row?: { above: number; below: number; y: number } }[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */
   staggerRows?: StaggerRow[];
   /** Stage-5 feed splits (ticket 73), absent when the model has no record. */

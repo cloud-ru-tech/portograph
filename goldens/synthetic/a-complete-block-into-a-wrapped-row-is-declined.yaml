@@ -1,0 +1,16 @@
+# Expected: Resolve declines the complete solid block. The two leaves keep both lines and both far stems.
+portograph: 2
+layout: {moveBeforeGrow: true, autoArrange: false}
+groups:
+  upper: {tier: 0, shape: row}
+  rack: {tier: 1, shape: row, lines: 2}
+nodes:
+  hub: {group: upper, size: {width: 110, height: 40}, ports: [{name: h0, side: bottom}, {name: h1, side: bottom}, {name: h2, side: bottom}, {name: h3, side: bottom}]}
+  rail: {group: upper, size: {width: 110, height: 40}, ports: [{name: f0, side: bottom}, {name: f1, side: bottom}]}
+  reed: {group: rack, size: {width: 110, height: 40}}
+  flax: {group: rack, size: {width: 110, height: 40}}
+links:
+  - [hub.h0#1, reed, {route: straight}]
+  - [hub.h1#1, flax, {route: straight}]
+  - [rail.f0#1, reed, {route: straight}]
+  - [rail.f1#1, flax, {route: straight}]

@@ -4,9 +4,11 @@ import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
+import { WrapPlacementRefusal } from './placement-refusal.js';
+import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
-import { checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
+import { keepsWrapSlots, readWrapFarSlots, checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
 import { siblingRowsFault } from './sibling-frames.js';
@@ -46,7 +48,7 @@ import { rebuildRowPaths, rowPathCandidate } from './row-paths.js';
 import { flankPathCandidate, rebuildFlankPaths, normalizePrimaryBundlePorts, flankPair } from './flanks.js';
 import { heldSourceGroups, rebuildLaneExtents, validateLanes, transitTiers } from './lanes.js';
 import { freezeChords, spanCandidate } from './frame-paths.js';
-import { faceKey, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
+import { faceKey, faceSequence, laneFaceOrder, turnRecord, turnRecordFaults } from './turn-order.js';
 import { faceOrderRecordsFailure, farEndFaceFailure, farEndOwner } from './far-end-order.js';
 import { courseWrapRefusal, isCourseLane, sameCourses, validateCourses } from './courses.js';
 import { deriveFrames } from './frames.js';
@@ -497,6 +499,10 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   validateStaggerRows(model);
   // Up to 7e the placement writer can withdraw the wrap before a snapshot with an invalid drop is returned.
   validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bundles') ? 'refuse' : 'invalid');
+  const transit = plainTransitFaults(model)[0];
+  if (transit !== undefined) throw new Error('lost-lines: ' + transit.text);
+  const wrapPath = wrapGapPathFault(model);
+  if (wrapPath !== undefined) throw new Error('lost-lines: ' + wrapPath);
   validateGroupLifts(model);
   validateMoveBeforeGrowRun(model);
   validateChordRoom(model);
@@ -779,9 +785,47 @@ function validateSpans(model: LayoutModel, frozen: readonly string[] | undefined
   same(hinted.map(link => link.id), frozen ?? [], 'Frozen span hints changed');
   if (frozen !== undefined && new Set(frozen).size !== frozen.length) throw new Error('Span hints name a link twice');
 }
+/** The saved backing slots must still be held, even when the ledger agrees with a changed order. */
+function validateWrapFarSlots(model: LayoutModel): void {
+  if (!model.freeze) return;
+  const saved = model.freeze.wrapFarSlots, previous = model.freeze.wrapFarFaces, expected = readWrapFarSlots(model);
+  const fail = (): never => { throw new Error('A plain-hub far-end order moved a protected slot'); };
+  if (!expected.length) {
+    if (saved !== undefined || previous !== undefined) fail();
+    return;
+  }
+  if (!Array.isArray(saved) || saved.length !== expected.length) fail();
+  const byId = new Map(saved!.map(slot => [slot?.port, slot])), byFace = new Map<string, NonNullable<typeof saved>>();
+  if (byId.size !== expected.length) fail();
+  for (const { port, node, side } of expected) {
+    const slot = byId.get(port);
+    if (!slot || slot.node !== node || slot.side !== side || !Number.isInteger(slot.index) || slot.index < 0) fail();
+    const key = faceKey(node, side), list = byFace.get(key);
+    if (list === undefined) byFace.set(key, [slot!]);
+    else list.push(slot!);
+  }
+  if (!Array.isArray(previous) || previous.length !== byFace.size) fail();
+  const priorByFace = new Map(previous!.map(face => [face && faceKey(face.node, face.side), face]));
+  if (priorByFace.size !== byFace.size) fail();
+  for (const [key, slots] of byFace) {
+    const { node, side } = slots[0]!;
+    const live = faceSequence(model, node, side, 'engine') ?? [];
+    const before = priorByFace.get(key)?.ports;
+    if (!Array.isArray(before) || before.length !== live.length || before.some(ref => !ref || ref.node !== node)) fail();
+    const ids = new Set(live.map(portId));
+    if (before!.some(ref => !ids.delete(portId(ref))) || ids.size) fail();
+    if (!keepsWrapSlots(slots, before!) || !keepsWrapSlots(slots, live)) fail();
+  }
+  for (const face of [...model.freeze.farEndOrder ?? [], ...model.freeze.turnOrder ?? []]) {
+    const slots = byFace.get(faceKey(face.node, face.side));
+    if (slots !== undefined && (!Array.isArray(face.ports) || !keepsWrapSlots(slots, face.ports))) fail();
+  }
+}
+
 function validateFreeze(model: LayoutModel): void {
   const freeze = model.freeze;
   if (!freeze || freeze.version !== 1) throw new Error('Missing or unsupported topology freeze');
+  validateWrapFarSlots(model);
   validateTitleSides(model);
   same(model.wrapInput, freeze.wrapInput, 'Frozen wrap input changed');
   same(model.duoInput, freeze.duoInput, 'Frozen duo input changed');
@@ -832,7 +876,8 @@ function validateFreeze(model: LayoutModel): void {
 }
 
 /** Publish a clone. The caller must retain this immutable return value. */
-export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = [], placedDuos?: PlacedDuo[]): LayoutModel {
+export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = [],
+  placedDuos?: PlacedDuo[], wrapBefore: readonly { node: string; side: 'top' | 'bottom'; ports: PortRef[] }[] = []): LayoutModel {
   if (model.stage !== 'sides-two' || model.freeze) throw new Error('Topology can freeze only once at sides-two');
   jsonValue(model);
   const baseline = validateDocument(model);
@@ -849,6 +894,13 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (placedDuos !== undefined) result.freeze.placedDuos = clone(placedDuos);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
+  const farSlots = readWrapFarSlots(model);
+  if (farSlots.length) {
+    const faces = new Set(farSlots.map(slot => faceKey(slot.node, slot.side)));
+    result.freeze.wrapFarFaces = clone(wrapBefore.filter(face => faces.has(faceKey(face.node, face.side))))
+      .sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
+    result.freeze.wrapFarSlots = farSlots.sort((a, b) => compareId(a.port, b.port));
+  }
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);
   if (model.feedSplits !== undefined) result.freeze.feedSplits = clone(model.feedSplits);
   if (model.siblingRows !== undefined) result.freeze.siblingRows = clone(model.siblingRows);
@@ -1025,6 +1077,12 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
     model.rowWraps = model.wrapRequests!.flatMap(request => request.state === 'wrap' ? [records.get(request.group)!] : []);
     model.freeze.rowWraps = clone(model.rowWraps);
   }
+  validateWrapFarSlots(model);
+  model.freeze?.wrapFarSlots?.sort((a, b) => compareId(a.port, b.port));
+  model.freeze?.wrapFarFaces?.sort((a, b) => compareId(a.node, b.node) || compareId(a.side, b.side));
+  const wrapPath = wrapGapPathFault(model);
+  if (wrapPath !== undefined) throw new Error('lost-lines: ' + wrapPath);
+  model.freeze?.wrapGapPaths?.sort(wrapGapPathOrder);
   if (model.freeze !== undefined && model.freeze.titleSides === undefined && stages.indexOf(model.stage) >= stages.indexOf('bands')) {
     const titleSides = titleSidesFromBands(model);
     if (titleSides.length) model.freeze.titleSides = titleSides;
@@ -1519,6 +1577,13 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
   if (rule === 'bundles' || rule === 'bands') judgePostconditions(model, draft, rule);
   draft.stage = rule;
   draft.runtime.stages.push({ stage: rule, durationMs: Date.now() - started });
-  if (rule === 'bands') draft.freeze!.placement = clone(placement(draft));
+  if (rule === 'lanes') {
+    const refused = plainTransitFaults(draft);
+    if (refused.length) throw new WrapPlacementRefusal(refused, rule);
+  }
+  if (rule === 'bands') {
+    reservePlainWrapPaths(draft);
+    draft.freeze!.placement = clone(placement(draft));
+  }
   return protect(draft, model, intermediate && INTERMEDIATE_RULES.has(rule));
 }

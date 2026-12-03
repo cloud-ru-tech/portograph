@@ -74,7 +74,7 @@ const EXPECTED_WEAKMAPS: Readonly<Record<string, { count: number; reason: string
   'src/model/read-cache.ts': { count: 2, reason: 'per-cache sampled hit counter WeakMap (init + reset)' },
   'src/layout/mutation.ts': { count: 1, reason: 'frozenDocumentText on deeply frozen baseline documents' },
   'src/layout/placement-attempt.ts': { count: 1, reason: 'replaysOn per-model replay counter state' },
-  'src/pipeline/env.ts': { count: 2, reason: 'stage3Sizes baseline size snapshot and previews handoff of the 7f result already checked by the wrap writer' },
+  'src/pipeline/env.ts': { count: 3, reason: 'stage3Sizes for the R1 validator, the 7f verdict owned by an immutable plain-wrap placement, and the previews handoff of the 7f result already checked by the canton wrap writer' },
   'src/pipeline/publication-fit.ts': { count: 2, reason: 'deferred publication fit and no-wall trial of a model, each used at most once by the command; the room offer of a published model, taken once by layout() (field-2026-12 ticket 45, review 1)' },
   'src/layout/decide.ts': { count: 2, reason: 'spent slide-growth budget state + call-local copies Verdict map' },
   'src/layout/approach.ts': { count: 1, reason: 'approachReach virtual port stem-reach metadata handoff' },
