@@ -40,7 +40,7 @@ export interface LayoutLabel extends OwnedElement {
   port?: PortRef;
   role?: 'node' | 'description' | 'group' | 'link' | 'pill' | 'legend' | 'mesh-bus';
   support?: LabelSupport;
-  /** Set when the label lies on its own direct line (architecture 16): the line is no obstacle and is cut away under the text. */
+  /** Set when the label lies on its own direct line or its reserved duo link. SVG cuts that line under the text. */
   onLine?: true;
   fontFamily?: string;
   fontSize?: number;
@@ -609,7 +609,7 @@ export interface LayoutRuntime {
 export interface PlacementInputs {
   /** The command's row wrap input. Absent when the run has no bit or refusal to record. */
   wrapInput: WrapInput;
-  /** Named duo seat refusals from the first placement. Absent means no seat was refused. */
+  /** Named duo refusals from the first placement. Absent means no duo was refused. */
   duoInput: DuoInput;
   /**
    * The gap the aspect choice of the complete placement gave each flat solid block (`chooseFlatGaps` in pipeline/initial.ts): read by
@@ -634,7 +634,26 @@ export interface PlacementInputs {
 export type PlacementInputField = keyof PlacementInputs;
 
 export type DuoDecline = 'rank' | 'route' | 'side' | 'inner-face' | 'shared-port' | 'order';
-export interface DuoInput { refused: { id: string; reason: 'seat'; text: string }[] }
+export interface DuoStripBlocker {
+  kind: 'lane' | 'flank' | 'box' | 'fan';
+  id: string;
+  owner: Owner;
+  bounds: Rect;
+}
+export interface DuoStripWitness { strip: Rect; blocker: DuoStripBlocker }
+export type DuoRefusal = { id: string; reason: 'seat'; text: string }
+  | ({ id: string; reason: 'strip'; text: string } & DuoStripWitness);
+export interface DuoInput { refused: DuoRefusal[] }
+export type DuoLabelPlace = 'on' | 'above';
+export interface PlacedDuoLink { link: string; y: number; pitch?: number; label?: DuoLabelPlace }
+export interface PlacedDuo {
+  id: string;
+  /** Coordinates are relative to the top of the left node's facing edge. */
+  strip: { x0: number; x1: number; y0: number; y1: number };
+  links: PlacedDuoLink[];
+  /** The placement draft that refused the on-line width. Present only for an above label. */
+  widthGuard?: DuoStripWitness;
+}
 
 /** Stage 1 leaves a free stack to the face order of stage 5. */
 export type DuoStack = { kind: 'free' } | { kind: 'authored'; links: string[] };
@@ -1246,6 +1265,8 @@ export interface LayoutFreeze {
   titleSides?: AuthoredTitleSide[];
   wrapInput?: WrapInput;
   duoInput?: DuoInput;
+  /** Stage 5 positions in the duo’s own coordinates. Absent before stage 5 or without a kept duo. */
+  placedDuos?: PlacedDuo[];
   wrapRequests?: WrapRequest[];
   rowWraps?: PlacedWrap[];
   /** Stage-5 stagger decision, including absence versus an explicit empty record (ticket 166). */

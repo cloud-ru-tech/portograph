@@ -1,3 +1,4 @@
+import { duoPath, duoStrips, placedDuoLink } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import type { LayoutLink, LayoutModel, LayoutNode, LayoutPath, LayoutPort, Owner, PathSegment } from '../model/layout.js';
 import type { Rect } from '../model/geometry.js';
@@ -11,6 +12,7 @@ import { expectedFramePath, fanFamilyOf, isRoutedChord, levelCrossChord, routedC
 import { nodeTierIfAny } from './read/tier.js';
 import { admitFanFamilies, makeFanOrthogonal } from './fan-admission.js';
 import { diagonalMayCross } from './diagonal-text.js';
+import { PLACEMENT_EPS } from './tolerance.js';
 
 /**
  * Coordinate magnitude beyond which an obstacle is measured instead of rejected.
@@ -97,6 +99,7 @@ export function facingPair(model: LayoutModel, link: LayoutLink): FacingPair | u
 
 /** Topology-only test: the rows rule owns this link's path whenever geometry makes it eligible. */
 export function rowPathCandidate(model: LayoutModel, link: LayoutLink): boolean {
+  if (placedDuoLink(model, link)) return true;
   if (link.junctionEnd !== undefined || link.bundle !== undefined) return false;
   const route = model.document.links[link.sourceIndex]?.route;
   if (route !== undefined && route !== 'straight' && route !== 'orthogonal') return false;
@@ -135,6 +138,7 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
   options: CorridorOptions = {}): boolean {
   // The corridor has to clear this link's own resolved width, not the theme default: a weighted
   // path measured at 1.5 px would be pinned where G6 then fails it.
+  if (!placedDuoLink(model, link) && duoStrips(model).some(({ bounds }) => segmentRectDistance(segment, bounds) <= PLACEMENT_EPS)) return false;
   const stroke = options.stroke ?? linkStrokeWidth(link);
   const ends = link.attachments;
   if (!ends) return false;
@@ -234,6 +238,7 @@ export function straightCorridorClear(model: LayoutModel, link: LayoutLink, segm
 
 /** The single straight horizontal path the rows rule pins for this link, or undefined when ineligible. */
 export function expectedRowPath(model: LayoutModel, link: LayoutLink): LayoutPath | undefined {
+  if (placedDuoLink(model, link)) return duoPath(model, link);
   if (!rowPathCandidate(model, link)) return undefined;
   // A sibling-frame link is a cross-frame chord (dense-16x9 ticket 06): it has no `2x` length limit and may slant, so the frame rule reads it, not the level pair.
   const level = link.groupLink === undefined && !levelCrossChord(model, link) ? expectedLevelPath(model, link) : undefined;

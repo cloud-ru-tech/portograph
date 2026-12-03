@@ -1,3 +1,4 @@
+import { stripInWay } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import type { Point, Rect } from '../model/geometry.js';
 import type { Course, Lane, LayoutLink, LayoutModel, LayoutPort, PathSegment } from '../model/layout.js';
@@ -104,7 +105,7 @@ export function bypassRowY(model: LayoutModel, link: LayoutLink, course: Course)
  * The admission of a bypass at 7a, the one 7a and the course offer both call: its two lanes, or the reason the route cannot be reserved. A stem needs a gap as wide as
  * the lane, clear of the lanes already reserved and, at 7a, of every link path that exists now (a straight link in the gap above its own port would cross the stem). The offer does not read the paths: they stand in the far-end order of the baseline, and the trial's turn order moves the closing link to the slot on its turn side.
  */
-export function admitBypassLanes(model: LayoutModel, link: LayoutLink, course: Course, pending: readonly Lane[], width: number, paths = true): { lanes: Lane[] } | { why: string } {
+export function admitBypassLanes(model: LayoutModel, link: LayoutLink, course: Course, pending: readonly Lane[], width: number, paths = true): { lanes: Lane[] } | { why: string; blockedLane?: Pick<Lane, 'id' | 'owner' | 'bounds'> } {
   const geometry = bypassGeometry(model, link, course);
   if (geometry === undefined) return { why: `The ends of ${link.id} do not allow a bypass: both must stand in one row, face the row and have a node between them` };
   const half = width / 2, lanes: Lane[] = [];
@@ -116,6 +117,9 @@ export function admitBypassLanes(model: LayoutModel, link: LayoutLink, course: C
       if (lane.tier !== geometry.tier || lane.owner.kind === 'link' && lane.owner.id === link.id) continue;
       if (lane.bounds.x < rightOf(box) && rightOf(lane.bounds) > box.x && lane.bounds.y < bottomOf(box) && bottomOf(lane.bounds) > box.y) return { why: `The lane ${lane.id} stands in the gap beside ${end.ref.node}` };
     }
+    const strip = stripInWay(model, box);
+    if (strip !== undefined) return { why: `The duo ${strip.id} holds the gap beside ${end.ref.node}`,
+      blockedLane: { id: bypassLaneId(link.id, index), owner: link.owner, bounds: box } };
     for (const other of paths ? model.links : []) {
       if (other.id === link.id || other.path === undefined) continue;
       for (const segment of other.path.segments) {

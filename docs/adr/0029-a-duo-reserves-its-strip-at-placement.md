@@ -1,0 +1,21 @@
+# ADR-0029: A duo reserves its strip at placement
+
+Status: Accepted
+
+## Context
+
+A duo keeps two bodies, their facing ports, their links and their link labels together. Two independent face seats can put opposite ends of a link at different heights. A general label pass can also take a narrow gap to be final and omit a label.
+
+## Decision
+
+Stage 5 reserves the gap in the row pack and seats both ends of each link at one height. The strip takes the ordinary node and pill floors. It takes the straight `rowLabelNeed` floor for each on-line label. A named obstruction can refuse that width. If the reduced width remains clear and can hold the text above the link, the stack adds the above-label pitch. If the strip cannot stand at all, the command retries without the duo.
+
+`freeze.placedDuos` records each strip in coordinates relative to the left facing edge. It names each stable link, its slot, pitch and label place. The coordinate origin follows a common translation without another seat decision. The move and growth guards keep the two facing edges and the span of the strip fixed relative to one another.
+
+Stage 7a excludes the strip from lane placement. If a fixed lane cannot move away, the lane writer names the duo and the lane owner. Each retry removes at least one new duo, which bounds the number of retries by the number of authored duos. A later stage reads the label place and does not choose it again.
+
+Each duo link takes one horizontal row path between the ends that the shared path-end rule gives. Stage 8 receives that path fixed. Publication and restore check the same record against the geometry and ignore diagnostics. No-duo layouts keep their original path through the pipeline.
+
+## Scope
+
+D5 adds duo frames, titles and their checks. D6 extends wrapped rows. D7 binds duos in draw.io.

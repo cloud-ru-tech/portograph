@@ -1,3 +1,4 @@
+import { duoWitnessFault } from '../layout/read/duo-strip-witness.js';
 import type { PortRef } from '../model/document.js';
 import { checkedOrder, equal } from '../model/json-equality.js';
 import { bindingIdBase } from '../model/link-ids.js';
@@ -162,12 +163,17 @@ export const keptDuos = (model: LayoutModel) => keptDuoEntries(model).map(([, du
 export function duoInputFault(model: LayoutModel): string | undefined {
   const input = model.duoInput;
   if (input === undefined) return undefined;
-  if (!map(input) || !Array.isArray(input.refused) || !input.refused.length) return 'expected one or more seat refusals';
+  if (input === null || typeof input !== 'object' || !Array.isArray(input.refused) || !input.refused.length) return 'expected one or more duo refusals';
   const seen = new Set<string>();
   for (const entry of input.refused) {
-    if (!map(entry) || typeof entry.id !== 'string' || entry.reason !== 'seat' || typeof entry.text !== 'string' || !entry.text.length) return 'invalid seat refusal';
-    if (model.duos?.byId[entry.id]?.state !== 'kept') return `unexpected seat refusal for ${entry.id}`;
-    if (seen.has(entry.id)) return `duplicate seat refusal for ${entry.id}`;
+    if (entry == null || typeof entry !== 'object' || typeof entry.id !== 'string' || (entry.reason !== 'seat' && entry.reason !== 'strip') || typeof entry.text !== 'string' || !entry.text.length) return 'invalid duo refusal';
+    const duo = model.duos?.byId[entry.id];
+    if (duo?.state !== 'kept') return `unexpected duo refusal for ${entry.id}`;
+    if (entry.reason === 'strip') {
+      const fault = duoWitnessFault(model, duo, entry);
+      if (fault !== undefined) return `${entry.id}: ${fault}`;
+    }
+    if (seen.has(entry.id)) return `duplicate duo refusal for ${entry.id}`;
     seen.add(entry.id);
   }
 }

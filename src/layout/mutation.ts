@@ -1,3 +1,4 @@
+import { placedDuosFault } from './duo-strip.js';
 import type { PortRef } from '../model/document.js';
 import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations, validateLedgerShape, validateReservations } from './reservations.js';
 import { withdrawBrokenSeatSets } from './seat-set.js';
@@ -12,7 +13,7 @@ import { assertSameRecords, equal } from '../model/json-equality.js';
 import { verifyAuthoredJunctions } from './authored-junction.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
-import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, WrapRequest } from '../model/layout.js';
+import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapRequest } from '../model/layout.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
 import { restoreDeclarationOrder } from './restore-order.js';
@@ -479,6 +480,8 @@ function validateOneLineRequests(model: LayoutModel): void {
 /** Every protected result passes this same boundary, including direct freeze and restore. */
 function validatePublication(model: LayoutModel, baseline: LayoutModel, intermediate = false): void {
   verifyJsonValue(model);
+  const duoFault = placedDuosFault(model);
+  if (duoFault !== undefined) throw new Error(`Duo ${duoFault.id}: ${duoFault.why}`);
   same(model.duos, baseline.duos, 'Stored duo records changed after stage 1');
   validateOneLineRequests(model);
   validateStaggerRows(model);
@@ -819,7 +822,7 @@ function validateFreeze(model: LayoutModel): void {
 }
 
 /** Publish a clone. The caller must retain this immutable return value. */
-export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = []): LayoutModel {
+export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, turnFaces: readonly { node: string; side: Side }[] = [], placedDuos?: PlacedDuo[]): LayoutModel {
   if (model.stage !== 'sides-two' || model.freeze) throw new Error('Topology can freeze only once at sides-two');
   jsonValue(model);
   const baseline = validateDocument(model);
@@ -833,6 +836,7 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   if (model.courses !== undefined) result.freeze.courses = clone(model.courses);
   if (model.wrapInput !== undefined) result.freeze.wrapInput = clone(model.wrapInput);
   if (model.duoInput !== undefined) result.freeze.duoInput = clone(model.duoInput);
+  if (placedDuos !== undefined) result.freeze.placedDuos = clone(placedDuos);
   if (model.wrapRequests !== undefined) result.freeze.wrapRequests = clone(model.wrapRequests);
   if (model.rowWraps !== undefined) result.freeze.rowWraps = clone(model.rowWraps);
   if (model.staggerRows !== undefined) result.freeze.staggerRows = clone(model.staggerRows);

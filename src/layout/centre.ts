@@ -1,3 +1,5 @@
+import { duoGrowthWindow } from './growth-guard.js';
+import { holdsDuoMembers } from './duo-strip.js';
 import { inPlacedWrap, placedWrapOf } from './read/lines.js';
 import { blockMoveRefusal, blockReservationFaults } from './block-checks.js';
 import { applySeatSet, applySeatSets, clampFarEndShift, nameFarEndClamp, seatFarEndRange, seatSetNodes, seatSetOf, SEAT_WALL_COLUMN, takeSeatSetMoves, withdrawSeatSet, type FarEndRange, type SeatWall } from './seat-set.js';
@@ -138,6 +140,7 @@ function keptTargets(model: LayoutModel, node: LayoutNode, side: Side, targets: 
   const ports = node.ports.filter(port => port.side === side).sort((a, b) => a.engineOrder! - b.engineOrder!);
   const pitch = node.sidePitch![side]!, kept: { index: number; x: number; key: string }[] = [], excess = engineExcess(node, side, pitch);
   const box = node.bounds!, oldRight = right(box);
+  limit = duoGrowthWindow(model, node.id, box, limit);
   if (box.x < limit.low - EPS || oldRight > limit.high + EPS) return [];
   // The default bound (ticket 29): no target whose reach leaves the body wider than its allowance. With `layout.moveBeforeGrow` the cap of the
   // seat is judged on the side as a whole (ADR-0027).
@@ -399,7 +402,7 @@ function seatNode(model: LayoutModel, group: LayoutGroup, node: LayoutNode, want
   const targets = seatTargets(node, wanted, owes);
   if (!targets.length) return none;
   // A body stage 5 seated (a stagger member, a feeding chain) or a grid cell keeps its place in the row; it aligns inside the width it may grow to.
-  const movable = !isGridGroup(model, group.id) && !model.staggerRows?.some(row => row.group === group.id) && chainBlockOf(model, node.id) === undefined;
+  const movable = holdsDuoMembers(model, [node.id]) && !isGridGroup(model, group.id) && !model.staggerRows?.some(row => row.group === group.id) && chainBlockOf(model, node.id) === undefined;
   const siblings = siblingLimit(model, group, node);
   const refusedByCap: SeatCandidate[] = [];
   const candidates = seatCandidates(node, targets, { siblings, window, stops, kept, keptInBody }, movable, seatCap(model, node, from), refusedByCap);

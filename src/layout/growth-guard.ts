@@ -1,3 +1,4 @@
+import { duoFaces } from './read/duo.js';
 /**
  * What an optional growth of a group box may not take (architecture 2, ticket 16).
  *
@@ -75,3 +76,12 @@ export function exitsHoldGrowth(model: LayoutModel, proposed: Growth): boolean {
  */
 export const GROWTH_GUARDS: readonly ((model: LayoutModel, proposed: Growth) => boolean)[] = [lanesHoldGrowth, exitsHoldGrowth];
 export const growthHolds = (model: LayoutModel, proposed: Growth): boolean => GROWTH_GUARDS.every(guard => guard(model, proposed));
+
+/** A body can grow outwards. A new edge toward the partner would take the strip. */
+export function duoGrowthWindow(model: LayoutModel, id: string, before: Rect, limits: { low: number; high: number }): { low: number; high: number } {
+  if (model.freeze?.placedDuos === undefined) return limits;
+  const facing = duoFaces(model).get(id);
+  if (facing === 'left') return { ...limits, low: Math.max(limits.low, before.x) };
+  if (facing === 'right') return { ...limits, high: Math.min(limits.high, right(before)) };
+  return limits;
+}

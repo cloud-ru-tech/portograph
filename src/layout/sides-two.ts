@@ -1,3 +1,4 @@
+import { duoGap, PILL_WIRE_GAP, placeDuos, type DuoWidth } from './duo-strip.js';
 import { placeRowWraps } from './placed-wrap.js';
 import { inheritTestWrapRefusals, selectedWrap } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
@@ -49,7 +50,7 @@ const key = portId;
  * Visible wire between two facing named pills. Without it the two pills' outer edges meet and the
  * link between them is drawn entirely behind them, which is a connection a reader cannot see.
  */
-export const PILL_WIRE_GAP = 8;
+export { PILL_WIRE_GAP } from './duo-strip.js';
 
 /** How far a node's routing obstacle reaches beyond one side: its clearance, or an outward pill. */
 function sideReach(model: LayoutModel, id: string, side: Side): number {
@@ -687,7 +688,9 @@ function carryBundlePairs(model: LayoutModel, links: readonly LayoutLink[]): boo
  * facing link's label floor. Before the topology freeze only that straight label floor is known;
  * rows asks for detour stems after levelling, and later readers keep the same floor.
  */
-export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined): number {
+export function rowGap(model: LayoutModel, a: string, b: string, labelDetours = model.freeze !== undefined, duoWidths?: Map<string, DuoWidth>): number {
+  const strip = duoGap(model, a, b, duoWidths);
+  if (strip !== undefined) return strip;
   const protrusion = (id: string, side: Side): number => Math.max(0, ...model.nodes[id]!.ports
     .filter(port => port.side === side && port.ref.anonymous !== true)
     .map(port => measurePortPill(port.ref.name!).width / 2 + DEFAULT_STROKE_WIDTHS.pill / 2));
@@ -1135,6 +1138,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // again, and the repack below seats the column. Without a column nothing changes.
   const columns = reserveColumns(model, arrange.mode, arrange.mode === 'decide' ? arrange.declined : undefined);
   if (columns.plans.length) sizeNodes(model);
+  const duoWidths = new Map<string, DuoWidth>();
   for (const groupId of orderedGroupIds(model.document)) {
     const group = model.groups[groupId]!, order = group.rowOrder ?? group.nodes;
     const column = columns.plans.find(plan => plan.group === groupId);
@@ -1149,7 +1153,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     }
     let x = group.bounds!.x + spacing.padding;
     for (const [index, id] of order.entries()) {
-      if (index) x += rowGap(model, order[index - 1]!, id);
+      if (index) x += rowGap(model, order[index - 1]!, id, false, duoWidths);
       const node = model.nodes[id]!;
       const dx = x - node.bounds!.x;
       for (const port of node.ports) if (port.anchor) port.anchor.x += dx;
@@ -1210,10 +1214,17 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
   placeRowWraps(model, testWrapRefusals);
+  const { records: duos, resized } = placeDuos(model, duoWidths);
+  if (resized === true) {
+    for (const group of Object.values(model.groups)) fitRegionGroup(model, group);
+    sweepTiers(model);
+    stackBands(model, true);
+    rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
+  }
   arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';
-    freezePortTopology(draft, nodeFloors, turned);
+    freezePortTopology(draft, nodeFloors, turned, duos);
   }, columns, arrange.mode === 'decide');
   if (model.staggerRows?.length) seatStaggerRows(model);
   // The feed split (ticket 73), on final sides and sizes, before the rows, the lanes and the centring read the x; the freeze keeps its record.
@@ -1223,5 +1234,5 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     return worseSeparations(now, then).map(reason => ({ owners: now.get(reason)!.owners, reason }));
   });
   model.stage = 'sides-two';
-  return freezePortTopology(model, nodeFloors, turned);
+  return freezePortTopology(model, nodeFloors, turned, duos);
 }
