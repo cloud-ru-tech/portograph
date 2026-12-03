@@ -53,11 +53,8 @@ export function portEndInsets(node: LayoutNode, side: Side, pitch = node.sidePit
  * any order of the ports). Empty faces keep the old floor. */
 export function portSideCapacity(node: LayoutNode, side: Side, count: number, pitch = node.sidePitch![side]!): number {
   const { low, high } = portEndInsets(node, side, pitch);
-  if (!Number.isFinite(low) || !Number.isFinite(high)) throw new Error(`Invalid port inset on ${node.id}.${side}`);
   const extra = low + high - (2 * NODE_CONTENT_GEOMETRY.padding + pitch);
-  const capacity = count * pitch + pairExcess(node, side, count, pitch) + 2 * NODE_CONTENT_GEOMETRY.padding + extra;
-  if (!Number.isFinite(capacity)) throw new Error(`Invalid port capacity on ${node.id}.${side}`);
-  return capacity;
+  return count * pitch + pairExcess(node, side, count, pitch) + 2 * NODE_CONTENT_GEOMETRY.padding + extra;
 }
 
 /** Publication and restore check the stored axis, not whichever axis happens to separate later geometry. */

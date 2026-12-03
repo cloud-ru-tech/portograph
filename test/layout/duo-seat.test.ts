@@ -170,6 +170,13 @@ describe('duo stages 2 to 4', () => {
     expect(() => restoreLayoutModel(JSON.stringify(forged))).toThrow(/port corner reservation.*yew/i);
   });
 
+  it('refuses a finite stored pitch whose capacity overflows during early restore', () => {
+    const text = mixedPills.replace('yew: {group: ridge}', 'yew: {group: ridge, ports: {side: top, list: [cap, brim]}}');
+    const model = sized(text);
+    model.nodes.yew!.sidePitch!.top = 1e308;
+    expect(() => restoreLayoutModel(serializeLayoutModel(model))).toThrow('Invalid port capacity on yew.top');
+  });
+
   it.each([
     ['unreadable box', (model: LayoutModel) => { Reflect.deleteProperty(model.nodes.larch!.bounds!, 'x'); }, /ridge-pair.*larch.*box/],
     ['repeated row members', (model: LayoutModel) => { model.groups.ridge!.rowOrder!.push('cedar', 'larch'); }, /ridge-pair.*repeat.*cedar/],

@@ -696,7 +696,7 @@ function validateGeometry(model: LayoutModel): void {
       if (pitch === undefined || pitch < measured.sidePitch![side]!) throw new Error(`Invalid measured pitch on ${id}.${side}`);
       const horizontal = side === 'top' || side === 'bottom';
       const length = horizontal ? box.width : box.height;
-      if (length + PLACEMENT_EPS < portSideCapacity(node, side, ports.length, pitch)) throw new Error(`Port capacity exceeds ${id}.${side}`);
+      if (length + PLACEMENT_EPS < checkedPortSideCapacity(node, side, ports.length, pitch)) throw new Error(`Port capacity exceeds ${id}.${side}`);
       const corner = lateralPillInset(node, side);
       let prior = -Infinity, authored = -Infinity;
       for (const [index, port] of ports.entries()) {
@@ -846,6 +846,13 @@ export function freezePortTopology(model: LayoutModel, nodeFloors?: ReadonlyMap<
   return protect(result, baseline);
 }
 
+/** The restore checks cannot compare a body against an unreadable inset or span. */
+function checkedPortSideCapacity(...args: Parameters<typeof portSideCapacity>): number {
+  const capacity = portSideCapacity(...args);
+  if (!Number.isFinite(capacity)) throw new Error(`Invalid port capacity on ${args[0].id}.${args[1]}`);
+  return capacity;
+}
+
 /**
  * The pitch records of a model restored before stage 5 (dense-16x9 ticket 04, R5, R6): the pair pitches name ports of their node and read,
  * and from stage 3 on each top and bottom face fits the sum of its pitches. `validateEarlyReservations` checks the floors of the ledger.
@@ -874,7 +881,7 @@ function validateEarlyPitches(model: LayoutModel): void {
     const pitch = node.sidePitch?.[side];
     if (pitch === undefined || pitch < floor) throw new Error(`Invalid measured pitch on ${node.id}.${side}`);
     const length = side === 'top' || side === 'bottom' ? node.size?.width : node.size?.height;
-    if (length === undefined || length + PLACEMENT_EPS < portSideCapacity(node, side, count, pitch)) {
+    if (length === undefined || length + PLACEMENT_EPS < checkedPortSideCapacity(node, side, count, pitch)) {
       throw new Error(`Port capacity exceeds ${node.id}.${side}`);
     }
   }
@@ -884,7 +891,7 @@ function validateEarlyPitches(model: LayoutModel): void {
       const count = node.ports.filter(port => (port.side ?? port.sizingSide) === side).length;
       if (!count) continue;
       const length = side === 'top' || side === 'bottom' ? node.size.width : node.size.height;
-      const capacity = portSideCapacity(node, side, count);
+      const capacity = checkedPortSideCapacity(node, side, count);
       const box = side === facing.get(node.id) ? node.bounds?.height : undefined;
       if (!Number.isFinite(length) || length + PLACEMENT_EPS < capacity
         || (box !== undefined && Number.isFinite(box) && box + PLACEMENT_EPS < capacity)) throw new Error(`Port capacity exceeds ${node.id}.${side}`);
