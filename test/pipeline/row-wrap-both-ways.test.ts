@@ -270,15 +270,14 @@ it('rejects an impossible saved seat for a free overlay port even after bands', 
   }
 });
 
-it('keeps sparse drops straight and leaves a plain hub to ticket 27', async () => {
+it('keeps sparse drops straight and selects a mixed row in resolve', async () => {
   for (const yaml of twins('a-row-with-sparse-drops-both-ways')) {
     const wrapped = await lay(yaml);
     expect(wrapped.rowWraps?.[0]?.lines).toBe(2);
     expect(wrapped.rowWraps?.[0]?.held).toHaveLength(5);
     expect(tally(wrapped)).toEqual(tally(await lay(flat(yaml))));
     const hub = resolve(parse(yaml.replace('lower: {tier: 2, shape: bar}', 'lower: {tier: 2, shape: row}')));
-    expect(hub.wrapRequests).toEqual([expect.objectContaining({ state: 'declined', reason: 'unbuilt-plain-hub',
-      owners: [expect.objectContaining({ kind: 'link' })] })]);
+    expect(hub.wrapRequests).toEqual([expect.objectContaining({ state: 'wrap' })]);
   }
 });
 

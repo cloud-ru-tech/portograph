@@ -43,7 +43,14 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   if (env.exemptPlacing) env.gateRuns++;
   // The placements of the fan-wrap acceptance gate's comparison run are outside the cap as well (`env.gateRuns`).
   if (env.placements - env.blockProbes - env.gateRuns - env.farEndRuns - env.wrapProbes - (env.duoProbes ?? 0) > env.placeCap) throw new PlacementBudgetExceeded(env.placements - 1);
-  const stepIn = <T>(stage: LayoutStage, run: () => T): T => { abort?.(stage); return env.step(stage, run); };
+  const stepIn = <T>(stage: LayoutStage, run: () => T): T => {
+    abort?.(stage);
+    try { return env.step(stage, run); }
+    catch (error) {
+      if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
+      throw error;
+    }
+  };
   // The trunk joins a placement run found blocked (mesh-bus.md, section 12.4) are declined in the next: the ledger names them, or all of them once the budget is spent.
   const declinedTrunks = declinedTrunksOf(reservations);
   const resolved = stepIn('resolve', () => resolve(env.document, { ...(env.wrapInput === undefined ? {} : { wraps: env.wrapInput, allowTestWrapRefusals: env.options.testWrapRefusals !== undefined }), ...(env.duoInput === undefined ? {} : { duos: env.duoInput, reservations }), ...(env.declinedSolidBlocks ? { declinedSolidBlocks: env.declinedSolidBlocks } : {}), ...(env.options.diagnostics ? { diagnostics: env.options.diagnostics } : {}), ...(declinedTrunks.size || declinedTrunks.all ? { declinedTrunks } : {}), ...(env.groupLifts !== undefined ? { groupLifts: env.groupLifts } : {}), ...(env.options.moveBeforeGrowRun !== undefined ? { moveBeforeGrowRun: env.options.moveBeforeGrowRun } : {}), ...(env.options.chordRoom === true ? { chordRoom: true } : {}) }));
@@ -75,11 +82,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const farEnd = farEndOrderOf(reservations);
   if (farEnd.length > 0) resolved.farEndOrder = farEnd;
   const hints = sideHintsOf(reservations), laneKeys = laneKeysOf(reservations);
-  try { stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, coursePortFaces(resolved, courses))); }
-  catch (error) {
-    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
-    throw error;
-  }
+  stepIn('sides-one', () => sidesOne(resolved, hints, laneKeys, coursePortFaces(resolved, courses)));
   if (courses.length) resolved.courses = JSON.parse(JSON.stringify(courses)) as Course[];
   // An approach (ticket 15, phase 6) is stored on the link and in its course; the port keeps its side.
   for (const course of courses) {
@@ -122,13 +125,7 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   const hook = env.options.testWrapRefusals;
   const refused = hook === undefined ? undefined : new Set(hook.filter(item => item.at === env.placements).map(item => item.group));
   const slotTrial = env.options.wrapSlotTrial;
-  let model: LayoutModel;
-  try {
-    model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused, slotTrial?.groups));
-  } catch (error) {
-    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
-    throw error;
-  }
+  let model = stepIn('sides-two', () => sidesTwo(resolved, nodeFloors.size > 0 ? nodeFloors : undefined, arrange, refused, slotTrial?.groups));
   if (slotTrial && !slotTrial.proposed) {
     const wraps = model.rowWraps ?? [];
     if (wraps.some(wrap => wrap.slotOrder !== undefined)) slotTrial.proposed = true;
@@ -145,14 +142,8 @@ export async function place(env: Env, reservations: Reservations, abort?: (stage
   model = stepIn('lanes', () => lanes(model)); account('lanes');
   model = stepIn('flanks', () => flanks(model)); account('flanks');
   model = stepIn('centre', () => centre(model)); account('centre');
-  try {
-    model = stepIn('bars', () => bars(model)); account('bars');
-    model = stepIn('bundles', () => bundles(model)); account('bundles');
-  }
-  catch (error) {
-    if (error instanceof WrapPlacementRefusal) env.wrapStarts++;
-    throw error;
-  }
+  model = stepIn('bars', () => bars(model)); account('bars');
+  model = stepIn('bundles', () => bundles(model)); account('bundles');
   env.stage3Sizes.set(model, sizes);
   // The premise of the input `steepBlocks` (dense-16x9 ticket 29) is judged by the 7e postconditions, before publication: a run that does not hold
   // a block of it is refused there by name (`PostconditionRefusal`, kind `steepBlocks`).

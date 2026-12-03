@@ -4,13 +4,14 @@ import { EPS, intersection, samePoint, segmentDistance } from '../geometry/plana
 import { linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
 import { effectiveLayer } from '../score/model.js';
 import { parallelClearance } from '../score/gates.js';
-import { chordKind, chordVerdict, fixedPointRefusal, isRoutedChord, orthogonalLeg, SIDE_EDGE_SLACK, siblingStemCrowded } from './frame-paths.js';
+import { chordKind, chordKindBeforeWrap, chordVerdict, fixedPointRefusal, isRoutedChord, orthogonalLeg, SIDE_EDGE_SLACK, siblingStemCrowded } from './frame-paths.js';
 import { strictCrossing } from './read/crossings.js';
 import { findPort, STRAIGHT_PATH_CLEARANCE } from './row-paths.js';
 import { groupShape } from './grid.js';
 import { portId } from './skeleton-graph.js';
 import { chordGapNotes, plannedSegments, reservedRouted, tierGapPlan, tierGapPlans } from './gap-plan.js';
 import { tierGaps } from './gap-runs.js';
+import { touchesSelectedWrap } from './read/lines.js';
 import { clone } from './bundle-geometry.js';
 import { duoFrames } from './duo-frame.js';
 
@@ -70,7 +71,7 @@ export interface Member { link: LayoutLink; upper: 'from' | 'to'; lower: 'from' 
  * routed link, both ends in `row` units on adjacent occupied sub-tier bands, the upper port on `bottom` and the lower one on `top`.
  * Topology and frozen sides only, so a validator reads the same answer.
  */
-function memberOf(model: LayoutModel, link: LayoutLink, next: ReadonlyMap<number, number>): Member | undefined {
+function memberOf(model: LayoutModel, link: LayoutLink, next: ReadonlyMap<number, number>, beforeWrap = false): Member | undefined {
   if (link.layer !== 'routed' || effectiveLayer(link) !== 'routed' || !link.attachments || link.bundle !== undefined || link.removed === true) return undefined;
   if (link.technique === 'stub' || link.technique === 'mesh-bus' || link.spanHint === true) return undefined;
   // A fan family is decided in stage 1 and draws its members by its own rule, crossings and all (architecture-2 ticket 40): the fan wins.
@@ -78,7 +79,7 @@ function memberOf(model: LayoutModel, link: LayoutLink, next: ReadonlyMap<number
   const source = model.document.links[link.sourceIndex];
   if (source?.label) return undefined;
   if (source?.route !== undefined && source.route !== 'straight') return undefined;
-  if (chordKind(model, link) === undefined) return undefined;
+  if ((beforeWrap ? chordKindBeforeWrap(model, link) : chordKind(model, link)) === undefined) return undefined;
   const { from, to } = link.attachments;
   if (from.node === to.node) return undefined;
   const one = rowOf(model, from.node), two = rowOf(model, to.node);
@@ -111,11 +112,11 @@ function nextBands(model: LayoutModel): Map<number, number> {
  * The family candidates of a placed model. The links between two facing rows form a pair; the pair splits into one family per node of
  * its source side (the side with fewer nodes, the upper side on a tie). Sorted by gap, then by id (R3: never the link order).
  */
-export function familyCandidates(model: LayoutModel): FamilyCandidate[] {
+export function familyCandidates(model: LayoutModel, beforeWrap = false): FamilyCandidate[] {
   const next = nextBands(model);
   const pairs = new Map<string, Member[]>();
   for (const link of model.links) {
-    const member = memberOf(model, link, next);
+    const member = memberOf(model, link, next, beforeWrap);
     if (member === undefined) continue;
     const key = `${member.upperGroup}>${member.lowerGroup}`;
     const list = pairs.get(key) ?? [];
@@ -451,7 +452,14 @@ function refuseChordsNearNewLegs(model: LayoutModel, families: DirectFamily[], s
  * `refused`: the members a retry of 7f refuses, each with its reason (`crowds`, or `title` for a member a group title met on an axis).
  */
 export function planDirectFamilies(draft: LayoutModel, refused: ReadonlyMap<string, DirectMemberReason> = new Map()): void {
-  const candidates = familyCandidates(draft);
+  const hasWrap = draft.rowWraps !== undefined;
+  const candidates = familyCandidates(draft, hasWrap).filter(candidate => {
+    if (!hasWrap || !candidate.members.some(member => touchesSelectedWrap(draft, member.link))) return true;
+    draft.diagnostics.push({ stage: 'placement', severity: 'info', code: 'DIRECT_FAMILY_DECLINED',
+      message: `The direct family ${candidate.id} is declined: wrapped-row.`,
+      owners: candidate.members.map(member => member.link.owner) });
+    return false;
+  });
   const counted = new Map<string, ReturnType<typeof orthogonalCounterfactual>>();
   const plans = candidates.map(candidate => {
     if (!counted.has(candidate.pair)) counted.set(candidate.pair, orthogonalCounterfactual(draft, candidate.gap, candidate.pairMembers));

@@ -1,4 +1,5 @@
 import type { FanFamily, LayoutLink, LayoutModel, PortRef } from '../model/index.js';
+import { selectedWrap } from '../layout/read/lines.js';
 import { groupShape } from '../layout/grid.js';
 import { faintLinkClass } from '../profiles/network/theme.js';
 
@@ -125,7 +126,16 @@ export function detectFanFamilies(model: LayoutModel): void {
       message: `The fan family ${id} is declined: ${shared.join(', ')} ${shared.length === 1 ? 'belongs' : 'belong'} to another fan family too.`,
       owners: family.members.map(member => ({ kind: 'link' as const, id: member.link })) });
   }
-  const kept = families.filter(family => !declined.has(family.id));
+  const byLink = new Map(model.links.map(link => [link.id, link]));
+  const kept = families.filter(family => {
+    if (declined.has(family.id)) return false;
+    const links = family.members.map(member => byLink.get(member.link)!);
+    if (!links.some(link => [link.attachments!.from.node, link.attachments!.to.node]
+      .some(node => selectedWrap(model, model.document.nodes[node]!.group) !== undefined))) return true;
+    model.diagnostics.push({ stage: 'model', severity: 'info', code: 'FAN_FAMILY_DECLINED',
+      message: `The fan family ${family.id} is declined: wrapped-row.`, owners: links.map(link => link.owner) });
+    return false;
+  });
   if (!kept.length) return;
   const byId = new Map(model.links.map(link => [link.id, link]));
   for (const family of kept) {

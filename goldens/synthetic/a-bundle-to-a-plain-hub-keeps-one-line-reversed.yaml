@@ -1,4 +1,4 @@
-# Expected: Plain hubs decline until ticket 27.
+# Expected: A far-line bundle that cannot fit straight at its plain hub refuses the wrap with bundle-bent.
 portograph: 2
 groups:
   crown: {tier: 0, shape: row}

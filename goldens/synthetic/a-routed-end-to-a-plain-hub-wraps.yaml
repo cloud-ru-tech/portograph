@@ -1,4 +1,4 @@
-# Expected: A routed end to a plain hub declines with unbuilt-plain-hub.
+# Expected: The plain hub keeps its width and the row wraps. The direct family is declined.
 portograph: 2
 groups:
   beams: {tier: 0}
