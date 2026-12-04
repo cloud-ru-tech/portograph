@@ -188,15 +188,13 @@ function withProof(model: LayoutModel, proof: WrapRefusalProof): LayoutModel {
   return forged;
 }
 
-// The control is a stage-5 plan refusal: a near-line member of the row blocks the stem. It needs no checkpoint.
-const planControl: WrapRefusalProof = { kind: 'stem-blocked', link: 'link-2', blocker: { kind: 'node', id: 'leaf0' } };
+const bandControl = { refused: [{ source: 'shelf', refusal: 'bands' as const, text: 'The tier bands do not fit.' }] };
 
 it.each([frameBlocker('shelf'), frameBlocker('zone'), frameBlocker('foot'), frameBlocker('foot', 'link-1'), slot(100, 100), slot(-518, -517)])(
   'rejects a false $kind proof for $link at resolve and final', async proof => {
     const document = parse(fixture('a-wrapped-member-of-a-canton'));
-    const wraps = { refused: [{ source: 'shelf', refusal: planControl.kind, proof: planControl, text: wrapRefusalText(planControl) }] };
-    const early = resolve(document, { wraps }), final = await layout(document, {
-      fixedWraps: wraps, createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
+    const early = resolve(document, { wraps: bandControl }), final = await layout(document, {
+      fixedWraps: bandControl, createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt,
     });
     for (const [model, restore] of [[early, restoreLayoutModel], [final, restoreFinalLayout]] as const) {
       expect(restore(saved(model)).wrapRequests?.[0]?.state).toBe('refused');
@@ -211,8 +209,7 @@ it('rejects a stem or slot claim on a checkpoint where the wrap holds', async ()
   const wrapped = bundles(bars(centre(flanks(lanes(rows(sidesTwo(sized)))))));
   expect(wrapped.rowWraps?.[0]?.lines).toBe(2);
   const layout = JSON.parse(serializeLayoutModel(wrapped)) as LayoutModel;
-  const wraps = { refused: [{ source: 'shelf', refusal: planControl.kind, proof: planControl, text: wrapRefusalText(planControl) }] };
-  const early = resolve(document, { wraps });
+  const early = resolve(document, { wraps: bandControl });
   // Leaf1 and beam0.p1#1 stand at one x in this checkpoint, and no corridor is blocked.
   const x = wrapped.nodes.leaf1!.ports[0]!.anchor!.x;
   for (const proof of [{ ...frameBlocker('foot'), trial: { layout } }, { ...slot(x, x + 1), trial: { layout } }] as WrapRefusalProof[]) {
