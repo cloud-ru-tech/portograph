@@ -742,10 +742,16 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
     const members = duoLinksByIdentity(layout);
     for (const { id, duo } of duos) for (const member of duo.links) duoByLink.set(members.get(member)!.id, id);
   }
-  const memberCell = (kind: 'link' | 'linkLabel', link: LayoutLink, ...parts: string[]): string => {
-    // An expanded authored link still has one binding, with a different cell for each concrete member.
-    const expanded = link.junctionEnd !== undefined && (link.from.group !== undefined || link.to.group !== undefined)
-      ? link.attachments : undefined;
+  // Count every member of an authored link, even when it does not draw a cell.
+  const groupMemberCounts = new Map<number, number>();
+  for (const link of layout.links) {
+    if (link.from.group === undefined && link.to.group === undefined) continue;
+    groupMemberCounts.set(link.sourceIndex, (groupMemberCounts.get(link.sourceIndex) ?? 0) + 1);
+  }
+  const memberCell = (kind: 'link' | 'linkLabel' | 'overlayMark', link: LayoutLink, ...parts: string[]): string => {
+    // Keep the existing IDs for single members, including the suffix at an authored junction.
+    const count = groupMemberCounts.get(link.sourceIndex) ?? 0;
+    const expanded = count > 1 || (count === 1 && link.junctionEnd !== undefined) ? link.attachments : undefined;
     return cellId(kind, stableId(link), ...(expanded ? ['member', endpointId(expanded.from), endpointId(expanded.to)] : []), ...parts);
   };
   const linkBinding = (link: LayoutLink, run?: { index: number; count: number }, own?: LayoutLabel): Binding => {
@@ -1637,7 +1643,7 @@ export function drawio(layout: LayoutModel, options: DrawioOptions = {}): string
         const at = shift(mark.at);
         const box = { x: at.x - OVERLAY_ENDPOINT_RADIUS, y: at.y - OVERLAY_ENDPOINT_RADIUS,
           width: 2 * OVERLAY_ENDPOINT_RADIUS, height: 2 * OVERLAY_ENDPOINT_RADIUS };
-        vertex(cellId('overlayMark', stableId(link), mark.end), mark.host?.cell ?? layerId('overlay'),
+        vertex(memberCell('overlayMark', link, mark.end), mark.host?.cell ?? layerId('overlay'),
           styleString(['ellipse'], {
             ...markPaint(paintPath.overlayEndpoint(root, authored)), points: '[]', ...FIXED, ...UNDELETABLE,
           }), mark.host ? relative(box, mark.host.box) : box);

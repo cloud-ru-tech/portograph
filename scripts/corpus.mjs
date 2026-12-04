@@ -1,5 +1,5 @@
 /**
- * The corpus gate: every `goldens/**\/*.yaml` laid out and scored, one TSV line per sheet.
+ * The corpus gate: lay out, score and export every `goldens/**\/*.yaml`, one TSV line per sheet.
  *
  * Usage: npm run corpus -- <out.tsv>      (builds dist/ first; see docs/gates.md)
  *
@@ -103,6 +103,7 @@ async function measureSheet(pipeline, file, index, count) {
   let model;
   let frameChord;
   let frameChordError;
+  let drawioError;
   const frameChordName = checkFrameChordsInWorker && /^goldens\/synthetic\/[^/]+\.yaml$/.test(file) ? basename(file) : undefined;
   const sheetStart = performance.now();
   try {
@@ -131,6 +132,11 @@ async function measureSheet(pipeline, file, index, count) {
     line = row(file, model, snapshot, layoutHash(pipeline.api, model));
     fallback = model.moveBeforeGrowRun?.failure !== undefined;
     choice = model.moveBeforeGrowRun?.choice !== undefined;
+    try {
+      pipeline.api.drawio(model);
+    } catch (error) {
+      drawioError = file + ': ' + (error instanceof Error ? error.message : String(error));
+    }
   } catch (error) {
     line = file + '\t' + failure(error);
     if (frameChordName !== undefined && frameChord === undefined) {
@@ -140,7 +146,7 @@ async function measureSheet(pipeline, file, index, count) {
   }
   if (status === 'ok' && !fallback && writtenCache !== undefined) writtenCache.write(file, source, comparable(pipeline.api, model));
   const totalMs = performance.now() - sheetStart;
-  return { file, totalMs, line, fallback, choice, frameChord,
+  return { file, totalMs, line, status, fallback, choice, frameChord, drawioError,
     frameChordError,
     timing: [file, totalMs.toFixed(1), parseMs.toFixed(1), layoutMs.toFixed(1), scoreMs.toFixed(1), status].join('\t') };
 }
@@ -172,6 +178,9 @@ async function main(argv) {
   }
   writeFileSync(out, [COLUMNS.join('\t'), ...timings.map((item) => item.line), ''].join('\n'));
   writeFileSync(timingsOut, [TIMING_COLUMNS.join('\t'), ...timings.map((item) => item.timing), ''].join('\n'));
+  const drawioErrors = timings.flatMap(item => item.drawioError === undefined ? [] : [item.drawioError]);
+  if (drawioErrors.length > 0) throw new Error('draw.io export failed:\n' + drawioErrors.join('\n'));
+  process.stdout.write(`corpus: draw.io exported ${timings.filter(item => item.status === 'ok').length} sheets\n`);
   const fallbacks = timings.filter((item) => item.fallback).length;
   const choices = timings.filter((item) => item.choice).length;
   process.stderr.write('corpus: ' + files.length + ' sheets in ' + elapsed(start) + ' -> ' + out +

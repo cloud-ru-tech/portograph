@@ -109,12 +109,19 @@ function foreignLane(model: LayoutModel, item: GapPlan['residual'][number], gap:
 }
 
 /** The net 7f draft already has its height. Claim only the exact parts which need no router connector. */
-export function reservePlainWrapPaths(model: LayoutModel): void {
+export function reservePlainWrapPaths(model: LayoutModel): Refusal[] {
+  const { paths, refused } = readPlainWrapPaths(model);
+  if (paths !== undefined) model.freeze!.wrapGapPaths = paths;
+  else if (refused.length) throw new WrapPlacementRefusal(refused, 'bands');
+  return refused;
+}
+
+/** Read the reservations and their corridor verdict on the same placed geometry, at 7f or on restore. */
+export function readPlainWrapPaths(model: LayoutModel): { paths?: PathRecord[]; refused: Refusal[] } {
   const seats = seatsOf(model);
-  if (!seats.length) return;
+  if (!seats.length) return { refused: [] };
   const plans = tierGapPlans(model), gaps = plans.map(({ gap }) => gap), routes = planRoute(model, plans);
-  const segments = new Map(routes.links.filter(item => item.connectors.length === 0).map(item =>
-    [item.link, item.pieces.flatMap(piece => piece.kind === 'gap' ? [] : piece.segments)]));
+  const segments = reservedRouteSegments(routes);
   const records = new Map<string, PathRecord>(), failures: Refusal[] = [];
   for (const seat of seats) {
     const { source, drop } = seat, { link } = drop;
@@ -175,19 +182,25 @@ export function reservePlainWrapPaths(model: LayoutModel): void {
     } else if (part !== undefined && record !== undefined && pathHolds(model, drop, record, plans)) records.set(link.id, record);
     else throw new Error('No measured cause or fixed plain-hub path for ' + link.id + ' in ' + source);
   }
-  if (failures.length) throw new WrapPlacementRefusal(bySource(failures), 'bands');
+  if (failures.length) return { refused: bySource(failures) };
+  return { paths: [...records.values()].sort(wrapGapPathOrder), refused: plainWrapCorridorFaults(model, segments, seats) };
+}
 
+function reservedRouteSegments(routes: ReturnType<typeof planRoute>) {
+  return new Map(routes.links.filter(item => item.connectors.length === 0).map(item =>
+    [item.link, item.pieces.flatMap(piece => piece.kind === 'gap' ? [] : piece.segments)]));
+}
+
+function plainWrapCorridorFaults(model: LayoutModel, segments: ReturnType<typeof reservedRouteSegments>, seats: Seat[]): Refusal[] {
   // A path reserved for another link may not cross an owned stem inside the row.
   const drawn: LayoutModel = { ...model, links: model.links.map(link => {
     const runs = segments.get(link.id);
     return runs === undefined || link.path !== undefined ? link : { ...link, path: { fixed: true, segments: runs, owner: link.owner, layer: 'routed' } };
   }) };
-  const blocked = seats.flatMap(({ source, drop }) => {
+  return bySource(seats.flatMap(({ source, drop }) => {
     const fault = wrapStemCorridorFault(drawn, drop);
     return fault === undefined ? [] : [{ source, ...fault }];
-  });
-  if (blocked.length) throw new WrapPlacementRefusal(bySource(blocked), 'bands');
-  model.freeze!.wrapGapPaths = [...records.values()].sort(wrapGapPathOrder);
+  }));
 }
 
 /** Writer and restore read the same installed placement. No failed placement is run again. */

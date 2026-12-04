@@ -1,0 +1,13 @@
+# Expected: A counted merge needs turns and keeps the row on one line.
+portograph: 2
+layout: {moveBeforeGrow: true}
+groups:
+  crown: {tier: 0, shape: bar}
+  shelf: {tier: 1, shape: row, lines: 2}
+nodes:
+  amber: {group: crown, ports: [s0, s1]}
+  leaf0: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+  leaf1: {group: shelf, size: {width: 110, height: 40}, ports: [p0, p1]}
+links:
+  - [amber.s0#1, leaf0.p0#1, {route: merge}]
+  - [amber.s1#1, leaf0.p1#1, {route: merge}]
