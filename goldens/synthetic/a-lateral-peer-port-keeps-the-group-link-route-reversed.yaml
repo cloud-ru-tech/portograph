@@ -1,0 +1,16 @@
+# Expected: A peer port faces right, so the complete set keeps its routed members (lateral-end). Every link meets its port on a horizontal stem.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, shape: bar }
+  leaves: { tier: 1 }
+nodes:
+  L1: { group: leaves, class: router }
+  L0: { group: leaves, class: router, ports: [{ name: pd0x0, side: right }] }
+  S1: { group: spines, class: router }
+  S0: { group: spines, class: router }
+links:
+  - { id: d1-1, from: S1, to: L1 }
+  - { id: d1-0, from: S1, to: L0 }
+  - { id: d0-1, from: S0, to: L1 }
+  - { id: d0-0, from: S0, to: L0.pd0x0 }

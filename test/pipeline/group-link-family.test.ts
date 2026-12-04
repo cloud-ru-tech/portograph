@@ -52,6 +52,7 @@ describe('routed group-link members that end on a bar', () => {
         expect(owners).toEqual(crossed.length === 0 ? [link.owner]
           : crossed.map(node => ({ kind: 'barCross', node, link: link.id })));
       }
+      expect(model.barMemberDrops).toEqual([{ groupLink: record.id }]);
       expect(routeAttempts).toBe(0);
       expect(model.removedLinks ?? []).toEqual([]);
       expect(score(model).snapshot.passed).toBe(true);
@@ -60,6 +61,82 @@ describe('routed group-link members that end on a bar', () => {
       expect(restored.barDrops).toEqual(model.barDrops);
       expect(restored.groupLinks).toEqual(model.groupLinks);
     }, 60000);
+});
+
+const barMembers = (name: string): string =>
+  readFileSync(new URL(`../fixtures/bar-members/${name}.yaml`, import.meta.url), 'utf8');
+
+/**
+ * Field ticket 61, review. A group-link member takes a straight bar drop only when 7d can hold all that the drop needs. Otherwise 7d
+ * declines the whole group-link by name, and its members keep the routed fallback they had before the ticket.
+ */
+describe('a group-link that 7d declines keeps its routed members', () => {
+  const cases = [
+    { name: 'peers-on-the-bar-sub-tier', text: barMembers, reason: 'same-sub-tier' },
+    { name: 'peers-in-a-flank-of-the-bars', text: barMembers, reason: 'flank' },
+    { name: 'bar-ports-face-away-from-the-peers', text: barMembers, reason: 'opposite-face' },
+    { name: 'a-lateral-peer-port-keeps-the-group-link-route', text: fixture, reason: 'lateral-end' },
+    { name: 'a-drop-through-a-bar-name-keeps-the-group-link-route', text: fixture, reason: 'bar-name' },
+    { name: 'a-labelled-group-link-keeps-its-route', text: fixture, reason: 'labelled' },
+  ] as const;
+  it.each(cases.flatMap(item => ['', '-reversed'].map(suffix => ({ ...item, suffix }))))('$name$suffix: $reason', async ({ name, text, reason, suffix }) => {
+    const model = await run(text(`${name}${suffix}`));
+    expect(model.groupLinks).toHaveLength(1);
+    const record = model.groupLinks[0]!;
+    expect(model.barMemberDrops).toEqual([{ groupLink: record.id, declined: expect.objectContaining({ reason }) }]);
+    const members = new Set(record.members);
+    expect(model.barDrops.filter(drop => members.has(drop.link))).toEqual([]);
+    for (const link of model.links) expect(link.groupLink).toBe(record.id);
+    if (reason === 'bar-name') {
+      const { link, bar } = model.barMemberDrops![0]!.declined!;
+      expect(record.members).toContain(link);
+      expect(model.document.groups[model.document.nodes[bar!]!.group]!.shape).toBe('bar');
+    }
+    const restored = restoreLayoutModel(sortKeys(serializeLayoutModel(model)));
+    expect(restored.barMemberDrops).toEqual(model.barMemberDrops);
+  }, 60000);
+
+  it('names the first member by link id, whatever the link order (R3)', async () => {
+    const [plain, reversed] = await Promise.all(['', '-reversed'].map(suffix => run(fixture(`a-labelled-group-link-keeps-its-route${suffix}`))));
+    expect(plain!.barMemberDrops).toEqual(reversed!.barMemberDrops);
+  }, 60000);
+});
+
+describe('the 7d record of group-link bar drops in a saved layout', () => {
+  const saved = async (name: string): Promise<Record<string, unknown> & { barMemberDrops?: unknown[]; links: { id: string; path?: unknown }[]; stage: string }> =>
+    JSON.parse(serializeLayoutModel(await run(fixture(name))));
+
+  it('reads an absent record at or after 7d as no member drop, so a save written before ticket 61 restores', async () => {
+    const save = await saved('a-labelled-group-link-keeps-its-route');
+    delete save.barMemberDrops;
+    expect(restoreLayoutModel(JSON.stringify(save)).barMemberDrops).toBeUndefined();
+  }, 60000);
+
+  it('refuses a save whose drops lost their record, or whose record lost a drop', async () => {
+    const save = await saved('a-complete-bar-group-keeps-its-drops');
+    expect(() => restoreLayoutModel(JSON.stringify({ ...save, barMemberDrops: undefined }))).toThrow(/claims a region rule fixed it/);
+    const cut = structuredClone(save);
+    delete cut.links.find(link => link.path !== undefined)!.path;
+    expect(() => restoreLayoutModel(JSON.stringify(cut))).toThrow();
+  }, 60000);
+
+  it('refuses a forged decision', async () => {
+    const save = await saved('a-complete-bar-group-keeps-its-drops');
+    const declined = { ...save, barMemberDrops: [{ groupLink: 'group-link-1', declined: { reason: 'labelled', link: 'drop-S1-L1' } }] };
+    expect(() => restoreLayoutModel(JSON.stringify(declined))).toThrow(/forged/);
+    const named = { ...save, barMemberDrops: [{ groupLink: 'group-link-1', declined: { reason: 'bar-name', link: 'drop-S4-L1', bar: 'S1' } }] };
+    expect(() => restoreLayoutModel(JSON.stringify(named))).toThrow(/forged/);
+    const taken = await saved('a-labelled-group-link-keeps-its-route');
+    expect(() => restoreLayoutModel(JSON.stringify({ ...taken, barMemberDrops: [{ groupLink: 'group-link-1' }] }))).toThrow(/forged/);
+    expect(() => restoreLayoutModel(JSON.stringify({ ...taken, barMemberDrops: [] }))).toThrow(/forged/);
+  }, 60000);
+
+  it('refuses the record before stage 7d', async () => {
+    const save = await saved('a-labelled-group-link-keeps-its-route');
+    expect(() => restoreLayoutModel(JSON.stringify({ ...save, stage: 'centre' }))).toThrow();
+    const early = JSON.parse(serializeLayoutModel(resolve(parse(fixture('a-labelled-group-link-keeps-its-route')))));
+    expect(() => restoreLayoutModel(JSON.stringify({ ...early, barMemberDrops: save.barMemberDrops }))).toThrow(/requires stage bars/);
+  }, 60000);
 });
 
 /**

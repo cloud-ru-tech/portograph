@@ -510,6 +510,15 @@ export interface Legend extends OwnedElement {
   entries: LegendEntry[];
 }
 
+/** Why 7d leaves the members of a group-link on their routed fallback (field ticket 61). */
+export type BarMemberDecline = 'flank' | 'same-sub-tier' | 'labelled' | 'opposite-face' | 'lateral-end' | 'bar-name';
+
+/** The 7d decision for one group-link that ends on a bar group (`LayoutModel.barMemberDrops`). */
+export interface BarMemberDrop {
+  groupLink: string;
+  declined?: { reason: BarMemberDecline; link: string; bar?: string };
+}
+
 export interface GroupLink extends OwnedElement {
   id: string;
   groups: [string, string];
@@ -796,6 +805,14 @@ export interface LayoutModel extends Partial<PlacementInputs> {
   labelBands: LabelBand[];
   barDrops: BarDrop[];
   groupLinks: GroupLink[];
+  /**
+   * Stage 7d decides once, for each routed group-link with exactly one end group of `shape: bar`, whether its members take bar drops
+   * (field ticket 61, R1). One entry per such group-link, in group-link id order. An entry without `declined` takes the drops; a
+   * declined entry leaves every member on its routed fallback and names the reason, the first member and, for `bar-name`, the bar.
+   * Absent before 7d: not decided yet, and the members that pass the topological rule hold their room (`barReach`).
+   * Absent at or after 7d: the sheet holds no such group-link, or the model was written before ticket 61; no member takes a bar drop.
+   */
+  barMemberDrops?: BarMemberDrop[];
   /** Absent when the document holds no mesh bus. */
   meshBuses?: MeshBus[];
   /** The trunk joins that a placement run declined (`trunk-blocked`, mesh-bus.md section 12.4): `trunkKey` of each. Resolving the document with them reproduces the model. */

@@ -111,8 +111,9 @@ For every link, in this fixed order, from the document only:
 
 **M1 behaviour:** `stub` and `group-link` are parsed and recorded but not applied; a warning says
 so. A `stub` falls back to a routed line. A `group-link` falls back to its members, each drawn on
-the layer its own family chose — an overlay set stays overlay (stress ticket 23). An eligible
-routed member takes a bar drop in 7d and keeps its group-link membership (field ticket 61).
+the layer its own family chose — an overlay set stays overlay (stress ticket 23). The members of
+a routed group-link with one end group of `shape: bar` take bar drops in 7d when 7d admits the
+group-link; they keep their group-link membership (field ticket 61, see stage 7d).
 
 The layout link's `family` records its class-derived family; `layer` is the effective drawing
 layer after the override and M1 fallback. Gates and routing use that effective layer. `technique`
@@ -1738,11 +1739,32 @@ upper bar (`barCross`); a link entering a bar from **below** is the mirror case 
 For a bundle-member drop, compute and reserve its bar slot, span contribution, drop hint and
 `barCross` ownership here, but do not pin a member path. Stage 7e consumes the reservation and
 preserves the bar-owned `barCross` annotation on the resulting member path. Non-bundle drops are
-pinned here, including eligible routed members of a recorded group-link. A drop crossing several
+pinned here, including the members of an admitted group-link (below). A drop crossing several
 bars has one `BarDrop` reservation per crossed bar, with
 distinct IDs and `{ kind: 'barCross', node, link }` owners but the same source, port, slot and span.
 A drop with no crossings has one link-owned reservation. Segment `barCross` lists retain all
 crossed bars; gates require each exemption to match its bar-owned reservation.
+
+**Group-link members (field ticket 61).** Before its first shape, 7d decides once, for each routed
+group-link with exactly one end group of `shape: bar`, whether its members take bar drops, and
+records the decision in `barMemberDrops` (one entry per such group-link, in id order). A drop is
+straight and fixed here, so 7d admits a group-link only when every member drop has what it needs
+without a later stage: 7d declines the whole group-link, and its members keep the routed fallback,
+when a member
+
+- has an end in a flank (`flank`), or both ends on one sub-tier (`same-sub-tier`): no column and
+  no approach side are known for the drop;
+- has a label (`labelled`): a fixed drop reserves no label room;
+- ends on a bar port that faces away from the peer (`opposite-face`): a bypass needs its own run;
+- ends on a peer port that does not face the bar (`lateral-end`): a vertical drop has no stem on it;
+- would run through the icon or name of a bar it crosses, on the plan of the admitted drops
+  (`bar-name`). A decline changes the plan of the others, so the check repeats until no new
+  contact appears.
+
+The entry names the reason and the first member by link id (and the bar, for `bar-name`). Absent
+before 7d: not decided yet; `barReach` holds room for the members that pass the topological
+reasons. Absent at or after 7d: the sheet holds no such group-link, or the layout was written
+before ticket 61; no member takes a bar drop. Restore checks each entry against the topology.
 For ends on different sub-tiers, read the approach side from their sub-tier order, not their y
 coordinates during shaping. The gap reservation and the path use the same approach side. An
 authored port on the opposite face still needs stem clearance.

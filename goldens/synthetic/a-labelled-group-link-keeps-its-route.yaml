@@ -1,0 +1,16 @@
+# Expected: Each member has a label, so the complete set keeps its routed members (labelled). All four labels are drawn.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, shape: bar }
+  leaves: { tier: 1 }
+nodes:
+  S0: { group: spines, class: router }
+  S1: { group: spines, class: router }
+  L0: { group: leaves, class: router }
+  L1: { group: leaves, class: router }
+links:
+  - { id: d0-0, from: S0, to: L0, label: "Fiber d0-0" }
+  - { id: d0-1, from: S0, to: L1, label: "Fiber d0-1" }
+  - { id: d1-0, from: S1, to: L0, label: "Fiber d1-0" }
+  - { id: d1-1, from: S1, to: L1, label: "Fiber d1-1" }
