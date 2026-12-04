@@ -96,6 +96,18 @@ their PNGs were inspected. The EBGP render omits two overlay labels and reports
 three label-border crossings. The inputs retain all labels and session links.
 The 20-case stress matrix is generated with `scripts/gen-fabric.mjs`: `node scripts/gen-fabric.mjs --spines S --leafs L --hostsPerLeaf H --mode ibgp|ebgp` for S x L = 1x2, 2x4, 4x8, 8x32 and 16x64, with H of 0 and 1.
 
+For row-wrap samples, run `scripts/gen-fabric.mjs` with `--lines N` or `--lines auto`.
+`auto` writes a 1600 px canvas width budget. A keyed eBGP sample puts the leaves in one row.
+`--bars` puts the spines in a bar group. In iBGP, this group stands outside the canton.
+`--lag N` writes N routed links per spine and leaf. `--overlay-only` writes only overlay sessions,
+keeps both rows outside a canton and enables `layout.overlayOverBodies`. It omits host links.
+
+| Generated sample | Expected contract |
+|---|---|
+| [Single uplinks under a bar](synthetic/fabric-row-bars.yaml), [reversed](synthetic/fabric-row-bars-reversed.yaml) | All six drops stay straight across two lines. |
+| [Bundles under a bar](synthetic/fabric-row-bundle.yaml), [reversed](synthetic/fabric-row-bundle-reversed.yaml) | Two uplinks per leaf stay in straight bundles across two lines. |
+| [Overlay sessions](synthetic/fabric-row-overlay.yaml), [reversed](synthetic/fabric-row-overlay-reversed.yaml) | The two lines share columns. Only overlay sessions leave the row. |
+
 ## Real sheets
 
 `real/` holds diagrams from public sources with a licence that allows reuse. They are inputs only:

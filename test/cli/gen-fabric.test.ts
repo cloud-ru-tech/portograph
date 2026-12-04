@@ -3,12 +3,21 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseWithDiagnostics } from '../../src/parse/index.js';
+import { resolve } from '../../src/resolve/index.js';
 
 const generator = fileURLToPath(new URL('../../scripts/gen-fabric.mjs', import.meta.url));
-const generate = (spines: number, leafs: number, hosts: number, mode: string, sessions = false) => execFileSync(process.execPath, [
+const args = (spines: number, leafs: number, hosts: number, mode: string) => [
   generator, '--spines', String(spines), '--leafs', String(leafs), '--hostsPerLeaf', String(hosts), '--mode', mode,
-  ...(sessions ? ['--sessions'] : []),
-], { encoding: 'utf8' });
+];
+const generate = (spines: number, leafs: number, hosts: number, mode: string, sessions = false, ...options: string[]) =>
+  execFileSync(process.execPath, [...args(spines, leafs, hosts, mode), ...(sessions ? ['--sessions'] : []), ...options], { encoding: 'utf8' });
+
+function parseFabric(text: string) {
+  const result = parseWithDiagnostics(text);
+  expect(result.diagnostics).toEqual([]);
+  if (!result.ok) throw new Error('Generated fabric did not parse');
+  return result.document;
+}
 
 describe('fabric generator', () => {
   for (const mode of ['ibgp', 'ebgp']) for (const hosts of [0, 1]) for (const sessions of [false, true]) {
@@ -105,4 +114,70 @@ describe('fabric generator', () => {
     const text = readFileSync(new URL(`../../goldens/fabric/s02-l04-h${hosts}-${mode}.yaml`, import.meta.url), 'utf8');
     expect(text).toBe(generate(2, 4, hosts, mode, true));
   });
+
+  it('gives the iBGP leaf row a width budget and keeps its canton', () => {
+    const doc = parseFabric(generate(2, 4, 0, 'ibgp', false, '--bars', '--lines', 'auto'));
+    expect(doc.layout?.maxWidth).toBe(1600);
+    expect(doc.groups.spines?.shape).toBe('bar');
+    expect(doc.groups.spines?.canton).toBeUndefined();
+    expect(doc.groups.as65000?.members).toEqual(['leafs']);
+    expect(doc.groups.leafs).toMatchObject({ lines: 'auto', canton: 'as65000' });
+    expect(doc.links.every(link => link.route === 'orthogonal')).toBe(true);
+    const help = execFileSync(process.execPath, [generator, '--help'], { encoding: 'utf8' });
+    expect(help).toContain('layout.maxWidth: 1600');
+  });
+
+  it('creates one keyed eBGP leaf row and parallel routed uplinks', () => {
+    const doc = parseFabric(generate(2, 4, 1, 'ebgp', true, '--bars', '--lines', '3', '--lag', '2'));
+    expect(doc.groups.leafs?.lines).toBe(3);
+    expect(doc.groups.spines?.shape).toBe('bar');
+    expect(doc.groups['leafs-L1']).toBeUndefined();
+    expect(doc.groups.hosts?.lines).toBeUndefined();
+    expect(doc.layout?.maxWidth).toBeUndefined();
+    for (const spine of ['S1', 'S2']) for (const leaf of ['L1', 'L2', 'L3', 'L4']) {
+      expect(doc.nodes[leaf]?.group).toBe('leafs');
+      const links = doc.links.filter(link => link.from.node === spine && link.to.node === leaf);
+      expect(links.filter(link => link.class !== 'flow')).toHaveLength(2);
+      expect(links.every(link => link.route === undefined)).toBe(true);
+      expect(links.filter(link => link.class === 'flow')).toHaveLength(1);
+      expect(new Set(links.map(link => link.id)).size).toBe(3);
+    }
+    expect(doc.links.filter(link => link.from.node?.startsWith('H'))).toHaveLength(4);
+  });
+
+  it.each(['ibgp', 'ebgp'])('generates only overlay sessions in a plain %s leaf row', mode => {
+    const source = generate(2, 4, 1, mode, false, '--lines', '2', '--overlay-only');
+    const doc = parseFabric(source);
+    expect(source).toContain('# Physical links: 0; nodes: 10');
+    expect(doc.layout?.overlayOverBodies).toBe(true);
+    expect(doc.groups.leafs?.canton).toBeUndefined();
+    expect(doc.groups.leafs?.lines).toBe(2);
+    expect(doc.groups.as65000).toBeUndefined();
+    expect(doc.links).toHaveLength(8);
+    expect(doc.links.every(link => link.class === 'flow' && link.label === mode.toUpperCase())).toBe(true);
+  });
+
+  it.each([
+    { name: 'bars', options: ['--bars'], bundles: 0 },
+    { name: 'bundle', options: ['--bars', '--lag', '2'], bundles: 6 },
+    { name: 'overlay', options: ['--overlay-only'], bundles: 0 },
+  ])('reproduces the $name fixture and resolves its wrap in both orders', ({ name, options, bundles }) => {
+    const source = generate(1, 6, 0, 'ebgp', false, '--lines', '2', ...options);
+    for (const suffix of ['', '-reversed']) {
+      const fixture = readFileSync(new URL(`../../goldens/synthetic/fabric-row-${name}${suffix}.yaml`, import.meta.url), 'utf8');
+      if (!suffix) expect(fixture.slice(fixture.indexOf('\n') + 1)).toBe(source);
+      const model = resolve(parseFabric(fixture));
+      expect(model.wrapRequests).toMatchObject([{ source: 'leafs', state: 'wrap', lines: 2 }]);
+      expect(model.bundles).toHaveLength(bundles);
+    }
+  });
+
+  it.each([['--lines', '0'], ['--lines', '1e2'], ['--lines', 'AUTO'], ['--lag', '0'], ['--lag', '1.5'], ['--overlay-only', '--lag', '2']])(
+    'rejects invalid field options %j %s %s without writing YAML', (...options) => {
+      const result = spawnSync(process.execPath, [...args(2, 4, 0, 'ibgp'), ...options], { encoding: 'utf8' });
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain('Usage:');
+    },
+  );
 });
