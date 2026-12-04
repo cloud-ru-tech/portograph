@@ -1237,11 +1237,11 @@ export interface SiblingRow {
 }
 /** Ticket 51: a group stands on two lines (`stagger`) or stays one row; a `row` names the first rule that kept it. */
 export type GroupArrangement = { chosen: 'stagger' } | { chosen: 'column' } | { chosen: 'row'; reason: string };
-export type WrapDecline = 'ranks' | 'duo' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
+export type WrapDecline = 'ranks' | 'one-unit' | 'link-inside' | 'same-tier-link' | 'end-face' | 'shared-port'
   | 'group-link' | 'overlay-option-off' | 'bundle-order';
 
 export type WrapRefusal = 'bands' | 'unit-apart' | 'face-pitch' | 'stem-pair' | 'far-face' | 'stem-blocked'
-  | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'overlay-crossed' | 'overlay-pill' | 'no-gain' | 'test';
+  | 'bar-slot' | 'overlay-beyond-bar' | 'stem-shape' | 'bundle-order' | 'bundle-bent' | 'label-side' | 'overlay-crossed' | 'overlay-pill' | 'overlay-cost' | 'no-gain' | 'test';
 
 /** Failed placement facts, independent of the later one-line run. */
 export interface WrapStemSeat {
@@ -1264,7 +1264,7 @@ export interface WrapStemGap {
 }
 
 export type WrapBlocker =
-  | { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name'; id: string }
+  | { kind: 'node' | 'port' | 'group' | 'link' | 'bundle' | 'bar-name' | 'duo'; id: string }
   | { kind: 'node-label'; id: string; role: 'node' | 'description'; distance: number; tier?: number; bounds?: Rect };
 /** Data that can prove the refusal of a far-line path without assigning a lane or a gap row again. */
 export type WrapStemWitness =
@@ -1314,6 +1314,16 @@ export interface WrapOverlayTrial {
   layout: LayoutModel;
   paths: { link: string; path: LayoutPath }[];
 }
+export interface WrapOverlayCost {
+  bends: number;
+  pairs: number;
+  points: number;
+  shares: number;
+}
+export type WrapOverlayCostProof = { kind: 'overlay-cost'; group: string;
+  why: 'worse' | 'control';
+  cost: { wrapped: WrapOverlayCost; oneLine: WrapOverlayCost };
+  trial: { layout: LayoutModel; control: LayoutModel } };
 /**
  * A checkpoint that the row-wrap check refused. Restore checks its geometry and uses the same predicate as the writer.
  */
@@ -1322,11 +1332,23 @@ export interface WrapBarTrial {
   /** The valid publication immediately before a refusal after the topology freeze. */
   before?: LayoutModel;
 }
+export interface WrapDropSeatId {
+  node: string;
+  port: string;
+  link: string;
+  side: 'top' | 'bottom';
+}
+/** The clearance measured at the freeze, on the full seats of the failed placement. */
+export type WrapReservationClaim =
+  | { [Kind in 'face-pitch' | 'stem-pair']: { kind: Kind; preflight: { ends: [WrapDropSeatId, WrapDropSeatId]; distance: number; need: number } } }['face-pitch' | 'stem-pair']
+  | { kind: 'stem-blocked'; link: string; blocker: WrapBlocker; preflight: { end: WrapDropSeatId; distance: number; need: number } };
 export type WrapStemPairGeometry = Size & {
   /** Local face orders, independent of the row offset and the bar positions. */
   faces: Record<Side, { ports: string[]; pitch: number }>;
 };
 export type WrapRefusalProof = (
+  | { kind: 'unit-apart'; group: string; order: string[]; trial: { layout: LayoutModel } }
+  | (WrapReservationClaim & { trial?: WrapBarTrial })
   | { kind: 'face-pitch'; node: string; side: 'top' | 'bottom'; links: [string, string]; pitch: number; need: number }
   | { kind: 'stem-pair'; node: string; top: string; bottom: string; distance: number; need: number; geometry: WrapStemPairGeometry }
   | { kind: 'far-face'; link: string; own: string; far: string }
@@ -1337,6 +1359,7 @@ export type WrapRefusalProof = (
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'plain-path'; wanted: number; given: number; seat?: WrapStemSeat; turn?: Point }
   | { kind: 'overlay-beyond-bar'; crossings: { link: string; bar: string }[] }
   | (WrapOverlayClaim & { trial: WrapOverlayTrial })
+  | WrapOverlayCostProof
   | { kind: 'bundle-order'; node: string; side: 'top' | 'bottom'; ports: string[]; bundles: string[];
       exposing: string; phase: 'sides-one' | 'sides-two'; ranks: { port: string; order: number }[] }
   | { kind: 'bundle-bent'; bundle: string; link: string; port: string; why: 'counted-merge' }
@@ -1354,9 +1377,9 @@ export type WrapRefusalProof = (
 export interface WrapAutoChoice {
   source: string;
   lines: number;
-  /** Stage-4 order and the measured bodies, shared by every count. */
+  /** Stage-4 unit order and measured boxes. `node` is the first node, including for a duo. */
   members: { node: string; width: number; height: number }[];
-  /** Measured local bodies and port geometry before the selector moves a member. */
+  /** All member bodies and ports before the selector moves a unit, including both nodes of a duo. */
   preflight: Record<string, LayoutNode>;
   /** Other members on the canton's title edge at this choice, keyed by node id. */
   titlePeers?: Record<string, LayoutNode>;
@@ -1396,6 +1419,7 @@ export type WrapRequest = { source: string; requested: 'auto' | number; cells: s
 
 /** The stage-5 assignment of a free overlay wrap. The stage-4 row order remains unchanged. */
 export interface WrapSlotOrder {
+  /** One seat per unit, keyed by its first node. */
   seats: { node: string; slot: number }[];
   farFaces: { node: string; side: 'top' | 'bottom'; ports: string[] }[];
 }
@@ -1410,7 +1434,7 @@ export interface PlacedWrap {
   widths: number[];
   offsets: number[];
   tops: number[];
-  /** Each unit top relative to the least node top of its line. */
+  /** Each unit top relative to the least unit top of its line. */
   yOffsets: number[];
   heights: number[];
   /** One-line body span held for the canton feeds that pass a linkless member. */

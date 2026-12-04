@@ -1,7 +1,7 @@
 import { contains, rectOverlap, segmentRectDistance } from '../geometry/planar.js';
 import type { Rect } from '../model/geometry.js';
 import { equal } from '../model/json-equality.js';
-import { stageReached, type DuoLabelPlace, type DuoRefusal, type DuoStripWitness, type Owner, type LayoutLabel, type LayoutLink, type LayoutModel, type LayoutPort, type PlacedDuo } from '../model/layout.js';
+import { stageReached, type DuoLabelPlace, type DuoRefusal, type DuoStripWitness, type Owner, type PathSegment, type LayoutLabel, type LayoutLink, type LayoutModel, type LayoutPort, type PlacedDuo } from '../model/layout.js';
 import { duoLinksByIdentity } from '../resolve/duo-links.js';
 import { keptDuoEntries } from '../resolve/duos.js';
 import { effectiveLayer } from '../score/model.js';
@@ -217,6 +217,9 @@ export function duoLabelBox(run: ReturnType<typeof duoPath>['segments'][number],
 }
 
 /** Rule 6. This is a geometry check, not an exemption based on a diagnostic. */
+export const meetsDuoStrip = (run: Pick<PathSegment, 'from' | 'to'>, box: Rect): boolean =>
+  segmentRectDistance(run, box) <= PLACEMENT_EPS;
+
 function foreignInStrip(model: LayoutModel, duo: Duo, ends: End[], strip: Rect): string | undefined {
   const lane = model.lanes.find(lane => rectOverlap(strip, lane.bounds));
   if (lane !== undefined) return `lane ${lane.id}`;
@@ -226,7 +229,7 @@ function foreignInStrip(model: LayoutModel, duo: Duo, ends: End[], strip: Rect):
     if (node.ports.some(port => port.pill !== undefined && rectOverlap(strip, port.pill.bounds))) return `pill of ${node.id}`;
   }
   for (const link of model.links) if (!links.has(link.id) && [...link.path?.segments ?? [], ...link.fixedSegments ?? [],
-    ...link.sharedRuns?.from ?? [], ...link.sharedRuns?.to ?? []].some(run => segmentRectDistance(run, strip) <= PLACEMENT_EPS)) return `segment of ${link.id}`;
+    ...link.sharedRuns?.from ?? [], ...link.sharedRuns?.to ?? []].some(run => meetsDuoStrip(run, strip))) return `segment of ${link.id}`;
   for (const label of model.labels) if (label.bounds !== undefined && label.omitted !== true && rectOverlap(strip, label.bounds)
     && !(label.owner.kind === 'link' && links.has(label.owner.id) && label.role === 'link')
     && !(label.role === 'pill' && label.port !== undefined && ends.some(end => [end.left, end.right].some(port => portId(port.ref) === portId(label.port!))))) {
@@ -328,7 +331,8 @@ export function placedDuosFault(model: LayoutModel): { id: string; why: string }
       if (groupDuoFrameRoom(model, group).some(room => !contains(group.bounds!, room))) {
         return { id: frame.id, why: 'containing row loses the padding around its duo frame' };
       }
-      const order = group.rowOrder ?? group.nodes;
+      // A wrapped row checks gaps between its frame boxes, not between its stage-4 neighbours.
+      const order = model.rowWraps?.some(wrap => wrap.group === group.id) === true ? [] : group.rowOrder ?? group.nodes;
       for (let at = 1; at < order.length; at++) {
         const a = order[at - 1]!, b = order[at]!;
         const { floor } = duoFrameGap(model, a, b, (left, right) => duoGap(model, left, right)!);

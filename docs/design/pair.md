@@ -231,8 +231,8 @@ path-end rule: a pinned row path
 
 ## Section 5: The frame and the title
 
-P7: **every kept duo has a frame.** A duo with no label has no title band. The owner will review
-the frame again in D8 (Section 16, Q3).
+P7: **every kept duo has a frame.** A duo with no label has no title band. The owner confirmed
+this rule after the D8 pairs (Section 16, Q3).
 
 - **The box.** The two nodes, their pills, the strip and its labels, plus 10 px of duo frame
   padding on each side and a band on the title edge when there is a title (Section 16, Q4).
@@ -287,8 +287,8 @@ row such a link is a link between units and declines the row (`link-inside`, N4)
 |---|---|
 | **a row** (`shape: row`, or a ranked group with one rank) | Stage 4 seats the duo side by side, left node first, at the place of its first node in the row order. The writer is the one that seats bundle neighbours (`seatBundleNeighbours`, `gatherPairs`): duo pairs are always kept, and a lateral bundle pair that conflicts with a duo is dropped by the chain rule (`keptPairs`, `formsChains`). Stage 4 writes the `duoSeat` record (Section 9). |
 | **a ranked group with several ranks** | Both nodes must stand in one rank cell. A duo link does not lengthen a rank path (GLOSSARY, peer link). When the two nodes still fall in two rank cells, the duo is declined (`rank`). |
-| **a wrapped row** (`lines`) | The duo is one wrap unit (P3). `wrapUnits` returns `[left, right]` for each duo and `[node]` for each other node. The unit box is the frame when the duo has one, else the two nodes, their pills and the strip. Each node holds its own clusters (`row-wrap.md` 3.4), so the up cluster of the left node stands in the middle of the unit. The stems of other units pass the unit hull, so no stem enters the strip. A duo link is "inside a unit" (`row-wrap.md` 3.2): `link-inside` and `end-face` do not read it. A routed link between two nodes of a row that are no duo still declines the row, and the note of the decline names `duos:`. |
-| **a canton** | A member of a canton may hold duos. No other rule. A member with `lines` wraps as a plain row does (ticket 30); a row with a kept duo declines `duo` until D6. |
+| **a wrapped row** (`lines`) | The duo is one wrap unit (P3). `wrapUnits` returns `[left, right]` for each duo and `[node]` for each other node. The unit box is the reserved frame, which holds both nodes, their pills and the strip. Each node holds its own clusters (`row-wrap.md` 3.4), so the up cluster of the left node stands in the middle of the unit. The stems of other units pass the unit hull, so no stem enters the strip. A duo link is "inside a unit" (`row-wrap.md` 3.2): `link-inside` and `end-face` do not read it. A routed link between two nodes of a row that are no duo still declines the row, and the note of the decline names `duos:`. |
+| **a canton** | A member of a canton may hold duos. A member with `lines` wraps as a plain row does (ticket 30), with one slot per duo. |
 | **a child group** | Allowed when both nodes are in it, by the rules of a ranked group. |
 | **a stagger and a column** (`autoArrange`, ADR-0024) | A row with a duo is no stagger candidate and no column candidate. `groupArrangements` records `{ chosen: 'row', reason: 'duo' }`. The tool for a long row of duos is `lines`. |
 | **a grid** | Parse error `DUO_GROUP`. A grid column is a corridor; a unit of two columns is not designed. |
@@ -489,7 +489,7 @@ this section is correct.
 |---|---|---|
 | Q1 | **The label stands on its link; the line is cut under the text.** When there is no room, the strip grows. When the strip cannot grow, the label moves above its link. | Section 4: the third pitch term is `11 + 2 * halo = 15` px between two labelled neighbours. Section 3: the strip width keeps the straight floor of `rowLabelNeed` (the label on the line needs the same width), so "grow" is the normal case. The fallback: when a named guard refuses the strip width (Section 8 `strip` reasons, a frozen box), stage 5 places that label above its link, with the pitch term of Section 4 (label above). Stage 5 writes the choice per duo link in the placed duo record (`label: 'on' \| 'above'`, R1); stage 9 and the validator read it and never decide it again. D4 (2026-12-03): no real stage-5 guard limits the strip today. After the stage-5 pack and sweep, no group, flank, body, lane or fan row can stand in the strip, so stage 5 grows the strip and writes `on` for every label. The `above` place, its pitch term, the record, the stage-9 consumer and the validator exist, and only a guard reaches them; in D4 the only guard is the test-only record `duoInput.testStripGuards`. The first real guard is expected with a width budget on a wrapped row (D6, with tickets 29 and 30). |
 | Q2 | **Weight sets no order.** Crossings and positions come first. | Section 4: the stack order is the order of the ports on the facing faces: an authored `order:`, else the order that the stage 5 face-order round gives (ticket 46), else the port order of the parser (a meaning of the document). The link id is the last key (R3). `weight` changes only the pitch. |
-| Q3 | **Every duo has a frame**, also a duo with no label (no title band then). Provisional: the owner said "looks better, but idk"; D8 shows the pairs again. | Section 5 (P7): the frame box exists for every duo; the title band only with a label. `DUO_KEY_UNUSED` stays for `titleSide` and `meta` without a label. |
+| Q3 | **Every duo has a frame**, also a duo with no label (no title band then). The owner confirmed this rule on 2026-12-04 after the D8 pairs, with and without frames. | Section 5 (P7): the frame box exists for every duo; the title band only with a label. `DUO_KEY_UNUSED` stays for `titleSide` and `meta` without a label. |
 | Q4 | **The duo frame padding is 10 px.** | A new constant `DUO_FRAME_PADDING = 10` (px) beside the group padding in `src/layout/group-padding.ts`, with its owner line (R10). Section 7 widths: the wrapped row of four duos is 533.9 px. |
 
 Ticket rows that change: D2 (stack order, Q2), D4 (the label place record and the fallback, Q1; the

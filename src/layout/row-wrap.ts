@@ -10,6 +10,7 @@ export type WrapPort = {
   readonly stroke: number;
   readonly node: string;
   readonly link: string;
+  readonly id?: string;
 };
 
 type WrapUnitY = {
@@ -27,7 +28,9 @@ export type WrapUnit = WrapUnitY & {
   readonly down: readonly WrapPort[];
   readonly bodyStroke?: number;
   /** Routed pills in unit coordinates. A tagged overlay pill takes no clearance. */
-  readonly pills?: readonly { rect: Rect; stroke: number; layer?: 'routed' | 'overlay' }[];
+  readonly pills?: readonly { rect: Rect; stroke: number; layer?: 'routed' | 'overlay'; port?: string }[];
+  /** Body and pill boxes inside a duo hull. The hull itself only blocks other units. */
+  readonly members?: readonly (MemberObstacle & { rect: Rect; stroke: number })[];
 };
 
 export type WrapPlanInput = {
@@ -74,6 +77,8 @@ type StemBlockedRefusal = {
   port: WrapPort;
   distance: number;
   requiredDistance: number;
+  member?: MemberObstacle;
+  pill?: string;
 };
 
 type WrapAttempt = { xs: number[]; ys: number[] };
@@ -121,7 +126,8 @@ type Side = 'top' | 'bottom';
 type Span = { low: number; high: number };
 type Footprint = { x: Span; y: Span; stroke: number };
 type Stem = Footprint & { kind: 'stem'; port: WrapPort; face: Side; segment: PathSegment };
-type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect };
+type MemberObstacle = { kind: 'body' | 'pill'; node: string; id: string };
+type Obstacle = Footprint & { kind: 'body' | 'pill'; rect: Rect; member?: MemberObstacle; port?: string };
 type Primitive = Stem | Obstacle;
 type Clearance = { minimum: number; halfStrokes: number };
 type MoveConstraint = { earlier: number; later: number; lowerBound: number };
@@ -159,10 +165,14 @@ function obstaclesOf(unit: WrapUnit, top: number): Obstacle[] {
     kind: 'body', x: { low: 0, high: unit.width }, y: { low: top, high: top + unit.height },
     stroke: unit.bodyStroke ?? DEFAULT_STROKE_WIDTHS.node, rect: { x: 0, y: top, width: unit.width, height: unit.height },
   };
-  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke }): Obstacle => ({
-    kind: 'pill', x: { low: rect.x, high: rect.x + rect.width },
-    y: { low: top + rect.y, high: top + rect.y + rect.height }, stroke, rect: { ...rect, y: top + rect.y },
-  }))];
+  const obstacle = (kind: Obstacle['kind'], rect: Rect, stroke: number, member?: MemberObstacle): Obstacle => ({
+    kind, x: { low: rect.x, high: rect.x + rect.width }, y: { low: top + rect.y, high: top + rect.y + rect.height },
+    stroke, rect: { ...rect, y: top + rect.y }, ...(member === undefined ? {} : { member }),
+  });
+  return [body, ...(unit.pills ?? []).filter(pill => pill.layer !== 'overlay').map(({ rect, stroke, port }) => ({
+    ...obstacle('pill', rect, stroke), ...(port === undefined ? {} : { port }),
+  })),
+    ...(unit.members ?? []).map(({ kind, node, id, rect, stroke }) => obstacle(kind, rect, stroke, { kind, node, id }))];
 }
 
 /** All stem pairs and all stem-to-foreign-obstacle pairs, once each. */
@@ -170,7 +180,10 @@ function* primitivePairs(earlier: readonly Primitive[], later: readonly Primitiv
   const same = earlier === later;
   for (const [at, first] of earlier.entries()) for (let next = same ? at + 1 : 0; next < later.length; next++) {
     const second = later[next]!;
-    if (same ? first.kind === 'stem' && second.kind === 'stem' : first.kind === 'stem' || second.kind === 'stem') {
+    if (same ? first.kind === 'stem' && (second.kind === 'stem'
+      || (second.member !== undefined && (second.kind === 'body' ? second.member.node !== first.port.node : second.member.id !== first.port.id)))
+      : (first.kind === 'stem' || first.member === undefined) && (second.kind === 'stem' || second.member === undefined)
+        && (first.kind === 'stem' || second.kind === 'stem')) {
       yield [first, second];
     }
   }
@@ -227,6 +240,8 @@ function pairRefusal(earlier: readonly Primitive[], later: readonly Primitive[],
     if (!wrapClearanceHolds(distance, clearance)) return {
       state: 'refused', reason: 'stem-blocked', unit: first.kind === 'stem' ? a : b,
       blocker: first.kind === 'stem' ? b : a, port: stem.port, distance, requiredDistance,
+      ...(obstacle.member === undefined ? {} : { member: obstacle.member }),
+      ...(obstacle.port === undefined ? {} : { pill: obstacle.port }),
     };
   }
   return undefined;
@@ -319,10 +334,12 @@ function translated(primitive: Primitive, left: number): Primitive {
 /** Which reader a unit pair test is counted for (Section 16): the plan, or the validator that reads the installed row. */
 type PairReader = 'planPairs' | 'validatorPairs';
 
-function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number, reader: PairReader): WrapPlanRefusal | undefined {
+function installedRefusal(installed: readonly (readonly Primitive[])[], first: number, end: number, reader: PairReader,
+  deferLocal = false): WrapPlanRefusal | undefined {
   // Every relevant pair includes a unit in the candidate period. Check it even when both primitives moved together.
   for (let later = first; later < end; later++) for (let earlier = 0; earlier <= later; earlier++) {
     attemptCounters.wrapCost[reader]++;
+    if (deferLocal && earlier === later) continue;
     const refusal = pairRefusal(installed[earlier]!, installed[later]!, earlier, later);
     if (refusal !== undefined) return refusal;
   }
@@ -348,7 +365,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-function measurePlan(input: WrapPlanInput) {
+function measurePlan(input: WrapPlanInput, deferUnitFaults: boolean) {
   const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
@@ -365,23 +382,27 @@ function measurePlan(input: WrapPlanInput) {
     rowTop = Math.min(rowTop, top - unit.topReach);
     rowBottom = Math.max(rowBottom, top + unit.height + unit.bottomReach);
   }
+  let blocked: StemBlockedRefusal | undefined;
   const measured: MeasuredUnit[] = [];
   for (const [at, unit] of units.entries()) {
     const top = placements.tops[at]!;
     const stems = stemsOf(unit, top, rowTop, rowBottom);
-    const refusal = pairRefusal(stems, stems, at, at);
-    if (refusal?.reason === 'stem-blocked') throw new Error('A stem of one unit has no foreign blocker');
-    if (refusal !== undefined) return { refusal };
-    measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
+    const primitives = [...stems, ...obstaclesOf(unit, top)];
+    // A rigid duo cannot clear its own stems by translating. The freeze tests the installed seat.
+    const refusal = deferUnitFaults ? undefined : pairRefusal(primitives, primitives, at, at);
+    if (refusal?.reason === 'stem-blocked') blocked ??= refusal;
+    else if (refusal !== undefined) return { refusal };
+    measured.push({ line: positions[at]!.line, unit, primitives });
   }
-  return { fill, placements, measured };
+  return { fill, placements, measured, blocked };
 }
 
 /** Check the tight bounds of an existing plan. This reader does not choose seats. */
 function readPlanSeats(input: WrapPlanInput, xs: readonly number[], ys: readonly number[],
-  same: (a: number, b: number) => boolean, failed: boolean): true | WrapPlanRefusal | undefined {
-  const { units } = input, read = measurePlan(input);
+  same: (a: number, b: number) => boolean, failed: boolean, deferUnitFaults: boolean): true | WrapPlanRefusal | undefined {
+  const { units } = input, read = measurePlan(input, deferUnitFaults);
   if ('refusal' in read) return failed && !xs.length && !ys.length ? read.refusal : undefined;
+  if (read.blocked !== undefined) return failed && !xs.length && !ys.length ? read.blocked : undefined;
   const { fill: { lineCount }, placements, measured } = read;
   if (!xs.length || xs.length > units.length || (!failed && xs.length !== units.length)
     || xs.length !== ys.length || ys.some((y, at) => !same(y, placements.tops[at]!))) return undefined;
@@ -406,7 +427,7 @@ function readPlanSeats(input: WrapPlanInput, xs: readonly number[], ys: readonly
       for (let at = first; at < end; at++) {
         installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, xs[at]! - origin + lower));
       }
-      const refusal = installedRefusal(installed, first, end, 'validatorPairs');
+      const refusal = installedRefusal(installed, first, end, 'validatorPairs', deferUnitFaults);
       if (refusal === undefined) {
         if (!same(origin, lower)) return undefined;
         break;
@@ -419,29 +440,29 @@ function readPlanSeats(input: WrapPlanInput, xs: readonly number[], ys: readonly
 }
 
 export function wrapPlanSeatsHold(input: WrapPlanInput, xs: readonly number[], ys: readonly number[],
-  same: (a: number, b: number) => boolean): boolean {
-  return readPlanSeats(input, xs, ys, same, false) === true;
+  same: (a: number, b: number) => boolean, deferUnitFaults = false): boolean {
+  return readPlanSeats(input, xs, ys, same, false, deferUnitFaults) === true;
 }
 
 /** Read the claimed rejected origin using the same clearance test as the writer. */
 export function wrapPlanFailure(input: WrapPlanInput, attempt: WrapPlanRefusal['attempt'],
-  same: (a: number, b: number) => boolean): WrapPlanRefusal | undefined {
+  same: (a: number, b: number) => boolean, deferUnitFaults = false): WrapPlanRefusal | undefined {
   if (attempt !== undefined && (!Array.isArray(attempt.xs) || !Array.isArray(attempt.ys)
     || ![...attempt.xs, ...attempt.ys].every(Number.isFinite))) return undefined;
-  const result = readPlanSeats(input, attempt?.xs ?? [], attempt?.ys ?? [], same, true);
+  const result = readPlanSeats(input, attempt?.xs ?? [], attempt?.ys ?? [], same, true, deferUnitFaults);
   return result === true ? undefined : result;
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput, evidence = false): WrapPlanResult {
-  const { units } = input, read = measurePlan(input);
+export function wrapPlan(input: WrapPlanInput, evidence = false, deferUnitFaults = false): WrapPlanResult {
+  const { units } = input, read = measurePlan(input, deferUnitFaults);
   if (read.refusal !== undefined) return read.refusal;
   const { fill, placements, measured } = read;
+  let blocked = read.blocked;
   const { lineCount } = fill;
 
   const offsets = units.map(() => 0);
   const installed: Primitive[][] = [];
-  let blocked: (StemBlockedRefusal & { attempt?: WrapAttempt }) | undefined;
   for (let first = 0; first < units.length; first += lineCount) {
     const end = Math.min(first + lineCount, units.length);
     const outside: MoveConstraint[] = [];
@@ -463,14 +484,14 @@ export function wrapPlan(input: WrapPlanInput, evidence = false): WrapPlanResult
       for (let at = first; at < end; at++) {
         installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, offsets[at]! + origin));
       }
-      const refusal = installedRefusal(installed, first, end, 'planPairs');
+      const refusal = installedRefusal(installed, first, end, 'planPairs', deferUnitFaults);
       if (refusal === undefined) break;
       if (retry === MAX_ORIGIN_RETRIES) {
         const failed = evidence && blocked === undefined ? { ...refusal, attempt: {
           xs: offsets.slice(0, end).map((x, at) => at < first ? x : x + origin),
           ys: placements.tops.slice(0, end),
         } } : refusal;
-        if (blocked === undefined && failed.reason !== 'stem-blocked') return failed;
+        if ((evidence || !deferUnitFaults) && blocked === undefined && failed.reason !== 'stem-blocked') return failed;
         // The numeric writer needs the complete draft for its freeze. Auto reads the rejected prefix.
         if (failed.reason === 'stem-blocked') blocked ??= failed;
         break;

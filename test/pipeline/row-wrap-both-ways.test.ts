@@ -87,7 +87,7 @@ it('retries on one line when opposite stems of one unit cannot clear each other'
       kind: 'stem-pair', node: 'member1', need: 46, distance: Math.hypot(18, 40),
     });
     const proof = model.wrapInput!.refused![0]!.proof!;
-    if (proof.kind !== 'stem-pair') throw new Error('Missing stem-pair proof');
+    if (proof.kind !== 'stem-pair' || 'preflight' in proof) throw new Error('Missing one-node stem-pair proof');
     expect(model.diagnostics.find(note => note.code === 'ROW_WRAP_REFUSED')?.owners).toEqual([
       { kind: 'group', id: 'shelf' }, { kind: 'node', id: proof.node },
       ...[proof.top, proof.bottom].sort().map(id => ({ kind: 'link', id })),
@@ -205,7 +205,7 @@ it.each(forgedStemSeats.flatMap(([name, ...seats]) =>
     const faces = Object.fromEntries((['top', 'bottom', 'left', 'right'] as const).map(side => [side, {
       ports: node.ports.filter(port => port.side === side).sort((a, b) => a.engineOrder! - b.engineOrder!).map(port => portId(port.ref)),
       pitch: node.sidePitch![side]!,
-    }])) as Extract<WrapRefusalProof, { kind: 'stem-pair' }>['geometry']['faces'];
+    }])) as Extract<WrapRefusalProof, { kind: 'stem-pair'; node: string }>['geometry']['faces'];
     const copied = name === 'opposite-faces-with-different-bundle-pitches';
     if (copied) faces.top.pitch = faces.bottom.pitch;
     else faces.bottom.ports.reverse();

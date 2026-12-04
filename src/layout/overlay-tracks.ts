@@ -224,11 +224,14 @@ export function trackRoomBetween(model: LayoutModel, left: string, rightNode: st
  * with another run. This room is for member links only. The wrap writer refuses an approach
  * beyond a feeding bar (`overlaysBeyondBars`, Section 5 of row-wrap.md).
  */
-export function memberTrackRooms(model: LayoutModel, order: readonly string[], lines: number): number[][] {
-  const at = new Map(order.map((id, index) => [id, index]));
-  const rooms = order.map(() => order.map(() => 0));
-  const links = model.links.filter(link => link.layer === 'overlay' && link.meshBus === undefined && link.attachments !== undefined
-    && at.has(link.attachments.from.node) && at.has(link.attachments.to.node));
+export function memberTrackRooms(model: LayoutModel, units: readonly string[][], lines: number, boxes: readonly Rect[]): number[][] {
+  const at = new Map(units.flatMap((unit, index) => unit.map(id => [id, index] as const)));
+  const rooms = units.map(() => units.map(() => 0));
+  const links = model.links.filter(link => {
+    if (link.layer !== 'overlay' || link.meshBus !== undefined || !link.attachments) return false;
+    const a = at.get(link.attachments.from.node), b = at.get(link.attachments.to.node);
+    return a !== undefined && b !== undefined && (a !== b || link.attachments.from.node === link.attachments.to.node);
+  });
   if (links.length < 2) return rooms;
   const widest = Math.max(...links.map(linkStrokeWidth));
   const reach = (port: LayoutPort, side: 'left' | 'right'): number => port.anchor === undefined || port.pill === undefined ? 0
@@ -242,7 +245,9 @@ export function memberTrackRooms(model: LayoutModel, order: readonly string[], l
     if ((entry.index - exit.index) % lines === 0 && entry.index - exit.index !== lines) continue;
     const stroke = linkStrokeWidth(link);
     const room = reach(exit.port!, 'right') + reach(entry.port!, 'left') + 2 * overlayPortClearance(stroke) + overlayTrackPitch(stroke, widest);
-    rooms[exit.index]![entry.index] = Math.max(rooms[exit.index]![entry.index]!, room);
+    const outside = right(boxes[exit.index]!) - right(model.nodes[exit.port!.ref.node]!.bounds!)
+      + model.nodes[entry.port!.ref.node]!.bounds!.x - boxes[entry.index]!.x;
+    rooms[exit.index]![entry.index] = Math.max(rooms[exit.index]![entry.index]!, room - outside);
   }
   return rooms;
 }

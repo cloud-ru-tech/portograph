@@ -1,9 +1,13 @@
 import type { Diagnostic, LayoutLink, LayoutModel, PlacedWrap, WrapRequest, WrapSlotOrder } from '../model/layout.js';
+import type { Rect } from '../model/geometry.js';
+import { keptDuoLinkIds } from '../resolve/duos.js';
+import type { DuoFrames } from './duo-frame.js';
+import { wrapUnitBoxes } from './wrap-unit.js';
 import { wrapPillReach } from './read/lines.js';
 import { bandGap, compareId, portId } from './skeleton-graph.js';
 import { findPort } from './row-paths.js';
 import { overlayEndpoint } from './overlay-paths.js';
-import { feedingRowsOf, rowOrderOf, seatedNeighboursOf } from './reservations.js';
+import { bundleNeighboursOf, feedingRowsOf, rowOrderOf } from './reservations.js';
 import { overlayCrossingPairs } from './read/crossings.js';
 import { pathBends } from './objective.js';
 import { PLACEMENT_EPS } from './tolerance.js';
@@ -23,11 +27,10 @@ function freeRow(model: LayoutModel, wrap: PlacedWrap): boolean {
     && model.document.layout?.corridorRowOrder !== false
     && (decision === undefined || (decision.rule === 'kept' && decision.pulledFrom === undefined
       && sameOrder(decision.after, group.rowOrder ?? [])))
-    && seatedNeighboursOf(model.reservations, wrap.group).length === 0
+    && bundleNeighboursOf(model.reservations, wrap.group).length === 0
     && rowOrderOf(model.reservations, 'cell', wrap.group) === undefined
     && !feedingRowsOf(model.reservations).has(wrap.group)
-    && Array.isArray(wrap.held) && wrap.held.length === 0
-    && wrap.units.every(unit => unit.length === 1);
+    && Array.isArray(wrap.held) && wrap.held.length === 0;
 }
 
 /** Author keys precede the parser order. Named ordinals count per name, so read the parser's port array by id. */
@@ -58,27 +61,36 @@ function wrapFarFaceHolds(model: LayoutModel, face: FarFace): boolean {
 }
 
 interface MemberChord extends SlotChord { farGroup: string }
-interface RowChords { ids: string[]; ends: MemberChord[][]; faces: FarFace[]; links: LayoutLink[] }
+interface RowChords { ids: string[]; ends: MemberChord[][]; faces: FarFace[]; links: LayoutLink[]; boxes: Rect[] }
 
-/** Read only interchangeable slots, with no cluster, internal link, lateral exit or other order owner. */
-function readRow(model: LayoutModel, wrap: PlacedWrap): RowChords | undefined {
+/** Read only interchangeable slots, with no cluster, between-unit routed link, lateral exit or other order owner. */
+function readRow(model: LayoutModel, wrap: PlacedWrap, pending?: DuoFrames): RowChords | undefined {
   if (!freeRow(model, wrap)) return undefined;
-  const ids = wrap.units.flat().sort(compareId), ends = new Map(ids.map(id => [id, [] as MemberChord[]]));
-  const first = model.nodes[ids[0]!], size = first?.bounds;
+  const boxes = wrapUnitBoxes(model, model.groups[wrap.group]!, wrap.units, pending);
+  const first = wrap.units[0], size = boxes?.[0];
   if (!first || !size) return undefined;
-  const top = wrapPillReach(model, first.id, 'top'), bottom = wrapPillReach(model, first.id, 'bottom');
-  if (ids.some(id => {
-    const node = model.nodes[id], box = node?.bounds;
-    return !node || !box || box.width !== size.width || box.height !== size.height || node.strokeWidth !== first.strokeWidth
-      || node.ports.some(port => port.pill !== undefined && (port.side === 'left' || port.side === 'right'))
-      || Math.abs(wrapPillReach(model, id, 'top') - top) > PLACEMENT_EPS
-      || Math.abs(wrapPillReach(model, id, 'bottom') - bottom) > PLACEMENT_EPS;
+  const near = (a: number, b: number) => Math.abs(a - b) <= PLACEMENT_EPS;
+  if (wrap.units.some((unit, index) => {
+    const box = boxes![index]!;
+    if (unit.length !== first.length || !near(box.width, size.width) || !near(box.height, size.height)) return true;
+    return unit.some((id, at) => {
+      const node = model.nodes[id]!, body = node.bounds!, ref = model.nodes[first[at]!]!, baseline = ref.bounds!;
+      return body.width !== baseline.width || body.height !== baseline.height || node.strokeWidth !== ref.strokeWidth
+        || !near(body.x - box.x, baseline.x - size.x) || !near(body.y - box.y, baseline.y - size.y)
+        || node.ports.some(port => port.pill !== undefined && (port.side === 'left' || port.side === 'right')
+          && (unit.length === 1 || port.side === (at === 0 ? 'left' : 'right')))
+        || !near(wrapPillReach(model, id, 'top'), wrapPillReach(model, ref.id, 'top'))
+        || !near(wrapPillReach(model, id, 'bottom'), wrapPillReach(model, ref.id, 'bottom'));
+    });
   })) return undefined;
+  const ids = wrap.units.map(unit => unit[0]!).sort(compareId), ends = new Map(ids.map(id => [id, [] as MemberChord[]]));
+  const members = new Map(wrap.units.flatMap((unit, at) => unit.map(node => [node, { id: unit[0]!, box: boxes![at]! }] as const)));
+  const inner = keptDuoLinkIds(model);
   const faces = new Map<string, FarFace>(), links: LayoutLink[] = [], tier = model.groups[wrap.group]!.tier;
   for (const link of model.links) {
     const attach = link.attachments;
-    if (!attach) continue;
-    const a = ends.has(attach.from.node), b = ends.has(attach.to.node);
+    if (!attach || inner.has(link.id)) continue;
+    const a = members.has(attach.from.node), b = members.has(attach.to.node);
     if (!a && !b) continue;
     if (a === b || link.layer !== 'overlay' || link.meshBus !== undefined || link.bundle !== undefined || link.technique === 'stub') return undefined;
     const [own, far] = a ? [attach.from, attach.to] : [attach.to, attach.from];
@@ -95,12 +107,12 @@ function readRow(model: LayoutModel, wrap: PlacedWrap): RowChords | undefined {
     }
     const from = overlayEndpoint(model.nodes[own.node], port), to = overlayEndpoint(model.nodes[far.node], peer);
     if (!from || !to) return undefined;
-    const box = model.nodes[own.node]!.bounds!;
-    ends.get(own.node)!.push({ farGroup: farGroup.id, from: { x: from.x - box.x, y: from.y - box.y }, to });
+    const { box, id: unit } = members.get(own.node)!;
+    ends.get(unit)!.push({ farGroup: farGroup.id, from: { x: from.x - box.x, y: from.y - box.y }, to });
     links.push(link);
   }
   if (ids.some(id => ends.get(id)!.length === 0)) return undefined;
-  return { ids, ends: ids.map(id => ends.get(id)!), faces: [...faces.values()].sort(wrapFarFaceOrder), links };
+  return { ids, ends: ids.map(id => ends.get(id)!), faces: [...faces.values()].sort(wrapFarFaceOrder), links, boxes: boxes! };
 }
 
 function upperBound(row: RowChords): boolean {
@@ -146,10 +158,10 @@ function forecast(model: LayoutModel, row: RowChords, centre: number): Map<strin
 }
 
 /** Stage 5 selects from the slots that the wrap plan already reserves. No geometry writer runs in the search. */
-export function chooseWrapSlotOrder(model: LayoutModel, wrap: PlacedWrap): WrapSlotOrder | undefined {
-  const row = readRow(model, wrap);
+export function chooseWrapSlotOrder(model: LayoutModel, wrap: PlacedWrap, pending?: DuoFrames): WrapSlotOrder | undefined {
+  const row = readRow(model, wrap, pending);
   if (!row || upperBound(row) || row.faces.some(face => !wrapFarFaceHolds(model, face))) return undefined;
-  const before = wrap.units.flat(), slots = before.map(id => model.nodes[id]!.bounds!);
+  const before = wrap.units.map(unit => unit[0]!), slots = row.boxes;
   const centre = slots.reduce((sum, slot) => sum + slot.x + slot.width / 2, 0) / slots.length;
   const dx = forecast(model, row, centre);
   const chords = (member: number, slot: number): SlotChord[] => {
@@ -173,7 +185,7 @@ export function wrapSlotOrderFault(model: LayoutModel, request: Selected, wrap: 
   if (!record || !Array.isArray(record.seats) || !Array.isArray(record.farFaces)) return 'invalid slot order record';
   const row = readRow(model, wrap);
   if (!row || upperBound(row)) return 'this row cannot reserve a slot order';
-  const members = new Set(request.units.flat()), faces = new Map(row.faces.map(face => [faceId(face), face]));
+  const members = new Set(request.units.map(unit => unit[0]!)), faces = new Map(row.faces.map(face => [faceId(face), face]));
   const seen = new Set<string>(), slots = new Set<number>();
   for (const seat of record.seats) {
     if (!seat || !members.has(seat.node) || model.nodes[seat.node]?.id !== seat.node || seen.has(seat.node)) {
