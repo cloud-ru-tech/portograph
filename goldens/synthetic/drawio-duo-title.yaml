@@ -1,0 +1,16 @@
+# Expected (ticket 13, D7): The draw.io title stays above the nodes and the two links stay on their pills.
+portograph: 2
+groups:
+  upper: {tier: 0, shape: row}
+  lower: {tier: 1, shape: row}
+nodes:
+  ash: {group: upper, label: Ash}
+  beech: {group: lower, label: Beech, ports: [sync, state]}
+  birch: {group: lower, label: Birch, ports: [sync, state]}
+duos:
+  grove: {nodes: [beech, birch], label: "Beech & Birch", titleSide: top, meta: {area: "pine & oak"}}
+links:
+  - [ash, beech]
+  - [ash, birch]
+  - [beech.sync, birch.sync, {label: Sync}]
+  - [beech.state, birch.state, {label: State, route: overlay}]
