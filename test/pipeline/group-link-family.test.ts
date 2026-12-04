@@ -72,28 +72,47 @@ const barMembers = (name: string): string =>
  */
 describe('a group-link that 7d declines keeps its routed members', () => {
   const cases = [
-    { name: 'peers-on-the-bar-sub-tier', text: barMembers, reason: 'same-sub-tier' },
-    { name: 'peers-in-a-flank-of-the-bars', text: barMembers, reason: 'flank' },
-    { name: 'bar-ports-face-away-from-the-peers', text: barMembers, reason: 'opposite-face' },
-    { name: 'a-lateral-peer-port-keeps-the-group-link-route', text: fixture, reason: 'lateral-end' },
-    { name: 'a-drop-through-a-bar-name-keeps-the-group-link-route', text: fixture, reason: 'bar-name' },
-    { name: 'a-labelled-group-link-keeps-its-route', text: fixture, reason: 'labelled' },
+    { name: 'peers-on-the-bar-sub-tier', text: barMembers, reasons: ['same-sub-tier'] },
+    { name: 'peers-in-a-flank-of-the-bars', text: barMembers, reasons: ['flank'] },
+    { name: 'bar-ports-face-away-from-the-peers', text: barMembers, reasons: ['opposite-face'] },
+    { name: 'two-bar-stacks-on-one-sub-tier', text: barMembers, reasons: ['sibling', 'sibling'] },
+    { name: 'a-lateral-peer-port-keeps-the-group-link-route', text: fixture, reasons: ['lateral-end'] },
+    { name: 'a-labelled-group-link-keeps-its-route', text: fixture, reasons: ['labelled'] },
+    { name: 'two-bar-stacks-on-consecutive-sub-tiers-keep-their-routes', text: fixture, reasons: ['transit', 'lane'] },
   ] as const;
-  it.each(cases.flatMap(item => ['', '-reversed'].map(suffix => ({ ...item, suffix }))))('$name$suffix: $reason', async ({ name, text, reason, suffix }) => {
+  it.each(cases.flatMap(item => ['', '-reversed'].map(suffix => ({ ...item, suffix }))))('$name$suffix: $reasons', async ({ name, text, reasons, suffix }) => {
     const model = await run(text(`${name}${suffix}`));
-    expect(model.groupLinks).toHaveLength(1);
-    const record = model.groupLinks[0]!;
-    expect(model.barMemberDrops).toEqual([{ groupLink: record.id, declined: expect.objectContaining({ reason }) }]);
-    const members = new Set(record.members);
+    const records = [...model.groupLinks].sort((a, b) => a.id < b.id ? -1 : 1);
+    expect(records).toHaveLength(reasons.length);
+    expect(model.barMemberDrops).toEqual(records.map((record, index) => ({ groupLink: record.id, declined: expect.objectContaining({ reason: reasons[index] }) })));
+    const members = new Set(records.flatMap(record => record.members));
     expect(model.barDrops.filter(drop => members.has(drop.link))).toEqual([]);
-    for (const link of model.links) expect(link.groupLink).toBe(record.id);
-    if (reason === 'bar-name') {
-      const { link, bar } = model.barMemberDrops![0]!.declined!;
-      expect(record.members).toContain(link);
-      expect(model.document.groups[model.document.nodes[bar!]!.group]!.shape).toBe('bar');
-    }
+    for (const link of model.links) expect(records.map(record => record.id)).toContain(link.groupLink);
     const restored = restoreLayoutModel(sortKeys(serializeLayoutModel(model)));
     expect(restored.barMemberDrops).toEqual(model.barMemberDrops);
+  }, 60000);
+
+  it.each(['', '-reversed'])('keeps each bar name clear of the member drops that cross it%s', async suffix => {
+    const model = await run(fixture(`a-bar-name-stands-clear-of-the-member-drops${suffix}`));
+    expect(model.barMemberDrops).toEqual([{ groupLink: model.groupLinks[0]!.id }]);
+    for (const link of model.links) {
+      expect(link.path?.fixed).toBe(true);
+      expect(pathBends(link)).toBe(0);
+    }
+    const { counters } = score(model).snapshot;
+    expect(counters.linkOverForeignName).toBe(0);
+    expect(counters.removedLinks).toBe(0);
+    // Every drop column stays off the icon and the name of each bar it crosses, by the stroke half-width and the clearance.
+    const content = model.groups.spines!.nodes.flatMap(id => [
+      ...model.labels.filter(label => label.role === 'node' && label.owner.kind === 'node' && label.owner.id === id).map(label => ({ id, box: label.bounds! })),
+      { id, box: model.nodes[id]!.icon!.bounds }]);
+    const stack = model.groups.spines!.nodes;
+    for (const link of model.links) for (const { id, box } of content) {
+      // The leaves stand below, so a drop crosses only the bars after its own in the stack.
+      if (stack.indexOf(id) <= stack.indexOf(link.attachments!.from.node)) continue;
+      const x = link.path!.segments[0]!.from.x;
+      expect(x + 1 <= box.x || x - 1 >= box.x + box.width).toBe(true);
+    }
   }, 60000);
 
   it('names the first member by link id, whatever the link order (R3)', async () => {
@@ -126,6 +145,14 @@ describe('the 7d record of group-link bar drops in a saved layout', () => {
     expect(() => restoreLayoutModel(JSON.stringify(declined))).toThrow(/forged/);
     const named = { ...save, barMemberDrops: [{ groupLink: 'group-link-1', declined: { reason: 'bar-name', link: 'drop-S4-L1', bar: 'S1' } }] };
     expect(() => restoreLayoutModel(JSON.stringify(named))).toThrow(/forged/);
+    const sibling = { ...save, barMemberDrops: [{ groupLink: 'group-link-1', declined: { reason: 'sibling', link: 'drop-S1-L1', group: 'leaves' } }] };
+    expect(() => restoreLayoutModel(JSON.stringify(sibling))).toThrow(/forged/);
+    // A dropless save with a declined record whose facts do not hold (review of field ticket 61, finding 3).
+    const routed = await saved('a-labelled-group-link-keeps-its-route');
+    const wrong = { ...routed, barMemberDrops: [{ groupLink: 'group-link-1', declined: { reason: 'labelled', link: 'link-2' } }] };
+    expect(() => restoreLayoutModel(JSON.stringify(wrong))).toThrow(/forged/);
+    const lane = { ...routed, barMemberDrops: [{ groupLink: 'group-link-1', declined: { reason: 'lane', link: 'link-1', lane: 'lane:"link-1":1' } }] };
+    expect(() => restoreLayoutModel(JSON.stringify(lane))).toThrow(/forged/);
     const taken = await saved('a-labelled-group-link-keeps-its-route');
     expect(() => restoreLayoutModel(JSON.stringify({ ...taken, barMemberDrops: [{ groupLink: 'group-link-1' }] }))).toThrow(/forged/);
     expect(() => restoreLayoutModel(JSON.stringify({ ...taken, barMemberDrops: [] }))).toThrow(/forged/);

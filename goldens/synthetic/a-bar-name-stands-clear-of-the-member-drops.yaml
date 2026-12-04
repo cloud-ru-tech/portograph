@@ -1,0 +1,19 @@
+# Expected: Three leaves under two bars. The members take straight drops, and each bar centres its icon and name clear of the drop columns that cross it. No link crosses a bar name.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, shape: bar }
+  leaves: { tier: 1 }
+nodes:
+  S0: { group: spines, class: router }
+  S1: { group: spines, class: router }
+  L0: { group: leaves, class: router }
+  L1: { group: leaves, class: router }
+  L2: { group: leaves, class: router }
+links:
+  - { id: d0-0, from: S0, to: L0 }
+  - { id: d0-1, from: S0, to: L1 }
+  - { id: d0-2, from: S0, to: L2 }
+  - { id: d1-0, from: S1, to: L0 }
+  - { id: d1-1, from: S1, to: L1 }
+  - { id: d1-2, from: S1, to: L2 }

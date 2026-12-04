@@ -87,13 +87,17 @@ function barGroupOf(model: LayoutModel, group: LayoutModel['groupLinks'][number]
 }
 
 /**
- * Why a member of this group-link cannot take a straight bar drop, read from the frozen topology alone: tiers, flanks, the author's
- * labels and the port faces (field ticket 61). The first failing member by link id is named (R3). `undefined`: every member can.
+ * Why the members of this group-link cannot take straight bar drops, read from the frozen topology and the lanes 7a reserved, never from
+ * a position (field ticket 61). Restore reads the same facts, so it checks every entry with this function (R5). The first failing member
+ * by link id is named (R3); a reason of the bar group also names the lowest sibling group or lane id. `undefined`: every member can.
  * - `flank`: an end stands in a flank; its x is the flank's, not a column a drop can hold.
  * - `same-sub-tier`: both ends share a sub-tier; the tier order gives no approach side.
+ * - `transit`: a sub-tier stands between the ends; the drop would need the transit lane 7a reserved beside that sub-tier's groups.
  * - `labelled`: a fixed drop reserves no room for the member's label.
  * - `opposite-face`: the bar port faces away from the peer; a bypass would need its own reserved run.
  * - `lateral-end`: the peer port does not face the bar; a vertical drop has no stem on it.
+ * - `sibling`: another group stands on the bar group's sub-tier; 7c held no room for the wider stack beside it.
+ * - `lane`: a lane 7a reserved stands in the bar group's sub-tier; the wider stack could cover it.
  */
 function topologicalDecline(model: LayoutModel, group: LayoutModel['groupLinks'][number]): BarMemberDrop['declined'] {
   const members = group.members.map(id => model.links.find(link => link.id === id)!).sort((a, b) => compareId(a.id, b.id));
@@ -101,6 +105,12 @@ function topologicalDecline(model: LayoutModel, group: LayoutModel['groupLinks']
     const reason = memberDecline(model, link);
     if (reason !== undefined) return { reason, link: link.id };
   }
+  const barGroup = barGroupOf(model, group)!, tier = model.groups[barGroup]?.tier, first = members[0]!.id;
+  const siblings = Object.values(model.groups).filter(other => other.id !== barGroup && other.tier === tier).map(other => other.id).sort(compareId);
+  if (siblings.length) return { reason: 'sibling', link: first, group: siblings[0]! };
+  const lanes = model.lanes.filter(lane => lane.tier === tier || (lane.span !== undefined && lane.span.top <= tier! && tier! <= lane.span.bottom))
+    .map(lane => lane.id).sort(compareId);
+  if (lanes.length) return { reason: 'lane', link: first, lane: lanes[0]! };
   return undefined;
 }
 
@@ -113,6 +123,7 @@ function memberDecline(model: LayoutModel, link: LayoutLink): NonNullable<BarMem
   if (model.groups[barGroup]?.flank !== undefined || model.groups[peerGroup]?.flank !== undefined) return 'flank';
   const barTier = nodeTierIfAny(model, barRef.node), peerTier = nodeTierIfAny(model, peerRef.node);
   if (barTier === undefined || peerTier === undefined || barTier === peerTier) return 'same-sub-tier';
+  if (model.tierBands.some(band => band.tier > Math.min(barTier, peerTier) && band.tier < Math.max(barTier, peerTier))) return 'transit';
   const label = model.document.links[link.sourceIndex]!.label;
   if (label !== undefined && label.trim() !== '') return 'labelled';
   const toward = peerTier < barTier ? 'top' : 'bottom';
@@ -121,68 +132,22 @@ function memberDecline(model: LayoutModel, link: LayoutLink): NonNullable<BarMem
   return undefined;
 }
 
-/** The planned box of a bar from its span plan: the box `shapeBars` installs, but in the bar's current y. */
-function plannedBarBox(node: LayoutNode, span: { min: number; max: number }, floor: number): Rect {
-  return { x: span.min, y: node.bounds!.y, width: Math.max(node.sizeFloor!.width, horizontalCapacity(node), floor, span.max - span.min),
-    height: Math.max(node.sizeFloor!.height, node.bounds!.height) };
-}
-
-/** The x extent of a bar's content (icon, name, description) when the bar stands in `box`, or `undefined` for a bar without content. */
-function contentReach(model: LayoutModel, node: LayoutNode, box: Rect): { min: number; max: number } | undefined {
-  const placed = placeNodeContent(measureNodeContent(model.document.nodes[node.id]!, model.document, node.contentInsets!), box, node.contentInsets!);
-  if (!placed.length) return undefined;
-  return { min: Math.min(...placed.map(item => item.bounds.x)), max: Math.max(...placed.map(item => right(item.bounds))) };
-}
-
-/**
- * The first member drop of an admitted group-link that would run through the content of a bar it crosses, on the plan 7d installs.
- * A drop may cross a bar body (`barCross`); it must keep its painted stroke off the bar's icon and name (field ticket 61). Ordered by
- * member link id, then crossed bar id (R3).
- */
-function nameContact(model: LayoutModel, groupId: string, group: LayoutModel['groupLinks'][number], allLinks: BarLink[]): BarMemberDrop['declined'] {
-  const bars = model.groups[groupId]!, { slots, spans, floors } = barSpanPlan(model, bars, allLinks, false);
-  const reach = new Map(bars.nodes.map(id => { const node = model.nodes[id]!;
-    return [id, contentReach(model, node, plannedBarBox(node, spans.get(id)!, floors.get(id)!))] as const; }));
-  const members = new Set(group.members);
-  const contacts = allLinks.filter(item => members.has(item.link.id)).flatMap(item => {
-    const slot = slots.get(item.bar.id)!.find(entry => entry.port === item.port)!.slot, half = linkStrokeWidth(item.link) / 2;
-    const index = bars.nodes.indexOf(item.bar.id), below = peerSide(model, item) === 'bottom';
-    const crossed = below ? bars.nodes.slice(index + 1) : bars.nodes.slice(0, index);
-    return crossed.filter(id => { const box = reach.get(id); return box !== undefined && slot + half > box.min && slot - half < box.max; })
-      .map(bar => ({ link: item.link.id, bar }));
-  }).sort((a, b) => compareId(a.link, b.link) || compareId(a.bar, b.bar));
-  return contacts.length ? { reason: 'bar-name', ...contacts[0]! } : undefined;
-}
-
 /**
  * Stage 7d decides once which group-links that end on a bar group take bar drops for their members (field ticket 61, R1). A group-link
- * is declined whole, so its members keep the routed fallback they had before the ticket: by the topological rule first, then by a name
- * contact on the plan the admitted drops give. A declined group-link changes the plan of the others, so the check runs again until no
- * new contact appears (at most one round per group-link).
+ * is declined whole, so its members keep the routed fallback they had before the ticket.
  */
 function decideMemberDrops(model: LayoutModel): void {
   const groups = model.groupLinks.filter(group => barGroupOf(model, group) !== undefined).sort((a, b) => compareId(a.id, b.id));
   if (!groups.length) return;
-  const declined = new Map<string, NonNullable<BarMemberDrop['declined']>>();
-  for (const group of groups) { const decline = topologicalDecline(model, group); if (decline !== undefined) declined.set(group.id, decline); }
-  for (let round = 0; round < groups.length; round++) {
-    const admitted = (id: string): boolean => !declined.has(id);
-    const allLinks = model.links.filter(link => link.groupLink === undefined || admitted(link.groupLink))
-      .map(link => candidateBarLink(model, link)).filter((item): item is BarLink => item !== undefined);
-    let changed = false;
-    for (const group of groups.filter(item => admitted(item.id))) {
-      const contact = nameContact(model, barGroupOf(model, group)!, group, allLinks);
-      if (contact !== undefined) { declined.set(group.id, contact); changed = true; }
-    }
-    if (!changed) break;
-  }
-  model.barMemberDrops = groups.map(group => declined.has(group.id) ? { groupLink: group.id, declined: declined.get(group.id)! } : { groupLink: group.id });
+  model.barMemberDrops = groups.map(group => {
+    const declined = topologicalDecline(model, group);
+    return declined === undefined ? { groupLink: group.id } : { groupLink: group.id, declined };
+  });
 }
 
 /**
- * The stored 7d decision holds (R5): one entry per routed group-link with one bar end group, in id order, and each topological fact it
- * names is the one the frozen topology gives. A `bar-name` entry names a member and a bar that member's drop crosses; the plan it read is
- * gone after 7d, and the decline relaxes no check: its members are judged as any routed link.
+ * The stored 7d decision holds (R5): one entry per routed group-link with one bar end group, in id order, each equal to what
+ * `topologicalDecline` reads from the topology and the lanes, which restore validates by id. A taken entry is checked the same way.
  */
 export function barMemberDropsFault(model: LayoutModel): string | undefined {
   const record = model.barMemberDrops;
@@ -191,20 +156,51 @@ export function barMemberDropsFault(model: LayoutModel): string | undefined {
   const groups = model.groupLinks.filter(group => barGroupOf(model, group) !== undefined).sort((a, b) => compareId(a.id, b.id));
   if (!equal(record.map(entry => entry.groupLink), groups.map(group => group.id))) return 'the entries are not the group-links that end on one bar group';
   for (const [index, entry] of record.entries()) {
-    const group = groups[index]!, topological = topologicalDecline(model, group);
-    if (entry.declined === undefined || entry.declined.reason !== 'bar-name') {
-      if (!equal(entry.declined, topological)) return `${entry.groupLink} records ${entry.declined?.reason ?? 'its drops'}, but its topology gives ${topological?.reason ?? 'drops'}`;
-      continue;
-    }
-    if (topological !== undefined) return `${entry.groupLink} records a name contact, but its topology declines it (${topological.reason})`;
-    const { link, bar } = entry.declined;
-    const item = group.members.includes(link) ? candidateBarLink(model, model.links.find(candidate => candidate.id === link)!) : undefined;
-    const nodes = model.groups[barGroupOf(model, group)!]!.nodes;
-    const index2 = item === undefined ? -1 : nodes.indexOf(item.bar.id);
-    const crossed = item === undefined ? [] : peerSide(model, item) === 'bottom' ? nodes.slice(index2 + 1) : nodes.slice(0, index2);
-    if (bar === undefined || !crossed.includes(bar)) return `${entry.groupLink} names a name contact of ${link} on ${bar ?? 'no bar'}, which that drop does not cross`;
+    const topological = topologicalDecline(model, groups[index]!);
+    if (!equal(entry.declined, topological)) return `${entry.groupLink} records ${JSON.stringify(entry.declined ?? 'its drops')}, but its facts give ${JSON.stringify(topological ?? 'drops')}`;
   }
   return undefined;
+}
+
+/** The gap between the painted stroke of a drop and the icon, name or description of a bar it crosses, in px; a gap of exactly this is clear (field ticket 61). */
+const BAR_CONTENT_CLEARANCE = 4;
+
+/** The x extent of a bar's content (icon, name, description) relative to the centre of its box, or `undefined` for a bar without content. Content is centred in the inset interior, so the extent does not depend on the box width. */
+function contentAboutCentre(model: LayoutModel, node: LayoutNode): { lo: number; hi: number } | undefined {
+  const box = { x: 0, y: 0, width: node.bounds!.width, height: node.bounds!.height };
+  const placed = placeNodeContent(measureNodeContent(model.document.nodes[node.id]!, model.document, node.contentInsets!), box, node.contentInsets!);
+  if (!placed.length) return undefined;
+  return { lo: Math.min(...placed.map(item => item.bounds.x)) - box.width / 2, hi: Math.max(...placed.map(item => right(item.bounds))) - box.width / 2 };
+}
+
+/**
+ * A bar group that takes group-link member drops keeps the content of each bar clear of every drop column that crosses that bar (field ticket
+ * 61): the span of each merged set of bars is centred on the nearest x where each bar's icon and name stand `BAR_CONTENT_CLEARANCE` off the
+ * painted strokes, and grows symmetrically to keep every slot. The span plan holds it, so `barReach` reserves the room before 7d (R2). The
+ * slots do not move, so one pass is enough. Ties go to the lower x (R3).
+ */
+function clearBarContent(model: LayoutModel, group: LayoutModel['groups'][string], links: BarLink[], slots: Map<string, PortSlot[]>,
+  spans: Map<string, { min: number; max: number }>): void {
+  const items = links.filter(item => group.nodes.includes(item.bar.id));
+  if (!items.some(item => item.link.groupLink !== undefined)) return;
+  const content = new Map(group.nodes.map(id => [id, contentAboutCentre(model, model.nodes[id]!)] as const));
+  const sets = new Map<string, string[]>();
+  for (const id of group.nodes) { const span = spans.get(id)!, key = `${span.min}:${span.max}`; sets.set(key, [...sets.get(key) ?? [], id]); }
+  for (const ids of sets.values()) {
+    const forbidden = items.flatMap(item => {
+      const index = group.nodes.indexOf(item.bar.id), crossed = peerSide(model, item) === 'bottom' ? group.nodes.slice(index + 1) : group.nodes.slice(0, index);
+      const slot = slots.get(item.bar.id)!.find(entry => entry.port === item.port)!.slot, reach = linkStrokeWidth(item.link) / 2 + BAR_CONTENT_CLEARANCE;
+      return crossed.filter(id => ids.includes(id) && content.get(id) !== undefined)
+        .map(id => ({ min: slot - reach - content.get(id)!.hi, max: slot + reach - content.get(id)!.lo }));
+    });
+    const span = spans.get(ids[0]!)!, centre = (span.min + span.max) / 2;
+    const clear = (x: number): boolean => forbidden.every(band => x <= band.min || x >= band.max);
+    if (clear(centre)) continue;
+    const best = forbidden.flatMap(band => [band.min, band.max]).filter(clear)
+      .sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre) || a - b)[0]!;
+    const half = Math.max(best - span.min, span.max - best);
+    for (const id of ids) spans.set(id, { min: best - half, max: best + half });
+  }
 }
 
 function adjacentLaneX(model: LayoutModel, item: BarLink): number | undefined {
@@ -366,6 +362,7 @@ function barSpanPlan(model: LayoutModel, group: LayoutModel['groups'][string], a
     spans.set(node.id, { min: centre - width / 2, max: centre + width / 2 });
   }
   mergedSpans(spans);
+  clearBarContent(model, group, allLinks, slots, spans);
   return { slots, spans, floors };
 }
 
