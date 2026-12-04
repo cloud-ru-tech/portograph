@@ -49,6 +49,8 @@ keeps `pg-id`. The cell `id` follows from `pg-id` and is for convenience only.
 | link | see section 2.1 | `pg-link~<link id>`; `pg-link~<link id>~<i>` for run i of a split link |
 | group | the YAML group id: `west`. Every group is bound | `pg-group~west` |
 | group title | — (the cell has `pg-of`) | `pg-groupTitle~<group id>` |
+| duo | the YAML duo id | `pg-duo~<duo id>` |
+| duo title | — (the cell has `pg-of`) | `pg-duoTitle~<duo id>` |
 | link label | — (the cell has `pg-of`) | `pg-linkLabel~<link id>` |
 | node icon | — (the cell has `pg-of`) | `pg-icon~<node>` |
 
@@ -96,8 +98,8 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group` or `group-title` |
-| `pg-id` | node, port, link, group | the id from section 2 |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title` |
+| `pg-id` | node, port, link, group, duo | the id from section 2 |
 | `pg-node` | port | the node id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
 | `pg-from` | link | the `from` end, in the form of section 2.1, rule 2 |
@@ -106,7 +108,8 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | `pg-run` | link, split into runs only | the index of this run, from `0`. See section 3.3 |
 | `pg-runs` | link, split into runs only | the number of runs |
 | `pg-side` | port | the face of the node that holds the port: `top`, `bottom`, `left` or `right`. Every port cell has it: it is the resolved face, and an anonymous port has no cell. The geometry of a pill that is off centre on a side face has `y=0` or `y=1` (or `x`) by design, so read the face here, not from the geometry. Optional: it does not change the schema version |
-| `pg-of` | link label, node icon, group title | the `pg-id` of the link that owns the label, of the node that owns the icon, or of the group that owns the title |
+| `pg-of` | link label, node icon, group title, duo title | the `pg-id` of the owner |
+| `pg-duo` | both nodes and every run of each link of a kept duo | the duo id. A link from a duo node to a node outside the duo has no `pg-duo`. |
 | `pg-symbol` | node, only when the node has a class | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that the legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A node has the attribute also when the sheet draws no legend. A node with no class has none. Optional: it does not change the schema version |
 | `pg-rules` | root cell `id="0"` | reserved, not written in version 1. It will hold binding rules as one YAML or JSON string, versioned with `pg-schema` |
 
@@ -152,6 +155,11 @@ A group title has two forms. A *swimlane* group has no separate cell: the title 
 group `<object>` itself. Any other group (a title off the centre of its band) has a separate text
 cell, a child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a group, look for a
 `group-title` cell with its `pg-of` first. If there is none, use the `label` of the group object (empty when the group draws no title).
+
+A duo title is a plain text cell with `pg-kind="duo-title"`, `pg-of="<duo id>"` and the title as its
+`label`. It is a child of the duo frame and sits in the reserved top or bottom band. An untitled duo
+has a frame but no title cell. A duo link label keeps its measured place in both label modes.
+An on-line duo label cuts the full painted stroke under its measured label and halo.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 
@@ -221,9 +229,16 @@ When one authored group endpoint expands into several members, their connector a
 cell IDs use the authored binding and the two concrete endpoint identities. Reordering peer
 nodes keeps those IDs bound to the same peers.
 
+### 3.5 A duo
+
+A kept duo frame is a `duo` cell. It is a child of the group or frame that contains both nodes.
+The node cells are children of the duo, which paints below them. The duo links paint above the frame
+and keep their terminal cells. They bind to a pill for a named port or to a node for an anonymous port.
+The export adds no duo cell or binding for a duo that placement drops.
+
 ## 4. Author metadata
 
-The YAML `meta:` map on a group, on a node, on a port (map form) and on a link becomes attributes of that
+The YAML `meta:` map on a group, on a labelled duo, on a node, on a port (map form) and on a link becomes attributes of that
 cell. The root `meta:` becomes attributes of the root cell (`id="0"`).
 
 ```yaml
