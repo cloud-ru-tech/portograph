@@ -100,17 +100,17 @@ function dashPattern(ink: readonly Interval[], length: number): string {
   return lengths.map(value => value / TICKS_PER_PX).join(' ');
 }
 
-/** Turn body cutouts into one native dash pattern without changing the editable mxCell path. */
-export function overlayStrokeMask(points: readonly Point[], bodies: readonly Rect[], width: number, dash?: string):
+/** Turn rectangular cutouts into one native dash pattern without changing the editable mxCell path. */
+export function overlayStrokeMask(points: readonly Point[], boxes: readonly Rect[], width: number, dash?: string):
 { pattern: string; simplified: boolean } | undefined {
-  if (width <= 0) return undefined;
+  if (width <= 0 || boxes.length === 0) return undefined;
   const cuts: Interval[] = [];
   let length = 0;
   for (let index = 1; index < points.length; index++) {
     const from = points[index - 1]!, to = points[index]!;
     const span = Math.hypot(to.x - from.x, to.y - from.y);
     if (span <= EPS) continue;
-    for (const box of bodies) {
+    for (const box of boxes) {
       const interval = bodyInterval(from, to, span, width / 2, box);
       if (interval === undefined) continue;
       // Round inward, so quantizing a gap never removes paint beyond its contained span.

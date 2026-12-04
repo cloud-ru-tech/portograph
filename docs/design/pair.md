@@ -385,15 +385,15 @@ A member of a duo gets no seat of its own in 7c (`moveBeforeGrow`): the seat mov
 
 ## Section 10: draw.io binding
 
-The contract (`docs/drawio-binding-contract.md`) gets new attributes and one new `pg-kind`. Neither
+The contract (`docs/drawio-binding-contract.md`) gets a new attribute and two new `pg-kind` values. Neither
 changes `pg-schema` (Section 6 of the contract).
 
 | Thing | Binding |
 |---|---|
-| a node of a duo | the attribute `pg-duo="<duo id>"` on the node object, with a frame and without |
+| a node of a kept duo | the attribute `pg-duo="<duo id>"` on the node object |
 | a duo link | the attribute `pg-duo="<duo id>"` on every run of the link |
-| a duo with a label | a container cell `pg-kind="duo"`, `pg-id="<duo id>"`, cell id `pg-duo~<duo id>`, a child of its group cell. The two node cells are its children. Its `meta` is on it. Its title has the two forms of a group title: the `label` of the object, or a separate cell `pg-kind="duo-title"`, `pg-of="<duo id>"`, cell id `pg-duoTitle~<duo id>` |
-| a duo with no label | no cell |
+| a kept duo | a container cell `pg-kind="duo"`, `pg-id="<duo id>"`, cell id `pg-duo~<duo id>`, a child of its group cell. The two node cells are its children. Its `meta` is on it. |
+| a duo title | a plain text child of the frame with `pg-kind="duo-title"`, `pg-of="<duo id>"` and cell id `pg-duoTitle~<duo id>`. The export puts the text in the reserved band, with no title cell for an untitled duo. |
 
 Every edge end still binds to a port cell or a node cell. A duo link between two named ports binds
 to the two pills, as today.
