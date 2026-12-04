@@ -8,7 +8,7 @@ import { WrapPlacementRefusal } from './placement-refusal.js';
 import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
 import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
-import { autoBodiesFault, autoFirstFitHolds, oneLineAutoBodies } from './wrap-auto.js';
+import { autoBodiesFault, autoBudgetRunHolds, autoFirstFitHolds, oneLineAutoBodies } from './wrap-auto.js';
 import { keepsWrapSlots, readWrapFarSlots, checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
 import { validateFeedSplits } from './feed-split.js';
@@ -1052,7 +1052,7 @@ export function checkedAutoBudgetPublication(model: LayoutModel, saved: string, 
       : auto.basis?.first !== first || auto.basis.overshoot !== undefined)) return undefined;
   // Reject a recursive or out-of-run checkpoint before inspecting its records.
   const checked = protectedModels.has(checkpoint) ? checkpoint : verifyRestoredModel(checkpoint);
-  if (!equal(autoBudgetDocument(model), autoBudgetDocument(checked))) return undefined;
+  if (!autoBudgetRunHolds(checked) || !equal(autoBudgetDocument(model), autoBudgetDocument(checked))) return undefined;
   rememberAutoCheckpoint(saved, checked);
   return checked;
 }

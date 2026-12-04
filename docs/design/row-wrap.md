@@ -1147,15 +1147,20 @@ The allowance uses the cell box for a row inside a frame. The band width is its 
 The canvas-minus-band term holds the frame margins once. A legend or an unkeyed band can
 keep the canvas wide after a row narrows. Keep the earlier run at a width tie. A valid trial
 adds no failed error gate and removes no link that the first run keeps.
-The fit saves the first publication and, for the second fit, the publication that gave the
-overshoot. Restore checks those saved layouts and reads their bands with the writer's allowance
-formula. The selector includes the canton feed span in every candidate box when the cell holds it.
+The fit saves the first publication and, for the second fit, the completed first fit.
+Restore checks both publications and uses the writer's validity and stop rules to measure the
+overshoot. It reads the saved bands with the same allowance formula as the writer.
+The selector includes the canton feed span in every candidate box when the cell holds it.
 
 The selector skips a count that cannot produce a plan box and names its refusal.
 The fallback pay rule compares consecutive available boxes. If no wrap count has a box,
 the first named refusal stands. The selected run records the count and its measured seats
-by source and node id. It also keeps the measured preflight bodies and ports. Restore verifies
-the tight period bounds of each probe on these facts. It does not choose seats or start placement.
+by source and node id. It also keeps the measured preflight bodies and ports, including the
+peers that share a canton's title edge. Restore checks the packed one-line seats and reads the
+same title-floor rule. A count that fails its clearance check keeps the rejected period, and
+a routed refusal keeps the originally selected probe and its failed seats. Restore checks the
+tight period bounds and the claimed failure on this geometry. It does not choose seats or
+start placement.
 The one-line retry checks measured bodies by node id, even if an overlay changes their order.
 A measured drop refusal carries the actual count of the rejected placement.
 

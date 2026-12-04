@@ -1295,6 +1295,10 @@ export interface WrapFailureMeasurement {
   link: string;
   /** The count of the rejected auto placement, rather than a number made from the authored key. */
   lines?: number;
+  /** The selector's measured choice on the failed attempt. */
+  selection?: WrapAutoChoice;
+  /** Body seats of the failed placement, keyed by node id. */
+  attempted?: Record<string, Rect>;
   /** The order stage 4 published, before the row occupied two lines. */
   order: string[];
   row: Rect;
@@ -1341,7 +1345,11 @@ export type WrapRefusalProof = (
       displaced: { link: string; port: string; wanted: number; given: number } }
   /** Field ticket 28: no side beside the drop holds the label of `link`; `blockers` are the drops and labels on both sides. */
   | { kind: 'label-side'; link: string; blockers: string[] }
-  | { kind: 'no-gain'; choice: WrapAutoChoice }) & { measurement?: WrapFailureMeasurement };
+  | { kind: 'no-gain'; choice: WrapAutoChoice }) & {
+    measurement?: WrapFailureMeasurement;
+    /** Stage 5 could not make any plan box. Its first named refusal stands. */
+    allCounts?: WrapAutoChoice;
+  };
 
 export interface WrapAutoChoice {
   source: string;
@@ -1350,10 +1358,12 @@ export interface WrapAutoChoice {
   members: { node: string; width: number; height: number }[];
   /** Measured local bodies and port geometry before the selector moves a member. */
   preflight: Record<string, LayoutNode>;
+  /** Other members on the canton's title edge at this choice, keyed by node id. */
+  titlePeers?: Record<string, LayoutNode>;
   /** The stage-5 cell insets and title floor, in pixels. */
   inset: { width: number; height: number; minWidth: number };
   probes: ({ lines: number; seats: { node: string; x: number; y: number }[] }
-    | { lines: number; failure: WrapRefusalProof })[];
+    | { lines: number; failure: WrapRefusalProof; attempt?: { xs: number[]; ys: number[] } })[];
 }
 
 export interface WrapAutoInput {
@@ -1362,7 +1372,7 @@ export interface WrapAutoInput {
   allowances?: Record<string, number>;
   choices?: WrapAutoChoice[];
   /** Checked publication of the first command run, and the overshoot source for fit two. */
-  basis?: { first: string; overshoot?: 'first' | string };
+  basis?: { first: string; overshoot?: string };
   /** The outer width search gave this run legacy stagger rows. */
   staggerTrial?: true;
   /** Only the width driver writes this, after the one-line canvas fits. */

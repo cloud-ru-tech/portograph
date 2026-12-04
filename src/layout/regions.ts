@@ -145,19 +145,29 @@ function bareWidth(model: LayoutModel, group: LayoutGroup): number {
  * `GROUP_PADDING` beyond them on each side (`cellReach`, `deriveFrames`), so the floor is the title room less the other cells' bare widths
  * and the two margins: the canton band then holds the title from stage 5 on. 0 for any other cell.
  */
-function cantonTitleFloor(model: LayoutModel, group: LayoutGroup): number {
+function cantonTitleRow(model: LayoutModel, group: LayoutGroup) {
   const frames = model.document.frames;
-  if (frames === undefined || group.frame === undefined || !group.nodes.length) return 0;
+  if (frames === undefined || group.frame === undefined || !group.nodes.length) return undefined;
   let id: string | undefined = group.frame;
   while (id !== undefined && !isCantonFrame(model, id)) id = frames[id]?.parent;
   const label = id === undefined ? undefined : frames[id]!.label;
-  if (id === undefined || !label) return 0;
+  if (id === undefined || !label) return undefined;
   const cells = frameSubtreeCells(model.document, id).map(cell => model.groups[cell]!).filter(cell => cell.nodes.length && cell.tier !== undefined);
   const tiers = cells.map(cell => cell.tier!), edge = frameTitleChoice(model, id).side === 'top' ? Math.min(...tiers) : Math.max(...tiers);
-  const row = cells.filter(cell => cell.tier === edge).map(cell => ({ id: cell.id, width: bareWidth(model, cell) }))
+  return group.tier !== edge ? undefined : { label, cells: cells.filter(cell => cell.tier === edge) };
+}
+
+export function cantonTitlePeers(model: LayoutModel, group: LayoutGroup): string[] {
+  return (cantonTitleRow(model, group)?.cells ?? []).filter(cell => cell.id !== group.id).flatMap(cell => cell.nodes).sort();
+}
+
+function cantonTitleFloor(model: LayoutModel, group: LayoutGroup): number {
+  const title = cantonTitleRow(model, group);
+  if (title === undefined) return 0;
+  const row = title.cells.map(cell => ({ id: cell.id, width: bareWidth(model, cell) }))
     .sort((a, b) => b.width - a.width || a.id.localeCompare(b.id));
   if (row[0]?.id !== group.id) return 0;
-  return titleRoom(label) - 2 * GROUP_PADDING - row.slice(1).reduce((sum, cell) => sum + cell.width, 0);
+  return titleRoom(title.label) - 2 * GROUP_PADDING - row.slice(1).reduce((sum, cell) => sum + cell.width, 0);
 }
 /** Read the same cell room as contentBox, for the hypothetical bounds of an auto wrap. */
 export function wrapBoxInsets(model: LayoutModel, group: LayoutGroup, feedSpan = 0): { width: number; height: number; minWidth: number } {

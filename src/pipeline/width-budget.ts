@@ -11,7 +11,7 @@ import { isDeadlineError } from './deadline.js';
 import { chordHubOf } from '../layout/read/stagger.js';
 import { carryFit } from './publication-fit.js';
 import { hasAutoWrap } from '../layout/read/lines.js';
-import { autoAllowances } from '../layout/wrap-width-proof.js';
+import { autoAllowances, autoFitResult } from '../layout/wrap-width-proof.js';
 
 type Run = (document: NormalisedDocument, options: LayoutOptions, rows?: StaggerRow[]) => Promise<LayoutModel>;
 /** At most two complete auto fits per effective growth command (R4). */
@@ -24,14 +24,6 @@ export function replayAutoWraps(model: LayoutModel): WrapInput | undefined {
   const auto = { ...input.auto };
   delete auto.fits;
   return { ...input, auto };
-}
-
-function keepsAutoTrial(first: ReturnType<typeof score>['snapshot'], trial: LayoutModel): boolean {
-  const current = score(trial).snapshot;
-  const removed = new Set(first.counters.removedLinkIds);
-  return current.counters.removedLinkIds.every(id => removed.has(id))
-    && !Object.entries(current.gates).some(([id, gate]) => gate.severity === 'error' && !gate.passed
-      && first.gates[id as keyof typeof first.gates].passed);
 }
 
 /**
@@ -67,7 +59,6 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
   const liftNotes = first.diagnostics.filter(note => note.code.startsWith('GROUP_LIFT_'));
   const notes: Diagnostic[] = [];
   if (keyed && options.fixedWraps === undefined) {
-    const firstReport = score(first).snapshot;
     const basis = autoBudgetCheckpoint(first);
     let target = budget;
     let overshoot: string | undefined;
@@ -79,12 +70,11 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
         const trial = await run(document, { ...liftOptions,
           ...(document.layout?.autoArrange === false ? {} : { fixedLifts: first.groupLifts ?? [] }),
           wrapAuto: { limit: budget, allowances, basis: { first: basis, ...(overshoot === undefined ? {} : { overshoot }) } } });
-        const valid = keepsAutoTrial(firstReport, trial);
-        if (valid && trial.canvas!.width < best.canvas!.width - PLACEMENT_EPS) best = trial;
-        if (best.canvas!.width <= budget) break;
-        const measured = valid ? trial : best;
-        target -= measured.canvas!.width - budget;
-        if (fit + 1 < WRAP_FITS) overshoot = measured === first ? 'first' : autoBudgetCheckpoint(measured);
+        const result = autoFitResult(first, trial, budget);
+        if (result.best.canvas!.width < best.canvas!.width - PLACEMENT_EPS) best = result.best;
+        if (best.canvas!.width <= budget || result.next === undefined) break;
+        target = result.next;
+        if (fit + 1 < WRAP_FITS) overshoot = autoBudgetCheckpoint(trial);
       } catch (error) {
         if (isDeadlineError(error)) throw error;
         notes.push({ stage: 'placement', severity: 'warning', code: 'ROW_WRAP_AUTO_FIT_REFUSED', owners,

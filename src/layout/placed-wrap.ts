@@ -9,10 +9,9 @@ import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-grap
 import { equal } from '../model/json-equality.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
-import { fitRegionGroup, groupInsets, GROUP_PADDING, wrapBoxInsets } from './regions.js';
-import { ownTitleFloor, titleRoom } from './title-room.js';
+import { cantonTitlePeers, fitRegionGroup, wrapBoxInsets } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
-import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, wrapPlanSeatsHold, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, wrapPlanFailure, wrapPlanSeatsHold, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf, wrapCanton, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
@@ -223,8 +222,11 @@ function chooseAutoWrap(model: LayoutModel, request: Selected, order: readonly s
   feedSpan: number | undefined, measure: (draft: LayoutModel, lines: number) => WrapPlanResult): Extract<WrapPlanResult, { state: 'placed' }> {
   const { source, group } = request, auto = model.wrapInput!.auto!, allowance = auto.allowances![source]!;
   const members = order.map(node => ({ node, width: model.nodes[node]!.bounds!.width, height: model.nodes[node]!.bounds!.height }));
-  const preflight = Object.fromEntries(order.map(id => [id, JSON.parse(JSON.stringify(model.nodes[id])) as LayoutModel['nodes'][string]]));
-  const choice: WrapAutoChoice = { source, members, preflight, lines: 1, inset: wrapBoxInsets(model, model.groups[group]!, feedSpan), probes: [{
+  const readNodes = (ids: readonly string[]) => Object.fromEntries(ids.map(id => [id,
+    JSON.parse(JSON.stringify(model.nodes[id])) as LayoutModel['nodes'][string]]));
+  const preflight = readNodes(order), peers = cantonTitlePeers(model, model.groups[group]!);
+  const choice: WrapAutoChoice = { source, members, preflight, ...(peers.length ? { titlePeers: readNodes(peers) } : {}),
+    lines: 1, inset: wrapBoxInsets(model, model.groups[group]!, feedSpan), probes: [{
     lines: 1,
     seats: order.map(node => ({ node, x: model.nodes[node]!.bounds!.x - x, y: model.nodes[node]!.bounds!.y - y })),
   }] };
@@ -236,13 +238,15 @@ function chooseAutoWrap(model: LayoutModel, request: Selected, order: readonly s
     if (plan.state === 'refused') {
       const failure = planFailure(plan, draft, order, source);
       firstFailure ??= failure;
-      choice.probes.push({ lines, failure: failure.proof });
+      choice.probes.push({ lines, failure: failure.proof, ...(plan.attempt === undefined ? {} : { attempt: plan.attempt }) });
       continue;
     }
     plans.set(lines, plan);
     choice.probes.push({ lines, seats: order.map((node, at) => ({ node, x: plan.offsets[at]!, y: plan.tops[at]! })) });
   }
-  if (!plans.size && firstFailure !== undefined) throw new WrapPlacementRefusal([{ source, ...firstFailure }]);
+  if (!plans.size && firstFailure !== undefined) throw new WrapPlacementRefusal([{
+    source, ...firstFailure, proof: { ...firstFailure.proof, allCounts: choice },
+  }]);
   choice.lines = autoWrapChoice(choice, allowance);
   if (choice.lines === 1) throw new WrapPlacementRefusal([{ source, ...provedRefusal({ kind: 'no-gain', choice }) }]);
   model.diagnostics.push(...autoCountNotes(choice));
@@ -311,7 +315,7 @@ function wrapRowDraft(model: LayoutModel, group: LayoutModel['groups'][string]):
 /** Bind the observed plan coordinates to the tight bounds of the measured row. */
 export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice: WrapAutoChoice): string | undefined {
   const order = choice.members.map(item => item.node), group = model.groups[groupId]!, ids = new Set(order);
-  const nodes = { ...model.nodes, ...choice.preflight };
+  const nodes = { ...model.nodes, ...choice.titlePeers, ...choice.preflight };
   // Resolve can preserve a mesh bus on a refused row. These observations were made with the row selected.
   const links = model.links.map(link => {
     if (link.meshBus === undefined || link.attachments === undefined
@@ -347,29 +351,37 @@ export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice:
   if (base.seats.some(seat => !near(seat.x, nodes[seat.node]!.bounds!.x - x) || !near(seat.y, nodes[seat.node]!.bounds!.y - origin))) {
     return 'one-line probe differs from its measured bodies';
   }
+  for (const [at, id] of order.entries()) if (at > 0) {
+    const previous = order[at - 1]!, a = nodes[previous]!.bounds!, b = nodes[id]!.bounds!;
+    if (!near(b.x - a.x - a.width, rowGap(measured, previous, id, false))) {
+      return 'one-line probe differs from the packed preflight spacing';
+    }
+  }
   // There is no bus on the measured row or later label padding. Padding and
   // the title floor are read from the same measured scene as the selector.
   const clean: LayoutModel = { ...measured, labelBands: [] };
   delete clean.labelPadding;
   delete clean.meshBuses;
   delete clean.busBands;
-  const { left, right, top, bottom } = groupInsets(clean, group), inset = choice.inset;
-  const span = cantonFeedSpan(clean, group, order), minWidth = Math.max(ownTitleFloor(clean, group),
-    span === undefined ? 0 : span + left + right);
-  const canton = wrapCanton(clean, group), title = canton === undefined ? undefined : clean.document.frames?.[canton]?.label;
-  // A canton title can transfer its share between siblings after this
-  // measurement. The cell cannot reserve more than the title's entire room.
-  const maxWidth = Math.max(minWidth, title === undefined ? 0 : titleRoom(title) - 2 * GROUP_PADDING);
-  if (!near(inset.width, left + right) || !near(inset.height, top + bottom)
-    || belowClearance(inset.minWidth, minWidth) || belowClearance(maxWidth, inset.minWidth)) {
+  const peers = cantonTitlePeers(clean, group);
+  if (Object.keys(choice.titlePeers ?? {}).length !== peers.length || peers.some(id => {
+    const peer = choice.titlePeers?.[id], box = peer?.bounds, authored = clean.document.nodes[id]?.size;
+    return peer?.id !== id || !box || ![box.x, box.y, box.width, box.height].every(Number.isFinite)
+      || box.width <= 0 || box.height <= 0 || !peer.size || !near(box.width, peer.size.width) || !near(box.height, peer.size.height)
+      || (authored?.width !== undefined && box.width < authored.width)
+      || (authored?.height !== undefined && box.height < authored.height);
+  })) return 'invalid canton title peer geometry';
+  const inset = wrapBoxInsets(clean, group, cantonFeedSpan(clean, group, order));
+  if (!near(choice.inset.width, inset.width) || !near(choice.inset.height, inset.height) || !near(choice.inset.minWidth, inset.minWidth)) {
     return 'probe inset or title floor differs from the measured row';
   }
   for (const probe of choice.probes.slice(1)) {
-    if (!('seats' in probe)) continue;
     // Project the known y coordinates for readers of room. No stage, solver
     // or seat writer runs. The certificate checks these y coordinates too.
     const atProbe = { ...measured, nodes: { ...measured.nodes } };
-    for (const seat of probe.seats) {
+    const tops = wrapLinesY(units, wrapFill(order.length, probe.lines), gaps.max).tops;
+    for (const [at, nodeId] of order.entries()) {
+      const seat = { node: nodeId, y: tops[at]! };
       const node = measured.nodes[seat.node]!, y = origin + seat.y, dy = y - node.bounds!.y;
       atProbe.nodes[seat.node] = { ...node, bounds: { ...node.bounds!, y }, ports: node.ports.map(port => ({
         ...port,
@@ -377,8 +389,17 @@ export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice:
         ...(port.pill === undefined ? {} : { pill: { ...port.pill, bounds: { ...port.pill.bounds, y: port.pill.bounds.y + dy } } }),
       })) };
     }
-    if (!wrapPlanSeatsHold({ units, lines: probe.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(atProbe, order, probe.lines, drops) },
-      probe.seats.map(seat => seat.x), probe.seats.map(seat => seat.y), near)) return 'probe ' + probe.lines + ' differs from its tight bounds';
+    const input = { units, lines: probe.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(atProbe, order, probe.lines, drops) };
+    if ('seats' in probe) {
+      if (!wrapPlanSeatsHold(input, probe.seats.map(seat => seat.x), probe.seats.map(seat => seat.y), near)) {
+        return 'probe ' + probe.lines + ' differs from its tight bounds';
+      }
+    } else {
+      const failure = wrapPlanFailure(input, probe.attempt, near);
+      if (failure === undefined || !equal(planFailure(failure, atProbe, order, choice.source).proof, probe.failure)) {
+        return 'probe ' + probe.lines + ' does not prove its refusal';
+      }
+    }
   }
   return undefined;
 }

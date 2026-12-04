@@ -22,6 +22,7 @@ import { moveBeforeGrow } from './read/move-before-grow.js';
 import { findPort } from './row-paths.js';
 import { measureNodeContent, placeNodeContent } from './size.js';
 import { stemPairProofHolds } from './wrap-face-geometry.js';
+import { failedAutoSelectionFault } from './wrap-auto.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
 type BarCrossing = Extract<WrapRefusalProof, { kind: 'overlay-beyond-bar' }>['crossings'][number];
@@ -243,10 +244,14 @@ export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: Wr
   const group = model.document.nodes[drop.own.node]!.group;
   const refs = [drop.own, drop.far];
   const wrap = placedWrapOf(model, group)!;
-  const auto = model.wrapRequests?.some(request => request.requested === 'auto' && request.cells.includes(group));
+  const request = model.wrapRequests?.find(item => item.state === 'wrap' && item.requested === 'auto' && item.group === group);
+  const auto = model.wrapInput?.auto;
+  const selection = request === undefined ? undefined : auto?.choices?.find(item => item.source === request.source);
+  if (request !== undefined && selection === undefined) throw new Error('Missing selected count on failed auto row ' + group);
   const proof: WrapRefusalProof = { ...claim, measurement: {
     input: wrapMeasurementInput(model), source: group, link: drop.link.id,
-    ...(auto ? { lines: wrap.lines } : {}),
+    ...(selection === undefined ? {} : { lines: wrap.lines, selection,
+      attempted: Object.fromEntries(wrap.units.flat().map(id => [id, { ...model.nodes[id]!.bounds! }])) }),
     order: [...model.groups[group]!.rowOrder!], row: { ...model.groups[group]!.bounds! },
     ports: Object.fromEntries(refs.map(ref => {
       const port = findPort(model, ref)!;
@@ -255,7 +260,10 @@ export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: Wr
     bodies: Object.fromEntries(refs.map(ref => [ref.node, { ...model.nodes[ref.node]!.bounds! }])),
     observed,
   } };
-  if (!wrapProofHolds(model, group, proof)) throw new Error('Invalid failed wrap measurement for ' + drop.link.id + ': ' + proof.kind);
+  const fault = request?.state === 'wrap' ? failedAutoSelectionFault(model, request, proof.measurement!, auto?.allowances?.[request.source]) : undefined;
+  if (fault !== undefined || !wrapProofHolds(model, group, proof)) {
+    throw new Error('Invalid failed wrap measurement for ' + drop.link.id + ': ' + (fault ?? proof.kind));
+  }
   return provedRefusal(proof);
 }
 

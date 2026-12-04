@@ -5,9 +5,10 @@ import type { PortRef } from '../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, Owner, WrapDecline, WrapInput, WrapRequest } from '../model/layout.js';
 import { compareId, portId, portIdName } from '../layout/skeleton-graph.js';
 import { linkIds } from '../model/link-ids.js';
+import { equal } from '../model/json-equality.js';
 import { acceptsTestWrapRefusals, hasAutoWrap, markTestWrapRefusals } from '../layout/read/lines.js';
 import { keptDuos } from './duos.js';
-import { AUTO_WRAP_UNIT_CAP, autoFirstFitHolds, autoWrapChoiceFault } from '../layout/wrap-auto.js';
+import { AUTO_WRAP_UNIT_CAP, autoFirstFitHolds, autoWrapChoiceFault, failedAutoSelectionFault } from '../layout/wrap-auto.js';
 import { autoAllowanceFault } from '../layout/wrap-width-proof.js';
 import { stageReached } from '../model/layout.js';
 
@@ -239,9 +240,6 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
           || (prior !== undefined && compareId(prior, choice.source) >= 0)) return 'unexpected or duplicate auto count for ' + choice?.source;
         const fault = autoWrapChoiceFault(model, request, choice, allowance);
         if (fault !== undefined) return fault;
-        if (choice.probes.some(probe => 'failure' in probe && !wrapProofHolds(model, request.group, probe.failure))) {
-          return 'invalid auto count refusal for ' + choice.source;
-        }
         prior = choice.source;
       }
     }
@@ -261,8 +259,24 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
       const request = requests.find(item => item.source === entry.source);
       const group = request?.state === 'wrap' ? request.group : undefined;
       const proof = entry.proof;
+      if (proof?.allCounts !== undefined) {
+        const { allCounts, ...claim } = proof, allowance = auto?.allowances?.[entry.source];
+        if (request?.state !== 'wrap' || request.requested !== 'auto' || allCounts.lines !== 1 || allowance === undefined) {
+          return 'invalid all-count refusal for ' + entry.source;
+        }
+        const fault = autoWrapChoiceFault(model, request, allCounts, allowance, true);
+        const probes = allCounts.probes.slice(1), first = probes[0];
+        if (fault !== undefined || first === undefined || !('failure' in first) || !equal(claim, first.failure)
+          || probes.some(probe => 'seats' in probe)) return fault ?? 'not every count refused for ' + entry.source;
+      }
+      if (request?.state === 'wrap' && request.requested === 'auto' && proof?.measurement !== undefined) {
+        const fault = failedAutoSelectionFault(model, request, proof.measurement, auto?.allowances?.[entry.source]);
+        if (fault !== undefined) return 'source ' + entry.source + ': ' + fault;
+      }
       if (entry.refusal === 'bands' || (entry.refusal === 'test' && allowTest)) {
         if (proof !== undefined) return 'source ' + entry.source + ' has unexpected proof for ' + entry.refusal;
+      } else if (proof?.allCounts !== undefined) {
+        if (proof.kind !== entry.refusal || entry.text !== wrapRefusalText(proof)) return 'invalid all-count refusal text for ' + entry.source;
       } else if (proof?.kind === 'no-gain') {
         const allowance = auto?.allowances?.[entry.source];
         const why = 'source ' + entry.source + ' cannot raise refusal no-gain';
@@ -270,7 +284,6 @@ function inputFault(model: LayoutModel, input: WrapInput, requests: readonly Wra
           || proof.choice?.lines !== 1 || entry.text !== wrapRefusalText(proof)) return why;
         const fault = autoWrapChoiceFault(model, request, proof.choice, allowance);
         if (fault !== undefined) return why + ': ' + fault;
-        if (proof.choice.probes.some(probe => 'failure' in probe && !wrapProofHolds(model, request.group, probe.failure))) return why;
       } else if (group === undefined || proof === null || typeof proof !== 'object' || proof.kind !== entry.refusal
         || !wrapProofHolds(model, group, proof) || entry.text !== wrapRefusalText(proof)) {
         return 'source ' + entry.source + ' cannot raise refusal ' + entry.refusal + ' with those owners';

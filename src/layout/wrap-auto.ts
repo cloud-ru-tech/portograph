@@ -1,4 +1,4 @@
-import type { LayoutModel, WrapAutoChoice, WrapRequest } from '../model/layout.js';
+import type { LayoutModel, WrapAutoChoice, WrapFailureMeasurement, WrapRequest } from '../model/layout.js';
 import { stageReached } from '../model/layout.js';
 import { boundingBox, near } from '../geometry/planar.js';
 import { chooseLines, plainWrapSeatsHold, wrapFill, wrapLinesY } from './row-wrap.js';
@@ -29,7 +29,7 @@ function probeBox(choice: WrapAutoChoice, seats: readonly Seat[]): Box {
 
 /** Bind the selector's observations to the source, stage-4 order and measured body ids. */
 export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapRequest, { state: 'wrap' }>,
-  choice: WrapAutoChoice, allowance: number): string | undefined {
+  choice: WrapAutoChoice, allowance: number, rejected = false): string | undefined {
   const { source, group } = request;
   const fail = (why: string) => 'auto line count for ' + source + ': ' + why;
   const count = request.units.length;
@@ -53,7 +53,7 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
       || (authored?.height !== undefined && member.height < authored.height)
       || node.strokeWidth !== actual.strokeWidth) return fail('invalid preflight body on ' + member.node);
     const ids = new Set(actual.ports.map(port => portId(port.ref)));
-    if (choice.lines === 1) for (const link of model.links) if (link.meshBus !== undefined) {
+    if (choice.lines === 1 || rejected) for (const link of model.links) if (link.meshBus !== undefined) {
       // The one-line mesh bus can fold several resolved ports into one.
       // Its source endpoints still name the ports of the selected preflight.
       for (const end of [link.from, link.to]) if (end.node === member.node) ids.add(portId(end));
@@ -78,7 +78,7 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
   const certificate = autoProbeSeatsFault(model, group, choice);
   if (certificate !== undefined) return fail(certificate);
   if (autoWrapChoice(choice, allowance) !== choice.lines) return fail('the preflight does not select this count');
-  if (!stageReached(model.stage, 'sides-two')) return undefined;
+  if (rejected || !stageReached(model.stage, 'sides-two')) return undefined;
   const owner = model.groups[group], row = model.rowWraps?.find(item => item.group === group);
   if (choice.lines > 1 && (owner?.rowOrder?.some((id, at) => id !== order[at]) || owner?.rowOrder?.length !== count)) {
     return fail('the row order changed');
@@ -129,6 +129,32 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
   return undefined;
 }
 
+/** A refused routed attempt owns the exact selector result and the installed seats of that attempt. */
+export function failedAutoSelectionFault(model: LayoutModel, request: Extract<WrapRequest, { state: 'wrap' }>,
+  measurement: WrapFailureMeasurement, allowance: number | undefined): string | undefined {
+  const { selection, attempted, lines, order } = measurement;
+  if (selection === undefined || lines !== selection.lines || lines < 2 || allowance === undefined || !attempted
+    || !Array.isArray(order) || order.length !== selection.members?.length || new Set(order).size !== order.length
+    || Object.keys(attempted).length !== order.length || order.some(id => !Object.hasOwn(attempted, id))) return 'unproved attempted auto count';
+  const why = autoWrapChoiceFault(model, request, selection, allowance, true);
+  if (why !== undefined) return why;
+  const probe = selection.probes[lines - 1]!;
+  if (!('seats' in probe)) return 'refused attempt has no selected seats';
+  const bodies = order.map(id => attempted[id]!);
+  if (bodies.some(body => !body || ![body.x, body.y, body.width, body.height].every(Number.isFinite))) return 'invalid attempted body';
+  const x = Math.min(...bodies.map(body => body.x)), y = Math.min(...bodies.map(body => body.y));
+  const sx = Math.min(...probe.seats.map(seat => seat.x)), sy = Math.min(...probe.seats.map(seat => seat.y));
+  const sizes = new Map(selection.members.map(member => [member.node, member]));
+  if (order.some((id, at) => {
+    const body = attempted[id]!, seat = probe.seats[at]!, size = sizes.get(id), measured = measurement.bodies?.[id];
+    return !size || !near(body.width, size.width) || !near(body.height, size.height)
+      || !near(body.x - x, seat.x - sx) || !near(body.y - y, seat.y - sy)
+      || (measured !== undefined && (!near(body.x, measured.x) || !near(body.y, measured.y)
+        || !near(body.width, measured.width) || !near(body.height, measured.height)));
+  })) return 'attempted seats differ from the selected count';
+  return undefined;
+}
+
 export const autoChoiceOrder = (a: WrapAutoChoice, b: WrapAutoChoice): number => compareId(a.source, b.source);
 
 export function oneLineAutoBodies(model: LayoutModel): NonNullable<NonNullable<LayoutModel['freeze']>['wrapAutoBodies']> {
@@ -167,9 +193,14 @@ export function autoBodiesFault(model: LayoutModel): string | undefined {
   return undefined;
 }
 
-export function autoFirstFitHolds(model: LayoutModel, limit: number): boolean {
-  return stageReached(model.stage, 'link-labels') && model.canvas !== undefined && model.canvas.width <= limit
+/** A width-fit run has no legacy stagger supplied by the outer width search. */
+export function autoBudgetRunHolds(model: LayoutModel): boolean {
+  return stageReached(model.stage, 'link-labels') && model.canvas !== undefined
     && model.wrapInput?.auto?.staggerTrial !== true
     && (model.staggerRows ?? []).every(row => model.document.layout?.autoArrange !== false
       && model.groupArrangements?.[row.group]?.chosen === 'stagger');
+}
+
+export function autoFirstFitHolds(model: LayoutModel, limit: number): boolean {
+  return autoBudgetRunHolds(model) && model.canvas!.width <= limit;
 }
