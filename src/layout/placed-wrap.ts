@@ -1,20 +1,23 @@
 import type { Rect } from '../model/geometry.js';
 import { keptDuoEntries, keptDuoLinkIds } from '../resolve/duos.js';
 import type { DuoFrames } from './duo-frame.js';
-import { standingWrapUnits, wrapUnitBoxes, wrapUnits } from './wrap-unit.js';
+import { autoDuoFrames, standingWrapUnits, wrapUnitBoxes, wrapUnits } from './wrap-unit.js';
 import { attemptCounters } from './attempt-counters.js';
 import { assignedBundleOrderFault } from './wrap-bundle-order.js';
 import { barReach } from './bars.js';
 import { orderWrappedBundleMembers, seatWrapBundleBlocks } from './bundle-geometry.js';
 import { orderedNodeIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
-import type { LayoutModel, PlacedWrap, WrapDropSeatId, WrapRefusalProof, WrapRequest, WrapReservationClaim } from '../model/layout.js';
+import type { LayoutModel, PlacedWrap, WrapAutoChoice, WrapDropSeatId, WrapRefusalProof, WrapRequest, WrapReservationClaim } from '../model/layout.js';
 import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
+import { equal } from '../model/json-equality.js';
+import { sizeNode } from './size.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
-import { fitRegionGroup } from './regions.js';
+import { cantonTitlePeers, fitRegionGroup, wrapBoxInsets } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
-import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, type WrapPlanRefusal, type WrapPort, type WrapUnit } from './row-wrap.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, wrapPlanFailure, wrapPlanSeatsHold, type WrapPlanRefusal,
+  type WrapPlanResult, type WrapPort, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf, wrapCanton, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
@@ -29,11 +32,12 @@ import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { overlayBarApproaches, provedRefusal, usesBarTrial, wrapRefusalText, wrapUnitOrderFault } from './wrap-refusal-proof.js';
+import { autoCountNotes, overlayBarApproaches, provedRefusal, usesBarTrial, wrapRefusalText, wrapUnitOrderFault } from './wrap-refusal-proof.js';
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
 import { facePitchFault, farLineDrops, isPlainDrop, stemRecord, wrapBarFault, wrapDropsOf, wrapFaceFault, type WrapDrop } from './wrap-drops.js';
+import { autoChoiceOrder, autoWrapChoice } from './wrap-auto.js';
 import { groupHasEndpoint } from '../score/model.js';
 import { collectWrapBarFault } from './wrap-bar-collect.js';
 
@@ -44,7 +48,7 @@ type Held = PlacedWrap['held'][number];
  * A member with no routed end keeps its one-line span when the canton carries a routed feed past its tier.
  * An overlay end on the member does not hold the routed feed, so it does not give up the room.
  */
-function cantonFeedSpan(model: LayoutModel, group: LayoutModel['groups'][string], order: readonly string[], pending?: DuoFrames): number | undefined {
+export function cantonFeedSpan(model: LayoutModel, group: LayoutModel['groups'][string], order: readonly string[], pending?: DuoFrames): number | undefined {
   const canton = wrapCanton(model, group);
   if (canton === undefined) return undefined;
   const members = new Set(order), tier = group.tier!;
@@ -243,6 +247,60 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
   }
 }
 
+function planFailure(plan: WrapPlanRefusal, model: LayoutModel, units: readonly string[][], drops: readonly WrapDrop[], source: string) {
+  // Auto count proofs read this claim from the rejected period. Numeric duo refusals use the installed freeze.
+  if (units.some(unit => unit.length === 2)) return provedRefusal(reservationClaim(model, units, drops, plan));
+  if (plan.reason === 'stem-blocked') return provedRefusal({
+    kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: units[plan.blocker]![0]! },
+  });
+  if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
+    const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
+    return provedRefusal({
+      kind: 'stem-pair', node: a.node, top: (firstAbove ? a : b).link, bottom: (firstAbove ? b : a).link,
+      distance: plan.distance, need: plan.requiredDistance, geometry: stemPairGeometry(model.nodes[a.node]!),
+    });
+  }
+  // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
+  throw new Error('lost-lines: ' + source + ' failed its preflight ' + plan.reason);
+}
+
+function chooseAutoWrap(model: LayoutModel, request: Selected, units: readonly string[][], boxes: readonly Rect[], drops: readonly WrapDrop[],
+  x: number, y: number, feedSpan: number | undefined, measure: (draft: LayoutModel, lines: number) => WrapPlanResult): Extract<WrapPlanResult, { state: 'placed' }> {
+  const { source, group } = request, auto = model.wrapInput!.auto!, allowance = auto.allowances![source]!;
+  const members = units.map(([node], at) => ({ node: node!, width: boxes[at]!.width, height: boxes[at]!.height }));
+  const readNodes = (ids: readonly string[]) => Object.fromEntries(ids.map(id => [id,
+    JSON.parse(JSON.stringify(model.nodes[id])) as LayoutModel['nodes'][string]]));
+  const preflight = readNodes(units.flat()), peers = cantonTitlePeers(model, model.groups[group]!);
+  const choice: WrapAutoChoice = { source, members, preflight, ...(peers.length ? { titlePeers: readNodes(peers) } : {}),
+    lines: 1, inset: wrapBoxInsets(model, model.groups[group]!, feedSpan), probes: [{
+    lines: 1,
+    seats: members.map(({ node }, at) => ({ node, x: boxes[at]!.x - x, y: boxes[at]!.y - y })),
+  }] };
+  const plans = new Map<number, Extract<WrapPlanResult, { state: 'placed' }>>();
+  let firstFailure: ReturnType<typeof planFailure> | undefined;
+  for (let lines = 2; lines <= units.length; lines++) {
+    const draft = wrapRowDraft(model, model.groups[group]!);
+    const plan = measure(draft, lines);
+    if (plan.state === 'refused') {
+      const failure = planFailure(plan, draft, units, drops, source);
+      firstFailure ??= failure;
+      choice.probes.push({ lines, failure: failure.proof, ...(plan.attempt === undefined ? {} : { attempt: plan.attempt }) });
+      continue;
+    }
+    plans.set(lines, plan);
+    choice.probes.push({ lines, seats: members.map(({ node }, at) => ({ node, x: plan.offsets[at]!, y: plan.tops[at]! })) });
+  }
+  if (!plans.size && firstFailure !== undefined) throw new WrapPlacementRefusal([{
+    source, ...firstFailure, proof: { ...firstFailure.proof, allCounts: choice },
+  }]);
+  choice.lines = autoWrapChoice(choice, allowance);
+  if (choice.lines === 1) throw new WrapPlacementRefusal([{ source, ...provedRefusal({ kind: 'no-gain', choice }) }]);
+  model.diagnostics.push(...autoCountNotes(choice));
+  request.lines = choice.lines;
+  auto.choices = [...auto.choices ?? [], choice].sort(autoChoiceOrder);
+  return plans.get(choice.lines)!;
+}
+
 function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): PlacedWrap {
   const group = model.groups[request.group]!, order = group.rowOrder!;
   const standing = standingWrapUnits(request.units, order);
@@ -262,26 +320,22 @@ function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): Pl
   if (boxes === undefined) throw new Error('lost-lines: ' + request.group + ' has an unreadable unit box');
   const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y));
   const units = measuredUnits(model, standing, boxes, drops, y);
-  const fill = wrapFill(units.length, request.lines), gaps = measureGaps(model, standing);
-  const { tops } = wrapLinesY(units, fill, gaps.max);
-  for (const [at, unit] of standing.entries()) moveUnit(model, unit, boxes[at]!, boxes[at]!.x, y + tops[at]!);
-  rebuildNodeGeometry(model, order, 'current');
-  const shifted = wrapUnitBoxes(model, group, standing, frames)!;
-  const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs,
-    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) }, standing.some(unit => unit.length === 2));
+  const gaps = measureGaps(model, standing), composite = standing.some(unit => unit.length === 2);
+  const automatic = request.lines === 0;
+  const measure = (draft: LayoutModel, lines: number): WrapPlanResult => {
+    const { tops } = wrapLinesY(units, wrapFill(units.length, lines), gaps.max);
+    for (const [at, unit] of standing.entries()) moveUnit(draft, unit, boxes[at]!, boxes[at]!.x, y + tops[at]!);
+    rebuildNodeGeometry(draft, order, 'current');
+    const shifted = wrapUnitBoxes(draft, group, standing, frames)!;
+    return wrapPlan({ units, lines, nodeGaps: gaps.pairs, ...wrapTrackInput(draft, standing, shifted, lines, drops, frames) }, automatic, composite);
+  };
+  const plan = automatic ? chooseAutoWrap(model, request, standing, boxes, drops, x, y, feedSpan, measure) : measure(model, request.lines);
   if (plan.state !== 'placed' && plan.reason !== 'stem-blocked') {
-    if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
-      const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
-      throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
-        kind: 'stem-pair', node: a.node, top: (firstAbove ? a : b).link, bottom: (firstAbove ? b : a).link,
-        distance: plan.distance, need: plan.requiredDistance, geometry: stemPairGeometry(model.nodes[a.node]!),
-      }) }]);
-    }
-    // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
-    throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
+    throw new WrapPlacementRefusal([{ source: request.source, ...planFailure(plan, model, standing, drops, request.source) }]);
   }
   // Keep the failed seat on the draft so the freeze can prove its blocker.
   const candidate = plan.state === 'placed' ? plan : plan.candidate;
+  const shifted = wrapUnitBoxes(model, group, standing, frames)!;
   for (const [at, unit] of standing.entries()) moveUnit(model, unit, shifted[at]!, x + candidate.offsets[at]!, y + candidate.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group, frames);
@@ -316,7 +370,7 @@ function translatePlainWrap(model: LayoutModel, group: LayoutModel['groups'][str
   rebuildNodeGeometry(model, group.nodes, 'current');
 }
 
-function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {
+function wrapRowDraft(model: LayoutModel, group: LayoutModel['groups'][string]): LayoutModel {
   const local = { ...group, bounds: { ...group.bounds! } };
   const draft = { ...model, groups: { ...model.groups, [group.id]: local }, nodes: { ...model.nodes }, labels: [...model.labels] };
   for (const id of group.nodes) {
@@ -324,7 +378,146 @@ function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string]
     draft.nodes[id] = { ...node, bounds: { ...node.bounds! }, ports: node.ports.map(port =>
       ({ ...port, ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor } }) })) };
   }
-  translatePlainWrap(draft, local, dx);
+  return draft;
+}
+
+/** A captured body uses the authored content and its own measured faces, never invented box room. */
+function autoBodyHolds(model: LayoutModel, node: LayoutModel['nodes'][string] | undefined, id: string): boolean {
+  const box = node?.bounds, actual = model.nodes[id];
+  if (!node || node.id !== id || !box || !actual || node.strokeWidth !== actual.strokeWidth || !node.size
+    || ![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0
+    || !near(box.width, node.size.width) || !near(box.height, node.size.height) || !Array.isArray(node.ports)) return false;
+  const known = new Set(actual.ports.map(port => portId(port.ref)));
+  for (const link of model.links) if (link.meshBus !== undefined) for (const end of [link.from, link.to]) {
+    if (end.node === id) known.add(portId(end));
+  }
+  for (const port of node.ports) {
+    const side = port?.side, anchor = port?.anchor;
+    if (!port?.ref || !known.delete(portId(port.ref)) || !anchor || ![anchor.x, anchor.y].every(Number.isFinite)) return false;
+    if (side === 'top' || side === 'bottom') {
+      if (!near(anchor.y, box.y + (side === 'top' ? 0 : box.height))
+        || belowClearance(anchor.x, box.x) || belowClearance(box.x + box.width, anchor.x)) return false;
+    } else if (side === 'left' || side === 'right') {
+      if (!near(anchor.x, box.x + (side === 'left' ? 0 : box.width))
+        || belowClearance(anchor.y, box.y) || belowClearance(box.y + box.height, anchor.y)) return false;
+    } else return false;
+  }
+  const measured = { ...node };
+  delete measured.size;
+  delete measured.sizeFloor;
+  sizeNode({ ...model, stage: 'sides-two', nodes: { [id]: measured } }, id);
+  return equal(node.contentInsets, measured.contentInsets) && equal(node.contentSize, measured.contentSize)
+    && !belowClearance(box.width, measured.size!.width) && !belowClearance(box.height, measured.size!.height);
+}
+
+/** Bind the observed plan coordinates to the tight bounds of the measured row. */
+export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice: WrapAutoChoice, standing: readonly string[][]): string | undefined {
+  const order = standing.flat(), group = model.groups[groupId]!, ids = new Set(order);
+  if (order.some(id => !autoBodyHolds(model, choice.preflight[id], id))) return 'preflight body or port geometry differs';
+  const nodes = { ...model.nodes, ...choice.titlePeers, ...choice.preflight };
+  // Resolve can preserve a mesh bus on a refused row. These observations were made with the row selected.
+  const links = model.links.map(link => {
+    if (link.meshBus === undefined || link.attachments === undefined
+      || ![link.attachments.from.node, link.attachments.to.node].some(id => ids.has(id))) return link;
+    const unbussed = { ...link };
+    delete unbussed.meshBus;
+    if (link.from.node !== undefined && link.to.node !== undefined) unbussed.attachments = { from: link.from, to: link.to };
+    return unbussed;
+  });
+  const measured = { ...model, nodes, links };
+  const drops = wrapDropsOf(measured, groupId);
+  const frames = autoDuoFrames(measured, groupId), boxes = wrapUnitBoxes(measured, group, standing, frames);
+  if (boxes === undefined || boxes.some((box, at) => !near(box.width, choice.members[at]!.width)
+    || !near(box.height, choice.members[at]!.height))) return 'preflight unit size differs';
+  const origin = Math.min(...boxes.map(box => box.y));
+  const pills = wrapRowDraft(measured, group);
+  rebuildNodeGeometry(pills, order, 'current');
+  for (const id of order) {
+    const byId = new Map(pills.nodes[id]!.ports.map(port => [portId(port.ref), port.pill]));
+    if (nodes[id]!.ports.some(port => !equal(port.pill, byId.get(portId(port.ref))))) return 'preflight pill bounds differ on ' + id;
+  }
+  const installed = placedWrapOf(model, groupId);
+  const held = heldClusters(measured, drops, false);
+  for (const face of held) {
+    const node = nodes[face.node]!, x = node.bounds!.x;
+    const offsets = new Map(node.ports.map(port => [portId(port.ref), port.anchor?.x]));
+    const standing = installed?.held.find(item => item.node === face.node && item.side === face.side);
+    for (const slot of face.slots) {
+      if (!near(offsets.get(slot.port) ?? Infinity, x + slot.x)) return 'preflight held port moved on ' + face.node;
+      if (standing && !standing.slots.some(item => item.port === slot.port && near(item.x, slot.x))) return 'preflight differs from the held port ' + slot.port;
+    }
+  }
+  const units = measuredUnits(measured, standing, boxes, drops, origin), gaps = measureGaps(measured, standing);
+  const composite = frames !== undefined;
+  const base = choice.probes[0]!;
+  if (!('seats' in base)) return 'missing one-line probe';
+  const x = Math.min(...boxes.map(box => box.x));
+  if (base.seats.some((seat, at) => !near(seat.x, boxes[at]!.x - x) || !near(seat.y, boxes[at]!.y - origin))) {
+    return 'one-line probe differs from its measured bodies';
+  }
+  for (const [at, id] of order.entries()) if (at > 0) {
+    const previous = order[at - 1]!, a = nodes[previous]!.bounds!, b = nodes[id]!.bounds!;
+    if (!near(b.x - a.x - a.width, rowGap(measured, previous, id, false, undefined, frames))) {
+      return 'one-line probe differs from the packed preflight spacing';
+    }
+  }
+  // There is no bus on the measured row or later label padding. Padding and
+  // the title floor are read from the same measured scene as the selector.
+  const clean: LayoutModel = { ...measured, labelBands: [] };
+  delete clean.labelPadding;
+  delete clean.meshBuses;
+  delete clean.busBands;
+  const peers = cantonTitlePeers(clean, group);
+  if (Object.keys(choice.titlePeers ?? {}).length !== peers.length || peers.some(id => !autoBodyHolds(model, choice.titlePeers?.[id], id))) {
+    return 'invalid canton title peer geometry';
+  }
+  const peerCells = new Set(peers.map(id => model.document.nodes[id]!.group));
+  for (const cell of peerCells) {
+    const members = model.groups[cell]!.nodes, boxes = members.map(id => nodes[id]!.bounds!);
+    for (const [at, a] of boxes.entries()) for (let next = at + 1; next < boxes.length; next++) {
+      const b = boxes[next]!, dx = Math.max(a.x - b.x - b.width, b.x - a.x - a.width, 0);
+      const dy = Math.max(a.y - b.y - b.height, b.y - a.y - a.height, 0);
+      if (belowClearance(Math.hypot(dx, dy), nodeGap(clean, members[at]!, members[next]!))) {
+        return 'canton title peer bodies overlap or lose their clearance';
+      }
+    }
+  }
+  const inset = wrapBoxInsets(clean, group, cantonFeedSpan(clean, group, order, frames));
+  if (!near(choice.inset.width, inset.width) || !near(choice.inset.height, inset.height) || !near(choice.inset.minWidth, inset.minWidth)) {
+    return 'probe inset or title floor differs from the measured row';
+  }
+  for (const probe of choice.probes.slice(1)) {
+    // Project the known y coordinates for readers of room. No stage, solver
+    // or seat writer runs. The certificate checks these y coordinates too.
+    const atProbe = { ...measured, nodes: { ...measured.nodes } };
+    const tops = wrapLinesY(units, wrapFill(standing.length, probe.lines), gaps.max).tops;
+    for (const [at, unit] of standing.entries()) for (const nodeId of unit) {
+      const dy = origin + tops[at]! - boxes[at]!.y, node = measured.nodes[nodeId]!;
+      atProbe.nodes[nodeId] = { ...node, bounds: { ...node.bounds!, y: node.bounds!.y + dy }, ports: node.ports.map(port => ({
+        ...port,
+        ...(port.anchor === undefined ? {} : { anchor: { ...port.anchor, y: port.anchor.y + dy } }),
+        ...(port.pill === undefined ? {} : { pill: { ...port.pill, bounds: { ...port.pill.bounds, y: port.pill.bounds.y + dy } } }),
+      })) };
+    }
+    const shifted = wrapUnitBoxes(atProbe, group, standing, frames)!;
+    const input = { units, lines: probe.lines, nodeGaps: gaps.pairs, ...wrapTrackInput(atProbe, standing, shifted, probe.lines, drops, frames) };
+    if ('seats' in probe) {
+      if (!wrapPlanSeatsHold(input, probe.seats.map(seat => seat.x), probe.seats.map(seat => seat.y), near, composite)) {
+        return 'probe ' + probe.lines + ' differs from its tight bounds';
+      }
+    } else {
+      const failure = wrapPlanFailure(input, probe.attempt, near, composite);
+      if (failure === undefined || !equal(planFailure(failure, atProbe, standing, drops, choice.source).proof, probe.failure)) {
+        return 'probe ' + probe.lines + ' does not prove its refusal';
+      }
+    }
+  }
+  return undefined;
+}
+
+function plainWrapTrial(model: LayoutModel, group: LayoutModel['groups'][string], dx: number): LayoutModel {
+  const draft = wrapRowDraft(model, group);
+  translatePlainWrap(draft, draft.groups[group.id]!, dx);
   return draft;
 }
 
@@ -521,7 +714,8 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
   for (const request of requests) {
     const id = request.group, group = model.groups[id], wrap = placedWrapOf(model, id);
     const fail = (rule: number, text: string): never => named(id, rule, text);
-    if (wrap === undefined || wrap.lines !== request.lines || request.lines !== Math.min(request.units.length, Number(request.requested))) {
+    if (wrap === undefined || wrap.lines !== request.lines || request.lines < 2 || request.lines > request.units.length
+      || (request.requested !== 'auto' && request.lines !== Math.min(request.units.length, request.requested))) {
       fail(1, 'missing record or wrong line count');
     }
     const { units, offsets, tops, yOffsets, widths, heights, lines, held, stems } = wrap!;

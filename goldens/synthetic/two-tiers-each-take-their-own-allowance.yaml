@@ -1,0 +1,18 @@
+# Expected (ticket 29): The bands get separate allowances. The second fit takes three and two lines.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 450}
+groups:
+  iris: {"tier": 0, "lines": "auto"}
+  lotus: {"tier": 1, "lines": "auto"}
+nodes:
+  iris00: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris01: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris02: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris03: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris04: {"group": "iris", "size": {"width": 110, "height": 50}}
+  lotus00: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus01: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus02: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus03: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus04: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus05: {"group": "lotus", "size": {"width": 110, "height": 50}}

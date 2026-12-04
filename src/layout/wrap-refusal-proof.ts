@@ -4,8 +4,8 @@ import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { equal } from '../model/json-equality.js';
 import { orderedFrameIds, orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import type { PortRef } from '../model/document.js';
-import type { LayoutLink, LayoutModel, WrapFailureMeasurement, WrapFailureObservation, WrapOverlayClaim, WrapOverlayTrial, WrapProofRun,
-  WrapOverlayCostProof, WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
+import type { Diagnostic, LayoutLink, LayoutModel, WrapAutoChoice, WrapFailureMeasurement, WrapFailureObservation, WrapOverlayClaim,
+  WrapOverlayCostProof, WrapOverlayTrial, WrapProofRun, WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
 import type { Point, Rect } from '../model/geometry.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
 import { linkVisible } from '../score/model.js';
@@ -22,6 +22,7 @@ import { digestOf } from './far-end-faults.js';
 import { moveBeforeGrow } from './read/move-before-grow.js';
 import { findPort } from './row-paths.js';
 import { stemPairProofHolds } from './wrap-face-geometry.js';
+import { failedAutoSelectionFault } from './wrap-auto.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
 type BarCrossing = Extract<WrapRefusalProof, { kind: 'overlay-beyond-bar' }>['crossings'][number];
@@ -140,6 +141,7 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
   }
   switch (proof.kind) {
     case 'unit-apart': return 'Row ' + proof.group + ' does not seat each wrap unit in one run.';
+    case 'no-gain': return proof.choice.source + ' chooses one line at its allowance.';
     case 'face-pitch': return proof.node + '.' + proof.side + ' gives ' + proof.links.join(' and ')
       + ' ' + proof.pitch + ' px pitch. They need ' + proof.need + ' px.';
     case 'stem-pair': return proof.node + ' gives ' + proof.top + ' (top) and ' + proof.bottom
@@ -190,6 +192,13 @@ export function wrapRefusalText(proof: WrapRefusalProof): string {
 
 export function provedRefusal(proof: WrapRefusalProof) {
   return { refusal: proof.kind, text: wrapRefusalText(proof), proof };
+}
+
+export function autoCountNotes(choice: WrapAutoChoice): Diagnostic[] {
+  return choice.probes.flatMap(probe => 'failure' in probe ? [{
+    stage: 'placement', severity: 'info', code: 'ROW_WRAP_AUTO_COUNT_REFUSED', owners: [{ kind: 'group', id: choice.source }],
+    message: choice.source + ' cannot use ' + probe.lines + ' lines. ' + wrapRefusalText(probe.failure),
+  }] : []);
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -289,8 +298,15 @@ export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: Wr
   observed: WrapFailureObservation): ReturnType<typeof provedRefusal> {
   const group = model.document.nodes[drop.own.node]!.group;
   const refs = [drop.own, drop.far];
+  const wrap = placedWrapOf(model, group)!;
+  const request = model.wrapRequests?.find(item => item.state === 'wrap' && item.requested === 'auto' && item.group === group);
+  const auto = model.wrapInput?.auto;
+  const selection = request === undefined ? undefined : auto?.choices?.find(item => item.source === request.source);
+  if (request !== undefined && selection === undefined) throw new Error('Missing selected count on failed auto row ' + group);
   const proof: WrapRefusalProof = { ...claim, measurement: {
     input: wrapMeasurementInput(model), source: group, link: drop.link.id,
+    ...(selection === undefined ? {} : { lines: wrap.lines, selection,
+      attempted: Object.fromEntries(wrap.units.flat().map(id => [id, { ...model.nodes[id]!.bounds! }])) }),
     order: [...model.groups[group]!.rowOrder!], row: { ...model.groups[group]!.bounds! },
     ports: Object.fromEntries(refs.map(ref => {
       const port = findPort(model, ref)!;
@@ -299,11 +315,24 @@ export function checkedWrapRefusal(model: LayoutModel, drop: WrapDrop, claim: Wr
     bodies: Object.fromEntries(refs.map(ref => [ref.node, { ...model.nodes[ref.node]!.bounds! }])),
     observed,
   } };
-  if (!wrapProofHolds(model, group, proof)) throw new Error('Invalid failed wrap measurement for ' + drop.link.id + ': ' + proof.kind);
+  const fault = request?.state === 'wrap' ? failedAutoSelectionFault(model, request, proof.measurement!, auto?.allowances?.[request.source]) : undefined;
+  if (fault !== undefined || !wrapProofHolds(model, group, proof)) {
+    throw new Error('Invalid failed wrap measurement for ' + drop.link.id + ': ' + (fault ?? proof.kind));
+  }
   return provedRefusal(proof);
 }
 
 const identical = (a: unknown, b: unknown): boolean => digestOf(a) === digestOf(b);
+
+function measuredCount(model: LayoutModel, group: string, count: number, failed?: number): number | undefined {
+  const requested = model.document.groups[group]!.lines
+    ?? model.document.frames?.[model.groups[group]!.frame ?? '']?.lines;
+  const live = placedWrapOf(model, group);
+  const picked = requested === 'auto' ? failed : typeof requested === 'number' ? Math.min(requested, count) : undefined;
+  if (picked === undefined || !Number.isInteger(picked) || picked < 2 || picked > count
+    || (live !== undefined && live.lines !== picked)) return undefined;
+  return picked;
+}
 
 /** Project the claimed seat from the failed row and its independently measured terminals. */
 function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: WrapFailureMeasurement): WrapStemSeat | undefined {
@@ -317,7 +346,8 @@ function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: Wrap
     || ownBox.x < m.row.x - EPS || ownBox.y < m.row.y - EPS || right(ownBox) > right(m.row) + EPS || bottom(ownBox) > bottom(m.row) + EPS) return undefined;
   const standing = standingWrapUnits(wrapUnits(model, model.groups[group]!), m.order);
   if (standing === undefined) return undefined;
-  const lines = Math.min(Number(model.document.groups[group]!.lines), standing.length);
+  const lines = measuredCount(model, group, standing.length, m.lines);
+  if (lines === undefined) return undefined;
   return { rowOrder: m.order, line: wrapUnitIndex(standing, drop.own.node) % lines,
     own: own.anchor, far: far.anchor, ownPort, farPort, ownBox, farBox, edge: drop.side === 'top' ? m.row.y : bottom(m.row) };
 }
@@ -357,7 +387,7 @@ function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop,
 }
 
 /** A stored failed row can be checked even after a retry placed a different row. */
-function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | undefined): seat is WrapStemSeat {
+function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | undefined, measuredLines?: number): seat is WrapStemSeat {
   if (!seat || !Array.isArray(seat.rowOrder) || !point(seat.own) || !point(seat.far) || !finite(seat.edge)
     || seat.ownPort !== portId(drop.own) || seat.farPort !== portId(drop.far)
     || !box(seat.ownBox) || !box(seat.farBox)) return false;
@@ -370,9 +400,9 @@ function farSeatHolds(model: LayoutModel, drop: WrapDrop, seat: WrapStemSeat | u
   if (live !== undefined && live.units.flat().some((id, i) => order[i] !== id)) return false;
   const standing = standingWrapUnits(wrapUnits(model, model.groups[row]!), order);
   if (standing === undefined) return false;
-  const lines = Math.min(Number(model.document.groups[row]!.lines), standing.length);
+  const lines = measuredCount(model, row, standing.length, measuredLines);
   const ownAt = wrapUnitIndex(standing, drop.own.node), sign = drop.side === 'top' ? -1 : 1;
-  return Number.isInteger(lines) && lines > 1 && ownAt >= 0 && seat.line === ownAt % lines
+  return lines !== undefined && ownAt >= 0 && seat.line === ownAt % lines
     && seat.line !== (drop.side === 'top' ? 0 : lines - 1)
     && (seat.edge - seat.own.y) * sign > EPS && (seat.far.y - seat.edge) * sign > EPS;
 }
@@ -407,6 +437,8 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
   }
   if ('preflight' in proof) return barTrialProofHolds(model, group, proof);
   if (proof.kind === 'overlay-cost') return overlayCostProofHolds(model, group, proof);
+  // The selector check belongs to wrapInput, where both the measured geometry and its allowance stand.
+  if (proof.kind === 'no-gain') return false;
   if (proof.kind === 'overlay-crossed' || proof.kind === 'overlay-pill') {
     return overlayWrapProofHolds(model, group, proof);
   }
@@ -443,7 +475,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
       if (proof.why === 'plain-path') {
         const { seat, turn } = proof;
         return model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar'
-          && farSeatHolds(model, drop, seat) && finite(proof.wanted) && finite(proof.given)
+          && farSeatHolds(model, drop, seat, proof.measurement?.lines) && finite(proof.wanted) && finite(proof.given)
           && near(proof.wanted, seat.own.x) && !near(proof.wanted, proof.given)
           && (near(proof.given, seat.far.x) || (point(turn) && near(proof.given, turn.x)
             && turn.y >= Math.min(seat.own.y, seat.far.y) - EPS && turn.y <= Math.max(seat.own.y, seat.far.y) + EPS));
@@ -466,7 +498,7 @@ function crossesTier(model: LayoutModel, link: LayoutLink, tier: number): boolea
 /** Check an installed failure against the resolved attachments and its saved measurements. */
 function stemShapeWitnessHolds(model: LayoutModel, drop: WrapDrop, proof: Extract<WrapRefusalProof, { kind: 'stem-shape' }>): boolean {
   const w = proof.witness, hub = model.document.nodes[drop.far.node]!.group, seat = proof.seat;
-  if (!farSeatHolds(model, drop, seat) || !Array.isArray(proof.rowOrder)
+  if (!farSeatHolds(model, drop, seat, proof.measurement?.lines) || !Array.isArray(proof.rowOrder)
     || seat.rowOrder.length !== proof.rowOrder.length || seat.rowOrder.some((id, i) => proof.rowOrder[i] !== id)
     || proof.own !== portId(drop.own) || proof.far !== portId(drop.far) || model.document.groups[hub]!.shape === 'bar'
     || !w || typeof w !== 'object') return false;

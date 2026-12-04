@@ -1,0 +1,104 @@
+portograph: 2
+layout:
+  autoArrange: false
+  maxWidth: 850
+  moveBeforeGrow: false
+groups:
+  zone:
+    label: Zone
+  head:
+    tier: 0
+    canton: zone
+    label: Head
+  left:
+    tier: 1
+    canton: zone
+    lines: auto
+    label: Left
+  right:
+    tier: 1
+    canton: zone
+    label: Right
+  foot:
+    tier: 2
+    canton: zone
+  leaf:
+    tier: 3
+    lines: auto
+nodes:
+  h0:
+    group: head
+    size:
+      width: 120
+      height: 44
+  a0:
+    group: left
+    size:
+      width: 120
+      height: 44
+  a1:
+    group: left
+    size:
+      width: 120
+      height: 90
+  a2:
+    group: left
+    size:
+      width: 120
+      height: 44
+  a3:
+    group: left
+    size:
+      width: 120
+      height: 44
+  b0:
+    group: right
+    size:
+      width: 120
+      height: 44
+  f:
+    group: foot
+  z0:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z1:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z2:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z3:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z4:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z5:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z6:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+  z7:
+    group: leaf
+    size:
+      width: 170
+      height: 40
+links:
+  - - h0
+    - f
+    - route: orthogonal

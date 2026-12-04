@@ -92,6 +92,32 @@ describe('a duo in a wrapped row', () => {
     expect(render(restoreFinalLayout(sorted(model)))).toBe(render(model));
   });
 
+  it('counts frame-sized duos once in auto and rejects an invented frame width', async () => {
+    const source = yaml.replace('portograph: 2', 'portograph: 2\nlayout: { maxWidth: 650 }').replace('lines: 2', 'lines: auto');
+    const model = await draw(source), choice = model.wrapInput?.auto?.choices?.[0];
+    expect(choice).toMatchObject({ source: 'leaves', lines: 2 });
+    expect(choice?.members).toHaveLength(4);
+    expect(choice?.probes).toHaveLength(4);
+    expect(Object.keys(choice!.preflight)).toHaveLength(8);
+    const boxes = new Map(duoFrames(model).map(({ duo, bounds }) => [duo.left, bounds]));
+    for (const { node, width, height } of choice!.members) {
+      expect(width).toBeCloseTo(boxes.get(node)!.width);
+      expect(height).toBeCloseTo(boxes.get(node)!.height);
+    }
+    expect(model.rowWraps?.[0]?.units.map(unit => unit.length)).toEqual([2, 2, 2, 2]);
+    expect(model.canvas!.width).toBeLessThanOrEqual(650);
+    expect(score(model).snapshot.passed).toBe(true);
+    for (const stage of [model, ...await stages(model.document, model.wrapInput)]) {
+      const forged = structuredClone(stage);
+      forged.wrapInput!.auto!.choices![0]!.members[0]!.width -= 10;
+      if (forged.freeze !== undefined) forged.freeze.wrapInput = structuredClone(forged.wrapInput!);
+      for (const restore of readers(stage)) {
+        expect(restore(sorted(stage)).rowWraps).toEqual(stage.rowWraps);
+        expect(() => restore(sorted(forged)), stage.stage).toThrow(/preflight unit size/);
+      }
+    }
+  });
+
   it('restores every returned stage from sorted JSON and matches frames by duo id', async () => {
     for (const model of await allStages()) for (const restore of readers(model)) {
       const reordered = structuredClone(model);

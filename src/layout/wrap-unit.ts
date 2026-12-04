@@ -1,8 +1,8 @@
 import type { Rect } from '../model/geometry.js';
 import type { LayoutGroup, LayoutModel } from '../model/layout.js';
-import { keptDuos } from '../resolve/duos.js';
+import { keptDuoEntries, keptDuos } from '../resolve/duos.js';
 import { compareId } from './skeleton-graph.js';
-import { duoFrames, type DuoFrames } from './duo-frame.js';
+import { duoFrameReservation, duoFrames, type DuoFrames } from './duo-frame.js';
 
 /** A kept duo is one unit. List each unit at its first member in node id order. */
 export function wrapUnits(model: LayoutModel, group: LayoutGroup): string[][] {
@@ -34,6 +34,12 @@ export function standingWrapUnits(units: readonly string[][], order: readonly st
     at += unit.length;
   }
   return starts.size === 0 ? standing : undefined;
+}
+
+/** Read the stage-5 frame rule on the selector's captured bodies and faces, before their translation. */
+export function autoDuoFrames(model: LayoutModel, group: string): DuoFrames | undefined {
+  const kept = keptDuoEntries(model).filter(([, duo]) => model.document.nodes[duo.left]!.group === group);
+  return kept.length === 0 ? undefined : new Map(kept.map(([id, duo]) => [id, duoFrameReservation(model, duo)]));
 }
 
 /** Measure a singleton at its body and a duo at its reserved frame. No reader seats or resizes it. */

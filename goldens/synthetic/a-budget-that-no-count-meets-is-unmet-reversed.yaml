@@ -1,0 +1,11 @@
+# Expected (ticket 29): Three lines narrow the canvas without meeting its budget.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 125}
+groups:
+  leaf: {"tier": 0, "lines": "auto"}
+nodes:
+  leaf04: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf03: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf02: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf01: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf00: {"group": "leaf", "size": {"width": 110, "height": 50}}

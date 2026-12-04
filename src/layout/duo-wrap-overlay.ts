@@ -27,13 +27,17 @@ export function duoOverlayTargets(model: LayoutModel): Selected[] {
  * belongs to the original document, so use the same one-line control request rather than copying the proof into a different document.
  */
 export function duoOverlayControlDocument(model: LayoutModel, source: string): NormalisedDocument {
-  const sources = new Set([source]);
+  const counts = new Map<string, number>([[source, 1]]);
   for (const request of model.wrapRequests ?? []) {
-    if (request.state === 'refused' || request.state === 'one-line' && request.why === 'spent') sources.add(request.source);
+    if (counts.has(request.source)) continue;
+    // The control only runs placement. Keep the other auto rows at the counts
+    // the budget already measured, without importing proofs of a different document.
+    if (request.requested === 'auto') counts.set(request.source, request.state === 'wrap' ? request.lines : 1);
+    else if (request.state === 'refused' || request.state === 'one-line' && request.why === 'spent') counts.set(request.source, 1);
   }
   const { groups, frames } = model.document;
   const oneLine = <T extends { lines?: NormalisedDocument['groups'][string]['lines'] }>(map: Record<string, T>) =>
-    Object.fromEntries(Object.entries(map).map(([id, source]) => [id, sources.has(id) ? { ...source, lines: 1 as const } : source]));
+    Object.fromEntries(Object.entries(map).map(([id, group]) => [id, counts.has(id) ? { ...group, lines: counts.get(id)! } : group]));
   return { ...model.document, groups: oneLine(groups), ...(frames === undefined ? {} : { frames: oneLine(frames) }) };
 }
 
@@ -75,9 +79,9 @@ export function duoOverlayRefusal(wrapped: LayoutModel, oneLine: LayoutModel, re
   const control = comparisons.get(request.source);
   if (control?.state !== 'one-line' || control.requested !== 1 || !equal(control.cells, request.cells)) return undefined;
   // A placement that stopped wrapping another row does not isolate this source's cost.
-  const other = (wrapped.wrapRequests ?? []).filter(item => item.source !== request.source && item.state === 'wrap');
+  const other = (wrapped.wrapRequests ?? []).filter((item): item is Selected => item.source !== request.source && item.state === 'wrap');
   if (other.length !== (oneLine.wrapRequests ?? []).filter(item => item.state === 'wrap').length
-    || other.some(item => !equal(item, comparisons.get(item.source)))) return undefined;
+    || other.some(item => !equal(item.requested === 'auto' ? { ...item, requested: item.lines } : item, comparisons.get(item.source)))) return undefined;
   if (!holdsDuoUnits(wrapped, oneLine, request)) return 'control';
   return overlayCostWorse(cost.wrapped, cost.oneLine) ? 'worse' : undefined;
 }

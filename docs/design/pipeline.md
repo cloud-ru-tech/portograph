@@ -674,6 +674,10 @@ rebuild. Author `order:` sorts the author-ordered subsequence; free ports occupy
 positions. Preserve signed keys and the relative physical order of unequal author keys, not an
 absolute slot number.
 
+An eligible `lines: auto` row starts with one line. If the canvas exceeds `layout.maxWidth`,
+the width driver gives each row an allowance from its tier band. Stage 5 measures the wrapped
+cell boxes and picks a count before it freezes the ports. See [row wrap, Section 8](row-wrap.md#section-8-lines-auto-and-the-width-budget).
+
 For a kept [duo](pair.md), stage 5 reserves the frame as part of the row unit. The strip stays
 between the facing faces. The box adds the measured pill reach and 10 px of padding, and holds
 the width and height of a title band when the duo has a label. `rowGap` measures the node gap

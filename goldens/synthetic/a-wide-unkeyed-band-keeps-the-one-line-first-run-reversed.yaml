@@ -1,0 +1,13 @@
+# Expected (ticket 29): The wide unkeyed band fixes the canvas width. The first run stands.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 700}
+groups:
+  leaf: {"tier": 0, "lines": "auto"}
+  limit: {"tier": 1}
+nodes:
+  limit00: {"group": "limit", "size": {"width": 770, "height": 50}}
+  leaf04: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf03: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf02: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf01: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf00: {"group": "leaf", "size": {"width": 110, "height": 50}}

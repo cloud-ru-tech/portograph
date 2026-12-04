@@ -143,7 +143,7 @@ it('passes the width budget bit into lift eligibility, placement and replay', as
   const spy = vi.mocked(resolve);
   spy.mockClear();
   const model = await run(yaml('lift-budget'));
-  expect(model.wrapRequests?.[0]).toMatchObject({ reason: 'unbuilt-auto' });
+  expect(model.wrapRequests?.[0]).toMatchObject({ requested: 'auto', state: 'one-line' });
   expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);
   expect(spy.mock.calls.map(([, opts]) => opts?.wraps?.budget)).toEqual(Array(spy.mock.calls.length).fill(true));
 });

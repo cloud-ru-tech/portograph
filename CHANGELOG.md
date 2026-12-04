@@ -15,6 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
+- **Group `lines: auto`** uses `layout.maxWidth` to choose a row's line count. If no count fits, an extra line must save more width than the height it adds. No budget or more than 72 units keeps one line and gives a note.
 - **`duos`** declares two nodes in a row as one unit. Their links run straight across a reserved strip. The strip grows so that each link label stands whole on its line, and the line is cut under the text. Weight changes only the pitch, not the order. A duo that cannot be seated, whose strip a fixed lane needs, or with a routed link from one node past its partner in the row, leaves its nodes to lay out separately, and the warning `DUO_REFUSED` names the reason.
 - A wrapped row takes each kept duo as one slot. Both members stay side by side, with the duo frame clear of the other units and their stems.
 - A wrapped duo keeps the stroke clearance of its drops before routing. If it cannot keep the clearance or adds overlay cost over one line, the row keeps one line and names the reason. A sync link inside a duo keeps its fixed overlay path.

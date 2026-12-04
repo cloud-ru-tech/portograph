@@ -89,6 +89,7 @@ const EXPECTED_WEAKMAPS: Readonly<Record<string, { count: number; reason: string
 const EXPECTED_MODULE_MAPS: Readonly<Record<string, { count: number; reason: string }>> = {
   'src/layout/corridor-order.ts': { count: 1, reason: 'IDENTITY empty constant map' },
   'src/layout/gap-plan.ts': { count: 1, reason: 'gapPlanMemo registered with gapPlan readCache' },
+  'src/layout/mutation.ts': { count: 1, reason: 'bounded eight-entry cache of verified immutable auto width checkpoints keyed by exact saved text' },
   'src/layout/side-hints.ts': { count: 1, reason: 'NO_SIDE_HINTS empty constant map' },
   'src/model/read-cache.ts': { count: 1, reason: 'counts telemetry map' },
   'src/render/author-css.ts': { count: 1, reason: 'NAMED immutable CSS color table' },
