@@ -1,0 +1,32 @@
+# Expected: A complete routed group-link keeps its record. Its members take straight bar drops.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, label: Spines, shape: bar }
+  leaves: { tier: 1, label: Leaves }
+nodes:
+  L4: { group: leaves, class: router, icon: router }
+  L3: { group: leaves, class: router, icon: router }
+  L2: { group: leaves, class: router, icon: router }
+  L1: { group: leaves, class: router, icon: router }
+  S4: { group: spines, class: router }
+  S3: { group: spines, class: router }
+  S2: { group: spines, class: router }
+  S1: { group: spines, class: router }
+links:
+  - { id: drop-S4-L4, from: S4, to: L4 }
+  - { id: drop-S4-L3, from: S4, to: L3 }
+  - { id: drop-S4-L2, from: S4, to: L2 }
+  - { id: drop-S4-L1, from: S4, to: L1 }
+  - { id: drop-S3-L4, from: S3, to: L4 }
+  - { id: drop-S3-L3, from: S3, to: L3 }
+  - { id: drop-S3-L2, from: S3, to: L2 }
+  - { id: drop-S3-L1, from: S3, to: L1 }
+  - { id: drop-S2-L4, from: S2, to: L4 }
+  - { id: drop-S2-L3, from: S2, to: L3 }
+  - { id: drop-S2-L2, from: S2, to: L2 }
+  - { id: drop-S2-L1, from: S2, to: L1 }
+  - { id: drop-S1-L4, from: S1, to: L4 }
+  - { id: drop-S1-L3, from: S1, to: L3 }
+  - { id: drop-S1-L2, from: S1, to: L2 }
+  - { id: drop-S1-L1, from: S1, to: L1 }

@@ -111,8 +111,8 @@ For every link, in this fixed order, from the document only:
 
 **M1 behaviour:** `stub` and `group-link` are parsed and recorded but not applied; a warning says
 so. A `stub` falls back to a routed line. A `group-link` falls back to its members, each drawn on
-the layer its own family chose — an overlay set stays overlay (stress ticket 23). This is explicit,
-not silent.
+the layer its own family chose — an overlay set stays overlay (stress ticket 23). An eligible
+routed member takes a bar drop in 7d and keeps its group-link membership (field ticket 61).
 
 The layout link's `family` records its class-derived family; `layer` is the effective drawing
 layer after the override and M1 fallback. Gates and routing use that effective layer. `technique`
@@ -1734,7 +1734,8 @@ upper bar (`barCross`); a link entering a bar from **below** is the mirror case 
 For a bundle-member drop, compute and reserve its bar slot, span contribution, drop hint and
 `barCross` ownership here, but do not pin a member path. Stage 7e consumes the reservation and
 preserves the bar-owned `barCross` annotation on the resulting member path. Non-bundle drops are
-pinned here. A drop crossing several bars has one `BarDrop` reservation per crossed bar, with
+pinned here, including eligible routed members of a recorded group-link. A drop crossing several
+bars has one `BarDrop` reservation per crossed bar, with
 distinct IDs and `{ kind: 'barCross', node, link }` owners but the same source, port, slot and span.
 A drop with no crossings has one link-owned reservation. Segment `barCross` lists retain all
 crossed bars; gates require each exemption to match its bar-owned reservation.

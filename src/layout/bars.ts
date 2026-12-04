@@ -49,7 +49,8 @@ function isBarNode(model: LayoutModel, id: string): boolean {
 
 /** A routed link with exactly one endpoint on a bar. */
 export function barLink(model: LayoutModel, link: LayoutLink): BarLink | undefined {
-  if (link.layer !== 'routed' || link.groupLink !== undefined || !link.attachments || link.technique === 'stub') return undefined;
+  // A recorded group-link still draws its members. An eligible routed member takes its own drop.
+  if (link.layer !== 'routed' || !link.attachments || link.technique === 'stub') return undefined;
   const fromBar = isBarNode(model, link.attachments.from.node), toBar = isBarNode(model, link.attachments.to.node);
   if (fromBar === toBar) return undefined;
   const barRef = fromBar ? link.attachments.from : link.attachments.to;

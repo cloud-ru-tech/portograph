@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { layout, parse, render } from '../../src/index.js';
+import { layout, parse, render, score } from '../../src/index.js';
 import { resolve } from '../../src/internal.js';
 import type { LayoutModel } from '../../src/index.js';
+import { pathBends } from '../../src/layout/objective.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
 
@@ -12,6 +13,47 @@ const run = (yaml: string): Promise<LayoutModel> =>
   layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
 
 const doc = fixture('a-group-link-keeps-its-family');
+
+describe('routed group-link members that end on a bar', () => {
+  it.each([{ bars: 4, suffix: '' }, { bars: 4, suffix: '-reversed' }, { bars: 3, suffix: '' }])(
+    'pins every member drop with $bars bars $suffix', async ({ bars, suffix }) => {
+      const fixtureText = fixture(`a-complete-bar-group-keeps-its-drops${suffix}`);
+      const yaml = bars === 4 ? fixtureText : fixtureText.split('\n')
+        .filter(line => !line.startsWith('  S4:') && !line.includes('from: S4,')).join('\n');
+      let routeAttempts = 0;
+      const model = await layout(parse(yaml), { createElkAttempt: createAttempt, createRouteAttempt: () => {
+        routeAttempts++;
+        return createAvoidAttempt();
+      } });
+      const count = 4 * bars;
+      expect(model.groupLinks).toHaveLength(1);
+      const record = model.groupLinks[0]!;
+      expect(record).toMatchObject({ groups: ['spines', 'leaves'], layer: 'routed' });
+      expect(record.members).toHaveLength(count);
+      expect(record.members).toEqual(model.links.map(link => link.id));
+      expect(model.diagnostics).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'ROUTE_UNSUPPORTED' }),
+      ]));
+
+      const ordered = suffix === '' ? ['S1', 'S2', 'S3', 'S4'].slice(0, bars) : ['S4', 'S3', 'S2', 'S1'];
+      const boxes = ordered.map(id => model.nodes[id]!.bounds!);
+      expect(boxes.map(box => box.y)).toEqual(boxes.map(box => box.y).sort((a, b) => a - b));
+      expect(new Set(boxes.map(box => `${box.x}:${box.width}`)).size).toBe(1);
+      for (const link of model.links) {
+        expect(link.groupLink).toBe(record.id);
+        expect(link.layer).toBe('routed');
+        expect(link.path?.fixed).toBe(true);
+        expect(pathBends(link)).toBe(0);
+        const crossed = ordered.slice(ordered.indexOf(link.attachments!.from.node) + 1);
+        const owners = model.barDrops.filter(drop => drop.link === link.id).map(drop => drop.owner);
+        expect(owners).toEqual(crossed.length === 0 ? [link.owner]
+          : crossed.map(node => ({ kind: 'barCross', node, link: link.id })));
+      }
+      expect(routeAttempts).toBe(0);
+      expect(model.removedLinks ?? []).toEqual([]);
+      expect(score(model).snapshot.passed).toBe(true);
+    }, 60000);
+});
 
 /**
  * Stress ticket 23. `recordAggregations` used to set `layer: 'routed'` on every member of a
