@@ -11,12 +11,15 @@ import { rebuildNodeGeometry } from '../../src/layout/node-geometry.js';
 import { rebuildRegionGeometry } from '../../src/layout/region-rebuild.js';
 import { rows } from '../../src/layout/rows.js';
 import { rebuildBands, union } from '../../src/layout/skeleton-geometry.js';
+import { nodeGap } from '../../src/layout/skeleton-graph.js';
 import { findPort } from '../../src/layout/row-paths.js';
 import { equal } from '../../src/model/json-equality.js';
+import { serializeLayoutModel } from '../../src/model/model.js';
 import { score } from '../../src/score/index.js';
 import { placed } from './phase-two-fixture.js';
 import { parse } from '../../src/parse/index.js';
 import { withTheOldDefault } from './move-before-grow.js';
+import { sortKeys } from '../pipeline/sorted-layout-save-fixture.js';
 
 const fixture = (name: string) => readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
 const golden = readFileSync(new URL('../../goldens/m1-sip-edge.yaml', import.meta.url), 'utf8');
@@ -71,6 +74,36 @@ function connected(segments: PathSegment[]): boolean {
 }
 
 describe('bar geometry and drop reservations', () => {
+  it.each(['', '-reversed'])('uses tier order for every gap of a four-bar stack%s', async suffix => {
+    const yaml = fixture(`a-four-bar-stack-keeps-its-approach${suffix}`);
+    const model = bars(await throughCentre(yaml));
+    const ids = suffix === '' ? ['S1', 'S2', 'S3', 'S4'] : ['S4', 'S3', 'S2', 'S1'];
+    expect(model.groups.spines!.nodes).toEqual(ids);
+    const boxes = ids.map(id => model.nodes[id]!.bounds!);
+    expect(new Set(boxes.map(box => `${box.x}:${box.width}`)).size).toBe(1);
+    for (let i = 1; i < ids.length; i++) {
+      expect(boxes[i]!.y - bottom(boxes[i - 1]!)).toBeCloseTo(nodeGap(model, ids[i - 1]!, ids[i]!));
+    }
+    expect(model.links.filter(link => link.path?.fixed)).toHaveLength(16);
+    const restored = restoreLayoutModel(sortKeys(serializeLayoutModel(model)));
+    expect(restored.barDrops).toEqual(model.barDrops);
+  });
+
+  it('pins two explicit links per pair on a four-bar stack', async () => {
+    const yaml = fixture('a-four-bar-stack-keeps-its-approach');
+    const parallel = yaml.replaceAll(/^( {2}- \{ id: )(drop-\S+)(, from: .*})$/gm, '$&\n$1$2-second$3');
+    const model = bars(await throughCentre(parallel));
+    expect(model.links.filter(link => link.path?.fixed)).toHaveLength(32);
+  });
+
+  it('keeps the three-bar drops fixed as well', async () => {
+    const yaml = fixture('a-four-bar-stack-keeps-its-approach');
+    const three = yaml.split('\n').filter(line => !line.startsWith('  S4:') && !line.includes('from: S4,')).join('\n');
+    const model = bars(await throughCentre(three));
+    expect(model.groups.spines!.nodes).toHaveLength(3);
+    expect(model.links.filter(link => link.path?.fixed)).toHaveLength(12);
+  });
+
   it('merges three stacked spans transitively and keeps a distinct owner for every crossed bar', async () => {
     const input = stageInput(await throughCentre(fixture('three-bars')), {
       source: [0, 0, 400, 50],

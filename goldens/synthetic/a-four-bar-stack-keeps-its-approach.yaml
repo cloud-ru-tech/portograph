@@ -1,0 +1,32 @@
+# Expected: Four bars stack in declaration order. The lower tier stays below every bar.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, label: Spines, shape: bar }
+  leaves: { tier: 1, label: Leaves }
+nodes:
+  S1: { group: spines, class: router }
+  S2: { group: spines, class: router }
+  S3: { group: spines, class: router }
+  S4: { group: spines, class: router }
+  L1: { group: leaves, class: router, icon: router }
+  L2: { group: leaves, class: router, icon: router }
+  L3: { group: leaves, class: router, icon: router }
+  L4: { group: leaves, class: router, icon: router }
+links:
+  - { id: drop-S1-L1, from: S1, to: L1, route: orthogonal }
+  - { id: drop-S1-L2, from: S1, to: L2, route: orthogonal }
+  - { id: drop-S1-L3, from: S1, to: L3, route: orthogonal }
+  - { id: drop-S1-L4, from: S1, to: L4, route: orthogonal }
+  - { id: drop-S2-L1, from: S2, to: L1, route: orthogonal }
+  - { id: drop-S2-L2, from: S2, to: L2, route: orthogonal }
+  - { id: drop-S2-L3, from: S2, to: L3, route: orthogonal }
+  - { id: drop-S2-L4, from: S2, to: L4, route: orthogonal }
+  - { id: drop-S3-L1, from: S3, to: L1, route: orthogonal }
+  - { id: drop-S3-L2, from: S3, to: L2, route: orthogonal }
+  - { id: drop-S3-L3, from: S3, to: L3, route: orthogonal }
+  - { id: drop-S3-L4, from: S3, to: L4, route: orthogonal }
+  - { id: drop-S4-L1, from: S4, to: L1, route: orthogonal }
+  - { id: drop-S4-L2, from: S4, to: L2, route: orthogonal }
+  - { id: drop-S4-L3, from: S4, to: L3, route: orthogonal }
+  - { id: drop-S4-L4, from: S4, to: L4, route: orthogonal }

@@ -202,6 +202,7 @@ is a standalone schema-v2 document. `stage-inputs.yaml` is separate test data.
 | [stacked-at-one-x](synthetic/stacked-at-one-x.yaml) | 6 | Flatten and repack the row before pinning its link. |
 | [parent-two-children](synthetic/parent-two-children.yaml) | 7c | Keep the parent anchor fixed; one child link is vertical and the other fans. |
 | [three-bars](synthetic/three-bars.yaml) | 7d | Preserve stack order, merge spans transitively, and count bar crossings. |
+| [a-four-bar-stack-keeps-its-approach](synthetic/a-four-bar-stack-keeps-its-approach.yaml), [reversed](synthetic/a-four-bar-stack-keeps-its-approach-reversed.yaml) | 7d | Use sub-tier order for the drop approach before the lower tier moves. All four bars keep their authored stack order. |
 | [bar-both-sides](synthetic/bar-both-sides.yaml) | 7d | Mirror bottom-fed drops and count crossings of intervening bars. |
 | [one-px-sources](synthetic/one-px-sources.yaml) | 7d | Keep the first slot; jog the second to the next pitch-safe slot and warn. |
 | [author-ordered-bundle](synthetic/author-ordered-bundle.yaml) | 7e | Preserve the reversed permutation with exactly three inversions and crossings. |
