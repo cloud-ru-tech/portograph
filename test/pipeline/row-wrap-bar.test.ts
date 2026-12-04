@@ -273,11 +273,11 @@ it('restore matches held faces and stems by their identity, then returns stage-5
   expect(() => restoreLayoutModel(JSON.stringify(sorted(stored)))).toThrow(/unexpected stem/);
 });
 
-it('a kept duo declines the keyed row until D6', () => {
+it('a kept duo takes one unit of the keyed row', () => {
   const yaml = fixture('named-ports-widen-the-line-gap').replace('links:', 'duos: {twain: {nodes: [leaf0, leaf1]}}\nlinks:');
   const model = resolve(parse(yaml));
   expect(model.duos?.byId.twain?.state).toBe('kept');
-  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason: 'duo', owners: [{ kind: 'group', id: 'shelf' }] });
+  expect(model.wrapRequests?.[0]).toMatchObject({ state: 'wrap', lines: 2, units: [['leaf0', 'leaf1'], ['leaf2'], ['leaf3']] });
 });
 
 it('an exact tie between the faces gives the unwrapped slot priority', async () => {

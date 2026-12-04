@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EPS } from '../../src/geometry/planar.js';
-import { chooseLines, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
+import { chooseLines, installedWrapFault, wrapFill, wrapLinesY, wrapPlan } from '../../src/layout/row-wrap.js';
 import type { WrapPlanInput, WrapPlanResult, WrapPort, WrapUnit } from '../../src/layout/row-wrap.js';
 import { createLayoutModel } from '../../src/model/model.js';
 import { parallelClearance } from '../../src/score/gates.js';
@@ -47,6 +47,16 @@ function expectPlan(input: WrapPlanInput) {
   expect(wrapPlan({ ...input, units: reversed })).toEqual(plan);
   return plan;
 }
+
+it('names the pill when a foreign stem clears the body but not its pill', () => {
+  const port = 'port:["lower",false,"west",1]';
+  const pill = { port, rect: { x: -30, y: 10, width: 4, height: 8 }, stroke: 1.5 };
+  const input = row([unit(40, { down: cluster([20]) }), unit(40, { pills: [pill] })], 2);
+  const boxes = [{ x: 0, y: 0, width: 40, height: 40 }, { x: 48, y: 80, width: 40, height: 40 }];
+  expect(installedWrapFault(input, boxes, { x: 0, y: 0, width: 88, height: 120 })).toMatchObject({
+    reason: 'stem-blocked', blocker: 1, pill: port, distance: 0,
+  });
+});
 
 it('keeps the whole draft when the period cannot clear a stem', () => {
   // At this width a quarter-pixel retry cannot change the measured stem distance.
@@ -585,5 +595,23 @@ describe('row wrap uses clear stem corridors', () => {
     expect(() => expectRefusedPair(raw, {
       ...result, ports: [result.ports[0], { ...result.ports[1], link: 'bottom-6-3' }],
     })).toThrow();
+  });
+});
+
+describe('the four-duo mock-up in pair.md Section 7', () => {
+  it.each([
+    { padding: 0, oneLine: 613.9, twoLines: 483.9 },
+    { padding: 10, oneLine: 693.9, twoLines: 533.9 },
+    { padding: 20, oneLine: 773.9, twoLines: 583.9 },
+  ])('holds the one-line and two-line widths with $padding px of padding', ({ padding, oneLine, twoLines }) => {
+    // Measured leaves in the mock-up, with an anonymous 21.5 px strip.
+    const left = 57.986328125, right = 57.8544921875, strip = 21.5;
+    const width = left + strip + right + 2 * padding;
+    const sample = unit(width, { up: [
+      ...cluster([padding + left - 16], 1.5, 'west'),
+      ...cluster([padding + left + strip + right - 16], 1.5, 'east'),
+    ] });
+    expect(Math.abs(4 * width + 3 * NODE_GAP - oneLine)).toBeLessThan(0.25);
+    expect(Math.abs(expectPlan(row(repeated(4, sample), 2)).envelope.width - twoLines)).toBeLessThan(0.25);
   });
 });

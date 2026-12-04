@@ -2,6 +2,7 @@ import type { PortRef } from '../../model/document.js';
 import { nodeTierIfAny } from './tier.js';
 import { bottom } from '../../geometry/planar.js';
 import { portId } from '../skeleton-graph.js';
+import { standingWrapUnits, wrapUnitIndex } from '../wrap-unit.js';
 import { SideHintRefusal } from '../placement-refusal.js';
 import type { NormalisedDocument } from '../../model/document.js';
 import type { LayoutGroup, LayoutLink, LayoutModel, PathSegment, PlacedWrap, WrapRequest } from '../../model/layout.js';
@@ -131,7 +132,9 @@ function farWrapPortIds(model: LayoutModel, among?: ReadonlySet<string>): Set<st
         continue;
       }
       // Stage 5 reads its stage-4 order before the wrap stands.
-      const at = model.groups[group]!.rowOrder?.indexOf(own.node) ?? -1;
+      const order = model.groups[group]!.rowOrder;
+      const standing = order === undefined ? undefined : standingWrapUnits(request.units, order);
+      const at = standing === undefined ? -1 : wrapUnitIndex(standing, own.node);
       const a = nodeTierIfAny(model, own.node), b = nodeTierIfAny(model, far.node);
       if (at >= 0 && a !== undefined && b !== undefined && a !== b
         && (request.requested === 'auto' || at % request.lines !== (a > b ? 0 : request.lines - 1))) ids.add(id);
