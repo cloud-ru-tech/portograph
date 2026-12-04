@@ -50,7 +50,7 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 
 | Command | What it does |
 |---|---|
-| `npm run corpus -- <out.tsv>` | Lays out and scores every `goldens/**/*.yaml` (`goldens/synthetic/stage-inputs.yaml` is test data and is skipped). One TSV line per sheet. |
+| `npm run corpus -- <out.tsv>` | Lays out, scores and exports every `goldens/**/*.yaml` to draw.io (`goldens/synthetic/stage-inputs.yaml` is test data and is skipped). One TSV line per sheet. An export error fails the run and names its sheet. |
 | `npm run sweep -- <out.txt> [--only a,b]` | Lays out every `test/fixtures/sweep/*.yaml`. One line per sheet with the removed links. Prints `N removed of M`. |
 | `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side and flags every sheet that is worse. |
 | `npm run gate:pairs -- <base.tsv> <head.tsv> --base-bin <bin> --head-bin <bin>` | Renders the sheets that the two files judge most worse and most better, before and after, into one `index.html`. |
