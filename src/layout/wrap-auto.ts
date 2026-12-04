@@ -6,6 +6,7 @@ import { wrapBoxInsets } from './regions.js';
 import { compareId, nodeGap, portId } from './skeleton-graph.js';
 import { wrapPillReach } from './read/lines.js';
 import { autoProbeSeatsFault } from './placed-wrap.js';
+import { autoDuoFrames, standingWrapUnits, wrapUnitBoxes } from './wrap-unit.js';
 
 /** Per source, per fit run. Section 8 measures 373,176 unit pair visits at this bound. */
 export const AUTO_WRAP_UNIT_CAP = 72;
@@ -40,27 +41,32 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
       return Number.isFinite(value) && value >= 0;
     }) || !Array.isArray(choice.members) || !Array.isArray(choice.probes) || !choice.preflight || Array.isArray(choice.preflight)
     || choice.members.length !== count || choice.probes.length !== count) return fail('invalid preflight');
-  const members = new Set(request.units.flat());
-  if (Object.keys(choice.preflight).length !== count) return fail('invalid preflight body owners');
+  const byFirst = new Map(request.units.map(unit => [unit[0]!, unit]));
+  const standing: string[][] = [];
   for (const member of choice.members) {
-    if (!member || !members.delete(member.node) || !Number.isFinite(member.width) || member.width <= 0
-      || !Number.isFinite(member.height) || member.height <= 0) return fail('invalid measured body');
-    const node = choice.preflight[member.node], actual = model.nodes[member.node], bounds = node?.bounds;
-    const authored = model.document.nodes[member.node]?.size;
-    if (!node || node.id !== member.node || !actual || !bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)
-      || !near(bounds.width, member.width) || !near(bounds.height, member.height) || !Array.isArray(node.ports)
-      || (authored?.width !== undefined && member.width < authored.width)
-      || (authored?.height !== undefined && member.height < authored.height)
-      || node.strokeWidth !== actual.strokeWidth) return fail('invalid preflight body on ' + member.node);
+    const unit = member && byFirst.get(member.node);
+    if (!unit || !Number.isFinite(member.width) || member.width <= 0
+      || !Number.isFinite(member.height) || member.height <= 0) return fail('invalid measured unit');
+    byFirst.delete(member.node);
+    standing.push(unit);
+  }
+  const memberIds = new Set(standing.flat());
+  if (Object.keys(choice.preflight).length !== memberIds.size) return fail('invalid preflight body owners');
+  for (const id of memberIds) {
+    const node = choice.preflight[id], actual = model.nodes[id], bounds = node?.bounds;
+    const authored = model.document.nodes[id]?.size;
+    if (!node || node.id !== id || !actual || !bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)
+      || !Array.isArray(node.ports) || (authored?.width !== undefined && bounds.width < authored.width)
+      || (authored?.height !== undefined && bounds.height < authored.height)
+      || node.strokeWidth !== actual.strokeWidth) return fail('invalid preflight body on ' + id);
     const ids = new Set(actual.ports.map(port => portId(port.ref)));
     if (choice.lines === 1 || rejected) for (const link of model.links) if (link.meshBus !== undefined) {
-      // The one-line mesh bus can fold several resolved ports into one.
-      // Its source endpoints still name the ports of the selected preflight.
-      for (const end of [link.from, link.to]) if (end.node === member.node) ids.add(portId(end));
+      // A one-line mesh bus can fold the resolved ports of a refused row into one.
+      for (const end of [link.from, link.to]) if (end.node === id) ids.add(portId(end));
     }
     if (node.ports.some(port => !port?.ref || !ids.delete(portId(port.ref)) || !port.anchor
       || !Number.isFinite(port.anchor.x) || !Number.isFinite(port.anchor.y)) || ids.size) {
-      return fail('invalid preflight ports on ' + member.node);
+      return fail('invalid preflight ports on ' + id);
     }
   }
   const order = choice.members.map(item => item.node);
@@ -75,43 +81,49 @@ export function autoWrapChoiceFault(model: LayoutModel, request: Extract<WrapReq
       return fail('invalid count refusal');
     }
   }
-  const certificate = autoProbeSeatsFault(model, group, choice);
+  const certificate = autoProbeSeatsFault(model, group, choice, standing);
   if (certificate !== undefined) return fail(certificate);
   if (autoWrapChoice(choice, allowance) !== choice.lines) return fail('the preflight does not select this count');
   if (rejected || !stageReached(model.stage, 'sides-two')) return undefined;
   const owner = model.groups[group], row = model.rowWraps?.find(item => item.group === group);
-  if (choice.lines > 1 && (owner?.rowOrder?.some((id, at) => id !== order[at]) || owner?.rowOrder?.length !== count)) {
+  const bodyOrder = standing.flat();
+  if (choice.lines > 1 && (owner?.rowOrder?.some((id, at) => id !== bodyOrder[at]) || owner?.rowOrder?.length !== bodyOrder.length)) {
     return fail('the row order changed');
   }
   const backing = choice.lines === 1 ? model.freeze?.wrapAutoBodies?.find(item => item.source === source) : undefined;
   const backingSizes = new Map(Array.isArray(backing?.members) ? backing.members.map(member => [member?.node, member]) : []);
-  for (const member of choice.members) {
-    const node = model.nodes[member.node], body = node?.bounds;
-    const size = backing === undefined || model.stage === 'sides-two' ? body : backingSizes.get(member.node);
-    if (size === undefined || !near(size.width, member.width) || !near(size.height, member.height)) return fail('body size differs on ' + member.node);
+  for (const id of bodyOrder) {
+    const body = model.nodes[id]?.bounds, measured = choice.preflight[id]!.bounds!;
+    const size = backing === undefined || model.stage === 'sides-two' ? body : backingSizes.get(id);
+    if (size === undefined || !near(size.width, measured.width) || !near(size.height, measured.height)) return fail('body size differs on ' + id);
   }
-  const memberIds = new Set(order), base = choice.probes[0]!;
+  const base = choice.probes[0]!;
   if (!('seats' in base)) return fail('one line has no seats');
-  // Anonymous overlay ports do not add a room to the plan. Tie each rectangular
-  // probe to its tight x bounds, not to the scalar width the selector read.
-  const plain = order.every(node => model.nodes[node]!.ports.every(port => port.ref.anonymous === true))
-    && !model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
-      && (memberIds.has(link.attachments.from.node) || memberIds.has(link.attachments.to.node)));
-  if (plain) {
-    const gap = (a: number, b: number) => nodeGap(model, order[a]!, order[b]!);
-    for (const probe of choice.probes) if ('seats' in probe && !plainWrapSeatsHold(choice.members.map(member => member.width),
-      probe.lines, probe.seats.map(seat => seat.x), gap, near)) return fail('a rectangular probe differs from its column bounds');
-  }
-  const units = choice.members.map((member, at) => ({ height: member.height, baselineTop: base.seats[at]!.y,
-    topReach: wrapPillReach(model, member.node, 'top'), bottomReach: wrapPillReach(model, member.node, 'bottom') }));
-  let maxGap = 0;
-  for (const [at, id] of order.entries()) for (const later of order.slice(at + 1)) maxGap = Math.max(maxGap, nodeGap(model, id, later));
-  for (const probe of choice.probes) if ('seats' in probe) {
-    const { tops } = wrapLinesY(units, wrapFill(count, probe.lines), maxGap);
-    if (probe.seats.some((seat, at) => !near(seat.y, tops[at]!))) return fail('a probe differs from its line heights');
+  // The full probe reader measures every frame. Singletons also have the
+  // original independent rectangular and live-face line-height checks.
+  if (standing.every(unit => unit.length === 1)) {
+    const plain = order.every(node => model.nodes[node]!.ports.every(port => port.ref.anonymous === true))
+      && !model.links.some(link => link.layer === 'routed' && link.attachments !== undefined
+        && (memberIds.has(link.attachments.from.node) || memberIds.has(link.attachments.to.node)));
+    if (plain) {
+      const gap = (a: number, b: number) => nodeGap(model, order[a]!, order[b]!);
+      for (const probe of choice.probes) if ('seats' in probe && !plainWrapSeatsHold(choice.members.map(member => member.width),
+        probe.lines, probe.seats.map(seat => seat.x), gap, near)) return fail('a rectangular probe differs from its column bounds');
+    }
+    const units = choice.members.map((member, at) => ({ height: member.height, baselineTop: base.seats[at]!.y,
+      topReach: wrapPillReach(model, member.node, 'top'), bottomReach: wrapPillReach(model, member.node, 'bottom') }));
+    let maxGap = 0;
+    for (const [at, id] of order.entries()) for (const later of order.slice(at + 1)) maxGap = Math.max(maxGap, nodeGap(model, id, later));
+    for (const probe of choice.probes) if ('seats' in probe) {
+      const { tops } = wrapLinesY(units, wrapFill(count, probe.lines), maxGap);
+      if (probe.seats.some((seat, at) => !near(seat.y, tops[at]!))) return fail('a probe differs from its line heights');
+    }
   }
   if (choice.lines > 1) {
     if (!row || row.lines !== choice.lines) return fail('the installed count changed');
+    const boxes = wrapUnitBoxes(model, owner!, standing);
+    if (boxes === undefined || boxes.some((box, at) => !near(box.width, choice.members[at]!.width)
+      || !near(box.height, choice.members[at]!.height))) return fail('installed unit size differs');
     const probe = choice.probes[choice.lines - 1]!;
     if (!('seats' in probe)) return fail('the installed count has no seats');
     // The slot round trades member ids, not positions. Each index still names
@@ -134,24 +146,34 @@ export function failedAutoSelectionFault(model: LayoutModel, request: Extract<Wr
   measurement: WrapFailureMeasurement, allowance: number | undefined): string | undefined {
   const { selection, attempted, lines, order } = measurement;
   if (selection === undefined || lines !== selection.lines || lines < 2 || allowance === undefined || !attempted
-    || !Array.isArray(order) || order.length !== selection.members?.length || new Set(order).size !== order.length
+    || !Array.isArray(order) || order.length !== request.units.flat().length || new Set(order).size !== order.length
     || Object.keys(attempted).length !== order.length || order.some(id => !Object.hasOwn(attempted, id))) return 'unproved attempted auto count';
   const why = autoWrapChoiceFault(model, request, selection, allowance, true);
   if (why !== undefined) return why;
   const probe = selection.probes[lines - 1]!;
   if (!('seats' in probe)) return 'refused attempt has no selected seats';
-  const bodies = order.map(id => attempted[id]!);
-  if (bodies.some(body => !body || ![body.x, body.y, body.width, body.height].every(Number.isFinite))) return 'invalid attempted body';
-  const x = Math.min(...bodies.map(body => body.x)), y = Math.min(...bodies.map(body => body.y));
+  const standing = standingWrapUnits(request.units, order);
+  if (standing === undefined || standing.some((unit, at) => unit[0] !== selection.members[at]!.node)) return 'invalid attempted unit order';
+  const preflight = { ...model, nodes: { ...model.nodes, ...selection.preflight } };
+  const boxes = wrapUnitBoxes(preflight, model.groups[request.group]!, standing, autoDuoFrames(preflight, request.group))!;
+  const origins: { x: number; y: number }[] = [];
+  for (const [at, unit] of standing.entries()) {
+    const first = unit[0]!, start = selection.preflight[first]!.bounds!, moved = attempted[first]!, frame = boxes[at]!;
+    if (!moved || !Number.isFinite(moved.x) || !Number.isFinite(moved.y)) return 'invalid attempted body';
+    const dx = moved.x - start.x, dy = moved.y - start.y;
+    for (const id of unit) {
+      const original = selection.preflight[id]!.bounds!, body = attempted[id], measured = measurement.bodies?.[id];
+      if (!body || !near(body.width, original.width) || !near(body.height, original.height)
+        || !near(body.x, original.x + dx) || !near(body.y, original.y + dy)
+        || (measured !== undefined && (!near(body.x, measured.x) || !near(body.y, measured.y)
+          || !near(body.width, measured.width) || !near(body.height, measured.height)))) return 'attempted seats differ from the selected count';
+    }
+    origins.push({ x: frame.x + dx, y: frame.y + dy });
+  }
+  const x = Math.min(...origins.map(seat => seat.x)), y = Math.min(...origins.map(seat => seat.y));
   const sx = Math.min(...probe.seats.map(seat => seat.x)), sy = Math.min(...probe.seats.map(seat => seat.y));
-  const sizes = new Map(selection.members.map(member => [member.node, member]));
-  if (order.some((id, at) => {
-    const body = attempted[id]!, seat = probe.seats[at]!, size = sizes.get(id), measured = measurement.bodies?.[id];
-    return !size || !near(body.width, size.width) || !near(body.height, size.height)
-      || !near(body.x - x, seat.x - sx) || !near(body.y - y, seat.y - sy)
-      || (measured !== undefined && (!near(body.x, measured.x) || !near(body.y, measured.y)
-        || !near(body.width, measured.width) || !near(body.height, measured.height)));
-  })) return 'attempted seats differ from the selected count';
+  if (origins.some((seat, at) => !near(seat.x - x, probe.seats[at]!.x - sx)
+    || !near(seat.y - y, probe.seats[at]!.y - sy))) return 'attempted seats differ from the selected count';
   return undefined;
 }
 

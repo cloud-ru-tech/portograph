@@ -1,0 +1,128 @@
+portograph: 2
+layout:
+  overlayOverBodies: true
+  autoArrange: false
+  moveBeforeGrow: false
+groups:
+  row:
+    tier: 0
+    shape: row
+    lines: 2
+  far:
+    tier: 1
+    shape: row
+  light:
+    tier: 2
+    shape: row
+    lines: 2
+  target:
+    tier: 3
+    shape: row
+nodes:
+  a01:
+    group: row
+    size:
+      width: 110
+      height: 40
+  a02:
+    group: row
+    size:
+      width: 110
+      height: 40
+  a03:
+    group: row
+    size:
+      width: 110
+      height: 40
+  a04:
+    group: row
+    size:
+      width: 110
+      height: 40
+  a05:
+    group: row
+    size:
+      width: 110
+      height: 40
+  a06:
+    group: row
+    size:
+      width: 110
+      height: 40
+  z:
+    group: far
+    size:
+      width: 240
+      height: 40
+    ports:
+      - name: a
+        order: 1
+      - name: b
+        order: 2
+      - name: c
+        order: 3
+      - name: d
+        order: 4
+      - name: e
+        order: 5
+      - name: f
+        order: 6
+      - name: g
+        order: 7
+      - name: h
+        order: 8
+      - name: i
+        order: 9
+      - name: j
+        order: 10
+      - name: k
+        order: 11
+      - name: l
+        order: 12
+  i:
+    group: light
+  j:
+    group: light
+  k:
+    group: light
+  o:
+    group: target
+duos:
+  pair-1:
+    nodes:
+      - a01
+      - a02
+  pair-2:
+    nodes:
+      - a03
+      - a04
+  pair-3:
+    nodes:
+      - a05
+      - a06
+  ij:
+    nodes:
+      - i
+      - j
+links:
+  - - a01
+    - z.a
+    - class: sync
+  - - a02
+    - z.b
+    - class: sync
+  - - a03
+    - z.c
+    - class: sync
+  - - a04
+    - z.d
+    - class: sync
+  - - a05
+    - z.e
+    - class: sync
+  - - a06
+    - z.f
+    - class: sync
+  - - k
+    - o
+    - class: sync

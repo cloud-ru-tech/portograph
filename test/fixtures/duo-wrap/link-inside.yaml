@@ -1,0 +1,10 @@
+portograph: 2
+groups:
+  bar: {tier: 0, shape: bar}
+  row: {tier: 1, shape: row, lines: 2}
+nodes:
+  h: {group: bar}
+  a: {group: row}
+  b: {group: row}
+  c: {group: row}
+links: [[a,b], [h,a], [h,c]]

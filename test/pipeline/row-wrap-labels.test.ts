@@ -286,14 +286,13 @@ it('the label room check reads a far-line bundle member, at 7f and on restore', 
   expect(() => restoreLayoutModel(save(forged))).toThrow(/shorter than the run its label reserved: link-1 needs [0-9.]+ px along its tier gap window/);
 });
 
-it('a label keeps every other decline reason and its owners', () => {
+it('a label keeps the other wrap decisions and their owners', () => {
   const label = (yaml: string) => yaml.replace(/^( {2}- \[[^\]\n{]*?)(\]|, \{ ?)/gm, (_, head: string, tail: string) =>
     tail === ']' ? head + ', {label: Tag}]' : head + ', {label: Tag, ');
   const duo = (yaml: string) => yaml.replace('links:', 'duos: {twain: {nodes: [leaf0, leaf1]}}\nlinks:');
   const cases: [string, (yaml: string) => string, string][] = [
     ['a-wrap-with-overlay-over-bodies-off', yaml => yaml, 'overlay-option-off'],
     ['a-wrap-with-a-shared-port', yaml => yaml, 'shared-port'],
-    ['named-ports-widen-the-line-gap', duo, 'duo'],
   ];
   for (const [name, edit, reason] of cases) {
     const plain = resolve(parse(edit(fixture(name)))), text = label(edit(fixture(name)));
@@ -303,10 +302,11 @@ it('a label keeps every other decline reason and its owners', () => {
     expect(plain.wrapRequests?.[0]).toMatchObject({ state: 'declined', reason });
     expect(model.wrapRequests).toEqual(plain.wrapRequests);
   }
-  const plainHub = fixture('a-bundle-to-a-plain-hub-keeps-one-line');
-  const request = resolve(parse(plainHub)).wrapRequests;
-  expect(request?.[0]).toMatchObject({ state: 'wrap' });
-  expect(resolve(parse(label(plainHub))).wrapRequests).toEqual(request);
+  for (const source of [duo(fixture('named-ports-widen-the-line-gap')), fixture('a-bundle-to-a-plain-hub-keeps-one-line')]) {
+    const request = resolve(parse(source)).wrapRequests;
+    expect(request?.[0]).toMatchObject({ state: 'wrap' });
+    expect(resolve(parse(label(source))).wrapRequests).toEqual(request);
+  }
   // The label alone no longer declines: the old unbuilt-label fixture wraps.
   expect(resolve(parse(fixture('a-wrap-with-a-link-label'))).wrapRequests?.[0]).toMatchObject({ state: 'wrap' });
 });

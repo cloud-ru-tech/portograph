@@ -1,11 +1,9 @@
 import type { LayoutModel } from '../model/index.js';
-import { counts } from './counts.js';
+import { counts, overlayTrackShares } from './counts.js';
 import { gates } from './gates.js';
 import { EPS } from './geometry.js';
 import { advisories, metrics, weightedScore } from './metrics.js';
-import { effectiveLayer, linkLabelBorders, labelArea, labelCrossesBorder, segments, validate } from './model.js';
-import { sharedTrackPairs } from '../layout/overlay-tracks.js';
-import { linkStrokeWidth } from '../theme/geometry.js';
+import { linkLabelBorders, labelArea, labelCrossesBorder, segments, validate } from './model.js';
 import type { ScoreAssertion, ScoreCounters, ScoreOptions, ScoreReport } from './types.js';
 import { riserCrossings } from '../layout/bus.js';
 import { routedTrunkCrossings } from '../layout/trunk.js';
@@ -28,9 +26,7 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
   const labelBorderCrossings = layout.labels.filter(label => label.role === 'link' && !label.omitted && label.bounds !== undefined)
     .reduce((sum, label) => sum + borders.filter(box => labelCrossesBorder(labelArea(label), box.bounds)).length, 0);
   // The published overlay paths, mesh-bus members left out: two detours never share a track (ticket 23), and this counts the pairs that do.
-  const overlayTrackShares = sharedTrackPairs(layout.links
-    .filter(link => effectiveLayer(link) === 'overlay' && link.removed !== true && link.meshBus === undefined && link.path !== undefined && link.path.segments.length > 0)
-    .map(link => ({ points: [link.path!.segments[0]!.from, ...link.path!.segments.map(segment => segment.to)], strokeWidth: linkStrokeWidth(link) }))).length;
+  const trackShares = overlayTrackShares(layout.links);
   const scene = sceneCounters(layout);
   const rowWraps = rowWrapCounts(layout);
   const removedLinkIds = layout.links.filter(l => l.removed === true).map(l => l.id);
@@ -44,7 +40,7 @@ export function score(layout: LayoutModel, options: ScoreOptions = {}): ScoreRep
     pillOverPill: scene.pillOverPill.length,
     nodeOutsideFrame: scene.nodeOutsideFrame.length,
     ...(labelBorderCrossings ? { labelBorderCrossings } : {}),
-    ...(overlayTrackShares ? { overlayTrackShares } : {}),
+    ...(trackShares ? { overlayTrackShares: trackShares } : {}),
     ...(rowWraps !== undefined ? { rowWraps } : {}),
     ...(layout.meshBuses?.length ? { meshBuses: layout.meshBuses.length } : {}),
     ...(layout.meshBuses?.some(bus => bus.riser !== undefined) ? { meshBusRisers: layout.meshBuses.filter(bus => bus.riser !== undefined).length, riserCrossings: layout.meshBuses.reduce((sum, bus) => sum + riserCrossings(layout, bus), 0) } : {}),

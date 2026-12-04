@@ -15,7 +15,7 @@ import { sizeNode, sizeNodes } from './size.js';
 import { compareId, portId, SKELETON_SPACING } from './skeleton-graph.js';
 import type { WrapDrop } from './wrap-refusal-proof.js';
 
-type StemProof = Extract<WrapRefusalProof, { kind: 'stem-pair' }>;
+type StemProof = Extract<WrapRefusalProof, { kind: 'stem-pair'; node: string }>;
 
 /** Stage 5 holds the whole face at its insets. Keep this formula with its restore readers. */
 export function heldSlots(node: LayoutNode, side: 'top' | 'bottom') {

@@ -2,8 +2,8 @@ import { keptDuoEntries } from '../resolve/duos.js';
 import { duoFrameGap, duoFrameReservation, type DuoFrames } from './duo-frame.js';
 import { duoGap, placeDuos, type DuoWidth } from './duo-strip.js';
 import { facingPillFloor } from './row-gap-floor.js';
-import { placeRowWraps } from './placed-wrap.js';
-import { keepsWrapFarSlots, inheritTestWrapRefusals, placedWrapOf, selectedWrap } from './read/lines.js';
+import { placeRowWraps, proveWrapUnitOrders } from './placed-wrap.js';
+import { keepsWrapFarSlots, inheritTestWrapRefusals, placedWrapOf, selectedWrap, wrapLines } from './read/lines.js';
 import { blockRowGap } from './block-pads.js';
 import { addPairPitch, neighbourPitch } from './pair-pitch.js';
 import { separationShortfalls, worseSeparations } from './constraints/separation.js';
@@ -102,10 +102,12 @@ function rowNeighbour(model: LayoutModel, node: string, side: 'left' | 'right'):
   // and so does have gaps `rowGap` sized, and reading it as a non-row would break that read-back.
   if (!group || group.flank || groupShape(model, id) !== 'row') return undefined;
   const placed = placedWrapOf(model, id);
-  const order = placed?.units.flat() ?? group.rowOrder ?? group.nodes;
+  const composite = placed?.units.some(unit => unit.length === 2) === true;
+  const order = composite ? wrapLines(placed!).find(line => line.includes(node)) ?? []
+    : placed?.units.flat() ?? group.rowOrder ?? group.nodes;
   const at = order.indexOf(node);
   if (at < 0) return undefined;
-  const step = selectedWrap(model, id)?.lines ?? 1;
+  const step = composite ? 1 : selectedWrap(model, id)?.lines ?? 1;
   const next = order[at + (side === 'right' ? step : -step)];
   return next !== undefined && model.nodes[next]?.bounds ? next : undefined;
 }
@@ -1050,6 +1052,7 @@ export function reserveStageFiveFacePitches(model: LayoutModel): LayoutLink[][] 
 export type Arrange = { mode: 'decide'; declined: ReadonlyMap<string, string> } | { mode: 'keep' };
 export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Size>, arrange: Arrange = { mode: 'decide', declined: new Map() }, testWrapRefusals?: ReadonlySet<string>, wrapSlotGroups?: ReadonlySet<string>): LayoutModel {
   if (model.stage !== 'skeleton' || model.freeze) throw new Error('Phase-two sides require the skeleton stage');
+  proveWrapUnitOrders(model);
   const peers = portPeers(model);
   const facing = duoFaces(model);
   // The votes of one undecided port, from where its peers sit.
@@ -1224,7 +1227,8 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
   // Final sides and bounds exist here, before the freeze: stage 5 picks the arrangement of each group on a draft (ticket 51). The seat
   // refuses a draft by name (a stagger refusal), and the draft keeps its row. The freeze's own validation runs on the draft as a proof:
   // a draft it refuses is a defect of the stage-5 checks and ends the run.
-  placeRowWraps(model, testWrapRefusals, wrapSlotGroups);
+  const wrappedDuo = model.wrapRequests?.some(request => request.state === 'wrap' && request.units.some(unit => unit.length === 2)) === true;
+  if (!wrappedDuo) placeRowWraps(model, testWrapRefusals, wrapSlotGroups);
   const { records: duos, resized } = placeDuos(model, duoWidths, duoFrames);
   if (resized === true || duoFrames.size > 0) {
     for (const group of Object.values(model.groups)) fitRegionGroup(model, group, duoFrames);
@@ -1233,6 +1237,7 @@ export function sidesTwo(model: LayoutModel, nodeFloors?: ReadonlyMap<string, Si
     stackBands(model, true);
     rebuildNodeGeometry(model, orderedNodeIds(model.document), 'current');
   }
+  if (wrappedDuo) placeRowWraps(model, testWrapRefusals, wrapSlotGroups, duoFrames);
   arrangeGroups(model, arrange.mode === 'decide' ? arrange.declined : new Map(), draft => {
     inheritTestWrapRefusals(model, draft);
     draft.stage = 'sides-two';

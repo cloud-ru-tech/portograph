@@ -35,13 +35,13 @@ export const length = (s: PathSegment): number => Math.hypot(s.to.x - s.from.x, 
 export const bounds = (s: PathSegment): Rect => ({ x: Math.min(s.from.x, s.to.x), y: Math.min(s.from.y, s.to.y), width: Math.abs(s.to.x - s.from.x), height: Math.abs(s.to.y - s.from.y) });
 export const horizontal = (s: PathSegment): boolean => near(s.from.y, s.to.y);
 export const vertical = (s: PathSegment): boolean => near(s.from.x, s.to.x);
-export function pointSegmentDistance(p: Point, s: PathSegment): number {
+export function pointSegmentDistance(p: Point, s: Piece): number {
   const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y;
   const t = Math.max(0, Math.min(1, ((p.x - s.from.x) * dx + (p.y - s.from.y) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p.x - s.from.x - t * dx, p.y - s.from.y - t * dy);
 }
 /** Closed rectangle intersection, including boundary contact. */
-export function segmentRect(s: PathSegment, r: Rect): boolean {
+export function segmentRect<T extends Piece>(s: T, r: Rect): boolean {
   let low = 0, high = 1;
   for (const [origin, delta, min, max] of [[s.from.x, s.to.x - s.from.x, r.x, right(r)], [s.from.y, s.to.y - s.from.y, r.y, bottom(r)]]) {
     if (origin === undefined || delta === undefined || min === undefined || max === undefined) continue;
@@ -51,7 +51,7 @@ export function segmentRect(s: PathSegment, r: Rect): boolean {
   }
   return low <= high;
 }
-export function segmentRectDistance(s: PathSegment, r: Rect): number {
+export function segmentRectDistance<T extends Piece>(s: T, r: Rect): number {
   if (segmentRect(s, r)) return 0;
   return Math.min(rectDistance(pointRect(s.from), r), rectDistance(pointRect(s.to), r),
     ...[{ x: r.x, y: r.y }, { x: right(r), y: r.y }, { x: r.x, y: bottom(r) }, { x: right(r), y: bottom(r) }].map(p => pointSegmentDistance(p, s)));
