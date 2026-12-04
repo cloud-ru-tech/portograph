@@ -1,0 +1,22 @@
+# Expected: The leaves share the bar sub-tier, so the members stay routed (same-sub-tier) and stage 7d completes.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, shape: bar }
+  leaves: { tier: 0 }
+nodes:
+  S0: { group: spines, class: router, ports: [{ name: pd0x0, side: bottom }, { name: pd0x1, side: bottom }] }
+  S1: { group: spines, class: router, ports: [{ name: pd1x0, side: bottom }, { name: pd1x1, side: bottom }] }
+  S2: { group: spines, class: router, ports: [{ name: pd2x0, side: bottom }, { name: pd2x1, side: bottom }] }
+  S3: { group: spines, class: router, ports: [{ name: pd3x0, side: bottom }, { name: pd3x1, side: bottom }] }
+  L0: { group: leaves, class: router, size: { width: 100, height: 110 } }
+  L1: { group: leaves, class: router, size: { width: 100, height: 110 } }
+links:
+  - { id: d0-0, from: S0.pd0x0, to: L0 }
+  - { id: d0-1, from: S0.pd0x1, to: L1 }
+  - { id: d1-0, from: S1.pd1x0, to: L0 }
+  - { id: d1-1, from: S1.pd1x1, to: L1 }
+  - { id: d2-0, from: S2.pd2x0, to: L0 }
+  - { id: d2-1, from: S2.pd2x1, to: L1 }
+  - { id: d3-0, from: S3.pd3x0, to: L0 }
+  - { id: d3-1, from: S3.pd3x1, to: L1 }

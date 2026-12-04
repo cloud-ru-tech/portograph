@@ -62,7 +62,7 @@ import { moveBeforeGrow, moveBeforeGrowRunFault } from './read/move-before-grow.
 import { chordRoomFault, unjudgedRoom } from './read/chord-room.js';
 import { checkBodyTrims } from './end-trim.js';
 import { rebuildRegionGeometry } from './region-rebuild.js';
-import { barLink, rebuildBarDrops, shapeBars } from './bars.js';
+import { barLink, barMemberDropsFault, rebuildBarDrops, shapeBars } from './bars.js';
 import { rebuildBundlePaths } from './bundle-paths.js';
 import { courseLegPitchFault, reserveBlockGaps } from './solid-blocks.js';
 import { openMembers } from './read/open-member.js';
@@ -539,6 +539,8 @@ function validateRegionClaims(model: LayoutModel, intermediate = false): void {
   const barStage = stages.indexOf(model.stage) >= stages.indexOf('bars');
   const bundleStage = stages.indexOf(model.stage) >= stages.indexOf('bundles');
   if (barStage) {
+    const memberFault = barMemberDropsFault(model);
+    if (memberFault !== undefined) throw new Error(`The 7d record of group-link bar drops is forged: ${memberFault}`);
     shapeBars(expected);
     for (const id of orderedGroupIds(model.document)) if (model.document.groups[id]!.shape === 'bar') {
       same(model.groups[id], expected.groups[id], `Bar group ${id} contradicts declaration-order geometry`);
@@ -1078,6 +1080,10 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
   if (metaFault !== undefined) throw new Error(`Invalid meta at ${metaFault.path}: ${metaFault.fault.code}: ${metaFault.fault.message}`);
   validateDuoOccurrences(model.document);
   // 7f writes the record of the label rooms it gave up (field ticket 28, R1): an earlier model holds none.
+  // 7d writes the record of group-link bar drops (field ticket 61, R1): an earlier model holds none.
+  if (model.barMemberDrops !== undefined && stages.indexOf(model.stage) < stages.indexOf('bars')) {
+    throw new Error(`The record of group-link bar drops requires stage bars; a ${model.stage} model holds one`);
+  }
   if (model.labelRoomUnsettled !== undefined && stages.indexOf(model.stage) < stages.indexOf('bands')) {
     throw new Error(`The record of the label rooms 7f gave up requires stage bands; a ${model.stage} model holds one`);
   }
@@ -1484,6 +1490,8 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
     // and decides once which parents below the anchor tier spread their ports over their children (`parentSpreads`, architecture-2 ticket 32).
     // It also gives back, once at its end, the growths no kept target uses (`givenBack`, architecture-2 ticket 71; not with `layout.moveBeforeGrow`).
     ...(rule === 'centre' ? ['alignedExtents', 'parentWallMoves', 'parentSpreads', 'givenBack'] : []),
+    // 7d decides once which group-links that end on a bar group take bar drops (field ticket 61); every later rule keeps the record.
+    ...(rule === 'bars' ? ['barMemberDrops'] : []),
     // The centring steps of 7c to 7f write the record of their alignment targets (architecture-2 ticket 66) and, with `layout.moveBeforeGrow`, of
     // their seats (ADR-0027); a rule withdraws a seat its rebuild left off its feed. The route rule drops the targets by default (the publication
     // of 7f has compared them) and keeps both records with the option.

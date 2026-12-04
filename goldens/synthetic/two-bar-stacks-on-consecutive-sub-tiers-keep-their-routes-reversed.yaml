@@ -1,0 +1,23 @@
+# Expected: Two bar stacks on sub-tiers 0 and 1 feed the same leaves. The upper set transits sub-tier 1 (transit) and a lane of it stands beside the lower stack (lane), so both sets keep their routed members and stage 7d completes.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, shape: bar }
+  leaves: { tier: 2 }
+  beside: { tier: 1, shape: bar }
+nodes:
+  T1: { group: beside, class: router }
+  T0: { group: beside, class: router }
+  L1: { group: leaves, class: router }
+  L0: { group: leaves, class: router }
+  S1: { group: spines, class: router }
+  S0: { group: spines, class: router }
+links:
+  - { from: T1, to: L1 }
+  - { from: T1, to: L0 }
+  - { from: T0, to: L1 }
+  - { from: T0, to: L0 }
+  - { id: d1-1, from: S1, to: L1 }
+  - { id: d1-0, from: S1, to: L0 }
+  - { id: d0-1, from: S0, to: L1 }
+  - { id: d0-0, from: S0, to: L0 }

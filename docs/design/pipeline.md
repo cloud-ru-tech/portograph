@@ -111,8 +111,9 @@ For every link, in this fixed order, from the document only:
 
 **M1 behaviour:** `stub` and `group-link` are parsed and recorded but not applied; a warning says
 so. A `stub` falls back to a routed line. A `group-link` falls back to its members, each drawn on
-the layer its own family chose — an overlay set stays overlay (stress ticket 23). This is explicit,
-not silent.
+the layer its own family chose — an overlay set stays overlay (stress ticket 23). The members of
+a routed group-link with one end group of `shape: bar` take bar drops in 7d when 7d admits the
+group-link; they keep their group-link membership (field ticket 61, see stage 7d).
 
 The layout link's `family` records its class-derived family; `layer` is the effective drawing
 layer after the override and M1 fallback. Gates and routing use that effective layer. `technique`
@@ -1754,10 +1755,40 @@ upper bar (`barCross`); a link entering a bar from **below** is the mirror case 
 For a bundle-member drop, compute and reserve its bar slot, span contribution, drop hint and
 `barCross` ownership here, but do not pin a member path. Stage 7e consumes the reservation and
 preserves the bar-owned `barCross` annotation on the resulting member path. Non-bundle drops are
-pinned here. A drop crossing several bars has one `BarDrop` reservation per crossed bar, with
+pinned here, including the members of an admitted group-link (below). A drop crossing several
+bars has one `BarDrop` reservation per crossed bar, with
 distinct IDs and `{ kind: 'barCross', node, link }` owners but the same source, port, slot and span.
 A drop with no crossings has one link-owned reservation. Segment `barCross` lists retain all
 crossed bars; gates require each exemption to match its bar-owned reservation.
+
+**Group-link members (field ticket 61).** Before its first shape, 7d decides once, for each routed
+group-link with exactly one end group of `shape: bar`, whether its members take bar drops, and
+records the decision in `barMemberDrops` (one entry per such group-link, in id order). A drop is
+straight and fixed here, so 7d admits a group-link only when every member drop has what it needs
+without a later stage. It reads only the frozen topology and the lanes 7a reserved, never a
+position, so restore checks each entry with the same function. 7d declines the whole group-link,
+and its members keep the routed fallback, when a member
+
+- has an end in a flank (`flank`), or both ends on one sub-tier (`same-sub-tier`): no column and
+  no approach side are known for the drop;
+- has a sub-tier between its ends (`transit`): the drop would need a transit lane beside the
+  groups of that sub-tier;
+- has a label (`labelled`): a fixed drop reserves no label room;
+- ends on a bar port that faces away from the peer (`opposite-face`): a bypass needs its own run;
+- ends on a peer port that does not face the bar (`lateral-end`): a vertical drop has no stem on it;
+
+or when another group stands on the bar group's sub-tier (`sibling`), or a lane 7a reserved stands
+in it (`lane`): 7c held no room for the wider stack beside them.
+
+The entry names the reason and the first member by link id (and the sibling group or the lane).
+Absent before 7d: not decided yet; `barReach` holds room for the members that pass these reasons.
+Absent at or after 7d: the sheet holds no such group-link, or the layout was written before ticket
+61; no member takes a bar drop.
+
+A bar group that takes member drops keeps the icon and the name of each bar clear of every drop
+column that crosses that bar: the span of each merged set of bars is centred on the nearest x where
+each bar's content stands `BAR_CONTENT_CLEARANCE` (4 px) off the painted strokes, and grows
+symmetrically to keep every slot. The span plan holds this, so `barReach` reserves the room in 7c.
 For ends on different sub-tiers, read the approach side from their sub-tier order, not their y
 coordinates during shaping. The gap reservation and the path use the same approach side. An
 authored port on the opposite face still needs stem clearance.

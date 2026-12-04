@@ -1,5 +1,6 @@
 import { GROUP_EDGE_LINK_CLEARANCE } from '../theme/geometry.js';
-import type { LayoutLink, LayoutModel, LayoutNode, LayoutPort, PathSegment, Point, Rect } from '../model/index.js';
+import type { BarMemberDrop, LayoutLink, LayoutModel, LayoutNode, LayoutPort, PathSegment, Point, Rect } from '../model/index.js';
+import { stageReached } from '../model/layout.js';
 import { orderedGroupIds, orderedNodeIds } from '../model/model.js';
 import { equal } from '../model/json-equality.js';
 import { DEFAULT_STROKE_WIDTHS, linkStrokeWidth, pathStrokeWidth } from '../theme/geometry.js';
@@ -14,6 +15,7 @@ import { portEndInsets, portSideCapacity } from './port-insets.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { inSelectedWrap } from './read/lines.js';
 import { nodeTierIfAny } from './read/tier.js';
+import { measureNodeContent, placeNodeContent } from './size.js';
 
 const MIN_STEM = 15;
 const FOREIGN_NODE_CLEARANCE = 10;
@@ -47,9 +49,9 @@ function isBarNode(model: LayoutModel, id: string): boolean {
   return node !== undefined && model.document.groups[node.group]?.shape === 'bar';
 }
 
-/** A routed link with exactly one endpoint on a bar. */
-export function barLink(model: LayoutModel, link: LayoutLink): BarLink | undefined {
-  if (link.layer !== 'routed' || link.groupLink !== undefined || !link.attachments || link.technique === 'stub') return undefined;
+/** A routed link with exactly one endpoint on a bar, whatever its group-link decides. */
+function candidateBarLink(model: LayoutModel, link: LayoutLink): BarLink | undefined {
+  if (link.layer !== 'routed' || !link.attachments || link.technique === 'stub') return undefined;
   const fromBar = isBarNode(model, link.attachments.from.node), toBar = isBarNode(model, link.attachments.to.node);
   if (fromBar === toBar) return undefined;
   const barRef = fromBar ? link.attachments.from : link.attachments.to;
@@ -57,6 +59,148 @@ export function barLink(model: LayoutModel, link: LayoutLink): BarLink | undefin
   const port = findPort(model, barRef), external = findPort(model, externalRef);
   if (!port?.anchor || !external?.anchor || (port.side !== 'top' && port.side !== 'bottom')) return undefined;
   return { link, bar: model.nodes[barRef.node]!, port, external, barAt: fromBar ? 'from' : 'to' };
+}
+
+/**
+ * A routed link with exactly one endpoint on a bar. A member of a recorded group-link takes its drop only when 7d admitted that
+ * group-link (`LayoutModel.barMemberDrops`, field ticket 61); otherwise it keeps the routed fallback of its group-link.
+ */
+export function barLink(model: LayoutModel, link: LayoutLink): BarLink | undefined {
+  if (link.groupLink !== undefined && !memberDropsTaken(model, link.groupLink)) return undefined;
+  return candidateBarLink(model, link);
+}
+
+/** The one reader of the 7d decision (R1). See `LayoutModel.barMemberDrops` for absent before and after 7d. */
+function memberDropsTaken(model: LayoutModel, groupLink: string): boolean {
+  const record = model.barMemberDrops;
+  if (record !== undefined) return record.some(entry => entry.groupLink === groupLink && entry.declined === undefined);
+  if (stageReached(model.stage, 'bars')) return false;
+  const group = model.groupLinks.find(item => item.id === groupLink);
+  return group !== undefined && barGroupOf(model, group) !== undefined && topologicalDecline(model, group) === undefined;
+}
+
+/** The one bar end group of a routed group-link, or `undefined` when it has none, two, or is not routed. */
+function barGroupOf(model: LayoutModel, group: LayoutModel['groupLinks'][number]): string | undefined {
+  if (group.layer !== 'routed') return undefined;
+  const bars = group.groups.filter(id => model.document.groups[id]?.shape === 'bar');
+  return bars.length === 1 ? bars[0] : undefined;
+}
+
+/**
+ * Why the members of this group-link cannot take straight bar drops, read from the frozen topology and the lanes 7a reserved, never from
+ * a position (field ticket 61). Restore reads the same facts, so it checks every entry with this function (R5). The first failing member
+ * by link id is named (R3); a reason of the bar group also names the lowest sibling group or lane id. `undefined`: every member can.
+ * - `flank`: an end stands in a flank; its x is the flank's, not a column a drop can hold.
+ * - `same-sub-tier`: both ends share a sub-tier; the tier order gives no approach side.
+ * - `transit`: a sub-tier stands between the ends; the drop would need the transit lane 7a reserved beside that sub-tier's groups.
+ * - `labelled`: a fixed drop reserves no room for the member's label.
+ * - `opposite-face`: the bar port faces away from the peer; a bypass would need its own reserved run.
+ * - `lateral-end`: the peer port does not face the bar; a vertical drop has no stem on it.
+ * - `sibling`: another group stands on the bar group's sub-tier; 7c held no room for the wider stack beside it.
+ * - `lane`: a lane 7a reserved stands in the bar group's sub-tier; the wider stack could cover it.
+ */
+function topologicalDecline(model: LayoutModel, group: LayoutModel['groupLinks'][number]): BarMemberDrop['declined'] {
+  const members = group.members.map(id => model.links.find(link => link.id === id)!).sort((a, b) => compareId(a.id, b.id));
+  for (const link of members) {
+    const reason = memberDecline(model, link);
+    if (reason !== undefined) return { reason, link: link.id };
+  }
+  const barGroup = barGroupOf(model, group)!, tier = model.groups[barGroup]?.tier, first = members[0]!.id;
+  const siblings = Object.values(model.groups).filter(other => other.id !== barGroup && other.tier === tier).map(other => other.id).sort(compareId);
+  if (siblings.length) return { reason: 'sibling', link: first, group: siblings[0]! };
+  const lanes = model.lanes.filter(lane => lane.tier === tier || (lane.span !== undefined && lane.span.top <= tier! && tier! <= lane.span.bottom))
+    .map(lane => lane.id).sort(compareId);
+  if (lanes.length) return { reason: 'lane', link: first, lane: lanes[0]! };
+  return undefined;
+}
+
+function memberDecline(model: LayoutModel, link: LayoutLink): NonNullable<BarMemberDrop['declined']>['reason'] | undefined {
+  // The record's members carry attachments from stage 1; a member without them is refused, never admitted (R6).
+  if (!link.attachments) return 'lateral-end';
+  const fromBar = isBarNode(model, link.attachments.from.node);
+  const barRef = fromBar ? link.attachments.from : link.attachments.to, peerRef = fromBar ? link.attachments.to : link.attachments.from;
+  const barGroup = model.document.nodes[barRef.node]!.group, peerGroup = model.document.nodes[peerRef.node]!.group;
+  if (model.groups[barGroup]?.flank !== undefined || model.groups[peerGroup]?.flank !== undefined) return 'flank';
+  const barTier = nodeTierIfAny(model, barRef.node), peerTier = nodeTierIfAny(model, peerRef.node);
+  if (barTier === undefined || peerTier === undefined || barTier === peerTier) return 'same-sub-tier';
+  if (model.tierBands.some(band => band.tier > Math.min(barTier, peerTier) && band.tier < Math.max(barTier, peerTier))) return 'transit';
+  const label = model.document.links[link.sourceIndex]!.label;
+  if (label !== undefined && label.trim() !== '') return 'labelled';
+  const toward = peerTier < barTier ? 'top' : 'bottom';
+  if (findPort(model, barRef)?.side !== toward) return 'opposite-face';
+  if (findPort(model, peerRef)?.side !== (toward === 'top' ? 'bottom' : 'top')) return 'lateral-end';
+  return undefined;
+}
+
+/**
+ * Stage 7d decides once which group-links that end on a bar group take bar drops for their members (field ticket 61, R1). A group-link
+ * is declined whole, so its members keep the routed fallback they had before the ticket.
+ */
+function decideMemberDrops(model: LayoutModel): void {
+  const groups = model.groupLinks.filter(group => barGroupOf(model, group) !== undefined).sort((a, b) => compareId(a.id, b.id));
+  if (!groups.length) return;
+  model.barMemberDrops = groups.map(group => {
+    const declined = topologicalDecline(model, group);
+    return declined === undefined ? { groupLink: group.id } : { groupLink: group.id, declined };
+  });
+}
+
+/**
+ * The stored 7d decision holds (R5): one entry per routed group-link with one bar end group, in id order, each equal to what
+ * `topologicalDecline` reads from the topology and the lanes, which restore validates by id. A taken entry is checked the same way.
+ */
+export function barMemberDropsFault(model: LayoutModel): string | undefined {
+  const record = model.barMemberDrops;
+  if (record === undefined) return undefined;
+  if (!stageReached(model.stage, 'bars')) return `a ${model.stage} model holds the 7d record of group-link bar drops`;
+  const groups = model.groupLinks.filter(group => barGroupOf(model, group) !== undefined).sort((a, b) => compareId(a.id, b.id));
+  if (!equal(record.map(entry => entry.groupLink), groups.map(group => group.id))) return 'the entries are not the group-links that end on one bar group';
+  for (const [index, entry] of record.entries()) {
+    const topological = topologicalDecline(model, groups[index]!);
+    if (!equal(entry.declined, topological)) return `${entry.groupLink} records ${JSON.stringify(entry.declined ?? 'its drops')}, but its facts give ${JSON.stringify(topological ?? 'drops')}`;
+  }
+  return undefined;
+}
+
+/** The gap between the painted stroke of a drop and the icon, name or description of a bar it crosses, in px; a gap of exactly this is clear (field ticket 61). */
+const BAR_CONTENT_CLEARANCE = 4;
+
+/** The x extent of a bar's content (icon, name, description) relative to the centre of its box, or `undefined` for a bar without content. Content is centred in the inset interior, so the extent does not depend on the box width. */
+function contentAboutCentre(model: LayoutModel, node: LayoutNode): { lo: number; hi: number } | undefined {
+  const box = { x: 0, y: 0, width: node.bounds!.width, height: node.bounds!.height };
+  const placed = placeNodeContent(measureNodeContent(model.document.nodes[node.id]!, model.document, node.contentInsets!), box, node.contentInsets!);
+  if (!placed.length) return undefined;
+  return { lo: Math.min(...placed.map(item => item.bounds.x)) - box.width / 2, hi: Math.max(...placed.map(item => right(item.bounds))) - box.width / 2 };
+}
+
+/**
+ * A bar group that takes group-link member drops keeps the content of each bar clear of every drop column that crosses that bar (field ticket
+ * 61): the span of each merged set of bars is centred on the nearest x where each bar's icon and name stand `BAR_CONTENT_CLEARANCE` off the
+ * painted strokes, and grows symmetrically to keep every slot. The span plan holds it, so `barReach` reserves the room before 7d (R2). The
+ * slots do not move, so one pass is enough. Ties go to the lower x (R3).
+ */
+function clearBarContent(model: LayoutModel, group: LayoutModel['groups'][string], links: BarLink[], slots: Map<string, PortSlot[]>,
+  spans: Map<string, { min: number; max: number }>): void {
+  const items = links.filter(item => group.nodes.includes(item.bar.id));
+  if (!items.some(item => item.link.groupLink !== undefined)) return;
+  const content = new Map(group.nodes.map(id => [id, contentAboutCentre(model, model.nodes[id]!)] as const));
+  const sets = new Map<string, string[]>();
+  for (const id of group.nodes) { const span = spans.get(id)!, key = `${span.min}:${span.max}`; sets.set(key, [...sets.get(key) ?? [], id]); }
+  for (const ids of sets.values()) {
+    const forbidden = items.flatMap(item => {
+      const index = group.nodes.indexOf(item.bar.id), crossed = peerSide(model, item) === 'bottom' ? group.nodes.slice(index + 1) : group.nodes.slice(0, index);
+      const slot = slots.get(item.bar.id)!.find(entry => entry.port === item.port)!.slot, reach = linkStrokeWidth(item.link) / 2 + BAR_CONTENT_CLEARANCE;
+      return crossed.filter(id => ids.includes(id) && content.get(id) !== undefined)
+        .map(id => ({ min: slot - reach - content.get(id)!.hi, max: slot + reach - content.get(id)!.lo }));
+    });
+    const span = spans.get(ids[0]!)!, centre = (span.min + span.max) / 2;
+    const clear = (x: number): boolean => forbidden.every(band => x <= band.min || x >= band.max);
+    if (clear(centre)) continue;
+    const best = forbidden.flatMap(band => [band.min, band.max]).filter(clear)
+      .sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre) || a - b)[0]!;
+    const half = Math.max(best - span.min, span.max - best);
+    for (const id of ids) spans.set(id, { min: best - half, max: best + half });
+  }
 }
 
 function adjacentLaneX(model: LayoutModel, item: BarLink): number | undefined {
@@ -218,6 +362,7 @@ function barSpanPlan(model: LayoutModel, group: LayoutModel['groups'][string], a
     spans.set(node.id, { min: centre - width / 2, max: centre + width / 2 });
   }
   mergedSpans(spans);
+  clearBarContent(model, group, allLinks, slots, spans);
   return { slots, spans, floors };
 }
 
@@ -244,6 +389,8 @@ export function barReach(model: LayoutModel, groupId: string): { x: number; widt
 
 /** Shape bar nodes from current source anchors. This producer changes geometry but creates no paths or claims. */
 export function shapeBars(model: LayoutModel): void {
+  // 7d writes its decision before the first shape; every later shape and replay reads it (R1).
+  if (model.barMemberDrops === undefined && !stageReached(model.stage, 'bars')) decideMemberDrops(model);
   const allLinks = model.links.map(link => barLink(model, link)).filter((item): item is BarLink => item !== undefined);
   for (const groupId of orderedGroupIds(model.document)) {
     if (model.document.groups[groupId]!.shape !== 'bar') continue;
