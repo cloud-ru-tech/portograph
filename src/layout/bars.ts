@@ -13,6 +13,7 @@ import { BAR_PADDING, barLabelFloor } from './bar-width.js';
 import { portEndInsets, portSideCapacity } from './port-insets.js';
 import { neighbourPitch } from './pair-pitch.js';
 import { inSelectedWrap } from './read/lines.js';
+import { nodeTierIfAny } from './read/tier.js';
 
 const MIN_STEM = 15;
 const FOREIGN_NODE_CLEARANCE = 10;
@@ -169,23 +170,26 @@ function mergedSpans(spans: Map<string, { min: number; max: number }>): void {
   for (const id of ids) spans.set(id, { ...unions.get(root(id))! });
 }
 
-function peerSide(item: BarLink): 'top' | 'bottom' {
+function peerSide(model: LayoutModel, item: BarLink): 'top' | 'bottom' {
+  const peer = nodeTierIfAny(model, item.external.ref.node), bar = nodeTierIfAny(model, item.bar.id);
+  // During shaping the stack can reach past a later tier before that tier moves down.
+  if (peer !== undefined && bar !== undefined && peer !== bar) return peer < bar ? 'top' : 'bottom';
   return item.external.anchor!.y < item.port.anchor!.y ? 'top' : 'bottom';
 }
 
-function oppositeApproach(item: BarLink): boolean {
-  return peerSide(item) !== item.port.side;
+function oppositeApproach(model: LayoutModel, item: BarLink): boolean {
+  return peerSide(model, item) !== item.port.side;
 }
 
 function barGap(model: LayoutModel, upper: LayoutNode, lower: LayoutNode, links: BarLink[]): number {
   let gap = nodeGap(model, upper.id, lower.id);
   // The drop that has to pass between these bars carries its own resolved width.
   const pathStroke = Math.max(DEFAULT_STROKE_WIDTHS.path, ...links.map(item => linkStrokeWidth(item.link)));
-  if (links.some(item => item.bar.id === upper.id && item.port.side === 'bottom' && oppositeApproach(item))) {
+  if (links.some(item => item.bar.id === upper.id && item.port.side === 'bottom' && oppositeApproach(model, item))) {
     gap = Math.max(gap, MIN_STEM + FOREIGN_NODE_CLEARANCE
       + (pathStroke + (lower.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node)) / 2);
   }
-  if (links.some(item => item.bar.id === lower.id && item.port.side === 'top' && oppositeApproach(item))) {
+  if (links.some(item => item.bar.id === lower.id && item.port.side === 'top' && oppositeApproach(model, item))) {
     gap = Math.max(gap, MIN_STEM + FOREIGN_NODE_CLEARANCE
       + (pathStroke + (upper.strokeWidth ?? DEFAULT_STROKE_WIDTHS.node)) / 2);
   }
@@ -397,7 +401,7 @@ function physicalPath(model: LayoutModel, item: BarLink, slotX: number, useHints
     Math.abs(value - edge) < margin ? edge + outward * margin : value;
   const topY = offEdge(Math.min(...barNodes.map(node => node.bounds!.y)) - MIN_STEM, groupBox.y, -1);
   const bottomY = offEdge(Math.max(...barNodes.map(node => bottom(node.bounds!))) + MIN_STEM, bottom(groupBox), 1);
-  const externalSide = peerSide(item);
+  const externalSide = peerSide(model, item);
   const targetSide = item.port.side as 'top' | 'bottom';
   const peerY = externalSide === 'top' ? topY : bottomY;
   const targetOut = outward(target, targetSide, MIN_STEM);

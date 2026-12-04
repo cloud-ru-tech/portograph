@@ -1742,6 +1742,9 @@ pinned here. A drop crossing several bars has one `BarDrop` reservation per cros
 distinct IDs and `{ kind: 'barCross', node, link }` owners but the same source, port, slot and span.
 A drop with no crossings has one link-owned reservation. Segment `barCross` lists retain all
 crossed bars; gates require each exemption to match its bar-owned reservation.
+For ends on different sub-tiers, read the approach side from their sub-tier order, not their y
+coordinates during shaping. The gap reservation and the path use the same approach side. An
+authored port on the opposite face still needs stem clearance.
 When required inter-bar stem clearance increases the bar band's height, translate every lower
 tier and any flank attached to it down by that band's actual positive growth. Preserve the
 existing tier gaps, tier order, and every x coordinate. The checked transaction derives this
