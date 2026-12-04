@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { layout, parse, render, score } from '../../src/index.js';
 import { resolve } from '../../src/internal.js';
 import type { LayoutModel } from '../../src/index.js';
+import { restoreLayoutModel } from '../../src/layout/mutation.js';
 import { pathBends } from '../../src/layout/objective.js';
+import { serializeLayoutModel } from '../../src/model/model.js';
 import { createAttempt } from '../layout/phase-two-fixture.js';
 import { createAvoidAttempt } from '../route/fixture.js';
+import { sortKeys } from './sorted-layout-save-fixture.js';
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`../../goldens/synthetic/${name}.yaml`, import.meta.url), 'utf8');
@@ -52,6 +55,10 @@ describe('routed group-link members that end on a bar', () => {
       expect(routeAttempts).toBe(0);
       expect(model.removedLinks ?? []).toEqual([]);
       expect(score(model).snapshot.passed).toBe(true);
+      // A saved layout replays the same bar geometry and keeps the record.
+      const restored = restoreLayoutModel(sortKeys(serializeLayoutModel(model)));
+      expect(restored.barDrops).toEqual(model.barDrops);
+      expect(restored.groupLinks).toEqual(model.groupLinks);
     }, 60000);
 });
 
