@@ -13,6 +13,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - **Group `lines: auto`** uses `layout.maxWidth` to choose a row's line count. If no count fits, an extra line must save more width than the height it adds. No budget or more than 72 units keeps one line and gives a note.
@@ -45,6 +47,9 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Placement can exchange two existing port slots to remove a crossing between straight links, including across routed and overlay layers. It keeps the exchange only when the drawing adds no crossings, including mesh buses and drawn merge trunks, and retains protected port seats. A different body can grow by at most one port pitch (12 px) to fit its ports.
 
 ### Fixed
+
+- A bar group of four or more bars, each with its own links to the same leaves, no longer stops the layout with `Bar group ... contradicts declaration-order geometry`. The side from which a link meets a bar now comes from the tier order, not from a leaf position that moves later. Also in 0.4.1.
+- A complete set of links between a bar group and a row (stage 1 records it as a group-link) now takes straight bar drops, as single links do. The bars stack in declaration order, each member drops straight, and the span of a bar moves so that no drop crosses a bar name or icon. Before, the bars stood on a diagonal and the router removed links. A set that the drops cannot serve (a flank, one sub-tier, a transit tier or lane, a sibling bar stack, a label, a side or opposite-face port) keeps its routed links, and the layout records the reason. Saved layouts without the record still open. Also in 0.4.1.
 
 - Draw.io exports group links with a separate cell ID for each member. The members keep the same link binding ID and attach to their own ends. A single-member expansion keeps its existing cell IDs.
 - Layout restore checks a refused stem, bar slot or bar bundle against the rejected row. A refusal after the freeze also keeps its preceding publication. Two rows can fall back to one line in the same pass.
