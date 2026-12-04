@@ -1,0 +1,20 @@
+portograph: 2
+layout: {overlayOverBodies: true, moveBeforeGrow: true}
+groups:
+  upper: {tier: 0, lines: 2}
+  barA: {tier: 1, shape: bar}
+  barB: {tier: 1, shape: bar}
+  target: {tier: 2}
+  lower: {tier: 3, lines: 2}
+nodes:
+  a0: {group: upper}
+  a1: {group: upper}
+  m: {group: barA}
+  n: {group: barB}
+  t: {group: target}
+  b0: {group: lower}
+  b1: {group: lower}
+links:
+  - [a0, m, {route: orthogonal}]
+  - [a1, t, {route: overlay}]
+  - [n, b0, {route: orthogonal}]

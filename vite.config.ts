@@ -80,6 +80,8 @@ const slowFiles = [
   'test/layout/chord-box-distance.test.ts',
   'test/layout/regions-review.test.ts',
   'test/layout/row-only-label-room.test.ts',
+  // The card close-up runs the full placement trials and route once for both checks.
+  'test/pipeline/card-close-up.test.ts',
   'test/pipeline/frame-chord-leg.test.ts',
 ];
 

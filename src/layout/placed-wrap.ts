@@ -29,7 +29,7 @@ import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { overlayBarApproaches, provedRefusal, wrapRefusalText, wrapUnitOrderFault } from './wrap-refusal-proof.js';
+import { overlayBarApproaches, provedRefusal, usesBarTrial, wrapRefusalText, wrapUnitOrderFault } from './wrap-refusal-proof.js';
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
@@ -268,8 +268,8 @@ function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): Pl
   rebuildNodeGeometry(model, order, 'current');
   const shifted = wrapUnitBoxes(model, group, standing, frames)!;
   const plan = wrapPlan({ units, lines: request.lines, nodeGaps: gaps.pairs,
-    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) }, standing.some(unit => unit.length === 2) ? 'all' : 'blocker');
-  if (plan.state !== 'placed') {
+    ...wrapTrackInput(model, standing, shifted, request.lines, drops, frames) }, standing.some(unit => unit.length === 2));
+  if (plan.state !== 'placed' && plan.reason !== 'stem-blocked') {
     if (plan.reason === 'stem-pair' && plan.ports[0].node === plan.ports[1].node && plan.faces[0] !== plan.faces[1]) {
       const [a, b] = plan.ports, firstAbove = plan.faces[0] === 'top';
       throw new WrapPlacementRefusal([{ source: request.source, ...provedRefusal({
@@ -280,14 +280,16 @@ function placeRow(model: LayoutModel, request: Selected, frames?: DuoFrames): Pl
     // Same-face pitch was checked before the plan. Other pair faults cannot be certified as one-unit refusals.
     throw new Error('lost-lines: ' + request.source + ' failed its preflight ' + plan.reason);
   }
-  for (const [at, unit] of standing.entries()) moveUnit(model, unit, shifted[at]!, x + plan.offsets[at]!, y + plan.tops[at]!);
+  // Keep the failed seat on the draft so the freeze can prove its blocker.
+  const candidate = plan.state === 'placed' ? plan : plan.candidate;
+  for (const [at, unit] of standing.entries()) moveUnit(model, unit, shifted[at]!, x + candidate.offsets[at]!, y + candidate.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group, frames);
-  const top = lineTops(plan.tops, request.lines);
+  const top = lineTops(candidate.tops, request.lines);
   const result: PlacedWrap = { group: group.id, lines: request.lines, units: standing,
-    widths: units.map(unit => unit.width), offsets: plan.offsets,
+    widths: units.map(unit => unit.width), offsets: candidate.offsets,
     tops: top.map(value => value - top[0]!),
-    yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
+    yOffsets: candidate.tops.map((value, at) => value - top[at % request.lines]!),
     heights: units.map(unit => unit.height), held, stems: [], ...(feedSpan === undefined ? {} : { feedSpan }) };
   result.stems = farLineDrops(result, drops).map(stemRecord);
   // Each labelled drop needs a side for its label (field ticket 28): refused here, the row keeps one line on the retry.
@@ -437,18 +439,10 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     wrap.slotOrder = order;
   }
   if (reseated.length) rebuildNodeGeometry(model, reseated, 'current');
-  proveWrapBars(model);
 }
 
 function wrapCheckpoint(model: LayoutModel): SavedLayout {
   return JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } })) as SavedLayout;
-}
-
-/** A clearance or installed-slot refusal keeps the checkpoint it was found on (R5). */
-function withWrapTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T): T {
-  const proof = fault.proof;
-  if (proof === undefined || !('preflight' in proof) && proof.kind !== 'stem-blocked' && !(proof.kind === 'bar-slot' && proof.why === 'installed')) return fault;
-  return { ...fault, proof: { ...proof, trial: { layout: wrapCheckpoint(model) } } };
 }
 
 function reservationClaim(model: LayoutModel, units: readonly string[][], drops: readonly WrapDrop[], fault: WrapPlanRefusal): WrapReservationClaim {
@@ -473,6 +467,13 @@ function reservationClaim(model: LayoutModel, units: readonly string[][], drops:
     ? { distance: fault.distance, need: fault.requiredDistance } : { distance: fault.pitch, need: fault.requiredPitch }) } };
 }
 
+/** Keep the rejected checkpoint, not a second copy of the geometry the predicate reads (R5). */
+export function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T, before?: LayoutModel): T {
+  const proof = fault.proof;
+  if (proof === undefined || !usesBarTrial(proof)) return fault;
+  return { ...fault, proof: { ...proof, trial: { layout: wrapCheckpoint(model), ...(before === undefined ? {} : { before: wrapCheckpoint(before) }) } } };
+}
+
 function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapDrop[]) {
   const approaches = overlayBarApproaches(model, group, drops);
   if (!approaches.length) return undefined;
@@ -494,34 +495,23 @@ function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapD
   return crossings.length ? provedRefusal({ kind: 'overlay-beyond-bar', crossings }) : undefined;
 }
 
-/**
- * Before publication, keep the routed bar proofs ahead of the overlay approach limit. A blocked stem is left to the check at the
- * sides-two publication: there the model is a complete checkpoint, and the refusal can keep it (R5).
- */
-export function proveWrapBars(model: LayoutModel): void {
-  if (!model.rowWraps?.length) return;
-  const refused = (model.wrapRequests ?? []).flatMap(request => {
-    if (request.state !== 'wrap') return [];
-    const wrap = placedWrapOf(model, request.group)!;
-    // The full stage-5 publication checks a duo's finite stems before it predicts the bar slots.
-    if (wrap.units.some(unit => unit.length === 2)) return [];
-    const drops = wrapDropsOf(model, wrap.group);
-    const bar = wrapBarFault(model, wrap, drops, 'predict');
-    if (bar?.proof?.kind === 'stem-blocked') return [];
-    const fault = bar ?? beyondBarFault(model, wrap.group, drops);
-    return fault === undefined ? [] : [{ source: request.source, ...fault }];
-  });
-  if (refused.length) throw new WrapPlacementRefusal(refused);
-}
-
 /** One net under the writers. Compare the reserved geometry with the installed geometry, not with a new plan. */
-export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid'): void {
+export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid', before?: LayoutModel): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap') ?? [];
   if (!requests.length && model.rowWraps === undefined) return;
   const named = (group: string, rule: number, text: string): never => { throw new Error('lost-lines: ' + group + ' rule ' + rule + ' (' + text + ')'); };
   if (!Array.isArray(model.rowWraps) || !requests.length) named('rowWraps', 1, 'unexpected or missing record list');
   const selected = new Set(requests.map(request => request.group)), seen = new Set<string>();
   const refused: WrapPlacementRefusal['refused'] = [];
+  const refuse = (request: Selected, rule: number, fault: Omit<(typeof refused)[number], 'source'>): void => {
+    // At 7f the plain path writer handles corridors. Only a new node body can stop row publication itself.
+    if (model.stage === 'bands' && !(fault.proof?.kind === 'stem-blocked' && fault.proof.blocker.kind === 'node')) {
+      named(request.group, rule, fault.text);
+    }
+    if (collectWrapBarFault({ source: request.source, ...fault })) return;
+    if (barFailure === 'invalid') named(request.group, rule, fault.text);
+    refused.push({ source: request.source, ...withBarTrial(model, fault, before) });
+  };
   const free = stageReached(model.stage, 'bands') && model.rowWraps?.some(wrap => wrap?.held?.length)
     ? freeOverlayPorts(model).free : () => false;
   for (const wrap of model.rowWraps!) {
@@ -674,26 +664,15 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       if (fault !== undefined) {
         if (fault.reason === 'spacing') fail(5, units[fault.later]!.join('/') + ' does not clear ' + units[fault.earlier]!.join('/'));
         else if (model.stage === 'sides-two' && (fault.reason === 'stem-blocked' || units.some(unit => unit.length === 2))) {
-          const entry = { source: request.source, ...provedRefusal(reservationClaim(model, units, drops, fault)) };
-          if (!collectWrapBarFault(entry)) {
-            if (barFailure === 'invalid') fail(5, entry.text);
-            refused.push(withWrapTrial(model, entry));
-          }
+          refuse(request, 5, provedRefusal(reservationClaim(model, units, drops, fault)));
           continue;
         } else fail(5, fault.reason);
       }
       const installed = stageReached(model.stage, 'bars');
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
-      if (bar !== undefined && !collectWrapBarFault({ source: request.source, ...bar })) {
-        const nodeAtBands = model.stage === 'bands' && bar.proof?.kind === 'stem-blocked' && bar.proof.blocker.kind === 'node';
-        if (barFailure === 'invalid' || model.stage === 'bands' && !nodeAtBands) fail(7, bar.text);
-        refused.push({ source: request.source, ...withWrapTrial(model, bar) });
-      }
+      if (bar !== undefined) refuse(request, 7, bar);
       const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
-      if (overlay !== undefined) {
-        if (barFailure === 'invalid' || model.stage === 'bands') fail(5, overlay.text);
-        refused.push({ source: request.source, ...overlay });
-      }
+      if (overlay !== undefined) refuse(request, 5, overlay);
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {

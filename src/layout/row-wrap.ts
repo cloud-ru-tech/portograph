@@ -82,7 +82,9 @@ type StemBlockedRefusal = {
 };
 
 export type WrapPlanRefusal = FacePitchRefusal | StemPairRefusal | StemBlockedRefusal;
-export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | WrapPlanRefusal;
+type WrapCandidate = Fill & LinePlacements & { offsets: number[]; envelope: Rect };
+export type WrapPlanResult = (WrapCandidate & { state: 'placed' }) | FacePitchRefusal | StemPairRefusal
+  | (StemBlockedRefusal & { candidate: WrapCandidate });
 
 /** Give each unit its one-based line and period in row order. */
 export function wrapFill(unitCount: number, requestedLines: number): Fill {
@@ -335,7 +337,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput, freezeCheck: 'none' | 'blocker' | 'all' = 'none'): WrapPlanResult {
+export function wrapPlan(input: WrapPlanInput, deferUnitFaults = false): WrapPlanResult {
   const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
@@ -352,15 +354,16 @@ export function wrapPlan(input: WrapPlanInput, freezeCheck: 'none' | 'blocker' |
     rowTop = Math.min(rowTop, top - unit.topReach);
     rowBottom = Math.max(rowBottom, top + unit.height + unit.bottomReach);
   }
+  let blocked: StemBlockedRefusal | undefined;
   const measured: MeasuredUnit[] = [];
   for (const [at, unit] of units.entries()) {
     const top = placements.tops[at]!;
     const stems = stemsOf(unit, top, rowTop, rowBottom);
     const primitives = [...stems, ...obstaclesOf(unit, top)];
-    // Both ends stand in one rigid unit. Moving the unit cannot fix the conflict.
-    // Stage 5 can defer this check until the seats and the refused geometry can freeze together.
-    const refusal = freezeCheck === 'all' ? undefined : pairRefusal(primitives, primitives, at, at);
-    if (refusal !== undefined) return refusal;
+    // A rigid duo cannot clear its own stems by translating. The freeze reads that pair on the installed seat.
+    const refusal = deferUnitFaults ? undefined : pairRefusal(primitives, primitives, at, at);
+    if (refusal?.reason === 'stem-blocked') blocked ??= refusal;
+    else if (refusal !== undefined) return refusal;
     measured.push({ line: positions[at]!.line, unit, primitives });
   }
 
@@ -387,12 +390,13 @@ export function wrapPlan(input: WrapPlanInput, freezeCheck: 'none' | 'blocker' |
       for (let at = first; at < end; at++) {
         installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, offsets[at]! + origin));
       }
-      const refusal = installedRefusal(installed, first, end, 'planPairs', freezeCheck === 'all');
+      const refusal = installedRefusal(installed, first, end, 'planPairs', deferUnitFaults);
       if (refusal === undefined) break;
       if (retry === MAX_ORIGIN_RETRIES) {
-        // A named blocker needs the complete failed seat, even for a row of single nodes.
-        if (freezeCheck === 'all' || freezeCheck === 'blocker' && refusal.reason === 'stem-blocked') break;
-        return refusal;
+        if (!deferUnitFaults && blocked === undefined && refusal.reason !== 'stem-blocked') return refusal;
+        // Keep the rejected period and finish the other periods. The freeze needs the complete failed row.
+        if (refusal.reason === 'stem-blocked') blocked ??= refusal;
+        break;
       }
       // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.
       origin = nextUp(origin + END_CLEARANCE_STEP);
@@ -403,7 +407,8 @@ export function wrapPlan(input: WrapPlanInput, freezeCheck: 'none' | 'blocker' |
   const envelope = boundingBox(units.map(({ width, height }, at) => ({
     x: offsets[at]!, y: placements.tops[at]!, width, height,
   })))!;
-  return { state: 'placed', ...fill, ...placements, offsets, envelope };
+  const candidate = { ...fill, ...placements, offsets, envelope };
+  return blocked === undefined ? { state: 'placed', ...candidate } : { ...blocked, candidate };
 }
 
 type Box = { width: number; height: number };

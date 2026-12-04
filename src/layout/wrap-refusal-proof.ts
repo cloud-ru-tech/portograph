@@ -1,6 +1,5 @@
 import { standingWrapUnits, wrapUnitIndex, wrapUnits } from './wrap-unit.js';
-import { authoredSide } from './grid-chains.js';
-import { belowClearance, near, EPS, horizontal, vertical, visibleClearance, bottom, segmentRectDistance, right, samePoint } from '../geometry/planar.js';
+import { belowClearance, near, EPS, horizontal, vertical, bottom, right, samePoint } from '../geometry/planar.js';
 import { bundleOrderProofHolds } from './wrap-bundle-order.js';
 import { equal } from '../model/json-equality.js';
 import { orderedFrameIds, orderedGroupIds, orderedNodeIds } from '../model/model.js';
@@ -9,7 +8,7 @@ import type { LayoutLink, LayoutModel, WrapFailureMeasurement, WrapFailureObserv
   WrapOverlayCostProof, WrapRefusalProof, WrapStemGap, WrapStemSeat } from '../model/layout.js';
 import type { Point, Rect } from '../model/geometry.js';
 import { compareId, portId, portIdName } from './skeleton-graph.js';
-import { groupHasEndpoint, linkVisible } from '../score/model.js';
+import { linkVisible } from '../score/model.js';
 import { placedWrapOf, stemOf, wrapCanton } from './read/lines.js';
 import { strictCrossing } from './read/crossings.js';
 import { segmentHitsArea } from '../score/geometry.js';
@@ -22,7 +21,6 @@ import { nudgingDistance } from './bands.js';
 import { digestOf } from './far-end-faults.js';
 import { moveBeforeGrow } from './read/move-before-grow.js';
 import { findPort } from './row-paths.js';
-import { measureNodeContent, placeNodeContent } from './size.js';
 import { stemPairProofHolds } from './wrap-face-geometry.js';
 
 export type WrapDrop = { link: LayoutLink; own: PortRef; far: PortRef; end: 'from' | 'to'; side: 'top' | 'bottom' };
@@ -111,6 +109,23 @@ const barSlotText = {
 /** Two or more authored merge members require a counted trunk and thus turns. */
 export function countedBundleMerge(model: LayoutModel, bundle: string): boolean {
   return model.links.filter(link => link.bundle === bundle && model.document.links[link.sourceIndex]?.route === 'merge').length > 1;
+}
+
+/** A counted merge cannot keep the fixed drops. The stage-7e writer stops before it derives paths. */
+function countedWrapMergeFault(model: LayoutModel, group: string) {
+  const drop = wrapDropsOf(model, group).find(({ link }) => link.bundle !== undefined
+    && model.document.links[link.sourceIndex]?.route === 'merge' && countedBundleMerge(model, link.bundle));
+  return drop === undefined ? undefined : provedRefusal({
+    kind: 'bundle-bent', bundle: drop.link.bundle!, link: drop.link.id, port: portId(drop.far), why: 'counted-merge',
+  });
+}
+
+export function countedWrapMergeFaults(model: LayoutModel) {
+  if (!model.rowWraps?.length) return [];
+  return (model.wrapRequests ?? []).flatMap(request => {
+    const fault = request.state === 'wrap' ? countedWrapMergeFault(model, request.group) : undefined;
+    return fault === undefined ? [] : [{ source: request.source, ...fault }];
+  });
 }
 
 export function wrapRefusalText(proof: WrapRefusalProof): string {
@@ -226,16 +241,22 @@ function overlayCostProofHolds(model: LayoutModel, group: string, proof: WrapOve
     && (proof.why === 'worse' || proof.why === 'control');
 }
 
-/**
- * A stem or installed-slot refusal holds only if the row-wrap check, run on its own checked checkpoint, raises the same proof there.
- * The blocker, the stem corridor, the wanted x and the installed x are then read from that geometry, not from the record (R5).
- */
-function barTrialProofHolds(model: LayoutModel, group: string,
-  proof: Extract<WrapRefusalProof, { kind: 'stem-blocked' | 'bar-slot' }> | Extract<WrapRefusalProof, { preflight: object }>): boolean {
+type BarTrialProof = Extract<WrapRefusalProof, { kind: 'stem-blocked' | 'bar-slot' }>
+  | Extract<WrapRefusalProof, { preflight: object }>
+  | Extract<WrapRefusalProof, { kind: 'bundle-bent'; why: 'bar-member' | 'bar-neighbour' }>;
+
+/** The boundary stores the geometry for these claims, including the 7f plain-hub corridor. */
+export function usesBarTrial(proof: WrapRefusalProof): proof is BarTrialProof {
+  return 'preflight' in proof || proof.kind === 'stem-blocked' || proof.kind === 'bar-slot'
+    || proof.kind === 'bundle-bent' && (proof.why === 'bar-member' || proof.why === 'bar-neighbour');
+}
+
+/** The check must raise the same claim for the same row on the checked geometry (R5). */
+function barTrialProofHolds(model: LayoutModel, group: string, proof: BarTrialProof): boolean {
   const { trial, ...claim } = proof;
-  if (trial === null || typeof trial !== 'object' || Object.keys(trial).some(key => key !== 'layout')) return false;
-  if (claim.kind === 'bar-slot' && claim.why !== 'installed') return false;
-  const raised = checkedWrapBarTrial(model, group, trial.layout, 'preflight' in claim, claim.kind === 'stem-blocked' && claim.blocker?.kind === 'node');
+  if (!trial || typeof trial !== 'object' || Object.keys(trial).some(key => key !== 'layout' && key !== 'before')) return false;
+  if ('preflight' in claim && trial.layout?.stage !== 'sides-two') return false;
+  const raised = checkedWrapBarTrial(model, group, trial);
   return raised !== undefined && raised.some(item => equal(item, claim));
 }
 
@@ -304,8 +325,7 @@ function measuredSeat(model: LayoutModel, group: string, drop: WrapDrop, m: Wrap
 /** Bind each claim to the producing scene, using IDs before comparing any geometry. */
 function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop, proof: WrapRefusalProof): boolean {
   if ('preflight' in proof) return false;
-  if (!(proof.kind === 'stem-shape' || proof.kind === 'bundle-bent' && proof.why === 'plain-path'
-    || proof.kind === 'stem-blocked' && proof.blocker?.kind === 'node-label')) return true;
+  if (!(proof.kind === 'stem-shape' || proof.kind === 'bundle-bent' && proof.why === 'plain-path')) return true;
   const m = proof.measurement, seat = proof.seat, observed = m?.observed;
   if (!m || m.input !== wrapMeasurementInput(model) || m.source !== group || m.link !== drop.link.id || !seat || !observed) return false;
   const measured = measuredSeat(model, group, drop, m);
@@ -320,20 +340,6 @@ function measuredRefusalHolds(model: LayoutModel, group: string, drop: WrapDrop,
       || !samePoint(runs.at(-1)!.to, drop.end === 'from' ? seat.far : seat.own))) return false;
     return proof.turn === undefined ? near(proof.given, seat.far.x)
       : runs.some(run => samePoint(run.from, proof.turn!) || samePoint(run.to, proof.turn!));
-  }
-  if (proof.kind === 'stem-blocked') {
-    const blocker = proof.blocker;
-    if (blocker.kind !== 'node-label' || observed.kind !== 'label') return false;
-    const { label, node } = observed;
-    const authored = model.document.nodes[blocker.id];
-    if (!authored || !label || !node || node.id !== blocker.id || !box(node.bounds)
-      || !node.insets || !(['top', 'right', 'bottom', 'left'] as const).every(side => finite(node.insets[side]) && node.insets[side] >= 0)
-      || label.owner?.kind !== 'node' || label.owner.id !== node.id || label.role !== blocker.role
-      || label.id !== `node:${JSON.stringify(node.id)}:${blocker.role}`) return false;
-    const content = measureNodeContent(authored, model.document, node.insets);
-    const expected = placeNodeContent(content, node.bounds, node.insets).find(item => item.block.kind === blocker.role);
-    return expected !== undefined && expected.block.kind !== 'icon' && expected.block.text === label.text
-      && identical(expected.bounds, label.bounds) && identical(label.bounds, blocker.bounds);
   }
   const w = proof.witness;
   if (w?.shape === 'transit') return observed.kind === 'transit' && observed.tier === w.tier;
@@ -420,7 +426,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
   }
   if (proof.kind === 'stem-pair') return stemPairProofHolds(model, proof, drops);
   if (proof.kind === 'bundle-order') return bundleOrderProofHolds(model, drops, proof);
-  if ((proof.kind === 'stem-blocked' || proof.kind === 'bar-slot') && proof.trial !== undefined) return barTrialProofHolds(model, group, proof);
+  if (usesBarTrial(proof)) return barTrialProofHolds(model, group, proof);
   const drop = drops.find(item => item.link.id === proof.link);
   if (drop === undefined || !measuredRefusalHolds(model, group, drop, proof)) return false;
   switch (proof.kind) {
@@ -433,7 +439,7 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
     case 'far-face': return proof.own === portId(drop.own) && proof.far === portId(drop.far);
     case 'bundle-bent': {
       if (typeof proof.bundle !== 'string' || drop.link.bundle !== proof.bundle || proof.port !== portId(drop.far)) return false;
-      if (proof.why === 'counted-merge') return model.document.links[drop.link.sourceIndex]?.route === 'merge' && countedBundleMerge(model, proof.bundle);
+      if (proof.why === 'counted-merge') return equal(proof, countedWrapMergeFault(model, group)?.proof);
       if (proof.why === 'plain-path') {
         const { seat, turn } = proof;
         return model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar'
@@ -442,73 +448,9 @@ export function wrapProofHolds(model: LayoutModel, group: string, proof: WrapRef
           && (near(proof.given, seat.far.x) || (point(turn) && near(proof.given, turn.x)
             && turn.y >= Math.min(seat.own.y, seat.far.y) - EPS && turn.y <= Math.max(seat.own.y, seat.far.y) + EPS));
       }
-      if (proof.why === 'bar-member') return finite(proof.wanted) && finite(proof.given) && !near(proof.wanted, proof.given)
-        && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
-      if (proof.why !== 'bar-neighbour' || !proof.displaced || typeof proof.displaced !== 'object'
-        || !finite(proof.displaced.wanted) || !finite(proof.displaced.given) || near(proof.displaced.wanted, proof.displaced.given)
-        || proof.port === proof.displaced.port || model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape !== 'bar') return false;
-      const neighbour = model.links.find(link => link.id === proof.displaced.link);
-      const ends = neighbour?.attachments;
-      if (neighbour?.layer !== 'routed' || neighbour.groupLink !== undefined || neighbour.technique === 'stub' || !ends
-        || (neighbour.bundle !== undefined && countedBundleMerge(model, neighbour.bundle))) return false;
-      const own = [ends.from, ends.to].find(ref => ref.node === drop.far.node && portId(ref) === proof.displaced.port);
-      if (!own) return false;
-      const other = own === ends.from ? ends.to : ends.from;
-      const portIds = [portId(own), portId(other)];
-      if (model.links.some(link => link.id !== neighbour.id && link.attachments !== undefined
-        && [link.attachments.from, link.attachments.to].some(ref => portIds.includes(portId(ref))))) return false;
-      const outside = model.document.nodes[other.node]!.group, bar = model.document.nodes[own.node]!.group;
-      if (outside === group || model.document.groups[outside]?.shape === 'bar') return false;
-      const fromTier = model.groups[outside]!.tier!, toTier = model.groups[bar]!.tier!;
-      if (fromTier === toTier || Object.values(model.groups).some(group => group.tier !== undefined
-        && group.tier > Math.min(fromTier, toTier) && group.tier < Math.max(fromTier, toTier))) return false;
-      const toward = fromTier < toTier ? 'top' : 'bottom';
-      const barSide = authoredSide(model, own), otherSide = authoredSide(model, other);
-      return (barSide === undefined || barSide === toward)
-        && (otherSide === undefined || otherSide === (toward === 'top' ? 'bottom' : 'top'));
+      return false;
     }
-    // The installed slot is measured on the rejected checkpoint, so its record must keep that checkpoint (above).
-    case 'bar-slot': return proof.why !== 'installed' && proof.port === portId(drop.far) && finite(proof.wanted)
-      && (proof.given === null || finite(proof.given)) && Object.hasOwn(barSlotText, proof.why)
-      && model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar';
-    case 'stem-blocked': {
-      const blocker = proof.blocker;
-      if (blocker?.kind === 'node' || blocker?.kind === 'duo') return false; // A body or frame needs its failed checkpoint.
-      // The writer checks a bar's measured label before it attaches the failed checkpoint.
-      if (model.document.groups[model.document.nodes[drop.far.node]!.group]?.shape === 'bar'
-        && (blocker?.kind !== 'node-label' || placedWrapOf(model, group) === undefined)) return false;
-      if (blocker === null || typeof blocker !== 'object' || typeof blocker.id !== 'string') return false;
-      switch (blocker.kind) {
-        // The corridor sees a port only through its routed pill or its label, never its anchor.
-        case 'port': return blocker.id !== portId(drop.own) && blocker.id !== portId(drop.far)
-          && Object.values(model.nodes).some(node => node.ports.some(port => port.ref.anonymous !== true
-            && port.layer !== 'overlay' && portId(port.ref) === blocker.id));
-        case 'node-label': {
-          const node = Object.hasOwn(model.document.nodes, blocker.id) ? model.document.nodes[blocker.id] : undefined;
-          const text = blocker.role === 'node' ? node?.label : blocker.role === 'description' ? node?.description : undefined;
-          const ownerTier = nodeTierIfAny(model, blocker.id), ownTier = nodeTierIfAny(model, drop.own.node);
-          if (text === undefined || !text.trim().length || model.nodes[blocker.id]?.layer === 'overlay'
-            || ownerTier === undefined || ownerTier !== ownTier || blocker.tier !== ownerTier
-            || !farSeatHolds(model, drop, proof.seat) || !box(blocker.bounds) || !finite(blocker.distance)) return false;
-          const { own, edge } = proof.seat;
-          const distance = segmentRectDistance({ from: own, to: { x: own.x, y: edge }, owner: drop.link.owner }, blocker.bounds);
-          return near(blocker.distance, distance) && belowClearance(visibleClearance(distance, linkStrokeWidth(drop.link) / 2), 0);
-        }
-        // The corridor skips every frame that owns an end of the link (`groupHasEndpoint`), so none of them blocks it.
-        case 'group': return blocker.id !== group && blocker.id !== model.document.nodes[drop.far.node]!.group
-          && (Object.hasOwn(model.groups, blocker.id) || Object.hasOwn(model.document.frames ?? {}, blocker.id))
-          && !groupHasEndpoint(model, blocker.id, drop.link);
-        case 'link': return blocker.id !== drop.link.id && model.links.some(link => link.id === blocker.id && link.layer === 'routed');
-        case 'bundle': return model.bundles.some(bundle => bundle.id === blocker.id && !bundle.members.includes(drop.link.id));
-        case 'bar-name': {
-          const barGroup = model.document.nodes[drop.far.node]!.group, bar = model.document.nodes[blocker.id];
-          if (bar?.group !== barGroup || model.document.groups[barGroup]?.shape !== 'bar' || bar.label === '') return false;
-          const order = orderedNodeIds(model.document), crossed = order.indexOf(blocker.id), target = order.indexOf(drop.far.node);
-          return drop.side === 'top' ? crossed > target : crossed < target;
-        }
-        default: return false;
-      }
-    }
+
     default: return false;
   }
 }

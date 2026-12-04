@@ -80,12 +80,7 @@ export function wrapStemCorridorFault(model: LayoutModel, drop: WrapDrop): DropF
         tier: nodeTier(model, label.owner.id), bounds: { ...label.bounds } }
       : sourceOfBlocker(model, refusal.owner);
     if (blocker === undefined) throw new Error(link.id + ' has a stem blocker with no resolved owner: ' + refusal.blocker);
-    return blocker.kind === 'node-label'
-      ? checkedWrapRefusal(model, drop, { kind: 'stem-blocked', link: link.id, blocker, seat: failedStemSeat(model, drop) }, {
-        kind: 'label', label: { ...label!, bounds: { ...label!.bounds! } },
-        node: { id: blocker.id, bounds: { ...model.nodes[blocker.id]!.bounds! }, insets: { ...model.nodes[blocker.id]!.contentInsets! } },
-      })
-      : provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
+    return provedRefusal({ kind: 'stem-blocked', link: link.id, blocker });
   }
   return undefined;
 }

@@ -58,6 +58,15 @@ it('names the pill when a foreign stem clears the body but not its pill', () => 
   });
 });
 
+it('keeps the whole draft when the period cannot clear a stem', () => {
+  // At this width a quarter-pixel retry cannot change the measured stem distance.
+  const plan = wrapPlan(row([unit(2 ** 55), unit(110, { up: cluster([94]) }), unit(80)], 2));
+  expect(plan).toMatchObject({
+    state: 'refused', reason: 'stem-blocked', unit: 1, blocker: 0,
+    candidate: { offsets: [expect.any(Number), expect.any(Number), expect.any(Number)], tops: [0, 61.5, 0] },
+  });
+});
+
 describe('row wrap fill', () => {
   it.each([
     { count: 6, key: 4, lines: [1, 2, 3, 4, 1, 2], periods: [1, 1, 1, 1, 2, 2], lineCount: 4 },

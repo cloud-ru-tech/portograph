@@ -5,8 +5,8 @@ type Refused = NonNullable<WrapInput['refused']>[number];
 let sink: Refused[] | undefined;
 
 /**
- * Restore of a rejected checkpoint: finish the ordinary checks and keep the measured clearance and bar refusals the row-wrap check raises.
- * Only the restore of a stored refusal collects. A placement run never collects.
+ * The restore of a rejected checkpoint keeps every refusal its boundary can return together,
+ * including measured clearance, bar and overlay faults. A placement run never collects.
  */
 export function collectingWrapBarFaults<T>(run: () => T): { value: T; faults: Refused[] } {
   const outer = sink, faults: Refused[] = [];
