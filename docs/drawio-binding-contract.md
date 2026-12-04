@@ -55,6 +55,13 @@ keeps `pg-id`. The cell `id` follows from `pg-id` and is for convenience only.
 In a cell `id`, the separator is `~`. The export writes a `%` or a `~` inside a part as `%25` or
 `%7e`, so two different things cannot get the same cell `id`.
 
+When a group end expands, each member keeps the authored link's `pg-id`. The edge attaches to the
+member's cells, not the group cell. For an expansion of two or more members, each edge, label and
+overlay mark cell ID adds `~member~<from>~<to>` after the link id and before any other suffix.
+Use the concrete ends in YAML direction. For a member from `sw1:eth2` to `srv1` of `id: uplink`,
+the edge cell ID is `pg-link~uplink~member~sw1:eth2~srv1`. A single member does not add this suffix,
+except at an authored junction, where it keeps its existing member suffix.
+
 ### 2.1 Link ids
 
 1. A link with `id:` in the YAML has that id.

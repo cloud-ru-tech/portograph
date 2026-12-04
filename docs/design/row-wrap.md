@@ -1321,12 +1321,12 @@ failed:
 | `stem-pair` | 5 | the unit, both links and faces, and the measured and required centre distances | has opposite routed stems whose local stage-5 seats do not clear | 26 |
 | `overlay-beyond-bar` | 5–7e | each overlay link and the feeding bar on its approach | has no reserved approach past a feeding bar, including to a separate group on the bar's tier | 26 |
 | `far-face` | 5 | the link and its two ports | has that routed drop between the named ports | 25 |
-| `stem-blocked` | 5 (plan), 5–7e (corridor, bar crossing) | the link and the blocker | has that routed drop; a plan blocker is a node of the row; a corridor or crossing blocker is raised again on the kept checkpoint | 25, 30 |
-| `bar-slot` | 5–7c (prediction), 7d (installed) | the link, the bar port, the wanted and the given x | has that routed drop to the named bar port; `installed` is raised again on the kept checkpoint | 25, 30 |
+| `stem-blocked` | 5 (plan), 5–7e (corridor, bar crossing) | the link and the blocker | the kept checkpoint has that routed drop and the named blocker | 25, 30, 57 |
+| `bar-slot` | 5–7e | the link, the bar port, the wanted and the given x | the bar check on the kept checkpoint gives the same reason and coordinates | 25, 30, 57 |
 | `overlay-crossed` | 7e, on a 7f preview | the two overlay links | is in a canton and both links feed its row | 30 |
 | `overlay-pill` | 7e, on a 7f preview | the overlay link and the foreign pill | is in a canton and owns a link end or the pill | 30 |
 | `stem-shape` | 7a, 7f | the link and the shape or the lane | has a routed end to a node of no bar group, or a routed link that skips a sub-tier | 27 |
-| `bundle-bent` | 5–7e | the bundle and the end that cannot keep its fixed path | its bar cannot hold its member slots or a neighbouring direct drop, or its bundle needs a counted merge | 32 |
+| `bundle-bent` | 5–7e | the bundle and the end that cannot keep its fixed path | the bar check on the kept checkpoint finds a displaced member or neighbour, the bundle needs a counted merge, or its plain-hub path turns | 27, 32, 57 |
 | `label-side` | 5 | the labelled drop and every drop or label that blocks both sides | has that labelled routed drop and the blockers are other drops of the row on the same face | 28 |
 | `no-gain` | 5 | the row (`auto` chose one line) | writes `lines: auto` | 29 |
 | `test` | 5 | the row (`testWrapRefusals`) | is selected, and only inside a run with that test option (Section 7) | 23 |
@@ -1355,20 +1355,24 @@ the whole path of each named link against that geometry, and reads any pill from
 It then uses the writer's crossing or painted-contact predicate on those pieces. Restore does
 not rerun placement or the router.
 
-A `stem-blocked` refusal from the stem corridor or from a bar crossing, and a `bar-slot` refusal
-with the reason `installed`, are found by the row-wrap check of a stage boundary from the freeze
-to 7e (`validateRowWraps`). The refusal keeps that rejected checkpoint. Stage 5 does not refuse a
-blocked stem itself: the check at the sides-two publication refuses it, where the model is a
-complete checkpoint. Restore checks the checkpoint as a saved layout of the same document with
-the member still wrapped, runs the same row-wrap check on it to the end, and accepts the refusal
-only if that check raises the same proof for the member. The blocker, the stem corridor, the
-wanted x (the member port) and the installed x (the bar port) thus come from checked geometry,
-not from the record. For a drop to a bar, the one stem refusal without a checkpoint is the
-stage-5 plan's: a near-line member of the same row blocks the far-line stem in every plan.
-Restore accepts it only for a node of that row. A drop to a plain hub (ticket 27) can also be
-refused by the 7f gap paths, which keep no checkpoint: that refusal keeps its measured seat
-(`WrapStemSeat`), and a frame that owns an end of the link is no blocker. A `bar-slot` refusal for
-`transit`, `prediction` or `path` keeps its earlier check.
+From the stage-5 freeze to 7e, the row-wrap check keeps a rejected checkpoint for a blocked
+stem, a bar-slot refusal or a bent bar drop. If the stage-5 plan finds a blocked stem, it
+finishes the draft row so the freeze can test the actual blocker. A refusal after the freeze
+also keeps the immediately preceding publication. Restore checks that the predecessor could
+publish with the same wraps. It collects all faults of the rejected boundary before it checks
+the claim for the named row. It does not plan the row again.
+
+The stem check reads the installed member boxes and port anchors. The bar check reads the
+skipped tiers or fixed lane runs for `transit`, the slot allocator for `prediction`, and the
+installed drop by link ID for `path`. It reads the installed member and bar anchors for a bent
+neighbour. A bent member uses the predicted or installed bar slot, whichever failed first.
+The refusal must give the same owners, reason and coordinates as the check. A counted merge
+stops stage 7e before it derives paths, so that predecessor cannot certify an installed path
+refusal.
+
+The plain-hub gap check in 7f keeps its own gap refusal records (ticket 27). A blocked stem
+keeps the rejected bands checkpoint. Restore reads the reserved paths and the far-line stem
+from the checked checkpoint and uses the same corridor predicate as the writer.
 
 `retries-spent` is the refusal that `ROW_WRAP_REFUSED` names for a request that is `one-line`,
 `spent`. It is no entry of `wrapInput.refused`.

@@ -5,9 +5,10 @@ import { coursesOf, laneKeysOf, sideHintsOf, spansOf, validateEarlyReservations,
 import { withdrawBrokenSeatSets } from './seat-set.js';
 import { validateStaggerRows } from './stagger.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
-import { plainTransitFaults, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
+import { plainTransitFaults, readPlainWrapPaths, reservePlainWrapPaths, wrapGapPathFault, wrapGapPathOrder } from './wrap-gap-paths.js';
 import { wrapFarFaceOrder, wrapSlotSeatOrder } from './wrap-slot-order.js';
-import { checkWrappedMotion, heldSlotOrder, validateRowWraps } from './placed-wrap.js';
+import { checkWrappedMotion, heldSlotOrder, validateRowWraps, withBarTrial } from './placed-wrap.js';
+import { countedWrapMergeFaults } from './wrap-refusal-proof.js';
 import { autoBodiesFault, autoBudgetRunHolds, autoFirstFitHolds, oneLineAutoBodies } from './wrap-auto.js';
 import { keepsWrapSlots, readWrapFarSlots, checkWrapSpans, acceptsTestWrapRefusals, inheritTestWrapRefusals, placedWrapOf, wrapLines, WRAP_PROBES } from './read/lines.js';
 import { validateGroupLifts } from './lift.js';
@@ -18,7 +19,7 @@ import { assertSameRecords, equal } from '../model/json-equality.js';
 import { verifyAuthoredJunctions } from './authored-junction.js';
 import { documentMetaFault } from '../model/meta.js';
 import type { Rect, Side, Size } from '../model/geometry.js';
-import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapRefusalProof, WrapRequest } from '../model/layout.js';
+import type { Lane, LayoutFreeze, LayoutGroup, LayoutModel, LayoutStage, MeshBus, PlacementSnapshot, PlacedDuo, WrapBarTrial, WrapRefusalProof, WrapRequest } from '../model/layout.js';
 import { collectingWrapBarFaults } from './wrap-bar-collect.js';
 import { LAYOUT_STAGES } from '../model/layout.js';
 import { orderedNodeIds, orderedGroupIds, orderedFrameIds, serializeLayoutModel, type SavedLayout } from '../model/model.js';
@@ -499,7 +500,9 @@ function validatePublication(model: LayoutModel, baseline: LayoutModel, intermed
   validateOneLineRequests(model);
   validateStaggerRows(model);
   // Up to 7e the placement writer can withdraw the wrap before a snapshot with an invalid drop is returned.
-  validateRowWraps(model, stages.indexOf(model.stage) <= stages.indexOf('bundles') ? 'refuse' : 'invalid');
+  const stage = stages.indexOf(model.stage);
+  validateRowWraps(model, stage <= stages.indexOf('bundles') ? 'refuse' : 'invalid',
+    stage > stages.indexOf('sides-two') && stages[stage - 1] === baseline.stage ? baseline : undefined);
   const transit = plainTransitFaults(model)[0];
   if (transit !== undefined) throw new Error('lost-lines: ' + transit.text);
   const wrapPath = wrapGapPathFault(model);
@@ -1170,30 +1173,58 @@ function verifyRestoredModel(model: SavedLayout): LayoutModel {
 function boundedWrapTrialHistory(trial: LayoutModel, remaining: number): boolean {
   const entries = trial.wrapInput?.refused;
   return entries === undefined || (Array.isArray(entries) && entries.every(entry => {
-    const proof = entry?.proof as { trial?: { layout?: LayoutModel } } | undefined;
+    const proof = entry?.proof as { trial?: Partial<WrapBarTrial> } | undefined;
     if (proof?.trial === undefined) return true;
-    return remaining > 0 && !!proof.trial?.layout && boundedWrapTrialHistory(proof.trial.layout, remaining - 1);
+    return remaining > 0 && !!proof.trial?.layout && boundedWrapTrialHistory(proof.trial.layout, remaining - 1)
+      && (proof.trial.before === undefined || !!proof.trial.before && boundedWrapTrialHistory(proof.trial.before, remaining - 1));
   }));
 }
 
-/** The boundaries whose row-wrap check refuses a bar fault: from the freeze to stage 7e (`validatePublication`). */
-const BAR_TRIAL_STAGES: readonly LayoutStage[] = ['sides-two', 'rows', 'lanes', 'flanks', 'centre', 'bars', 'bundles'];
+/** A checked checkpoint names the same sheet and the same declaration order. */
+function sameWrapTrialDocument(a: LayoutModel, b: LayoutModel): boolean {
+  return equal({ ...a.document, savedOrder: undefined }, { ...b.document, savedOrder: undefined })
+    && equal(orderedGroupIds(a.document), orderedGroupIds(b.document))
+    && equal(orderedNodeIds(a.document), orderedNodeIds(b.document))
+    && equal(orderedFrameIds(a.document), orderedFrameIds(b.document));
+}
 
 /**
- * A stem or installed-slot refusal keeps the checkpoint its boundary rejected. Check it as a saved layout of the same sheet with this
- * member still wrapped, and return the bar refusals that the row-wrap check raises on it for this member. No placement runs.
+ * Check the rejected layout as a save of the same sheet with this member still wrapped.
+ * Return the refusals that the row-wrap check raises for that member. No placement runs.
  */
-export function checkedWrapBarTrial(model: LayoutModel, group: string, trial: LayoutModel): WrapRefusalProof[] | undefined {
-  if (!BAR_TRIAL_STAGES.includes(trial?.stage) || !trial.document || !trial.freeze || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
-  const document = { ...trial.document, savedOrder: undefined }, current = { ...model.document, savedOrder: undefined };
-  if (!equal(document, current)) return undefined;
-  const { value: checked, faults } = collectingWrapBarFaults(() => verifyRestoredModel(clone(trial)));
+export function checkedWrapBarTrial(model: LayoutModel, group: string, { layout: trial, before }: WrapBarTrial): WrapRefusalProof[] | undefined {
+  const stage = stages.indexOf(trial?.stage), freeze = stages.indexOf('sides-two');
+  if (stage < freeze || stage > stages.indexOf('bands') || !trial.document || !trial.freeze
+    || !boundedWrapTrialHistory(trial, WRAP_PROBES - 1)) return undefined;
+  if (stage === freeze ? before !== undefined : before?.stage !== stages[stage - 1]) return undefined;
+  if (before !== undefined && (!before.document || !before.freeze || !boundedWrapTrialHistory(before, WRAP_PROBES - 1))) return undefined;
+  if (!sameWrapTrialDocument(trial, model) || before !== undefined && !sameWrapTrialDocument(before, model)) return undefined;
+
+  // A later rejection needs a valid immediate predecessor with the same wraps. A rejected
+  // predecessor cannot certify a later stage, even when both stages use the same predicate.
+  const previous = before === undefined ? undefined : collectingWrapBarFaults(() => verifyRestoredModel(clone(before)));
+  if (previous?.faults.length) return undefined;
+  const prior = previous?.value;
+  // The counted-merge stop runs before the bundle paths exist. A bars publication
+  // can be valid but cannot certify entry to bundles when that stop holds.
+  if (prior !== undefined && stages.indexOf(prior.stage) >= stages.indexOf('bars') && countedWrapMergeFaults(prior).length) return undefined;
+  const { value: checked, faults } = trial.stage === 'bands'
+    ? { value: verifyRestoredModel(clone(trial)), faults: [] }
+    : collectingWrapBarFaults(() => verifyRestoredModel(clone(trial)));
+  if (prior !== undefined && (!equal(prior.freeze?.rowWraps, checked.freeze?.rowWraps)
+    || !equal(prior.freeze?.topology, checked.freeze?.topology) || !equal(prior.wrapRequests, checked.wrapRequests)
+    || !equal(prior.wrapInput, checked.wrapInput))) return undefined;
   const source = checked.wrapRequests?.find(request => request.state === 'wrap' && request.group === group)?.source;
-  if (source === undefined || !equal(orderedGroupIds(checked.document), orderedGroupIds(model.document))
-    || !equal(orderedNodeIds(checked.document), orderedNodeIds(model.document))
-    || !equal(orderedFrameIds(checked.document), orderedFrameIds(model.document))
-    || !checked.rowWraps?.some(wrap => wrap.group === group)) return undefined;
-  return faults.flatMap(entry => entry.source === source && entry.proof !== undefined ? [entry.proof] : []);
+  if (source === undefined || !checked.rowWraps?.some(wrap => wrap.group === group)) return undefined;
+  if (prior !== undefined && (checked.stage === 'bundles' || checked.stage === 'bands')) checkWrappedMotion(prior, checked, checked.stage);
+  let raised = faults;
+  if (checked.stage === 'bands') {
+    const { paths, refused } = readPlainWrapPaths(checked);
+    // The writer cannot test the 7f corridor until it has reserved every open part.
+    if (paths === undefined || !equal(paths, checked.freeze?.wrapGapPaths)) return undefined;
+    raised = refused;
+  }
+  return raised.flatMap(entry => entry.source === source && entry.proof !== undefined ? [entry.proof] : []);
 }
 
 /** A refusal keeps a stage-7f publication of the same sheet with this member still wrapped. */
@@ -1652,8 +1683,9 @@ function mutate(model: LayoutModel, rule: PlacementRule, edit: (draft: LayoutMod
     if (refused.length) throw new WrapPlacementRefusal(refused, rule);
   }
   if (rule === 'bands') {
-    reservePlainWrapPaths(draft);
+    const blocked = reservePlainWrapPaths(draft);
     draft.freeze!.placement = clone(placement(draft));
+    if (blocked.length) throw new WrapPlacementRefusal(blocked.map(fault => withBarTrial(draft, fault, model)), rule);
   }
   return protect(draft, model, intermediate && INTERMEDIATE_RULES.has(rule));
 }

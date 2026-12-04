@@ -7,11 +7,12 @@ import type { LayoutModel, PlacedWrap, WrapAutoChoice, WrapRefusalProof, WrapReq
 import { belowClearance, near, right, bottom } from '../geometry/planar.js';
 import { compareId, nodeGap, bandGap, portId, portIdName } from './skeleton-graph.js';
 import { equal } from '../model/json-equality.js';
+import { sizeNode } from './size.js';
 import { moveGroup, skeletonBandFaults, stackBands } from './skeleton-geometry.js';
 import { obstacleX } from './stagger.js';
 import { cantonTitlePeers, fitRegionGroup, wrapBoxInsets } from './regions.js';
 import { faceSlots, rebuildNodeGeometry } from './node-geometry.js';
-import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, wrapPlanFailure, wrapPlanSeatsHold, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
+import { installedWrapFault, wrapFill, wrapLinesY, wrapPlan, wrapPlanFailure, wrapPlanSeatsHold, type WrapPlanRefusal, type WrapPlanResult, type WrapUnit } from './row-wrap.js';
 import { rowGap } from './sides-two.js';
 import { placedWrapOf, wrapCanton, wrapPillReach } from './read/lines.js';
 import { WrapPlacementRefusal } from './placement-refusal.js';
@@ -26,7 +27,7 @@ import { transitTiers } from './read/tier.js';
 import { memberTrackRooms, trackRoomBetween } from './overlay-tracks.js';
 import { freeOverlayPorts, sameOverlaySeatSize } from './overlay-nest.js';
 import { neighbourPitch } from './pair-pitch.js';
-import { autoCountNotes, overlayBarApproaches, provedRefusal, wrapRefusalText } from './wrap-refusal-proof.js';
+import { autoCountNotes, overlayBarApproaches, provedRefusal, usesBarTrial, wrapRefusalText } from './wrap-refusal-proof.js';
 import { heldSlots, orderOppositeStemSeats, stemPairGeometry } from './wrap-face-geometry.js';
 import { labelSideFault } from './wrap-label-sides.js';
 import { chooseWrapSlotOrder, wrapSlotOrderFault } from './wrap-slot-order.js';
@@ -203,7 +204,7 @@ export function checkWrappedMotion(before: LayoutModel, after: LayoutModel, rule
   }
 }
 
-function planFailure(plan: Extract<WrapPlanResult, { state: 'refused' }>, model: LayoutModel, order: readonly string[], source: string) {
+function planFailure(plan: WrapPlanRefusal, model: LayoutModel, order: readonly string[], source: string) {
   if (plan.reason === 'stem-blocked') return provedRefusal({
     kind: 'stem-blocked', link: plan.port.link, blocker: { kind: 'node', id: order[plan.blocker]! },
   });
@@ -276,18 +277,22 @@ function placeRow(model: LayoutModel, request: Selected): PlacedWrap {
     const { tops } = wrapLinesY(units, wrapFill(units.length, lines), gaps.max);
     for (const [at, id] of order.entries()) moveMember(draft, id, boxes[at]!.x, y + tops[at]!);
     rebuildNodeGeometry(draft, order, 'current');
-    return wrapPlan({ units, lines, nodeGaps: gaps.pairs, ...wrapTrackInput(draft, order, lines, drops) });
+    return wrapPlan({ units, lines, nodeGaps: gaps.pairs, ...wrapTrackInput(draft, order, lines, drops) }, request.lines === 0);
   };
   const plan = request.lines === 0 ? chooseAutoWrap(model, request, order, x, y, feedSpan, measure) : measure(model, request.lines);
-  if (plan.state !== 'placed') throw new WrapPlacementRefusal([{ source: request.source, ...planFailure(plan, model, order, request.source) }]);
-  for (const [at, id] of order.entries()) moveMember(model, id, x + plan.offsets[at]!, y + plan.tops[at]!);
+  if (plan.state !== 'placed' && plan.reason !== 'stem-blocked') {
+    throw new WrapPlacementRefusal([{ source: request.source, ...planFailure(plan, model, order, request.source) }]);
+  }
+  // An explicit blocked plan stays on the draft only. The freeze tests the complete checkpoint.
+  const candidate = plan.state === 'placed' ? plan : plan.candidate;
+  for (const [at, id] of order.entries()) moveMember(model, id, x + candidate.offsets[at]!, y + candidate.tops[at]!);
   rebuildNodeGeometry(model, order, 'current');
   fitRegionGroup(model, group);
-  const top = lineTops(plan.tops, request.lines);
+  const top = lineTops(candidate.tops, request.lines);
   const result: PlacedWrap = { group: group.id, lines: request.lines, units: order.map(id => [id]),
-    widths: units.map(unit => unit.width), offsets: plan.offsets,
+    widths: units.map(unit => unit.width), offsets: candidate.offsets,
     tops: top.map(value => value - top[0]!),
-    yOffsets: plan.tops.map((value, at) => value - top[at % request.lines]!),
+    yOffsets: candidate.tops.map((value, at) => value - top[at % request.lines]!),
     heights: units.map(unit => unit.height), held, stems: [], ...(feedSpan === undefined ? {} : { feedSpan }) };
   result.stems = farLineDrops(result, drops).map(stemRecord);
   // Each labelled drop needs a side for its label (field ticket 28): refused here, the row keeps one line on the retry.
@@ -312,9 +317,39 @@ function wrapRowDraft(model: LayoutModel, group: LayoutModel['groups'][string]):
   return draft;
 }
 
+/** A captured body uses the authored content and its own measured faces, never invented box room. */
+function autoBodyHolds(model: LayoutModel, node: LayoutModel['nodes'][string] | undefined, id: string): boolean {
+  const box = node?.bounds, actual = model.nodes[id];
+  if (!node || node.id !== id || !box || !actual || node.strokeWidth !== actual.strokeWidth || !node.size
+    || ![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0
+    || !near(box.width, node.size.width) || !near(box.height, node.size.height) || !Array.isArray(node.ports)) return false;
+  const known = new Set(actual.ports.map(port => portId(port.ref)));
+  for (const link of model.links) if (link.meshBus !== undefined) for (const end of [link.from, link.to]) {
+    if (end.node === id) known.add(portId(end));
+  }
+  for (const port of node.ports) {
+    const side = port?.side, anchor = port?.anchor;
+    if (!port?.ref || !known.delete(portId(port.ref)) || !anchor || ![anchor.x, anchor.y].every(Number.isFinite)) return false;
+    if (side === 'top' || side === 'bottom') {
+      if (!near(anchor.y, box.y + (side === 'top' ? 0 : box.height))
+        || belowClearance(anchor.x, box.x) || belowClearance(box.x + box.width, anchor.x)) return false;
+    } else if (side === 'left' || side === 'right') {
+      if (!near(anchor.x, box.x + (side === 'left' ? 0 : box.width))
+        || belowClearance(anchor.y, box.y) || belowClearance(box.y + box.height, anchor.y)) return false;
+    } else return false;
+  }
+  const measured = { ...node };
+  delete measured.size;
+  delete measured.sizeFloor;
+  sizeNode({ ...model, stage: 'sides-two', nodes: { [id]: measured } }, id);
+  return equal(node.contentInsets, measured.contentInsets) && equal(node.contentSize, measured.contentSize)
+    && !belowClearance(box.width, measured.size!.width) && !belowClearance(box.height, measured.size!.height);
+}
+
 /** Bind the observed plan coordinates to the tight bounds of the measured row. */
 export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice: WrapAutoChoice): string | undefined {
   const order = choice.members.map(item => item.node), group = model.groups[groupId]!, ids = new Set(order);
+  if (order.some(id => !autoBodyHolds(model, choice.preflight[id], id))) return 'preflight body or port geometry differs';
   const nodes = { ...model.nodes, ...choice.titlePeers, ...choice.preflight };
   // Resolve can preserve a mesh bus on a refused row. These observations were made with the row selected.
   const links = model.links.map(link => {
@@ -364,13 +399,20 @@ export function autoProbeSeatsFault(model: LayoutModel, groupId: string, choice:
   delete clean.meshBuses;
   delete clean.busBands;
   const peers = cantonTitlePeers(clean, group);
-  if (Object.keys(choice.titlePeers ?? {}).length !== peers.length || peers.some(id => {
-    const peer = choice.titlePeers?.[id], box = peer?.bounds, authored = clean.document.nodes[id]?.size;
-    return peer?.id !== id || !box || ![box.x, box.y, box.width, box.height].every(Number.isFinite)
-      || box.width <= 0 || box.height <= 0 || !peer.size || !near(box.width, peer.size.width) || !near(box.height, peer.size.height)
-      || (authored?.width !== undefined && box.width < authored.width)
-      || (authored?.height !== undefined && box.height < authored.height);
-  })) return 'invalid canton title peer geometry';
+  if (Object.keys(choice.titlePeers ?? {}).length !== peers.length || peers.some(id => !autoBodyHolds(model, choice.titlePeers?.[id], id))) {
+    return 'invalid canton title peer geometry';
+  }
+  const peerCells = new Set(peers.map(id => model.document.nodes[id]!.group));
+  for (const cell of peerCells) {
+    const members = model.groups[cell]!.nodes, boxes = members.map(id => nodes[id]!.bounds!);
+    for (const [at, a] of boxes.entries()) for (let next = at + 1; next < boxes.length; next++) {
+      const b = boxes[next]!, dx = Math.max(a.x - b.x - b.width, b.x - a.x - a.width, 0);
+      const dy = Math.max(a.y - b.y - b.height, b.y - a.y - a.height, 0);
+      if (belowClearance(Math.hypot(dx, dy), nodeGap(clean, members[at]!, members[next]!))) {
+        return 'canton title peer bodies overlap or lose their clearance';
+      }
+    }
+  }
   const inset = wrapBoxInsets(clean, group, cantonFeedSpan(clean, group, order));
   if (!near(choice.inset.width, inset.width) || !near(choice.inset.height, inset.height) || !near(choice.inset.minWidth, inset.minWidth)) {
     return 'probe inset or title floor differs from the measured row';
@@ -519,15 +561,14 @@ export function placeRowWraps(model: LayoutModel, testRefusals?: ReadonlySet<str
     wrap.slotOrder = order;
   }
   if (reseated.length) rebuildNodeGeometry(model, reseated, 'current');
-  proveWrapBars(model);
 }
 
-/** A stem or installed-slot refusal keeps the checkpoint it was found on, so restore can check it on that geometry (R5). */
-function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T): T {
+/** Keep the rejected checkpoint, not a second copy of the geometry the predicate reads (R5). */
+export function withBarTrial<T extends { proof?: WrapRefusalProof }>(model: LayoutModel, fault: T, before?: LayoutModel): T {
   const proof = fault.proof;
-  if (proof?.kind !== 'stem-blocked' && !(proof?.kind === 'bar-slot' && proof.why === 'installed')) return fault;
-  const layout: SavedLayout = JSON.parse(serializeLayoutModel({ ...model, runtime: { stages: [] } }));
-  return { ...fault, proof: { ...proof, trial: { layout } } };
+  if (proof === undefined || !usesBarTrial(proof)) return fault;
+  const save = (snapshot: LayoutModel): SavedLayout => JSON.parse(serializeLayoutModel({ ...snapshot, runtime: { stages: [] } }));
+  return { ...fault, proof: { ...proof, trial: { layout: save(model), ...(before === undefined ? {} : { before: save(before) }) } } };
 }
 
 function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapDrop[]) {
@@ -551,32 +592,19 @@ function beyondBarFault(model: LayoutModel, group: string, drops: readonly WrapD
   return crossings.length ? provedRefusal({ kind: 'overlay-beyond-bar', crossings }) : undefined;
 }
 
-/**
- * Before publication, keep the routed bar proofs ahead of the overlay approach limit. A blocked stem is left to the check at the
- * sides-two publication: there the model is a complete checkpoint, and the refusal can keep it (R5).
- */
-export function proveWrapBars(model: LayoutModel): void {
-  if (!model.rowWraps?.length) return;
-  const refused = (model.wrapRequests ?? []).flatMap(request => {
-    if (request.state !== 'wrap') return [];
-    const wrap = placedWrapOf(model, request.group)!;
-    const drops = wrapDropsOf(model, wrap.group);
-    const bar = wrapBarFault(model, wrap, drops, 'predict');
-    if (bar?.proof?.kind === 'stem-blocked') return [];
-    const fault = bar ?? beyondBarFault(model, wrap.group, drops);
-    return fault === undefined ? [] : [{ source: request.source, ...fault }];
-  });
-  if (refused.length) throw new WrapPlacementRefusal(refused);
-}
-
 /** One net under the writers. Compare the reserved geometry with the installed geometry, not with a new plan. */
-export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid'): void {
+export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 'refuse' = 'invalid', before?: LayoutModel): void {
   const requests = model.wrapRequests?.filter((item): item is Selected => item.state === 'wrap') ?? [];
   if (!requests.length && model.rowWraps === undefined) return;
   const named = (group: string, rule: number, text: string): never => { throw new Error('lost-lines: ' + group + ' rule ' + rule + ' (' + text + ')'); };
   if (!Array.isArray(model.rowWraps) || !requests.length) named('rowWraps', 1, 'unexpected or missing record list');
   const selected = new Set(requests.map(request => request.group)), seen = new Set<string>();
   const refused: WrapPlacementRefusal['refused'] = [];
+  const refuse = (request: Selected, rule: number, fault: Omit<(typeof refused)[number], 'source'>): void => {
+    if (collectWrapBarFault({ source: request.source, ...fault })) return;
+    if (barFailure === 'invalid') named(request.group, rule, fault.text);
+    refused.push({ source: request.source, ...withBarTrial(model, fault, before) });
+  };
   const free = stageReached(model.stage, 'bands') && model.rowWraps?.some(wrap => wrap?.held?.length)
     ? freeOverlayPorts(model).free : () => false;
   for (const wrap of model.rowWraps!) {
@@ -727,18 +755,16 @@ export function validateRowWraps(model: LayoutModel, barFailure: 'invalid' | 're
       const fault = installedWrapFault({ units: measuredUnits(model, order!, drops, top[0]!), lines, nodeGaps: gaps.pairs,
         ...wrapTrackInput(model, order!, lines, drops) },
         measured, group!.bounds!);
+      if (fault?.reason === 'stem-blocked' && model.stage === 'sides-two') {
+        refuse(request, 5, provedRefusal({ kind: 'stem-blocked', link: fault.port.link, blocker: { kind: 'node', id: order[fault.blocker]! } }));
+        continue;
+      }
       if (fault !== undefined) fail(5, fault.reason === 'spacing' ? order![fault.later]! + ' does not clear ' + order![fault.earlier]! : fault.reason);
       const installed = stageReached(model.stage, 'bars');
       const bar = wrapBarFault(model, wrap!, drops, installed ? 'installed' : 'predict');
-      if (bar !== undefined && !collectWrapBarFault({ source: request.source, ...bar })) {
-        if (barFailure === 'invalid') fail(7, bar.text);
-        refused.push({ source: request.source, ...withBarTrial(model, bar) });
-      }
+      if (bar !== undefined) refuse(request, 7, bar);
       const overlay = bar === undefined ? beyondBarFault(model, id, drops) : undefined;
-      if (overlay !== undefined) {
-        if (barFailure === 'invalid') fail(5, overlay.text);
-        refused.push({ source: request.source, ...overlay });
-      }
+      if (overlay !== undefined) refuse(request, 5, overlay);
       continue;
     }
     for (const [j, b] of measured.entries()) for (let i = 0; i < j; i++) {

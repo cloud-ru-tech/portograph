@@ -76,11 +76,14 @@ type StemBlockedRefusal = {
   requiredDistance: number;
 };
 
-type WrapPlanRefusal = (FacePitchRefusal | StemPairRefusal | StemBlockedRefusal) & {
+type WrapAttempt = { xs: number[]; ys: number[] };
+export type WrapPlanRefusal = (FacePitchRefusal | StemPairRefusal | StemBlockedRefusal) & {
   /** The installed prefix and the locally seated period whose last origin refused. */
-  attempt?: { xs: number[]; ys: number[] };
+  attempt?: WrapAttempt;
 };
-export type WrapPlanResult = (Fill & LinePlacements & { state: 'placed'; offsets: number[]; envelope: Rect }) | WrapPlanRefusal;
+type WrapCandidate = Fill & LinePlacements & { offsets: number[]; envelope: Rect };
+export type WrapPlanResult = (WrapCandidate & { state: 'placed' }) | (WrapPlanRefusal & (FacePitchRefusal | StemPairRefusal
+  | (StemBlockedRefusal & { candidate: WrapCandidate })));
 
 /** Give each unit its one-based line and period in row order. */
 export function wrapFill(unitCount: number, requestedLines: number): Fill {
@@ -367,6 +370,7 @@ function measurePlan(input: WrapPlanInput) {
     const top = placements.tops[at]!;
     const stems = stemsOf(unit, top, rowTop, rowBottom);
     const refusal = pairRefusal(stems, stems, at, at);
+    if (refusal?.reason === 'stem-blocked') throw new Error('A stem of one unit has no foreign blocker');
     if (refusal !== undefined) return { refusal };
     measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
   }
@@ -429,7 +433,7 @@ export function wrapPlanFailure(input: WrapPlanInput, attempt: WrapPlanRefusal['
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
+export function wrapPlan(input: WrapPlanInput, evidence = false): WrapPlanResult {
   const { units } = input, read = measurePlan(input);
   if (read.refusal !== undefined) return read.refusal;
   const { fill, placements, measured } = read;
@@ -437,6 +441,7 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
 
   const offsets = units.map(() => 0);
   const installed: Primitive[][] = [];
+  let blocked: (StemBlockedRefusal & { attempt?: WrapAttempt }) | undefined;
   for (let first = 0; first < units.length; first += lineCount) {
     const end = Math.min(first + lineCount, units.length);
     const outside: MoveConstraint[] = [];
@@ -460,10 +465,16 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
       }
       const refusal = installedRefusal(installed, first, end, 'planPairs');
       if (refusal === undefined) break;
-      if (retry === MAX_ORIGIN_RETRIES) return { ...refusal, attempt: {
-        xs: offsets.slice(0, end).map((x, at) => at < first ? x : x + origin),
-        ys: placements.tops.slice(0, end),
-      } };
+      if (retry === MAX_ORIGIN_RETRIES) {
+        const failed = evidence && blocked === undefined ? { ...refusal, attempt: {
+          xs: offsets.slice(0, end).map((x, at) => at < first ? x : x + origin),
+          ys: placements.tops.slice(0, end),
+        } } : refusal;
+        if (blocked === undefined && failed.reason !== 'stem-blocked') return failed;
+        // The numeric writer needs the complete draft for its freeze. Auto reads the rejected prefix.
+        if (failed.reason === 'stem-blocked') blocked ??= failed;
+        break;
+      }
       // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.
       origin = nextUp(origin + END_CLEARANCE_STEP);
     }
@@ -473,7 +484,8 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
   const envelope = boundingBox(units.map(({ width, height }, at) => ({
     x: offsets[at]!, y: placements.tops[at]!, width, height,
   })))!;
-  return { state: 'placed', ...fill, ...placements, offsets, envelope };
+  const candidate = { ...fill, ...placements, offsets, envelope };
+  return blocked === undefined ? { state: 'placed', ...candidate } : { ...blocked, candidate };
 }
 
 type Box = { width: number; height: number };
