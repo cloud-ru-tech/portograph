@@ -60,5 +60,5 @@ describe('holdsMove against the guards it replaced', () => {
     for (const sheet of SHEETS) await layout(parse(readSheet(sheet)), { createElkAttempt: createAttempt, createRouteAttempt: createAvoidAttempt });
     expect(seen.calls).toBeGreaterThan(0);
     expect(seen.differences).toEqual([]);
-  }, 300000);
+  }, 600000); // CI took 183 s on GitHub at 0.5.0; the limit is 3x that (docs/agents/gates.md)
 });
