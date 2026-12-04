@@ -893,8 +893,8 @@ unit on each line of a period. A duo stays side by side as one wrap unit.
 
 For a routed row, stage 5 puts each cluster at the end of its held face. It sets the final port
 order, slots and centres on that face. A shift in x puts each further unit of a period beside the
-stem corridors of the preceding units. Each far-line stem stays on one straight vertical. The
-line gap holds no link run. With only overlay links out of the row and `overlayOverBodies: true`,
+stem corridors of the preceding units. Each far-line stem stays on one straight vertical. No
+link runs along a line gap. With only overlay links out of the row and `overlayOverBodies: true`,
 the units can share columns instead. Overlay links do not reserve stem corridors.
 
 Stage 5 fits the row box, packs its tier and stacks the bands without resizing the wrapped bodies.

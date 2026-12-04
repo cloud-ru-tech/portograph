@@ -11,11 +11,11 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-/** @typedef {{ spines: number, leafs: number, hostsPerLeaf: 0 | 1, mode: 'ibgp' | 'ebgp', sessions?: boolean, bars?: boolean, wrapLines?: 'auto' | number, overlayOnly?: boolean, lag?: number }} FabricParameters */
+/** @typedef {{ spines: number, leafs: number, hostsPerLeaf: 0 | 1, mode: 'ibgp' | 'ebgp', sessions?: boolean, bars?: boolean, wrapLines?: 'auto' | number, overlayOnly?: boolean, lag?: number, pairs?: boolean }} FabricParameters */
 
 const REFERENCE = 'https://github.com/ipspace/netlab/blob/4c3280eafa905a1f4b150a61f8d0e7484c64e1c6/docs/plugins/fabric.md';
 const AUTO_WIDTH = 1600;
-const USAGE = `Usage: node scripts/gen-fabric.mjs --spines <positive integer> --leafs <positive integer> --hostsPerLeaf <0|1> --mode <ibgp|ebgp> [--sessions] [--bars] [--lines <auto|N> (auto writes layout.maxWidth: ${AUTO_WIDTH})] [--overlay-only] [--lag <N>]`;
+const USAGE = `Usage: node scripts/gen-fabric.mjs --spines <positive integer> --leafs <positive integer> --hostsPerLeaf <0|1> --mode <ibgp|ebgp> [--sessions] [--bars] [--lines <auto|N> (auto writes layout.maxWidth: ${AUTO_WIDTH})] [--overlay-only] [--lag <N>] [--pairs (even leaf count)]`;
 
 /** @param {string} name @param {string | undefined} value @returns {number} */
 function decimalInteger(name, value) {
@@ -25,21 +25,24 @@ function decimalInteger(name, value) {
 
 /** @param {FabricParameters} parameters @returns {string} */
 export function generateFabric(parameters) {
-  const { spines, leafs, hostsPerLeaf, mode, sessions = false, bars = false, wrapLines, overlayOnly = false, lag = 1 } = parameters;
+  const { spines, leafs, hostsPerLeaf, mode, sessions = false, bars = false, wrapLines, overlayOnly = false, lag = 1, pairs = false } = parameters;
   for (const [name, value] of [['spines', spines], ['leafs', leafs], ['lag', lag], ...(wrapLines === undefined || wrapLines === 'auto' ? [] : [['lines', wrapLines]])]) {
     if (!Number.isSafeInteger(value) || value < 1) throw new TypeError(`${name} must be a positive safe integer`);
   }
   if (hostsPerLeaf !== 0 && hostsPerLeaf !== 1) throw new TypeError('hostsPerLeaf must be 0 or 1');
   if (mode !== 'ibgp' && mode !== 'ebgp') throw new TypeError('mode must be ibgp or ebgp');
-  for (const [name, value] of [['sessions', sessions], ['bars', bars], ['overlay-only', overlayOnly]]) {
+  for (const [name, value] of [['sessions', sessions], ['bars', bars], ['overlay-only', overlayOnly], ['pairs', pairs]]) {
     if (typeof value !== 'boolean') throw new TypeError(`${name} must be a boolean`);
   }
   if (overlayOnly && lag !== 1) throw new TypeError('--overlay-only cannot write physical --lag links');
+  if (overlayOnly && pairs) throw new TypeError('--overlay-only cannot write routed duo links');
+  if (pairs && leafs % 2 !== 0) throw new TypeError('--pairs requires an even leaf count');
 
   const canton = mode === 'ibgp' && !overlayOnly;
-  const leafRow = mode === 'ibgp' || overlayOnly || wrapLines !== undefined;
+  const leafRow = mode === 'ibgp' || overlayOnly || wrapLines !== undefined || pairs;
   const withSessions = sessions || overlayOnly;
-  const fieldOptions = [bars && 'bars=true', wrapLines !== undefined && `lines=${wrapLines}`, overlayOnly && 'overlayOnly=true', lag !== 1 && `lag=${lag}`].filter(Boolean);
+  const fieldOptions = [bars && 'bars=true', wrapLines !== undefined && `lines=${wrapLines}`, overlayOnly && 'overlayOnly=true', lag !== 1 && `lag=${lag}`, pairs && 'pairs=true'].filter(Boolean);
+  const duoCount = pairs ? leafs / 2 : 0;
   const shapeKey = bars ? ', shape: bar' : '';
   const linesKey = wrapLines === undefined ? '' : `, lines: ${wrapLines}`;
   const layout = [];
@@ -51,7 +54,7 @@ export function generateFabric(parameters) {
     `# Parameters: spines=${spines} leafs=${leafs} hostsPerLeaf=${hostsPerLeaf} mode=${mode} sessions=${sessions}${fieldOptions.length ? ` ${fieldOptions.join(' ')}` : ''}`,
     `# Netlab reference: ${REFERENCE}`,
     '# Reference page: https://netlab.tools/plugins/fabric/ (read 2026-11-06)',
-    `# Physical links: ${overlayOnly ? 0 : (spines * lag + hostsPerLeaf) * leafs}; nodes: ${spines + leafs + hostsPerLeaf * leafs}`,
+    `# Physical links: ${overlayOnly ? 0 : (spines * lag + hostsPerLeaf) * leafs + duoCount}; nodes: ${spines + leafs + hostsPerLeaf * leafs}`,
     withSessions ? `# Sessions: ${spines * leafs} overlay (class flow), generated ${mode.toUpperCase()} spine-to-leaf sessions` : '# Sessions: none',
     'portograph: 2',
     'profile: network',
@@ -75,8 +78,12 @@ export function generateFabric(parameters) {
   for (let spine = 1; spine <= spines; spine++) lines.push(`  S${spine}: { group: spines, class: ${mode === 'ibgp' ? 'rr' : 'router'} }`);
   for (let leaf = 1; leaf <= leafs; leaf++) lines.push(`  L${leaf}: { group: ${leafRow ? 'leafs' : `leafs-L${leaf}`}, class: router, icon: router }`);
   if (hostsPerLeaf) for (let leaf = 1; leaf <= leafs; leaf++) lines.push(`  H${leaf}: { group: hosts, class: host, icon: server }`);
+  if (pairs) {
+    lines.push('duos:');
+    for (let duo = 1; duo <= duoCount; duo++) lines.push(`  D${duo}: { nodes: [L${2 * duo - 1}, L${2 * duo}] }`);
+  }
   lines.push('links:');
-  // Keep physical fabric links first, then host links, as in netlab. Numeric declaration order is the final key.
+  // Keep fabric links first, then host links, as in netlab. Duo links follow the other physical links.
   if (!overlayOnly) {
     // Keep individual bar drops out of an inferred group-link. Parallel links must still form bundles.
     const directRoute = bars && lag === 1 ? ', route: orthogonal' : '';
@@ -84,6 +91,7 @@ export function generateFabric(parameters) {
       lines.push(`  - { id: phy-S${spine}-L${leaf}${lag === 1 ? '' : `-${member}`}, from: S${spine}, to: L${leaf}${directRoute} }`);
     }
     if (hostsPerLeaf) for (let leaf = 1; leaf <= leafs; leaf++) lines.push(`  - { id: phy-H${leaf}-L${leaf}, from: H${leaf}, to: L${leaf} }`);
+    for (let duo = 1; duo <= duoCount; duo++) lines.push(`  - { id: duo-D${duo}, from: L${2 * duo - 1}, to: L${2 * duo} }`);
   }
   if (withSessions) {
     let session = 0;
@@ -100,13 +108,13 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       spines: { type: 'string' }, leafs: { type: 'string' },
       hostsPerLeaf: { type: 'string' }, mode: { type: 'string' },
       sessions: { type: 'boolean', default: false }, help: { type: 'boolean' },
-      bars: { type: 'boolean' }, lines: { type: 'string' }, 'overlay-only': { type: 'boolean' }, lag: { type: 'string' },
+      bars: { type: 'boolean' }, lines: { type: 'string' }, 'overlay-only': { type: 'boolean' }, lag: { type: 'string' }, pairs: { type: 'boolean' },
     } });
     if (values.help) process.stdout.write(`${USAGE}\n`);
     else process.stdout.write(generateFabric({
       spines: decimalInteger('spines', values.spines), leafs: decimalInteger('leafs', values.leafs),
       hostsPerLeaf: decimalInteger('hostsPerLeaf', values.hostsPerLeaf), mode: values.mode, sessions: values.sessions,
-      bars: values.bars, overlayOnly: values['overlay-only'],
+      bars: values.bars, overlayOnly: values['overlay-only'], pairs: values.pairs,
       wrapLines: values.lines === undefined || values.lines === 'auto' ? values.lines : decimalInteger('lines', values.lines),
       lag: values.lag === undefined ? undefined : decimalInteger('lag', values.lag),
     }));

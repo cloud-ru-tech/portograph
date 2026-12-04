@@ -101,12 +101,15 @@ For row-wrap samples, run `scripts/gen-fabric.mjs` with `--lines N` or `--lines 
 `--bars` puts the spines in a bar group. In iBGP, this group stands outside the canton.
 `--lag N` writes N routed links per spine and leaf. `--overlay-only` writes only overlay sessions,
 keeps both rows outside a canton and enables `layout.overlayOverBodies`. It omits host links.
+`--pairs` takes an even leaf count and joins consecutive leaves with one routed duo link.
+Each duo is one wrap unit. An overlay-only sheet cannot have routed duo links.
 
 | Generated sample | Expected contract |
 |---|---|
 | [Single uplinks under a bar](synthetic/fabric-row-bars.yaml), [reversed](synthetic/fabric-row-bars-reversed.yaml) | All six drops stay straight across two lines. |
 | [Bundles under a bar](synthetic/fabric-row-bundle.yaml), [reversed](synthetic/fabric-row-bundle-reversed.yaml) | Two uplinks per leaf stay in straight bundles across two lines. |
 | [Overlay sessions](synthetic/fabric-row-overlay.yaml), [reversed](synthetic/fabric-row-overlay-reversed.yaml) | The two lines share columns. Only overlay sessions leave the row. |
+| [Leaf duos under a bar](synthetic/fabric-row-duos.yaml), [reversed](synthetic/fabric-row-duos-reversed.yaml) | Four duos stay side by side on two lines. All eight spine drops stay straight. |
 
 ## Real sheets
 

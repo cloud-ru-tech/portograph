@@ -172,7 +172,42 @@ describe('fabric generator', () => {
     }
   });
 
-  it.each([['--lines', '0'], ['--lines', '1e2'], ['--lines', 'AUTO'], ['--lag', '0'], ['--lag', '1.5'], ['--overlay-only', '--lag', '2']])(
+  it.each(['ibgp', 'ebgp'])('puts consecutive %s leaves in duos and requests a count in units', mode => {
+    const doc = parseFabric(generate(1, 6, 0, mode, false, '--bars', '--pairs', '--lines', '4'));
+    expect(doc.duos?.order).toEqual(['D1', 'D2', 'D3']);
+    const pairs = [['L1', 'L2'], ['L3', 'L4'], ['L5', 'L6']];
+    expect(Object.values(doc.duos?.byId ?? {}).map(duo => duo.nodes)).toEqual(pairs);
+    expect(doc.links.filter(link => link.id?.startsWith('duo-')).map(link => [link.from.node, link.to.node])).toEqual(pairs);
+    expect(doc.links.filter(link => link.id?.startsWith('duo-')).every(link => link.class !== 'flow')).toBe(true);
+    expect(resolve(doc).wrapRequests).toMatchObject([{ source: 'leafs', state: 'wrap', lines: 3, units: pairs }]);
+  });
+
+  it('keeps eBGP duos in one leaf row without a wrap key', () => {
+    const doc = parseFabric(generate(1, 4, 0, 'ebgp', false, '--pairs'));
+    expect(Object.keys(doc.groups)).toEqual(['spines', 'leafs']);
+    expect(doc.groups.leafs?.lines).toBeUndefined();
+    expect(resolve(doc).duos?.order).toHaveLength(2);
+  });
+
+  it('reproduces the duo fixture and keeps four wrap units in both orders', () => {
+    const source = generate(1, 8, 0, 'ebgp', false, '--bars', '--pairs', '--lines', '2');
+    for (const suffix of ['', '-reversed']) {
+      const fixture = readFileSync(new URL(`../../goldens/synthetic/fabric-row-duos${suffix}.yaml`, import.meta.url), 'utf8');
+      if (!suffix) expect(fixture.slice(fixture.indexOf('\n') + 1)).toBe(source);
+      const request = resolve(parseFabric(fixture)).wrapRequests?.[0];
+      expect(request).toMatchObject({ source: 'leafs', state: 'wrap', lines: 2 });
+      expect(request?.state === 'wrap' && request.units.map(unit => unit.length)).toEqual([2, 2, 2, 2]);
+    }
+  });
+
+  it('rejects a partial duo', () => {
+    const result = spawnSync(process.execPath, [...args(1, 5, 0, 'ibgp'), '--pairs'], { encoding: 'utf8' });
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('--pairs requires an even leaf count');
+  });
+
+  it.each([['--lines', '0'], ['--lines', '1e2'], ['--lines', 'AUTO'], ['--lag', '0'], ['--lag', '1.5'], ['--overlay-only', '--lag', '2'], ['--overlay-only', '--pairs']])(
     'rejects invalid field options %j %s %s without writing YAML', (...options) => {
       const result = spawnSync(process.execPath, [...args(2, 4, 0, 'ibgp'), ...options], { encoding: 'utf8' });
       expect(result.status).toBe(2);

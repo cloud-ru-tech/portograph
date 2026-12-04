@@ -1,0 +1,41 @@
+# Expected: Four duos stay side by side on two lines. All eight spine drops stay straight.
+# Generator: scripts/gen-fabric.mjs
+# Parameters: spines=1 leafs=8 hostsPerLeaf=0 mode=ebgp sessions=false bars=true lines=2 pairs=true
+# Netlab reference: https://github.com/ipspace/netlab/blob/4c3280eafa905a1f4b150a61f8d0e7484c64e1c6/docs/plugins/fabric.md
+# Reference page: https://netlab.tools/plugins/fabric/ (read 2026-11-06)
+# Physical links: 12; nodes: 9
+# Sessions: none
+portograph: 2
+profile: network
+title: "Fabric 1x8, 0 host per leaf, EBGP"
+groups:
+  spines: { tier: 0, label: "AS 65100", shape: bar }
+  leafs: { tier: 1, label: leafs, lines: 2 }
+nodes:
+  L8: { group: leafs, class: router, icon: router }
+  L7: { group: leafs, class: router, icon: router }
+  L6: { group: leafs, class: router, icon: router }
+  L5: { group: leafs, class: router, icon: router }
+  L4: { group: leafs, class: router, icon: router }
+  L3: { group: leafs, class: router, icon: router }
+  L2: { group: leafs, class: router, icon: router }
+  L1: { group: leafs, class: router, icon: router }
+  S1: { group: spines, class: router }
+duos:
+  D1: { nodes: [L1, L2] }
+  D2: { nodes: [L3, L4] }
+  D3: { nodes: [L5, L6] }
+  D4: { nodes: [L7, L8] }
+links:
+  - { id: duo-D4, from: L7, to: L8 }
+  - { id: duo-D3, from: L5, to: L6 }
+  - { id: duo-D2, from: L3, to: L4 }
+  - { id: duo-D1, from: L1, to: L2 }
+  - { id: phy-S1-L8, from: S1, to: L8, route: orthogonal }
+  - { id: phy-S1-L7, from: S1, to: L7, route: orthogonal }
+  - { id: phy-S1-L6, from: S1, to: L6, route: orthogonal }
+  - { id: phy-S1-L5, from: S1, to: L5, route: orthogonal }
+  - { id: phy-S1-L4, from: S1, to: L4, route: orthogonal }
+  - { id: phy-S1-L3, from: S1, to: L3, route: orthogonal }
+  - { id: phy-S1-L2, from: S1, to: L2, route: orthogonal }
+  - { id: phy-S1-L1, from: S1, to: L1, route: orthogonal }
