@@ -1,0 +1,20 @@
+# Expected (ticket 29): A tall auto row with no gain keeps its mesh bus. The other row wraps.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 125, "overlayOverBodies": true}
+groups:
+  leaf: {"tier": 0, "lines": "auto"}
+  sync: {"tier": 1, "lines": "auto"}
+nodes:
+  sync02: {"group": "sync", "size": {"width": 110, "height": 400}}
+  sync01: {"group": "sync", "size": {"width": 110, "height": 400}}
+  sync00: {"group": "sync", "size": {"width": 110, "height": 400}}
+  leaf05: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf04: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf03: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf02: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf01: {"group": "leaf", "size": {"width": 110, "height": 50}}
+  leaf00: {"group": "leaf", "size": {"width": 110, "height": 50}}
+links:
+  - ["sync00", "sync02", {"class": "sync"}]
+  - ["sync01", "sync02", {"class": "sync"}]
+  - ["sync00", "sync01", {"class": "sync"}]

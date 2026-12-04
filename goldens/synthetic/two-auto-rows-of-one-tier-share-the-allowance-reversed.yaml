@@ -1,0 +1,15 @@
+# Expected (ticket 29): Both four-node rows need two lines in their shared band.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 700}
+groups:
+  iris: {"tier": 0, "lines": "auto"}
+  lotus: {"tier": 0, "lines": "auto"}
+nodes:
+  lotus03: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus02: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus01: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  lotus00: {"group": "lotus", "size": {"width": 110, "height": 50}}
+  iris03: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris02: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris01: {"group": "iris", "size": {"width": 110, "height": 50}}
+  iris00: {"group": "iris", "size": {"width": 110, "height": 50}}

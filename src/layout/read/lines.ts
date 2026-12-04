@@ -134,7 +134,7 @@ function farWrapPortIds(model: LayoutModel, among?: ReadonlySet<string>): Set<st
       const at = model.groups[group]!.rowOrder?.indexOf(own.node) ?? -1;
       const a = nodeTierIfAny(model, own.node), b = nodeTierIfAny(model, far.node);
       if (at >= 0 && a !== undefined && b !== undefined && a !== b
-        && at % request.lines !== (a > b ? 0 : request.lines - 1)) ids.add(id);
+        && (request.requested === 'auto' || at % request.lines !== (a > b ? 0 : request.lines - 1))) ids.add(id);
     }
   }
   return ids;

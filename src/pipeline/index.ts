@@ -17,7 +17,7 @@ import { firstState } from './initial.js';
 import { chooseFlatGapsAgain, drive, refuseCrowdedChords } from './driver.js';
 import { publish } from './publish.js';
 import { carryOverlayTrial, carryRoom, fitPublication, offerFit, offerOverlayTrial, offerRoom, selectOverlayTrial, takeRoom, type FitLimits } from './publication-fit.js';
-import { fitWidthBudget } from './width-budget.js';
+import { fitWidthBudget, replayAutoWraps } from './width-budget.js';
 import { decideLifts, keptLiftNotes } from './lift-round.js';
 import { floatComponents, liftSize } from '../layout/lift.js';
 import { resolve } from '../resolve/index.js';
@@ -73,6 +73,7 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
   delete given.faceOrderInput;
   delete given.chordRoom;
   delete given.wrapSlotTrial;
+  delete given.wrapAuto;
   const close = openRowReadingMemo();
   try {
     const baseline = await finishedLayout(document, given, settleFaces);
@@ -89,7 +90,9 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
       owners,
     }]);
     try {
-      const next = await finishedLayout(document, { ...given, wrapSlotTrial: { groups: targets.groups } }, settleFaces);
+      const fixedWraps = replayAutoWraps(baseline);
+      const next = await finishedLayout(document, { ...given, ...(fixedWraps === undefined ? {} : { fixedWraps }),
+        wrapSlotTrial: { groups: targets.groups } }, settleFaces);
       return keepsWrapSlotTrial(baseline, next) ? withHeld(next, targets.notes) : kept;
     } catch (error) {
       if (error instanceof NoWrapSlotChange) return kept;
@@ -107,8 +110,10 @@ async function layoutCommand(document: NormalisedDocument, options: LayoutOption
 async function finishedLayout(document: NormalisedDocument, given: LayoutOptions, settleFaces: boolean): Promise<LayoutModel> {
   const baseline = await settledOverlayLayout(document, given);
   if (!settleFaces) return baseline;
+  const fixedWraps = replayAutoWraps(baseline);
   const result = await decideFaceOrder(document, baseline, faces =>
-    settledOverlayLayout(document, { ...given, faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
+    settledOverlayLayout(document, { ...given, ...(fixedWraps === undefined ? {} : { fixedWraps }),
+      faceOrderInput: faces, fixedLifts: baseline.groupLifts ?? [] }));
   // A re-run uses the published lift record, so it does not produce the notes of that decision a second time.
   const liftNotes = result.model === baseline ? [] : keptLiftNotes(baseline, result.model);
   const ordered = withHeld(result.model, [...liftNotes, ...result.notes]);
@@ -396,6 +401,10 @@ async function layoutOnce(document: NormalisedDocument, options: LayoutOptions, 
   // trial) and its own flat-gap fit. The run with room is itself that trial and offers none. `layout` makes the choice, once (review 1, R4).
   const offers = options.chordRoom !== true && options.testRoomOff !== true;
   const offered = (sheet: LayoutModel): LayoutModel => offers
-    ? offerRoom(sheet, async limits => fitPublication(await layoutOnce(document, { ...options, chordRoom: true }, staggerRows), limits)) : sheet;
+    ? offerRoom(sheet, async limits => {
+      const fixedWraps = replayAutoWraps(sheet);
+      return fitPublication(await layoutOnce(document, { ...options, ...(fixedWraps === undefined ? {} : { fixedWraps }),
+        chordRoom: true }, staggerRows), limits);
+    }) : sheet;
   return offerFit(offered(model), async limits => await chooseFlatGapsAgain(env, state, model.canvas!, limits) ? offered(await publish(env, state)) : model);
 }

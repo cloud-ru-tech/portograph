@@ -145,7 +145,8 @@ export function createEnv(document: NormalisedDocument, options: LayoutOptions):
   };
   const env: Env = {
     ...(options.fixedWraps !== undefined ? { wrapInput: JSON.parse(JSON.stringify(options.fixedWraps)) as WrapInput }
-      : options.wrapBudget && hasAutoWrap(document) ? { wrapInput: { budget: true } } : {}),
+      : options.wrapBudget && hasAutoWrap(document) ? { wrapInput: { budget: true,
+        ...(options.wrapAuto === undefined ? {} : { auto: JSON.parse(JSON.stringify(options.wrapAuto)) as NonNullable<WrapInput['auto']> }) } } : {}),
     ...(options.testDuoStripGuards?.length ? { duoInput: { refused: [], testStripGuards: [...new Set(options.testDuoStripGuards)].sort() } } : {}),
     wrapKeyed: hasKeyedWrap(document), document, options, budget, clock, now, report, step, timed, trialAbort, placements: 0, reruns: 0, blockProbes: 0, wrapProbes: 0, wrapStarts: 0, gateRuns: 0, farEndRuns: 0, stage3Sizes: new WeakMap(), maxReruns: options.testMaxReruns ?? MAX_RERUNS,
     // The cap on placements per command: the first run and the effective re-run budget (the fan rounds at the start run within FAN_ROUNDS even with a budget of 0).

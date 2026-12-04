@@ -1,0 +1,19 @@
+# Expected (ticket 29): Auto places two lines. Every routed drop stays straight.
+portograph: 2
+layout: {"autoArrange": false, "moveBeforeGrow": false, "maxWidth": 530}
+groups:
+  rafter: {"tier": 0, "shape": "bar", "label": "Rafter"}
+  shelf: {"tier": 1, "shape": "row", "lines": "auto"}
+nodes:
+  shelf04: {"group": "shelf", "size": {"width": 120, "height": 44}}
+  shelf03: {"group": "shelf", "size": {"width": 120, "height": 44}}
+  shelf02: {"group": "shelf", "size": {"width": 120, "height": 44}}
+  shelf01: {"group": "shelf", "size": {"width": 120, "height": 44}}
+  shelf00: {"group": "shelf", "size": {"width": 120, "height": 44}}
+  head: {"group": "rafter", "ports": [{"name": "p0", "side": "bottom"}, {"name": "p1", "side": "bottom"}, {"name": "p2", "side": "bottom"}, {"name": "p3", "side": "bottom"}, {"name": "p4", "side": "bottom"}]}
+links:
+  - ["head.p4#1", "shelf04", {"route": "orthogonal"}]
+  - ["head.p3#1", "shelf03", {"route": "orthogonal"}]
+  - ["head.p2#1", "shelf02", {"route": "orthogonal"}]
+  - ["head.p1#1", "shelf01", {"route": "orthogonal"}]
+  - ["head.p0#1", "shelf00", {"route": "orthogonal"}]

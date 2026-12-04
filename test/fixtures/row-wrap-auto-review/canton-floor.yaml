@@ -1,0 +1,51 @@
+portograph: 2
+layout:
+  autoArrange: false
+  maxWidth: 800
+groups:
+  zone:
+    label: WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW
+  head:
+    tier: 0
+    canton: zone
+    label: Head
+  left:
+    tier: 1
+    canton: zone
+    lines: auto
+    label: Left
+  right:
+    tier: 1
+    canton: zone
+    label: Right
+nodes:
+  h0:
+    group: head
+    size:
+      width: 120
+      height: 44
+  a0:
+    group: left
+    size:
+      width: 120
+      height: 44
+  a1:
+    group: left
+    size:
+      width: 120
+      height: 90
+  a2:
+    group: left
+    size:
+      width: 120
+      height: 44
+  a3:
+    group: left
+    size:
+      width: 120
+      height: 44
+  b0:
+    group: right
+    size:
+      width: 120
+      height: 44

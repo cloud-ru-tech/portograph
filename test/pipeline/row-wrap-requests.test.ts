@@ -40,7 +40,6 @@ const cases = [
   ['a-wrap-with-a-shared-port', declined('shared-port', [port('h'), link('h:feed->a'), link('h:feed->b')])],
   ['a-wrap-with-a-group-link', declined('group-link', [link('h->a'), link('h->b'), link('j->a'), link('j->b')])],
   ['a-wrap-with-overlay-over-bodies-off', declined('overlay-option-off', [link('a->b')])],
-  [budget, declined('unbuilt-auto', [row], ['row'], 'auto')],
   ['a-wrap-with-two-decline-reasons', declined('link-inside', [link('a->b@2')])],
 ] as const;
 
@@ -117,11 +116,12 @@ it('the width driver records its budget through both restores', async () => {
       expect(document.layout?.maxWidth).toBeUndefined();
       expect(runOptions).toHaveProperty('wrapBudget', true);
       const early = resolve(document, { wraps: createEnv(document, runOptions).wrapInput! });
-      expect(restored(early)).toHaveProperty('wrapRequests', [declined('unbuilt-auto', [row], ['row'], 'auto')]);
+      expect(restored(early)).toHaveProperty('wrapRequests', [line('budget-probe', 'auto')]);
       return layout(document, runOptions);
     });
     expect(restored(result)).toHaveProperty('wrapInput', { budget: true });
-    expect(result).toHaveProperty('wrapRequests', [declined('unbuilt-auto', [row], ['row'], 'auto')]);
+    expect(result).toHaveProperty('wrapRequests', [line('budget-probe', 'auto')]);
+    expect(restored(await layout(parse(yaml), options)).wrapRequests).toEqual([line('fits', 'auto')]);
   }
 });
 
@@ -138,7 +138,7 @@ it('the width driver passes the budget bit to its stagger trial and keeps it on 
       const early = resolve(input, { wraps: createEnv(input, runOptions).wrapInput! });
       const actual = await layout(input, runOptions);
       for (const stage of [early, actual]) {
-        expect(restored(stage)).toHaveProperty('wrapRequests', [expect.objectContaining({ source: 'spare', reason: 'unbuilt-auto' })]);
+        expect(restored(stage)).toHaveProperty('wrapRequests', [expect.objectContaining({ source: 'spare', why: 'budget-probe' })]);
       }
       return actual;
     });
@@ -146,8 +146,8 @@ it('the width driver passes the budget bit to its stagger trial and keeps it on 
     expect(restored(result)).toHaveProperty('wrapInput', { budget: true });
     const staggered = await layout(document, options);
     expect(staggered.staggerRows?.map(item => item.group)).toEqual(['row']);
-    expect(restored(staggered).wrapInput).toEqual({ budget: true });
-    expect(staggered.wrapRequests).toEqual([expect.objectContaining({ source: 'spare', reason: 'unbuilt-auto' })]);
+    expect(restored(staggered).wrapInput).toEqual({ budget: true, auto: { limit: document.layout!.maxWidth!, staggerTrial: true } });
+    expect(staggered.wrapRequests).toEqual([expect.objectContaining({ source: 'spare', why: 'budget-probe' })]);
   }
 });
 
@@ -177,7 +177,7 @@ it.each(['early', 'frozen'] as const)('%s restore checks requests against the do
     check({ wrapInput: { refused: [{ source: 'upper', refusal: 'bands', text: 'Fixture refusal' }] } }, /wrapInput.*upper/i);
     check({ wrapInput: { refused: [{ source: 'row', refusal: 'bar-slot', text: 'Fixture refusal' }] },
       wrapRequests: [{ source: 'row', requested: 2, cells: ['row'], state: 'refused', refusal: 'bar-slot', text: 'Fixture refusal' }] }, /wrapInput.*row/i);
-    check({ wrapInput: { budget: true }, wrapRequests: [declined('unbuilt-auto', [row])] }, /wrapInput.*budget/i);
+    check({ wrapInput: { budget: true }, wrapRequests: [line('budget-probe', 'auto')] }, /wrapInput.*budget/i);
     check({ rowWraps: [] }, /rowWraps|lost-lines/i);
   }
   for (const yaml of twins(ranked)) {

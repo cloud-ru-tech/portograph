@@ -15,6 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
+- **Group `lines: auto`** uses `layout.maxWidth` to choose a row's line count. If no count fits, an extra line must save more width than the height it adds. No budget or more than 72 units keeps one line and gives a note.
 - **`duos`** declares two nodes in a row as one unit. Their links run straight across a reserved strip. The strip grows so that each link label stands whole on its line, and the line is cut under the text. Weight changes only the pitch, not the order. A duo that cannot be seated, whose strip a fixed lane needs, or with a routed link from one node past its partner in the row, leaves its nodes to lay out separately, and the warning `DUO_REFUSED` names the reason.
 - Draw.io exports each kept duo as a frame with its optional title. Both nodes and each duo link carry the duo ID in `pg-duo`. Link ends stay bound to the same pills or nodes.
 - Each kept duo draws a frame with 10 px of padding. A labelled duo puts its title on the edge with fewer routed link ports, or on its authored `titleSide`. Placement holds the frame and title band before routing.

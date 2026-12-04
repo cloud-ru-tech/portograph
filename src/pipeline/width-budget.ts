@@ -1,17 +1,30 @@
 /** Automatic row selection under a published canvas width budget (ticket 166). */
-import type { Diagnostic, LayoutModel, StaggerRow } from '../model/layout.js';
+import type { Diagnostic, LayoutModel, StaggerRow, WrapInput } from '../model/layout.js';
 import type { NormalisedDocument } from '../model/document.js';
 import type { LayoutOptions } from './options.js';
 import { score } from '../score/index.js';
 import { staggerCandidates } from '../layout/stagger.js';
-import { republishLayoutModel } from '../layout/mutation.js';
+import { autoBudgetCheckpoint, publishAutoFit, republishLayoutModel } from '../layout/mutation.js';
 import { PLACEMENT_EPS } from '../layout/tolerance.js';
 import { pathBends } from '../layout/objective.js';
 import { isDeadlineError } from './deadline.js';
 import { chordHubOf } from '../layout/read/stagger.js';
 import { carryFit } from './publication-fit.js';
+import { hasAutoWrap } from '../layout/read/lines.js';
+import { autoAllowances, autoFitResult } from '../layout/wrap-width-proof.js';
 
 type Run = (document: NormalisedDocument, options: LayoutOptions, rows?: StaggerRow[]) => Promise<LayoutModel>;
+/** At most two complete auto fits per effective growth command (R4). */
+const WRAP_FITS = 2;
+
+/** Replays read the chosen counts. A width claim must be proved on their new publication. */
+export function replayAutoWraps(model: LayoutModel): WrapInput | undefined {
+  const input = model.wrapInput;
+  if (input?.auto === undefined) return undefined;
+  const auto = { ...input.auto };
+  delete auto.fits;
+  return { ...input, auto };
+}
 
 /**
  * A staggered member's routed links are complete vertical drops, including through the near line; a link to a compact hub (dense-16x9 ticket 03,
@@ -34,24 +47,52 @@ export async function fitWidthBudget(input: NormalisedDocument, options: LayoutO
   const document: NormalisedDocument = { ...input, layout: { ...input.layout } };
   delete document.layout!.maxWidth;
   if (Object.keys(document.layout!).length === 0) delete document.layout;
-  const runOptions: LayoutOptions = { ...options, wrapBudget: true };
+  const keyed = hasAutoWrap(document);
+  const runOptions: LayoutOptions = { ...options, wrapBudget: true, ...(keyed ? { wrapAuto: { limit: budget } } : {}) };
   let best = await run(document, runOptions);
   // A run that meets the budget keeps it through the publication fit (review 2, P2b): the fit declines a candidate past it by name.
-  if (best.canvas!.width <= budget) return carryFit(best, best, model => model, { maxWidth: budget });
+  if (best.canvas!.width <= budget) return carryFit(best, publishAutoFit(best), publishAutoFit, { maxWidth: budget });
   // The group lift (D-Q5) is decided once, by the first run; every stagger trial applies its record (`fixedLifts`) and decides none, so a
   // command runs at most 1 + LIFT_TRIALS lift runs and then one run per stagger trial. The lift notes of the first run stay the command's.
   const first = best;
   const liftOptions: LayoutOptions = first.groupLifts !== undefined ? { ...runOptions, fixedLifts: first.groupLifts } : runOptions;
   const liftNotes = first.diagnostics.filter(note => note.code.startsWith('GROUP_LIFT_'));
   const notes: Diagnostic[] = [];
+  if (keyed && options.fixedWraps === undefined) {
+    const basis = autoBudgetCheckpoint(first);
+    let target = budget;
+    let overshoot: string | undefined;
+    for (let fit = 0; fit < WRAP_FITS; fit++) {
+      const allowances = autoAllowances(first, target);
+      if (!Object.keys(allowances).length) break;
+      const owners = Object.keys(allowances).map(id => ({ kind: 'group' as const, id }));
+      try {
+        const trial = await run(document, { ...liftOptions,
+          ...(document.layout?.autoArrange === false ? {} : { fixedLifts: first.groupLifts ?? [] }),
+          wrapAuto: { limit: budget, allowances, basis: { first: basis, ...(overshoot === undefined ? {} : { overshoot }) } } });
+        const result = autoFitResult(first, trial, budget);
+        if (result.best.canvas!.width < best.canvas!.width - PLACEMENT_EPS) best = result.best;
+        if (best.canvas!.width <= budget || result.next === undefined) break;
+        target = result.next;
+        if (fit + 1 < WRAP_FITS) overshoot = autoBudgetCheckpoint(trial);
+      } catch (error) {
+        if (isDeadlineError(error)) throw error;
+        notes.push({ stage: 'placement', severity: 'warning', code: 'ROW_WRAP_AUTO_FIT_REFUSED', owners,
+          message: 'Auto width fit ' + (fit + 1) + ' failed. ' + String(error) });
+        break;
+      }
+    }
+  }
   const tried = new Set<string>();
   // Each normal row is visited once, widest first. This finite traversal bounds the complete pipeline trials.
   for (;;) {
-    const row = staggerCandidates(best).find(row => !tried.has(row.group));
+    const row = (best.canvas!.width <= budget ? [] : staggerCandidates(best)).find(row => !tried.has(row.group));
     if (row === undefined) break;
     tried.add(row.group);
     let trial: LayoutModel;
-    const trialOptions = best.wrapRequests === undefined ? liftOptions : { ...liftOptions, fixedWraps: best.wrapInput ?? {} };
+    const fixedWraps = best.wrapInput?.auto === undefined ? best.wrapInput ?? {}
+      : { ...best.wrapInput, auto: { ...best.wrapInput.auto, staggerTrial: true as const } };
+    const trialOptions = best.wrapRequests === undefined ? liftOptions : { ...liftOptions, fixedWraps };
     try { trial = await run(document, trialOptions, [...(best.staggerRows ?? []), row]); }
     catch (error) {
       // A deadline ends the command; it never chooses which geometry to publish (R4).

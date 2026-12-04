@@ -76,10 +76,14 @@ type StemBlockedRefusal = {
   requiredDistance: number;
 };
 
-type WrapPlanRefusal = FacePitchRefusal | StemPairRefusal | StemBlockedRefusal;
+type WrapAttempt = { xs: number[]; ys: number[] };
+export type WrapPlanRefusal = (FacePitchRefusal | StemPairRefusal | StemBlockedRefusal) & {
+  /** The installed prefix and the locally seated period whose last origin refused. */
+  attempt?: WrapAttempt;
+};
 type WrapCandidate = Fill & LinePlacements & { offsets: number[]; envelope: Rect };
-export type WrapPlanResult = (WrapCandidate & { state: 'placed' }) | FacePitchRefusal | StemPairRefusal
-  | (StemBlockedRefusal & { candidate: WrapCandidate });
+export type WrapPlanResult = (WrapCandidate & { state: 'placed' }) | (WrapPlanRefusal & (FacePitchRefusal | StemPairRefusal
+  | (StemBlockedRefusal & { candidate: WrapCandidate })));
 
 /** Give each unit its one-based line and period in row order. */
 export function wrapFill(unitCount: number, requestedLines: number): Fill {
@@ -259,6 +263,30 @@ function columnRoomWithoutTracks(earlier: MeasuredUnit, later: MeasuredUnit, sam
   return room;
 }
 
+/** A rectangular row with no stems or pills has no internal period shift.
+ * Each period after the first touches at least one of the bounds of its preceding periods.
+ * Read the certificate without constructing or moving a period.
+ */
+export function plainWrapSeatsHold(widths: readonly number[], lines: number, xs: readonly number[],
+  gap: (earlier: number, later: number) => number, same: (a: number, b: number) => boolean): boolean {
+  // nodeGap is a constant plus the half stroke of each body. Split it at
+  // member zero and keep the greatest bound from the preceding periods.
+  const before = widths.map((_, at) => gap(at, 0) - gap(0, 0));
+  const after = widths.map((_, at) => gap(0, at));
+  let frontier = -Infinity;
+  for (let first = 0; first < widths.length; first += lines) {
+    const end = Math.min(first + lines, widths.length), x = xs[first]!;
+    let reach = -Infinity;
+    for (let later = first; later < end; later++) {
+      if (!same(xs[later]!, x)) return false;
+      reach = Math.max(reach, after[later]!);
+    }
+    if (!same(x, Math.max(0, frontier + reach))) return false;
+    for (let at = first; at < end; at++) frontier = Math.max(frontier, x + widths[at]! + before[at]!);
+  }
+  return true;
+}
+
 function moveConstraint(earlier: number, later: number, measured: readonly MeasuredUnit[], input: WrapPlanInput,
   lineCount: number, samePeriod: boolean): MoveConstraint {
   const a = measured[earlier]!, b = measured[later]!;
@@ -320,7 +348,7 @@ export function installedWrapFault(input: WrapPlanInput, boxes: readonly Rect[],
 }
 
 /** Plan a row of two or more lines from its measured boxes, faces and gaps. */
-export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
+function measurePlan(input: WrapPlanInput) {
   const { units, nodeGaps } = input;
   const fill = wrapFill(units.length, input.lines);
   const { lineCount, positions } = fill;
@@ -343,13 +371,77 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
     const stems = stemsOf(unit, top, rowTop, rowBottom);
     const refusal = pairRefusal(stems, stems, at, at);
     if (refusal?.reason === 'stem-blocked') throw new Error('A stem of one unit has no foreign blocker');
-    if (refusal !== undefined) return refusal;
+    if (refusal !== undefined) return { refusal };
     measured.push({ line: positions[at]!.line, unit, primitives: [...stems, ...obstaclesOf(unit, top)] });
   }
+  return { fill, placements, measured };
+}
+
+/** Check the tight bounds of an existing plan. This reader does not choose seats. */
+function readPlanSeats(input: WrapPlanInput, xs: readonly number[], ys: readonly number[],
+  same: (a: number, b: number) => boolean, failed: boolean): true | WrapPlanRefusal | undefined {
+  const { units } = input, read = measurePlan(input);
+  if ('refusal' in read) return failed && !xs.length && !ys.length ? read.refusal : undefined;
+  const { fill: { lineCount }, placements, measured } = read;
+  if (!xs.length || xs.length > units.length || (!failed && xs.length !== units.length)
+    || xs.length !== ys.length || ys.some((y, at) => !same(y, placements.tops[at]!))) return undefined;
+  const installed: Primitive[][] = [];
+  for (let first = 0; first < xs.length; first += lineCount) {
+    const end = Math.min(first + lineCount, units.length), origin = xs[first]!;
+    if (end > xs.length) return undefined;
+    let lower = 0;
+    for (let later = first; later < end; later++) {
+      const local = xs[later]! - origin;
+      let inner = 0;
+      for (let earlier = first; earlier < later; earlier++) {
+        inner = Math.max(inner, xs[earlier]! - origin + moveConstraint(earlier, later, measured, input, lineCount, true).lowerBound);
+      }
+      if (!same(local, inner)) return undefined;
+      for (let earlier = 0; earlier < first; earlier++) {
+        lower = Math.max(lower, xs[earlier]! + moveConstraint(earlier, later, measured, input, lineCount, false).lowerBound - local);
+      }
+    }
+    // At an exact rounding edge the writer can advance only past a rejected origin.
+    for (let retry = 0; ; retry++) {
+      for (let at = first; at < end; at++) {
+        installed[at] = measured[at]!.primitives.map(primitive => translated(primitive, xs[at]! - origin + lower));
+      }
+      const refusal = installedRefusal(installed, first, end, 'validatorPairs');
+      if (refusal === undefined) {
+        if (!same(origin, lower)) return undefined;
+        break;
+      }
+      if (retry === MAX_ORIGIN_RETRIES) return failed && end === xs.length && same(origin, lower) ? refusal : undefined;
+      lower = nextUp(lower + END_CLEARANCE_STEP);
+    }
+  }
+  return failed ? undefined : true;
+}
+
+export function wrapPlanSeatsHold(input: WrapPlanInput, xs: readonly number[], ys: readonly number[],
+  same: (a: number, b: number) => boolean): boolean {
+  return readPlanSeats(input, xs, ys, same, false) === true;
+}
+
+/** Read the claimed rejected origin using the same clearance test as the writer. */
+export function wrapPlanFailure(input: WrapPlanInput, attempt: WrapPlanRefusal['attempt'],
+  same: (a: number, b: number) => boolean): WrapPlanRefusal | undefined {
+  if (attempt !== undefined && (!Array.isArray(attempt.xs) || !Array.isArray(attempt.ys)
+    || ![...attempt.xs, ...attempt.ys].every(Number.isFinite))) return undefined;
+  const result = readPlanSeats(input, attempt?.xs ?? [], attempt?.ys ?? [], same, true);
+  return result === true ? undefined : result;
+}
+
+/** Plan a row of two or more lines from its measured boxes, faces and gaps. */
+export function wrapPlan(input: WrapPlanInput, evidence = false): WrapPlanResult {
+  const { units } = input, read = measurePlan(input);
+  if (read.refusal !== undefined) return read.refusal;
+  const { fill, placements, measured } = read;
+  const { lineCount } = fill;
 
   const offsets = units.map(() => 0);
   const installed: Primitive[][] = [];
-  let blocked: StemBlockedRefusal | undefined;
+  let blocked: (StemBlockedRefusal & { attempt?: WrapAttempt }) | undefined;
   for (let first = 0; first < units.length; first += lineCount) {
     const end = Math.min(first + lineCount, units.length);
     const outside: MoveConstraint[] = [];
@@ -374,9 +466,13 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
       const refusal = installedRefusal(installed, first, end, 'planPairs');
       if (refusal === undefined) break;
       if (retry === MAX_ORIGIN_RETRIES) {
-        if (blocked === undefined && refusal.reason !== 'stem-blocked') return refusal;
-        // Keep the rejected period and finish the other periods. The freeze needs a complete row to check the blocker.
-        if (refusal.reason === 'stem-blocked') blocked ??= refusal;
+        const failed = evidence && blocked === undefined ? { ...refusal, attempt: {
+          xs: offsets.slice(0, end).map((x, at) => at < first ? x : x + origin),
+          ys: placements.tops.slice(0, end),
+        } } : refusal;
+        if (blocked === undefined && failed.reason !== 'stem-blocked') return failed;
+        // The numeric writer needs the complete draft for its freeze. Auto reads the rejected prefix.
+        if (failed.reason === 'stem-blocked') blocked ??= failed;
         break;
       }
       // Round the quarter-pixel advance outward. An exact increment can repeat the same endpoint rounding.
@@ -395,13 +491,17 @@ export function wrapPlan(input: WrapPlanInput): WrapPlanResult {
 type Box = { width: number; height: number };
 
 /** Read the group box at index L for L lines. Index 0 is unused. */
-export function chooseLines(boxes: readonly [undefined, Box, ...Box[]], allowance: number): number {
+export function chooseLines(boxes: readonly [undefined, Box, ...(Box | undefined)[]], allowance: number): number {
   for (let lines = 1; lines < boxes.length; lines++) {
-    if (boxes[lines]!.width <= allowance) return lines;
+    const box = boxes[lines];
+    if (box !== undefined && box.width <= allowance) return lines;
   }
-  for (let lines = 1; lines < boxes.length - 1; lines++) {
-    const one = boxes[lines]!, next = boxes[lines + 1]!;
-    if (one.width - next.width <= next.height - one.height) return lines;
+  let count = 1;
+  for (let lines = 2; lines < boxes.length; lines++) {
+    const one = boxes[count]!, next = boxes[lines];
+    if (next === undefined) continue;
+    if (one.width - next.width <= next.height - one.height) break;
+    count = lines;
   }
-  return boxes.length - 1;
+  return count;
 }
