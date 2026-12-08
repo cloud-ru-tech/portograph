@@ -14,14 +14,15 @@
     "libavoid",
     "drawio"
   ],
+  "author": "Cloud.ru",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/simnv/portograph#readme",
+  "homepage": "https://github.com/cloud-ru-tech/portograph#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/simnv/portograph.git"
+    "url": "git+https://github.com/cloud-ru-tech/portograph.git"
   },
   "bugs": {
-    "url": "https://github.com/simnv/portograph/issues"
+    "url": "https://github.com/cloud-ru-tech/portograph/issues"
   },
   "type": "module",
   "engines": {

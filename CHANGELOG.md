@@ -108,7 +108,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Changed
 
-- **`layout.moveBeforeGrow` is now on by default. Most layouts change.** A sheet that does not write `layout.moveBeforeGrow` now runs with it on. To put a port over the port it links to, alignment first moves the node inside the free room of its row, and grows the node only by what no move gives, up to 5 times the width the node needs for itself. In 0.2.x the node grew in place, up to 12 times its width. To keep the 0.2.x behaviour, write `layout: { moveBeforeGrow: false }`. See [`docs/adr/0027-alignment-moves-a-node-before-it-grows-one.md`](https://github.com/simnv/portograph/blob/v0.3.0/docs/adr/0027-alignment-moves-a-node-before-it-grows-one.md).
+- **`layout.moveBeforeGrow` is now on by default. Most layouts change.** A sheet that does not write `layout.moveBeforeGrow` now runs with it on. To put a port over the port it links to, alignment first moves the node inside the free room of its row, and grows the node only by what no move gives, up to 5 times the width the node needs for itself. In 0.2.x the node grew in place, up to 12 times its width. To keep the 0.2.x behaviour, write `layout: { moveBeforeGrow: false }`. See [`docs/adr/0027-alignment-moves-a-node-before-it-grows-one.md`](https://github.com/cloud-ru-tech/portograph/blob/v0.3.0/docs/adr/0027-alignment-moves-a-node-before-it-grows-one.md).
 - The option has three modes:
   - Not written (the default): on. When that run leaves an alignment short, the command also tries the option off and keeps the better run (the growth choice, below). When that run fails, it uses the option-off run (the fallback, below).
   - `true`: on and strict. A failure of the run is the error of the command, and there is no second run.
@@ -182,7 +182,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Added
 
 - The draw.io export writes the attribute `pg-class` on the cell of a node, a port and a link, when the YAML gives the thing a `class:`. The value is the tokens of the author, in the written order, with one space between them. A reader selects the cells by one token. A token that starts with `pg-` is not written, and the export adds no token of its own. The attribute is optional, so the schema version stays 1. See section 3.2 of the contract.
-- Contract section 3.3 describes a link that is split into runs: every run carries the full binding, only `pg-run` and the cell id differ, and one run carries the label. The new example [`docs/assets/split-link.drawio`](https://github.com/simnv/portograph/blob/v0.2.0/docs/assets/split-link.drawio) shows it.
+- Contract section 3.3 describes a link that is split into runs: every run carries the full binding, only `pg-run` and the cell id differ, and one run carries the label. The new example [`docs/assets/split-link.drawio`](https://github.com/cloud-ru-tech/portograph/blob/v0.2.0/docs/assets/split-link.drawio) shows it.
 - Contract section 4.1 says where to write the identity of a counter: the value for the full sheet in the root `meta:`, the host on the node, the interface on the port. A link needs a copy only when its ends do not give the identity.
 
 ### Changed
@@ -201,11 +201,12 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: the `pg-*` attributes on the cells, stable ids, and the `meta:` of the author as attributes. Themes (light, dark, print) and the Cisco glyphs of draw.io are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/simnv/portograph/compare/v0.4.1...HEAD
-[0.4.1]: https://github.com/simnv/portograph/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/simnv/portograph/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/simnv/portograph/compare/v0.2.2...v0.3.0
-[0.2.2]: https://github.com/simnv/portograph/compare/v0.2.1...v0.2.2
-[0.2.1]: https://github.com/simnv/portograph/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/simnv/portograph/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/simnv/portograph/releases/tag/v0.1.0
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/cloud-ru-tech/portograph/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/cloud-ru-tech/portograph/releases/tag/v0.1.0

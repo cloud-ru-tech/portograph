@@ -1,6 +1,6 @@
 # portograph
 
-[![CI](https://github.com/simnv/portograph/actions/workflows/ci.yml/badge.svg)](https://github.com/simnv/portograph/actions/workflows/ci.yml)
+[![CI](https://github.com/cloud-ru-tech/portograph/actions/workflows/ci.yml/badge.svg)](https://github.com/cloud-ru-tech/portograph/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/portograph)](https://www.npmjs.com/package/portograph)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
