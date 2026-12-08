@@ -10,7 +10,7 @@ gets fixes and 0.1.x does not.
 Do not open a public issue for a vulnerability. Report it through GitHub private vulnerability
 reporting:
 
-1. Open the [Security tab](https://github.com/simnv/portograph/security) of the repository.
+1. Open the [Security tab](https://github.com/cloud-ru-tech/portograph/security) of the repository.
 2. Click **Report a vulnerability**.
 3. Give the portograph version, the input that causes the problem, the command or the library
    call, and what happens.
