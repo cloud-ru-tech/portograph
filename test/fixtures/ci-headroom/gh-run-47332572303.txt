@@ -1,0 +1,38 @@
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:34:36.0143000Z  ^[[32m✓^[[39m ^[[30m^[[42m default ^[[49m^[[39m test/pipeline/four-locations.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 63645^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:34:36.0145087Z    ^[[32m✓^[[39m four locations, each with a zone ^[[2m(3)^[[22m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:34:36.0146600Z      ^[[33m^[[2m✓^[[22m^[[39m the frames stay disjoint columns, no frame holds a foreign node, G9 passes and the sheet renders^[[33m 38237^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:34:36.0148250Z      ^[[33m^[[2m✓^[[22m^[[39m a grid group of the same tier stands fixed: layout does not throw^[[33m 25177^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:37:42.9595333Z  ^[[32m✓^[[39m ^[[30m^[[46m isolated ^[[49m^[[39m test/layout/seat-far-end-movers.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[33m 83582^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:37:42.9599789Z    ^[[32m✓^[[39m no 7c mover takes a far end of a standing seat set along (dense-16x9 ticket 36a) ^[[2m(5)^[[22m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:37:42.9602860Z      ^[[33m^[[2m✓^[[22m^[[39m moves a far-end row only under a judge, keeps the offsets of the far ports of every set, and withdraws none on the column wall^[[33m 23151^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:50:28.7461986Z  ^[[32m✓^[[39m ^[[30m^[[45m heavy ^[[49m^[[39m test/layout/centre-scale.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 18037^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:50:28.7464170Z    ^[[33m^[[2m✓^[[22m^[[39m keeps a wide tier finite in scale when its feeds cannot fit between siblings^[[33m 18037^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:53:32.3142663Z  ^[[32m✓^[[39m ^[[30m^[[42m heavy-isolated ^[[49m^[[39m test/layout/move-reservations-oracle.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 182964^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:53:32.3145236Z    ^[[32m✓^[[39m holdsMove against the guards it replaced ^[[2m(1)^[[22m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:53:32.3146699Z      ^[[33m^[[2m✓^[[22m^[[39m gives the verdict of the old chain on every move a layout asks about^[[33m 182961^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6390833Z  ^[[32m✓^[[39m ^[[30m^[[42m heavy-isolated ^[[49m^[[39m test/pipeline/far-end-decision.test.ts ^[[2m(^[[22m^[[2m21 tests^[[22m^[[2m)^[[22m^[[33m 420917^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6405089Z    ^[[32m✓^[[39m a far-end order a full trial measures worse is decided once (dense-16x9 ticket 49) ^[[2m(4)^[[22m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6407061Z      ^[[33m^[[2m✓^[[22m^[[39m records the decision, and G5 accepts the face while the record holds^[[33m 2975^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6408575Z      ^[[33m^[[2m✓^[[22m^[[39m a stale or forged record buys nothing (R5)^[[33m 1810^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6410371Z      ^[[33m^[[2m✓^[[22m^[[39m no G5 with the option on: v7-0-0, as written^[[33m 745^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6411584Z      ^[[33m^[[2m✓^[[22m^[[39m no G5 with the option on: v5-0-1, nodes reversed^[[33m 395^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6412648Z    ^[[32m✓^[[39m a far-end decision excuses a face only with the evidence that earned it (dense-16x9 ticket 49, review 1) ^[[2m(4)^[[22m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6414188Z      ^[[33m^[[2m✓^[[22m^[[39m a decline of one run does not transfer to a run of the same input that takes the order (option off)^[[33m 1297^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6415184Z      ^[[33m^[[2m✓^[[22m^[[39m a decline of one document does not transfer to another document^[[33m 1249^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6416327Z      ^[[33m^[[2m✓^[[22m^[[39m restore refuses evidence that contradicts the verdict, a foreign owner or producer, and a reason outside the closed list^[[33m 2365^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T12:57:29.6417816Z      ^[[33m^[[2m✓^[[22m^[[39m a one-time ELK worker failure in the far-end trial writes no decision^[[33m 310^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:06:40.7269270Z  ^[[32m✓^[[39m ^[[30m^[[45m slow ^[[49m^[[39m test/pipeline/card-close-up.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 208^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:10:43.3374768Z Warning: skipping checkpoint for connector 16 at (415, 84.5).
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:10:43.3404249Z Warning: skipping checkpoint for connector 16 at (415, 84.5).
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:10:43.4752486Z  ^[[32m✓^[[39m ^[[30m^[[46m slow-isolated ^[[49m^[[39m test/layout/chord-box-distance.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 242234^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:10:43.4756454Z    ^[[33m^[[2m✓^[[22m^[[39m matches the uncached distance for every memo read on the large sheet^[[33m 241853^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:10:43.4758098Z    ^[[33m^[[2m✓^[[22m^[[39m rereads a foreign box that a trial copy moves into a held chord^[[33m 377^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7353180Z  ^[[32m✓^[[39m ^[[30m^[[46m slow-isolated ^[[49m^[[39m test/layout/row-only-label-room.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 262753^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7355476Z    ^[[33m^[[2m✓^[[22m^[[39m keeps every row-guard reading on the large sheet^[[33m 262394^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7357312Z    ^[[33m^[[2m✓^[[22m^[[39m keeps the shortfall of a hinted cross-tier L and skips the path without the hint^[[33m 356^[[2mms^[[22m^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7418792Z 
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7423624Z ^[[2m Test Files ^[[22m ^[[1m^[[32m6 passed^[[39m^[[22m^[[90m (6)^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7425933Z ^[[2m      Tests ^[[22m ^[[1m^[[32m55 passed^[[39m^[[22m^[[2m | ^[[22m^[[36m1 expected fail^[[39m^[[90m (56)^[[39m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7426853Z ^[[2m   Start at ^[[22m 12:57:31
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7430419Z ^[[2m   Duration ^[[22m 1055.53s^[[2m (tests 100%)^[[22m
+check (Node 26)	UNKNOWN STEP	2026-12-04T13:15:06.7448222Z 

@@ -10,10 +10,11 @@ import { limitOf, projectLimits, projectOf, specificity, testsIn } from './test-
 const ESC = String.fromCharCode(27);
 const COLOUR = new RegExp(`(?:${ESC}|\\^\\[)\\[[0-9;]*m`, 'g');
 const STAMP = /^\uFEFF?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/;
-// ` ✓  heavy  test/x.test.ts (12 tests) 613ms`: the line of a file, with its project when the run has several.
-const FILE = /^ [✓×❯↓] +(?:(\w+) +)?(test\/\S+\.test\.ts) \(\d+ tests?[^)]*\)/;
-// `     ✓ a test title 1234ms`: the line of a test that took long enough for vitest to print its time.
-const TEST = /^ +([✓×]) (.+) (\d+)ms$/;
+// ` ✓  heavy-isolated  test/x.test.ts (12 tests) 613ms` or ` ✓ |heavy-isolated| test/x.test.ts (12 tests) 613ms`: the line of a file, with its project when the run has several.
+const FILE = /^ [✓×❯↓] +(?:(?:\|([\w-]+)\||([\w-]+)) +)?(test\/\S+\.test\.ts) \(\d+ tests?[^)]*\)/;
+// `     ✓ a test title 1234ms`: indented inside a file block (at least two spaces so a 1-space file line is never misread as a test title).
+const TEST = /^ {2,}([✓×]) (.+) (\d+)ms$/;
+const SUMMARY = /^ Test Files /;
 
 /**
  * The text of one line of a log: `gh run view --log` writes `<job>\t<step>\t<time> <text>`, a downloaded job log `<time> <text>`.
@@ -33,7 +34,8 @@ export function testDurations(log) {
   for (const raw of log.split(/\r?\n/)) {
     const { job, text } = lineOf(raw);
     const file = FILE.exec(text);
-    if (file !== null) { current.set(job, { project: file[1], file: file[2] }); continue; }
+    if (file !== null) { current.set(job, { project: file[1] ?? file[2], file: file[3] }); continue; }
+    if (SUMMARY.test(text)) { current.delete(job); continue; }
     const test = TEST.exec(text);
     const at = current.get(job);
     if (test !== null && at !== undefined) found.push({ job, project: at.project, file: at.file, title: test[2], ms: Number(test[3]), failed: test[1] === '×' });
@@ -67,4 +69,9 @@ export function headroom(log, root, part = 0.5) {
     rows.push({ job: run.job, file: run.file, line: calls.length === 1 ? calls[0].line : undefined, title: run.title, ms: run.ms, limit, share, failed: run.failed });
   }
   return rows.sort((a, b) => (b.share ?? Infinity) - (a.share ?? Infinity) || b.ms - a.ms);
+}
+
+/** True when more than half of the headroom rows have no resolved limit: a broken log parse must not exit 0. */
+export function hasTooManyUnknownLimits(rows) {
+  return rows.length > 0 && rows.filter(row => row.limit === undefined).length * 2 > rows.length;
 }

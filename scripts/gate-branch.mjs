@@ -8,9 +8,10 @@
  *   --allow-canvas  a larger canvas does not fail the gate (the default)
  *   --strict        a larger canvas fails the gate too
  *
- * Fails on: a dirty tree or a merge conflict, a typecheck, lint or test failure, any WORSE row of
- * `gate:compare` (canvas aside, unless --strict), any NEW-FAIL row (a sheet only the head has that fails),
- * and any link the sweep removes that main keeps. It also runs the R3 check (`npm run r3`) on the sheets
+ * Fails on: a dirty tree or a merge conflict, a `src/` change without a `CHANGELOG.md` `## [Unreleased]`
+ * update, a typecheck, lint or test failure, any WORSE row of `gate:compare` (canvas aside, unless --strict),
+ * any NEW-FAIL row (a sheet only the head has that fails), and any link the sweep removes that main keeps.
+ * While running after the `main` merge, it holds `<git-dir>/gate.lock` (checked by `.githooks/pre-merge-commit`). It also runs the R3 check (`npm run r3`) on the sheets
  * whose hash changed: a `links` line that is not SAME or SKIP fails the gate (link order is never input, ticket DR-04), and so does a
  * `nodes` line that refuses the sheet (decision review D-Q1); another `nodes` difference is a report only.
  * The base files `/tmp/pg-main-<sha>.tsv` and `/tmp/pg-main-<sha>-sweep.txt` are reused when
@@ -24,6 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { CORPUS_HEADERS, ensureBase, measure, startBaseBuild } from './gate-base.mjs';
+import { acquireWorktreeGateLock, checkChangelogRequirement } from './gate-guards.mjs';
 import { isCorpusSheet, ROOT, withGateLock } from './gate-lib.mjs';
 import { changedSheets, newRemovals, worseRows } from './gate-rows.mjs';
 
@@ -91,7 +93,7 @@ function prepareBase(sha) {
     : run('git', ['worktree', 'add', '--detach', worktree, sha]);
   if (!prepared.ok) throw new Stop(`cannot prepare the base worktree ${worktree}\n${tail(prepared.out)}`);
   // The base is measured with this branch's gate scripts, so both sides write the same columns even when main's scripts are older.
-  for (const file of ['corpus.mjs', 'frame-chord-sweep.ts', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'sheet-pool.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
+  for (const file of ['corpus.mjs', 'frame-chord-sweep.ts', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'sheet-pool.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'power-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
   return worktree;
 }
 
@@ -186,59 +188,85 @@ async function main(argv) {
   }
   say(`gate:branch: merged main into ${branch}`);
 
-  for (const script of ['typecheck', 'lint']) {
-    if (!run('npm', ['run', script, '--silent']).ok) {
-      const again = run('npm', ['run', script, '--silent']);
-      throw new Stop(`${script} failed\n${tail(again.out)}`);
-    }
-    say(`gate:branch: ${script} ok`);
-  }
-  if (skipTests) say('gate:branch: tests skipped');
-  else {
-    const result = run('npm', ['test', '--silent', '--', '--frame-chords-in-corpus']);
-    if (!result.ok) throw new Stop(`tests failed\n${failingTests(result.out)}`);
-    say('gate:branch: tests ok');
-  }
-  checkCachesCanary();
-
-  const sha = git('rev-parse', '--short', 'main').stdout.trim();
-  const baseTsv = `/tmp/pg-main-${sha}.tsv`;
-  const baseSweep = `/tmp/pg-main-${sha}-sweep.txt`;
-  const base = startBaseBuild([join(ROOT, 'scripts', 'gate-branch.mjs'), '--build-base', sha, baseTsv, baseSweep]);
-  const baseStatus = await new Promise((resolve, reject) => {
-    base.on('close', resolve);
-    base.on('error', reject);
-  });
-  if (baseStatus !== 0) throw new Stop('base build failed');
-
-  const head = git('rev-parse', '--short', 'HEAD').stdout.trim();
-  const slug = branch.replace(/[^\w.-]+/g, '-');
-  const headTsv = `/tmp/pg-${slug}-${head}.tsv`;
-  const headSweep = `/tmp/pg-${slug}-${head}-sweep.txt`;
-  const cache = mkdtempSync(join(tmpdir(), 'pg-r3-'));
+  const gitDirResult = git('rev-parse', '--git-dir');
+  if (!gitDirResult.ok) throw new Stop(`cannot find git directory\n${tail(gitDirResult.out)}`);
+  let releaseGateLock;
   try {
-    await measure(ROOT, headTsv, headSweep, (cwd, script, partial, target) =>
-      writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv', checkFrameChords: true }));
-
-    const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
-    if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);
-    say(compared.stdout.trimEnd());
-    const rows = worseRows(compared.stdout);
-    for (const row of rows) {
-      // A head-only sheet that fails on a gate or on removed links says so in its own row; the sheet row alone adds nothing.
-      if (row.flag === 'NEW-FAIL' && row.head === 'only in head' && rows.some((other) => other.file === row.file && other !== row)) continue;
-      if (row.flag === 'NEW-FAIL') reasons.push(`NEW-FAIL ${row.file} ${row.column} ${row.head}`);
-      else if (strict || row.column !== 'W') reasons.push(`WORSE ${row.file} ${row.column} ${row.base} -> ${row.head}`);
-    }
-    reasons.push(...checkR3(changedSheets(compared.stdout), headTsv + '.timings.tsv', cache));
-  } finally {
-    rmSync(cache, { force: true, recursive: true });
+    releaseGateLock = acquireWorktreeGateLock(resolve(ROOT, gitDirResult.stdout.trim()));
+  } catch (error) {
+    throw new Stop(error instanceof Error ? error.message : String(error), { cause: error });
   }
+  try {
+    const srcDiff = git('diff', '--name-only', 'main', 'HEAD', '--', 'src/');
+    if (!srcDiff.ok) throw new Stop(`cannot diff src/ against main\n${tail(srcDiff.out)}`);
+    const srcChangedFiles = srcDiff.stdout.split('\n').filter(Boolean);
+    if (srcChangedFiles.length === 0) {
+      say('gate:branch: changelog ok (no src/ changes)');
+    } else {
+      const baseChangelog = git('show', 'main:CHANGELOG.md');
+      if (!baseChangelog.ok) throw new Stop(`cannot read main:CHANGELOG.md\n${tail(baseChangelog.out)}`);
+      const headChangelog = existsSync(join(ROOT, 'CHANGELOG.md')) ? readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8') : '';
+      const verdict = checkChangelogRequirement({ srcChangedFiles, baseChangelog: baseChangelog.stdout, headChangelog });
+      if (!verdict.ok) throw new Stop(verdict.reason);
+      say('gate:branch: changelog ok');
+    }
 
-  const diff = run('diff', [baseSweep, headSweep]);
-  say(diff.stdout.trim() === '' ? 'sweep: no change' : `sweep diff:\n${diff.stdout.trimEnd()}`);
-  for (const removal of newRemovals(readFileSync(baseSweep, 'utf8'), readFileSync(headSweep, 'utf8'))) reasons.push(removal.includes(':fallback=') ? `unlisted fallback ${removal}` : `new removed link ${removal}`);
-  return reasons;
+    for (const script of ['typecheck', 'lint']) {
+      if (!run('npm', ['run', script, '--silent']).ok) {
+        const again = run('npm', ['run', script, '--silent']);
+        throw new Stop(`${script} failed\n${tail(again.out)}`);
+      }
+      say(`gate:branch: ${script} ok`);
+    }
+    if (skipTests) say('gate:branch: tests skipped');
+    else {
+      const result = run('npm', ['test', '--silent', '--', '--frame-chords-in-corpus']);
+      if (!result.ok) throw new Stop(`tests failed\n${failingTests(result.out)}`);
+      say('gate:branch: tests ok');
+    }
+    checkCachesCanary();
+
+    const sha = git('rev-parse', '--short', 'main').stdout.trim();
+    const baseTsv = `/tmp/pg-main-${sha}.tsv`;
+    const baseSweep = `/tmp/pg-main-${sha}-sweep.txt`;
+    const base = startBaseBuild([join(ROOT, 'scripts', 'gate-branch.mjs'), '--build-base', sha, baseTsv, baseSweep]);
+    const baseStatus = await new Promise((resolve, reject) => {
+      base.on('close', resolve);
+      base.on('error', reject);
+    });
+    if (baseStatus !== 0) throw new Stop('base build failed');
+
+    const head = git('rev-parse', '--short', 'HEAD').stdout.trim();
+    const slug = branch.replace(/[^\w.-]+/g, '-');
+    const headTsv = `/tmp/pg-${slug}-${head}.tsv`;
+    const headSweep = `/tmp/pg-${slug}-${head}-sweep.txt`;
+    const cache = mkdtempSync(join(tmpdir(), 'pg-r3-'));
+    try {
+      await measure(ROOT, headTsv, headSweep, (cwd, script, partial, target) =>
+        writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv', checkFrameChords: true }));
+
+      const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
+      if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);
+      say(compared.stdout.trimEnd());
+      const rows = worseRows(compared.stdout);
+      for (const row of rows) {
+        // A head-only sheet that fails on a gate or on removed links says so in its own row; the sheet row alone adds nothing.
+        if (row.flag === 'NEW-FAIL' && row.head === 'only in head' && rows.some((other) => other.file === row.file && other !== row)) continue;
+        if (row.flag === 'NEW-FAIL') reasons.push(`NEW-FAIL ${row.file} ${row.column} ${row.head}`);
+        else if (strict || row.column !== 'W') reasons.push(`WORSE ${row.file} ${row.column} ${row.base} -> ${row.head}`);
+      }
+      reasons.push(...checkR3(changedSheets(compared.stdout), headTsv + '.timings.tsv', cache));
+    } finally {
+      rmSync(cache, { force: true, recursive: true });
+    }
+
+    const diff = run('diff', [baseSweep, headSweep]);
+    say(diff.stdout.trim() === '' ? 'sweep: no change' : `sweep diff:\n${diff.stdout.trimEnd()}`);
+    for (const removal of newRemovals(readFileSync(baseSweep, 'utf8'), readFileSync(headSweep, 'utf8'))) reasons.push(removal.includes(':fallback=') ? `unlisted fallback ${removal}` : `new removed link ${removal}`);
+    return reasons;
+  } finally {
+    releaseGateLock();
+  }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

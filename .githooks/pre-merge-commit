@@ -1,0 +1,17 @@
+#!/bin/sh
+# Refuse a merge into a worktree while gate:branch is running in it.
+git_dir=$(git rev-parse --git-dir) || exit 1
+lock="$git_dir/gate.lock"
+[ -f "$lock" ] || exit 0
+pid=$(head -n 1 "$lock" | tr -d '[:space:]')
+case "$pid" in
+  ''|*[!0-9]*)
+    echo "pre-merge-commit: refusing merge: $lock exists with unreadable PID (remove it if no gate:branch is running)" >&2
+    exit 1
+    ;;
+esac
+if kill -0 "$pid" 2>/dev/null; then
+  echo "pre-merge-commit: refusing merge: gate:branch (pid $pid) is running in this worktree ($lock)" >&2
+  exit 1
+fi
+exit 0

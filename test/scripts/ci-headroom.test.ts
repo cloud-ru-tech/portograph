@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { headroom, testDurations } from '../../scripts/ci-headroom-lib.mjs';
 import { limitsBelowProject, projectLimits, testsIn } from '../../scripts/test-limits-lib.mjs';
@@ -87,5 +89,65 @@ describe('the headroom of a CI log', () => {
       ['test/a.test.ts', 6, 'the slow one', 31000, 60000, 0.52],
     ]);
     expect(headroom(log, root, 0.6).map(row => row.title)).toEqual(['not in the sources', 'the heavy one', 'n7 cond']);
+  });
+});
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const realLog = readFileSync(new URL('../fixtures/ci-headroom/gh-run-47332572303.txt', import.meta.url), 'utf8');
+
+describe('real CI log format from run 47332572303', () => {
+  it('parses hyphenated projects (heavy-isolated, slow-isolated) under their own files and never reads file lines as test titles', () => {
+    const parsed = testDurations(realLog);
+    expect(parsed.some(test => /\(\d+ tests?\)/.test(test.title))).toBe(false);
+    expect(parsed.some(test => test.file === 'test/layout/centre-scale.test.ts' && test.title.includes('far-end'))).toBe(false);
+    expect(parsed.filter(test => test.project === 'heavy-isolated').map(test => test.file)).toEqual([
+      'test/layout/move-reservations-oracle.test.ts',
+      ...Array(8).fill('test/pipeline/far-end-decision.test.ts'),
+    ]);
+    expect(parsed.filter(test => test.project === 'slow-isolated').map(test => [test.file, test.ms])).toEqual([
+      ['test/layout/chord-box-distance.test.ts', 241853],
+      ['test/layout/chord-box-distance.test.ts', 377],
+      ['test/layout/row-only-label-room.test.ts', 262394],
+      ['test/layout/row-only-label-room.test.ts', 356],
+    ]);
+    expect(parsed.find(test => test.file === 'test/layout/centre-scale.test.ts')).toMatchObject({
+      project: 'heavy',
+      ms: 18037,
+    });
+  });
+
+  it('resolves every limit in the real fixture against this checkout with no unknown rows', () => {
+    const rows = headroom(realLog, repoRoot);
+    expect(rows.filter(row => row.limit === undefined)).toEqual([]);
+    expect(rows.map(row => [row.file, row.ms, row.limit])).toEqual([
+      ['test/pipeline/four-locations.test.ts', 38237, 60000],
+    ]);
+  });
+
+  it('exits non-zero from the CLI when more than half of the headroom rows have no limit, and 0 otherwise', () => {
+    const cli = join(repoRoot, 'scripts', 'ci-headroom.mjs');
+    const realFixture = fileURLToPath(new URL('../fixtures/ci-headroom/gh-run-47332572303.txt', import.meta.url));
+    const ok = spawnSync(process.execPath, [cli, realFixture], { encoding: 'utf8' });
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain('test/pipeline/four-locations.test.ts:');
+
+    // Two unknown rows out of two (> half): must exit non-zero so a broken parse never looks like success.
+    const brokenLog = [
+      'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/pipeline/four-locations.test.ts (2 tests) 50000ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:01.000Z      ✓ not a real test one 25000ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:02.000Z      ✓ not a real test two 25000ms',
+    ].join('\n');
+    const bad = spawnSync(process.execPath, [cli, '-'], { input: brokenLog, encoding: 'utf8' });
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toMatch(/more than half/i);
+
+    // One unknown row out of two (exactly half, not more than half): still exits 0.
+    const halfLog = [
+      'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/pipeline/four-locations.test.ts (2 tests) 50000ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:01.000Z      ✓ the frames stay disjoint columns, no frame holds a foreign node, G9 passes and the sheet renders 38237ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:02.000Z      ✓ not a real test 25000ms',
+    ].join('\n');
+    const half = spawnSync(process.execPath, [cli, '-'], { input: halfLog, encoding: 'utf8' });
+    expect(half.status).toBe(0);
   });
 });

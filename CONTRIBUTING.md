@@ -101,7 +101,8 @@ npm run hooks:install
 The pre-commit hook runs the typecheck and the lint when you commit code files. It also checks
 the added lines against your own list of terms that must not go into the repository. The hook
 reads the list from `$PORTOGRAPH_DENYLIST`, or from `~/.config/portograph/denylist`. Without a
-list, it skips that check.
+list, it skips that check. The `pre-merge-commit` hook refuses a merge into a worktree while
+`gate:branch` is running in it (`<git-dir>/gate.lock` holds a live PID).
 
 Each line of the list is one term. The hook ignores case. A line that starts with `re:` is an
 extended regular expression, for example `re:(^|[^[:alnum:]])site[0-9]+([^[:alnum:]]|$)`. A line that
