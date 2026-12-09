@@ -22,6 +22,7 @@ const KEEPER = process.platform === 'linux' ? '/usr/bin/flock' : '/usr/bin/lockf
 // The fixtures must not wait for the host: the admission limits are off unless a case sets them.
 process.env.PORTOGRAPH_MIN_FREE_PCT ??= '0';
 process.env.PORTOGRAPH_MAX_LOAD ??= '1e9';
+process.env.PORTOGRAPH_PMSET ??= '';
 const dir = mkdtempSync(join(tmpdir(), 'pg-runner-hard-'));
 let counter = 0;
 const fresh = () => { counter += 1; return join(dir, `lock-${counter}`); };
@@ -185,4 +186,44 @@ test('continueOnFailure: every step runs after a failure, the first failing code
   assert.equal(timed.reason, 'timeout');
   assert.equal(readFileSync(log, 'utf8'), '', 'a timeout stops the later steps');
   assert.equal(held(lock), false);
+});
+
+test('power monitor: warns on Battery Power at start and prints sleep/wake events at end', async () => {
+  const lock = fresh();
+  const state = join(dir, 'pmset-calls');
+  const fakePmset = join(dir, 'fake-pmset');
+  writeFileSync(state, '0');
+  writeFileSync(fakePmset, `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2).join(' ');
+if (args === '-g batt') {
+  process.stdout.write("Now drawing from 'Battery Power'\\n -InternalBattery-0\\t75%; discharging\\n");
+} else if (args === '-g stats') {
+  const n = Number(fs.readFileSync(${JSON.stringify(state)}, 'utf8'));
+  fs.writeFileSync(${JSON.stringify(state)}, String(n + 1));
+  process.stdout.write(n === 0
+    ? 'Sleep Count:10\\nDark Wake Count:2\\nUser Wake Count:1\\n'
+    : 'Sleep Count:12\\nDark Wake Count:4\\nUser Wake Count:1\\n');
+} else if (args === '-g log') {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = now.getUTCFullYear() + '-' + pad(now.getUTCMonth() + 1) + '-' + pad(now.getUTCDate()) + ' ' + pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) + ':' + pad(now.getUTCSeconds()) + ' +0000';
+  process.stdout.write(
+    stamp + ' Sleep               \\tEntering Sleep state due to Idle Sleep\\n' +
+    stamp + ' DarkWake            \\tDarkWake from Deep Idle\\n' +
+    stamp + ' Sleep               \\tEntering Sleep state due to Maintenance Sleep\\n' +
+    stamp + ' Wake                \\tWake from Deep Idle\\n'
+  );
+}
+`);
+  chmodSync(fakePmset, 0o755);
+  const lines = [];
+  const stderr = { write(chunk) { lines.push(String(chunk)); } };
+  const result = await withEnv({ PORTOGRAPH_PMSET: fakePmset }, () => job(lock, [idle], { stderr }));
+  assert.equal(result.code, 0);
+  const text = lines.join('');
+  assert.match(text, /Battery Power/);
+  assert.match(text, /host slept 2 times during this run; failures may be stalls/);
+  assert.match(text, /Entering Sleep state due to Idle Sleep/);
+  assert.match(text, /Wake from Deep Idle/);
 });

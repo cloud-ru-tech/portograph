@@ -6,13 +6,14 @@
  *   <log file>   a log of `gh run view <id> --log`, or a downloaded job log
  *   -            the log on stdin
  *   --run <id>   reads `gh run view <id> --log`
- * Prints one tab-separated line per test: job, file:line, test, duration ms, limit ms, share. Exit 0; exit 2 when the log has no test time.
+ * Prints one tab-separated line per test: job, file:line, test, duration ms, limit ms, share.
+ * Exit 0; exit 1 when more than half of the rows have no limit (so a broken parse cannot look like success); exit 2 on usage error or when the log has no test time.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { headroom, testDurations } from './ci-headroom-lib.mjs';
+import { hasTooManyUnknownLimits, headroom, testDurations } from './ci-headroom-lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -34,4 +35,9 @@ for (const row of rows) {
   const share = row.share === undefined ? '?' : row.share.toFixed(2);
   process.stdout.write(`${row.job ?? '-'}\t${where}\t${row.title}${row.failed ? ' (failed)' : ''}\t${row.ms}\t${row.limit ?? '?'}\t${share}\n`);
 }
-process.stderr.write(`ci-headroom: ${rows.length} test(s) above ${part} of their limit\n`);
+const unknown = rows.filter(row => row.limit === undefined).length;
+process.stderr.write(`ci-headroom: ${rows.length} test(s) above ${part} of their limit${unknown > 0 ? ` (${unknown} without a limit)` : ''}\n`);
+if (hasTooManyUnknownLimits(rows)) {
+  process.stderr.write(`ci-headroom: ${unknown} of ${rows.length} row(s) have no limit (more than half); refusing to exit 0\n`);
+  process.exit(1);
+}

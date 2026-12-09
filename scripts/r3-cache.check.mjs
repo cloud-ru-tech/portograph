@@ -20,7 +20,7 @@ async function fixture(t) {
   mkdirSync(join(root, 'scripts'));
   mkdirSync(join(root, 'dist'));
   writeFileSync(join(root, 'dist', '.build-stamp.json'), JSON.stringify({ digest: 'example' }));
-  for (const file of ['r3-cache.mjs', 'ensure-build.mjs', 'gate-lib.mjs', 'test-runner-lib.mjs']) {
+  for (const file of ['r3-cache.mjs', 'ensure-build.mjs', 'gate-lib.mjs', 'power-lib.mjs', 'test-runner-lib.mjs']) {
     copyFileSync(new URL(file, import.meta.url), join(root, 'scripts', file));
   }
   const moduleUrl = pathToFileURL(join(root, 'scripts', 'r3-cache.mjs')).href;

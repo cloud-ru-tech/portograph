@@ -40,7 +40,7 @@ The runner starts vitest in its own process group, with `--maxWorkers=$PORTOGRAP
 
 Tests, `corpus`, `sweep`, `r3` and `gate:branch` take one lock (`/tmp/portograph-test.lock`), so only one heavy job runs on a machine. The lock is a kernel flock, held through `lockf` on macOS and BSD and through `flock` (util-linux) on Linux. A line `waiting for the test lock (pid N, job)` is normal: another job holds the lock, and yours starts when it ends. Run each command in the foreground with a command timeout of 60 min or more.
 
-Before a heavy job starts, the runner reads free memory and the load. If free memory is below `PORTOGRAPH_MIN_FREE_PCT` (default 20) or the load is above `PORTOGRAPH_MAX_LOAD` (default 2 x CPU count), the job waits and prints `waiting for the host`. After 15 min (`PORTOGRAPH_ADMIT_WAIT_MS`) it fails.
+Before a heavy job starts, the runner reads free memory and the load. If free memory is below `PORTOGRAPH_MIN_FREE_PCT` (default 20) or the load is above `PORTOGRAPH_MAX_LOAD` (default 2 x CPU count), the job waits and prints `waiting for the host`. After 15 min (`PORTOGRAPH_ADMIT_WAIT_MS`) it fails. On macOS, the runner also warns at the start when `pmset -g batt` reports `Battery Power`, and prints any `Sleep`, `Wake` or `DarkWake` events from `pmset -g log` between job start and end so sleep stalls are not mistaken for code faults (`PORTOGRAPH_PMSET` overrides the binary path or disables the check when empty).
 
 Stuck lock: a message says that the processes of the previous job will not die. Read `/tmp/portograph-test.lock` (JSON), run `kill -9 -- -<pgid>` for its group, and run the job again. You never need to delete the lock file.
 
@@ -104,7 +104,7 @@ From the branch worktree, one command does the whole check:
 npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict]
 ```
 
-It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it runs typecheck, lint and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed. It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
+It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it writes `<git-dir>/gate.lock` with its PID (removed on exit; `.githooks/pre-merge-commit` refuses merges into the worktree while that PID lives), checks that `CHANGELOG.md` `## [Unreleased]` changed when `src/` differs from `main`, and runs typecheck, lint and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed. It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
 
 The branch gate takes its lane lock first, then takes `/tmp/portograph-gate-base.lock` for the base.
 This second lock protects the cache check and the shared `.claude/worktrees/gate-main` worktree across all lanes.
@@ -142,7 +142,7 @@ Rehearse a release before you push `main`, because the push of `main` is the rel
 `gh workflow run ci.yml --ref <branch>`, and push `main` only when that run is green. CI runs about 2.2 times slower than one local
 worker, so a test near its limit passes locally and fails there. `node scripts/ci-headroom.mjs --run <run id>` (or a log file of
 `gh run view <id> --log`) lists each test of the run above half of its limit: file and line, test, duration, limit. Give such a test
-a limit of 3 times its CI duration or more before the release.
+a limit of 3 times its CI duration or more before the release. The script exits non-zero when more than half of the listed rows have no limit, so a broken log parse cannot pass silently.
 
 A version bump must add its `## [<version>] - <date>` section to `CHANGELOG.md` in the same commit. The plan job runs `.github/scripts/changelog-section.sh <version>` before the checks and the publish, and fails when the section is missing or has no text, so a bump without notes publishes nothing. A push that does not change the version is not checked. The release job uses the same script: the GitHub release body is that section, followed by the generated list of changes (`--notes-file` with `--generate-notes`). `ci.yml` runs `.github/scripts/changelog-section.test.sh`, which also checks that `CHANGELOG.md` has a section for the `package.json` version.
 

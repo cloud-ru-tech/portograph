@@ -12,6 +12,7 @@ import { closeSync, ftruncateSync, openSync, readFileSync, statSync, writeSync }
 import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { beginPowerMonitor } from './power-lib.mjs';
 
 export const LOCK_PATH = process.env.PORTOGRAPH_TEST_LOCK ?? '/tmp/portograph-test.lock';
 // PORTOGRAPH_LOCKF and PORTOGRAPH_WATCHDOG replace the keeper binary and the watchdog script; the fixtures use them.
@@ -484,6 +485,7 @@ export async function runJob({ job, steps, limitMs, graceMs = 3000, lockPath = L
   for (const signal of signals) process.on(signal, onSignal);
   const timer = setTimeout(() => { code = 124; void stop('timeout'); }, limitMs);
   const waiter = lock ? healthWaiter({ onWait: (line) => stderr.write(`[test-runner] ${line}\n`), onWarn: (line) => stderr.write(`[test-runner] warning: ${line}\n`) }) : undefined;
+  const power = lock ? beginPowerMonitor({ onWarn: (line) => stderr.write(`[test-runner] warning: ${line}\n`) }) : undefined;
   let stepsRun = 0;
   try {
     for (const step of steps) {
@@ -537,6 +539,7 @@ export async function runJob({ job, steps, limitMs, graceMs = 3000, lockPath = L
   } finally {
     clearTimeout(timer);
     for (const signal of signals) process.off(signal, onSignal);
+    power?.finish();
   }
   const survivors = !inherited && (leaked || (current && alive(-current.pid))) ? 1 : 0;
   if (lock) await releaseLock(lockPath, process.pid, lock.start, { keepRecord: survivors > 0 || flock.lost !== undefined });
