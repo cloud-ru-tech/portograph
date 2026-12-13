@@ -1,0 +1,11 @@
+# Expected: Four links between the two banks stay parallel despite the shuffled endpoints.
+portograph: 2
+groups: {a1: {}, b1: {}}
+nodes:
+  a: {group: a1, ports: [p1, p2, p3, p4]}
+  b: {group: b1, ports: [q1, q2, q3, q4]}
+links:
+  - [a.p1, b.q4]
+  - [a.p2, b.q1]
+  - [a.p3, b.q2]
+  - [a.p4, b.q3]

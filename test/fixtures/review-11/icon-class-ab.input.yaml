@@ -1,0 +1,33 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+    class: router alpha
+    icon: star-a
+  b:
+    group: g
+    class: router alpha
+    icon: star-a
+  c:
+    group: g
+    class: router beta
+    icon: star-b
+  d:
+    group: g
+    class: router beta
+    icon: star-b
+links:
+  - - a
+    - c
+    - class: sync
+  - - a
+    - d
+    - class: sync
+  - - b
+    - c
+    - class: sync
+  - - b
+    - d
+    - class: sync

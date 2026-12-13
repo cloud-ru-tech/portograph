@@ -1,0 +1,21 @@
+layout: 1
+nodes:
+  x1: 1 3
+  rr: 4 1
+  pe1: 3 3
+  core: 4 3
+  pe2: 5 3
+  x2: 7 3
+groups:
+  as-65101: bottom left
+links:
+  src-link-001: S N
+  src-link-002: S N
+  src-link-003: S N
+  src-link-004: S N
+  src-link-005: W E
+  ses-01: S N
+  ses-02: N W
+  ses-03: E W
+  ses-04: S W
+  ses-05: S N

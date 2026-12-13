@@ -1,0 +1,4 @@
+layout: 1
+nodes: {a: 1 1-2, b: 4 3, p: 5 1, q: 5 2}
+groups: {frame: 2 1}
+links: {a~b: S W corner}

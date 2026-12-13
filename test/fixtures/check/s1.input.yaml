@@ -1,0 +1,21 @@
+portograf: 1
+title: Small
+groups:
+  g1: {label: Group One}
+  g2: {label: Group Two}
+nodes:
+  a: {label: Alpha, group: g1}
+  b: {label: Bravo, group: g1}
+  c: {label: Charlie, group: g1}
+  d: {label: Delta, group: g2}
+  e: {label: Echo, group: g2}
+  f: {label: Foxtrot, group: g2}
+links:
+  - [a, b]
+  - [b, c]
+  - [a, c]
+  - [d, e]
+  - [e, f]
+  - [a, d]
+  - [b, e, {label: long link label here}]
+  - [c, f]

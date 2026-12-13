@@ -1,0 +1,29 @@
+layout: 1
+nodes:
+  S1: 1 1-2 fill
+  S2: 1 5-6 fill
+  L1: 5 1
+  L2: 5 2
+  L3: 5 5
+  L4: 5 6
+groups:
+  as65000: top centre
+  spines: top centre
+  leafs: bottom centre
+links:
+  phy-S1-L1: S N direct
+  phy-S1-L2: S N direct
+  phy-S1-L3: E2 N direct
+  phy-S1-L4: E4 N direct
+  phy-S2-L1: W N direct
+  phy-S2-L2: W N direct
+  phy-S2-L3: S N direct
+  phy-S2-L4: S N direct
+  ses-01: S N direct
+  ses-02: S N direct
+  ses-03: E1 N direct @0.7
+  ses-04: E3 N direct
+  ses-05: W N direct
+  ses-06: W N direct @0.25
+  ses-07: S N direct
+  ses-08: S N direct

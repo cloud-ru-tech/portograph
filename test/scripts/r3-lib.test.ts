@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { MEMBER_ORDER, checkSheet, differences, fallbackOf, firstDifference, reversed } from '../../scripts/r3-lib.mjs';
+import { canonicalDrawing, checkSheet, differences, firstDifference, reversed, topologyKey } from '../../scripts/r3-lib.mjs';
 
 describe('reversed', () => {
   const sheet = ['portograph: 2', 'nodes:', '  a: { group: g }', '  b: { group: g }', '  c: { group: g }', 'links:', '  - [a, b]', '  - [b, c]', '  - [c, a]', ''].join('\n');
@@ -93,71 +93,105 @@ describe('reversed: flow style, comments on the key line, anchors', () => {
   });
 });
 
-describe('firstDifference with the allowed group member order', () => {
-  const left = { groups: { g: { nodes: ['a', 'b'], rowOrder: ['a', 'b'], rowOrderDecision: { before: ['a', 'b'] }, bounds: { x: 1 } } }, nodes: { a: { x: 1 } } };
 
-  it('looks past groups.*.nodes, rowOrder and rowOrderDecision to a real difference', () => {
-    const right = { groups: { g: { nodes: ['b', 'a'], rowOrder: ['b', 'a'], rowOrderDecision: { before: ['b', 'a'] }, bounds: { x: 1 } } }, nodes: { a: { x: 7 } } };
-    expect(firstDifference(left, right)).toBe('$.groups.g.nodes[0]: "a" != "b"');
-    expect(firstDifference(left, right, MEMBER_ORDER)).toBe('$.nodes.a.x: 1 != 7');
+describe('canonicalDrawing', () => {
+  const pin = (id: string, owner: string, x: number, kind = 'anonymous') => ({ id, owner, kind, side: 'E', x, y: 0, w: 6, h: 6 });
+  const drawing = (first: string, second: string) => ({
+    items: [{ id: 'a', kind: 'node' }, { id: 'b', kind: 'node' }],
+    pins: [pin(`a:${first}:from`, 'a', 10), pin(`a:${second}:from`, 'a', 20), pin('b.eth', 'b', 30, 'named')],
+    links: [
+      { id: 'a~b.eth', from: `a:${first}:from`, to: 'b.eth', points: [{ x: 13, y: 3 }, { x: 33, y: 3 }] },
+      { id: 'a~b.eth@2', from: `a:${second}:from`, to: 'b.eth', points: [{ x: 23, y: 3 }, { x: 33, y: 3 }] },
+    ],
+    canvas: { x: 0, y: 0, w: 40, h: 10 },
   });
 
-  it('is undefined when the member order is the only difference, and still reports a change of a group bound', () => {
-    const mirrored = { ...left, groups: { g: { ...left.groups.g, nodes: ['b', 'a'], rowOrder: ['b', 'a'] } } };
-    expect(firstDifference(left, mirrored, MEMBER_ORDER)).toBeUndefined();
-    expect(firstDifference(left, { ...left, groups: { g: { ...mirrored.groups.g, bounds: { x: 2 } } } }, MEMBER_ORDER)).toBe('$.groups.g.bounds.x: 1 != 2');
+  it('names unnamed terminals by owner and centre and drops @k, so two parallel links that exchange their index compare the same', () => {
+    const swapped = { ...drawing('1', '0'), links: [...drawing('1', '0').links].reverse().map((link, index) => ({ ...link, id: index === 0 ? 'a~b.eth' : 'a~b.eth@2' })) };
+    expect(firstDifference(canonicalDrawing(drawing('0', '1')), canonicalDrawing(swapped))).toBeUndefined();
+  });
+
+  it('still names a moved terminal and an authored id that moved to another cable', () => {
+    const moved = drawing('0', '1');
+    moved.pins[0] = { ...moved.pins[0]!, x: 11 };
+    expect(firstDifference(canonicalDrawing(drawing('0', '1')), canonicalDrawing(moved))).toMatch(/^\$\.pins/);
+    const authored = drawing('0', '1');
+    authored.links = authored.links.map((link, index) => ({ ...link, id: index === 0 ? 'up' : 'down' }));
+    const exchanged = { ...authored, links: authored.links.map((link, index) => ({ ...link, id: index === 0 ? 'down' : 'up' })) };
+    expect(firstDifference(canonicalDrawing(authored), canonicalDrawing(exchanged))).toBeDefined();
+  });
+
+  it('names a mesh bus by its class and members, not by the index of its first member', () => {
+    const mesh = (id: string) => ({ items: [{ id, kind: 'mesh', class: 'sync', mesh: [['b~c', 'b', 'c'], ['a~b', 'a', 'b']] }], pins: [], links: [], canvas: {} });
+    expect(canonicalDrawing(mesh(':mesh:0')).items[0]!.id).toBe('mesh sync a~b,b~c');
+    expect(firstDifference(canonicalDrawing(mesh(':mesh:0')), canonicalDrawing(mesh(':mesh:4')))).toBeUndefined();
+  });
+});
+
+describe('topologyKey', () => {
+  const doc = { groups: { g: {}, h: {} }, nodes: { a: { group: 'g', ports: [{ name: 'x' }, { name: 'y' }] }, b: { group: 'h', ports: [] } },
+    links: [{ from: { node: 'a' }, to: { node: 'b' } }, { id: 'l2', from: { node: 'b' }, to: { node: 'a' } }], peers: [['b', 'a']], primaryPath: ['l2'] };
+
+  it('is the same for a reordering of groups, nodes, links and peers', () => {
+    const reordered = { primaryPath: ['l2'], peers: [['a', 'b']], links: [...doc.links].reverse(), nodes: { b: doc.nodes.b, a: doc.nodes.a }, groups: { h: {}, g: {} } };
+    expect(topologyKey(reordered)).toBe(topologyKey(doc));
+  });
+
+  it('keeps the port occurrence order, which names repeated ports', () => {
+    const ports = { ...doc, nodes: { ...doc.nodes, a: { group: 'g', ports: [{ name: 'y' }, { name: 'x' }] } } };
+    expect(topologyKey(ports)).not.toBe(topologyKey(doc));
   });
 });
 
 describe('checkSheet', () => {
-  const sheet = 'nodes:\n  a: {}\n  b: {}\nlinks:\n  - [a, b]\n  - [b, a]\n';
-  const describe_ = (error: unknown): string => `ERROR ${(error as Error).message}`;
+  const sheet = 'nodes:\n  a: {}\n  b: {}\nlinks:\n  - [a, b]\n  - [b, a]\ngroups:\n  g: {}\n  h: {}\n';
+  const laid = (drawing: object) => ({ saved: JSON.stringify(drawing), drawing });
+  const fixed = { items: [], pins: [], links: [], canvas: { x: 0 } };
 
-  it('reports a sheet that cannot be read as one written line, so the run goes on', async () => {
-    const read = (): string => { throw new Error('ENOENT: no such file'); };
-    expect(await checkSheet({ read, lay: async () => ({}), describe: describe_ })).toEqual({ lines: [['written', 'ERROR ENOENT: no such file']], bad: 1 });
-    expect(await checkSheet({ read: () => sheet, lay: async () => ({}), describe: describe_ })).toEqual({ lines: [['links', 'SAME'], ['nodes', 'SAME']], bad: 0 });
+  it('prints repeat and the three reversals SAME for a sheet whose drawing ignores declaration order', async () => {
+    const result = await checkSheet({ read: () => sheet, lay: () => laid(fixed), describe: String });
+    expect(result).toEqual({ lines: [['repeat', 'SAME'], ['links', 'SAME'], ['nodes', 'SAME'], ['groups', 'SAME']], bad: 0 });
   });
 
-  it('prints the first differing path of the links reversal, and SAME with a note for the member order alone', async () => {
-    // A layout that follows the order of the links, and lists the group members in node order.
-    const lay = async (text: string) => ({ links: text.indexOf('[b, a]') < text.indexOf('[a, b]') ? 1 : 0, groups: { g: { nodes: text.indexOf('b: {}') < text.indexOf('a: {}') ? ['b', 'a'] : ['a', 'b'] } } });
-    const result = await checkSheet({ read: () => sheet, lay, describe: describe_ });
-    expect(result.lines).toEqual([['links', '$.links: 0 != 1'], ['nodes', 'SAME (group member order only)']]);
+  it('compares the repeat with the corpus run, byte for byte', async () => {
+    const result = await checkSheet({ read: () => sheet, readWritten: () => ({ saved: JSON.stringify({ ...fixed, canvas: { x: 1 } }) }), lay: () => laid(fixed), describe: String });
+    expect(result.lines[0]).toEqual(['repeat', '$.canvas.x: 1 != 0']);
     expect(result.bad).toBe(1);
   });
 
-  it('skips a reversal that cannot be made, with its reason, and counts a failed layout', async () => {
-    expect((await checkSheet({ read: () => 'nodes:\n  a: {}\nlinks:\n  - [a, a]\n', lay: async () => ({}), describe: describe_ })).lines.map(([, text]) => text.slice(0, 4))).toEqual(['SKIP', 'SKIP']);
-    let calls = 0;
-    const lay = async () => { if (calls++ === 1) throw new Error('boom'); return {}; };
-    expect(await checkSheet({ read: () => sheet, lay, describe: describe_ })).toEqual({ lines: [['links', 'ERROR boom'], ['nodes', 'SAME']], bad: 1 });
+  it('prints the first difference of a reversal that moves the drawing, and counts a failed layout', async () => {
+    const result = await checkSheet({ read: () => sheet, lay: (text) => {
+      if (text.includes('  - [b, a]\n  - [a, b]')) return laid({ ...fixed, canvas: { x: 5 } });
+      if (text.includes('  h: {}\n  g: {}')) throw new Error('refused');
+      return laid(fixed);
+    }, describe: (error) => `ERROR ${(error as Error).message}` });
+    expect(result.lines).toEqual([['repeat', 'SAME'], ['links', '$.canvas.x: 0 != 5'], ['nodes', 'SAME'], ['groups', 'ERROR refused']]);
+    expect(result.bad).toBe(2);
   });
 
-  // Dense-16x9 tickets 45 and 56: no order of a sheet takes the fallback to the option-off run unless `FALLBACK_SHEETS` lists it.
-  it('names an order that fell back to the option-off run of moveBeforeGrow, unless the sheet is listed', async () => {
-    const off = { moveBeforeGrowRun: { requested: 'default', effective: 'off', failure: { code: 'centring', message: 'x' } } };
-    const on = { moveBeforeGrowRun: { requested: 'default', effective: 'on' } };
-    // The nodes reversal alone falls back.
-    const nodes = async (text: string) => (text.indexOf('b: {}') < text.indexOf('a: {}') ? off : on);
-    expect(await checkSheet({ read: () => sheet, lay: nodes, describe: describe_ })).toEqual({ lines: [['links', 'SAME'], ['nodes', 'FALLBACK centring']], bad: 1 });
-    // Every order falls back: one written line, and the reversals compare as before.
-    const expected = { lines: [['written', 'FALLBACK centring'], ['links', 'SAME'], ['nodes', 'SAME']], bad: 1 };
-    expect(await checkSheet({ read: () => sheet, lay: async () => off, describe: describe_ })).toEqual(expected);
-    const laid: string[] = [];
-    expect(await checkSheet({
-      read: () => sheet,
-      readWritten: text => text === sheet ? off : undefined,
-      lay: async text => { laid.push(text); return off; },
-      describe: describe_,
-    })).toEqual(expected);
-    expect(laid).toEqual([reversed(sheet, 'links'), reversed(sheet, 'nodes')]);
-    // A listed sheet: no FALLBACK line; the nodes reversal is then a plain difference.
-    const listed = await checkSheet({ read: () => sheet, lay: nodes, describe: describe_, listed: true });
-    expect(listed.lines.map(([kind, text]) => [kind, text.startsWith('FALLBACK')])).toEqual([['links', false], ['nodes', false]]);
-    // A growth choice (dense-16x9 ticket 60) is no fallback: it reads a failure, not the effective mode.
-    const choice = { moveBeforeGrowRun: { requested: 'default', effective: 'off', choice: {} } };
-    expect(fallbackOf(choice)).toBeUndefined();
-    expect(fallbackOf(off)).toBe('centring');
+  it('skips a block that cannot be reversed, with its reason, and reports an unreadable sheet as one written line', async () => {
+    const one = await checkSheet({ read: () => 'nodes:\n  a: {}\nlinks:\n  - [a, a]\n  - [a, a]\n', lay: () => laid(fixed), describe: String });
+    expect(one.lines.map(([kind, text]) => [kind, text.split(':')[0]])).toEqual([['repeat', 'SAME'], ['links', 'SAME'], ['nodes', 'SKIP reversed'], ['groups', 'SKIP reversed']]);
+    const unreadable = await checkSheet({ read: () => { throw new Error('ENOENT'); }, lay: () => laid(fixed), describe: (error) => `ERROR ${(error as Error).message}` });
+    expect(unreadable).toEqual({ lines: [['written', 'ERROR ENOENT']], bad: 1 });
+  });
+
+  it('reverses the migrated v3 document when the source reversal is another topology, says so, and compares with the same drawing', async () => {
+    // A topology stand-in: the source names its ports in node order, as a v2 wildcard does; the migrated text names them outright.
+    const topology = (text: string) => JSON.stringify(text.startsWith('v3') ? 'same' : text.indexOf('  a: {}') < text.indexOf('  b: {}') ? 'same' : 'other');
+    const migrate = () => `v3\n${sheet}`;
+    const seen: string[] = [];
+    const result = await checkSheet({ read: () => sheet, lay: (text) => { seen.push(text.split('\n')[0]!); return laid(fixed); }, topology, migrate, describe: String });
+    expect(result.lines[2]).toEqual(['nodes', 'SAME (reversed in the migrated v3 document: the reversal of the source changes the topology at $: "same" != "other")']);
+    expect(result.lines[1]).toEqual(['links', 'SAME']);
+    expect(seen).toContain('v3');
+    expect(result.bad).toBe(0);
+  });
+
+  it('fails a reversal that changes the topology in the migrated document too, never skips it', async () => {
+    const topology = (text: string) => JSON.stringify(text.indexOf('  a: {}') < text.indexOf('  b: {}') ? 'same' : 'other');
+    const result = await checkSheet({ read: () => sheet, lay: () => laid(fixed), topology, migrate: () => sheet, describe: (error) => `ERROR ${(error as Error).message}` });
+    expect(result.lines[2]).toEqual(['nodes', 'ERROR the reversal changes the topology in the migrated v3 document too: $: "same" != "other"']);
+    expect(result.bad).toBe(1);
   });
 });

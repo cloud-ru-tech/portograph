@@ -5,4 +5,4 @@ export declare function generateScaleYaml(options: {
   transits?: number;
   multiplicity?: number;
   shape?: 'hub' | 'chain';
-}): { yaml: string; nodes: number; links: number; tiers: number; shape: string };
+}): { yaml: string; nodes: number; links: number; groups: number; shape: string };

@@ -1,0 +1,11 @@
+layout: 1
+nodes: {a: 1 1, b: 1 2, c: 1 3, d: 3 1, e: 3 2, f: 3 3}
+links:
+  a~b: E W
+  b~c: E W
+  a~c: N N h0
+  d~e: E W
+  e~f: E W
+  a~d: S N
+  b~e: S N
+  c~f: S N

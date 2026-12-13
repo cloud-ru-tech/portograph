@@ -1,0 +1,9 @@
+layout: 1
+nodes:
+  sw: 1 1
+  a: 3 1
+links:
+  sw.p1~a.p: P P direct
+ports:
+  sw: S p1..p3
+  a: N p

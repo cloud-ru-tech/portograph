@@ -1,3 +1,5 @@
+**Historical reference for 0.5.x.** The YAML files remain regression inputs. Earlier solver stages, scores, drawings and layout snapshots below describe the retired engine. See [the current checks](../docs/gates.md) for how Portograph evaluates these maps today.
+
 # Ticket 00 fixtures
 
 [m1-sip-edge.yaml](m1-sip-edge.yaml) transcribes

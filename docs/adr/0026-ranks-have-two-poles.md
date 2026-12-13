@@ -1,6 +1,8 @@
 # ADR-0026: Ranks have two poles
 
 Status: accepted for implementation (owner ruling, 2026-11-15). Amends decision 1 of ADR-0019.
+
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
 Tickets: `.scratch/dense-16x9/`.
 
 ## Decision

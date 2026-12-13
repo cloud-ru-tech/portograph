@@ -1,0 +1,15 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+    ports:
+      - {name: p, label: HundredGigabitEthernet1/0/24}
+  b:
+    group: g
+    ports: [q]
+  c:
+    group: g
+links:
+  - [a.p, b.q, {id: ab, label: 100G}]

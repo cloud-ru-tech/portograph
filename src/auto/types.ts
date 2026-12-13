@@ -1,0 +1,93 @@
+/** Shared local layout model. All coordinates are pixels and boxes use the top-left corner. */
+export interface Point { x: number; y: number }
+export interface Size { w: number; h: number }
+export interface Rect extends Point, Size {}
+export type Face = 'N' | 'S' | 'E' | 'W'
+export type Engine = 'free' | 'grid' | 'general'
+export interface Caption extends Size {
+  text: string;
+  font: number;
+  weight: 400 | 700;
+  lineHeight: number;
+}
+/** w,h are minimum body dimensions, including room for port labels inside the border.
+ * margin is the maximum outward projection of ports. For groups, reserve a title
+ * strip of title.h + 16 at the top plus child margins and padding on all sides. */
+export interface Item extends Size {
+  id: string;
+  kind: 'node' | 'group' | 'mesh';
+  parent?: string;
+  title: Caption;
+  margin: number;
+  /** A logical bus uses a measured placement box, never a device glyph. */
+  mesh?: import('./mesh.js').MeshMember[];
+  role?: string;
+  class?: string;
+  icon?: string;
+  /** Present only when the title box reserves room for a card tile. */
+  cardIcon?: string;
+  stackedIcon?: string;
+  description?: Caption;
+  /** The title size reserves the complete measured content block. */
+  contentStyle?: 'stacked' | 'card';
+  duoId?: string;
+  titleSide?: 'top' | 'bottom';
+}
+/** The size reserves routing clearance. For compact named ports the
+ * caption holds the unrotated pill dimensions inside that clearance. */
+export interface Pin extends Size {
+  id: string;
+  owner: string;
+  class?: string;
+  /** Placed boxes store the readable heading. Omitted on upright and legacy pins. */
+  textRotation?: -90;
+  /** Minimum span along the face for separate cable attachments. */
+  fan?: number;
+  label?: Caption;
+  active: boolean;
+  kind: 'named' | 'anonymous' | 'frame';
+}
+export interface Cable {
+  id: string;
+  from: string; // Pin.id
+  to: string;
+  label?: Caption;
+  primary: boolean;
+  class?: string;
+  dash?: string;
+  /** Explicit class override. Earlier snapshots omitted this distinction. */
+  solid?: boolean;
+}
+export interface Network {
+  title?: Caption;
+  items: Item[];
+  pins: Pin[];
+  links: Cable[];
+  peers: string[][];
+  flow?: 'TB' | 'BT' | 'LR' | 'RL';
+  aspect?: number;
+}
+export type Placement = Record<string, Rect>
+export interface Body extends Item, Rect { titleBox: Rect }
+export interface Terminal extends Pin, Rect { side: Face }
+export interface Scene {
+  items: Body[];
+  pins: Terminal[];
+}
+export interface Wire extends Cable {
+  /** Polyline including both terminal centers. */
+  points: Point[];
+  /** Axis-aligned extent of the painted label. */
+  labelBox?: Rect;
+  /** Start index of the straight run carrying a turned caption. */
+  labelSegment?: number;
+  /** Optional tracing colour assigned after checking actual crossings. */
+  trace?: number;
+}
+/** Drawing in world coordinates. Canvas encloses all geometry with padding. */
+export interface Drawing extends Scene {
+  canvas: Rect;
+  title?: Caption;
+  titleBox?: Rect;
+  links: Wire[];
+}

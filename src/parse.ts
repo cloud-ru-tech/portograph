@@ -1,0 +1,324 @@
+import { LINE_STYLES, TITLE_SIDES } from './schema.js';
+import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, TitleSide } from './schema.js';
+import { aspect, fail, identifier, keys, labelString, list, map, own, put, readMeta, readYaml, role, string, strings } from './validation.js';
+import type { WarningCollector } from './validation.js';
+import { convertV2Root } from './convert.js';
+
+const contentStringKeys = ['label', 'class'] as const;
+const contentKeys = ['label', 'class', 'meta'] as const;
+const groupKeys = [...contentKeys, 'parent', 'role', 'titleSide'] as const;
+const nodeKeys = [...contentKeys, 'group', 'role', 'description', 'icon', 'ports'] as const;
+export const linkKeys = [...contentKeys, 'id'] as const;
+
+export function readTitleSide(value: unknown, path: string): TitleSide {
+  for (const side of TITLE_SIDES) if (value === side) return side;
+  fail(path, `Expected a titleSide: ${TITLE_SIDES.join(', ')}`, 'INVALID_TYPE');
+}
+
+export function readEndpoint(value: unknown, path: string, groups: Record<string, Group>, wildcard = false): Endpoint {
+  let fields: Map<string, unknown>;
+  if (typeof value === 'string') {
+    const match = /^([A-Za-z0-9][A-Za-z0-9_-]*)(?:\.([A-Za-z0-9][A-Za-z0-9_-]*|\*)(?:#([1-9][0-9]*))?)?$/.exec(value);
+    if (!match) fail(path, 'Invalid endpoint; use node, node.port, node.port#n or a group ID', 'BAD_ENDPOINT');
+    const [, id, port, ordinal] = match;
+    if (port === undefined && own(groups, id!)) return { group: id! };
+    fields = new Map<string, unknown>([['node', id!]]);
+    if (port !== undefined) fields.set('port', port);
+    if (ordinal !== undefined) fields.set('ordinal', Number(ordinal));
+  } else fields = map(value, path);
+  keys(fields, ['group', 'node', 'port', 'ordinal'], path);
+  if (fields.has('group')) {
+    if (fields.size !== 1) fail(path, 'A group endpoint has only group', 'BAD_ENDPOINT');
+    const group = identifier(fields.get('group'), `${path}.group`);
+    if (!own(groups, group)) fail(path, `Unknown group ${group}`, 'UNKNOWN_REFERENCE');
+    return { group };
+  }
+  const node = identifier(fields.get('node'), `${path}.node`);
+  if (!fields.has('port')) {
+    if (fields.has('ordinal')) fail(`${path}.ordinal`, 'ordinal requires a named port', 'BAD_ENDPOINT');
+    return { node };
+  }
+  const port = fields.get('port') === '*' && wildcard ? '*' : identifier(fields.get('port'), `${path}.port`);
+  let ordinal: number | undefined;
+  if (fields.has('ordinal')) {
+    const n = fields.get('ordinal');
+    if (port === '*' || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) fail(`${path}.ordinal`, 'Expected a positive safe integer on a named port', 'BAD_ENDPOINT');
+    ordinal = n;
+  }
+  return { node, port, ...(ordinal === undefined ? {} : { ordinal }) };
+}
+
+function checkedEndpoint(value: unknown, path: string, doc: InputDocument): Endpoint {
+  const end = readEndpoint(value, path, doc.groups);
+  if ('group' in end) return end;
+  const node = own(doc.nodes, end.node);
+  if (!node) fail(path, `Unknown node ${end.node}`, 'UNKNOWN_REFERENCE');
+  if (end.port === undefined) return end;
+  const ordinal = end.ordinal ?? 1;
+  if (node.ports.filter(p => p.name === end.port).length < ordinal) fail(path, `Unknown port ${end.node}.${end.port}#${ordinal}`, 'UNKNOWN_REFERENCE');
+  return { ...end, ordinal };
+}
+
+export interface LinkFields { from: unknown; to: unknown; options: Map<string, unknown>; optionsPath: string }
+export function readLink(value: unknown, path: string): LinkFields {
+  if (Array.isArray(value)) {
+    if (value.length < 2 || value.length > 3) fail(path, 'Expected [from, to] or [from, to, options]', 'LINK_ENDPOINTS');
+    return { from: value[0], to: value[1], options: value.length === 3 ? map(value[2], `${path}[2]`) : new Map(), optionsPath: `${path}[2]` };
+  }
+  const fields = map(value, path);
+  const options = new Map([...fields].filter(([key]) => key !== 'from' && key !== 'to'));
+  return { from: fields.get('from'), to: fields.get('to'), options, optionsPath: path };
+}
+
+function relations(value: unknown, path: string, doc: InputDocument): string[][] {
+  const seen = new Set<string>();
+  return list(value, path).map((item, index) => {
+    const at = `${path}[${index}]`;
+    const ids = list(item, at);
+    if (ids.length < 2) fail(at, 'Expected at least two node IDs', 'INVALID_TYPE');
+    const members = new Set<string>();
+    const result = ids.map((id, i) => {
+      const p = `${at}[${i}]`, name = identifier(id, p);
+      if (!own(doc.nodes, name)) fail(p, `Unknown node ${name}; peers must name nodes`, 'UNKNOWN_REFERENCE');
+      if (members.has(name)) fail(p, `Duplicate member ${name}`, 'DUPLICATE_MEMBER');
+      members.add(name);
+      return name;
+    });
+    const signature = JSON.stringify([...result].sort());
+    if (seen.has(signature)) fail(at, 'Duplicate relation', 'DUPLICATE_RELATION');
+    seen.add(signature);
+    return result;
+  });
+}
+
+function readDuos(value: unknown, doc: InputDocument, onWarning?: WarningCollector): Record<string, Duo> | undefined {
+  const result: Record<string, Duo> = {};
+  const memberOf = new Map<string, string>();
+  let count = 0;
+  for (const [id, item] of map(value, '$.duos')) {
+    const path = `$.duos.${id}`;
+    identifier(id, path);
+    const fields = map(item, path);
+    keys(fields, ['nodes', 'label', 'titleSide', 'meta'], path);
+    const pair = list(fields.get('nodes'), `${path}.nodes`);
+    if (pair.length !== 2) fail(`${path}.nodes`, 'Expected a list of two distinct node IDs', 'DUO_NODES');
+    const left = identifier(pair[0], `${path}.nodes[0]`);
+    const right = identifier(pair[1], `${path}.nodes[1]`);
+    if (left === right) fail(`${path}.nodes`, `Expected two distinct node IDs, found ${left} twice`, 'DUO_NODES');
+    if (!own(doc.nodes, left)) fail(`${path}.nodes[0]`, `Unknown node ${left}`, 'DUO_NODES');
+    if (!own(doc.nodes, right)) fail(`${path}.nodes[1]`, `Unknown node ${right}`, 'DUO_NODES');
+    for (const [i, member] of [left, right].entries()) {
+      const owner = memberOf.get(member);
+      if (owner !== undefined) fail(`${path}.nodes[${i}]`, `Node ${member} is already in duo ${owner}`, 'DUO_MEMBER');
+      memberOf.set(member, id);
+    }
+    const duo: Duo = { nodes: [left, right] };
+    if (fields.has('label')) {
+      const label = labelString(fields.get('label'), `${path}.label`, onWarning);
+      if (label.trim() !== '') duo.label = label;
+    }
+    if (fields.has('titleSide')) {
+      duo.titleSide = readTitleSide(fields.get('titleSide'), `${path}.titleSide`);
+    }
+    if (fields.has('meta')) {
+      const meta = readMeta(fields.get('meta'), `${path}.meta`);
+      if (meta !== undefined) duo.meta = meta;
+    }
+    put(result, id, duo);
+    count++;
+  }
+  return count > 0 ? result : undefined;
+}
+
+/** Ensure every duo's node pair is represented in `doc.peers` without duplicating an existing peer pair. */
+function mergeDuoPeers(doc: InputDocument): void {
+  if (!doc.duos) return;
+  const peers = doc.peers ? [...doc.peers] : [];
+  const seen = new Set(peers.map(group => JSON.stringify([...group].sort())));
+  for (const duo of Object.values(doc.duos)) {
+    const sig = JSON.stringify([...duo.nodes].sort());
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      peers.push([duo.nodes[0], duo.nodes[1]]);
+    }
+  }
+  if (peers.length) doc.peers = peers;
+}
+
+function primaryPath(value: unknown, doc: InputDocument): string[] {
+  const ids = list(value, '$.primaryPath');
+  if (!ids.length) fail('$.primaryPath', 'Expected at least one link ID', 'INVALID_TYPE');
+  const used = new Set<string>();
+  const byId = new Map(doc.links.filter(l => l.id !== undefined).map(l => [l.id!, l]));
+  let tails: Set<string> | undefined;
+  const owner = (end: Endpoint): string => 'node' in end ? end.node : end.group;
+  return ids.map((value, i) => {
+    const path = `$.primaryPath[${i}]`, id = identifier(value, path);
+    const link = byId.get(id);
+    if (!link) fail(path, `Unknown link ID ${id}`, 'UNKNOWN_REFERENCE');
+    if (used.has(id)) fail(path, `Repeated link ${id}`, 'DUPLICATE_LINK_ID');
+    used.add(id);
+    const a = owner(link.from), b = owner(link.to);
+    if (!tails) tails = new Set([a, b]);
+    else {
+      const next = new Set<string>();
+      if (tails.has(a)) next.add(b);
+      if (tails.has(b)) next.add(a);
+      if (!next.size) fail(path, 'Links do not form a continuous path in this order', 'DISCONNECTED_PATH');
+      tails = next;
+    }
+    return id;
+  });
+}
+
+export function parseInput(text: string): InputDocument {
+  return parseDocument(readYaml(text), false);
+}
+
+/** Automatic layouts have no compulsory enclosing frame. The empty parent
+ * sentinel cannot collide with a legal group ID and never becomes a frame.
+ * Accepts v3 (`portograph: 3` or headerless), v2 (`portograph: 2` via conversion), and `portograf: 1`. */
+export function parseTopology(text: string): InputDocument {
+  const root = readYaml(text);
+  if (root.get('portograph') === 2 && !root.has('portograf')) {
+    return convertV2Root(root).document;
+  }
+  return parseDocument(root, true);
+}
+
+export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarning?: WarningCollector): InputDocument {
+  keys(root, ['portograph', 'portograf', 'title', 'css', 'meta', 'sheet', 'classes', 'groups', 'nodes', 'duos', 'links', 'peers', 'primaryPath'], '$');
+  if (root.has('portograph') && root.has('portograf')) {
+    fail('$.portograf', 'Cannot specify both portograph and portograf', 'VERSION_CONFLICT');
+  }
+  if (root.has('portograph')) {
+    if (root.get('portograph') !== 3) fail('$.portograph', 'Expected portograph: 3', 'UNSUPPORTED_VERSION');
+  } else if (root.has('portograf')) {
+    if (root.get('portograf') !== 1) fail('$.portograf', 'Expected portograf: 1', 'UNSUPPORTED_VERSION');
+  } else if (!auto) {
+    fail('$.portograf', 'Expected portograph: 3 or portograf: 1', 'VERSION');
+  }
+  const doc: InputDocument = { portograf: 1, ...strings(root, ['title'], '$', onWarning), groups: {}, nodes: {}, links: [] };
+  if (root.has('css')) doc.css = string(root.get('css'), '$.css');
+  if (root.has('meta')) {
+    const meta = readMeta(root.get('meta'), '$.meta');
+    if (meta !== undefined) doc.meta = meta;
+  }
+  if (root.has('sheet')) {
+    const fields = map(root.get('sheet'), '$.sheet');
+    keys(fields, ['flow', 'aspect', 'nodeContent'], '$.sheet');
+    const sheet: Sheet = {};
+    if (fields.has('flow')) {
+      const flow = fields.get('flow');
+      if (flow !== 'TB' && flow !== 'BT' && flow !== 'LR' && flow !== 'RL') fail('$.sheet.flow', 'Expected TB, BT, LR or RL', 'INVALID_TYPE');
+      sheet.flow = flow;
+    }
+    if (fields.has('aspect')) sheet.aspect = aspect(fields.get('aspect'), '$.sheet.aspect');
+    if (fields.has('nodeContent')) {
+      const style = fields.get('nodeContent');
+      if (style !== 'stacked' && style !== 'card') fail('$.sheet.nodeContent', 'Expected stacked or card', 'INVALID_TYPE');
+      sheet.nodeContent = style;
+    }
+    doc.sheet = sheet;
+  }
+  if (root.has('classes')) {
+    doc.classes = {};
+    for (const [name, value] of map(root.get('classes'), '$.classes')) {
+      const path = `$.classes.${name}`;
+      identifier(name, path);
+      // A key such as "2" would move to the front of the map, and the last matching entry would change.
+      if (!/^[A-Za-z]/.test(name)) fail(path, 'A class with a line style must start with a letter', 'BAD_IDENTIFIER');
+      const fields = map(value, path);
+      keys(fields, ['line'], path);
+      const line = fields.get('line');
+      if (!LINE_STYLES.some(style => style === line)) fail(`${path}.line`, `Expected ${LINE_STYLES.join(', ')}`, 'INVALID_TYPE');
+      put(doc.classes, name, { line: line as import('./schema.js').LineStyle });
+    }
+  }
+  const sourceGroups = auto && !root.has('groups') ? new Map<string, unknown>() : map(root.get('groups'), '$.groups');
+  for (const [id, value] of sourceGroups) {
+    const path = `$.groups.${id}`;
+    identifier(id, path);
+    const fields = map(value, path);
+    keys(fields, groupKeys, path);
+    const group: Group = strings(fields, contentStringKeys, path, onWarning);
+    if (fields.has('meta')) {
+      const meta = readMeta(fields.get('meta'), `${path}.meta`);
+      if (meta !== undefined) group.meta = meta;
+    }
+    if (fields.has('parent')) group.parent = identifier(fields.get('parent'), `${path}.parent`);
+    if (fields.has('role')) group.role = role(fields.get('role'), `${path}.role`);
+    if (fields.has('titleSide')) group.titleSide = readTitleSide(fields.get('titleSide'), `${path}.titleSide`);
+    put(doc.groups, id, group);
+  }
+  // Walk each ancestry once. Iteration also handles deep, valid group trees.
+  const finished = new Set<string>();
+  for (const id of Object.keys(doc.groups)) {
+    const chain = new Set<string>();
+    let current: string | undefined = id;
+    while (current !== undefined && !finished.has(current)) {
+      const parent: string | undefined = own(doc.groups, current)!.parent;
+      if (parent !== undefined && !own(doc.groups, parent)) fail(`$.groups.${current}.parent`, `Unknown group ${parent}`, 'UNKNOWN_REFERENCE');
+      if (chain.has(current)) fail(`$.groups.${current}.parent`, 'Group parent cycle', 'GROUP_CYCLE');
+      chain.add(current);
+      current = parent;
+    }
+    for (const member of chain) finished.add(member);
+  }
+  for (const [id, value] of map(root.get('nodes'), '$.nodes')) {
+    const path = `$.nodes.${id}`;
+    identifier(id, path);
+    if (own(doc.groups, id)) fail(path, 'An ID cannot name both a node and a group', 'NAMESPACE_COLLISION');
+    const fields = auto && Array.isArray(value) ? new Map([['ports', value]]) : map(value, path);
+    keys(fields, nodeKeys, path);
+    const group = auto && !fields.has('group') ? '' : identifier(fields.get('group'), `${path}.group`);
+    if (group && !own(doc.groups, group)) fail(`${path}.group`, `Unknown group ${group}`, 'UNKNOWN_REFERENCE');
+    const node: Node = { ...strings(fields, [...contentStringKeys, 'description', 'icon'], path, onWarning), group, ports: [] };
+    if (fields.has('meta')) {
+      const meta = readMeta(fields.get('meta'), `${path}.meta`);
+      if (meta !== undefined) node.meta = meta;
+    }
+    if (fields.has('role')) node.role = role(fields.get('role'), `${path}.role`);
+    if (fields.has('ports')) node.ports = list(fields.get('ports'), `${path}.ports`).map((value, i): Port => {
+      const at = `${path}.ports[${i}]`;
+      if (typeof value === 'string') return { name: identifier(value, at) };
+      const port = map(value, at);
+      keys(port, ['name', ...contentKeys], at);
+      const meta = port.has('meta') ? readMeta(port.get('meta'), `${at}.meta`) : undefined;
+      return {
+        name: identifier(port.get('name'), `${at}.name`),
+        ...strings(port, contentStringKeys, at, onWarning),
+        ...(meta !== undefined ? { meta } : {}),
+      };
+    });
+    put(doc.nodes, id, node);
+  }
+  if (root.has('duos')) {
+    const duos = readDuos(root.get('duos'), doc, onWarning);
+    if (duos !== undefined) doc.duos = duos;
+  }
+  const ids = new Set<string>();
+  if (root.has('links')) doc.links = list(root.get('links'), '$.links').map((value, i): Link => {
+    const path = `$.links[${i}]`;
+    const { from, to, options, optionsPath } = readLink(value, path);
+    keys(options, linkKeys, optionsPath);
+    const meta = options.has('meta') ? readMeta(options.get('meta'), `${optionsPath}.meta`) : undefined;
+    const link: Link = {
+      ...strings(options, contentStringKeys, optionsPath, onWarning),
+      ...(meta !== undefined ? { meta } : {}),
+      from: checkedEndpoint(from, `${path}.from`, doc),
+      to: checkedEndpoint(to, `${path}.to`, doc),
+    };
+    if (options.has('id')) {
+      link.id = identifier(options.get('id'), `${path}.id`);
+      if (!auto && (own(doc.nodes, link.id) || own(doc.groups, link.id))) fail(`${path}.id`, 'An ID cannot name both a link and a node or group', 'NAMESPACE_COLLISION');
+      if (ids.has(link.id)) fail(`${path}.id`, `Duplicate link ID ${link.id}`, 'DUPLICATE_LINK_ID');
+      ids.add(link.id);
+    }
+    return link;
+  });
+  if (root.has('peers')) doc.peers = relations(root.get('peers'), '$.peers', doc);
+  mergeDuoPeers(doc);
+  if (root.has('primaryPath')) doc.primaryPath = primaryPath(root.get('primaryPath'), doc);
+  return doc;
+}

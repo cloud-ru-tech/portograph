@@ -1,0 +1,248 @@
+import type { Drawing, Engine } from './types.js';
+import { OPEN_ASPECT_WEIGHT, REFERENCE_ASPECT, type Metrics } from './evaluate.js';
+import type { FabricLayout } from './fabric.js';
+import type { LocalMove } from './local.js';
+import type { Draft } from './route-proposal.js';
+import { stabilityCost } from './stability.js';
+import { digest } from './digest.js';
+
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'orient';
+export interface Proposal {
+  /** Applied in order to the original engine proposal. */
+  revisions?: Revision[];
+  engine: Engine;
+  variant: number;
+  portOrientation?: 'outward';
+  fabric?: FabricLayout;
+  strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes';
+  shortened?: boolean;
+  localMoves?: LocalMove[];
+  router?: Draft['router'];
+}
+
+export interface Candidate extends Proposal {
+  /** Other searches which returned exactly this drawing, in rank order. */
+  alsoFoundBy?: Proposal[];
+  /** Final readability cost, before considering stability. */
+  selectionCost?: number;
+  /** Displacement of unambiguously matched objects, when supplied. */
+  stabilityCost?: number;
+  drawing: Drawing;
+  metrics: Metrics;
+}
+
+export interface Refusal {
+  revision?: Revision;
+  engine: Engine;
+  variant: number;
+  portOrientation?: 'outward';
+  errors: string[];
+}
+
+export interface LayoutSearch {
+  recommended: Candidate;
+  alternatives: Candidate[];
+  refused: Refusal[];
+  work?: SearchWork;
+}
+
+export class NoValidLayout extends Error {
+  constructor(readonly refused: Refusal[]) {
+    super('No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
+    this.name = 'NoValidLayout';
+  }
+}
+
+
+export interface SearchWork {
+  gridSearches: number;
+  gridCacheHits: number;
+  routes: number;
+  refinements: number;
+  duplicates: number;
+  /** Probe limits allocated after comparing the complete routes. */
+  adaptive?: Partial<Record<Revision,number>>;
+  budget: 'fast' | 'full' | 'fallback';
+}
+
+const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;
+
+/** Compare against a fixed reference to keep the sort transitive. Clearing
+ * a turn is worth up to a shallow crossing, but never trade more crossings
+ * or bends for better clearance. Keep standalone evaluation independent. */
+export function rankForRevision(candidates: Candidate[]) {
+  candidates.sort((a,b)=>a.metrics.cost-b.metrics.cost);
+  const best=candidates[0]?.metrics;
+  if (!best) return;
+  for (const candidate of candidates) {
+    const m=candidate.metrics;
+    const clearer=m.crowdedBends<best.crowdedBends && m.bends<=best.bends &&
+      m.crossings<=best.crossings && m.shallowCrossings<=best.shallowCrossings &&
+      m.maxCrossingsPerLink<=best.maxCrossingsPerLink;
+    const saved=clearer?best.crowdedBends-m.crowdedBends:0;
+    const count=Math.max(1,candidate.drawing.links.length);
+    // A clearance improvement is a tie-breaker. Do not let the bonus grow
+    // without bound and reverse a material readability advantage.
+    candidate.selectionCost=m.cost-Math.min(0.125,7.5*Math.log1p(saved/(count+best.crossings)));
+    delete candidate.stabilityCost;
+  }
+  candidates.sort(selectionOrder);
+}
+
+/** An internal cable that goes outside its frame must come back. Count
+ * twice its greatest distance from the frame as a lower bound on that
+ * trip. Use only the innermost shared frame, even when it leaves several.
+ * Both distances use the same primary path weighting as metrics.length. */
+function detours(drawing: Drawing) {
+  const items=new Map(drawing.items.map(b=>[b.id,b]));
+  const owners=new Map(drawing.pins.map(p=>[p.id,p.owner]));
+  function frames(pin:string) {
+    const path=new Set<string>();
+    let b=items.get(owners.get(pin)!);
+    while (b && !path.has(b.id)) {
+      if (b.kind==='group') path.add(b.id);
+      b=b.parent===undefined ? undefined : items.get(b.parent);
+    }
+    return path;
+  }
+  let worst=0, outside=0;
+  for (const {points,primary,from,to} of drawing.links) {
+    if (points.length<=2) continue;
+    const start=points[0]!, end=points.at(-1)!;
+    const weight=primary?1.5:1;
+    let extra=-Math.hypot(end.x-start.x,end.y-start.y);
+    for (let i=1;i<points.length;i++) {
+      const a=points[i-1]!, b=points[i]!;
+      extra+=Math.hypot(b.x-a.x,b.y-a.y);
+    }
+    worst=Math.max(worst,extra*weight);
+    const source=frames(from);
+    if (!source.size) continue;
+    for (const id of frames(to)) {
+      if (!source.has(id)) continue;
+      const b=items.get(id)!;
+      let depth=0;
+      for (const p of points) {
+        const dx=Math.max(0,b.x-p.x,p.x-b.x-b.w);
+        const dy=Math.max(0,b.y-p.y,p.y-b.y-b.h);
+        depth=Math.max(depth,Math.hypot(dx,dy));
+      }
+      outside+=2*depth*weight;
+      break;
+    }
+  }
+  return {worst,outside};
+}
+
+/** Measure the loss of text size at a common overview scale. The topology's
+ * own aspect preference is already in the ordinary readability score. */
+export function fitHeight(d: Drawing) {
+  return Math.max(d.canvas.h, d.canvas.w*9/16);
+}
+
+/** A revision or an improved aspect must keep each cable tracing measure
+ * at least as good as the incumbent's. */
+export function preservesTracing(m: Metrics, n: Metrics) {
+  return n.crossings<=m.crossings && n.maxCrossingsPerLink<=m.maxCrossingsPerLink &&
+    n.shallowCrossings<=m.shallowCrossings && n.crowdedBends<=m.crowdedBends;
+}
+
+/** The incumbent has already had its full search and revisions. Keep the
+ * best display fit only among alternatives that preserve traceability.
+ * Comparing to one fixed reference keeps the sort transitive. */
+export function preferLandscape(candidates: Candidate[], previous?: Drawing) {
+  const best=candidates[0];
+  if (!best || best.metrics.aspect>=1) return;
+  const off=(c:Candidate)=>Math.abs(Math.log(c.metrics.aspect/REFERENCE_ASPECT));
+  const m=best.metrics;
+  const eligible=[best];
+  const height=fitHeight(best.drawing);
+  for (const c of candidates.slice(1)) {
+    const n=c.metrics;
+    if (!preservesTracing(m,n) || n.bends>m.bends) continue;
+    // A longer route must buy at least the same proportional gain in
+    // readable text size when both drawings are fitted to the display.
+    const fit=fitHeight(c.drawing);
+    if (fit>height || n.length*fit>m.length*height) continue;
+    const gain=(1-OPEN_ASPECT_WEIGHT)*(off(best)-off(c));
+    if (gain<=0) continue;
+    c.selectionCost=(c.selectionCost??n.cost)-gain;
+    eligible.push(c);
+  }
+  best.selectionCost??=m.cost;
+  eligible.sort(selectionOrder);
+  if (previous) preferStable(eligible,previous);
+  const winner=eligible[0]!;
+  if (winner!==best) {
+    candidates.splice(candidates.indexOf(winner),1);
+    candidates.unshift(winner);
+  }
+}
+
+/** A crossing is encountered on both cables. Compare the mean number
+ * encountered per cable against one fixed finalist. Discount the gain
+ * when avoiding a crossing sends a cable around the outside of the map. */
+export function rankCandidates(candidates: Candidate[], previous?: Drawing) {
+  rankForRevision(candidates);
+  const best=candidates[0];
+  if (!best) return;
+  const count=best.drawing.links.length;
+  if (count && best.metrics.crossings) {
+    const burden=(c:Candidate)=>Math.log1p(2*c.metrics.crossings/count);
+    const reference=burden(best), baseline=detours(best.drawing);
+    for (const c of candidates) {
+      const removed=best.metrics.crossings-c.metrics.crossings;
+      const crowded=c.metrics.crowdedBends-best.metrics.crowdedBends;
+      if (removed<=0 || crowded>removed) continue;
+      const route=detours(c.drawing);
+      const saved=baseline.outside-route.outside;
+      // Only trade a crossing for a crowded bend if both the worst
+      // detour and the distance outside shared frames improve.
+      if (crowded>0 && (saved<=0 || route.worst>=baseline.worst)) continue;
+      const extra=Math.max(0,route.worst-baseline.worst);
+      const gain=reference-burden(c)+(saved-extra)/best.metrics.length;
+      if (gain>0) c.selectionCost=c.selectionCost!-gain;
+    }
+    candidates.sort(selectionOrder);
+  }
+  if (previous) preferStable(candidates,previous);
+}
+
+function preferStable(candidates: Candidate[], previous: Drawing) {
+  // A fixed band around the winner keeps the comparison transitive.
+  const limit=candidates[0]!.selectionCost! + 0.10;
+  const close=candidates.filter(c=>c.selectionCost!<=limit);
+  for (const c of close) c.stabilityCost=stabilityCost(previous,c.drawing);
+  if (close.some(c=>c.stabilityCost===undefined)) return;
+  close.sort((a,b)=>a.stabilityCost!-b.stabilityCost!);
+  close.forEach((c,i)=>{ candidates[i]=c; });
+}
+
+
+/** Merge only after all refinements and tie breaks. Equal geometry implies
+ * equal metrics, so avoid hashing most candidates by bucketing on cost. */
+export function distinctDrawings(sorted:Candidate[]) {
+  const unique:Candidate[]=[];
+  const buckets=new Map<number,Map<string,Candidate>>();
+  const costs=new Set<number>(), repeated=new Set<number>();
+  for (const {metrics:{cost}} of sorted) {
+    if (costs.has(cost)) repeated.add(cost);
+    costs.add(cost);
+  }
+  for (const c of sorted) {
+    const cost=c.metrics.cost;
+    if (!repeated.has(cost)) { unique.push(c); continue; }
+    let bucket=buckets.get(cost);
+    if (!bucket) buckets.set(cost,bucket=new Map());
+    const key=digest(c.drawing);
+    const first=bucket.get(key);
+    if (first) {
+      const {engine,variant,strategy,router,portOrientation,fabric,shortened,localMoves,revisions}=c;
+      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,shortened,localMoves,revisions});
+    } else {
+      bucket.set(key,c);
+      unique.push(c);
+    }
+  }
+  return unique;
+}

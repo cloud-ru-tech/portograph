@@ -1,0 +1,15 @@
+layout: 1
+nodes:
+  sw: 1-4 1 fill
+  a: 1 2
+  b: 2 2
+  c: 3 2
+ports:
+  sw: E align p2 p1 p3 p4 W spare
+  a: W eth
+  b: W eth
+  c: W eth
+links:
+  sw.p1~a.eth: P P direct
+  sw.p2~b.eth: P P direct
+  sw.p3~c.eth: P P direct

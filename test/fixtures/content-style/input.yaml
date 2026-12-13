@@ -1,0 +1,20 @@
+portograf: 1
+title: Public content and line-style fixture
+sheet:
+  nodeContent: card
+classes:
+  stub: {line: short-dashed}
+  unverified: {line: long-dashed}
+groups:
+  site: {label: Public site}
+nodes:
+  core: {label: Core, class: backbone, description: PE router, group: site, ports: [p1, p2]}
+  edge: {label: Edge, class: edge, description: Edge router, group: site, ports: [up, down]}
+  rr: {label: RR, class: rr, description: Route reflector, group: site}
+  router: {label: Router, class: router, group: site}
+  provider: {label: Provider, class: provider, group: site}
+links:
+  - [core.p1, edge.up, {class: stub, id: stub1}]
+  - [core.p2, router, {class: unverified, id: uncertain}]
+  - [edge.down, provider, {id: physical}]
+  - [rr, router, {id: peer}]

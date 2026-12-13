@@ -2,6 +2,8 @@
 
 Date: 2026-09-14 · Status: accepted (maintainer, 2026-09-14; drafted from tickets 21 and 31) · Decisions: tickets 21, 31 (cases A, B, C)
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 **Superseded in part by [ADR-0021](0021-tier-gap-rows-are-planned-in-placement.md) (2026-09-29):** the tier-gap allocation and the tier-gap height rule of the
 sixth, seventh, ninth and eleventh amendments, and the router-side grants that served them. Placement plans every part of a tier gap; the
 router keeps only the residual parts. Those four amendments stay as the record of what was measured. The other amendments stand, as far as they do

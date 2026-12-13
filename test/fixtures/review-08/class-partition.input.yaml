@@ -1,0 +1,29 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+    class: router
+  b:
+    group: g
+    class: router
+  c:
+    group: g
+    class: router
+  d:
+    group: g
+    class: server
+links:
+  - - a
+    - c
+    - class: sync
+  - - a
+    - d
+    - class: sync
+  - - b
+    - c
+    - class: sync
+  - - b
+    - d
+    - class: sync

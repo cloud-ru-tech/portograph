@@ -1,1 +1,14 @@
+export const ROOT: string;
+export const STAMP_REL_PATH: string;
+export const INPUT_DIRS: readonly string[];
+export const INPUT_FILES: readonly string[];
+export const REQUIRED_ARTIFACTS: readonly string[];
+export function collectInputFiles(root?: string): string[];
 export function computeBuildDigest(root?: string, nodeVersion?: string): string;
+export function missingArtifacts(root?: string, artifacts?: readonly string[]): string[];
+export function artifactsExist(root?: string, artifacts?: readonly string[]): boolean;
+export function readBuildStamp(root?: string): { digest: string; node?: string } | undefined;
+export function writeBuildStamp(root: string | undefined, digest: string, nodeVersion?: string): void;
+export function isBuildUpToDate(root?: string, options?: { nodeVersion?: string; artifacts?: readonly string[] }): { upToDate: boolean; digest: string };
+export function runPackageBuild(root?: string): void;
+export function ensureBuild(options?: { root?: string; checkOnly?: boolean; build?: (root: string) => void; nodeVersion?: string; artifacts?: readonly string[] }): { built: boolean; upToDate: boolean; digest: string };

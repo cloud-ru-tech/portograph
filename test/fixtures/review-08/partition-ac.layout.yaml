@@ -1,0 +1,9 @@
+layout: 1
+nodes:
+  a: 1 1
+  b: 1 5
+  c: 1 9
+  d: 1 13
+links: {}
+buses:
+  bar: h1 S class sync @0.2

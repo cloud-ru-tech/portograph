@@ -1,0 +1,53 @@
+portograph: 2
+title: Public content and line-style fixture
+layout:
+  nodeContent: card
+css: 'text::after { content: "{"; } .link-line.stub { stroke-dasharray: 2 3; }'
+groups:
+  site:
+    label: Public site
+nodes:
+  core:
+    group: site
+    class: backbone
+    label: Core
+    description: PE router
+    ports:
+      - p1
+      - p2
+  edge:
+    group: site
+    class: edge
+    label: Edge
+    description: Edge router
+    ports:
+      - up
+      - down
+  rr:
+    group: site
+    class: rr
+    label: RR
+    description: Route reflector
+  router:
+    group: site
+    class: router
+    label: Router
+  provider:
+    group: site
+    class: provider
+    label: Provider
+links:
+  - - core.p1
+    - edge.up
+    - id: stub1
+      class: stub
+  - - core.p2
+    - router
+    - id: uncertain
+      class: unverified
+  - - edge.down
+    - provider
+    - id: physical
+  - - rr
+    - router
+    - id: peer

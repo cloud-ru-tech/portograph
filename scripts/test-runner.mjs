@@ -31,6 +31,8 @@ const make = (extra, cap = workers) => ({ command: process.execPath, args: [vite
 const steps = rest.length > 0 ? [make(expandTestProjectArgs(rest))] : TEST_PROJECT_GROUPS.map(projects =>
   make(projects.flatMap(project => ['--project', project]), projects[0] === 'slow' ? '1' : workers));
 
+// Build under the same lock as the tests that invoke the compiled CLI.
+steps.unshift({ command: process.execPath, args: ['scripts/ensure-build.mjs'] });
 const dir = mkdtempSync(join(tmpdir(), 'pg-test-goldens-'));
 const env = { ...process.env, PORTOGRAPH_TEST_GOLDEN_DIR: dir, PORTOGRAPH_TEST_FRAME_CHORDS_IN_CORPUS: frameChordsInCorpus ? '1' : '0' };
 try {

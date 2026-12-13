@@ -1,0 +1,7 @@
+portograf: 1
+classes:
+  slow: {line: dotted}
+  "2": {line: long-dashed}
+groups: {g: {}}
+nodes: {a: {group: g}, b: {group: g}, c: {group: g}}
+links: [[a, b, {id: feed, class: "slow 2"}]]

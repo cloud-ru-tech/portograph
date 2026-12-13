@@ -1,0 +1,63 @@
+# Variant of hybrid-platform.layout.yaml with direct links for the firewall-spine, spine-leaf and leaf-app meshes.
+# Proof file for the direct route (issue 04 addition). Rows 5 and 7 are empty: one unit of space inside the
+# spine-leaf and leaf-app meshes. Title anchors keep the titles out of the meshes.
+layout: 1
+nodes:
+  users: 1 1
+  dns: 1 2
+  cdn: 1 3
+  certificate: 1 4
+  api: 2 2-3
+  fw1: 3 1-2
+  fw2: 3 3-4
+  spine1: 4 1-2
+  spine2: 4 3-4
+  leaf1: 6 1
+  leaf2: 6 2
+  leaf3: 6 3
+  leaf4: 6 4
+  app1: 8 1
+  app2: 8 2
+  app3: 8 3
+  app4: 8 4
+  primary_db: 9 1-2
+  cache: 9 4
+  backup: 9 3
+groups:
+  edge: top centre
+  apps: bottom right
+  data: bottom left
+links:
+  users~dns: E W
+  dns~cdn: E W
+  certificate~cdn: W E
+  cdn~api: S N
+  api~fw1: S N
+  api~fw2: S N
+  fw1~spine1: S N direct
+  fw1~spine2: S N direct
+  fw2~spine1: S N direct
+  fw2~spine2: S N direct
+  spine1~leaf1: S N direct
+  spine1~leaf2: S N direct
+  spine1~leaf3: S N direct
+  spine1~leaf4: S N direct
+  spine2~leaf1: S N direct
+  spine2~leaf2: S N direct
+  spine2~leaf3: S N direct
+  spine2~leaf4: S N direct
+  leaf1~app1: S N direct
+  leaf1~app2: S N direct
+  leaf2~app1: S N direct
+  leaf2~app2: S N direct
+  leaf3~app3: S N direct
+  leaf3~app4: S N direct
+  leaf4~app3: S N direct
+  leaf4~app4: S N direct
+  app1~primary_db: S N direct
+  app1~backup: S N direct
+  app2~primary_db: S N direct
+  app3~cache: S N direct
+  app3~backup: S N direct
+  app4~cache: S N direct
+  primary_db~backup: E W

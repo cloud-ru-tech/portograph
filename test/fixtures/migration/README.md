@@ -1,7 +1,7 @@
 # d3-fd migration fixture
 
 `legacy.yaml` is a small input in d3-fd's `diagram:` format. `expected-v2.yaml` is the schema-v2
-document that `portograph migrate` must emit. This topology is independent of the JPEG golden.
+reference for the previous release. The migrate command now emits v3 with the same resolved connections. This topology is independent of the JPEG golden.
 
 ## Original format and allocation rule
 

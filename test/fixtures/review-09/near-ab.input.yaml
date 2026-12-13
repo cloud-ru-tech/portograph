@@ -1,0 +1,24 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  sw:
+    group: g
+    ports:
+      - p
+  a:
+    group: g
+    ports:
+      - x
+      - y
+  b:
+    group: g
+    ports:
+      - x
+      - y
+    label: WWWiiii
+links:
+  - - sw.p
+    - a.x
+  - - sw.p
+    - b.x

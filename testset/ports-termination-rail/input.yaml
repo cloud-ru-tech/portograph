@@ -1,0 +1,31 @@
+portograf: 1
+groups:
+  place: {}
+  rails: {}
+nodes:
+  n01: {group: place, ports: [p]}
+  n02: {group: place, ports: [p]}
+  n03: {group: place, ports: [p]}
+  n04: {group: place, ports: [p]}
+  n05: {group: place, ports: [p]}
+  n06: {group: place, ports: [p]}
+  n07: {group: place, ports: [p]}
+  n08: {group: place, ports: [p]}
+  n09: {group: place, ports: [p]}
+  n10: {group: place, ports: [p]}
+  n11: {group: place, ports: [p]}
+  n12: {group: place, ports: [p]}
+  rail: {group: rails, ports: [p, p, p, p, p, p, p, p, p, p, p, p]}
+links:
+  - [n01.p, rail.p]
+  - [n02.p, rail.p#2]
+  - [n03.p, rail.p#3]
+  - [n04.p, rail.p#4]
+  - [n05.p, rail.p#5]
+  - [n06.p, rail.p#6]
+  - [n07.p, rail.p#7]
+  - [n08.p, rail.p#8]
+  - [n09.p, rail.p#9]
+  - [n10.p, rail.p#10]
+  - [n11.p, rail.p#11]
+  - [n12.p, rail.p#12]

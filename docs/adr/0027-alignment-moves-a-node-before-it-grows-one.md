@@ -1,6 +1,8 @@
 # ADR-0027: Alignment moves a node before it grows one
 
 Status: the default since 0.3.0 (owner ruling 2026-11-18, dense-16x9 ticket 45), in three modes (owner ruling 2026-11-18, ticket 56). A
+
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
 sheet that does not write `layout.moveBeforeGrow` runs with it on; when that run fails for a placement reason, the sheet is laid out with
 it off and the warning `MOVE_BEFORE_GROW_FALLBACK` names the failure. `true` runs it on and strict: a failure throws. `false`
 opts out and keeps the rule before this ADR (a body grows in place up to `ALIGNMENT_MAX_GROWTH` = 12 times its own width, and the

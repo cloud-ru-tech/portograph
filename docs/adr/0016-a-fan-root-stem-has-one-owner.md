@@ -2,6 +2,8 @@
 
 Date: 2026-09-14 · Status: accepted (maintainer, 2026-09-14; drafted from ticket 36) · Decisions: ticket 36
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 ## Problem
 
 Ticket 20 gives every port with two or more routed links a stage 7e junction tree: every member

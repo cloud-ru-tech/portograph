@@ -2,6 +2,8 @@
 
 Status: Accepted (owner rulings of 2026-12-01, field ticket 10).
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 ## Context
 
 A wide row can use more height to reduce its width. A grid with shared columns leaves no clear
@@ -33,7 +35,7 @@ declines are `ranks`, `one-unit`, `same-tier-link`, `end-face`, `shared-port`, `
 `bundle-order`. A chord family or complete solid block into a selected wrap is declined as a
 family. A placement proof that fails reports `ROW_WRAP_REFUSED` with its cause, such as
 `face-pitch`, `bar-slot`, `stem-blocked`, `stem-shape` or `bundle-bent`. The row keeps one line.
-See [row wrap, Section 10](../design/row-wrap.md#section-10-failure-and-diagnostics) for the full
+See row wrap, Section 10 (`docs/design/row-wrap.md`, retired; git history before ADR-0030), for the full
 list and the owners that each reason names.
 
 ## Consequences

@@ -1,0 +1,18 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+  b:
+    group: g
+  x:
+    group: g
+    label: Wide equipment inventory and distribution switch bank
+  filled:
+    group: g
+links:
+  - - a
+    - filled
+  - - b
+    - filled

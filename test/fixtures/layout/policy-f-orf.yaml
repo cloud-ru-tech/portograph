@@ -1,0 +1,11 @@
+portograf: 1
+title: Use Outbound Route Filters (ORF) for IP Prefixes
+groups:
+  small-site: {label: "Small site: AS 65000"}
+  upstream: {label: "Upstream: AS 65100"}
+nodes:
+  rtr: {label: RTR, class: router, icon: router, group: small-site}
+  x1: {label: X1, class: router, icon: router, group: upstream}
+links:
+  - [rtr, x1, {id: src-link-001}]
+  - [rtr, x1, {label: EBGP, class: flow, id: ses-01}]

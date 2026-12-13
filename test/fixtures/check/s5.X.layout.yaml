@@ -1,0 +1,8 @@
+layout: 1
+nodes: {a: 1 1, b: 1 2, e: 3 1, f: 3 2}
+ports: {f: N p}
+links:
+  a~f: S N direct
+  b~e: S N direct
+  a~e: S N
+  b~f.p: S P direct

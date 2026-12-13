@@ -1,271 +1,171 @@
-import { attemptCounters } from '../layout/attempt-counters.js';
-import type { Point } from '../model/geometry.js';
-import type { LayoutLink, LayoutModel } from '../model/layout.js';
-import { GROUP_LABEL_LINK_CLEARANCE } from '../theme/geometry.js';
-import { tierGapPlans } from '../layout/gap-plan.js';
-import { PLACEMENT_EPS } from '../layout/tolerance.js';
-import { chainPoints, turnPoints } from '../geometry/planar.js';
-import { unfitGaps, unfitMessage } from '../layout/gap-room.js';
-import { bodiesPassedOver } from '../layout/overlay-paths.js';
-import { withLayoutMutation } from '../layout/mutation.js';
-import { completedRouteCovers, type RouteObstacle } from './obstacles.js';
-import { batchRequest, cellRetryOrder, completedCrossingObstacles, pendingStemObstacles, planRoute, type RoutePlan } from './plan.js';
-import { cellRetryCutMessage, rejectionMessage, stitchPaths, stubCandidate, tryStitch, type RouteRejection, type Stitched } from './paths.js';
-import { cellRetryEligible, groupReservations } from './reservations.js';
-import type { RouteBatch, RoutedConnector } from './types.js';
-import { ROUTE_BUDGET_MS, RouteDeadlineError, systemRouteClock, withRouteSession, type CreateRouteAttempt, type RouteClock } from './worker.js';
+import type { InputDocument } from '../schema.js';
+import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import type { Box } from '../geometry/types.js';
+import { isDirect, routeChannels } from './channel.js';
+import { endpointKey, routeFallback } from './fallback.js';
+import type { FixedPoint } from './fallback.js';
+import { overlaps, throughNodes } from './validate.js';
+import { intersection, sides } from '../geometry/segments.js';
+import type { PathInfo } from './validate.js';
+import type { RouteIssue, RouteIssueCode, RouteOptions, RoutePoint, RouteResult, RoutedBus, RoutedLink } from './types.js';
 
-export type { RouteObstacle } from './obstacles.js';
-export type { LinkPlan, PlacementRuns, PlannedRun, RoutePiece, RoutePlan, StemReservation } from './plan.js';
-export { batchRequest, pendingStemObstacles, placementRuns, plannedRunsOf, planRoute, effectiveLayer, stemCheckpoint, ROUTE_PARAMETERS, SHAPE_BUFFER_DISTANCE } from './plan.js';
-export { nodeClearance, routeObstacles, trimChain, TERMINAL_TRIM } from './obstacles.js';
-export { checkpointsHonoured, crossedTiers, firstSkippedCheckpoint, simplify, skippedCheckpoint, stitchPath, stitchPaths, stubCandidate, tryStitch } from './paths.js';
-export type { RoutedLinkPath, RouteRejection, Stitched } from './paths.js';
-export { lostPlannedRun, preRoute, reservationConflicts, reservedRuns, validateRoutedPaths } from './validate.js';
-export type { ReservationConflict } from './validate.js';
-export { createBrowserRouteFactory, createRouteFactory, createWarmRouteFactory, RouteDeadlineError, RouteSession, ROUTE_BUDGET_MS, ROUTE_REQUEST, ROUTE_RESPONSE, systemRouteClock, withRouteSession } from './worker.js';
-export type { CreateRouteAttempt, RouteAssets, RouteAttempt, RouteClock, RouteWorker, WarmRouteFactory } from './worker.js';
-export { ALL_DIRECTIONS, DIRECTION_BITS } from './types.js';
-export type { RouteBatch, RouteCheckpoint, RouteConnector, RouteEndpoint, RoutePin, RouteShape, RoutedConnector } from './types.js';
+export type * from './types.js';
+export { assignLanes } from './lanes.js';
+export type { LaneEnd, LaneItem } from './lanes.js';
+export { FALLBACK_TIMEOUT_MS } from './fallback.js';
 
-export interface RouteOptions {
-  /**
-   * Required only when an ownership batch remains. A remainder every piece of which stage 8 claims
-   * asks the router for nothing, so a diagram can have remainders and no batch: the approved golden
-   * is one.
-   */
-  createAttempt?: CreateRouteAttempt;
-  /** Whole-stage budget; stage 17 injects the remaining pipeline budget. */
-  routeBudgetMs?: number;
-  clock?: RouteClock;
-  /**
-   * Throw when the router skips a required checkpoint, as stage 8 first did, instead of removing the
-   * link (ticket 24). Tests that assert the router's reservations set it; a pipeline run does not.
-   */
-  strictCheckpoints?: boolean;
-  /**
-   * Publish every overlay path by the ordinary rule even when `layout.overlayOverBodies` is on, and state no `OVERLAY_OVER_BODY` (ticket 152).
-   * The pipeline routes its judged models this way, so the side rounds decide exactly as they do with the setting off; only the model it
-   * publishes is routed without this.
-   */
-  ordinaryOverlay?: boolean;
-  /**
-   * The command's own deadline has passed. A route-session deadline during the cell retry keeps the batch routes (`routeBatches`) unless
-   * this answers true; then the deadline ends the command, a hard stop. Without it (a direct `route` call) the session limit is the only one.
-   */
-  commandOver?: () => boolean;
-}
+const fmt = (p: RoutePoint) => `(${Math.round(p[0] * 10) / 10}, ${Math.round(p[1] * 10) / 10})`;
 
 /**
- * The links stage 7 left for stage 8, in model order. Not every one of them reaches the router:
- * stage 8 claims a piece whose route placement already fixed, and a link every piece of which is
- * claimed joins no ownership batch.
+ * Route all links of a resolved layout (a layout file without errors).
+ * Links with a coarse route go to the channel router; `auto` links go to the fallback router (libavoid, in a worker
+ * thread with a deadline). The result holds the routes, the geometry that they fit, and the errors: a route that is
+ * not possible is an error with the link ids and the reason. The router does not repair it.
  */
-export function routeRemainders(model: LayoutModel): string[] { return planRoute(model).remainders; }
+export async function routeLayout(input: InputDocument, layout: ResolvedLayout, options: RouteOptions = {}): Promise<RouteResult> {
+  const errors: RouteIssue[] = [], warnings: RouteIssue[] = [];
+  const error = (code: RouteIssueCode, links: string[], message: string, details?: Pick<RouteIssue, 'ids' | 'where' | 'end'>) =>
+    errors.push({ severity: 'error', code, link: links[0]!, links, message, ...details });
+  const { pass, channelLanes, plans, points, buses: busPlans } = routeChannels(input, layout, options);
+  const geo = pass.geometry;
+  for (const p of pass.problems) error(p.code ?? 'point-capacity', [p.link], p.message, { ids: [p.link, p.owner] });
+  for (const p of geo.portAlign ?? []) error('port-align', [p.link], p.message, { ids: p.ids });
 
-/** The router's answer for one plan: the routes per connector and, in tolerant mode, the judgement of each routed link. */
-export interface RouterAnswer { routes: Map<string, Point[]>; stitched?: Map<string, Stitched> }
-
-/**
- * The ownership batches and the cell retry after them, in one route session: the one loop of stage 8 (`route`) and of the course
- * preflight (`routeAt7e` in `pipeline/rounds.ts`; R1, field-2026-11 ticket 05, re-check of 05b). Every exit terminates the session.
- *
- * A route-session deadline during the batches ends the call (`RouteDeadlineError`). During the cell retry it does not: the batch
- * routes and the retries that finished stand, and each retry still to run keeps its batch rejection, marked as cut (`retryCut`), so the
- * link stays removed with its warning. When the command's own deadline has passed (`RouteOptions.commandOver`), the error ends the
- * command as before (a hard stop).
- */
-export async function routeBatches(model: LayoutModel, plan: RoutePlan, options: RouteOptions): Promise<RouterAnswer> {
-  const routes = new Map<string, Point[]>();
-  // Tolerant mode judges each link's route as its batch returns, before its cover can bind a later batch.
-  const stitched = options.strictCheckpoints ? undefined : new Map<string, Stitched>();
-  const createAttempt = options.createAttempt;
-  const asked = plan.links.reduce((sum, item) => sum + item.connectors.length, 0);
-  if (!createAttempt) throw new Error(`Routing ${asked} remaining gap(s) requires a libavoid worker factory`);
-  // The retries still to run, once the batches are done; undefined while a batch runs.
-  let outstanding: Set<string> | undefined;
-  try {
-    await withRouteSession(createAttempt, options.routeBudgetMs ?? ROUTE_BUDGET_MS, options.clock ?? systemRouteClock,
-      async session => {
-        // Every request of the session is counted for the cost guard of the row wrap (row-wrap.md, Section 16).
-        const route = (request: RouteBatch): Promise<RoutedConnector[]> => {
-          attemptCounters.wrapCost.batches++;
-          attemptCounters.wrapCost.connectors += request.connectors.length;
-          return session(request);
-        };
-        const protectedRuns: { obstacle: RouteObstacle; segment: { from: Point; to: Point } }[] = [];
-        // Ownership batches run in a fixed order and every completed route protects the next batch.
-        for (const [index, batch] of plan.batches.entries()) {
-          // A later batch's reserved stems protect it the same way, before it has a route of its own.
-          const later = new Set(plan.batches.slice(index + 1).flatMap(item => item.links));
-          const routed = await route(batchRequest(plan, batch, [
-            ...completedCrossingObstacles(plan, batch, protectedRuns),
-            ...pendingStemObstacles(plan, batch, later),
-          ]));
-          for (const item of routed) {
-            if (routes.has(item.connector)) throw new Error(`Router returned ${item.connector} twice`);
-            routes.set(item.connector, item.points);
-          }
-          for (const id of batch.links) {
-            const link = model.links.find(item => item.id === id)!;
-            const linkPlan = plan.links.find(item => item.link === id)!;
-            // A route stage 8 cannot use (a skipped checkpoint, an end not met) is discarded, so its cover is
-            // no obstacle to the batches after it. Strict mode keeps the route and stitching throws.
-            if (stitched) {
-              const done = tryStitch(model, linkPlan, routes);
-              stitched.set(id, done);
-              if ('rejection' in done) {
-                for (const piece of linkPlan.pieces) if (piece.kind === 'gap') routes.delete(piece.connector);
-                continue;
-              }
-            }
-            for (const piece of linkPlan.pieces) {
-              if (piece.kind !== 'gap') continue;
-              protectedRuns.push(...completedRouteCovers(model, link, piece.connector, routes.get(piece.connector) ?? []));
-            }
-          }
-        }
-        if (!stitched) return;
-        outstanding = new Set(plan.links.filter(linkPlan => cellRetryEligible(model, rejectionOf(stitched.get(linkPlan.link)))).map(item => item.link));
-        await retryCellRejections(model, plan, route, routes, stitched, protectedRuns, outstanding);
-      });
-  } catch (error) {
-    // Each retry updates the maps in one synchronous step after its answer, so they hold no half retry here.
-    if (!(error instanceof RouteDeadlineError) || outstanding === undefined || options.commandOver?.() === true) throw error;
-    for (const id of outstanding) {
-      const done = stitched!.get(id)!;
-      if ('rejection' in done) stitched!.set(id, { rejection: { ...done.rejection, retryCut: true } });
-    }
+  const byId = new Map<string, RoutedLink>();
+  const paths: PathInfo[] = [];
+  for (const plan of plans) {
+    const pts = pass.polylines.get(plan.id)!;
+    byId.set(plan.id, { id: plan.id, points: pts, fromSide: plan.route.from.side, toSide: plan.route.to.side, fallback: false, direct: isDirect(plan.route) });
+    const owners = [plan.from.owner, plan.to.owner].filter(o => o.kind === 'node').map(o => o.id);
+    paths.push({ id: plan.id, points: pts, from: plan.from.name, to: plan.to.name, owners });
   }
-  return { routes, ...(stitched ? { stitched } : {}) };
-}
 
-const rejectionOf = (done: Stitched | undefined): RouteRejection | undefined => done !== undefined && 'rejection' in done ? done.rejection : undefined;
-
-/**
- * The cell retry of stage 8 (field-2026-11 ticket 05). A rank cell is no router obstacle in the ownership batches: the frame stands for it,
- * and the frame lets through every link that ends in it, so a cell never splits a batch and no reservation of the batches changes. The
- * stitch reads the cell (`reservations`), and a route that enters a foreign cell of its own frame is rejected (`GapRejected.entered`;
- * `cellRetryEligible`, which restore reads too). Such a link is routed once more, alone, after every batch: with every rank cell as an
- * obstacle with the consumers the stitch reads (`groupReservations`) and every completed route protected, then judged by the same stitch.
- * Only a link the batches removed is asked again, and nothing routes after it but a later retry, so no route of the call that the batches
- * kept changes. Order: plan order (the link order of the model); a retried route protects the retries after it, and the stems and lane
- * approaches of the later retries protect it (as `pendingStemObstacles` does between the batches). A retry that is rejected again keeps the
- * link removed with both answers: the first (`firstAnswer`, it entered the cell) and the retry's (`answer`, its rejection); restore judges
- * both (DR-14). The retries run in the route session, so they count against its budget (R4); `outstanding` loses each one as it finishes.
- */
-async function retryCellRejections(model: LayoutModel, plan: RoutePlan, route: (batch: RouteBatch) => Promise<RoutedConnector[]>,
-  routes: Map<string, Point[]>, stitched: Map<string, Stitched>, protectedRuns: { obstacle: RouteObstacle; segment: { from: Point; to: Point } }[],
-  outstanding: Set<string>): Promise<void> {
-  const retries = cellRetryOrder(plan, id => outstanding.has(id));
-  const walls: RouteObstacle[] = groupReservations(model).filter(item => item.kind === 'cell')
-    .map(cell => ({ id: `group:${cell.id}`, bounds: cell.bounds, consumers: [...cell.consumers] }));
-  for (const [index, linkPlan] of retries.entries()) {
-    const batch = { id: `cell-retry:${linkPlan.link}`, links: [linkPlan.link] };
-    // As between the batches: the stems and lane approaches of the retries after this one are reserved before they have a route.
-    const later = new Set(retries.slice(index + 1).map(item => item.link));
-    const routed = await route(batchRequest(plan, batch, [...walls, ...completedCrossingObstacles(plan, batch, protectedRuns),
-      ...pendingStemObstacles(plan, batch, later)]));
-    const answer = new Map(routed.map(item => [item.connector, item.points] as const));
-    const first = rejectionOf(stitched.get(linkPlan.link))!;
-    const again = tryStitch(model, linkPlan, answer);
-    outstanding.delete(linkPlan.link);
-    if ('rejection' in again) {
-      stitched.set(linkPlan.link, { rejection: { ...again.rejection, firstAnswer: first.answer } });
-      continue;
-    }
-    stitched.set(linkPlan.link, again);
-    const link = model.links.find(item => item.id === linkPlan.link)!;
-    for (const [connector, points] of answer) {
-      routes.set(connector, points);
-      protectedRuns.push(...completedRouteCovers(model, link, connector, points));
-    }
+  // Buses: one trunk and one tap for each node. Their pieces take part in the line checks under the bus id.
+  const buses: RoutedBus[] = [];
+  const busIds = new Set<string>();
+  for (const plan of busPlans) {
+    const lines = pass.buses.get(plan.id)!;
+    buses.push({ id: plan.id, links: plan.bus.links, label: plan.bus.label, short: plan.bus.short, legend: plan.bus.legend, labelPosition: plan.bus.labelPosition ?? 0.5, fullMesh: plan.bus.fullMesh, shape: plan.bus.shape,
+      trunk: lines.trunk, taps: lines.taps.map(t => { const q = points.get(t.key); return { node: t.node, side: t.side, from: t.from, to: t.to, ...(q?.slot ? { port: q.name } : {}) }; }) });
+    busIds.add(plan.id);
+    lines.trunk.forEach((piece, i) => paths.push({ id: plan.id, points: piece, from: `${plan.id}:trunk:${i}`, to: `${plan.id}:trunk:${i}` }));
+    // A tap on a declared port has the identity of that port, so a link on the same port may share its stub.
+    for (const t of lines.taps) { const q = points.get(t.key), key = q?.slot ? q.name : t.key; paths.push({ id: plan.id, points: [t.from, t.to], from: key, to: key, owners: [t.node] }); }
   }
-}
 
-/**
- * Write one removal on a link of a draft: the flag, the answer judged (`rejectedRoute`) and, after the cell retry, the first answer
- * (`cellRejectedRoute`) or the mark that the retry was cut (`cellRetryCut`). Stage 8 and the course preflight write removals with it (R1).
- */
-export function markRemoved(link: LayoutLink, item: RouteRejection): void {
-  link.removed = true;
-  link.rejectedRoute = item.answer;
-  if (item.firstAnswer !== undefined) link.cellRejectedRoute = item.firstAnswer;
-  if (item.retryCut === true) link.cellRetryCut = true;
-}
+  // Fallback. The points that the channel router uses are kept clear; its named ports are reused.
+  const used = new Map<string, number[]>();
+  const fixed = new Map<string, FixedPoint>();
+  for (const p of points.values()) {
+    const at = pass.points.get(p.key)!;
+    const key = `${p.owner.kind}:${p.owner.id}:${p.side}`;
+    used.set(key, [...(used.get(key) ?? []), p.side === 'N' || p.side === 'S' ? at[0] : at[1]]);
+    if (p.owner.kind === 'node' && !p.name.includes(':')) fixed.set(p.name, { at, side: p.side });
+  }
+  const auto = layout.links.filter(l => !l.route && !l.bus).map(l => ({ id: l.id, from: input.links[l.index]!.from, to: input.links[l.index]!.to }));
+  const fallback = await routeFallback(geo, auto, used, fixed, options.fallbackTimeoutMs);
+  const timedOut = fallback.failed.filter(f => f.code === 'fallback-timeout');
+  if (timedOut.length) {
+    const ids = timedOut.map(f => f.id);
+    error('fallback-timeout', ids, `${timedOut[0]!.reason}; links ${ids.join(', ')}; give these links a coarse route (sides and channels) in place of auto, or give more time (option fallbackTimeoutMs, CLI --fallback-timeout <ms>)`);
+  }
+  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`, f.owner ? { ids: [f.id, f.owner] } : undefined);
+  const fallbackIds = new Set<string>();
+  for (const r of fallback.routes) {
+    byId.set(r.id, { id: r.id, points: r.points, fromSide: r.fromSide, toSide: r.toSide, fallback: true, direct: false });
+    const io = input.links[layout.links.find(l => l.id === r.id)!.index]!;
+    paths.push({ id: r.id, points: r.points, from: r.from, to: r.to, owners: [io.from, io.to].flatMap(e => 'node' in e ? [e.node] : []) });
+    fallbackIds.add(r.id);
+  }
 
-/**
- * Stage 8. libavoid routes only what the region rules did not claim; every reserved run is kept
- * exactly and stitched into a complete source-to-target path. The router runs asynchronously in a
- * real worker, outside the checked transaction, and only validated geometry is published.
- */
-export async function route(model: LayoutModel, options: RouteOptions = {}): Promise<LayoutModel> {
-  // The tier-gap plans are read once for the whole pass: `planRoute` consumes them and the unfit gaps are named from the same list.
-  const plans = tierGapPlans(model);
-  const plan = planRoute(model, plans);
-  // Overlay links need no WASM, and neither does a remainder every piece of which stage 8 claimed,
-  // so a diagram with no batch never initializes it.
-  const answer: RouterAnswer = plan.batches.length ? await routeBatches(model, plan, options)
-    : { routes: new Map<string, Point[]>(), ...(options.strictCheckpoints ? {} : { stitched: new Map<string, Stitched>() }) };
-  const { paths, rejections } = stitchPaths(model, plan, answer.routes, answer.stitched, options.ordinaryOverlay === true);
-  return withLayoutMutation(model, 'route', draft => {
-    for (const { link, path } of paths) draft.links.find(item => item.id === link)!.path = path;
-    // A removed link keeps no path and is listed; one warning names the link and why its route was unusable. The answer judged
-    // is stored (`rejectedRoute`), so publication and restore judge it again and refuse a removal they do not reproduce (DR-14).
-    for (const item of rejections) {
-      const link = draft.links.find(candidate => candidate.id === item.link)!;
-      markRemoved(link, item);
-      draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: item.code,
-        message: rejectionMessage(link, item), owners: [{ ...link.owner }] });
-      if (item.retryCut === true) draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: 'ROUTE_CELL_RETRY_CUT',
-        message: cellRetryCutMessage(link.id), owners: [{ ...link.owner }] });
-    }
-    // A gap that stopped fitting after 7f sized it (the corridor move, a later stage) is planned by nobody: its parts are the router's,
-    // and the diagnostic says so, unless 7f already named the gap (`TIER_GAP_PART_UNFIT` from the round cap).
-    for (const item of unfitGaps(plans)) {
-      const named = draft.diagnostics.some(entry => entry.code === 'TIER_GAP_PART_UNFIT' && entry.message.startsWith(`the tier gap above tier ${item.below} `));
-      if (!named) draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: 'TIER_GAP_PART_UNFIT',
-        message: unfitMessage(item.below, item.growth), owners: [] });
-    }
-    // Opt-in (ticket 152): name each overlay chord that passes over a node body.
-    const overBodies = draft.document.layout?.overlayOverBodies === true;
-    if (overBodies && options.ordinaryOverlay !== true) {
-      for (const id of plan.overlay) {
-        const link = draft.links.find(item => item.id === id)!;
-        const bodies = link.path ? bodiesPassedOver(draft, link, link.path) : [];
-        if (bodies.length) draft.diagnostics.push({ stage: 'final-geometry', severity: 'info', code: 'OVERLAY_OVER_BODY',
-          message: `${id} is drawn as a straight chord over the body of ${bodies.join(', ')} (layout.overlayOverBodies).`, owners: [{ ...link.owner }] });
+  // Attachments: each route starts and ends on the box side of its ends, and a named port is one point on one side.
+  const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
+  const groupBox = new Map(geo.groups.map(g => [g.id, g.box]));
+  const identity = new Map<string, { at: RoutePoint; side: Side; link: string }>();
+  for (const bus of buses) for (const t of bus.taps) {
+    const box = nodeBox.get(t.node);
+    if (!box || !onSide(box, t.side, t.from)) error('route-attachment', [bus.id], `bus ${bus.id}: the tap ${fmt(t.from)} is not on side ${t.side} of node ${t.node}`, { ids: [bus.id, t.node], where: t.from });
+  }
+  for (const l of layout.links) {
+    const r = byId.get(l.id);
+    if (!r) continue;
+    const io = input.links[l.index]!;
+    const pts = r.points;
+    const length = pts.slice(1).reduce((s, p, i) => s + Math.abs(p[0] - pts[i]![0]) + Math.abs(p[1] - pts[i]![1]), 0);
+    for (const [e, which, side, at] of [[io.from, 'from', r.fromSide, pts[0]], [io.to, 'to', r.toSide, pts[pts.length - 1]]] as const) {
+      const box = 'group' in e ? groupBox.get(e.group) : nodeBox.get(e.node);
+      const owner = 'group' in e ? `group ${e.group}` : `node ${e.node}`;
+      if (!at || !box || !onSide(box, side, at)) {
+        error('route-attachment', [l.id], `link ${l.id}: the ${which} end ${at ? fmt(at) : ''} is not on side ${side} of ${owner}`, { ids: [l.id, 'group' in e ? e.group : e.node, endpointKey(e, l.id, which)], end: which, where: at });
+        continue;
+      }
+      const key = endpointKey(e, l.id, which);
+      if (key.includes(':')) continue;
+      const prev = identity.get(key);
+      if (!prev) identity.set(key, { at, side, link: l.id });
+      else if (prev.side !== side || Math.abs(prev.at[0] - at[0]) > 1e-6 || Math.abs(prev.at[1] - at[1]) > 1e-6) {
+        error('port-identity', [l.id, prev.link], `port ${key} is at ${fmt(prev.at)} on side ${prev.side} for link ${prev.link}, but at ${fmt(at)} on side ${side} for link ${l.id}; a named port is one point`, { ids: [l.id, prev.link, key], where: at });
       }
     }
-    // A group title stays a router obstacle to every link it does not yield to (architecture-2 ticket 54, slice 1): a routed link that turns
-    // beside a title it does not cross is named, so the detour is visible; a later slice lets a vertical residual cross with the halo. A turn
-    // of a tier-gap run is placement's, not the router's, and is never named (ticket 56).
-    for (const { link: id } of paths) {
-      const link = draft.links.find(item => item.id === id)!;
-      for (const title of titlesDetoured(draft, link, plan.plannedTurns.get(id) ?? [])) draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: 'ROUTE_TITLE_DETOUR',
-        message: `${id} turns beside the title ${title}, which is a router obstacle to it (it is not in the title's crossedBy).`, owners: [{ ...link.owner }] });
+    if (pts.length < 2 || length < 1e-6) error('route-attachment', [l.id], `link ${l.id}: the route has no length; its two ends are at one point`);
+  }
+
+  // Shared lines and nodes on the way.
+  for (const o of overlaps(paths)) {
+    const auto = [o.a, o.b].filter(id => fallbackIds.has(id));
+    const where = `from ${fmt(o.from)} to ${fmt(o.to)}`;
+    const ends = (id: string) => { if (busIds.has(id)) return `bus ${id}`; const r = byId.get(id)!; return `${id} ${fmt(r.points[0]!)} to ${fmt(r.points[r.points.length - 1]!)}`; };
+    if (auto.length) error('fallback-overlap', [auto[0]!, auto[0] === o.a ? o.b : o.a], `links ${o.a} and ${o.b} share a line ${where} (${ends(o.a)}; ${ends(o.b)}); the fallback route of ${auto.join(' and ')} does not see other routes, so replace auto with a coarse route (sides and channels)`, { where: o.from });
+    else {
+      // Declared ports have fixed places (the port list), so the repair is in the port list or in the route.
+      const fixed = [o.a, o.b].flatMap(id => { const r = layout.links.find(l => l.id === id)?.route; return r ? [r.from, r.to].filter(e => e.placed).map(e => e.point.replace(/#1$/, '')) : []; });
+      const nodes = [...new Set(fixed.map(p => p.split('.')[0]!))];
+      const repair = fixed.length
+        ? `the declared ports ${[...new Set(fixed)].join(', ')} have fixed places from ${nodes.map(n => `ports.${n}`).join(' and ')}, so change their order, add a gap (-), or move a port to another side there, or give a link other sides or channels`
+        : 'give the ports other positions, or use other sides or channels';
+      error('route-overlap', [o.a, o.b], `links ${o.a} and ${o.b} share a line ${where} (${ends(o.a)}; ${ends(o.b)}), and no lane order separates them; ${repair}`, { where: o.from });
     }
-    if (rejections.length) draft.removedLinks = draft.links.filter(link => link.removed === true).map(link => link.id);
-    for (const link of draft.links) {
-      if (!stubCandidate(draft, link)) continue;
-      link.stubCandidate = true;
-      draft.diagnostics.push({ stage: 'final-geometry', severity: 'warning', code: 'ROUTE_STUB_CANDIDATE',
-        message: `${link.id} crosses more than two tiers or detours more than three times its direct distance; the routed path is kept.`,
-        owners: [{ ...link.owner }] });
+  }
+  for (const p of paths) {
+    const hit = throughNodes(p, geo.nodes);
+    if (hit.length && busIds.has(p.id)) error('route-through-node', [p.id], `bus ${p.id}: the trunk or a tap goes through node ${hit.join(', ')}; use another trunk channel or tap side, or move the node`, { ids: [p.id, ...hit] });
+    else if (hit.length && byId.get(p.id)!.direct) error('direct-through-node', [p.id], `link ${p.id}: the direct line goes through node ${hit.join(', ')}; give the link a coarse route (sides and channels), or move the node`, { ids: [p.id, ...hit] });
+    else if (hit.length) error('route-through-node', [p.id], `link ${p.id}: the route goes through node ${hit.join(', ')}${fallbackIds.has(p.id) ? '; replace auto with a coarse route' : ''}`, { ids: [p.id, ...hit] });
+  }
+
+  // A route along a group frame line: the same test as the objective check (a shared length; a crossing is valid).
+  const frames = geo.groups.map(g => ({ id: g.id, sides: sides(g.box) }));
+  const frameHits = new Set<string>();
+  for (const p of paths) for (let i = 1; i < p.points.length; i++) {
+    const piece = { a: p.points[i - 1]!, b: p.points[i]! };
+    for (const f of frames) {
+      if (frameHits.has(`${p.id}\0${f.id}`)) continue;
+      const hit = f.sides.map(side => intersection(piece, side)).find(h => h?.kind === 'overlap');
+      if (!hit) continue;
+      frameHits.add(`${p.id}\0${f.id}`);
+      const what = busIds.has(p.id) ? `bus ${p.id}` : `link ${p.id}`;
+      error('frame-line-overlap', [p.id], `${what} runs along the frame line of group ${f.id} at ${fmt(hit.at)}; use another side, channel or route form, or change the rectangle of ${f.id}`, { ids: [p.id, f.id], where: hit.at });
     }
+  }
+
+  const links = layout.links.filter(l => byId.has(l.id)).map(l => byId.get(l.id)!);
+  const portPoints = fallback.portPoints;
+  for (const p of points.values()) if (p.ends.length) portPoints.set(p.name, [{ side: p.side, at: [...pass.points.get(p.key)!] }]);
+  const ports = (layout.ports ?? []).flatMap(slot => {
+    if (!slot.port) return [];
+    const at = pass.points.get(`node:${slot.node}:${slot.side}:${slot.point}`)!;
+    return [{ id: slot.point, node: slot.node, side: slot.side, at: [...at] as RoutePoint }];
   });
+  return { portPoints: Object.fromEntries(portPoints), routes: { links, ...(buses.length ? { buses } : {}), ...(ports.length ? { ports } : {}) }, geometry: geo, channelLanes, errors, warnings };
 }
 
-/**
- * The group titles a routed link turns beside without crossing them (`ROUTE_TITLE_DETOUR`): a bend of its path within twice the title's
- * link-free margin of the title, the title not naming the link in `crossedBy`. A bend at one of `planned` (the turns of its tier-gap runs,
- * `RoutePlan.plannedTurns`) is no detour: the plan put it there, before any title stood (ticket 56). In label order.
- */
-function titlesDetoured(model: LayoutModel, link: LayoutLink, planned: readonly Point[]): string[] {
-  const segments = link.path?.segments ?? [], reach = 2 * GROUP_LABEL_LINK_CLEARANCE;
-  // A turn only (`turnPoints`, the predicate `pathBends` counts with): a seam between two collinear pieces, or a piece with no length, is no bend.
-  const bends = turnPoints(chainPoints(segments)).filter(point => !planned.some(turn => Math.abs(turn.x - point.x) <= PLACEMENT_EPS && Math.abs(turn.y - point.y) <= PLACEMENT_EPS));
-  return model.labels.filter(label => label.role === 'group' && !label.omitted && label.bounds !== undefined && label.crossedBy?.includes(link.id) !== true
-    && bends.some(point => point.x >= label.bounds!.x - reach && point.x <= label.bounds!.x + label.bounds!.width + reach
-      && point.y >= label.bounds!.y - reach && point.y <= label.bounds!.y + label.bounds!.height + reach)).map(label => label.id);
+export function onSide(box: Box, side: Side, p: RoutePoint): boolean {
+  const e = 0.5;
+  const inX = p[0] >= box.x - e && p[0] <= box.x + box.w + e, inY = p[1] >= box.y - e && p[1] <= box.y + box.h + e;
+  switch (side) {
+    case 'N': return Math.abs(p[1] - box.y) < e && inX;
+    case 'S': return Math.abs(p[1] - box.y - box.h) < e && inX;
+    case 'W': return Math.abs(p[0] - box.x) < e && inY;
+    case 'E': return Math.abs(p[0] - box.x - box.w) < e && inY;
+  }
 }

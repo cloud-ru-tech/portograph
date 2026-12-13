@@ -1,0 +1,45 @@
+portograf: 1
+sheet:
+  nodeContent: card
+groups:
+  t0: {label: Tier 0}
+  t1: {label: Tier 1}
+  t2: {label: Tier 2}
+  t3: {label: Tier 3}
+  t4: {label: Tier 4}
+  t5: {label: Tier 5}
+nodes:
+  n0_0: {label: N0_0, class: router, group: t0, ports: [d0]}
+  n0_1: {label: N0_1, class: tbr, group: t0, ports: [d0]}
+  n1_0: {label: N1_0, class: tbr, group: t1, ports: [u0, d0]}
+  n1_1: {label: N1_1, class: rr, group: t1, ports: [u0, d0]}
+  n2_0: {label: N2_0, class: rr, group: t2, ports: [u0, d0]}
+  n2_1: {label: N2_1, class: provider, group: t2, ports: [u0, d0]}
+  n3_0: {label: N3_0, class: provider, group: t3, ports: [u0, d0, r0]}
+  n3_1: {label: N3_1, class: router, group: t3, ports: [u0, d0, l0]}
+  n3_2: {label: N3_2, class: tbr, group: t3, ports: [u0, d0]}
+  n3_3: {label: N3_3, class: rr, group: t3, ports: [u0, d0]}
+  n3_4: {label: N3_4, class: provider, group: t3, ports: [u0, d0]}
+  n3_5: {label: N3_5, class: router, group: t3, ports: [u0, d0]}
+  n4_0: {label: N4_0, class: router, group: t4, ports: [u0, d0]}
+  n4_1: {label: N4_1, class: tbr, group: t4, ports: [u0, d0]}
+  n5_0: {label: N5_0, class: tbr, group: t5, ports: [u0]}
+  n5_1: {label: N5_1, class: rr, group: t5, ports: [u0]}
+links:
+  - [n0_0.d0, n1_0.u0]
+  - [n0_1.d0, n1_1.u0]
+  - [n1_0.d0, n2_0.u0]
+  - [n1_1.d0, n2_1.u0]
+  - [n2_0.d0, n3_0.u0]
+  - [n2_1.d0, n3_1.u0]
+  - [n3_0.d0, n4_0.u0]
+  - [n3_1.d0, n4_1.u0]
+  - [n3_2.d0, n4_0.u0]
+  - [n3_3.d0, n4_1.u0]
+  - [n3_4.d0, n4_0.u0]
+  - [n3_5.d0, n4_1.u0]
+  - [n4_0.d0, n5_0.u0]
+  - [n4_1.d0, n5_1.u0]
+  - [n2_0, n0_1]
+  - [n3_2, n1_0]
+  - [n3_0.r0, n3_1.l0, {label: a considerably longer description of this peering}]

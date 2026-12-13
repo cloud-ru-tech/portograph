@@ -1,6 +1,8 @@
 # ADR-0021: Tier-gap rows are planned in placement
 
 Status: accepted (maintainer, 2026-09-29). Spec: `docs/design/tier-gap-rows.md`.
+
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
 Supersedes the tier-gap allocation and the tier-gap height rule of ADR-0015 (the sixth, seventh,
 ninth and eleventh amendments) and the router-side grants that served them (tickets 21, 22, 30 and
 37 for a tier gap). Keeps the rest of ADR-0015: nested stems, the wrapping pitch, the crossing

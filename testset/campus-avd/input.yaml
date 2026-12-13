@@ -1,0 +1,43 @@
+portograf: 1
+title: AVD campus fabric (SITE1)
+groups:
+  wan: {label: WAN, role: external}
+  spines: {label: SITE1_SPINES}
+  idf1: {label: IDF1}
+  idf2: {label: IDF2}
+  idf3-agg: {label: IDF3_AGG, role: aggregation}
+  idf3-3c: {label: IDF3_3C}
+  idf3-3d: {label: IDF3_3D}
+  idf3-3e: {label: IDF3_3E}
+nodes:
+  WAN: {class: router, icon: router, group: wan}
+  SITE1_SPINE1: {class: switch, icon: switch, group: spines}
+  SITE1_SPINE2: {class: switch, icon: switch, group: spines}
+  SITE1_LEAF1A: {class: switch, icon: switch, group: idf1}
+  SITE1_LEAF1B: {class: switch, icon: switch, group: idf1}
+  SITE1_LEAF2A: {class: switch, icon: switch, group: idf2}
+  SITE1_LEAF3A: {class: switch, icon: switch, group: idf3-agg}
+  SITE1_LEAF3B: {class: switch, icon: switch, group: idf3-agg}
+  SITE1_LEAF3C: {class: switch, icon: switch, group: idf3-3c}
+  SITE1_LEAF3D: {class: switch, icon: switch, group: idf3-3d}
+  SITE1_LEAF3E: {class: switch, icon: switch, group: idf3-3e}
+links:
+  - [WAN, SITE1_SPINE1]
+  - [WAN, SITE1_SPINE2]
+  - [SITE1_SPINE1, SITE1_SPINE2, {class: peer}]
+  - [SITE1_SPINE1, SITE1_LEAF1A]
+  - [SITE1_SPINE2, SITE1_LEAF1B]
+  - [SITE1_LEAF1A, SITE1_LEAF1B, {class: peer}]
+  - [SITE1_SPINE1, SITE1_LEAF2A]
+  - [SITE1_SPINE2, SITE1_LEAF2A]
+  - [SITE1_SPINE1, SITE1_LEAF3A]
+  - [SITE1_SPINE2, SITE1_LEAF3A]
+  - [SITE1_SPINE1, SITE1_LEAF3B]
+  - [SITE1_SPINE2, SITE1_LEAF3B]
+  - [SITE1_LEAF3A, SITE1_LEAF3B, {class: peer}]
+  - [SITE1_LEAF3A, SITE1_LEAF3C]
+  - [SITE1_LEAF3B, SITE1_LEAF3C]
+  - [SITE1_LEAF3A, SITE1_LEAF3D]
+  - [SITE1_LEAF3B, SITE1_LEAF3D]
+  - [SITE1_LEAF3A, SITE1_LEAF3E]
+  - [SITE1_LEAF3B, SITE1_LEAF3E]

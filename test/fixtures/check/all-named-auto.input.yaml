@@ -1,0 +1,17 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+    ports:
+      - p
+  b:
+    group: g
+  c:
+    group: g
+links:
+  - - a.p
+    - b
+  - - a.p
+    - c

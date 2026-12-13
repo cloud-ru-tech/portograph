@@ -1,17 +1,24 @@
+/**
+ * The base measurement of `gate:branch`: build the corpus and sweep files of `main` once under the base lock, publish each by rename, and
+ * reuse a complete one.
+ */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { COLUMNS, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK, COLUMNS_BEFORE_SCENE, CorpusTsvError, readCorpusTsv } from './gate-lib.mjs';
+import { COLUMNS, CorpusTsvError, readCorpusTsv } from './gate-lib.mjs';
 
 const BASE_LOCK = '/tmp/portograph-gate-base.lock';
-export const CORPUS_HEADERS = [COLUMNS, COLUMNS_BEFORE_SCENE, COLUMNS_BEFORE_CHOICE, COLUMNS_BEFORE_FALLBACK].map((columns) => columns.join('\t'));
+/** The one corpus header the gate reuses: only like metrics compare. */
+export const CORPUS_HEADERS = [COLUMNS.join('\t')];
 
 function completeCorpus(path, expectedSheets) {
   if (!existsSync(path)) return false;
   try {
-    const { columns, rows } = readCorpusTsv(path);
+    const { columns, rows, incomparable } = readCorpusTsv(path);
+    // A base that builds another engine is complete as it is: no measurement of it can compare.
+    if (incomparable !== undefined) return true;
     return CORPUS_HEADERS.includes(columns.join('\t')) && expectedSheets.every((file) => rows.has(file));
   } catch (error) {
     if (error instanceof CorpusTsvError) return false;
@@ -19,19 +26,21 @@ function completeCorpus(path, expectedSheets) {
   }
 }
 
-/** Publish each complete measurement by rename. The corpus file is published after its timings. */
+/** Publish each complete measurement by rename. Publish the report after its sidecars. */
 export async function measure(cwd, tsv, sweep, write, only) {
   for (const [script, target] of [['corpus', tsv], ['sweep', sweep]]) {
     if (only !== undefined && only !== script) continue;
     const partial = `${target}.${randomUUID()}.partial`;
-    const timings = `${partial}.timings.tsv`;
+    const sidecars = ['.timings.tsv', '.diagnostics.tsv'];
     try {
       await write(cwd, script, partial, target);
-      if (existsSync(timings)) renameSync(timings, `${target}.timings.tsv`);
+      for (const suffix of sidecars) {
+        if (existsSync(partial + suffix)) renameSync(partial + suffix, target + suffix);
+      }
       renameSync(partial, target);
     } finally {
       rmSync(partial, { force: true });
-      rmSync(timings, { force: true });
+      for (const suffix of sidecars) rmSync(partial + suffix, { force: true });
     }
   }
 }

@@ -2,6 +2,8 @@
 
 Status: accepted (maintainer, 2026-09-12)
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 A group's title band takes the horizontal edge with fewer incident routed link ports. A group fed
 from above carries its title at the bottom; a group that feeds downward keeps it on top; ties,
 including groups linked only through left/right ports (flanks), keep the top. The title stays

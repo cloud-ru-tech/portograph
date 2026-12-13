@@ -1,0 +1,27 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+  b:
+    group: g
+  c:
+    group: g
+  x:
+    group: g
+links:
+  - - a
+    - b
+    - class: sync physical
+  - - b
+    - c
+    - class: sync unverified
+  - - a
+    - c
+    - class: sync physical
+classes:
+  physical:
+    line: solid
+  unverified:
+    line: long-dashed

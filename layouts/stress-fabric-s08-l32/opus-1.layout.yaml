@@ -1,0 +1,143 @@
+layout: 1
+nodes:
+  S1: 1 1-2
+  S2: 1 3-4
+  S3: 1 5-6
+  S4: 1 7-8
+  S5: 1 9-10
+  S6: 1 11-12
+  S7: 1 13-14
+  S8: 1 15-16
+  L1: 4 1
+  L2: 4 2
+  L3: 4 3
+  L4: 4 4
+  L5: 4 5
+  L6: 4 6
+  L7: 4 7
+  L8: 4 8
+  L9: 4 9
+  L10: 4 10
+  L11: 4 11
+  L12: 4 12
+  L13: 4 13
+  L14: 4 14
+  L15: 4 15
+  L16: 4 16
+  L17: 8 1
+  L18: 8 2
+  L19: 8 3
+  L20: 8 4
+  L21: 8 5
+  L22: 8 6
+  L23: 8 7
+  L24: 8 8
+  L25: 8 9
+  L26: 8 10
+  L27: 8 11
+  L28: 8 12
+  L29: 8 13
+  L30: 8 14
+  L31: 8 15
+  L32: 8 16
+  H1: 5 1
+  H2: 5 2
+  H3: 5 3
+  H4: 5 4
+  H5: 5 5
+  H6: 5 6
+  H7: 5 7
+  H8: 5 8
+  H9: 5 9
+  H10: 5 10
+  H11: 5 11
+  H12: 5 12
+  H13: 5 13
+  H14: 5 14
+  H15: 5 15
+  H16: 5 16
+  H17: 6 1
+  H18: 6 2
+  H19: 6 3
+  H20: 6 4
+  H21: 6 5
+  H22: 6 6
+  H23: 6 7
+  H24: 6 8
+  H25: 6 9
+  H26: 6 10
+  H27: 6 11
+  H28: 6 12
+  H29: 6 13
+  H30: 6 14
+  H31: 6 15
+  H32: 6 16
+groups:
+  hosts: 5-6 1-16 bottom centre
+  leafs-L1: 2-4 1 top centre
+  leafs-L2: 2-4 2 top centre
+  leafs-L3: 2-4 3 top centre
+  leafs-L4: 2-4 4 top centre
+  leafs-L5: 2-4 5 top centre
+  leafs-L6: 2-4 6 top centre
+  leafs-L7: 2-4 7 top centre
+  leafs-L8: 2-4 8 top centre
+  leafs-L9: 2-4 9 top centre
+  leafs-L10: 2-4 10 top centre
+  leafs-L11: 2-4 11 top centre
+  leafs-L12: 2-4 12 top centre
+  leafs-L13: 2-4 13 top centre
+  leafs-L14: 2-4 14 top centre
+  leafs-L15: 2-4 15 top centre
+  leafs-L16: 2-4 16 top centre
+  leafs-L17: 8-9 1 bottom centre
+  leafs-L18: 8-9 2 bottom centre
+  leafs-L19: 8-9 3 bottom centre
+  leafs-L20: 8-9 4 bottom centre
+  leafs-L21: 8-9 5 bottom centre
+  leafs-L22: 8-9 6 bottom centre
+  leafs-L23: 8-9 7 bottom centre
+  leafs-L24: 8-9 8 bottom centre
+  leafs-L25: 8-9 9 bottom centre
+  leafs-L26: 8-9 10 bottom centre
+  leafs-L27: 8-9 11 bottom centre
+  leafs-L28: 8-9 12 bottom centre
+  leafs-L29: 8-9 13 bottom centre
+  leafs-L30: 8-9 14 bottom centre
+  leafs-L31: 8-9 15 bottom centre
+  leafs-L32: 8-9 16 bottom centre
+buses:
+  fabric: h2 v0 h8 S L1=N L2=N L3=N L4=N L5=N L6=N L7=N L8=N L9=N L10=N L11=N L12=N L13=N L14=N L15=N L16=N L17=S L18=S L19=S L20=S L21=S L22=S L23=S L24=S L25=S L26=S L27=S L28=S L29=S L30=S L31=S L32=S links phy-S1-L1 phy-S1-L2 phy-S1-L3 phy-S1-L4 phy-S1-L5 phy-S1-L6 phy-S1-L7 phy-S1-L8 phy-S1-L9 phy-S1-L10 phy-S1-L11 phy-S1-L12 phy-S1-L13 phy-S1-L14 phy-S1-L15 phy-S1-L16 phy-S1-L17 phy-S1-L18 phy-S1-L19 phy-S1-L20 phy-S1-L21 phy-S1-L22 phy-S1-L23 phy-S1-L24 phy-S1-L25 phy-S1-L26 phy-S1-L27 phy-S1-L28 phy-S1-L29 phy-S1-L30 phy-S1-L31 phy-S1-L32 phy-S2-L1 phy-S2-L2 phy-S2-L3 phy-S2-L4 phy-S2-L5 phy-S2-L6 phy-S2-L7 phy-S2-L8 phy-S2-L9 phy-S2-L10 phy-S2-L11 phy-S2-L12 phy-S2-L13 phy-S2-L14 phy-S2-L15 phy-S2-L16 phy-S2-L17 phy-S2-L18 phy-S2-L19 phy-S2-L20 phy-S2-L21 phy-S2-L22 phy-S2-L23 phy-S2-L24 phy-S2-L25 phy-S2-L26 phy-S2-L27 phy-S2-L28 phy-S2-L29 phy-S2-L30 phy-S2-L31 phy-S2-L32 phy-S3-L1 phy-S3-L2 phy-S3-L3 phy-S3-L4 phy-S3-L5 phy-S3-L6 phy-S3-L7 phy-S3-L8 phy-S3-L9 phy-S3-L10 phy-S3-L11 phy-S3-L12 phy-S3-L13 phy-S3-L14 phy-S3-L15 phy-S3-L16 phy-S3-L17 phy-S3-L18 phy-S3-L19 phy-S3-L20 phy-S3-L21 phy-S3-L22 phy-S3-L23 phy-S3-L24 phy-S3-L25 phy-S3-L26 phy-S3-L27 phy-S3-L28 phy-S3-L29 phy-S3-L30 phy-S3-L31 phy-S3-L32 phy-S4-L1 phy-S4-L2 phy-S4-L3 phy-S4-L4 phy-S4-L5 phy-S4-L6 phy-S4-L7 phy-S4-L8 phy-S4-L9 phy-S4-L10 phy-S4-L11 phy-S4-L12 phy-S4-L13 phy-S4-L14 phy-S4-L15 phy-S4-L16 phy-S4-L17 phy-S4-L18 phy-S4-L19 phy-S4-L20 phy-S4-L21 phy-S4-L22 phy-S4-L23 phy-S4-L24 phy-S4-L25 phy-S4-L26 phy-S4-L27 phy-S4-L28 phy-S4-L29 phy-S4-L30 phy-S4-L31 phy-S4-L32 phy-S5-L1 phy-S5-L2 phy-S5-L3 phy-S5-L4 phy-S5-L5 phy-S5-L6 phy-S5-L7 phy-S5-L8 phy-S5-L9 phy-S5-L10 phy-S5-L11 phy-S5-L12 phy-S5-L13 phy-S5-L14 phy-S5-L15 phy-S5-L16 phy-S5-L17 phy-S5-L18 phy-S5-L19 phy-S5-L20 phy-S5-L21 phy-S5-L22 phy-S5-L23 phy-S5-L24 phy-S5-L25 phy-S5-L26 phy-S5-L27 phy-S5-L28 phy-S5-L29 phy-S5-L30 phy-S5-L31 phy-S5-L32 phy-S6-L1 phy-S6-L2 phy-S6-L3 phy-S6-L4 phy-S6-L5 phy-S6-L6 phy-S6-L7 phy-S6-L8 phy-S6-L9 phy-S6-L10 phy-S6-L11 phy-S6-L12 phy-S6-L13 phy-S6-L14 phy-S6-L15 phy-S6-L16 phy-S6-L17 phy-S6-L18 phy-S6-L19 phy-S6-L20 phy-S6-L21 phy-S6-L22 phy-S6-L23 phy-S6-L24 phy-S6-L25 phy-S6-L26 phy-S6-L27 phy-S6-L28 phy-S6-L29 phy-S6-L30 phy-S6-L31 phy-S6-L32 phy-S7-L1 phy-S7-L2 phy-S7-L3 phy-S7-L4 phy-S7-L5 phy-S7-L6 phy-S7-L7 phy-S7-L8 phy-S7-L9 phy-S7-L10 phy-S7-L11 phy-S7-L12 phy-S7-L13 phy-S7-L14 phy-S7-L15 phy-S7-L16 phy-S7-L17 phy-S7-L18 phy-S7-L19 phy-S7-L20 phy-S7-L21 phy-S7-L22 phy-S7-L23 phy-S7-L24 phy-S7-L25 phy-S7-L26 phy-S7-L27 phy-S7-L28 phy-S7-L29 phy-S7-L30 phy-S7-L31 phy-S7-L32 phy-S8-L1 phy-S8-L2 phy-S8-L3 phy-S8-L4 phy-S8-L5 phy-S8-L6 phy-S8-L7 phy-S8-L8 phy-S8-L9 phy-S8-L10 phy-S8-L11 phy-S8-L12 phy-S8-L13 phy-S8-L14 phy-S8-L15 phy-S8-L16 phy-S8-L17 phy-S8-L18 phy-S8-L19 phy-S8-L20 phy-S8-L21 phy-S8-L22 phy-S8-L23 phy-S8-L24 phy-S8-L25 phy-S8-L26 phy-S8-L27 phy-S8-L28 phy-S8-L29 phy-S8-L30 phy-S8-L31 phy-S8-L32
+links:
+  phy-H1-L1: N S
+  phy-H2-L2: N S
+  phy-H3-L3: N S
+  phy-H4-L4: N S
+  phy-H5-L5: N S
+  phy-H6-L6: N S
+  phy-H7-L7: N S
+  phy-H8-L8: N S
+  phy-H9-L9: N S
+  phy-H10-L10: N S
+  phy-H11-L11: N S
+  phy-H12-L12: N S
+  phy-H13-L13: N S
+  phy-H14-L14: N S
+  phy-H15-L15: N S
+  phy-H16-L16: N S
+  phy-H17-L17: S N
+  phy-H18-L18: S N
+  phy-H19-L19: S N
+  phy-H20-L20: S N
+  phy-H21-L21: S N
+  phy-H22-L22: S N
+  phy-H23-L23: S N
+  phy-H24-L24: S N
+  phy-H25-L25: S N
+  phy-H26-L26: S N
+  phy-H27-L27: S N
+  phy-H28-L28: S N
+  phy-H29-L29: S N
+  phy-H30-L30: S N
+  phy-H31-L31: S N
+  phy-H32-L32: S N

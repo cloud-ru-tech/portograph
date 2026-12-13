@@ -1,0 +1,12 @@
+layout: 1
+nodes:
+  sw: 1 1
+  a: 2 1
+  b: 3 1
+ports:
+  sw: S align p
+  a: N x y
+  b: N x y
+links:
+  sw.p~a.x: P P direct
+  sw.p~b.x: P P direct

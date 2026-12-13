@@ -1,0 +1,12 @@
+layout: 1
+nodes:
+  web_a: 1 1
+  web_b: 2 1
+  api_a: 1 2
+  api_b: 2 2
+  database: 1-2 3 fill
+links:
+  web_a~api_a: E W
+  web_b~api_b: E W
+  api_a~database: E W
+  api_b~database: E W

@@ -1,0 +1,29 @@
+portograf: 1
+groups:
+  g:
+    label: Site
+  sub:
+    parent: g
+  outside: {}
+nodes:
+  a:
+    group: g
+  b:
+    group: g
+  c:
+    group: sub
+  d:
+    group: outside
+links:
+  - - a
+    - c
+    - class: sync
+  - - a
+    - d
+    - class: sync
+  - - b
+    - c
+    - class: sync
+  - - b
+    - d
+    - class: sync

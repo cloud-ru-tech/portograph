@@ -1,0 +1,228 @@
+import {customPaint} from './custom.js';
+import type { ExportOptions } from './render.js';
+import {autoDrawioDiagnostics} from './bind.js';
+import { parseWithDiagnostics, migrateWithDiagnostics } from '../input.js';
+import { restoreFinalLayout, score, incompatibleLayout, type LayoutModel } from '../api.js';
+import { publish } from '../publish.js';
+import { restoreAutoLayout, type LayoutSearch } from './index.js';
+import { text } from 'node:stream/consumers';
+
+import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { autoLayout, autoLayoutParallel, renderAutoDrawio, renderAutoPng, renderAutoSvg, saveAutoLayout } from './index.js';
+import type { Drawing, Engine } from './types.js';
+import { parseTheme, type AutoTheme } from './snack.js';
+
+export const autoUsage = [
+  '       portograph render|layout|score|migrate <file|-> [--output path] [--deadline seconds] [--diagnostics json|text]',
+  '       portograph render <map.yaml|saved.layout.json> [--format svg|drawio|png] [--progress] [--timings] [--force]',
+  '       portograph render <input.yaml> -o <out.svg|out.drawio|out.png> [--scale 2] [--save-layout layout.json]',
+  '       portograph layout <input.yaml> -o <layout.json>',
+  '       Both automatic commands accept [--alternatives NEW_DIR] [--engine free|grid|general] [--previous saved.json].',
+  '       --parallel runs placement families in two local workers. --fast uses a smaller search budget.',
+  '       --previous gives the saved layout of the topology before an edit. It is read only and breaks close calls.',
+  '       portograph render <input.yaml> --layout <layout.json> -o <out.svg|out.drawio|out.png> [--scale 2]',
+  '       Automatic exports accept [--theme auto|light|dark|print|classic] [--no-legend] [--no-title]. Draw.io accepts --icons profile|cisco19.',
+].join('\n');
+
+export function exportDrawing(drawing: Drawing, extension: string, scale?: number, theme?: AutoTheme, options:ExportOptions={}): string | Buffer {
+  if (extension === '.png') return renderAutoPng(drawing, scale, theme, options);
+  if (extension === '.drawio') return renderAutoDrawio(drawing, theme, undefined, options);
+  if (extension === '.svg') return renderAutoSvg(drawing, theme, options);
+  throw new Error('Output extension must be .svg, .drawio or .png');
+}
+
+const engines = ['free', 'grid', 'general'];
+
+/** Check the file format here. The search checks the geometry and its digest. */
+async function readPrevious(path: string): Promise<string> {
+  const text = await readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => {
+    throw e.code === 'ENOENT' ? new Error('File not found: ' + path) : e;
+  });
+  let saved: { portografLayout?: unknown; drawing?: unknown } | undefined;
+  try { saved = JSON.parse(text); } catch { /* reported below */ }
+  if (saved?.portografLayout !== 1 || !saved.drawing)
+    throw new Error('--previous expects a saved Portograf layout (JSON from --save-layout or portograph layout)');
+  return text;
+}
+
+async function distinctFiles(paths: string[]) {
+  const identities = new Set<string>();
+  for (const path of paths) {
+    const file = await stat(path).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
+    if (file?.isDirectory()) throw new Error('Expected file: ' + path);
+    if (!file) {
+      // A dangling symlink could alias another as yet unwritten output.
+      if (await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; }))
+        throw new Error('Refusing to write through a dangling symlink: ' + path);
+    }
+    const identity = file ? file.dev + ':' + file.ino : join(await realpath(dirname(path)), basename(path));
+    if (identities.has(identity)) throw new Error('Input, output, layout and previous files must differ');
+    identities.add(identity);
+  }
+}
+
+const switches=['--no-title','--no-legend','--fast','--parallel','--progress','--force','--timings'];
+const searchOptions=['--engine','--previous','--alternatives','--parallel','--fast'];
+function command(args:string[]) {
+  const verb=args[0]!;
+  const flags=new Map<string,string>();
+  const allowed=['-o','--diagnostics','--deadline','--force'];
+  if (verb==='layout'||verb==='render') allowed.push(...searchOptions,'--theme','--progress');
+  if (verb==='render') allowed.push('--icons','--no-legend','--no-title','--scale','--save-layout','--format','--layout');
+  if (verb!=='migrate') allowed.push('--timings');
+  let file:string|undefined;
+  for(let i=1;i<args.length;i++) {
+    const key=args[i]==='--output'?'-o':args[i]!;
+    if (key==='-' || !key.startsWith('-')) {
+      if(file) throw Error('Expected exactly one input file');
+      file=key;
+      continue;
+    }
+    if (!allowed.includes(key)) throw Error('Unexpected argument '+key+' for '+verb+' (see portograph --help)');
+    const v=switches.includes(key)?'true':args[++i];
+    if (!v || (v.startsWith('-') && !(v==='-' && key==='-o')) || flags.has(key)) throw Error('Expected one value for '+key);
+    flags.set(key,v);
+  }
+  if(!file) throw Error('Expected one input file, or - for stdin');
+  if(!['json','text'].includes(flags.get('--diagnostics')??'text')) throw Error('Expected --diagnostics text or json');
+  const output=flags.get('-o')??'-';
+  const engine=flags.get('--engine') as Engine|undefined;
+  if(engine && !engines.includes(engine))throw Error('Expected --engine free, grid or general');
+  if(verb==='layout' && !flags.has('--alternatives') && flags.has('--theme'))
+    throw Error('--theme needs --alternatives when saving layout only');
+  const format=flags.get('--format');
+  const suffix=extname(output).toLowerCase();
+  const ext=format?'.'+format:suffix||'.svg';
+  if(verb==='render'&&!['.svg','.drawio','.png'].includes(ext))throw Error('Output extension must be .svg, .drawio or .png');
+  const scale=flags.has('--scale')?Number(flags.get('--scale')):undefined;
+  if(scale!==undefined && (ext!=='.png'||!(scale>0)||!Number.isFinite(scale)))throw Error('Expected a positive finite --scale for PNG only');
+  const theme=parseTheme(flags.get('--theme'));
+  const icons=flags.get('--icons');
+  if (icons!==undefined && (ext!=='.drawio' || (icons!=='profile' && icons!=='cisco19')))
+    throw Error('Expected --icons profile or cisco19 for draw.io only');
+  const appearance:ExportOptions={icons,legend:!flags.has('--no-legend'),title:!flags.has('--no-title')};
+  return {file,output,verb,flags,engine,scale,theme,ext,appearance};
+}
+
+function report(json:boolean,file:string,event:{code:string;message:string;severity?:string;line?:number;column?:number;path?:string}) {
+  const at=[file,event.line,event.column].filter(x=>x!==undefined).join(':');
+  process.stderr.write((json?JSON.stringify({kind:'diagnostic',source:file,...event}):
+    'portograph: '+(event.severity??'error')+': '+event.code+' at '+at+(event.path?' ('+event.path+')':'')+': '+event.message)+'\n');
+}
+
+function looksSaved(source:string) {
+  if(!source.trimStart().startsWith('{'))return false;
+  try {
+    const value=JSON.parse(source);
+    return value && ('portografLayout' in value || 'drawing' in value || 'stage' in value || 'document' in value);
+  } catch { return false; } // A flow-style YAML mapping need not be JSON.
+}
+
+async function alternatives(dir:string,result:LayoutSearch,model:LayoutModel,theme:AutoTheme) {
+  await mkdir(dir);
+  const candidates=[result.recommended,...result.alternatives];
+  const ranking=[];
+  for(const [i,c] of candidates.entries()){
+    const name=String(i+1).padStart(2,'0');
+    const {drawing,...info}=c;
+    await writeFile(join(dir,name+'.svg'), renderAutoSvg(drawing,theme));
+    await writeFile(join(dir,name+'.json'), saveAutoLayout(model.document,drawing));
+    ranking.push({name,...info});
+  }
+  await writeFile(join(dir,'ranking.json'), JSON.stringify({ranking,refused:result.refused,work:result.work},null,2)+'\n');
+}
+
+export async function autoMain(args:string[]):Promise<number> {
+  const start=Date.now();
+  let json=args.includes('--diagnostics')&&args[args.indexOf('--diagnostics')+1]==='json';
+  let source='input',status=2;
+  try {
+    const {file,output,verb,flags,engine,scale,theme,ext,appearance}=command(args);
+    json=flags.get('--diagnostics')==='json';
+    source=file;
+    const previousPath=flags.get('--previous'), dir=flags.get('--alternatives');
+    const replay=flags.get('--layout'), save=flags.get('--save-layout');
+    const sidecars=verb==='render' && output!=='-';
+    const stem=output.replace(/\.(?:svg|png|drawio)$/i,'');
+    const layoutPath=save??(sidecars?stem+'.layout.json':undefined);
+    const scorePath=sidecars?stem+'.score.json':undefined;
+    const paths=[file,previousPath,replay,output,layoutPath,scorePath].filter((p):p is string=>p!==undefined&&p!=='-');
+    // Re-rendering a saved layout to its original image need not rewrite the source.
+    const reuse=layoutPath && !save && [file,replay].some(p=>p && resolve(p)===resolve(layoutPath));
+    if (reuse) paths.splice(paths.lastIndexOf(layoutPath!),1);
+    await distinctFiles(paths);
+    if(dir && paths.some(p=>resolve(p)===resolve(dir)))throw Error('Alternatives must have a separate directory');
+    const raw=file==='-'?await text(process.stdin):await readFile(file,'utf8');
+    const emit=(event:Parameters<typeof report>[2])=>report(json,file,event);
+    const entries:[string,string|Buffer][]=[];
+    let data:string|Buffer;
+    let result:LayoutSearch|undefined,model:LayoutModel|undefined;
+    if(verb==='migrate'){
+      const migrated=migrateWithDiagnostics(raw);
+      migrated.diagnostics.forEach(emit);
+      if(!migrated.ok)return 2;
+      data=migrated.yaml;
+    } else {
+      const saved=looksSaved(raw);
+      if(verb==='score' && !saved)throw Error(incompatibleLayout);
+      if((saved||replay) && (searchOptions.some(k=>flags.has(k))||flags.has('--progress')))throw Error('Search options cannot be used with saved geometry');
+      if(saved){
+        if(replay || verb==='layout')throw Error('Expected topology YAML for this command');
+        model=restoreFinalLayout(raw);
+      }else{
+        const parsed=parseWithDiagnostics(raw);
+        parsed.diagnostics.forEach(emit);
+        if(!parsed.ok)return 2;
+        const document=parsed.document;
+        if(!flags.has('--force')&&Object.keys(document.nodes).length>1000)throw Error('Over 1000 nodes. Use --force to continue.');
+        if(replay){
+          model={document,drawing:restoreAutoLayout(document,await readFile(replay,'utf8'))};
+        }else{
+          const previous=previousPath?await readPrevious(previousPath):undefined;
+          const options={engine,...(previous===undefined?{}:{previous}),...(flags.has('--fast')?{fast:true}:{})};
+          if(flags.has('--progress')||process.env.PORTOGRAPH_PROGRESS==='1')
+            process.stderr.write(json?'{"kind":"progress","event":"layout"}\n':'portograph: starting layout\n');
+          status=3;
+          result=flags.has('--parallel')?await autoLayoutParallel(document,options):autoLayout(document,options);
+          model={document,drawing:result.recommended.drawing};
+          emit({code:'LAYOUT_SELECTED',severity:'info',message:'Selected '+result.recommended.engine+' ('+(1+result.alternatives.length)+' valid, '+result.refused.length+' rejected)'});
+        }
+      }
+      status=3;
+      const evaluation=score(model);
+      if(evaluation.errors.length)throw Error(evaluation.errors.join('; '));
+      if(flags.has('--timings') && (verb==='layout' || (verb==='render' && !sidecars)))
+        emit({severity:'info',code:'ELAPSED',message:String(Date.now()-start)+' ms'});
+      const summary=JSON.stringify({...evaluation,...(flags.has('--timings')?{elapsedMs:Date.now()-start}:{})},null,2)+'\n';
+      const snapshot=verb==='layout'||layoutPath?saveAutoLayout(model.document,model.drawing):'';
+      if(layoutPath&&!reuse) entries.push([layoutPath,snapshot]);
+      if(scorePath)entries.push([scorePath,summary]);
+      if(verb==='render' && model.document.css) {
+        const {warnings}=customPaint(model.document.css,theme,ext==='.drawio'?'drawio':'svg');
+        if(warnings.length)emit({code:'CSS_UNMAPPED',severity:'warning',message:'Unsupported paint rules omitted: '+warnings.join(', ')});
+      }
+      if(verb==='render' && ext==='.drawio') autoDrawioDiagnostics(model.drawing,model.document).forEach(emit);
+      data=verb==='score'?summary:verb==='layout'?snapshot:ext==='.drawio'?
+        renderAutoDrawio(model.drawing,theme,model.document,appearance):exportDrawing(model.drawing,ext,scale,theme,appearance);
+    }
+    if(output!=='-')entries.push([output,data]);
+    // Once computation is complete the supervisor lets the atomic output
+    // transaction finish, even if the destination or stdout is slow.
+    if(process.send && process.env.PORTOGRAPH_SUPERVISED==='1'){
+      await new Promise<void>((resolve,reject)=>{
+        process.once('message',value=>value==='publish'?resolve():reject(Error('Publication denied')));
+        process.send!('publish');
+      });
+    }
+    if(dir&&model&&result)await alternatives(dir,result,model,theme);
+    await publish(entries);
+    if(output==='-') process.stdout.write(data);
+    return 0;
+  } catch(e) {
+    report(json,source,{severity:'error',code:status===2?'INPUT_ERROR':'PROCESSING_ERROR',message:e instanceof Error?e.message:String(e)});
+    return status;
+  }
+}

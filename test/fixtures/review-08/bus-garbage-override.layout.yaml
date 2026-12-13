@@ -1,0 +1,8 @@
+layout: 1
+nodes:
+  a: 1 1
+  b: 1 3
+  c: 1 5
+links: {}
+buses:
+  bar: h1 S a=S=typo class sync @0.2

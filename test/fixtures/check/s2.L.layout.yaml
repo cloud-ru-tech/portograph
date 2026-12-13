@@ -1,0 +1,10 @@
+layout: 1
+nodes: {a: 1 1, b: 1 2, c: 2 3, d: 1 3, x: 2 1}
+ports: {a: E p1 W p2, b: W q}
+links:
+  a~d: N N h0
+  b~c: S N
+  a~x: S N
+  a.p1~b.q: P P
+  c~x: S S h2
+  d~x: S N direct

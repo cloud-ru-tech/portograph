@@ -1,4 +1,8 @@
-/** Exchange written R3 layouts within one measurement. No cache hit skips either reversal. */
+/**
+ * Hand the saved layouts of one corpus run to R3 within the same measurement. A hit replaces only the first run of the `repeat` line: R3
+ * still lays the sheet out again and runs every reversal. The key holds the run, the checkout, the build, the deadline, the collation
+ * locale, the sheet path and its text, so a layout of another build or another text never stands in.
+ */
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -6,7 +10,7 @@ import process from 'node:process';
 import { readBuildStamp } from './ensure-build.mjs';
 import { deadlineMs, ROOT } from './gate-lib.mjs';
 
-const CACHE_FORMAT = 2;
+const CACHE_FORMAT = 3;
 const RUN_FILE = 'measurement';
 
 function publish(path, text) {
@@ -37,8 +41,8 @@ function currentRun(directory) {
   }
 }
 
-const usable = (layout) => layout?.nodes && layout?.links && layout?.groups
-  && layout.moveBeforeGrowRun?.failure === undefined && layout.deadlineHit !== true;
+/** An entry is `{ saved }`, the saved layout text of a sheet that passed every check. */
+const usable = (entry) => entry !== null && typeof entry === 'object' && typeof entry.saved === 'string' && entry.saved !== '';
 
 /** A cache is opt-in. The gate always gives it a new private directory. */
 export function openWrittenCache(directory = process.env.PORTOGRAPH_R3_CACHE_DIR, run) {
@@ -48,23 +52,23 @@ export function openWrittenCache(directory = process.env.PORTOGRAPH_R3_CACHE_DIR
   const build = readBuildStamp(ROOT);
   if (build === undefined) return undefined;
   const { locale, collation } = Intl.Collator().resolvedOptions();
-  const namespace = [CACHE_FORMAT, measurement, ROOT, build.digest, deadlineMs(), process.env.PORTOGRAPH_CHECK_CACHES, locale, collation];
+  const namespace = [CACHE_FORMAT, measurement, ROOT, build.digest, deadlineMs(), locale, collation];
   const keyOf = (file, source) => createHash('sha256').update(JSON.stringify([...namespace, resolve(ROOT, file), source])).digest('hex');
   return {
     read(file, source) {
       if (currentRun(directory) !== measurement) return undefined;
       try {
         const path = join(directory, keyOf(file, source) + '.json');
-        const layout = JSON.parse(readFileSync(path, 'utf8'));
-        return usable(layout) ? layout : undefined;
+        const entry = JSON.parse(readFileSync(path, 'utf8'));
+        return usable(entry) ? entry : undefined;
       } catch {
         // A missing or unreadable cache entry leaves the original written check in place.
         return undefined;
       }
     },
-    write(file, source, layout) {
-      if (run === undefined || !usable(layout)) return;
-      publish(join(directory, keyOf(file, source) + '.json'), JSON.stringify(layout));
+    write(file, source, entry) {
+      if (run === undefined || !usable(entry)) return;
+      publish(join(directory, keyOf(file, source) + '.json'), JSON.stringify(entry));
     },
   };
 }

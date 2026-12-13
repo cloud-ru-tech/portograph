@@ -7,7 +7,7 @@ Four checks tell you what a change does: the test suite, `corpus`, `sweep` and `
 Tests run only through `scripts/test-runner.mjs`. Use `npm test`, `npm run test:full`, or `npm test -- <vitest args>` to run named files:
 
 ```sh
-npm test -- test/pipeline/turn-order.test.ts
+npm test -- test/auto-order.test.ts
 ```
 
 Never call `vitest run` raw. `npm run lint` fails on a raw `vitest run` in `scripts/` or `package.json`, and `vite.config.ts` refuses a vitest load that does not hold the lock.
@@ -23,16 +23,7 @@ The isolated projects are `isolated`, `heavy-isolated` and `slow-isolated`.
 Select a whole timeout group with `npm test -- --project slow` (or `default` or `heavy`).
 The config sends module mocks, spies and global stubs to the isolated projects.
 Add `// @isolated-test` if a file changes shared state through a helper.
-Restore layout hooks, taps and traces after each test that sets them.
-Each reusable fork keeps one warm ELK worker and one warm libavoid worker.
-The worker setup closes both after a failed test. The fork closes them on exit.
-
-Use `layoutGolden` for a read-only test of unmodified golden YAML with the standard solver options.
-The runner creates a private cache for one `npm test` run. The key includes the run, build, standard
-solver setup, sheet path, YAML and collation settings. The cache rejects a fallback or cut layout.
-It gives each reader a separate, frozen deep copy.
-Use `structuredClone` before you edit that copy. The helper uses a live layout when a caller supplies
-options, or when a hook, tap, trace or read-cache check is active. Tests of independent solver runs call `layout` directly.
+Before the tests start, the runner builds `dist/` when its inputs changed (`scripts/ensure-build.mjs`).
 
 The runner starts vitest in its own process group, with `--maxWorkers=$PORTOGRAPH_TEST_WORKERS` (default 2) and a wall-clock limit (`PORTOGRAPH_TEST_TIMEOUT_MS`, default 90 min). On exit, failure, Ctrl-C or timeout, it stops the whole group and checks that no member remains before it frees the lock.
 
@@ -46,41 +37,62 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 
 ## Measure every sheet
 
-`corpus` and `sweep` build `dist/` first and lay out the sheets the way `portograph render` does. A sheet that takes more than 120 s (`PORTOGRAPH_GATE_DEADLINE`, in seconds) becomes a `TIMEOUT after <n> s` row, and the run goes on.
+`corpus`, `sweep` and `r3` build `dist/` first (`scripts/ensure-build.mjs` runs `npm run build` when an input changed) and use the built library `dist/index.js`, the code that `portograph render` runs. A build without the exports of the gate (`REQUIRED_EXPORTS` in `scripts/gate-lib.mjs`) is another engine: the command stops with exit code 3. A sheet that takes more than 120 s (`PORTOGRAPH_GATE_DEADLINE`, in seconds) is stopped with its worker process, it becomes a `TIMEOUT after <n> s` row, and the run goes on in a new worker.
 
 | Command | What it does |
 |---|---|
-| `npm run corpus -- <out.tsv>` | Lays out, scores and exports every `goldens/**/*.yaml` to draw.io (`goldens/synthetic/stage-inputs.yaml` is test data and is skipped). One TSV line per sheet. An export error fails the run and names its sheet. |
-| `npm run sweep -- <out.txt> [--only a,b]` | Lays out every `test/fixtures/sweep/*.yaml`. One line per sheet with the removed links. Prints `N removed of M`. |
-| `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side and flags every sheet that is worse. |
+| `npm run corpus -- <out.tsv>` | Measures every corpus sheet: each `*.yaml` under `goldens/`, `examples/` and `docs/assets/` (`goldens/synthetic/stage-inputs.yaml` is test data and is not a sheet). One TSV line per sheet, and `<out.tsv>.diagnostics.tsv` with one line per problem. |
+| `npm run sweep -- <out.txt> [--only a,b]` | Measures every `test/fixtures/sweep/*.yaml` the same way. One line per sheet: `ok`, `FAIL <checks>`, `ERROR` or `TIMEOUT`. Prints `N failed of M`. |
+| `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side, flags every cell that is worse (`WORSE`) and every head sheet that fails on its own (`FAIL`). |
 | `npm run gate:pairs -- <base.tsv> <head.tsv> --base-bin <bin> --head-bin <bin>` | Renders the sheets that the two files judge most worse and most better, before and after, into one `index.html`. |
-| `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out as written, with `links` reversed and with `nodes` reversed. Prints `SAME` or the first differing JSON path. An order that falls back to the option-off run of `layout.moveBeforeGrow` prints `FALLBACK <code>` unless `FALLBACK_SHEETS` lists the sheet (dense-16x9 tickets 45 and 56). |
+| `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out again, and with `links`, `nodes` and `groups` reversed. Prints `SAME` or the first difference. |
 
-`corpus` and `r3` each use two workers by default. Set `PORTOGRAPH_CORPUS_WORKERS` or
-`PORTOGRAPH_R3_WORKERS` to an integer from 1 to 4 to change its pool size. The lane lock covers every
-worker. Workers take the longest sheets first, using successful times from
-`PORTOGRAPH_GATE_TIMINGS` when set. `corpus` otherwise uses the previous `<out.tsv>.timings.tsv`.
-Sheets without a time follow in order of decreasing file size. The corpus TSV stays sorted by
-file. R3 lines stay in argument order.
+### The measure of one sheet
 
-`gate:branch` uses the base timings if there are no earlier timings for the head output.
-Its R3 phase reuses written layouts that succeeded without fallback in that gate's corpus. It still
-runs both reversals and checks the written layout for fallback. It runs the written layout if
-the current corpus run has no entry for the sheet path, YAML, build, deadline and collation locale.
-To measure this reuse by hand, set `PORTOGRAPH_R3_CACHE_DIR` to a new private scratch directory for both commands.
-Pass the new corpus timings to R3 as `PORTOGRAPH_GATE_TIMINGS`, then remove the directory.
+`scripts/sheet-check.mjs` does the same steps for `corpus` and `sweep`: `parse`, `autoLayout`, `saveAutoLayout`, both exports, the replay, then the checks. The checks read the parsed input, the restored drawing and the exported files. They do not use the code of the engine to decide, except `evaluate`, which is one check of its own. A sheet that fails a check fails every gate, whatever the base. No sheet is exempt.
 
-The corpus file has a header line and these columns: `file Q X Xf W gates warn routed fb edge ob bends side removed labelBorder track fallback choice hash linkPill linkName pillName pillPill nodeFrame`. Every number is the scorer's. `Q` is the score; it is printed and never judged. `gates` lists the error gates with a violation, or `-`. `bends` counts the real bends of every kept link. `removed` counts the links that stage 8 removed. `fallback` is 1 when a sheet that writes no `layout.moveBeforeGrow` ran with the default on and published the option-off run (dense-16x9 ticket 56), else 0; the corpus script also prints the count. A base written before the column is reused, and its missing column reads as 0. `choice` is 1 when such a sheet completed both runs and the growth choice kept the option-off run (dense-16x9 ticket 60), else 0; a choice is no fallback, `gate:compare` prints a changed `choice` cell and judges it by nothing, and the sheet is judged on its geometry columns as any other. A base written before `choice` is reused too: the compare reads only the columns both files have. `hash` is 12 hex digits of the sha256 of the layout JSON without runtime stages or the file-only `declarationOrder` and `document.savedOrder` records. A geometry change moves it. The five trailing columns are the scene-defect counters (field-2026-12 ticket 08): `linkPill` (`linkOverForeignPill`), `linkName` (`linkOverForeignName`), `pillName` (`pillOverNodeName`), `pillPill` (`pillOverPill`) and `nodeFrame` (`nodeOutsideFrame`). When a base is measured by a scorer that lacks these fields, `corpus.mjs` writes `-` (unavailable) instead of `0`. `gate:compare` prints any change in them side by side and judges them by nothing; against an unavailable base (either a warm legacy TSV without the columns or a cold base with `-`), a non-zero head value prints as `- -> N` without judgement, and a `0` stays quiet so cold and warm base caches give identical output.
+| Check | Fails when |
+|---|---|
+| `evaluate` | The engine's own geometry check (`evaluate`) of the restored drawing reports an error. |
+| `metrics` | The metrics that `autoLayout` reported differ from those of the restored drawing, or the bends and crossings counted again from the polylines differ from `evaluate`. |
+| `wiring` | The drawing does not hold each authored node and group once with its parent, each declared port once on its node, and each link once with its two ends. A link can also be a member of one mesh bus: the members must be a complete graph of one overlay class on three or more nodes, with one tap from each member node. Nothing else is drawn. |
+| `geometry` | A box is not finite, a box or a point is outside the canvas, a body is outside its frame, a terminal is off the face of its owner, or a cable does not end on the centre of its terminal. |
+| `replay` | The saved layout does not restore to the same drawing, with the input (`restoreAutoLayout`) and on its own (`restoreFinalLayout`, to the same topology). Or the restored drawing saves to other bytes, or exports another SVG or draw.io file. Or a damaged copy restores: one moved cable point, or a wider canvas when the drawing has no cable. |
+| `svg` | The SVG export fails, or it is not one well-formed `<svg>` with a finite `viewBox`. |
+| `drawio` | The draw.io export fails, or it breaks the [binding contract](drawio-binding-contract.md): the root cell, one bound cell for each node, group and declared port (child of its node, with `pg-side` equal to the face in the drawing), one or more link cells with the contract id for each link that is not a mesh bus member, `pg-from` and `pg-to`, `source` and `target` on the cells of the authored ends (through a joint is permitted), `pg-class` equal to the authored class, and every edge end on a cell that exists. |
 
-The branch gate checks the synthetic frame-chord sweep on the layouts of the head corpus.
-The same check compares each published end leg with its bound and checks each chord against other tier bands.
-It refuses a missing or failed sheet. The corpus reports how many sheets, legs and chords it checked.
-The branch gate omits only the duplicate sweep in its test step. Plain `npm test`, including CI, runs it.
-To check the sweep by hand, run `npm run corpus -- <out.tsv> --check-frame-chords`.
+### The corpus columns
 
-A sheet that fails to lay out gets `<file>\tERROR <message>`.
+`file nodes links crossings maxPerLink shallow crowded bends length canvas checks hash`, after a header line. The numbers are those of `evaluate` on the restored drawing.
 
-`gate:compare` marks `WORSE` a cell that judges a sheet worse, in this order: `error`, `bends`, `removed`, `gates`, `crossings`, `canvas`, `labelBorder`, `track`, `fallback`. A `fallback` is worse whatever the base when `FALLBACK_SHEETS` (`scripts/gate-lib.mjs`, empty today) does not list the sheet (`unlistedFallback`, on a changed row and on a row that recovers from a base error); a sweep row with `fallback=<code>` on an unlisted sheet fails `gate:branch` like a new removed link; a sweep row with `choice=off` (the growth choice) fails nothing. A sheet that only the head has is judged on its own: an `ERROR` or `TIMEOUT` row, a `gates` cell that is not `-`, `removed` above 0, or an unlisted `fallback` marks it `NEW-FAIL`.
+- `nodes`, `links`: the authored nodes and links.
+- `crossings`: proper crossings of two different cables. `maxPerLink`: the crossings on the busiest cable. `shallow`: crossings at less than 10 degrees. `crowded`: bends within three pixels of another cable. `bends`: the direction changes of all cables.
+- `length`: the drawn length in pixels; a primary cable counts 1.5 times. `canvas`: `<width>x<height>` in whole pixels.
+- `checks`: the failed checks, comma-separated, or `-`.
+- `hash`: 12 hex digits of the sha256 of the saved layout. A change of the geometry or of the input moves it.
+
+A sheet that does not parse or lay out gets `<file>\tERROR <name>: <message>`. The full message is in the diagnostics file. Beside the TSV, `<out.tsv>.timings.tsv` has the time of each sheet.
+
+`corpus` and `r3` each use two workers by default. Set `PORTOGRAPH_CORPUS_WORKERS` (also for `sweep`) or `PORTOGRAPH_R3_WORKERS` to an integer from 1 to 4 to change the pool size. The lane lock covers every worker. Workers take the longest sheets first, by the successful times in `PORTOGRAPH_GATE_TIMINGS` when it is set, else by the previous `<out.tsv>.timings.tsv`. Sheets without a time follow in order of decreasing file size. The corpus TSV stays sorted by file. R3 lines stay in argument order.
+
+### Compare two corpus files
+
+Only like metrics compare. `gate:compare` reads files with the columns above only. It refuses a file of another column format with exit code 2; measure that base again with these scripts. `gate:branch` writes `# not comparable: <reason>` as the base file when the base checkout builds another engine. Then the first line of `gate:compare` says so, and every head sheet is judged on its own.
+
+`FAIL` marks a head sheet that does not lay out (`ERROR`, `TIMEOUT`) or that fails a check. It does not depend on the base: a sheet that failed in the base and fails in the head is still `FAIL`. `WORSE` marks, for a sheet that lays out in both files, a check that the base passed, a higher count (`crossings`, `maxPerLink`, `shallow`, `crowded`, `bends`), a longer `length` or a larger `canvas` area. A changed `hash`, `nodes` or `links` is printed and not judged. The last line counts the sheets with a geometry change (hash).
+
+### The R3 check
+
+`npm run r3 -- <sheet.yaml>...` prints, for each sheet, one line per check: `<sheet>\t<kind>\t<text>`.
+
+- `repeat`: the sheet as written is laid out again and must save to the same bytes as the corpus run of the same build (through `PORTOGRAPH_R3_CACHE_DIR`), or as a first run in the same worker.
+- `links`, `nodes`, `groups`: the block is reversed (a record that spans lines moves whole, a flow list is reversed through the YAML document) and must give the same drawing. Group, node and link declaration order has no geometric meaning ([schema](schema-input.md)). Port occurrence order and `primaryPath` order have meaning, so R3 does not reverse them.
+
+The comparison ignores only the names that follow input order: the `@k` of a derived link id, the id of an unnamed or frame terminal (it is named by its owner and its centre), and the id of a mesh bus (it is named by its class and its members). The lists are sorted, so two parallel links that only exchange their index are the same. An authored id stays: a binding must find the same cable.
+
+In a v2 sheet, a wildcard or a repeated port name takes its port in declaration order. When the reversed source is another topology (`topologyKey` of the parsed text), R3 reverses the same block in the migrated v3 document (`migrate`), requires the original topology, and compares with the same written drawing. The line then says `SAME (reversed in the migrated v3 document: ...)`. A reversal that changes the topology in both forms is an error. A block with fewer than two entries, or with an anchor that the reversal would put after its alias, prints `SKIP <reason>`.
+
+The exit code is 0 when each line is `SAME` or `SKIP`, and 1 when a line differs or fails.
 
 ## Show a change in pictures: `gate:pairs`
 
@@ -90,9 +102,9 @@ A change of a default goes to the owner with before and after pictures, not with
 npm run gate:pairs -- <base.tsv> <head.tsv> [--top 6] [--out <dir>] [--base-bin <bin>] [--head-bin <bin>] [--width 1600]
 ```
 
-It reads the two corpus files with the reader of `gate:compare` (old and new column formats) and ranks the sheets with its judgement: a sheet is worse when `gate:compare` flags it, better when it flags the base against the head. Each list is ordered by error, then the steps of `bends`, `removed`, new `gates`, `crossings`, then the relative growth of the canvas area, then the file name. It takes the top `--top` (default 6) of each list. A sheet in one file only, or that fails in both, is left out.
+It reads the two corpus files with the reader of `gate:compare` and ranks the sheets with its judgement: a sheet is worse when `gate:compare` flags it, better when it flags the base against the head. Each list is ordered by error, then new failed checks, then the steps of `crossings`, `maxPerLink`, `shallow`, `crowded` and `bends`, then the relative growth of `length` and of the canvas area, then the file name. It takes the top `--top` (default 6) of each list. A sheet in one file only, or that fails in both, is left out. Against a base that is not comparable, the head sheets are ranked by themselves (no layout, failed checks, crossings, bends, canvas area), and both engines are still rendered.
 
-A bin is `bin/portograph.mjs` of a checkout with a built `dist/` (`npm run build` there). The base bin renders `<name>.before.svg` and the head bin `<name>.after.svg`, each from the sheet file of its own checkout; `scripts/png.mjs` makes the PNGs. `--base-bin` and `--head-bin` default to `PORTOGRAPH_PAIRS_BASE_BIN` and `PORTOGRAPH_PAIRS_HEAD_BIN`. With one bin, only that side renders; run again with the other bin and the same `--out` to add the other side. `index.html` shows the pairs side by side with one caption each from the TSV cells (bends, crossings, canvas, gates). `--out` defaults to `$XDG_CACHE_HOME/portograph/gate-pairs/<base>--<head>` (`~/.cache` when XDG_CACHE_HOME is not set).
+A bin is `bin/portograph.mjs` of a checkout with a built `dist/` (`npm run build` there). The base bin renders `<name>.before.svg` and the head bin `<name>.after.svg` with `render <sheet> --output <svg>`, each from the sheet file of its own checkout; `scripts/png.mjs` makes the PNGs. `--base-bin` and `--head-bin` default to `PORTOGRAPH_PAIRS_BASE_BIN` and `PORTOGRAPH_PAIRS_HEAD_BIN`. With one bin, only that side renders; run again with the other bin and the same `--out` to add the other side. `index.html` shows the pairs side by side with one caption each from the TSV cells (checks, crossings, bends, length, canvas). `--out` defaults to `$XDG_CACHE_HOME/portograph/gate-pairs/<base>--<head>` (`~/.cache` when XDG_CACHE_HOME is not set).
 
 The rows are sheet paths relative to the checkout, so a TSV that names a sweep input (`test/fixtures/sweep/<name>.yaml`) works too; the text output of `npm run sweep` is not read. The command takes the test lock, like `corpus`.
 
@@ -101,20 +113,22 @@ The rows are sheet paths relative to the checkout, so a TSV that names a sweep i
 From the branch worktree, one command does the whole check:
 
 ```sh
-npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict]
+npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict] [--r3-all]
 ```
 
-It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it writes `<git-dir>/gate.lock` with its PID (removed on exit; `.githooks/pre-merge-commit` refuses merges into the worktree while that PID lives), checks that `CHANGELOG.md` `## [Unreleased]` changed when `src/` differs from `main`, and runs typecheck, lint and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed. It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
+It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it writes `<git-dir>/gate.lock` with its PID (removed on exit; `.githooks/pre-merge-commit` refuses merges into the worktree while that PID lives), checks that `CHANGELOG.md` `## [Unreleased]` changed when `src/` differs from `main`, and runs typecheck, lint and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed and on the sheets that only the branch has (at most 40, sorted; `--r3-all` takes all of them). It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
+
+The gate measures the base with the branch scripts so both sides write the same columns. It recognizes the retired engine by the presence of `src/pipeline` and `src/score` without `src/auto` and skips building that obsolete toolchain. In that case or when measurement reports an incompatible engine (exit 3), both base files record `# not comparable: <reason>`. Every head sheet still has to pass its own checks and enters the R3 selection. Other build failures stop the gate.
 
 The branch gate takes its lane lock first, then takes `/tmp/portograph-gate-base.lock` for the base.
 This second lock protects the cache check and the shared `.claude/worktrees/gate-main` worktree across all lanes.
 The base measurements run under the base lock and never wait for a lane lock.
 Once the first gate finishes the base build, the next gate can reuse it.
-The gate rebuilds the corpus cache if its header is invalid or a sheet from the base commit is missing.
+The gate measures the base again if its header is not that of this gate or a sheet of the base commit is missing.
 It writes the corpus, its timings and the sweep to temporary files in the output directory.
 It renames each file after its measurement completes.
 
-It fails on any `WORSE` row (a row that only changes the canvas passes unless `--strict`), on any link that the sweep removes and `main` keeps, on an R3 `links` difference, on an R3 `FALLBACK` line of any order, and on a typecheck, lint or test failure. Use `--skip-tests` for a change that touches only documents.
+It fails on each `FAIL` row, on each `WORSE` row (a `length` or `canvas` row passes unless `--strict`), on each sweep line that is not `ok`, on each R3 line that is not `SAME` or `SKIP`, and on a typecheck, lint or test failure. Use `--skip-tests` for a change that touches only documents.
 
 ## Measure a branch by hand
 
@@ -130,12 +144,12 @@ diff /tmp/pg-main-sweep.txt /tmp/pg-head-sweep.txt
 git worktree remove .claude/worktrees/gate-manual
 ```
 
-Merge `main` into the branch first, so the two differ by the branch alone. Keep the base worktree inside the repository checkout: it finds `node_modules` by walking up. Never symlink or commit `node_modules`.
+Merge `main` into the branch first, so the two differ by the branch alone. Keep the base worktree inside the repository checkout: it finds `node_modules` by walking up. Never symlink or commit `node_modules`. The base must be measured by the same gate scripts: copy `scripts/` of the branch into the base worktree first, as `gate:branch` does, or `gate:compare` refuses a file of another format.
 
 ## GitHub workflows
 
 - `ci.yml` runs on a push to `main`, on each pull request and by hand (`workflow_dispatch`), on Node 26 only: typecheck, lint, `npm test`, the build, and a render of `goldens/m1-sip-edge.yaml` that it uploads as an artifact. The runners get Verdana from `ttf-mscorefonts-installer`.
-- `gate.yml` runs `npm run gate:branch` on a branch that you pick, by hand only (Actions, gate, Run workflow). It compares the branch with `origin/main` and uploads the log and the corpus and sweep files.
+- `gate.yml` runs `npm run gate:branch` on a branch that you pick, by hand only (Actions, gate, Run workflow). It compares the branch with `origin/main` and uploads the log, the corpus, sweep, timings and diagnostics files.
 - `release.yml` runs on a push to `main` and on a push of a tag `v*`. A tag must equal `v<package.json version>`, or the run fails. Both paths read the version and ask npm. If npm has the version, the run stops with a notice and publishes nothing, so a push that does not change the version is safe, and a tag push after the `main` run (or the reverse) does not publish twice. Otherwise it runs the `ci.yml` checks and publishes to npm with trusted publishing (no token, `--provenance`). Then the release job pushes the annotated tag `v<version>` (only on the `main` path; the tag path has it) and creates a GitHub release with generated notes if none exists. The tag that the workflow pushes uses `GITHUB_TOKEN`, and GitHub starts no workflow run for an event that `GITHUB_TOKEN` creates, so the workflow does not start itself. One concurrency group per version covers both triggers. `id-token: write` is only on the publish job; `contents: write` is only on the release job. The checks of a release have their own concurrency group per commit, so a later push never cancels them. One commit is published, tagged and released: the plan job fails before the publish if the tag `v<version>` already points to another commit, and only the run that published makes the tag and the release (it fails, and changes nothing, if the tag points to another commit). The publish job reads npm and the tag again on each try, so a re-run is safe: it fails if a conflicting tag appeared, and if npm has the version with a `gitHead` equal to this commit (an earlier try uploaded and then failed), it skips the publish and lets the release job make the missing tag and release. A version on npm from another commit, or without `gitHead`, makes no tag and no release. If a job fails after the publish, re-run the failed jobs (a full re-run stops in the plan job, because npm has the version).
 
 Rehearse a release before you push `main`, because the push of `main` is the release. Push the release branch only, run

@@ -1,0 +1,15 @@
+portograf: 1
+title: X
+groups:
+  g1: {label: Top}
+  g2: {label: Bottom}
+nodes:
+  a: {label: Alpha, group: g1}
+  b: {label: Bravo, group: g1}
+  e: {label: Echo, group: g2}
+  f: {label: Foxtrot, group: g2, ports: [{name: p, label: port-label}]}
+links:
+  - [a, f, {label: one}]
+  - [b, e, {label: two}]
+  - [a, e, {label: three}]
+  - [b, f.p, {label: four}]

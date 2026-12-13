@@ -2,6 +2,8 @@
 
 Date: 2026-09-10 · Status: accepted · Decisions: Q3, Q13, Q14
 
+**Amended by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** the core stays headless and the verbs stay. The layout JSON is now the saved layout: a drawing with its topology and digests, replayed with no search.
+
 ## Decision
 The core is TypeScript with zero DOM or framework dependency: `parse → layout → render`. The
 layout JSON (`LayoutModel`) is emitted alongside SVG and is what `score` and tests consume. CLI

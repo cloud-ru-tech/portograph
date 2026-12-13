@@ -1,0 +1,8 @@
+layout: 1
+nodes:
+  sw: 1 1
+  peer: 2 1
+links:
+  sw.eth48~peer: P N
+ports:
+  sw: S eth01..eth47

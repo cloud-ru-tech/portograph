@@ -1,0 +1,15 @@
+layout: 1
+nodes:
+  a: 1 1
+  b: 1 2
+  c: 2 1
+  d: 2 2
+  sw: 3 1-2
+ports:
+  sw: N p1 p2 - p3
+links:
+  a~b: E W
+  a~c: S N
+  b~d: S N
+  sw.p1~c: P S
+  sw.p2~d: P S

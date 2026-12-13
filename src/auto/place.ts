@@ -1,0 +1,248 @@
+import type { Body, Face, Item, Network, Pin, Placement, Point, Rect, Scene, Terminal } from './types.js';
+
+export const center = (b: Rect): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+const faces: Face[] = ['N', 'E', 'S', 'W'];
+const horizontal = (side: Face) => side === 'N' || side === 'S';
+/** A half turn leaves the box unchanged. Keep both vertical headings
+ * bottom-to-top, including short names that fit either way. Measure the
+ * attachment span in world coordinates after turning the label. */
+export function sizeOnFace(p: Pin, side: Face, outward = false) {
+  const fan = p.fan ?? 0;
+  if (outward && horizontal(side) && p.kind === 'named') {
+    return { w: Math.max(p.h, fan), h: p.w, textRotation: -90 as const };
+  }
+  return horizontal(side) ? { w: Math.max(p.w, fan), h: p.h } : { w: p.w, h: Math.max(p.h, fan) };
+}
+const span = (p: Pin, side: Face) => horizontal(side) ? p.w : p.h;
+const pitch = (p: Pin, side: Face) => span(p, side) + (p.kind === 'named' ? 4 : 9);
+interface Slot { pin: Pin; order: number; tie: number }
+type Sides = Record<Face, Slot[]>;
+interface PairedAxis { owners: ReadonlyMap<string,object>; columns: boolean }
+export type PortPlan = ReadonlyMap<string, { side: Face; order: number }>;
+
+function orderPorts(net: Network, boxes: Placement, variant: number, outward: boolean, paired?: PairedAxis, plan?: PortPlan): Map<string, Sides> {
+  const all = new Map<string, Sides>();
+  for (const item of net.items) all.set(item.id, { N: [], S: [], W: [], E: [] });
+  const targets = new Map(net.pins.map(p => [p.id, [] as { end: Pin; index: number }[]]));
+  const pins = new Map(net.pins.map(p => [p.id, p]));
+  const buses = new Set(net.items.filter(b => b.mesh).map(b => b.id));
+  const parents = new Map(net.items.map(b => [b.id,b.parent]));
+  net.links.forEach((c, i) => {
+    targets.get(c.from)!.push({ end: pins.get(c.to)!, index: i });
+    targets.get(c.to)!.push({ end: pins.get(c.from)!, index: i });
+  });
+  const loads = new Map<string, Record<Face, number>>();
+  for (const item of net.items) loads.set(item.id, { N: 0, E: 0, S: 0, W: 0 });
+  // Compare a common flow axis with independently facing ports. On a wide
+  // row the largest center delta often points along the row, through its peers.
+  const across = net.flow ? net.flow === 'LR' || net.flow === 'RL' : variant % 2 === 1;
+  for (const pin of net.pins) {
+    const near = boxes[pin.owner]!, origin = center(near);
+    const far = targets.get(pin.id)!;
+    if (!far.length) continue;
+    const load = loads.get(pin.owner)!;
+    let dx = 0, dy = 0, x = 0, y = 0;
+    for (const { end } of far) {
+      const other = boxes[end.owner]!, pt = center(other);
+      const a = pt.x - origin.x, b = pt.y - origin.y;
+      // Use the axis on which bodies separate when their projections overlap.
+      const ax = Math.abs(a) * 2 >= near.w + other.w;
+      const ay = Math.abs(b) * 2 >= near.h + other.h;
+      const block = paired?.owners.get(pin.owner);
+      const internal = paired && block && paired.owners.get(end.owner) === block;
+      const uniform = variant === 0 || internal;
+      let row = across;
+      const parent = parents.get(pin.owner), target = parents.get(end.owner);
+      if (uniform && !net.flow && parent && target && parent !== target) {
+        const u = boxes[parent]!, v = boxes[target]!;
+        // Prefer the shared channel between adjacent frames even when two
+        // members sit at opposite corners of their respective frames.
+        if (u.y < v.y+v.h && v.y < u.y+u.h) row = true;
+        if (u.x < v.x+v.w && v.x < u.x+u.w) row = false;
+      }
+      if (internal) row=paired.columns;
+      if (buses.has(end.owner) && ay) row=false;
+      const vx = ay && (!ax || (uniform && !row)) ? 0 : a;
+      const vy = ax && (!ay || (uniform && row)) ? 0 : b;
+      const length = Math.hypot(vx, vy) || 1;
+      dx += vx / length; dy += vy / length;
+      x += pt.x; y += pt.y;
+    }
+    const preference = { N: -dy, E: dx, S: dy, W: -dx };
+    const priority = (s: Face) => preference[s] - (variant % 2 ? 0.18 : 0.035) * load[s] /
+      (horizontal(s) ? near.w : near.h) - (pin.kind === 'frame' && s === 'N' ? 0.3 : 0);
+    const fixed=plan?.get(pin.id);
+    const side = fixed?.side ?? (buses.has(pin.owner) ? (y / far.length < origin.y ? 'N' : 'S')
+      : faces.reduce((a, b) => priority(b) > priority(a) ? b : a));
+    const sized = { ...pin, ...sizeOnFace(pin, side, outward) };
+    all.get(pin.owner)![side].push({ pin: sized, order: fixed?.order ?? (horizontal(side) ? x : y) / far.length, tie: far[0]!.index });
+    load[side] += pitch(sized, side);
+  }
+  for (const sides of all.values()) for (const side of faces) {
+    sides[side].sort((a, b) => a.order - b.order || a.tie - b.tie);
+  }
+  // Fill idle slots where they consume the least extra perimeter. They never
+  // displace a linked port on a different face or split an ordered bundle.
+  for (const pin of net.pins) if (!pin.active) {
+    const load = loads.get(pin.owner)!, box = boxes[pin.owner]!;
+    const step = (s: Face) => pitch({ ...pin, ...sizeOnFace(pin, s, outward) }, s);
+    const cost = (s: Face) => (load[s] + step(s)) / (horizontal(s) ? box.w : box.h);
+    const side = faces.reduce((a, b) => cost(b) < cost(a) ? b : a);
+    load[side] += step(side);
+    all.get(pin.owner)![side].push({ pin, order: Infinity, tie: 0 });
+  }
+  // Keep the declared order of idle banks when reading each face. Slots
+  // with the same measured size are interchangeable without a new layout.
+  const idle = new Map<string, Pin[]>();
+  const bank = (p: Pin) => JSON.stringify([p.owner,p.w,p.h]);
+  for (const pin of net.pins) if (!pin.active) {
+    const key = bank(pin);
+    if (!idle.has(key)) idle.set(key,[]);
+    idle.get(key)!.push(pin);
+  }
+  for (const list of idle.values()) list.reverse();
+  for (const sides of all.values()) for (const side of faces) for (const slot of sides[side]) {
+    if (!slot.pin.active) {
+      const pin = idle.get(bank(slot.pin))!.pop()!;
+      slot.pin = { ...pin, ...sizeOnFace(pin, side, outward) };
+    }
+  }
+  return all;
+}
+
+const depth = (slots: Slot[], axis: 'w' | 'h') =>
+  slots.reduce((n, s) => Math.max(n, Math.ceil(s.pin[axis] / 2)), 0);
+
+function insets(s: Sides) {
+  return { left: depth(s.W, 'w'), right: depth(s.E, 'w'), top: depth(s.N, 'h'), bottom: depth(s.S, 'h') };
+}
+
+function required(item: Item, sides: Sides) {
+  const { left, right, top, bottom } = insets(sides);
+  const total = (side: Face) => sides[side].reduce((n, s) => n + pitch(s.pin, side), 0);
+  return {
+    w: Math.max(item.w, left + right + Math.max(item.title.w + 18, total('N') + 8, total('S') + 8)),
+    h: Math.max(item.h, top + bottom + Math.max(item.title.h + 14, total('W') + 8, total('E') + 8)),
+  };
+}
+
+function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): Scene {
+  const pins: Terminal[] = [];
+  const slack = new Map<string, number>();
+  const items = net.items.map((item): Body => {
+    const b = boxes[item.id]!, sides = orders.get(item.id)!;
+    const { left: inset, right, top, bottom } = insets(sides);
+    // Leave the left of the bar free for the single mesh caption.
+    const left = inset + (item.mesh ? item.title.w + 10 : 0);
+    for (const side of faces) {
+      const row = horizontal(side);
+      const start = row ? b.x + left + 4 : b.y + top + 4;
+      const space = (row ? b.w - left - right : b.h - top - bottom) - 8;
+      const slots = sides[side];
+      const used = slots.reduce((n, s) => n + pitch(s.pin, side), 0);
+      const gap = (space - used) / (slots.length + 1);
+      let cursor = start + gap;
+      for (const { pin } of slots) {
+        const step = pitch(pin, side), along = cursor + step / 2;
+        const x = row ? along : b.x + (side === 'E' ? b.w : 0);
+        const y = row ? b.y + (side === 'S' ? b.h : 0) : along;
+        pins.push({ ...pin, side, x: x - pin.w / 2, y: y - pin.h / 2 });
+        slack.set(pin.id, slots.length === 1 ? gap : gap / 2);
+        cursor += step + gap;
+      }
+    }
+    const { w, h } = item.title;
+    const titleBox = {
+      x: item.mesh ? b.x + 2 : b.x + left + (b.w - left - right - w) / 2,
+      y: b.y + top + (item.kind === 'group' ? 6 : (b.h - top - bottom - h) / 2), w, h,
+    };
+    return { ...item, x: b.x, y: b.y, w: b.w, h: b.h, titleBox };
+  });
+  // Use only each slot's share of the free space. Facing pairs can then
+  // line up without squeezing the next port or changing the measured order.
+  const byId = new Map(pins.map(p => [p.id,p]));
+  const opposite = { N:'S', S:'N', E:'W', W:'E' };
+  for (const link of net.links) {
+    const a=byId.get(link.from)!, b=byId.get(link.to)!;
+    if (a.fan || b.fan || a.kind==='frame' || b.kind==='frame' || opposite[a.side]!==b.side) continue;
+    const axis=horizontal(a.side)?'x':'y';
+    const x=center(a)[axis], y=center(b)[axis], u=slack.get(a.id)!, v=slack.get(b.id)!;
+    const lo=Math.max(x-u,y-v), hi=Math.min(x+u,y+v);
+    if (lo>hi) continue;
+    const target=Math.min(hi,Math.max(lo,(x+y)/2));
+    a[axis]+=target-x;
+    b[axis]+=target-y;
+  }
+  // Put each tap directly opposite its source where the rail has room.
+  // Sort by actual port centres after the alignment pass, then reserve pitch.
+  for (const rail of items) if (rail.mesh) {
+    for (const side of ['N','S']) {
+      const taps = net.links.flatMap(link => {
+        const joint=byId.get(link.to)!;
+        return joint.owner===rail.id && joint.side===side
+          ? [{joint,x:center(byId.get(link.from)!).x}] : [];
+      }).sort((a,b)=>a.x-b.x);
+      let left = rail.titleBox.x+rail.titleBox.w+12;
+      taps.forEach(({joint,x},i) => {
+        const right=rail.x+rail.w-8-(taps.length-1-i)*15;
+        const chosen=Math.min(right,Math.max(left,x));
+        joint.x=chosen-joint.w/2;
+        left=chosen+15;
+      });
+    }
+  }
+  return { items, pins };
+}
+
+export type Placer = (net: Network, variant: number) => Placement;
+
+/** Alternate positions and side assignments. The last pass freezes the measured
+ * order before repacking so a change of side cannot overflow a body. */
+export function placeScene(network: Network, place: Placer, variant: number, outward = false, paired?: PairedAxis, plan?: PortPlan): Scene {
+  const net = { ...network, items: network.items.map(item => ({ ...item })) };
+  const pack = () => {
+    const boxes = place(net, variant);
+    // Let the bar fill its available gap toward its members. Stop at
+    // sibling bounds and leave the same clearance as a normal route.
+    for (const bus of net.items) if (bus.mesh) {
+      const r = boxes[bus.id]!;
+      const frame = bus.parent ? boxes[bus.parent]! : undefined;
+      const siblings = net.items.filter(b=>b.parent===bus.parent && b!==bus);
+      let lo = frame ? frame.x + 16 : Math.min(...siblings.map(b=>boxes[b.id]!.x));
+      let hi = frame ? frame.x + frame.w - 16 : Math.max(...siblings.map(b=>boxes[b.id]!.x+boxes[b.id]!.w));
+      for (const b of siblings) {
+        const s=boxes[b.id]!, gap=36+b.margin+bus.margin;
+        if (s.y+s.h+gap<=r.y || s.y>=r.y+r.h+gap) continue;
+        if (s.x<r.x) lo=Math.max(lo,s.x+s.w+gap);
+        else hi=Math.min(hi,s.x-gap);
+      }
+      const end=Math.max(r.x+r.w,hi);
+      r.x=Math.min(r.x,lo);
+      r.w=end-r.x;
+    }
+    return boxes;
+  };
+  let boxes = pack();
+  for (let pass = 0; ; pass++) {
+    const orders = orderPorts(net, boxes, variant, outward, paired, plan);
+    let grew = false;
+    for (const item of net.items) {
+      const { w, h } = required(item, orders.get(item.id)!);
+      if (item.w < w || item.h < h) grew = true;
+      item.w = w; item.h = h;
+    }
+    if (grew) boxes = pack();
+    if (!grew) return assemble(net, boxes, orders);
+    if (pass === 2) {
+      // Repacking can reverse neighbours. Reconsider faces only where
+      // the new order fits the final body without another size change.
+      const final = orderPorts(net, boxes, variant, outward, paired, plan);
+      for (const item of net.items) {
+        const sides=final.get(item.id)!;
+        const size=required(item,sides);
+        if (size.w<=boxes[item.id]!.w && size.h<=boxes[item.id]!.h) orders.set(item.id,sides);
+      }
+      return assemble(net, boxes, orders);
+    }
+  }
+}

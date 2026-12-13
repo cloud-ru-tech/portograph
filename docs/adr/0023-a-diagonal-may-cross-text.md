@@ -1,6 +1,8 @@
 # ADR-0023: A diagonal may cross text
 
 Status: accepted (owner, 2026-10-31). Ticket 162.
+
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
 Amends the group title link-margin of the M1 review (2026-09-11), Q108 for diagonal chords, and the title
 cutout of the overlay mask (canton-groups ticket 60).
 

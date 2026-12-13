@@ -1,0 +1,16 @@
+portograf: 1
+groups:
+  g: {label: Site}
+  lan: {label: LAN}
+nodes:
+  a: {group: g, label: A}
+  b: {group: g, label: B}
+  c: {group: lan, label: C}
+  d: {group: lan, label: D}
+  sw: {group: lan, label: SW, ports: [p1, p2, p3]}
+links:
+  - [a, b]
+  - [a, c]
+  - [b, d]
+  - [sw.p1, c]
+  - [sw.p2, d]

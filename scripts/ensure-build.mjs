@@ -2,10 +2,11 @@
  * Build-stamp helper for gate scripts (`corpus:run`, `sweep:run`, `r3:run`).
  *
  * Computes a sha256 digest of all build inputs (`src/**`, `runtime/**`, `package.json`,
- * `package-lock.json`, `tsconfig.json`, `vite.config.ts`, and `process.version`). If every
- * required `dist/` artifact exists and `dist/.build-stamp.json` matches the digest, exits 0
- * quietly; otherwise runs `vite build --logLevel error`, verifies outputs exist, and writes
- * `dist/.build-stamp.json` atomically.
+ * `package-lock.json`, `tsconfig.json`, `vite.config.ts`, the build scripts and `process.version`).
+ * If every required `dist/` artifact exists and `dist/.build-stamp.json` matches the digest, exits 0
+ * quietly; otherwise runs the package's own `npm run build`, verifies outputs exist, and writes
+ * `dist/.build-stamp.json` atomically. The build of a checkout is the one its `package.json` names,
+ * so the base worktree of `gate:branch` builds with its own scripts.
  *
  * Usage: node scripts/ensure-build.mjs [--check-only] [--root <dir>]
  */
@@ -19,17 +20,12 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const STAMP_REL_PATH = 'dist/.build-stamp.json';
 export const INPUT_DIRS = ['src', 'runtime'];
-export const INPUT_FILES = ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts'];
+export const INPUT_FILES = ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'scripts/build-bundles.mjs', 'scripts/clean-build.mjs'];
+/** What the gate loads (`dist/index.js`) and what both entry points need; every build of the package writes these. */
 export const REQUIRED_ARTIFACTS = [
-  'dist/portograph.js',
-  'dist/portograph.umd.cjs',
   'dist/index.js',
   'dist/index.cjs',
   'dist/index.d.ts',
-  'dist/index.d.cts',
-  'dist/node.cjs',
-  'dist/warm-elk.cjs',
-  'dist/portograph-avoid-worker.mjs',
 ];
 
 /** Recursively collect file paths under `directory`, relative to `root` with `/` separators. */
@@ -113,26 +109,12 @@ export function isBuildUpToDate(root = ROOT, { nodeVersion = process.version, ar
   return { upToDate, digest };
 }
 
-/** Walk up from `root` to locate `node_modules/vite/bin/vite.js`, or return undefined. */
-function findViteScript(root) {
-  let current = resolve(root);
-  for (;;) {
-    const candidate = join(current, 'node_modules', 'vite', 'bin', 'vite.js');
-    if (existsSync(candidate)) return candidate;
-    const parent = dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-  }
-}
-
-/** Run `vite build --logLevel error` in `root` with inherited stdio. */
-export function runViteBuild(root = ROOT) {
-  const viteScript = findViteScript(root);
-  const result = viteScript !== undefined
-    ? spawnSync(process.execPath, [viteScript, 'build', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' })
-    : spawnSync('vite', ['build', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+/** Run the package's own build, `npm run build`, in `root` with inherited stdio. */
+export function runPackageBuild(root = ROOT) {
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const result = spawnSync(npm, ['run', 'build', '--silent'], { cwd: root, stdio: 'inherit' });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`vite build failed with exit ${result.status ?? result.signal ?? 'unknown'}`);
+  if (result.status !== 0) throw new Error(`npm run build failed with exit ${result.status ?? result.signal ?? 'unknown'}`);
 }
 
 /**
@@ -142,7 +124,7 @@ export function runViteBuild(root = ROOT) {
 export function ensureBuild({
   root = ROOT,
   checkOnly = false,
-  build = () => runViteBuild(root),
+  build = () => runPackageBuild(root),
   nodeVersion = process.version,
   artifacts = REQUIRED_ARTIFACTS,
 } = {}) {

@@ -1,0 +1,27 @@
+// The browser entry (`dist/browser.js`, `dist/portograph.umd.cjs`): local auto layout, replay of a
+// saved layout, SVG and draw.io export, and the input readers. scripts/build-bundles.mjs bundles it
+// with `yaml` and refuses any Node builtin, except two stubs: `node:worker_threads` (only
+// `autoLayoutParallel` uses it, and this entry does not export it) and `@resvg/resvg-js` (PNG
+// export). Explicit exports below take precedence over the `export *` lines.
+
+export * from './input.js';
+export * from './api.js';
+
+export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, LineStyle, NodeContentStyle, TitleSide } from './schema.js';
+export { ROLES, TITLE_SIDES } from './schema.js';
+export { InputError } from './validation.js';
+export { parseInput, parseTopology } from './parse.js';
+export { convertV2 } from './convert.js';
+export type { ConversionResult, DroppedField } from './convert.js';
+export { stringifyInput } from './serialize.js';
+export { linkId, linkIds, endpointText } from './link-id.js';
+export { measureText, FONT_FAMILY } from './text/index.js';
+
+export {
+  autoLayout, autoDrawioDiagnostics, makeNetwork, evaluate, saveAutoLayout, restoreAutoLayout,
+  renderAutoSvg, renderAutoDrawio, rankCandidates, NoValidLayout,
+} from './auto/index.js';
+export type {
+  LayoutOptions, ExportOptions, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
+  LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork,
+} from './auto/index.js';

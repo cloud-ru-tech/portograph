@@ -2,6 +2,8 @@
 
 Status: accepted
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 Amended by ADR-0019 (2026-09-29): a group with more than one rank expands into cells on consecutive sub-tiers, so one effective band per group becomes one sub-tier band per cell.
 
 Amended by the group lift (2026-11-08, ticket 08, D-Q5): see "Amendment: group lift" below.

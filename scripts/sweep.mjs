@@ -1,19 +1,21 @@
 /**
- * The sweep gate: every sheet under `test/fixtures/sweep/` laid out, one line per sheet with the
- * links stage 8 removed, and the count `N removed of M` on standard output.
+ * The sweep gate: every sheet under `test/fixtures/sweep/` measured with the checks of the corpus (`sheet-check.mjs`), one line per sheet,
+ * and the count `N failed of M` on standard output.
  *
  * Usage: npm run sweep -- <out.txt> [--only name,name]      (builds dist/ first; see docs/gates.md)
  *
- * Line format: `<name>\tremoved=<link ids, comma-separated, or ->`, then `\tfallback=<refusal code>` when the sheet fell back to the
- * option-off run of `layout.moveBeforeGrow` (dense-16x9 ticket 56; the count is on standard output), or `\tchoice=off` when the growth choice
- * kept the option-off run (ticket 60: no fallback, and no gate reads it); a sheet that fails to lay out
- * gets `<name>\tERROR <message>`. The removed ids are the model's `removedLinks`, the list the
- * score counts (`counters.removedLinks`).
+ * Line format: `<name>\tok`, `<name>\tFAIL <check ids, comma-separated>`, `<name>\tERROR <message>` or `<name>\tTIMEOUT after <n> s`.
+ * `<out.txt>.diagnostics.tsv` names every problem (`file`, `check`, `detail`), as the corpus does.
+ *
+ * Exit code: 0 when every sheet is measured, 2 for a usage or run error, 3 when `dist/` builds another engine (`INCOMPATIBLE_EXIT`).
  */
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
-import { ROOT, elapsed, failure, openPipeline, sheets, withGateLock } from './gate-lib.mjs';
+import { pathToFileURL } from 'node:url';
+import { INCOMPATIBLE_EXIT, ROOT, elapsed, openPipeline, sheets, withGateLock } from './gate-lib.mjs';
+import { diagnosticLines, measureFile } from './sheet-check.mjs';
+import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
 
 const USAGE = 'npm run sweep -- <out.txt> [--only name,name]';
 
@@ -32,46 +34,46 @@ function parseArguments(argv) {
   return { out, only };
 }
 
-async function main(argv) {
-  const { out, only } = parseArguments(argv);
-  const files = sheets(join(ROOT, 'test', 'fixtures', 'sweep')).filter((file) => only === undefined || only.includes(basename(file, '.yaml')));
-  if (files.length === 0) throw new Error('no sweep sheet selected');
-  const start = performance.now();
-  const pipeline = await openPipeline();
-  writeFileSync(out, '');
-  let removed = 0;
-  let errors = 0;
-  let fallbacks = 0;
-  let choices = 0;
-  try {
-    for (const [index, file] of files.entries()) {
-      const name = basename(file, '.yaml');
-      process.stderr.write(`sweep: ${index + 1}/${files.length} ${name}\n`);
-      let line;
-      try {
-        const model = await pipeline.layout(pipeline.api.parse(readFileSync(join(ROOT, file), 'utf8')));
-        const ids = model.removedLinks ?? [];
-        if (ids.length > 0) removed++;
-        line = `${name}\tremoved=${ids.join(',') || '-'}`;
-        if (model.moveBeforeGrowRun?.failure !== undefined) { fallbacks++; line += `\tfallback=${model.moveBeforeGrowRun.failure.code}`; }
-        else if (model.moveBeforeGrowRun?.choice !== undefined) { choices++; line += '\tchoice=off'; }
-      } catch (error) {
-        errors++;
-        line = `${name}\t${failure(error)}`;
-      }
-      appendFileSync(out, `${line}\n`);
-    }
-  } finally {
-    pipeline.close();
-  }
-  process.stderr.write(`sweep: ${files.length} sheets in ${elapsed(start)} -> ${out}\n`);
-  process.stdout.write(`${removed} removed of ${files.length}${errors > 0 ? ` (${errors} errors)` : ''}${fallbacks > 0 ? `, ${fallbacks} fell back to the option-off run` : ''}${choices > 0 ? `, ${choices} kept it by the growth choice` : ''}\n`);
+/** The sweep line of one measured sheet. */
+export function sweepLine(result) {
+  const name = basename(result.file).replace(/\.ya?ml$/, '');
+  if (result.status !== 'ok') return `${name}\t${result.error}`;
+  const failed = Object.keys(result.problems);
+  return failed.length > 0 ? `${name}\tFAIL ${failed.join(',')}` : `${name}\tok`;
 }
 
-withGateLock(() => main(process.argv.slice(2))).then(
-  () => { process.exitCode = 0; },
-  (error) => {
-    process.stderr.write(`sweep: ${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 2;
-  },
-);
+async function main(argv) {
+  const { out, only } = parseArguments(argv);
+  await openPipeline();
+  const directory = join(ROOT, 'test', 'fixtures', 'sweep');
+  const files = sheets(directory).filter((file) => only === undefined || only.includes(basename(file).replace(/\.ya?ml$/, '')));
+  if (files.length === 0) throw new Error('no sweep sheet selected');
+  if (only !== undefined && files.length !== only.length) throw new Error(`--only names a sheet that is not in ${directory}`);
+  const start = performance.now();
+  const results = await sheetPool(new URL(import.meta.url), files, {
+    directory: ROOT,
+    count: sheetWorkers('PORTOGRAPH_CORPUS_WORKERS'),
+    onTimeout: (file, ms) => ({ file, status: 'TIMEOUT', error: `TIMEOUT after ${ms / 1000} s`, ms }),
+    onCrash: (file, reason) => ({ file, status: 'ERROR', error: `ERROR ${reason}`, ms: 0 }),
+  });
+  writeFileSync(out, results.map((result) => `${sweepLine(result)}\n`).join(''));
+  writeFileSync(`${out}.diagnostics.tsv`, ['file\tcheck\tdetail', ...results.flatMap((result) => diagnosticLines(result.file, result)), ''].join('\n'));
+  const failed = results.filter((result) => result.status !== 'ok' || Object.keys(result.problems).length > 0).length;
+  process.stderr.write(`sweep: ${files.length} sheets in ${elapsed(start)} -> ${out}\n`);
+  process.stdout.write(`${failed} failed of ${files.length}\n`);
+}
+
+if (isSheetWorker) {
+  await runSheetWorker((pipeline, file, index, count) => {
+    process.stderr.write(`sweep: ${index + 1}/${count} ${file}\n`);
+    return measureFile(pipeline.api, file);
+  });
+} else if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  withGateLock(() => main(process.argv.slice(2))).then(
+    () => { process.exitCode = 0; },
+    (error) => {
+      process.stderr.write(`sweep: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = error instanceof Error && error.name === 'IncompatibleEngineError' ? INCOMPATIBLE_EXIT : 2;
+    },
+  );
+}

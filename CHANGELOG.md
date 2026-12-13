@@ -13,6 +13,29 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
+### Changed
+
+- Automatic placement reorders ports to reduce crossings and shortens routes that double back around a device. Cable labels follow the angle of the adjacent segment and stay upright. Rotated labels remain editable in draw.io.
+- The draw.io importer checks cell ancestry, XML structure and compressed page size. Exports restrict hyperlinks to HTTP, HTTPS, mailto and fragment destinations and limit tooltip markup to simple formatting.
+- Automatic layout now compares landscape options for tall drawings and favors left-to-right reading for clear multistage pipelines. Explicit flow preferences still take precedence.
+- Restored compact port pills, stacked icons, secondary descriptions, duo frames, authored labels and automatic legends. Router, switch and server icons have distinct shapes, and cable labels keep a consistent background inside and outside groups.
+- Automatic exports support custom paint styles, native Cisco icons in draw.io and options to hide the title and legend for embedding.
+
+- Replaced the whole layout pipeline with local competing placements and shared port assignment, routing and refinement. The library now returns a document and a drawing. Scores report actual drawing metrics and validation errors.
+- New maps use `portograph: 3`. The header is optional for automatic layout. Existing v2 and Portograf v1 maps load directly. The migrate command also accepts legacy diagram files and reports unsupported fields.
+- Automatic draw.io exports use schema 1 and retain user metadata. See the [binding reference](docs/drawio-binding-contract.md) for logical mesh members and duo frames.
+
+### Added
+
+- Save and replay self-contained geometry, use previous geometry after edits, review alternatives, or run search families in parallel on Node.
+- Browser ESM and UMD builds, PNG export on Node, hand-authored YAML layouts and import of edits to their draw.io exports.
+
+### Removed
+
+- **Breaking change.** The old solver, its factories, internal entry, layout records, stage options and scores are gone. Back up the original YAML before regenerating 0.5.x layout and score files from it. See the [migration guide](README.md#upgrading-from-05x).
+
 ## [0.5.1] - 2026-12-09
 
 ### Changed
@@ -207,7 +230,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: the `pg-*` attributes on the cells, stable ids, and the `meta:` of the author as attributes. Themes (light, dark, print) and the Cisco glyphs of draw.io are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.4.0...v0.4.1

@@ -1,0 +1,37 @@
+import { compose, finishDrawing } from './evaluate.js';
+import type { Body, Drawing, Network, Terminal, Wire } from './types.js';
+
+/** Removing links can make the old routes a strong placement on the new
+ * topology. Use only geometry from the reference. Rebuild all content,
+ * including idle flags and line styles, then check the whole drawing again.
+ * If any surviving route lacks a reliable identity, rely on fresh search. */
+export function survivingRoutes(net: Network, previous: Drawing) {
+  if (!net.links.length || net.links.length >= previous.links.length) return;
+  if (net.pins.some(p=>p.kind!=='named' || p.id.includes('#')) ||
+      previous.pins.some(p=>p.id.includes('#'))) return;
+  const bodies = new Map(previous.items.map(b=>[b.id,b]));
+  const ports = new Map(previous.pins.map(p=>[p.id,p]));
+  const wires = new Map(previous.links.map(w=>[w.id,w]));
+  const items: Body[] = [], pins: Terminal[] = [], links: Wire[] = [];
+  for (const item of net.items) {
+    const b = bodies.get(item.id);
+    if (!b || b.kind!==item.kind || b.parent!==item.parent || b.title.text!==item.title.text ||
+        b.titleSide!==item.titleSide || b.stackedIcon!==item.stackedIcon || b.cardIcon!==item.cardIcon || b.mesh || item.mesh) return;
+    const {x,y,w,h,titleBox} = b;
+    items.push({...item,x,y,w,h,titleBox});
+  }
+  for (const pin of net.pins) {
+    const p = ports.get(pin.id);
+    if (!p || p.owner!==pin.owner || p.kind!==pin.kind || p.label?.text!==pin.label?.text) return;
+    const {x,y,w,h,side,textRotation} = p;
+    pins.push({...pin,x,y,w,h,side,textRotation});
+  }
+  for (const cable of net.links) {
+    const wire = wires.get(cable.id);
+    if (!wire || wire.from!==cable.from || wire.to!==cable.to) return;
+    links.push({...cable,points:wire.points,labelBox:wire.labelBox,...(wire.labelSegment===undefined?{}:{labelSegment:wire.labelSegment})});
+  }
+  const drawing = compose(net,{items,pins},links);
+  const {metrics, errors} = finishDrawing(net,drawing);
+  if (!errors.length) return {drawing,metrics};
+}

@@ -1,0 +1,42 @@
+layout: 1
+nodes:
+  WAN: 1 3
+  SITE1_SPINE1: 2 3
+  SITE1_SPINE2: 4 3
+  SITE1_LEAF1A: 2 1
+  SITE1_LEAF1B: 4 1
+  SITE1_LEAF2A: 3 2
+  SITE1_LEAF3A: 2 5
+  SITE1_LEAF3B: 4 5
+  SITE1_LEAF3C: 2 7
+  SITE1_LEAF3D: 3 7
+  SITE1_LEAF3E: 4 7
+groups:
+  wan: top centre
+  spines: bottom centre
+  idf1: top centre
+  idf2: bottom centre
+  idf3-agg: top centre
+  idf3-3c: top centre
+  idf3-3d: top centre
+  idf3-3e: bottom centre
+links:
+  WAN~SITE1_SPINE1: S N direct
+  WAN~SITE1_SPINE2: W W
+  SITE1_SPINE1~SITE1_SPINE2: S N
+  SITE1_SPINE1~SITE1_LEAF1A: W E direct
+  SITE1_SPINE2~SITE1_LEAF1B: W E direct
+  SITE1_LEAF1A~SITE1_LEAF1B: S N
+  SITE1_SPINE1~SITE1_LEAF2A: W E1 direct
+  SITE1_SPINE2~SITE1_LEAF2A: W E2 direct
+  SITE1_SPINE1~SITE1_LEAF3A: E W direct
+  SITE1_SPINE2~SITE1_LEAF3A: E W direct
+  SITE1_SPINE1~SITE1_LEAF3B: E W direct
+  SITE1_SPINE2~SITE1_LEAF3B: E W direct
+  SITE1_LEAF3A~SITE1_LEAF3B: S N
+  SITE1_LEAF3A~SITE1_LEAF3C: E W direct
+  SITE1_LEAF3B~SITE1_LEAF3C: E W direct
+  SITE1_LEAF3A~SITE1_LEAF3D: E W direct
+  SITE1_LEAF3B~SITE1_LEAF3D: E W direct
+  SITE1_LEAF3A~SITE1_LEAF3E: E W direct
+  SITE1_LEAF3B~SITE1_LEAF3E: E W direct

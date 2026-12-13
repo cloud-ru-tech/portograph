@@ -1,0 +1,695 @@
+/**
+ * The measurement of one sheet, shared by `corpus.mjs` and `sweep.mjs`: lay it out, save and restore it, export it, and check the result
+ * against the authored input with code that does not come from the engine.
+ *
+ * The engine is the library `dist/index.js` (`gate-lib.mjs`, `REQUIRED_EXPORTS`). The checks here read the parsed input (`parse`), the
+ * restored drawing and the exported files. They count bends and crossings again, follow every authored node, group, port and link into
+ * the drawing and the draw.io file, and compare the replay byte for byte. A check names each problem it finds; nothing is skipped.
+ *
+ * The drawing is the `Drawing` of `src/auto/types.ts`: `items` (bodies of nodes, groups and mesh buses), `pins` (terminals on a face),
+ * `links` (cables with a polyline from terminal centre to terminal centre) and `canvas`.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DOMParser } from '@xmldom/xmldom';
+import { CHECKS, COLUMNS, ROOT, failure, oneLine } from './gate-lib.mjs';
+import { firstDifference, topologyKey } from './r3-lib.mjs';
+
+/** Geometry tolerance in px: the engine's own `eps` (src/auto/evaluate.ts) and the float noise of a JSON round trip. */
+const EPS = 1e-5;
+/** At most this many problems of one check are kept for one sheet; the rest are counted. */
+const KEEP = 20;
+
+const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+const finitePoint = (p) => p !== null && typeof p === 'object' && finite(p.x) && finite(p.y);
+const finiteRect = (r) => finitePoint(r) && finite(r.w) && finite(r.h) && r.w > 0 && r.h > 0;
+const right = (r) => r.x + r.w;
+const bottom = (r) => r.y + r.h;
+const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+const near = (a, b) => Math.abs(a.x - b.x) <= EPS && Math.abs(a.y - b.y) <= EPS;
+const holds = (outer, inner) => inner.x >= outer.x - EPS && inner.y >= outer.y - EPS && right(inner) <= right(outer) + EPS && bottom(inner) <= bottom(outer) + EPS;
+const holdsPoint = (outer, p) => holds(outer, { x: p.x, y: p.y, w: 0, h: 0 });
+const visible = (text) => typeof text === 'string' && text.trim() !== '';
+
+/** The end text of a link end in the drawing's link ids (src/link-id.ts): `r1`, `r1.eth`, `r1.eth#2` or a group id. */
+export function endText(end) {
+  if ('group' in end) return end.group;
+  if (end.port === undefined) return end.node;
+  return (end.ordinal ?? 1) === 1 ? `${end.node}.${end.port}` : `${end.node}.${end.port}#${end.ordinal}`;
+}
+
+/** The link ids of the drawing, in input order: the authored `id`, else `<from>~<to>`, then `@2`, `@3` for a repeat (src/link-id.ts). */
+export function drawingLinkIds(doc) {
+  return derivedIds(doc, endText, '~');
+}
+
+/** The end of a link in the draw.io binding contract (section 2.1): `<node>:<port>`, `<node>:<port>#<n>` when n > 1, `<node>` or `<group>`. */
+export function contractEnd(end) {
+  if ('group' in end) return end.group;
+  if (end.port === undefined) return end.node;
+  return (end.ordinal ?? 1) === 1 ? `${end.node}:${end.port}` : `${end.node}:${end.port}#${end.ordinal}`;
+}
+
+/** The `pg-id` of each link in the draw.io binding contract (section 2.1), in input order: rule 1, else rule 2 and rule 3. */
+export function contractLinkIds(doc) {
+  return derivedIds(doc, contractEnd, '->');
+}
+
+function derivedIds(doc, text, separator) {
+  const seen = new Map();
+  return doc.links.map((link) => {
+    if (link.id !== undefined) return link.id;
+    const base = `${text(link.from)}${separator}${text(link.to)}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base}@${n}`;
+  });
+}
+
+/** Every declared port of the input, as `{ node, port, ordinal, class }`, with the ordinal of its name on its node. */
+export function declaredPorts(doc) {
+  return Object.entries(doc.nodes).flatMap(([node, value]) => {
+    const seen = new Map();
+    return (value.ports ?? []).map((port) => {
+      const ordinal = (seen.get(port.name) ?? 0) + 1;
+      seen.set(port.name, ordinal);
+      return { node, port: port.name, ordinal, class: port.class };
+    });
+  });
+}
+
+/**
+ * The duos that get a frame: both members have the same parent (both at the root counts). Each is `{ id, nodes, label, parent }`, where
+ * `parent` is the former parent of both members (`undefined` at the root). A duo whose members have two parents stays a peer relation only.
+ */
+export function framedDuos(doc) {
+  return Object.entries(doc.duos ?? {}).flatMap(([id, duo]) => {
+    const [left, right] = duo.nodes;
+    const a = doc.nodes[left]?.group || undefined, b = doc.nodes[right]?.group || undefined;
+    return a === b ? [{ id, nodes: [left, right], label: duo.label, parent: a }] : [];
+  });
+}
+
+/** Direction changes along a polyline: a turn between two segments of non-zero length. A straight run through a point and a reversal are no bend. */
+export function bendCount(points) {
+  const kept = points.filter((p, index) => index === 0 || !near(p, points[index - 1]));
+  let bends = 0;
+  for (let index = 2; index < kept.length; index++) {
+    const [a, b, c] = [kept[index - 2], kept[index - 1], kept[index]];
+    if (Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) > EPS) bends++;
+  }
+  return bends;
+}
+
+const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+
+/** Proper crossings between segments of two different cables: each segment has the ends of the other strictly on its two sides. */
+export function crossingCount(links) {
+  const segments = links.flatMap((link, owner) => link.points.slice(1).map((b, index) => ({ owner, a: link.points[index], b })))
+    .filter(({ a, b }) => !near(a, b))
+    .map((s) => ({ ...s, minX: Math.min(s.a.x, s.b.x), maxX: Math.max(s.a.x, s.b.x), minY: Math.min(s.a.y, s.b.y), maxY: Math.max(s.a.y, s.b.y) }))
+    .sort((s, t) => s.minX - t.minX);
+  let crossings = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    for (let j = i + 1; j < segments.length && segments[j].minX <= s.maxX; j++) {
+      const t = segments[j];
+      if (s.owner === t.owner || t.maxY < s.minY || t.minY > s.maxY) continue;
+      if (side(s.a, s.b, t.a) * side(s.a, s.b, t.b) < 0 && side(t.a, t.b, s.a) * side(t.a, t.b, s.b) < 0) crossings++;
+    }
+  }
+  return crossings;
+}
+
+/** A list of problems with a cap: `add` keeps the first `KEEP` and counts the rest. */
+function problems() {
+  const kept = [];
+  let more = 0;
+  return {
+    add(text) { if (kept.length < KEEP) kept.push(text); else more++; },
+    list: () => (more > 0 ? [...kept, `... and ${more} more`] : kept),
+  };
+}
+
+function unique(list, key, name, found) {
+  const map = new Map();
+  for (const item of list) {
+    if (map.has(key(item))) found.add(`${name} ${key(item)} appears twice`);
+    else map.set(key(item), item);
+  }
+  return map;
+}
+
+/**
+ * Whether the drawing carries the input: every node and group once with its parent, every declared port once on its node, every link once
+ * with its two ends, or once as a member of a complete mesh bus with one tap per member node. A framed duo (`framedDuos`) is one internal
+ * group with `duoId`, in the former parent of its members, around exactly its two members. Nothing else is drawn.
+ */
+export function wiringProblems(doc, drawing) {
+  const found = problems();
+  const bodies = unique(drawing.items, (item) => item.id, 'item', found);
+  const pins = unique(drawing.pins, (pin) => pin.id, 'terminal', found);
+  const wires = unique(drawing.links, (wire) => wire.id, 'cable', found);
+  for (const [id, group] of Object.entries(doc.groups)) {
+    const body = bodies.get(id);
+    if (body?.kind !== 'group') found.add(`group ${id} is not drawn as a group`);
+    else if ((body.parent ?? undefined) !== (group.parent || undefined)) found.add(`group ${id} has parent ${body.parent ?? '(none)'}, the input says ${group.parent || '(none)'}`);
+  }
+  // A framed duo is an internal group with `duoId`, inside the former parent of its members, around exactly its two members.
+  const duoFrame = new Map();
+  const frames = new Map();
+  for (const body of drawing.items) {
+    if (body.kind !== 'group' || body.duoId === undefined) continue;
+    if (frames.has(body.duoId)) found.add(`duo ${body.duoId} has two frames, ${frames.get(body.duoId).id} and ${body.id}`);
+    else frames.set(body.duoId, body);
+  }
+  const framed = framedDuos(doc);
+  const framedIds = new Set(framed.map((duo) => duo.id));
+  for (const duo of framed) {
+    const frame = frames.get(duo.id);
+    if (frame === undefined) { found.add(`duo ${duo.id} of ${duo.nodes.join(' and ')} has no frame`); continue; }
+    if ((frame.parent ?? undefined) !== duo.parent) found.add(`the frame of duo ${duo.id} has parent ${frame.parent ?? '(none)'}, its members are in ${duo.parent ?? '(none)'}`);
+    if (frame.id in doc.groups || frame.id in doc.nodes) found.add(`the frame of duo ${duo.id} takes the input id ${frame.id}`);
+    for (const node of duo.nodes) duoFrame.set(node, frame.id);
+    const inside = drawing.items.filter((item) => item.parent === frame.id).map((item) => item.id).sort();
+    const members = [...duo.nodes].sort();
+    if (JSON.stringify(inside) !== JSON.stringify(members)) found.add(`the frame of duo ${duo.id} holds ${inside.join(', ') || 'nothing'}, not ${members.join(' and ')}`);
+  }
+  for (const [id, frame] of frames) {
+    if (!framedIds.has(id)) found.add(`frame ${frame.id} is for duo ${id}, which ${doc.duos?.[id] ? 'has members with two parents and stays a peer relation' : 'is not in the input'}`);
+  }
+  for (const [id, node] of Object.entries(doc.nodes)) {
+    const body = bodies.get(id);
+    const expected = duoFrame.get(id) ?? (node.group || undefined);
+    if (body?.kind !== 'node') found.add(`node ${id} is not drawn as a node`);
+    else if ((body.parent ?? undefined) !== expected) found.add(`node ${id} has parent ${body.parent ?? '(none)'}, the input says ${expected ?? '(none)'}${duoFrame.has(id) ? ' (its duo frame)' : ''}`);
+  }
+  for (const body of drawing.items) {
+    if (body.kind === 'mesh' || (body.kind === 'group' && body.duoId !== undefined)) continue;
+    if (!(body.kind === 'node' ? doc.nodes : doc.groups)[body.id]) found.add(`${body.kind} ${body.id} is drawn but not in the input`);
+  }
+  const declared = new Set();
+  for (const port of declaredPorts(doc)) {
+    const id = endText(port);
+    declared.add(id);
+    const pin = pins.get(id);
+    if (pin === undefined) found.add(`port ${id} is not drawn`);
+    else if (pin.kind !== 'named' || pin.owner !== port.node) found.add(`port ${id} is drawn as a ${pin.kind} terminal of ${pin.owner}`);
+  }
+  for (const pin of drawing.pins) {
+    if (!bodies.has(pin.owner)) found.add(`terminal ${pin.id} belongs to ${pin.owner}, which is not drawn`);
+    if (pin.kind === 'named' && !declared.has(pin.id)) found.add(`named terminal ${pin.id} is not a declared port`);
+  }
+  const ids = drawingLinkIds(doc);
+  const byId = new Map(ids.map((id, index) => [id, doc.links[index]]));
+  const used = new Set();
+  const meshOf = new Map();
+  for (const body of drawing.items.filter((item) => item.kind === 'mesh')) {
+    for (const [id] of body.mesh ?? []) {
+      if (meshOf.has(id)) found.add(`link ${id} is a member of two mesh buses`);
+      meshOf.set(id, body);
+    }
+    meshProblems(body, byId, wires, pins, used, found);
+  }
+  const primary = new Set(doc.primaryPath ?? []);
+  for (const [index, link] of doc.links.entries()) {
+    const id = ids[index];
+    if (meshOf.has(id)) {
+      if (wires.has(id)) found.add(`link ${id} is drawn as a cable and as a mesh bus member`);
+      continue;
+    }
+    const wire = wires.get(id);
+    if (wire === undefined) { found.add(`link ${id} is not drawn`); continue; }
+    used.add(id);
+    for (const [end, pinId] of [[link.from, wire.from], [link.to, wire.to]]) {
+      const problem = endProblem(end, pins.get(pinId), pinId);
+      if (problem !== undefined) found.add(`link ${id}: ${problem}`);
+    }
+    if (wire.primary !== primary.has(id)) found.add(`link ${id} is ${wire.primary ? '' : 'not '}drawn as a primary path, the input says ${primary.has(id) ? '' : 'not '}primary`);
+    if (visible(link.label) !== visible(wire.label?.text)) found.add(`link ${id} ${visible(link.label) ? 'lost its label' : 'has a label the input does not give'}`);
+  }
+  for (const wire of drawing.links) if (!used.has(wire.id)) found.add(`cable ${wire.id} is not an input link or a mesh tap`);
+  return found.list();
+}
+
+/** Why a drawn terminal is not the authored end, or `undefined`. */
+function endProblem(end, pin, pinId) {
+  if (pin === undefined) return `terminal ${pinId} is not drawn`;
+  if ('group' in end) return pin.kind === 'frame' && pin.owner === end.group ? undefined : `end ${end.group} is a frame, drawn on ${pin.kind} ${pin.id}`;
+  if (end.port === undefined) return pin.kind === 'anonymous' && pin.owner === end.node ? undefined : `end ${end.node} is unnamed, drawn on ${pin.kind} ${pin.id}`;
+  return pin.kind === 'named' && pin.id === endText(end) ? undefined : `end ${endText(end)} is drawn on ${pin.kind} ${pin.id}`;
+}
+
+/** A mesh bus is a complete graph of one overlay class on three or more nodes, with one tap from each member node to the bus. */
+function meshProblems(body, byId, wires, pins, used, found) {
+  const owners = new Set();
+  const pairs = new Set();
+  for (const [id, from, to] of body.mesh ?? []) {
+    const link = byId.get(id);
+    if (link === undefined) { found.add(`mesh ${body.id} has member ${id}, which is no input link`); continue; }
+    if (from !== endText(link.from) || to !== endText(link.to)) found.add(`mesh ${body.id} member ${id} has ends ${from} and ${to}, the input says ${endText(link.from)} and ${endText(link.to)}`);
+    if (!('node' in link.from) || !('node' in link.to)) { found.add(`mesh ${body.id} member ${id} does not join two nodes`); continue; }
+    if (!(link.class ?? '').split(/\s+/).includes(body.class)) found.add(`mesh ${body.id} of class ${body.class} has member ${id} of class ${link.class ?? '(none)'}`);
+    const pair = [link.from.node, link.to.node].sort().join('\u0000');
+    if (link.from.node === link.to.node || pairs.has(pair)) found.add(`mesh ${body.id} member ${id} repeats a pair or joins a node to itself`);
+    pairs.add(pair);
+    owners.add(link.from.node);
+    owners.add(link.to.node);
+  }
+  const n = owners.size;
+  if (n < 3 || pairs.size !== (n * (n - 1)) / 2) found.add(`mesh ${body.id} has ${pairs.size} pairs on ${n} nodes, not a complete graph on three or more`);
+  const tapped = new Map();
+  for (const wire of wires.values()) {
+    const to = pins.get(wire.to);
+    if (to?.owner !== body.id) continue;
+    used.add(wire.id);
+    const owner = pins.get(wire.from)?.owner;
+    if (!owners.has(owner)) found.add(`mesh ${body.id} tap ${wire.id} starts on ${owner ?? '(nothing)'}, no member node`);
+    else tapped.set(owner, (tapped.get(owner) ?? 0) + 1);
+  }
+  for (const owner of owners) if (tapped.get(owner) !== 1) found.add(`mesh ${body.id} has ${tapped.get(owner) ?? 0} taps from ${owner}, not one`);
+}
+
+/** Whether the drawing is well formed: finite boxes inside the canvas, each body inside its frame, each terminal on its owner's face, each cable end on its terminal. */
+export function geometryProblems(drawing) {
+  const found = problems();
+  const canvas = drawing.canvas;
+  if (!finiteRect(canvas ?? {})) { found.add('the canvas is not a finite box'); return found.list(); }
+  const bodies = new Map(drawing.items.map((item) => [item.id, item]));
+  for (const body of drawing.items) {
+    if (!finiteRect(body)) { found.add(`${body.kind} ${body.id} is not a finite box`); continue; }
+    if (!holds(canvas, body)) found.add(`${body.kind} ${body.id} leaves the canvas`);
+    const parent = body.parent === undefined ? undefined : bodies.get(body.parent);
+    if (body.parent !== undefined && parent === undefined) found.add(`${body.kind} ${body.id} names frame ${body.parent}, which is not drawn`);
+    else if (parent !== undefined && finiteRect(parent) && !holds(parent, body)) found.add(`${body.kind} ${body.id} leaves its frame ${parent.id}`);
+  }
+  const pins = new Map(drawing.pins.map((pin) => [pin.id, pin]));
+  for (const pin of drawing.pins) {
+    const owner = bodies.get(pin.owner);
+    if (!finiteRect(pin)) { found.add(`terminal ${pin.id} is not a finite box`); continue; }
+    if (!holds(canvas, pin)) found.add(`terminal ${pin.id} leaves the canvas`);
+    if (owner === undefined || !finiteRect(owner)) continue;
+    const c = centre(pin);
+    const across = { N: c.y - owner.y, S: c.y - bottom(owner), W: c.x - owner.x, E: c.x - right(owner) }[pin.side];
+    const along = pin.side === 'N' || pin.side === 'S' ? [pin.x - owner.x, right(owner) - right(pin)] : [pin.y - owner.y, bottom(owner) - bottom(pin)];
+    if (across === undefined) found.add(`terminal ${pin.id} has no face (side ${pin.side})`);
+    else if (Math.abs(across) > EPS || Math.min(...along) < -EPS) found.add(`terminal ${pin.id} is off the ${pin.side} face of ${owner.id}`);
+  }
+  for (const wire of drawing.links) {
+    if (!Array.isArray(wire.points) || wire.points.length < 2 || !wire.points.every(finitePoint)) { found.add(`cable ${wire.id} has no finite polyline`); continue; }
+    if (!wire.points.every((p) => holdsPoint(canvas, p))) found.add(`cable ${wire.id} leaves the canvas`);
+    for (const [end, point] of [[wire.from, wire.points[0]], [wire.to, wire.points.at(-1)]]) {
+      const pin = pins.get(end);
+      if (pin !== undefined && finiteRect(pin) && !near(point, centre(pin))) found.add(`cable ${wire.id} does not end on the centre of ${end}`);
+    }
+    if (wire.labelBox !== undefined && (!finiteRect(wire.labelBox) || !holds(canvas, wire.labelBox))) found.add(`the label of cable ${wire.id} leaves the canvas`);
+  }
+  return found.list();
+}
+
+/** The metrics of `evaluate` that the corpus reports, and the independent counts they must equal. */
+export function metricProblems(reported, measured, drawing) {
+  const found = problems();
+  for (const key of ['crossings', 'maxCrossingsPerLink', 'shallowCrossings', 'crowdedBends', 'bends', 'length']) {
+    const a = reported?.[key], b = measured?.[key];
+    if (!finite(a) || !finite(b)) found.add(`${key} is not a number (reported ${a}, measured ${b})`);
+    else if (Math.abs(a - b) > 1e-6 * Math.max(1, Math.abs(b))) found.add(`${key}: the layout reported ${a}, the restored drawing measures ${b}`);
+  }
+  const bends = drawing.links.reduce((sum, wire) => sum + bendCount(wire.points), 0);
+  if (measured !== undefined && bends !== measured.bends) found.add(`bends: evaluate counts ${measured.bends}, the polylines have ${bends}`);
+  const crossings = crossingCount(drawing.links);
+  if (measured !== undefined && crossings !== measured.crossings) found.add(`crossings: evaluate counts ${measured.crossings}, the polylines have ${crossings}`);
+  return found.list();
+}
+
+/** The first object with a `points` list of two or more points in a parsed saved layout, depth first: a cable to damage. */
+function firstPolyline(value) {
+  if (value === null || typeof value !== 'object') return undefined;
+  if (Array.isArray(value.points) && value.points.length >= 2 && value.points.every(finitePoint)) return value;
+  for (const child of Object.values(value)) {
+    const found = firstPolyline(child);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/** The first `canvas` box in a parsed saved layout, depth first. */
+function firstCanvas(value) {
+  if (value === null || typeof value !== 'object') return undefined;
+  if (value.canvas !== null && typeof value.canvas === 'object' && finite(value.canvas.w)) return value.canvas;
+  for (const child of Object.values(value)) {
+    const found = firstCanvas(child);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the saved layout replays: it restores to the same drawing with the input (`restoreAutoLayout`) and on its own
+ * (`restoreFinalLayout`, to the same topology), saves again to the same bytes, exports the same SVG and draw.io, and a damaged copy
+ * (one moved cable point, or a wider canvas when there is no cable) is refused by both.
+ */
+export function replayProblems(api, doc, drawing, saved, exports) {
+  const found = problems();
+  let restored;
+  try {
+    restored = api.restoreAutoLayout(doc, saved);
+  } catch (error) {
+    found.add(`the saved layout does not restore: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+    return { problems: found.list(), restored: undefined };
+  }
+  if (JSON.stringify(restored) !== JSON.stringify(drawing)) found.add('the restored drawing differs from the laid-out drawing');
+  // The saved layout carries its topology: it replays without the input file too.
+  const alone = attempt(() => api.restoreFinalLayout(saved));
+  if (alone.error !== undefined) found.add(`the saved layout does not restore on its own (restoreFinalLayout): ${alone.error}`);
+  else {
+    if (JSON.stringify(alone.value?.drawing) !== JSON.stringify(drawing)) found.add('the saved layout restores on its own to another drawing');
+    const topology = attempt(() => firstDifference(JSON.parse(topologyKey(doc)), JSON.parse(topologyKey(alone.value?.document ?? {}))));
+    if (topology.error !== undefined || topology.value !== undefined) found.add(`the saved layout restores on its own to another topology: ${topology.error ?? topology.value}`);
+  }
+  const again = attempt(() => api.saveAutoLayout(doc, restored));
+  if (again.error !== undefined) found.add(`the restored drawing does not save: ${again.error}`);
+  else if (again.value !== saved) found.add('the restored drawing saves to other bytes');
+  for (const [name, render, before] of [['SVG', () => api.renderAutoSvg(restored), exports.svg], ['draw.io', () => api.renderAutoDrawio(restored, 'auto', doc), exports.drawio]]) {
+    if (before === undefined) continue;
+    const after = attempt(render);
+    if (after.error !== undefined) found.add(`the restored drawing does not export ${name}: ${after.error}`);
+    else if (after.value !== before) found.add(`the restored drawing exports another ${name}`);
+  }
+  let damaged;
+  try {
+    damaged = JSON.parse(saved);
+  } catch (error) {
+    found.add(`the saved layout is not JSON: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+    return { problems: found.list(), restored };
+  }
+  // Damage one cable point; a drawing without cables gets a wider canvas instead.
+  const cable = firstPolyline(damaged);
+  const canvas = cable === undefined ? firstCanvas(damaged) : undefined;
+  if (cable !== undefined) cable.points[0] = { ...cable.points[0], x: cable.points[0].x + 1 };
+  else if (canvas !== undefined) canvas.w += 1;
+  if (cable === undefined && canvas === undefined) found.add('the saved layout has no cable polyline and no canvas, so the damage guard cannot be tested');
+  else {
+    const damage = cable !== undefined ? 'one moved cable point' : 'a wider canvas';
+    if (attempt(() => api.restoreAutoLayout(doc, JSON.stringify(damaged))).error === undefined) found.add(`a saved layout with ${damage} restores without an error`);
+    if (attempt(() => api.restoreFinalLayout(JSON.stringify(damaged))).error === undefined) found.add(`a saved layout with ${damage} restores on its own without an error`);
+  }
+  return { problems: found.list(), restored };
+}
+
+function attempt(run) {
+  try {
+    return { value: run() };
+  } catch (error) {
+    return { error: oneLine(error instanceof Error ? error.message : String(error)) };
+  }
+}
+
+/** A DOM of `text`, or the first parse error. */
+function parseXml(text, type) {
+  const errors = [];
+  const onError = (level, message) => { if (level !== 'warning') errors.push(oneLine(message)); };
+  try {
+    const document = new DOMParser({ onError }).parseFromString(text, type);
+    return errors.length > 0 ? { error: errors[0] } : { document };
+  } catch (error) {
+    return { error: oneLine(error instanceof Error ? error.message : String(error)) };
+  }
+}
+
+/** Whether `svg` is one well-formed SVG document with a finite, positive `viewBox`. */
+export function svgProblems(svg) {
+  if (typeof svg !== 'string' || svg === '') return ['the SVG export is empty'];
+  const { document, error } = parseXml(svg, 'image/svg+xml');
+  if (error !== undefined) return [`the SVG is not well formed: ${error}`];
+  const root = document.documentElement;
+  if (root?.localName !== 'svg') return [`the SVG root is <${root?.localName}>, not <svg>`];
+  const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (box.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) return [`the SVG viewBox is not a finite box: ${root.getAttribute('viewBox')}`];
+  return [];
+}
+
+const SIDES = { N: 'top', S: 'bottom', W: 'left', E: 'right' };
+
+/** The class tokens of `pg-class` (contract section 3.2): the authored tokens in order, each once, without `pg-` tokens; `undefined` when none is left. */
+export function classTokens(text) {
+  if (typeof text !== 'string') return undefined;
+  const tokens = [...new Set(text.split(/\s+/).filter((token) => token !== '' && !token.startsWith('pg-')))];
+  return tokens.length > 0 ? tokens.join(' ') : undefined;
+}
+
+/**
+ * Whether a draw.io export keeps the binding contract, schema 1 (docs/drawio-binding-contract.md): the root cell, one bound cell per node,
+ * group and declared port with its owner, every link that is not a mesh bus member bound by its contract id with both ends on the cells of its
+ * authored ends, the authored classes, the face of every port as the drawing has it, and the duo cells (`duoProblems`). `meshMembers` holds
+ * the drawing ids of the mesh bus members, which have no link cell (section 5).
+ */
+export function drawioProblems(doc, xml, drawing) {
+  const found = problems();
+  if (typeof xml !== 'string' || xml === '') return ['the draw.io export is empty'];
+  const { document, error } = parseXml(xml, 'text/xml');
+  if (error !== undefined) return [`the draw.io file is not well formed: ${error}`];
+  const root = document.documentElement;
+  if (root?.localName !== 'mxfile') return [`the draw.io root is <${root?.localName}>, not <mxfile>`];
+  if (root.getAttribute('host') !== 'portograph') found.add(`mxfile host is ${root.getAttribute('host')}, not portograph`);
+  const diagrams = [...root.getElementsByTagName('diagram')];
+  if (diagrams.length !== 1 || diagrams[0].getAttribute('id') !== 'pg-diagram') found.add('the file does not have exactly one diagram with id pg-diagram');
+  // A cell is an <mxCell> with an id, or an <object>/<UserObject> that holds the id around its <mxCell>.
+  const cells = new Map();
+  const all = [...document.getElementsByTagName('*')];
+  for (const element of all) {
+    const wrapped = element.localName === 'mxCell' && ['object', 'UserObject'].includes(element.parentNode?.localName);
+    if (!['mxCell', 'object', 'UserObject'].includes(element.localName) || wrapped) continue;
+    const id = element.getAttribute('id');
+    if (id === null || id === '') { found.add(`a <${element.localName}> has no id`); continue; }
+    if (cells.has(id)) { found.add(`cell id ${id} appears twice`); continue; }
+    const inner = element.localName === 'mxCell' ? element : [...element.childNodes].find((child) => child.localName === 'mxCell');
+    if (inner === undefined) { found.add(`object ${id} has no mxCell`); continue; }
+    cells.set(id, { id, element, inner, parent: inner.getAttribute('parent') ?? undefined, attr: (name) => element.getAttribute(name) ?? undefined });
+  }
+  const zero = cells.get('0');
+  if (zero === undefined || zero.attr('pg-schema') !== '1') found.add('the root cell 0 does not carry pg-schema="1"');
+  const bound = (kind) => [...cells.values()].filter((cell) => cell.attr('pg-kind') === kind);
+  const byKindId = (kind) => {
+    const map = new Map();
+    for (const cell of bound(kind)) {
+      const id = cell.attr('pg-id');
+      if (id === undefined) { found.add(`${kind} cell ${cell.id} has no pg-id`); continue; }
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(cell);
+    }
+    return map;
+  };
+  const nodes = byKindId('node'), groups = byKindId('group'), ports = byKindId('port'), links = byKindId('link');
+  const one = (map, kind, id) => {
+    const list = map.get(id) ?? [];
+    if (list.length !== 1) found.add(`${kind} ${id} has ${list.length} bound cells, not one`);
+    return list[0];
+  };
+  const classProblem = (what, cell, authored) => {
+    const want = classTokens(authored), have = cell.attr('pg-class');
+    if (want !== have) found.add(`${what} has pg-class ${have ?? '(none)'}, the input gives ${want ?? '(none)'}`);
+  };
+  for (const [id, group] of Object.entries(doc.groups)) { const cell = one(groups, 'group', id); if (cell) classProblem(`group ${id}`, cell, group.class); }
+  for (const [id, node] of Object.entries(doc.nodes)) { const cell = one(nodes, 'node', id); if (cell) classProblem(`node ${id}`, cell, node.class); }
+  for (const [map, kind, input] of [[nodes, 'node', doc.nodes], [groups, 'group', doc.groups]]) {
+    for (const id of map.keys()) if (!(id in input)) found.add(`${kind} cell ${id} is no input ${kind}`);
+  }
+  const pinSide = new Map((drawing?.pins ?? []).map((pin) => [pin.id, SIDES[pin.side]]));
+  const declared = new Set();
+  for (const port of declaredPorts(doc)) {
+    const id = contractEnd(port);
+    declared.add(id);
+    const cell = one(ports, 'port', id);
+    if (cell === undefined) continue;
+    if (cell.attr('pg-node') !== port.node || cell.attr('pg-port') !== port.port) found.add(`port ${id} has pg-node ${cell.attr('pg-node')} and pg-port ${cell.attr('pg-port')}`);
+    const owner = nodes.get(port.node)?.[0];
+    if (owner !== undefined && cell.parent !== owner.id) found.add(`port ${id} is a child of ${cell.parent}, not of its node cell ${owner.id}`);
+    classProblem(`port ${id}`, cell, port.class);
+    const face = pinSide.get(endText(port));
+    if (cell.attr('pg-side') !== face) found.add(`port ${id} has pg-side ${cell.attr('pg-side') ?? '(none)'}, the drawing puts it on ${face ?? '(no face)'}`);
+  }
+  for (const id of ports.keys()) if (!declared.has(id)) found.add(`port cell ${id} is no declared port`);
+  const meshMembers = new Set((drawing?.items ?? []).filter((item) => item.kind === 'mesh').flatMap((item) => (item.mesh ?? []).map(([id]) => id)));
+  const drawingIds = drawingLinkIds(doc);
+  const contractIds = contractLinkIds(doc);
+  const expected = new Set();
+  const meshContract = new Set(contractIds.filter((_, index) => meshMembers.has(drawingIds[index])));
+  for (const [index, link] of doc.links.entries()) {
+    const id = contractIds[index];
+    const runs = links.get(id) ?? [];
+    if (meshMembers.has(drawingIds[index])) {
+      if (runs.length > 0) found.add(`link ${id} is a mesh bus member and has a link cell (section 5: it has none)`);
+      continue;
+    }
+    expected.add(id);
+    if (runs.length === 0) { found.add(`link ${id} has no link cell`); continue; }
+    const from = contractEnd(link.from), to = contractEnd(link.to);
+    for (const run of runs) {
+      if (run.attr('pg-from') !== from || run.attr('pg-to') !== to) found.add(`link ${id} cell ${run.id} has pg-from ${run.attr('pg-from')} and pg-to ${run.attr('pg-to')}, not ${from} and ${to}`);
+      if (run.inner.getAttribute('edge') !== '1') found.add(`link ${id} cell ${run.id} is not an edge`);
+      classProblem(`link ${id} cell ${run.id}`, run, link.class);
+    }
+    const ordered = [...runs].sort((a, b) => Number(a.attr('pg-run') ?? 0) - Number(b.attr('pg-run') ?? 0));
+    for (const [end, cell, which] of [[from, ordered[0], 'source'], [to, ordered.at(-1), 'target']]) {
+      const owner = boundOwner(cells, cell.inner.getAttribute(which) ?? undefined);
+      if (owner === undefined) found.add(`link ${id} has no ${which} cell`);
+      else if (owner.attr('pg-id') !== end || !['port', 'node', 'group'].includes(owner.attr('pg-kind'))) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${end}`);
+    }
+    if (visible(link.label) && !runs.some((run) => visible(run.attr('label'))) && !bound('link-label').some((cell) => cell.attr('pg-of') === id)) found.add(`link ${id} lost its label`);
+  }
+  for (const id of links.keys()) if (!expected.has(id) && !meshContract.has(id)) found.add(`link cell ${id} is no input link`);
+  duoProblems(doc, cells, nodes, groups, links, byKindId('duo'), bound('duo-title'), contractIds, found);
+  for (const cell of cells.values()) {
+    if (cell.inner.getAttribute('edge') !== '1') continue;
+    for (const which of ['source', 'target']) {
+      const target = cell.inner.getAttribute(which);
+      if (target !== null && target !== '' && !cells.has(target)) found.add(`edge ${cell.id} has ${which} ${target}, which is no cell`);
+    }
+  }
+  return found.list();
+}
+
+/**
+ * The duo cells of a draw.io file (contract section 3.5): a framed duo (`framedDuos`) is one `duo` cell with `pg-id` equal to its key, a
+ * child of the cell of the former parent of its members (a cell with no binding at the root); its two node cells are its children and
+ * carry `pg-duo`; every run of a link between the two members carries `pg-duo`; a titled duo has one `duo-title` cell with `pg-of`, its
+ * title as `label`, child of the duo cell, and an untitled duo has none. No other node or link carries `pg-duo`, and no other duo cell exists.
+ */
+function duoProblems(doc, cells, nodes, groups, links, duos, titles, contractIds, found) {
+  const framed = framedDuos(doc);
+  const memberOf = new Map(framed.flatMap((duo) => duo.nodes.map((node) => [node, duo.id])));
+  for (const duo of framed) {
+    const list = duos.get(duo.id) ?? [];
+    if (list.length !== 1) { found.add(`duo ${duo.id} has ${list.length} duo cells, not one`); continue; }
+    const cell = list[0];
+    const holder = cells.get(cell.parent);
+    if (duo.parent !== undefined) {
+      const group = groups.get(duo.parent)?.[0];
+      if (group !== undefined && cell.parent !== group.id) found.add(`duo ${duo.id} is a child of ${cell.parent}, not of its group cell ${group.id}`);
+    } else if (holder?.attr('pg-kind') !== undefined) found.add(`duo ${duo.id} of root nodes is a child of ${holder.attr('pg-kind')} ${holder.attr('pg-id') ?? holder.id}`);
+    for (const node of duo.nodes) {
+      const member = nodes.get(node)?.[0];
+      if (member !== undefined && member.parent !== cell.id) found.add(`node ${node} of duo ${duo.id} is a child of ${member.parent}, not of the duo cell ${cell.id}`);
+    }
+    const named = titles.filter((title) => title.attr('pg-of') === duo.id);
+    if (!visible(duo.label)) { if (named.length > 0) found.add(`duo ${duo.id} has no title and ${named.length} duo-title cells`); continue; }
+    if (named.length !== 1) { found.add(`duo ${duo.id} has ${named.length} duo-title cells, not one`); continue; }
+    if (named[0].parent !== cell.id) found.add(`the title of duo ${duo.id} is a child of ${named[0].parent}, not of the duo cell ${cell.id}`);
+    if ((named[0].attr('label') ?? '').trim() !== duo.label.trim()) found.add(`the title of duo ${duo.id} is ${JSON.stringify(named[0].attr('label') ?? '')}, the input says ${JSON.stringify(duo.label)}`);
+  }
+  for (const id of duos.keys()) if (!framed.some((duo) => duo.id === id)) found.add(`duo cell ${id} is no duo with a frame${doc.duos?.[id] ? ' (its members have two parents)' : ''}`);
+  for (const title of titles) if (!framed.some((duo) => duo.id === title.attr('pg-of'))) found.add(`duo-title cell ${title.id} has pg-of ${title.attr('pg-of')}, no duo with a frame`);
+  for (const [id, list] of nodes) {
+    const want = memberOf.get(id);
+    for (const cell of list) if (cell.attr('pg-duo') !== want) found.add(`node ${id} has pg-duo ${cell.attr('pg-duo') ?? '(none)'}, not ${want ?? '(none)'}`);
+  }
+  for (const [index, link] of doc.links.entries()) {
+    const a = 'node' in link.from ? memberOf.get(link.from.node) : undefined;
+    const b = 'node' in link.to ? memberOf.get(link.to.node) : undefined;
+    const want = a !== undefined && a === b && link.from.node !== link.to.node ? a : undefined;
+    for (const run of links.get(contractIds[index]) ?? []) {
+      if (run.attr('pg-duo') !== want) found.add(`link ${contractIds[index]} cell ${run.id} has pg-duo ${run.attr('pg-duo') ?? '(none)'}, not ${want ?? '(none)'}`);
+    }
+  }
+}
+
+/** The nearest bound cell (`pg-kind`) at `id` or above it in the parent chain: a junction joint binds through its pill. */
+function boundOwner(cells, id) {
+  const seen = new Set();
+  for (let cell = cells.get(id); cell !== undefined && !seen.has(cell.id); cell = cells.get(cell.parent)) {
+    seen.add(cell.id);
+    if (cell.attr('pg-kind') !== undefined) return cell;
+  }
+  return undefined;
+}
+
+/** 12 hex digits of the sha256 of `text`. */
+export const shortHash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 12);
+
+/**
+ * Measure one sheet: `{ status: 'ok', cells, problems, saved }` with the corpus cells (`gate-lib.mjs` COLUMNS but `file`) and the
+ * problems of each failed check, or `{ status: 'error', error }` when the sheet does not parse or lay out. `api` is `openPipeline().api`.
+ */
+export function measureSheet(api, text) {
+  const doc = api.parse(text);
+  const search = api.autoLayout(doc);
+  const drawing = search?.recommended?.drawing;
+  if (drawing === undefined) throw new Error('autoLayout returned no recommended drawing');
+  const found = Object.fromEntries(CHECKS.map((id) => [id, []]));
+  const exports = {};
+  let saved;
+  try {
+    saved = api.saveAutoLayout(doc, drawing);
+  } catch (error) {
+    found.replay.push(`the recommended drawing does not save: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+  }
+  const svg = attempt(() => api.renderAutoSvg(drawing));
+  if (svg.error !== undefined) found.svg.push(`the SVG export fails: ${svg.error}`);
+  else { exports.svg = svg.value; found.svg.push(...svgProblems(svg.value)); }
+  const drawio = attempt(() => api.renderAutoDrawio(drawing, 'auto', doc));
+  if (drawio.error !== undefined) found.drawio.push(`the draw.io export fails: ${drawio.error}`);
+  else { exports.drawio = drawio.value; found.drawio.push(...drawioProblems(doc, drawio.value, drawing)); }
+  let replayed = drawing;
+  if (saved !== undefined) {
+    const replay = replayProblems(api, doc, drawing, saved, exports);
+    found.replay.push(...replay.problems);
+    if (replay.restored !== undefined) replayed = replay.restored;
+  }
+  const evaluation = api.evaluate(api.makeNetwork(doc), replayed);
+  found.evaluate.push(...(evaluation.errors ?? []).slice(0, KEEP).map((text) => oneLine(text, 300)));
+  if ((evaluation.errors ?? []).length > KEEP) found.evaluate.push(`... and ${evaluation.errors.length - KEEP} more`);
+  found.metrics.push(...metricProblems(search.recommended.metrics, evaluation.metrics, replayed));
+  found.wiring.push(...wiringProblems(doc, replayed));
+  found.geometry.push(...geometryProblems(replayed));
+  const metrics = evaluation.metrics ?? {};
+  const count = (value) => (finite(value) ? String(Math.round(value)) : '0');
+  const failed = CHECKS.filter((id) => found[id].length > 0);
+  const canvas = replayed.canvas;
+  return {
+    status: 'ok',
+    saved,
+    cells: {
+      nodes: String(Object.keys(doc.nodes).length),
+      links: String(doc.links.length),
+      crossings: count(metrics.crossings),
+      maxPerLink: count(metrics.maxCrossingsPerLink),
+      shallow: count(metrics.shallowCrossings),
+      crowded: count(metrics.crowdedBends),
+      bends: count(metrics.bends),
+      length: finite(metrics.length) ? metrics.length.toFixed(1) : '0',
+      canvas: finiteRect(canvas ?? {}) ? `${Math.round(canvas.w)}x${Math.round(canvas.h)}` : '0x0',
+      checks: failed.length > 0 ? failed.join(',') : '-',
+      hash: shortHash(saved ?? JSON.stringify(drawing)),
+    },
+    problems: Object.fromEntries(failed.map((id) => [id, found[id]])),
+  };
+}
+
+/** The TSV line of one measured sheet. */
+export function row(file, cells) {
+  return [file, ...COLUMNS.slice(1).map((column) => cells[column])].join('\t');
+}
+
+/** The diagnostics lines of one sheet: one per problem of each failed check, or one for an error with its full message. */
+export function diagnosticLines(file, result) {
+  if (result.error !== undefined) return [[file, result.status, oneLine(result.detail ?? result.error, 2000)].join('\t')];
+  return Object.entries(result.problems ?? {}).flatMap(([check, list]) => list.map((detail) => [file, check, oneLine(detail, 2000)].join('\t')));
+}
+
+/** Measure one sheet in a worker: the whole result for the parent, which writes every file. */
+export function measureFile(api, file, root = ROOT, cache = undefined) {
+  const start = performance.now();
+  let text;
+  try {
+    text = readFileSync(join(root, file), 'utf8');
+    const measured = measureSheet(api, text);
+    if (cache !== undefined && measured.saved !== undefined && measured.cells.checks === '-') cache.write(file, text, { saved: measured.saved });
+    return { file, status: 'ok', line: row(file, measured.cells), problems: measured.problems, ms: performance.now() - start };
+  } catch (error) {
+    const line = `${file}\t${failure(error)}`;
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    return { file, status: 'ERROR', error: failure(error), detail, line, ms: performance.now() - start };
+  }
+}

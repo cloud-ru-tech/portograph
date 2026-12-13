@@ -1,0 +1,21 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+  b:
+    group: g
+  c:
+    group: g
+links:
+  - - a
+    - b
+    - id: feed
+      class: default
+  - - a
+    - c
+    - id: backup
+classes:
+  default:
+    line: dotted

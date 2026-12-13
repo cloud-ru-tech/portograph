@@ -2,6 +2,8 @@
 
 Date: 2026-09-10 · Status: accepted · Decisions: Q24, Q29, Q30, user observations
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** the local router routes every link of an automatic layout; region rules are gone. libavoid remains only for `auto` links in a hand layout. The text stays as the record of the previous engine.
+
 ## Context
 On the prototype source topology, ELK alone gave 3 crossings but the wrong shape; ELK with
 lateral ports fixed gave 20–76; ELK skeleton + libavoid gave the right shape with 11 crossings.

@@ -1,0 +1,20 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+    class: router
+  b:
+    group: g
+    class: router
+    icon: cloud
+  c:
+    group: g
+    class: router
+    icon: ""
+links:
+  - - a
+    - b
+    - id: feed
+      class: cable

@@ -1,0 +1,438 @@
+layout: 1
+nodes:
+  stratum-1-ntp: 1 21
+  stratum-2-ntp: 1 22
+  ntp-client: 1 23
+  gpssat001: 15 19
+  gpssat002: 15 22
+  enterprise-mpls-1: 1 9-10
+  enterprise-mpls-2: 1 15-16
+  loc1wrt001: 4 17
+  loc1wrt002: 4 18
+  loc1wrt003: 6 17
+  loc1wrt004: 6 18
+  loc1wsw001: 10 17-18
+  loc1ntp001: 11 17-18
+  loc1wan001: 13 17-18
+  loc2wrt001: 4 20
+  loc2wrt002: 4 21
+  loc2wrt003: 6 20
+  loc2wrt004: 6 21
+  loc2wsw001: 10 20-21
+  loc2ntp001: 11 20-21
+  loc2wan001: 13 20-21
+  loc3wrt001: 4 23
+  loc3wrt002: 4 24
+  loc3wrt003: 6 23
+  loc3wrt004: 6 24
+  loc3wsw001: 10 23-24
+  loc3ntp001: 11 23-24
+  loc3wan001: 13 23-24
+  loc4crt001: 4 4-5
+  loc4crt002: 4 6-7
+  loc4crt003: 6 4-5
+  loc4crt004: 6 6-7
+  loc4srt001: 8 4
+  loc4srt002: 8 5
+  loc4ssw001: 10 4
+  loc4ssw002: 10 5
+  loc4ntp001: 11 4
+  loc4ntp002: 11 5
+  loc4slb001: 13 4
+  loc4slb002: 13 5
+  loc4rrt001: 8 6
+  loc4rrt002: 8 7
+  loc4rsw001: 10 6
+  loc4rsw002: 10 7
+  loc4ntp003: 11 6
+  loc4ntp004: 11 7
+  loc4rlb001: 13 6
+  loc4rlb002: 13 7
+  loc5crt001: 4 9-10
+  loc5crt002: 4 11-12
+  loc5crt003: 6 9-10
+  loc5crt004: 6 11-12
+  loc5srt001: 8 11
+  loc5srt002: 8 12
+  loc5ssw001: 10 11
+  loc5ssw002: 10 12
+  loc5ntp001: 11 11
+  loc5ntp002: 11 12
+  loc5slb001: 13 11
+  loc5slb002: 13 12
+  loc5rrt001: 8 9
+  loc5rrt002: 8 10
+  loc5rsw001: 10 9
+  loc5rsw002: 10 10
+  loc5ntp003: 11 9
+  loc5ntp004: 11 10
+  loc5rlb001: 13 9
+  loc5rlb002: 13 10
+  loc6crt001: 4 1
+  loc6crt002: 4 2
+  loc6crt003: 6 1
+  loc6crt004: 6 2
+  loc6srt001: 8 1
+  loc6srt002: 8 2
+  loc6ssw001: 10 1
+  loc6ssw002: 10 2
+  loc6ntp001: 11 1
+  loc6ntp002: 11 2
+  loc6slb001: 13 1
+  loc6slb002: 13 2
+  loc7crt001: 4 14
+  loc7crt002: 4 15
+  loc7crt003: 6 14
+  loc7crt004: 6 15
+  loc7srt001: 8 14
+  loc7srt002: 8 15
+  loc7ssw001: 10 14
+  loc7ssw002: 10 15
+  loc7ntp001: 11 14
+  loc7ntp002: 11 15
+  loc7slb001: 13 14
+  loc7slb002: 13 15
+  na-server1: 19 7
+  na-server2: 19 8
+  network-devices: 19 9
+  na-server4: 17 7
+  na-server5: 17 9
+  na-outlet1: 15 7
+  na-outlet2: 15 8
+  na-outlet3: 15 9
+  emea-server1: 17 1-2
+  emea-server4: 15 1
+  emea-outlet1: 15 2
+  apac-server1: 17 14-15
+  apac-server4: 15 14
+  apac-outlet1: 15 15
+groups:
+  loc4ntp: bottom left
+  loc6ntp: bottom left
+  loc7ntp: bottom left
+  loc5ntp: bottom right
+  apacoutlets: bottom centre
+  apacsntpclients: bottom centre
+  emeaoutlets: bottom centre
+  emeasntpclients: bottom centre
+  naoutlets: bottom centre
+  nasntpclients: bottom centre
+  row-00: bottom centre
+  loc1: bottom left
+  loc2: bottom left
+  loc6: bottom left
+  loc7: bottom left
+  loc3: bottom right
+links:
+  loc1ntp001~loc2ntp001: N N @0.46
+  loc1ntp001~loc3ntp001: N N @0.53
+  loc1ntp001~loc4ntp001: N N
+  loc1ntp001~loc4ntp002: N N
+  loc1ntp001~loc4ntp003: N N
+  loc1ntp001~loc4ntp004: N N @0.49
+  loc1ntp001~loc5ntp001: N N
+  loc1ntp001~loc5ntp002: N N
+  loc1ntp001~loc5ntp003: N N
+  loc1ntp001~loc5ntp004: N N
+  loc1ntp001~loc6ntp001: N N
+  loc1ntp001~loc6ntp002: N N
+  loc1ntp001~loc7ntp001: N N @0.43
+  loc1ntp001~loc7ntp002: N N @0.59
+  loc2ntp001~loc3ntp001: N N
+  loc2ntp001~loc4ntp001: N N
+  loc2ntp001~loc4ntp002: N N
+  loc2ntp001~loc4ntp003: N N
+  loc2ntp001~loc4ntp004: N N
+  loc2ntp001~loc5ntp001: N N @0.53
+  loc2ntp001~loc5ntp002: N N @0.52
+  loc2ntp001~loc5ntp003: N N @0.51
+  loc2ntp001~loc5ntp004: N N @0.51
+  loc2ntp001~loc6ntp001: N N
+  loc2ntp001~loc6ntp002: N N
+  loc2ntp001~loc7ntp001: N N @0.48
+  loc2ntp001~loc7ntp002: N N @0.47
+  loc3ntp001~loc4ntp001: N N
+  loc3ntp001~loc4ntp002: N N
+  loc3ntp001~loc4ntp003: N N
+  loc3ntp001~loc4ntp004: N N @0.49
+  loc3ntp001~loc5ntp001: N N
+  loc3ntp001~loc5ntp002: N N
+  loc3ntp001~loc5ntp003: N N @0.51
+  loc3ntp001~loc5ntp004: N N
+  loc3ntp001~loc6ntp001: N N
+  loc3ntp001~loc6ntp002: N N
+  loc3ntp001~loc7ntp001: N N
+  loc3ntp001~loc7ntp002: N N
+  loc4ntp001~loc4ntp002: N N @0.73
+  loc4ntp001~loc4ntp003: N N
+  loc4ntp001~loc4ntp004: N N @0.53
+  loc4ntp001~loc5ntp001: N N
+  loc4ntp001~loc5ntp002: N N
+  loc4ntp001~loc5ntp003: N N
+  loc4ntp001~loc5ntp004: N N
+  loc4ntp001~loc6ntp001: N N
+  loc4ntp001~loc6ntp002: N N
+  loc4ntp001~loc7ntp001: N N
+  loc4ntp001~loc7ntp002: N N
+  loc4ntp002~loc4ntp003: N N @0.59
+  loc4ntp002~loc4ntp004: N N @0.57
+  loc4ntp002~loc5ntp001: N N
+  loc4ntp002~loc5ntp002: N N
+  loc4ntp002~loc5ntp003: N N
+  loc4ntp002~loc5ntp004: N N
+  loc4ntp002~loc6ntp001: N N
+  loc4ntp002~loc6ntp002: N N
+  loc4ntp002~loc7ntp001: N N @0.51
+  loc4ntp002~loc7ntp002: N N
+  loc4ntp003~loc4ntp004: N N @0.61
+  loc4ntp003~loc5ntp001: N N @0.51
+  loc4ntp003~loc5ntp002: N N @0.48
+  loc4ntp003~loc5ntp003: N N @0.46
+  loc4ntp003~loc5ntp004: N N
+  loc4ntp003~loc6ntp001: N N
+  loc4ntp003~loc6ntp002: N N
+  loc4ntp003~loc7ntp001: N N
+  loc4ntp003~loc7ntp002: N N @0.49
+  loc4ntp004~loc5ntp001: N N @0.54
+  loc4ntp004~loc5ntp002: N N
+  loc4ntp004~loc5ntp003: N N
+  loc4ntp004~loc5ntp004: N N @0.41
+  loc4ntp004~loc6ntp001: N N
+  loc4ntp004~loc6ntp002: N N
+  loc4ntp004~loc7ntp001: N N @0.49
+  loc4ntp004~loc7ntp002: N N
+  loc5ntp001~loc5ntp002: N N @0.45
+  loc5ntp001~loc5ntp003: N N @0.3
+  loc5ntp001~loc5ntp004: N N
+  loc5ntp001~loc6ntp001: N N
+  loc5ntp001~loc6ntp002: N N @0.51
+  loc5ntp001~loc7ntp001: N N @0.51
+  loc5ntp001~loc7ntp002: N N
+  loc5ntp002~loc5ntp003: N N @0.54
+  loc5ntp002~loc5ntp004: N N
+  loc5ntp002~loc6ntp001: N N
+  loc5ntp002~loc6ntp002: N N
+  loc5ntp002~loc7ntp001: N N @0.44
+  loc5ntp002~loc7ntp002: N N @0.59
+  loc5ntp003~loc5ntp004: N N
+  loc5ntp003~loc6ntp001: N N
+  loc5ntp003~loc6ntp002: N N @0.53
+  loc5ntp003~loc7ntp001: N N @0.47
+  loc5ntp003~loc7ntp002: N N @0.51
+  loc5ntp004~loc6ntp001: N N @0.51
+  loc5ntp004~loc6ntp002: N N
+  loc5ntp004~loc7ntp001: N N @0.56
+  loc5ntp004~loc7ntp002: N N @0.52
+  loc6ntp001~loc6ntp002: N N @0.82
+  loc6ntp001~loc7ntp001: N N
+  loc6ntp001~loc7ntp002: N N
+  loc6ntp002~loc7ntp001: N N
+  loc6ntp002~loc7ntp002: N N
+  loc7ntp001~loc7ntp002: N N @0.36
+  loc1wrt001~loc1wrt002: E W
+  loc1wrt001~loc1wrt003: S N direct
+  loc1wrt001~loc1wrt004: S N direct
+  loc1wrt002~loc1wrt003: S N direct
+  loc1wrt002~loc1wrt004: S N direct
+  loc1wrt003~loc1wrt004: E W
+  loc1wrt003~loc1wsw001: S N direct
+  loc1wsw001~loc1ntp001: S N
+  loc1wan001~loc1ntp001: N S
+  loc2wrt001~loc2wrt002: E W
+  loc2wrt001~loc2wrt003: S N direct
+  loc2wrt001~loc2wrt004: S N direct
+  loc2wrt002~loc2wrt003: S N direct
+  loc2wrt002~loc2wrt004: S N direct
+  loc2wrt003~loc2wrt004: E W
+  loc2wrt003~loc2wsw001: S N direct
+  loc2wsw001~loc2ntp001: S N
+  loc2wan001~loc2ntp001: N S
+  loc3wrt001~loc3wrt002: E W
+  loc3wrt001~loc3wrt003: S N direct
+  loc3wrt001~loc3wrt004: S N direct
+  loc3wrt002~loc3wrt003: S N direct
+  loc3wrt002~loc3wrt004: S N direct
+  loc3wrt003~loc3wrt004: E W
+  loc3wrt003~loc3wsw001: S N direct
+  loc3wsw001~loc3ntp001: S N
+  loc3wan001~loc3ntp001: N S
+  loc1wan001~gpssat001: S N direct
+  loc1wan001~gpssat002: S N direct
+  loc2wan001~gpssat001: S N direct
+  loc2wan001~gpssat002: S N direct
+  loc3wan001~gpssat001: S N direct
+  loc3wan001~gpssat002: S N direct
+  loc4crt001~enterprise-mpls-1: N S direct
+  loc5crt001~enterprise-mpls-1: N S direct
+  loc6crt001~enterprise-mpls-1: N S direct
+  loc7crt001~enterprise-mpls-1: N S direct
+  loc1wrt001~enterprise-mpls-1: N S direct
+  loc2wrt001~enterprise-mpls-1: N S direct
+  loc3wrt001~enterprise-mpls-1: N S direct
+  loc4crt002~enterprise-mpls-2: N S direct
+  loc5crt002~enterprise-mpls-2: N S direct
+  loc6crt002~enterprise-mpls-2: N S direct
+  loc7crt002~enterprise-mpls-2: N S direct
+  loc1wrt002~enterprise-mpls-2: N S direct
+  loc2wrt002~enterprise-mpls-2: N S direct
+  loc3wrt002~enterprise-mpls-2: N S direct
+  loc4rlb001~na-outlet1: S N direct
+  loc4rlb001~na-outlet2: S N direct
+  loc4rlb001~na-outlet3: S N direct
+  loc4rlb002~na-outlet1: S N direct @0.8
+  loc4rlb002~na-outlet2: S N direct @0.32
+  loc4rlb002~na-outlet3: S N direct @0.38
+  loc5rlb001~na-outlet1: S N direct @0.38
+  loc5rlb001~na-outlet2: S N direct @0.4
+  loc5rlb001~na-outlet3: S N direct @0.8
+  loc5rlb002~na-outlet1: S N direct @0.48
+  loc5rlb002~na-outlet2: S N direct
+  loc5rlb002~na-outlet3: S N direct
+  loc4ntp001~na-server1: W N
+  loc4ntp001~na-server2: W N
+  loc4ntp001~network-devices: W N
+  loc4ntp002~na-server1: E N
+  loc4ntp002~na-server2: E N
+  loc4ntp002~network-devices: E N
+  loc5ntp001~na-server1: W N
+  loc5ntp001~na-server2: W N
+  loc5ntp001~network-devices: W N
+  loc5ntp002~na-server1: E N
+  loc5ntp002~na-server2: E N
+  loc5ntp002~network-devices: E N
+  loc4slb001~na-server4: S N @0.47
+  loc4slb001~na-server5: S N
+  loc4slb002~na-server4: S N
+  loc4slb002~na-server5: S N
+  loc5slb001~na-server4: S N
+  loc5slb001~na-server5: S N
+  loc5slb002~na-server4: S N
+  loc5slb002~na-server5: S N @0.47
+  loc6slb001~emea-outlet1: S N direct @0.39
+  loc6slb002~emea-outlet1: S N direct
+  loc6ntp001~emea-server1: W N
+  loc6ntp002~emea-server1: E N
+  loc4ntp001~emea-server1: W N
+  loc4ntp002~emea-server1: E N
+  loc6slb001~emea-server4: S N direct
+  loc6slb002~emea-server4: S N direct @0.38
+  loc7slb001~apac-outlet1: S N direct @0.39
+  loc7slb002~apac-outlet1: S N direct
+  loc7ntp001~apac-server1: W N
+  loc7ntp002~apac-server1: E N
+  loc5ntp001~apac-server1: W N
+  loc5ntp002~apac-server1: E N
+  loc7slb001~apac-server4: S N direct
+  loc7slb002~apac-server4: S N direct @0.38
+  loc4crt001~loc4crt002: E W
+  loc4crt001~loc4crt003: S N direct
+  loc4crt001~loc4crt004: S N direct
+  loc4crt002~loc4crt003: S N direct
+  loc4crt002~loc4crt004: S N direct
+  loc4crt003~loc4crt004: E W
+  loc4crt003~loc4srt001: S N direct
+  loc4crt003~loc4srt002: S N direct
+  loc4crt003~loc4rrt001: S N direct
+  loc4crt003~loc4rrt002: S N direct
+  loc4crt004~loc4srt001: S N direct
+  loc4crt004~loc4srt002: S N direct
+  loc4crt004~loc4rrt001: S N direct
+  loc4crt004~loc4rrt002: S N direct
+  loc4srt001~loc4srt002: E W
+  loc4srt001~loc4ssw001: S N direct
+  loc4srt001~loc4ssw002: S N direct
+  loc4srt002~loc4ssw001: S N direct
+  loc4srt002~loc4ssw002: S N direct
+  loc4rrt001~loc4rsw001: S N direct
+  loc4rrt001~loc4rsw002: S N direct
+  loc4rrt002~loc4rsw001: S N direct
+  loc4rrt002~loc4rsw002: S N direct
+  loc4ssw001~loc4ntp001: S N
+  loc4ssw002~loc4ntp002: S N
+  loc4rsw001~loc4ntp003: S N
+  loc4rsw002~loc4ntp004: S N
+  loc4slb001~loc4ntp001: N S direct
+  loc4slb001~loc4ntp002: N S direct
+  loc4slb002~loc4ntp001: N S direct
+  loc4slb002~loc4ntp002: N S direct
+  loc4rlb001~loc4ntp003: N S direct
+  loc4rlb001~loc4ntp004: N S direct
+  loc4rlb002~loc4ntp003: N S direct
+  loc4rlb002~loc4ntp004: N S direct
+  loc5crt001~loc5crt002: E W
+  loc5crt001~loc5crt003: S N direct
+  loc5crt001~loc5crt004: S N direct
+  loc5crt002~loc5crt003: S N direct
+  loc5crt002~loc5crt004: S N direct
+  loc5crt003~loc5crt004: E W
+  loc5crt003~loc5srt001: S N direct
+  loc5crt003~loc5srt002: S N direct
+  loc5crt003~loc5rrt001: S N direct
+  loc5crt003~loc5rrt002: S N direct
+  loc5crt004~loc5srt001: S N direct
+  loc5crt004~loc5srt002: S N direct
+  loc5crt004~loc5rrt001: S N direct
+  loc5crt004~loc5rrt002: S N direct
+  loc5srt001~loc5srt002: E W
+  loc5srt001~loc5ssw001: S N direct
+  loc5srt001~loc5ssw002: S N direct
+  loc5srt002~loc5ssw001: S N direct
+  loc5srt002~loc5ssw002: S N direct
+  loc5rrt001~loc5rsw001: S N direct
+  loc5rrt001~loc5rsw002: S N direct
+  loc5rrt002~loc5rsw001: S N direct
+  loc5rrt002~loc5rsw002: S N direct
+  loc5ssw001~loc5ntp001: S N
+  loc5ssw002~loc5ntp002: S N
+  loc5rsw001~loc5ntp003: S N
+  loc5rsw002~loc5ntp004: S N
+  loc5slb001~loc5ntp001: N S direct
+  loc5slb001~loc5ntp002: N S direct
+  loc5slb002~loc5ntp001: N S direct
+  loc5slb002~loc5ntp002: N S direct
+  loc5rlb001~loc5ntp003: N S direct
+  loc5rlb001~loc5ntp004: N S direct
+  loc5rlb002~loc5ntp003: N S direct
+  loc5rlb002~loc5ntp004: N S direct
+  loc6crt001~loc6crt002: E W
+  loc6crt001~loc6crt003: S N direct
+  loc6crt001~loc6crt004: S N direct
+  loc6crt002~loc6crt003: S N direct
+  loc6crt002~loc6crt004: S N direct
+  loc6crt003~loc6crt004: E W
+  loc6crt003~loc6srt001: S N direct
+  loc6crt003~loc6srt002: S N direct
+  loc6crt004~loc6srt001: S N direct
+  loc6crt004~loc6srt002: S N direct
+  loc6srt001~loc6srt002: E W
+  loc6srt001~loc6ssw001: S N direct
+  loc6srt001~loc6ssw002: S N direct
+  loc6srt002~loc6ssw001: S N direct
+  loc6srt002~loc6ssw002: S N direct
+  loc6ssw001~loc6ntp001: S N
+  loc6ssw002~loc6ntp002: S N
+  loc6slb001~loc6ntp001: N S direct
+  loc6slb001~loc6ntp002: N S direct
+  loc6slb002~loc6ntp001: N S direct
+  loc6slb002~loc6ntp002: N S direct
+  loc7crt001~loc7crt002: E W
+  loc7crt001~loc7crt003: S N direct
+  loc7crt001~loc7crt004: S N direct
+  loc7crt002~loc7crt003: S N direct
+  loc7crt002~loc7crt004: S N direct
+  loc7crt003~loc7crt004: E W
+  loc7crt003~loc7srt001: S N direct
+  loc7crt003~loc7srt002: S N direct
+  loc7crt004~loc7srt001: S N direct
+  loc7crt004~loc7srt002: S N direct
+  loc7srt001~loc7srt002: E W
+  loc7srt001~loc7ssw001: S N direct
+  loc7srt001~loc7ssw002: S N direct
+  loc7srt002~loc7ssw001: S N direct
+  loc7srt002~loc7ssw002: S N direct
+  loc7ssw001~loc7ntp001: S N
+  loc7ssw002~loc7ntp002: S N
+  loc7slb001~loc7ntp001: N S direct
+  loc7slb001~loc7ntp002: N S direct
+  loc7slb002~loc7ntp001: N S direct
+  loc7slb002~loc7ntp002: N S direct

@@ -2,6 +2,8 @@
 
 Status: accepted
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 Stage 5 freezes port identity, count, side and author `order:`, while engine-selected order and
 placement geometry remain mutable only through the declared region rules. Those rules may grow or
 move geometry, never shrink it below current content or author floors, and must rerun their listed

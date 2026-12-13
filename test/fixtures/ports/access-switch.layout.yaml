@@ -1,0 +1,32 @@
+layout: 1
+nodes:
+  sw: 1 1-7 fill
+  a: 2 1
+  b: 2 2
+  c: 2 3
+  srv: 2 4
+  d: 2 5
+  e: 2 6
+  f: 2 7
+groups:
+  site: top left
+  core: top centre
+  edge: bottom centre
+ports:
+  sw: S p1..p8 E spare
+  a: N eth
+  b: N eth
+  c: N eth
+  srv: N n0 n1
+  d: N eth
+  e: N eth
+  f: N eth
+links:
+  sw.p1~a.eth: P P direct
+  sw.p2~b.eth: P P direct
+  sw.p3~c.eth: P P direct
+  sw.p4~srv.n0: P P direct
+  sw.p5~srv.n1: P P direct
+  sw.p6~d.eth: P P direct
+  sw.p7~e.eth: P P direct
+  sw.p8~f.eth: P P direct

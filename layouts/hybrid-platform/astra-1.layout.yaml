@@ -1,0 +1,63 @@
+layout: 1
+nodes:
+  users: 1 1
+  dns: 1 2
+  cdn: 1 3-4
+  certificate: 1 6
+  api: 2 3-4 fill
+  fw1: 3 3
+  fw2: 3 4
+  spine1: 5 1-2
+  spine2: 5 5-6
+  leaf1: 7 1
+  leaf2: 7 2
+  leaf3: 7 5
+  leaf4: 7 6
+  app1: 9 2
+  app2: 9 1
+  app3: 9 5
+  app4: 9 6
+  primary_db: 10 1-2 fill
+  cache: 10 5-6 fill
+  backup: 11 3-4
+groups:
+  entry: 1-2 1-6 top left
+  edge: 3 1-6 top left
+  spine: top centre
+  leaf: bottom centre
+  apps: top centre
+  data: bottom centre
+links:
+  users~dns: E W
+  dns~cdn: E W
+  cdn~api: S N direct
+  certificate~cdn: W E
+  api~fw1: S N direct
+  api~fw2: S N direct
+  fw1~spine1: S N direct
+  fw1~spine2: S N direct
+  fw2~spine1: S N direct
+  fw2~spine2: S N direct
+  spine1~leaf1: S N direct
+  spine1~leaf2: S N direct
+  spine1~leaf3: S N direct
+  spine1~leaf4: S N direct
+  spine2~leaf1: S N direct
+  spine2~leaf2: S N direct
+  spine2~leaf3: S N direct
+  spine2~leaf4: S N direct
+  leaf1~app1: S N direct
+  leaf2~app1: S N direct
+  leaf1~app2: S N direct
+  leaf2~app2: S N direct
+  leaf3~app3: S N direct
+  leaf4~app3: S N direct
+  leaf3~app4: S N direct
+  leaf4~app4: S N direct
+  app1~primary_db: S N direct
+  app2~primary_db: S N direct
+  app3~cache: S N direct
+  app4~cache: S N direct
+  primary_db~backup: E W direct
+  app1~backup: S N direct
+  app3~backup: S N direct

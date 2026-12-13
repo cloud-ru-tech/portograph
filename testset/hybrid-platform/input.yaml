@@ -1,0 +1,64 @@
+portograf: 1
+title: Hybrid Developer Platform
+groups:
+  entry: {label: 1. Public entry and TLS}
+  edge: {label: 2. Private security edge}
+  spine: {label: 3. Spine fabric and routed core, role: core}
+  leaf: {label: 4. Leaf access and workload fabric, role: access}
+  apps: {label: 5. Application services}
+  data: {label: 6. Data and resilience}
+nodes:
+  users: {label: Users, class: cloud, icon: cloud, group: entry}
+  dns: {label: Route 53, class: cloud, icon: cloud, group: entry}
+  cdn: {label: CloudFront, class: cloud, icon: cloud, group: entry}
+  certificate: {label: ACM, class: cloud, icon: cloud, group: entry}
+  api: {label: API Gateway, class: cloud, icon: cloud, group: entry}
+  fw1: {label: Edge FW-A, class: firewall, group: edge}
+  fw2: {label: Edge FW-B, class: firewall, group: edge}
+  spine1: {label: Spine-1, class: switch, icon: switch, group: spine}
+  spine2: {label: Spine-2, class: switch, icon: switch, group: spine}
+  leaf1: {label: Leaf-A, class: switch, icon: switch, group: leaf}
+  leaf2: {label: Leaf-B, class: switch, icon: switch, group: leaf}
+  leaf3: {label: Leaf-C, class: switch, icon: switch, group: leaf}
+  leaf4: {label: Leaf-D, class: switch, icon: switch, group: leaf}
+  app1: {label: App-A, class: server, icon: server, group: apps}
+  app2: {label: App-B, class: server, icon: server, group: apps}
+  app3: {label: App-C, class: server, icon: server, group: apps}
+  app4: {label: App-D, class: server, icon: server, group: apps}
+  primary_db: {label: Primary DB, class: database, group: data}
+  cache: {label: Cache, class: database, group: data}
+  backup: {label: Backup, class: database, group: data}
+links:
+  - [users, dns]
+  - [dns, cdn]
+  - [cdn, api]
+  - [certificate, cdn]
+  - [api, fw1]
+  - [api, fw2]
+  - [fw1, spine1]
+  - [fw1, spine2]
+  - [fw2, spine1]
+  - [fw2, spine2]
+  - [spine1, leaf1]
+  - [spine1, leaf2]
+  - [spine1, leaf3]
+  - [spine1, leaf4]
+  - [spine2, leaf1]
+  - [spine2, leaf2]
+  - [spine2, leaf3]
+  - [spine2, leaf4]
+  - [leaf1, app1]
+  - [leaf2, app1]
+  - [leaf1, app2]
+  - [leaf2, app2]
+  - [leaf3, app3]
+  - [leaf4, app3]
+  - [leaf3, app4]
+  - [leaf4, app4]
+  - [app1, primary_db]
+  - [app2, primary_db]
+  - [app3, cache]
+  - [app4, cache]
+  - [primary_db, backup, {class: dashed}]
+  - [app1, backup, {class: dashed}]
+  - [app3, backup, {class: dashed}]

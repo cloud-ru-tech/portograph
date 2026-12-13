@@ -1,0 +1,17 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+  b:
+    group: g
+    label: leaf
+  c:
+    group: g
+    label: leaf
+links:
+  - - a
+    - b
+    - id: feed
+      class: cable
