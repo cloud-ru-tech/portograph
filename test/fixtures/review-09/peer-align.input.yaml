@@ -1,0 +1,15 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  sw:
+    group: g
+    ports:
+      - p
+  b:
+    group: g
+    ports:
+      - idle
+links:
+  - - sw.p
+    - b

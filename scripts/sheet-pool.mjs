@@ -1,10 +1,14 @@
-/** Assign longer sheets first. Keep each result at its input position, not its completion position. */
+/**
+ * Run one task per sheet in a pool of child processes. Assign longer sheets first. Keep each result at its input position, not its
+ * completion position. A task that runs past the per-sheet deadline is killed with its process; the sheet gets the result of
+ * `onTimeout`, and a new process takes the rest of the queue. The layout is synchronous, so only a process can stop it.
+ */
 import { fork } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { openPipeline, withGateLock } from './gate-lib.mjs';
+import { deadlineMs, openPipeline, withGateLock } from './gate-lib.mjs';
 
 const DEFAULT_WORKERS = 2;
 const MAX_WORKERS = 4;
@@ -61,46 +65,73 @@ export function sheetOrder(files, directory, timingsPath) {
 
 const WORKER_ARG = '--sheet-worker';
 
-/** Run exactly one task per sheet. Each child process owns a warm pipeline. */
-export async function sheetPool(url, files, { directory, timingsPath, count, env = process.env }) {
+/**
+ * Run exactly one task per sheet. Each child process opens the pipeline once. `onTimeout(file, ms)` gives the result of a sheet whose task
+ * passed `deadline` ms (default `deadlineMs()`); `onCrash(file, reason)` the result of a sheet whose process died during the task.
+ */
+export async function sheetPool(url, files, { directory, timingsPath, count, env = process.env, deadline = deadlineMs(), onTimeout, onCrash }) {
   const jobs = sheetOrder(files, directory, timingsPath);
   const results = new Array(files.length);
-  const children = [];
+  const live = new Set();
   let next = 0;
   let received = 0;
+
+  /** One child: it takes jobs until the queue is empty. A killed child resolves after the result of its sheet is set. */
+  const lane = () => new Promise((done, reject) => {
+    const child = fork(fileURLToPath(url), [WORKER_ARG], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    live.add(child);
+    let current;
+    let timer;
+    let ended = false;
+    const finishJob = (result) => {
+      clearTimeout(timer);
+      results[current.index] = result;
+      received++;
+      current = undefined;
+    };
+    const send = () => {
+      if (next === jobs.length) { child.disconnect(); return; }
+      const rank = next++;
+      current = jobs[rank];
+      timer = setTimeout(() => {
+        const job = current;
+        finishJob(onTimeout === undefined ? { timeout: true } : onTimeout(job.file, deadline));
+        ended = true;
+        child.kill('SIGKILL');
+        // The rest of the queue goes to a new child.
+        lane().then(done, reject);
+      }, deadline);
+      child.send({ ...current, rank, count: jobs.length }, (error) => { if (error && !ended) reject(error); });
+    };
+    child.on('message', ({ index, result, ready }) => {
+      if (ended) return;
+      if (ready !== true && index !== undefined && current?.index === index) finishJob(result);
+      send();
+    });
+    child.once('error', (error) => { if (!ended) { ended = true; reject(error); } });
+    child.once('exit', (code, signal) => {
+      live.delete(child);
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (current !== undefined) {
+        const reason = 'sheet worker exited: ' + (signal ?? code);
+        if (onCrash === undefined) { reject(new Error(reason + ' during ' + current.file)); return; }
+        finishJob(onCrash(current.file, reason));
+        lane().then(done, reject);
+        return;
+      }
+      if (code === 0) done();
+      else reject(new Error('sheet worker exited: ' + (signal ?? code)));
+    });
+  });
+
   try {
-    await Promise.all(Array.from({ length: Math.min(count, jobs.length) }, async () => {
-      // The ELK web-worker shim needs a process main thread to start solver workers.
-      const child = fork(fileURLToPath(url), [WORKER_ARG], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-      const exited = new Promise((done) => {
-        child.once('exit', done);
-        child.once('error', () => { if (child.pid === undefined) done(); });
-      });
-      children.push({ child, exited });
-      await new Promise((done, reject) => {
-        child.on('message', ({ index, result }) => {
-          if (index !== undefined) {
-            results[index] = result;
-            received++;
-          }
-          if (next === jobs.length) child.disconnect();
-          else {
-            const rank = next++;
-            child.send({ ...jobs[rank], rank, count: jobs.length }, (error) => { if (error) reject(error); });
-          }
-        });
-        child.once('error', reject);
-        child.once('exit', (code, signal) => {
-          if (code === 0) done();
-          else reject(new Error('sheet worker exited: ' + (signal ?? code)));
-        });
-      });
-    }));
+    await Promise.all(Array.from({ length: Math.min(count, jobs.length) }, lane));
     if (received !== jobs.length) throw new Error('sheet pool did not return every result');
     return results;
   } catch (error) {
-    for (const { child } of children) child.kill();
-    await Promise.all(children.map(({ exited }) => exited));
+    for (const child of live) child.kill('SIGKILL');
     throw error;
   }
 }
@@ -108,10 +139,13 @@ export async function sheetPool(url, files, { directory, timingsPath, count, env
 /** Use the worker entry point only with the private argument and an IPC channel. */
 export const isSheetWorker = process.send !== undefined && process.argv[2] === WORKER_ARG;
 
-/** Reply once per task. The parent closes the channel when the queue is empty. */
-export async function runSheetWorker(run) {
+/**
+ * Reply once per task. The parent closes the channel when the queue is empty. `open()` gives the pipeline (default `openPipeline`), and
+ * `run(pipeline, file, rank, count)` the result of one sheet; a result must be structured-clone data.
+ */
+export async function runSheetWorker(run, open = openPipeline) {
   await withGateLock(async () => {
-    const pipeline = await openPipeline();
+    const pipeline = await open();
     try {
       await new Promise((done, reject) => {
         const send = (message) => process.send(message, (error) => { if (error) reject(error); });
@@ -126,7 +160,7 @@ export async function runSheetWorker(run) {
         send({ ready: true });
       });
     } finally {
-      pipeline.close();
+      pipeline.close?.();
       if (process.connected) process.disconnect();
     }
   });

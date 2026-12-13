@@ -1,0 +1,9 @@
+layout: 1
+nodes:
+  a: 1 1
+  b: 2 2
+ports:
+  a: E align e
+  b: N n
+links:
+  a.e~b.n: P P direct

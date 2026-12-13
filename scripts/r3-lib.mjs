@@ -1,6 +1,7 @@
 /**
  * What `npm run r3` and the tests share: the same sheet with one block of its input in the reverse
- * order, and the first place where two layouts differ (CODING_STANDARDS.md, R3).
+ * order, a form of the drawing that does not depend on incidental input order, and the first place where two drawings differ
+ * (CODING_STANDARDS.md, R3).
  */
 import { isMap, isSeq, parseDocument } from 'yaml';
 
@@ -80,18 +81,6 @@ function reversedFlow(yaml, key) {
   }
 }
 
-/**
- * The layout JSON for the R3 comparison: the serialised model without `runtime` (timings) and without
- * `document` and `declarationOrder`, which echo the input and differ when the input is reordered.
- */
-export function comparable(api, model) {
-  const { runtime, document, declarationOrder, ...rest } = JSON.parse(api.serializeLayoutModel(model));
-  void runtime;
-  void document;
-  void declarationOrder;
-  return rest;
-}
-
 const shown = (value) => {
   const text = JSON.stringify(value) ?? String(value);
   return text.length > 60 ? `${text.slice(0, 57)}...` : text;
@@ -148,46 +137,123 @@ export function* differences(a, b, path = '$') {
   }
 }
 
-/**
- * The group member order the `nodes` reversal changes by construction: a group lists its members, and keeps its row order and the
- * record of the row-order decision, in the order the nodes are declared, and that order is meaningful (R3).
- */
-export const MEMBER_ORDER = /^\$\.groups\.[^.:[]+\.(nodes|rowOrder|rowOrderDecision)(\[|:|\.|$)/;
-
 /** The first difference of `differences(a, b)` whose description does not match `allowed`, or `undefined` when there is none. */
 export function firstDifference(a, b, allowed) {
   for (const found of differences(a, b)) if (allowed === undefined || !allowed.test(found)) return found;
   return undefined;
 }
 
+/** The input blocks whose order has no geometric meaning (docs/schema-input.md): each one is reversed, and the drawing must not change. */
+export const INCIDENTAL = ['links', 'nodes', 'groups'];
+
+const at = (value) => value.toFixed(3);
+
 /**
- * The R3 lines of one sheet: `{ lines: [[kind, text]], bad }`. `read()` gives the sheet text and `lay(text)` the comparable layout;
- * `describe(error)` words a failure. Optional readWritten(text) provides the comparable layout from corpus.\n * An unreadable sheet or a failed first layout is one `written` line, so the run goes on to the next sheet.
- * A reversal that cannot be made is `SKIP <reason>`; `bad` counts the reversals that differ and the failures.
- *
- * A layout of any order that fell back to the option-off run of `layout.moveBeforeGrow` (dense-16x9 tickets 45 and 56: `moveBeforeGrowRun`
- * with a `failure`) is the line `FALLBACK <code>` for that order (`written`, `links` or `nodes`) and counts as bad, unless `listed` (the sheet is
- * in `FALLBACK_SHEETS`). The corpus column sees the written order only; this sees the two reversals too. A growth choice (ticket 60: effective
- * `off` with a `choice`, no failure) is no fallback: its order compares as any other.
+ * The drawing without the names that follow input order. What stays is what the input order cannot meaningfully change (docs/schema-input.md:
+ * port occurrence order and `primaryPath` order are never reversed):
+ * - a derived link id loses its `@k` suffix, which counts parallel links in link order (contract section 2.1, src/link-id.ts);
+ * - an unnamed or frame terminal is named by its owner and its centre, not by the index of its link;
+ * - a mesh bus is named by its class and its member links, not by the index of its first member, and a tap by its bus;
+ * - the lists of items, terminals and cables are sorted, so two parallel links that only exchange their ids compare the same.
  */
-export const fallbackOf = (layout) => {
-  const failure = layout?.moveBeforeGrowRun?.failure;
-  return failure === undefined ? undefined : typeof failure?.code === 'string' ? failure.code : '?';
-};
-export async function checkSheet({ read, readWritten = () => undefined, lay, describe, listed = false }) {
+export function canonicalDrawing(drawing) {
+  const linkId = (id) => (id.includes('~') ? id.replace(/@\d+$/, '') : id);
+  const meshes = new Map();
+  for (const item of drawing.items ?? []) {
+    if (item.kind !== 'mesh') continue;
+    const members = (item.mesh ?? []).map(([id, from, to]) => [linkId(id), from, to]).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+    meshes.set(item.id, { id: `mesh ${item.class} ${members.map(([id]) => id).join(',')}`, members });
+  }
+  const owner = (id) => meshes.get(id)?.id ?? id;
+  const pins = new Map((drawing.pins ?? []).map((pin) => [pin.id, pin]));
+  const pinKey = (id) => {
+    const pin = pins.get(id);
+    if (pin === undefined) return `missing ${id}`;
+    if (pin.kind === 'named') return pin.id;
+    return `${pin.kind} ${owner(pin.owner)} ${at(pin.x + pin.w / 2)},${at(pin.y + pin.h / 2)}`;
+  };
+  const sorted = (list, key) => [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  const items = sorted((drawing.items ?? []).map((item) => ({
+    ...item,
+    id: owner(item.id),
+    ...(item.parent === undefined ? {} : { parent: owner(item.parent) }),
+    ...(item.mesh === undefined ? {} : { mesh: meshes.get(item.id).members }),
+  })), (item) => item.id);
+  const terminals = sorted((drawing.pins ?? []).map((pin) => ({ ...pin, id: pinKey(pin.id), owner: owner(pin.owner) })), (pin) => pin.id);
+  const links = sorted((drawing.links ?? []).map((wire) => {
+    const tap = pins.get(wire.to) !== undefined && meshes.has(pins.get(wire.to).owner);
+    return { ...wire, id: tap ? `tap ${owner(pins.get(wire.to).owner)}` : linkId(wire.id), from: pinKey(wire.from), to: pinKey(wire.to) };
+  }), (wire) => `${wire.id} ${wire.from} ${wire.to} ${(wire.points ?? []).map((p) => `${at(p.x)},${at(p.y)}`).join(' ')}`);
+  return { ...drawing, items, pins: terminals, links };
+}
+
+/** A JSON value with the keys of every map sorted. */
+function sortedKeys(value) {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortedKeys(value[key])]));
+}
+
+/** A list as a multiset: its elements sorted by their JSON text, so a reordered list is the same and a changed element is named by its fields. */
+const byText = (list) => list.map(sortedKeys).sort((a, b) => { const x = JSON.stringify(a), y = JSON.stringify(b); return x < y ? -1 : x > y ? 1 : 0; });
+
+/**
+ * The topology of a parsed document (`parse`) without the orders that have no meaning: groups and nodes by id, links as a multiset, each
+ * peer set sorted. Port occurrence order, `primaryPath` order and `classes` order stay (docs/schema-input.md: they carry meaning).
+ * Two texts with the same topology are a permutation of one map; R3 then compares their drawings.
+ */
+export function topologyKey(doc) {
+  return JSON.stringify(sortedKeys({
+    ...doc,
+    groups: doc.groups ?? {},
+    nodes: doc.nodes ?? {},
+    links: byText(doc.links ?? []),
+    ...(doc.peers === undefined ? {} : { peers: byText(doc.peers.map((set) => [...set].sort())) }),
+    ...(doc.classes === undefined ? {} : { classes: Object.entries(doc.classes) }),
+  }));
+}
+
+/**
+ * The R3 lines of one sheet: `{ lines: [[kind, text]], bad }`.
+ * - `read()` gives the sheet text, `lay(text)` lays a text out and gives `{ saved, drawing }` (the saved layout text and the drawing),
+ *   `describe(error)` words a failure, and `readWritten(text)` may give `{ saved }` from the corpus run of the same build.
+ * - `topology(text)` gives `topologyKey` of a text and `migrate(text)` the equivalent v3 document. Both are optional (tests).
+ * - `repeat`: the sheet as written is laid out again and must save to the same bytes as the corpus run (or as a first run here). A layout
+ *   that depends on time, on a process or on hash order shows here.
+ * - `links`, `nodes`, `groups` (`INCIDENTAL`): the block in the reverse order must give the same canonical drawing (`canonicalDrawing`).
+ *   When the reversed text is not the same topology (a v2 wildcard or repeated port name takes its port in declaration order), the block
+ *   is reversed in the migrated v3 document instead, which must then be the same topology, and its drawing is compared with the same
+ *   written drawing; the line says so. A reversal that changes the topology in both forms is a failure, never a skip.
+ * Each line is `SAME` (with a note in parentheses), `SKIP <reason>` (the block cannot be reversed: fewer than two entries, an anchor in it),
+ * the first difference, or the failure. `bad` counts every line that is not SAME or SKIP. An unreadable sheet or a failed layout of the
+ * written order is one `written` line.
+ */
+export async function checkSheet({ read, readWritten = () => undefined, lay, describe, topology, migrate }) {
   const lines = [];
   let bad = 0;
   let source;
-  let written;
+  let first;
+  let earlier;
   try {
     source = read();
-    written = readWritten(source) ?? await lay(source);
+    earlier = readWritten(source);
+    first = await lay(source);
   } catch (error) {
     return { lines: [['written', describe(error)]], bad: 1 };
   }
-  const writtenFallback = fallbackOf(written);
-  if (writtenFallback !== undefined && !listed) { bad++; lines.push(['written', `FALLBACK ${writtenFallback}`]); }
-  for (const key of ['links', 'nodes']) {
+  try {
+    const before = earlier?.saved ?? (await lay(source)).saved;
+    const found = before === first.saved ? undefined : firstDifference(JSON.parse(before), JSON.parse(first.saved)) ?? 'the saved bytes differ';
+    if (found !== undefined) bad++;
+    lines.push(['repeat', found ?? 'SAME']);
+  } catch (error) {
+    bad++;
+    lines.push(['repeat', describe(error)]);
+  }
+  const written = canonicalDrawing(first.drawing);
+  let original;
+  let migrated;
+  for (const key of INCIDENTAL) {
     let text;
     try {
       text = reversed(source, key);
@@ -195,14 +261,23 @@ export async function checkSheet({ read, readWritten = () => undefined, lay, des
       lines.push([key, `SKIP ${error instanceof Error ? error.message : String(error)}`]);
       continue;
     }
+    let note = '';
     try {
-      const reordered = await lay(text);
-      const fallback = fallbackOf(reordered);
-      if (fallback !== undefined && !listed && fallback !== writtenFallback) { bad++; lines.push([key, `FALLBACK ${fallback}`]); continue; }
-      // Reversed nodes list the members of a group in the reverse order, which R3 allows: look past it for a real difference.
-      const found = firstDifference(written, reordered, key === 'nodes' ? MEMBER_ORDER : undefined);
+      if (topology !== undefined) {
+        original ??= topology(source);
+        const changed = firstDifference(JSON.parse(original), JSON.parse(topology(text)));
+        if (changed !== undefined) {
+          if (migrate === undefined) throw new Error(`the reversal changes the topology (${changed}) and no migration is given`);
+          migrated ??= migrate(source);
+          text = reversed(migrated, key);
+          const still = firstDifference(JSON.parse(original), JSON.parse(topology(text)));
+          if (still !== undefined) throw new Error(`the reversal changes the topology in the migrated v3 document too: ${still}`);
+          note = ` (reversed in the migrated v3 document: the reversal of the source changes the topology at ${changed})`;
+        }
+      }
+      const found = firstDifference(written, canonicalDrawing((await lay(text)).drawing));
       if (found !== undefined) bad++;
-      lines.push([key, found ?? (firstDifference(written, reordered) === undefined ? 'SAME' : 'SAME (group member order only)')]);
+      lines.push([key, found === undefined ? `SAME${note}` : `${found}${note}`]);
     } catch (error) {
       bad++;
       lines.push([key, describe(error)]);

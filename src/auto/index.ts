@@ -1,0 +1,160 @@
+import { orientPipeline } from './orientation.js';
+import {centerTitles} from './frames.js';
+export type { ExportOptions } from './render.js';
+import {orderForSearch} from './order.js';
+import {bindDrawing} from './bind.js';
+import { adapt, borderOnly } from './adaptive.js';
+import { Worker } from 'node:worker_threads';
+import type { InputDocument } from '../schema.js';
+import { makeNetwork, snapshotNetwork } from './network.js';
+import { evaluate, evaluateSnapshot } from './evaluate.js';
+import { assertPreviousGeometry } from './stability.js';
+import { digest } from './digest.js';
+import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
+import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
+import type { Drawing, Engine } from './types.js';
+
+export { parseTopology } from '../parse.js';
+export { makeNetwork, evaluate };
+export {autoDrawioDiagnostics} from './bind.js';
+export { renderAutoDrawio, renderAutoPng, renderAutoSvg } from './render.js';
+export type { AutoTheme } from './snack.js';
+export type { Drawing, Engine, Network, Wire, Terminal } from './types.js';
+export type { Metrics } from './evaluate.js';
+
+export { rankCandidates, NoValidLayout } from './ranking.js';
+export type { LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork } from './ranking.js';
+
+export interface LayoutOptions {
+  engine?:Engine;
+  previous?:string;
+  /** Use smaller, shared proposal and refinement budgets. Retry full
+   * search if none of the short-listed proposals passes validation. */
+  fast?:boolean;
+}
+
+function prepare(doc:InputDocument, options:LayoutOptions) {
+  const previous=options.previous===undefined ? undefined : previousDrawing(options.previous);
+  const net=orderForSearch(makeNetwork(doc));
+  const only=options.engine;
+  const jobs:SearchJob[]=[];
+  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established'});
+  if (!only || only==='general') jobs.push({net,only,fast:!!options.fast,family:'general',previous});
+  return {jobs,previous,doc};
+}
+
+/** Only retry when the entire shortlist failed, using the same execution
+ * mode. In particular a parallel request never retries on the main thread. */
+function retryJobs(jobs:SearchJob[],batches:SearchBatch[]) {
+  return jobs[0]!.fast && batches.every(b=>!b.candidates.length)
+    ? jobs.map(job=>({...job,fast:false})) : [];
+}
+
+/** Both runners merge in proposal order. A tie can never depend on which
+ * worker returned first. Keep unsuccessful attempts for diagnostics. */
+function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBatch[]) {
+  const fast=jobs[0]!.fast;
+  const fallback=batches.length>jobs.length;
+  const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
+  if (!candidates.length) throw new NoValidLayout(refused);
+  rankCandidates(candidates,previous);
+  const limited=fast && !fallback;
+  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined);
+  const adaptive=limited ? undefined : limits;
+  const {net,only}=jobs[0]!;
+  // A second pass is worthwhile only after a tall drawing actually wins.
+  // Leave authored intent, the fast budget and an explicit free search alone.
+  const compare=!fast && !net.flow && !net.aspect && only!=='free' &&
+    net.items.length>1 && candidates[0]!.metrics.aspect<1;
+  const extra=compare?jobs.map(job=>({...job,landscape:true,previous:undefined})):[];
+  function finish(trials:SearchBatch[]):LayoutSearch {
+    if (trials.length) {
+      batches.push(...trials);
+      const wide=trials.flatMap(t=>t.candidates);
+      refused.push(...trials.flatMap(t=>t.refused));
+      rankCandidates(wide,previous);
+      candidates.push(...wide);
+      preferLandscape(candidates,previous);
+    }
+    for (const candidate of candidates) {
+      const centered=centerTitles(jobs[0]!.net,candidate.drawing);
+      if(centered) Object.assign(candidate,centered);
+    }
+    const oriented=orientPipeline(net,candidates[0]!,previous);
+    if (oriented) candidates.unshift(oriented);
+    const unique=distinctDrawings(candidates);
+    for(const candidate of unique) bindDrawing(candidate.drawing,doc);
+    const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
+    return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
+      adaptive,
+      budget:fallback?'fallback':fast?'fast':'full',
+      gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
+      routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,
+    }};
+  }
+  return {extra,finish};
+}
+
+export function autoLayout(doc:InputDocument, options:LayoutOptions={}):LayoutSearch {
+  const request=prepare(doc,options);
+  const batches=request.jobs.map(searchFamily);
+  const retry=retryJobs(request.jobs,batches);
+  const {extra,finish}=select(request,batches.concat(retry.map(searchFamily)));
+  return finish(extra.map(searchFamily));
+}
+
+/** Run independent families in local Node workers. Avoid nested workers
+ * in callers that already parallelize a batch of whole sheets. */
+export async function autoLayoutParallel(doc:InputDocument,options:LayoutOptions={}):Promise<LayoutSearch> {
+  const request=prepare(doc,options);
+  const batches=await runWorkers(request.jobs);
+  const retry=retryJobs(request.jobs,batches);
+  const {extra,finish}=select(request,retry.length ? batches.concat(await runWorkers(retry)) : batches);
+  return finish(extra.length ? await runWorkers(extra) : []);
+}
+
+async function runWorkers(jobs:SearchJob[]) {
+  const workers:Worker[]=[];
+  try {
+    return await Promise.all(jobs.map(job=>new Promise<SearchBatch>((resolve,reject)=>{
+      // A file worker cannot inherit the caller's eval-only --input-type flag.
+      const worker=new Worker(new URL('./search-worker.js',import.meta.url),{workerData:job,execArgv:[]});
+      workers.push(worker);
+      worker.once('message',resolve);
+      worker.once('error',reject);
+      worker.once('exit',code=>reject(new Error('Layout worker exited before returning a result ('+code+')')));
+    })));
+  } finally {
+    await Promise.all(workers.map(worker=>worker.terminate()));
+  }
+}
+
+export function saveAutoLayout(doc: InputDocument, drawing: Drawing): string {
+  const { errors } = evaluateSnapshot(snapshotNetwork(doc,drawing), drawing);
+  if (errors.length) throw new Error('Cannot save invalid drawing: ' + errors.join('; '));
+  return JSON.stringify({ portografLayout: 1, document: doc, topology: digest(doc), geometry: digest(drawing), drawing }, null, 2) + '\n';
+}
+
+/** A reference is never restored or drawn. Its topology may differ from
+ * the input, but its own geometry must still be intact and well formed. */
+function previousDrawing(source: string): Drawing {
+  const saved=JSON.parse(source);
+  if(saved?.portografLayout!==1 || typeof saved.topology!=='string' ||
+      !/^[0-9a-f]{64}$/.test(saved.topology) || !saved.drawing)
+    throw new Error('Expected a previous Portograf layout snapshot, version 1');
+  if(saved.geometry!==digest(saved.drawing))
+    throw new Error('Previous geometry is damaged or modified');
+  assertPreviousGeometry(saved.drawing);
+  return saved.drawing;
+}
+
+/** Reuse the exact scene, never route or search while restoring. */
+export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
+  const saved = JSON.parse(source);
+  if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
+  if (saved.topology !== digest(doc)) throw new Error('Saved layout belongs to a different topology');
+  if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
+  const { errors } = evaluateSnapshot(snapshotNetwork(doc,saved.drawing), saved.drawing);
+  if (errors.length) throw new Error('Invalid saved geometry: ' + errors.join('; '));
+  return bindDrawing(saved.drawing,doc);
+}

@@ -1,0 +1,58 @@
+portograf: 1
+groups:
+  town: {label: Town}
+  upper: {label: Upper}
+  upper2: {label: Upper two}
+  core: {label: Core, role: core}
+  neighbour: {label: Neighbour}
+  east: {label: East, parent: town}
+  south: {label: South, parent: town}
+  side-right: {label: Side right}
+nodes:
+  up-4: {class: router, group: upper2, ports: [100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G]}
+  up-5: {class: router, group: upper2, ports: [100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G]}
+  up-6: {class: router, group: upper2, ports: [100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G]}
+  up-7: {class: router, group: upper2, ports: [100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G]}
+  up-8: {class: router, group: upper2, ports: [100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G]}
+  up-1: {class: router, group: upper, ports: [100G, 100G, 100G]}
+  core-1:
+    {
+      class: router,
+      group: core,
+      ports:
+        [
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G,
+          100G
+        ]
+    }
+  core-2: {class: router, group: core, ports: [100G, 100G, 100G, 100G, 100G, 100G]}
+  nb-1: {class: router, group: neighbour, ports: [100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G, 100G]}
+  nb-2: {class: router, group: neighbour, ports: [100G, 100G, 100G, 100G, 100G, 100G]}
+  east-1: {class: router, group: east, ports: [100G, 100G]}
+  south-1: {class: router, group: south, ports: [100G]}
+  side-r: {class: router, group: side-right, ports: [100G, 100G]}
+links:
+  - [up-1.100G, core-1.100G]
+  - [up-1.100G#2, core-2.100G]
+  - [up-1.100G#3, nb-1.100G]
+  - [up-1.100G, nb-2.100G]
+  - [up-8.100G, east-1.100G#2]
+  - [up-4.100G, up-5.100G]
+  - [east-1.100G, south-1.100G]
+  - [side-r.100G, core-1.100G#2]

@@ -1,0 +1,6 @@
+layout: 1
+nodes: {}
+groups:
+  g: 1 1
+links:
+  g~g: E1 E2 direct

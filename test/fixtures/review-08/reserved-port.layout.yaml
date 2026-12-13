@@ -1,0 +1,6 @@
+layout: 1
+nodes:
+  sw: 1 1
+links: {}
+ports:
+  sw: N W#1 E#1 S#1 N#1 P

@@ -1,0 +1,7 @@
+layout: 1
+nodes:
+  a: 1 1
+  b: 1 5
+links: {}
+buses:
+  bar: h1 S links a~b a~b@2 @0.2

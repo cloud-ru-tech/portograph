@@ -2,6 +2,8 @@
 
 Status: accepted (maintainer, 2026-09-13)
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 Three rules for link descriptions (stage 9 labels):
 
 1. **Text follows the run.** A label on a horizontal segment stays upright; a label on a vertical

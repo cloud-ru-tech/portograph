@@ -1,0 +1,19 @@
+portograf: 1
+title: Nested Infrastructure Groups
+groups:
+  web_subnet_a: {label: Public subnet A, parent: az_a}
+  api_subnet_a: {label: Private subnet A, parent: az_a}
+  data_subnet: {label: Data subnet, parent: az_b}
+  az_a: {label: Availability Zone A}
+  az_b: {label: Availability Zone B}
+nodes:
+  web_a: {label: Web-A, class: server, icon: server, group: web_subnet_a}
+  web_b: {label: Web-B, class: server, icon: server, group: web_subnet_a}
+  api_a: {label: API-A, class: server, icon: server, group: api_subnet_a}
+  api_b: {label: API-B, class: server, icon: server, group: api_subnet_a}
+  database: {label: Database, class: database, group: data_subnet}
+links:
+  - [web_a, api_a]
+  - [web_b, api_b]
+  - [api_a, database]
+  - [api_b, database]

@@ -1,0 +1,62 @@
+portograf: 1
+title: AVD CV Pathfinder WAN
+groups:
+  pathfinders: {label: PATHFINDERS}
+  transports: {label: TRANSPORTS}
+  site1-wan: {label: SITE1 WAN, parent: site1, role: external}
+  site1-lan: {label: SITE1 border, parent: site1}
+  site2-wan: {label: SITE2 WAN, parent: site2, role: external}
+  site2-lan: {label: SITE2 leaf, parent: site2}
+  site3-wan: {label: SITE3 WAN, parent: site3, role: external}
+  site3-lan: {label: SITE3 leaf, parent: site3}
+  site4-wan: {label: SITE4 WAN, parent: site4, role: external}
+  site4-lan: {label: SITE4 border, parent: site4}
+  site1: {label: SITE1}
+  site2: {label: SITE2}
+  site3: {label: SITE3}
+  site4: {label: SITE4}
+nodes:
+  pf1: {class: router, icon: router, group: pathfinders}
+  pf2: {class: router, icon: router, group: pathfinders}
+  mpls-cloud: {class: cloud, icon: cloud, group: transports}
+  inet-cloud: {class: cloud, icon: cloud, group: transports}
+  site1-wan1: {class: router, icon: router, group: site1-wan}
+  site1-wan2: {class: router, icon: router, group: site1-wan}
+  site1-border1: {class: switch, icon: switch, group: site1-lan}
+  site1-border2: {class: switch, icon: switch, group: site1-lan}
+  site2-wan1: {class: router, icon: router, group: site2-wan}
+  site2-wan2: {class: router, icon: router, group: site2-wan}
+  site2-leaf1: {class: switch, icon: switch, group: site2-lan}
+  site2-leaf2: {class: switch, icon: switch, group: site2-lan}
+  site3-wan1: {class: router, icon: router, group: site3-wan}
+  site3-leaf1: {class: switch, icon: switch, group: site3-lan}
+  site4-wan1: {class: router, icon: router, group: site4-wan}
+  site4-border1: {class: switch, icon: switch, group: site4-lan}
+  site4-border2: {class: switch, icon: switch, group: site4-lan}
+links:
+  - [pf1, mpls-cloud]
+  - [pf1, inet-cloud]
+  - [pf2, mpls-cloud]
+  - [pf2, inet-cloud]
+  - [site1-wan1, mpls-cloud]
+  - [site1-wan1, inet-cloud]
+  - [site1-wan2, mpls-cloud]
+  - [site1-wan2, inet-cloud]
+  - [site2-wan1, mpls-cloud]
+  - [site2-wan2, inet-cloud]
+  - [site3-wan1, inet-cloud]
+  - [site4-wan1, mpls-cloud]
+  - [site4-wan1, inet-cloud]
+  - [site1-wan1, site1-border1]
+  - [site1-wan1, site1-border2]
+  - [site1-wan2, site1-border1]
+  - [site1-wan2, site1-border2]
+  - [site1-border1, site1-border2, {class: peer}]
+  - [site2-wan1, site2-leaf1]
+  - [site2-wan2, site2-leaf2]
+  - [site2-wan1, site2-wan2]
+  - [site2-leaf1, site2-leaf2, {class: peer}]
+  - [site3-wan1, site3-leaf1]
+  - [site4-wan1, site4-border1]
+  - [site4-wan1, site4-border2]
+  - [site4-border1, site4-border2, {class: peer}]

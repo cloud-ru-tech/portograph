@@ -1,111 +1,81 @@
 /**
- * Compare two corpus TSVs (`corpus.mjs` output): the changed cells, side by side, and a flag on
- * every sheet that is worse on bends, removed, gates, crossings (X), canvas (W), labelBorder or track, in that order.
- * A changed `hash` is printed as a changed cell, never judged; the last line counts the sheets whose hash changed. `X` counts the crossings that
- * are not faint; `Xf` (the faint crossings of a fan family, architecture-2 ticket 40) is printed and never judged. Two files of which one has no
- * `Xf` column measure crossings two ways, so they are not compared (exit 2): measure the base again.
+ * Compare two corpus TSVs (`corpus.mjs` output): the changed cells, side by side, a `WORSE` flag on each cell that judges a sheet worse than
+ * its base, and a `FAIL` flag on each head sheet that fails on its own.
  *
  * Usage: npm run gate:compare -- <base.tsv> <head.tsv>
  *
- * The judgement is the reader's: Q is printed when it changed and never judged, and the exit code
- * is non-zero (2) only when a file cannot be read as a corpus TSV. A sheet that lays out in the
- * base and fails in the head is flagged `error`, before the other flags.
+ * Only like metrics compare: both files must have the columns of this gate (`gate-lib.mjs` COLUMNS), or the base must be a measurement that
+ * says it is not comparable (`# not comparable: <reason>`, written by `gate:branch` for a base that builds another engine). Then every head
+ * sheet is judged on its own, and the first line says so. A file in any other format is refused (exit 2): measure it again.
  *
- * A sheet only in the head has no base to be worse than, so it is judged on its own: an ERROR or TIMEOUT row, an error gate (`gates` not `-`)
- * `removed > 0`, or an unlisted fallback (`fallback` 1, not in `FALLBACK_SHEETS`) prints `NEW-FAIL` (one row for the sheet, one for each reason),
- * and `gate:branch` fails on it. A clean new sheet passes.
+ * FAIL (whatever the base, so no sheet is exempt): the head sheet does not lay out (`ERROR`, `TIMEOUT`), or it fails a check (`checks` not `-`).
+ * WORSE (base and head both lay out): a check the base passed (`checks`), more `crossings`, `maxPerLink`, `shallow`, `crowded` or `bends`, a
+ * longer `length` or a larger `canvas` area. `gate:branch` fails on every FAIL and WORSE row; on `length` and `canvas` only with `--strict`.
+ * A changed `hash`, `nodes` or `links` is printed and judged by nothing; the last line counts the sheets whose hash changed.
  *
- * Worse means: more bends; more removed links; a gate id with a violation that the base did not
- * have; more crossings; a larger canvas area; more label border crossings; more overlay run pairs on one track; a fallback to the option-off run
- * of `layout.moveBeforeGrow` on a sheet `FALLBACK_SHEETS` does not list (dense-16x9 ticket 56, `unlistedFallback`), whatever the base: a
- * changed row, a row that recovers from a base error, and a head-only row alike. A base with no `fallback` column reads as 0. The `choice`
- * column (the growth choice of dense-16x9 ticket 60) and the scene-counter columns (`linkPill`, `linkName`, `pillName`, `pillPill`,
- * `nodeFrame`; field-2026-12 ticket 08) are printed when they change and judged by nothing. A base written before the scene columns or measured
- * by a scorer that lacks them marks those cells unavailable (`-`): a non-zero head value against an unavailable base is printed (`- -> N`) and
- * never judged, so a warm legacy cache and a cold uninstrumented base cache produce identical output.
+ * The exit code is non-zero (2) only when a file cannot be read as a corpus TSV.
  */
+import { resolve } from 'node:path';
 import process from 'node:process';
-import { COLUMNS, CorpusTsvError, SCENE_COLUMNS, readCorpusTsv, unlistedFallback, worseFlags } from './gate-lib.mjs';
+import { pathToFileURL } from 'node:url';
+import { COLUMNS, COUNT_COLUMNS, CorpusTsvError, SIZE_COLUMNS, ownFailures, readCorpusTsv, worseFlags } from './gate-lib.mjs';
 
-const JUDGED = ['bends', 'removed', 'gates', 'crossings', 'canvas', 'labelBorder', 'track', 'fallback'];
-/** The flag of a sheet that only the head has, judged on its own. */
-const NEW_FAIL = 'new-fail';
-/** The columns in print order: the judged ones first, in judgement order, then the rest as the TSV has them. */
-const PRINT_ORDER = ['bends', 'removed', 'gates', 'X', 'W', 'labelBorder', 'track', 'fallback', ...COLUMNS.filter((column) => !['file', 'bends', 'removed', 'gates', 'X', 'W', 'labelBorder', 'track', 'fallback'].includes(column))];
-const SCENE_SET = new Set(SCENE_COLUMNS);
-const sceneAvailable = (cells, column) => column in cells && cells[column] !== '-';
+const JUDGED = ['checks', ...COUNT_COLUMNS, ...SIZE_COLUMNS];
+/** The columns in print order: the judged ones first, in judgement order, then the rest. */
+const PRINT_ORDER = [...JUDGED, ...COLUMNS.filter((column) => column !== 'file' && !JUDGED.includes(column))];
 
-/** What fails on a head-only sheet, as `[column, value]` cells; empty when it is clean. */
-function newFailures(row, file) {
-  if (row.error !== undefined) return [['(sheet)', row.error]];
-  const failures = [];
-  if (unlistedFallback(file, row.cells.fallback)) failures.push(['fallback', row.cells.fallback]);
-  if ('gates' in row.cells && row.cells.gates !== '-') failures.push(['gates', row.cells.gates]);
-  if ('removed' in row.cells && Number(row.cells.removed) > 0) failures.push(['removed', row.cells.removed]);
-  return failures;
-}
-
-function compare(base, head) {
+/** The compared rows `[file, column, base, head, flag]` and the counts of one pair of read TSVs. */
+export function compare(base, head) {
   const files = [...new Set([...base.rows.keys(), ...head.rows.keys()])].sort();
-  const columns = PRINT_ORDER.filter((column) => !SCENE_SET.has(column) && base.columns.includes(column) && head.columns.includes(column));
-  const sceneColumns = PRINT_ORDER.filter((column) => SCENE_SET.has(column) && (base.columns.includes(column) || head.columns.includes(column)));
-  const lines = []; // [file, column, base, head, flag]
-  const counts = Object.fromEntries(['error', NEW_FAIL, ...JUDGED].map((flag) => [flag, 0]));
+  const lines = [];
+  const worse = Object.fromEntries(JUDGED.map((flag) => [flag, 0]));
   let changed = 0;
   let geometry = 0;
+  let failing = 0;
   for (const file of files) {
     const b = base.rows.get(file);
     const h = head.rows.get(file);
-    let sheetFlags = [];
-    let cells = [];
-    if (b === undefined) {
-      // Only in the head: no base to be worse than, so the sheet is judged on its own. Every row of a failing sheet carries the flag.
-      const failures = newFailures(h, file);
-      cells = h.error !== undefined ? [['(sheet)', '-', h.error]] : [['(sheet)', '-', 'only in head'], ...failures.map(([column, value]) => [column, '-', value])];
-      if (failures.length > 0) sheetFlags = [NEW_FAIL];
-    } else if (h === undefined) cells.push(['(sheet)', 'only in base', '-']);
-    else if (b.error !== undefined || h.error !== undefined) {
-      if (b.error === h.error) continue;
-      cells.push(['(sheet)', b.error ?? 'ok', h.error ?? 'ok']);
-      if (h.error !== undefined && b.error === undefined) sheetFlags = ['error'];
-      // A head that recovers from a base error is judged on its fallback all the same (review 1 of ticket 56).
-      if (h.error === undefined && unlistedFallback(file, h.cells.fallback)) { cells.push(['fallback', '-', h.cells.fallback]); sheetFlags = ['fallback']; }
-    } else {
-      cells = columns.filter((column) => b.cells[column] !== h.cells[column]).map((column) => [column, b.cells[column], h.cells[column]]);
-      for (const column of sceneColumns) {
-        const bAvail = sceneAvailable(b.cells, column), hAvail = sceneAvailable(h.cells, column);
-        if (bAvail && hAvail) {
-          if (b.cells[column] !== h.cells[column]) cells.push([column, b.cells[column], h.cells[column]]);
-        } else if (!bAvail && hAvail && Number(h.cells[column]) > 0) {
-          cells.push([column, '-', h.cells[column]]);
-        } else if (bAvail && !hAvail && Number(b.cells[column]) > 0) {
-          cells.push([column, b.cells[column], '-']);
+    const rows = [];
+    if (h === undefined) rows.push(['(sheet)', 'present', 'only in base', '']);
+    else {
+      const failures = ownFailures(h);
+      if (failures.length > 0) failing++;
+      if (b === undefined) {
+        rows.push(['(sheet)', '-', h.error ?? 'only in head', h.error === undefined ? '' : 'FAIL']);
+        for (const [column, value] of failures) if (column !== '(sheet)') rows.push([column, '-', value, 'FAIL']);
+      } else if (b.error !== undefined || h.error !== undefined) {
+        if (b.error !== h.error) rows.push(['(sheet)', b.error ?? 'ok', h.error ?? 'ok', h.error === undefined ? '' : 'FAIL']);
+        else if (h.error !== undefined) rows.push(['(sheet)', b.error, h.error, 'FAIL']);
+        if (h.error === undefined && h.cells.checks !== '-') rows.push(['checks', '-', h.cells.checks, 'FAIL']);
+      } else {
+        const flags = worseFlags(b.cells, h.cells);
+        for (const flag of flags) worse[flag]++;
+        for (const column of PRINT_ORDER) {
+          const own = column === 'checks' && h.cells.checks !== '-';
+          if (b.cells[column] === h.cells[column] && !own) continue;
+          rows.push([column, b.cells[column], h.cells[column], own ? 'FAIL' : flags.includes(column) ? 'WORSE' : '']);
         }
+        if (b.cells.hash !== h.cells.hash) geometry++;
       }
-      // The head's fallback is judged before an unchanged row is skipped (review 2 of ticket 56): an unlisted fallback shows as a cell even when the
-      // base has it too, or has no column (read as 0).
-      sheetFlags = worseFlags(b.cells, h.cells, file);
-      if (sheetFlags.includes('fallback') && !cells.some(([column]) => column === 'fallback')) cells.push(['fallback', b.cells.fallback ?? '-', h.cells.fallback]);
-      if (cells.length === 0) continue;
     }
+    if (rows.length === 0) continue;
     changed++;
-    if (cells.some(([column]) => column === 'hash')) geometry++;
-    for (const flag of sheetFlags) counts[flag]++;
-    for (const [column, left, right] of cells) {
-      const flag = column === 'bends' ? 'bends' : column === 'removed' ? 'removed' : column === 'gates' ? 'gates' : column === 'X' ? 'crossings' : column === 'W' ? 'canvas' : column === 'labelBorder' ? 'labelBorder' : column === 'track' ? 'track' : column === 'fallback' ? 'fallback' : column === '(sheet)' ? 'error' : undefined;
-      lines.push([file, column, left, right, sheetFlags.includes(NEW_FAIL) ? 'NEW-FAIL' : flag !== undefined && sheetFlags.includes(flag) ? 'WORSE' : '']);
-    }
+    for (const row of rows) lines.push([file, ...row]);
   }
-  return { lines, changed, counts, total: files.length, geometry };
+  return { lines, changed, worse, failing, total: files.length, geometry, incomparable: base.incomparable };
 }
 
-function format({ lines, changed, counts, total, geometry }) {
-  if (changed === 0) return `no change: ${total} sheets\n${geometry} sheets with a geometry change (hash)\n`;
-  const table = [['file', 'column', 'base', 'head', ''], ...lines];
-  const widths = [0, 1, 2, 3].map((position) => Math.max(...table.map((row) => row[position].length)));
-  const out = table.map((row) => row.map((cell, position) => (position < 4 ? cell.padEnd(widths[position]) : cell)).join('  ').trimEnd());
-  const worse = ['error', NEW_FAIL, ...JUDGED].filter((flag) => counts[flag] > 0).map((flag) => `${flag} ${counts[flag]}`).join(', ');
-  out.push('', `${changed} of ${total} sheets changed; worse: ${worse || 'none'}`);
+/** The printed report of `compare`. */
+export function format({ lines, changed, worse, failing, total, geometry, incomparable }) {
+  const out = [];
+  if (incomparable !== undefined) out.push(`base not comparable: ${incomparable}; every head sheet is judged on its own`);
+  if (lines.length > 0) {
+    const table = [['file', 'column', 'base', 'head', ''], ...lines];
+    const widths = [0, 1, 2, 3].map((position) => Math.max(...table.map((row) => row[position].length)));
+    out.push(...table.map((row) => row.map((cell, position) => (position < 4 ? cell.padEnd(widths[position]) : cell)).join('  ').trimEnd()), '');
+  }
+  const flagged = JUDGED.filter((flag) => worse[flag] > 0).map((flag) => `${flag} ${worse[flag]}`).join(', ');
+  out.push(`${changed} of ${total} sheets changed or failing; worse: ${flagged || 'none'}; failing on their own: ${failing}`);
   out.push(`${geometry} sheets with a geometry change (hash)`);
   return `${out.join('\n')}\n`;
 }
@@ -113,18 +83,17 @@ function format({ lines, changed, counts, total, geometry }) {
 function main(argv) {
   const [basePath, headPath, ...rest] = argv;
   if (basePath === undefined || headPath === undefined || rest.length > 0) throw new CorpusTsvError('usage: npm run gate:compare -- <base.tsv> <head.tsv>');
-  const base = readCorpusTsv(basePath), head = readCorpusTsv(headPath);
-  // Without `Xf`, `X` counts the faint crossings too: a pair that mixes the two meanings would judge a fan's own crossings (ticket 40).
-  for (const [path, file] of [[basePath, base], [headPath, head]]) {
-    if (!file.columns.includes('Xf')) throw new CorpusTsvError(`${path}: no Xf column; X there counts faint crossings too, so it cannot be compared (measure it again)`);
-  }
-  process.stdout.write(format(compare(base, head)));
+  const head = readCorpusTsv(headPath);
+  if (head.incomparable !== undefined) throw new CorpusTsvError(`${headPath}: the head is not comparable (${head.incomparable}); the head must be measured by this gate`);
+  process.stdout.write(format(compare(readCorpusTsv(basePath), head)));
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
-  if (!(error instanceof CorpusTsvError)) throw error;
-  process.stderr.write(`gate:compare: ${error.message}\n`);
-  process.exitCode = 2;
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    if (!(error instanceof CorpusTsvError)) throw error;
+    process.stderr.write(`gate:compare: ${error.message}\n`);
+    process.exitCode = 2;
+  }
 }

@@ -1,0 +1,20 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a:
+    group: g
+  b:
+    group: g
+  c:
+    group: g
+links:
+  - - a
+    - b
+    - class: sync
+  - - b
+    - c
+    - class: sync
+  - - a
+    - a
+    - class: sync

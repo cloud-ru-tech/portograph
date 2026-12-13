@@ -2,6 +2,8 @@
 
 Date: 2026-09-14 · Status: accepted (maintainer, 2026-09-14; option (a), after option (b) was built and measured) · Decisions: tickets 37, 42, 44
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 ## Problem
 
 A fan chooses its geometry from its own port and nothing else. `edgeAwareRows` puts its rows at

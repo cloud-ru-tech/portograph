@@ -1,0 +1,9 @@
+layout: 1
+nodes: {a: 1 1, b: 1 2, c: 1 3, x: 3 1, y: 3 2, z: 3 3}
+links:
+  a~c: S S h1
+  a~x: W W v0
+  c~z: E E v3
+  x~z: S S h3
+  g1~g2: S N
+  b~y: S N

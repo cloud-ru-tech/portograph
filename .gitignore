@@ -20,6 +20,7 @@ __pycache__/
 
 # local, never published
 examples/
+!docs/examples/
 .claude/
 skills/
 .codegraph/

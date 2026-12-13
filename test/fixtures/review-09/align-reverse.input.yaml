@@ -1,0 +1,31 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  sw:
+    group: g
+    ports:
+      - p1
+      - p2
+      - p3
+      - p4
+      - spare
+  a:
+    group: g
+    ports:
+      - eth
+  b:
+    group: g
+    ports:
+      - eth
+  c:
+    group: g
+    ports:
+      - eth
+links:
+  - - sw.p1
+    - a.eth
+  - - sw.p2
+    - b.eth
+  - - sw.p3
+    - c.eth

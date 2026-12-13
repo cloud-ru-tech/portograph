@@ -2,6 +2,8 @@
 
 Status: accepted (2026-09-12: publication and restore also check the stage 7c alignment invariant, `centreViolations`, at every stage from centre on; its exemptions derive from geometry and topology by replaying the producer's own per-group step, never from serialized diagnostics, and the linked-group grid check replays rather than reads its diagnostic)
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 Known limit: a spent shared centring budget is producer state that geometry cannot witness. A model
 carrying `PLACEMENT_NON_CONVERGENCE` therefore keeps its last state, as this ADR requires, and any
 alignment the replay cannot confirm is recorded on it as `CENTRE_INVARIANT_UNVERIFIED` for the final

@@ -1,0 +1,10 @@
+layout: 1
+nodes:
+  a: 1 1
+  b: 1 4
+  c: 2 4
+links:
+  feed: E W direct
+ports:
+  b: E eth
+  c: E eth

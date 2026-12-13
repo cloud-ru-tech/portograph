@@ -12,8 +12,9 @@ npm ci
 npm run build
 ```
 
-`npm run build` writes `dist/`. The CLI in `bin/portograph.mjs` reads `dist/`, so build again
-after you change `src/`.
+`npm run build` writes `dist/`: the Node ESM tree and declarations from `tsc`, then
+`scripts/build-bundles.mjs` adds the CommonJS entry and the browser bundles. The CLI in
+`bin/portograph.mjs` reads `dist/`, so build again after you change `src/`.
 
 ```sh
 node bin/portograph.mjs render docs/assets/example.yaml --output /tmp/example.svg
@@ -25,12 +26,18 @@ Run the tests through the runner only:
 
 ```sh
 npm test
-npm test -- test/pipeline/turn-order.test.ts
+npm test -- test/auto-render.test.ts
 ```
 
 Do not run `vitest run` directly. The runner holds a lock, so only one heavy job runs on a
 machine, and it stops all the vitest processes when it ends. `npm run lint` fails on a raw
 `vitest run` in `scripts/` or `package.json`.
+
+After a build, check the packaged files (ESM, CommonJS, browser and UMD parity, workers, types):
+
+```sh
+node --test tests/smoke/
+```
 
 Also run:
 
@@ -48,9 +55,9 @@ npm run gate:branch
 ```
 
 It merges `main` into the branch, then runs the typecheck, the lint and the tests. It lays out
-every sheet in `goldens/` and `test/fixtures/sweep/` on `main` and on your branch, and compares
-the two. It ends with `GATE PASS` or `GATE FAIL: <reasons>`. A sheet that becomes worse, for
-example with more bends or more crossings, fails the gate. For a change to documents only, add
+every corpus sheet on `main` and on your branch, and compares the two. It ends with `GATE PASS`
+or `GATE FAIL: <reasons>`. A sheet that becomes worse, for example with more bends or more
+crossings, fails the gate. For a change to documents only, add
 `--skip-tests`.
 
 [`docs/gates.md`](docs/gates.md) tells you how to run each part: `npm test`, `corpus`, `sweep`,
@@ -63,25 +70,27 @@ example with more bends or more crossings, fails the gate. For a change to docum
 2. [`CODING_STANDARDS.md`](CODING_STANDARDS.md) gives the rules R1 to R11 from past reviews. A
    review cites them by id.
 3. [`docs/adr/`](docs/adr/) has one decision per file. Read the ADR for the part that you change.
-4. [`docs/design/`](docs/design/) has the design. Start with
-   [`pipeline.md`](docs/design/pipeline.md) for the stages,
-   [`schema.md`](docs/design/schema.md) for the YAML format and
-   [`quality.md`](docs/design/quality.md) for the gates, the score and the checklist for a render.
+   [ADR-0030](docs/adr/0030-replace-the-layout-engine.md) replaced the engine; most earlier ADRs
+   are history.
+4. [`docs/design/pipeline.md`](docs/design/pipeline.md) gives the stages,
+   [`docs/schema-input.md`](docs/schema-input.md) the YAML format,
+   [`docs/schema-layout.md`](docs/schema-layout.md) the hand layout format and
+   [`docs/design/quality.md`](docs/design/quality.md) the checks, the metrics and the checklist
+   for a render.
 
-The pipeline has one rule: placement reserves every route, size and spacing that it can. The
-router must not find one later.
+The engine has one rule: compare whole drawings, and never accept one that fails a check.
 
 ## A rule change adds a fixture
 
 A change to a layout or routing rule adds a sheet to `goldens/synthetic/`. An inline test is not
 sufficient. The name of the file is a sentence that states the rule, for example
-`a-canton-holds-two-members-on-one-tier.yaml`. The first comment line starts with `# Expected:`
+`a-redundant-pair-stands-side-by-side.yaml`. The first comment line starts with `# Expected:`
 and tells what a correct drawing shows. `gate:branch` then measures the new sheet on every later
 change.
 
 ## Look at the render
 
-The score does not see everything. Convert each render to PNG and look at it:
+The checks and the metrics do not see everything. Convert each render to PNG and look at it:
 
 ```sh
 npm run png -- /tmp/example.svg

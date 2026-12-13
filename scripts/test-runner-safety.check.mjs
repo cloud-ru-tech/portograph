@@ -170,7 +170,8 @@ test('B3: a reused group id is not killed; the job\'s own group is', async () =>
 
 test('B4: every file gate-branch copies into gate-main brings its relative imports along', () => {
   const source = readFileSync(here('./gate-branch.mjs'), 'utf8');
-  const list = /for \(const file of (\[[^\]]*\])\) cpSync/.exec(source);
+  assert.match(source, /for \(const file of GATE_SCRIPTS\) cpSync/);
+  const list = /const GATE_SCRIPTS = (\[[^\]]*\]);/.exec(source);
   assert.ok(list, 'copy list found');
   const files = new Set(JSON.parse(list[1].replaceAll("'", '"')));
   for (const name of ['test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) assert.ok(files.has(name), `${name} is copied`);

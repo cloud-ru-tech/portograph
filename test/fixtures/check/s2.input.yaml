@@ -1,0 +1,17 @@
+portograf: 1
+title: Row
+groups:
+  g1: {label: Group One}
+nodes:
+  a: {label: Alpha, group: g1, ports: [{name: p1, label: eth0}, {name: p2, label: eth1}]}
+  b: {label: Bravo, group: g1, ports: [{name: q, label: ge-0/0/1}]}
+  c: {label: Charlie, group: g1}
+  d: {label: Delta, group: g1}
+  x: {label: Xray, group: g1}
+links:
+  - [a, d]
+  - [b, c]
+  - [a, x]
+  - [a.p1, b.q, {label: very long label text that is long}]
+  - [c, x, {label: lbl one}]
+  - [d, x, {label: lbl two}]

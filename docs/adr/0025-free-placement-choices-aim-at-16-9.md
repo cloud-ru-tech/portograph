@@ -2,6 +2,8 @@
 
 Status: accepted for implementation (owner ruling, 2026-11-15). Tickets: `.scratch/dense-16x9/`.
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** the fixed 16:9 aim is gone; `sheet.aspect` is an optional preference in the cost. The text stays as the record of the previous engine.
+
 ## Decision
 
 Every sheet has an **aspect aim** of 16:9. Where a placement rule has a free choice between

@@ -2,6 +2,8 @@
 
 Date: 2026-09-10 · Status: accepted · Decisions: Q8, Q20, Q26 as amended by codex
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** a topology needs no tiers; roles are intent. The text stays as the record of the previous engine.
+
 Amended by ADR-0019 (2026-09-29): a group may expand into rank cells, so "every group lies inside its tier band" is checked on cells, one sub-tier band per cell.
 
 ## Context

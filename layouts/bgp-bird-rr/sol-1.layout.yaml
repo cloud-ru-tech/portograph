@@ -1,0 +1,23 @@
+layout: 1
+nodes:
+  x1: 3 1
+  rr: 1 4
+  pe1: 3 3
+  core: 3 4
+  pe2: 3 5
+  x2: 3 7
+groups:
+  as-65100: top centre
+  as-65000: top centre
+  as-65101: top centre
+links:
+  src-link-001: E2 W2 direct
+  src-link-002: E W
+  src-link-003: E W
+  src-link-004: E2 W2 direct
+  src-link-005: N1 S2 direct
+  ses-01: E1 W1 direct
+  ses-02: S1 N direct
+  ses-03: S3 N2 direct
+  ses-04: S4 N direct
+  ses-05: E1 W1 direct

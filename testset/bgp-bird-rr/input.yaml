@@ -1,0 +1,24 @@
+portograf: 1
+title: Using BIRD BGP Daemon as a BGP Route Reflector
+groups:
+  as-65100: {label: "ISP: AS 65100"}
+  as-65000: {label: "Transit network: AS 65000"}
+  as-65101: {label: AS 65101}
+nodes:
+  x1: {label: X1, class: router, icon: router, group: as-65100}
+  rr: {label: RR, class: rr, icon: server, group: as-65000}
+  pe1: {label: PE1, class: router, icon: router, group: as-65000}
+  core: {label: CORE, class: router, icon: router, group: as-65000}
+  pe2: {label: PE2, class: router, icon: router, group: as-65000}
+  x2: {label: X2, class: router, icon: router, group: as-65101}
+links:
+  - [x1, pe1, {id: src-link-001}]
+  - [pe1, core, {id: src-link-002}]
+  - [core, pe2, {id: src-link-003}]
+  - [pe2, x2, {id: src-link-004}]
+  - [core, rr, {id: src-link-005}]
+  - [x1, pe1, {label: EBGP, class: flow, id: ses-01}]
+  - [rr, pe1, {label: IBGP, class: flow, id: ses-02}]
+  - [rr, core, {label: IBGP, class: flow, id: ses-03}]
+  - [rr, pe2, {label: IBGP, class: flow, id: ses-04}]
+  - [pe2, x2, {label: EBGP, class: flow, id: ses-05}]

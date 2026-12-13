@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 ## Context
 
 A duo keeps two bodies, their facing ports, their links and their link labels together. Two independent face seats can put opposite ends of a link at different heights. A general label pass can also take a narrow gap to be final and omit a label.

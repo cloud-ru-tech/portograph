@@ -4,8 +4,8 @@
  *
  * Usage: npm run gate:pairs -- <base.tsv> <head.tsv> [--top 6] [--out <dir>] [--base-bin <bin>] [--head-bin <bin>] [--width 1600]
  *
- * The selection is `gate-pairs-lib.mjs`: the judgement of `gate:compare`, ranked by error, bends, removed, gates, crossings, then canvas
- * area. Each selected sheet is rendered twice with `portograph render`: `<name>.before.svg` with the base bin and `<name>.after.svg` with the
+ * The selection is `gate-pairs-lib.mjs`: the judgement of `gate:compare`, ranked by error, new failed checks, the count columns
+ * (crossings, maxPerLink, shallow, crowded, bends), then the relative growth of length and canvas area. Each selected sheet is rendered twice with `portograph render`: `<name>.before.svg` with the base bin and `<name>.after.svg` with the
  * head bin, each from the sheet file of the bin's own checkout, then converted to PNG by `scripts/png.mjs`. `index.html` shows the pairs side
  * by side, one caption per pair from the TSV cells.
  *
@@ -57,13 +57,14 @@ function argumentsOf(argv) {
 function checkoutOf(bin, side) {
   const checkout = dirname(dirname(bin));
   if (!existsSync(bin)) throw new CorpusTsvError(`the ${side} bin ${bin} does not exist`);
-  if (!existsSync(join(checkout, 'dist', 'portograph.js'))) throw new CorpusTsvError(`the ${side} checkout ${checkout} has no dist/; run npm run build there`);
+  if (!existsSync(join(checkout, 'dist', 'index.js'))) throw new CorpusTsvError(`the ${side} checkout ${checkout} has no dist/; run npm run build there`);
   return checkout;
 }
 
 /**
  * Render one sheet with one bin and convert it to PNG. Returns undefined, or a note: why there is no picture, or what the render said when it
- * wrote the picture and exited non-zero (exit 1: an enforced gate failed, and the SVG shows it).
+ * wrote the picture and exited non-zero. Both sides use `portograph render <sheet> --output <svg>`, the command line that the CLI keeps
+ * (ADR-0030), so a base of the old engine renders too.
  */
 function picture(bin, checkout, file, svg, width) {
   const sheet = join(checkout, file);

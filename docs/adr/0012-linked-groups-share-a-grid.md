@@ -2,6 +2,8 @@
 
 Status: accepted (maintainer, 2026-09-12; the 30 % cap confirmed by the maintainer the same day)
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 Amended by ADR-0019 (2026-09-29): the grid is shared by frames, not by rank cells.
 
 Two groups joined by a routed link share the extent across that link's direction: groups joined

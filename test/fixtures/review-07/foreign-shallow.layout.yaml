@@ -1,0 +1,7 @@
+layout: 1
+nodes:
+  a: 1 1
+  m: 1 2
+  b: 1 100
+links:
+  a~b: N W direct

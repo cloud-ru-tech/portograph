@@ -6,6 +6,10 @@ This document is the interface between the portograph draw.io export and the too
 for example a Grafana panel that binds cells to Prometheus series. A reader can depend on each
 rule in this document. A change to a rule increments the schema version.
 
+The automatic layout engine (ADR-0030) writes this schema. A file from the earlier engine and a file
+from this engine give one object the same `pg-id` and the same attributes. Where the two drawings are
+different, this document says what the file contains.
+
 ## 1. File format
 
 - The export is one plain, uncompressed XML file: `<mxfile host="portograph"><diagram id="pg-diagram" name="…"><mxGraphModel>…`.
@@ -13,8 +17,8 @@ rule in this document. A change to a rule increments the schema version.
 - A bound cell is an `<object>` element around an `<mxCell>`. The `<object>` holds the cell `id`,
   the `label` (the old `value`) and the binding attributes. The inner `<mxCell>` holds `style`,
   `vertex` or `edge`, `parent`, `source`, `target` and the geometry. It has no `id` and no `value`.
-- All other cells (icon tiles, legend, overlay marks, layers) are bare `<mxCell>`
-  elements, as before. A mesh bus piece and a text cell that only needs a `tooltip` are an `<object>`
+- All other cells (the sheet title, node descriptions, marks, the layer) are bare `<mxCell>`
+  elements. A mesh bus piece and a mark that only needs a `tooltip` are an `<object>`
   with `tooltip` and no `pg-kind`. Such an `<object>` is not a binding; a reader keys on `pg-kind`.
 
 ```xml
@@ -31,7 +35,7 @@ rule in this document. A change to a rule increments the schema version.
 A pill, a node icon and a node description have `relative="1"` geometry: `x` and `y` are a
 fraction of the node's size and the offset is in px, so the cell stays on its face when a user
 resizes the node. Along its face a pill keeps a fixed px distance from the nearer corner; a pill
-centred on its face (within the export tolerance `EPS` in `src/render/drawio.ts`, 1e-6 px today) keeps the centre: fraction 0.5 and an offset of minus half its
+centred on its face (within 1e-6 px, `portAnchor` in `src/auto/render.ts`) keeps the centre: fraction 0.5 and an offset of minus half its
 length. The geometry is not part of the binding.
 
 draw.io keeps the attributes when a user edits the diagram. Its *Edit Data* dialog shows them. An
@@ -46,23 +50,23 @@ keeps `pg-id`. The cell `id` follows from `pg-id` and is for convenience only.
 | --- | --- | --- |
 | node | the YAML node id: `sw1` | `pg-node~sw1` |
 | port | `<node>:<port>`: `sw1:eth2`; `<node>:<port>#<n>` for the n-th port of one name, n > 1 | `pg-port~sw1~eth2~1` |
-| link | see section 2.1 | `pg-link~<link id>`; `pg-link~<link id>~<i>` for run i of a split link |
+| link | see section 2.1 | `pg-link~<link id>` |
 | group | the YAML group id: `west`. Every group is bound | `pg-group~west` |
 | group title | — (the cell has `pg-of`) | `pg-groupTitle~<group id>` |
-| duo | the YAML duo id | `pg-duo~<duo id>` |
-| duo title | — (the cell has `pg-of`) | `pg-duoTitle~<duo id>` |
 | link label | — (the cell has `pg-of`) | `pg-linkLabel~<link id>` |
+| duo | the authored duo ID | `pg-duo~<id>` |
+| duo title | `pg-of` names the duo | `pg-duoTitle~<id>` |
 | node icon | — (the cell has `pg-of`) | `pg-icon~<node>` |
 
 In a cell `id`, the separator is `~`. The export writes a `%` or a `~` inside a part as `%25` or
 `%7e`, so two different things cannot get the same cell `id`.
 
-When a group end expands, each member keeps the authored link's `pg-id`. The edge attaches to the
-member's cells, not the group cell. For an expansion of two or more members, each edge, label and
-overlay mark cell ID adds `~member~<from>~<to>` after the link id and before any other suffix.
-Use the concrete ends in YAML direction. For a member from `sw1:eth2` to `srv1` of `id: uplink`,
-the edge cell ID is `pg-link~uplink~member~sw1:eth2~srv1`. A single member does not add this suffix,
-except at an authored junction, where it keeps its existing member suffix.
+A link with a group end is one link and one cell. Its `pg-from` or `pg-to` is the group id, and the
+edge attaches to the group cell (section 3.4). The export does not expand a group end into member links.
+
+The rows for a group title and a link label give the ids of the separate cells. The export does not
+write these two cells today (section 3.1). A reader must look for them first, because a later export
+can write them without a change of the schema version.
 
 ### 2.1 Link ids
 
@@ -98,19 +102,18 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title` |
-| `pg-id` | node, port, link, group, duo | the id from section 2 |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `node-icon`, `group`, `duo` and `duo-title` today |
+| `pg-id` | node, port, link, group | the id from section 2 |
 | `pg-node` | port | the node id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
 | `pg-from` | link | the `from` end, in the form of section 2.1, rule 2 |
 | `pg-to` | link | the `to` end, in the same form |
 | `pg-class` | node, port, link, only when the YAML gives it a `class:` | the class tokens of the author, see section 3.2. Optional: it does not change the schema version |
-| `pg-run` | link, split into runs only | the index of this run, from `0`. See section 3.3 |
-| `pg-runs` | link, split into runs only | the number of runs |
+| `pg-run`, `pg-runs` | — | reserved for a link split into runs. The export does not write them: a link is one cell (section 3.3) |
 | `pg-side` | port | the face of the node that holds the port: `top`, `bottom`, `left` or `right`. Every port cell has it: it is the resolved face, and an anonymous port has no cell. The geometry of a pill that is off centre on a side face has `y=0` or `y=1` (or `x`) by design, so read the face here, not from the geometry. Optional: it does not change the schema version |
 | `pg-of` | link label, node icon, group title, duo title | the `pg-id` of the owner |
-| `pg-duo` | both nodes and every run of each link of a kept duo | the duo id. A link from a duo node to a node outside the duo has no `pg-duo`. |
-| `pg-symbol` | node, only when the node has a class | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that the legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A node has the attribute also when the sheet draws no legend. A node with no class has none. Optional: it does not change the schema version |
+| `pg-duo` | both members and their mutual links | the ID of the containing duo (section 3.5) |
+| `pg-symbol` | node, only when the node has a class | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that a legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A symbol ID remains available with a hidden legend. |
 | `pg-rules` | root cell `id="0"` | reserved, not written in version 1. It will hold binding rules as one YAML or JSON string, versioned with `pg-schema` |
 
 A link from `pg-from` to `pg-to` has the YAML direction. Use it to select the counter for each
@@ -121,50 +124,40 @@ reconnect of a link changes the mxCell `source` or `target` only, and `pg-from` 
 the old ends. A reader that must follow such edits compares them with `source` and `target`.
 
 `pg-from` and `pg-to` name a port cell only when the end is a named port. An anonymous port has no
-cell, and the link ends on the node cell.
+cell, and the link ends on the node cell. A group end has no cell of its own, and the link ends on
+the group cell.
 
-A link end is pinned to its visible end (`visibleEnd`, D-Q7), a point of the path: on a port that
-draws a pill, the first point where the path leaves the pill (its outward face on the stem, or the
-stem end when the stem is shorter than the pill's half depth), or the approach point on the pill's
-tangential edge for an end on an approach; on an anonymous port, the path end on the node cell. The interior waypoints
-are the published path. `edgeStyle` follows that polyline: `none` for a run with no bend,
-`orthogonalEdgeStyle` for a square run, and `none` for a run with a diagonal.
+A link end is pinned to a point of the drawn path. On a named port this is the point where the path
+leaves the port box. On an anonymous port or a group end it is the centre of the dot on the edge of
+the node or the group, and the connector paints the dot (`startArrow=oval` or `endArrow=oval`). The
+interior waypoints are the drawn path: a square corner is a short arc of waypoints, and a bend with a
+diagonal is a curve of waypoints. `edgeStyle` is `none` for every link.
 
 ### 3.1 Labels
 
 A link label is in one of two places:
 
 - the `label` attribute of the link `<object>` itself, or
-- a separate cell with `pg-kind="link-label"` and `pg-of="<link id>"`. This cell is a child of the
-  link run that it stands on.
+- a separate cell with `pg-kind="link-label"` and `pg-of="<link id>"`.
 
 To find the label of a link, look for a `link-label` cell with its `pg-of` first. If there is no
-such cell, use the `label` of the link object. A split link carries its label on one run only.
+such cell, use the `label` of the link object. The export writes the first form today: the label is
+on the link object, with an offset that puts it in the box the layout measured. A label that the
+layout gave no place has `label=""`, and its text is in the `tooltip` of the link (section 4).
 
-The labels are plain text: the style has no `html` key, and a label of more than one line has its
-lines one newline (`&#10;`) apart. An SVG export of the file draws each line as a native `<text>`,
-not as a `<foreignObject>` with a PNG fallback. The export does not set `placeholders`, so draw.io
+The labels are plain text: the style has `html=0`, and a label of more than one line has its
+lines one newline (`&#10;`) apart. The export does not set `placeholders`, so draw.io
 shows a `%name%` in a label as it is.
 
-Label placement is a render option (`--labels`). `on-run`, the default, centres a link label on the
-segment that supports it and fills the label with the backdrop. It moves a label only, never a route.
-`measured` keeps the box stage 9 placed, beside its run, as the SVG draws it. Use `measured` to verify
-an export against the layout model: every label then decodes to its measured centre.
-
-A group title has two forms. A *swimlane* group has no separate cell: the title is the `label` of the
-group `<object>` itself. Any other group (a title off the centre of its band) has a separate text
-cell, a child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a group, look for a
-`group-title` cell with its `pg-of` first. If there is none, use the `label` of the group object (empty when the group draws no title).
-
-A duo title is a plain text cell with `pg-kind="duo-title"`, `pg-of="<duo id>"` and the title as its
-`label`. It is a child of the duo frame and sits in the reserved top or bottom band. An untitled duo
-has a frame but no title cell. A duo link label keeps its measured place in both label modes.
-An on-line duo label cuts the full painted stroke under its measured label and halo.
+A group title has two forms: the `label` of the group `<object>` itself, or a separate text cell, a
+child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a
+group, look for a `group-title` cell with its `pg-of` first. If there is none, use the `label` of the
+group object. The export writes the first form today. The label is the drawn title: the group label
+or the group ID when the label is omitted.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 
-A node's `label` is its name only. Plain text has one font per cell, so a node's description is a
-separate, unbound text cell (`pg-nodeDescription~<node>`), a child of the node cell.
+The `label` on a node is its authored name, falling back to the ID only when omitted. Duplicate names stay unchanged. A description goes into a separate unbound `pg-nodeDescription~<node>` text cell inside its node.
 
 ### 3.2 Classes
 
@@ -192,53 +185,32 @@ shares, so two nodes with `pg-class="router"` and `pg-class="router extra"` can 
 
 ### 3.3 A link split into runs
 
-A link is one cell when its path is one connected line. A path with a break becomes one cell for
-each connected part, a run. The runs have the index 0 to `pg-runs` − 1, from the `pg-from` end to
-the `pg-to` end.
+The export writes one cell for one link, and its path is one connected line. `pg-run`, `pg-runs` and
+the cell id `pg-link~<link id>~<i>` are reserved for a path with a break. A reader that binds a link
+must collect the cells by `pg-id` and give all of them one state, so that it also reads a file from
+the earlier engine.
 
-- Every run carries the full binding of the link: `pg-kind="link"`, the same `pg-id`, `pg-from`,
-  `pg-to` and `pg-class`, and every meta attribute. Thus a `bind` in the link meta is on every run.
-- Only `pg-run` and the cell `id` (`pg-link~<link id>~<i>`) differ between the runs.
-- The first run has the mxCell `source`. The last run has the mxCell `target`. No other run end is
-  attached to a cell: it has a `sourcePoint` or a `targetPoint`.
-- One run carries the label, the run that draws the segment the label stands on. It is not always
-  run 0. The label is the `label` of that run or a `link-label` cell that is a child of that run
-  (section 3.1). All other runs have `label=""`.
-- A generated `tooltip` (section 4) for the link is on every run. The full text of a shortened label is
-  on the cell that carries the label.
+### 3.4 Shared ports, anonymous ports and group ends
 
-A reader that binds a link must collect the cells by `pg-id` and give all of them one state.
+Two or more links can end on one named port. Each link is one connector with its own `pg-id`, and
+each of them attaches to the port cell. There is no joint cell.
 
-No sheet makes a split link today: gate G7 refuses a routed path whose segments do not connect,
-and no sheet of the test corpus gives one. A reader can get one from a layout model that the
-library exports without the gates. The example
-[`docs/assets/split-link.drawio`](assets/split-link.drawio) is such a file. It is the export of
-[`goldens/synthetic/drawio-binding-metadata.yaml`](../goldens/synthetic/drawio-binding-metadata.yaml)
-with the path of the link `uplink` cut in two and the class `trunk` on that link
-(`test/render/drawio-binding.test.ts`, "draw.io split link"). Its link `uplink` has two runs, each
-with `pg-class="trunk"`, and the label `10G` is a `link-label` child of run 1.
+A link that ends on an anonymous port attaches to the node cell. A link that ends on a group
+attaches to the group cell. The connector paints the dot of that end, so no cell stands for the end.
+The link keeps its YAML direction, `pg-id`, `pg-from`, `pg-to`, class, metadata and label.
 
-### 3.4 An authored junction
-
-The shared stem has the pill as its source and a locked joint cell as its target.
-The joint is a child of the pill. Each member is one connector with both ends bound.
-The junction end binds to the joint cell. The far end binds to its pill or, for an anonymous
-port, its node. The member carries its original YAML direction, `pg-id`, `pg-from`, `pg-to`,
-class, metadata and label. The shared stem and joint carry no logical link binding.
-When one authored group endpoint expands into several members, their connector and label
-cell IDs use the authored binding and the two concrete endpoint identities. Reordering peer
-nodes keeps those IDs bound to the same peers.
+A dot that no link ends on is a locked mark, a child of its owner, with the id
+`pg-mark~<owner>~<terminal>` and no binding.
 
 ### 3.5 A duo
 
-A kept duo frame is a `duo` cell. It is a child of the group or frame that contains both nodes.
-The node cells are children of the duo, which paints below them. The duo links paint above the frame
-and keep their terminal cells. They bind to a pill for a named port or to a node for an anonymous port.
-The export adds no duo cell or binding for a duo that placement drops.
+A pair inside the same parent gets a dashed `duo` container carrying its ID and metadata. Its named title is a child with `pg-kind="duo-title"` and `pg-of` set to the duo ID. Both member nodes are children of the frame. The members and every link between them carry `pg-duo`. Links to other devices and self-links do not.
+
+Pairs across different parents keep the original nesting. For an absent frame, `autoDrawioDiagnostics` reports `DRAWIO_DUO_DROPPED` and the affected IDs.
 
 ## 4. Author metadata
 
-The YAML `meta:` map on a group, on a labelled duo, on a node, on a port (map form) and on a link becomes attributes of that
+The YAML `meta:` map on a group, on a node, on a port (map form) and on a link becomes attributes of that
 cell. The root `meta:` becomes attributes of the root cell (`id="0"`).
 
 ```yaml
@@ -266,21 +238,22 @@ Rules:
 - A key starts with a letter or an underscore. It contains letters, digits, underscores or
   hyphens. The key goes into the attribute name with no prefix and no change.
 - These keys are reserved, in any case: `id`, `label`, `placeholders`, all keys that start with
-  `pg-`, and all keys that start with `xml`. The parser refuses them.
+  `pg-`, and all keys that start with `xml`. The parser refuses them. The export refuses them also,
+  and a value of another type, for a document that did not come from the parser.
 - The `pg-` attributes come first. The meta attributes come after them, in sorted key order.
 - `tooltip` and `link` are not reserved. draw.io shows `tooltip` when the pointer is on the cell
   and makes the cell a hyperlink with `link`.
-- The export also writes generated text into `tooltip`, as the SVG writes it in `<title>`: the full
-  text of a shortened or omitted link label (on the link, or on the label cell), the members of a
-  group-link fallback, and the tooltip of a mesh bus (on every piece of the bus; these pieces carry
+- The export also writes generated text into `tooltip`, as the SVG writes it in `<title>`: the
+  text of a link label that has no place (on the link), the caption of a dot that a link ends on (on
+  the link), and the text of a mesh bus (on every piece of the bus; these pieces carry
   `tooltip` and no `pg-` attribute). draw.io shows `tooltip` as HTML: the generated text has `&`, `<`
   and `>` escaped, and an author `meta.tooltip` is written raw, so it may hold draw.io HTML. When a
   cell also has an author `meta.tooltip`, the author text comes first, then a new line, then the
   generated text. A reader that binds by `pg-kind` ignores a
   cell with no `pg-kind`.
 - Every group is a bound cell (`pg-kind="group"`, `pg-id` = the group id), with its `meta:` keys when it has any. This
-  holds for a plain tier group, a flank, a canton, a canton member and a child group. A frame (a canton, a member, a child group) has the meta of its document
-  group. A reader can use it to lead a frame to its own map. The cell of a group holds the nodes and the child frames inside it.
+  holds for a top group and for a child group. A reader can use the meta to lead a frame to its own map.
+  The cell of a group holds the nodes and the child groups inside it.
 - No cell inherits the root `meta:`. A reader can use it as a default for every cell.
 
 Common keys for a network diagram: `host`, `job`, `instance`, `ifname`, `device`, `capacity`
@@ -339,20 +312,38 @@ links:
 
 These cells have no binding attributes:
 
-- mesh bus bars, stubs, joints and risers. A mesh bus member link has no link cell. Its `class:` forms the bus and is not written. Its `meta:` is dropped from the file, and the export reports
-  this: when a member has a `meta:`, it raises the warning `DRAWIO_BUS_MEMBER_DROPPED` once, with the ids of those links. Put binding meta on the member ports. One stub stands for all the member links of its node, so no
-  bus cell is one link. A named port of a member has its cell and its meta,
-- overlay end marks, icon tiles, node descriptions and the legend,
-- the canvas background (layer `Canvas`),
-- the count label of a merge bundle. Its cell id comes from the bundle number, which can change
-  when you reorder the links.
+- the strip, the bars and the taps of a mesh bus (`pg-bus~<bus>`, `pg-bus~<bus>~<i>`,
+  `pg-busStub~<tap>`). A mesh bus member link has no link cell. Its `class:` forms the bus and is not
+  written. Its `meta:` is dropped from the file, and `autoDrawioDiagnostics` reports
+  this: when a member has a `meta:`, it gives the warning `DRAWIO_BUS_MEMBER_DROPPED` once, with the ids of those links. Put binding meta on the member ports. One tap stands for all the member links of its node, so no
+  bus cell is one link. A named port of a member has its cell and its meta, and the tap of that node starts on it.
+  The `tooltip` of each piece gives the caption of the bus and one line for each member: its link id and its two ends.
+  The id of a bus comes from its place in `links`, which can change when you reorder the links,
+- marks (section 3.4), node descriptions and the sheet title (`pg-title`),
+- the layer (`pg-layer~diagram`).
 
-A decoration (port mark, bus joint, icon tile) is locked to its owner: no move, resize, edit or connect on its own. Marks and joints
-cannot be deleted alone, because link ends bind to them. A reader can ignore a locked cell with no `pg-kind`.
+A visible automatic legend has the container `pg-legend`. Each label uses `pg-legendRow~<key>` with a child `pg-legendSwatch~<key>`. The key starts with `symbol:`, `port:` or `line:`. These cells have no `pg-kind`. Omit the legend with `--no-legend`.
+
+A decoration (a mark, a bar of a bus, a node description, a node icon) is locked to its owner: no move, resize, edit or connect on its own.
+A reader can ignore a locked cell with no `pg-kind`.
 
 Known difference: draw.io draws plain text at its own line pitch, `round(size × 1.2)`, and has no
-style to change it. The first baseline is within about 0.5 px (measured at 11 px). When the model pitch of a multi-line label differs,
-its further lines can sit about 1 px a line off the SVG, and the export reports `DRAWIO_LINE_PITCH`.
+style to change it. When the measured pitch of a multi-line label differs,
+its further lines can sit about 1 px a line off the SVG.
+
+### 5.1 An export without the topology
+
+The library call `renderAutoDrawio(drawing, theme, document)` gets the topology as its third argument.
+`autoLayout` and `restoreAutoLayout` also record the topology of each drawing they return
+(`bindDrawing`), so the call with two arguments writes the same file. The CLI uses the first form.
+
+A drawing with no topology (for example a copy from JSON, with no third argument) still gives a
+schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, `pg-side` and
+`pg-symbol` on every cell. Three things are different:
+
+- no cell has `meta:` attributes,
+- the author stylesheet is unavailable,
+- an authored link id that has the form of a derived engine id is read as a derived id.
 
 ## 6. Versioning
 

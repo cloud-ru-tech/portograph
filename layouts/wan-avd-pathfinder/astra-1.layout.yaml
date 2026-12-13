@@ -1,0 +1,61 @@
+layout: 1
+nodes:
+  pf1: 1 3
+  pf2: 1 4
+  mpls-cloud: 4 2-3 fill
+  inet-cloud: 4 4-5 fill
+  site1-wan1: 6 1-2
+  site1-wan2: 6 3
+  site1-border1: 8 1-2
+  site1-border2: 8 3
+  site2-wan1: 2 5
+  site2-wan2: 2 6
+  site2-leaf1: 1 5
+  site2-leaf2: 1 6
+  site3-wan1: 6 5-6
+  site3-leaf1: 8 5-6
+  site4-wan1: 2 1-2 fill
+  site4-border1: 1 1
+  site4-border2: 1 2
+groups:
+  pathfinders: top centre
+  transports: 4 1-6 bottom right
+  site1: bottom centre
+  site2: top centre
+  site3: bottom centre
+  site4: top centre
+  site1-wan: bottom left
+  site1-lan: bottom centre
+  site2-wan: top centre
+  site2-lan: top centre
+  site3-wan: top right
+  site3-lan: bottom centre
+  site4-wan: top centre
+  site4-lan: top centre
+links:
+  pf1~mpls-cloud: S N direct
+  pf1~inet-cloud: S N direct
+  pf2~mpls-cloud: S N direct
+  pf2~inet-cloud: S N direct
+  site1-wan1~mpls-cloud: N S direct
+  site1-wan1~inet-cloud: N S direct
+  site1-wan2~mpls-cloud: N S direct
+  site1-wan2~inet-cloud: N S direct
+  site2-wan1~mpls-cloud: S N direct
+  site2-wan2~inet-cloud: S N direct
+  site3-wan1~inet-cloud: N S direct
+  site4-wan1~mpls-cloud: S N direct
+  site4-wan1~inet-cloud: S N direct
+  site1-wan1~site1-border1: S N direct
+  site1-wan1~site1-border2: S N direct
+  site1-wan2~site1-border1: S N direct
+  site1-wan2~site1-border2: S N direct
+  site1-border1~site1-border2: E W
+  site2-wan1~site2-leaf1: N S direct
+  site2-wan2~site2-leaf2: N S direct
+  site2-wan1~site2-wan2: E W
+  site2-leaf1~site2-leaf2: E W
+  site3-wan1~site3-leaf1: S N direct
+  site4-wan1~site4-border1: N S direct
+  site4-wan1~site4-border2: N S direct
+  site4-border1~site4-border2: E W

@@ -1,0 +1,390 @@
+/**
+ * The final comparison of `import-drawio`: no owner edit is lost in silence.
+ *
+ * Three drawio files take part, cell by cell, by id: the original export (O, rendered again from the carried
+ * layout), the edited file (E) and the export of the result layout (R), with the same export options. Each
+ * property of a cell that the owner changed (E differs from O) must be in R as drawn in E; else it is a report.
+ * A property that the owner did not change is not compared: the result can move it as a consequence of an edit.
+ *
+ * Places are compared as grid places (a track or a channel on each axis), not as pixels: the result centres a node
+ * in its cell and puts a line in a lane, and the tracks have other sizes. A line compares by its sides and the
+ * channels that it goes along.
+ */
+import { iconPath } from '../render/icons.js';
+import type { Endpoint, InputDocument } from '../schema.js';
+import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import { absoluteBox, edgePoints } from './model.js';
+import type { Box, DrawioCell, Point } from './model.js';
+
+/** Pixel tolerance for sizes and for the places of cells that the import does not read. */
+const PX = 1;
+
+/** The track bands of one axis in pixels, in the order of the track numbers. */
+export class Locator {
+  constructor(private readonly bands: { start: number; end: number }[]) {}
+  /** The starts and ends of the tracks, in order. */
+  knots(): number[] { return this.bands.flatMap(b => [b.start, b.end]); }
+  /** A quarter of the middle track size (at least the pixel tolerance). */
+  quarter(): number {
+    const sizes = this.bands.map(b => b.end - b.start).sort((a, b) => a - b);
+    return Math.max(PX, (sizes[Math.floor(sizes.length / 2)] ?? 0) / 4);
+  }
+  /** `T<n>`: in track n. `C<n>`: in the channel after track n (`C0` before the first track). */
+  at(v: number): { kind: 'T' | 'C'; n: number } {
+    let best = -1;
+    this.bands.forEach((b, i) => {
+      if (v >= b.start - 0.5 && v <= b.end + 0.5 && (best < 0 || Math.abs(v - (b.start + b.end) / 2) < Math.abs(v - (this.bands[best]!.start + this.bands[best]!.end) / 2))) best = i;
+    });
+    if (best >= 0) return { kind: 'T', n: best + 1 };
+    return { kind: 'C', n: this.bands.filter(b => b.end < v).length };
+  }
+}
+export interface Space { rows: Locator; cols: Locator }
+const label = (l: { kind: 'T' | 'C'; n: number }, axis: 'h' | 'v') => l.kind === 'T' ? `${axis === 'h' ? 'row' : 'column'} ${l.n}` : `channel ${axis}${l.n}`;
+
+export interface CompareInput {
+  input: InputDocument;
+  original: ResolvedLayout;
+  result: ResolvedLayout;
+  O: Map<string, DrawioCell>;
+  E: Map<string, DrawioCell>;
+  R: Map<string, DrawioCell>;
+  /** Grid places in the pixels of O and E (with the tracks that the import added). */
+  edited: Space;
+  /** Grid places in the pixels of R. */
+  rendered: Space;
+  /** True when the owner moved or resized the vertex (a child of a frame that was resized at its left or top is not). */
+  changed: (id: string) => boolean;
+  /** Property and cell pairs already reported while reading the layout. */
+  reported: ReadonlySet<string>;
+  /** The file has no `pg-legend` (an older export): a missing legend cell is not a report. */
+  legendUnknown?: boolean;
+}
+
+const near = (a: number, b: number, t = PX) => Math.abs(a - b) <= t;
+const owner = (end: Endpoint) => 'node' in end ? end.node : end.group;
+const centre = (b: Box): Point => [b.x + b.w / 2, b.y + b.h / 2];
+const round = (n: number) => Math.round(n);
+/** Two boxes overlap by more than the pixel tolerance on both axes. */
+const overlap = (a: Box, b: Box) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > PX && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > PX;
+const sideOf = (box: Box, p: Point): { side: Side; off: number } => {
+  const d: [Side, number][] = [['N', Math.abs(p[1] - box.y)], ['E', Math.abs(p[0] - box.x - box.w)], ['S', Math.abs(p[1] - box.y - box.h)], ['W', Math.abs(p[0] - box.x)]];
+  const [side, off] = d.reduce((m, e) => e[1] < m[1] ? e : m);
+  return { side, off };
+};
+
+// A file exported before the profile redesign can still contain the original
+// generated node or legend tile. Only the matching glyph may differ. Changes
+// to the image, its colours, or the choice of symbol remain reportable.
+const olderGlyphs = {
+  router: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
+  switch: 'M4 6h16M4 12h16M4 18h16',
+  server: 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z',
+};
+function originalTile(id: string, generated?: string, edited?: string) {
+  if (!generated || !edited || !(id.startsWith('pg:icon:') || id.startsWith('pg:legend:'))) return false;
+  return Object.entries(olderGlyphs).some(([name,path]) =>
+    generated.replace(encodeURIComponent(iconPath(name)),encodeURIComponent(path)) === edited);
+}
+
+export function compareRenders(c: CompareInput): string[] {
+  const out: string[] = [];
+  const say = (kind: string, id: string, text: string) => { if (!c.reported.has(`${kind} ${id}`)) out.push(`${kind} ${id}: ${text}`); };
+  const nodes = new Set(c.original.nodes.map(n => n.id)), groups = new Set(c.original.groups.map(g => g.id));
+  const links = new Map(c.original.links.filter(l => !l.bus).map(l => [l.id, l]));
+  const pillNode = new Map<string, string>((c.original.ports ?? []).filter(s => s.port).map(s => [`pg:port:${s.point}`, s.node]));
+  const pills = new Set(pillNode.keys());
+  const overlapPairs = new Set<string>();
+  const placedPorts = new Set((c.original.ports ?? []).filter(s => s.port).map(s => s.point));
+
+  for (const id of c.E.keys()) if (!c.O.has(id)) say('added', id, 'a new cell; the layout file has no place for it, and the input file holds the content');
+  for (const [id, o] of c.O) {
+    if (id === 'pg:root') continue;
+    const e = c.E.get(id), r = c.R.get(id);
+    if (!e && c.legendUnknown && id.startsWith('pg:legend:')) continue;
+    if (!e) { say('missing', id, 'the drawio file has no such cell; the layout file cannot delete it'); continue; }
+    if (e.value !== o.value && e.value !== r?.value) say('text', id, `the text is "${e.value}" in drawio; the layout file holds no text, edit the input file`);
+    if (e.vertex && e.parent !== o.parent && e.parent !== r?.parent) say('parent', id, `the cell is in ${e.parent ?? 'no parent'} in drawio, but in ${o.parent} in the input file`);
+    // Style keys: each key that the owner changed must be in the result. A key that the import reads on this kind of
+    // cell is compared below by what it draws.
+    const read = links.has(id) ? LINK_STYLE : groups.has(id) ? GROUP_STYLE : NONE;
+    const keys = [...new Set([...o.style.keys(), ...e.style.keys()])].filter(k => !read.has(k) && o.style.get(k) !== e.style.get(k) && e.style.get(k) !== r?.style.get(k)
+      && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k))));
+    if (keys.length) say('style', id, `${keys.map(k => `${k}=${e.style.get(k) ?? '(none)'}`).join(', ')} in drawio; the layout file holds no style, edit the input file`);
+    const attrs = [...new Set([...Object.keys(o.attrs), ...Object.keys(e.attrs)])].filter(k => k !== 'id' && k !== 'label' && o.attrs[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
+    if (attrs.length) say('data', id, `${attrs.join(', ')} changed in drawio; the layout file cannot hold it`);
+    if (!r) continue;
+
+    if (nodes.has(id)) node(id, e, o, r);
+    else if (groups.has(id)) frame(id);
+    else if (pills.has(id)) pill(id);
+    else if (links.has(id)) link(id, e, o, r);
+    else raw(id, e, o, r);
+  }
+  return out;
+
+  function node(id: string, e: DrawioCell, o: DrawioCell, r: DrawioCell) {
+    const eb = absoluteBox(c.E, id)!, ob = absoluteBox(c.O, id)!, rb = absoluteBox(c.R, id)!;
+    if (!c.changed(id)) return;
+    if ((!near(eb.w, ob.w, 0.5) || !near(eb.h, ob.h, 0.5)) && (!near(eb.w, rb.w) || !near(eb.h, rb.h))) {
+      say('size', id, `the box is ${round(eb.w)} × ${round(eb.h)} px in drawio, but ${round(rb.w)} × ${round(rb.h)} px in the layout`);
+    }
+    const n = c.result.nodes.find(x => x.id === id)!;
+    const [x, y] = centre(eb), row = c.edited.rows.at(y), col = c.edited.cols.at(x);
+    const inside = (l: { kind: 'T' | 'C'; n: number }, r0: number, r1: number) => l.kind === 'T' ? l.n >= r0 && l.n <= r1 : l.n >= r0 && l.n < r1;
+    if (!inside(row, n.rect.rows.start, n.rect.rows.end) || !inside(col, n.rect.cols.start, n.rect.cols.end)) {
+      say('place', id, `the centre is in ${label(row, 'h')}, ${label(col, 'v')} in drawio, but the layout cell is ${n.rect.rows.start}${n.rect.rows.end > n.rect.rows.start ? `-${n.rect.rows.end}` : ''} ${n.rect.cols.start}${n.rect.cols.end > n.rect.cols.start ? `-${n.rect.cols.end}` : ''}`);
+      return;
+    }
+    // A drag in the cell is quiet, but not a drag that puts the box on another node: the snap takes the overlap away.
+    const hits = [...nodes].filter(m => {
+      if (m === id || overlapPairs.has(`${m}\n${id}`)) return false;
+      const em = absoluteBox(c.E, m), rm = absoluteBox(c.R, m);
+      return !!em && !!rm && overlap(eb, em) && !overlap(rb, rm);
+    });
+    for (const m of hits) overlapPairs.add(`${id}\n${m}`);
+    if (hits.length) say('place', id, `the box overlaps ${hits.join(', ')} in drawio, but not in the layout: the import puts each node in its own cell`);
+    void e; void o; void r;
+  }
+
+  function frame(id: string) {
+    if (!c.changed(id)) return;
+    const eb = absoluteBox(c.E, id)!, ob = absoluteBox(c.O, id)!, rb = absoluteBox(c.R, id)!;
+    // A frame moved as a whole: its members carry the move, and their places are compared.
+    if (near(eb.w, ob.w, 0.5) && near(eb.h, ob.h, 0.5)) return;
+    const edges: [string, number, number, Locator, Locator][] = [
+      ['top', eb.y, rb.y, c.edited.rows, c.rendered.rows], ['bottom', eb.y + eb.h, rb.y + rb.h, c.edited.rows, c.rendered.rows],
+      ['left', eb.x, rb.x, c.edited.cols, c.rendered.cols], ['right', eb.x + eb.w, rb.x + rb.w, c.edited.cols, c.rendered.cols]];
+    const far = edges.filter(([, a, b, le, lr]) => { const p = le.at(a), q = lr.at(b); return p.kind !== q.kind || p.n !== q.n; })
+      .map(([name, a, , le]) => `the ${name} edge is in ${label(le.at(a), name === 'top' || name === 'bottom' ? 'h' : 'v')}`);
+    if (far.length) say('frame', id, `${far.join(', ')} in drawio, but a frame line of the layout is in a channel at the edge of its rectangle`);
+  }
+
+  /**
+   * A pill: its side and its order among the pills of the side, on the box of its declared node (the import reads it
+   * so). drawio can put a dragged pill in another parent; that is the `parent` report.
+   */
+  function pill(id: string) {
+    const node = pillNode.get(id)!;
+    const place = (cells: Map<string, DrawioCell>) => {
+      const nb = absoluteBox(cells, node), pb = absoluteBox(cells, id);
+      if (!nb || !pb) return undefined;
+      const own = [...cells.keys()].filter(k => pillNode.get(k) === node && absoluteBox(cells, k));
+      const at = (k: string) => { const b = absoluteBox(cells, k)!, [x, y] = centre(b), s = sideOf(nb, [x, y]).side; return { s, along: s === 'N' || s === 'S' ? x : y }; };
+      const me = at(id);
+      return { rel: [pb.x - nb.x, pb.y - nb.y], side: me.s, rank: own.filter(k => { const p = at(k); return p.s === me.s && p.along < me.along; }).length };
+    };
+    const o = place(c.O), e = place(c.E), r = place(c.R);
+    if (!o || !e || !r || (near(o.rel[0]!, e.rel[0]!, 0.5) && near(o.rel[1]!, e.rel[1]!, 0.5))) return;
+    if (e.side !== r.side || e.rank !== r.rank) say('port', id, `the pill is number ${e.rank + 1} on side ${e.side} in drawio, but number ${r.rank + 1} on side ${r.side} in the layout`);
+  }
+
+  function link(id: string, e: DrawioCell, o: DrawioCell, r: DrawioCell) {
+    const reconnected = e.source !== o.source || e.target !== o.target;
+    if (reconnected) {
+      say('ends', id, 'the edge has other ends in drawio; the layout file keeps the ends of the input link');
+      // Reconnecting an unlabelled edge can reset its relative geometry without moving a label.
+      if (!e.value && !o.value) return;
+    }
+    // The label of the link: the layout file holds a fraction along the line, and the import does not read a drag.
+    const g = (x: DrawioCell) => x.geometry;
+    if (g(e) && g(o) && (!near(g(e)!.x, g(o)!.x, 1e-3) || !near(g(e)!.y, g(o)!.y, 0.5) || !near(g(e)!.offset[0], g(o)!.offset[0], 0.5) || !near(g(e)!.offset[1], g(o)!.offset[1], 0.5))) {
+      say('label', id, 'the link label moved in drawio; the import does not read a label place, the label fraction of the layout file stays');
+    }
+    if (reconnected) return;
+    const l = links.get(id)!, inputLink = c.input.links[l.index]!;
+    const ends = [inputLink.from, inputLink.to];
+    const ports = ends.map(x => {
+      if (!('node' in x) || x.port === undefined) return undefined;
+      const point = `${x.node}.${x.port}#${x.ordinal ?? 1}`;
+      return placedPorts.has(point) ? point : undefined;
+    });
+    const terminal = (cells: Map<string, DrawioCell>, cell: DrawioCell, k: 0 | 1): { at: Point; side: Side; off: number; rel: Point } | undefined => {
+      const box = absoluteBox(cells, owner(ends[k]!));
+      const p = k === 0 ? 'exit' : 'entry';
+      const fx = cell.style.get(`${p}X`), fy = cell.style.get(`${p}Y`);
+      if (!box || fx === undefined || fy === undefined) return undefined;
+      const at: Point = [box.x + Number(fx) * box.w + Number(cell.style.get(`${p}Dx`) ?? 0), box.y + Number(fy) * box.h + Number(cell.style.get(`${p}Dy`) ?? 0)];
+      return { at, ...sideOf(box, at), rel: [at[0] - box.x, at[1] - box.y] };
+    };
+    let ends_changed = false, floating = false;
+    for (const k of [0, 1] as const) {
+      const te = terminal(c.E, e, k), to = terminal(c.O, o, k), tr = terminal(c.R, r, k);
+      if (!te && to && absoluteBox(c.E, owner(ends[k]!))) {
+        ends_changed = floating = true;
+        const reason = ports[k] ? `the layout keeps the declared port ${ports[k]}`
+          : `the import takes side ${tr?.side ?? '?'}, which faces the other end or the next waypoint, and the layout does not keep the exact point`;
+        say('end', id, `the ${k === 0 ? 'from' : 'to'} end has no pinned point in drawio (a floating end); ${reason}`);
+        continue;
+      }
+      if (!te || !to || (near(te.rel[0], to.rel[0], 0.5) && near(te.rel[1], to.rel[1], 0.5))) continue;
+      ends_changed = true;
+      if (ports[k]) continue;
+      if (te.off > PX) say('end', id, `the ${k === 0 ? 'from' : 'to'} end is ${round(te.off)} px off the side of its node in drawio; a link end is on the side`);
+      else if (tr && te.side !== tr.side) say('end', id, `the ${k === 0 ? 'from' : 'to'} end is on side ${te.side} in drawio, but on side ${tr.side} in the layout`);
+    }
+    const ep = edgePoints(c.E, e), op = edgePoints(c.O, o);
+    const pathChanged = ep.length !== op.length || ep.some((p, i) => !near(p[0], op[i]![0], 0.5) || !near(p[1], op[i]![1], 0.5));
+    const style = e.style.get('edgeStyle') ?? 'none';
+    const formChanged = style !== (o.style.get('edgeStyle') ?? 'none') || e.style.get('elbow') !== o.style.get('elbow');
+    // A connector style that the comparison cannot draw exactly: its line is not known, so it is a report.
+    if (formChanged && !DRAWN.has(style)) say('path', id, `connector style ${style} is not read; the layout draws the line of its route`);
+    else if (floating) { /* The drawn line is not known: the end report names the edge. */ }
+    else if (pathChanged || ends_changed || formChanged) {
+      const sig = (cells: Map<string, DrawioCell>, cell: DrawioCell, space: Space) => {
+        const a = terminal(cells, cell, 0), b = terminal(cells, cell, 1), pts = edgePoints(cells, cell);
+        const line = [...(a ? [a.at] : []), ...pts, ...(b ? [b.at] : [])];
+        return { sides: `${a?.side ?? '?'} ${b?.side ?? '?'}`, straight: pts.length === 0, channels: channelsOf(line, space) };
+      };
+      const se = sig(c.E, e, c.edited), sr = sig(c.R, r, c.rendered);
+      const direct = c.result.links.find(x => x.id === id)?.route?.direct;
+      const same = se.sides === sr.sides && (direct && se.straight ? true : se.channels.join(' ') === sr.channels.join(' '));
+      if (!same) say('path', id, `drawn ${se.sides} through ${se.channels.join(' ') || 'no channel'} in drawio, but ${sr.sides} through ${sr.channels.join(' ') || 'no channel'} in the layout`);
+      else {
+        // The same sides and channels can still be another line: a part that goes back, or a corner that the result
+        // draws straight. Compare the drawn lines in pixels, the edited one moved into the grid of the result.
+        const drawn = (cells: Map<string, DrawioCell>, cell: DrawioCell) => {
+          const a = terminal(cells, cell, 0), b = terminal(cells, cell, 1);
+          return a && b ? drawnLine(a.at, edgePoints(cells, cell), b.at, cell.style, a.side, b.side) : undefined;
+        };
+        const le = drawn(c.E, e), lr = drawn(c.R, r);
+        if (le && lr) {
+          const move = (p: Point): Point => [toResult(p[0], c.edited.cols, c.rendered.cols), toResult(p[1], c.edited.rows, c.rendered.rows)];
+          const far = lineDistance(le, move, lr, c.rendered);
+          const slanted = (l: Point[]) => l.slice(1).some((p, i) => !near(p[0], l[i]![0]) && !near(p[1], l[i]![1]));
+          if (slanted(le) !== slanted(lr)) say('path', id, `drawn ${slanted(le) ? 'with a slanted part' : 'with corners'} in drawio, but ${slanted(lr) ? 'with a slanted part' : 'with corners'} in the layout`);
+          else if (far) say('path', id, `the drawn line goes to ${fmtPoint(far)} in drawio, more than a quarter track from the line of the layout (a part that goes back, or another form)`);
+        }
+      }
+    }
+  }
+
+  /** A cell that the import does not read (a decoration, the legend, a bus line): its place must not change. */
+  function raw(id: string, e: DrawioCell, o: DrawioCell, r: DrawioCell) {
+    const sameGeo = (a: DrawioCell, b: DrawioCell, t: number) => {
+      const x = a.geometry, y = b.geometry;
+      if (!x || !y) return !x && !y;
+      const pts = (p: Point[], q: Point[]) => p.length === q.length && p.every((v, i) => near(v[0], q[i]![0], t) && near(v[1], q[i]![1], t));
+      const pt = (p?: Point, q?: Point) => (!p && !q) || (!!p && !!q && near(p[0], q[0], t) && near(p[1], q[1], t));
+      return near(x.x, y.x, t) && near(x.y, y.y, t) && near(x.w, y.w, t) && near(x.h, y.h, t) && pt(x.offset, y.offset) && pts(x.points, y.points)
+        && pt(x.sourcePoint, y.sourcePoint) && pt(x.targetPoint, y.targetPoint) && a.parent === b.parent && a.source === b.source && a.target === b.target;
+    };
+    if (sameGeo(o, e, 0.5) || sameGeo(r, e, PX)) return;
+    say('moved', id, `the ${e.edge ? 'line' : 'cell'} moved in drawio; the import does not read it, code places it`);
+  }
+}
+
+/** Style keys that the import reads on a link (its ends and its form) and on a group (its title anchor). */
+const LINK_STYLE = new Set(['exitX', 'exitY', 'entryX', 'entryY', 'exitDx', 'exitDy', 'entryDx', 'entryDy', 'exitPerimeter', 'entryPerimeter', 'edgeStyle', 'jettySize']);
+const GROUP_STYLE = new Set(['align', 'verticalAlign', 'spacingLeft', 'spacingRight', 'spacingTop', 'spacingBottom']);
+const NONE = new Set<string>();
+
+/**
+ * The channels that a line goes along, in order: a sample of the line every 2 px, and a channel each time the sample
+ * is in a channel on one axis and in a track on the other (a crossing of two channels and a track cell add nothing).
+ */
+function channelsOf(line: Point[], space: Space): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1]!, line[i]!], steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+    for (let s = 0; s <= steps; s++) {
+      const x = a[0] + (b[0] - a[0]) * s / steps, y = a[1] + (b[1] - a[1]) * s / steps;
+      const row = space.rows.at(y), col = space.cols.at(x);
+      const name = row.kind === 'C' && col.kind === 'T' ? `h${row.n}` : col.kind === 'C' && row.kind === 'T' ? `v${col.n}` : undefined;
+      if (name && out.at(-1) !== name) out.push(name);
+    }
+  }
+  return out;
+}
+
+const fmtPoint = (p: Point) => `(${round(p[0])}, ${round(p[1])})`;
+const across = (s: Side) => s === 'E' || s === 'W';
+/** Edge styles that drawio draws with horizontal and vertical parts only. */
+const SQUARE = new Set(['orthogonalEdgeStyle', 'elbowEdgeStyle']);
+/** The edge styles whose line the comparison draws: straight parts, and the square styles. */
+const DRAWN = new Set(['none', ...SQUARE]);
+
+/**
+ * The line of an edge as drawio draws it (an approximation): the ends, the waypoints, and for a square edge style the
+ * corners that drawio adds. A waypoint of a square line that is not a corner is a segment handle: it gives the place
+ * of one part, and the parts turn at each handle.
+ */
+export function drawnLine(a: Point, points: Point[], b: Point, style: Map<string, string>, from: Side, to: Side): Point[] {
+  const kind = style.get('edgeStyle') ?? 'none';
+  const all = [a, ...points, b];
+  if (!SQUARE.has(kind)) return all;
+  const flat = (p: Point, q: Point) => near(p[0], q[0]) || near(p[1], q[1]);
+  if (all.slice(1).every((p, i) => flat(p, all[i]!))) return all;
+  const out: Point[] = [a];
+  if (!points.length) {
+    // drawio elbow: across the middle; `elbow=vertical` turns the other way. Orthogonal: by the sides of the ends.
+    const vertical = kind === 'elbowEdgeStyle' ? style.get('elbow') === 'vertical' : !across(from) && !across(to);
+    if (kind !== 'elbowEdgeStyle' && across(from) !== across(to)) out.push(across(from) ? [b[0], a[1]] : [a[0], b[1]]);
+    else if (vertical) { const y = (a[1] + b[1]) / 2; out.push([a[0], y], [b[0], y]); }
+    else { const x = (a[0] + b[0]) / 2; out.push([x, a[1]], [x, b[1]]); }
+    return [...out, b];
+  }
+  if (kind === 'elbowEdgeStyle' && points.length === 1) {
+    const p = points[0]!;
+    out.push(...(style.get('elbow') === 'vertical' ? [[a[0], p[1]], [b[0], p[1]]] as Point[] : [[p[0], a[1]], [p[0], b[1]]] as Point[]));
+    return [...out, b];
+  }
+  let cur = a, vertical = across(from);
+  for (const p of points) {
+    cur = vertical ? [p[0], cur[1]] : [cur[0], p[1]];
+    out.push(cur);
+    vertical = !vertical;
+  }
+  out.push(vertical ? [b[0], cur[1]] : [cur[0], b[1]], b);
+  return out;
+}
+
+/**
+ * A pixel coordinate of the edited file in the pixels of the result: the same fraction of the same track or channel
+ * (the grids have other sizes). Outside the grid, and when the grids do not match, the same distance to the grid.
+ */
+function toResult(v: number, from: Locator, to: Locator): number {
+  const a = from.knots(), b = to.knots();
+  if (!a.length || a.length !== b.length) return v - (a[0] ?? 0) + (b[0] ?? 0);
+  if (v <= a[0]!) return b[0]! - (a[0]! - v);
+  if (v >= a.at(-1)!) return b.at(-1)! + (v - a.at(-1)!);
+  const i = a.findIndex((k, j) => v >= k && v <= a[j + 1]!);
+  const f = a[i + 1]! - a[i]! > 0 ? (v - a[i]!) / (a[i + 1]! - a[i]!) : 0;
+  return b[i]! + f * (b[i + 1]! - b[i]!);
+}
+
+/**
+ * The first point of the edited line that no walk along the result line in the same direction keeps near (discrete
+ * Fréchet distance over samples every 2 px, the edited samples moved by `move`), or undefined when the lines match. Near: on each axis within a quarter of
+ * the middle track size, or anywhere in the same channel (the result puts a line in a lane of the channel).
+ */
+function lineDistance(edited: Point[], move: (p: Point) => Point, result: Point[], space: Space): Point | undefined {
+  const sample = (l: Point[]) => {
+    const out: Point[] = [l[0]!];
+    for (let i = 1; i < l.length; i++) {
+      const [p, q] = [l[i - 1]!, l[i]!], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2));
+      for (let k = 1; k <= n; k++) out.push([p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]);
+    }
+    return out;
+  };
+  const drawn = sample(edited), p = drawn.map(move), q = sample(result);
+  const tx = space.cols.quarter(), ty = space.rows.quarter();
+  const axisNear = (u: number, v: number, t: number, l: Locator) => {
+    if (Math.abs(u - v) <= t) return true;
+    const x = l.at(u), y = l.at(v);
+    return x.kind === 'C' && y.kind === 'C' && x.n === y.n;
+  };
+  const ok = (i: number, j: number) => axisNear(p[i]![0], q[j]![0], tx, space.cols) && axisNear(p[i]![1], q[j]![1], ty, space.rows);
+  // reach[j]: the walk can be at edited sample i and result sample j.
+  let reach = q.map(() => false);
+  for (let i = 0; i < p.length; i++) {
+    const next = q.map(() => false);
+    for (let j = 0; j < q.length; j++) {
+      if (!ok(i, j)) continue;
+      next[j] = i === 0 && j === 0 ? true : (i > 0 && (reach[j]! || (j > 0 && reach[j - 1]!))) || (j > 0 && next[j - 1]!);
+    }
+    if (!next.some(Boolean)) return drawn[i];
+    reach = next;
+  }
+  return reach[q.length - 1] ? undefined : drawn.at(-1);
+}

@@ -2,6 +2,8 @@
 
 Status: accepted for implementation (owner request, 2026-10-31). Ticket: snack-theme 166.
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 ## Decision
 
 `layout.maxWidth` is a positive finite budget for the published canvas width, in pixels.

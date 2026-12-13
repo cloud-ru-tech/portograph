@@ -2,6 +2,8 @@
 
 Date: 2026-09-14 · Status: accepted (maintainer, 2026-09-14; drafted from ticket 26) · Decisions: ticket 26
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
+
 Amended 2026-11-07 (user, decision review P5; ticket DR-03): the inversion threshold and the length test are gone. See the Amendment.
 
 ## Problem

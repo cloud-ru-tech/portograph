@@ -1,0 +1,27 @@
+layout: 1
+nodes:
+  S1: 1 2-4
+  S2: 1 5-7
+  L1: 3 1
+  L2: 3 3
+  L3: 3 5
+  L4: 3 7
+groups:
+  leafs: bottom left
+links:
+  phy-S1-L1: S N direct
+  phy-S1-L2: S N direct
+  phy-S1-L3: S N direct
+  phy-S1-L4: S N direct
+  phy-S2-L1: S N direct
+  phy-S2-L2: S N direct
+  phy-S2-L3: S N direct
+  phy-S2-L4: S N direct
+  ses-01: S N direct @0.85
+  ses-02: S N direct @0.85
+  ses-03: S N direct @0.85
+  ses-04: S N direct @0.85
+  ses-05: S N direct @0.85
+  ses-06: S N direct @0.85
+  ses-07: S N direct @0.85
+  ses-08: S N direct @0.85

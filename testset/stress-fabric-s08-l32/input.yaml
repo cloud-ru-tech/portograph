@@ -1,0 +1,399 @@
+portograf: 1
+title: Fabric 8x32, 1 host per leaf, EBGP
+groups:
+  spines: {label: AS 65100}
+  leafs-L1: {label: AS 65001}
+  leafs-L2: {label: AS 65002}
+  leafs-L3: {label: AS 65003}
+  leafs-L4: {label: AS 65004}
+  leafs-L5: {label: AS 65005}
+  leafs-L6: {label: AS 65006}
+  leafs-L7: {label: AS 65007}
+  leafs-L8: {label: AS 65008}
+  leafs-L9: {label: AS 65009}
+  leafs-L10: {label: AS 65010}
+  leafs-L11: {label: AS 65011}
+  leafs-L12: {label: AS 65012}
+  leafs-L13: {label: AS 65013}
+  leafs-L14: {label: AS 65014}
+  leafs-L15: {label: AS 65015}
+  leafs-L16: {label: AS 65016}
+  leafs-L17: {label: AS 65017}
+  leafs-L18: {label: AS 65018}
+  leafs-L19: {label: AS 65019}
+  leafs-L20: {label: AS 65020}
+  leafs-L21: {label: AS 65021}
+  leafs-L22: {label: AS 65022}
+  leafs-L23: {label: AS 65023}
+  leafs-L24: {label: AS 65024}
+  leafs-L25: {label: AS 65025}
+  leafs-L26: {label: AS 65026}
+  leafs-L27: {label: AS 65027}
+  leafs-L28: {label: AS 65028}
+  leafs-L29: {label: AS 65029}
+  leafs-L30: {label: AS 65030}
+  leafs-L31: {label: AS 65031}
+  leafs-L32: {label: AS 65032}
+  hosts: {label: hosts}
+nodes:
+  S1: {class: router, group: spines}
+  S2: {class: router, group: spines}
+  S3: {class: router, group: spines}
+  S4: {class: router, group: spines}
+  S5: {class: router, group: spines}
+  S6: {class: router, group: spines}
+  S7: {class: router, group: spines}
+  S8: {class: router, group: spines}
+  L1: {class: router, icon: router, group: leafs-L1}
+  L2: {class: router, icon: router, group: leafs-L2}
+  L3: {class: router, icon: router, group: leafs-L3}
+  L4: {class: router, icon: router, group: leafs-L4}
+  L5: {class: router, icon: router, group: leafs-L5}
+  L6: {class: router, icon: router, group: leafs-L6}
+  L7: {class: router, icon: router, group: leafs-L7}
+  L8: {class: router, icon: router, group: leafs-L8}
+  L9: {class: router, icon: router, group: leafs-L9}
+  L10: {class: router, icon: router, group: leafs-L10}
+  L11: {class: router, icon: router, group: leafs-L11}
+  L12: {class: router, icon: router, group: leafs-L12}
+  L13: {class: router, icon: router, group: leafs-L13}
+  L14: {class: router, icon: router, group: leafs-L14}
+  L15: {class: router, icon: router, group: leafs-L15}
+  L16: {class: router, icon: router, group: leafs-L16}
+  L17: {class: router, icon: router, group: leafs-L17}
+  L18: {class: router, icon: router, group: leafs-L18}
+  L19: {class: router, icon: router, group: leafs-L19}
+  L20: {class: router, icon: router, group: leafs-L20}
+  L21: {class: router, icon: router, group: leafs-L21}
+  L22: {class: router, icon: router, group: leafs-L22}
+  L23: {class: router, icon: router, group: leafs-L23}
+  L24: {class: router, icon: router, group: leafs-L24}
+  L25: {class: router, icon: router, group: leafs-L25}
+  L26: {class: router, icon: router, group: leafs-L26}
+  L27: {class: router, icon: router, group: leafs-L27}
+  L28: {class: router, icon: router, group: leafs-L28}
+  L29: {class: router, icon: router, group: leafs-L29}
+  L30: {class: router, icon: router, group: leafs-L30}
+  L31: {class: router, icon: router, group: leafs-L31}
+  L32: {class: router, icon: router, group: leafs-L32}
+  H1: {class: host, icon: server, group: hosts}
+  H2: {class: host, icon: server, group: hosts}
+  H3: {class: host, icon: server, group: hosts}
+  H4: {class: host, icon: server, group: hosts}
+  H5: {class: host, icon: server, group: hosts}
+  H6: {class: host, icon: server, group: hosts}
+  H7: {class: host, icon: server, group: hosts}
+  H8: {class: host, icon: server, group: hosts}
+  H9: {class: host, icon: server, group: hosts}
+  H10: {class: host, icon: server, group: hosts}
+  H11: {class: host, icon: server, group: hosts}
+  H12: {class: host, icon: server, group: hosts}
+  H13: {class: host, icon: server, group: hosts}
+  H14: {class: host, icon: server, group: hosts}
+  H15: {class: host, icon: server, group: hosts}
+  H16: {class: host, icon: server, group: hosts}
+  H17: {class: host, icon: server, group: hosts}
+  H18: {class: host, icon: server, group: hosts}
+  H19: {class: host, icon: server, group: hosts}
+  H20: {class: host, icon: server, group: hosts}
+  H21: {class: host, icon: server, group: hosts}
+  H22: {class: host, icon: server, group: hosts}
+  H23: {class: host, icon: server, group: hosts}
+  H24: {class: host, icon: server, group: hosts}
+  H25: {class: host, icon: server, group: hosts}
+  H26: {class: host, icon: server, group: hosts}
+  H27: {class: host, icon: server, group: hosts}
+  H28: {class: host, icon: server, group: hosts}
+  H29: {class: host, icon: server, group: hosts}
+  H30: {class: host, icon: server, group: hosts}
+  H31: {class: host, icon: server, group: hosts}
+  H32: {class: host, icon: server, group: hosts}
+links:
+  - [S1, L1, {id: phy-S1-L1}]
+  - [S1, L2, {id: phy-S1-L2}]
+  - [S1, L3, {id: phy-S1-L3}]
+  - [S1, L4, {id: phy-S1-L4}]
+  - [S1, L5, {id: phy-S1-L5}]
+  - [S1, L6, {id: phy-S1-L6}]
+  - [S1, L7, {id: phy-S1-L7}]
+  - [S1, L8, {id: phy-S1-L8}]
+  - [S1, L9, {id: phy-S1-L9}]
+  - [S1, L10, {id: phy-S1-L10}]
+  - [S1, L11, {id: phy-S1-L11}]
+  - [S1, L12, {id: phy-S1-L12}]
+  - [S1, L13, {id: phy-S1-L13}]
+  - [S1, L14, {id: phy-S1-L14}]
+  - [S1, L15, {id: phy-S1-L15}]
+  - [S1, L16, {id: phy-S1-L16}]
+  - [S1, L17, {id: phy-S1-L17}]
+  - [S1, L18, {id: phy-S1-L18}]
+  - [S1, L19, {id: phy-S1-L19}]
+  - [S1, L20, {id: phy-S1-L20}]
+  - [S1, L21, {id: phy-S1-L21}]
+  - [S1, L22, {id: phy-S1-L22}]
+  - [S1, L23, {id: phy-S1-L23}]
+  - [S1, L24, {id: phy-S1-L24}]
+  - [S1, L25, {id: phy-S1-L25}]
+  - [S1, L26, {id: phy-S1-L26}]
+  - [S1, L27, {id: phy-S1-L27}]
+  - [S1, L28, {id: phy-S1-L28}]
+  - [S1, L29, {id: phy-S1-L29}]
+  - [S1, L30, {id: phy-S1-L30}]
+  - [S1, L31, {id: phy-S1-L31}]
+  - [S1, L32, {id: phy-S1-L32}]
+  - [S2, L1, {id: phy-S2-L1}]
+  - [S2, L2, {id: phy-S2-L2}]
+  - [S2, L3, {id: phy-S2-L3}]
+  - [S2, L4, {id: phy-S2-L4}]
+  - [S2, L5, {id: phy-S2-L5}]
+  - [S2, L6, {id: phy-S2-L6}]
+  - [S2, L7, {id: phy-S2-L7}]
+  - [S2, L8, {id: phy-S2-L8}]
+  - [S2, L9, {id: phy-S2-L9}]
+  - [S2, L10, {id: phy-S2-L10}]
+  - [S2, L11, {id: phy-S2-L11}]
+  - [S2, L12, {id: phy-S2-L12}]
+  - [S2, L13, {id: phy-S2-L13}]
+  - [S2, L14, {id: phy-S2-L14}]
+  - [S2, L15, {id: phy-S2-L15}]
+  - [S2, L16, {id: phy-S2-L16}]
+  - [S2, L17, {id: phy-S2-L17}]
+  - [S2, L18, {id: phy-S2-L18}]
+  - [S2, L19, {id: phy-S2-L19}]
+  - [S2, L20, {id: phy-S2-L20}]
+  - [S2, L21, {id: phy-S2-L21}]
+  - [S2, L22, {id: phy-S2-L22}]
+  - [S2, L23, {id: phy-S2-L23}]
+  - [S2, L24, {id: phy-S2-L24}]
+  - [S2, L25, {id: phy-S2-L25}]
+  - [S2, L26, {id: phy-S2-L26}]
+  - [S2, L27, {id: phy-S2-L27}]
+  - [S2, L28, {id: phy-S2-L28}]
+  - [S2, L29, {id: phy-S2-L29}]
+  - [S2, L30, {id: phy-S2-L30}]
+  - [S2, L31, {id: phy-S2-L31}]
+  - [S2, L32, {id: phy-S2-L32}]
+  - [S3, L1, {id: phy-S3-L1}]
+  - [S3, L2, {id: phy-S3-L2}]
+  - [S3, L3, {id: phy-S3-L3}]
+  - [S3, L4, {id: phy-S3-L4}]
+  - [S3, L5, {id: phy-S3-L5}]
+  - [S3, L6, {id: phy-S3-L6}]
+  - [S3, L7, {id: phy-S3-L7}]
+  - [S3, L8, {id: phy-S3-L8}]
+  - [S3, L9, {id: phy-S3-L9}]
+  - [S3, L10, {id: phy-S3-L10}]
+  - [S3, L11, {id: phy-S3-L11}]
+  - [S3, L12, {id: phy-S3-L12}]
+  - [S3, L13, {id: phy-S3-L13}]
+  - [S3, L14, {id: phy-S3-L14}]
+  - [S3, L15, {id: phy-S3-L15}]
+  - [S3, L16, {id: phy-S3-L16}]
+  - [S3, L17, {id: phy-S3-L17}]
+  - [S3, L18, {id: phy-S3-L18}]
+  - [S3, L19, {id: phy-S3-L19}]
+  - [S3, L20, {id: phy-S3-L20}]
+  - [S3, L21, {id: phy-S3-L21}]
+  - [S3, L22, {id: phy-S3-L22}]
+  - [S3, L23, {id: phy-S3-L23}]
+  - [S3, L24, {id: phy-S3-L24}]
+  - [S3, L25, {id: phy-S3-L25}]
+  - [S3, L26, {id: phy-S3-L26}]
+  - [S3, L27, {id: phy-S3-L27}]
+  - [S3, L28, {id: phy-S3-L28}]
+  - [S3, L29, {id: phy-S3-L29}]
+  - [S3, L30, {id: phy-S3-L30}]
+  - [S3, L31, {id: phy-S3-L31}]
+  - [S3, L32, {id: phy-S3-L32}]
+  - [S4, L1, {id: phy-S4-L1}]
+  - [S4, L2, {id: phy-S4-L2}]
+  - [S4, L3, {id: phy-S4-L3}]
+  - [S4, L4, {id: phy-S4-L4}]
+  - [S4, L5, {id: phy-S4-L5}]
+  - [S4, L6, {id: phy-S4-L6}]
+  - [S4, L7, {id: phy-S4-L7}]
+  - [S4, L8, {id: phy-S4-L8}]
+  - [S4, L9, {id: phy-S4-L9}]
+  - [S4, L10, {id: phy-S4-L10}]
+  - [S4, L11, {id: phy-S4-L11}]
+  - [S4, L12, {id: phy-S4-L12}]
+  - [S4, L13, {id: phy-S4-L13}]
+  - [S4, L14, {id: phy-S4-L14}]
+  - [S4, L15, {id: phy-S4-L15}]
+  - [S4, L16, {id: phy-S4-L16}]
+  - [S4, L17, {id: phy-S4-L17}]
+  - [S4, L18, {id: phy-S4-L18}]
+  - [S4, L19, {id: phy-S4-L19}]
+  - [S4, L20, {id: phy-S4-L20}]
+  - [S4, L21, {id: phy-S4-L21}]
+  - [S4, L22, {id: phy-S4-L22}]
+  - [S4, L23, {id: phy-S4-L23}]
+  - [S4, L24, {id: phy-S4-L24}]
+  - [S4, L25, {id: phy-S4-L25}]
+  - [S4, L26, {id: phy-S4-L26}]
+  - [S4, L27, {id: phy-S4-L27}]
+  - [S4, L28, {id: phy-S4-L28}]
+  - [S4, L29, {id: phy-S4-L29}]
+  - [S4, L30, {id: phy-S4-L30}]
+  - [S4, L31, {id: phy-S4-L31}]
+  - [S4, L32, {id: phy-S4-L32}]
+  - [S5, L1, {id: phy-S5-L1}]
+  - [S5, L2, {id: phy-S5-L2}]
+  - [S5, L3, {id: phy-S5-L3}]
+  - [S5, L4, {id: phy-S5-L4}]
+  - [S5, L5, {id: phy-S5-L5}]
+  - [S5, L6, {id: phy-S5-L6}]
+  - [S5, L7, {id: phy-S5-L7}]
+  - [S5, L8, {id: phy-S5-L8}]
+  - [S5, L9, {id: phy-S5-L9}]
+  - [S5, L10, {id: phy-S5-L10}]
+  - [S5, L11, {id: phy-S5-L11}]
+  - [S5, L12, {id: phy-S5-L12}]
+  - [S5, L13, {id: phy-S5-L13}]
+  - [S5, L14, {id: phy-S5-L14}]
+  - [S5, L15, {id: phy-S5-L15}]
+  - [S5, L16, {id: phy-S5-L16}]
+  - [S5, L17, {id: phy-S5-L17}]
+  - [S5, L18, {id: phy-S5-L18}]
+  - [S5, L19, {id: phy-S5-L19}]
+  - [S5, L20, {id: phy-S5-L20}]
+  - [S5, L21, {id: phy-S5-L21}]
+  - [S5, L22, {id: phy-S5-L22}]
+  - [S5, L23, {id: phy-S5-L23}]
+  - [S5, L24, {id: phy-S5-L24}]
+  - [S5, L25, {id: phy-S5-L25}]
+  - [S5, L26, {id: phy-S5-L26}]
+  - [S5, L27, {id: phy-S5-L27}]
+  - [S5, L28, {id: phy-S5-L28}]
+  - [S5, L29, {id: phy-S5-L29}]
+  - [S5, L30, {id: phy-S5-L30}]
+  - [S5, L31, {id: phy-S5-L31}]
+  - [S5, L32, {id: phy-S5-L32}]
+  - [S6, L1, {id: phy-S6-L1}]
+  - [S6, L2, {id: phy-S6-L2}]
+  - [S6, L3, {id: phy-S6-L3}]
+  - [S6, L4, {id: phy-S6-L4}]
+  - [S6, L5, {id: phy-S6-L5}]
+  - [S6, L6, {id: phy-S6-L6}]
+  - [S6, L7, {id: phy-S6-L7}]
+  - [S6, L8, {id: phy-S6-L8}]
+  - [S6, L9, {id: phy-S6-L9}]
+  - [S6, L10, {id: phy-S6-L10}]
+  - [S6, L11, {id: phy-S6-L11}]
+  - [S6, L12, {id: phy-S6-L12}]
+  - [S6, L13, {id: phy-S6-L13}]
+  - [S6, L14, {id: phy-S6-L14}]
+  - [S6, L15, {id: phy-S6-L15}]
+  - [S6, L16, {id: phy-S6-L16}]
+  - [S6, L17, {id: phy-S6-L17}]
+  - [S6, L18, {id: phy-S6-L18}]
+  - [S6, L19, {id: phy-S6-L19}]
+  - [S6, L20, {id: phy-S6-L20}]
+  - [S6, L21, {id: phy-S6-L21}]
+  - [S6, L22, {id: phy-S6-L22}]
+  - [S6, L23, {id: phy-S6-L23}]
+  - [S6, L24, {id: phy-S6-L24}]
+  - [S6, L25, {id: phy-S6-L25}]
+  - [S6, L26, {id: phy-S6-L26}]
+  - [S6, L27, {id: phy-S6-L27}]
+  - [S6, L28, {id: phy-S6-L28}]
+  - [S6, L29, {id: phy-S6-L29}]
+  - [S6, L30, {id: phy-S6-L30}]
+  - [S6, L31, {id: phy-S6-L31}]
+  - [S6, L32, {id: phy-S6-L32}]
+  - [S7, L1, {id: phy-S7-L1}]
+  - [S7, L2, {id: phy-S7-L2}]
+  - [S7, L3, {id: phy-S7-L3}]
+  - [S7, L4, {id: phy-S7-L4}]
+  - [S7, L5, {id: phy-S7-L5}]
+  - [S7, L6, {id: phy-S7-L6}]
+  - [S7, L7, {id: phy-S7-L7}]
+  - [S7, L8, {id: phy-S7-L8}]
+  - [S7, L9, {id: phy-S7-L9}]
+  - [S7, L10, {id: phy-S7-L10}]
+  - [S7, L11, {id: phy-S7-L11}]
+  - [S7, L12, {id: phy-S7-L12}]
+  - [S7, L13, {id: phy-S7-L13}]
+  - [S7, L14, {id: phy-S7-L14}]
+  - [S7, L15, {id: phy-S7-L15}]
+  - [S7, L16, {id: phy-S7-L16}]
+  - [S7, L17, {id: phy-S7-L17}]
+  - [S7, L18, {id: phy-S7-L18}]
+  - [S7, L19, {id: phy-S7-L19}]
+  - [S7, L20, {id: phy-S7-L20}]
+  - [S7, L21, {id: phy-S7-L21}]
+  - [S7, L22, {id: phy-S7-L22}]
+  - [S7, L23, {id: phy-S7-L23}]
+  - [S7, L24, {id: phy-S7-L24}]
+  - [S7, L25, {id: phy-S7-L25}]
+  - [S7, L26, {id: phy-S7-L26}]
+  - [S7, L27, {id: phy-S7-L27}]
+  - [S7, L28, {id: phy-S7-L28}]
+  - [S7, L29, {id: phy-S7-L29}]
+  - [S7, L30, {id: phy-S7-L30}]
+  - [S7, L31, {id: phy-S7-L31}]
+  - [S7, L32, {id: phy-S7-L32}]
+  - [S8, L1, {id: phy-S8-L1}]
+  - [S8, L2, {id: phy-S8-L2}]
+  - [S8, L3, {id: phy-S8-L3}]
+  - [S8, L4, {id: phy-S8-L4}]
+  - [S8, L5, {id: phy-S8-L5}]
+  - [S8, L6, {id: phy-S8-L6}]
+  - [S8, L7, {id: phy-S8-L7}]
+  - [S8, L8, {id: phy-S8-L8}]
+  - [S8, L9, {id: phy-S8-L9}]
+  - [S8, L10, {id: phy-S8-L10}]
+  - [S8, L11, {id: phy-S8-L11}]
+  - [S8, L12, {id: phy-S8-L12}]
+  - [S8, L13, {id: phy-S8-L13}]
+  - [S8, L14, {id: phy-S8-L14}]
+  - [S8, L15, {id: phy-S8-L15}]
+  - [S8, L16, {id: phy-S8-L16}]
+  - [S8, L17, {id: phy-S8-L17}]
+  - [S8, L18, {id: phy-S8-L18}]
+  - [S8, L19, {id: phy-S8-L19}]
+  - [S8, L20, {id: phy-S8-L20}]
+  - [S8, L21, {id: phy-S8-L21}]
+  - [S8, L22, {id: phy-S8-L22}]
+  - [S8, L23, {id: phy-S8-L23}]
+  - [S8, L24, {id: phy-S8-L24}]
+  - [S8, L25, {id: phy-S8-L25}]
+  - [S8, L26, {id: phy-S8-L26}]
+  - [S8, L27, {id: phy-S8-L27}]
+  - [S8, L28, {id: phy-S8-L28}]
+  - [S8, L29, {id: phy-S8-L29}]
+  - [S8, L30, {id: phy-S8-L30}]
+  - [S8, L31, {id: phy-S8-L31}]
+  - [S8, L32, {id: phy-S8-L32}]
+  - [H1, L1, {id: phy-H1-L1}]
+  - [H2, L2, {id: phy-H2-L2}]
+  - [H3, L3, {id: phy-H3-L3}]
+  - [H4, L4, {id: phy-H4-L4}]
+  - [H5, L5, {id: phy-H5-L5}]
+  - [H6, L6, {id: phy-H6-L6}]
+  - [H7, L7, {id: phy-H7-L7}]
+  - [H8, L8, {id: phy-H8-L8}]
+  - [H9, L9, {id: phy-H9-L9}]
+  - [H10, L10, {id: phy-H10-L10}]
+  - [H11, L11, {id: phy-H11-L11}]
+  - [H12, L12, {id: phy-H12-L12}]
+  - [H13, L13, {id: phy-H13-L13}]
+  - [H14, L14, {id: phy-H14-L14}]
+  - [H15, L15, {id: phy-H15-L15}]
+  - [H16, L16, {id: phy-H16-L16}]
+  - [H17, L17, {id: phy-H17-L17}]
+  - [H18, L18, {id: phy-H18-L18}]
+  - [H19, L19, {id: phy-H19-L19}]
+  - [H20, L20, {id: phy-H20-L20}]
+  - [H21, L21, {id: phy-H21-L21}]
+  - [H22, L22, {id: phy-H22-L22}]
+  - [H23, L23, {id: phy-H23-L23}]
+  - [H24, L24, {id: phy-H24-L24}]
+  - [H25, L25, {id: phy-H25-L25}]
+  - [H26, L26, {id: phy-H26-L26}]
+  - [H27, L27, {id: phy-H27-L27}]
+  - [H28, L28, {id: phy-H28-L28}]
+  - [H29, L29, {id: phy-H29-L29}]
+  - [H30, L30, {id: phy-H30-L30}]
+  - [H31, L31, {id: phy-H31-L31}]
+  - [H32, L32, {id: phy-H32-L32}]

@@ -3,35 +3,38 @@
  * main in, runs typecheck, lint and the tests, measures the branch against main (corpus and sweep)
  * and prints a verdict. The last line is exactly `GATE PASS` or `GATE FAIL: <reasons>`.
  *
- * Usage: npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict]
+ * Usage: npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict] [--r3-all]
  *   --skip-tests    skip `npm test` (docs-only changes)
- *   --allow-canvas  a larger canvas does not fail the gate (the default)
- *   --strict        a larger canvas fails the gate too
+ *   --allow-canvas  a longer length or a larger canvas does not fail the gate (the default)
+ *   --strict        a longer length or a larger canvas fails the gate too
+ *   --r3-all        run R3 on every changed sheet, not on the first R3_MAX
  *
  * Fails on: a dirty tree or a merge conflict, a `src/` change without a `CHANGELOG.md` `## [Unreleased]`
- * update, a typecheck, lint or test failure, any WORSE row of `gate:compare` (canvas aside, unless --strict),
- * any NEW-FAIL row (a sheet only the head has that fails), and any link the sweep removes that main keeps.
- * While running after the `main` merge, it holds `<git-dir>/gate.lock` (checked by `.githooks/pre-merge-commit`). It also runs the R3 check (`npm run r3`) on the sheets
- * whose hash changed: a `links` line that is not SAME or SKIP fails the gate (link order is never input, ticket DR-04), and so does a
- * `nodes` line that refuses the sheet (decision review D-Q1); another `nodes` difference is a report only.
+ * update, a typecheck, lint or test failure, any FAIL row of `gate:compare` (a head sheet that does not lay out or fails a check,
+ * whatever the base), any WORSE row (length and canvas aside, unless --strict), any sweep sheet that is not `ok`, and any R3 line that
+ * is not SAME or SKIP on the sheets whose hash changed. While running after the `main` merge, it holds `<git-dir>/gate.lock` (checked
+ * by `.githooks/pre-merge-commit`). The base is measured with this branch's gate scripts; a base whose `dist/` builds another engine
+ * (ADR-0030) is recorded as `# not comparable: <reason>`, and then every head sheet is judged on its own and goes to R3.
  * The base files `/tmp/pg-main-<sha>.tsv` and `/tmp/pg-main-<sha>-sweep.txt` are reused when
  * complete. The base lock protects the detached worktree `.claude/worktrees/gate-main`
  * and the base files across lanes. See docs/gates.md.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { CORPUS_HEADERS, ensureBase, measure, startBaseBuild } from './gate-base.mjs';
 import { acquireWorktreeGateLock, checkChangelogRequirement } from './gate-guards.mjs';
-import { isCorpusSheet, ROOT, withGateLock } from './gate-lib.mjs';
-import { changedSheets, newRemovals, worseRows } from './gate-rows.mjs';
+import { CORPUS_ROOTS, INCOMPARABLE, INCOMPATIBLE_EXIT, isCorpusSheet, ROOT, SIZE_COLUMNS, withGateLock } from './gate-lib.mjs';
+import { changedSheets, sweepFailures, worseRows } from './gate-rows.mjs';
 
-/** At most this many changed sheets get the R3 report; each uses the written layout and two reversals. */
+/** At most this many changed sheets get the R3 report; each uses the written layout and up to three reversals. */
 const R3_MAX = 40;
-const USAGE = 'npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict]';
+const USAGE = 'npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict] [--r3-all]';
+/** The gate scripts the base worktree runs: this branch's, so both sides measure the same things. */
+const GATE_SCRIPTS = ['corpus.mjs', 'sweep.mjs', 'sheet-check.mjs', 'sheet-pool.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'power-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs'];
 
 /** A reason to stop: the first line is the verdict, the rest is detail for standard error. */
 class Stop extends Error {}
@@ -47,9 +50,10 @@ const say = (text) => process.stdout.write(`${text}\n`);
 const tail = (text, lines = 25) => text.trimEnd().split('\n').slice(-lines).join('\n');
 
 function parseArguments(argv) {
-  const options = { skipTests: false, strict: false };
+  const options = { skipTests: false, strict: false, r3All: false };
   for (const argument of argv) {
     if (argument === '--skip-tests') options.skipTests = true;
+    else if (argument === '--r3-all') options.r3All = true;
     else if (argument === '--strict') options.strict = true;
     else if (argument === '--allow-canvas') options.strict = false;
     else throw new Stop(`usage: ${USAGE}`);
@@ -63,10 +67,13 @@ function failingTests(output) {
   return names.length > 0 ? names.join('\n') : tail(output);
 }
 
-// A base written before the fallback, choice or scene-counter columns is reused: `gate:compare` treats missing and `-` scene cells identically as unavailable.
-export const hasHeader = (path) => existsSync(path) && CORPUS_HEADERS.includes(readFileSync(path, 'utf8').split('\n')[0]);
+export const hasHeader = (path) => existsSync(path) && (CORPUS_HEADERS.includes(readFileSync(path, 'utf8').split('\n')[0]) || readFileSync(path, 'utf8').startsWith(INCOMPARABLE));
 
-function writeMeasurement(cwd, script, partial, target, { cache, priorTimings, checkFrameChords = false } = {}) {
+/**
+ * Run one measurement (`corpus` or `sweep`) in `cwd` into `partial`. A base checkout that builds another engine exits with
+ * `INCOMPATIBLE_EXIT`: when `allowIncomparable` is set, the partial file gets the line `# not comparable: <reason>` instead.
+ */
+function writeMeasurement(cwd, script, partial, target, { cache, priorTimings, allowIncomparable = false } = {}) {
   say(`gate:branch: ${script} in ${cwd} -> ${target}`);
   const env = { ...process.env };
   if (script === 'corpus') {
@@ -75,14 +82,15 @@ function writeMeasurement(cwd, script, partial, target, { cache, priorTimings, c
     if (cache === undefined) delete env.PORTOGRAPH_R3_CACHE_DIR;
     else env.PORTOGRAPH_R3_CACHE_DIR = cache;
   }
-  const args = ['run', script, '--silent', '--', partial];
-  if (script === 'corpus' && checkFrameChords) args.push('--check-frame-chords');
-  const result = run('npm', args, cwd, env);
-  if (!result.ok) throw new Stop(`${script} failed in ${cwd}\n${tail(result.out)}`);
-  if (script === 'corpus' && checkFrameChords) {
-    if (!result.stdout.startsWith('corpus: frame chord sweep checked ')) throw new Stop('head corpus did not run the frame chord sweep');
-    say(result.stdout.trimEnd());
+  const result = run('npm', ['run', script, '--silent', '--', partial], cwd, env);
+  if (allowIncomparable && result.status === INCOMPATIBLE_EXIT) {
+    const reason = result.out.trimEnd().split('\n').filter(Boolean).at(-1) ?? 'another engine';
+    writeFileSync(partial, `${INCOMPARABLE}${reason.replace(/^\w+: /, '')}\n`);
+    say(`gate:branch: the base is not comparable: ${reason}`);
+    return;
   }
+  if (!result.ok) throw new Stop(`${script} failed in ${cwd}\n${tail(result.out)}`);
+  say(result.stdout.trimEnd());
 }
 
 function prepareBase(sha) {
@@ -93,88 +101,60 @@ function prepareBase(sha) {
     : run('git', ['worktree', 'add', '--detach', worktree, sha]);
   if (!prepared.ok) throw new Stop(`cannot prepare the base worktree ${worktree}\n${tail(prepared.out)}`);
   // The base is measured with this branch's gate scripts, so both sides write the same columns even when main's scripts are older.
-  for (const file of ['corpus.mjs', 'frame-chord-sweep.ts', 'sweep.mjs', 'gate-lib.mjs', 'ensure-build.mjs', 'sheet-pool.mjs', 'r3-cache.mjs', 'r3-lib.mjs', 'power-lib.mjs', 'test-runner-lib.mjs', 'test-watchdog.mjs', 'with-lock.mjs']) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
+  for (const file of GATE_SCRIPTS) cpSync(join(ROOT, 'scripts', file), join(worktree, 'scripts', file));
   return worktree;
 }
 
+// The pre-ADR-0030 checkout also requires a different build toolchain.
+export function usesRetiredPipeline(tree) {
+  const paths = new Set(tree.trim().split('\n'));
+  return paths.has('src/pipeline') && paths.has('src/score') && !paths.has('src/auto');
+}
+
 async function buildBase(sha, tsv, sweep) {
-  const tree = git('ls-tree', '-r', '-z', '--name-only', sha, '--', 'goldens');
+  const model = git('ls-tree', '-d', '--name-only', sha, '--', 'src/pipeline', 'src/score', 'src/auto');
+  if (!model.ok) throw new Stop('cannot inspect the base engine\n' + tail(model.out));
+  if (usesRetiredPipeline(model.stdout)) {
+    const reason = INCOMPARABLE + 'the base uses the retired layout and score pipeline (ADR-0030)\n';
+    await measure(ROOT, tsv, sweep, (_cwd, _script, partial) => writeFileSync(partial, reason));
+    say('gate:branch: ' + reason.trimEnd());
+    return;
+  }
+  const tree = git('ls-tree', '-r', '-z', '--name-only', sha, '--', ...CORPUS_ROOTS);
   if (!tree.ok) throw new Stop(`cannot list the base corpus sheets\n${tail(tree.out)}`);
   const expectedSheets = tree.stdout.split('\0').filter(isCorpusSheet);
-  const reused = await ensureBase({ tsv, sweep, expectedSheets, prepare: () => prepareBase(sha), write: writeMeasurement });
+  const reused = await ensureBase({ tsv, sweep, expectedSheets, prepare: () => prepareBase(sha),
+    write: (cwd, script, partial, target) => writeMeasurement(cwd, script, partial, target, { allowIncomparable: true }) });
   if (reused) say(`gate:branch: base reused (${tsv})`);
 }
 
 /**
- * The R3 check: `npm run r3` on `files` through `node scripts/r3.mjs`, which runs inside this job's lock; at most R3_MAX sheets. Returns
- * the reasons it fails the gate: a `links` reversal that differs or fails (link order is never input, ticket DR-04), and a `nodes`
- * reversal that refuses the sheet (decision review D-Q1: the order of `nodes` is author input, but never a refusal), and an order of
- * any kind that falls back to the option-off run of `layout.moveBeforeGrow` on a sheet `FALLBACK_SHEETS` does not list (dense-16x9
- * tickets 45 and 56). A `nodes` reversal that only differs is reported.
+ * The R3 check: `npm run r3` on `files` through `node scripts/r3.mjs`, which runs inside this job's lock; at most R3_MAX sheets unless `all`.
+ * Returns the reasons it fails the gate: every line that is not SAME or SKIP (a `repeat` that saves other bytes, a reversal of `links`,
+ * `nodes` or `groups` that changes the drawing, and every failure). Group, node and link order has no geometric meaning
+ * (docs/schema-input.md), so no reversal is a report only.
  */
-function checkR3(files, timings, cache) {
+function checkR3(files, timings, cache, all) {
   if (files.length === 0) { say('r3: no sheet with a new hash'); return []; }
-  const checked = files.slice(0, R3_MAX);
-  say(`r3: ${checked.length} of ${files.length} changed sheets (a links difference or a refusal fails the gate; a nodes difference is a report)${files.length > checked.length ? `; the rest: npm run r3 -- <sheet>...` : ''}`);
+  const checked = all ? files : files.slice(0, R3_MAX);
+  say(`r3: ${checked.length} of ${files.length} changed sheets (every line that is not SAME or SKIP fails the gate)${files.length > checked.length ? '; the rest: --r3-all, or npm run r3 -- <sheet>...' : ''}`);
   const result = run('node', [join(ROOT, 'scripts', 'r3.mjs'), ...checked], ROOT, {
     ...process.env, PORTOGRAPH_GATE_TIMINGS: timings, PORTOGRAPH_R3_CACHE_DIR: cache,
   });
   const lines = result.stdout.trimEnd().split('\n').filter(Boolean);
-  const different = lines.filter((line) => !/\t(SAME( .*)?|SKIP .*)$/.test(line));
-  if (different.length > 0) say(`r3: ${different.length} of ${lines.length} reversals differ or failed:\n${different.join('\n')}`);
-  else if (result.ok) say(`r3: ${lines.length} reversals, all SAME or SKIP`);
-  // Exit 1 means a difference or an ERROR line (shown above); anything else is a crash of the script.
-  if (result.status !== 0 && result.status !== 1) {
+  const different = lines.filter((line) => !/\t(SAME( \(.*\))?|SKIP .*)$/.test(line));
+  if (different.length > 0) say(`r3: ${different.length} of ${lines.length} lines differ or failed:\n${different.join('\n')}`);
+  else if (result.ok) say(`r3: ${lines.length} lines, all SAME or SKIP`);
+  // Exit 1 means a difference or a failure (shown above); anything else is a crash of the script.
+  if (!result.ok && (result.status !== 1 || different.length === 0)) {
     say(`r3: the script failed (exit ${result.status})\n${tail(result.out)}`);
     return [`r3 script failed (exit ${result.status})`];
   }
-  return different.filter((line) => {
-    const [, kind = '', text = ''] = line.split('\t');
-    return kind === 'links' || kind === 'written' || /^(ERROR|TIMEOUT|FALLBACK)/.test(text);
-  }).map((line) => { const [sheet, kind] = line.split('\t'); return `r3 ${kind} ${sheet}`; });
-}
-
-
-const CANARY_SHEETS = [
-  'goldens/real/avd-dual-dc-l3ls.yaml',
-  'goldens/synthetic/drawio-bus-marks-stay-on-face.yaml',
-  'goldens/synthetic/a-seated-column-leaves-a-corridor-open.yaml',
-  // Hits the row reading memo of the row-room guards (`rowRoomReading`, dense-16x9 ticket 21).
-  'goldens/synthetic/a-centre-replay-keeps-a-cross-group-label-window.yaml',
-];
-
-function checkCachesCanary() {
-  const built = run('node', [join(ROOT, 'scripts', 'ensure-build.mjs')]);
-  if (!built.ok) throw new Stop(`ensure-build failed before cache canary\n${tail(built.out)}`);
-  const script = `
-    import { readFileSync } from 'node:fs';
-    import { openPipeline } from './scripts/gate-lib.mjs';
-    const sheets = ${JSON.stringify(CANARY_SHEETS)};
-    const pipeline = await openPipeline();
-    try {
-      pipeline.api.resetReadCacheCounts();
-      for (const file of sheets) {
-        await pipeline.layout(pipeline.api.parse(readFileSync(file, 'utf8')));
-      }
-      const counts = pipeline.api.readCacheCounts();
-      const missed = Object.entries(counts)
-        .filter(([, tally]) => tally.hits === 0 || tally.checked === 0)
-        .map(([name, tally]) => \`\${name}(hits=\${tally.hits},checked=\${tally.checked})\`);
-      if (missed.length > 0) {
-        throw new Error(\`cache canary missed caches: \${missed.join(', ')}\`);
-      }
-      process.stdout.write(\`cache canary ok (\${Object.keys(counts).length} caches across \${sheets.length} sheets)\\n\`);
-    } finally {
-      pipeline.close();
-    }
-  `;
-  const result = run('node', ['--input-type=module', '-e', script], ROOT, { ...process.env, PORTOGRAPH_CHECK_CACHES: '1' });
-  if (!result.ok) throw new Stop(`cache canary failed\n${tail(result.out)}`);
-  say(`gate:branch: ${result.stdout.trim()}`);
+  return different.map((line) => { const [sheet, kind] = line.split('\t'); return `r3 ${kind} ${sheet}`; });
 }
 
 async function main(argv) {
-  const { skipTests, strict } = parseArguments(argv);
+  const { skipTests, strict, r3All } = parseArguments(argv);
   const reasons = [];
   if (git('status', '--porcelain').stdout.trim() !== '') throw new Stop('the working tree is dirty; commit or discard first');
   const branch = git('branch', '--show-current').stdout.trim();
@@ -220,11 +200,10 @@ async function main(argv) {
     }
     if (skipTests) say('gate:branch: tests skipped');
     else {
-      const result = run('npm', ['test', '--silent', '--', '--frame-chords-in-corpus']);
+      const result = run('npm', ['test', '--silent']);
       if (!result.ok) throw new Stop(`tests failed\n${failingTests(result.out)}`);
       say('gate:branch: tests ok');
     }
-    checkCachesCanary();
 
     const sha = git('rev-parse', '--short', 'main').stdout.trim();
     const baseTsv = `/tmp/pg-main-${sha}.tsv`;
@@ -243,26 +222,27 @@ async function main(argv) {
     const cache = mkdtempSync(join(tmpdir(), 'pg-r3-'));
     try {
       await measure(ROOT, headTsv, headSweep, (cwd, script, partial, target) =>
-        writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv', checkFrameChords: true }));
+        writeMeasurement(cwd, script, partial, target, { cache, priorTimings: baseTsv + '.timings.tsv' }));
 
       const compared = run('node', [join(ROOT, 'scripts', 'gate-compare.mjs'), baseTsv, headTsv]);
       if (!compared.ok) throw new Stop(`gate:compare failed\n${compared.out}`);
       say(compared.stdout.trimEnd());
-      const rows = worseRows(compared.stdout);
-      for (const row of rows) {
-        // A head-only sheet that fails on a gate or on removed links says so in its own row; the sheet row alone adds nothing.
-        if (row.flag === 'NEW-FAIL' && row.head === 'only in head' && rows.some((other) => other.file === row.file && other !== row)) continue;
-        if (row.flag === 'NEW-FAIL') reasons.push(`NEW-FAIL ${row.file} ${row.column} ${row.head}`);
-        else if (strict || row.column !== 'W') reasons.push(`WORSE ${row.file} ${row.column} ${row.base} -> ${row.head}`);
+      for (const row of worseRows(compared.stdout)) {
+        if (row.flag === 'FAIL') reasons.push(`FAIL ${row.file} ${row.column} ${row.head}`);
+        else if (strict || !SIZE_COLUMNS.includes(row.column)) reasons.push(`WORSE ${row.file} ${row.column} ${row.base} -> ${row.head}`);
       }
-      reasons.push(...checkR3(changedSheets(compared.stdout), headTsv + '.timings.tsv', cache));
+      reasons.push(...checkR3(changedSheets(compared.stdout), headTsv + '.timings.tsv', cache, r3All));
     } finally {
       rmSync(cache, { force: true, recursive: true });
     }
 
-    const diff = run('diff', [baseSweep, headSweep]);
-    say(diff.stdout.trim() === '' ? 'sweep: no change' : `sweep diff:\n${diff.stdout.trimEnd()}`);
-    for (const removal of newRemovals(readFileSync(baseSweep, 'utf8'), readFileSync(headSweep, 'utf8'))) reasons.push(removal.includes(':fallback=') ? `unlisted fallback ${removal}` : `new removed link ${removal}`);
+    const baseSweepText = readFileSync(baseSweep, 'utf8');
+    if (baseSweepText.startsWith(INCOMPARABLE)) say(`sweep: the base is not comparable (${baseSweepText.slice(INCOMPARABLE.length).trim()})`);
+    else {
+      const diff = run('diff', [baseSweep, headSweep]);
+      say(diff.stdout.trim() === '' ? 'sweep: no change' : `sweep diff:\n${diff.stdout.trimEnd()}`);
+    }
+    for (const failed of sweepFailures(readFileSync(headSweep, 'utf8'))) reasons.push(`sweep ${failed}`);
     return reasons;
   } finally {
     releaseGateLock();

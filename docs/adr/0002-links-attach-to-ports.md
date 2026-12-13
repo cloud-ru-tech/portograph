@@ -2,6 +2,8 @@
 
 Date: 2026-09-10 · Status: accepted · Decisions: Q5, Q16
 
+**Amended by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** a link end may also be a group frame. A link end that names only a node still gets its own unnamed port.
+
 ## Context
 The one idea the author was certain of from the start. drawthe.net (`device:label` endpoints),
 Network Sketcher (`(Area, Device, Port)` identity) and d3-fd (interface nodes) all converge on it.

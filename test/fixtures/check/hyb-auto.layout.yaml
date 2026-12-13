@@ -1,0 +1,59 @@
+# Input: portograph goldens/real/hybrid-platform.yaml, after `portograf convert`.
+# 20 nodes, 33 links. Flow top-down. Spans centre a node above its children.
+# No link needs a via: each link uses the default route.
+layout: 1
+nodes:
+  users: 1 1
+  dns: 1 2
+  cdn: 1 3
+  certificate: 1 4
+  api: 2 2-3
+  fw1: 3 1-2
+  fw2: 3 3-4
+  spine1: 4 1-2
+  spine2: 4 3-4
+  leaf1: 5 1
+  leaf2: 5 2
+  leaf3: 5 3
+  leaf4: 5 4
+  app1: 6 1
+  app2: 6 2
+  app3: 6 3
+  app4: 6 4
+  primary_db: 7 1-2
+  cache: 7 3-4
+  backup: 7 5
+links:
+  users~dns: auto
+  dns~cdn: auto
+  certificate~cdn: auto
+  cdn~api: auto
+  api~fw1: auto
+  api~fw2: auto
+  fw1~spine1: auto
+  fw1~spine2: auto
+  fw2~spine1: auto
+  fw2~spine2: auto
+  spine1~leaf1: auto
+  spine1~leaf2: auto
+  spine1~leaf3: auto
+  spine1~leaf4: auto
+  spine2~leaf1: auto
+  spine2~leaf2: auto
+  spine2~leaf3: auto
+  spine2~leaf4: auto
+  leaf1~app1: auto
+  leaf1~app2: auto
+  leaf2~app1: auto
+  leaf2~app2: auto
+  leaf3~app3: auto
+  leaf3~app4: auto
+  leaf4~app3: auto
+  leaf4~app4: auto
+  app1~primary_db: auto
+  app1~backup: auto
+  app2~primary_db: auto
+  app3~cache: auto
+  app3~backup: auto
+  app4~cache: auto
+  primary_db~backup: auto

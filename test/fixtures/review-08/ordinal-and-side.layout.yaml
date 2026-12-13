@@ -1,0 +1,8 @@
+layout: 1
+nodes:
+  sw: 1 1
+  peer: 2 1
+links:
+  sw.p~peer: P2 N
+ports:
+  sw: S p

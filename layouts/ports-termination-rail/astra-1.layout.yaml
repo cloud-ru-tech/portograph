@@ -1,0 +1,45 @@
+layout: 1
+nodes:
+  n01: 1-2 3
+  n02: 2-3 2
+  n03: 3-4 3
+  n04: 4-5 2
+  n05: 6-7 3
+  n06: 7-8 2
+  n07: 8-9 3
+  n08: 9-10 2
+  n09: 11-12 3
+  n10: 12-13 2
+  n11: 13-14 3
+  n12: 14-15 2
+  rail: 1-15 1 fill
+groups:
+  place: top centre
+  rails: top centre
+ports:
+  n01: W p
+  n02: W p
+  n03: W p
+  n04: W p
+  n05: W p
+  n06: W p
+  n07: W p
+  n08: W p
+  n09: W p
+  n10: W p
+  n11: W p
+  n12: W p
+  rail: E align p#1..4 - p#5..8 - p#9..12
+links:
+  n01.p~rail.p: P P direct
+  n02.p~rail.p#2: P P direct
+  n03.p~rail.p#3: P P direct
+  n04.p~rail.p#4: P P direct
+  n05.p~rail.p#5: P P direct
+  n06.p~rail.p#6: P P direct
+  n07.p~rail.p#7: P P direct
+  n08.p~rail.p#8: P P direct
+  n09.p~rail.p#9: P P direct
+  n10.p~rail.p#10: P P direct
+  n11.p~rail.p#11: P P direct
+  n12.p~rail.p#12: P P direct

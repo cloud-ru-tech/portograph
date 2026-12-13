@@ -1,6 +1,8 @@
 # ADR-0019: A group is a column of ranks; a frame is derived, cells are laid out
 
 Status: accepted (maintainer, 2026-09-29). Spec: `docs/design/ranked-groups.md`.
+
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
 Supersedes the reading "one group = one tier band" in ADR-0006 and ADR-0008. Amends ADR-0012
 and ADR-0013.
 

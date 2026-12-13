@@ -1,0 +1,4 @@
+portograf: 1
+groups: {g: {}, frame: {parent: g}}
+nodes: {a: {group: g}, b: {group: g}, p: {group: g}, q: {group: g}}
+links: [[a, b]]

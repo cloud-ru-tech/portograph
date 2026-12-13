@@ -1,0 +1,55 @@
+portograf: 1
+title: AVD dual data centre, L3 leaf-spine
+groups:
+  dc1-spines: {label: DC1_SPINES, parent: dc1}
+  dc1-l3-leafs: {label: DC1_L3_LEAFS, parent: dc1}
+  dc1-l2-leafs: {label: DC1_L2_LEAFS, parent: dc1}
+  dc2-spines: {label: DC2_SPINES, parent: dc2}
+  dc2-l3-leafs: {label: DC2_L3_LEAFS, parent: dc2}
+  dc2-l2-leafs: {label: DC2_L2_LEAFS, parent: dc2}
+  dc1: {label: DC1}
+  dc2: {label: DC2}
+nodes:
+  dc1-spine1: {class: switch, icon: switch, group: dc1-spines}
+  dc1-spine2: {class: switch, icon: switch, group: dc1-spines}
+  dc1-leaf1a: {class: switch, icon: switch, group: dc1-l3-leafs}
+  dc1-leaf1b: {class: switch, icon: switch, group: dc1-l3-leafs}
+  dc1-leaf2a: {class: switch, icon: switch, group: dc1-l3-leafs}
+  dc1-leaf2b: {class: switch, icon: switch, group: dc1-l3-leafs}
+  dc1-leaf1c: {class: switch, icon: switch, group: dc1-l2-leafs}
+  dc1-leaf2c: {class: switch, icon: switch, group: dc1-l2-leafs}
+  dc2-spine1: {class: switch, icon: switch, group: dc2-spines}
+  dc2-spine2: {class: switch, icon: switch, group: dc2-spines}
+  dc2-leaf1a: {class: switch, icon: switch, group: dc2-l3-leafs}
+  dc2-leaf1b: {class: switch, icon: switch, group: dc2-l3-leafs}
+  dc2-leaf2a: {class: switch, icon: switch, group: dc2-l3-leafs}
+  dc2-leaf2b: {class: switch, icon: switch, group: dc2-l3-leafs}
+  dc2-leaf1c: {class: switch, icon: switch, group: dc2-l2-leafs}
+  dc2-leaf2c: {class: switch, icon: switch, group: dc2-l2-leafs}
+links:
+  - [dc1-spine1, dc1-leaf1a]
+  - [dc1-spine2, dc1-leaf1a]
+  - [dc1-spine1, dc1-leaf1b]
+  - [dc1-spine2, dc1-leaf1b]
+  - [dc1-spine1, dc1-leaf2a]
+  - [dc1-spine2, dc1-leaf2a]
+  - [dc1-spine1, dc1-leaf2b]
+  - [dc1-spine2, dc1-leaf2b]
+  - [dc1-leaf1a, dc1-leaf1c]
+  - [dc1-leaf1b, dc1-leaf1c]
+  - [dc1-leaf2a, dc1-leaf2c]
+  - [dc1-leaf2b, dc1-leaf2c]
+  - [dc2-spine1, dc2-leaf1a]
+  - [dc2-spine2, dc2-leaf1a]
+  - [dc2-spine1, dc2-leaf1b]
+  - [dc2-spine2, dc2-leaf1b]
+  - [dc2-spine1, dc2-leaf2a]
+  - [dc2-spine2, dc2-leaf2a]
+  - [dc2-spine1, dc2-leaf2b]
+  - [dc2-spine2, dc2-leaf2b]
+  - [dc2-leaf1a, dc2-leaf1c]
+  - [dc2-leaf1b, dc2-leaf1c]
+  - [dc2-leaf2a, dc2-leaf2c]
+  - [dc2-leaf2b, dc2-leaf2c]
+  - [dc1-leaf2a, dc2-leaf2a, {class: flow}]
+  - [dc1-leaf2b, dc2-leaf2b, {class: flow}]

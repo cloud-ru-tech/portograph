@@ -1,0 +1,10 @@
+portograf: 1
+title: 'T "q" & <t>'
+groups:
+  g: {label: 'A group title that is much longer than the nodes below it'}
+nodes:
+  a: {group: g, label: "A very long node label that goes beyond the width\nsecond line", ports: [{name: eth0, label: 'GigabitEthernet0/0/1/22'}]}
+  b: {group: g, label: 'B <&> "x"', ports: [p]}
+  c: {group: g, label: "C"}
+links:
+  - [a.eth0, b.p, {label: "link label long long long"}]

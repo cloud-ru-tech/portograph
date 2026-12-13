@@ -1,5 +1,4 @@
-export interface CorpusRow { cells?: Record<string, string>; error?: string }
-export interface CorpusTsv { columns: string[]; rows: Map<string, CorpusRow> }
+import type { CorpusRow, CorpusTsv } from './gate-lib.mjs';
 export interface Pair { file: string; flags: string[]; key: number[]; base: CorpusRow; head: CorpusRow }
 export interface LeftOut { file: string; reason: 'only in head' | 'only in base' | 'fails in both' }
 export function rankPairs(base: CorpusTsv, head: CorpusTsv): { worse: Pair[]; better: Pair[]; left: LeftOut[] };

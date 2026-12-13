@@ -1,6 +1,8 @@
 # ADR-0022: A side hint is an input of placement
 
 Status: accepted (maintainer, 2026-09-30, Q109). Spec: `docs/design/side-faces.md`. Leaves ADR-0009
+
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** this rule belongs to the previous engine (ELK skeleton, tier bands, region rules). The current engine does not implement it, and its spec page is retired (git history). The text stays as the record of that decision.
 unchanged.
 
 ## Context

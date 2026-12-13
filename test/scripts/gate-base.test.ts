@@ -2,12 +2,13 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { usesRetiredPipeline } from '../../scripts/gate-branch.mjs';
 
 const helper = resolve(__dirname, '../../scripts/gate-base.mjs');
-const header = 'file\tQ\tX\tXf\tW\tgates\twarn\trouted\tfb\tedge\tob\tbends\tside\tremoved\tlabelBorder\ttrack\tfallback\tchoice\thash\n';
+const header = 'file\tnodes\tlinks\tcrossings\tmaxPerLink\tshallow\tcrowded\tbends\tlength\tcanvas\tchecks\thash\n';
 const firstRow = 'goldens/a.yaml\tERROR test sheet\n';
 const secondRow = 'goldens/b.yaml\tERROR test sheet\n';
-const sweepRow = 'a\tremoved=-\n';
+const sweepRow = 'a\tok\n';
 let dir: string;
 let corpus: string;
 let sweep: string;
@@ -33,6 +34,7 @@ function build(lane: string, hold = false) {
       tsv, sweep, expectedSheets: ['goldens/a.yaml', 'goldens/b.yaml'],
       prepare: () => { console.log('prepare'); return process.cwd(); },
       write: (_cwd, script, target) => {
+        writeFileSync(target + '.diagnostics.tsv', script);
         if (script === 'sweep') {
           const previous = contents(sweep);
           writeFileSync(target, ${JSON.stringify(sweepRow)});
@@ -118,11 +120,22 @@ it('builds a complete base once when two lanes request it', async () => {
   expect(readFileSync(corpus, 'utf8')).toBe(header + firstRow + secondRow);
   expect(readFileSync(corpus + '.timings.tsv', 'utf8')).toBe('file\ttotalMs\ngoldens/a.yaml\t1\n');
   expect(readFileSync(sweep, 'utf8')).toBe(sweepRow);
+  expect(readFileSync(corpus + '.diagnostics.tsv', 'utf8')).toBe('corpus');
+  expect(readFileSync(sweep + '.diagnostics.tsv', 'utf8')).toBe('sweep');
+});
+
+it('reuses a base recorded as not comparable: no measurement of another engine can compare', async () => {
+  writeFileSync(corpus, '# not comparable: dist/index.js has no autoLayout\n');
+  writeFileSync(sweep, '# not comparable: dist/index.js has no autoLayout\n');
+  const job = await build('one').result();
+  expect(job).toEqual({ code: 0, output: expect.stringContaining('reused') });
+  expect(job.output).not.toContain('prepare');
 });
 
 it.each([
   ['missing header', firstRow + secondRow],
   ['missing row', header + firstRow],
+  ['header of the old engine', 'file\tQ\tX\tXf\tW\tgates\n' + firstRow + secondRow],
 ])('rebuilds a cached corpus with a %s', async (_label, cachedCorpus) => {
   writeFileSync(corpus, cachedCorpus);
   writeFileSync(sweep, sweepRow);
@@ -130,4 +143,13 @@ it.each([
   expect(job).toEqual({ code: 0, output: expect.stringContaining('built') });
   expect(readFileSync(corpus, 'utf8')).toBe(header + firstRow + secondRow);
   expect(readFileSync(sweep, 'utf8')).toBe(sweepRow);
+});
+
+it('recognizes only the retired pipeline before building a base', () => {
+  const legacy = 'src/pipeline\nsrc/score\n';
+  expect(usesRetiredPipeline(legacy)).toBe(true);
+  expect(usesRetiredPipeline(legacy + 'src/auto\n')).toBe(false);
+  expect(usesRetiredPipeline('src/auto\n')).toBe(false);
+  expect(usesRetiredPipeline('src/pipeline\n')).toBe(false);
+  expect(usesRetiredPipeline('')).toBe(false);
 });

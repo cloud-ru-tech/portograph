@@ -1,0 +1,4 @@
+layout: 1
+nodes: {}
+groups: {g1: 1 1, g2: 2 2, g3: 3 3, g4: 4 4}
+links: {g1~g4: S S direct, g2~g3: S S direct}

@@ -116,24 +116,29 @@ describe('real CI log format from run 47332572303', () => {
     });
   });
 
-  it('resolves every limit in the real fixture against this checkout with no unknown rows', () => {
-    const rows = headroom(realLog, repoRoot);
+  const currentLog = [
+    'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/auto-general.test.ts (1 test) 25000ms',
+    'check (Node 26)\tTest\t2026-12-04T12:00:01.000Z      ✓ returns distinct valid placements on both row axes 23237ms',
+  ].join('\n');
+
+  it('flags retired test files as unknown and resolves a current test in the same log format', () => {
+    expect(headroom(realLog, repoRoot).some(row=>row.limit === undefined)).toBe(true);
+    const rows = headroom(currentLog, repoRoot);
     expect(rows.filter(row => row.limit === undefined)).toEqual([]);
     expect(rows.map(row => [row.file, row.ms, row.limit])).toEqual([
-      ['test/pipeline/four-locations.test.ts', 38237, 60000],
+      ['test/auto-general.test.ts', 23237, 30000],
     ]);
   });
 
   it('exits non-zero from the CLI when more than half of the headroom rows have no limit, and 0 otherwise', () => {
     const cli = join(repoRoot, 'scripts', 'ci-headroom.mjs');
-    const realFixture = fileURLToPath(new URL('../fixtures/ci-headroom/gh-run-47332572303.txt', import.meta.url));
-    const ok = spawnSync(process.execPath, [cli, realFixture], { encoding: 'utf8' });
+    const ok = spawnSync(process.execPath, [cli, '-'], { input: currentLog, encoding: 'utf8' });
     expect(ok.status).toBe(0);
-    expect(ok.stdout).toContain('test/pipeline/four-locations.test.ts:');
+    expect(ok.stdout).toContain('test/auto-general.test.ts:');
 
     // Two unknown rows out of two (> half): must exit non-zero so a broken parse never looks like success.
     const brokenLog = [
-      'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/pipeline/four-locations.test.ts (2 tests) 50000ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/auto-general.test.ts (2 tests) 50000ms',
       'check (Node 26)\tTest\t2026-12-04T12:00:01.000Z      ✓ not a real test one 25000ms',
       'check (Node 26)\tTest\t2026-12-04T12:00:02.000Z      ✓ not a real test two 25000ms',
     ].join('\n');
@@ -143,8 +148,8 @@ describe('real CI log format from run 47332572303', () => {
 
     // One unknown row out of two (exactly half, not more than half): still exits 0.
     const halfLog = [
-      'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/pipeline/four-locations.test.ts (2 tests) 50000ms',
-      'check (Node 26)\tTest\t2026-12-04T12:00:01.000Z      ✓ the frames stay disjoint columns, no frame holds a foreign node, G9 passes and the sheet renders 38237ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:00.000Z  ✓  default  test/auto-general.test.ts (2 tests) 50000ms',
+      'check (Node 26)\tTest\t2026-12-04T12:00:01.000Z      ✓ returns distinct valid placements on both row axes 23237ms',
       'check (Node 26)\tTest\t2026-12-04T12:00:02.000Z      ✓ not a real test 25000ms',
     ].join('\n');
     const half = spawnSync(process.execPath, [cli, '-'], { input: halfLog, encoding: 'utf8' });

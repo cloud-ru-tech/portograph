@@ -1,0 +1,20 @@
+portograf: 1
+groups:
+  g: {}
+nodes:
+  a: {group: g, label: A}
+  b: {group: g, label: "B, C"}
+  c: {group: g, label: D}
+  d: {group: g, label: B}
+  e: {group: g, label: "C, D"}
+  f: {group: g, label: F}
+links:
+  - [a, d, {class: sync}]
+  - [a, e, {class: sync}]
+  - [a, f, {class: sync}]
+  - [b, d, {class: sync}]
+  - [b, e, {class: sync}]
+  - [b, f, {class: sync}]
+  - [c, d, {class: sync}]
+  - [c, e, {class: sync}]
+  - [c, f, {class: sync}]

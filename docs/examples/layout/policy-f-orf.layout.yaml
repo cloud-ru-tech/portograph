@@ -1,0 +1,9 @@
+# Input: portograph goldens/bgplab/policy-f-orf.yaml, after `portograf convert`.
+# Two routers side by side. Each group frame comes from its one member.
+layout: 1
+nodes:
+  rtr: 1 1
+  x1: 1 2
+links:
+  ses-01: E W
+  src-link-001: E W

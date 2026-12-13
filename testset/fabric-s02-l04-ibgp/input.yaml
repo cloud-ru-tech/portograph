@@ -1,0 +1,30 @@
+portograf: 1
+title: Fabric 2x4, 0 host per leaf, IBGP
+groups:
+  as65000: {label: AS 65000}
+  spines: {label: spines, parent: as65000}
+  leafs: {label: leafs, parent: as65000}
+nodes:
+  S1: {class: rr, group: spines}
+  S2: {class: rr, group: spines}
+  L1: {class: router, icon: router, group: leafs}
+  L2: {class: router, icon: router, group: leafs}
+  L3: {class: router, icon: router, group: leafs}
+  L4: {class: router, icon: router, group: leafs}
+links:
+  - [S1, L1, {id: phy-S1-L1}]
+  - [S1, L2, {id: phy-S1-L2}]
+  - [S1, L3, {id: phy-S1-L3}]
+  - [S1, L4, {id: phy-S1-L4}]
+  - [S2, L1, {id: phy-S2-L1}]
+  - [S2, L2, {id: phy-S2-L2}]
+  - [S2, L3, {id: phy-S2-L3}]
+  - [S2, L4, {id: phy-S2-L4}]
+  - [S1, L1, {label: IBGP, class: flow, id: ses-01}]
+  - [S1, L2, {label: IBGP, class: flow, id: ses-02}]
+  - [S1, L3, {label: IBGP, class: flow, id: ses-03}]
+  - [S1, L4, {label: IBGP, class: flow, id: ses-04}]
+  - [S2, L1, {label: IBGP, class: flow, id: ses-05}]
+  - [S2, L2, {label: IBGP, class: flow, id: ses-06}]
+  - [S2, L3, {label: IBGP, class: flow, id: ses-07}]
+  - [S2, L4, {label: IBGP, class: flow, id: ses-08}]

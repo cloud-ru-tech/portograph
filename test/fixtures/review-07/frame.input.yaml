@@ -1,0 +1,7 @@
+portograf: 1
+nodes: {}
+groups:
+  g: {}
+links:
+  - - g
+    - g

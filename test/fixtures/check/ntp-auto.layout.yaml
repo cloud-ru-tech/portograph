@@ -1,0 +1,421 @@
+layout: 1
+nodes:
+  stratum-1-ntp: 1 10
+  stratum-2-ntp: 1 11
+  ntp-client: 1 12
+  gpssat001: 1 4
+  gpssat002: 1 7
+  enterprise-mpls-1: 7 3-4
+  enterprise-mpls-2: 7 7-8
+  loc1wrt001: 6 1
+  loc1wrt002: 6 2
+  loc1wrt003: 5 1
+  loc1wrt004: 5 2
+  loc1wsw001: 4 1-2
+  loc1ntp001: 3 1-2
+  loc1wan001: 2 1-2
+  loc2wrt001: 6 5
+  loc2wrt002: 6 6
+  loc2wrt003: 5 5
+  loc2wrt004: 5 6
+  loc2wsw001: 4 5-6
+  loc2ntp001: 3 5-6
+  loc2wan001: 2 5-6
+  loc3wrt001: 6 9
+  loc3wrt002: 6 10
+  loc3wrt003: 5 9
+  loc3wrt004: 5 10
+  loc3wsw001: 4 9-10
+  loc3ntp001: 3 9-10
+  loc3wan001: 2 9-10
+  loc4crt001: 8 1-2
+  loc4crt002: 8 3-4
+  loc4crt003: 9 1-2
+  loc4crt004: 9 3-4
+  loc4srt001: 10 1
+  loc4srt002: 10 2
+  loc4ssw001: 11 1
+  loc4ssw002: 11 2
+  loc4ntp001: 12 1
+  loc4ntp002: 12 2
+  loc4slb001: 13 1
+  loc4slb002: 13 2
+  loc4rrt001: 10 3
+  loc4rrt002: 10 4
+  loc4rsw001: 11 3
+  loc4rsw002: 11 4
+  loc4ntp003: 12 3
+  loc4ntp004: 12 4
+  loc4rlb001: 13 3
+  loc4rlb002: 13 4
+  loc5crt001: 8 5-6
+  loc5crt002: 8 7-8
+  loc5crt003: 9 5-6
+  loc5crt004: 9 7-8
+  loc5srt001: 10 5
+  loc5srt002: 10 6
+  loc5ssw001: 11 5
+  loc5ssw002: 11 6
+  loc5ntp001: 12 5
+  loc5ntp002: 12 6
+  loc5slb001: 13 5
+  loc5slb002: 13 6
+  loc5rrt001: 10 7
+  loc5rrt002: 10 8
+  loc5rsw001: 11 7
+  loc5rsw002: 11 8
+  loc5ntp003: 12 7
+  loc5ntp004: 12 8
+  loc5rlb001: 13 7
+  loc5rlb002: 13 8
+  loc6crt001: 8 9
+  loc6crt002: 8 10
+  loc6crt003: 9 9
+  loc6crt004: 9 10
+  loc6srt001: 10 9
+  loc6srt002: 10 10
+  loc6ssw001: 11 9
+  loc6ssw002: 11 10
+  loc6ntp001: 12 9
+  loc6ntp002: 12 10
+  loc6slb001: 13 9
+  loc6slb002: 13 10
+  loc7crt001: 8 11
+  loc7crt002: 8 12
+  loc7crt003: 9 11
+  loc7crt004: 9 12
+  loc7srt001: 10 11
+  loc7srt002: 10 12
+  loc7ssw001: 11 11
+  loc7ssw002: 11 12
+  loc7ntp001: 12 11
+  loc7ntp002: 12 12
+  loc7slb001: 13 11
+  loc7slb002: 13 12
+  na-server1: 14 1
+  na-server2: 14 2
+  network-devices: 14 3
+  na-server4: 15 1
+  na-server5: 15 2
+  na-outlet1: 16 1
+  na-outlet2: 16 2
+  na-outlet3: 16 3
+  emea-server1: 14 9
+  emea-server4: 15 9
+  emea-outlet1: 16 9
+  apac-server1: 14 11
+  apac-server4: 15 11
+  apac-outlet1: 16 11
+links:
+  loc1wan001~gpssat001: N S
+  loc2wan001~gpssat001: N S
+  loc3wan001~gpssat002: N S
+  loc1wrt001~loc1wrt002: E W
+  loc1wrt001~enterprise-mpls-1: S N
+  loc1wrt002~enterprise-mpls-2: S N
+  loc1wrt003~loc1wsw001: N S
+  loc1wsw001~loc1ntp001: N S
+  loc1wan001~loc1ntp001: S N
+  loc1ntp001~loc2ntp001: E W
+  loc1ntp001~loc3ntp001: E W h1
+  loc1ntp001~loc4ntp003: W N
+  loc1ntp001~loc4ntp004: W N
+  loc1ntp001~loc4ntp001: W N1
+  loc1ntp001~loc5ntp003: E N v4
+  loc1ntp001~loc5ntp001: E N v4
+  loc1ntp001~loc6ntp001: E N h7 v8
+  loc1ntp001~loc7ntp001: E N h7 v10
+  loc4crt001~enterprise-mpls-1: N S
+  loc5crt001~enterprise-mpls-1: N S
+  loc6crt002~enterprise-mpls-2: N S
+  loc4ssw001~loc4ntp001: S N2
+  loc4ntp003~loc4ntp004: E W
+  loc4ntp003~loc5ntp003: S S
+  loc4rlb001~na-outlet1: S N v3
+  loc4slb001~loc4ntp001: N S
+  loc4slb001~loc4ntp002: N S
+  loc4ntp001~emea-server1: S N v4
+  loc4ntp001~na-server1: W N
+  loc5ntp001~na-server1: W N
+  loc6slb001~emea-outlet1: S N v9
+  loc7slb001~apac-server4: S N v11
+  loc1ntp001~loc4ntp002: auto
+  loc1ntp001~loc5ntp002: auto
+  loc1ntp001~loc5ntp004: auto
+  loc1ntp001~loc6ntp002: auto
+  loc1ntp001~loc7ntp002: auto
+  loc2ntp001~loc3ntp001: auto
+  loc2ntp001~loc4ntp001: auto
+  loc2ntp001~loc4ntp002: auto
+  loc2ntp001~loc4ntp003: auto
+  loc2ntp001~loc4ntp004: auto
+  loc2ntp001~loc5ntp001: auto
+  loc2ntp001~loc5ntp002: auto
+  loc2ntp001~loc5ntp003: auto
+  loc2ntp001~loc5ntp004: auto
+  loc2ntp001~loc6ntp001: auto
+  loc2ntp001~loc6ntp002: auto
+  loc2ntp001~loc7ntp001: auto
+  loc2ntp001~loc7ntp002: auto
+  loc3ntp001~loc4ntp001: auto
+  loc3ntp001~loc4ntp002: auto
+  loc3ntp001~loc4ntp003: auto
+  loc3ntp001~loc4ntp004: auto
+  loc3ntp001~loc5ntp001: auto
+  loc3ntp001~loc5ntp002: auto
+  loc3ntp001~loc5ntp003: auto
+  loc3ntp001~loc5ntp004: auto
+  loc3ntp001~loc6ntp001: auto
+  loc3ntp001~loc6ntp002: auto
+  loc3ntp001~loc7ntp001: auto
+  loc3ntp001~loc7ntp002: auto
+  loc4ntp001~loc4ntp002: auto
+  loc4ntp001~loc4ntp003: auto
+  loc4ntp001~loc4ntp004: auto
+  loc4ntp001~loc5ntp001: auto
+  loc4ntp001~loc5ntp002: auto
+  loc4ntp001~loc5ntp003: auto
+  loc4ntp001~loc5ntp004: auto
+  loc4ntp001~loc6ntp001: auto
+  loc4ntp001~loc6ntp002: auto
+  loc4ntp001~loc7ntp001: auto
+  loc4ntp001~loc7ntp002: auto
+  loc4ntp002~loc4ntp003: auto
+  loc4ntp002~loc4ntp004: auto
+  loc4ntp002~loc5ntp001: auto
+  loc4ntp002~loc5ntp002: auto
+  loc4ntp002~loc5ntp003: auto
+  loc4ntp002~loc5ntp004: auto
+  loc4ntp002~loc6ntp001: auto
+  loc4ntp002~loc6ntp002: auto
+  loc4ntp002~loc7ntp001: auto
+  loc4ntp002~loc7ntp002: auto
+  loc4ntp003~loc5ntp001: auto
+  loc4ntp003~loc5ntp002: auto
+  loc4ntp003~loc5ntp004: auto
+  loc4ntp003~loc6ntp001: auto
+  loc4ntp003~loc6ntp002: auto
+  loc4ntp003~loc7ntp001: auto
+  loc4ntp003~loc7ntp002: auto
+  loc4ntp004~loc5ntp001: auto
+  loc4ntp004~loc5ntp002: auto
+  loc4ntp004~loc5ntp003: auto
+  loc4ntp004~loc5ntp004: auto
+  loc4ntp004~loc6ntp001: auto
+  loc4ntp004~loc6ntp002: auto
+  loc4ntp004~loc7ntp001: auto
+  loc4ntp004~loc7ntp002: auto
+  loc5ntp001~loc5ntp002: auto
+  loc5ntp001~loc5ntp003: auto
+  loc5ntp001~loc5ntp004: auto
+  loc5ntp001~loc6ntp001: auto
+  loc5ntp001~loc6ntp002: auto
+  loc5ntp001~loc7ntp001: auto
+  loc5ntp001~loc7ntp002: auto
+  loc5ntp002~loc5ntp003: auto
+  loc5ntp002~loc5ntp004: auto
+  loc5ntp002~loc6ntp001: auto
+  loc5ntp002~loc6ntp002: auto
+  loc5ntp002~loc7ntp001: auto
+  loc5ntp002~loc7ntp002: auto
+  loc5ntp003~loc5ntp004: auto
+  loc5ntp003~loc6ntp001: auto
+  loc5ntp003~loc6ntp002: auto
+  loc5ntp003~loc7ntp001: auto
+  loc5ntp003~loc7ntp002: auto
+  loc5ntp004~loc6ntp001: auto
+  loc5ntp004~loc6ntp002: auto
+  loc5ntp004~loc7ntp001: auto
+  loc5ntp004~loc7ntp002: auto
+  loc6ntp001~loc6ntp002: auto
+  loc6ntp001~loc7ntp001: auto
+  loc6ntp001~loc7ntp002: auto
+  loc6ntp002~loc7ntp001: auto
+  loc6ntp002~loc7ntp002: auto
+  loc7ntp001~loc7ntp002: auto
+  loc1wrt001~loc1wrt003: auto
+  loc1wrt001~loc1wrt004: auto
+  loc1wrt002~loc1wrt003: auto
+  loc1wrt002~loc1wrt004: auto
+  loc1wrt003~loc1wrt004: auto
+  loc2wrt001~loc2wrt002: auto
+  loc2wrt001~loc2wrt003: auto
+  loc2wrt001~loc2wrt004: auto
+  loc2wrt002~loc2wrt003: auto
+  loc2wrt002~loc2wrt004: auto
+  loc2wrt003~loc2wrt004: auto
+  loc2wrt003~loc2wsw001: auto
+  loc2wsw001~loc2ntp001: auto
+  loc2wan001~loc2ntp001: auto
+  loc3wrt001~loc3wrt002: auto
+  loc3wrt001~loc3wrt003: auto
+  loc3wrt001~loc3wrt004: auto
+  loc3wrt002~loc3wrt003: auto
+  loc3wrt002~loc3wrt004: auto
+  loc3wrt003~loc3wrt004: auto
+  loc3wrt003~loc3wsw001: auto
+  loc3wsw001~loc3ntp001: auto
+  loc3wan001~loc3ntp001: auto
+  loc1wan001~gpssat002: auto
+  loc2wan001~gpssat002: auto
+  loc3wan001~gpssat001: auto
+  loc6crt001~enterprise-mpls-1: auto
+  loc7crt001~enterprise-mpls-1: auto
+  loc2wrt001~enterprise-mpls-1: auto
+  loc3wrt001~enterprise-mpls-1: auto
+  loc4crt002~enterprise-mpls-2: auto
+  loc5crt002~enterprise-mpls-2: auto
+  loc7crt002~enterprise-mpls-2: auto
+  loc2wrt002~enterprise-mpls-2: auto
+  loc3wrt002~enterprise-mpls-2: auto
+  loc4rlb001~na-outlet2: auto
+  loc4rlb001~na-outlet3: auto
+  loc4rlb002~na-outlet1: auto
+  loc4rlb002~na-outlet2: auto
+  loc4rlb002~na-outlet3: auto
+  loc5rlb001~na-outlet1: auto
+  loc5rlb001~na-outlet2: auto
+  loc5rlb001~na-outlet3: auto
+  loc5rlb002~na-outlet1: auto
+  loc5rlb002~na-outlet2: auto
+  loc5rlb002~na-outlet3: auto
+  loc4ntp001~na-server2: auto
+  loc4ntp001~network-devices: auto
+  loc4ntp002~na-server1: auto
+  loc4ntp002~na-server2: auto
+  loc4ntp002~network-devices: auto
+  loc5ntp001~na-server2: auto
+  loc5ntp001~network-devices: auto
+  loc5ntp002~na-server1: auto
+  loc5ntp002~na-server2: auto
+  loc5ntp002~network-devices: auto
+  loc4slb001~na-server4: auto
+  loc4slb001~na-server5: auto
+  loc4slb002~na-server4: auto
+  loc4slb002~na-server5: auto
+  loc5slb001~na-server4: auto
+  loc5slb001~na-server5: auto
+  loc5slb002~na-server4: auto
+  loc5slb002~na-server5: auto
+  loc6slb002~emea-outlet1: auto
+  loc6ntp001~emea-server1: auto
+  loc6ntp002~emea-server1: auto
+  loc4ntp002~emea-server1: auto
+  loc6slb001~emea-server4: auto
+  loc6slb002~emea-server4: auto
+  loc7slb001~apac-outlet1: auto
+  loc7slb002~apac-outlet1: auto
+  loc7ntp001~apac-server1: auto
+  loc7ntp002~apac-server1: auto
+  loc5ntp001~apac-server1: auto
+  loc5ntp002~apac-server1: auto
+  loc7slb002~apac-server4: auto
+  loc4crt001~loc4crt002: auto
+  loc4crt001~loc4crt003: auto
+  loc4crt001~loc4crt004: auto
+  loc4crt002~loc4crt003: auto
+  loc4crt002~loc4crt004: auto
+  loc4crt003~loc4crt004: auto
+  loc4crt003~loc4srt001: auto
+  loc4crt003~loc4srt002: auto
+  loc4crt003~loc4rrt001: auto
+  loc4crt003~loc4rrt002: auto
+  loc4crt004~loc4srt001: auto
+  loc4crt004~loc4srt002: auto
+  loc4crt004~loc4rrt001: auto
+  loc4crt004~loc4rrt002: auto
+  loc4srt001~loc4srt002: auto
+  loc4srt001~loc4ssw001: auto
+  loc4srt001~loc4ssw002: auto
+  loc4srt002~loc4ssw001: auto
+  loc4srt002~loc4ssw002: auto
+  loc4rrt001~loc4rsw001: auto
+  loc4rrt001~loc4rsw002: auto
+  loc4rrt002~loc4rsw001: auto
+  loc4rrt002~loc4rsw002: auto
+  loc4ssw002~loc4ntp002: auto
+  loc4rsw001~loc4ntp003: auto
+  loc4rsw002~loc4ntp004: auto
+  loc4slb002~loc4ntp001: auto
+  loc4slb002~loc4ntp002: auto
+  loc4rlb001~loc4ntp003: auto
+  loc4rlb001~loc4ntp004: auto
+  loc4rlb002~loc4ntp003: auto
+  loc4rlb002~loc4ntp004: auto
+  loc5crt001~loc5crt002: auto
+  loc5crt001~loc5crt003: auto
+  loc5crt001~loc5crt004: auto
+  loc5crt002~loc5crt003: auto
+  loc5crt002~loc5crt004: auto
+  loc5crt003~loc5crt004: auto
+  loc5crt003~loc5srt001: auto
+  loc5crt003~loc5srt002: auto
+  loc5crt003~loc5rrt001: auto
+  loc5crt003~loc5rrt002: auto
+  loc5crt004~loc5srt001: auto
+  loc5crt004~loc5srt002: auto
+  loc5crt004~loc5rrt001: auto
+  loc5crt004~loc5rrt002: auto
+  loc5srt001~loc5srt002: auto
+  loc5srt001~loc5ssw001: auto
+  loc5srt001~loc5ssw002: auto
+  loc5srt002~loc5ssw001: auto
+  loc5srt002~loc5ssw002: auto
+  loc5rrt001~loc5rsw001: auto
+  loc5rrt001~loc5rsw002: auto
+  loc5rrt002~loc5rsw001: auto
+  loc5rrt002~loc5rsw002: auto
+  loc5ssw001~loc5ntp001: auto
+  loc5ssw002~loc5ntp002: auto
+  loc5rsw001~loc5ntp003: auto
+  loc5rsw002~loc5ntp004: auto
+  loc5slb001~loc5ntp001: auto
+  loc5slb001~loc5ntp002: auto
+  loc5slb002~loc5ntp001: auto
+  loc5slb002~loc5ntp002: auto
+  loc5rlb001~loc5ntp003: auto
+  loc5rlb001~loc5ntp004: auto
+  loc5rlb002~loc5ntp003: auto
+  loc5rlb002~loc5ntp004: auto
+  loc6crt001~loc6crt002: auto
+  loc6crt001~loc6crt003: auto
+  loc6crt001~loc6crt004: auto
+  loc6crt002~loc6crt003: auto
+  loc6crt002~loc6crt004: auto
+  loc6crt003~loc6crt004: auto
+  loc6crt003~loc6srt001: auto
+  loc6crt003~loc6srt002: auto
+  loc6crt004~loc6srt001: auto
+  loc6crt004~loc6srt002: auto
+  loc6srt001~loc6srt002: auto
+  loc6srt001~loc6ssw001: auto
+  loc6srt001~loc6ssw002: auto
+  loc6srt002~loc6ssw001: auto
+  loc6srt002~loc6ssw002: auto
+  loc6ssw001~loc6ntp001: auto
+  loc6ssw002~loc6ntp002: auto
+  loc6slb001~loc6ntp001: auto
+  loc6slb001~loc6ntp002: auto
+  loc6slb002~loc6ntp001: auto
+  loc6slb002~loc6ntp002: auto
+  loc7crt001~loc7crt002: auto
+  loc7crt001~loc7crt003: auto
+  loc7crt001~loc7crt004: auto
+  loc7crt002~loc7crt003: auto
+  loc7crt002~loc7crt004: auto
+  loc7crt003~loc7crt004: auto
+  loc7crt003~loc7srt001: auto
+  loc7crt003~loc7srt002: auto
+  loc7crt004~loc7srt001: auto
+  loc7crt004~loc7srt002: auto
+  loc7srt001~loc7srt002: auto
+  loc7srt001~loc7ssw001: auto
+  loc7srt001~loc7ssw002: auto
+  loc7srt002~loc7ssw001: auto
+  loc7srt002~loc7ssw002: auto
+  loc7ssw001~loc7ntp001: auto
+  loc7ssw002~loc7ntp002: auto
+  loc7slb001~loc7ntp001: auto
+  loc7slb001~loc7ntp002: auto
+  loc7slb002~loc7ntp001: auto
+  loc7slb002~loc7ntp002: auto

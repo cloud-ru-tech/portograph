@@ -1,0 +1,355 @@
+import { center, sizeOnFace } from './place.js';
+import { coversBend } from './routing/labels.js';
+import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
+import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
+
+const eps = 1e-5;
+export { shallowSine };
+export const REFERENCE_ASPECT = 1.5;
+export const OPEN_ASPECT_WEIGHT = 0.35;
+const right = (a: Rect) => a.x + a.w;
+const bottom = (a: Rect) => a.y + a.h;
+const contains = (a: Rect, b: Rect) => b.x >= a.x - eps && b.y >= a.y - eps &&
+  right(b) <= right(a) + eps && bottom(b) <= bottom(a) + eps;
+const overlaps = (a: Rect, b: Rect) => right(a) > b.x + eps && right(b) > a.x + eps &&
+  bottom(a) > b.y + eps && bottom(b) > a.y + eps;
+const finite = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
+const valid = (r: Rect) => finite(r) && Number.isFinite(right(r)) && Number.isFinite(bottom(r)) && r.w > 0 && r.h > 0;
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const same = (a: Point, b: Point) => distance(a, b) < eps;
+const equalLabel = (a?: Caption, b?: Caption) => a?.text === b?.text && a?.w === b?.w && a?.h === b?.h &&
+  a?.font === b?.font && a?.weight === b?.weight && a?.lineHeight === b?.lineHeight;
+
+export function compose(net: Network, scene: Scene, links: Wire[]): Drawing {
+  let x = Infinity, y = Infinity, maxX = -Infinity, maxY = -Infinity;
+  function include(p: Point) {
+    x = Math.min(x, p.x); y = Math.min(y, p.y);
+    maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+  }
+  function includeBox(r: Rect) { include(r); include({ x: right(r), y: bottom(r) }); }
+  scene.items.forEach(includeBox);
+  scene.pins.forEach(includeBox);
+  for (const link of links) {
+    link.points.forEach(include);
+    if (link.labelBox) includeBox(link.labelBox);
+  }
+  const title = net.title;
+  const w = Math.max(title?.w ?? 0, maxX - x) + 32;
+  const top = y - (title ? title.h + 18 : 0);
+  const titleBox = title && { x, y: top, w: title.w, h: title.h };
+  return { ...scene, links, title, titleBox, canvas: { x: x - 16, y: top - 16, w, h: maxY - top + 32 } };
+}
+
+interface Segment { a: Point; b: Point; bend: boolean; id: string; index: number; width:number; minX: number; maxX: number; minY: number; maxY: number }
+
+// A near miss at a turn can look like a junction. Measure the closest
+// approach once per bend, including just beyond the end of another run.
+function nearBend(s:Segment,t:Segment) {
+  const p=s.a;
+  if(p.x<t.minX-clearance || p.x>t.maxX+clearance ||
+     p.y<t.minY-clearance || p.y>t.maxY+clearance)return false;
+  return nearSegment(p,t.a,t.b);
+}
+
+// Clip against the open interior. Touching a corner is different from entering a body.
+function enters(s: Segment, r: Rect): boolean {
+  if (s.maxX <= r.x + eps || s.minX >= right(r) - eps || s.maxY <= r.y + eps || s.minY >= bottom(r) - eps) return false;
+  const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+  if (!dx || !dy) return true;
+  const l = (r.x - s.a.x) / dx, h = (right(r) - s.a.x) / dx;
+  const t = (r.y - s.a.y) / dy, b = (bottom(r) - s.a.y) / dy;
+  return Math.max(0, Math.min(l,h), Math.min(t,b)) < Math.min(1, Math.max(l,h), Math.max(t,b)) - 1e-10;
+}
+
+function turn(a: Point, b: Point, c: Point) {
+  return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+}
+
+export interface Metrics {
+  crossings: number;
+  maxCrossingsPerLink: number;
+  shallowCrossings: number;
+  crowdedBends: number;
+  traceTurns: number;
+  bends: number;
+  length: number;
+  area: number;
+  aspect: number;
+  againstFlow: number;
+  peerDistance: number;
+  refinementCost: number;
+  cost: number;
+}
+
+export interface Evaluation { errors: string[]; metrics: Metrics }
+
+/** Separate hard-to-follow crossings first. The same cable retains its
+ * colour throughout, including in an editable export and in saved layouts. */
+type Neighbors = Map<string, Map<string, number>>;
+function assignTraces(drawing: Drawing, adjacency: Neighbors) {
+  const byId=new Map(drawing.links.map(l=>[l.id,l]));
+  for(const [id,neighbors] of [...adjacency].sort((a,b)=>b[1].size-a[1].size)){
+    const penalty=[0,0,0,0,0,0];
+    for(const [other,weight] of neighbors){
+      const i=byId.get(other)!.trace;
+      if(i!==undefined) penalty[i]=penalty[i]!+weight;
+    }
+    byId.get(id)!.trace=penalty.indexOf(Math.min(...penalty));
+  }
+}
+
+/** Compare the final geometry with the independent topology, including extra or
+ * missing records. */
+export function evaluate(net: Network, drawing: Drawing): Evaluation {
+  return inspect(net,drawing);
+}
+
+/** Earlier snapshots allowed labels over their own turns. Keep their geometry
+ * intact on replay and re-save without relaxing checks for new candidates. */
+export function evaluateSnapshot(net: Network, drawing: Drawing): Evaluation {
+  return inspect(net, drawing, undefined, undefined, undefined, 'snapshot');
+}
+
+/** Intermediate routing score only. Refinement can replace entire runs.
+ * Every candidate still goes through finishDrawing before it can rank. */
+export function scoreRoutes(net:Network,drawing:Drawing):Evaluation {
+  return inspect(net,drawing,undefined,'draft');
+}
+
+/** For new drawings only. Restoring a saved drawing keeps its exact inks. */
+export function finishDrawing(net: Network, drawing: Drawing, repair=false): Evaluation {
+  const adjacency: Neighbors = new Map();
+  const conflicts: Conflict[] | undefined=repair ? [] : undefined;
+  const close: Conflict[] | undefined=repair ? [] : undefined;
+  let result = inspect(net, drawing, adjacency, conflicts, close);
+  if(conflicts?.length && !result.errors.length) {
+    separateRuns(drawing,conflicts);
+    adjacency.clear();
+    close!.length=0;
+    result=inspect(net,drawing,adjacency,undefined,close);
+  }
+  if(close?.length && !result.errors.length) {
+    const moved=openBends(drawing,close);
+    if(moved.size) {
+      const neighbors:Neighbors=new Map();
+      const next=inspect(net,drawing,neighbors);
+      const a=result.metrics, b=next.metrics;
+      if(!next.errors.length && b.crowdedBends<a.crowdedBends && b.crossings<=a.crossings &&
+         b.shallowCrossings<=a.shallowCrossings && b.maxCrossingsPerLink<=a.maxCrossingsPerLink &&
+         b.bends<=a.bends && b.length<=a.length) {
+        assignTraces(drawing,neighbors);
+        return next;
+      }
+      for(const [wire,points] of moved) wire.points=points;
+    }
+  }
+  if (!result.errors.length) assignTraces(drawing, adjacency);
+  return result;
+}
+
+function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict'): Evaluation {
+  const { items, links, pins, canvas } = drawing;
+  const errors = new Set<string>();
+  function fail(message: string) { if (errors.size < 20) errors.add(message); }
+  const bodies = new Map(items.map(b => [b.id,b])), terminals = new Map(pins.map(p => [p.id,p]));
+  const cables = new Map(links.map(l => [l.id,l]));
+  if (items.length !== net.items.length || bodies.size !== items.length) fail('Wrong number of distinct nodes or groups');
+  if (links.length !== net.links.length || cables.size !== links.length) fail('Wrong number of distinct links');
+  if (pins.length !== net.pins.length || terminals.size !== pins.length) fail('Wrong number of distinct ports');
+  if (!valid(canvas)) fail('Invalid canvas');
+  const blocks: { r: Rect; id: string; kind: 'port'|'node'|'text'|'link' }[] = [];
+  function caption(c: Caption | undefined, r: Rect | undefined, id: string, parent: Rect = canvas) {
+    if (!c && !r) return;
+    if (!c || !r || !valid(r) || !contains(parent,r) || r.w + eps < c.w || r.h + eps < c.h) fail('Invalid label box for ' + id);
+  }
+  if (!equalLabel(net.title, drawing.title)) fail('Changed sheet title');
+  caption(net.title,drawing.titleBox,'sheet');
+  if (drawing.titleBox) blocks.push({r:drawing.titleBox,id:'sheet',kind:'text'});
+  for (const item of net.items) {
+    const b = bodies.get(item.id);
+    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind || b.parent !== item.parent ||
+        JSON.stringify(b.mesh) !== JSON.stringify(item.mesh) ||
+        b.role !== item.role || b.class !== item.class || b.icon !== item.icon || b.cardIcon !== item.cardIcon ||
+        b.stackedIcon !== item.stackedIcon || b.contentStyle !== item.contentStyle || b.duoId !== item.duoId ||
+        b.titleSide !== item.titleSide || !equalLabel(item.description,b.description) || !equalLabel(item.title,b.title)) { fail('Missing or invalid body ' + item.id); continue; }
+    caption(item.title,b.titleBox,item.id,b);
+    if (item.parent && (!bodies.has(item.parent) || !contains(bodies.get(item.parent)!,b))) fail('Broken nesting for ' + item.id);
+    if (item.kind !== 'group') blocks.push({r:b,id:b.id,kind:'node'});
+    else blocks.push({r:b.titleBox,id:b.id,kind:'text'});
+  }
+  // Sibling separation and containment imply separation of entire subtrees.
+  for (let i=0; i<items.length; i++) for (let j=0; j<i; j++) {
+    const a=items[i]!, b=items[j]!;
+    if (a.parent === b.parent && overlaps(a,b)) fail('Overlapping bodies ' + a.id + ' and ' + b.id);
+  }
+  const frames=items.filter(b=>b.kind==='group');
+  for (const expected of net.pins) {
+    const p = terminals.get(expected.id), b = bodies.get(expected.owner);
+    const size = sizeOnFace(expected,p?.side ?? 'N',p?.textRotation === -90);
+    if (!p || !b || p.owner !== b.id || !valid(p) || p.kind !== expected.kind || p.active !== expected.active ||
+        p.class !== expected.class || p.textRotation !== size.textRotation || !equalLabel(p.label,expected.label) ||
+        p.w !== size.w || p.h !== size.h || !contains(canvas,p)) {
+      fail('Missing or invalid port ' + expected.id); continue;
+    }
+    const {x,y} = center(p);
+    const onFace = { N: y-b.y, S: y-bottom(b), W: x-b.x, E: x-right(b) };
+    if (!(Math.abs(onFace[p.side]) < eps) || x < b.x-eps || x > right(b)+eps || y < b.y-eps || y > bottom(b)+eps)
+      fail('Detached port ' + p.id);
+    if (b.mesh && (x < b.titleBox.x + b.titleBox.w + 6 || (p.side !== 'N' && p.side !== 'S')))
+      fail('Invalid bus joint ' + p.id);
+    if (overlaps(p,b.titleBox)) fail('Port obscures name ' + p.id);
+    if (b.parent && (!bodies.has(b.parent) || !contains(bodies.get(b.parent)!,p))) fail('Port outside frame ' + p.id);
+    // A pin contained by its parent can still protrude into a sibling frame.
+    // Ancestors contain the parent and disjoint subtrees cannot reach it.
+    for (const f of frames) if (f!==b && f.parent===b.parent && overlaps(p,f))
+      fail('Port ' + p.id + ' overlaps unrelated frame ' + f.id);
+    blocks.push({r:p,id:p.id,kind:'port'});
+  }
+  let length=0, bends=0, crossings=0, shallowCrossings=0, againstFlow=0;
+  const load=new Map<string,number>(), turns=new Map<string,number>();
+  const segments: Segment[]=[];
+  const crowded=new Set<Segment>();
+  const checkBend=(s:Segment,t:Segment)=>{
+    if(!s.bend || !nearBend(s,t)) return;
+    crowded.add(s);
+    if(close && close.length<64 && s.width && t.width) close.push([s,t]);
+  };
+  for (const l of net.links) {
+    const wire = cables.get(l.id), a = terminals.get(l.from), b = terminals.get(l.to);
+    if (!a || !b || !wire || wire.from !== l.from || wire.to !== l.to || wire.primary !== l.primary ||
+        !equalLabel(l.label,wire.label) || wire.class !== l.class || wire.dash !== l.dash ||
+        (wire.solid!==l.solid && (mode!=='snapshot' || wire.solid!==undefined)) || wire.points.length<2 ||
+        !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) ||
+        !same(wire.points[0]!,center(a)) || !same(wire.points.at(-1)!,center(b))) {
+      fail('Missing or misattached link ' + l.id); continue;
+    }
+    caption(l.label,wire.labelBox,l.id);
+    if (wire.labelBox) {
+      if (mode !== 'snapshot' && coversBend(wire.labelBox, wire.points)) fail('Label covers a bend of link ' + l.id);
+      blocks.push({r:wire.labelBox,id:l.id,kind:'link'});
+    }
+    if (net.flow) {
+      const from=center(a), to=center(b);
+      const delta = { TB:to.y-from.y, BT:from.y-to.y, LR:to.x-from.x, RL:from.x-to.x };
+      if (delta[net.flow] <= eps) againstFlow++;
+    }
+    const points=wire.points;
+    for (let i=1;i<points.length;i++){
+      const u=points[i-1]!, v=points[i]!;
+      if (same(u,v)) continue;
+      length+=distance(u,v)*(l.primary ? 1.5 : 1);
+      const bend=i>1 && Math.abs(turn(points[i-2]!,u,v))>eps;
+      if (bend) {
+        bends++;
+        if (i>2 && i<points.length-1) turns.set(l.id,(turns.get(l.id)??0)+1);
+      }
+      // The centre-to-lane fan inside a shared port is covered by its
+      // box in SVG and clipped away in draw.io. Keep checking its geometry.
+      const hidden=(i===1 && contains(a,{...v,w:0,h:0})) ||
+        (i===points.length-1 && contains(b,{...u,w:0,h:0}));
+      segments.push({a:u,b:v,bend,id:l.id,index:i,width:hidden?0:cableWidth(l.primary),
+        minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)});
+    }
+    if (points.every(p=>same(p,points[0]!))) fail('Zero-length link ' + l.id);
+  }
+  for (let i=0;i<blocks.length;i++) {
+    const a=blocks[i]!;
+    for (let j=0;j<i;j++){
+      const b=blocks[j]!;
+      if (!overlaps(a.r,b.r)) continue;
+      if (a.kind==='port' && b.kind==='node' && terminals.get(a.id)?.owner===b.id) continue;
+      fail('Collision between ' + a.id + ' and ' + b.id);
+    }
+  }
+  segments.sort((a,b)=>a.minX-b.minX);
+  for (let i=0;i<segments.length;i++){
+    const s=segments[i]!, link=cables.get(s.id)!;
+    for (const block of blocks) {
+      if (!enters(s,block.r)) continue;
+      if (block.kind==='port' && (block.id===link.from||block.id===link.to)) continue;
+      if (block.kind==='link' && block.id===link.id) continue;
+      fail('Link ' + s.id + ' crosses ' + block.kind + ' ' + block.id);
+    }
+    for (let j=i+1;j<segments.length;j++){
+      const t=segments[j]!;
+      if (t.minX>s.maxX+clearance) break;
+      const ink=(s.width+t.width)/2;
+      if (conflicts!=='draft' && s.width && t.width && s.id!==t.id &&
+          t.minX<=s.maxX+ink && t.maxY>=s.minY-ink && t.minY<=s.maxY+ink &&
+          mergedRun(s.a,s.b,t.a,t.b,ink, mode!=='snapshot' && sharePin(link,cables.get(t.id)!))) {
+        // Only a new candidate gets one bounded repair pass. Saved
+        // drawings and the recheck always report the actual conflict.
+        if (conflicts && conflicts.length<64) conflicts.push([s,t]);
+        else fail('Overlapping cable strokes ' + s.id + ' and ' + t.id);
+        continue;
+      }
+      if (s.id!==t.id && (s.bend || t.bend) && t.maxY>=s.minY-clearance && t.minY<=s.maxY+clearance) {
+        checkBend(s,t);
+        checkBend(t,s);
+      }
+      if (t.minX>s.maxX+eps) continue;
+      if (t.maxY<s.minY-eps||t.minY>s.maxY+eps) continue;
+      const p=turn(s.a,s.b,t.a), q=turn(s.a,s.b,t.b);
+      if (Math.abs(p)<eps && Math.abs(q)<eps) {
+        const overlap=Math.max(Math.min(s.maxX,t.maxX)-t.minX,Math.min(s.maxY,t.maxY)-Math.max(s.minY,t.minY));
+        if (overlap>eps) fail('Overlapping cable segments ' + s.id + ' and ' + t.id);
+      } else if (p*q<0 && turn(t.a,t.b,s.a)*turn(t.a,t.b,s.b)<0) {
+        if (s.id===t.id) fail('Self-crossing cable ' + s.id);
+        else {
+          crossings++;
+          const sine=Math.abs(p-q)/(distance(s.a,s.b)*distance(t.a,t.b));
+          if (sine<shallowSine) shallowCrossings++;
+          // Primary and ordinary cables have disjoint palettes.
+          if (adjacency && link.primary === cables.get(t.id)!.primary) {
+            // Inverse sine of crossing angle, capped near parallel.
+            const weight=Math.min(100,1/sine);
+            for(const [a,b] of [[s,t],[t,s]] as const) {
+              let neighbors=adjacency.get(a.id);
+              if(!neighbors) adjacency.set(a.id,neighbors=new Map());
+              neighbors.set(b.id,(neighbors.get(b.id)??0)+weight);
+            }
+          }
+          load.set(s.id,(load.get(s.id)??0)+1);
+          load.set(t.id,(load.get(t.id)??0)+1);
+        }
+      } else if (s.id!==t.id && p*q<=0 && turn(t.a,t.b,s.a)*turn(t.a,t.b,s.b)<=0) {
+        // A T or L junction at a bend can make two cables look connected.
+        // Only a common port may join them.
+        const other=cables.get(t.id)!;
+        const shared=[link.from,link.to].some(id=>(other.from===id||other.to===id) &&
+          [s.a,s.b].some(a=>same(a,center(terminals.get(id)!)) && (same(a,t.a)||same(a,t.b))));
+        if(!shared) fail('Ambiguous cable junction ' + s.id + ' and ' + t.id);
+      }
+    }
+  }
+  const area=canvas.w*canvas.h, aspect=canvas.w/canvas.h;
+  const count=Math.max(1,links.length);
+  // Use one size reference for every candidate. A bloated node should
+  // not make the surrounding routes and white space appear shorter.
+  const nodes=net.items.filter(b=>b.kind!=='group');
+  const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
+  const unit=Math.max(1,Math.sqrt(ink/Math.max(1,nodes.length)));
+  let peerDistance=0;
+  for (const set of net.peers) {
+    const points=set.flatMap(id=>bodies.has(id)?[center(bodies.get(id)!)]:[]);
+    for (let i=1;i<points.length;i++) peerDistance+=distance(points[i-1]!,points[i]!)/unit;
+  }
+  // Continuous, dimensionless preferences. Reduce the influence of inevitable
+  // crossings in dense graphs, keep compactness and readable routes competitive.
+  // Following a straight run across many wires is easier than reacquiring
+  // the strand after each turn. Ignore the two turns at the port leads.
+  let traceTurns=0;
+  for (const [id,n] of turns) traceTurns+=n*Math.log1p(load.get(id)??0);
+  let maxCrossingsPerLink=0;
+  for (const n of load.values()) maxCrossingsPerLink=Math.max(maxCrossingsPerLink,n);
+  const refinementCost = Math.log1p(crossings/count)*5 + Math.log1p(shallowCrossings/count)*2.5
+    + (bends*0.28+traceTurns*0.45)/count + Math.log1p(length/(count*unit))
+    + Math.log1p(area/(items.length*unit*unit)) + Math.abs(Math.log(aspect/(net.aspect??REFERENCE_ASPECT)))*(net.aspect?1:OPEN_ASPECT_WEIGHT)
+    + againstFlow/count + peerDistance/Math.max(1,items.length);
+  // The peak load can move to another cable during refinement. Apply it
+  // to the final comparison after crowded routes have been reconsidered.
+  const crowdedBends=crowded.size;
+  const cost=refinementCost+Math.log1p(maxCrossingsPerLink/8);
+  if (!Number.isFinite(cost)) fail('Invalid layout metrics');
+  return {errors:[...errors],metrics:{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,refinementCost,cost}};
+}

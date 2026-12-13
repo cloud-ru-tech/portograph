@@ -1,0 +1,16 @@
+layout: 1
+nodes:
+  web_a: 1 1
+  web_b: 1 5
+  api_a: 2 1
+  api_b: 2 5
+  database: 3 1-5 fill
+groups:
+  api_subnet_a: top centre
+  data_subnet: bottom left
+  az_b: bottom left
+links:
+  web_a~api_a: S N
+  web_b~api_b: S N
+  api_a~database: S N
+  api_b~database: S N

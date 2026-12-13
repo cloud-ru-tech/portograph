@@ -1,0 +1,47 @@
+layout: 1
+nodes:
+  up-4: 1 5-6
+  up-5: 1 7-8
+  up-6: 2 5
+  up-7: 2 6-7
+  up-8: 2 8
+  up-1: 2 3
+  core-1: 1 1-2
+  core-2: 1 4
+  nb-1: 3 4
+  nb-2: 3 1-2
+  east-1: 3 8
+  south-1: 3 5-6
+  side-r: 2 1
+groups:
+  town: bottom centre
+  upper: 2 3-4 top centre
+  upper2: top centre
+  core: top centre
+  neighbour: bottom centre
+  east: bottom centre
+  south: bottom centre
+  side-right: bottom centre
+ports:
+  up-4: E 100G W 100G#2..4 N 100G#5..8
+  up-5: W 100G E 100G#2..4 N 100G#5..8
+  up-6: N 100G#1..4 S 100G#5..8
+  up-7: N 100G#1..4 S 100G#5..8
+  up-8: S 100G N 100G#2..4 E 100G#5..6 W 100G#7..8
+  up-1: W 100G N 100G#2 S 100G#3
+  core-1: E 100G S 100G#2..7 W 100G#8..11 N 100G#12..18
+  core-2: W 100G S 100G#2..6
+  nb-1: W 100G N 100G#2..5 E 100G#6..8 S 100G#9..12
+  nb-2: N 100G S 100G#2..6
+  east-1: W 100G N 100G#2
+  south-1: E 100G
+  side-r: N 100G S 100G#2
+links:
+  up-1.100G~core-1.100G: P P direct
+  up-1.100G#2~core-2.100G: P P corner
+  up-1.100G#3~nb-1.100G: P P corner
+  up-1.100G~nb-2.100G: P P direct
+  up-8.100G~east-1.100G#2: P P direct
+  up-4.100G~up-5.100G: P P direct
+  east-1.100G~south-1.100G: P P direct
+  side-r.100G~core-1.100G#2: P P direct

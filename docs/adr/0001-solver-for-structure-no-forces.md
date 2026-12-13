@@ -2,6 +2,8 @@
 
 Date: 2026-09-10 · Status: accepted · Decisions: Q1, Q11, Q12
 
+**Superseded by [ADR-0030](0030-replace-the-layout-engine.md) (2026-12):** the engine no longer requires ELK placement; it compares complete drawings from several placement families. The text stays as the record of the previous engine.
+
 ## Context
 The predecessor placed everything with d3-force plus custom forces. Its rule-based
 components (port stacking, sizing, orthogonal segments) reproduced the target; every simulated

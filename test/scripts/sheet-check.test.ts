@@ -1,0 +1,367 @@
+import { describe, expect, it } from 'vitest';
+import {
+  bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems,
+  replayProblems, svgProblems, wiringProblems,
+} from '../../scripts/sheet-check.mjs';
+
+type Point = { x: number; y: number };
+type Wire = { id: string; from: string; to: string; points: Point[]; primary: boolean; label?: { text: string } };
+
+/** A frame `g` with node `a` (port `eth` on its east face) and node `b` (an unnamed end on its west face), and one cable between them. */
+function sheet() {
+  const doc = {
+    portograf: 1,
+    groups: { g: {} as { parent?: string; class?: string } },
+    nodes: {
+      a: { group: 'g', ports: [{ name: 'eth' }] as { name: string; class?: string }[], class: undefined as string | undefined },
+      b: { group: 'g', ports: [] as { name: string }[] },
+    } as Record<string, { group: string; ports: { name: string; class?: string }[]; class?: string }>,
+    links: [{ from: { node: 'a', port: 'eth' }, to: { node: 'b' } }] as { id?: string; from: object; to: object; class?: string; label?: string }[],
+  };
+  const drawing = {
+    items: [
+      { id: 'g', kind: 'group', x: 0, y: 0, w: 200, h: 100 },
+      { id: 'a', kind: 'node', parent: 'g', x: 10, y: 30, w: 50, h: 40 },
+      { id: 'b', kind: 'node', parent: 'g', x: 140, y: 30, w: 50, h: 40 },
+    ] as { id: string; kind: string; parent?: string; x: number; y: number; w: number; h: number; class?: string; mesh?: [string, string, string][] }[],
+    pins: [
+      { id: 'a.eth', owner: 'a', kind: 'named', side: 'E', x: 50, y: 45, w: 20, h: 10 },
+      { id: 'b:0:to', owner: 'b', kind: 'anonymous', side: 'W', x: 137, y: 47, w: 6, h: 6 },
+    ] as { id: string; owner: string; kind: string; side: string; x: number; y: number; w: number; h: number }[],
+    links: [{ id: 'a.eth~b', from: 'a.eth', to: 'b:0:to', points: [{ x: 60, y: 50 }, { x: 140, y: 50 }], primary: false }] as Wire[],
+    canvas: { x: -16, y: -16, w: 232, h: 132 },
+  };
+  return { doc, drawing };
+}
+
+const contract = (edge = 'source="pg-port~a~eth~1" target="pg-node~b"', extra = '') => `<mxfile host="portograph"><diagram id="pg-diagram" name="t"><mxGraphModel><root>
+<object id="0" pg-schema="1"><mxCell/></object><mxCell id="1" parent="0"/>
+<object id="pg-group~g" label="g" pg-kind="group" pg-id="g"><mxCell vertex="1" parent="1"/></object>
+<object id="pg-node~a" label="a" pg-kind="node" pg-id="a"><mxCell vertex="1" parent="pg-group~g"/></object>
+<object id="pg-node~b" label="b" pg-kind="node" pg-id="b"><mxCell vertex="1" parent="pg-group~g"/></object>
+<object id="pg-port~a~eth~1" label="eth" pg-kind="port" pg-id="a:eth" pg-node="a" pg-port="eth" pg-side="right"><mxCell vertex="1" parent="pg-node~a"/></object>
+<object id="pg-link~a:eth-&gt;b" label="" pg-kind="link" pg-id="a:eth-&gt;b" pg-from="a:eth" pg-to="b"><mxCell edge="1" parent="1" ${edge}/></object>
+${extra}</root></mxGraphModel></diagram></mxfile>`;
+
+describe('link ids', () => {
+  it('derives the drawing ids and the contract ids from the ends, with @k for a repeat and #n for the n-th port of one name', () => {
+    const doc = { links: [
+      { from: { node: 'a', port: 'eth' }, to: { node: 'b' } },
+      { from: { node: 'a', port: 'eth' }, to: { node: 'b' } },
+      { from: { node: 'a', port: 'eth', ordinal: 2 }, to: { group: 'g' } },
+      { id: 'up', from: { node: 'a' }, to: { node: 'b' } },
+    ] };
+    expect(drawingLinkIds(doc)).toEqual(['a.eth~b', 'a.eth~b@2', 'a.eth#2~g', 'up']);
+    expect(contractLinkIds(doc)).toEqual(['a:eth->b', 'a:eth->b@2', 'a:eth#2->g', 'up']);
+  });
+
+  it('writes pg-class as the authored tokens, each once, without pg- tokens', () => {
+    expect(classTokens('downlink up downlink pg-x')).toBe('downlink up');
+    expect(classTokens('pg-only')).toBeUndefined();
+    expect(classTokens(undefined)).toBeUndefined();
+  });
+});
+
+describe('wiringProblems', () => {
+  it('passes a drawing that carries every node, group, port and link once', () => {
+    const { doc, drawing } = sheet();
+    expect(wiringProblems(doc, drawing)).toEqual([]);
+  });
+
+  it('names a missing link, a cable on the wrong terminal, an undeclared item and an extra cable', () => {
+    const { doc, drawing } = sheet();
+    expect(wiringProblems(doc, { ...drawing, links: [] })).toEqual(['link a.eth~b is not drawn']);
+    const moved = { ...drawing, links: [{ ...drawing.links[0], from: 'b:0:to' }] };
+    expect(wiringProblems(doc, moved)).toContain('link a.eth~b: end a.eth is drawn on anonymous b:0:to');
+    const extra = { ...drawing, items: [...drawing.items, { id: 'c', kind: 'node', x: 0, y: 0, w: 1, h: 1 }], links: [...drawing.links, { ...drawing.links[0], id: 'x' }] };
+    expect(wiringProblems(doc, extra)).toEqual(['node c is drawn but not in the input', 'cable x is not an input link or a mesh tap']);
+  });
+
+  it('names a node in another frame, a missing port and a lost label', () => {
+    const { doc, drawing } = sheet();
+    doc.links[0]!.label = 'uplink';
+    const items = drawing.items.map((item) => (item.id === 'b' ? { ...item, parent: undefined } : item));
+    const problems = wiringProblems(doc, { ...drawing, items, pins: drawing.pins.filter((pin) => pin.id !== 'a.eth') });
+    expect(problems).toContain('node b has parent (none), the input says g');
+    expect(problems).toContain('port a.eth is not drawn');
+    expect(problems).toContain('link a.eth~b lost its label');
+  });
+
+  it('accepts a complete mesh bus with one tap per member node, and names an incomplete one', () => {
+    const doc = {
+      groups: {},
+      nodes: { a: { group: '', ports: [] }, b: { group: '', ports: [] }, c: { group: '', ports: [] } },
+      links: [['a', 'b'], ['a', 'c'], ['b', 'c']].map(([from, to]) => ({ from: { node: from }, to: { node: to }, class: 'sync' })),
+    };
+    const pin = (id: string, owner: string) => ({ id, owner, kind: 'anonymous', side: 'N', x: 0, y: 0, w: 6, h: 6 });
+    const drawing = {
+      items: [...['a', 'b', 'c'].map((id) => ({ id, kind: 'node', x: 0, y: 0, w: 10, h: 10 })),
+        { id: ':mesh:0', kind: 'mesh', class: 'sync', x: 0, y: 0, w: 10, h: 10, mesh: [['a~b', 'a', 'b'], ['a~c', 'a', 'c'], ['b~c', 'b', 'c']] as [string, string, string][] }],
+      pins: ['a', 'b', 'c'].flatMap((id, j) => [pin(`:mesh:0:${j}:source`, id), pin(`:mesh:0:${j}:joint`, ':mesh:0')]),
+      links: ['a', 'b', 'c'].map((_id, j) => ({ id: `:mesh:0:${j}`, from: `:mesh:0:${j}:source`, to: `:mesh:0:${j}:joint`, points: [], primary: false })),
+      canvas: { x: 0, y: 0, w: 10, h: 10 },
+    };
+    expect(wiringProblems(doc, drawing)).toEqual([]);
+    const lost = { ...drawing, links: drawing.links.slice(1) };
+    expect(wiringProblems(doc, lost)).toEqual(['mesh :mesh:0 has 0 taps from a, not one']);
+    const partial = { ...drawing, items: drawing.items.map((item) => ('mesh' in item ? { ...item, mesh: item.mesh.slice(0, 2) } : item)) };
+    expect(wiringProblems(doc, partial)).toEqual(expect.arrayContaining(['mesh :mesh:0 has 2 pairs on 3 nodes, not a complete graph on three or more', 'link b~c is not drawn']));
+  });
+});
+
+describe('geometryProblems', () => {
+  it('passes a drawing whose bodies, terminals and cable ends sit where they belong', () => {
+    expect(geometryProblems(sheet().drawing)).toEqual([]);
+  });
+
+  it('names a terminal off its face, a node outside its frame and a cable end off its terminal', () => {
+    const { drawing } = sheet();
+    const pins = drawing.pins.map((pin) => (pin.id === 'a.eth' ? { ...pin, x: pin.x - 5 } : pin));
+    const items = drawing.items.map((item) => (item.id === 'b' ? { ...item, x: 180 } : item));
+    expect(geometryProblems({ ...drawing, pins, items })).toEqual(expect.arrayContaining([
+      'terminal a.eth is off the E face of a',
+      'node b leaves its frame g',
+      'cable a.eth~b does not end on the centre of a.eth',
+      'terminal b:0:to is off the W face of b',
+    ]));
+  });
+});
+
+describe('the independent counts', () => {
+  it('counts a turn as a bend, and a straight run through a point, a repeated point and a reversal as none', () => {
+    expect(bendCount([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }])).toBe(0);
+    expect(bendCount([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 5 }])).toBe(1);
+    expect(bendCount([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 0 }])).toBe(0);
+  });
+
+  it('counts proper crossings of two cables, not a shared end and not a cable with itself', () => {
+    const wire = (points: [number, number][]) => ({ points: points.map(([x, y]) => ({ x, y })) });
+    expect(crossingCount([wire([[0, 5], [10, 5]]), wire([[5, 0], [5, 10]])])).toBe(1);
+    expect(crossingCount([wire([[0, 0], [10, 0]]), wire([[10, 0], [10, 10]])])).toBe(0);
+    expect(crossingCount([wire([[0, 5], [10, 5], [10, 0], [5, 0], [5, 10]])])).toBe(0);
+  });
+
+  it('names a reported metric the restored drawing does not have, and an evaluation that miscounts the polylines', () => {
+    const { drawing } = sheet();
+    const metrics = { crossings: 0, maxCrossingsPerLink: 0, shallowCrossings: 0, crowdedBends: 0, bends: 0, length: 80 };
+    expect(metricProblems(metrics, metrics, drawing)).toEqual([]);
+    expect(metricProblems({ ...metrics, length: 90 }, metrics, drawing)).toEqual(['length: the layout reported 90, the restored drawing measures 80']);
+    expect(metricProblems({ ...metrics, bends: 2 }, { ...metrics, bends: 2 }, drawing)).toEqual(['bends: evaluate counts 2, the polylines have 0']);
+  });
+});
+
+describe('drawioProblems', () => {
+  it('passes a file that keeps the binding contract', () => {
+    const { doc, drawing } = sheet();
+    expect(drawioProblems(doc, contract(), drawing)).toEqual([]);
+  });
+
+  it('accepts an end bound through a junction joint, a child of the port', () => {
+    const { doc, drawing } = sheet();
+    const joint = '<mxCell id="joint" vertex="1" parent="pg-port~a~eth~1"/>';
+    expect(drawioProblems(doc, contract('source="joint" target="pg-node~b"', joint), drawing)).toEqual([]);
+  });
+
+  it('names an end bound to the wrong cell, a missing end and an edge to no cell', () => {
+    const { doc, drawing } = sheet();
+    expect(drawioProblems(doc, contract('source="pg-node~a" target="pg-node~b"'), drawing)).toEqual(['link a:eth->b source binds to node a, not to a:eth']);
+    expect(drawioProblems(doc, contract('target="pg-node~b"'), drawing)).toEqual(['link a:eth->b has no source cell']);
+    expect(drawioProblems(doc, contract('source="pg-port~a~eth~1" target="gone"'), drawing)).toEqual(['link a:eth->b has no target cell', 'edge pg-link~a:eth->b has target gone, which is no cell']);
+  });
+
+  it('names a port without its cell, a port on another face, a class that is not the authored one and the wrong file header', () => {
+    const { doc, drawing } = sheet();
+    doc.nodes.a!.class = 'router';
+    const moved = { ...drawing, pins: drawing.pins.map((pin) => (pin.id === 'a.eth' ? { ...pin, side: 'N' } : pin)) };
+    expect(drawioProblems(doc, contract(), moved)).toEqual(['node a has pg-class (none), the input gives router', 'port a:eth has pg-side right, the drawing puts it on top']);
+    const noPort = contract().replace(/<object id="pg-port[^\n]*\n/, '');
+    expect(drawioProblems(doc, noPort, drawing)).toEqual(expect.arrayContaining(['port a:eth has 0 bound cells, not one']));
+    expect(drawioProblems(sheet().doc, contract().replace('host="portograph"', 'host="other"'), drawing)).toContain('mxfile host is other, not portograph');
+    expect(drawioProblems(doc, '<mxfile', drawing)[0]).toMatch(/^the draw.io file is not well formed/);
+  });
+
+  it('expects no link cell for a mesh bus member and a link cell for every other link', () => {
+    const { doc, drawing } = sheet();
+    const meshed = { ...drawing, items: [...drawing.items, { id: ':mesh:0', kind: 'mesh', x: 0, y: 0, w: 1, h: 1, mesh: [['a.eth~b', 'a.eth', 'b']] as [string, string, string][] }] };
+    expect(drawioProblems(doc, contract(), meshed)).toEqual(['link a:eth->b is a mesh bus member and has a link cell (section 5: it has none)']);
+    const noLink = contract().replace(/<object id="pg-link[^\n]*\n/, '');
+    expect(drawioProblems(doc, noLink, meshed)).toEqual([]);
+    expect(drawioProblems(doc, noLink, drawing)).toEqual(['link a:eth->b has no link cell']);
+  });
+});
+
+describe('svgProblems', () => {
+  it('passes one well-formed svg with a finite viewBox, and names the rest', () => {
+    expect(svgProblems('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>')).toEqual([]);
+    expect(svgProblems('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 10"/>')).toEqual(['the SVG viewBox is not a finite box: 0 0 0 10']);
+    expect(svgProblems('<svg')[0]).toMatch(/^the SVG is not well formed/);
+    expect(svgProblems('')).toEqual(['the SVG export is empty']);
+  });
+});
+
+/** A library double: the saved layout holds the input and the drawing, and a restore refuses any text it did not save. */
+function fakeApi(doc: object, drawing: object, { lax = false, svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>', xml = '' } = {}) {
+  const metrics = { crossings: 0, maxCrossingsPerLink: 0, shallowCrossings: 0, crowdedBends: 0, bends: 0, length: 80 };
+  const save = (value: object) => JSON.stringify({ layout: 1, document: doc, drawing: value });
+  const saved = save(drawing);
+  const restore = (text: string) => {
+    if (!lax && text !== saved) throw new Error('Saved geometry is damaged or modified');
+    return JSON.parse(text) as { document: object; drawing: object };
+  };
+  return {
+    parse: () => structuredClone(doc),
+    autoLayout: () => ({ recommended: { drawing: structuredClone(drawing), metrics } }),
+    saveAutoLayout: (_doc: object, value: object) => save(value),
+    restoreAutoLayout: (_doc: object, text: string) => restore(text).drawing,
+    restoreFinalLayout: (text: string) => restore(text),
+    renderAutoSvg: () => svg,
+    renderAutoDrawio: () => xml,
+    makeNetwork: () => ({}),
+    evaluate: () => ({ errors: [], metrics }),
+  };
+}
+
+describe('replay', () => {
+  it('passes a layout that restores the same with and without the input, saves the same bytes and refuses a moved point', () => {
+    const { doc, drawing } = sheet();
+    const api = fakeApi(doc, drawing);
+    const saved = api.saveAutoLayout(doc, drawing);
+    expect(replayProblems(api, doc, drawing, saved, { svg: api.renderAutoSvg() }).problems).toEqual([]);
+  });
+
+  it('names a library that restores a damaged layout, with and without the input', () => {
+    const { doc, drawing } = sheet();
+    const api = fakeApi(doc, drawing, { lax: true });
+    expect(replayProblems(api, doc, drawing, api.saveAutoLayout(doc, drawing), {}).problems).toEqual([
+      'a saved layout with one moved cable point restores without an error',
+      'a saved layout with one moved cable point restores on its own without an error',
+    ]);
+  });
+
+  it('damages the canvas of a drawing without cables, so the guard is still tested', () => {
+    const { doc, drawing } = sheet();
+    const bare = { ...drawing, links: [] };
+    expect(replayProblems(fakeApi(doc, bare), doc, bare, fakeApi(doc, bare).saveAutoLayout(doc, bare), {}).problems).toEqual([]);
+    expect(replayProblems(fakeApi(doc, bare, { lax: true }), doc, bare, fakeApi(doc, bare).saveAutoLayout(doc, bare), {}).problems).toEqual([
+      'a saved layout with a wider canvas restores without an error',
+      'a saved layout with a wider canvas restores on its own without an error',
+    ]);
+  });
+
+  it('names a layout that restores on its own to another topology', () => {
+    const { doc, drawing } = sheet();
+    const api = fakeApi(doc, drawing);
+    const other = { ...api, restoreFinalLayout: (text: string) => ({ ...JSON.parse(text), document: { ...doc, links: [] } }) };
+    expect(replayProblems(other, doc, drawing, api.saveAutoLayout(doc, drawing), {}).problems[0]).toMatch(/^the saved layout restores on its own to another topology: \$\.links/);
+  });
+});
+
+describe('measureSheet', () => {
+  it('gives the corpus cells and passes every check for a correct sheet', () => {
+    const { doc, drawing } = sheet();
+    const result = measureSheet(fakeApi(doc, drawing, { xml: contract() }), '');
+    expect(result.problems).toEqual({});
+    expect(result.cells).toEqual({ nodes: '2', links: '1', crossings: '0', maxPerLink: '0', shallow: '0', crowded: '0', bends: '0', length: '80.0', canvas: '232x132', checks: '-', hash: expect.stringMatching(/^[0-9a-f]{12}$/) });
+  });
+
+  it('names each failed check with its problems, and still measures the sheet', () => {
+    const { doc, drawing } = sheet();
+    const broken = { ...drawing, links: [] };
+    const result = measureSheet(fakeApi(doc, broken, { svg: 'not svg' }), '');
+    expect(result.cells.checks).toBe('wiring,svg,drawio');
+    expect(result.problems.wiring).toEqual(['link a.eth~b is not drawn']);
+    expect(result.problems.drawio).toEqual(['the draw.io export is empty']);
+  });
+});
+
+/** The sheet with the duo `pair` of `a` and `b`, both in `g`: the drawing frames them in an internal group inside `g`. */
+function duoSheet(label: string | null = 'HA') {
+  const { doc, drawing } = sheet();
+  const withDuo = { ...doc, duos: { pair: { nodes: ['a', 'b'] as [string, string], ...(label === null ? {} : { label }) } } };
+  const items = [
+    ...drawing.items.map((item) => (item.kind === 'node' ? { ...item, parent: 'duo:pair' } : item)),
+    { id: 'duo:pair', kind: 'group', duoId: 'pair', parent: 'g', x: 5, y: 25, w: 190, h: 50 },
+  ];
+  return { doc: withDuo, drawing: { ...drawing, items } };
+}
+
+/** A draw.io file of `duoSheet` that keeps contract section 3.5. Each part can be replaced. */
+function duoContract({ duoParent = 'pg-group~g', nodeParent = 'pg-duo~pair', nodeDuo = ' pg-duo="pair"', linkDuo = ' pg-duo="pair"', title = '<object id="pg-duoTitle~pair" label="HA" pg-kind="duo-title" pg-of="pair"><mxCell vertex="1" parent="pg-duo~pair"/></object>' } = {}) {
+  return `<mxfile host="portograph"><diagram id="pg-diagram" name="t"><mxGraphModel><root>
+<object id="0" pg-schema="1"><mxCell/></object><mxCell id="1" parent="0"/>
+<object id="pg-group~g" label="g" pg-kind="group" pg-id="g"><mxCell vertex="1" parent="1"/></object>
+<object id="pg-duo~pair" label="" pg-kind="duo" pg-id="pair"><mxCell vertex="1" parent="${duoParent}"/></object>
+${title}
+<object id="pg-node~a" label="a" pg-kind="node" pg-id="a"${nodeDuo}><mxCell vertex="1" parent="${nodeParent}"/></object>
+<object id="pg-node~b" label="b" pg-kind="node" pg-id="b"${nodeDuo}><mxCell vertex="1" parent="${nodeParent}"/></object>
+<object id="pg-port~a~eth~1" label="eth" pg-kind="port" pg-id="a:eth" pg-node="a" pg-port="eth" pg-side="right"><mxCell vertex="1" parent="pg-node~a"/></object>
+<object id="pg-link~a:eth-&gt;b" label="" pg-kind="link" pg-id="a:eth-&gt;b" pg-from="a:eth" pg-to="b"${linkDuo}><mxCell edge="1" parent="1" source="pg-port~a~eth~1" target="pg-node~b"/></object>
+</root></mxGraphModel></diagram></mxfile>`;
+}
+
+describe('duo frames', () => {
+  it('frames a duo whose members share a parent, the root included, and leaves a duo across two parents a peer relation', () => {
+    const { doc } = duoSheet();
+    expect(framedDuos(doc)).toEqual([{ id: 'pair', nodes: ['a', 'b'], label: 'HA', parent: 'g' }]);
+    const root = { ...doc, nodes: { a: { ...doc.nodes.a!, group: '' }, b: { ...doc.nodes.b!, group: '' } } };
+    expect(framedDuos(root)).toEqual([{ id: 'pair', nodes: ['a', 'b'], label: 'HA', parent: undefined }]);
+    const split = { ...doc, groups: { g: {}, h: {} }, nodes: { ...doc.nodes, b: { ...doc.nodes.b!, group: 'h' } } };
+    expect(framedDuos(split)).toEqual([]);
+  });
+
+  it('passes a drawing that puts exactly the two members in a frame with duoId inside their former parent', () => {
+    const { doc, drawing } = duoSheet();
+    expect(wiringProblems(doc, drawing)).toEqual([]);
+    expect(geometryProblems(drawing)).toEqual([]);
+  });
+
+  it('names a missing frame, a frame in another parent, a third body in the frame and a frame for a duo across two parents', () => {
+    const { doc, drawing } = duoSheet();
+    const plain = sheet().drawing;
+    expect(wiringProblems(doc, plain)).toEqual(['duo pair of a and b has no frame']);
+    const outside = { ...drawing, items: drawing.items.map((item) => (item.id === 'a' ? { ...item, parent: 'g' } : item)) };
+    expect(wiringProblems(doc, outside)).toEqual(['the frame of duo pair holds b, not a and b', 'node a has parent g, the input says duo:pair (its duo frame)']);
+    const moved = { ...drawing, items: drawing.items.map((item) => (item.id === 'duo:pair' ? { ...item, parent: undefined } : item)) };
+    expect(wiringProblems(doc, moved)).toEqual(['the frame of duo pair has parent (none), its members are in g']);
+    const third = { ...drawing, items: [...drawing.items, { id: 'c', kind: 'node', parent: 'duo:pair', x: 0, y: 0, w: 1, h: 1 }] };
+    expect(wiringProblems({ ...doc, nodes: { ...doc.nodes, c: { group: 'g', ports: [] } } }, third)).toEqual(expect.arrayContaining(['the frame of duo pair holds a, b, c, not a and b']));
+    const split = { ...doc, groups: { g: {}, h: {} }, nodes: { ...doc.nodes, b: { ...doc.nodes.b!, group: 'h' } } };
+    expect(wiringProblems(split, drawing)).toEqual(expect.arrayContaining(['frame duo:pair is for duo pair, which has members with two parents and stays a peer relation']));
+  });
+
+  it('passes a draw.io file with the duo cell, pg-duo on both members and their mutual link, and the bound title', () => {
+    const { doc, drawing } = duoSheet();
+    expect(drawioProblems(doc, duoContract(), drawing)).toEqual([]);
+  });
+
+  it('names a duo cell outside its parent, members outside the duo cell, a missing pg-duo and a pg-duo where none belongs', () => {
+    const { doc, drawing } = duoSheet();
+    expect(drawioProblems(doc, duoContract({ duoParent: '1' }), drawing)).toEqual(['duo pair is a child of 1, not of its group cell pg-group~g']);
+    expect(drawioProblems(doc, duoContract({ nodeParent: 'pg-group~g' }), drawing)).toEqual([
+      'node a of duo pair is a child of pg-group~g, not of the duo cell pg-duo~pair', 'node b of duo pair is a child of pg-group~g, not of the duo cell pg-duo~pair']);
+    expect(drawioProblems(doc, duoContract({ linkDuo: '' }), drawing)).toEqual(['link a:eth->b cell pg-link~a:eth->b has pg-duo (none), not pair']);
+    const { doc: plain, drawing: plainDrawing } = sheet();
+    expect(drawioProblems(plain, contract().replace('pg-id="a">', 'pg-id="a" pg-duo="pair">'), plainDrawing)).toEqual(['node a has pg-duo pair, not (none)']);
+  });
+
+  it('requires one title cell with pg-of and the authored text for a titled duo, and none for an untitled one', () => {
+    const { doc, drawing } = duoSheet();
+    expect(drawioProblems(doc, duoContract({ title: '' }), drawing)).toEqual(['duo pair has 0 duo-title cells, not one']);
+    expect(drawioProblems(doc, duoContract({ title: '<object id="t" label="Other" pg-kind="duo-title" pg-of="pair"><mxCell vertex="1" parent="pg-duo~pair"/></object>' }), drawing))
+      .toEqual(['the title of duo pair is "Other", the input says "HA"']);
+    const untitled = duoSheet(null);
+    expect(drawioProblems(untitled.doc, duoContract({ title: '' }), untitled.drawing)).toEqual([]);
+    expect(drawioProblems(untitled.doc, duoContract(), untitled.drawing)).toEqual(['duo pair has no title and 1 duo-title cells']);
+  });
+
+  it('accepts a duo of root nodes under an unbound cell and names a duo cell for a duo across two parents', () => {
+    const { doc, drawing } = duoSheet();
+    const root = { ...doc, groups: {}, nodes: { a: { ...doc.nodes.a!, group: '' }, b: { ...doc.nodes.b!, group: '' } } };
+    const xml = duoContract({ duoParent: '1' }).replace(/<object id="pg-group~g"[^\n]*\n/, '');
+    const rootDrawing = { ...drawing, items: drawing.items.filter((item) => item.id !== 'g').map((item) => (item.id === 'duo:pair' ? { ...item, parent: undefined } : item)) };
+    expect(wiringProblems(root, rootDrawing)).toEqual([]);
+    expect(drawioProblems(root, xml, rootDrawing)).toEqual([]);
+    const split = { ...doc, groups: { g: {}, h: {} }, nodes: { ...doc.nodes, b: { ...doc.nodes.b!, group: 'h' } } };
+    expect(drawioProblems(split, duoContract(), drawing)).toEqual(expect.arrayContaining(['duo cell pair is no duo with a frame (its members have two parents)', 'node a has pg-duo pair, not (none)']));
+  });
+});

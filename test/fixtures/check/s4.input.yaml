@@ -1,0 +1,19 @@
+portograf: 1
+title: Frame
+groups:
+  g1: {label: Group One}
+  g2: {label: Group Two}
+nodes:
+  a: {label: Alpha, group: g1}
+  b: {label: Bravo, group: g1}
+  c: {label: Charlie, group: g1}
+  x: {label: Xray, group: g2}
+  y: {label: Yankee, group: g2}
+  z: {label: Zulu, group: g2}
+links:
+  - [a, c]
+  - [a, x]
+  - [c, z]
+  - [x, z]
+  - [g1, g2]
+  - [b, y]

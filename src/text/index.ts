@@ -1,10 +1,9 @@
-import { CORNER_RADII } from '../theme/geometry.js';
 import { FONT_METRICS } from './font-metrics.js';
 
 /**
  * The font list every renderer writes, with kerning and discretionary ligatures disabled.
  * Measurement always uses the checked-in Verdana advances. The fallbacks keep viewers without
- * Verdana on a sans-serif face; their metrics can differ. The CLI warns when Verdana is absent.
+ * Verdana on a sans-serif face; their metrics can differ.
  */
 export const FONT_FAMILY = 'Verdana, DejaVu Sans, sans-serif';
 export type FontWeight = 400 | 700;
@@ -77,15 +76,37 @@ function measurement(text: string, fontSize: number, weight: FontWeight): TextMe
     unsupportedCharacters: [...unsupported] };
 }
 
-export interface PortPillMeasurement {
-  width: number;
-  height: number;
-  radius: number;
-  text: TextMeasurement;
+/** Fonts for content that does not size a node or group. */
+export const RENDER_FONTS = { link: { fontSize: 12, lineHeight: 16 }, title: { fontSize: 16, lineHeight: 20 } } as const;
+
+/** Verdana regular, with the original 0.5.1 port line box in pixels. */
+export const PORT_FONT = { fontSize: 9, lineHeight: 11 };
+
+/** The same pill dimensions reserve node space and paint the port label. */
+export function portPill(label: string, style = PORT_FONT,
+  measure: (text: string, style: { fontSize: number; lineHeight: number }) => { width: number; height: number } = (text, font) => {
+    const measured = measureText(text, font);
+    return { width: measured.width, height: Math.max(1, measured.lines.length) * Math.max(measured.lineHeight, font.lineHeight) };
+  }): { width: number; height: number } {
+  const text = measure(label, style);
+  return { width: Math.max(24, Math.ceil(text.width + 6)), height: Math.max(10, text.height) };
 }
 
-/** Unrotated dimensions. Port labels use 9px Verdana, 3px horizontal padding and minimum 24×10. */
-export function measurePortPill(label: string, style: TextStyle = {}): PortPillMeasurement {
-  const text = measureText(label, { ...style, fontSize: style.fontSize ?? 9 });
-  return { width: Math.max(24, Math.ceil(text.width + 6)), height: Math.max(10, text.height), radius: CORNER_RADII.pill, text };
+/** Link-label backdrop dimensions shared by channel sizing and painting. */
+export function linkLabelSize(label: string): { width: number; height: number } {
+  const text = measureText(label, RENDER_FONTS.link);
+  return { width: text.width + 8, height: text.height + 4 };
+}
+
+/**
+ * The text that a reader sees: SVG and the raster collapse each run of white space to one space and drop it at the
+ * ends of a line. CR, CRLF and LF all break a line. Canonically equivalent spellings (`é` and `e` with a combining
+ * acute) draw the same glyphs, and a zero-width space, a word joiner and a zero-width no-break space draw nothing and
+ * change no glyph, so the display text is in NFC form without them. Other default-ignorable code points stay: a
+ * zero-width non-joiner or joiner changes the shaping, and a direction mark or override changes the order of the
+ * glyphs. Two strings with the same display text look the same.
+ */
+const INVISIBLE = /[\u200B\u2060\uFEFF]/g;
+export function displayText(text: string): string {
+  return text.replace(INVISIBLE, '').normalize('NFC').split(/\r\n|\r|\n/).map(line => line.replace(/\s+/g, ' ').trim()).join('\n').replace(/^\n+|\n+$/g, '');
 }

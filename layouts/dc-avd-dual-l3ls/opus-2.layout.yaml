@@ -1,0 +1,52 @@
+layout: 1
+nodes:
+  dc1-spine1: 1 2
+  dc1-spine2: 1 5
+  dc1-leaf1a: 3 1
+  dc1-leaf1b: 3 2
+  dc1-leaf2a: 3 5
+  dc1-leaf2b: 3 6
+  dc1-leaf1c: 5 1-2
+  dc1-leaf2c: 5 5-6
+  dc2-spine1: 10 2
+  dc2-spine2: 10 5
+  dc2-leaf1a: 8 1
+  dc2-leaf1b: 8 2
+  dc2-leaf2a: 8 5
+  dc2-leaf2b: 8 6
+  dc2-leaf1c: 6 1-2
+  dc2-leaf2c: 6 5-6
+groups:
+  dc1-l3-leafs: bottom centre
+  dc1-l2-leafs: bottom centre
+  dc2-spines: bottom left
+  dc2-l3-leafs: top centre
+  dc2-l2-leafs: top centre
+  dc2: bottom left
+links:
+  dc1-spine1~dc1-leaf1a: S N direct
+  dc1-spine2~dc1-leaf1a: S N direct
+  dc1-spine1~dc1-leaf1b: S N direct
+  dc1-spine2~dc1-leaf1b: S N direct
+  dc1-spine1~dc1-leaf2a: S N direct
+  dc1-spine2~dc1-leaf2a: S N direct
+  dc1-spine1~dc1-leaf2b: S N direct
+  dc1-spine2~dc1-leaf2b: S N direct
+  dc1-leaf1a~dc1-leaf1c: S N direct
+  dc1-leaf1b~dc1-leaf1c: S N direct
+  dc1-leaf2a~dc1-leaf2c: S N direct
+  dc1-leaf2b~dc1-leaf2c: S N direct
+  dc2-spine1~dc2-leaf1a: N S direct
+  dc2-spine2~dc2-leaf1a: N S direct
+  dc2-spine1~dc2-leaf1b: N S direct
+  dc2-spine2~dc2-leaf1b: N S direct
+  dc2-spine1~dc2-leaf2a: N S direct
+  dc2-spine2~dc2-leaf2a: N S direct
+  dc2-spine1~dc2-leaf2b: N S direct
+  dc2-spine2~dc2-leaf2b: N S direct
+  dc2-leaf1a~dc2-leaf1c: N S direct
+  dc2-leaf1b~dc2-leaf1c: N S direct
+  dc2-leaf2a~dc2-leaf2c: N S direct
+  dc2-leaf2b~dc2-leaf2c: N S direct
+  dc1-leaf2a~dc2-leaf2a: W W
+  dc1-leaf2b~dc2-leaf2b: E E

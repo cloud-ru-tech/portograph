@@ -1,0 +1,386 @@
+import { fitFrames } from './frames.js';
+import { placeScene } from './place.js';
+import { finishDrawing, compose, evaluate, scoreRoutes } from './evaluate.js';
+import { placeMeshRows } from './mesh-rows.js';
+import { pairedTrials } from './pairs.js';
+import { fabricTrials, type FabricTrial, type FabricMove } from './fabric.js';
+import { orderBoundaries } from './boundary.js';
+import { fanPlacement } from './fan.js';
+import { branchPlacement } from './branches.js';
+import { densePlacement } from './dense.js';
+import { sharedHubTrials } from './shared-hubs.js';
+import { orientGroups } from './orient.js';
+import { refine } from './refine.js';
+import { improvePlacement } from './local.js';
+import { gridCache } from './grid.js';
+import { placeFree } from './free.js';
+import { clearExits } from './direct.js';
+import { routeProposal } from './route-proposal.js';
+import { generalPlacements } from './general.js';
+import { rankForRevision, type Candidate, type Refusal } from './ranking.js';
+import { digest } from './digest.js';
+import { survivingRoutes } from './surviving.js';
+import type { Scene, Drawing, Engine, Network } from './types.js';
+
+type Family='established'|'general';
+export interface SearchJob {
+  family:Family;
+  landscape?:boolean;
+  net:Network;
+  only?:Engine;
+  fast:boolean;
+  previous?:Drawing;
+}
+
+const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b.metrics.refinementCost;
+
+/** Partition the sheet budget before starting either family. Both get a
+ * chance to place, route and refine, independent of completion order.
+ * Limits count complete proposals, never wall time. Full search retains
+ * the individual strategies' normal shortlists. */
+class Budget {
+  routes=0;
+  refinements=0;
+  readonly limit:number;
+  readonly passes:number;
+  constructor(readonly fast:boolean, family:Family, net:Network) {
+    const work=net.links.length*(net.items.length+net.pins.length);
+    const perFamily=Math.max(2,Math.min(8,Math.floor(60000/Math.max(1,work))));
+    this.limit=fast ? perFamily*(family==='general'?1:2) : Infinity;
+    this.passes=fast ? Math.ceil(perFamily/4) : Infinity;
+  }
+  get exhausted() { return this.routes>=this.limit; }
+  refine() {
+    if (this.refinements>=this.passes) return false;
+    this.refinements++;
+    return true;
+  }
+}
+
+export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob) {
+  const budget=new Budget(fast,family,net);
+  const grid=gridCache(fast?5_000_000:undefined);
+  const candidates:Candidate[]=[], refused:Refusal[]=[];
+  if (landscape) {
+    // Give the optional pass its own refinement budget. Never displace an
+    // ordinary proposal before it has finished routing and local revision.
+    const engine=family==='general'?'general':'grid';
+    candidates.push(...searchGeneral(net,refused,budget,true,engine==='grid'?grid.place:undefined));
+    revise(net,candidates);
+  } else if (family==='general') {
+    const general=searchGeneral(net,refused,budget);
+    if (!fast) revise(net,general);
+    candidates.push(...general);
+    if (previous) {
+      const retained=survivingRoutes(net,previous);
+      if (retained) {
+        const portOrientation=retained.drawing.pins.some(p=>p.textRotation)?'outward':undefined;
+        const proposals:Candidate[]=[{...retained,engine:'general',variant:-1,strategy:'surviving-routes',portOrientation}];
+        if (!fast) revise(net,proposals);
+        candidates.push(...proposals);
+      }
+    }
+  } else {
+    const seen=new Set<string>();
+    for (const outward of [false,true]) {
+      if (outward && (budget.exhausted || !net.pins.some(p=>p.kind==='named'))) break;
+      const batch=search(net,only,outward,seen,grid.place,budget);
+      candidates.push(...batch.candidates);
+      refused.push(...batch.refused);
+    }
+    // These trials assign complete paths and hub colours together. Keep the
+    // ordinary searches and their refinement budgets independent.
+    if(!budget.exhausted && (!only || only==='grid')) for(const [i,trial] of sharedHubTrials(net).entries()) {
+      if (budget.exhausted) break;
+      budget.routes++;
+      // Variants 60–107 belong to the fabric search.
+      const variant=i<2?58+i:110+i-2;
+      try {
+        const drawing=trial();
+        if(!drawing) continue;
+        const {errors,metrics}=evaluate(net,drawing);
+        if(errors.length) refused.push({engine:'grid',variant,errors});
+        else candidates.push({engine:'grid',variant,strategy:'shared-hubs',drawing,metrics});
+      } catch(e) {
+        refused.push({engine:'grid',variant,errors:[e instanceof Error?e.message:String(e)]});
+      }
+    }
+    if (!fast) revise(net,candidates);
+  }
+  for (const c of candidates) {
+    const fitted=fitFrames(net,c.drawing);
+    if (fitted) Object.assign(c,fitted);
+  }
+  return {candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
+    routes:budget.routes,refinements:budget.refinements};
+}
+export type SearchBatch=ReturnType<typeof searchFamily>;
+
+function revise(net:Network,candidates:Candidate[]) {
+  if (!candidates.length) return;
+  rankForRevision(candidates);
+  const recommended=candidates[0]!;
+  const local=improvePlacement(net,recommended);
+  if (!local) return;
+  const {drawing,metrics,actions}=local;
+  if(recommended.strategy==='shared-hubs') {
+    const traces=new Map(recommended.drawing.links.map(l=>[l.id,l.trace]));
+    for(const wire of drawing.links) wire.trace=traces.get(wire.id);
+  }
+  // Favor the improved alignment on an exact tie. Retain the original.
+  candidates.unshift({...recommended,drawing,metrics,localMoves:actions});
+}
+
+function search(net: Network, only: Engine | undefined, outward: boolean, seen: Set<string>, placeGrid:ReturnType<typeof gridCache>['place'], budget:Budget) {
+  const candidates: Candidate[] = [], refused: Refusal[] = [];
+  const channels = new Set<Drawing>();
+  const groups = net.items.filter(b => b.kind === 'group').length;
+  // Bound the extra placement probes by the work for the group reflections.
+  const orientWork = groups * net.links.length * (net.links.length + net.items.length);
+  const probe = groups > 0 && orientWork <= 5_000_000;
+  for (const engine of ['free', 'grid'] as const) {
+    if (budget.exhausted || (only && only !== engine)) continue;
+    // Fabric trials assign every port and route as one operation. Keep
+    // the common exit lines intact just as for openChannel candidates.
+    function tryFabric(trial:FabricTrial, variant:number, crossBands?:number, move?:FabricMove) {
+      if (budget.exhausted) return;
+      budget.routes++;
+      try {
+        const drawing=trial.draw(crossBands,move);
+        if (outward && !drawing.pins.some(p=>p.textRotation)) return;
+        const {errors,metrics}=scoreRoutes(net,drawing);
+        if (errors.length) {
+          refused.push({engine,variant,errors});
+          return;
+        }
+        channels.add(drawing);
+        candidates.push({engine,variant,drawing,metrics,fabric:trial.layout(crossBands,move)});
+        return metrics.refinementCost;
+      } catch (e) {
+        refused.push({engine,variant,errors:[e instanceof Error ? e.message : String(e)]});
+      }
+    }
+    if (engine==='grid') {
+      // Try a packed stack for every primary arrangement. Explore sideways
+      // shifts from the strongest stack on each axis to bound route checks.
+      const best=new Map<boolean,{trial:FabricTrial;cost:number}>();
+      const trials=fabricTrials(net,outward);
+      for (const [i,trial] of trials.entries()) {
+        const original=tryFabric(trial,40+i);
+        const cost=tryFabric(trial,60+i,1)??original;
+        if (cost!==undefined && cost<(best.get(trial.horizontal)?.cost??Infinity))
+          best.set(trial.horizontal,{trial,cost});
+      }
+      if (!best.size && groups) {
+        for (const [i,trial] of trials.entries()) tryFabric(trial,100+i,1,'fork');
+      }
+      for (const {trial} of best.values()) {
+        for (let count=2;count<=trial.maxCrossBands;count++)
+          tryFabric(trial,(trial.horizontal?70:74)+count,count);
+        for (const [i,move] of trial.moves.entries())
+          tryFabric(trial,(trial.horizontal?80:90)+i,1,move);
+      }
+    }
+    if (budget.exhausted) break;
+    const variants = engine === 'grid' && net.items.some(b => b.mesh) ? [0,1,2,3] : [0,1];
+    if (!budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
+    const extra: {variant:number; scene:()=>Scene; leading:boolean; strategy?:Candidate['strategy']}[] =
+      engine === 'grid' ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
+    if (engine==='grid') {
+      const fan=fanPlacement(net);
+      const branches=branchPlacement(net);
+      for (const i of [0,1]) {
+        if (fan) extra.push({variant:52+i,scene:()=>placeScene(net,fan,i,outward),leading:true,strategy:'fan'});
+        if (probe && groups>=2 && !candidates.some(c=>c.fabric)) {
+          extra.push({variant:50+i,leading:false,strategy:'boundary',
+            scene:()=>placeScene(net,n=>orderBoundaries(n,placeGrid(n,i)),i,outward)});
+        }
+      }
+      if (branches) for (const i of [0,1])
+        extra.push({variant:54+i,scene:()=>placeScene(net,branches,i,outward),leading:false,strategy:'branches'});
+      const dense=groups>=2 && !candidates.some(c=>c.fabric) && densePlacement(net);
+      if (dense) for (const i of [0,1])
+        extra.push({variant:56+i,scene:()=>dense(i,outward),leading:false,strategy:'dense'});
+    }
+    variants.push(...extra.map(t=>t.variant));
+    let skipReflections = false;
+    for (const variant of variants) {
+      if (budget.exhausted) break;
+      // Additional starts are useful when the first placements are crowded.
+      // Keep the unreflected placements in the comparison.
+      if (variant === 4 && (candidates.some(c=>!c.fabric && channels.has(c.drawing)) || !candidates.length ||
+        candidates.some(c => !c.fabric && c.metrics.crossings < Math.max(1,net.links.length/2)))) skipReflections = true;
+      const trial = extra.find(t=>t.variant===variant);
+      if (skipReflections && !trial) continue;
+      try {
+        const scene = trial ? trial.scene()
+          : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
+          : variant >= 2 ? placeScene(net, placeMeshRows, variant-2, outward)
+          : placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant, outward);
+        clearExits(scene,net);
+        const key = digest(scene);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        budget.routes++;
+        const drafts=routeProposal(net,scene,{fan:trial?.strategy==='fan',
+          retry:!trial?'full':trial.leading?'spread':'none'});
+        for (const draft of drafts) {
+          const wider=draft.router==='channel';
+          if (wider) channels.add(draft.drawing);
+          candidates.push({...draft,engine,variant:wider?variant+10:variant,strategy:trial?.strategy});
+        }
+      } catch (error) {
+        refused.push({ engine, variant, errors: [error instanceof Error ? error.message : String(error)] });
+      }
+    }
+  }
+  // Give additional layouts independent budgets so a new start cannot
+  // displace a promising route before it has been refined.
+  const starts = candidates.filter(c => c.strategy !== 'branches' && c.strategy !== 'dense');
+  const branches = candidates.filter(c => c.strategy === 'branches');
+  const dense = candidates.filter(c => c.strategy === 'dense');
+  refineCandidates(net,starts,channels,budget);
+  refineCandidates(net,branches,channels,budget);
+  refineCandidates(net,dense,channels,budget);
+  // Keep the crossing search independent of small lane adjustments. Require
+  // actual stroke clearance on every final route, including alternatives.
+  const results = finishCandidates(net,starts.concat(branches,dense),refused);
+  if (outward) {
+    for (const result of [...results,...refused]) result.portOrientation='outward';
+  }
+  return { candidates: results, refused };
+}
+
+function finishCandidates(net:Network, candidates:Candidate[], refused:Refusal[]) {
+  return candidates.filter(c=>{
+    const {errors,metrics}=finishDrawing(net,c.drawing,true);
+    if(errors.length) {
+      refused.push({engine:c.engine,variant:c.variant,portOrientation:c.portOrientation,errors});
+      return false;
+    }
+    c.metrics=metrics;
+    return true;
+  });
+}
+
+/** The landscape pass: a 16:9 target, and the work bound of a fast general search. */
+const LANDSCAPE=16/9;
+const LANDSCAPE_WORK=20_000_000;
+
+/** Explore both port policies on the strongest diverse starts, then spend
+ * the rotated-label budget on placements with good actual routes. */
+function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=false,
+  grid?:ReturnType<typeof gridCache>['place']):Candidate[] {
+  const engine=grid?'grid':'general';
+  const seen=new Set<string>(), channels=new Set<Drawing>();
+  const upright:Candidate[]=[], turned:Candidate[]=[];
+  const named=net.pins.some(p=>p.kind==='named');
+  const work=net.links.length*(net.items.length+net.pins.length);
+  const limit=Math.min(named?8:10,Math.max(1,Math.floor(120000/Math.max(1,work))));
+  let starts:ReturnType<typeof generalPlacements>;
+  try {
+    // The target guides slot generation only. Route and score on the original network.
+    starts=grid ? [0,1].map(i=>sized=>grid({...sized,aspect:LANDSCAPE},i))
+      : generalPlacements(landscape?{...net,aspect:LANDSCAPE}:net,
+        budget.fast||landscape?LANDSCAPE_WORK:undefined).slice(0,limit);
+  } catch (e) {
+    refused.push({engine,variant:0,errors:[e instanceof Error?e.message:String(e)]});
+    return [];
+  }
+  const probe=(index:number,outward:boolean)=>{
+    const target=outward?turned:upright;
+    const portOrientation=outward?'outward' as const:undefined;
+    for(const policy of [0,1]) {
+      if (budget.exhausted) break;
+      const variant=(landscape?160:0)+index*2+policy;
+      try {
+        const scene=placeScene(net,starts[index]!,policy,outward);
+        clearExits(scene,net);
+        const key=digest(scene);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        budget.routes++;
+        const drafts=routeProposal(net,scene,{compare:!grid && !budget.fast && work<=40000,
+          retry:!landscape && index===0 && policy===0?'full':'none'});
+        for (const draft of drafts) {
+          if (draft.router==='channel') channels.add(draft.drawing);
+          target.push({...draft,engine,variant,portOrientation,...(landscape?{strategy:'landscape' as const}:{})});
+        }
+      } catch(e) {
+        refused.push({engine,variant,portOrientation,errors:[e instanceof Error?e.message:String(e)]});
+      }
+    }
+  };
+  const indices=starts.map((_,i)=>i);
+  for (const i of indices) probe(i,false);
+  if (named) {
+    const best=indices.map(()=>Infinity);
+    for(const c of upright) {
+      const i=Math.floor((c.variant-(landscape?160:0))/2);
+      best[i]=Math.min(best[i]!,c.metrics.refinementCost);
+    }
+    indices.sort((a,b)=>best[a]!-best[b]! || a-b);
+    for (const i of indices.slice(0,4)) probe(i,true);
+  }
+  for(const list of [upright,turned]) refineCandidates(net,list,channels,budget);
+  return finishCandidates(net,upright.concat(turned),refused);
+}
+
+function refineCandidates(net: Network, candidates: Candidate[], channels: Set<Drawing>, budget:Budget) {
+  // Optimise the most promising complete routes. Keep the original when
+  // a local improvement costs more globally or fails the independent check.
+  candidates.sort(refineOrder);
+  if (candidates[0]?.metrics.crossings && !channels.has(candidates[0].drawing)) {
+    const improve = (c: Candidate, requireFewer = false) => {
+      if (!c.metrics.crossings || channels.has(c.drawing)) return false;
+      if (!budget.refine()) return false;
+      const improved = refine(c.drawing);
+      const drawing = compose(net,improved,improved.links);
+      const {errors,metrics} = scoreRoutes(net,drawing);
+      if (requireFewer && (metrics.crossings>=c.metrics.crossings ||
+          metrics.shallowCrossings>c.metrics.shallowCrossings)) return false;
+      if (!errors.length && metrics.crossings<=c.metrics.crossings && metrics.refinementCost<c.metrics.refinementCost) {
+        c.drawing=drawing;
+        c.metrics=metrics;
+        return true;
+      }
+      return false;
+    };
+    // Alternate port orders can occupy several neighbouring ranks before
+    // routing is refined. Preserve a full shortlist of independent starts.
+    const shortlist=new Set<Candidate>();
+    if(candidates[0].engine==='general') {
+      const variants=new Set<number>();
+      for(const c of candidates) {
+        if(channels.has(c.drawing) || variants.has(c.variant)) continue;
+        variants.add(c.variant);
+        shortlist.add(c);
+        if(shortlist.size===6) break;
+      }
+    } else {
+      for (const c of candidates.slice(0,3)) shortlist.add(c);
+      for (const c of candidates.filter(c=>!c.strategy).slice(0,3)) shortlist.add(c);
+    }
+    for (const c of shortlist) improve(c);
+    candidates.sort(refineOrder);
+    // Rerouting a crowded connection can free a shorter path for another.
+    // Only the winner gets extra passes, and only while crossings decrease.
+    for (let pass=0; pass<3; pass++) if (!improve(candidates[0]!,true)) break;
+  }
+  // An uncrossed wire can still take a long detour around a frame title.
+  // Keep the original in the comparison. A shortcut must be clear of all
+  // other cables and labels, and must actually save turns.
+  if (candidates[0]?.metrics.crossings===0) {
+    for (const candidate of candidates.slice(0,3)) {
+      const m=candidate.metrics;
+      if (m.crossings || !m.bends || channels.has(candidate.drawing)) continue;
+      if (!budget.refine()) break;
+      const improved=refine(candidate.drawing);
+      const drawing=compose(net,improved,improved.links);
+      const {errors,metrics}=scoreRoutes(net,drawing);
+      if (!errors.length && !metrics.crossings && metrics.bends<m.bends &&
+          metrics.length<=m.length && metrics.cost<m.cost)
+        candidates.push({...candidate,drawing,metrics,shortened:true});
+    }
+  }
+}
