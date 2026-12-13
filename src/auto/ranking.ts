@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'shortcuts' | 'frame-routes' | 'orient';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'orient';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];

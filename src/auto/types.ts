@@ -77,7 +77,10 @@ export interface Scene {
 export interface Wire extends Cable {
   /** Polyline including both terminal centers. */
   points: Point[];
+  /** Axis-aligned extent of the painted label. */
   labelBox?: Rect;
+  /** Start index of the straight run carrying a turned caption. */
+  labelSegment?: number;
   /** Optional tracing colour assigned after checking actual crossings. */
   trace?: number;
 }

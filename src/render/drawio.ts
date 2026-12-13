@@ -3,7 +3,7 @@ import { LEGEND_STYLE as LS } from '../geometry/style.js';
 import type { Box, Geometry } from '../geometry/types.js';
 import type { InputDocument } from '../schema.js';
 import { FONT_FAMILY, RENDER_FONTS } from '../text/index.js';
-import { element } from './xml.js';
+import { element, escapeText } from './xml.js';
 import { makeScene, ownerId } from './scene.js';
 import { PAINT, sheetPaint } from './paint.js';
 import { iconPath } from './icons.js';
@@ -84,7 +84,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const pinned = (point: Point, box: Box, prefix: string) => ({ [`${prefix}X`]: (point[0] - box.x) / box.w, [`${prefix}Y`]: (point[1] - box.y) / box.h, [`${prefix}Perimeter`]: 0 });
     const square = link.points.length > 2 && link.points.slice(1).every((p, i) => p[0] === link.points[i]![0] || p[1] === link.points[i]![1]);
     const waypoints = element('Array', { as: 'points' }, link.points.slice(1, -1).map(([x, y]) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1] })).join(''));
-    cells.push(element('mxCell', { id: link.id, value: link.direct ? '' : link.link.label ?? '', edge: 1, parent: LAYER,
+    cells.push(element('mxCell', { id: link.id, value: link.direct || link.labelBox?.rotation ? '' : link.link.label ?? '', edge: 1, parent: LAYER,
       source: ownerId(link.link.from), target: ownerId(link.link.to),
       // An edge label has no width in draw.io; with wrap it breaks after each word. Geometry measured one line.
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
@@ -92,7 +92,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
         dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background,
         ...pinned(first, link.from, 'exit'), ...pinned(last, link.to, 'entry') }) },
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
-    if (link.direct && link.labelBox) {
+    if (link.labelBox && (link.direct || link.labelBox.rotation)) {
       const box=link.labelBox;
       // drawio ignores rotation on an edge's own label; an editable edge-label child accepts it.
       cells.push(element('mxCell', { id: `pg:label:${link.id}`, value: link.link.label, vertex: 1, parent: link.id, connectable: 0,
@@ -116,7 +116,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const trunk = bus.trunk as [Point, Point][];
     const main = trunk.reduce((best, p, i) => length(p) > length(trunk[best]!) ? i : best, 0);
     trunk.forEach((p, i) => {
-      if (i === main) cells.push(element('UserObject', { id: bus.id, label: bus.text, tooltip: bus.full, links: bus.links.join(' '), 'pg-kind': 'bus' },
+      if (i === main) cells.push(element('UserObject', { id: bus.id, label: bus.text, tooltip: escapeText(bus.full), links: bus.links.join(' '), 'pg-kind': 'bus' },
         element('mxCell', { edge: 1, parent: LAYER, style: style(line) }, ends(p[0], p[1], bus.label.relative))));
       else cells.push(element('mxCell', { id: `pg:bus:${bus.id}:trunk:${i}`, value: '', edge: 1, parent: LAYER, style: style(line) }, ends(p[0], p[1])));
     });

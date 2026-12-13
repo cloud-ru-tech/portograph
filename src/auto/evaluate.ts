@@ -1,3 +1,7 @@
+import { labelArea, validLabelRun } from './link-labels.js';
+import { boxesOverlap } from '../geometry/rotated-box.js';
+import { segmentHitsBox } from '../geometry/label-check.js';
+import type { Box } from '../geometry/types.js';
 import { center, sizeOnFace } from './place.js';
 import { coversBend } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
@@ -157,7 +161,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (links.length !== net.links.length || cables.size !== links.length) fail('Wrong number of distinct links');
   if (pins.length !== net.pins.length || terminals.size !== pins.length) fail('Wrong number of distinct ports');
   if (!valid(canvas)) fail('Invalid canvas');
-  const blocks: { r: Rect; id: string; kind: 'port'|'node'|'text'|'link' }[] = [];
+  const blocks: { r: Rect; area?: Box; id: string; kind: 'port'|'node'|'text'|'link' }[] = [];
   function caption(c: Caption | undefined, r: Rect | undefined, id: string, parent: Rect = canvas) {
     if (!c && !r) return;
     if (!c || !r || !valid(r) || !contains(parent,r) || r.w + eps < c.w || r.h + eps < c.h) fail('Invalid label box for ' + id);
@@ -223,8 +227,15 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         !same(wire.points[0]!,center(a)) || !same(wire.points.at(-1)!,center(b))) {
       fail('Missing or misattached link ' + l.id); continue;
     }
-    caption(l.label,wire.labelBox,l.id);
-    if (wire.labelBox) {
+    if (wire.labelSegment!==undefined) {
+      const area=labelArea(wire);
+      if (!area || !wire.labelBox || !valid(wire.labelBox) || !contains(canvas,wire.labelBox) || !validLabelRun(wire,area))
+        fail('Invalid label segment for ' + l.id);
+      else blocks.push({r:wire.labelBox,area,id:l.id,kind:'link'});
+    } else {
+      caption(l.label,wire.labelBox,l.id);
+    }
+    if (wire.labelBox && wire.labelSegment===undefined) {
       if (mode !== 'snapshot' && coversBend(wire.labelBox, wire.points)) fail('Label covers a bend of link ' + l.id);
       blocks.push({r:wire.labelBox,id:l.id,kind:'link'});
     }
@@ -257,6 +268,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     for (let j=0;j<i;j++){
       const b=blocks[j]!;
       if (!overlaps(a.r,b.r)) continue;
+      if ((a.area || b.area) && !boxesOverlap(a.area??a.r,b.area??b.r)) continue;
       if (a.kind==='port' && b.kind==='node' && terminals.get(a.id)?.owner===b.id) continue;
       fail('Collision between ' + a.id + ' and ' + b.id);
     }
@@ -267,7 +279,9 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     for (const block of blocks) {
       if (!enters(s,block.r)) continue;
       if (block.kind==='port' && (block.id===link.from||block.id===link.to)) continue;
-      if (block.kind==='link' && block.id===link.id) continue;
+      if (block.kind==='link' && block.id===link.id &&
+          (!block.area || s.index===link.labelSegment!+1)) continue;
+      if (block.area && !segmentHitsBox([s.a.x,s.a.y],[s.b.x,s.b.y],block.area)) continue;
       fail('Link ' + s.id + ' crosses ' + block.kind + ' ' + block.id);
     }
     for (let j=i+1;j<segments.length;j++){

@@ -1,3 +1,5 @@
+import { labelArea } from './link-labels.js';
+import { boxCorners } from '../geometry/rotated-box.js';
 import type { Drawing, Point, Rect, Wire } from './types.js';
 
 /** A straight run, an angled bend with coincident cubic controls, or a quarter circle. */
@@ -77,7 +79,18 @@ function obstacles(d: Drawing) {
   }
   for (const pin of d.pins) blocks.push(barrier(corners(pin)));
   for (const w of d.links) {
-    if (w.labelBox) blocks.push(barrier(corners(w.labelBox)));
+    if (w.labelBox) {
+      const area=labelArea(w)!;
+      blocks.push(barrier(boxCorners(area).map(([x,y])=>({x,y}))));
+      if (w.labelSegment!==undefined) {
+        // Protect the tangent directly underneath an offset caption too.
+        const a=w.points[w.labelSegment]!, b=w.points[w.labelSegment+1]!;
+        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+        const t=((area.x+area.w/2-a.x)*dx+(area.y+area.h/2-a.y)*dy)/(len*len);
+        const half=area.w/(2*len);
+        blocks.push(barrier([mix(a,b,t-half),mix(a,b,t+half)]));
+      }
+    }
     for (let i=1;i<w.points.length;i++)
       blocks.push({...barrier([w.points[i-1]!,w.points[i]!]),wire:w,segment:i});
   }

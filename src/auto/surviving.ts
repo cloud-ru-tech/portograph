@@ -29,7 +29,7 @@ export function survivingRoutes(net: Network, previous: Drawing) {
   for (const cable of net.links) {
     const wire = wires.get(cable.id);
     if (!wire || wire.from!==cable.from || wire.to!==cable.to) return;
-    links.push({...cable,points:wire.points,labelBox:wire.labelBox});
+    links.push({...cable,points:wire.points,labelBox:wire.labelBox,...(wire.labelSegment===undefined?{}:{labelSegment:wire.labelSegment})});
   }
   const drawing = compose(net,{items,pins},links);
   const {metrics, errors} = finishDrawing(net,drawing);

@@ -24,7 +24,9 @@ export function straightLabelSpace(input: InputDocument, layout: ResolvedLayout,
     const fraction = link.labelPosition ?? 0.5;
     // End labels can intentionally overlap their node; they do not request an infinite gap.
     const reach = fraction > 0 && fraction < 1 ? 2 * Math.min(fraction, 1 - fraction) : 1;
-    const along = route.direct || horizontal ? size.width : size.height;
+    // A channel may carry a multiline block taller than it is wide.
+    // Keep its existing clearance as well as room for the turned caption.
+    const along = horizontal || route.direct ? size.width : Math.max(size.width,size.height);
     // Existing tracks in the gap only add space. No node changes its cell or span.
     // A port pill at an end covers its outer half of the line (see "Ports" in the format).
     const perChannel = Math.ceil(((along + 2 * padding) / reach + outer(route.from) + outer(route.to)) / (high.start - low.end));

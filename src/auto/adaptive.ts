@@ -1,3 +1,4 @@
+import { improvePortOrder } from './port-order.js';
 import { improveFrameRoutes } from './frame-routes.js';
 import { fitFrames } from './frames.js';
 import type { Drawing, Network } from './types.js';
@@ -16,7 +17,7 @@ export const borderOnly: Improvements = { 'frame-routes': improveFrameRoutes };
 const portfolio: Improvements = {
   ...borderOnly,
   regional: improveRegional, joint: improveJoint, crossing: improveCrossings, clearance: improveClearance,
-  matrix: improveMatrix, shortcuts: improveShortcuts, compact: improveCompact,
+  matrix: improveMatrix, shortcuts: improveShortcuts, compact: improveCompact, 'port-order': improvePortOrder,
 };
 type Allocation = Partial<Record<Revision,number>>;
 
@@ -33,6 +34,7 @@ export function allocation({drawing,metrics:m}: State): Allocation {
   if (m.crossings || m.crowdedBends) plan.regional=probes;
   if (pressure || m.bends>=count) plan.joint=probes;
   if (m.crossings) plan.crossing=probes;
+  if (m.crossings || m.bends>=2) plan['port-order']=probes;
   // Parallel runs can be too close even on a crossing-free drawing.
   if (m.bends || m.crowdedBends) plan.clearance=probes;
   return plan;
@@ -69,7 +71,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
   let leader=original;
   const first=allocation(original);
   const choices: Candidate[]=[];
-  for (const kind of ['regional','joint','crossing','clearance','matrix','shortcuts','compact','frame-routes'] as const) {
+  for (const kind of ['regional','joint','crossing','clearance','matrix','shortcuts','compact','port-order','frame-routes'] as const) {
     // Let competing placement methods start from the same geometry.
     // Reassess the wiring after the better placement has been chosen.
     const base=kind==='joint' ? original : leader;

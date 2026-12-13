@@ -152,5 +152,9 @@ it('keeps SVG group titles readable above links and drawio titles attached to th
   const doc = xml(renderDrawio(input, geometry, routes));
   const cells = Array.from(doc.getElementsByTagName('mxCell'));
   for (const id of ['outer', 'inner']) expect(cells.find(c => c.getAttribute('id') === id)!.getAttribute('value')).toBe(input.groups[id]!.label ?? id);
-  expect(cells.some(c => c.getAttribute('id')?.startsWith('pg:label:'))).toBe(false);
+  const labels=cells.filter(c=>c.getAttribute('id')?.startsWith('pg:label:'));
+  expect(labels).toHaveLength(1);
+  expect(labels[0]!.getAttribute('parent')).toBe('a.p~b.q');
+  expect(labels[0]!.getAttribute('value')).toBe('Link & label');
+  expect(labels[0]!.getAttribute('style')).toContain('rotation=-90;');
 });

@@ -1,3 +1,4 @@
+import { alignLinkLabels } from './link-labels.js';
 import { orientPipeline } from './orientation.js';
 import {centerTitles} from './frames.js';
 export type { ExportOptions } from './render.js';
@@ -83,7 +84,11 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const oriented=orientPipeline(net,candidates[0]!,previous);
     if (oriented) candidates.unshift(oriented);
     const unique=distinctDrawings(candidates);
-    for(const candidate of unique) bindDrawing(candidate.drawing,doc);
+    for (const candidate of unique) {
+      const aligned=alignLinkLabels(candidate.drawing);
+      if (aligned!==candidate.drawing && !evaluate(net,aligned).errors.length) candidate.drawing=aligned;
+      bindDrawing(candidate.drawing,doc);
+    }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
       adaptive,

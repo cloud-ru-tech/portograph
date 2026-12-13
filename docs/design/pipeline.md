@@ -101,9 +101,23 @@ costs. Details: [`quality.md`](quality.md).
 
 `adapt` (`adaptive.ts`) spends a counted number of probes on the leader's measured congestion, in
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
-`frame-routes`. Each revision is checked in full; a failed one becomes a refusal with its revision
+`port-order`, `frame-routes`. Each revision is checked in full; a failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
 lost to a failed optional move. `--fast` runs only `frame-routes`.
+
+The port order pass uses actual cable crossings to try moving one port past up to 24
+neighbours on the same face. It keeps measured gaps and port identities, skips fixed
+attachments, and can remove a redundant first turn or lead around an obstacle.
+Neighbours can also exchange their first bends. An insertion
+must reduce both crossings and cost without worsening peak crossings, shallow crossings,
+crowded bends or flow. The pass allows at most one extra bend and 1% more cable length
+over its starting drawing. After each accepted move it recomputes which cables cross.
+
+Even without crossings, a cable that doubles back past its device can try a free slot on
+the opposite face. The pass keeps the port size and orientation, reconnects to a later
+point on the route and checks the entire drawing. It rejects a turn that doubles back
+at the join. This move must reduce bends, length
+and cost without worsening the crossing, congestion or flow measures.
 
 ## Stage 7 — rank
 
@@ -139,6 +153,16 @@ throws `NoValidLayout` with every refusal.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other.
+
+### Final link labels
+
+After frame and orientation changes, `alignLinkLabels` checks the segment beside each
+reserved label. It tries both sides and several positions, then an inline chip or another
+clear run. Text reads left to right on diagonals and bottom to top on verticals. A label
+that cannot fit keeps its checked horizontal placement. The stored `labelSegment` points
+to the start of the selected run and `labelBox` encloses the turned rectangle.
+Collision checks use the actual turned rectangle. Smoothing keeps the supporting run
+straight across the text. Older snapshots omit the segment and retain horizontal labels.
 
 ## Stage 8 — save and replay
 

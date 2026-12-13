@@ -183,7 +183,14 @@ export function metaKeyFault(key: string): MetaFault | undefined {
   return undefined;
 }
 
-export function metaValueFault(value: unknown): MetaFault | undefined {
+export function metaValueFault(value: unknown, key: string): MetaFault | undefined {
+  // draw.io interprets this metadata as a hyperlink. Check both YAML
+  // and programmatic documents before writing it to a cell.
+  if (key.toLowerCase() === 'link') {
+    if (typeof value === 'string' && !/[\s\p{Cc}]/u.test(value) &&
+        (/^#.+/.test(value) || (/^(?:https?:\/\/|mailto:).+/i.test(value) && URL.canParse(value)))) return undefined;
+    return { code: 'INVALID_TYPE', message: 'A draw.io link needs an HTTP, HTTPS, mailto or #fragment destination' };
+  }
   if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return undefined;
   return { code: 'INVALID_TYPE', message: 'Expected a string, a finite number or a boolean' };
 }
@@ -193,7 +200,7 @@ export function readMeta(value: unknown, path: string): Meta | undefined {
   const result: Meta = {};
   for (const [key, item] of map(value, path)) {
     const at = `${path}.${key}`;
-    const fault = metaKeyFault(key) ?? metaValueFault(item);
+    const fault = metaKeyFault(key) ?? metaValueFault(item, key);
     if (fault !== undefined) fail(at, fault.message, fault.code);
     put(result, key, item as string | number | boolean);
   }

@@ -102,7 +102,7 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `node-icon`, `group`, `duo` and `duo-title` today |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `duo` and `duo-title` today |
 | `pg-id` | node, port, link, group | the id from section 2 |
 | `pg-node` | port | the node id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
@@ -141,8 +141,9 @@ A link label is in one of two places:
 - a separate cell with `pg-kind="link-label"` and `pg-of="<link id>"`.
 
 To find the label of a link, look for a `link-label` cell with its `pg-of` first. If there is no
-such cell, use the `label` of the link object. The export writes the first form today: the label is
-on the link object, with an offset that puts it in the box the layout measured. A label that the
+such cell, use the `label` of the link object. Horizontal labels stay on the link object. A rotated label is
+an editable child vertex named `pg-linkLabel~<link id>`. The edge retains its binding and
+metadata and has an empty label. The child carries the rotation, background and text. A label that the
 layout gave no place has `label=""`, and its text is in the `tooltip` of the link (section 4).
 
 The labels are plain text: the style has `html=0`, and a label of more than one line has its
@@ -242,12 +243,13 @@ Rules:
   and a value of another type, for a document that did not come from the parser.
 - The `pg-` attributes come first. The meta attributes come after them, in sorted key order.
 - `tooltip` and `link` are not reserved. draw.io shows `tooltip` when the pointer is on the cell
-  and makes the cell a hyperlink with `link`.
+  and makes the cell a hyperlink with `link`. Use an HTTP, HTTPS, mailto or `#fragment` destination without whitespace or control characters.
 - The export also writes generated text into `tooltip`, as the SVG writes it in `<title>`: the
   text of a link label that has no place (on the link), the caption of a dot that a link ends on (on
   the link), and the text of a mesh bus (on every piece of the bus; these pieces carry
   `tooltip` and no `pg-` attribute). draw.io shows `tooltip` as HTML: the generated text has `&`, `<`
-  and `>` escaped, and an author `meta.tooltip` is written raw, so it may hold draw.io HTML. When a
+  and `>` escaped, and author tooltips keep only attribute-free `b`, `strong`, `i`, `em`, `u` and `br` tags.
+  Other markup and entities are displayed as text. When a
   cell also has an author `meta.tooltip`, the author text comes first, then a new line, then the
   generated text. A reader that binds by `pg-kind` ignores a
   cell with no `pg-kind`.

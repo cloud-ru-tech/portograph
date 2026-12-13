@@ -4,6 +4,8 @@
  * writer in `render.ts` cannot drift from the contract. A drawing alone gives a complete binding. The topology
  * adds what a drawing does not hold: `meta:`, the exact port ordinals, the authored link ids and the node names.
  */
+import { metaKeyFault, metaValueFault, put } from '../validation.js';
+import { escapeText } from '../render/xml.js';
 import { endpointText, linkIds } from '../link-id.js';
 import { resolveNodeIcon } from '../node-style.js';
 import { authorClass } from '../render/classes.js';
@@ -63,18 +65,22 @@ export const cellId = (kind: string, ...parts: readonly string[]): string =>
 
 const FACE = { N: 'top', S: 'bottom', W: 'left', E: 'right' } as const;
 
-const META_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-const RESERVED_META = /^(?:pg-.*|id|label|placeholders|xml.*)$/i;
+// Only formatting tags with no attributes are markup. Escape all other
+// text, including entities, before XML attribute encoding.
+function tooltipHtml(value: string) {
+  return escapeText(value).replace(/&lt;(\/?(?:b|i|u|em|strong)|br\s*\/?)&gt;/gi, '<$1>');
+}
 
 /** The `pg-*` keys, then the meta keys in sorted order. A key that would break the XML or the contract is refused here. */
 function binding(own: Binding, meta: Meta | undefined, owner: string): Binding {
   const result: Record<string, string> = { ...own };
   for (const key of Object.keys(meta ?? {}).sort()) {
     const value = meta![key];
-    if (!META_KEY.test(key) || RESERVED_META.test(key)) throw new Error(`A draw.io export cannot write the meta key ${JSON.stringify(key)} of ${owner}`);
-    if (typeof value !== 'string' && typeof value !== 'boolean' && !(typeof value === 'number' && Number.isFinite(value)))
-      throw new Error(`A draw.io export cannot write the meta value of ${key} of ${owner}: expected a string, a finite number or a boolean`);
-    result[key] = String(value);
+    if (metaKeyFault(key)) throw new Error(`A draw.io export cannot write the meta key ${JSON.stringify(key)} of ${owner}`);
+    const fault = metaValueFault(value, key);
+    if (fault) throw new Error(`A draw.io export cannot write the meta value of ${key} of ${owner}: ${fault.message}`);
+    const text = String(value);
+    put(result, key, /^tooltip(?:_|$)/i.test(key) ? tooltipHtml(text) : text);
   }
   return result;
 }
@@ -85,13 +91,10 @@ function classBinding(value: string | undefined): Binding {
   return tokens ? { 'pg-class': tokens } : {};
 }
 
-/** draw.io shows `tooltip` as HTML, so generated text is escaped to stay text. */
-const htmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** Adds generated text to `tooltip`. An author's own `meta.tooltip` stays first and raw; the generated text follows on a new line. */
+/** Adds generated text to `tooltip`. An author's own `meta.tooltip` stays first; the generated text follows on a new line. */
 export function withTooltip(own: Binding, text: string | undefined): Binding {
   if (text === undefined || text === '') return own;
-  const generated = htmlText(text);
+  const generated = escapeText(text);
   return { ...own, tooltip: own['tooltip'] === undefined ? generated : `${own['tooltip']}\n${generated}` };
 }
 

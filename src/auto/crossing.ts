@@ -13,7 +13,7 @@ const length = (p: Point[]) => p.slice(1).reduce((sum,b,i)=>sum+distance(p[i]!,b
 
 // Count proper Xs, including repeated encounters between the same two cables.
 // Touches and merged strokes are left to the independent hard check.
-function encounters(p: Point[], q: Point[], add: (shallow: boolean)=>void) {
+export function encounters(p: Point[], q: Point[], add: (shallow: boolean)=>void) {
   for (let i=1;i<p.length;i++) {
     const a=p[i-1]!, b=p[i]!;
     for (let j=1;j<q.length;j++) {
@@ -175,7 +175,7 @@ export function improveCrossings(net: Network, base: Result, attempts: number): 
   return best===base?undefined:best;
 }
 
-function outward(p:Terminal, a:Point, b:Point) {
+export function outward(p:Terminal, a:Point, b:Point) {
   const dx=b.x-a.x,dy=b.y-a.y;
   return {N:-dy,S:dy,W:-dx,E:dx}[p.side]>distance(a,b)*0.24;
 }

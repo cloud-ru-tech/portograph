@@ -14,7 +14,7 @@ Terms are from `GLOSSARY.md`. The layout file format is in `docs/schema-layout.m
 
    The layout file must have no errors, and the router must give no errors. Else the drawio file does not carry the layout (also with `--preview`), and the import refuses it.
 2. Open `sheet.drawio` in drawio and edit it. See [What you can edit](#what-you-can-edit).
-3. Save the file in drawio. A compressed page is also accepted.
+3. Save the file in drawio. A compressed page is also accepted. Each compressed page read by the importer must expand to at most 16 MiB before URI decoding. Each XML document is limited to 100,000 elements and 256 nesting levels. Cell IDs must be unique and parent chains must be acyclic with at most 256 cells.
 4. Import the file:
 
    ```sh

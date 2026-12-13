@@ -67,7 +67,7 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
     const label = labelPosition(points, geometry.linkLabels?.[id]?.position ?? 0.5);
     const direct = route.direct ?? geometry.linkLabels?.[id]?.direct ?? false;
     return { id, link, from, to, fromSide, toSide, points, label, fallback, direct,
-      labelBox: link.label ? linkLabelBox(link.label, label.middle, direct ? label.angle : 0) : undefined };
+      labelBox: link.label ? linkLabelBox(link.label, label.middle, label.angle) : undefined };
   });
   const labelBoxes = links.flatMap(link => link.labelBox ? [{ id: link.id, box: link.labelBox }] : []);
   // A pill is the end mark of a link on a port: no dot there.

@@ -1,3 +1,4 @@
+import { labelArea, validLabelRun } from './link-labels.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 import {drawingSource} from './bind.js';
@@ -95,6 +96,10 @@ export function drawingProblems(d: Drawing): string[] {
       if (!pin) { problems.push(`cable ${wire.id} has unknown terminal ${id}`); continue; }
       const c = center(pin);
       if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the centre of terminal ${id}`);
+    }
+    if (wire.labelSegment!==undefined) {
+      const area=labelArea(wire);
+      if (!area || !validLabelRun(wire,area)) problems.push(`invalid label segment for cable ${wire.id}`);
     }
     if (wire.dash !== undefined && dashList(wire.dash) === undefined) problems.push(`cable ${wire.id} has an invalid dash list`);
   }
@@ -276,8 +281,9 @@ function svgWire(w: Wire, palette: Paint, css:SvgAppearance, path?: SmoothPath):
 
 function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
   if (!w.label || !w.labelBox) return '';
-  const box = w.labelBox;
-  return element('g', { class: 'pg-cable-label', 'data-cable': w.id },
+  const box=labelArea(w)!, c=center(box);
+  return element('g', { class: 'pg-cable-label', 'data-cable': w.id,
+    transform: box.rotation ? `rotate(${num(box.rotation)} ${num(c.x)} ${num(c.y)})` : undefined },
     element('rect', { class: 'pg-cable-chip', x: box.x, y: box.y, width: box.w, height: box.h, rx: 2, fill: palette.chip })
     + textBlock(w.label, box, w.primary ? palette.title : palette.label,css.attrs(wirePath(w,true))));
 }
@@ -588,9 +594,11 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
       : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };
     const anchor = w.label && w.labelBox ? labelAnchor(path, center(w.labelBox)) : undefined;
+    const area=labelArea(w);
+    const rotated=anchor && area?.rotation;
     const waypoints = path.slice(1, -1).map(p => element('mxPoint', { x: p.x - world.x, y: p.y - world.y })).join('');
     const children = (waypoints ? element('Array', { as: 'points' }, waypoints) : '')
-      + (anchor ? element('mxPoint', { x: anchor.offset.x, y: anchor.offset.y, as: 'offset' }) : '');
+      + (anchor && !rotated ? element('mxPoint', { x: anchor.offset.x, y: anchor.offset.y, as: 'offset' }) : '');
     // The tap of a mesh bus is a piece of the bus, not one link: it has the bus text and no binding.
     const link = bound.link(w);
     const bus = [fromPin, toPin].map(t => ix.items.get(t.owner)!).find(b => b.mesh);
@@ -598,7 +606,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     // Text the link carries and no cell draws: a label with no measured place, and the caption of a dot it ends on.
     const hidden = [anchor ? undefined : w.label?.text, from.caption, to.caption].filter(line => line !== undefined).join('\n');
     const attributes = link ? withTooltip(link.attributes, hidden) : withTooltip({}, busText.get(bus!.id));
-    cells.push(object(claim(id), anchor ? w.label!.text : '', attributes, {
+    cells.push(object(claim(id), anchor && !rotated ? w.label!.text : '', attributes, {
       edge: 1, parent: LAYER, source: from.cell, target: to.cell,
       style: style({
         ...(w.label ? fontStyle(w.label) : {}), fontColor: w.primary ? palette.title : palette.label, labelBackgroundColor: palette.chip,
@@ -608,7 +616,19 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
         ...css(wirePath(w)), ...css(wirePath(w,true),true),
         ...pinned(first, from.box, 'exit'), ...pinned(last, to.box, 'entry'),
       }),
-    }, element('mxGeometry', { x: anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
+    }, element('mxGeometry', { x: rotated ? 0 : anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
+    // draw.io does not rotate an edge's own text. A relative child
+    // stays editable and follows the cable when an endpoint moves.
+    if (rotated && area && anchor && w.label && link) {
+      const owner=link.attributes['pg-id']!;
+      cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,{'pg-kind':'link-label','pg-of':owner},{
+        vertex:1, parent:id, connectable:0,
+        style:style({...fontStyle(w.label),shape:'rectangle',rounded:1,absoluteArcSize:1,arcSize:4,
+          rotation:area.rotation,fillColor:palette.chip,strokeColor:'none',align:'center',verticalAlign:'middle',
+          spacing:0,fontColor:w.primary?palette.title:palette.label,...css(wirePath(w,true),true)}),
+      },element('mxGeometry',{x:anchor.relative,y:0,width:area.w,height:area.h,relative:1,as:'geometry'},
+        element('mxPoint',{x:anchor.offset.x-area.w/2,y:anchor.offset.y-area.h/2,as:'offset'}))));
+    }
   }
 
   cells.push(strip.drawio);

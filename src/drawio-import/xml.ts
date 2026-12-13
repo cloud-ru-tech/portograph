@@ -8,16 +8,18 @@ const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', a
 export function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (whole, body: string) => {
     if (body[0] === '#') return String.fromCodePoint(body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : Number(body.slice(1)));
-    return NAMED[body] ?? whole;
+    return Object.hasOwn(NAMED, body) ? NAMED[body]! : whole;
   });
 }
 
-const ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const ATTRIBUTE = /\s+([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+const maxElements = 100_000;
+const maxDepth = 256;
 
 export function parseXml(text: string): XmlElement {
   const root: XmlElement = { name: '#document', attrs: {}, children: [], text: '' };
   const stack: XmlElement[] = [root];
-  let i = 0;
+  let i = 0, count = 0;
   const fail = (message: string): never => { throw new Error(`drawio XML: ${message} at offset ${i}`); };
   while (i < text.length) {
     const open = text.indexOf('<', i);
@@ -42,15 +44,26 @@ export function parseXml(text: string): XmlElement {
     i = end + 1;
     if (body.startsWith('/')) {
       const name = body.slice(1).trim();
-      if (top.name !== name) fail(`end tag </${name}> does not match <${top.name}>`);
+      if (stack.length === 1 || top.name !== name) fail(`end tag </${name}> does not match <${top.name}>`);
       stack.pop();
       continue;
     }
     const selfClosing = body.endsWith('/');
     const inner = selfClosing ? body.slice(0, -1) : body;
     const name = /^[^\s/>]+/.exec(inner)?.[0] ?? fail('tag without a name');
-    const attrs: Record<string, string> = {};
-    for (const m of inner.slice(name.length).matchAll(ATTRIBUTE)) attrs[m[1]!] = decodeEntities(m[2] ?? m[3] ?? '');
+    if (++count > maxElements) fail('more than 100000 elements');
+    if (stack.length > maxDepth) fail('nesting exceeds 256 levels');
+    const attrs: Record<string, string> = Object.create(null);
+    // Anchor each match to the previous attribute. Never scan ahead
+    // through malformed text for a later name that happens to match.
+    const tag = inner.trimEnd();
+    ATTRIBUTE.lastIndex = name.length;
+    while (ATTRIBUTE.lastIndex < tag.length) {
+      const match = ATTRIBUTE.exec(tag) ?? fail('invalid attribute');
+      const key = match[1]!;
+      if (Object.hasOwn(attrs, key)) fail('duplicate attribute');
+      attrs[key] = decodeEntities(match[2] ?? match[3] ?? '');
+    }
     const element: XmlElement = { name, attrs, children: [], text: '' };
     top.children.push(element);
     if (!selfClosing) stack.push(element);

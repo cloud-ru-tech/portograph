@@ -112,6 +112,8 @@ Validation rules (matching draw.io binding contract schema 1):
 - Keys must start with a letter or underscore and contain only letters, digits, underscores, or hyphens (`^[A-Za-z_][A-Za-z0-9_-]*$`; otherwise `BAD_META_KEY`).
 - Reserved keys are rejected case-insensitively (`RESERVED_META_KEY`): `id`, `label`, `placeholders`, any key starting with `pg-`, and any key starting with `xml`.
 - Values must be a string, finite number, or boolean (`INVALID_TYPE` for null, NaN/Infinity, arrays, or nested maps).
+- `meta.link` accepts HTTP, HTTPS, mailto and `#fragment` destinations without whitespace or control characters.
+- Tooltips allow simple formatting tags without attributes (`b`, `i`, `em`, `strong`, `u`, `br`). Other markup appears as text.
 
 ## Groups
 

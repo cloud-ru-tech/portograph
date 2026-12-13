@@ -35,7 +35,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
-| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `frame-routes`, `orient`). | |
+| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `orient`). | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |
 | **saved layout** | A drawing for exact replay, with its topology, a topology digest and a geometry digest. | a *layout file* |
 | **previous drawing** | A saved layout given for an edited topology. Read only; it breaks close calls by stability cost. | |

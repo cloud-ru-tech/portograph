@@ -17,6 +17,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Changed
 
+- Automatic placement reorders ports to reduce crossings and shortens routes that double back around a device. Cable labels follow the angle of the adjacent segment and stay upright. Rotated labels remain editable in draw.io.
+- The draw.io importer checks cell ancestry, XML structure and compressed page size. Exports restrict hyperlinks to HTTP, HTTPS, mailto and fragment destinations and limit tooltip markup to simple formatting.
 - Automatic layout now compares landscape options for tall drawings and favors left-to-right reading for clear multistage pipelines. Explicit flow preferences still take precedence.
 - Restored compact port pills, stacked icons, secondary descriptions, duo frames, authored labels and automatic legends. Router, switch and server icons have distinct shapes, and cable labels keep a consistent background inside and outside groups.
 - Automatic exports support custom paint styles, native Cisco icons in draw.io and options to hide the title and legend for embedding.

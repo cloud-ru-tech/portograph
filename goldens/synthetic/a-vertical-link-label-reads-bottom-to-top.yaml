@@ -1,0 +1,6 @@
+# Expected: The label on the vertical cable reads bottom to top and clears both frames.
+portograph: 2
+layout: {aspect: "1:2"}
+groups: {a1: {}, b1: {}}
+nodes: {a: {group: a1}, b: {group: b1}}
+links: [[a, b, {id: named, label: Hello}]]

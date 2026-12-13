@@ -155,14 +155,17 @@ describe('draw.io binding of an automatic drawing, schema 1', () => {
     expect(file.text).toContain('<object id="pg-link~sw1:eth-&gt;srv1:eth0"');
     expect(Object.keys(attributes(first))).toEqual(['id', 'label', 'pg-kind', 'pg-id', 'pg-from', 'pg-to', 'pg-class', 'capacity', 'tooltip']);
     expect([first.getAttribute('pg-from'), first.getAttribute('pg-to'), first.getAttribute('pg-class')]).toEqual(['sw1:eth', 'srv1:eth0', 'poe']);
-    // A number has the JavaScript form, and an author tooltip is raw.
+    // A number has the JavaScript form, and simple tooltip emphasis is preserved.
     expect(first.getAttribute('capacity')).toBe('1000000000');
     expect(first.getAttribute('tooltip')).toBe('<b>uplink</b>');
     expect([inner(first).getAttribute('source'), inner(first).getAttribute('target')]).toEqual(['pg-port~sw1~eth~1', 'pg-port~srv1~eth0~1']);
     const second = bound(file, 'link', 'sw1:eth#2->srv1:eth1');
     expect([second.getAttribute('pg-from'), second.getAttribute('pg-to')]).toEqual(['sw1:eth#2', 'srv1:eth1']);
-    // The label is on the link object, or the tooltip has it when the drawing gives it no place.
-    expect(second.getAttribute('label') || second.getAttribute('tooltip')).toBe('10G');
+    // A rotated caption stays bound to its own edge under schema 1.
+    const labels=file.objects.filter(o=>o.getAttribute('pg-kind')==='link-label' &&
+      o.getAttribute('pg-of')===second.getAttribute('pg-id'));
+    expect([second,...labels].map(o=>o.getAttribute('label')).filter(Boolean)).toEqual(['10G']);
+    for (const label of labels) expect(inner(label).getAttribute('parent')).toBe(second.getAttribute('id'));
     expect(file.objects.filter(o => o.getAttribute('pg-kind') === 'link')).toHaveLength(5);
   });
 

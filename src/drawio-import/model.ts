@@ -36,21 +36,49 @@ export function readDrawio(text: string): Map<string, DrawioCell> {
     if (!cell) continue;
     const id = wrapped ? element.attrs.id : cell.attrs.id;
     if (id === undefined) continue;
+    if (cells.has(id)) throw new Error('Duplicate draw.io cell identifier');
     cells.set(id, {
       id, parent: cell.attrs.parent, vertex: cell.attrs.vertex === '1', edge: cell.attrs.edge === '1',
       source: cell.attrs.source, target: cell.attrs.target, style: parseStyle(cell.attrs.style ?? ''),
       attrs: wrapped ? element.attrs : {}, value: (wrapped ? element.attrs.label : cell.attrs.value) ?? '', geometry: geometryOf(cell.children.find(c => c.name === 'mxGeometry')),
     });
   }
+  checkParents(cells);
   return cells;
 }
 
+// A cell's parent is an ID reference independent of XML nesting. Validate
+// the whole forest once, before geometry and edit comparison walk it.
+const maxParentDepth = 256;
+function checkParents(cells: Map<string, DrawioCell>) {
+  const depths = new Map<string, number>();
+  for (const id of cells.keys()) {
+    const path = new Set<string>();
+    let cursor: string | undefined = id;
+    while (cursor !== undefined && cells.has(cursor) && !depths.has(cursor)) {
+      if (path.has(cursor)) throw new Error('Cycle in draw.io cell parents');
+      path.add(cursor);
+      if (path.size > maxParentDepth) throw new Error('Draw.io parent chain exceeds 256 cells');
+      cursor = cells.get(cursor)!.parent;
+    }
+    let depth = cursor === undefined ? 0 : depths.get(cursor) ?? 0;
+    for (const key of [...path].reverse()) {
+      if (++depth > maxParentDepth) throw new Error('Draw.io parent chain exceeds 256 cells');
+      depths.set(key, depth);
+    }
+  }
+}
+
+// Bound the URI-encoded bytes during inflation, before allocating strings.
+const maxPageBytes = 16 * 1024 * 1024;
 /** A compressed page: base64, then raw deflate, then URI encoding. */
 function inflate(text: string): string {
   try {
-    return decodeURIComponent(inflateRawSync(Buffer.from(text, 'base64')).toString('utf8'));
-  } catch {
-    throw new Error('the drawio page is compressed, and it does not decompress');
+    return decodeURIComponent(inflateRawSync(Buffer.from(text, 'base64'), { maxOutputLength: maxPageBytes }).toString('utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE')
+      throw new Error('Compressed draw.io page expands beyond 16 MiB', { cause: error });
+    throw new Error('the drawio page is compressed, and it does not decompress', { cause: error });
   }
 }
 
@@ -85,7 +113,9 @@ export function absoluteBox(cells: Map<string, DrawioCell>, id: string, seen: Se
   const cell = cells.get(id);
   if (!cell?.vertex || !cell.geometry || seen.has(id)) return undefined;
   const g = cell.geometry;
-  const parent = cell.parent === undefined ? undefined : absoluteBox(cells, cell.parent, new Set([...seen, id]));
+  seen.add(id);
+  const parent = cell.parent === undefined ? undefined : absoluteBox(cells, cell.parent, seen);
+  seen.delete(id);
   if (!parent) return { x: g.x, y: g.y, w: g.w, h: g.h };
   if (g.relative) return { x: parent.x + g.x * parent.w + g.offset[0], y: parent.y + g.y * parent.h + g.offset[1], w: g.w, h: g.h };
   return { x: parent.x + g.x, y: parent.y + g.y, w: g.w, h: g.h };
