@@ -1,0 +1,11 @@
+# The native SVG binding contract (docs/svg-binding-contract.md): an authored link ID identifies
+# the same two ends when the links are reordered and when a parallel link is removed.
+# Two parallel links between the same two named ports, and one isolated node.
+portograph: 3
+nodes:
+  A: [p1]
+  B: [p1]
+  C: []
+links:
+  - [A.p1, B.p1, {id: wire-7}]
+  - [A.p1, B.p1, {id: wire-9}]

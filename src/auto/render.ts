@@ -18,10 +18,14 @@ import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
+import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
 const EPSILON = 0.5;
+
+/** The version of the native SVG binding contract (docs/svg-binding-contract.md) that the SVG export writes. */
+export const SVG_BINDING_SCHEMA = '1';
 
 export interface ExportOptions {
   legend?: boolean;
@@ -221,7 +225,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
     const bar = meshParts(b,pins).map(r => element('rect', {
       x:r.x, y:r.y, width:r.w, height:r.h, fill:palette.mesh,
     })).join('');
-    return element('g', {class:'pg-mesh', 'data-id':b.id, 'data-class':b.class,
+    return element('g', {class:'pg-mesh', 'data-pg-kind':'bus', 'data-id':b.id, 'data-parent':b.parent, 'data-class':b.class,
       'data-members':JSON.stringify(b.mesh)}, bar + textBlock(b.title,b.titleBox,palette.mesh));
   }
   const group = b.kind === 'group';
@@ -235,7 +239,8 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
     fill:face.fill, stroke:face.stroke, 'stroke-width':face.width, ...css.attrs(bodyPath(b)),
   });
   return element('g', {
-    class: b.duoId ? 'pg-duo' : group ? 'pg-group' : 'pg-node', 'data-id': b.duoId??b.id, 'data-parent': b.parent,
+    class: b.duoId ? 'pg-duo' : group ? 'pg-group' : 'pg-node',
+    'data-pg-kind': b.duoId ? 'duo' : group ? 'group' : 'node', 'data-id': b.duoId??b.id, 'data-parent': b.parent,
     'data-role': b.role, 'data-class': b.class, 'data-icon': b.icon,
   }, shape + icon + (b.title.text ? textBlock(b.title, box, palette.title,{...alignment,...css.attrs(bodyPath(b,true))}) : '')
     + (b.description && subtitle ? textBlock(b.description,subtitle,palette.secondary,{class:'pg-description',...alignment,...css.attrs([...bodyPath(b).slice(0,2),'node-description'])}) : ''));
@@ -244,7 +249,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
 function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance): string {
   const ink = palette.pin(t,owner), c = center(t);
   const data = {
-    'data-id': t.id, 'data-owner': t.owner, 'data-side': t.side, 'data-kind': t.kind,
+    'data-pg-kind': 'port', 'data-id': t.id, 'data-owner': t.owner, 'data-side': t.side, 'data-kind': t.kind,
     'data-active': t.active ? 'true' : 'false',
   };
   if (isDot(t)) {
@@ -260,7 +265,8 @@ function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance
   return element('g', { class: 'pg-terminal pg-port', 'data-class':t.class, opacity:css.attrs(pinPath(t,owner)).opacity===undefined ? ink.opacity : undefined, ...data }, box + label);
 }
 
-function svgWire(w: Wire, palette: Paint, css:SvgAppearance, path?: SmoothPath): string {
+/** `tap` marks a piece of a mesh bus: it stands for no single link, so its kind is not `link`. */
+function svgWire(w: Wire, tap: boolean, palette: Paint, css:SvgAppearance, path?: SmoothPath): string {
   const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
   const xy = (p: Point) => num(p.x)+','+num(p.y);
   const geometry = path
@@ -271,7 +277,7 @@ function svgWire(w: Wire, palette: Paint, css:SvgAppearance, path?: SmoothPath):
       }).join(' ')}
     : {points:w.points.map(xy).join(' ')};
   return element(path ? 'path' : 'polyline', {
-    class: w.primary ? 'pg-cable pg-primary' : 'pg-cable', 'data-id': w.id, 'data-from': w.from, 'data-to': w.to, 'data-class': w.class,
+    class: w.primary ? 'pg-cable pg-primary' : 'pg-cable', 'data-pg-kind': tap ? 'bus-tap' : 'link', 'data-id': w.id, 'data-from': w.from, 'data-to': w.to, 'data-class': w.class,
     ...geometry,
     fill: 'none', stroke: ink.stroke, 'stroke-width': ink.width, 'stroke-linejoin': 'round',
     // An explicit "none" also excludes the cable from the print CSS fallback.
@@ -282,7 +288,7 @@ function svgWire(w: Wire, palette: Paint, css:SvgAppearance, path?: SmoothPath):
 function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
   if (!w.label || !w.labelBox) return '';
   const box=labelArea(w)!, c=center(box);
-  return element('g', { class: 'pg-cable-label', 'data-cable': w.id,
+  return element('g', { class: 'pg-cable-label', 'data-pg-kind': 'link-label', 'data-cable': w.id,
     transform: box.rotation ? `rotate(${num(box.rotation)} ${num(c.x)} ${num(c.y)})` : undefined },
     element('rect', { class: 'pg-cable-chip', x: box.x, y: box.y, width: box.w, height: box.h, rx: 2, fill: palette.chip })
     + textBlock(w.label, box, w.primary ? palette.title : palette.label,css.attrs(wirePath(w,true))));
@@ -299,13 +305,14 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
   // Ordinary cables first, so that primary paths stay on top where they cross.
   const wires = [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary));
   const curves = palette.classic ? undefined : smoothCables(d);
-  parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,palette,css,curves?.get(w))).join('')));
+  const tap = (w: Wire) => isMeshTap(w, ix.pins, ix.items);
+  parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,tap(w),palette,css,curves?.get(w))).join('')));
   parts.push(element('g', { class: 'pg-terminals' }, Array.from(ix.pins.values(),t=>svgTerminal(t,ix.items.get(t.owner)!,palette,css)).join('')));
   parts.push(element('g', { class: 'pg-cable-labels' }, wires.map(w=>svgWireLabel(w,palette,css)).join('')));
   parts.push(strip.svg);
   if(css.styles.length) parts.push(element('style',{},escapeText(css.styles.join(''))));
   return element('svg', {
-    class: theme==='auto' ? 'pg-snack' : undefined,
+    class: theme==='auto' ? 'pg-snack' : undefined, 'data-pg-schema': SVG_BINDING_SCHEMA,
     xmlns: 'http://www.w3.org/2000/svg', width: c.w, height: c.h,
     viewBox: `${num(c.x)} ${num(c.y)} ${num(c.w)} ${num(c.h)}`,
     'font-kerning': 'none', 'font-variant-ligatures': 'none',

@@ -18,7 +18,7 @@ import type { Drawing, Engine } from './types.js';
 export { parseTopology } from '../parse.js';
 export { makeNetwork, evaluate };
 export {autoDrawioDiagnostics} from './bind.js';
-export { renderAutoDrawio, renderAutoPng, renderAutoSvg } from './render.js';
+export { renderAutoDrawio, renderAutoPng, renderAutoSvg, SVG_BINDING_SCHEMA } from './render.js';
 export type { AutoTheme } from './snack.js';
 export type { Drawing, Engine, Network, Wire, Terminal } from './types.js';
 export type { Metrics } from './evaluate.js';

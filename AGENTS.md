@@ -14,6 +14,7 @@ load-bearing rule: a placement score, a partial route or a diagnostic does not s
 - [`CODING_STANDARDS.md`](CODING_STANDARDS.md): before you write code or review a diff. Rules R1 to R11 from review history; cite them by id.
 - [`docs/design/pipeline.md`](docs/design/pipeline.md): when you change or reason about a stage. Read that stage's section only.
 - [`docs/schema-input.md`](docs/schema-input.md): when you change the input format or the reader.
+- [`docs/svg-binding-contract.md`](docs/svg-binding-contract.md) and [`docs/drawio-binding-contract.md`](docs/drawio-binding-contract.md): when you change an attribute or an ID that an export writes, or a tool that reads an export.
 - [`docs/adr/`](docs/adr/): when a rule or decision is in question. Pick by file name; ADR-0030 supersedes the engine rules of most earlier ADRs.
 - [`docs/design/quality.md`](docs/design/quality.md): when you judge a render.
 - [`docs/gates.md`](docs/gates.md): when you run tests or measure a change.

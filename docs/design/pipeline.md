@@ -184,7 +184,8 @@ quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
 same visible pill bounds and keep its centre on the device edge.
-Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). PNG export uses
+Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
+[native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
 
 ## Hand layout

@@ -73,7 +73,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
    then draws it. It never routes or places. A changed topology or damaged geometry is an
    actionable error that says to lay out the topology again.
 10. **One drawing, three exports.** SVG, PNG and draw.io read the same geometry. Draw.io keeps the
-    [schema 1 binding contract](docs/drawio-binding-contract.md) and the author's `meta:`.
+    [schema 1 binding contract](docs/drawio-binding-contract.md) and the author's `meta:`. SVG keeps the
+    [native SVG binding contract](docs/svg-binding-contract.md).
 11. **Nothing is styled by value in YAML.** Nodes, links and groups carry `class`; a profile and a
     theme give the paint.
 12. **The repository holds no real site data.** Fixtures, tests, docs and messages use invented names
