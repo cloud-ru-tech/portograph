@@ -11,6 +11,7 @@ import { resolveNodeIcon } from '../node-style.js';
 import { authorClass } from '../render/classes.js';
 import { nodeClassStyle, washToken } from '../render/network-theme.js';
 import type { Endpoint } from '../schema.js';
+import { isMeshTap } from './mesh.js';
 import type { Cable, Drawing, Item, Pin, Terminal } from './types.js';
 
 /** The version of the binding contract the export writes. */
@@ -235,8 +236,7 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
     if (wire.id !== base && parallel === undefined) return { id: wire.id, ...ends };
     return { id: `${ends.from}->${ends.to}${parallel ?? ''}`, ...ends };
   };
-  const isTap = (wire: Cable): boolean =>
-    [wire.from, wire.to].some(id => items.get(pins.get(id)?.owner ?? '')?.kind === 'mesh');
+  const isTap = (wire: Cable): boolean => isMeshTap(wire, pins, items);
 
   const symbolOf = symbols(d);
   return {

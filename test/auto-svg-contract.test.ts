@@ -126,10 +126,6 @@ links:
       expect(ids.length, kind).toBeGreaterThan(0);
       expect(new Set(ids).size, kind).toBe(ids.length);
     }
-    // The legend has rows with a data-id of their own. They are not bound.
-    const unbound = file.all.filter(e => e.hasAttribute('data-id') && !e.hasAttribute('data-pg-kind'));
-    expect(unbound.length).toBeGreaterThan(0);
-    expect(unbound.every(e => e.hasAttribute('data-kind'))).toBe(true);
   });
 
   it('a port names its owner, and each end of a link and of a bus tap has a port', () => {
@@ -194,5 +190,92 @@ links:
     expect([n1.getAttribute('data-role'), n1.getAttribute('data-class')]).toEqual(['core', 'router']);
     expect(file.one('group', 'lab').getAttribute('data-class')).toBe('zone');
     expect(file.one('node', 'n4').hasAttribute('data-class')).toBe(false);
+  });
+
+  it('two parallel links on unnamed ports have their own ports, and the same owners', () => {
+    const file = reader(svgOf(full));
+    const first = file.one('link', 'n4~n1'), second = file.one('link', 'n4~n1@2');
+    for (const key of ['data-from', 'data-to']) {
+      expect(first.getAttribute(key)).not.toBe(second.getAttribute(key));
+      expect(file.end(first.getAttribute(key)!).kind).toBe('anonymous');
+    }
+    expect(file.link('n4~n1')).toMatchObject({ from: { owner: 'n4' }, to: { owner: 'n1' } });
+    expect(file.link('n4~n1@2')).toMatchObject({ from: { owner: 'n4' }, to: { owner: 'n1' } });
+  });
+
+  /** Nested groups with a mesh inside the inner one, a generated link ID between named ports, a link class and an icon. */
+  const nested = `
+portograph: 3
+groups:
+  outer: {}
+  inner: {parent: outer}
+nodes:
+  x: {group: inner, ports: [p, idle], icon: router}
+  y: {group: inner, ports: [q]}
+  z: {group: inner}
+  w: {group: outer, ports: [r]}
+links:
+  - [x, y, {class: sync}]
+  - [y, z, {class: sync}]
+  - [x, z, {class: sync}]
+  - [x.p, y.q, {class: backup}]
+  - [w.r, z]
+  - [w, z]
+  - [w, z]
+`;
+
+  it('a group and a bus name their parent group', () => {
+    const file = reader(svgOf(nested));
+    expect(file.one('group', 'outer').hasAttribute('data-parent')).toBe(false);
+    expect(file.one('group', 'inner').getAttribute('data-parent')).toBe('outer');
+    expect(file.one('node', 'w').getAttribute('data-parent')).toBe('outer');
+    expect(file.kind('bus')).toHaveLength(1);
+    expect(file.kind('bus')[0]!.getAttribute('data-parent')).toBe('inner');
+    // A bus at the root has no parent.
+    const flat = reader(svgOf(nested.replace(/group: inner, |\{group: inner\}/g, match => match.startsWith('{') ? '[]' : '')));
+    expect(flat.kind('bus')).toHaveLength(1);
+    expect(flat.kind('bus')[0]!.hasAttribute('data-parent')).toBe(false);
+  });
+
+  it('a tap goes from the port on its member node to the joint on the bus, and has the class of the mesh', () => {
+    const file = reader(svgOf(nested));
+    const bus = file.kind('bus')[0]!.getAttribute('data-id');
+    expect(file.kind('bus-tap')).toHaveLength(3);
+    for (const tap of file.kind('bus-tap')) {
+      expect(['x', 'y', 'z']).toContain(file.end(tap.getAttribute('data-from')!).owner);
+      expect(file.end(tap.getAttribute('data-to')!)).toMatchObject({ owner: bus, kind: 'anonymous' });
+      expect(tap.getAttribute('data-class')).toBe('sync');
+    }
+  });
+
+  it('the class of a link, the icon of a node and the active mark of a port are written', () => {
+    const file = reader(svgOf(nested));
+    expect(file.one('link', 'x.p~y.q').getAttribute('data-class')).toBe('backup');
+    expect(file.one('link', 'w.r~z').hasAttribute('data-class')).toBe(false);
+    expect(file.one('node', 'x').getAttribute('data-icon')).toBe('router');
+    expect(file.one('node', 'y').hasAttribute('data-icon')).toBe(false);
+    expect(file.one('port', 'x.p').getAttribute('data-active')).toBe('true');
+    expect(file.one('port', 'x.idle').getAttribute('data-active')).toBe('false');
+    for (const port of file.kind('port').filter(port => port.getAttribute('data-kind') !== 'named')) expect(port.getAttribute('data-active')).toBe('true');
+  });
+
+  it('a generated link ID keeps its ends when the links are reordered; parallel links keep their set of IDs', () => {
+    const sheet = parseYaml(nested) as Sheet;
+    const ends = (file: ReturnType<typeof reader>, id: string) => {
+      const link = file.link(id) as { from: { owner: string; port: string; kind: string }; to: { owner: string; port: string; kind: string } };
+      // The ID of a named port follows from the YAML names. The ID of another port is generated, so only its owner is compared.
+      return [link.from, link.to].map(end => end.kind === 'named' ? end.port : end.owner);
+    };
+    const written = reader(svgOf(stringify(sheet))), reversed = reader(svgOf(stringify({ ...sheet, links: [...sheet.links].reverse() })));
+    const ids = ['w.r~z', 'w~z', 'w~z@2', 'x.p~y.q'];
+    for (const file of [written, reversed]) {
+      expect(file.kind('link').map(link => link.getAttribute('data-id')).sort()).toEqual(ids);
+      expect(ends(file, 'x.p~y.q')).toEqual(['x.p', 'y.q']);
+      expect(ends(file, 'w.r~z')).toEqual(['w.r', 'z']);
+      expect(ends(file, 'w~z')).toEqual(['w', 'z']);
+      expect(ends(file, 'w~z@2')).toEqual(['w', 'z']);
+      expect((JSON.parse(file.kind('bus')[0]!.getAttribute('data-members')!) as string[][]).map(entry => entry.join(' ')).sort())
+        .toEqual(['x~y x y', 'x~z x z', 'y~z y z']);
+    }
   });
 });

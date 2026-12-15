@@ -8,6 +8,7 @@ The design of the engine of [ADR-0030](../adr/0030-replace-the-layout-engine.md)
 - [`../schema-input.md`](../schema-input.md): the input format.
 - [`../schema-layout.md`](../schema-layout.md) and [`../hand-layout.md`](../hand-layout.md): the hand layout format and procedure.
 - [`../drawio-binding-contract.md`](../drawio-binding-contract.md) and [`../drawio-import.md`](../drawio-import.md): draw.io export and edit import.
+- [`../svg-binding-contract.md`](../svg-binding-contract.md): the attributes of the SVG export that a reader can depend on.
 
 The pages of the previous engine are retired. They are in the git history before ADR-0030:
 `canton-groups.md`, `grid-bundles.md`, `layout-optimization-research.md`, `mesh-bus.md`, `pair.md`,

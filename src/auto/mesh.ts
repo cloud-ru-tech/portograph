@@ -8,6 +8,14 @@ const overlay = new Set(['sync', 'signal', 'flow']);
 
 export type MeshMember = [id: string, from: string, to: string];
 
+/**
+ * Whether a cable is the tap of a mesh bus: one of its two ends is on a mesh item. A tap stands for no single link.
+ * Each export asks here, so the SVG kind `bus-tap` and the missing draw.io link binding cannot disagree.
+ */
+export function isMeshTap(cable: Pick<Cable, 'from' | 'to'>, pins: ReadonlyMap<string, Pick<Pin, 'owner'>>, items: ReadonlyMap<string, Pick<Item, 'kind'>>): boolean {
+  return [cable.from, cable.to].some(id => items.get(pins.get(id)?.owner ?? '')?.kind === 'mesh');
+}
+
 function commonFrame(items: Item[], owners: string[]): string | undefined {
   const parent = new Map(items.map(b => [b.id, b.parent]));
   const ancestors = (id: string) => {

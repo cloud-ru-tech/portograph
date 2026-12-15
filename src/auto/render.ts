@@ -19,6 +19,7 @@ import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { svgMeta, type MetaAttributes } from './svg-meta.js';
+import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
@@ -230,7 +231,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
     const bar = meshParts(b,pins).map(r => element('rect', {
       x:r.x, y:r.y, width:r.w, height:r.h, fill:palette.mesh,
     })).join('');
-    return element('g', {class:'pg-mesh', 'data-pg-kind':'bus', 'data-id':b.id, 'data-class':b.class,
+    return element('g', {class:'pg-mesh', 'data-pg-kind':'bus', 'data-id':b.id, 'data-parent':b.parent, 'data-class':b.class,
       'data-members':JSON.stringify(b.mesh), ...meta}, bar + textBlock(b.title,b.titleBox,palette.mesh));
   }
   const group = b.kind === 'group';
@@ -315,7 +316,7 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
   // Ordinary cables first, so that primary paths stay on top where they cross.
   const wires = [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary));
   const curves = palette.classic ? undefined : smoothCables(d);
-  const tap = (w: Wire) => [w.from, w.to].some(id => ix.items.get(ix.pins.get(id)!.owner)!.mesh !== undefined);
+  const tap = (w: Wire) => isMeshTap(w, ix.pins, ix.items);
   parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,tap(w),palette,css,meta?.link(w)??none,curves?.get(w))).join('')));
   parts.push(element('g', { class: 'pg-terminals' }, Array.from(ix.pins.values(),t=>svgTerminal(t,ix.items.get(t.owner)!,palette,css,meta?.port(t)??none)).join('')));
   parts.push(element('g', { class: 'pg-cable-labels' }, wires.map(w=>svgWireLabel(w,palette,css)).join('')));
