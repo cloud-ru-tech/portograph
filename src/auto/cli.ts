@@ -1,6 +1,7 @@
 import {customPaint} from './custom.js';
 import type { ExportOptions } from './render.js';
-import {autoDrawioDiagnostics} from './bind.js';
+import {autoDrawioDiagnostics, type BindingDocument} from './bind.js';
+import {autoSvgDiagnostics, metaSelection} from './svg-meta.js';
 import { parseWithDiagnostics, migrateWithDiagnostics } from '../input.js';
 import { restoreFinalLayout, score, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
@@ -23,12 +24,13 @@ export const autoUsage = [
   '       --previous gives the saved layout of the topology before an edit. It is read only and breaks close calls.',
   '       portograph render <input.yaml> --layout <layout.json> -o <out.svg|out.drawio|out.png> [--scale 2]',
   '       Automatic exports accept [--theme auto|light|dark|print|classic] [--no-legend] [--no-title]. Draw.io accepts --icons profile|cisco19.',
+  '       SVG accepts --meta key[,key...]: the user meta keys to write as data-meta-<key> attributes. The default writes none.',
 ].join('\n');
 
-export function exportDrawing(drawing: Drawing, extension: string, scale?: number, theme?: AutoTheme, options:ExportOptions={}): string | Buffer {
+export function exportDrawing(drawing: Drawing, extension: string, scale?: number, theme?: AutoTheme, options:ExportOptions={}, doc?: BindingDocument): string | Buffer {
   if (extension === '.png') return renderAutoPng(drawing, scale, theme, options);
   if (extension === '.drawio') return renderAutoDrawio(drawing, theme, undefined, options);
-  if (extension === '.svg') return renderAutoSvg(drawing, theme, options);
+  if (extension === '.svg') return renderAutoSvg(drawing, theme, options, doc);
   throw new Error('Output extension must be .svg, .drawio or .png');
 }
 
@@ -71,7 +73,7 @@ function command(args:string[]) {
   const flags=new Map<string,string>();
   const allowed=['-o','--diagnostics','--deadline','--force'];
   if (verb==='layout'||verb==='render') allowed.push(...searchOptions,'--theme','--progress');
-  if (verb==='render') allowed.push('--icons','--no-legend','--no-title','--scale','--save-layout','--format','--layout');
+  if (verb==='render') allowed.push('--icons','--meta','--no-legend','--no-title','--scale','--save-layout','--format','--layout');
   if (verb!=='migrate') allowed.push('--timings');
   let file:string|undefined;
   for(let i=1;i<args.length;i++) {
@@ -103,7 +105,10 @@ function command(args:string[]) {
   const icons=flags.get('--icons');
   if (icons!==undefined && (ext!=='.drawio' || (icons!=='profile' && icons!=='cisco19')))
     throw Error('Expected --icons profile or cisco19 for draw.io only');
-  const appearance:ExportOptions={icons,legend:!flags.has('--no-legend'),title:!flags.has('--no-title')};
+  if (flags.has('--meta') && ext!=='.svg') throw Error('Expected --meta for SVG only');
+  // Refuse a bad key here, as a usage error, before the layout starts.
+  const meta=flags.has('--meta') ? metaSelection(flags.get('--meta')!.split(',')) : undefined;
+  const appearance:ExportOptions={icons,legend:!flags.has('--no-legend'),title:!flags.has('--no-title'),...(meta ? {meta} : {})};
   return {file,output,verb,flags,engine,scale,theme,ext,appearance};
 }
 
@@ -205,8 +210,9 @@ export async function autoMain(args:string[]):Promise<number> {
         if(warnings.length)emit({code:'CSS_UNMAPPED',severity:'warning',message:'Unsupported paint rules omitted: '+warnings.join(', ')});
       }
       if(verb==='render' && ext==='.drawio') autoDrawioDiagnostics(model.drawing,model.document).forEach(emit);
+      if(verb==='render' && ext==='.svg') autoSvgDiagnostics(model.drawing,appearance.meta,model.document).forEach(emit);
       data=verb==='score'?summary:verb==='layout'?snapshot:ext==='.drawio'?
-        renderAutoDrawio(model.drawing,theme,model.document,appearance):exportDrawing(model.drawing,ext,scale,theme,appearance);
+        renderAutoDrawio(model.drawing,theme,model.document,appearance):exportDrawing(model.drawing,ext,scale,theme,appearance,model.document);
     }
     if(output!=='-')entries.push([output,data]);
     // Once computation is complete the supervisor lets the atomic output

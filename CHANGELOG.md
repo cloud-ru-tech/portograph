@@ -16,6 +16,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Added
 
 - Automatic SVG exports follow a documented binding contract, [schema 1](docs/svg-binding-contract.md). The root carries `data-pg-schema="1"`, and each node, group, duo, port, link, link label, bus and bus tap carries `data-pg-kind`. The attributes that 0.6.0 writes keep their names and values. The library exports `SVG_BINDING_SCHEMA`.
+- Automatic SVG exports can carry selected user `meta` keys as `data-meta-<key>` attributes on nodes, ports, groups, duos, links and the root. Select the keys with `--meta zone,category` or `render(model, {meta: [...]})`. The export is off by default, and the drawing is the same with and without it. A bus carries the metadata of its member links in `data-member-meta`. `renderAutoSvg` takes the topology as an optional fourth argument, and `autoSvgDiagnostics` reports a duo that has no element for its metadata.
 
 ## [0.6.0] - 2026-12-14
 

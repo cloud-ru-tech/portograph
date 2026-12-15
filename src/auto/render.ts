@@ -18,6 +18,7 @@ import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
+import { svgMeta, type MetaAttributes } from './svg-meta.js';
 import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
@@ -30,6 +31,11 @@ export interface ExportOptions {
   legend?: boolean;
   title?: boolean;
   icons?: 'profile' | 'cisco19';
+  /**
+   * SVG only. The user `meta:` keys that the export writes as `data-meta-<key>` (docs/svg-binding-contract.md,
+   * section 5). Absent or empty: the export writes no metadata. The draw.io export always writes all `meta:`.
+   */
+  meta?: readonly string[];
 }
 
 function footer(d:Drawing,palette:Paint,options:ExportOptions,css?:SvgAppearance|ReturnType<typeof cellAppearance>) {
@@ -219,13 +225,13 @@ function meshParts(b: Body, pins: Terminal[]): Rect[] {
   ];
 }
 
-function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:SvgAppearance): string {
+function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:SvgAppearance, meta: MetaAttributes): string {
   if (b.mesh) {
     const bar = meshParts(b,pins).map(r => element('rect', {
       x:r.x, y:r.y, width:r.w, height:r.h, fill:palette.mesh,
     })).join('');
     return element('g', {class:'pg-mesh', 'data-pg-kind':'bus', 'data-id':b.id, 'data-class':b.class,
-      'data-members':JSON.stringify(b.mesh)}, bar + textBlock(b.title,b.titleBox,palette.mesh));
+      'data-members':JSON.stringify(b.mesh), ...meta}, bar + textBlock(b.title,b.titleBox,palette.mesh));
   }
   const group = b.kind === 'group';
   const {box,tile,subtitle}=content(b);
@@ -240,16 +246,16 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
   return element('g', {
     class: b.duoId ? 'pg-duo' : group ? 'pg-group' : 'pg-node',
     'data-pg-kind': b.duoId ? 'duo' : group ? 'group' : 'node', 'data-id': b.duoId??b.id, 'data-parent': b.parent,
-    'data-role': b.role, 'data-class': b.class, 'data-icon': b.icon,
+    'data-role': b.role, 'data-class': b.class, 'data-icon': b.icon, ...meta,
   }, shape + icon + (b.title.text ? textBlock(b.title, box, palette.title,{...alignment,...css.attrs(bodyPath(b,true))}) : '')
     + (b.description && subtitle ? textBlock(b.description,subtitle,palette.secondary,{class:'pg-description',...alignment,...css.attrs([...bodyPath(b).slice(0,2),'node-description'])}) : ''));
 }
 
-function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance): string {
+function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance, meta: MetaAttributes): string {
   const ink = palette.pin(t,owner), c = center(t);
   const data = {
     'data-pg-kind': 'port', 'data-id': t.id, 'data-owner': t.owner, 'data-side': t.side, 'data-kind': t.kind,
-    'data-active': t.active ? 'true' : 'false',
+    'data-active': t.active ? 'true' : 'false', ...meta,
   };
   if (isDot(t)) {
     return element('g', { class: 'pg-terminal pg-dot', ...data },
@@ -265,7 +271,7 @@ function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance
 }
 
 /** `tap` marks a piece of a mesh bus: it stands for no single link, so its kind is not `link`. */
-function svgWire(w: Wire, tap: boolean, palette: Paint, css:SvgAppearance, path?: SmoothPath): string {
+function svgWire(w: Wire, tap: boolean, palette: Paint, css:SvgAppearance, meta: MetaAttributes, path?: SmoothPath): string {
   const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
   const xy = (p: Point) => num(p.x)+','+num(p.y);
   const geometry = path
@@ -280,7 +286,7 @@ function svgWire(w: Wire, tap: boolean, palette: Paint, css:SvgAppearance, path?
     ...geometry,
     fill: 'none', stroke: ink.stroke, 'stroke-width': ink.width, 'stroke-linejoin': 'round',
     // An explicit "none" also excludes the cable from the print CSS fallback.
-    'stroke-dasharray': dash, ...css.attrs(wirePath(w)),
+    'stroke-dasharray': dash, ...css.attrs(wirePath(w)), ...meta,
   }, tooltip(w.label?.text));
 }
 
@@ -293,20 +299,25 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
     + textBlock(w.label, box, w.primary ? palette.title : palette.label,css.attrs(wirePath(w,true))));
 }
 
-export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}): string {
+/**
+ * The SVG file, with the native binding contract of schema 1 (docs/svg-binding-contract.md). `doc` is the topology of
+ * the drawing. Only the `meta` option reads it, and without it the record of `bindDrawing` is used.
+ */
+export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, doc?: BindingDocument): string {
   const palette=paint(theme,'svg');
+  const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
   const css=svgAppearance(drawingSource(d)?.css,theme);
   const ix = index(d), strip=footer(d,palette,options,css), c=strip.canvas;
   const parts: string[] = [element('rect', { x: c.x, y: c.y, width: c.w, height: c.h, fill: palette.background })];
   if(theme==='auto')parts.unshift(element('style',{},mediaStyles(d.pins.some(p => p.label?.font === PORT_FONT.fontSize))));
   if (options.title!==false && d.title && d.titleBox) parts.push(element('g', { class: 'pg-title' }, textBlock(d.title, d.titleBox, palette.title)));
-  for (const b of paintOrder(d, ix)) parts.push(svgBody(b, ix.depth.get(b.id)!, d.pins, palette,css));
+  for (const b of paintOrder(d, ix)) parts.push(svgBody(b, ix.depth.get(b.id)!, d.pins, palette,css,meta?.body(b)??none));
   // Ordinary cables first, so that primary paths stay on top where they cross.
   const wires = [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary));
   const curves = palette.classic ? undefined : smoothCables(d);
   const tap = (w: Wire) => [w.from, w.to].some(id => ix.items.get(ix.pins.get(id)!.owner)!.mesh !== undefined);
-  parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,tap(w),palette,css,curves?.get(w))).join('')));
-  parts.push(element('g', { class: 'pg-terminals' }, Array.from(ix.pins.values(),t=>svgTerminal(t,ix.items.get(t.owner)!,palette,css)).join('')));
+  parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,tap(w),palette,css,meta?.link(w)??none,curves?.get(w))).join('')));
+  parts.push(element('g', { class: 'pg-terminals' }, Array.from(ix.pins.values(),t=>svgTerminal(t,ix.items.get(t.owner)!,palette,css,meta?.port(t)??none)).join('')));
   parts.push(element('g', { class: 'pg-cable-labels' }, wires.map(w=>svgWireLabel(w,palette,css)).join('')));
   parts.push(strip.svg);
   if(css.styles.length) parts.push(element('style',{},escapeText(css.styles.join(''))));
@@ -314,7 +325,7 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
     class: theme==='auto' ? 'pg-snack' : undefined, 'data-pg-schema': SVG_BINDING_SCHEMA,
     xmlns: 'http://www.w3.org/2000/svg', width: c.w, height: c.h,
     viewBox: `${num(c.x)} ${num(c.y)} ${num(c.w)} ${num(c.h)}`,
-    'font-kerning': 'none', 'font-variant-ligatures': 'none',
+    'font-kerning': 'none', 'font-variant-ligatures': 'none', ...meta?.root,
   }, parts.join('')) + '\n';
 }
 
@@ -323,7 +334,8 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}): Buffer {
   const {canvas}=footer(d,paint(theme,'png'),options);
   checkRasterSize(canvas.w,canvas.h,scale);
-  const resvg = new Resvg(renderAutoSvg(d,theme==='auto'?'light':theme,options), {
+  // A raster holds no attributes, so the metadata option does not apply.
+  const resvg = new Resvg(renderAutoSvg(d,theme==='auto'?'light':theme,{...options,meta:undefined}), {
     fitTo: { mode: 'zoom', value: scale },
     background: paint(theme,'png').background,
     font: { loadSystemFonts: true, defaultFontFamily: 'Verdana' },

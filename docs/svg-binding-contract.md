@@ -112,6 +112,8 @@ All attribute values are strings.
 | `data-class` | node, group, port, link, bus, bus tap, only when the YAML gives a `class:` | the `class:` text of the author, as written. For a bus and its taps it is the class of the mesh |
 | `data-role` | node, group, only when the YAML gives a `role:` | the role |
 | `data-icon` | node, only when the YAML gives an `icon:` | the icon name |
+| `data-meta-<key>` | the root, node, group, duo, port, link, only when the caller selects the key | the value of the `meta:` key (section 5). Off by default |
+| `data-member-meta` | bus, only when the caller selects a key that a member link has | the selected metadata of the member links, as JSON (section 5.1) |
 
 ## 4. How to read the file
 
@@ -172,7 +174,116 @@ A duo with a frame has an element with `data-pg-kind="duo"`, and `data-parent` w
 inside a group. Each of its two nodes has `data-parent=":duo:<duo ID>"`. To find the frame, remove
 the prefix `:duo:` and select `[data-pg-kind="duo"]` with that `data-id`.
 
-## 5. Not in the contract
+## 5. Author metadata
+
+The export writes no `meta:` by default. An SVG file is often shared, and a `meta:` map can hold
+private fields. The caller selects the keys that the export writes:
+
+| Interface | Selection |
+| --- | --- |
+| CLI | `portograph render map.yaml --meta zone,category -o map.svg` |
+| Library, browser bundle | `render(model, { meta: ['zone', 'category'] })` |
+| Library, one drawing | `renderAutoSvg(drawing, theme, { meta: ['zone'] }, document)` |
+
+One list applies to all kinds of object. A selected key of the `meta:` map of an object becomes the
+attribute `data-meta-<key>` on the element of that object:
+
+| `meta:` on | Element |
+| --- | --- |
+| the document root | the root `<svg>` |
+| a node, a group | the `node` or `group` element |
+| a duo | the `duo` element. A duo with no frame has no element (section 5.2) |
+| a port (map form) | the `port` element with `data-kind="named"` |
+| a link | the `link` element. A member link of a bus: section 5.1 |
+
+```yaml
+portograph: 3
+nodes:
+  A: {ports: [p1], meta: {zone: "blue & green"}}
+  B: [p1]
+links:
+  - [A.p1, B.p1, {id: wire-7, meta: {category: sample}}]
+```
+
+With `--meta zone`:
+
+```xml
+<g data-pg-kind="node" data-id="A" data-meta-zone="blue &amp; green">…</g>
+<polyline data-pg-kind="link" data-id="wire-7" data-from="A.p1" data-to="B.p1" …/>
+```
+
+Rules:
+
+- **Off by default.** With no key selected, the file has no `data-meta-` attribute and no
+  `data-member-meta`, and it is byte for byte the file of an export without the option.
+- **Only the selected keys.** A key that is not in the list is absent from the file. An object that
+  does not have a selected key gets no attribute for it. No element inherits a value: the root
+  `meta:` is on the root only.
+- **The key is the attribute name.** The export adds the prefix `data-meta-` and does not change
+  the key. Keys are case-sensitive in XML: `Zone` and `zone` are two attributes. An HTML parser
+  changes attribute names to lower case, so use lower-case keys for an SVG that you put inline in
+  an HTML page.
+- **Values are XML data.** A value is a string, a finite number or a boolean, and the export writes
+  it as a string. A number uses the JavaScript form: `1e9` becomes `1000000000`. The export escapes
+  `&`, `<`, `>`, `"` and `'`, and writes a tab, a newline and a carriage return as character
+  references. An XML parser gives back the value of the YAML: `blue & green`. A character that XML
+  1.0 cannot carry (a control character other than those three) becomes U+FFFD.
+- **No collision with an identity attribute.** No attribute of section 3 starts with `data-meta-`,
+  and the export uses that prefix for nothing else. Thus a key cannot replace or change `data-id`,
+  `data-pg-kind` or any other identity attribute. A meta key such as `owner` or `data-id` becomes
+  `data-meta-owner` or `data-meta-data-id`.
+- **A key that cannot be an attribute name is refused.** The selection accepts the keys that the
+  input format accepts in a `meta:` map: a key starts with a letter or an underscore and contains
+  only letters, digits, underscores and hyphens (ASCII), and it is not a reserved key (`id`,
+  `label`, `placeholders`, a key that starts with `pg-` or `xml`, in any case). Each such key makes
+  a valid XML attribute name. For any other key in the selection (a space, a colon, a quote, an
+  empty string) the export writes no file: the library throws an error that names the key, and the
+  CLI ends with exit status 2. Such a key cannot be in a topology, because the parser refuses it
+  there also.
+- **The selection has no order and no duplicates.** The export writes the metadata attributes of
+  an element in sorted key order.
+- **The drawing does not change.** The option adds attributes only. The geometry, the routes, the
+  IDs and all other attributes are the same with and without it. The saved layout is the same.
+- **The topology is necessary.** `render(model, …)` and the CLI have it. `renderAutoSvg` uses its
+  fourth argument, else the topology that `autoLayout` or `restoreAutoLayout` recorded for the
+  drawing. With keys selected and no topology (a drawing copied from JSON, no fourth argument), it
+  throws an error. It does not write a file without the metadata.
+- **Other formats.** The PNG export ignores the selection. The CLI refuses `--meta` for PNG and
+  draw.io output. The draw.io export always writes all `meta:`
+  ([draw.io binding contract](drawio-binding-contract.md), section 4).
+
+### 5.1 A bus
+
+A member link of a bus has no `link` element (section 4.3). The bus element carries the selected
+metadata of its member links in `data-member-meta`: a JSON object with one key for each member link
+that has one or more selected keys. The key is the link ID, and the value is an object of the
+selected keys with their values as strings.
+
+```xml
+<g data-pg-kind="bus" data-id=":mesh:0" data-members="…"
+   data-member-meta="{&quot;s-12&quot;:{&quot;category&quot;:&quot;clock&quot;}}">…</g>
+```
+
+A bus with no such member link has no `data-member-meta`. `data-members` is the same with and
+without the option. A bus and a bus tap are not objects of the YAML: they have no `data-meta-`
+attributes.
+
+To read the metadata of a link, find the link (section 4.3). On a `link` element, read
+`data-meta-<key>`. For a member of a bus, read `data-member-meta` of that bus.
+
+### 5.2 An object with more than one element, or with none
+
+- A link with a label has two elements. Only the `link` element carries the metadata. From a
+  `link-label` element, follow `data-cable` to the link.
+- A node is one element. Its ports are separate elements, and each one carries only the `meta:` of
+  the port, not that of the node.
+- An unnamed port and a group endpoint have no `meta:` in the YAML and get no metadata attribute.
+- A duo whose two nodes have different parents has no frame and no element, so the export cannot
+  write its `meta:`. When such a duo has a selected key, the CLI gives the warning
+  `SVG_DUO_META_DROPPED` with the duo IDs. In the library, call
+  `autoSvgDiagnostics(model.drawing, keys, model.document)`.
+
+## 6. Not in the contract
 
 A reader must not depend on these things. They can change in any release, with no change of the
 schema version:
@@ -187,14 +298,14 @@ schema version:
 - the legend and the sheet title,
 - the format of a generated ID that contains `:` (section 2.3).
 
-## 6. Versioning
+## 7. Versioning
 
 - `data-pg-schema` on the root gives the version.
 - A new attribute or a new `data-pg-kind` value does not change the version. A reader must ignore
   an attribute or a kind that it does not know.
 - A change to an ID format of section 2, or to the meaning of an attribute, increments the version.
 
-### 6.1 A file from 0.6.0
+### 7.1 A file from 0.6.0
 
 Portograph 0.6.0 writes the same `data-id`, `data-parent`, `data-owner`, `data-kind`, `data-side`,
 `data-active`, `data-from`, `data-to`, `data-cable`, `data-members`, `data-class`, `data-role` and
@@ -211,7 +322,7 @@ that must also read such a file can find the kind as follows, when the root has 
 | bus | an element with `data-members` |
 | node, group, duo | the class token `pg-node`, `pg-group` or `pg-duo` |
 
-## 7. Compatibility test
+## 8. Compatibility test
 
 `test/auto-svg-contract.test.ts` reads the export through an XML parser and uses only the
 attributes of this document. Its fixture is
@@ -220,3 +331,6 @@ authored IDs and one isolated node. The test renders the sheet as written, with 
 reverse order, and with one of the parallel links removed. In each file the link `wire-9` goes from
 port `A.p1` to port `B.p1`, and the node `C` is found. A reader can run the same steps to verify
 its own code.
+
+`test/auto-svg-meta.test.ts` does the same for section 5, with the fixture
+`test/fixtures/svg-contract/selected-meta-travels-with-its-object.yaml`.

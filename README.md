@@ -56,6 +56,14 @@ portograph render site.layout.json --no-title --no-legend -o panel.svg
 
 The same options are available to `render(model, {legend: false, title: false})` and `drawio(model, {icons: 'cisco19'})`.
 
+An SVG carries no user `meta` by default. Select the keys that a viewer needs, and each one becomes a `data-meta-<key>` attribute on its node, port, group or link. The drawing does not change.
+
+```sh
+portograph render site.yaml --meta zone,category -o site.svg
+```
+
+In the library use `render(model, {meta: ['zone', 'category']})`.
+
 ## CLI
 
 | Command | Input | Result |
@@ -105,7 +113,7 @@ Import the same synchronous example from `portograph/browser`, serve `dist/brows
 
 ### Draw.io and hand layouts
 
-Automatic SVG exports use [SVG binding schema 1](docs/svg-binding-contract.md). Select by `data-pg-kind` and `data-id`. Read the owner of a port from `data-owner`, and the two ends of a link from `data-from` and `data-to`. Do not depend on element types, `class` tokens or paint order.
+Automatic SVG exports use [SVG binding schema 1](docs/svg-binding-contract.md). Select by `data-pg-kind` and `data-id`. Read the owner of a port from `data-owner`, and the two ends of a link from `data-from` and `data-to`. Do not depend on element types, `class` tokens or paint order. User `meta` is in the file only for the keys that you select with `--meta` or the `meta` option.
 
 Automatic draw.io exports use [binding schema 1](docs/drawio-binding-contract.md). Bind by `pg-kind` and `pg-id`. User `meta` travels with the corresponding cells. A bus member or a duo with no frame has no individual cell. The CLI reports those limitations. In the library use `autoDrawioDiagnostics(model.drawing, model.document)`.
 

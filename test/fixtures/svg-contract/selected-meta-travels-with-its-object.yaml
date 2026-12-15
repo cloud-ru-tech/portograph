@@ -1,0 +1,9 @@
+# The native SVG binding contract (docs/svg-binding-contract.md, section 5): the SVG export writes a
+# user meta key only when the caller selects it. With `zone` selected, node A carries the zone and
+# the link carries no category.
+portograph: 3
+nodes:
+  A: {ports: [p1], meta: {zone: "blue & green"}}
+  B: [p1]
+links:
+  - [A.p1, B.p1, {id: wire-7, meta: {category: sample}}]
