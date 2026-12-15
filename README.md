@@ -103,7 +103,7 @@ Node ESM and CommonJS (`require('portograph')`) expose the same functions. Use `
 
 Import the same synchronous example from `portograph/browser`, serve `dist/browser.js` as a standalone ES module or load `dist/portograph.umd.cjs` as a classic script with JavaScript MIME type and use the global `portograph`. No server-side layout service or additional solver files are needed. For a large map run synchronous layout inside a Web Worker to keep the page responsive. PNG, the parallel Node runner and hand-layout tools use Node.
 
-### Draw.io and hand layouts
+### SVG and draw.io contracts, and hand layouts
 
 Automatic SVG exports use [SVG binding schema 1](docs/svg-binding-contract.md). Select by `data-pg-kind` and `data-id`. Read the owner of a port from `data-owner`, and the two ends of a link from `data-from` and `data-to`. Do not depend on element types, `class` tokens or paint order.
 

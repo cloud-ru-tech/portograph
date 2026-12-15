@@ -15,7 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
-- Automatic SVG exports follow a documented binding contract, [schema 1](docs/svg-binding-contract.md). The root carries `data-pg-schema="1"`, and each node, group, duo, port, link, link label, bus and bus tap carries `data-pg-kind`. The attributes that 0.6.0 writes keep their names and values. The library exports `SVG_BINDING_SCHEMA`.
+- Automatic SVG exports follow a documented binding contract, [schema 1](docs/svg-binding-contract.md). The root carries `data-pg-schema="1"`, and each node, group, duo, port, link, link label, bus and bus tap carries `data-pg-kind`. The attributes that 0.6.0 writes keep their names and values. A bus now carries `data-parent` when it is inside a group. The library exports `SVG_BINDING_SCHEMA`.
 
 ## [0.6.0] - 2026-12-14
 

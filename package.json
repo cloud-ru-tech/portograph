@@ -73,6 +73,7 @@
     "docs/hand-layout.md",
     "docs/drawio-import.md",
     "docs/drawio-binding-contract.md",
+    "docs/svg-binding-contract.md",
     "CHANGELOG.md",
     "docs/examples/layout"
   ],

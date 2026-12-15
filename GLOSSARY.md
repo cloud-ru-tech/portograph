@@ -83,6 +83,9 @@ A link whose class (`sync`, `signal`, `flow`) marks a logical relationship. A co
 **Mesh**:
 A logical bus drawn as one measured box for a complete, equivalent set of overlay links.
 
+**Tap**:
+The line from one member node of a mesh to its bus. It stands for all the member links of that node, not for one link.
+
 ## Layout
 
 **Engine**:
