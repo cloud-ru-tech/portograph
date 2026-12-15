@@ -22,8 +22,10 @@ const model = (yaml: string): LayoutModel => layout(parse(yaml), { fast: true })
 
 function reader(svg: string) {
   const errors: string[] = [];
-  // The parser warns about U+FFFD, which the export writes for a character that XML cannot carry. A warning is not a fault of the file.
-  const xml = new DOMParser({ onError: (level, message) => { if (level !== 'warning') errors.push(`${level}: ${message}`); } }).parseFromString(svg, 'image/svg+xml');
+  // The parser warns about U+FFFD, which the export writes for a character that XML cannot carry. Only this warning is
+  // not a fault of the file: the parser reports malformed attribute syntax as a warning too.
+  const expected = (level: string, message: string) => level === 'warning' && message.includes('Unicode replacement character');
+  const xml = new DOMParser({ onError: (level, message) => { if (!expected(level, message)) errors.push(`${level}: ${message}`); } }).parseFromString(svg, 'image/svg+xml');
   expect(errors).toEqual([]);
   const all = Array.from(xml.getElementsByTagName('*'));
   const kind = (name: string) => all.filter(e => e.getAttribute('data-pg-kind') === name);
@@ -255,15 +257,15 @@ describe('opt-in export of user meta in native SVG', () => {
     doc.nodes['A']!.meta = { zone: 'z', e: 'SECRET_e', n: 'SECRET_n', o: 'SECRET_o' };
     const sheet = layout(doc, { fast: true });
     const cases: unknown[] = ['zone', 'id', 'e', '', new Set(['zone']), { 0: 'zone', length: 1 }, 7, true, null, () => ['zone']];
-    for (const [name, entry] of [['library', render], ['browser entry', browser.render]] as const) {
-      for (const selection of cases) {
-        expect(() => entry(sheet, { meta: selection as string[] }), `${name} ${String(selection)}`).toThrow('The SVG export needs the meta selection as an array of keys');
-        expect(() => autoSvgDiagnostics(sheet.drawing, selection as string[], sheet.document)).toThrow('as an array of keys');
-      }
-      const svg = entry(sheet, { meta: ['zone'] });
-      expect(exported(reader(svg).one('node', 'A'))).toEqual({ 'data-meta-zone': 'z' });
-      expect(svg).not.toContain('SECRET');
+    for (const selection of cases) {
+      expect(() => render(sheet, { meta: selection as string[] }), String(selection)).toThrow('The SVG export needs the meta selection as an array of keys');
+      expect(() => autoSvgDiagnostics(sheet.drawing, selection as string[], sheet.document)).toThrow('as an array of keys');
     }
+    const svg = render(sheet, { meta: ['zone'] });
+    expect(exported(reader(svg).one('node', 'A'))).toEqual({ 'data-meta-zone': 'z' });
+    expect(svg).not.toContain('SECRET');
+    // The browser module exports the same functions. tests/smoke/bundles.test.mjs checks the built bundles.
+    expect(browser.render).toBe(render);
     expect(browser.autoSvgDiagnostics).toBe(autoSvgDiagnostics);
   });
 

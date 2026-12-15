@@ -240,8 +240,8 @@ Rules:
   carriage return, U+0085, U+2028 and U+2029 as character references, because a parser can change
   a literal one to a space. An XML parser gives back the string value: `blue & green`.
 - **A character that XML cannot carry becomes U+FFFD.** XML 1.0 has no form for a control
-  character other than a tab, a newline and a carriage return (U+0000 to U+001F), or for half of a
-  surrogate pair. The export writes U+FFFD for each such character. The same rule applies in
+  character other than a tab, a newline and a carriage return (U+0000 to U+001F), for half of a
+  surrogate pair, or for U+FFFE and U+FFFF. The export writes U+FFFD for each such character. The same rule applies in
   `data-member-meta` (section 5.1), so one value reads the same in both places.
 - **A number or a boolean is the parsed YAML scalar, as a string.** The export does not keep the
   YAML text. `1e9` gives `1000000000`, `012` gives `12`, `0x1F` gives `31`, `1.50` gives `1.5`, and
@@ -355,18 +355,6 @@ that must also read such a file can find the kind as follows, when the root has 
 
 ## 8. Compatibility test
 
-<<<<<<< HEAD
-`test/auto-svg-contract.test.ts` reads the export through an XML parser and uses only the
-attributes of this document. Its fixture is
-`test/fixtures/svg-contract/an-authored-link-id-keeps-its-ends.yaml`: two parallel links with
-authored IDs and one isolated node. The test renders the sheet as written, with the links in
-reverse order, and with one of the parallel links removed. In each file the link `wire-9` goes from
-port `A.p1` to port `B.p1`, and the node `C` is found. A reader can run the same steps to verify
-its own code.
-
-`test/auto-svg-meta.test.ts` does the same for section 5, with the fixture
-`test/fixtures/svg-contract/selected-meta-travels-with-its-object.yaml`.
-=======
 A reader can verify its own code with this sheet: two parallel links with authored IDs between the
 same two named ports, and one isolated node.
 
@@ -388,4 +376,6 @@ removed. In each file, a reader that uses only the attributes of this document f
 In the repository, `test/auto-svg-contract.test.ts` does these steps through an XML parser. Its
 fixture `test/fixtures/svg-contract/an-authored-link-id-keeps-its-ends.yaml` is this sheet. The
 package does not contain the test and the fixture.
->>>>>>> docs/svg-identity-contract
+
+`test/auto-svg-meta.test.ts` does the same for section 5, with the fixture
+`test/fixtures/svg-contract/selected-meta-travels-with-its-object.yaml`.
