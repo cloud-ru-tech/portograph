@@ -126,14 +126,15 @@ function looksSaved(source:string) {
   } catch { return false; } // A flow-style YAML mapping need not be JSON.
 }
 
-async function alternatives(dir:string,result:LayoutSearch,model:LayoutModel,theme:AutoTheme) {
+/** Each alternative SVG carries the selected `meta` keys, as the main SVG does. */
+async function alternatives(dir:string,result:LayoutSearch,model:LayoutModel,theme:AutoTheme,meta?:readonly string[]) {
   await mkdir(dir);
   const candidates=[result.recommended,...result.alternatives];
   const ranking=[];
   for(const [i,c] of candidates.entries()){
     const name=String(i+1).padStart(2,'0');
     const {drawing,...info}=c;
-    await writeFile(join(dir,name+'.svg'), renderAutoSvg(drawing,theme));
+    await writeFile(join(dir,name+'.svg'), renderAutoSvg(drawing,theme,meta ? {meta} : {},model.document));
     await writeFile(join(dir,name+'.json'), saveAutoLayout(model.document,drawing));
     ranking.push({name,...info});
   }
@@ -223,7 +224,7 @@ export async function autoMain(args:string[]):Promise<number> {
         process.send!('publish');
       });
     }
-    if(dir&&model&&result)await alternatives(dir,result,model,theme);
+    if(dir&&model&&result)await alternatives(dir,result,model,theme,appearance.meta);
     await publish(entries);
     if(output==='-') process.stdout.write(data);
     return 0;

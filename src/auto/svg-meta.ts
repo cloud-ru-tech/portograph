@@ -3,8 +3,10 @@
  * The caller selects the keys. A selected key of an object becomes `data-meta-<key>` on the element of that object.
  * With no key selected this module adds nothing, and the SVG is the same as without the option.
  */
-import { metaKeyFault } from '../validation.js';
+import { xmlSafe } from '../render/xml.js';
+import { isMetaScalar, META_SCALAR, metaKeyFault, own } from '../validation.js';
 import { authoredPorts, drawingSource, engineLinkIds, type BindingDocument, type Meta } from './bind.js';
+import { isMeshTap } from './mesh.js';
 import type { Body, Drawing, Terminal, Wire } from './types.js';
 
 /** The prefix of a metadata attribute. No identity attribute of the contract starts with it, so a key cannot replace one. */
@@ -25,32 +27,40 @@ export interface SvgMeta {
   link(wire: Wire): MetaAttributes;
 }
 
-export interface SvgDiagnostic { code: 'SVG_DUO_META_DROPPED'; severity: 'warning'; message: string }
+export interface SvgDiagnostic { code: 'SVG_DUO_META_DROPPED' | 'SVG_META_KEY_UNUSED'; severity: 'warning'; message: string }
 
 /**
- * The selected keys, each once, in sorted order. A key that the input format does not accept as a `meta:` key cannot
+ * The selected keys, each once, in sorted order. The selection is an array of strings: a single string is refused,
+ * because its characters would each select a key. A key that the input format does not accept as a `meta:` key cannot
  * be in a topology and cannot make a safe attribute name, so the export refuses it.
  */
 export function metaSelection(keys: readonly string[] | undefined): string[] {
-  for (const key of keys ?? []) {
+  if (keys === undefined) return [];
+  if (!Array.isArray(keys)) throw new Error(`The SVG export needs the meta selection as an array of keys, not ${typeof keys === 'string' ? 'one string' : `a value of type ${typeof keys}`}`);
+  for (const key of keys as readonly unknown[]) {
     const fault = typeof key === 'string' ? metaKeyFault(key) : { message: 'Expected a string' };
     if (fault) throw new Error(`The SVG export cannot write the meta key ${JSON.stringify(key)}: ${fault.message}`);
   }
   return [...new Set(keys)].sort();
 }
 
-const own = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
-  record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
+/** An export that cannot carry a selection refuses one that is not empty. A bad selection is refused as in the SVG export. */
+export function refuseMetaSelection(keys: readonly string[] | undefined, format: 'draw.io' | 'PNG'): void {
+  if (metaSelection(keys).length) throw new Error(`The meta option selects keys for the SVG export only. The ${format} export cannot use it`);
+}
 
-/** The selected entries of one `meta:` map, as strings. */
+/**
+ * The selected entries of one `meta:` map, as strings. The record has no prototype, so a key such as `__proto__` is an
+ * entry like any other. A character that XML cannot carry becomes U+FFFD here, so an attribute and the JSON of a bus
+ * give the same text.
+ */
 function selected(meta: Meta | undefined, keys: readonly string[], owner: string): Record<string, string> {
-  const result: Record<string, string> = {};
+  const result = Object.create(null) as Record<string, string>;
   for (const key of keys) {
     if (meta === undefined || !Object.hasOwn(meta, key)) continue;
     const value: unknown = meta[key];
-    if (typeof value !== 'string' && typeof value !== 'boolean' && !(typeof value === 'number' && Number.isFinite(value)))
-      throw new Error(`The SVG export cannot write the meta value of ${key} of ${owner}: Expected a string, a finite number or a boolean`);
-    result[key] = String(value);
+    if (!isMetaScalar(value)) throw new Error(`The SVG export cannot write the meta value of ${key} of ${owner}: ${META_SCALAR}`);
+    result[key] = xmlSafe(String(value));
   }
   return result;
 }
@@ -70,13 +80,12 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
     Object.fromEntries(Object.entries(selected(meta, wanted, owner)).map(([key, value]) => [META_ATTRIBUTE_PREFIX + key, value]));
   const ports = authoredPorts(doc);
   const links = new Map(engineLinkIds(doc).map((id, i) => [id, doc.links[i]!.meta]));
-  const taps = new Set(d.items.filter(item => item.mesh).map(item => item.id));
-  const owner = new Map(d.pins.map(pin => [pin.id, pin.owner]));
+  const items = new Map(d.items.map(item => [item.id, item])), pins = new Map(d.pins.map(pin => [pin.id, pin]));
   return {
     root: attributes(doc.meta, 'the document'),
     body: body => {
       if (body.mesh) {
-        const members: Record<string, Record<string, string>> = {};
+        const members = Object.create(null) as Record<string, Record<string, string>>;
         for (const [id] of body.mesh) {
           const entries = selected(links.get(id), wanted, `link ${id}`);
           if (Object.keys(entries).length) members[id] = entries;
@@ -91,21 +100,34 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
       const port = pin.kind === 'named' ? ports.get(pin.id) : undefined;
       return port?.node === pin.owner ? attributes(port.meta, `port ${pin.id}`) : NONE;
     },
-    link: wire => [wire.from, wire.to].some(id => taps.has(owner.get(id)!)) ? NONE : attributes(links.get(wire.id), `link ${wire.id}`),
+    link: wire => isMeshTap(wire, pins, items) ? NONE : attributes(links.get(wire.id), `link ${wire.id}`),
   };
 }
 
 /**
- * What the caller selected and the SVG cannot carry. A duo whose two nodes have different parents has no frame, so
- * no element holds its `meta:`.
+ * What the caller selected and the SVG does not carry. A duo whose two nodes have different parents has no frame, so
+ * no element holds its `meta:`. A selected key that no object of the topology has is probably a spelling error. The
+ * messages name duo IDs and selected keys only: never a value, and never a key that the caller did not select.
  */
 export function autoSvgDiagnostics(d: Drawing, keys: readonly string[] | undefined, source?: BindingDocument): SvgDiagnostic[] {
   const wanted = metaSelection(keys), doc = source ?? drawingSource(d);
   if (!wanted.length || !doc) return [];
+  const found: SvgDiagnostic[] = [];
   const drawn = new Set(d.items.map(item => item.duoId));
+  const has = (meta: Meta | undefined, key: string) => meta !== undefined && Object.hasOwn(meta, key);
   const dropped = Object.entries(doc.duos ?? {})
-    .filter(([id, duo]) => !drawn.has(id) && wanted.some(key => duo.meta !== undefined && Object.hasOwn(duo.meta, key)))
+    .filter(([id, duo]) => !drawn.has(id) && wanted.some(key => has(duo.meta, key)))
     .map(([id]) => id);
-  return dropped.length ? [{ code: 'SVG_DUO_META_DROPPED', severity: 'warning',
-    message: `these pairs have no common frame, so each has no element in the SVG and its selected meta is not written. Duos: ${dropped.join('; ')}` }] : [];
+  if (dropped.length) {
+    found.push({ code: 'SVG_DUO_META_DROPPED', severity: 'warning',
+      message: `these pairs have no common frame, so each has no element in the SVG and its selected meta is not written. Duos: ${dropped.join('; ')}` });
+  }
+  const maps = [doc.meta, ...Object.values(doc.groups).map(group => group.meta), ...Object.values(doc.duos ?? {}).map(duo => duo.meta),
+    ...Object.values(doc.nodes).flatMap(node => [node.meta, ...node.ports.map(port => port.meta)]), ...doc.links.map(link => link.meta)];
+  const unused = wanted.filter(key => !maps.some(meta => has(meta, key)));
+  if (unused.length) {
+    found.push({ code: 'SVG_META_KEY_UNUSED', severity: 'warning',
+      message: `no object of the topology has these selected meta keys, so the SVG has no attribute for them. A key is case-sensitive. Keys: ${unused.join(', ')}` });
+  }
+  return found;
 }

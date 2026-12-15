@@ -18,7 +18,7 @@ import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
-import { svgMeta, type MetaAttributes } from './svg-meta.js';
+import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
 
@@ -34,7 +34,9 @@ export interface ExportOptions {
   icons?: 'profile' | 'cisco19';
   /**
    * SVG only. The user `meta:` keys that the export writes as `data-meta-<key>` (docs/svg-binding-contract.md,
-   * section 5). Absent or empty: the export writes no metadata. The draw.io export always writes all `meta:`.
+   * section 5). Absent or empty: the export writes no metadata. It is an array of strings; any other value, and a key
+   * that is not a valid meta key, is refused with an error. The draw.io export always writes all `meta:`, and a PNG
+   * holds no attributes: `renderAutoDrawio`, `drawio` and `renderAutoPng` refuse a selection that is not empty.
    */
   meta?: readonly string[];
 }
@@ -333,10 +335,10 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 // ---------------------------------------------------------------- PNG
 
 export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}): Buffer {
+  refuseMetaSelection(options.meta,'PNG');
   const {canvas}=footer(d,paint(theme,'png'),options);
   checkRasterSize(canvas.w,canvas.h,scale);
-  // A raster holds no attributes, so the metadata option does not apply.
-  const resvg = new Resvg(renderAutoSvg(d,theme==='auto'?'light':theme,{...options,meta:undefined}), {
+  const resvg = new Resvg(renderAutoSvg(d,theme==='auto'?'light':theme,options), {
     fitTo: { mode: 'zoom', value: scale },
     background: paint(theme,'png').background,
     font: { loadSystemFonts: true, defaultFontFamily: 'Verdana' },
@@ -463,6 +465,7 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
  * record of `bindDrawing` is used, and without that the binding comes from the drawing alone.
  */
 export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: BindingDocument, options:ExportOptions={}): string {
+  refuseMetaSelection(options.meta,'draw.io');
   const palette=paint(theme,'drawio');
   const ix = index(d);
   const bound = drawingBindings(d, doc);

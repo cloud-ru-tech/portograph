@@ -193,6 +193,10 @@ private fields. The caller selects the keys that the export writes:
 | Library, browser bundle | `render(model, { meta: ['zone', 'category'] })` |
 | Library, one drawing | `renderAutoSvg(drawing, theme, { meta: ['zone'] }, document)` |
 
+The selection is an array of strings. The library refuses any other value with an error. For
+example, it refuses the string `'zone'`: its characters must not select the keys `z`, `o`, `n` and
+`e`.
+
 One list applies to all kinds of object. A selected key of the `meta:` map of an object becomes the
 attribute `data-meta-<key>` on the element of that object:
 
@@ -232,10 +236,17 @@ Rules:
   changes attribute names to lower case, so use lower-case keys for an SVG that you put inline in
   an HTML page.
 - **Values are XML data.** A value is a string, a finite number or a boolean, and the export writes
-  it as a string. A number uses the JavaScript form: `1e9` becomes `1000000000`. The export escapes
-  `&`, `<`, `>`, `"` and `'`, and writes a tab, a newline and a carriage return as character
-  references. An XML parser gives back the value of the YAML: `blue & green`. A character that XML
-  1.0 cannot carry (a control character other than those three) becomes U+FFFD.
+  it as a string. The export escapes `&`, `<`, `>`, `"` and `'`. It writes a tab, a newline, a
+  carriage return, U+0085, U+2028 and U+2029 as character references, because a parser can change
+  a literal one to a space. An XML parser gives back the string value: `blue & green`.
+- **A character that XML cannot carry becomes U+FFFD.** XML 1.0 has no form for a control
+  character other than a tab, a newline and a carriage return (U+0000 to U+001F), or for half of a
+  surrogate pair. The export writes U+FFFD for each such character. The same rule applies in
+  `data-member-meta` (section 5.1), so one value reads the same in both places.
+- **A number or a boolean is the parsed YAML scalar, as a string.** The export does not keep the
+  YAML text. `1e9` gives `1000000000`, `012` gives `12`, `0x1F` gives `31`, `1.50` gives `1.5`, and
+  a 30-digit integer gives `1.2345678901234568e+29`. Write a value that must be exact as a quoted
+  string: `"012"` gives `012`.
 - **No collision with an identity attribute.** No attribute of section 3 starts with `data-meta-`,
   and the export uses that prefix for nothing else. Thus a key cannot replace or change `data-id`,
   `data-pg-kind` or any other identity attribute. A meta key such as `owner` or `data-id` becomes
@@ -247,7 +258,13 @@ Rules:
   a valid XML attribute name. For any other key in the selection (a space, a colon, a quote, an
   empty string) the export writes no file: the library throws an error that names the key, and the
   CLI ends with exit status 2. Such a key cannot be in a topology, because the parser refuses it
-  there also.
+  there also. The key `__proto__` is valid: the export writes it as `data-meta-__proto__`, like any
+  other key.
+- **A selected key that no object has gives a warning.** The file is written with no attribute for
+  that key. The CLI gives the warning `SVG_META_KEY_UNUSED` with the key, and
+  `autoSvgDiagnostics(model.drawing, keys, model.document)` returns it in the library. A key is
+  case-sensitive, so `ZONE` does not select `zone`. The warning names the selected key only: no
+  value, and no key that is not selected.
 - **The selection has no order and no duplicates.** The export writes the metadata attributes of
   an element in sorted key order.
 - **The drawing does not change.** The option adds attributes only. The geometry, the routes, the
@@ -256,16 +273,21 @@ Rules:
   fourth argument, else the topology that `autoLayout` or `restoreAutoLayout` recorded for the
   drawing. With keys selected and no topology (a drawing copied from JSON, no fourth argument), it
   throws an error. It does not write a file without the metadata.
-- **Other formats.** The PNG export ignores the selection. The CLI refuses `--meta` for PNG and
-  draw.io output. The draw.io export always writes all `meta:`
-  ([draw.io binding contract](drawio-binding-contract.md), section 4).
+- **Other formats.** A PNG holds no attributes, and the draw.io export always writes all `meta:`
+  ([draw.io binding contract](drawio-binding-contract.md), section 4). Thus these exports cannot
+  obey a selection, and they refuse one that is not empty: the CLI refuses `--meta` for PNG and
+  draw.io output, and `renderAutoPng`, `renderAutoDrawio` and `drawio(model, …)` throw an error.
+- **Alternatives.** With `--alternatives DIR`, each alternative SVG carries the same selected keys
+  as the main SVG.
 
 ### 5.1 A bus
 
 A member link of a bus has no `link` element (section 4.3). The bus element carries the selected
 metadata of its member links in `data-member-meta`: a JSON object with one key for each member link
 that has one or more selected keys. The key is the link ID, and the value is an object of the
-selected keys with their values as strings.
+selected keys with their values as strings. A value is the same string that `data-meta-<key>` has
+on a `link` element, with U+FFFD for a character that XML cannot carry. A key that is not selected
+is not in the object.
 
 ```xml
 <g data-pg-kind="bus" data-id=":mesh:0" data-members="…"

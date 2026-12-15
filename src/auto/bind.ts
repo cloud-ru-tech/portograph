@@ -4,7 +4,7 @@
  * writer in `render.ts` cannot drift from the contract. A drawing alone gives a complete binding. The topology
  * adds what a drawing does not hold: `meta:`, the exact port ordinals, the authored link ids and the node names.
  */
-import { metaKeyFault, metaValueFault, put } from '../validation.js';
+import { metaKeyFault, metaValueFault, own, put } from '../validation.js';
 import { escapeText } from '../render/xml.js';
 import { endpointText, linkIds } from '../link-id.js';
 import { resolveNodeIcon } from '../node-style.js';
@@ -168,9 +168,6 @@ export function bindDrawing<T extends Drawing>(drawing: T, doc: BindingDocument)
   attached.set(drawing, doc);
   return drawing;
 }
-
-const own = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
-  record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** The ids of the engine, in link order. The reader of `linkIds` uses only `id`, `from` and `to`. */
 export const engineLinkIds = (doc: BindingDocument): string[] => linkIds(doc as unknown as Parameters<typeof linkIds>[0]);

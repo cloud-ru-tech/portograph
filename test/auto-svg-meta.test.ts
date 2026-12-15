@@ -8,10 +8,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
-import { layout, render, serializeLayoutModel, type LayoutModel } from '../src/api.js';
+import { drawio, layout, render, serializeLayoutModel, type LayoutModel } from '../src/api.js';
+import * as browser from '../src/browser.js';
 import { parse } from '../src/input.js';
 import { autoMain } from '../src/auto/cli.js';
-import { renderAutoPng, renderAutoSvg } from '../src/auto/render.js';
+import { renderAutoDrawio, renderAutoPng, renderAutoSvg } from '../src/auto/render.js';
 import { autoSvgDiagnostics } from '../src/auto/svg-meta.js';
 import type { Drawing } from '../src/auto/types.js';
 import type { InputDocument } from '../src/schema.js';
@@ -21,7 +22,8 @@ const model = (yaml: string): LayoutModel => layout(parse(yaml), { fast: true })
 
 function reader(svg: string) {
   const errors: string[] = [];
-  const xml = new DOMParser({ onError: (level, message) => { errors.push(`${level}: ${message}`); } }).parseFromString(svg, 'image/svg+xml');
+  // The parser warns about U+FFFD, which the export writes for a character that XML cannot carry. A warning is not a fault of the file.
+  const xml = new DOMParser({ onError: (level, message) => { if (level !== 'warning') errors.push(`${level}: ${message}`); } }).parseFromString(svg, 'image/svg+xml');
   expect(errors).toEqual([]);
   const all = Array.from(xml.getElementsByTagName('*'));
   const kind = (name: string) => all.filter(e => e.getAttribute('data-pg-kind') === name);
@@ -106,7 +108,8 @@ describe('opt-in export of user meta in native SVG', () => {
   });
 
   it('a value is XML data: a parser returns it intact', () => {
-    const values = ['blue & green', '<b>"quoted" & \'single\'</b>', 'a\tb\nc\rd', '  two  spaces  ', ']]> &amp; &#10;', 'data-id="A"'];
+    const values = ['blue & green', '<b>"quoted" & \'single\'</b>', 'a\tb\nc\rd', '  two  spaces  ', ']]> &amp; &#10;', 'data-id="A"',
+      'next\u0085line', 'line\u2028separator', 'paragraph\u2029separator', '\u00a0no-break\u3000wide '];
     const doc = parse(fixture);
     values.forEach((value, i) => { doc.nodes['A']!.meta = { ...doc.nodes['A']!.meta, [`v${i}`]: value }; });
     doc.nodes['A']!.meta = { ...doc.nodes['A']!.meta, count: 1e9, ratio: 0.5, up: true, down: false };
@@ -234,9 +237,133 @@ describe('opt-in export of user meta in native SVG', () => {
     expect(render({ document: sheet.document as InputDocument, drawing: copy }, { meta: ['zone'] })).toBe(render(sheet, { meta: ['zone'] }));
   });
 
-  it('a PNG is the same with and without the option', () => {
+  it('an export that cannot carry a selection refuses it: PNG and draw.io', () => {
     const sheet = model(fixture);
-    expect(renderAutoPng(sheet.drawing, 1, 'light', { meta: ['zone'] }).equals(renderAutoPng(sheet.drawing, 1, 'light'))).toBe(true);
+    expect(() => renderAutoPng(sheet.drawing, 1, 'light', { meta: ['zone'] })).toThrow('The meta option selects keys for the SVG export only. The PNG export cannot use it');
+    expect(() => renderAutoDrawio(sheet.drawing, 'light', sheet.document, { meta: ['zone'] })).toThrow('The draw.io export cannot use it');
+    expect(() => drawio(sheet, { meta: ['zone'] })).toThrow('The draw.io export cannot use it');
+    // A bad selection has the same error as in the SVG export.
+    expect(() => drawio(sheet, { meta: ['pg-kind'] })).toThrow('The SVG export cannot write the meta key "pg-kind"');
+    expect(() => renderAutoPng(sheet.drawing, 1, 'light', { meta: 'zone' as unknown as string[] })).toThrow('as an array of keys, not one string');
+    // An empty selection selects nothing, so each export accepts it.
+    expect(drawio(sheet, { meta: [] })).toBe(drawio(sheet));
+    expect(renderAutoPng(sheet.drawing, 1, 'light', { meta: [] }).equals(renderAutoPng(sheet.drawing, 1, 'light'))).toBe(true);
+  });
+
+  it('a selection that is not an array is refused: the characters of a string do not select keys', () => {
+    const doc = parse(fixture);
+    doc.nodes['A']!.meta = { zone: 'z', e: 'SECRET_e', n: 'SECRET_n', o: 'SECRET_o' };
+    const sheet = layout(doc, { fast: true });
+    const cases: unknown[] = ['zone', 'id', 'e', '', new Set(['zone']), { 0: 'zone', length: 1 }, 7, true, null, () => ['zone']];
+    for (const [name, entry] of [['library', render], ['browser entry', browser.render]] as const) {
+      for (const selection of cases) {
+        expect(() => entry(sheet, { meta: selection as string[] }), `${name} ${String(selection)}`).toThrow('The SVG export needs the meta selection as an array of keys');
+        expect(() => autoSvgDiagnostics(sheet.drawing, selection as string[], sheet.document)).toThrow('as an array of keys');
+      }
+      const svg = entry(sheet, { meta: ['zone'] });
+      expect(exported(reader(svg).one('node', 'A'))).toEqual({ 'data-meta-zone': 'z' });
+      expect(svg).not.toContain('SECRET');
+    }
+    expect(browser.autoSvgDiagnostics).toBe(autoSvgDiagnostics);
+  });
+
+  it('the key __proto__ is a key like any other', () => {
+    const yaml = fixture.replace('meta: {zone: "blue & green"}', 'meta: {zone: "blue & green", __proto__: pp}');
+    const sheet = model(yaml);
+    expect(Object.hasOwn(sheet.document.nodes['A']!.meta!, '__proto__')).toBe(true);
+    const node = reader(render(sheet, { meta: ['__proto__'] })).one('node', 'A');
+    expect(exported(node)).toEqual({ 'data-meta-__proto__': 'pp' });
+    expect(exported(reader(render(sheet, { meta: ['zone'] })).one('node', 'A'))).toEqual({ 'data-meta-zone': 'blue & green' });
+    expect(autoSvgDiagnostics(sheet.drawing, ['__proto__'], sheet.document)).toEqual([]);
+    // In the JSON of a bus too.
+    const mesh = parse(full);
+    Object.defineProperty(mesh.links[0]!.meta, '__proto__', { value: 'pp', enumerable: true, writable: true, configurable: true });
+    const bus = reader(render(layout(mesh, { fast: true }), { meta: ['__proto__'] })).kind('bus')[0]!;
+    expect(bus.getAttribute('data-member-meta')).toBe('{"s-12":{"__proto__":"pp"}}');
+  });
+
+  it('a bus writes only the selected keys of its member links', () => {
+    const doc = parse(full);
+    doc.links[0]!.meta = { zone: 'west', category: 'SECRET-clock', note: 'SECRET-note' };
+    doc.links[2]!.meta = { category: 'SECRET-clock-2' };
+    const svg = render(layout(doc, { fast: true }), { meta: ['zone'] });
+    expect(JSON.parse(reader(svg).kind('bus')[0]!.getAttribute('data-member-meta')!)).toEqual({ 's-12': { zone: 'west' } });
+    expect(svg).not.toContain('SECRET');
+    expect(svg).not.toContain('category');
+  });
+
+  it('a value reads the same from an attribute and from the JSON of a bus', () => {
+    const values = ['a & b < c > "d" \'e\'', '</g><g data-id="forged">', 'tab\there\nnew\rcr', 'next\u0085line sep', 'nul\u0000 bell\u0007 esc\u001b', 'lone\ud800surrogate', '{"json":"text"}\\'];
+    const doc = parse(full);
+    values.forEach((value, i) => {
+      (doc.links[0]!.meta as Record<string, unknown>)[`v${i}`] = value;
+      (doc.links[3]!.meta as Record<string, unknown>)[`v${i}`] = value;
+    });
+    const keys = values.map((_, i) => `v${i}`);
+    const file = reader(render(layout(doc, { fast: true }), { meta: keys }));
+    const member = (JSON.parse(file.kind('bus')[0]!.getAttribute('data-member-meta')!) as Record<string, Record<string, string>>)['s-12']!;
+    const link = file.one('link', 'uplink');
+    keys.forEach((key, i) => {
+      expect(member[key], key).toBe(link.getAttribute(`data-meta-${key}`));
+      // A character that XML cannot carry is U+FFFD in both places. Each other value is intact.
+      expect(member[key], key).toBe(Array.from(values[i]!, character => {
+        const code = character.codePointAt(0)!;
+        return (code < 0x20 && code !== 9 && code !== 10 && code !== 13) || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : character;
+      }).join(''));
+    });
+    expect(member['v4']).toBe('nul\ufffd bell\ufffd esc\ufffd');
+    expect(file.all.filter(e => e.getAttribute('data-id') === 'forged')).toEqual([]);
+  });
+
+  it('a repeated port name and a parallel link carry their own metadata, also with the input reversed', () => {
+    const yaml = `
+portograph: 3
+nodes:
+  a:
+    ports:
+      - {name: eth, meta: {slot: first}}
+      - {name: eth, meta: {slot: second}}
+      - {name: eth}
+  b: {ports: [p, q, r]}
+  c: {meta: {slot: node-c}}
+links:
+  - [a.eth, b.p, {meta: {order: one}}]
+  - [a.eth#2, b.q, {id: named, meta: {order: two}}]
+  - [a.eth#3, b.r]
+  - [c, b, {meta: {order: four}}]
+  - [c, b, {meta: {order: five}}]
+  - [c, b]
+`;
+    const doc = parse(yaml);
+    const reversedLinks = { ...doc, links: [...doc.links].reverse() };
+    const reversedNodes = { ...doc, nodes: Object.fromEntries(Object.entries(doc.nodes).reverse()) };
+    const read = (document: typeof doc) => reader(render(layout(document, { fast: true }), { meta: ['slot', 'order'] }));
+    for (const file of [read(doc), read(reversedLinks), read(reversedNodes)]) {
+      expect(exported(file.one('port', 'a.eth'))).toEqual({ 'data-meta-slot': 'first' });
+      expect(exported(file.one('port', 'a.eth#2'))).toEqual({ 'data-meta-slot': 'second' });
+      expect(exported(file.one('port', 'a.eth#3'))).toEqual({});
+      expect(exported(file.one('node', 'c'))).toEqual({ 'data-meta-slot': 'node-c' });
+      expect(exported(file.one('link', 'a.eth~b.p'))).toEqual({ 'data-meta-order': 'one' });
+      expect(exported(file.one('link', 'named'))).toEqual({ 'data-meta-order': 'two' });
+      expect(exported(file.one('link', 'a.eth#3~b.r'))).toEqual({});
+    }
+    // The `@<k>` of a parallel link follows YAML order, so each ID carries the metadata of the link that has it in that order.
+    const order = (file: ReturnType<typeof reader>) => ['c~b', 'c~b@2', 'c~b@3'].map(id => file.one('link', id).getAttribute('data-meta-order'));
+    expect(order(read(doc))).toEqual(['four', 'five', null]);
+    expect(order(read(reversedLinks))).toEqual([null, 'five', 'four']);
+  });
+
+  it('a selected key that no object has gives a warning that names only that key', () => {
+    const sheet = model(fixture);
+    expect(autoSvgDiagnostics(sheet.drawing, ['zone', 'category'], sheet.document)).toEqual([]);
+    const found = autoSvgDiagnostics(sheet.drawing, ['ZONE', 'zone', 'categry'], sheet.document);
+    expect(found).toEqual([expect.objectContaining({ code: 'SVG_META_KEY_UNUSED', severity: 'warning', message: expect.stringMatching(/Keys: ZONE, categry$/) })]);
+    for (const secret of ['blue', 'green', 'sample', 'category', 'zone,', ' zone']) expect(found[0]!.message).not.toContain(secret);
+    // The key of a port, a group, a duo, the root or a bus member counts as present.
+    const all = model(full);
+    expect(autoSvgDiagnostics(all.drawing, ['site', 'map', 'ifname', 'kind', 'rack', 'capacity', 'category', 'Zone'], all.document)).toEqual([]);
+    expect(autoSvgDiagnostics(all.drawing, ['zone', 'ZONE'], all.document).map(entry => entry.code)).toEqual(['SVG_META_KEY_UNUSED']);
+    expect(reader(render(sheet, { meta: ['ZONE'] })).all.some(e => Object.keys(exported(e)).length > 0)).toBe(false);
   });
 });
 
@@ -274,6 +401,27 @@ describe('portograph render --meta', () => {
     const replay = await autoMain(['render', join(dir!, 'out.off.layout.json'), '--meta', 'zone', '-o', join(dir!, 'replay.svg')]);
     expect(replay).toBe(0);
     expect(readFileSync(join(dir!, 'replay.svg'), 'utf8')).toBe(zone.read('out.zone.svg'));
+  });
+
+  it('each alternative SVG carries the selected keys, and a key that no object has gives a warning', async () => {
+    const zone = await run('--meta', 'zone', '--alternatives', 'out.choices', '-o', 'out.alt.svg');
+    expect(zone.code, zone.stderr).toBe(0);
+    expect(zone.stderr).not.toContain('SVG_META_KEY_UNUSED');
+    expect(zone.read('out.choices/01.svg')).toContain('data-meta-zone="blue &amp; green"');
+    expect(reader(zone.read('out.choices/01.svg')).one('node', 'A').getAttribute('data-meta-zone')).toBe('blue & green');
+    expect(zone.read('out.choices/01.svg')).not.toContain('sample');
+    const count = (JSON.parse(zone.read('out.choices/ranking.json')) as { ranking: { name: string }[] }).ranking;
+    for (const { name } of count) expect(reader(zone.read(`out.choices/${name}.svg`)).one('node', 'A').getAttribute('data-meta-zone')).toBe('blue & green');
+    const plain = await run('--alternatives', 'out.plain', '-o', 'out.plain.svg');
+    expect(plain.code, plain.stderr).toBe(0);
+    expect(anyMeta(plain.read('out.plain/01.svg'))).toBe(false);
+
+    const typo = await run('--meta', 'ZONE,__proto__', '-o', 'out.typo.svg');
+    expect(typo.code, typo.stderr).toBe(0);
+    expect(typo.stderr).toContain('warning: SVG_META_KEY_UNUSED');
+    expect(typo.stderr).toMatch(/Keys: ZONE, __proto__\n/);
+    expect(typo.stderr).not.toContain('blue');
+    expect(anyMeta(typo.read('out.typo.svg'))).toBe(false);
   });
 
   it('refuses a bad key and a format that is not SVG, as a usage error', async () => {
