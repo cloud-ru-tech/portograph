@@ -20,7 +20,7 @@ export function score({document,drawing}: LayoutModel) {
 }
 
 export function render(model: LayoutModel, options: ExportOptions & {theme?: AutoTheme} = {}) {
-  return renderAutoSvg(model.drawing,options.theme,options);
+  return renderAutoSvg(model.drawing,options.theme,options,model.document);
 }
 
 export function drawio(model: LayoutModel, options: ExportOptions & {theme?: AutoTheme} = {}) {

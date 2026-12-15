@@ -7,11 +7,13 @@ const TEXT = /[&<>]/g;
 /**
  * A parser normalises a literal tab, newline or carriage return inside an attribute value to a
  * space (XML 1.0, section 3.3.3), so an attribute writes them as character references to keep them.
+ * Some parsers (`@xmldom/xmldom`) also treat a literal U+0085, U+2028 or U+2029 as a line end and
+ * return a space for it, so an attribute writes these three as character references too.
  */
-const ATTRIBUTE = /[&<>"'\t\n\r]/g;
+const ATTRIBUTE = /[&<>"'\t\n\r\u0085\u2028\u2029]/g;
 const ENTITIES: Readonly<Record<string, string>> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
-  '\t': '&#9;', '\n': '&#10;', '\r': '&#13;',
+  '\t': '&#9;', '\n': '&#10;', '\r': '&#13;', '\u0085': '&#133;', '\u2028': '&#8232;', '\u2029': '&#8233;',
 };
 
 /** U+FFFD, the substitute for a character XML cannot carry at all. */

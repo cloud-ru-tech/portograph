@@ -146,8 +146,9 @@ export function strings(fields: Map<string, unknown>, names: readonly string[], 
     key === 'label' ? labelString(fields.get(key), `${path}.${key}`, onWarning) : string(fields.get(key), `${path}.${key}`),
   ]));
 }
-export function own<T>(record: Record<string, T>, key: string): T | undefined {
-  return Object.hasOwn(record, key) ? record[key] : undefined;
+/** The own entry of a record. An inherited name such as `constructor` and an absent record give `undefined`. */
+export function own<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined {
+  return record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 // Object.keys promotes integer keys. Remember source order for YAML output
 // only when a mapping contains such a key, keeping the public records plain.
@@ -175,6 +176,9 @@ const META_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 /** Keys draw.io or the binding contract own on a cell (docs/drawio-binding-contract.md). */
 const RESERVED_META = /^(?:pg-.*|id|label|placeholders|xml.*)$/i;
 
+/** The text for a `meta:` value of another type. */
+export const META_SCALAR = 'Expected a string, a finite number or a boolean';
+
 export interface MetaFault { code: 'BAD_META_KEY' | 'RESERVED_META_KEY' | 'INVALID_TYPE'; message: string }
 
 export function metaKeyFault(key: string): MetaFault | undefined {
@@ -182,6 +186,10 @@ export function metaKeyFault(key: string): MetaFault | undefined {
   if (RESERVED_META.test(key)) return { code: 'RESERVED_META_KEY', message: `The meta key ${key} is reserved; the pg- prefix, id, label, placeholders and xml are not available` };
   return undefined;
 }
+
+/** A `meta:` value: a string, a finite number or a boolean. Each export asks here. */
+export const isMetaScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
 
 export function metaValueFault(value: unknown, key: string): MetaFault | undefined {
   // draw.io interprets this metadata as a hyperlink. Check both YAML
@@ -191,8 +199,8 @@ export function metaValueFault(value: unknown, key: string): MetaFault | undefin
         (/^#.+/.test(value) || (/^(?:https?:\/\/|mailto:).+/i.test(value) && URL.canParse(value)))) return undefined;
     return { code: 'INVALID_TYPE', message: 'A draw.io link needs an HTTP, HTTPS, mailto or #fragment destination' };
   }
-  if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return undefined;
-  return { code: 'INVALID_TYPE', message: 'Expected a string, a finite number or a boolean' };
+  if (isMetaScalar(value)) return undefined;
+  return { code: 'INVALID_TYPE', message: META_SCALAR };
 }
 
 /** Read and validate a `meta:` flat map of scalars (string, finite number, boolean). */

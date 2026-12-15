@@ -2,6 +2,8 @@ import { alignLinkLabels } from './link-labels.js';
 import { orientPipeline } from './orientation.js';
 import {centerTitles} from './frames.js';
 export type { ExportOptions } from './render.js';
+export { autoSvgDiagnostics } from './svg-meta.js';
+export type { SvgDiagnostic } from './svg-meta.js';
 import {orderForSearch} from './order.js';
 import {bindDrawing} from './bind.js';
 import { adapt, borderOnly } from './adaptive.js';

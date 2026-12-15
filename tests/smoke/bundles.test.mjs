@@ -70,6 +70,19 @@ test('browser ESM, browser UMD, CommonJS and the CLI entry draw what the Node ES
   }
 });
 
+test('each bundle refuses a meta selection that is not an array, and writes only the selected key', () => {
+  const sheet = 'portograph: 3\nnodes:\n  A: {ports: [p1], meta: {zone: z, e: SECRET_e, n: SECRET_n}}\n  B: [p1]\nlinks:\n  - [A.p1, B.p1]\n';
+  for (const [name, api] of [['index.js', node], ['browser.js', browser], ['portograph.umd.cjs', global], ['index.cjs', cjs]]) {
+    const model = api.layout(api.parse(sheet), { fast: true });
+    // The characters of a string must not select the keys z, o, n and e.
+    assert.throws(() => api.render(model, { meta: 'zone' }), /as an array of keys/, name);
+    const svg = api.render(model, { meta: ['zone'] });
+    assert.match(svg, / data-meta-zone="z"/, name);
+    assert.doesNotMatch(svg, /SECRET/, name);
+    assert.doesNotMatch(api.render(model), /data-meta-/, name);
+  }
+});
+
 test('a layout saved in a browser replays in Node, and the reverse', () => {
   const document = node.parseTopology(SAMPLE);
   const fromBrowser = global.saveAutoLayout(global.parseTopology(SAMPLE), JSON.parse(reference.drawing));

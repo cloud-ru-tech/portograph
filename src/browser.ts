@@ -18,7 +18,7 @@ export { linkId, linkIds, endpointText } from './link-id.js';
 export { measureText, FONT_FAMILY } from './text/index.js';
 
 export {
-  autoLayout, autoDrawioDiagnostics, makeNetwork, evaluate, saveAutoLayout, restoreAutoLayout,
+  autoLayout, autoDrawioDiagnostics, autoSvgDiagnostics, makeNetwork, evaluate, saveAutoLayout, restoreAutoLayout,
   renderAutoSvg, renderAutoDrawio, rankCandidates, NoValidLayout, SVG_BINDING_SCHEMA,
 } from './auto/index.js';
 export type {

@@ -4,7 +4,7 @@
  * writer in `render.ts` cannot drift from the contract. A drawing alone gives a complete binding. The topology
  * adds what a drawing does not hold: `meta:`, the exact port ordinals, the authored link ids and the node names.
  */
-import { metaKeyFault, metaValueFault, put } from '../validation.js';
+import { metaKeyFault, metaValueFault, own, put } from '../validation.js';
 import { escapeText } from '../render/xml.js';
 import { endpointText, linkIds } from '../link-id.js';
 import { resolveNodeIcon } from '../node-style.js';
@@ -154,7 +154,7 @@ function symbols(d: Drawing): Map<string, string> {
   }));
 }
 
-interface PortIdentity { node: string; port: string; ordinal: number; meta?: Meta | undefined }
+export interface PortIdentity { node: string; port: string; ordinal: number; meta?: Meta | undefined }
 interface LinkIdentity { id: string; from: string; to: string; meta?: Meta | undefined }
 
 const attached = new WeakMap<Drawing, BindingDocument>();
@@ -169,13 +169,24 @@ export function bindDrawing<T extends Drawing>(drawing: T, doc: BindingDocument)
   return drawing;
 }
 
-const own = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
-  record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
-
 /** The ids of the engine, in link order. The reader of `linkIds` uses only `id`, `from` and `to`. */
-const engineLinkIds = (doc: BindingDocument): string[] => linkIds(doc as unknown as Parameters<typeof linkIds>[0]);
+export const engineLinkIds = (doc: BindingDocument): string[] => linkIds(doc as unknown as Parameters<typeof linkIds>[0]);
 
 export function drawingSource(d: Drawing) { return attached.get(d); }
+
+/** Each declared port by the id of its pin (`<node>.<port>`, `#<n>` for a repeated name). Both exports find the `meta:` of a port here. */
+export function authoredPorts(doc: BindingDocument | undefined): Map<string, PortIdentity> {
+  const found = new Map<string, PortIdentity>();
+  for (const [node, entry] of Object.entries(doc?.nodes ?? {})) {
+    const seen = new Map<string, number>();
+    for (const port of entry.ports) {
+      const ordinal = (seen.get(port.name) ?? 0) + 1;
+      seen.set(port.name, ordinal);
+      found.set(endpointText({ node, port: port.name, ordinal }), { node, port: port.name, ordinal, meta: port.meta });
+    }
+  }
+  return found;
+}
 
 export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings {
   const doc = source ?? attached.get(d);
@@ -187,18 +198,10 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
   const items = new Map(d.items.map(item => [item.id, item]));
   const pins = new Map(d.pins.map(pin => [pin.id, pin]));
 
-  const authoredPorts = new Map<string, PortIdentity>();
-  for (const [node, entry] of Object.entries(doc?.nodes ?? {})) {
-    const seen = new Map<string, number>();
-    for (const port of entry.ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
-      authoredPorts.set(endpointText({ node, port: port.name, ordinal }), { node, port: port.name, ordinal, meta: port.meta });
-    }
-  }
+  const declared = authoredPorts(doc);
   /** A drawing without a topology: the engine names a port `<node>.<port>` or `<node>.<port>#<n>`. */
   const portOf = (pin: Pin): PortIdentity => {
-    const authored = authoredPorts.get(pin.id);
+    const authored = declared.get(pin.id);
     if (authored?.node === pin.owner) return authored;
     const text = pin.id.startsWith(`${pin.owner}.`) ? pin.id.slice(pin.owner.length + 1) : pin.id;
     const counted = /^(.+)#([1-9]\d*)$/.exec(text);

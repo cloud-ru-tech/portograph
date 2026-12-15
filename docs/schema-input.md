@@ -107,6 +107,8 @@ YAML anchors and merge keys are supported with bounded alias expansion (`maxAlia
 
 Metadata never affects layout geometry; the draw.io export writes entries as cell attributes under schema 1 (`docs/drawio-binding-contract.md`).
 
+The SVG export writes no metadata by default. Select the keys with `--meta zone,category` or `render(model, {meta: ['zone', 'category']})`; each selected key of an object becomes a `data-meta-<key>` attribute on its element ([SVG binding contract](svg-binding-contract.md#5-author-metadata)). The selection accepts only keys that are valid here; the export refuses any other key.
+
 Validation rules (matching draw.io binding contract schema 1):
 
 - Keys must start with a letter or underscore and contain only letters, digits, underscores, or hyphens (`^[A-Za-z_][A-Za-z0-9_-]*$`; otherwise `BAD_META_KEY`).
