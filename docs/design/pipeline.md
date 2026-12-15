@@ -164,10 +164,10 @@ each run from the obstacles, the bends of the cable and the canvas, and takes th
 position nearest the reserved one. Text
 follows the Visio gravity rule (`TxtAngle = GRAVITY(Angle, -60 deg, 120 deg)`). Two functions in
 `src/geometry/link-label.ts` split the decision. `labelLean` gives the lean of the run, `atan(dy/dx)`
-in [-90, 90] degrees, and all geometry of a label uses it: the turned rectangle, its extent and every
+in [-90, 90) degrees, and all geometry of a label uses it: the turned rectangle, its extent and every
 collision check, so a label never moves because of its reading direction. `readingAngle` turns the lean
 into the reading direction, and only the writers of a rotation (SVG, draw.io) call it. The reading
-direction is in [-119.5, 60.5] degrees, clockwise positive. A run that leans like a slash, or like a
+direction is in (-119.5, 60.5] degrees, clockwise positive. A run that leans like a slash, or like a
 backslash up to `GRAVITY_LIMIT` (60 degrees) plus `GRAVITY_SLACK` (0.5 degrees), reads left to right.
 The slack keeps a line drawn at a nominal 60 degrees, for example in a hexagon layout, unturned on both
 sides of the limit, so that parallel runs do not read in opposite directions after coordinate rounding.

@@ -12,6 +12,8 @@ import { stringifyLayout } from '../src/layout-file/serialize.js';
 import { routeLayout } from '../src/route/index.js';
 import { renderDrawio } from '../src/render/drawio.js';
 import { importDrawio } from '../src/drawio-import/index.js';
+import { previousReleaseRotation } from '../src/drawio-import/compare.js';
+import { GRAVITY_LIMIT, GRAVITY_SLACK } from '../src/geometry/link-label.js';
 import type { InputDocument } from '../src/schema.js';
 
 const FIXTURE = 'test/fixtures/drawio-import';
@@ -949,7 +951,7 @@ describe('a label turned past -90 degrees by label gravity', () => {
   it('exports the label child with the turned rotation and imports without a report', async () => {
     const xml = await exportDrawio(input(), layout);
     expect(rotationOf(xml)).toBeLessThan(-90);
-    expect(rotationOf(xml)).toBeGreaterThan(-119.5);
+    expect(rotationOf(xml)).toBeGreaterThan(GRAVITY_LIMIT + GRAVITY_SLACK - 180);
     const result = await importDrawio(input(), xml);
     expect(result.reports).toEqual([]);
     expect(line(result.layout, 'a~b')).toBe('S N direct');
@@ -961,7 +963,7 @@ describe('a label turned past -90 degrees by label gravity', () => {
   it('reads a file of the previous release, which turned the same label by a half turn, without a report', async () => {
     const xml = await exportDrawio(input(), layout);
     const previous = withRotation(xml, rotationOf(xml) + 180);
-    expect(rotationOf(previous)).toBeCloseTo(62.5, 1);
+    expect(rotationOf(previous)).toBeGreaterThan(GRAVITY_LIMIT + GRAVITY_SLACK);
     const result = await importDrawio(input(), previous);
     expect(result.reports).toEqual([]);
     expect(line(result.layout, 'a~b')).toBe('S N direct');
@@ -973,5 +975,39 @@ describe('a label turned past -90 degrees by label gravity', () => {
       const result = await importDrawio(input(), withRotation(xml, angle));
       expect(result.reports.filter(r => r.includes('pg:label:a~b') && r.includes('rotation='))).toHaveLength(1);
     }
+  });
+
+  // The previous release never wrote these values, so a half turn of an upright label is a hand edit: an upside-down label.
+  it.each([
+    ['E W', 'nodes: {a: 1 1, b: 1 2}'],
+    ['S N', 'nodes: {a: 1 1, b: 2 1}'],
+    ['E W', 'nodes: {a: 1 1, b: 2 4}'],
+    ['S N', 'nodes: {a: 1 2, b: 2 1}'],
+  ])('reports an upright label (%s, %s) that is turned upside down by hand', async (sides, nodes) => {
+    const upright = `layout: 1\n${nodes}\nlinks: {a~b: ${sides} direct}\n`;
+    const xml = await exportDrawio(input(), upright);
+    const turned = rotationOf(xml) + 180;
+    const result = await importDrawio(input(), withRotation(xml, turned));
+    expect(result.reports.filter(r => r.includes('pg:label:a~b') && r.includes(`rotation=${turned}`))).toHaveLength(1);
+    expect((await importDrawio(input(), xml)).reports).toEqual([]);
+  });
+});
+
+describe('previousReleaseRotation', () => {
+  it('accepts only a turned label of a link label cell that holds the expected rotation plus a half turn', () => {
+    expect(previousReleaseRotation('pg:label:a~b', '-117.5', '62.5')).toBe(true);
+    expect(previousReleaseRotation('pg:label:a~b', '-100', '80.0000001')).toBe(true);
+    // The limit to link label cells: the same values on any other cell are a report.
+    expect(previousReleaseRotation('a~b', '-117.5', '62.5')).toBe(false);
+    expect(previousReleaseRotation('pg:legend:node::label', '-117.5', '62.5')).toBe(false);
+    // An upright label, and the values of a hand edit.
+    for (const [expected, file] of [['0', '180'], ['-90', '90'], ['17.7', '197.7'], ['-46.2', '133.8'], ['-117.5', '30'], ['-117.5', '-117.5'], ['-90', '90']] as const) {
+      expect(previousReleaseRotation('pg:label:a~b', expected, file)).toBe(false);
+    }
+    // A missing value, and a number that is not a plain decimal (`Number` reads these).
+    expect(previousReleaseRotation('pg:label:a~b', undefined, '62.5')).toBe(false);
+    expect(previousReleaseRotation('pg:label:a~b', '-117.5', undefined)).toBe(false);
+    for (const file of ['6.25e1', '+62.5', ' 62.5', '0x3e', '']) expect(previousReleaseRotation('pg:label:a~b', '-117.5', file)).toBe(false);
+    expect(previousReleaseRotation('pg:label:a~b', '-0x75', '0x5a')).toBe(false);
   });
 });

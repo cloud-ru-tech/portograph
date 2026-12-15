@@ -5,10 +5,12 @@ import { DOMParser } from '@xmldom/xmldom';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg,
   restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
 import { alignLinkLabels, labelArea } from '../src/auto/link-labels.js';
-import { GRAVITY_LIMIT, GRAVITY_SLACK, labelAngle, labelLean, readingAngle } from '../src/geometry/link-label.js';
+import { GRAVITY_LIMIT, GRAVITY_SLACK, labelLean, readingAngle } from '../src/geometry/link-label.js';
 import { boxBounds } from '../src/geometry/rotated-box.js';
 import type { Drawing, Point } from '../src/auto/types.js';
 
+/** The reading direction of text on the line with this direction vector. */
+const labelAngle=(dx:number,dy:number)=>readingAngle(labelLean(dx,dy));
 const slope=(degrees:number)=>[1,Math.tan(degrees*Math.PI/180)] as const;
 it.each([[1,0,0],[0,2,-90],[1,1,45],[-1,1,-45],[0.000002,40,-90],[100,0.000001,0]] as const)(
   'reads left to right on a line that leans at most 60.5 degrees and bottom to top on a vertical, for (%d,%d) in either direction',(dx,dy,degrees)=>{
@@ -38,14 +40,14 @@ it.each([-45,-60.1,-81,-89.9])('gravity: a slash line at %d degrees keeps its an
   expect(labelAngle(-1,-dy)).toBeCloseTo(degrees,9);
 });
 
-it('gravity: the lean is in (-90, 90], the reading angle is in [-119.5, 60.5], both directions give the same bits',()=>{
+it('gravity: the lean is in [-90, 90), the reading angle is in (-119.5, 60.5], both directions give the same bits',()=>{
   const ends=[59.9,60,60.4,60.5,60.5000001,60.6,89.99,90,120,239.9,240.6,300];
   for (const d of [...Array.from({length:3600},(_,i)=>i/10),...ends]) {
     const dx=Math.cos(d*Math.PI/180),dy=Math.sin(d*Math.PI/180);
     const lean=labelLean(dx,dy), a=labelAngle(dx,dy);
     expect(lean).toBeGreaterThanOrEqual(-90);
-    expect(lean).toBeLessThanOrEqual(90);
-    expect(a).toBeGreaterThanOrEqual(GRAVITY_LIMIT+GRAVITY_SLACK-180);
+    expect(lean).toBeLessThan(90);
+    expect(a).toBeGreaterThan(GRAVITY_LIMIT+GRAVITY_SLACK-180);
     expect(a).toBeLessThanOrEqual(GRAVITY_LIMIT+GRAVITY_SLACK);
     expect(Object.is(labelLean(-dx,-dy),lean)).toBe(true);
     expect(Object.is(labelAngle(-dx,-dy),a)).toBe(true);
@@ -246,6 +248,10 @@ it('gives every label of the sheet the reading direction of the gravity rule, an
   const svg=new DOMParser().parseFromString(renderAutoSvg(d),'text/xml');
   const written=new Map(Array.from(svg.getElementsByTagName('g')).filter(g=>g.getAttribute('class')==='pg-cable-label')
     .map(g=>[g.getAttribute('data-cable')!,/^rotate\((-?[\d.e-]+) /.exec(g.getAttribute('transform') ?? '')?.[1]]));
+  const drawio=new DOMParser().parseFromString(renderAutoDrawio(d),'text/xml');
+  // The labels of the fixture are unique, so the text of a label finds its cell.
+  const drawn=new Map(Array.from(drawio.getElementsByTagName('object')).filter(o=>o.getAttribute('pg-kind')==='link-label')
+    .map(o=>[o.getAttribute('label')!,/rotation=(-?[\d.e-]+);/.exec(o.getElementsByTagName('mxCell')[0]!.getAttribute('style') ?? '')?.[1]]));
   const leans:number[]=[];
   for (const w of d.links) if (w.labelBox && w.labelSegment!==undefined) {
     const a=w.points[w.labelSegment]!, b=w.points[w.labelSegment+1]!;
@@ -253,6 +259,9 @@ it('gives every label of the sheet the reading direction of the gravity rule, an
     leans.push(lean);
     const expected=lean>GRAVITY_LIMIT+GRAVITY_SLACK ? lean-180 : lean;
     expect(Number(written.get(w.id)??0),w.id).toBeCloseTo(lean===0?0:expected,5);
+    // The automatic draw.io export writes the same reading direction in the rotation of the label cell.
+    if (lean!==0) expect(Number(drawn.get(w.label!.text)),`draw.io ${w.id}`).toBeCloseTo(expected,5);
+    else expect(drawn.has(w.label!.text)).toBe(false);
   }
   const steepest=Math.max(...leans.filter(l=>l>0));
   expect(steepest,'fixture drift: no steep backslash cable').toBeGreaterThan(GRAVITY_LIMIT+GRAVITY_SLACK);

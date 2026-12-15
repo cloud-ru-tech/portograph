@@ -8,7 +8,7 @@ export const GRAVITY_LIMIT = 60;
  * 86.61/50 is 60.0021 degrees), and two parallel cables would read in opposite directions. A line within this many
  * degrees of the limit stays unturned. Unit: degrees. */
 export const GRAVITY_SLACK = 0.5;
-/** The lean of a line: `atan(dy/dx)` in degrees, in (-90, 90], clockwise positive. It does not depend on the direction of
+/** The lean of a line: `atan(dy/dx)` in degrees, in [-90, 90), clockwise positive (a vertical line gives -90; `atan` of a finite slope never reaches 90). It does not depend on the direction of
  * travel: `dy/dx` is the same for both directions, bit for bit. All geometry of a label (its turned rectangle, its extent,
  * its collision checks) uses the lean, so that a label never moves because of its reading direction. Ignore sub-pixel
  * router drift at the two axes. */
@@ -20,15 +20,10 @@ export function labelLean(dx:number,dy:number):number {
 }
 
 /** The reading direction of text on a line of this lean: the gravity rule. A lean above the limit plus the slack turns
- * by a half turn, so the text reads bottom to top. The result is in (-119.5, 60.5] degrees. A box turned by a half turn
+ * by a half turn, so the text reads bottom to top. The result is in (-119.5, 60.5] degrees (the first turned value is -119.49999999999999). A box turned by a half turn
  * has the same extent, so only the writers of a rotation (SVG, draw.io) call this; geometry keeps the lean. */
 export function readingAngle(lean:number):number {
   return lean>GRAVITY_LIMIT+GRAVITY_SLACK ? lean-180 : lean;
-}
-
-/** The reading direction of text on the line with this direction vector. */
-export function labelAngle(dx:number,dy:number):number {
-  return readingAngle(labelLean(dx,dy));
 }
 
 /** First longest segment wins ties. Its fraction always runs from source toward target. */
