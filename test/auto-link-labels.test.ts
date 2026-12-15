@@ -61,7 +61,7 @@ it('stores and checks rotated bounds, with editable, bound draw.io text and byte
   expect(wire.labelBox).toMatchObject({w:wire.label!.h,h:wire.label!.w});
   expect(evaluate(makeNetwork(vertical),d).errors).toEqual([]);
   const svg=renderAutoSvg(d);
-  expect(svg).toMatch(/class="pg-cable-label" data-cable="named" transform="rotate\(-90 /);
+  expect(svg).toMatch(/class="pg-cable-label" data-pg-kind="link-label" data-cable="named" transform="rotate\(-90 /);
   const xml=renderAutoDrawio(d);
   const cells=Array.from(new DOMParser().parseFromString(xml,'text/xml').getElementsByTagName('object'));
   const child=cells.find(c=>c.getAttribute('pg-kind')==='link-label')!;

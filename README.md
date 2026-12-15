@@ -105,6 +105,8 @@ Import the same synchronous example from `portograph/browser`, serve `dist/brows
 
 ### Draw.io and hand layouts
 
+Automatic SVG exports use [SVG binding schema 1](docs/svg-binding-contract.md). Select by `data-pg-kind` and `data-id`. Read the owner of a port from `data-owner`, and the two ends of a link from `data-from` and `data-to`. Do not depend on element types, `class` tokens or paint order.
+
 Automatic draw.io exports use [binding schema 1](docs/drawio-binding-contract.md). Bind by `pg-kind` and `pg-id`. User `meta` travels with the corresponding cells. A bus member or a duo with no frame has no individual cell. The CLI reports those limitations. In the library use `autoDrawioDiagnostics(model.drawing, model.document)`.
 
 For explicit placement use a [hand layout](docs/hand-layout.md) with a [layout YAML](docs/schema-layout.md). A hand export embeds the information needed to [import edits](docs/drawio-import.md). Automatic exports can be edited in draw.io but do not carry that hand-authored grid.

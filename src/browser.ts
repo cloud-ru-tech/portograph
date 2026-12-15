@@ -19,7 +19,7 @@ export { measureText, FONT_FAMILY } from './text/index.js';
 
 export {
   autoLayout, autoDrawioDiagnostics, makeNetwork, evaluate, saveAutoLayout, restoreAutoLayout,
-  renderAutoSvg, renderAutoDrawio, rankCandidates, NoValidLayout,
+  renderAutoSvg, renderAutoDrawio, rankCandidates, NoValidLayout, SVG_BINDING_SCHEMA,
 } from './auto/index.js';
 export type {
   LayoutOptions, ExportOptions, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
