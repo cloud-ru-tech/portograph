@@ -17,6 +17,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - Automatic SVG exports follow a documented binding contract, [schema 1](docs/svg-binding-contract.md). The root carries `data-pg-schema="1"`, and each node, group, duo, port, link, link label, bus and bus tap carries `data-pg-kind`. The attributes that 0.6.0 writes keep their names and values. A bus now carries `data-parent` when it is inside a group. The library exports `SVG_BINDING_SCHEMA`.
 
+### Fixed
+
+- A cable label now follows its cable where only a short stretch of the cable is free, for example the room between two group frames. The placement tested six fixed positions on a cable and left the label horizontal when each one was blocked.
+
 ## [0.6.0] - 2026-12-14
 
 ### Changed

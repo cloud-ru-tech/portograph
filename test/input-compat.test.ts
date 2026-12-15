@@ -471,9 +471,12 @@ describe('public v2 fixture corpus compatibility', () => {
       if (res.document.meta || Object.values(res.document.groups).some(g => g.meta) || Object.values(res.document.nodes).some(n => n.meta || n.ports.some(p => p.meta)) || res.document.links.some(l => l.meta)) {
         metaCount++;
       }
-      // Verify convertV2 agrees with parseWithDiagnostics and round-trips through stringifyInput
-      const direct = convertV2(text);
-      expect(direct.document).toEqual(res.document);
+      // Verify convertV2 agrees with parseWithDiagnostics and round-trips through stringifyInput.
+      // Only a sheet with the v2 header has a v2 form to convert. A v3 sheet must still parse and round-trip.
+      if (/^portograph:\s*2\s*(#.*)?$/m.test(text)) {
+        const direct = convertV2(text);
+        expect(direct.document).toEqual(res.document);
+      }
       expect(parseInput(stringifyInput(res.document))).toEqual(res.document);
     }
     expect(convertedCount).toBe(files.length);

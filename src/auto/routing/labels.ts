@@ -87,20 +87,26 @@ export interface LabelSpot {
 
 interface Candidate { box: Rect; cost: number; online: boolean }
 
-/** Inline labels may hide a straight run, but never a change of direction.
- * Repeated waypoints do not split a turn. Touching the border is allowed. */
-export function coversBend(box: Rect, points: readonly Point[]): boolean {
+/** The joints where a polyline changes direction. Repeated waypoints do not split a turn,
+ * and a straight joint is no bend. */
+export function bends(points: readonly Point[]): Point[] {
+  const found: Point[] = [];
   let a: Point | undefined;
   let b = points[0]!;
   for (let i = 1; i < points.length; i++) {
     const c = points[i]!;
     if (b.x === c.x && b.y === c.y) continue;
-    if (a && b.x > box.x && b.x < box.x + box.w && b.y > box.y && b.y < box.y + box.h &&
-        Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) > 1e-5) return true;
+    if (a && Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) > 1e-5) found.push(b);
     a = b;
     b = c;
   }
-  return false;
+  return found;
+}
+
+/** Inline labels may hide a straight run, but never a change of direction.
+ * Touching the border is allowed. */
+export function coversBend(box: Rect, points: readonly Point[]): boolean {
+  return bends(points).some(b => b.x > box.x && b.x < box.x + box.w && b.y > box.y && b.y < box.y + box.h);
 }
 
 function crossesFrame(r: Rect, f: Rect): boolean {

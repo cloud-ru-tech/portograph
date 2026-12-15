@@ -1,0 +1,41 @@
+# Expected: Each label follows its cable. A label also takes a free stretch of its cable where the middle, the quarter points and the ends of the cable are blocked, for example between two group frames. No label crosses a frame.
+portograph: 3
+sheet: {aspect: "3:4", nodeContent: card}
+groups:
+  carrier: {label: CARRIER / HOSTS, role: external}
+  north: {label: NORTH}
+  south: {label: SOUTH}
+  mesh: {label: OVERLAY}
+nodes:
+  exchange: {label: PUBLIC · EXCHANGE, group: carrier}
+  relay-d: {label: relay-d, class: cloud, description: example.net · relay, icon: cloud, group: carrier}
+  relay-b: {label: relay-b, class: cloud, description: example.net · mirror, icon: cloud, group: carrier}
+  relay-c: {label: exit.example, class: cloud, description: exit-path · exit node, icon: cloud, group: carrier}
+  relay-a: {label: relay-a, class: cloud, description: example.net · CDN, icon: cloud, group: carrier}
+  north-gw:
+    label: north-gw
+    class: router
+    description: .1 · dual wan · v 0.3
+    icon: router
+    group: north
+    ports: [{name: pppoe-fibrewan}, {name: eth2_103}, {name: eth2_102}]
+  south-gw:
+    label: south-gw
+    class: router
+    description: .55 · gw · v 0.6
+    icon: router
+    group: south
+    ports: [{name: pppoe-pppoe}]
+  overlay-net: {label: 198.51.100.0/24, group: mesh}
+links:
+  - [north-gw.pppoe-fibrewan, exchange, {id: wan-fibre, label: fibrewan, class: primary}]
+  - [north-gw.eth2_103, exchange, {id: wan-radio, label: radio60, class: backup}]
+  - [north-gw.eth2_102, exchange, {id: wan-lte, label: lte, class: standby}]
+  - [south-gw.pppoe-pppoe, exchange, {id: wan-south, label: fibre 120M, class: uplink}]
+  - [north-gw, south-gw, {id: site-tunnel, label: sitelink, class: overlay}]
+  - [north-gw, relay-c, {id: north-main, label: exit-path, class: overlay}]
+  - [north-gw, relay-b, {id: north-mirror, label: mirr-out, class: overlay}]
+  - [north-gw, overlay-net, {id: north-chain, label: ring-path, class: overlay}]
+  - [south-gw, relay-c, {id: south-main, label: exit-path, class: overlay}]
+  - [south-gw, relay-b, {id: south-mirror, label: mirr via relay, class: overlay}]
+  - [south-gw, relay-a, {id: south-cdn, label: cdn-out, class: overlay}]
