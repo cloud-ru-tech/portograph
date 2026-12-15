@@ -48,6 +48,92 @@ it('switches sides to keep clear of an unrelated wire and a group rim',()=>{
   }
 });
 
+/** A drop that leaves one frame and enters another. The fixed positions of the search all cross a
+ * rim or meet a terminal, so the caption fits only in the room between the two rims. */
+function drop(top:number,room:number,length:number,reversed=false):Drawing {
+  const points=[{x:50,y:0},{x:50,y:length}];
+  const d=sample(reversed?points.reverse():points), wire=d.links[0]!;
+  wire.label={...wire.label!,w:44,h:11};
+  wire.labelBox={x:2,y:82,w:44,h:11};
+  const pin=(id:string,y:number)=>({id,owner:id,kind:'anonymous' as const,active:true,side:'S' as const,x:47,y,w:6,h:6});
+  d.pins.push(pin('u',-3),pin('v',length-3));
+  const frame=(id:string,y:number,h:number)=>({id,kind:'group' as const,x:-60,y,w:220,h,margin:0,
+    title:wire.label!,titleBox:{x:-50,y:y+(id==='upper'?4:h-16),w:44,h:11}});
+  d.items.push(frame('upper',-80,top+80),frame('lower',top+room,120));
+  return d;
+}
+
+it('slides the caption into the room between two group rims, from either end of the run',()=>{
+  const a=alignLinkLabels(drop(66,59,175)).links[0]!;
+  expect(a.labelSegment).toBe(0);
+  expect(labelArea(a)!.rotation).toBe(-90);
+  // 2 px of clear space at each rim; the place nearest the reserved one (centre y 87.5) is the upper limit
+  expect(a.labelBox).toMatchObject({w:11,h:44});
+  expect(a.labelBox!.y).toBeCloseTo(68);
+  expect(a.labelBox!.x+a.labelBox!.w).toBeLessThan(50);
+  const b=alignLinkLabels(drop(66,59,175,true)).links[0]!;
+  expect(b.labelSegment).toBe(0);
+  expect(b.labelBox!.x).toBeCloseTo(a.labelBox!.x);
+  expect(b.labelBox!.y).toBeCloseTo(a.labelBox!.y);
+});
+
+it('keeps the horizontal caption when no stretch of the run holds it',()=>{
+  // 48 px are necessary: 43 from the terminal to the upper rim, 47 between the rims, 44 to the lower terminal
+  const d=drop(46,47,140);
+  expect(alignLinkLabels(d)).toBe(d);
+  // an exact fit touches both rims, and touching is no collision
+  expect(alignLinkLabels(drop(46,48,141)).links[0]!.labelBox).toMatchObject({y:48,h:44});
+});
+
+/** Another wire, which the caption of the labelled cable must keep clear of. */
+function rung(d:Drawing,id:string,a:Point,b:Point) {
+  d.links.push({id,primary:false,from:id+'-a',to:id+'-b',points:[a,b]});
+}
+
+it('takes the part of a free stretch that is on the canvas',()=>{
+  const d=sample([{x:50,y:0},{x:50,y:200}]), wire=d.links[0]!;
+  wire.label={...wire.label!,w:44,h:11};
+  // Reserved near the lower end. The canvas ends at y 180, so the caption (48 px with its
+  // clear space) can reach no lower than centre y 156.
+  wire.labelBox={x:2,y:164.5,w:44,h:11};
+  d.canvas={x:-100,y:-100,w:400,h:280};
+  // Three crossing wires block every centre from y 16 to y 144, and with it the middle and the quarter points.
+  for (const y of [40,80,120]) rung(d,'rung'+y,{x:0,y},{x:100,y});
+  const placed=alignLinkLabels(d).links[0]!;
+  expect(placed.labelSegment).toBe(0);
+  expect(placed.labelBox!.y+placed.labelBox!.h).toBeCloseTo(178,4);
+});
+
+it('stops a caption on a diagonal where its upright extent would hold the bend, from either end',()=>{
+  // A diagonal run from (0,0) to the bend at (160,160), then a level run. `at` is a point `s` px
+  // along the diagonal and `o` px across it.
+  const r=Math.SQRT1_2, at=(s:number,o=0)=>({x:(s-o)*r,y:(s+o)*r});
+  const drawing=(reversed:boolean)=>{
+    const points=[{x:0,y:0},{x:160,y:160},{x:300,y:160}];
+    const d=sample(reversed?points.reverse():points);
+    // Reserved 206 px along the diagonal, 20 px before the bend. The upright extent of the turned
+    // caption is a square of 31.1 px, so it holds the bend from 204.3 px on.
+    d.links[0]!.labelBox={x:at(206).x-16,y:at(206).y-6,w:32,h:12};
+    // Two parallel cables block both sides of the diagonal. Rungs block its inline places up to
+    // 168 px, and all places on the level run.
+    rung(d,'left',at(-20,12),at(240,12));
+    rung(d,'right',at(-20,-12),at(240,-12));
+    for (const s of [20,55,90,125,150]) rung(d,'rung'+s,at(s,-30),at(s,30));
+    for (const x of [170,200,230,260,290]) rung(d,'post'+x,{x,y:100},{x,y:220});
+    d.canvas={x:-100,y:-100,w:500,h:400};
+    return d;
+  };
+  for (const reversed of [false,true]) {
+    const placed=alignLinkLabels(drawing(reversed)).links[0]!;
+    expect(placed.labelSegment).toBe(reversed?1:0);
+    const box=placed.labelBox!;
+    // The extent ends at the bend, on both axes, and does not hold it.
+    expect(box.x+box.w).toBeCloseTo(160,3);
+    expect(box.y+box.h).toBeCloseTo(160,3);
+    expect(box.x+box.w).toBeLessThanOrEqual(160);
+  }
+});
+
 it('retains the safe original when the run is too short or degenerate',()=>{
   const d=sample([{x:50,y:40},{x:50,y:40},{x:50,y:60}]);
   expect(alignLinkLabels(d)).toBe(d);
@@ -78,6 +164,15 @@ it('stores and checks rotated bounds, with editable, bound draw.io text and byte
   expect(()=>saveAutoLayout(vertical,d)).toThrow(/Invalid label segment/);
   wire.labelSegment=20;
   expect(()=>renderAutoSvg(d)).toThrow(/invalid label segment/);
+});
+
+it('turns every caption of a sheet where the fixed positions of two cables are blocked',()=>{
+  const sheet=parse(readFileSync('goldens/synthetic/a-link-label-takes-a-free-stretch-of-its-cable.yaml','utf8'));
+  const d=autoLayout(sheet).recommended.drawing;
+  expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
+  expect(d.links.filter(w=>w.labelBox && w.labelSegment===undefined).map(w=>w.id)).toEqual([]);
+  const restored=restoreAutoLayout(sheet,saveAutoLayout(sheet,d));
+  expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
 });
 
 it('leaves old drawings with horizontal labels unchanged at replay',()=>{

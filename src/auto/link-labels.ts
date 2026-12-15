@@ -1,9 +1,9 @@
 import { labelAngle } from '../geometry/link-label.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
-import { boxBounds, boxesOverlap } from '../geometry/rotated-box.js';
+import { boxBounds, boxCorners, boxesOverlap, COLLISION_EPSILON } from '../geometry/rotated-box.js';
 import type { Box } from '../geometry/types.js';
 import { center } from './place.js';
-import { coversBend, expand, overlaps } from './routing/labels.js';
+import { bends, coversBend, expand, overlaps } from './routing/labels.js';
 import type { Drawing, Point, Rect, Wire } from './types.js';
 
 // Keep a straight length of cable beside the text, even when the renderer
@@ -11,6 +11,8 @@ import type { Drawing, Point, Rect, Wire } from './types.js';
 const gap=4;
 const padding=2;
 const epsilon=1e-5; // floating point drift in routed coordinates, in px
+
+type Run=NonNullable<ReturnType<typeof segment>>;
 
 function segment(w:Wire,index:number) {
   const a=w.points[index], b=w.points[index+1];
@@ -70,11 +72,75 @@ export function alignLinkLabels(d:Drawing):Drawing {
     if (bounds.x<c.x || bounds.y<c.y || bounds.x+bounds.w>c.x+c.w || bounds.y+bounds.h>c.y+c.h) return false;
     for (const r of solids) if (overlaps(bounds,r) && boxesOverlap(padded,r)) return false;
     for (const f of frames) if (overlaps(bounds,f) && meetsBorder(padded,f)) return false;
-    for (const w of links) if (w.id!==owner && w.labelBox && overlaps(bounds,w.labelBox) &&
-      boxesOverlap(padded,labelArea(w)!)) return false;
+    for (const w of links) if (w.id!==owner && w.labelBox && overlaps(bounds,w.labelBox)) {
+      // A caption that cannot be read refuses the box that meets its stored extent.
+      const area=labelArea(w);
+      if (!area || boxesOverlap(padded,area)) return false;
+    }
     for (const s of segments) if ((s.id!==owner || s.i!==index) && overlaps(bounds,s) &&
       crosses(s.a,s.b,padded)) return false;
     return true;
+  }
+  /** The places on one run that the fixed positions step over. Each outline that `clear` tests
+   * blocks the centres from which the padded box reaches it, a bend of the cable blocks the
+   * centres from which the upright extent of the caption holds it, and the canvas ends the
+   * run. The caption can stand anywhere else. `clear` and `coversBend` still decide: this only
+   * proposes, for each free stretch, its point nearest `want`. */
+  function openings(run:Run,offset:number,wire:Wire,turns:Point[],want:number):number[] {
+    const {a,len,x,y,index}=run, {w,h}=wire.label!, end=w/2+padding, side=h/2+padding;
+    // The centre of the caption at the start of the run. It moves by (x, y) for each pixel.
+    const cx=a.x-y*offset, cy=a.y+x*offset, ax=Math.abs(x), ay=Math.abs(y);
+    /** The centres from which an upright box of the half size (hx, hy) holds a point. */
+    const holds=(p:Point,hx:number,hy:number):[number,number]|undefined=>{
+      let low=-Infinity, high=Infinity;
+      for (const [far,rate,half] of [[p.x-cx,x,hx],[p.y-cy,y,hy]] as const) {
+        // The run does not move on this axis: the point is always inside there, or never.
+        if (rate===0) { if (Math.abs(far)>=half) return; continue; }
+        const at=far/rate, span=half/Math.abs(rate);
+        low=Math.max(low,at-span); high=Math.min(high,at+span);
+      }
+      return low<high?[low,high]:undefined;
+    };
+    // The upright extent of the padded box stays on the canvas, so its centre stays in the
+    // canvas less that extent. `epsilon` keeps the drift of the turned corners off the canvas
+    // edge and off a bend, which `clear` and `coversBend` compare exactly.
+    const c=d.canvas;
+    const room=holds({x:c.x+c.w/2,y:c.y+c.h/2},c.w/2-ax*end-ay*side-epsilon,c.h/2-ay*end-ax*side-epsilon);
+    if (!room) return [];
+    const blocked:[number,number][]=[[Math.min(len-end,room[1]),Infinity]];
+    for (const turn of turns) {
+      const span=holds(turn,(ax*w+ay*h)/2+epsilon,(ay*w+ax*h)/2+epsilon);
+      if (span) blocked.push(span);
+    }
+    // An outline that only touches the side of the box is no collision, as in `clear`.
+    const reach=side-COLLISION_EPSILON;
+    const block=(outline:[number,number][])=>{
+      // Each corner along the run and across it, measured from the centre line of the caption.
+      const local=outline.map(p=>[(p[0]-a.x)*x+(p[1]-a.y)*y,(p[1]-a.y)*x-(p[0]-a.x)*y-offset] as const);
+      let low=Infinity, high=-Infinity;
+      const take=(s:number)=>{ low=Math.min(low,s); high=Math.max(high,s); };
+      local.forEach(([s,across],i)=>{
+        const [s2,across2]=local[(i+1)%local.length]!;
+        if (Math.abs(across)<reach) take(s);
+        for (const edge of [-reach,reach]) if ((across-edge)*(across2-edge)<0) take(s+(s2-s)*(edge-across)/(across2-across));
+      });
+      if (low<=high) blocked.push([low-end,high+end]);
+    };
+    for (const r of solids) block(boxCorners(r));
+    for (const f of frames) boxCorners(f).forEach((p,i,rim)=>block([p,rim[(i+1)%rim.length]!]));
+    // A caption that cannot be read blocks its whole stored extent, as in `clear`.
+    for (const o of links) if (o.id!==wire.id && o.labelBox) block(boxCorners(labelArea(o) ?? o.labelBox));
+    for (const s of segments) if (s.id!==wire.id || s.i!==index) block([[s.a.x,s.a.y],[s.b.x,s.b.y]]);
+    // Equal stretches are interchangeable; the end breaks a tie of starts.
+    blocked.sort((p,q)=>p[0]-q[0] || p[1]-q[1]);
+    const found:number[]=[];
+    let from=Math.max(end,room[0]);
+    for (const [low,high] of blocked) {
+      if (low>=from) found.push(Math.max(from,Math.min(low,want)));
+      from=Math.max(from,high);
+    }
+    // Nearest the reserved place first; of two equally near, the one toward the start of the run.
+    return found.sort((p,q)=>Math.abs(p-want)-Math.abs(q-want) || p-q);
   }
   let changed=false;
   for (const [j,wire] of links.entries()) {
@@ -88,22 +154,34 @@ export function alignLinkLabels(d:Drawing):Drawing {
       return [{...run,t,distance:Math.hypot(dx-t*run.x,dy-t*run.y)}];
     }).sort((a,b)=>a.distance-b.distance || b.len-a.len);
     if (!runs[0]?.rotation) continue;
+    const turns=bends(wire.points);
     // Prefer the existing segment, close to the reserved position. Slide
     // either way, try both sides, then allow an inline chip on a clear run.
-    search: for (const run of runs.slice(0,6)) {
+    // The fixed positions come first on every run, so a caption they place stays where it is.
+    // Only a caption they leave horizontal takes an opening between the obstacles.
+    search: for (const slide of [false,true]) for (const run of runs.slice(0,6)) {
       const {a,len,x,y,rotation,index}=run;
       const end=w/2+padding;
       if (len<2*end) continue;
       const sign=(old.y-a.y)*x-(old.x-a.x)*y<0?-1:1;
       const normal=sign*(gap+h/2);
-      const positions=new Set([Math.max(end,Math.min(len-end,run.t)),len/2]);
+      // The reserved place, brought onto the part of the run that can hold the caption.
+      const want=Math.max(end,Math.min(len-end,run.t));
+      const positions=new Set([want,len/2]);
       for (const f of [0.25,0.75,0,1]) positions.add(end+(len-2*end)*f);
-      for (const offset of [normal,-normal,0]) for (const t of positions) {
-        const box={x:a.x+x*t-y*offset-w/2,y:a.y+y*t+x*offset-h/2,w,h,rotation};
-        if (!clear(box,wire.id,index)) continue;
-        const labelBox=rotation?boxBounds(box):{x:box.x,y:box.y,w,h};
-        // Keep the entire turn clear, including the space for rounding.
-        if (coversBend(labelBox,wire.points)) continue;
+      for (const offset of [normal,-normal,0]) {
+        const fit=(places:Iterable<number>)=>{
+          for (const t of places) {
+            const box={x:a.x+x*t-y*offset-w/2,y:a.y+y*t+x*offset-h/2,w,h,rotation};
+            if (!clear(box,wire.id,index)) continue;
+            const labelBox=rotation?boxBounds(box):{x:box.x,y:box.y,w,h};
+            // Keep the entire turn clear, including the space for rounding.
+            if (!coversBend(labelBox,wire.points)) return labelBox;
+          }
+          return;
+        };
+        const labelBox=fit(slide?openings(run,offset,wire,turns,want):positions);
+        if (!labelBox) continue;
         links[j]={...wire,labelBox,...(rotation?{labelSegment:index}:{})};
         changed=true;
         break search;
