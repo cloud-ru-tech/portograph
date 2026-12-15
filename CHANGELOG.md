@@ -19,6 +19,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Automatic SVG exports can carry selected user `meta` keys as `data-meta-<key>` attributes on nodes, ports, groups, duos, links and the root. Select the keys with `--meta zone,category` or `render(model, {meta: [...]})`. The export is off by default, and the drawing is the same with and without it. A bus carries the metadata of its member links in `data-member-meta`. `renderAutoSvg` takes the topology as an optional fourth argument. `autoSvgDiagnostics` reports a duo that has no element for its metadata and a selected key that no object has. The PNG and draw.io exports refuse a selection that is not empty.
 - XML attributes write U+0085, U+2028 and U+2029 as character references, so a parser that treats them as line ends returns them intact.
 
+### Fixed
+
+- A cable label now follows its cable where only a short stretch of the cable is free, for example the room between two group frames. The placement tested six fixed positions on a cable and left the label horizontal when each one was blocked.
+
 ## [0.6.0] - 2026-12-14
 
 ### Changed

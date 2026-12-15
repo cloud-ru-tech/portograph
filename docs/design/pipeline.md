@@ -157,9 +157,13 @@ With a previous drawing, the general family also tries the surviving routes of t
 ### Final link labels
 
 After frame and orientation changes, `alignLinkLabels` checks the segment beside each
-reserved label. It tries both sides and several positions, then an inline chip or another
-clear run. Text reads left to right on diagonals and bottom to top on verticals. A label
-that cannot fit keeps its checked horizontal placement. The stored `labelSegment` points
+reserved label. It tries both sides, then an inline chip, then another clear run, each at
+the reserved position, the middle, the quarter points and the two ends of the run. Where
+all of these are blocked, a second pass in the same order computes the free stretches of
+each run from the obstacles, the bends of the cable and the canvas, and takes the free
+position nearest the reserved one. Text
+reads left to right on diagonals and bottom to top on verticals. A label that fits on no
+stretch keeps its checked horizontal placement. The stored `labelSegment` points
 to the start of the selected run and `labelBox` encloses the turned rectangle.
 Collision checks use the actual turned rectangle. Smoothing keeps the supporting run
 straight across the text. Older snapshots omit the segment and retain horizontal labels.
