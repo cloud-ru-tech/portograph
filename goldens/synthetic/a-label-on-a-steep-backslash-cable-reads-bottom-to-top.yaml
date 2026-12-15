@@ -1,25 +1,15 @@
-# Expected: Each cable label follows its cable. The label of a cable that leans like a backslash (down and to the right) at more than 60.5 degrees (a limit of 60 degrees and a slack of 0.5 degrees), such as `a2 - b2`, reads bottom to top like the label of a vertical cable, not top to bottom. The label of a backslash cable at less than 60.5 degrees, such as `a1 - b1`, reads left to right, turned down with the cable. No label moves because of the turn, and none overlaps a node or a cable.
+# Expected: Each cable label follows its cable. A label on a cable that leans like a backslash (down and to the right) at more than 60.5 degrees (the gravity limit of 60 degrees plus a slack of 0.5 degrees), here `mast - dock` with the label `steep`, reads bottom to top, like the label of a vertical cable, not top to bottom. A label on a backslash cable at less than 60.5 degrees, here `hub - dock`, reads left to right, turned down with the cable. No label moves because of the turn, and none overlaps a node or a cable. The three groups, the aspect and the five links stay only because this layout gives both cables; fewer parts make every cable vertical or shallow.
 portograph: 3
 sheet: {aspect: "1:3"}
-groups: {g0: {}, g1: {}, g2: {}, g3: {}}
+groups: {east: {}, west: {}, middle: {}}
 nodes:
-  a1: {label: a1, group: g2}
-  a2: {label: a2, group: g2}
-  b1: {label: b1, group: g3}
-  b2: {label: b2, group: g0}
-  c1: {label: c1, group: g0}
-  c2: {label: c2, group: g0}
-  d1: {label: d1, group: g2}
-  d2: {label: d2, group: g2}
+  mast: {label: mast, group: west}
+  hub: {label: hub, group: middle}
+  core: {label: core, group: middle}
+  dock: {label: dock, group: east}
 links:
-  - [a1, b1, {id: l1, label: one}]
-  - [a1, b2, {id: l2, label: two}]
-  - [a2, b1, {id: l3, label: three}]
-  - [a2, b2, {id: l4, label: four}]
-  - [b1, c1, {id: l5, label: five}]
-  - [b2, c2, {id: l6, label: six}]
-  - [b1, c2, {id: l7, label: seven}]
-  - [c1, d1, {id: l8, label: eight}]
-  - [c1, d2, {id: l9, label: nine}]
-  - [c2, d1, {id: l10, label: ten}]
-  - [c2, d2, {id: l11, label: eleven}]
+  - [mast, hub, {label: l0}]
+  - [mast, dock, {label: steep}]
+  - [hub, core, {label: l2}]
+  - [core, dock, {label: l3}]
+  - [hub, dock, {label: l4}]

@@ -1,3 +1,4 @@
+import { readingAngle } from '../geometry/link-label.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
@@ -297,7 +298,7 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
   if (!w.label || !w.labelBox) return '';
   const box=labelArea(w)!, c=center(box);
   return element('g', { class: 'pg-cable-label', 'data-pg-kind': 'link-label', 'data-cable': w.id,
-    transform: box.rotation ? `rotate(${num(box.rotation)} ${num(c.x)} ${num(c.y)})` : undefined },
+    transform: box.rotation ? `rotate(${num(readingAngle(box.rotation))} ${num(c.x)} ${num(c.y)})` : undefined },
     element('rect', { class: 'pg-cable-chip', x: box.x, y: box.y, width: box.w, height: box.h, rx: 2, fill: palette.chip })
     + textBlock(w.label, box, w.primary ? palette.title : palette.label,css.attrs(wirePath(w,true))));
 }
@@ -646,7 +647,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,{'pg-kind':'link-label','pg-of':owner},{
         vertex:1, parent:id, connectable:0,
         style:style({...fontStyle(w.label),shape:'rectangle',rounded:1,absoluteArcSize:1,arcSize:4,
-          rotation:area.rotation,fillColor:palette.chip,strokeColor:'none',align:'center',verticalAlign:'middle',
+          rotation:readingAngle(area.rotation!),fillColor:palette.chip,strokeColor:'none',align:'center',verticalAlign:'middle',
           spacing:0,fontColor:w.primary?palette.title:palette.label,...css(wirePath(w,true),true)}),
       },element('mxGeometry',{x:anchor.relative,y:0,width:area.w,height:area.h,relative:1,as:'geometry'},
         element('mxPoint',{x:anchor.offset.x-area.w/2,y:anchor.offset.y-area.h/2,as:'offset'}))));

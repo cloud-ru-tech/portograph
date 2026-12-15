@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
 import { parseInput, checkLayoutText, stringifyLayout, routeLayout, renderSvg, renderDrawio, renderPng } from '../src/index.js';
 import { makeScene } from '../src/render/scene.js';
+import { GRAVITY_LIMIT, GRAVITY_SLACK, labelLean, readingAngle } from '../src/geometry/link-label.js';
 import { overlaps, segmentHitsBox } from '../src/geometry/label-check.js';
 const input = parseInput('portograf: 1\ngroups: {g: {}}\nnodes: {a: {group: g, class: router}, b: {group: g, class: rr}}\nlinks: [[a,b,{label: IBGP, class: flow}]]');
 const read = (value: string) => checkLayoutText(input, `layout: 1\nnodes: {a: 1 1, b: 3 3}\nlinks: {a~b: "${value}"}`);
@@ -14,18 +15,30 @@ for (const value of ['S N direct', 'S N', 'S N h1 v2 h2', 'auto']) it(`round tri
 for(const suffix of ['@-0.1','@1.1','@NaN','@','@0.2 @0.3','@0.3 direct']) it(`rejects bad label position ${suffix}`,()=>{
   expect(read(`S N direct ${suffix}`).errors.some(e=>e.code==='link-syntax' && e.message.includes('@'))).toBe(true);
 });
-it('uses the authored fraction and upright rotation for a direct label', async()=>{
+it('uses the authored fraction and the lean of the line for a direct label, and writes its reading direction', async()=>{
   const {geometry,routes}=await routeLayout(input,read('S N direct @0.3').resolved!);
   const scene=makeScene(input,geometry,routes), link=scene.links[0]!, [a,b]=link.points;
   expect(link.label.middle[0]).toBeCloseTo(a![0]+.3*(b![0]-a![0]));
   expect(link.label.middle[1]).toBeCloseTo(a![1]+.3*(b![1]-a![1]));
-  expect(link.labelBox!.rotation!).toBeGreaterThan(-120);expect(link.labelBox!.rotation!).toBeLessThanOrEqual(60.5);
-  expect(link.labelBox!.rotation).not.toBe(0);
+  const lean=labelLean(b![0]-a![0],b![1]-a![1]);
+  expect(lean).toBeGreaterThan(0);
+  expect(link.labelBox!.rotation).toBe(lean);
   const svg=renderSvg(input,geometry,routes);
-  expect(svg).toContain('rotate('); expect(svg).toContain('link-end');
+  expect(svg).toContain(`rotate(${readingAngle(lean)} `); expect(svg).toContain('link-end');
   const doc=new DOMParser().parseFromString(svg,'text/xml');
   expect(Array.from(doc.getElementsByTagName('circle')).filter(e=>e.getAttribute('class')==='link-end')).toHaveLength(2);
-  expect(renderDrawio(input,geometry,routes)).toContain('rotation=');
+  expect(renderDrawio(input,geometry,routes)).toContain(`rotation=${readingAngle(lean)};`);
+});
+it('writes a direct label on a backslash line steeper than the gravity limit to read bottom to top, on the same box',async()=>{
+  const {geometry,routes}=await routeLayout(input,checkLayoutText(input,'layout: 1\nnodes: {a: 1 1, b: 4 2}\nlinks: {a~b: "S N direct"}').resolved!);
+  const link=makeScene(input,geometry,routes).links[0]!, [a,b]=link.points;
+  const lean=labelLean(b![0]-a![0],b![1]-a![1]);
+  expect(lean).toBeGreaterThan(GRAVITY_LIMIT+GRAVITY_SLACK);
+  // The box keeps the lean: it is the box of the unturned rule.
+  expect(link.labelBox!.rotation).toBe(lean);
+  expect(readingAngle(lean)).toBe(lean-180);
+  expect(renderSvg(input,geometry,routes)).toContain(`rotate(${lean-180} `);
+  expect(renderDrawio(input,geometry,routes)).toContain(`rotation=${lean-180};`);
 });
 it('checks oriented label boxes rather than their enclosing rectangles',()=>{
   const rotated={x:0,y:0,w:100,h:10,rotation:45};
@@ -51,11 +64,13 @@ it('uses the fraction of the longest channel segment, measured from the source',
   expect(link.label.middle).toEqual([longest.a[0]+.2*(longest.b[0]-longest.a[0]),longest.a[1]+.2*(longest.b[1]-longest.a[1])]);
   expect(link.labelBox!.rotation).toBeUndefined();
 });
-it('keeps reverse-direction labels upright without reversing their fraction',async()=>{
+it('gives a reverse-direction label the rotation of the forward direction, without reversing its fraction',async()=>{
   const {geometry,routes}=await routeLayout(input,read('S N direct @0.2').resolved!);
+  const forward=makeScene(input,geometry,routes).links[0]!.labelBox!.rotation;
   routes.links[0]!.points.reverse();
   const link=makeScene(input,geometry,routes).links[0]!;
-  expect(link.labelBox!.rotation).toBeGreaterThan(-120);expect(link.labelBox!.rotation).toBeLessThanOrEqual(60.5);
+  expect(forward).toBeGreaterThan(0);
+  expect(Object.is(link.labelBox!.rotation,forward)).toBe(true);
   const [a,b]=link.points;
   expect(link.label.middle[0]).toBeCloseTo(a![0]+.2*(b![0]-a![0]));
 });

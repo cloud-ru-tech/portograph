@@ -1,4 +1,4 @@
-import { labelAngle } from '../geometry/link-label.js';
+import { labelLean } from '../geometry/link-label.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
 import { boxBounds, boxCorners, boxesOverlap, COLLISION_EPSILON } from '../geometry/rotated-box.js';
 import type { Box } from '../geometry/types.js';
@@ -19,7 +19,7 @@ function segment(w:Wire,index:number) {
   if (!a || !b) return;
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
   if (len<=epsilon) return;
-  return {a,len,x:dx/len,y:dy/len,rotation:labelAngle(dx,dy),index};
+  return {a,len,x:dx/len,y:dy/len,rotation:labelLean(dx,dy),index};
 }
 
 /** The saved box is the axis-aligned envelope. Text and chip share one

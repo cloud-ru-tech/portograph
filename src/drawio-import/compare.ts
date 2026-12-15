@@ -109,7 +109,8 @@ export function compareRenders(c: CompareInput): string[] {
     // cell is compared below by what it draws.
     const read = links.has(id) ? LINK_STYLE : groups.has(id) ? GROUP_STYLE : NONE;
     const keys = [...new Set([...o.style.keys(), ...e.style.keys()])].filter(k => !read.has(k) && o.style.get(k) !== e.style.get(k) && e.style.get(k) !== r?.style.get(k)
-      && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k))));
+      && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k)))
+      && !(k === 'rotation' && id.startsWith('pg:label:') && halfTurn(o.style.get(k), e.style.get(k))));
     if (keys.length) say('style', id, `${keys.map(k => `${k}=${e.style.get(k) ?? '(none)'}`).join(', ')} in drawio; the layout file holds no style, edit the input file`);
     const attrs = [...new Set([...Object.keys(o.attrs), ...Object.keys(e.attrs)])].filter(k => k !== 'id' && k !== 'label' && o.attrs[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
     if (attrs.length) say('data', id, `${attrs.join(', ')} changed in drawio; the layout file cannot hold it`);
@@ -387,4 +388,16 @@ function lineDistance(edited: Point[], move: (p: Point) => Point, result: Point[
     reach = next;
   }
   return reach[q.length - 1] ? undefined : drawn.at(-1);
+}
+
+/** Degrees of tolerance between two rotations of one text that differ by a half turn. */
+const HALF_TURN_EPSILON = 1e-6;
+/** A link label cell turned by a half turn reads the same line: a file of the previous release (label gravity of 2026-12)
+ * has +62.5 where the layout now writes -117.5. A hand edit to any other angle is still a report. */
+function halfTurn(a: string | undefined, b: string | undefined): boolean {
+  if (a === undefined || b === undefined) return false;
+  const x = Number(a), y = Number(b);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const turns = (((x - y) % 360) + 360) % 360;
+  return Math.abs(turns - 180) < HALF_TURN_EPSILON;
 }

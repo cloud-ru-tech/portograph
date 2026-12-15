@@ -1,3 +1,4 @@
+import { readingAngle } from '../geometry/link-label.js';
 import { LEGEND_STYLE as LS } from '../geometry/style.js';
 /** Adapted from portograph render/index.ts: network paint over Geometry and Routes. */
 import type { Geometry, Box } from '../geometry/types.js';
@@ -83,7 +84,7 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
     if (!link.link.label) return '';
     const box = link.labelBox!;
     return element('g', { class: 'link-label', 'data-owner': link.id,
-      transform: link.direct || box.rotation ? `rotate(${box.rotation ?? 0} ${link.label.middle.join(' ')})` : undefined,
+      transform: link.direct || box.rotation ? `rotate(${readingAngle(box.rotation ?? 0)} ${link.label.middle.join(' ')})` : undefined,
       ...(link.direct ? { stroke: PAINT.background, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke fill' } : {}) },
       (link.direct ? '' : rect(box, { fill: PAINT.background, rx: 2 })) + text(link.link.label, box, RENDER_FONTS.link.fontSize, PAINT.link.label));
   }).join('');

@@ -1,3 +1,4 @@
+import { readingAngle } from '../geometry/link-label.js';
 import { LEGEND_STYLE as LS } from '../geometry/style.js';
 /** Adapted from portograph drawio.ts: editable cells, relative children and pinned link ends. */
 import type { Box, Geometry } from '../geometry/types.js';
@@ -97,7 +98,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       // drawio ignores rotation on an edge's own label; an editable edge-label child accepts it.
       cells.push(element('mxCell', { id: `pg:label:${link.id}`, value: link.link.label, vertex: 1, parent: link.id, connectable: 0,
         style: style({...font, fontSize: RENDER_FONTS.link.fontSize, shape: 'label', fillColor: 'none', strokeColor: 'none',
-          fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, rotation: box.rotation ?? 0, align: 'center', verticalAlign: 'middle'}) },
+          fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, rotation: readingAngle(box.rotation ?? 0), align: 'center', verticalAlign: 'middle'}) },
         element('mxGeometry', {x:relative,y:0,width:box.w,height:box.h,relative:1,as:'geometry'},
           element('mxPoint',{x:-box.w/2,y:-box.h/2,as:'offset'}))));
     }

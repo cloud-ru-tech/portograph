@@ -8,15 +8,27 @@ export const GRAVITY_LIMIT = 60;
  * 86.61/50 is 60.0021 degrees), and two parallel cables would read in opposite directions. A line within this many
  * degrees of the limit stays unturned. Unit: degrees. */
 export const GRAVITY_SLACK = 0.5;
-/** Gravity is independent of travel direction: `dy/dx` is the same for both directions, bit for bit. The result is in
- * (-120, 60.5] degrees, clockwise positive: text reads left to right, or bottom to top on a line steeper than the limit
- * plus the slack. A box turned by a half turn has the same extent. Ignore sub-pixel router drift at the two axes. */
-export function labelAngle(dx:number,dy:number):number {
+/** The lean of a line: `atan(dy/dx)` in degrees, in (-90, 90], clockwise positive. It does not depend on the direction of
+ * travel: `dy/dx` is the same for both directions, bit for bit. All geometry of a label (its turned rectangle, its extent,
+ * its collision checks) uses the lean, so that a label never moves because of its reading direction. Ignore sub-pixel
+ * router drift at the two axes. */
+export function labelLean(dx:number,dy:number):number {
   const drift=1e-5; // px, as in the orthogonal bend check
   if (Math.abs(dy)<drift) return 0;
   if (Math.abs(dx)<drift) return -90;
-  const angle=Math.atan(dy/dx)*180/Math.PI;
-  return angle>GRAVITY_LIMIT+GRAVITY_SLACK ? angle-180 : angle;
+  return Math.atan(dy/dx)*180/Math.PI;
+}
+
+/** The reading direction of text on a line of this lean: the gravity rule. A lean above the limit plus the slack turns
+ * by a half turn, so the text reads bottom to top. The result is in (-119.5, 60.5] degrees. A box turned by a half turn
+ * has the same extent, so only the writers of a rotation (SVG, draw.io) call this; geometry keeps the lean. */
+export function readingAngle(lean:number):number {
+  return lean>GRAVITY_LIMIT+GRAVITY_SLACK ? lean-180 : lean;
+}
+
+/** The reading direction of text on the line with this direction vector. */
+export function labelAngle(dx:number,dy:number):number {
+  return readingAngle(labelLean(dx,dy));
 }
 
 /** First longest segment wins ties. Its fraction always runs from source toward target. */
@@ -26,7 +38,7 @@ export function labelPosition(points: Point[], fraction = 0.5) {
     const a=points[i-1]!, b=points[i]!, distance=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if(distance>length) {
       length=distance; middle=[a[0]+fraction*(b[0]-a[0]),a[1]+fraction*(b[1]-a[1])]; along=total+distance*fraction;
-      angle=labelAngle(b[0]-a[0],b[1]-a[1]);
+      angle=labelLean(b[0]-a[0],b[1]-a[1]);
     }
     total+=distance;
   }

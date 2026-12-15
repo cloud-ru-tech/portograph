@@ -5,13 +5,13 @@ import { DOMParser } from '@xmldom/xmldom';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg,
   restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
 import { alignLinkLabels, labelArea } from '../src/auto/link-labels.js';
-import { GRAVITY_LIMIT, GRAVITY_SLACK, labelAngle } from '../src/geometry/link-label.js';
+import { GRAVITY_LIMIT, GRAVITY_SLACK, labelAngle, labelLean, readingAngle } from '../src/geometry/link-label.js';
 import { boxBounds } from '../src/geometry/rotated-box.js';
 import type { Drawing, Point } from '../src/auto/types.js';
 
 const slope=(degrees:number)=>[1,Math.tan(degrees*Math.PI/180)] as const;
 it.each([[1,0,0],[0,2,-90],[1,1,45],[-1,1,-45],[0.000002,40,-90],[100,0.000001,0]] as const)(
-  'keeps text upright for (%d,%d) in either direction',(dx,dy,degrees)=>{
+  'reads left to right on a line that leans at most 60.5 degrees and bottom to top on a vertical, for (%d,%d) in either direction',(dx,dy,degrees)=>{
     expect(labelAngle(dx,dy)).toBeCloseTo(degrees);
     expect(labelAngle(-dx,-dy)).toBeCloseTo(degrees);
   });
@@ -22,11 +22,6 @@ it.each([[59.9,59.9],[60,60],[60.1,60.1],[60.4,60.4],[60.6,-119.4],[74,-106],[81
     expect(labelAngle(dx,dy)).toBeCloseTo(text,9);
     expect(labelAngle(-dx,-dy)).toBeCloseTo(text,9);
   });
-
-it('gravity: the limit and the slack are named constants',()=>{
-  expect(GRAVITY_LIMIT).toBe(60);
-  expect(GRAVITY_SLACK).toBe(0.5);
-});
 
 it.each([[50,86.6],[50,86.61],[3.33,3.33*Math.sqrt(3)],[1,Math.sqrt(3)],[100,173.2],[100,173.21]])(
   'gravity: a hexagon slope (%d, %d) is unturned and the same bits in both directions',(dx,dy)=>{
@@ -43,16 +38,24 @@ it.each([-45,-60.1,-81,-89.9])('gravity: a slash line at %d degrees keeps its an
   expect(labelAngle(-1,-dy)).toBeCloseTo(degrees,9);
 });
 
-it('gravity: every angle is in (-120, 60.5], and both directions give the same bits',()=>{
+it('gravity: the lean is in (-90, 90], the reading angle is in [-119.5, 60.5], both directions give the same bits',()=>{
   const ends=[59.9,60,60.4,60.5,60.5000001,60.6,89.99,90,120,239.9,240.6,300];
   for (const d of [...Array.from({length:3600},(_,i)=>i/10),...ends]) {
-    const a=labelAngle(Math.cos(d*Math.PI/180),Math.sin(d*Math.PI/180));
-    expect(a).toBeGreaterThan(-120);
-    expect(a).toBeLessThanOrEqual(GRAVITY_LIMIT+GRAVITY_SLACK+1e-9);
-    expect(a).toBeGreaterThanOrEqual(-119.5-1e-9);
     const dx=Math.cos(d*Math.PI/180),dy=Math.sin(d*Math.PI/180);
-    expect(Object.is(labelAngle(-dx,-dy),labelAngle(dx,dy))).toBe(true);
+    const lean=labelLean(dx,dy), a=labelAngle(dx,dy);
+    expect(lean).toBeGreaterThanOrEqual(-90);
+    expect(lean).toBeLessThanOrEqual(90);
+    expect(a).toBeGreaterThanOrEqual(GRAVITY_LIMIT+GRAVITY_SLACK-180);
+    expect(a).toBeLessThanOrEqual(GRAVITY_LIMIT+GRAVITY_SLACK);
+    expect(Object.is(labelLean(-dx,-dy),lean)).toBe(true);
+    expect(Object.is(labelAngle(-dx,-dy),a)).toBe(true);
+    // The gravity rule turns the lean by a half turn or leaves it: the same line.
+    expect(readingAngle(lean)===lean || readingAngle(lean)===lean-180).toBe(true);
+    expect(a).toBe(readingAngle(lean));
   }
+  // The first turned lean is the first one above the limit plus the slack.
+  expect(readingAngle(GRAVITY_LIMIT+GRAVITY_SLACK)).toBe(GRAVITY_LIMIT+GRAVITY_SLACK);
+  expect(readingAngle(GRAVITY_LIMIT+GRAVITY_SLACK+1e-9)).toBeLessThan(0);
 });
 
 function sample(points:Point[]):Drawing {
@@ -77,23 +80,24 @@ it('follows the local run beside the label, independent of endpoint order',()=>{
   expect(d.links[0]!.labelSegment).toBeUndefined();
 });
 
-it('turns the caption of a steep backslash cable to read bottom to top, in either direction, on the same extent',()=>{
+it('turns the caption of a steep backslash cable to read bottom to top, in either direction, and moves nothing',()=>{
   // 73 degrees below the horizontal, leaning right as it goes down: the old rule read it top to bottom.
-  const points=[{x:0,y:0},{x:30,y:100}], steep=Math.atan2(100,30)*180/Math.PI;
+  const points=[{x:0,y:0},{x:30,y:100}], lean=Math.atan(100/30)*180/Math.PI;
   const forward=alignLinkLabels(sample(points)).links[0]!, backward=alignLinkLabels(sample([...points].reverse())).links[0]!;
   for (const w of [forward,backward]) {
     expect(w.labelSegment).toBe(0);
-    const box=labelArea(w)!;
-    expect(box.rotation).toBeCloseTo(steep-180,9);
-    expect(box.rotation).toBeLessThan(-90);
-    // A half turn leaves the extent as it was.
-    const bounds=boxBounds({...box,rotation:steep});
-    expect(w.labelBox!.w).toBeCloseTo(bounds.w,9);
-    expect(w.labelBox!.h).toBeCloseTo(bounds.h,9);
+    const area=labelArea(w)!;
+    // All geometry keeps the lean, so the stored box is that of the unturned rule and no label moves. The gate compares saved layouts bit for bit.
+    expect(area.rotation).toBe(lean);
+    const own=boxBounds(area);
+    for (const k of ['x','y','w','h'] as const) expect(w.labelBox![k]).toBeCloseTo(own[k],9);
+    // Only the writers turn the lean to the reading direction.
+    expect(readingAngle(area.rotation!)).toBeCloseTo(lean-180,9);
+    expect(readingAngle(area.rotation!)).toBeLessThan(-90);
   }
-  expect(backward.labelSegment).toBe(0);
+  for (const k of ['x','y','w','h'] as const) expect(backward.labelBox![k]).toBeCloseTo(forward.labelBox![k],9);
   const shallow=alignLinkLabels(sample([{x:0,y:0},{x:100,y:100*Math.tan(59*Math.PI/180)}])).links[0]!;
-  expect(labelArea(shallow)!.rotation).toBeCloseTo(59,9);
+  expect(readingAngle(labelArea(shallow)!.rotation!)).toBeCloseTo(59,9);
 });
 
 it('switches sides to keep clear of an unrelated wire and a group rim',()=>{
@@ -235,25 +239,25 @@ it('turns every caption of a sheet where the fixed positions of two cables are b
   expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
 });
 
-it('turns a label on a steep backslash cable of a sheet, and keeps one on a shallow backslash cable',()=>{
+it('gives every label of the sheet the reading direction of the gravity rule, and keeps both a steep and a shallow backslash cable',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-label-on-a-steep-backslash-cable-reads-bottom-to-top.yaml','utf8'));
   const d=autoLayout(sheet).recommended.drawing;
   expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
-  const turn=(id:string)=>{
-    const w=d.links.find(l=>l.id===id)!, [a,b]=[w.points[0]!,w.points.at(-1)!];
-    expect(w.points).toHaveLength(2);
-    return {rotation:labelArea(w)!.rotation!,line:Math.atan((b.y-a.y)/(b.x-a.x))*180/Math.PI};
-  };
-  // a2 - b2 leans like a backslash at about 75 degrees: the text reads bottom to top.
-  expect(turn('l4').line).toBeGreaterThan(60);
-  expect(turn('l4').rotation).toBeLessThan(-90);
-  // a1 - b1 leans like a backslash at about 53 degrees: the text turns with the cable, left to right.
-  expect(turn('l1').line).toBeLessThan(60);
-  expect(turn('l1').rotation).toBeCloseTo(turn('l1').line,6);
-  for (const w of d.links) if (w.labelBox) {
-    expect(labelArea(w)!.rotation ?? 0).toBeGreaterThan(-120);
-    expect(labelArea(w)!.rotation ?? 0).toBeLessThanOrEqual(60);
+  const svg=new DOMParser().parseFromString(renderAutoSvg(d),'text/xml');
+  const written=new Map(Array.from(svg.getElementsByTagName('g')).filter(g=>g.getAttribute('class')==='pg-cable-label')
+    .map(g=>[g.getAttribute('data-cable')!,/^rotate\((-?[\d.e-]+) /.exec(g.getAttribute('transform') ?? '')?.[1]]));
+  const leans:number[]=[];
+  for (const w of d.links) if (w.labelBox && w.labelSegment!==undefined) {
+    const a=w.points[w.labelSegment]!, b=w.points[w.labelSegment+1]!;
+    const lean=labelLean(b.x-a.x,b.y-a.y);
+    leans.push(lean);
+    const expected=lean>GRAVITY_LIMIT+GRAVITY_SLACK ? lean-180 : lean;
+    expect(Number(written.get(w.id)??0),w.id).toBeCloseTo(lean===0?0:expected,5);
   }
+  const steepest=Math.max(...leans.filter(l=>l>0));
+  expect(steepest,'fixture drift: no steep backslash cable').toBeGreaterThan(GRAVITY_LIMIT+GRAVITY_SLACK);
+  const shallow=leans.filter(l=>l>0 && l<GRAVITY_LIMIT);
+  expect(shallow.length,'fixture drift: no shallow backslash cable').toBeGreaterThan(0);
   const restored=restoreAutoLayout(sheet,saveAutoLayout(sheet,d));
   expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
   expect(renderAutoDrawio(restored)).toBe(renderAutoDrawio(d));

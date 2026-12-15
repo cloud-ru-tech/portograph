@@ -2,7 +2,7 @@ import type { GeometryStyle } from './style.js';
 import type { CellRect, Side, TitleAnchor } from '../layout-file/types.js';
 
 /** A rectangle in pixels. `x`, `y` is the top-left corner. */
-export interface Box { x: number; y: number; w: number; h: number; /** Degrees about the box centre; omitted for unrotated boxes. */ rotation?: number }
+export interface Box { x: number; y: number; w: number; h: number; /** Degrees about the box centre; omitted for unrotated boxes. For a link label this is the lean of its line, in (-90, 90]; a writer turns it to the reading direction (`readingAngle`). */ rotation?: number }
 
 /** One row or one column. `start` is the top (row) or left (column) pixel. */
 export interface TrackGeometry { index: number; start: number; size: number }

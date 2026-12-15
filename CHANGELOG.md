@@ -21,7 +21,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Changed
 
-- A cable label follows the Visio gravity rule. A cable that leans like a backslash (down and to the right) at more than 60.5 degrees (a limit of 60 degrees and a slack of 0.5 degrees, so that a nominal 60 degree line stays unturned) now has its label read bottom to top, like the label of a vertical cable. Before, such a label read top to bottom. The rotation of a label is now in (-120, 60.5] degrees. No label moves, because a half turn does not change the extent of its box. The `rotation` of the draw.io label cell (`pg-linkLabel~`) and the `rotate()` of the SVG label can be below -90.
+- A cable label follows the Visio gravity rule, in the automatic layout and in the hand layout (`direct` links). A cable that leans like a backslash (down and to the right) at more than 60.5 degrees (a limit of 60 degrees and a slack of 0.5 degrees, so that a nominal 60 degree line stays unturned) now has its label read bottom to top, like the label of a vertical cable. Before, such a label read top to bottom. The reading direction is in [-119.5, 60.5] degrees. No label moves and no saved layout changes: the box of a label keeps the lean of its cable, and only the written rotation turns by a half turn. The `rotation` of the draw.io label cell (`pg-linkLabel~<link id>` in the automatic layout, `pg:label:<link id>` in the hand layout) and the `rotate()` of the SVG label can be below -90. The draw.io import accepts a file of the previous release: a label cell turned by a half turn from the rotation that the layout now writes is the same reading of the same line, and is no report. A hand edit of the rotation to another angle is still a report.
 
 ### Fixed
 

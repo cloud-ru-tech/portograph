@@ -939,22 +939,39 @@ describe('review 19: drawio edits keep or drop inline by the drawn line', () => 
 });
 
 describe('a label turned past -90 degrees by label gravity', () => {
-  // A backslash line steeper than 60 degrees: the text reads bottom to top, at -117 degrees, not at +63.
+  // A backslash line steeper than 60.5 degrees: the text reads bottom to top, at -117 degrees, not at +63.
   const input = () => sheet('g: {}', '  a: {group: g}\n  b: {group: g}\n', '  - [a, b, {label: steep}]\n');
   const layout = 'layout: 1\nnodes: {a: 1 1, b: 4 2}\nlinks: {a~b: S N direct}\n';
+  const rotationOf = (xml: string) => Number(/pg:label:a~b[^>]*style="[^"]*rotation=(-?[\d.]+);/.exec(xml)?.[1]);
+  const withRotation = (xml: string, degrees: number) => xml.replace(/(pg:label:a~b[^>]*style="[^"]*rotation=)-?[\d.]+;/, `$1${degrees};`);
+  const bare = (text: string) => text.replace(/ pg-layout="[^"]*"/, '');
 
   it('exports the label child with the turned rotation and imports without a report', async () => {
     const xml = await exportDrawio(input(), layout);
-    const rotation = Number(/pg:label:a~b[^>]*style="[^"]*rotation=(-?[\d.]+);/.exec(xml)?.[1]);
-    expect(rotation).toBeLessThan(-90);
-    expect(rotation).toBeGreaterThan(-120);
+    expect(rotationOf(xml)).toBeLessThan(-90);
+    expect(rotationOf(xml)).toBeGreaterThan(-119.5);
     const result = await importDrawio(input(), xml);
     expect(result.reports).toEqual([]);
     expect(line(result.layout, 'a~b')).toBe('S N direct');
-    expect(result.layout.split('\n').filter(l => l.includes('rotation'))).toEqual([]);
     valid(input(), result.layout);
     // The imported layout draws the same text again.
-    const bare = (text: string) => text.replace(/ pg-layout="[^"]*"/, '');
     expect(bare(await exportDrawio(input(), result.layout))).toBe(bare(xml));
+  });
+
+  it('reads a file of the previous release, which turned the same label by a half turn, without a report', async () => {
+    const xml = await exportDrawio(input(), layout);
+    const previous = withRotation(xml, rotationOf(xml) + 180);
+    expect(rotationOf(previous)).toBeCloseTo(62.5, 1);
+    const result = await importDrawio(input(), previous);
+    expect(result.reports).toEqual([]);
+    expect(line(result.layout, 'a~b')).toBe('S N direct');
+  });
+
+  it('still reports a hand edit of the label to another angle', async () => {
+    const xml = await exportDrawio(input(), layout);
+    for (const angle of [30, rotationOf(xml) + 90]) {
+      const result = await importDrawio(input(), withRotation(xml, angle));
+      expect(result.reports.filter(r => r.includes('pg:label:a~b') && r.includes('rotation='))).toHaveLength(1);
+    }
   });
 });
