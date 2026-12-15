@@ -1,13 +1,22 @@
 import type { Box } from './types.js';
 import { linkLabelSize } from '../text/index.js';
 type Point = [number, number];
-/** Gravity is independent of travel direction. Vertical text reads
- * bottom to top. Ignore sub-pixel router drift at the two axes. */
+/** The steepest backslash line (down and to the right) whose text reads top to bottom, in degrees.
+ * Visio gravity: `TxtAngle = GRAVITY(Angle, -60 deg, 120 deg)`. The Visio documents do not define the limit itself. */
+export const GRAVITY_LIMIT = 60;
+/** A line drawn at the limit lands on either side of it by coordinate rounding (a slope of 86.6/50 is 59.9993 degrees,
+ * 86.61/50 is 60.0021 degrees), and two parallel cables would read in opposite directions. A line within this many
+ * degrees of the limit stays unturned. Unit: degrees. */
+export const GRAVITY_SLACK = 0.5;
+/** Gravity is independent of travel direction: `dy/dx` is the same for both directions, bit for bit. The result is in
+ * (-120, 60.5] degrees, clockwise positive: text reads left to right, or bottom to top on a line steeper than the limit
+ * plus the slack. A box turned by a half turn has the same extent. Ignore sub-pixel router drift at the two axes. */
 export function labelAngle(dx:number,dy:number):number {
   const drift=1e-5; // px, as in the orthogonal bend check
   if (Math.abs(dy)<drift) return 0;
   if (Math.abs(dx)<drift) return -90;
-  return Math.atan(dy/dx)*180/Math.PI;
+  const angle=Math.atan(dy/dx)*180/Math.PI;
+  return angle>GRAVITY_LIMIT+GRAVITY_SLACK ? angle-180 : angle;
 }
 
 /** First longest segment wins ties. Its fraction always runs from source toward target. */

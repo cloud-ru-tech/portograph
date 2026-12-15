@@ -162,7 +162,15 @@ the reserved position, the middle, the quarter points and the two ends of the ru
 all of these are blocked, a second pass in the same order computes the free stretches of
 each run from the obstacles, the bends of the cable and the canvas, and takes the free
 position nearest the reserved one. Text
-reads left to right on diagonals and bottom to top on verticals. A label that fits on no
+follows the Visio gravity rule (`TxtAngle = GRAVITY(Angle, -60 deg, 120 deg)`, `labelAngle` in
+`src/geometry/link-label.ts`). The rotation is in (-120, 60.5] degrees, clockwise positive. A run that
+leans like a slash, or like a backslash up to `GRAVITY_LIMIT` (60 degrees) plus `GRAVITY_SLACK`
+(0.5 degrees), reads left to right. The slack keeps a line drawn at a nominal 60 degrees, for example in a
+hexagon layout, unturned on both sides of the limit, so that parallel runs do not read in opposite
+directions after coordinate rounding. A backslash run steeper than that turns the text by a half
+turn, so it reads bottom to top, like a vertical run, which has -90 degrees. The rotation does not
+depend on the direction of the run, bit for bit. A half turn does not change the extent of the box, so a
+label keeps its place and only its reading direction changes. A label that fits on no
 stretch keeps its checked horizontal placement. The stored `labelSegment` points
 to the start of the selected run and `labelBox` encloses the turned rectangle.
 Collision checks use the actual turned rectangle. Smoothing keeps the supporting run

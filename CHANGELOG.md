@@ -19,6 +19,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Automatic SVG exports can carry selected user `meta` keys as `data-meta-<key>` attributes on nodes, ports, groups, duos, links and the root. Select the keys with `--meta zone,category` or `render(model, {meta: [...]})`. The export is off by default, and the drawing is the same with and without it. A bus carries the metadata of its member links in `data-member-meta`. `renderAutoSvg` takes the topology as an optional fourth argument. `autoSvgDiagnostics` reports a duo that has no element for its metadata and a selected key that no object has. The PNG and draw.io exports refuse a selection that is not empty.
 - XML attributes write U+0085, U+2028 and U+2029 as character references, so a parser that treats them as line ends returns them intact.
 
+### Changed
+
+- A cable label follows the Visio gravity rule. A cable that leans like a backslash (down and to the right) at more than 60.5 degrees (a limit of 60 degrees and a slack of 0.5 degrees, so that a nominal 60 degree line stays unturned) now has its label read bottom to top, like the label of a vertical cable. Before, such a label read top to bottom. The rotation of a label is now in (-120, 60.5] degrees. No label moves, because a half turn does not change the extent of its box. The `rotation` of the draw.io label cell (`pg-linkLabel~`) and the `rotate()` of the SVG label can be below -90.
+
 ### Fixed
 
 - A cable label now follows its cable where only a short stretch of the cable is free, for example the room between two group frames. The placement tested six fixed positions on a cable and left the label horizontal when each one was blocked.

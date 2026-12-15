@@ -5,14 +5,55 @@ import { DOMParser } from '@xmldom/xmldom';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg,
   restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
 import { alignLinkLabels, labelArea } from '../src/auto/link-labels.js';
-import { labelAngle } from '../src/geometry/link-label.js';
+import { GRAVITY_LIMIT, GRAVITY_SLACK, labelAngle } from '../src/geometry/link-label.js';
+import { boxBounds } from '../src/geometry/rotated-box.js';
 import type { Drawing, Point } from '../src/auto/types.js';
 
+const slope=(degrees:number)=>[1,Math.tan(degrees*Math.PI/180)] as const;
 it.each([[1,0,0],[0,2,-90],[1,1,45],[-1,1,-45],[0.000002,40,-90],[100,0.000001,0]] as const)(
   'keeps text upright for (%d,%d) in either direction',(dx,dy,degrees)=>{
     expect(labelAngle(dx,dy)).toBeCloseTo(degrees);
     expect(labelAngle(-dx,-dy)).toBeCloseTo(degrees);
   });
+
+it.each([[59.9,59.9],[60,60],[60.1,60.1],[60.4,60.4],[60.6,-119.4],[74,-106],[81,-99],[89.9,-90.1]])(
+  'gravity: a backslash line at %d degrees reads at %d degrees, in either direction',(line,text)=>{
+    const [dx,dy]=slope(line);
+    expect(labelAngle(dx,dy)).toBeCloseTo(text,9);
+    expect(labelAngle(-dx,-dy)).toBeCloseTo(text,9);
+  });
+
+it('gravity: the limit and the slack are named constants',()=>{
+  expect(GRAVITY_LIMIT).toBe(60);
+  expect(GRAVITY_SLACK).toBe(0.5);
+});
+
+it.each([[50,86.6],[50,86.61],[3.33,3.33*Math.sqrt(3)],[1,Math.sqrt(3)],[100,173.2],[100,173.21]])(
+  'gravity: a hexagon slope (%d, %d) is unturned and the same bits in both directions',(dx,dy)=>{
+    const angle=labelAngle(dx,dy);
+    expect(angle).toBeGreaterThan(59.9);
+    expect(angle).toBeLessThan(60.1);
+    expect(Object.is(labelAngle(-dx,-dy),angle)).toBe(true);
+    expect(Object.is(labelAngle(dx,-dy),labelAngle(-dx,dy))).toBe(true);
+  });
+
+it.each([-45,-60.1,-81,-89.9])('gravity: a slash line at %d degrees keeps its angle',(degrees)=>{
+  const dy=Math.tan(degrees*Math.PI/180);
+  expect(labelAngle(1,dy)).toBeCloseTo(degrees,9);
+  expect(labelAngle(-1,-dy)).toBeCloseTo(degrees,9);
+});
+
+it('gravity: every angle is in (-120, 60.5], and both directions give the same bits',()=>{
+  const ends=[59.9,60,60.4,60.5,60.5000001,60.6,89.99,90,120,239.9,240.6,300];
+  for (const d of [...Array.from({length:3600},(_,i)=>i/10),...ends]) {
+    const a=labelAngle(Math.cos(d*Math.PI/180),Math.sin(d*Math.PI/180));
+    expect(a).toBeGreaterThan(-120);
+    expect(a).toBeLessThanOrEqual(GRAVITY_LIMIT+GRAVITY_SLACK+1e-9);
+    expect(a).toBeGreaterThanOrEqual(-119.5-1e-9);
+    const dx=Math.cos(d*Math.PI/180),dy=Math.sin(d*Math.PI/180);
+    expect(Object.is(labelAngle(-dx,-dy),labelAngle(dx,dy))).toBe(true);
+  }
+});
 
 function sample(points:Point[]):Drawing {
   return {canvas:{x:-100,y:-100,w:400,h:400},items:[],pins:[],links:[
@@ -34,6 +75,25 @@ it('follows the local run beside the label, independent of endpoint order',()=>{
   expect(box.x).toBeCloseTo(labelArea(b)!.x);
   expect(a.labelBox!.w).toBeCloseTo((32+12)/Math.SQRT2);
   expect(d.links[0]!.labelSegment).toBeUndefined();
+});
+
+it('turns the caption of a steep backslash cable to read bottom to top, in either direction, on the same extent',()=>{
+  // 73 degrees below the horizontal, leaning right as it goes down: the old rule read it top to bottom.
+  const points=[{x:0,y:0},{x:30,y:100}], steep=Math.atan2(100,30)*180/Math.PI;
+  const forward=alignLinkLabels(sample(points)).links[0]!, backward=alignLinkLabels(sample([...points].reverse())).links[0]!;
+  for (const w of [forward,backward]) {
+    expect(w.labelSegment).toBe(0);
+    const box=labelArea(w)!;
+    expect(box.rotation).toBeCloseTo(steep-180,9);
+    expect(box.rotation).toBeLessThan(-90);
+    // A half turn leaves the extent as it was.
+    const bounds=boxBounds({...box,rotation:steep});
+    expect(w.labelBox!.w).toBeCloseTo(bounds.w,9);
+    expect(w.labelBox!.h).toBeCloseTo(bounds.h,9);
+  }
+  expect(backward.labelSegment).toBe(0);
+  const shallow=alignLinkLabels(sample([{x:0,y:0},{x:100,y:100*Math.tan(59*Math.PI/180)}])).links[0]!;
+  expect(labelArea(shallow)!.rotation).toBeCloseTo(59,9);
 });
 
 it('switches sides to keep clear of an unrelated wire and a group rim',()=>{
@@ -173,6 +233,30 @@ it('turns every caption of a sheet where the fixed positions of two cables are b
   expect(d.links.filter(w=>w.labelBox && w.labelSegment===undefined).map(w=>w.id)).toEqual([]);
   const restored=restoreAutoLayout(sheet,saveAutoLayout(sheet,d));
   expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
+});
+
+it('turns a label on a steep backslash cable of a sheet, and keeps one on a shallow backslash cable',()=>{
+  const sheet=parse(readFileSync('goldens/synthetic/a-label-on-a-steep-backslash-cable-reads-bottom-to-top.yaml','utf8'));
+  const d=autoLayout(sheet).recommended.drawing;
+  expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
+  const turn=(id:string)=>{
+    const w=d.links.find(l=>l.id===id)!, [a,b]=[w.points[0]!,w.points.at(-1)!];
+    expect(w.points).toHaveLength(2);
+    return {rotation:labelArea(w)!.rotation!,line:Math.atan((b.y-a.y)/(b.x-a.x))*180/Math.PI};
+  };
+  // a2 - b2 leans like a backslash at about 75 degrees: the text reads bottom to top.
+  expect(turn('l4').line).toBeGreaterThan(60);
+  expect(turn('l4').rotation).toBeLessThan(-90);
+  // a1 - b1 leans like a backslash at about 53 degrees: the text turns with the cable, left to right.
+  expect(turn('l1').line).toBeLessThan(60);
+  expect(turn('l1').rotation).toBeCloseTo(turn('l1').line,6);
+  for (const w of d.links) if (w.labelBox) {
+    expect(labelArea(w)!.rotation ?? 0).toBeGreaterThan(-120);
+    expect(labelArea(w)!.rotation ?? 0).toBeLessThanOrEqual(60);
+  }
+  const restored=restoreAutoLayout(sheet,saveAutoLayout(sheet,d));
+  expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
+  expect(renderAutoDrawio(restored)).toBe(renderAutoDrawio(d));
 });
 
 it('leaves old drawings with horizontal labels unchanged at replay',()=>{

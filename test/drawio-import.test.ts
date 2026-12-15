@@ -937,3 +937,24 @@ describe('review 19: drawio edits keep or drop inline by the drawn line', () => 
     valid(doc, result.layout);
   });
 });
+
+describe('a label turned past -90 degrees by label gravity', () => {
+  // A backslash line steeper than 60 degrees: the text reads bottom to top, at -117 degrees, not at +63.
+  const input = () => sheet('g: {}', '  a: {group: g}\n  b: {group: g}\n', '  - [a, b, {label: steep}]\n');
+  const layout = 'layout: 1\nnodes: {a: 1 1, b: 4 2}\nlinks: {a~b: S N direct}\n';
+
+  it('exports the label child with the turned rotation and imports without a report', async () => {
+    const xml = await exportDrawio(input(), layout);
+    const rotation = Number(/pg:label:a~b[^>]*style="[^"]*rotation=(-?[\d.]+);/.exec(xml)?.[1]);
+    expect(rotation).toBeLessThan(-90);
+    expect(rotation).toBeGreaterThan(-120);
+    const result = await importDrawio(input(), xml);
+    expect(result.reports).toEqual([]);
+    expect(line(result.layout, 'a~b')).toBe('S N direct');
+    expect(result.layout.split('\n').filter(l => l.includes('rotation'))).toEqual([]);
+    valid(input(), result.layout);
+    // The imported layout draws the same text again.
+    const bare = (text: string) => text.replace(/ pg-layout="[^"]*"/, '');
+    expect(bare(await exportDrawio(input(), result.layout))).toBe(bare(xml));
+  });
+});

@@ -19,7 +19,7 @@ it('uses the authored fraction and upright rotation for a direct label', async()
   const scene=makeScene(input,geometry,routes), link=scene.links[0]!, [a,b]=link.points;
   expect(link.label.middle[0]).toBeCloseTo(a![0]+.3*(b![0]-a![0]));
   expect(link.label.middle[1]).toBeCloseTo(a![1]+.3*(b![1]-a![1]));
-  expect(Math.abs(link.labelBox!.rotation!)).toBeLessThanOrEqual(90);
+  expect(link.labelBox!.rotation!).toBeGreaterThan(-120);expect(link.labelBox!.rotation!).toBeLessThanOrEqual(60.5);
   expect(link.labelBox!.rotation).not.toBe(0);
   const svg=renderSvg(input,geometry,routes);
   expect(svg).toContain('rotate('); expect(svg).toContain('link-end');
@@ -55,7 +55,7 @@ it('keeps reverse-direction labels upright without reversing their fraction',asy
   const {geometry,routes}=await routeLayout(input,read('S N direct @0.2').resolved!);
   routes.links[0]!.points.reverse();
   const link=makeScene(input,geometry,routes).links[0]!;
-  expect(link.labelBox!.rotation).toBeGreaterThanOrEqual(-90);expect(link.labelBox!.rotation).toBeLessThanOrEqual(90);
+  expect(link.labelBox!.rotation).toBeGreaterThan(-120);expect(link.labelBox!.rotation).toBeLessThanOrEqual(60.5);
   const [a,b]=link.points;
   expect(link.label.middle[0]).toBeCloseTo(a![0]+.2*(b![0]-a![0]));
 });
