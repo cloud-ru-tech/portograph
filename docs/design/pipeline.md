@@ -162,16 +162,26 @@ bottom to top on verticals; this reading direction never changes.
 
 A label sits on its cable: the feet of its letters point to the cable, and the tops point
 away from it. So the label is above a level or a leaning run, and on the left of a
-vertical run. This is a preference, not a check. The search takes the candidate runs
-nearest the reserved place first, and tries on each run, in this order:
+vertical run. This is a preference, not a check.
 
-1. the sitting side at the fixed positions: the reserved position, the middle, the
-   quarter points and the two ends of the run;
-2. the sitting side at a free stretch of the run. The search computes the free stretches
-   from the obstacles, the bends of the cable and the canvas, and takes the free position
-   nearest the reserved one;
-3. the other side at the fixed positions;
-4. an inline chip at the fixed positions.
+A label also stands clear of the cables of other links. A place has room when no cable of
+another link is nearer to the label than 11 px, the height of one line of label text
+(`apart` in `link-labels.ts`). A label between its cable and a near cable of another link
+reads as the label of either cable, so room comes before the side. Without room, the
+limit is the 2 px of clear space that every place keeps.
+
+The search takes the candidate runs nearest the reserved place first, and tries on each
+run, in this order:
+
+1. with room, the sitting side at the fixed positions: the reserved position, the middle,
+   the quarter points and the two ends of the run;
+2. with room, the sitting side at a free stretch of the run. The search computes the free
+   stretches from the obstacles, the bends of the cable and the canvas, and takes the free
+   position nearest the reserved one;
+3. with room, the other side at the fixed positions;
+4. without room, the sitting side at the fixed positions, then at a free stretch;
+5. without room, the other side at the fixed positions;
+6. an inline chip at the fixed positions.
 
 Where all of these are blocked on every candidate run, a second pass over the runs takes
 a free stretch on the other side, then a free stretch for an inline chip. A nearer run comes before the
@@ -184,7 +194,8 @@ sitting place of a later label, which then keeps its place or hangs.
 
 Beside a level run, the reserved place is already the place of the label. The search
 moves such a label only from below its run, or from an inline chip, to a clear place
-above the same run (steps 1 and 2). Where no place above is clear, it stays where it is.
+with room above the same run (steps 1 and 2). Where no place above is clear and has room,
+it stays where it is.
 
 The stored `labelSegment` points to the start of the selected run and `labelBox` encloses
 the turned rectangle. A label beside a level run has no `labelSegment`.
