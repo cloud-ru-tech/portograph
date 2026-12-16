@@ -48,6 +48,117 @@ it('switches sides to keep clear of an unrelated wire and a group rim',()=>{
   }
 });
 
+/** Whether a caption sits on its run: the feet of its letters point to the cable. `across` is
+ * the way from the centre of the caption to the run, measured along the feet. */
+function sits(d:Drawing,id='a') {
+  const wire=d.links.find(w=>w.id===id)!, area=labelArea(wire)!;
+  const a=wire.points[wire.labelSegment!]!, b=wire.points[wire.labelSegment!+1]!;
+  const turn=labelAngle(b.x-a.x,b.y-a.y)*Math.PI/180, feet={x:-Math.sin(turn),y:Math.cos(turn)};
+  const centre={x:area.x+area.w/2,y:area.y+area.h/2}, len=Math.hypot(b.x-a.x,b.y-a.y);
+  const t=((centre.x-a.x)*(b.x-a.x)+(centre.y-a.y)*(b.y-a.y))/len/len;
+  const across=(a.x+t*(b.x-a.x)-centre.x)*feet.x+(a.y+t*(b.y-a.y)-centre.y)*feet.y;
+  return across>1;
+}
+
+it.each([
+  ['a backslash run',[{x:0,y:0},{x:60,y:200}],{x:-10,y:100}],
+  ['a slash run',[{x:60,y:0},{x:0,y:200}],{x:70,y:100}],
+  ['a shallow run',[{x:0,y:0},{x:200,y:40}],{x:100,y:40}],
+] as const)('sits a caption on %s when its reserved place is on the hanging side, from either end',(_,points,reserved)=>{
+  for (const run of [[...points],[...points].reverse()]) {
+    const d=sample(run);
+    d.links[0]!.labelBox={x:reserved.x-16,y:reserved.y-6,w:32,h:12};
+    const placed=alignLinkLabels(d);
+    expect(placed.links[0]!.labelSegment).toBe(0);
+    expect(sits(placed)).toBe(true);
+    // Above the cable: the centre of the caption is higher than the point of the run below it.
+    const box=placed.links[0]!.labelBox!, x=box.x+box.w/2;
+    const [a,b]=points, level=a.y+(x-a.x)*(b.y-a.y)/(b.x-a.x);
+    expect(box.y+box.h/2).toBeLessThan(level);
+  }
+});
+
+it('sits a caption on the left of a vertical run when its reserved place is on the right',()=>{
+  for (const points of [[{x:50,y:0},{x:50,y:100}],[{x:50,y:100},{x:50,y:0}]]) {
+    const d=sample(points);
+    // `sample` reserves the place from x 52 to x 84: right of the cable.
+    const placed=alignLinkLabels(d);
+    expect(labelArea(placed.links[0]!)!.rotation).toBe(-90);
+    expect(sits(placed)).toBe(true);
+    expect(placed.links[0]!.labelBox!.x+placed.links[0]!.labelBox!.w).toBeCloseTo(46);
+  }
+});
+
+it('hangs a caption only when its sitting side is blocked, and does not lose it',()=>{
+  // A parallel wire on the sitting side of each run: 10 px left of the vertical, 10 px above the leaning one.
+  const vertical=sample([{x:50,y:0},{x:50,y:100}]);
+  rung(vertical,'beside',{x:40,y:0},{x:40,y:100});
+  const hung=alignLinkLabels(vertical);
+  expect(hung.links[0]!.labelSegment).toBe(0);
+  expect(sits(hung)).toBe(false);
+  expect(hung.links[0]!.labelBox!.x).toBeCloseTo(54);
+  const leaning=sample([{x:0,y:0},{x:60,y:200}]);
+  leaning.links[0]!.labelBox={x:54,y:94,w:32,h:12};
+  rung(leaning,'beside',{x:10,y:-3},{x:70,y:197});
+  const under=alignLinkLabels(leaning);
+  expect(under.links[0]!.labelSegment).toBe(0);
+  expect(labelArea(under.links[0]!)!.rotation).toBeCloseTo(labelAngle(60,200));
+  expect(sits(under)).toBe(false);
+});
+
+it('lifts a caption from below a level run to the clear place above it, and only then',()=>{
+  const level=(y:number)=>{
+    const d=sample([{x:0,y:50},{x:200,y:50}]);
+    d.links[0]!.labelBox={x:84,y,w:32,h:12};
+    return d;
+  };
+  // Reserved 4 px below the cable: the caption takes the same place along the run, 4 px above it.
+  const lifted=alignLinkLabels(level(54)).links[0]!;
+  expect(lifted.labelSegment).toBeUndefined();
+  expect(lifted.labelBox).toEqual({x:84,y:34,w:32,h:12});
+  // An inline chip rises too.
+  expect(alignLinkLabels(level(44)).links[0]!.labelBox).toEqual({x:84,y:34,w:32,h:12});
+  // A caption that sits keeps its reserved place, also when that is not a place of the search.
+  const sitting=level(35);
+  sitting.links[0]!.labelBox!.x=91;
+  expect(alignLinkLabels(sitting)).toBe(sitting);
+  // A wire 10 px above the whole run blocks the sitting side: the caption stays below, where it was.
+  const blocked=level(54);
+  rung(blocked,'above',{x:0,y:40},{x:200,y:40});
+  expect(alignLinkLabels(blocked)).toBe(blocked);
+  // A wire above the middle only: the caption slides along the run to the nearest clear place above.
+  const partly=level(54);
+  rung(partly,'above',{x:60,y:40},{x:140,y:40});
+  const slid=alignLinkLabels(partly).links[0]!.labelBox!;
+  expect(slid.y).toBe(34);
+  expect(slid.x+slid.w<=58 || slid.x>=142).toBe(true);
+});
+
+it('takes an opening on the sitting side before a fixed position on the other side of the same run',()=>{
+  const d=sample([{x:50,y:0},{x:50,y:200}]);
+  // Stubs on the left end 2 px from the cable. Each blocks the centres within 18 px of it, so
+  // the reserved place (centre y 50), the middle, the quarter points and the two ends are
+  // blocked on the left, and four stretches of 5 px stay free. The right side is clear.
+  for (const y of [18,59,100,141,182]) rung(d,'stub'+y,{x:30,y},{x:48,y});
+  const placed=alignLinkLabels(d);
+  expect(sits(placed)).toBe(true);
+  // The free stretch nearest the reserved place is centre y 36 to 41; its near end is 41.
+  expect(placed.links[0]!.labelBox!.y).toBeCloseTo(25);
+});
+
+it('takes the other side of the nearest run before a sitting place on a farther run',()=>{
+  const d=sample([{x:0,y:0},{x:60,y:200},{x:260,y:260}]);
+  // Reserved left of the steep run. A parallel wire 10 px to its right blocks its sitting side.
+  d.links[0]!.labelBox={x:4,y:94,w:32,h:12};
+  rung(d,'beside',{x:10,y:-3},{x:70,y:197});
+  const placed=alignLinkLabels(d);
+  expect(placed.links[0]!.labelSegment).toBe(0);
+  expect(sits(placed)).toBe(false);
+  // Without the blocking wire, the caption sits on that run.
+  d.links.pop();
+  expect(sits(alignLinkLabels(d))).toBe(true);
+});
+
 /** A drop that leaves one frame and enters another. The fixed positions of the search all cross a
  * rim or meet a terminal, so the caption fits only in the room between the two rims. */
 function drop(top:number,room:number,length:number,reversed=false):Drawing {
@@ -171,6 +282,26 @@ it('turns every caption of a sheet where the fixed positions of two cables are b
   const d=autoLayout(sheet).recommended.drawing;
   expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
   expect(d.links.filter(w=>w.labelBox && w.labelSegment===undefined).map(w=>w.id)).toEqual([]);
+  const restored=restoreAutoLayout(sheet,saveAutoLayout(sheet,d));
+  expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
+});
+
+it('sits every caption of a sheet with steep, shallow, vertical and level cables',()=>{
+  const sheet=parse(readFileSync('goldens/synthetic/a-link-label-sits-on-its-cable.yaml','utf8'));
+  const d=autoLayout(sheet).recommended.drawing;
+  expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
+  const labelled=d.links.filter(w=>w.labelBox);
+  expect(labelled.map(w=>w.label!.text).sort()).toEqual(['quay','ramp','rise','spare','steep','trunk','uplink']);
+  const turned=labelled.filter(w=>w.labelSegment!==undefined);
+  expect(turned.filter(w=>!sits(d,w.id)).map(w=>w.label!.text)).toEqual([]);
+  // The feet point right on a vertical run: the caption is on its left.
+  const upright=turned.filter(w=>labelArea(w)!.rotation===-90);
+  expect(upright.map(w=>w.label!.text).sort()).toEqual(['quay','ramp','rise']);
+  for (const w of upright) expect(w.labelBox!.x+w.labelBox!.w).toBeLessThan(w.points[w.labelSegment!]!.x);
+  // A caption beside a level cable is not turned: it stands above the cable.
+  const flat=labelled.filter(w=>w.labelSegment===undefined);
+  expect(flat.map(w=>w.label!.text)).toEqual(['spare']);
+  for (const w of flat) expect(w.labelBox!.y+w.labelBox!.h).toBeLessThan(Math.min(...w.points.map(p=>p.y)));
   const restored=restoreAutoLayout(sheet,saveAutoLayout(sheet,d));
   expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
 });

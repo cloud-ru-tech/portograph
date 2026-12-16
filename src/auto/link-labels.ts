@@ -45,6 +45,22 @@ export function validLabelRun(w:Wire,area:Box) {
     (across<epsilon || Math.abs(across-area.h/2-gap)<epsilon);
 }
 
+/** The side of a run on which a caption sits, as the sign of its offset along (-y, x). The text
+ * is turned by `rotation`, so the feet of its letters point along (-sin, cos) of that angle. The
+ * run goes with the reading direction or against it; the caption stands opposite the feet. */
+function sittingSide(run:Run) {
+  const turn=run.rotation*Math.PI/180;
+  return run.x*Math.cos(turn)+run.y*Math.sin(turn)<0?1:-1;
+}
+
+/** The places that the search tries on one run, in two passes over the candidate runs. Each
+ * entry is a side (1 sitting, -1 the other side, 0 an inline chip) and whether the caption
+ * takes an opening between the obstacles (true) or one of the fixed positions (false). */
+const ORDER:readonly (readonly (readonly [1|-1|0,boolean])[])[]=[
+  [[1,false],[1,true],[-1,false],[0,false]],
+  [[-1,true],[0,true]],
+];
+
 function crosses(a:Point,b:Point,box:Box) {
   return segmentHitsBox([a.x,a.y],[b.x,b.y],box);
 }
@@ -57,7 +73,7 @@ function meetsBorder(r:Box,f:Rect) {
 /** Work on the finished routes, after any reflection and frame adjustments.
  * All other labels remain reserved until their own replacement is safe. */
 export function alignLinkLabels(d:Drawing):Drawing {
-  if (!d.links.some(w=>w.labelBox && w.points.some(p=>p.y!==w.points[0]!.y))) return d;
+  if (!d.links.some(w=>w.labelBox)) return d;
   const solids:Rect[]=[...d.pins,...d.items.map(b=>b.kind==='group'?b.titleBox:b)];
   if (d.titleBox) solids.push(d.titleBox);
   const frames=d.items.filter(b=>b.kind==='group');
@@ -153,23 +169,33 @@ export function alignLinkLabels(d:Drawing):Drawing {
       const t=Math.max(0,Math.min(run.len,dx*run.x+dy*run.y));
       return [{...run,t,distance:Math.hypot(dx-t*run.x,dy-t*run.y)}];
     }).sort((a,b)=>a.distance-b.distance || b.len-a.len);
-    if (!runs[0]?.rotation) continue;
+    const near=runs[0];
+    if (!near) continue;
+    // Beside a level run the reserved place is the place of the caption. It moves only to sit:
+    // from below its run, or from an inline chip, to a clear place above the same run.
+    const level=!near.rotation;
+    if (level && ((old.y-near.a.y)*near.x-(old.x-near.a.x)*near.y)*sittingSide(near)>epsilon) continue;
     const turns=bends(wire.points);
-    // Prefer the existing segment, close to the reserved position. Slide
-    // either way, try both sides, then allow an inline chip on a clear run.
-    // The fixed positions come first on every run, so a caption they place stays where it is.
-    // Only a caption they leave horizontal takes an opening between the obstacles.
-    search: for (const slide of [false,true]) for (const run of runs.slice(0,6)) {
+    // A caption sits on its cable: the feet of its letters point to the run, so its centre is
+    // on the side that the tops point to (above a level or a leaning run, left of a vertical
+    // one). On each run the sitting side comes first, at the fixed positions and then at an
+    // opening between the obstacles. Only a caption that cannot sit on the run takes its other
+    // side, then an inline chip. Prefer the existing segment, close to the reserved position:
+    // a clear place on a nearer run comes before a sitting place on a farther run.
+    // Off the sitting side, the fixed positions come first on every run, and only a caption
+    // they leave takes an opening.
+    search: for (const tries of ORDER) for (const run of runs.slice(0,level?1:6)) {
       const {a,len,x,y,rotation,index}=run;
       const end=w/2+padding;
       if (len<2*end) continue;
-      const sign=(old.y-a.y)*x-(old.x-a.x)*y<0?-1:1;
-      const normal=sign*(gap+h/2);
+      const sit=sittingSide(run)*(gap+h/2);
       // The reserved place, brought onto the part of the run that can hold the caption.
       const want=Math.max(end,Math.min(len-end,run.t));
       const positions=new Set([want,len/2]);
       for (const f of [0.25,0.75,0,1]) positions.add(end+(len-2*end)*f);
-      for (const offset of [normal,-normal,0]) {
+      for (const [side,slide] of tries) {
+        if (level && side<1) continue;
+        const offset=side*sit;
         const fit=(places:Iterable<number>)=>{
           for (const t of places) {
             const box={x:a.x+x*t-y*offset-w/2,y:a.y+y*t+x*offset-h/2,w,h,rotation};

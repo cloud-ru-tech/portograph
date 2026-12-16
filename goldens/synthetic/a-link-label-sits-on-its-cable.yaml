@@ -1,0 +1,18 @@
+# Expected: Each link label sits on its cable: the feet of its letters point to the cable. `trunk`, `uplink` and `steep` are above their leaning cables, `spare` is above its level cable, and `rise`, `quay` and `ramp` are on the left of their vertical cables and read bottom to top. No label hangs below its cable, and no label stands on the right of a vertical cable.
+portograph: 3
+sheet: {aspect: "1:3"}
+groups: {east: {}, west: {}, middle: {}}
+nodes:
+  mast: {label: mast, group: west}
+  hub: {label: hub, group: middle}
+  core: {label: core, group: middle}
+  dock: {label: dock, group: east}
+  pier: {label: pier, group: east}
+links:
+  - [mast, hub, {label: uplink}]
+  - [mast, dock, {label: steep}]
+  - [hub, core, {label: rise}]
+  - [core, dock, {label: trunk}]
+  - [hub, dock, {label: spare}]
+  - [dock, pier, {label: quay}]
+  - [dock, pier, {label: ramp}]

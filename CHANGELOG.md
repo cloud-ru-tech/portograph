@@ -22,6 +22,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Fixed
 
 - A cable label now follows its cable where only a short stretch of the cable is free, for example the room between two group frames. The placement tested six fixed positions on a cable and left the label horizontal when each one was blocked.
+- A cable label now sits on its cable: the feet of its letters point to the cable. The label is above a level or a leaning cable and on the left of a vertical cable, where that place is clear. The placement took the side of the reserved place, so a label could hang below its cable or stand on the right of a vertical cable. The reading direction does not change. A saved layout keeps its label places.
 
 ## [0.6.0] - 2026-12-14
 
