@@ -89,7 +89,9 @@ it('sits a caption on the left of a vertical run when its reserved place is on t
   }
 });
 
-it('hangs a caption only when its sitting side is blocked, and does not lose it',()=>{
+// This test passes with the search before the sitting rule too: it guards a caption that the
+// rule must not lose, not the rule. The tests above and below fail without the rule.
+it('does not lose a caption whose sitting side is blocked: it takes the other side',()=>{
   // A parallel wire on the sitting side of each run: 10 px left of the vertical, 10 px above the leaning one.
   const vertical=sample([{x:50,y:0},{x:50,y:100}]);
   rung(vertical,'beside',{x:40,y:0},{x:40,y:100});

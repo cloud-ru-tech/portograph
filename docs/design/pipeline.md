@@ -178,6 +178,10 @@ a free stretch on the other side, then a free stretch for an inline chip. A near
 sitting side of a farther run: a label does not go to a far or a short run only to sit.
 A label that fits on no stretch keeps its checked horizontal placement.
 
+The search is greedy in link order: each label takes its place in turn, and the places
+already taken are obstacles for the next label. So a label that moves first can take the
+sitting place of a later label, which then keeps its place or hangs.
+
 Beside a level run, the reserved place is already the place of the label. The search
 moves such a label only from below its run, or from an inline chip, to a clear place
 above the same run (steps 1 and 2). Where no place above is clear, it stays where it is.
