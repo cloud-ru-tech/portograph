@@ -157,16 +157,55 @@ With a previous drawing, the general family also tries the surviving routes of t
 ### Final link labels
 
 After frame and orientation changes, `alignLinkLabels` checks the segment beside each
-reserved label. It tries both sides, then an inline chip, then another clear run, each at
-the reserved position, the middle, the quarter points and the two ends of the run. Where
-all of these are blocked, a second pass in the same order computes the free stretches of
-each run from the obstacles, the bends of the cable and the canvas, and takes the free
-position nearest the reserved one. Text
-reads left to right on diagonals and bottom to top on verticals. A label that fits on no
-stretch keeps its checked horizontal placement. The stored `labelSegment` points
-to the start of the selected run and `labelBox` encloses the turned rectangle.
+reserved label and turns the label along it. Text reads left to right on diagonals and
+bottom to top on verticals; this reading direction never changes.
+
+A label sits on its cable: the feet of its letters point to the cable, and the tops point
+away from it. So the label is above a level or a leaning run, and on the left of a
+vertical run. This is a preference, not a check.
+
+A label also stands clear of the cables of other links. A place has room when no cable of
+another link is nearer to the label than 11 px (`apart` in `link-labels.ts`). The number
+is fixed and does not follow the label height. It comes from the corpus: each moved label
+that was judged worse to read had a cable of another link 9.2 px or nearer. It is about
+one line of the present 9 px label text. A label between its cable and a near cable of another link
+reads as the label of either cable, so room comes before the side. Without room, the
+limit is the 2 px of clear space that every place keeps.
+
+The search takes the candidate runs nearest the reserved place first, and tries on each
+run, in this order:
+
+1. with room, the sitting side at the fixed positions: the reserved position, the middle,
+   the quarter points and the two ends of the run;
+2. with room, the sitting side at a free stretch of the run. The search computes the free
+   stretches from the obstacles, the bends of the cable and the canvas, and takes the free
+   position nearest the reserved one;
+3. with room, the other side at the fixed positions;
+4. without room, the sitting side at the fixed positions, then at a free stretch;
+5. without room, the other side at the fixed positions;
+6. an inline chip at the fixed positions.
+
+Where all of these are blocked on every candidate run, a second pass over the runs takes
+a free stretch on the other side, then a free stretch for an inline chip. The second pass
+does not ask for room: it keeps only the 2 px of clear space. A nearer run comes before the
+sitting side of a farther run: a label does not go to a far or a short run only to sit.
+A label that fits on no stretch keeps its checked horizontal placement.
+
+The search is greedy in link order: each label takes its place in turn, and the places
+already taken are obstacles for the next label. So a label that moves first can take the
+sitting place of a later label, which then keeps its place or hangs.
+
+Beside a level run, the reserved place is already the place of the label. The search
+moves such a label only from below its run, or from an inline chip, to a clear place
+with room above the same run (steps 1 and 2). Where no place above is clear and has room,
+it stays where it is.
+
+The stored `labelSegment` points to the start of the selected run and `labelBox` encloses
+the turned rectangle. A label beside a level run has no `labelSegment`.
 Collision checks use the actual turned rectangle. Smoothing keeps the supporting run
 straight across the text. Older snapshots omit the segment and retain horizontal labels.
+The rule is in the search only: a saved layout and a hand layout keep the side that
+their file gives.
 
 ## Stage 8 — save and replay
 

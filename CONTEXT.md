@@ -92,6 +92,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
+| Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
 | Raster cap 256 MiB of RGBA | `src/render/raster.ts` | PNG export refuses a surface it cannot allocate. |
 | Fallback clearance 8 px, deadline 10 s a batch | `src/route/fallback.ts` | Hand layout only; libavoid runs in a worker that the host can end. |
 

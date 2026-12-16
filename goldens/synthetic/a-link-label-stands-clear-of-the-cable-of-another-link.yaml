@@ -1,0 +1,14 @@
+# Expected: A link label stands clear of the cable of another link. `shaft` and `stair` name two parallel vertical cables: `shaft` is on the left of the left cable and `stair` is on the right of the right cable, each beside its own cable and outside the pair. No label stands between the two cables, where a reader can take it for the label of either. `tunnel` and `bridge` sit above their level cables. The two groups stay: without them the layout makes the parallel pair level, and no label has a sitting place between the two cables.
+portograph: 3
+groups: {hall: {}, yard: {}}
+nodes:
+  gate: {label: gate, group: hall}
+  crypt: {label: crypt, group: hall}
+  vault: {label: vault, group: yard}
+  tower: {label: tower, group: yard}
+links:
+  - [gate, crypt, {label: stair}]
+  - [gate, crypt, {label: shaft}]
+  - [gate, vault]
+  - [gate, vault, {label: bridge}]
+  - [crypt, tower, {label: tunnel}]
