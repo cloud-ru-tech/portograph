@@ -13,6 +13,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
 ### Added
 
 - Automatic SVG exports follow a documented binding contract, [schema 1](docs/svg-binding-contract.md). The root carries `data-pg-schema="1"`, and each node, group, duo, port, link, link label, bus and bus tap carries `data-pg-kind`. The attributes that 0.6.0 writes keep their names and values. A bus now carries `data-parent` when it is inside a group. The library exports `SVG_BINDING_SCHEMA`.
@@ -242,7 +244,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: the `pg-*` attributes on the cells, stable ids, and the `meta:` of the author as attributes. Themes (light, dark, print) and the Cisco glyphs of draw.io are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.4.1...v0.5.0

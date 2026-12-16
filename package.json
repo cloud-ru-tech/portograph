@@ -1,6 +1,6 @@
 {
   "name": "portograph",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Local network diagrams from nodes, ports and links. Export SVG, editable draw.io or PNG.",
   "keywords": [
     "diagram",
