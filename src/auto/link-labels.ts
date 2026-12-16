@@ -11,9 +11,11 @@ import type { Drawing, Point, Rect, Wire } from './types.js';
 const gap=4;
 const padding=2;
 const epsilon=1e-5; // floating point drift in routed coordinates, in px
-// A caption beside its run keeps this far from each cable of another link where it can, in px:
-// the height of one line of caption text. Nearer than this, a reader can take the caption for
-// the caption of that cable. Where no place has this room, `padding` is the limit, as before.
+// A caption beside its run keeps this far from each cable of another link where it can, in px.
+// Nearer than this, a reader can take the caption for the caption of that cable. The number is
+// fixed. It comes from the corpus: each moved caption that was judged worse to read had a cable
+// of another link 9.2 px or nearer. It is about one line of the present 9 px caption text, but
+// it does not follow the caption height. Where no place has this room, `padding` is the limit.
 const apart=11;
 
 type Run=NonNullable<ReturnType<typeof segment>>;
