@@ -69,6 +69,27 @@ function turn(a: Point, b: Point, c: Point) {
   return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
 }
 
+export function isBend(a:Point,b:Point,c:Point) {
+  return !same(b,c) && Math.abs(turn(a,b,c))>eps;
+}
+
+/** A proper crossing returns its sine. Zero marks contact at a bend or a
+ * shared run. Disjoint segments return undefined. */
+export function crossingSine(a:Point,b:Point,c:Point,d:Point,add?:(shallow:boolean,sine:number)=>void,
+  u=turn(a,b,c),v=turn(a,b,d)) {
+  if (u*v>0) return;
+  const p=turn(c,d,a), q=turn(c,d,b);
+  if (p*q>0 || same(a,b) || same(c,d)) return;
+  if (u*v<0 && p*q<0 && !(Math.abs(u)<eps && Math.abs(v)<eps)) {
+    const x=distance(a,b), y=distance(c,d);
+    const sine=Math.abs(u-v)/(x*y);
+    add?.(sine<shallowSine,sine);
+    return sine;
+  }
+  if (Math.max(a.x,b.x)>=Math.min(c.x,d.x) && Math.max(c.x,d.x)>=Math.min(a.x,b.x) &&
+      Math.max(a.y,b.y)>=Math.min(c.y,d.y) && Math.max(c.y,d.y)>=Math.min(a.y,b.y)) return 0;
+}
+
 export interface Metrics {
   crossings: number;
   maxCrossingsPerLink: number;
@@ -257,7 +278,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       const u=points[i-1]!, v=points[i]!;
       if (same(u,v)) continue;
       length+=distance(u,v)*(l.primary ? 1.5 : 1);
-      const bend=i>1 && Math.abs(turn(points[i-2]!,u,v))>eps;
+      const bend=i>1 && isBend(points[i-2]!,u,v);
       if (bend) {
         bends++;
         if (i>2 && i<points.length-1) turns.set(l.id,(turns.get(l.id)??0)+1);
@@ -312,14 +333,14 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (t.minX>s.maxX+eps) continue;
       if (t.maxY<s.minY-eps||t.minY>s.maxY+eps) continue;
       const p=turn(s.a,s.b,t.a), q=turn(s.a,s.b,t.b);
+      const sine=crossingSine(s.a,s.b,t.a,t.b,undefined,p,q);
       if (Math.abs(p)<eps && Math.abs(q)<eps) {
         const overlap=Math.max(Math.min(s.maxX,t.maxX)-t.minX,Math.min(s.maxY,t.maxY)-Math.max(s.minY,t.minY));
         if (overlap>eps) fail('Overlapping cable segments ' + s.id + ' and ' + t.id);
-      } else if (p*q<0 && turn(t.a,t.b,s.a)*turn(t.a,t.b,s.b)<0) {
+      } else if (sine) {
         if (s.id===t.id) fail('Self-crossing cable ' + s.id);
         else {
           crossings++;
-          const sine=Math.abs(p-q)/(distance(s.a,s.b)*distance(t.a,t.b));
           if (sine<shallowSine) shallowCrossings++;
           // Primary and ordinary cables have disjoint palettes.
           if (adjacency && link.primary === cables.get(t.id)!.primary) {

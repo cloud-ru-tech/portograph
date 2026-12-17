@@ -1,5 +1,5 @@
 # Expected: The return from relayB to relayA gets shorter without adding a crossing.
-# Its shortest route adds two crossings but removes only one bend.
+# Its shortest route adds two crossings for one bend and also increases peak and cost.
 portograph: 3
 nodes:
   relayA: {}

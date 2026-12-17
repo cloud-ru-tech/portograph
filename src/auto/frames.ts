@@ -4,7 +4,8 @@ import { compose, evaluate } from './evaluate.js';
 import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 
-const gap=5;
+export const frameGap=5;
+const gap=frameGap;
 // Even a primary stroke and a group outline need less than 2 px
 // centreline separation. Prioritize that minimum over the preferred gap.
 const strokeGap=2;

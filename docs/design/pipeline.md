@@ -103,7 +103,8 @@ costs. Details: [`quality.md`](quality.md).
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
 `port-order`, `frame-routes`, `detour`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
-lost to a failed optional move. `--fast` runs only `frame-routes`.
+lost to a failed optional move. A successful `--fast` shortlist runs only
+`frame-routes`. If it fails, the full search and its revisions run.
 
 The port order pass uses actual cable crossings to try moving one port past up to 24
 neighbours on the same face. It keeps measured gaps and port identities, skips fixed
@@ -124,7 +125,10 @@ It can change a wire and its own unnamed ports. It keeps named ports in place. I
 It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
 
 For each bent wire, the pass searches for the shortest path on a visibility graph.
-The graph uses obstacle corners and free slots on all four faces of each node.
+Both searches use outward leads, free slots and a 3 px gap from other bodies,
+ports and titles. A new turn must clear frame edges by 5 px. Keep an inside
+wire inside and an outside wire outside. Do not increase the length that
+follows a frame edge. A smoothed wire must stay smooth or become straight.
 The excess is the old route length minus this path length. A severe detour has
 an excess of at least two size units and at least half the old route length.
 The pass checks up to six wires in order of decreasing excess. The solver's content rank breaks ties, including for parallel links.
@@ -133,11 +137,21 @@ The second uses offset lanes on both sides of obstacles. It limits crossings and
 allows up to four size units more than the shortest path. After a change, the
 next search uses the new wires. See [the admission rule](quality.md#severe-detours).
 
+The lane search uses heuristics. It samples offsets of ¼, ½, ⅔, 1 and 2
+size units to cover narrow and wide gaps. It adds one size unit for a turn
+or a nearby bend and two for a crossing to find an alternative to the
+shortest route. These prices do not decide whether a drawing wins.
+
 The first search has 1,000,000 graph edge probes for the whole sheet. Each selected
 wire has 200,000 more for both the updated shortest path and the second route.
 `work.detour` reports edge probes, selected wires and complete drawings checked.
 `exhausted` means a graph search reached its limit. `truncated` means the six-wire
 limit cut the list. An incomplete path cannot enter the comparison.
+`scans` counts slots, sites and candidate pairs before pruning. Each search
+has a scan limit of 20 times its probe limit. This heuristic allows for
+cheap rejections. `scanExhausted` reports that limit. The pass indexes boxes
+and segments once per incumbent. `sceneTooLarge` reports the same setup
+limits as frame routing, 3,000 items and pins or 3,300 segments.
 
 ## Stage 7 — rank
 

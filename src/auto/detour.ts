@@ -1,7 +1,10 @@
 import { encounters } from './crossing.js';
 import { detourGraph, routeLength, type GraphWork, type Route } from './detour-graph.js';
+import { detourScene, withinSceneLimit, type DetourScene } from './detour-scene.js';
+import { exposure } from './frame-routes.js';
+import { smoothCables } from './smooth.js';
 import { paysForCrossings } from './detour-price.js';
-import { evaluate, finishDrawing, sizeUnit } from './evaluate.js';
+import { evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
 import type { Candidate, Refusal } from './ranking.js';
 import type { Drawing, Network, Wire } from './types.js';
 
@@ -9,8 +12,14 @@ export const linkLimit=6;
 const shortlistProbes=1_000_000; // shared by all shortest paths before sorting
 const routeProbes=200_000; // per selected wire, including a refresh after a win
 
+// Include setup and rejected pairs. These heuristic scan caps give each
+// visibility probe room for up to 20 cheaper candidates on average.
+function graphWork(limit:number):GraphWork {
+  return {probes:0,limit,exhausted:false,scans:0,scanLimit:20*limit,scanExhausted:false};
+}
+
 export function detourWork() {
-  return {probes:0, exhausted:false, selected:0, checked:0, truncated:false};
+  return {probes:0, exhausted:false, scans:0, scanExhausted:false, sceneTooLarge:false, selected:0, checked:0, truncated:false};
 }
 export type DetourWork=ReturnType<typeof detourWork>;
 type Compare=(before:Candidate,after:Candidate)=>boolean;
@@ -31,13 +40,19 @@ function apply(d:Drawing,w:Wire,r:Route): Drawing {
   return {...d,pins,links};
 }
 
-function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork) {
-  const pins=new Map(d.pins.map(p=>[p.id,p]));
-  const bodies=new Map(d.items.map(b=>[b.id,b]));
+function record(work:DetourWork,budget:GraphWork) {
+  work.probes+=budget.probes;
+  work.exhausted ||= budget.exhausted;
+  work.scans+=budget.scans;
+  work.scanExhausted ||= budget.scanExhausted;
+}
+
+function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork,scene:DetourScene) {
+  const {pins,items:bodies}=scene;
   const bounds=d.links.flatMap(w=>{
     const length=routeLength(w);
     const limit=length-Math.max(2*unit,length/2);
-    if(limit<=0 || w.points.length<3) return [];
+    if(limit<=0 || !w.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p))) return [];
     // The closest points on the two bodies give only an upper bound on
     // savings. Rank by the shortest visible path with legal slots below.
     const a=bodies.get(pins.get(w.from)!.owner)!,b=bodies.get(pins.get(w.to)!.owner)!;
@@ -45,24 +60,35 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork) {
     return floor>limit ? [] : [{w,length,limit,upper:length-floor}];
   });
   const queue:{w:Wire;length:number;limit:number;short:Route;excess:number}[]=[];
-  const budget:GraphWork={probes:0,limit:shortlistProbes,exhausted:false};
+  const budget=graphWork(shortlistProbes);
   // makeNetwork orders links by content rank. Parallel public IDs depend on
   // declaration order, so use this rank for both final tie breaks.
   const rank=new Map(net.links.map((w,i)=>[w.id,i]));
   const byRank=(a:Wire,b:Wire)=>rank.get(a.id)!-rank.get(b.id)!;
   for(const {w,length,limit,upper} of bounds.sort((a,b)=>b.upper-a.upper||byRank(a.w,b.w))) {
     if(queue.length===linkLimit && upper<queue.at(-1)!.excess) {work.truncated=true;break;}
-    const short=detourGraph(d,w,unit)?.(budget,limit,false);
-    if(budget.exhausted) break;
+    const short=detourGraph(d,w,unit,scene)?.(budget,limit,false);
+    if(budget.exhausted || budget.scanExhausted) break;
     if(!short) continue;
     queue.push({w,limit,length,short,excess:length-short.length});
     queue.sort((a,b)=>b.excess-a.excess||byRank(a.w,b.w));
     if(queue.length>linkLimit) {queue.pop();work.truncated=true;}
   }
-  work.probes+=budget.probes;
-  work.exhausted=budget.exhausted;
+  record(work,budget);
   work.selected=queue.length;
   return queue;
+}
+
+// Do not turn a smoothed cable into a sharp polyline. Straight runs
+// need no sweep. Otherwise the exporter decides which turns are safe.
+export function keepsClearance(before:Drawing,after:Drawing,w:Wire) {
+  const next=after.links.find(l=>l.id===w.id)!;
+  for(const frame of before.items) if(frame.kind==='group') {
+    const rim=(l:Wire)=>l.points.slice(1).reduce((sum,b,i)=>sum+exposure(l.points[i]!,b,frame),0);
+    if(rim(next)>rim(w)) return false;
+  }
+  return !next.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p)) ||
+    !smoothCables(before).has(w) || smoothCables(after).has(next);
 }
 
 /** One pass in excess order. Compare both routes with the same incumbent.
@@ -71,16 +97,17 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork) {
 export function improveDetours(net:Network,base:Candidate,wins:Compare,work:DetourWork,refused:Refusal[]) {
   const unit=sizeUnit(net),count=net.links.length;
   const changed=new Set<string>();
+  if(!withinSceneLimit(base.drawing)) {work.sceneTooLarge=true;return;}
   let best=base;
-  for(const {w,short,limit,length} of shortlist(net,base.drawing,unit,work)) {
-    const budget:GraphWork={probes:0,limit:routeProbes,exhausted:false};
-    const search=detourGraph(best.drawing,w,unit);
+  let scene=detourScene(base.drawing);
+  for(const {w,short,limit,length} of shortlist(net,base.drawing,unit,work,scene)) {
+    const budget=graphWork(routeProbes);
+    const search=detourGraph(best.drawing,w,unit,scene);
     if(!search) continue;
     const shortest=best===base ? short : search(budget,limit,false);
     // Allow two size units out and back from the shortest path.
     const limited=shortest && search(budget,Math.min(length,shortest.length+4*unit),true);
-    work.probes+=budget.probes;
-    work.exhausted ||= budget.exhausted;
+    record(work,budget);
     const all=new Set([...changed,w.id]);
     let pick=best;
     let severe=false;
@@ -104,11 +131,14 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
         ? wins(from,next)
         : paysForCrossings(from.metrics,metrics,count,unit,minimumAngleSine(drawing,ids));
       if(!accept(best,new Set([w.id])) || (best!==base && !accept(base,all))) continue;
+      if(!keepsClearance(best.drawing,drawing,w)) continue;
       if(pick===best || metrics.cost<pick.metrics.cost) pick=next;
     }
     if(pick!==best) {
       changed.add(w.id);
       best=pick;
+      if(!withinSceneLimit(best.drawing)) {work.sceneTooLarge=true;break;}
+      scene=detourScene(best.drawing);
     }
   }
   if(best===base) return;

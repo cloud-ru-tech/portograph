@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
-import { compose, evaluate, finishDrawing, sizeUnit } from '../src/auto/evaluate.js';
+import { compose, crossingSine, evaluate, finishDrawing, isBend, sizeUnit } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
 import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
+import { crossingCharge, paysForCrossings } from '../src/auto/detour-price.js';
+import { encounters, outward } from '../src/auto/crossing.js';
 import { detourWork, improveDetours } from '../src/auto/detour.js';
-import type { Face } from '../src/auto/types.js';
+import type { Face, Wire } from '../src/auto/types.js';
 
 it('shortens the return without spending two crossings for a single bend',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-severe-detour-spends-only-crossings-it-can-pay-for.yaml','utf8'));
@@ -17,12 +19,15 @@ it('shortens the return without spending two crossings for a single bend',()=>{
     c.revisions?.length===after.revisions!.length-1)!;
   const wire=before.drawing.links.find(w=>w.id==='relayB~relayA')!;
   const net=makeNetwork(sheet),unit=sizeUnit(net);
-  const shortest=detourGraph(before.drawing,wire,unit)!({probes:0,limit:10000,exhausted:false},routeLength(wire),false)!;
+  const shortest=detourGraph(before.drawing,wire,unit)!({probes:0,limit:10000,exhausted:false,scans:0,scanLimit:200000,scanExhausted:false},routeLength(wire),false)!;
   expect(routeLength(wire)-shortest.length).toBeGreaterThanOrEqual(Math.max(2*unit,routeLength(wire)/2));
   const trial={...before.drawing,
     links:before.drawing.links.map(l=>l===wire?{...wire,points:shortest.points}:l),
     pins:before.drawing.pins.map(p=>p.id===wire.from?shortest.start:p.id===wire.to?shortest.end:p)};
-  expect(evaluate(net,trial)).toMatchObject({errors:[],metrics:{crossings:3,bends:0}});
+  expect(before.metrics).toMatchObject({crossings:1,bends:1,maxCrossingsPerLink:1});
+  const direct=evaluate(net,trial);
+  expect(direct).toMatchObject({errors:[],metrics:{crossings:3,bends:0,maxCrossingsPerLink:2}});
+  expect(direct.metrics.cost).toBeGreaterThan(before.metrics.cost);
   expect(after.metrics.crossings).toBe(1);
   expect(routeLength(after.drawing.links.find(w=>w.id===wire.id)!)).toBeLessThan(routeLength(wire));
   expect(result.work?.detour).toMatchObject({selected:1,checked:2,exhausted:false});
@@ -37,12 +42,16 @@ links: [[left, right], [top, bottom], [west, east], [north, south]]`);
 
 // Pin down just the incumbent scene. No placement search is needed to
 // reproduce the trade. A separate pair already has one crossing per wire.
-function fixture(height=2400,offset=0) {
+function fixture(height=2400,offset=0,second=false) {
   const net=makeNetwork(doc);
   const centres:Record<string,[number,number,Face]>={
     left:[0,0,'N'],right:[400,0,'N'],top:[200+offset,-120,'S'],bottom:[200+offset,120,'N'],
     west:[800,0,'E'],east:[1100,0,'W'],north:[950,-120,'S'],south:[950,120,'N'],
   };
+  if(second) {
+    const dy=210*Math.tan(Math.PI/12)+18;
+    Object.assign(centres,{east:[1700,0,'W'],north:[1040,-dy,'S'],south:[1460,dy,'N']});
+  }
   const items=net.items.map(b=>{
     const [x,y]=centres[b.id]!;
     return {...b,x:x-b.w/2,y:y-b.h/2,titleBox:{x:x-b.title.w/2,y:y-b.title.h/2,w:b.title.w,h:b.title.h}};
@@ -53,8 +62,9 @@ function fixture(height=2400,offset=0) {
       y:y-p.h/2+(side==='S'?b.h/2:side==='N'?-b.h/2:0)};
   });
   const at=(id:string)=>center(pins.find(p=>p.id===id)!);
-  const links=net.links.map(w=>({...w,points:[at(w.from),...(w.id==='left~right'?
-    [{x:0,y:-height},{x:400,y:-height}]:[]),at(w.to)]}));
+  const links:Wire[]=net.links.map(w=>({...w,points:[at(w.from),...(w.id==='left~right'?
+    [{x:0,y:-height},{x:400,y:-height}]:second && w.id==='west~east'?
+    [{x:878,y:-700},{x:1320,y:-700},{x:1320,y:250},{x:1580,y:250}]:[]),at(w.to)]}));
   const drawing=compose(net,{items,pins},links);
   const {metrics,errors}=evaluate(net,drawing);
   expect(errors).toEqual([]);
@@ -83,7 +93,10 @@ it('buys a steep crossing only after checking the whole drawing and both termina
   expect(next).toMatchObject({from:wire.from,to:wire.to});
   expect(routeLength(next)).toBeLessThan(400);
   expect(evaluate(net,result.drawing)).toEqual({errors:[],metrics:result.metrics});
-  expect(restoreAutoLayout(doc,saveAutoLayout(doc,result.drawing)).links).toEqual(result.drawing.links);
+  const saved=saveAutoLayout(doc,result.drawing);
+  const sorted=JSON.stringify(JSON.parse(saved),(_k,v)=>v && typeof v==='object'&&!Array.isArray(v)
+    ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  expect(restoreAutoLayout(doc,sorted)).toEqual(result.drawing);
   expect(base).toEqual(before);
   expect(improveDetours(net,result,()=>true,detourWork(),[])).toBeUndefined();
 });
@@ -108,10 +121,10 @@ it('uses the ordinary comparison when the shortcut adds no crossings',()=>{
 
 it('reports a cut search without offering a partial path',()=>{
   const {net,base,wire}=fixture();
-  const work={probes:0,limit:1,exhausted:false};
+  const work={probes:0,limit:1,exhausted:false,scans:0,scanLimit:200000,scanExhausted:false};
   const search=detourGraph(base.drawing,wire,sizeUnit(net))!;
   expect(search(work,1000,false)).toBeUndefined();
-  expect(work).toEqual({probes:1,limit:1,exhausted:true});
+  expect(work).toMatchObject({probes:1,limit:1,exhausted:true});
 });
 
 it('breaks equal excesses by solver rank, counts both trials and compares with the start of the pass',()=>{
@@ -178,4 +191,112 @@ it('assigns the last of six slots to the same parallel cable after reversal',()=
   expect(first.class).toBe('blue');
   expect(first.class).toBe(second.class);
   expect(first.points).toEqual(second.points);
+});
+
+it('rejects a tangent from named terminals and an unrelated frame cut',()=>{
+  const {base,net,wire}=fixture(400,400);
+  const scene=structuredClone(base.drawing);
+  const budget=()=>({probes:0,limit:10000,exhausted:false,scans:0,scanLimit:200000,scanExhausted:false});
+  const link=scene.links.find(l=>l.id===wire.id)!;
+  const graph=()=>detourGraph(scene,link,sizeUnit(net))!(budget(),420,false);
+  const ends=scene.pins.filter(p=>p.id===wire.from||p.id===wire.to);
+  for(const p of ends) p.kind='named';
+  // The straight chord on the north edge is tangent at both ends.
+  expect(graph()?.points.length).not.toBe(2);
+  for(const p of ends) p.kind='anonymous';
+  const direct=graph()!;
+  expect(direct.start.side).toBe('E');
+  expect(direct.end.side).toBe('W');
+  expect(direct.points).toHaveLength(2);
+  scene.items.push({...scene.items[0]!,kind:'group',id:'sibling',x:150,y:-180,w:100,h:360,
+    titleBox:{x:165,y:-168,w:40,h:15}});
+  expect(graph()).toBeUndefined();
+});
+
+it('stops a sparse search on site scans before checking a single edge',()=>{
+  const {base,net,wire}=fixture();
+  const drawing=base.drawing;
+  for(let i=0;i<500;i++) drawing.items.push({...drawing.items[0]!,id:'far'+i,x:5000+i*500});
+  const search=detourGraph(drawing,wire,sizeUnit(net))!;
+  const work={probes:0,limit:10000,exhausted:false,scans:0,scanLimit:1000,scanExhausted:false};
+  expect(search(work,1,false)).toBeUndefined();
+  expect(work).toMatchObject({probes:0,scans:1000,scanExhausted:true,exhausted:false});
+});
+
+it('reports when scene setup exceeds the frame routing limit',()=>{
+  const {base,net}=fixture();
+  base.drawing.items=Array(3001).fill(base.drawing.items[0]);
+  const work=detourWork();
+  expect(improveDetours(net,base,()=>true,work,[])).toBeUndefined();
+  expect(work).toMatchObject({sceneTooLarge:true,probes:0,checked:0});
+});
+
+it('rejects a 15 degree crossing on a free second step while the pass still spends one crossing',()=>{
+  const {net,base}=fixture(6000,0,true);
+  const sine=Math.sin(Math.PI/12);
+  let seen=false;
+  const wins=(a:Candidate,b:Candidate)=>{
+    const wire=b.drawing.links.find(l=>l.id==='west~east')!;
+    if(wire.points.length!==2) return false;
+    const diagonal=b.drawing.links.find(l=>l.id==='north~south')!;
+    expect(a.metrics.crossings).toBe(base.metrics.crossings+1);
+    expect(b.metrics.crossings).toBe(a.metrics.crossings);
+    expect(b.metrics.cost).toBeLessThan(a.metrics.cost);
+    encounters(wire.points,diagonal.points,(_,s)=>{
+      expect(s).toBeCloseTo(sine,8);
+      seen=true;
+    });
+    // With the angle alone relaxed, every cumulative veto passes.
+    expect(paysForCrossings(base.metrics,b.metrics,net.links.length,sizeUnit(net),1)).toBe(true);
+    return true;
+  };
+  const out=improveDetours(net,base,wins,detourWork(),[])!;
+  expect(seen).toBe(true);
+  expect(out.metrics.crossings).toBe(base.metrics.crossings+1);
+  expect(out.drawing.links.find(l=>l.id==='west~east')!.points.length).toBeGreaterThan(2);
+});
+
+it('uses the measured turn and tiny-segment rules and the declared corner face',()=>{
+  const {base}=fixture();
+  const p={x:0,y:0},q={x:1,y:0};
+  expect(isBend(p,q,{x:2,y:0})).toBe(false);
+  expect(crossingSine(p,q,{x:0.5,y:-1e-7},{x:0.5,y:1e-7})).toBeUndefined();
+  const pin=base.drawing.pins[0]!;
+  expect(outward({...pin,side:'N'},p,q)).toBe(false);
+  expect(outward({...pin,side:'E'},p,q)).toBe(true);
+});
+
+it('charges the weighted saving when the changed wire is primary',()=>{
+  const {net,base,wire}=fixture(850);
+  expect(improveDetours(net,base,()=>false,detourWork(),[])).toBeUndefined();
+  wire.primary=true;
+  net.links.find(l=>l.id===wire.id)!.primary=true;
+  base.metrics=evaluate(net,base.drawing).metrics;
+  const result=improveDetours(net,base,()=>false,detourWork(),[])!;
+  const delta=routeLength(wire)-routeLength(result.drawing.links.find(l=>l.id===wire.id)!);
+  const charge=crossingCharge(base.metrics,net.links.length,sizeUnit(net),1);
+  expect(delta).toBeLessThan(charge);
+  expect(delta*1.5).toBeGreaterThanOrEqual(charge);
+  expect(base.metrics.length-result.metrics.length).toBeCloseTo(delta*1.5,8);
+});
+
+it('does not replan a shared, labelled, self, frame or mesh end in isolation',()=>{
+  const {net,base,wire}=fixture();
+  const scene=base.drawing;
+  const pin=scene.pins.find(p=>p.id===wire.from)!;
+  const owner=scene.items.find(b=>b.id===pin.owner)!;
+  const graph=()=>detourGraph(scene,wire,sizeUnit(net));
+  pin.fan=10;
+  expect(graph()).toBeUndefined();
+  delete pin.fan;
+  wire.labelBox=owner.titleBox;
+  expect(graph()).toBeUndefined();
+  delete wire.labelBox;
+  for(const kind of ['group','mesh'] as const) {
+    owner.kind=kind;
+    expect(graph()).toBeUndefined();
+  }
+  owner.kind='node';
+  wire.to=wire.from;
+  expect(graph()).toBeUndefined();
 });

@@ -1,6 +1,6 @@
 import type { Drawing, Network, Point, Rect, Wire } from './types.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
-import { fitFrames } from './frames.js';
+import { fitFrames, frameGap } from './frames.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
 import { strokeDebt } from './clearance.js';
@@ -19,7 +19,7 @@ const directions=['x','y'] as const;
 // Length of a segment inside a narrow strip along a finite frame side.
 // A proper crossing spends very little distance in the strip. A shallow
 // diagonal can follow the border for hundreds of pixels between turns.
-function exposure(a:Point,b:Point,r:Rect) {
+export function exposure(a:Point,b:Point,r:Rect) {
   let total=0;
   for (const axis of directions) {
     const along=other(axis), normal=b[axis]-a[axis], run=b[along]-a[along];
@@ -132,6 +132,13 @@ function channel(points:Point[],k:number,frame:Rect,axis:Axis,position:number) {
   return [...points.slice(0,k),lane(from<to?start:end),lane(from<to?end:start),...points.slice(k+1)];
 }
 
+/** Wholly external and internal wires must stay on their original side. */
+export function frameLimits(points:Point[],frames:Rect[]) {
+  const outside=frames.filter(r=>!points.some((b,i)=>i>0 && hits(points[i-1]!,b,r)));
+  const inside=frames.filter(r=>points.every(p=>depth(p,r)>=0));
+  return {outside,inside};
+}
+
 export function improveFrameRoutes(net:Network,base:State):State|undefined {
   const d=base.drawing,frames=d.items.filter(b=>b.kind==='group');
   if(!frames.length || !d.links.length) return;
@@ -150,15 +157,13 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
   function clear(w:Wire,points:Point[]) {
     let limits=constraints.get(w.points);
     if (!limits) {
-      const outside=frames.filter(r=>!w.points.some((b,i)=>i>0 && hits(w.points[i-1]!,b,r)));
-      const inside=frames.filter(r=>w.points.every(p=>depth(p,r)>=0));
-      limits={outside,inside};
+      limits=frameLimits(w.points,frames);
       constraints.set(w.points,limits);
     }
     for(let j=1;j<points.length;j++){
       const u=points[j-1]!,v=points[j]!;
       if(u===w.points[j-1] && v===w.points[j])continue;
-      if((j<points.length-1 && v!==w.points[j] && frames.some(r=>gap(v,r)<5)) ||
+      if((j<points.length-1 && v!==w.points[j] && frames.some(r=>gap(v,r)<frameGap)) ||
          limits.outside.some(r=>hits(u,v,r)) || limits.inside.some(r=>depth(v,r)<0) ||
          blocks.some(r=>hits(u,v,r)) ||
          d.pins.some(t=>t.id!==w.from&&t.id!==w.to&&hits(u,v,t))) return false;
@@ -174,7 +179,7 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
     if(locked(w) || (!w.labelBox && (!budget || p.length>32))) continue;
     for (let k=1;k+1<p.length;k++) {
       const b=p[k]!,a=p[k-1]!,c=p[k+1]!;
-      const frame=frames.find(r=>gap(b,r)<5);
+      const frame=frames.find(r=>gap(b,r)<frameGap);
       if(!frame) continue;
       if(w.labelBox) { labels=true; break; }
       if (!budget) break;
