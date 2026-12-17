@@ -221,7 +221,10 @@ outward, clearance, frame and smoothing guards as for detours above.
 Apply the shape pass rule for long close runs. Compare each changed
 member with its neighbours before and after the entire move. Accept
 only a decrease in the number of bent protected members. Keep all straight members straight
-on each move. Retain the former winner as the first alternative after a
+on each move. Compare the winner and its revision again after the final
+checked label alignment. If a cable that still bends loses its last
+rounded turn, discard the revision. Count one guard refusal and report
+zero changed members. Retain the former winner as the first alternative after a
 successful change. If a later revision bends a straight block member,
 record a refusal with the revision name. The new wires do not take part in placement selection.
 

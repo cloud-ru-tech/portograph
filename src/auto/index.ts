@@ -1,7 +1,7 @@
 import { reviseBlockChords } from './block-chords.js';
 import { blockWork } from './blocks.js';
 import { shapeWork } from './shape.js';
-import { alignLinkLabels } from './link-labels.js';
+import { finalLabels } from './final-labels.js';
 import { orientPipeline } from './orientation.js';
 import {centerTitles} from './frames.js';
 export type { ExportOptions } from './render.js';
@@ -94,11 +94,11 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     // Final stage 6 revision. Let every comparison between placements
     // finish first, including the comparison with the previous drawing.
     const blockChords=limited ? undefined : blockWork();
-    if(blockChords) reviseBlockChords(net,candidates,refused,blockChords);
+    const align=finalLabels(net);
+    if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
-      const aligned=alignLinkLabels(candidate.drawing);
-      if (aligned!==candidate.drawing && !evaluate(net,aligned).errors.length) candidate.drawing=aligned;
+      candidate.drawing=align(candidate.drawing);
       bindDrawing(candidate.drawing,doc);
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
