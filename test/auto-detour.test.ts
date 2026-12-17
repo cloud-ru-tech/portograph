@@ -6,7 +6,7 @@ import { compose, crossingSine, evaluate, finishDrawing, isBend, sizeUnit } from
 import { center } from '../src/auto/place.js';
 import * as graph from '../src/auto/detour-graph.js';
 import { smoothCables } from '../src/auto/smooth.js';
-import { frameTransitions, keepsTransitions } from '../src/auto/frame-routes.js';
+import { frameSide, frameTransitions, keepsTransitions } from '../src/auto/frame-routes.js';
 import { detourScene } from '../src/auto/detour-scene.js';
 import { detourGraph, routeLength, routeSpace, shortEdge } from '../src/auto/detour-graph.js';
 import { crossingCharge, paysForCrossings } from '../src/auto/detour-price.js';
@@ -450,4 +450,17 @@ it('keeps an illegal through-cut from closing a site needed by an entry route',(
   expect(clear(from,inside)).toBe(true);
   expect(clear(inside,past)).toBe(false);
   expect(clear({x:550,y:-150},past)).toBe(true);
+});
+
+it('clips a diagonal to the same numerical rim as a vertex in either direction',()=>{
+  const frame={x:0,y:0,w:40,h:40};
+  for(const sign of [-1,1]) {
+    expect(frameSide({x:sign*1e-5,y:5},frame)).toBe(0);
+    expect(frameSide({x:sign*1.01e-5,y:5},frame)).toBe(sign);
+  }
+  for(const delta of [1e-6,1e-4]) {
+    const path=[{x:-10,y:10+delta},{x:10+delta,y:-10}];
+    expect(frameTransitions(path,frame)).toBe(delta<2e-5?0:2);
+    expect(frameTransitions(path.reverse(),frame)).toBe(delta<2e-5?0:2);
+  }
 });

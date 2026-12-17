@@ -126,11 +126,15 @@ It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
 
 For each bent wire, the pass searches for the shortest path on a visibility graph.
 Both searches use outward leads, free slots and a 3 px gap from other bodies,
-ports and titles. A new turn must clear frame edges by 5 px. Keep an inside
+ports and titles. A new turn must clear frame edges by 5 px. The earlier
+frame fit prefers more room. It can count a tangent at exactly 5 px as a
+contact. Both wiring passes allow that distance on a fixed frame. Keep an inside
 wire inside and an outside wire outside. A tangent must not turn into a cut
 that reaches 1 px inside a frame. Do not increase the length that
 follows a frame edge. Count changes between the inside and the outside
-of each frame. Ignore a touch or a run along the rim until the wire takes
+of each frame. A point within 0.00001 px of the rim, inclusive, is on the
+rim. Use the same tolerance for a segment that grazes a corner. Ignore a
+touch or a run along the rim until the wire takes
 a side again. Opposite ends require one change of side. Ends on the same
 side require none. Do not add any extra pairs of changes. Each smoothed
 wire, including a neighbour, must stay smooth or become straight.
@@ -176,6 +180,7 @@ to the far end. Also try a new elbow at the current port. For a hook, try a
 slot on the same face nearer the incoming run. Try one elbow in place of
 two along the incoming run. The search samples five positions in the middle
 third of that run and offsets up to six pin widths. These are heuristics.
+For a hook with one bend, try the frame sites in place of that bend.
 For the frame sites, stay within two size units of the old wire's bounding box.
 If a frame title blocks the way from a fixed port, try a turn 3 px outside
 the title as well. Discard a draft with more crossings if the bend saving

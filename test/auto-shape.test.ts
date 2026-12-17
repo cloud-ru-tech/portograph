@@ -8,7 +8,7 @@ import { compose, evaluate } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
 import { closeRuns, endShape, ends, improvesEnds, preservesGaps } from '../src/auto/end-shape.js';
 import { improveShape, shapeWork } from '../src/auto/shape.js';
-import { frameTransitions } from '../src/auto/frame-routes.js';
+import { frameLimits, frameTransitions } from '../src/auto/frame-routes.js';
 import { detourScene } from '../src/auto/detour-scene.js';
 import type { Face, Terminal, Wire } from '../src/auto/types.js';
 
@@ -207,4 +207,60 @@ it('clears a title and the opposite frame corner without transferring a re-entry
   for(const frame of scene.frames) expect(frameTransitions(w.points,frame)).toBe(frame.id==='core'?0:1);
   expect(r.work?.shape).toMatchObject({scanExhausted:false,exhausted:false});
   expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
+});
+
+// Keep the frame coordinates independent of the router. These are valid
+// stage 6 inputs with fixed named ports, in both link directions.
+function framedLead(reverse:boolean,top?:number) {
+  const sibling=top===undefined,group=sibling?undefined:'f';
+  const net=makeNetwork(parse(JSON.stringify({
+    title:sibling?undefined:'Test',groups:{f:{}},
+    nodes:{a:{group,ports:[{name:'p'}]},b:{group,ports:[{name:'q'}]},c:sibling?{group:'f'}:undefined},
+    links:[reverse?['b.q','a.p']:['a.p','b.q']],
+  })));
+  const boxes:Record<string,number[]>=sibling
+    ?{a:[-24,-60,48,60],b:[-44,200,48,60],c:[-80,78,56,28],f:[-90,55,90,55]}
+    :{a:[-24,115,48,60],b:[200,110,48,60],f:[-90,top,400,120]};
+  const items=net.items.map(n=>{
+    const [x,y,w,h]=boxes[n.id]! as [number,number,number,number];
+    const titleBox={x:x+(w-n.title.w)/2,y:y+(h-n.title.h)/2,w:n.title.w,h:n.title.h};
+    if(n.id==='f') Object.assign(titleBox,sibling?{y:59}:{x:270,y:108});
+    return {...n,x,y,w,h,titleBox};
+  });
+  const points=sibling?[origin,p(46,20),p(-20,200)]:[p(0,115),p(-40,100.6),p(200,140)];
+  const pins=net.pins.map(t=>{
+    const start=t.owner==='a',q=points[start?0:2]!;
+    const side:Face=sibling?(start?'S':'N'):(start?'N':'W');
+    return {...t,x:q.x-t.w/2,y:q.y-t.h/2,side};
+  });
+  const link={...net.links[0]!,points:reverse?points.reverse():points};
+  const drawing=compose(net,{items,pins},[link]);
+  const {metrics,errors}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const base:Candidate={drawing,metrics,engine:'grid',variant:0};
+  const work=shapeWork();
+  const next=improveShape(net,base,(a,b)=>b.metrics.cost<a.metrics.cost,work,[]);
+  return {net,base,points:link.points,frame:items.find(n=>n.id==='f')!,work,next};
+}
+
+it.each([false,true])('keeps a wire inside after a rounded rim touch, reversed %s',reverse=>{
+  for(const top of [100.6,100.2+0.4]) {
+    const {points,frame,next}=framedLead(reverse,top);
+    expect(frameTransitions(points,frame)).toBe(0);
+    expect(frameLimits(points,[frame]).inside).toEqual([frame]);
+    expect(next).toBeUndefined();
+  }
+});
+
+it.each([false,true])('offers a frame lane to a one-bend hook, reversed %s',reverse=>{
+  const {net,next,base,work}=framedLead(reverse);
+  expect(work).toMatchObject({selected:1,exhausted:false,scanExhausted:false});
+  expect(next?.metrics.cost).toBeLessThan(base.metrics.cost);
+  const d=next!.drawing,w=d.links[0]!;
+  expect(w.points).toHaveLength(3);
+  expect(w.points[1]!.x).toBeCloseTo(15.98483803552272);
+  expect(w.points[1]!.y).toBe(82.5);
+  const scene=detourScene(d);
+  expect(ends(w,scene.pins.get(w.from)!,scene.pins.get(w.to)!)).toEqual([plain,plain]);
+  expect(evaluate(net,d).errors).toEqual([]);
 });

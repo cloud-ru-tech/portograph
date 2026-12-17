@@ -2,7 +2,7 @@ import { outward } from './crossing.js';
 import { minimumSine } from './detour-price.js';
 import { crossingSine, enters, isBend } from './evaluate.js';
 import { detourScene, span, type DetourScene } from './detour-scene.js';
-import { frameLimits, frameSide, frameTransitions, keepsTransitions } from './frame-routes.js';
+import { entersFrame, frameLimits, frameSide, frameTransitions, keepsTransitions } from './frame-routes.js';
 import { frameGap } from './frames.js';
 import { center } from './place.js';
 import { expand, overlaps } from './routing/labels.js';
@@ -93,7 +93,7 @@ export function routeSpace(w:Wire,scene:DetourScene) {
   const limits=frameLimits(w.points,scene.frames);
   const single=scene.frames.filter(f=>frameTransitions(w.points,f)===1);
   const frames=scene.frames.map(r=>({inner:expand(r,-frameGap),outer:expand(r,frameGap)}));
-  const inside=(p:Point,r:Rect)=>p.x>=r.x && p.x<=r.x+r.w && p.y>=r.y && p.y<=r.y+r.h;
+  const inside=(p:Point,r:Rect)=>frameSide(p,r)>=0;
   const clearSite=(p:Point)=>frames.every(f=>frameSide(p,f.outer)<=0||inside(p,f.inner));
   // A common enclosing frame cannot supply an exterior waypoint.
   // Both sides of the clear band admit equality at frameGap.
@@ -130,7 +130,7 @@ export function routeSpace(w:Wire,scene:DetourScene) {
     // nor a return to the start side can be part of a valid path.
     for(const f of single) {
       const from=frameSide(p,f),to=frameSide(q,f);
-      if(from<0 && to<0 && enters(edge,f)) return false;
+      if(from<0 && to<0 && entersFrame(p,q,f)) return false;
       if(from*to<0 && to===frameSide(w.points[0]!,f)) return false;
     }
     if(limits.inside.some(r=>!inside(p,r)||!inside(q,r)) ||

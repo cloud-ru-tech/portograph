@@ -26,7 +26,9 @@ interface Run { a:Point; b:Point; internal:boolean; unrelated:boolean; anchoredA
 
 /** A through crossing penetrates the inset. A tangent, corner graze or run
  * along the rim only enters the outer band. Also keep turns out of the band
- * even if one of the incident segments crosses cleanly. */
+ * even if one of the incident segments crosses cleanly. Fitting prefers
+ * room beyond the gap and counts contact with the closed outer box.
+ * Later wiring passes can use the exact gap on an already fitted frame. */
 function contacts(r:Rect,runs:Run[],gap:number) {
   const outer=expand(r,gap), inner=expand(r,-gap);
   let count=0;

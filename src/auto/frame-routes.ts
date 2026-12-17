@@ -1,5 +1,5 @@
 import type { Drawing, Network, Point, Rect, Wire } from './types.js';
-import { compose, enters, finishDrawing, type Metrics } from './evaluate.js';
+import { compose, finishDrawing, type Metrics } from './evaluate.js';
 import { fitFrames, frameGap, frameInterior } from './frames.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
@@ -132,7 +132,29 @@ function channel(points:Point[],k:number,frame:Rect,axis:Axis,position:number) {
   return [...points.slice(0,k),lane(from<to?start:end),lane(from<to?end:start),...points.slice(k+1)];
 }
 
-export const frameSide=(p:Point,frame:Rect)=>Math.sign(depth(p,frame));
+// Distance to the rim in px, inclusive. Use the same coordinate
+// precision as evaluate's box tests, independent of stroke clearance.
+const rimTolerance=1e-5;
+export function frameSide(p:Point,frame:Rect) {
+  const d=depth(p,frame);
+  return Math.abs(d)<=rimTolerance?0:Math.sign(d);
+}
+
+// Clip the segment to depths strictly above the rim tolerance on both
+// axes. A corner graze can span a large bounding box on either axis.
+export function entersFrame(a:Point,b:Point,frame:Rect) {
+  let lo=0,hi=1;
+  for(const axis of directions) {
+    const start=frame[axis],end=start+span(frame,axis);
+    const u=a[axis],v=b[axis];
+    if(Math.max(u,v)-start<=rimTolerance || end-Math.min(u,v)<=rimTolerance) return false;
+    if(u===v) continue;
+    const left=(start-u+rimTolerance)/(v-u),right=(end-u-rimTolerance)/(v-u);
+    lo=Math.max(lo,Math.min(left,right));
+    hi=Math.min(hi,Math.max(left,right));
+  }
+  return lo<hi;
+}
 
 /** Count changes between the open interior and the exterior. Ignore
  * rim vertices until the wire takes a side again. Two outside vertices
@@ -145,11 +167,7 @@ export function frameTransitions(points:Point[],frame:Rect) {
     side=next;
   }
   for(const [i,b] of points.entries()) {
-    if(i) {
-      const a=points[i-1]!;
-      if(enters({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),
-        maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)},frame)) see(1);
-    }
+    if(i && entersFrame(points[i-1]!,b,frame)) see(1);
     see(frameSide(b,frame));
   }
   return changes;
@@ -172,7 +190,7 @@ export function frameLimits(points:Point[],frames:Rect[]) {
     const inset=frameInterior(r);
     return touches(inset)?[]:[inset];
   });
-  const inside=frames.filter(r=>points.every(p=>depth(p,r)>=0));
+  const inside=frames.filter(r=>points.every(p=>frameSide(p,r)>=0));
   return {outside,inside};
 }
 
@@ -201,7 +219,7 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
       const u=points[j-1]!,v=points[j]!;
       if(u===w.points[j-1] && v===w.points[j])continue;
       if((j<points.length-1 && v!==w.points[j] && frames.some(r=>gap(v,r)<frameGap)) ||
-         limits.outside.some(r=>hits(u,v,r)) || limits.inside.some(r=>depth(v,r)<0) ||
+         limits.outside.some(r=>hits(u,v,r)) || limits.inside.some(r=>frameSide(v,r)<0) ||
          blocks.some(r=>hits(u,v,r)) ||
          d.pins.some(t=>t.id!==w.from&&t.id!==w.to&&hits(u,v,t))) return false;
     }

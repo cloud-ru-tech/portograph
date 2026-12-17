@@ -62,13 +62,13 @@ function prefer(a:Trial,b:Trial) {
 }
 
 // Try the local leads first. Then substitute a shared frame site for
-// the first hairpin turn or for both turns of a hook.
+// the first hairpin turn or up to two turns of a hook.
 function* pairs(starts:Lead[],stops:Lead[],old:Ends,p:Point[],unit:number,canvas:Drawing['canvas'],
   space:NonNullable<ReturnType<typeof routeSpace>>,budget:GraphWork):Generator<{left:Lead;right:Lead}> {
   for(const left of starts) for(const right of stops) yield {left,right};
   const {a,b,frameSites,titleSites,clearSite}=space;
   function active(leads:Lead[],issue:Ends[number]) {
-    const drop=issue.hook?2:issue.hairpin?1:0;
+    const drop=issue.hook?Math.min(2,p.length-2):issue.hairpin?1:0;
     const slots=new Set(leads.filter(l=>l.drop===drop).map(l=>l.pin));
     return [...slots].map(pin=>({pin,drop}));
   }
