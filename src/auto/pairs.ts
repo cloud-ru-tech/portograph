@@ -230,6 +230,7 @@ export function pairedTrials(net: Network, probe: boolean, outward = false, grid
       start,...placePaired(net,patterns,columns,start,probe,grid),
     }));
     return trials.sort((a,b)=>a.cost-b.cost).slice(0,4).map(({start,boxes},index)=>({
+      paired:true as const,
       variant:20+2*index+(columns ? 0 : 1),
       leading:index===0,
       scene() {

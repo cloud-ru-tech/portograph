@@ -1,10 +1,10 @@
-import { bentMembers, keepsChords, type Block, type BlockWork, type Protection } from './blocks.js';
+import { bentMembers, detectBlocks, keepsChords, type Block, type BlockWork, type Protection } from './blocks.js';
 import { keepsClearance } from './detour.js';
 import { routeSpace, shortEdge, slotInset } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { finishDrawing } from './evaluate.js';
 import { center } from './place.js';
-import type { Candidate, Refusal } from './ranking.js';
+import type { Candidate, Proposal, Refusal } from './ranking.js';
 import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 import { clearance } from './strokes.js';
@@ -121,6 +121,27 @@ function clear(net:Network,before:Drawing,d:Drawing,old:Wire[]) {
   return keepsClearance(before,d,old);
 }
 
+// These proposals deliberately use a common routing pattern. A bent
+// member belongs to that pattern even when one chord would fit.
+export function orderedRoutes(p:Proposal) {
+  return !!(p.fabric || p.paired || p.strategy==='shared-hubs' || p.revisions?.includes('matrix'));
+}
+
+// Run only on the winner. Retain the incumbent and the original order of
+// the alternatives. No structural preference enters placement selection.
+export function reviseBlockChords(net:Network,ranked:Candidate[],refused:Refusal[],work:BlockWork) {
+  const base=ranked[0]!;
+  if(orderedRoutes(base)) {work.ordered=true;return;}
+  if(!base.metrics.bends) return;
+  try {
+    const next=improveBlockChords(net,base,detectBlocks(net,work),work,refused);
+    if(next) ranked.unshift(next);
+  } catch (e) {
+    const {engine,variant,portOrientation}=base;
+    refused.push({engine,variant,portOrientation,revision:'block-chords',errors:[e instanceof Error ? e.message : String(e)]});
+  }
+}
+
 export function improveBlockChords(net:Network,base:Candidate,protection:Protection,work:BlockWork,refused:Refusal[]) {
   if(!protection.ids.size) return;
   if(!withinSceneLimit(base.drawing)) {work.sceneTooLarge=true;return;}
@@ -143,11 +164,6 @@ export function improveBlockChords(net:Network,base:Candidate,protection:Protect
       if(!drawing) {work.noSlots++;continue;}
       work.checked++;
       const {errors,metrics}=finishDrawing(net,drawing);
-      // A shared-hubs drawing uses one colour per fan until regional replans it.
-      if(base.strategy==='shared-hubs' && !base.revisions?.includes('regional')) {
-        const traces=new Map(d.links.map(w=>[w.id,w.trace]));
-        for(const w of drawing.links) w.trace=traces.get(w.id);
-      }
       if(errors.length) {
         refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision:'block-chords',errors});
         continue;

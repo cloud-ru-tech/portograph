@@ -47,7 +47,9 @@ Count with these values. Never recount crossings or bends in a private copy (R7)
 
 ## Complete solid blocks
 
-Prefer a straight chord for each protected member. Count every crossing
+Only compare the winning placement with its own revised copy.
+Prefer a straight chord for each protected member. Block counts have no
+effect on the search, cost ranking, display fit or stability. Count every crossing
 at full weight in the score. The [block chords revision](pipeline.md#stage-6--revise)
 can accept more crossings and a higher cost when it straightens members.
 The crossing charge below applies to optional detours and changes to link
@@ -69,11 +71,10 @@ of one side must be in the block. Count a member of several blocks once.
 A chord has no measured turn and its length exceeds the direct distance
 by at most 0.00001 px.
 
-One provisional exception keeps the outside lanes of a banked fabric.
-The fabric search must offer its hosts move. The side with a host on
-each node must have room for two banks of at least six nodes each.
-The other side needs at least four nodes without hosts or idle ports.
-This exception awaits a decision after visual comparison.
+Keep an ordered routing family intact. Skip this revision when the
+winning proposal uses a fabric, paired placement, shared hubs or a matrix
+revision. These families use bends to keep related runs together. Use
+the selected proposal's metadata, independent of the number of hosts.
 
 ## Severe detours
 
@@ -125,9 +126,7 @@ drawing. The 20° limit applies only when a comparison adds crossings.
 
 ## Ranking
 
-Prefer fewer bent protected members before cost, display fit or stability.
-For equal counts, `rankCandidates` (`src/auto/ranking.ts`) uses the ordinary
-cost order with these adjustments.
+`rankCandidates` (`src/auto/ranking.ts`) sorts by cost, then:
 
 - clearer bends are a tie-break, at most 0.125, and never trade more crossings or bends;
 - a candidate with fewer crossings gains, less when it avoids them by a detour outside a shared frame;

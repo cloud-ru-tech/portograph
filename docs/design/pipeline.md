@@ -101,7 +101,7 @@ costs. Details: [`quality.md`](quality.md).
 
 `adapt` (`adaptive.ts`) spends a counted number of probes on the leader's measured congestion, in
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
-`port-order`, `frame-routes`, `block-chords`, `detour`, `shape`. Each revision is checked in full. A failed one becomes a refusal with its revision
+`port-order`, `frame-routes`, `detour`, `shape`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
 lost to a failed optional move. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
@@ -119,32 +119,6 @@ the opposite face. The pass keeps the port size and orientation, reconnects to a
 point on the route and checks the entire drawing. It rejects a turn that doubles back
 at the join. This move must reduce bends, length
 and cost without worsening the crossing, congestion or flow measures.
-
-The block chords pass uses the [protected members](quality.md#complete-solid-blocks)
-that the engine found before ranking. Visit larger blocks first. Use the solver's
-link ranks to break ties and to order the members. Try all bent members in one
-block together. If that fails, try one member at a time on the current drawing.
-Keep the bodies, frames, named ports and all other routes fixed.
-
-Use opposite faces across the larger separation of the two body centres.
-Also try the horizontal and vertical directions for the whole set if they
-give different faces. On each face, order the ports by the opposite body
-centre along that face. Keep the link rank for equal positions. Fit unnamed
-ports between fixed terminals at least 8 px from a corner. Connect each pair
-of terminals with one segment. Check the complete drawing. Apply the same
-outward, clearance, frame and smoothing guards as for detours below. Accept
-only a decrease in the number of bent protected members. Every revision must
-keep straight protected members straight.
-
-`work.blockChords` reports the number of blocks and distinct members. Skip
-detection above 3,000 items plus pins or 1,100 cables. Limit the search to
-1,000,000 comparison units and 4,096 distinct common-neighbour sets per
-direction. If the search stops at a limit, discard the partial list.
-Skip route trials above 3,300 segments. Share 24 attempts across all
-blocks, including failures to find a slot. Report scans and attempts,
-missing slots, complete checks, guard refusals and members changed.
-`sceneTooLarge`, `scanExhausted` and `exhausted` identify the limits.
-`banked` identifies the provisional fabric exception.
 
 The detour pass uses the settled frames and the current crossing counts.
 It can change a wire and its own unnamed ports. It keeps named ports in place. It assigns trace colours on the winning copy and keeps shared hub colours.
@@ -226,13 +200,39 @@ lower cost. Stop after one visit to each selected wire. `work.shape` reports
 the same counters and limits as `work.detour` for this separate search.
 `trialLimit` means the four-drawing limit dropped a draft.
 
+The final stage 6 revision is `block-chords`. Run it once on the selected
+placement after the landscape and orientation comparisons in stage 7.
+Skip it on a successful fast shortlist. Skip a winner with an
+[ordered routing family](quality.md#complete-solid-blocks).
+Find the complete solid blocks in the network. Visit larger blocks first. Use the solver's
+link ranks to break ties and to order the members. Try all bent members in one
+block together. If that fails, try one member at a time on the current drawing.
+Keep the bodies, frames, named ports and all other routes fixed.
+
+Use opposite faces across the larger separation of the two body centres.
+Also try the horizontal and vertical directions for the whole set if they
+give different faces. On each face, order the ports by the opposite body
+centre along that face. Keep the link rank for equal positions. Fit unnamed
+ports between fixed terminals at least 8 px from a corner. Connect each pair
+of terminals with one segment. Check the complete drawing. Apply the same
+outward, clearance, frame and smoothing guards as for detours above. Accept
+only a decrease in the number of bent protected members. Keep all straight members straight
+on each move. Retain the former winner as the first alternative after a
+successful change. The new wires do not take part in placement selection.
+
+`work.blockChords` reports the number of blocks and distinct members. Skip
+detection above 3,000 items plus pins or 1,100 cables. Limit the search to
+1,000,000 comparison units and 4,096 distinct common-neighbour sets per
+direction. If the search stops at a limit, discard the partial list.
+Skip route trials above 3,300 segments. Share 24 attempts across all
+blocks, including failures to find a slot. Report scans and attempts,
+missing slots, complete checks, guard refusals and members changed.
+`sceneTooLarge`, `scanExhausted` and `exhausted` identify the limits.
+`ordered` records a skip for an ordered family.
+
 ## Stage 7 — rank
 
-First prefer fewer bent protected members, including in fast mode. This
-priority applies to the first leader, revised drawings, landscape trials and
-the list of alternatives. For equal counts, keep the ordinary order.
-`rankCandidates` in `ranking.ts` computes that order before it groups the
-candidates by the number of bent protected members.
+`rankCandidates` (`ranking.ts`):
 
 1. Sort by cost. A clearer bend is a tie-break, at most 0.125, and never trades more crossings
    or bends.
@@ -241,9 +241,8 @@ candidates by the number of bent protected members.
 3. With a previous drawing, the candidates within 0.10 of the winner sort by stability cost
    (`stability.ts`). If one has no comparable arrangement, the order stays.
 
-After adaptive revisions, select the best protected count across both
-searches. `preferLandscape` compares the leader with valid alternatives
-that keep its straight protected members and have the same count. A closer fit to 3:2 earns extra weight only when it preserves
+After adaptive revisions, `preferLandscape` compares the original winner with valid
+alternatives from both passes. A closer fit to 3:2 earns extra weight only when it preserves
 or improves total crossings, worst crossings on one link, shallow crossings and crowded
 bends, without adding turns. The candidate must also fit at least as well on a 16:9 display.
 Any increase in cable length must be covered by an equal or larger gain in display scale.
@@ -265,6 +264,9 @@ throws `NoValidLayout` with every refusal.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other.
+
+Apply the final [block chords revision](#stage-6--revise) on the winner.
+It does not change the order of the other candidates.
 
 ### Final link labels
 

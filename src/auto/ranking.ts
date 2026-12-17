@@ -1,4 +1,3 @@
-import { bentMembers, detectBlocks, keepsChords } from './blocks.js';
 import type { Drawing, Engine } from './types.js';
 import { OPEN_ASPECT_WEIGHT, REFERENCE_ASPECT, type Metrics } from './evaluate.js';
 import type { FabricLayout } from './fabric.js';
@@ -15,6 +14,8 @@ export interface Proposal {
   variant: number;
   portOrientation?: 'outward';
   fabric?: FabricLayout;
+  /** Paired placement, including a wider channel on the same start. */
+  paired?: true;
   strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes';
   shortened?: boolean;
   localMoves?: LocalMove[];
@@ -63,7 +64,6 @@ export interface SearchWork {
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */
   adaptive?: Partial<Record<Revision,number>>;
-  /** Detection runs on both budgets. Only the full search tries new chords. */
   blockChords?: import('./blocks.js').BlockWork;
   /** Full search only. Graph edge probes and checked drawings are separate. */
   detour?: import('./detour.js').DetourWork;
@@ -156,16 +156,14 @@ export function preservesTracing(m: Metrics, n: Metrics) {
 /** The incumbent has already had its full search and revisions. Keep the
  * best display fit only among alternatives that preserve traceability.
  * Comparing to one fixed reference keeps the sort transitive. */
-export function preferLandscape(candidates: Candidate[], previous?: Drawing, ids?:Set<string>) {
+export function preferLandscape(candidates: Candidate[], previous?: Drawing) {
   const best=candidates[0];
   if (!best || best.metrics.aspect>=1) return;
   const off=(c:Candidate)=>Math.abs(Math.log(c.metrics.aspect/REFERENCE_ASPECT));
   const m=best.metrics;
   const eligible=[best];
-  const bends=ids?.size?bentMembers(best.drawing,ids).size:undefined;
   const height=fitHeight(best.drawing);
   for (const c of candidates.slice(1)) {
-    if(ids && bends!==undefined && (bentMembers(c.drawing,ids).size!==bends || !keepsChords(best.drawing,c.drawing,ids))) continue;
     const n=c.metrics;
     if (!preservesTracing(m,n) || n.bends>m.bends) continue;
     // A longer route must buy at least the same proportional gain in
@@ -187,18 +185,10 @@ export function preferLandscape(candidates: Candidate[], previous?: Drawing, ids
   }
 }
 
-// Stable partition after the ordinary comparison, including stability.
-// Reapply it when landscape adds its alternatives.
-export function preferChords(candidates:Candidate[],ids:Set<string>) {
-  if(!ids.size) return;
-  const count=new Map(candidates.map(c=>[c,bentMembers(c.drawing,ids).size]));
-  candidates.sort((a,b)=>count.get(a)!-count.get(b)!);
-}
-
 /** A crossing is encountered on both cables. Compare the mean number
  * encountered per cable against one fixed finalist. Discount the gain
  * when avoiding a crossing sends a cable around the outside of the map. */
-export function rankByCost(candidates: Candidate[], previous?: Drawing) {
+export function rankCandidates(candidates: Candidate[], previous?: Drawing) {
   rankForRevision(candidates);
   const best=candidates[0];
   if (!best) return;
@@ -222,16 +212,6 @@ export function rankByCost(candidates: Candidate[], previous?: Drawing) {
     candidates.sort(selectionOrder);
   }
   if (previous) preferStable(candidates,previous);
-}
-
-// The pipeline supplies the measured network's catalogue. Standalone
-// comparisons can recover the same connectivity from a complete drawing.
-export function rankCandidates(candidates:Candidate[],previous?:Drawing,ids?:Set<string>) {
-  if(!candidates.length) return;
-  const {items,pins,links}=candidates[0]!.drawing;
-  const protectedIds=ids??detectBlocks({items,pins,links,peers:[]}).ids;
-  rankByCost(candidates,previous);
-  preferChords(candidates,protectedIds);
 }
 
 function preferStable(candidates: Candidate[], previous: Drawing) {
@@ -263,8 +243,8 @@ export function distinctDrawings(sorted:Candidate[]) {
     const key=digest(c.drawing);
     const first=bucket.get(key);
     if (first) {
-      const {engine,variant,strategy,router,portOrientation,fabric,shortened,localMoves,revisions}=c;
-      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,shortened,localMoves,revisions});
+      const {engine,variant,strategy,router,portOrientation,fabric,paired,shortened,localMoves,revisions}=c;
+      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,paired,shortened,localMoves,revisions});
     } else {
       bucket.set(key,c);
       unique.push(c);

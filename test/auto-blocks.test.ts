@@ -2,7 +2,6 @@ import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { makeNetwork } from '../src/auto/index.js';
 import { blockWork, detectBlocks } from '../src/auto/blocks.js';
-import { bankedFabric } from '../src/auto/fabric.js';
 
 const nodes={a:{},b:{},x:{},y:{}};
 const links=[['a','x'],['a','y'],['b','x'],['b','y']];
@@ -57,16 +56,11 @@ function fabric(hubs:number,leaves:number,hosts=leaves) {
     links:[...a.flatMap(u=>b.map(v=>[u,v])),...c.map((v,i)=>[b[i],v])]});
 }
 
-it('exempts only two full host banks with enough clean hubs',()=>{
-  const net=fabric(4,12);
-  const work=blockWork();
-  expect(detectBlocks(net,work).ids.size).toBe(0);
-  expect(work.banked).toBe(true);
+it('detects the full block regardless of host bank size',()=>{
+  expect(detectBlocks(fabric(4,12)).ids.size).toBe(48);
   expect(detectBlocks(fabric(4,11)).ids.size).toBe(44);
   expect(detectBlocks(fabric(3,12)).ids.size).toBe(36);
   expect(detectBlocks(fabric(4,12,11)).ids.size).toBe(48);
-  net.pins.push({...net.pins.find(p=>p.owner==='a0')!,id:'idle',active:false,kind:'named'});
-  expect(bankedFabric(net)).toBe(false);
 });
 
 it('drops an incomplete catalogue at either setup or intersection cutoff',()=>{

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { autoLayout, evaluate, makeNetwork, parseTopology } from '../src/index.js';
-import { bentMembers, detectBlocks } from '../src/auto/blocks.js';
 import { preferLandscape, type Candidate } from '../src/auto/ranking.js';
 import type { Metrics } from '../src/auto/evaluate.js';
 
@@ -64,21 +63,8 @@ function candidate(variant: number, aspect: number, cost: number, crossings = 0)
 }
 
 describe('landscape pass for a sheet without aspect or flow', () => {
-  it('keeps the complete two-by-two cut ahead of a cheaper landscape alternative',()=>{
-    const {net,search,all}=layout(sheet(''));
-    const {ids}=detectBlocks(net);
-    expect(ids.size).toBe(4);
-    const wide=all.find(c=>c.metrics.aspect>1.15 && !c.metrics.crossings)!;
-    expect(wide.metrics.cost).toBeLessThan(search.recommended.metrics.cost);
-    expect(bentMembers(wide.drawing,ids).size).toBeGreaterThan(0);
-    expect(bentMembers(search.recommended.drawing,ids).size).toBe(0);
-    expect(search.recommended.metrics.crossings).toBe(0);
-    expect(evaluate(net,search.recommended.drawing).errors).toEqual([]);
-  });
-
-  it('recommends a valid landscape drawing with no crossings for a pipeline without a solid cut', () => {
-    const { net, search } = layout(sheet('').replace('g4n1.p2, g5n0.q2]','g4n1.p2, g5n0.q2, {class: dashed}]'));
-    expect(detectBlocks(net).ids.size).toBe(0);
+  it('recommends a valid landscape drawing with no crossings for a pipeline that stacks into a column', () => {
+    const { net, search } = layout(sheet(''));
     const { metrics: m, drawing } = search.recommended;
     expect(evaluate(net, drawing).errors).toEqual([]);
     expect(m.crossings).toBe(0);

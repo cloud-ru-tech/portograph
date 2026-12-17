@@ -1,18 +1,17 @@
 import { isBend } from './evaluate.js';
-import { bankedFabric } from './fabric.js';
 import type { Drawing, Network, Point, Wire } from './types.js';
 
 export interface Block { rows:[string[],string[]]; members:string[] }
 export interface Protection { blocks:Block[]; ids:Set<string> }
 export const blockWork=()=>({
-  scans:0,scanExhausted:false,sceneTooLarge:false,banked:false,blocks:0,members:0,
+  scans:0,scanExhausted:false,sceneTooLarge:false,ordered:false,blocks:0,members:0,
   attempts:0,noSlots:0,checked:0,exhausted:false,changed:0,guarded:0,
 });
 export type BlockWork=ReturnType<typeof blockWork>;
 
 // Common-neighbour intersections can grow exponentially. Use the same
 // order of search work as the detour shortlist. On a cutoff discard the
-// incomplete catalogue so that its early subsets never acquire priority.
+// incomplete catalogue so that early subsets never pass as whole blocks.
 const scanLimit=1_000_000; // heuristic bound on comparison work per network
 const setLimit=4096; // heuristic memory cap for intersected rows in one direction
 const setupLimit=3000; // same item and pin bound as the wiring passes
@@ -33,7 +32,6 @@ export function detectBlocks(net:Network,work=blockWork()):Protection {
     work.sceneTooLarge=true;
     return empty;
   }
-  if(bankedFabric(net)) {work.banked=true;return empty;}
   const nodes=net.items.filter(b=>b.kind==='node').map(b=>b.id).sort();
   const directed=new Map(nodes.map(id=>[id,new Set<string>()]));
   const near=new Map(nodes.map(id=>[id,new Set<string>()]));

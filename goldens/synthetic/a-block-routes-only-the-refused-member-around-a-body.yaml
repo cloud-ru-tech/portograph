@@ -1,5 +1,5 @@
-# A blocked chord falls back alone. A straight link from pine to birch
-# would cross elm. Keep its route and straighten ash to elm.
+# A blocked chord falls back alone. The layout test uses a placement where
+# a straight link from pine to birch would cross elm and ash to elm can straighten.
 groups:
   first: {}
   middle: {}

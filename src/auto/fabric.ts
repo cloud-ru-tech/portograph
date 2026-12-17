@@ -339,23 +339,6 @@ function outwardFabric(fabric:Fabric, rows:Item[]):Fabric {
   return {...fabric,ports,spare};
 }
 
-// The hosts arrangement needs six devices on one axis and four hubs on
-// the other. The provisional exception below uses the same thresholds.
-const bankSize=6,hubCount=4;
-function canBank(fabric:Fabric,x:Item[],y:Item[]) {
-  return x.length>=bankSize && y.every(b=>!fabric.hosts.has(b.id) && !fabric.spare.get(b.id)!.length);
-}
-function canUseHosts(fabric:Fabric,x:Item[],y:Item[]) {
-  return canBank(fabric,x,y) && x.every(b=>fabric.hosts.has(b.id)) && y.length>=hubCount;
-}
-
-// Provisional pending owner review. Keep the existing outer lanes when
-// the host-bearing row can form two banks of the minimum size.
-export function bankedFabric(net:Network) {
-  const fabric=detect(net);
-  return !!fabric && fabric.sides.some((x,i)=>x.length>=2*bankSize && canUseHosts(fabric,x,fabric.sides[1-i]!));
-}
-
 export function fabricTrials(net:Network, outward = false): FabricTrial[] {
   const fabric=detect(net);
   if (!fabric) return [];
@@ -369,9 +352,9 @@ export function fabricTrials(net:Network, outward = false): FabricTrial[] {
     for(let bands=1;bands<=Math.min(4,Math.floor(long.length/2));bands++){
       const maxCrossBands=Math.min(4,Math.floor(short.length/2));
       const moves:FabricMove[]=['split','arc','spacing'];
-      if (canBank(fabric,x,y)) {
+      if (x.length>=6 && y.every(b=>!fabric.hosts.has(b.id) && !fabric.spare.get(b.id)!.length)) {
         moves.push('banks');
-        if (canUseHosts(fabric,x,y)) moves.push('hosts');
+        if (x.every(b=>fabric.hosts.has(b.id)) && y.length>=4) moves.push('hosts');
       }
       const layout=(crossBands?:number,move?:FabricMove):FabricLayout=>{
         const depth=move==='arc'?1:bands;

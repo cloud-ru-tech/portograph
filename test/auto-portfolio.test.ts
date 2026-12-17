@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { autoLayout, evaluate, makeNetwork, parseTopology, rankCandidates, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
-import { bentMembers, detectBlocks } from '../src/auto/blocks.js';
 import { stabilityCost } from '../src/auto/stability.js';
 
 const source = 'nodes: {hub: [a,b,c], l: [a], m: [a], n: [a]}\nlinks: [[hub.a,l.a],[hub.b,m.a],[hub.c,n.a]]';
 const doc = parseTopology(source);
 
 describe('whole-sheet competition', () => {
-  it.each([true,false])('compares grouped fabric crossings after block priority, solid %s', solid => {
+  it('prefers fewer crossings over compact but crowded routes on a grouped fabric', () => {
     const upper = Array.from({length:4},(_,i)=>'top'+i);
     const lower = Array.from({length:8},(_,i)=>'edge'+i);
     const input = parseTopology(JSON.stringify({
@@ -16,22 +15,15 @@ describe('whole-sheet competition', () => {
       nodes:Object.fromEntries([...upper,...lower].map(id=>[id,{
         class:'router',group:upper.includes(id)?'rack':'g'+id,
       }])),
-      links:upper.flatMap(a=>lower.map(b=>!solid && a===upper[0] && b===lower[0]?[a,b,{class:'dashed'}]:[a,b])),
+      links:upper.flatMap(a=>lower.map(b=>[a,b])),
     }));
     const {recommended,alternatives} = autoLayout(input);
     const all = [recommended,...alternatives];
     const separated = all.find(c=>c.fabric && !c.metrics.crowdedBends)!;
     expect(separated).toBeDefined();
     expect(all.some(c=>c.engine==='general')).toBe(true);
-    const {ids}=detectBlocks(makeNetwork(input));
-    if(solid) {
-      expect(ids.size).toBe(32);
-      expect(bentMembers(recommended.drawing,ids).size).toBeLessThan(bentMembers(separated.drawing,ids).size);
-    } else {
-      expect(ids.size).toBe(0);
-      expect(recommended.metrics.crossings).toBeLessThanOrEqual(separated.metrics.crossings);
-      expect(recommended.metrics.maxCrossingsPerLink).toBeLessThanOrEqual(separated.metrics.maxCrossingsPerLink);
-    }
+    expect(recommended.metrics.crossings).toBeLessThanOrEqual(separated.metrics.crossings);
+    expect(recommended.metrics.maxCrossingsPerLink).toBeLessThanOrEqual(separated.metrics.maxCrossingsPerLink);
     expect(evaluate(makeNetwork(input),recommended.drawing).errors).toEqual([]);
   });
 
