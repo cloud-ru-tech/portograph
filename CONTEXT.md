@@ -35,7 +35,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
-| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `orient`). | |
+| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `orient`). | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |
 | **saved layout** | A drawing for exact replay, with its topology, a topology digest and a geometry digest. | a *layout file* |
 | **previous drawing** | A saved layout given for an edited topology. Read only; it breaks close calls by stability cost. | |
@@ -90,6 +90,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. |
 | Clearance tie-break: at most 0.125 | `rankForRevision`, `src/auto/ranking.ts` | Clearer bends never outweigh more crossings or bends. |
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |
+| Detour prototype, 20° and 1.0 times the crossing charge | `src/auto/detour-price.ts` | Require twice the shallow angle threshold and the full saving that offsets the crossing cost. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |

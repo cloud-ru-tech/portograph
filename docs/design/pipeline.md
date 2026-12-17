@@ -101,7 +101,7 @@ costs. Details: [`quality.md`](quality.md).
 
 `adapt` (`adaptive.ts`) spends a counted number of probes on the leader's measured congestion, in
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
-`port-order`, `frame-routes`. Each revision is checked in full; a failed one becomes a refusal with its revision
+`port-order`, `frame-routes`, `detour`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
 lost to a failed optional move. `--fast` runs only `frame-routes`.
 
@@ -118,6 +118,26 @@ the opposite face. The pass keeps the port size and orientation, reconnects to a
 point on the route and checks the entire drawing. It rejects a turn that doubles back
 at the join. This move must reduce bends, length
 and cost without worsening the crossing, congestion or flow measures.
+
+The detour pass runs last. It uses the final frame positions and crossing counts.
+It can change a wire and its own unnamed ports. It keeps named ports in place.
+It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
+
+For each bent wire, the pass searches for the shortest path on a visibility graph.
+The graph uses obstacle corners and free slots on all four faces of each node.
+The excess is the old route length minus this path length. A severe detour has
+an excess of at least two size units and at least half the old route length.
+The pass checks up to six wires in order of decreasing excess. The link ID breaks ties.
+It tries at most two complete drawings per wire. The first uses the shortest path.
+The second uses offset lanes on both sides of obstacles. It limits crossings and
+allows up to four size units more than the shortest path. After a change, the
+next search uses the new wires. See [the admission rule](quality.md#severe-detours).
+
+The first search has 1,000,000 graph edge probes for the whole sheet. Each selected
+wire has 200,000 more for both the updated shortest path and the second route.
+`work.detour` reports edge probes, selected wires and complete drawings checked.
+`exhausted` means a graph search reached its limit. `truncated` means the six-wire
+limit cut the list. An incomplete path cannot enter the comparison.
 
 ## Stage 7 — rank
 

@@ -45,6 +45,27 @@ and port area, so a bloated node does not make the routes look short.
 
 Count with these values. Never recount crossings or bends in a private copy (R7).
 
+## Severe detours
+
+The [last routing revision](pipeline.md#stage-6--revise) checks each shorter route
+on a copy of the complete drawing. All objective checks must pass. The link and
+its two endpoint IDs must stay the same. Compare the result with the drawing
+before the move and with the drawing at the start of the pass.
+
+If the change adds no crossings, use the usual revision comparison.
+If it adds `k` crossings, apply all these conditions.
+
+- Remove at least `k` bends. Keep every crossing on the changed wires at 20° or more.
+- Do not increase peak crossings, shallow crossings, crowded bends, trace turns,
+  canvas area or links against the flow. Reduce the cost of the whole drawing.
+- Save at least `(L + N*u) * (1 - ((N + X)/(N + X + k))^5)` weighted pixels.
+
+`L` is the weighted length of all wires before the change. `N` is the link count,
+`X` is the crossing count and `u` is the size unit. The saving offsets the increase
+in the crossing term of the score. The prototype uses a multiplier of 1.0 and
+an angle of 20°, twice the shallow crossing threshold. Both values are in
+`src/auto/detour-price.ts`. If a condition fails, keep the previous drawing.
+
 ## Ranking
 
 `rankCandidates` (`src/auto/ranking.ts`) sorts by cost, then:
