@@ -68,7 +68,7 @@ function slots(p:Terminal,owner:Body,other:Terminal,wire:Wire,scene:DetourScene,
       const pin={...p,x,y,side};
       const clear=expand(pin,clearance);
       if (result.some(q=>q.x===x && q.y===y && q.side===side) || overlaps(pin,owner.titleBox) ||
-          scene.blocked(clear,r=>r!==owner && r!==p && r!==other && overlaps(expand(r,clearance),clear)) ||
+          scene.blocked(clear,r=>r!==owner && r!==p && r!==other && overlaps(r,clear)) ||
           scene.occupied(clear,s=>s.w!==wire && hits(s.a,s.b,clear))) continue;
       result.push(pin);
     }
@@ -84,6 +84,9 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
   const u=scene.items.get(a.owner)!, v=scene.items.get(b.owner)!;
   // Shared fans, frame anchors, buses and labelled runs need coordinated edits.
   if (w.labelBox || a.fan || b.fan || u===v || u.kind!=='node' || v.kind!=='node') return;
+  // Stage 5 breaks equal minimum x by drawing order.
+  const crossing=(p:Point,q:Point,s:{w:Wire;a:Point;b:Point})=>scene.order.get(w)!<scene.order.get(s.w)!
+    ? crossingSine(p,q,s.a,s.b) : crossingSine(s.a,s.b,p,q);
   const limits=frameLimits(w.points,scene.frames);
   const frames=scene.frames.map(r=>({inner:expand(r,-frameGap),outer:expand(r,frameGap)}));
   const inside=(p:Point,r:Rect)=>p.x>=r.x && p.x<=r.x+r.w && p.y>=r.y && p.y<=r.y+r.h;
@@ -99,7 +102,7 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
         const p=w.points[i-1]!,q=w.points[i]!;
         if(i>1 && isBend(w.points[i-2]!,p,q)) maxLoad++;
         scene.occupied(span(p,q),s=>{
-          if(s.w!==w && crossingSine(p,q,s.a,s.b)) maxLoad++;
+          if(s.w!==w && crossing(p,q,s)) maxLoad++;
           return false;
         });
       }
@@ -171,7 +174,7 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
         let count=counts[i]!;
         if(scene.occupied(box,s=>{
           if(s.w===w) return false;
-          const sine=crossingSine(p,q,s.a,s.b);
+          const sine=crossing(p,q,s);
           if(sine===0 || mergedRun(p,q,s.a,s.b,(cableWidth(s.w.primary)+cableWidth(w.primary))/2)) return true;
           if(limited) {
             if(s.bend && nearSegment(s.a,p,q)) score+=unit;

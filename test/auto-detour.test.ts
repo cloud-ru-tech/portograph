@@ -4,10 +4,12 @@ import { parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { compose, crossingSine, evaluate, finishDrawing, isBend, sizeUnit } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
+import * as graph from '../src/auto/detour-graph.js';
+import { smoothCables } from '../src/auto/smooth.js';
 import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
 import { crossingCharge, paysForCrossings } from '../src/auto/detour-price.js';
 import { encounters, outward } from '../src/auto/crossing.js';
-import { detourWork, improveDetours } from '../src/auto/detour.js';
+import { detourWork, improveDetours, keepsClearance, minimumAngleSine } from '../src/auto/detour.js';
 import type { Face, Wire } from '../src/auto/types.js';
 
 it('shortens the return without spending two crossings for a single bend',()=>{
@@ -211,6 +213,9 @@ it('rejects a tangent from named terminals and an unrelated frame cut',()=>{
   scene.items.push({...scene.items[0]!,kind:'group',id:'sibling',x:150,y:-180,w:100,h:360,
     titleBox:{x:165,y:-168,w:40,h:15}});
   expect(graph()).toBeUndefined();
+  // Merely touching the top left corner must not open the interior.
+  link.points.splice(2,0,{x:150,y:-180},{x:200,y:-300});
+  expect(graph()).toBeUndefined();
 });
 
 it('stops a sparse search on site scans before checking a single edge',()=>{
@@ -299,4 +304,77 @@ it('does not replan a shared, labelled, self, frame or mesh end in isolation',()
   owner.kind='node';
   wire.to=wire.from;
   expect(graph()).toBeUndefined();
+});
+
+it('requires a single 3 px gap between a new port and both neighbours',()=>{
+  const {base,net,wire}=fixture(400,400);
+  const scene=base.drawing;
+  const start=scene.pins.find(p=>p.id===wire.from)!,end=scene.pins.find(p=>p.id===wire.to)!;
+  const edge=scene.items.find(b=>b.id==='left')!.w/2;
+  const target=scene.items.find(b=>b.id==='right')!;
+  Object.assign(end,{side:'W',kind:'named',x:target.x-end.w/2,y:-end.h/2});
+  const gap=(px:number)=>{
+    const drawing={...scene,pins:scene.pins.concat([-1,1].map(dir=>({
+      ...start,id:'idle'+dir,x:edge-start.w/2,y:dir*(start.h+px)-start.h/2,
+    })))};
+    return detourGraph(drawing,wire,sizeUnit(net))!({
+      probes:0,limit:10000,exhausted:false,scans:0,scanLimit:200000,scanExhausted:false,
+    },target.x-edge,false);
+  };
+  expect(gap(4)?.start.side).toBe('E');
+  expect(gap(3)?.start.side).toBe('E');
+  expect(gap(2)).toBeUndefined();
+});
+
+it('preserves the last smooth turn of a neighbour even on a straight shortcut',()=>{
+  const {base,wire}=fixture();
+  const v={...base.drawing.links.find(l=>l.id!==wire.id)!,points:[{x:-60,y:-120},{x:0,y:0},{x:60,y:-120}]};
+  const run={...wire,points:[{x:-200,y:3},{x:-170,y:3},{x:-170,y:500},{x:170,y:500},{x:170,y:3},{x:200,y:3}]};
+  const before={...base.drawing,items:[],pins:[],links:[v,run]};
+  const after={...before,links:[v,{...run,points:[run.points[0]!,run.points.at(-1)!]}]};
+  expect(smoothCables(before).has(v)).toBe(true);
+  expect(smoothCables(after).has(v)).toBe(false);
+  expect(keepsClearance(before,after,run)).toBe(false);
+});
+
+it('orders tiny crossing pairs like the stage 5 sweep in either query direction',()=>{
+  const a={x:-0.001,y:0},b={x:0.001,y:0},c={x:0,y:-0.001},d={x:0,y:0.008};
+  expect(crossingSine(a,b,c,d)).toBeCloseTo(1);
+  expect(crossingSine(c,d,a,b)).toBeCloseTo(1);
+});
+
+it('includes the second encounter with the same neighbour in the minimum angle',()=>{
+  const {base,wire}=fixture();
+  const w={...wire,points:[{x:0,y:0},{x:200,y:0}]};
+  const other={...base.drawing.links.find(l=>l.id!==wire.id)!,
+    points:[{x:10,y:-10},{x:10,y:10},{x:20,y:10},{x:180,y:-10}]};
+  const sines:number[]=[];
+  encounters(w.points,other.points,(_,s)=>sines.push(s));
+  expect(sines).toHaveLength(2);
+  expect(sines[0]).toBe(1);
+  expect(sines[1]).toBeLessThan(0.2);
+  expect(minimumAngleSine({...base.drawing,links:[other,w]},new Set([w.id]))).toBe(sines[1]);
+});
+
+it.each([330,400])('requires the valid second path to prove severity after an invalid shortest path at height %i',height=>{
+  const {net,base,wire}=fixture(height,400);
+  const start=base.drawing.pins.find(p=>p.id===wire.from)!,end=base.drawing.pins.find(p=>p.id===wire.to)!;
+  const trial=(limited:boolean)=>{
+    const points=[center(start),...(limited?[{x:0,y:-90},{x:400,y:-90}]:[{x:0,y:0}]),center(end)];
+    return {start,end,points,length:routeLength({...wire,points})};
+  };
+  const limit=routeLength(wire)/2;
+  expect(trial(false).length).toBeLessThan(limit);
+  expect(trial(true).length<=limit).toBe(height===400);
+  const search=vi.spyOn(graph,'detourGraph').mockReturnValue((_budget,_limit,limited)=>trial(limited));
+  try {
+    const work=detourWork(),refused:Refusal[]=[];
+    const result=improveDetours(net,base,()=>true,work,refused);
+    expect(work.checked).toBe(2);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]!.errors).toContain('Link left~right crosses node left');
+    expect(!!result).toBe(height===400);
+  } finally {
+    search.mockRestore();
+  }
 });

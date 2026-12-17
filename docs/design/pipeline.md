@@ -127,8 +127,9 @@ It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
 For each bent wire, the pass searches for the shortest path on a visibility graph.
 Both searches use outward leads, free slots and a 3 px gap from other bodies,
 ports and titles. A new turn must clear frame edges by 5 px. Keep an inside
-wire inside and an outside wire outside. Do not increase the length that
-follows a frame edge. A smoothed wire must stay smooth or become straight.
+wire inside and an outside wire outside. A tangent must not turn into a cut
+that reaches 1 px inside a frame. Do not increase the length that
+follows a frame edge. Each smoothed wire, including a neighbour, must stay smooth or become straight.
 The excess is the old route length minus this path length. A severe detour has
 an excess of at least two size units and at least half the old route length.
 The pass checks up to six wires in order of decreasing excess. The solver's content rank breaks ties, including for parallel links.

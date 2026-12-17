@@ -76,7 +76,10 @@ export function isBend(a:Point,b:Point,c:Point) {
 /** A proper crossing returns its sine. Zero marks contact at a bend or a
  * shared run. Disjoint segments return undefined. */
 export function crossingSine(a:Point,b:Point,c:Point,d:Point,add?:(shallow:boolean,sine:number)=>void,
-  u=turn(a,b,c),v=turn(a,b,d)) {
+  u=turn(a,b,c),v=turn(a,b,d)):number|undefined {
+  // Match the stage 5 sweep when callers visit a pair in reverse.
+  // For equal minima callers supply the segments in drawing order.
+  if (Math.min(c.x,d.x)<Math.min(a.x,b.x)) return crossingSine(c,d,a,b,add);
   if (u*v>0) return;
   const p=turn(c,d,a), q=turn(c,d,b);
   if (p*q>0 || same(a,b) || same(c,d)) return;

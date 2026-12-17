@@ -53,6 +53,7 @@ export function detourScene(d:Drawing) {
     return {a,b,w,bend:i>0 && isBend(w.points[i-1]!,a,b)};
   }));
   return {
+    order:new Map(d.links.map((w,i)=>[w,i])),
     items:new Map(d.items.map(b=>[b.id,b])),pins:new Map(d.pins.map(p=>[p.id,p])),
     frames:d.items.filter(t=>t.kind==='group'),boxes,blocks,
     blocked:index(d.canvas,blocks,r=>expand(r,clearance)),

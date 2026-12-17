@@ -24,10 +24,14 @@ export function detourWork() {
 export type DetourWork=ReturnType<typeof detourWork>;
 type Compare=(before:Candidate,after:Candidate)=>boolean;
 
-function minimumAngleSine(d:Drawing,changed:Set<string>) {
+export function minimumAngleSine(d:Drawing,changed:Set<string>) {
   let sine=1;
-  for(const w of d.links) if(changed.has(w.id)) {
-    for(const l of d.links) if(l!==w) encounters(w.points,l.points,(_,s)=>{sine=Math.min(sine,s);});
+  for(const [i,w] of d.links.entries()) if(changed.has(w.id)) {
+    for(const [j,l] of d.links.entries()) {
+      if(i===j || (j<i && changed.has(l.id))) continue;
+      const [a,b]=i<j?[w,l]:[l,w];
+      encounters(a.points,b.points,(_,s)=>{sine=Math.min(sine,s);});
+    }
   }
   return sine;
 }
@@ -81,14 +85,19 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork,scene:Detou
 
 // Do not turn a smoothed cable into a sharp polyline. Straight runs
 // need no sweep. Otherwise the exporter decides which turns are safe.
-export function keepsClearance(before:Drawing,after:Drawing,w:Wire) {
+export function keepsClearance(before:Drawing,after:Drawing,w:Wire,curves=smoothCables(before)) {
   const next=after.links.find(l=>l.id===w.id)!;
   for(const frame of before.items) if(frame.kind==='group') {
     const rim=(l:Wire)=>l.points.slice(1).reduce((sum,b,i)=>sum+exposure(l.points[i]!,b,frame),0);
     if(rim(next)>rim(w)) return false;
   }
-  return !next.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p)) ||
-    !smoothCables(before).has(w) || smoothCables(after).has(next);
+  const smooth=smoothCables(after);
+  const byId=new Map(after.links.map(l=>[l.id,l]));
+  for(const prior of curves.keys()) {
+    const link=byId.get(prior.id)!;
+    if(!smooth.has(link) && link.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p))) return false;
+  }
+  return true;
 }
 
 /** One pass in excess order. Compare both routes with the same incumbent.
@@ -99,6 +108,7 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
   const changed=new Set<string>();
   if(!withinSceneLimit(base.drawing)) {work.sceneTooLarge=true;return;}
   let best=base;
+  let curves:ReturnType<typeof smoothCables>|undefined;
   let scene=detourScene(base.drawing);
   for(const {w,short,limit,length} of shortlist(net,base.drawing,unit,work,scene)) {
     const budget=graphWork(routeProbes);
@@ -131,12 +141,13 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
         ? wins(from,next)
         : paysForCrossings(from.metrics,metrics,count,unit,minimumAngleSine(drawing,ids));
       if(!accept(best,new Set([w.id])) || (best!==base && !accept(base,all))) continue;
-      if(!keepsClearance(best.drawing,drawing,w)) continue;
+      if(!keepsClearance(best.drawing,drawing,w,curves??=smoothCables(best.drawing))) continue;
       if(pick===best || metrics.cost<pick.metrics.cost) pick=next;
     }
     if(pick!==best) {
       changed.add(w.id);
       best=pick;
+      curves=undefined;
       if(!withinSceneLimit(best.drawing)) {work.sceneTooLarge=true;break;}
       scene=detourScene(best.drawing);
     }

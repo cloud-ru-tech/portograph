@@ -4,6 +4,8 @@ import { compose, evaluate } from './evaluate.js';
 import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 
+// A tangent does not count as a cut until it reaches 1 px inside.
+export const frameInterior=(r:Rect)=>expand(r,-1);
 export const frameGap=5;
 const gap=frameGap;
 // Even a primary stroke and a group outline need less than 2 px
@@ -134,7 +136,7 @@ export function fitFrames(net:Network,d:Drawing, mode:'routes'|'captions'='route
           children.some(b=>!contains(inner,b)) || inside.some(p=>!contains(inner,p)) ||
           r.titleBox.y<r.y+2 || bottom(r.titleBox)>bottom(r)-2 ||
           labels.some(l=>overlaps(expand(r,3),l) && !contains(expand(r,-3),l))) return false;
-      const inset=expand(r,-1), oldInset=expand(frame,-1);
+      const inset=frameInterior(r), oldInset=frameInterior(frame);
       for (const {a,b,internal,unrelated} of runs) {
         // A smaller box must not push an internal route out. A larger
         // one must not turn a tangent from an unrelated wire into a cut.

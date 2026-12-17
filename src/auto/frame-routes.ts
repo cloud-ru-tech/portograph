@@ -1,6 +1,6 @@
 import type { Drawing, Network, Point, Rect, Wire } from './types.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
-import { fitFrames, frameGap } from './frames.js';
+import { fitFrames, frameGap, frameInterior } from './frames.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
 import { strokeDebt } from './clearance.js';
@@ -134,7 +134,14 @@ function channel(points:Point[],k:number,frame:Rect,axis:Axis,position:number) {
 
 /** Wholly external and internal wires must stay on their original side. */
 export function frameLimits(points:Point[],frames:Rect[]) {
-  const outside=frames.filter(r=>!points.some((b,i)=>i>0 && hits(points[i-1]!,b,r)));
+  const touches=(r:Rect)=>points.some((b,i)=>i>0 && hits(points[i-1]!,b,r));
+  // Keep disjoint wires disjoint. A corner touch or tangent may stay
+  // on the rim, but must not become a cut through the frame.
+  const outside=frames.flatMap(r=>{
+    if(!touches(r)) return [r];
+    const inset=frameInterior(r);
+    return touches(inset)?[]:[inset];
+  });
   const inside=frames.filter(r=>points.every(p=>depth(p,r)>=0));
   return {outside,inside};
 }
