@@ -87,6 +87,14 @@ export interface Metrics {
 
 export interface Evaluation { errors: string[]; metrics: Metrics }
 
+// Keep the length scale and crossing weight common to scoring and revisions.
+export const crossingWeight = 5;
+export function sizeUnit(net: Network) {
+  const nodes=net.items.filter(b=>b.kind!=='group');
+  const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
+  return Math.max(1,Math.sqrt(ink/Math.max(1,nodes.length)));
+}
+
 /** Separate hard-to-follow crossings first. The same cable retains its
  * colour throughout, including in an editable export and in saved layouts. */
 type Neighbors = Map<string, Map<string, number>>;
@@ -340,9 +348,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const count=Math.max(1,links.length);
   // Use one size reference for every candidate. A bloated node should
   // not make the surrounding routes and white space appear shorter.
-  const nodes=net.items.filter(b=>b.kind!=='group');
-  const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
-  const unit=Math.max(1,Math.sqrt(ink/Math.max(1,nodes.length)));
+  const unit=sizeUnit(net);
   let peerDistance=0;
   for (const set of net.peers) {
     const points=set.flatMap(id=>bodies.has(id)?[center(bodies.get(id)!)]:[]);
@@ -356,7 +362,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   for (const [id,n] of turns) traceTurns+=n*Math.log1p(load.get(id)??0);
   let maxCrossingsPerLink=0;
   for (const n of load.values()) maxCrossingsPerLink=Math.max(maxCrossingsPerLink,n);
-  const refinementCost = Math.log1p(crossings/count)*5 + Math.log1p(shallowCrossings/count)*2.5
+  const refinementCost = Math.log1p(crossings/count)*crossingWeight + Math.log1p(shallowCrossings/count)*2.5
     + (bends*0.28+traceTurns*0.45)/count + Math.log1p(length/(count*unit))
     + Math.log1p(area/(items.length*unit*unit)) + Math.abs(Math.log(aspect/(net.aspect??REFERENCE_ASPECT)))*(net.aspect?1:OPEN_ASPECT_WEIGHT)
     + againstFlow/count + peerDistance/Math.max(1,items.length);
