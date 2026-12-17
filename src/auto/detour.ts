@@ -88,14 +88,16 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork,scene:Detou
 
 // Do not turn a smoothed cable into a sharp polyline. Straight runs
 // need no sweep. Otherwise the exporter decides which turns are safe.
-export function keepsClearance(before:Drawing,after:Drawing,w:Wire,curves=smoothCables(before)) {
-  const next=after.links.find(l=>l.id===w.id)!;
-  for(const frame of before.items) if(frame.kind==='group') {
-    const rim=(l:Wire)=>l.points.slice(1).reduce((sum,b,i)=>sum+exposure(l.points[i]!,b,frame),0);
-    if(rim(next)>rim(w)) return false;
+export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],curves=smoothCables(before)) {
+  const byId=new Map(after.links.map(l=>[l.id,l]));
+  for(const w of Array.isArray(changed)?changed:[changed]) {
+    const next=byId.get(w.id)!;
+    for(const frame of before.items) if(frame.kind==='group') {
+      const rim=(l:Wire)=>l.points.slice(1).reduce((sum,b,i)=>sum+exposure(l.points[i]!,b,frame),0);
+      if(rim(next)>rim(w)) return false;
+    }
   }
   const smooth=smoothCables(after);
-  const byId=new Map(after.links.map(l=>[l.id,l]));
   for(const prior of curves.keys()) {
     const link=byId.get(prior.id)!;
     if(!smooth.has(link) && link.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p))) return false;

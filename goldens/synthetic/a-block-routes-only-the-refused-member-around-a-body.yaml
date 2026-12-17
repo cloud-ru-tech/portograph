@@ -1,0 +1,26 @@
+# A blocked chord falls back alone. A straight link from pine to birch
+# would cross elm. Keep its route and straighten ash to elm.
+groups:
+  first: {}
+  middle: {}
+  last: {}
+nodes:
+  fir: {group: first, label: Fir grove}
+  pine: {group: first, label: Pine grove station west}
+  ash: {group: first}
+  oak: {group: last}
+  elm: {group: last, label: Elm woods near the springs}
+  birch: {group: last, label: Birch clearing beyond the lake}
+  stone: {group: middle, label: Stone bridge east}
+links:
+  - [ash, stone]
+  - [stone, birch]
+  - [fir, oak]
+  - [fir, elm]
+  - [fir, birch]
+  - [pine, oak]
+  - [pine, elm]
+  - [pine, birch]
+  - [ash, oak]
+  - [ash, elm]
+  - [ash, birch]

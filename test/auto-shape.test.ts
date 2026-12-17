@@ -199,13 +199,18 @@ it('measures equal-length close runs identically from either wire',()=>{
 
 it('clears a title and the opposite frame corner without transferring a re-entry',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-mesh-across-a-tier-goes-round-the-outside.yaml','utf8'));
-  const r=autoLayout(sheet),d=r.recommended.drawing;
+  const r=autoLayout(sheet),work=shapeWork();
+  // Exercise the shape pass in isolation. The block pass now straightens
+  // this member before the shape pass can see its reversal.
+  const base=r.alternatives.find(c=>c.variant===r.recommended.variant && c.revisions?.at(-1)==='clearance')!;
+  const d=improveShape(makeNetwork(sheet),base,(a,b)=>b.metrics.cost<a.metrics.cost,work,[])!.drawing;
   const w=d.links.find(w=>w.id==='n3~s3')!;
+  expect(w.points.length).toBeGreaterThan(2);
   const scene=detourScene(d);
   const a=scene.pins.get(w.from)!,b=scene.pins.get(w.to)!;
   expect(ends(w,a,b)).toEqual([plain,plain]);
   for(const frame of scene.frames) expect(frameTransitions(w.points,frame)).toBe(frame.id==='core'?0:1);
-  expect(r.work?.shape).toMatchObject({scanExhausted:false,exhausted:false});
+  expect(work).toMatchObject({scanExhausted:false,exhausted:false});
   expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
 });
 

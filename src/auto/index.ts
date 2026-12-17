@@ -1,3 +1,4 @@
+import { blockWork, detectBlocks, keepsChords } from './blocks.js';
 import { shapeWork } from './shape.js';
 import { alignLinkLabels } from './link-labels.js';
 import { orientPipeline } from './orientation.js';
@@ -16,7 +17,7 @@ import { evaluate, evaluateSnapshot } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
-import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
+import { distinctDrawings, preferChords, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
 
 export { parseTopology } from '../parse.js';
@@ -62,11 +63,13 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   const fallback=batches.length>jobs.length;
   const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
   if (!candidates.length) throw new NoValidLayout(refused);
-  rankCandidates(candidates,previous);
+  const blockChords=blockWork(),protection=detectBlocks(jobs[0]!.net,blockChords);
+  rankCandidates(candidates,previous,protection.ids);
   const limited=fast && !fallback;
   const detour=limited ? undefined : detourWork();
   const shape=limited ? undefined : shapeWork();
-  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined,detour,shape);
+  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined,detour,shape,blockChords,protection);
+  preferChords(candidates,protection.ids);
   const adaptive=limited ? undefined : limits;
   const {net,only}=jobs[0]!;
   // A second pass is worthwhile only after a tall drawing actually wins.
@@ -79,16 +82,17 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
       batches.push(...trials);
       const wide=trials.flatMap(t=>t.candidates);
       refused.push(...trials.flatMap(t=>t.refused));
-      rankCandidates(wide,previous);
+      rankCandidates(wide,previous,protection.ids);
       candidates.push(...wide);
-      preferLandscape(candidates,previous);
+      preferChords(candidates,protection.ids);
+      preferLandscape(candidates,previous,protection.ids);
     }
     for (const candidate of candidates) {
       const centered=centerTitles(jobs[0]!.net,candidate.drawing);
       if(centered) Object.assign(candidate,centered);
     }
     const oriented=orientPipeline(net,candidates[0]!,previous);
-    if (oriented) candidates.unshift(oriented);
+    if (oriented && keepsChords(candidates[0]!.drawing,oriented.drawing,protection.ids)) candidates.unshift(oriented);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
       const aligned=alignLinkLabels(candidate.drawing);
@@ -97,7 +101,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,shape,
+      adaptive,blockChords,detour,shape,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

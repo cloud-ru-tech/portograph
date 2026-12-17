@@ -1,3 +1,5 @@
+import { chordTrials, improveBlockChords } from './block-chords.js';
+import { blockWork, detectBlocks, keepsChords } from './blocks.js';
 import { improveShape, shapeLimit, shapeWork } from './shape.js';
 import { improvePortOrder } from './port-order.js';
 import { improveDetours, linkLimit, detourWork } from './detour.js';
@@ -10,7 +12,7 @@ import { improveCrossings, improveShortcuts } from './crossing.js';
 import { improveJoint } from './joint.js';
 import { improveRegional } from './regional.js';
 import { evaluate, type Metrics } from './evaluate.js';
-import { fitHeight, preservesTracing, rankCandidates, type Candidate, type Refusal, type Revision } from './ranking.js';
+import { fitHeight, preservesTracing, rankByCost, type Candidate, type Refusal, type Revision } from './ranking.js';
 
 type State = { drawing: Drawing; metrics: Metrics };
 type Improve = (net: Network, base: Candidate, attempts: number, target:number) => State | undefined;
@@ -55,7 +57,7 @@ function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
   if (!clearsFrame && shrink>0 && shrink>m.cost-n.cost) return false;
   // Compare against a copy so a rejected revision cannot change the prior ranking.
   const contest=[{...leader},next];
-  rankCandidates(contest,previous);
+  rankByCost(contest,previous);
   if (contest[0]===next || clearsFrame) return true;
   // A small increase in length can open a visible gap between parallel runs.
   return next.revisions?.at(-1)==='clearance' && n.cost<=m.cost+0.02 &&
@@ -67,7 +69,8 @@ function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
  * comparison against its incumbent. Never lose a valid result to a failed
  * optional move. Keep all valid revisions available for inspection. */
 export function adapt(net: Network, ranked: Candidate[], previous: Drawing | undefined,
-  refused: Refusal[], moves: Improvements=portfolio, work=detourWork(), shape=shapeWork()): Allocation {
+  refused: Refusal[], moves: Improvements=portfolio, work=detourWork(), shape=shapeWork(),
+  blocks=blockWork(),protection=detectBlocks(net,blocks)): Allocation {
   const limits: Allocation={};
   const original=ranked[0]!;
   let leader=original;
@@ -105,6 +108,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
         refused.push({engine,variant,portOrientation,revision:kind,errors});
         continue;
       }
+      if(!keepsChords(leader.drawing,drawing,protection.ids)) continue;
       const next: Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),kind]};
       delete next.stabilityCost;
       delete next.alsoFoundBy;
@@ -113,6 +117,21 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
       if (wins(leader,next,previous)) leader=next;
     } catch (e) {
       refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
+    }
+  }
+  // A block is a structural choice. Only the wires in that cut can
+  // move, and all checks still apply before it replaces the incumbent.
+  if(moves===portfolio && protection.ids.size && leader.metrics.bends) {
+    limits['block-chords']=chordTrials;
+    try {
+      const next=improveBlockChords(net,leader,protection,blocks,refused);
+      if(next) {
+        choices.push(next);
+        leader=next;
+      }
+    } catch (e) {
+      const {engine,variant,portOrientation}=leader;
+      refused.push({engine,variant,portOrientation,revision:'block-chords',errors:[e instanceof Error ? e.message : String(e)]});
     }
   }
   // Use the settled frames. Each wiring pass prices its own complete
@@ -125,7 +144,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
     try {
       const next=kind==='detour'?improveDetours(net,leader,compare,work,refused)
         :improveShape(net,leader,compare,shape,refused);
-      if(next) {
+      if(next && keepsChords(leader.drawing,next.drawing,protection.ids)) {
         choices.push(next);
         leader=next;
       }

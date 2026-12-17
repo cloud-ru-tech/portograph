@@ -29,7 +29,7 @@ export const routeLength=(w:Wire)=>w.points.slice(1).reduce((s,p,i)=>s+distance(
 // Reject any edge the independent bend count treats as a duplicate.
 const pointTolerance=1e-5; // px per axis, inclusive, as in sheet-check.near
 export const shortEdge=(a:Point,b:Point)=>Math.abs(a.x-b.x)<=pointTolerance && Math.abs(a.y-b.y)<=pointTolerance;
-const slotInset=8; // px from a corner, as in refine.exits
+export const slotInset=8; // px from a corner, as in refine.exits
 
 function corners(r:Rect,gap:number) {
   const b=expand(r,gap);
@@ -82,7 +82,7 @@ function slots(p:Terminal,owner:Body,other:Terminal,wire:Wire,scene:DetourScene,
 }
 
 /** Common slot, frame and clearance guards for local route changes. */
-export function routeSpace(w:Wire,scene:DetourScene) {
+export function routeSpace(w:Wire,scene:DetourScene,prior=w.points) {
   const a=scene.pins.get(w.from)!, b=scene.pins.get(w.to)!;
   const u=scene.items.get(a.owner)!, v=scene.items.get(b.owner)!;
   // Shared fans, frame anchors, buses and labelled runs need coordinated edits.
@@ -90,14 +90,14 @@ export function routeSpace(w:Wire,scene:DetourScene) {
   // Stage 5 breaks equal minimum x by network order.
   const crossing=(p:Point,q:Point,s:{w:Wire;a:Point;b:Point})=>scene.order.get(w.id)!<scene.order.get(s.w.id)!
     ? crossingSine(p,q,s.a,s.b) : crossingSine(s.a,s.b,p,q);
-  const limits=frameLimits(w.points,scene.frames);
-  const single=scene.frames.filter(f=>frameTransitions(w.points,f)===1);
+  const limits=frameLimits(prior,scene.frames);
+  const single=scene.frames.filter(f=>frameTransitions(prior,f)===1);
   const frames=scene.frames.map(r=>({inner:expand(r,-frameGap),outer:expand(r,frameGap)}));
   const inside=(p:Point,r:Rect)=>frameSide(p,r)>=0;
   const clearSite=(p:Point)=>frames.every(f=>frameSide(p,f.outer)<=0||inside(p,f.inner));
   // A common enclosing frame cannot supply an exterior waypoint.
   // Both sides of the clear band admit equality at frameGap.
-  const outerFrames=scene.frames.filter(f=>!inside(w.points[0]!,f)||!inside(w.points.at(-1)!,f));
+  const outerFrames=scene.frames.filter(f=>!inside(prior[0]!,f)||!inside(prior.at(-1)!,f));
   function* titleSites(pin:Terminal) {
     const p=center(pin);
     for(const f of scene.frames) if(inside(p,f)) yield* corners(f.titleBox,clearance);
@@ -131,7 +131,7 @@ export function routeSpace(w:Wire,scene:DetourScene) {
     for(const f of single) {
       const from=frameSide(p,f),to=frameSide(q,f);
       if(from<0 && to<0 && entersFrame(p,q,f)) return false;
-      if(from*to<0 && to===frameSide(w.points[0]!,f)) return false;
+      if(from*to<0 && to===frameSide(prior[0]!,f)) return false;
     }
     if(limits.inside.some(r=>!inside(p,r)||!inside(q,r)) ||
        limits.outside.some(r=>hits(p,q,r)) ||
@@ -159,7 +159,7 @@ export function routeSpace(w:Wire,scene:DetourScene) {
     }
     return {count,bends,limit:count+bends};
   }
-  const allowed=(points:Point[])=>keepsTransitions(w.points,points,scene.frames);
+  const allowed=(points:Point[])=>keepsTransitions(prior,points,scene.frames);
   return {a,b,u,v,frameSites,titleSites,crossing,clearEdge,clearSite,endpoints,load,allowed,
     starts:(work:GraphWork,slide=false)=>slots(a,u,b,w,scene,work,slide),
     ends:(work:GraphWork,slide=false)=>slots(b,v,a,w,scene,work,slide)};
