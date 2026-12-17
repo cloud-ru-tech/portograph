@@ -220,6 +220,28 @@ it('rejects a tangent from named terminals and an unrelated frame cut',()=>{
   expect(graph()).toBeUndefined();
 });
 
+it('turns outside a sibling frame and samples no outer lane on a common ancestor',()=>{
+  const {base,wire}=fixture(400,400);
+  const d=base.drawing;
+  const frame={...d.items[0]!,kind:'group' as const,id:'sibling',x:150,y:-180,w:100,h:360,
+    titleBox:{x:165,y:-168,w:40,h:15}};
+  d.items.push(frame,{...frame,id:'both',x:-100,y:-500,w:600,h:800,titleBox:{x:0,y:-480,w:40,h:15}});
+  const space=routeSpace(wire,detourScene(d))!;
+  const corners=[...space.frameSites(40,false)];
+  expect(corners).toHaveLength(4);
+  expect(corners).toContainEqual({x:145,y:-185});
+  expect(space.clearSite({x:145,y:0})).toBe(true);
+  expect(space.clearSite({x:146,y:0})).toBe(false);
+  const lanes=[...space.frameSites(40,true)];
+  expect(lanes).toHaveLength(4+4*3*4);
+  expect(lanes).toContainEqual({x:285,y:-90});
+  const budget={probes:0,limit:10000,exhausted:false,scans:0,scanLimit:200000,scanExhausted:false};
+  const route=detourGraph(d,wire,40)!(budget,750,false)!;
+  expect(route.points).toContainEqual({x:145,y:-185});
+  expect(route.points).toContainEqual({x:255,y:-185});
+  expect(frameTransitions(route.points,frame)).toBe(0);
+});
+
 it('stops a sparse search on site scans before checking a single edge',()=>{
   const {base,net,wire}=fixture();
   const drawing=base.drawing;

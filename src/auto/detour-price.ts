@@ -12,11 +12,16 @@ export function crossingCharge(m: Metrics, count: number, unit: number, extra: n
   return chargeMultiplier*(m.length+count*unit)*(1-(total/(total+extra))**crossingWeight);
 }
 
+/** Necessary even before we know the price of the complete drawing. */
+export function canSpend(extra:number,removed:number,sine:number) {
+  return extra>0 && extra<=removed && sine>=minimumSine;
+}
+
 /** Only for added crossings. The caller checks the drawing (including
  * identities) and uses the ordinary revision comparison for other moves. */
 export function paysForCrossings(m: Metrics, n: Metrics, count: number, unit: number, sine: number) {
   const extra=n.crossings-m.crossings;
-  return extra>0 && extra<=m.bends-n.bends && sine>=minimumSine &&
+  return canSpend(extra,m.bends-n.bends,sine) &&
     m.length-n.length>=crossingCharge(m,count,unit,extra) &&
     n.maxCrossingsPerLink<=m.maxCrossingsPerLink && n.shallowCrossings<=m.shallowCrossings &&
     n.crowdedBends<=m.crowdedBends && n.traceTurns<=m.traceTurns &&

@@ -8,6 +8,7 @@ import { compose, evaluate } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
 import { closeRuns, endShape, ends, improvesEnds, preservesGaps } from '../src/auto/end-shape.js';
 import { improveShape, shapeWork } from '../src/auto/shape.js';
+import { frameTransitions } from '../src/auto/frame-routes.js';
 import { detourScene } from '../src/auto/detour-scene.js';
 import type { Face, Terminal, Wire } from '../src/auto/types.js';
 
@@ -194,4 +195,16 @@ it('measures equal-length close runs identically from either wire',()=>{
   expect(left.get(second.id)).toEqual({length:64,overlap:0});
   expect(right.get(first.id)).toEqual(left.get(second.id));
   expect(preservesGaps(new Map(),right)).toBe(false);
+});
+
+it('clears a title and the opposite frame corner without transferring a re-entry',()=>{
+  const sheet=parse(readFileSync('goldens/synthetic/a-mesh-across-a-tier-goes-round-the-outside.yaml','utf8'));
+  const r=autoLayout(sheet),d=r.recommended.drawing;
+  const w=d.links.find(w=>w.id==='n3~s3')!;
+  const scene=detourScene(d);
+  const a=scene.pins.get(w.from)!,b=scene.pins.get(w.to)!;
+  expect(ends(w,a,b)).toEqual([plain,plain]);
+  for(const frame of scene.frames) expect(frameTransitions(w.points,frame)).toBe(frame.id==='core'?0:1);
+  expect(r.work?.shape).toMatchObject({scanExhausted:false,exhausted:false});
+  expect(evaluate(makeNetwork(sheet),d).errors).toEqual([]);
 });

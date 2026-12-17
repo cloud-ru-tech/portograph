@@ -144,6 +144,11 @@ The second uses offset lanes on both sides of obstacles. It limits crossings and
 allows up to four size units more than the shortest path. After a change, the
 next search uses the new wires. See [the admission rule](quality.md#severe-detours).
 
+Both passes can turn at the four outside corners of a frame, 5 px from each edge.
+Skip a frame that contains both ends. The lane search and the shape pass also
+sample the quarter points and midpoint of each side. Try four lanes at steps
+of ¼ size unit beyond the 5 px gap. These samples count against the scan limit.
+
 The lane search uses heuristics. It samples offsets of ¼, ½, ⅔, 1 and 2
 size units to cover narrow and wide gaps. It adds one size unit for a turn
 or a nearby bend and two for a crossing to find an alternative to the
@@ -171,6 +176,10 @@ to the far end. Also try a new elbow at the current port. For a hook, try a
 slot on the same face nearer the incoming run. Try one elbow in place of
 two along the incoming run. The search samples five positions in the middle
 third of that run and offsets up to six pin widths. These are heuristics.
+For the frame sites, stay within two size units of the old wire's bounding box.
+If a frame title blocks the way from a fixed port, try a turn 3 px outside
+the title as well. Discard a draft with more crossings if the bend saving
+or the angle cannot pay for them, before selecting the four trials.
 Any retained point inside the frame band can move to the inner edge of
 the band, even at the other end of the wire. The pass does not move a
 retained point just outside the frame away from the band. Such a point

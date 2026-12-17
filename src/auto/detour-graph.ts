@@ -94,7 +94,30 @@ export function routeSpace(w:Wire,scene:DetourScene) {
   const single=scene.frames.filter(f=>frameTransitions(w.points,f)===1);
   const frames=scene.frames.map(r=>({inner:expand(r,-frameGap),outer:expand(r,frameGap)}));
   const inside=(p:Point,r:Rect)=>p.x>=r.x && p.x<=r.x+r.w && p.y>=r.y && p.y<=r.y+r.h;
-  const clearSite=(p:Point)=>frames.every(f=>!inside(p,f.outer)||inside(p,f.inner));
+  const clearSite=(p:Point)=>frames.every(f=>frameSide(p,f.outer)<=0||inside(p,f.inner));
+  // A common enclosing frame cannot supply an exterior waypoint.
+  // Both sides of the clear band admit equality at frameGap.
+  const outerFrames=scene.frames.filter(f=>!inside(w.points[0]!,f)||!inside(w.points.at(-1)!,f));
+  function* titleSites(pin:Terminal) {
+    const p=center(pin);
+    for(const f of scene.frames) if(inside(p,f)) yield* corners(f.titleBox,clearance);
+  }
+  function* frameSites(unit:number,lanes:boolean) {
+    for(const f of outerFrames) yield* corners(f,frameGap);
+    if(!lanes) return;
+    // Heuristic: quarter points on each edge, and quarter-unit
+    // steps out to one size unit beyond the frame clearance.
+    for(const scale of [1/4,1/2,3/4,1]) for(const f of outerFrames) {
+      const offset=frameGap+scale*unit;
+      for(const t of [1/4,1/2,3/4]) {
+        const x=f.x+t*f.w,y=f.y+t*f.h;
+        yield {x:f.x-offset,y};
+        yield {x:f.x+f.w+offset,y};
+        yield {x,y:f.y-offset};
+        yield {x,y:f.y+f.h+offset};
+      }
+    }
+  }
   const endpoints=(r:Rect)=>r===a || r===b;
 
   function clearEdge(p:Point,q:Point,start:Terminal|undefined,end:Terminal|undefined,
@@ -112,7 +135,7 @@ export function routeSpace(w:Wire,scene:DetourScene) {
     }
     if(limits.inside.some(r=>!inside(p,r)||!inside(q,r)) ||
        limits.outside.some(r=>hits(p,q,r)) ||
-       frames.some(f=>hits(p,q,f.outer) && !hits(p,q,f.inner))) return false;
+       frames.some(f=>enters(edge,f.outer) && !hits(p,q,f.inner))) return false;
     // Only a terminal's incident edge may leave the owner's clearance band.
     if(scene.blocked(box,r=>!endpoints(r) && !(start && r===u) && !(end && r===v) &&
       enters(edge,expand(r,clearance)))) return false;
@@ -123,8 +146,21 @@ export function routeSpace(w:Wire,scene:DetourScene) {
         blocked(sine,s.bend?s.a:undefined);
     });
   }
+  // A paid route can add at most one crossing per removed bend.
+  function load() {
+    let count=0,bends=0;
+    for(let i=1;i<w.points.length;i++) {
+      const p=w.points[i-1]!,q=w.points[i]!;
+      if(i>1 && isBend(w.points[i-2]!,p,q)) bends++;
+      scene.occupied(span(p,q),s=>{
+        if(s.w!==w && crossing(p,q,s)) count++;
+        return false;
+      });
+    }
+    return {count,bends,limit:count+bends};
+  }
   const allowed=(points:Point[])=>keepsTransitions(w.points,points,scene.frames);
-  return {a,b,u,v,clearEdge,clearSite,endpoints,crossing,allowed,
+  return {a,b,u,v,frameSites,titleSites,crossing,clearEdge,clearSite,endpoints,load,allowed,
     starts:(work:GraphWork,slide=false)=>slots(a,u,b,w,scene,work,slide),
     ends:(work:GraphWork,slide=false)=>slots(b,v,a,w,scene,work,slide)};
 }
@@ -135,21 +171,11 @@ export function routeSpace(w:Wire,scene:DetourScene) {
 export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
   const space=routeSpace(w,scene);
   if(!space) return;
-  const {clearEdge,clearSite,endpoints,crossing,allowed,starts:from,ends:to}=space;
+  const {clearEdge,clearSite,endpoints,load,allowed,frameSites,starts:from,ends:to}=space;
   function search(work:GraphWork,limit:number,limited:boolean):Route|undefined {
     const starts=from(work),ends=to(work);
     if(work.scanExhausted) return;
-    let maxLoad=0;
-    if(limited) {
-      for(let i=1;i<w.points.length;i++) {
-        const p=w.points[i-1]!,q=w.points[i]!;
-        if(i>1 && isBend(w.points[i-2]!,p,q)) maxLoad++;
-        scene.occupied(span(p,q),s=>{
-          if(s.w!==w && crossing(p,q,s)) maxLoad++;
-          return false;
-        });
-      }
-    }
+    const maxLoad=limited?load().limit:0;
     const first=starts.length,last=first+ends.length;
     const path=[...starts.map(center),...ends.map(center)];
     const nearest=(p:Point,lo:number,hi:number)=>{
@@ -158,21 +184,25 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
       return best;
     };
     const seen=new Set<string>();
-    for(const box of limited?scene.boxes:scene.blocks) {
-      if(endpoints(box)) continue;
-      for(const p of limited?laneSites(box,unit):corners(box,clearance)) {
-        if(!scan(work)) return;
-        const key=p.x+","+p.y;
-        if(seen.has(key)) continue;
-        seen.add(key);
-        if(nearest(p,0,first)+nearest(p,first,last)>limit ||
-          p.x<d.canvas.x || p.y<d.canvas.y || p.x>d.canvas.x+d.canvas.w || p.y>d.canvas.y+d.canvas.h ||
-          !clearSite(p)) continue;
-        const at={...p,w:0,h:0};
-        if(scene.blocked(at,r=>!endpoints(r) && overlaps(at,expand(r,clearance))) ||
-           (limited && scene.occupied(at,s=>s.w!==w && nearSegment(p,s.a,s.b)))) continue;
-        path.push(p);
+    function* sites() {
+      yield* frameSites(unit,limited);
+      for(const box of limited?scene.boxes:scene.blocks) {
+        if(endpoints(box)) continue;
+        yield* limited?laneSites(box,unit):corners(box,clearance);
       }
+    }
+    for(const p of sites()) {
+      if(!scan(work)) return;
+      const key=p.x+","+p.y;
+      if(seen.has(key)) continue;
+      seen.add(key);
+      if(nearest(p,0,first)+nearest(p,first,last)>limit ||
+        p.x<d.canvas.x || p.y<d.canvas.y || p.x>d.canvas.x+d.canvas.w || p.y>d.canvas.y+d.canvas.h ||
+        !clearSite(p)) continue;
+      const at={...p,w:0,h:0};
+      if(scene.blocked(at,r=>!endpoints(r) && overlaps(at,expand(r,clearance))) ||
+         (limited && scene.occupied(at,s=>s.w!==w && nearSegment(p,s.a,s.b)))) continue;
+      path.push(p);
     }
     const heap=new Heap(),cost=new Float64Array(path.length).fill(Infinity);
     const prev=new Int32Array(path.length),closed=new Uint8Array(path.length);
