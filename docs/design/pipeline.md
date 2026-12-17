@@ -120,14 +120,14 @@ at the join. This move must reduce bends, length
 and cost without worsening the crossing, congestion or flow measures.
 
 The detour pass runs last. It uses the final frame positions and crossing counts.
-It can change a wire and its own unnamed ports. It keeps named ports in place.
+It can change a wire and its own unnamed ports. It keeps named ports in place. It assigns trace colours on the winning copy and keeps shared hub colours.
 It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
 
 For each bent wire, the pass searches for the shortest path on a visibility graph.
 The graph uses obstacle corners and free slots on all four faces of each node.
 The excess is the old route length minus this path length. A severe detour has
 an excess of at least two size units and at least half the old route length.
-The pass checks up to six wires in order of decreasing excess. The link ID breaks ties.
+The pass checks up to six wires in order of decreasing excess. The solver's content rank breaks ties, including for parallel links.
 It tries at most two complete drawings per wire. The first uses the shortest path.
 The second uses offset lanes on both sides of obstacles. It limits crossings and
 allows up to four size units more than the shortest path. After a change, the

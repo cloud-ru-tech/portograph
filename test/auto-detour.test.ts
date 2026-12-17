@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
-import { compose, evaluate, sizeUnit } from '../src/auto/evaluate.js';
+import { compose, evaluate, finishDrawing, sizeUnit } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
 import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
 import { detourWork, improveDetours } from '../src/auto/detour.js';
@@ -63,7 +63,9 @@ function fixture(height=2400,offset=0) {
 }
 
 it('buys a steep crossing only after checking the whole drawing and both terminal identities',()=>{
-  const {net,base,wire}=fixture(), before=structuredClone(base);
+  const {net,base,wire}=fixture();
+  finishDrawing(net,base.drawing);
+  const before=structuredClone(base);
   const work=detourWork(), refused:Refusal[]=[];
   const result=improveDetours(net,base,()=>false,work,refused)!;
   expect(refused).toEqual([]);
@@ -74,6 +76,10 @@ it('buys a steep crossing only after checking the whole drawing and both termina
   expect(result.metrics).toMatchObject({crossings:2,maxCrossingsPerLink:1,bends:0});
   expect(result.revisions).toEqual(['detour']);
   const next=result.drawing.links.find(w=>w.id===wire.id)!;
+  expect(next.trace).toBeDefined();
+  const other=result.drawing.links.find(w=>w.id==='top~bottom')!;
+  expect(other.trace).toBeDefined();
+  expect(next.trace).not.toBe(other.trace);
   expect(next).toMatchObject({from:wire.from,to:wire.to});
   expect(routeLength(next)).toBeLessThan(400);
   expect(evaluate(net,result.drawing)).toEqual({errors:[],metrics:result.metrics});
@@ -108,7 +114,7 @@ it('reports a cut search without offering a partial path',()=>{
   expect(work).toEqual({probes:1,limit:1,exhausted:true});
 });
 
-it('breaks equal excesses by link ID, counts both trials and compares with the start of the pass',()=>{
+it('breaks equal excesses by solver rank, counts both trials and compares with the start of the pass',()=>{
   const {base}=fixture(400,400);
   const d=base.drawing,wire=d.links.find(w=>w.id==='left~right')!;
   const copies=Array.from('gfedcba',(id,i)=>{
@@ -122,8 +128,8 @@ it('breaks equal excesses by link ID, counts both trials and compares with the s
     const link={...wire,id,from:id+wire.from,to:id+wire.to,points:wire.points.map(p=>({...p,x:p.x+dx}))};
     return {items,pins,link};
   });
-  const net={items:copies.flatMap(c=>c.items),pins:copies.flatMap(c=>c.pins),links:copies.map(c=>c.link),peers:[]};
-  const drawing=compose(net,net,net.links);
+  const net={items:copies.flatMap(c=>c.items),pins:copies.flatMap(c=>c.pins),links:copies.map(c=>c.link).reverse(),peers:[]};
+  const drawing=compose(net,net,net.links.slice().reverse());
   const {metrics,errors}=evaluate(net,drawing);
   expect(errors).toEqual([]);
   const start={...base,drawing,metrics};
@@ -133,4 +139,43 @@ it('breaks equal excesses by link ID, counts both trials and compares with the s
   expect(work).toMatchObject({selected:6,checked:12,truncated:true,exhausted:false});
   expect(result.drawing.links.filter(l=>l.points.length===2).map(l=>l.id)).toEqual(['a']);
   expect(start.metrics.bends).toBe(14);
+});
+
+it('assigns the last of six slots to the same parallel cable after reversal',()=>{
+  function chosen(reverse:boolean) {
+    const pairs=['a','b','c','d','e','f'];
+    const names=pairs.flatMap(k=>[k+'1',k+'2']);
+    const list=[...pairs.slice(0,5).map(k=>'['+k+'1,'+k+'2]'),
+      '[f1,f2,{class: red}]','[f1,f2,{class: blue}]'];
+    const net=makeNetwork(parse('nodes: {'+names.map(k=>k+': {}').join(',')+'}\nlinks: ['+
+      (reverse?list.reverse():list).join(',')+']'));
+    const x=(id:string)=>400*names.indexOf(id);
+    const items=net.items.map(b=>({...b,x:x(b.id)-b.w/2,y:-b.h/2,
+      titleBox:{x:x(b.id)-b.title.w/2,y:-b.title.h/2,w:b.title.w,h:b.title.h}}));
+    const pins=net.pins.map(p=>{
+      const w=net.links.find(l=>l.from===p.id||l.to===p.id)!;
+      const sign=w.class==='red'?1:-1;
+      const side:Face=sign>0?'S':'N';
+      return {...p,x:x(p.owner)-p.w/2,y:sign*items.find(b=>b.id===p.owner)!.h/2-p.h/2,side};
+    });
+    const at=(id:string)=>center(pins.find(p=>p.id===id)!);
+    const links=net.links.map(w=>{
+      const a=at(w.from),b=at(w.to),y=w.class==='red'?400:w.class==='blue'?-400:-450;
+      return {...w,points:[a,{x:a.x,y},{x:b.x,y},b]};
+    });
+    const drawing=compose(net,{items,pins},links);
+    const {metrics,errors}=evaluate(net,drawing);
+    expect(errors).toEqual([]);
+    const work=detourWork();
+    const result=improveDetours(net,{drawing,metrics,engine:'grid',variant:0},()=>true,work,[])!;
+    expect(work).toMatchObject({selected:6,truncated:true});
+    const winner=result.drawing.links.filter(l=>l.class && l.points.length===2);
+    expect(winner).toHaveLength(1);
+    return winner[0]!;
+  }
+  const first=chosen(false),second=chosen(true);
+  expect(first.id).not.toBe(second.id);
+  expect(first.class).toBe('blue');
+  expect(first.class).toBe(second.class);
+  expect(first.points).toEqual(second.points);
 });

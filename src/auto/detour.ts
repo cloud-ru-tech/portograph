@@ -1,7 +1,7 @@
 import { encounters } from './crossing.js';
 import { detourGraph, routeLength, type GraphWork, type Route } from './detour-graph.js';
 import { paysForCrossings } from './detour-price.js';
-import { evaluate, sizeUnit } from './evaluate.js';
+import { evaluate, finishDrawing, sizeUnit } from './evaluate.js';
 import type { Candidate, Refusal } from './ranking.js';
 import type { Drawing, Network, Wire } from './types.js';
 
@@ -24,14 +24,14 @@ function minimumAngleSine(d:Drawing,changed:Set<string>) {
 }
 
 function apply(d:Drawing,w:Wire,r:Route): Drawing {
-  // Keep the frame fit, canvas and trace colours of the incumbent. No other
-  // link can move. Only anonymous, single-use terminals may change slots.
+  // Keep the frame fit and canvas. Only anonymous, single-use terminals
+  // may change slots. Assign colours once on the final winning copy.
   const pins=d.pins.map(p=>p.id===w.from?r.start:p.id===w.to?r.end:p);
   const links=d.links.map(l=>l===w?{...l,points:r.points}:l);
   return {...d,pins,links};
 }
 
-function shortlist(d:Drawing,unit:number,work:DetourWork) {
+function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork) {
   const pins=new Map(d.pins.map(p=>[p.id,p]));
   const bodies=new Map(d.items.map(b=>[b.id,b]));
   const bounds=d.links.flatMap(w=>{
@@ -46,15 +46,17 @@ function shortlist(d:Drawing,unit:number,work:DetourWork) {
   });
   const queue:{w:Wire;length:number;limit:number;short:Route;excess:number}[]=[];
   const budget:GraphWork={probes:0,limit:shortlistProbes,exhausted:false};
-  // Canonical wire id resolves both ties independently of declaration order.
-  const byId=(a:Wire,b:Wire)=>a.id<b.id?-1:a.id>b.id?1:0;
-  for(const {w,length,limit,upper} of bounds.sort((a,b)=>b.upper-a.upper||byId(a.w,b.w))) {
+  // makeNetwork orders links by content rank. Parallel public IDs depend on
+  // declaration order, so use this rank for both final tie breaks.
+  const rank=new Map(net.links.map((w,i)=>[w.id,i]));
+  const byRank=(a:Wire,b:Wire)=>rank.get(a.id)!-rank.get(b.id)!;
+  for(const {w,length,limit,upper} of bounds.sort((a,b)=>b.upper-a.upper||byRank(a.w,b.w))) {
     if(queue.length===linkLimit && upper<queue.at(-1)!.excess) {work.truncated=true;break;}
     const short=detourGraph(d,w,unit)?.(budget,limit,false);
     if(budget.exhausted) break;
     if(!short) continue;
     queue.push({w,limit,length,short,excess:length-short.length});
-    queue.sort((a,b)=>b.excess-a.excess||byId(a.w,b.w));
+    queue.sort((a,b)=>b.excess-a.excess||byRank(a.w,b.w));
     if(queue.length>linkLimit) {queue.pop();work.truncated=true;}
   }
   work.probes+=budget.probes;
@@ -70,7 +72,7 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
   const unit=sizeUnit(net),count=net.links.length;
   const changed=new Set<string>();
   let best=base;
-  for(const {w,short,limit,length} of shortlist(base.drawing,unit,work)) {
+  for(const {w,short,limit,length} of shortlist(net,base.drawing,unit,work)) {
     const budget:GraphWork={probes:0,limit:routeProbes,exhausted:false};
     const search=detourGraph(best.drawing,w,unit);
     if(!search) continue;
@@ -109,5 +111,19 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
       best=pick;
     }
   }
-  return best===base?undefined:best;
+  if(best===base) return;
+  // Shared hubs have one trace per fan until a regional change replans it.
+  if(base.strategy==='shared-hubs' && !base.revisions?.includes('regional')) return best;
+  const links=best.drawing.links.map(w=>{
+    const copy={...w};
+    delete copy.trace;
+    return copy;
+  });
+  const drawing={...best.drawing,links};
+  const {errors,metrics}=finishDrawing(net,drawing);
+  if(errors.length) {
+    refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision:'detour',errors});
+    return;
+  }
+  return {...best,drawing,metrics};
 }
