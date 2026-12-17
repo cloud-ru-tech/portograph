@@ -30,12 +30,14 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **network** | The measured model (`makeNetwork`): items, pins, cables, each with its size. | the *topology* |
 | **item / pin / cable** | A node, group or mesh; a port (`named`, `anonymous`, `frame`); a link, in the network. | |
 | **body / terminal / wire** | A placed item; a placed pin with its face (`N`, `E`, `S`, `W`); a routed cable with its polyline and label box. | |
+| **complete solid block** | Two sets of at least two nodes each. Each node has one separate solid link to each node in the other set. The [block rule](docs/design/quality.md#complete-solid-blocks) specifies which members to protect. | an overlay mesh |
+| **chord** | A straight wire between its two terminal centres. | |
 | **mesh** | One measured box for a complete, equivalent set of overlay links (`sync`, `signal`, `flow`). Never inferred from density, a label or a dashed stroke. | a hub node |
 | **drawing** | Bodies, terminals, wires, canvas and title in world pixels, top-left boxes. | a *saved layout* |
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
-| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`). | |
+| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `block-chords`, `detour`, `shape`, `orient`). | |
 | **hairpin / hook** | A short lead that reverses direction / a short return along the port face. See [link ends](docs/design/quality.md#link-ends). | |
 | **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |

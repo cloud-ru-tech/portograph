@@ -45,6 +45,36 @@ and port area, so a bloated node does not make the routes look short.
 
 Count with these values. Never recount crossings or bends in a private copy (R7).
 
+## Complete solid blocks
+
+Prefer a straight chord for each protected member. Count every crossing
+at full weight in the score. The [block chords revision](pipeline.md#stage-6--revise)
+can accept more crossings and a higher cost when it straightens members.
+The crossing charge below applies to optional detours and changes to link
+ends. It does not apply to this structural revision.
+
+Find blocks in the network, independent of placement. Each side must have
+at least two nodes. Every node on one side must have one solid link to each
+node on the other side. Ignore self-links, frame endpoints, mesh taps and
+intervening groups. Exclude a block with parallel members, shared terminals,
+labels, broken strokes or the classes `signal`, `flow`, `sync`, `dashed` or
+`dotted`.
+
+Use common destinations to separate successive complete connections.
+Include complete pairs of groups by their direct child nodes in either
+direction. Also consider two sets without internal links in either direction
+if their complete connection contains no pair already found. Keep maximal
+pairs only. Both sets must be whole groups, or all the node neighbours
+of one side must be in the block. Count a member of several blocks once.
+A chord has no measured turn and its length exceeds the direct distance
+by at most 0.00001 px.
+
+One provisional exception keeps the outside lanes of a banked fabric.
+The fabric search must offer its hosts move. The side with a host on
+each node must have room for two banks of at least six nodes each.
+The other side needs at least four nodes without hosts or idle ports.
+This exception awaits a decision after visual comparison.
+
 ## Severe detours
 
 The [detour revision](pipeline.md#stage-6--revise) checks each shorter route
@@ -95,7 +125,9 @@ drawing. The 20° limit applies only when a comparison adds crossings.
 
 ## Ranking
 
-`rankCandidates` (`src/auto/ranking.ts`) sorts by cost, then:
+Prefer fewer bent protected members before cost, display fit or stability.
+For equal counts, `rankCandidates` (`src/auto/ranking.ts`) uses the ordinary
+cost order with these adjustments.
 
 - clearer bends are a tie-break, at most 0.125, and never trade more crossings or bends;
 - a candidate with fewer crossings gains, less when it avoids them by a detour outside a shared frame;

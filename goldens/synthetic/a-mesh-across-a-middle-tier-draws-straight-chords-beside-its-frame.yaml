@@ -1,7 +1,7 @@
-# Expected: nine spanning chords (architecture ticket 22): the mesh between tier 0 and tier 2 draws as straight chords beside the
-# tier-1 frame, with no transit lane. SPAN_CHORD_TAKEN nine times, routed bent links 2, turns 4.
+# Expect all nine North to South links to stay straight across the intervening tier.
+# One Core link bends. The sheet has 11 crossings, including two with that Core link.
+# Architecture ticket 22 introduced the spanning chords. Block priority keeps them in place.
 # Three nodes on tier 0, one on tier 1 and three on tier 2; a full routed mesh between tiers 0 and 2, and one link from the middle node to each outer tier.
-# Test-only input owned by architecture ticket 22; test/pipeline/span-chords.test.ts reads it.
 portograph: 2
 profile: network
 groups:
