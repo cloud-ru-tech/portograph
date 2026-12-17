@@ -1,3 +1,4 @@
+import { improveShape, shapeLimit, shapeWork } from './shape.js';
 import { improvePortOrder } from './port-order.js';
 import { improveDetours, linkLimit, detourWork } from './detour.js';
 import { improveFrameRoutes } from './frame-routes.js';
@@ -66,7 +67,7 @@ function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
  * comparison against its incumbent. Never lose a valid result to a failed
  * optional move. Keep all valid revisions available for inspection. */
 export function adapt(net: Network, ranked: Candidate[], previous: Drawing | undefined,
-  refused: Refusal[], moves: Improvements=portfolio, work=detourWork()): Allocation {
+  refused: Refusal[], moves: Improvements=portfolio, work=detourWork(), shape=shapeWork()): Allocation {
   const limits: Allocation={};
   const original=ranked[0]!;
   let leader=original;
@@ -114,19 +115,22 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
       refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
     }
   }
-  // Price the trade on the settled drawing. No later wiring pass may
-  // change the measured angles, or rebuild the frames under this decision.
-  if (moves===portfolio && leader.metrics.bends) {
+  // Use the settled frames. Each wiring pass prices its own complete
+  // moves against its start and has an independent shortlist.
+  for(const kind of ['detour','shape'] as const) {
+    if(moves!==portfolio || !leader.metrics.bends) break;
     const {engine,variant,portOrientation}=leader;
-    limits.detour=linkLimit;
+    limits[kind]=kind==='detour'?linkLimit:shapeLimit;
+    const compare=(a:Candidate,b:Candidate)=>wins(a,b,previous);
     try {
-      const next=improveDetours(net,leader,(a,b)=>wins(a,b,previous),work,refused);
+      const next=kind==='detour'?improveDetours(net,leader,compare,work,refused)
+        :improveShape(net,leader,compare,shape,refused);
       if(next) {
         choices.push(next);
         leader=next;
       }
     } catch (e) {
-      refused.push({engine,variant,portOrientation,revision:'detour',errors:[e instanceof Error ? e.message : String(e)]});
+      refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
     }
   }
   if (choices.length) {

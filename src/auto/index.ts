@@ -1,3 +1,4 @@
+import { shapeWork } from './shape.js';
 import { alignLinkLabels } from './link-labels.js';
 import { orientPipeline } from './orientation.js';
 import {centerTitles} from './frames.js';
@@ -64,7 +65,8 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
   const detour=limited ? undefined : detourWork();
-  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined,detour);
+  const shape=limited ? undefined : shapeWork();
+  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined,detour,shape);
   const adaptive=limited ? undefined : limits;
   const {net,only}=jobs[0]!;
   // A second pass is worthwhile only after a tall drawing actually wins.
@@ -95,7 +97,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,
+      adaptive,detour,shape,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

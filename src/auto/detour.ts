@@ -14,7 +14,7 @@ const routeProbes=200_000; // per selected wire, including a refresh after a win
 
 // Include setup and rejected pairs. These heuristic scan caps give each
 // visibility probe room for up to 20 cheaper candidates on average.
-function graphWork(limit:number):GraphWork {
+export function graphWork(limit:number):GraphWork {
   return {probes:0,limit,exhausted:false,scans:0,scanLimit:20*limit,scanExhausted:false};
 }
 
@@ -22,7 +22,7 @@ export function detourWork() {
   return {probes:0, exhausted:false, scans:0, scanExhausted:false, sceneTooLarge:false, selected:0, checked:0, truncated:false};
 }
 export type DetourWork=ReturnType<typeof detourWork>;
-type Compare=(before:Candidate,after:Candidate)=>boolean;
+export type Compare=(before:Candidate,after:Candidate)=>boolean;
 
 export function minimumAngleSine(d:Drawing,changed:Set<string>) {
   let sine=1;
@@ -44,7 +44,7 @@ function apply(d:Drawing,w:Wire,r:Route): Drawing {
   return {...d,pins,links};
 }
 
-function record(work:DetourWork,budget:GraphWork) {
+export function record(work:DetourWork,budget:GraphWork) {
   work.probes+=budget.probes;
   work.exhausted ||= budget.exhausted;
   work.scans+=budget.scans;
@@ -100,17 +100,67 @@ export function keepsClearance(before:Drawing,after:Drawing,w:Wire,curves=smooth
   return true;
 }
 
+/** One admission rule for the two final wiring passes. Both compare
+ * whole drawings against a fixed start and a moving incumbent. */
+export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWork,refused:Refusal[],revision:'detour'|'shape') {
+  const unit=sizeUnit(net),changed=new Set<string>();
+  let best=base;
+  let curves:ReturnType<typeof smoothCables>|undefined;
+  function check(w:Wire,route:Route) {
+    const drawing=apply(best.drawing,w,route);
+    work.checked++;
+    const {errors,metrics}=evaluate(net,drawing);
+    if(errors.length) {
+      refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision,errors});
+      return;
+    }
+    const next:Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),revision],selectionCost:metrics.cost};
+    delete next.stabilityCost;
+    delete next.alsoFoundBy;
+    return next;
+  }
+  function admits(w:Wire,next:Candidate) {
+    const accept=(from:Candidate,ids:Set<string>)=>next.metrics.crossings<=from.metrics.crossings
+      ? wins(from,next)
+      : paysForCrossings(from.metrics,next.metrics,net.links.length,unit,minimumAngleSine(next.drawing,ids));
+    return accept(best,new Set([w.id])) && (best===base || accept(base,new Set([...changed,w.id]))) &&
+      keepsClearance(best.drawing,next.drawing,w,curves??=smoothCables(best.drawing));
+  }
+  function commit(w:Wire,next:Candidate) {
+    changed.add(w.id);
+    best=next;
+    curves=undefined;
+  }
+  function finish() {
+    if(best===base) return;
+    // Shared hubs have one trace per fan until a regional change replans it.
+    if(base.strategy==='shared-hubs' && !base.revisions?.includes('regional')) return best;
+    const links=best.drawing.links.map(w=>{
+      const copy={...w};
+      delete copy.trace;
+      return copy;
+    });
+    const drawing={...best.drawing,links};
+    const {errors,metrics}=finishDrawing(net,drawing);
+    if(errors.length) {
+      refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision,errors});
+      return;
+    }
+    return {...best,drawing,metrics};
+  }
+  return {check,admits,commit,finish,get best(){return best;}};
+}
+
 /** One pass in excess order. Compare both routes with the same incumbent.
  * After each win rebuild visibility against the new wires and check both
  * the incremental trade and the total trade against the original drawing. */
 export function improveDetours(net:Network,base:Candidate,wins:Compare,work:DetourWork,refused:Refusal[]) {
-  const unit=sizeUnit(net),count=net.links.length;
-  const changed=new Set<string>();
+  const unit=sizeUnit(net);
+  const pass=routePass(net,base,wins,work,refused,'detour');
   if(!withinSceneLimit(base.drawing)) {work.sceneTooLarge=true;return;}
-  let best=base;
-  let curves:ReturnType<typeof smoothCables>|undefined;
   let scene=detourScene(base.drawing);
   for(const {w,short,limit,length} of shortlist(net,base.drawing,unit,work,scene)) {
+    const {best}=pass;
     const budget=graphWork(routeProbes);
     const search=detourGraph(best.drawing,w,unit,scene);
     if(!search) continue;
@@ -118,53 +168,23 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
     // Allow two size units out and back from the shortest path.
     const limited=shortest && search(budget,Math.min(length,shortest.length+4*unit),true);
     record(work,budget);
-    const all=new Set([...changed,w.id]);
     let pick=best;
     let severe=false;
     for(const route of [shortest,limited]) {
       if(!route || route.length>=length) continue;
-      const drawing=apply(best.drawing,w,route);
-      work.checked++;
-      const {errors,metrics}=evaluate(net,drawing);
-      if(errors.length) {
-        refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision:'detour',errors});
-        continue;
-      }
+      const next=pass.check(w,route);
+      if(!next) continue;
       // Only a valid path can prove the excess. If the shortest draft
       // failed, the second path must itself meet the trigger.
       severe ||= route.length<=limit;
-      if(!severe) continue;
-      const next:Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),'detour'],selectionCost:metrics.cost};
-      delete next.stabilityCost;
-      delete next.alsoFoundBy;
-      const accept=(from:Candidate,ids:Set<string>)=>metrics.crossings<=from.metrics.crossings
-        ? wins(from,next)
-        : paysForCrossings(from.metrics,metrics,count,unit,minimumAngleSine(drawing,ids));
-      if(!accept(best,new Set([w.id])) || (best!==base && !accept(base,all))) continue;
-      if(!keepsClearance(best.drawing,drawing,w,curves??=smoothCables(best.drawing))) continue;
-      if(pick===best || metrics.cost<pick.metrics.cost) pick=next;
+      if(!severe || !pass.admits(w,next)) continue;
+      if(pick===best || next.metrics.cost<pick.metrics.cost) pick=next;
     }
     if(pick!==best) {
-      changed.add(w.id);
-      best=pick;
-      curves=undefined;
-      if(!withinSceneLimit(best.drawing)) {work.sceneTooLarge=true;break;}
-      scene=detourScene(best.drawing);
+      pass.commit(w,pick);
+      if(!withinSceneLimit(pick.drawing)) {work.sceneTooLarge=true;break;}
+      scene=detourScene(pick.drawing);
     }
   }
-  if(best===base) return;
-  // Shared hubs have one trace per fan until a regional change replans it.
-  if(base.strategy==='shared-hubs' && !base.revisions?.includes('regional')) return best;
-  const links=best.drawing.links.map(w=>{
-    const copy={...w};
-    delete copy.trace;
-    return copy;
-  });
-  const drawing={...best.drawing,links};
-  const {errors,metrics}=finishDrawing(net,drawing);
-  if(errors.length) {
-    refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision:'detour',errors});
-    return;
-  }
-  return {...best,drawing,metrics};
+  return pass.finish();
 }

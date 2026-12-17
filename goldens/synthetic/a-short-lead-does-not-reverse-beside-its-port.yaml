@@ -1,0 +1,34 @@
+# The approach to relayH turns back beside its south port.
+# Move the last elbow to the other side of the port. Keep the port and the crossing count.
+nodes:
+  relayA: {}
+  relayB: {}
+  relayC: {}
+  relayD: {}
+  relayE: {}
+  relayF: {}
+  relayG: {}
+  relayH: {}
+links:
+  - [relayA, relayB]
+  - [relayA, relayE]
+  - [relayA, relayF]
+  - [relayA, relayG]
+  - [relayA, relayH]
+  - [relayD, relayB]
+  - [relayE, relayB]
+  - [relayB, relayF]
+  - [relayB, relayG]
+  - [relayB, relayH]
+  - [relayC, relayD]
+  - [relayE, relayC]
+  - [relayC, relayG]
+  - [relayC, relayH]
+  - [relayE, relayD]
+  - [relayF, relayD]
+  - [relayD, relayH]
+  - [relayF, relayE]
+  - [relayE, relayG]
+  - [relayE, relayH]
+  - [relayH, relayF]
+  - [relayG, relayH]

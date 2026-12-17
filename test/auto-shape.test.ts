@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
+import { parse } from '../src/input.js';
+import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
+import { compose, evaluate } from '../src/auto/evaluate.js';
+import { center } from '../src/auto/place.js';
+import { closeRuns, endShape, ends, improvesEnds, preservesGaps } from '../src/auto/end-shape.js';
+import { improveShape, shapeWork } from '../src/auto/shape.js';
+import { detourScene } from '../src/auto/detour-scene.js';
+import type { Face, Terminal, Wire } from '../src/auto/types.js';
+
+const p=(x:number,y:number)=>({x,y});
+const origin=p(0,0);
+const plain={away:false,hairpin:false,hook:false};
+const hook={...plain,hook:true};
+const hairpin={away:true,hairpin:true,hook:false};
+
+it('requires a short visible lead, negative progress and a turn over 120 degrees together',()=>{
+  const shape=(length:number,turn:number,x=200)=>endShape(origin,p(-length,0),
+    p(-length-Math.cos(turn*Math.PI/180),Math.sin(turn*Math.PI/180)),p(x,40),'W');
+  expect(shape(79,121)).toEqual(hairpin);
+  expect(shape(80,121).hairpin).toBe(false);
+  expect(shape(79,119).hairpin).toBe(false);
+  expect(shape(79,121,0).hairpin).toBe(false);
+  const a=pin('a',0,0),b=pin('b',200,40);
+  // Only 79 of the first 82 px are outside the terminal.
+  expect(ends(wire('a','b',[origin,p(-82,0),p(200,40)]),a,b)?.[0]).toEqual(hairpin);
+});
+
+it('detects a glancing hook on either axis and isolates its limits',()=>{
+  const test=(x=16,y=8,dx=-20,dy=200)=>endShape(origin,p(x,y),p(x-5,y+30),p(dx,dy),'S');
+  expect(test()).toEqual(hook);
+  expect(endShape(origin,p(8,16),p(38,11),p(200,-20),'E')).toEqual(hook);
+  expect(test(15,7).hook).toBe(false);
+  expect(test(16,9).hook).toBe(false);
+  expect(test(16,8,20).hook).toBe(false);
+  expect(test(16,8,-20,10).hook).toBe(false);
+  expect(test(80,20,-10).hook).toBe(false);
+  expect(endShape(origin,p(16,8),p(30,18),p(-20,200),'S').hook).toBe(false);
+});
+
+it('rejects a new hairpin or hook even if the total falls',()=>{
+  expect(improvesEnds([hook,hairpin],[plain,hairpin])).toBe(true);
+  expect(improvesEnds([hook,hairpin],[hairpin,plain])).toBe(false);
+  expect(improvesEnds([hook,hairpin],[plain,hook])).toBe(false);
+  expect(improvesEnds([hook,plain],[hook,plain])).toBe(false);
+});
+
+function pin(id:string,x:number,y:number):Terminal {
+  return {id,owner:id,x:x-3,y:y-3,w:6,h:6,kind:'anonymous',active:true,side:'W'};
+}
+function wire(from:string,to:string,points:Wire['points']):Wire {
+  return {id:from+to,from,to,primary:false,points};
+}
+
+it('counts only sustained same-side contact of unrelated visible strokes',()=>{
+  const a=pin('a',0,0),b=pin('b',100,0),w=wire('a','b',[origin,p(100,0)]);
+  function measure(length:number,y:number,end=y,owner='c') {
+    const other=wire('c','d',[p(10,y),p(16+length,end)]);
+    const pins=[a,b,{...pin('c',10,y),owner},pin('d',16+length,end)];
+    const scene=detourScene({items:[],links:[w,other],pins,canvas:{x:0,y:-10,w:100,h:20}});
+    return closeRuns(w,a,b,scene)(w,a,b);
+  }
+  expect(measure(64,2).get('cd')).toEqual({length:64,overlap:0});
+  expect(measure(63,2).size).toBe(0);
+  expect(measure(64,4.25).size).toBe(0);
+  expect(measure(72,2,-2).size).toBe(0);
+  expect(measure(64,2,2,'a').size).toBe(0);
+  expect(preservesGaps(measure(70,2),measure(69,2))).toBe(true);
+  expect(preservesGaps(measure(70,2),measure(71,2))).toBe(false);
+  expect(preservesGaps(measure(70,2),measure(69,1))).toBe(false);
+  expect(preservesGaps(new Map(),measure(64,2))).toBe(false);
+});
+
+function fixture(count:number,hookOnly=false) {
+  const links=Array.from({length:count},(_,i)=>['a'+i,'b'+i]);
+  const net=makeNetwork(parse(JSON.stringify({nodes:Object.fromEntries(links.flat().map(id=>[id,{}])),links})));
+  const items=net.items.map(b=>{
+    const goal=b.id[0]==='b';
+    const x=Number(b.id.slice(1))*400+(goal?(hookOnly?-32:100):0),y=goal?300:0;
+    return {...b,x:x-b.w/2,y:y-b.h/2,titleBox:{x:x-b.title.w/2,y:y-b.title.h/2,w:b.title.w,h:b.title.h}};
+  });
+  const pins=net.pins.map(t=>{
+    const b=items.find(r=>r.id===t.owner)!,q=center(b);
+    const side:Face=t.owner[0]==='b'?'N':hookOnly?'S':'W';
+    return {...t,side,x:(side==='W'?b.x:q.x)-t.w/2,y:(side==='N'?b.y:side==='S'?b.y+b.h:q.y)-t.h/2};
+  });
+  const at=(id:string)=>center(pins.find(t=>t.id===id)!);
+  const wires=net.links.map(w=>{
+    const a=at(w.from),b=at(w.to);
+    const bends=hookOnly?[p(a.x+48,a.y+18),p(a.x+50,182)]:[p(a.x-24,-20),p(a.x+44,140)];
+    return {...w,points:[a,...bends,b]};
+  });
+  const drawing=compose(net,{items,pins},wires);
+  const {metrics,errors}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const base:Candidate={drawing,metrics,engine:'grid',variant:0};
+  return {base,net};
+}
+
+it('selects a hook alone and keeps the incumbent after a veto or a failed check',()=>{
+  const {base,net}=fixture(1,true),copy=structuredClone(base);
+  const wins=vi.fn(()=>false),work=shapeWork();
+  expect(improveShape(net,base,wins,work,[])).toBeUndefined();
+  expect(work.selected).toBe(1);
+  expect(wins).toHaveBeenCalled();
+  expect(improveShape(net,base,()=>true,shapeWork(),[])?.revisions).toEqual(['shape']);
+  const refused:Refusal[]=[];
+  net.links[0]!.to=net.links[0]!.from;
+  expect(improveShape(net,base,()=>true,shapeWork(),refused)).toBeUndefined();
+  expect(refused[0]?.revision).toBe('shape');
+  expect(refused[0]?.errors[0]).toContain('misattached');
+  expect(base).toEqual(copy);
+});
+
+it('reserves three independent shape slots in content order and checks the aggregate',()=>{
+  const {base,net}=fixture(4);
+  function run(reverse:boolean) {
+    const start=structuredClone(base);
+    if(reverse) start.drawing.links.reverse();
+    const work=shapeWork();
+    const result=improveShape(net,start,(from,next)=>from!==start || next.metrics.bends>=start.metrics.bends-1,work,[])!;
+    expect(work).toMatchObject({selected:3,truncated:true,trialLimit:true,exhausted:false});
+    expect(work.checked).toBeLessThanOrEqual(12);
+    expect(result.metrics.bends).toBe(start.metrics.bends-1);
+    return result.drawing.links.filter(l=>l.points.length===3);
+  }
+  expect(run(false)).toEqual(run(true));
+  expect(run(false)[0]!.id).toBe(net.links[0]!.id);
+});
+
+it('moves the reversing elbow beside the port, survives reversal and replays the saved winner',()=>{
+  const sheet=parse(readFileSync('goldens/synthetic/a-short-lead-does-not-reverse-beside-its-port.yaml','utf8'));
+  const r=autoLayout(sheet),winner=r.recommended;
+  expect(winner.revisions?.at(-1)).toBe('shape');
+  const before=r.alternatives.find(c=>c.engine===winner.engine && c.variant===winner.variant &&
+    c.revisions?.length===winner.revisions!.length-1)!;
+  function end(d:Candidate['drawing']) {
+    const w=d.links.find(w=>w.id==='relayA~relayH')!;
+    return ends(w,d.pins.find(t=>t.id===w.from)!,d.pins.find(t=>t.id===w.to)!)![1];
+  }
+  expect(end(before.drawing)).toEqual(hairpin);
+  expect(end(winner.drawing).hairpin).toBe(false);
+  expect(winner.drawing.pins).toEqual(before.drawing.pins);
+  expect(winner.metrics.crossings).toBe(before.metrics.crossings);
+  expect(winner.metrics.cost).toBeLessThan(before.metrics.cost);
+  expect(evaluate(makeNetwork(sheet),winner.drawing).errors).toEqual([]);
+  expect(restoreAutoLayout(sheet,saveAutoLayout(sheet,winner.drawing))).toEqual(winner.drawing);
+  const reversed=autoLayout({...sheet,links:sheet.links.slice().reverse(),
+    nodes:Object.fromEntries(Object.entries(sheet.nodes).reverse())});
+  expect(reversed.recommended.drawing).toEqual(winner.drawing);
+  expect(reversed.work?.shape).toEqual(r.work?.shape);
+});

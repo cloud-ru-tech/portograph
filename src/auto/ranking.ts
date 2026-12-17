@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'detour' | 'orient';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'detour' | 'shape' | 'orient';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -64,6 +64,7 @@ export interface SearchWork {
   adaptive?: Partial<Record<Revision,number>>;
   /** Full search only. Graph edge probes and checked drawings are separate. */
   detour?: import('./detour.js').DetourWork;
+  shape?: import('./shape.js').ShapeWork;
   budget: 'fast' | 'full' | 'fallback';
 }
 

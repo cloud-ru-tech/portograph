@@ -47,7 +47,7 @@ Count with these values. Never recount crossings or bends in a private copy (R7)
 
 ## Severe detours
 
-The [last routing revision](pipeline.md#stage-6--revise) checks each shorter route
+The [detour revision](pipeline.md#stage-6--revise) checks each shorter route
 on a copy of the complete drawing. All objective checks must pass. The link and
 its two endpoint IDs must stay the same. Compare the result with the drawing
 before the move and with the drawing at the start of the pass.
@@ -65,6 +65,29 @@ If it adds `k` crossings, apply all these conditions.
 in the crossing term of the score. The prototype uses a multiplier of 1.0 and
 an angle of 20°, twice the shallow crossing threshold. Both values are in
 `src/auto/detour-price.ts`. If a condition fails, keep the previous drawing.
+
+## Link ends
+
+The shape revision uses these prototype measures. Read each wire from both
+ends. Omit the parts hidden by the terminals. Use the line between the two
+visible ends to measure progress.
+
+- A **hairpin** starts away from the far end and turns more than 120°
+  after less than 80 px.
+- A **hook** starts with nonnegative progress and turns at least 60° after
+  less than 80 px. Along the face, it goes away from the far end by at
+  least 16 px and by at least twice the distance normal to the face.
+- A **long close run** has less than 3 px of clear space between two
+  strokes for at least 64 px along the longer segment. The segments
+  stay on the same side of each other and within 10° of parallel.
+  Exclude wires that share an endpoint owner. For each pair, also track
+  the longest such run with at least 16 px of overlapping ink.
+
+Remove at least one hairpin or hook. Do not add either defect at either
+end. Do not add or extend a long close run in either measure for any pair.
+The [detour admission rule](#severe-detours) still applies. These measures
+do not change the stage 4 prices or the stage 5 checks. The three visual
+thresholds are in `src/auto/end-shape.ts`.
 
 ## Ranking
 

@@ -101,7 +101,7 @@ costs. Details: [`quality.md`](quality.md).
 
 `adapt` (`adaptive.ts`) spends a counted number of probes on the leader's measured congestion, in
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
-`port-order`, `frame-routes`, `detour`. Each revision is checked in full. A failed one becomes a refusal with its revision
+`port-order`, `frame-routes`, `detour`, `shape`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
 lost to a failed optional move. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
@@ -120,7 +120,7 @@ point on the route and checks the entire drawing. It rejects a turn that doubles
 at the join. This move must reduce bends, length
 and cost without worsening the crossing, congestion or flow measures.
 
-The detour pass runs last. It uses the final frame positions and crossing counts.
+The detour pass uses the settled frames and the current crossing counts.
 It can change a wire and its own unnamed ports. It keeps named ports in place. It assigns trace colours on the winning copy and keeps shared hub colours.
 It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
 
@@ -153,6 +153,28 @@ has a scan limit of 20 times its probe limit. This heuristic allows for
 cheap rejections. `scanExhausted` reports that limit. The pass indexes boxes
 and segments once per incumbent. `sceneTooLarge` reports the same setup
 limits as frame routing, 3,000 items and pins or 3,300 segments.
+
+The shape pass runs after the detour pass. It has its own budget. Select up
+to three wires with a [hairpin or hook](quality.md#link-ends). Give priority
+to more hairpins, then more hooks. The solver's content rank breaks ties.
+Use the same exclusions, outward leads, clearance, frame limits and curve
+protection as the detour pass.
+
+Try a free port slot on any face that lets the wire start towards or square
+to the far end. Also try a new elbow at the current port. For a hook, try a
+slot on the same face nearer the incoming run. Try one elbow in place of
+two along the incoming run. The search samples five positions in the middle
+third of that run and offsets up to six pin widths. These are heuristics.
+
+For each wire, allow 12,000 slot and candidate scans, 12,000 edge probes
+and four complete drawings. Keep drafts with fewer end defects and shorter
+close runs first. Break ties by shallow crossings, nearby bends, crossings,
+length and sample order. Check each drawing and apply the same admission
+rule as for detours, both for the move and from the start of the shape pass.
+Among the winners, prefer fewer end defects, then shorter close runs, then
+lower cost. Stop after one visit to each selected wire. `work.shape` reports
+the same counters and limits as `work.detour` for this separate search.
+`trialLimit` means the four-drawing limit dropped a draft.
 
 ## Stage 7 — rank
 
