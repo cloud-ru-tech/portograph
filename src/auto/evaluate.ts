@@ -56,7 +56,7 @@ function nearBend(s:Segment,t:Segment) {
 }
 
 // Clip against the open interior. Touching a corner is different from entering a body.
-function enters(s: Segment, r: Rect): boolean {
+export function enters(s: Pick<Segment,'a'|'b'|'minX'|'maxX'|'minY'|'maxY'>, r: Rect): boolean {
   if (s.maxX <= r.x + eps || s.minX >= right(r) - eps || s.maxY <= r.y + eps || s.minY >= bottom(r) - eps) return false;
   const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
   if (!dx || !dy) return true;

@@ -11,16 +11,31 @@ const distance = (a: Point,b: Point) => Math.hypot(b.x-a.x,b.y-a.y);
 const turn = (a: Point,b: Point,c: Point) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const length = (p: Point[]) => p.slice(1).reduce((sum,b,i)=>sum+distance(p[i]!,b),0);
 
+/** A proper crossing returns its sine. Zero marks contact at a bend or a
+ * shared run. Disjoint segments return undefined. */
+export function crossingSine(a:Point,b:Point,c:Point,d:Point,add?:(shallow:boolean,sine:number)=>void) {
+  const u=turn(a,b,c), v=turn(a,b,d);
+  if (u*v>0) return;
+  const p=turn(c,d,a), q=turn(c,d,b);
+  if (p*q>0) return;
+  if (u*v<0 && p*q<0) {
+    const x=distance(a,b), y=distance(c,d);
+    const sine=Math.abs(u-v)/(x*y);
+    add?.(Math.abs(u-v)<shallowSine*x*y,sine);
+    return sine;
+  }
+  if (Math.max(a.x,b.x)>=Math.min(c.x,d.x) && Math.max(c.x,d.x)>=Math.min(a.x,b.x) &&
+      Math.max(a.y,b.y)>=Math.min(c.y,d.y) && Math.max(c.y,d.y)>=Math.min(a.y,b.y)) return 0;
+}
+
 // Count proper Xs, including repeated encounters between the same two cables.
 // Touches and merged strokes are left to the independent hard check.
-export function encounters(p: Point[], q: Point[], add: (shallow: boolean)=>void) {
+export function encounters(p: Point[], q: Point[], add: (shallow: boolean, sine: number)=>void) {
   for (let i=1;i<p.length;i++) {
     const a=p[i-1]!, b=p[i]!;
     for (let j=1;j<q.length;j++) {
       const c=q[j-1]!, d=q[j]!;
-      const u=turn(a,b,c), v=turn(a,b,d);
-      if (u*v<0 && turn(c,d,a)*turn(c,d,b)<0)
-        add(Math.abs(u-v)<shallowSine*distance(a,b)*distance(c,d));
+      crossingSine(a,b,c,d,add);
     }
   }
 }
