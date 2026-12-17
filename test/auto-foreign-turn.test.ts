@@ -6,8 +6,9 @@ import * as chords from '../src/auto/block-chords.js';
 import * as blocks from '../src/auto/blocks.js';
 import { bentMembers, detectBlocks } from '../src/auto/blocks.js';
 import { crossingCharge } from '../src/auto/detour-price.js';
+import * as evaluation from '../src/auto/evaluate.js';
 import { compose, finishDrawing, sizeUnit } from '../src/auto/evaluate.js';
-import { chooseBranches, foreignPairs, foreignTurns, improvesTurns, retryForeignTurn, winsPlacement, withinForeignLimit } from '../src/auto/foreign-turn.js';
+import { chooseBranches, foreignPairs, foreignTurns, improvesTurns, retryForeignTurn, winsPlacement } from '../src/auto/foreign-turn.js';
 import { finalLabels } from '../src/auto/final-labels.js';
 import { keepsLabelBorders } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
@@ -167,6 +168,39 @@ it('skips the retry when no turn separates the three branches',()=>{
   expect(autoLayout(read('wrap-duo')).work!.foreignTurn).toMatchObject({turns:1,attempts:0,skip:'no-branches'});
 });
 
+it('refuses a retry that trades two foreign turns for one on a different wire',()=>{
+  const {doc,d,add,checked}=scene();
+  doc.nodes.za={group:'',ports:[]};
+  doc.nodes.zb={group:'',ports:[]};
+  doc.links.push({from:{node:'za'},to:{node:'zb'}});
+  const net=orderForSearch(makeNetwork(doc));
+  const wire=net.links.find(w=>w.id==='za~zb')!;
+  add(net,'za',-47,530,48,36);
+  add(net,'zb',78,58,48,36);
+  const a=net.pins.find(p=>p.id===wire.from)!,b=net.pins.find(p=>p.id===wire.to)!;
+  d.pins.push({...a,side:'N',x:-23-a.w/2,y:530-a.h/2},{...b,side:'S',x:102-b.w/2,y:94-b.h/2});
+  d.links.push({...wire,points:[{x:-23,y:530},{x:-23,y:284},{x:102,y:284},{x:102,y:94}]});
+  d.links.find(w=>w.id==='fan2~yew')!.points[1]={x:15,y:269};
+  const base=checked(net),ranked=[base],refused:Refusal[]=[];
+  const turns=(drawing:Drawing)=>[...foreignTurns(net,drawing)].map(([id,t])=>[id,t.count]);
+  expect(turns(base.drawing)).toEqual([['fan2~yew',2]]);
+  // Observe the only complete trial. West moves Den across a bend of
+  // the stationary wire without increasing the number of foreign pairs.
+  const check=vi.spyOn(evaluation,'finishDrawing');
+  try {
+    const work=retryForeignTurn(net,ranked,refused);
+    expect(check).toHaveBeenCalledTimes(1);
+    const west=check.mock.calls[0]![1],result=evaluate(net,west);
+    expect(result.errors).toEqual([]);
+    expect(result.metrics.cost).toBeLessThan(base.metrics.cost);
+    expect(turns(west)).toEqual([['za~zb',1]]);
+    expect([foreignPairs(base.drawing),foreignPairs(west)]).toEqual([2,2]);
+    expect(work).toMatchObject({checked:1,guarded:1,lost:0,changed:false});
+    expect(refused).toEqual([]);
+    expect(ranked).toEqual([base]);
+  } finally {check.mockRestore();}
+});
+
 it('refuses three straight foreign pairs in place of one bent pair',()=>{
   const {doc,d,add,shift,checked}=scene();
   doc.groups.hi={};
@@ -257,10 +291,49 @@ it('counts fixed routes against the trial cap',()=>{
   expect(retryForeignTurn(labelNet,[base],[])).toMatchObject({attempts:4,fixedRoute:4,checked:0});
 });
 
-it('respects both inclusive limits, every ordered family and an incomplete block catalogue',()=>{
-  expect(withinForeignLimit(120,450)).toBe(true);
-  expect(withinForeignLimit(121,450)).toBe(false);
-  expect(withinForeignLimit(120,451)).toBe(false);
+it.each([
+  {rows:84,triples:30,links:120,parts:450,attempts:4},
+  {rows:81,triples:34,links:121,parts:450,attempts:0},
+  {rows:85,triples:29,links:120,parts:451,attempts:0},
+])('bounds the retry at $links links and $parts items plus pins',({rows,triples,links,parts,attempts})=>{
+  const {doc,d,add,checked}=scene();
+  // Disconnected rows of two or three nodes let each limit vary alone
+  // while keeping the original turn and its three branches intact.
+  const positions=new Map<string,{x:number;y:number}>();
+  for(let row=0;row<rows;row++) {
+    let last:string|undefined;
+    for(let col=0;col<(row<triples?3:2);col++) {
+      const id='z'+row+'n'+col;
+      doc.nodes[id]={group:'',ports:[]};
+      positions.set(id,{x:800+col*200,y:100*row});
+      if(last) doc.links.push({from:{node:last},to:{node:id}});
+      last=id;
+    }
+  }
+  const net=orderForSearch(makeNetwork(doc));
+  for(const item of net.items) {
+    const pos=positions.get(item.id);
+    if(pos) add(net,item.id,pos.x,pos.y,item.w,item.h);
+  }
+  const bodies=new Map(d.items.map(b=>[b.id,b])),pins=new Map(net.pins.map(p=>[p.id,p]));
+  function seat(id:string,side:'E'|'W') {
+    const pin=pins.get(id)!,body=bodies.get(pin.owner)!;
+    const x=body.x+(side==='E'?body.w:0),y=body.y+body.h/2;
+    d.pins.push({...pin,side,x:x-pin.w/2,y:y-pin.h/2});
+    return {x,y};
+  }
+  for(const wire of net.links) if(positions.has(pins.get(wire.from)!.owner)) {
+    d.links.push({...wire,points:[seat(wire.from,'E'),seat(wire.to,'W')]});
+  }
+  const base=checked(net);
+  expect([d.links.length,d.items.length+d.pins.length]).toEqual([links,parts]);
+  expect(foreignTurns(net,d).size).toBe(1);
+  const work=retryForeignTurn(net,[base],[]);
+  expect(work.attempts).toBe(attempts);
+  expect(work.skip).toBe(attempts===0?'large':undefined);
+});
+
+it('respects every ordered family and an incomplete block catalogue',()=>{
   const {doc,checked}=scene(),net=makeNetwork(doc),base=checked(net);
   const ordered:Partial<Proposal>[]=[{paired:true},{regionalFabric:true},{strategy:'shared-hubs'},
     {revisions:['matrix','clearance']},{fabric:{axis:'horizontal',bands:2,rows:2,columns:2,compact:false}}];
