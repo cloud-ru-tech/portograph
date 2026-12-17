@@ -1,0 +1,136 @@
+import { readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
+import { parse } from '../src/input.js';
+import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
+import { compose, evaluate, sizeUnit } from '../src/auto/evaluate.js';
+import { center } from '../src/auto/place.js';
+import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
+import { detourWork, improveDetours } from '../src/auto/detour.js';
+import type { Face } from '../src/auto/types.js';
+
+it('shortens the return without spending two crossings for a single bend',()=>{
+  const sheet=parse(readFileSync('goldens/synthetic/a-severe-detour-spends-only-crossings-it-can-pay-for.yaml','utf8'));
+  const result=autoLayout(sheet);
+  const after=result.recommended;
+  expect(after.revisions?.at(-1)).toBe('detour');
+  const before=result.alternatives.find(c=>c.engine===after.engine && c.variant===after.variant &&
+    c.revisions?.length===after.revisions!.length-1)!;
+  const wire=before.drawing.links.find(w=>w.id==='relayB~relayA')!;
+  const net=makeNetwork(sheet),unit=sizeUnit(net);
+  const shortest=detourGraph(before.drawing,wire,unit)!({probes:0,limit:10000,exhausted:false},routeLength(wire),false)!;
+  expect(routeLength(wire)-shortest.length).toBeGreaterThanOrEqual(Math.max(2*unit,routeLength(wire)/2));
+  const trial={...before.drawing,
+    links:before.drawing.links.map(l=>l===wire?{...wire,points:shortest.points}:l),
+    pins:before.drawing.pins.map(p=>p.id===wire.from?shortest.start:p.id===wire.to?shortest.end:p)};
+  expect(evaluate(net,trial)).toMatchObject({errors:[],metrics:{crossings:3,bends:0}});
+  expect(after.metrics.crossings).toBe(1);
+  expect(routeLength(after.drawing.links.find(w=>w.id===wire.id)!)).toBeLessThan(routeLength(wire));
+  expect(result.work?.detour).toMatchObject({selected:1,checked:2,exhausted:false});
+  const reversed=autoLayout({...sheet,links:sheet.links.slice().reverse(),
+    nodes:Object.fromEntries(Object.entries(sheet.nodes).reverse())});
+  expect(reversed.recommended.drawing).toEqual(after.drawing);
+  expect(reversed.work?.detour).toEqual(result.work?.detour);
+});
+
+const doc=parse(`nodes: {left: {}, right: {}, top: {}, bottom: {}, west: {}, east: {}, north: {}, south: {}}
+links: [[left, right], [top, bottom], [west, east], [north, south]]`);
+
+// Pin down just the incumbent scene. No placement search is needed to
+// reproduce the trade. A separate pair already has one crossing per wire.
+function fixture(height=2400,offset=0) {
+  const net=makeNetwork(doc);
+  const centres:Record<string,[number,number,Face]>={
+    left:[0,0,'N'],right:[400,0,'N'],top:[200+offset,-120,'S'],bottom:[200+offset,120,'N'],
+    west:[800,0,'E'],east:[1100,0,'W'],north:[950,-120,'S'],south:[950,120,'N'],
+  };
+  const items=net.items.map(b=>{
+    const [x,y]=centres[b.id]!;
+    return {...b,x:x-b.w/2,y:y-b.h/2,titleBox:{x:x-b.title.w/2,y:y-b.title.h/2,w:b.title.w,h:b.title.h}};
+  });
+  const pins=net.pins.map(p=>{
+    const [x,y,side]=centres[p.owner]!, b=items.find(b=>b.id===p.owner)!;
+    return {...p,side,x:x-p.w/2+(side==='E'?b.w/2:side==='W'?-b.w/2:0),
+      y:y-p.h/2+(side==='S'?b.h/2:side==='N'?-b.h/2:0)};
+  });
+  const at=(id:string)=>center(pins.find(p=>p.id===id)!);
+  const links=net.links.map(w=>({...w,points:[at(w.from),...(w.id==='left~right'?
+    [{x:0,y:-height},{x:400,y:-height}]:[]),at(w.to)]}));
+  const drawing=compose(net,{items,pins},links);
+  const {metrics,errors}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const base:Candidate={engine:'grid',variant:0,drawing,metrics};
+  return {net,base,wire:links.find(w=>w.id==='left~right')!};
+}
+
+it('buys a steep crossing only after checking the whole drawing and both terminal identities',()=>{
+  const {net,base,wire}=fixture(), before=structuredClone(base);
+  const work=detourWork(), refused:Refusal[]=[];
+  const result=improveDetours(net,base,()=>false,work,refused)!;
+  expect(refused).toEqual([]);
+  expect(work).toMatchObject({selected:1,exhausted:false});
+  expect(work.checked).toBeLessThanOrEqual(2);
+  expect(work.probes).toBeGreaterThan(work.checked);
+  expect(base.metrics).toMatchObject({crossings:1,bends:2});
+  expect(result.metrics).toMatchObject({crossings:2,maxCrossingsPerLink:1,bends:0});
+  expect(result.revisions).toEqual(['detour']);
+  const next=result.drawing.links.find(w=>w.id===wire.id)!;
+  expect(next).toMatchObject({from:wire.from,to:wire.to});
+  expect(routeLength(next)).toBeLessThan(400);
+  expect(evaluate(net,result.drawing)).toEqual({errors:[],metrics:result.metrics});
+  expect(restoreAutoLayout(doc,saveAutoLayout(doc,result.drawing)).links).toEqual(result.drawing.links);
+  expect(base).toEqual(before);
+  expect(improveDetours(net,result,()=>true,detourWork(),[])).toBeUndefined();
+});
+
+it('keeps the previous drawing on insufficient savings and on a failed identity check',()=>{
+  const {net,base}=fixture(350), before=structuredClone(base);
+  expect(improveDetours(net,base,()=>true,detourWork(),[])).toBeUndefined();
+  expect(base).toEqual(before);
+  const broken=fixture(), refused:Refusal[]=[];
+  broken.net.links.find(w=>w.id==='left~right')!.to=broken.wire.from;
+  expect(improveDetours(broken.net,broken.base,()=>true,detourWork(),refused)).toBeUndefined();
+  expect(refused[0]?.errors).toContain('Missing or misattached link left~right');
+});
+
+it('uses the ordinary comparison when the shortcut adds no crossings',()=>{
+  const {net,base}=fixture(400,400);
+  const wins=vi.fn(()=>false);
+  expect(improveDetours(net,base,wins,detourWork(),[])).toBeUndefined();
+  expect(wins).toHaveBeenCalled();
+  expect(improveDetours(net,base,()=>true,detourWork(),[])?.metrics.crossings).toBe(1);
+});
+
+it('reports a cut search without offering a partial path',()=>{
+  const {net,base,wire}=fixture();
+  const work={probes:0,limit:1,exhausted:false};
+  const search=detourGraph(base.drawing,wire,sizeUnit(net))!;
+  expect(search(work,1000,false)).toBeUndefined();
+  expect(work).toEqual({probes:1,limit:1,exhausted:true});
+});
+
+it('breaks equal excesses by link ID, counts both trials and compares with the start of the pass',()=>{
+  const {base}=fixture(400,400);
+  const d=base.drawing,wire=d.links.find(w=>w.id==='left~right')!;
+  const copies=Array.from('gfedcba',(id,i)=>{
+    const dx=800*i;
+    const items=d.items.filter(t=>t.id==='left'||t.id==='right').map(t=>({
+      ...t,id:id+t.id,x:t.x+dx,titleBox:{...t.titleBox,x:t.titleBox.x+dx},
+    }));
+    const pins=d.pins.filter(p=>p.id===wire.from||p.id===wire.to).map(p=>({
+      ...p,id:id+p.id,owner:id+p.owner,x:p.x+dx,
+    }));
+    const link={...wire,id,from:id+wire.from,to:id+wire.to,points:wire.points.map(p=>({...p,x:p.x+dx}))};
+    return {items,pins,link};
+  });
+  const net={items:copies.flatMap(c=>c.items),pins:copies.flatMap(c=>c.pins),links:copies.map(c=>c.link),peers:[]};
+  const drawing=compose(net,net,net.links);
+  const {metrics,errors}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const start={...base,drawing,metrics};
+  const work=detourWork();
+  // Allow every individual shortcut. Veto a second change against the start.
+  const result=improveDetours(net,start,(from,to)=>from!==start || to.metrics.bends>=metrics.bends-2,work,[])!;
+  expect(work).toMatchObject({selected:6,checked:12,truncated:true,exhausted:false});
+  expect(result.drawing.links.filter(l=>l.points.length===2).map(l=>l.id)).toEqual(['a']);
+  expect(start.metrics.bends).toBe(14);
+});

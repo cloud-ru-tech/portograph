@@ -1,0 +1,20 @@
+# Expected: The return from relayB to relayA gets shorter without adding a crossing.
+# Its shortest route adds two crossings but removes only one bend.
+portograph: 3
+nodes:
+  relayA: {}
+  relayB: {}
+  relayC: {}
+  relayD: {}
+  relayE: {}
+links:
+  - [relayB, relayA]
+  - [relayC, relayA]
+  - [relayA, relayD]
+  - [relayA, relayE]
+  - [relayC, relayB]
+  - [relayB, relayD]
+  - [relayE, relayB]
+  - [relayC, relayD]
+  - [relayE, relayC]
+  - [relayD, relayE]
