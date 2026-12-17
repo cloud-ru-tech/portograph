@@ -4,12 +4,17 @@ import { angularCables, spread } from '../src/auto/angular.js';
 import { compose, evaluate, finishDrawing } from '../src/auto/evaluate.js';
 import { placeGrid } from '../src/auto/grid.js';
 import { placeScene } from '../src/auto/place.js';
+import { adapt } from '../src/auto/adaptive.js';
+import { reviseBlockChords, orderedRoutes } from '../src/auto/block-chords.js';
+import { blockWork } from '../src/auto/blocks.js';
+import { orderForSearch } from '../src/auto/order.js';
+import type { Candidate } from '../src/auto/ranking.js';
 import { improveRegional } from '../src/auto/regional.js';
 import type { Network } from '../src/auto/types.js';
 
 // A loose but valid starting drawing, independent of finalist search.
-function baseline(net:Network) {
-  const scene=spread(placeScene(net,placeGrid,0),4);
+function baseline(net:Network,scale=4) {
+  const scene=spread(placeScene(net,placeGrid,0),scale);
   const drawing=compose(net,scene,angularCables(net,scene));
   const {errors,metrics}=finishDrawing(net,drawing,true);
   expect(errors).toEqual([]);
@@ -32,6 +37,7 @@ links: [[h.a,a],[h.b,b],[h.c,c],[h.d,d],[h.p,u.x,{label: primary}],[h.q,u.y,{lab
   expect(improveRegional(net,base,0)).toBeUndefined();
   const result=improveRegional(net,base,8)!;
   expect(result).toBeDefined();
+  expect(orderedRoutes({...result,engine:'grid',variant:0,revisions:['regional']})).toBe(false);
   expect(result.metrics.cost).toBeLessThan(base.metrics.cost);
   expect(evaluate(net,result.drawing)).toEqual({errors:[],metrics:result.metrics});
   expect(result.drawing.links.filter(l=>l.labelBox)).toHaveLength(2);
@@ -62,4 +68,20 @@ links: [${links.join(',')},[a.u,u],[u,v]]`));
   expect(evaluate(net,result.drawing)).toEqual({errors:[],metrics:result.metrics});
   expect(result.drawing.pins.filter(p=>!p.active).map(p=>p.id).sort()).toEqual(['a.p','p.a']);
   expect(result.drawing.links).toHaveLength(net.links.length);
+});
+
+it('keeps the fabric arms of an accepted region after port ordering',()=>{
+  const hubs=[...'abcdef'],leaves=[...'lmnopqr'];
+  const nodes=Object.fromEntries([...hubs,...leaves,'z','zz'].map(id=>[id,{label:'NODE-'+id+'-ext'}]));
+  const links=hubs.flatMap(h=>leaves.map(l=>[h,l]));
+  links.push(['a','z'],['z','zz']);
+  const net=orderForSearch(makeNetwork(parseTopology(JSON.stringify({nodes,links}))));
+  const ranked:Candidate[]=[{...baseline(net,5),engine:'grid',variant:0}];
+  adapt(net,ranked,undefined,[]);
+  const leader=ranked[0]!,work=blockWork();
+  expect(leader.revisions).toEqual(['regional','port-order']);
+  expect(leader.metrics.crossings).toBe(54);
+  reviseBlockChords(net,ranked,[],work);
+  expect(work).toMatchObject({ordered:true,attempts:0,changed:0});
+  expect(ranked[0]).toBe(leader);
 });

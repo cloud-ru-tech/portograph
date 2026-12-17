@@ -10,10 +10,10 @@ import { clearanceDebt, improveClearance } from './clearance.js';
 import { improveCrossings, improveShortcuts } from './crossing.js';
 import { improveJoint } from './joint.js';
 import { improveRegional } from './regional.js';
-import { evaluate, type Metrics } from './evaluate.js';
+import { evaluate } from './evaluate.js';
 import { fitHeight, preservesTracing, rankCandidates, type Candidate, type Refusal, type Revision } from './ranking.js';
 
-type State = { drawing: Drawing; metrics: Metrics };
+type State = Pick<Candidate,'drawing'|'metrics'|'regionalFabric'>;
 type Improve = (net: Network, base: Candidate, attempts: number, target:number) => State | undefined;
 type Improvements = Partial<Record<Revision, Improve>>;
 export const borderOnly: Improvements = { 'frame-routes': improveFrameRoutes };
@@ -117,6 +117,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
       }
       if(!keepsDecision(base,drawing,kind)) continue;
       const next: Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),kind]};
+      if(result.regionalFabric) next.regionalFabric=true;
       delete next.stabilityCost;
       delete next.alsoFoundBy;
       next.selectionCost=metrics.cost;

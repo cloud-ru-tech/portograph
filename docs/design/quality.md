@@ -75,7 +75,9 @@ by at most 0.00001 px.
 
 Keep an ordered routing family intact. Skip this revision when the
 winning proposal uses a fabric, paired placement, shared hubs or a matrix
-revision. These families use bends to keep related runs together. Use
+revision. Include a fabric that a regional revision places on part of the
+sheet. A regional fan or branch alone does not qualify.
+These families use bends to keep related runs together. Use
 the selected proposal's metadata, independent of the number of hosts.
 
 ## Severe detours

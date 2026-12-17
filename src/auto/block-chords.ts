@@ -141,7 +141,7 @@ function clear(net:Network,before:Drawing,d:Drawing,old:Wire[]) {
 // These proposals deliberately use a common routing pattern. A bent
 // member belongs to that pattern even when one chord would fit.
 export function orderedRoutes(p:Proposal) {
-  return !!(p.fabric || p.paired || p.strategy==='shared-hubs' || p.revisions?.includes('matrix'));
+  return !!(p.fabric || p.regionalFabric || p.paired || p.strategy==='shared-hubs' || p.revisions?.includes('matrix'));
 }
 
 // Run only on the winner. Retain the incumbent and the original order of

@@ -14,6 +14,8 @@ export interface Proposal {
   variant: number;
   portOrientation?: 'outward';
   fabric?: FabricLayout;
+  /** A fabric patch has ordered arms but no whole-sheet fabric layout. */
+  regionalFabric?: true;
   /** Paired placement, including a wider channel on the same start. */
   paired?: true;
   strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes';
@@ -243,8 +245,8 @@ export function distinctDrawings(sorted:Candidate[]) {
     const key=digest(c.drawing);
     const first=bucket.get(key);
     if (first) {
-      const {engine,variant,strategy,router,portOrientation,fabric,paired,shortened,localMoves,revisions}=c;
-      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,paired,shortened,localMoves,revisions});
+      const {engine,variant,strategy,router,portOrientation,fabric,regionalFabric,paired,shortened,localMoves,revisions}=c;
+      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,regionalFabric,paired,shortened,localMoves,revisions});
     } else {
       bucket.set(key,c);
       unique.push(c);
