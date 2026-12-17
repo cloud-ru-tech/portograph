@@ -1,11 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
-import { autoLayout, evaluate, makeNetwork, restoreAutoLayout, saveAutoLayout, type Refusal } from '../src/auto/index.js';
+import { autoLayout, evaluate, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Drawing, type Network, type Proposal, type Refusal } from '../src/auto/index.js';
+import * as chords from '../src/auto/block-chords.js';
+import * as blocks from '../src/auto/blocks.js';
 import { bentMembers, detectBlocks } from '../src/auto/blocks.js';
 import { crossingCharge } from '../src/auto/detour-price.js';
-import { sizeUnit } from '../src/auto/evaluate.js';
-import { foreignTurns, improvesTurns, retryForeignTurn, winsPlacement } from '../src/auto/foreign-turn.js';
+import { compose, finishDrawing, sizeUnit } from '../src/auto/evaluate.js';
+import { chooseBranches, foreignPairs, foreignTurns, improvesTurns, retryForeignTurn, winsPlacement, withinForeignLimit } from '../src/auto/foreign-turn.js';
+import { finalLabels } from '../src/auto/final-labels.js';
+import { keepsLabelBorders } from '../src/auto/link-labels.js';
+import { orderForSearch } from '../src/auto/order.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 const small='a-turn-in-another-group-repacks-the-feeds';
@@ -37,6 +42,7 @@ it('tries four sides on the winner alone, keeps the incumbent and replays the wi
   expect(next.revisions).toEqual(['foreign-turn']);
   expect([...foreignTurns(net,base.drawing).keys()]).toEqual(['fan2~yew']);
   expect(foreignTurns(net,next.drawing).size).toBe(0);
+  expect([foreignPairs(base.drawing),foreignPairs(next.drawing)]).toEqual([1,1]);
   expect(next.metrics).toMatchObject({crossings:0,bends:0});
   expect(next.metrics.cost).toBeLessThan(base.metrics.cost);
   expect(evaluate(net,next.drawing).errors).toEqual([]);
@@ -81,6 +87,12 @@ it('charges the whole sheet for an extra crossing and requires a bend and a clea
   b!.points=[{x:5,y:-1},{x:5,y:1}];
   const accept=()=>winsPlacement(net,{...base,metrics:m},{...base,metrics:n},new Set([a!.id]));
   expect(accept()).toBe(true);
+  for(const field of ['maxCrossingsPerLink','shallowCrossings','crowdedBends','traceTurns','area','againstFlow','cost'] as const) {
+    const saved=n[field];
+    n[field]=m[field]+1;
+    expect(accept(),field).toBe(false);
+    n[field]=saved;
+  }
   n.length+=2;
   expect(accept()).toBe(false);
   n.length-=2;
@@ -93,7 +105,7 @@ it('charges the whole sheet for an extra crossing and requires a bend and a clea
 
 it('starts from the settled block decision and preserves every protected chord',()=>{
   const doc=read('a-step-keeps-the-vertical-it-reached'),net=makeNetwork(doc);
-  const {recommended:next,alternatives}=autoLayout(doc);
+  const {recommended:next,alternatives,refused}=autoLayout(doc);
   const ids=detectBlocks(net).ids;
   expect(ids.size).toBe(12);
   expect(alternatives[0]!.revisions).toEqual(['block-chords']);
@@ -101,4 +113,184 @@ it('starts from the settled block decision and preserves every protected chord',
   expect(next.metrics).toMatchObject({crossings:5,bends:0});
   expect(bentMembers(next.drawing,ids).size).toBe(0);
   expect(evaluate(net,next.drawing).errors).toEqual([]);
+  const base=alternatives[0]!;
+  expect([foreignPairs(base.drawing),foreignPairs(next.drawing)]).toEqual([1,1]);
+  // North cannot consume the 36 px between zone3 and stationary zone1.
+  const north=refused.find(r=>r.errors[0]?.startsWith('N:'))!;
+  expect(north.errors).toContain('N: Overlapping bodies zone4 and zone2');
+  expect(north.errors.join(' ')).not.toMatch(/Overlapping bodies (zone3 and zone1|zone1 and zone3)/);
+  const prior=[base];
+  expect(retryForeignTurn(net,prior,[],base.drawing)).toMatchObject({changed:false,lost:1});
+  expect(prior).toEqual([base]);
+});
+
+// Extend the small incumbent with measured bodies. Every retry below
+// starts with a complete drawing that passes the strict stage 5 check.
+function scene() {
+  const doc=read(small),d=autoLayout(doc).alternatives[0]!.drawing;
+  function add(net:Network,id:string,x:number,y:number,w:number,h:number) {
+    const b=net.items.find(i=>i.id===id)!,t=b.title;
+    const top=b.kind==='group'?(b.titleSide==='bottom'?h-t.h-6:6):(h-t.h)/2;
+    d.items.push({...b,x,y,w,h,titleBox:{x:x+(w-t.w)/2,y:y+top,w:t.w,h:t.h}});
+  }
+  function shift(group:string,dx:number) {
+    for(const b of d.items) if(b.id===group || b.parent===group) {b.x+=dx;b.titleBox.x+=dx;}
+    for(const p of d.pins) if(p.owner.startsWith(group)) p.x+=dx;
+    for(const w of d.links) if(w.id.startsWith(group)) w.points[0]!.x+=dx;
+  }
+  function checked(net:Network):Candidate {
+    const drawing=compose(net,d,d.links);
+    const {errors,metrics}=finishDrawing(net,drawing);
+    expect(errors).toEqual([]);
+    return {drawing,metrics,engine:'general',variant:0};
+  }
+  return {doc,d,add,shift,checked};
+}
+
+it('counts both turns and tries the later separable frame after a sibling inside the source',()=>{
+  const {doc,d,add,checked}=scene();
+  doc.groups.aux={parent:'fan'};
+  doc.nodes.v={ports:[],group:'aux'};
+  const net=orderForSearch(makeNetwork(doc));
+  add(net,'aux',1,97,128,134);
+  add(net,'v',70,184,48,36);
+  const fan=d.items.find(b=>b.id==='fan')!;
+  Object.assign(fan,{x:-8,w:235,h:237});
+  fan.titleBox.x=90;
+  d.links.find(w=>w.id==='fan2~yew')!.points[1]!.y=220;
+  const base=checked(net);
+  expect(foreignTurns(net,d).get('fan2~yew')).toMatchObject({count:2,plan:{frame:{id:'den'}}});
+  expect(retryForeignTurn(net,[base],[])).toMatchObject({turns:2,attempts:4});
+});
+
+it('skips the retry when no turn separates the three branches',()=>{
+  expect(autoLayout(read('wrap-duo')).work!.foreignTurn).toMatchObject({turns:1,attempts:0,skip:'no-branches'});
+});
+
+it('refuses three straight foreign pairs in place of one bent pair',()=>{
+  const {doc,d,add,shift,checked}=scene();
+  doc.groups.hi={};
+  doc.groups.lo={titleSide:'bottom'};
+  doc.nodes.v={group:'hi',ports:[]};
+  doc.nodes.w={group:'lo',ports:[]};
+  const net=orderForSearch(makeNetwork(doc));
+  add(net,'hi',67,185,64,108);
+  add(net,'lo',67,396,64,108);
+  add(net,'v',75,217,48,36);
+  add(net,'w',75,435,48,36);
+  shift('den',-40);
+  for(const p of d.links.find(w=>w.id==='fan2~yew')!.points.slice(1,-1)) p.x-=40;
+  const base=checked(net),ranked=[base],refused:Refusal[]=[];
+  expect(foreignPairs(d)).toBe(1);
+  expect(retryForeignTurn(net,ranked,refused)).toMatchObject({guarded:1,changed:false});
+  expect(refused[0]!.errors).toEqual(['W: Foreign wire/frame pairs increased from 1 to 3']);
+  expect(ranked).toEqual([base]);
+});
+
+function caption(label:string,x:number) {
+  const {doc,d,add,shift,checked}=scene();
+  doc.groups.hi={};
+  doc.nodes.v={ports:[],group:'hi'};
+  doc.nodes.za={ports:[],group:''};
+  doc.nodes.zb={ports:[],group:''};
+  doc.links.push({from:{node:'za'},to:{node:'zb'},label});
+  const net=orderForSearch(makeNetwork(doc));
+  const wire=net.links.find(w=>w.label)!,{w,h}=wire.label!;
+  add(net,'hi',245,450,x-w/2-4-245,160);
+  add(net,'v',280,520,48,36);
+  add(net,'za',x-24,470,48,36);
+  add(net,'zb',x-24,551,48,36);
+  for(const p of net.pins) if(p.owner==='za' || p.owner==='zb') {
+    d.pins.push({...p,side:p.owner==='za'?'S':'N',x:x-3,y:p.owner==='za'?503:548});
+  }
+  d.links.push({...wire,points:[{x,y:506},{x,y:551}],labelBox:{x:x-w/2,y:528.5-h/2,w,h}});
+  shift('bay',8);
+  return {net,base:checked(net)};
+}
+
+it('keeps a tight opposite gutter and checks stationary labels against moving frames',()=>{
+  const {net,base}=caption('sample channel',410),ranked=[base];
+  const align=finalLabels(net),before=align(base.drawing);
+  expect(retryForeignTurn(net,ranked,[]).changed).toBe(true);
+  const after=align(ranked[0]!.drawing);
+  const box=(d:Drawing)=>d.links.find(w=>w.label)!.labelBox!;
+  expect(box(after)).toEqual(box(before));
+  const moved=structuredClone(after);
+  moved.items.find(b=>b.id==='hi')!.w+=16;
+  expect(keepsLabelBorders(before,moved)).toBe(false);
+  expect(keepsLabelBorders(moved,structuredClone(moved))).toBe(true);
+  const translated=structuredClone(before);
+  box(translated).x-=16;
+  expect(keepsLabelBorders(before,translated)).toBe(false);
+});
+
+it('rejects a translated caption on the final aligned drawings even when the nodes have room',()=>{
+  const {net,base}=caption('sample channel between two leaves',480);
+  const refused:Refusal[]=[],ranked=[{...base,portOrientation:'outward' as const}];
+  const align=vi.fn(finalLabels(net));
+  expect(retryForeignTurn(net,ranked,refused,undefined,align)).toMatchObject({guarded:1,changed:false});
+  expect(align).toHaveBeenCalledWith(base.drawing);
+  expect(align).toHaveBeenCalledTimes(2);
+  expect(refused[0]).toMatchObject({portOrientation:'outward',errors:['W: New link label collision with a frame border']});
+});
+
+it('uses content rank for equal excess even when public ids sort in reverse',()=>{
+  const {d,doc}=scene(),net=orderForSearch(makeNetwork(doc));
+  const first=d.links.find(w=>w.id==='bay1~oak')!,last=d.links.find(w=>w.id==='fan2~yew')!;
+  first.points=last.points;
+  // Reverse the lexical order of the public ids after assigning solver ranks.
+  for(const [w,id] of [[first,'zzz'],[last,'aaa']] as const) {
+    net.links.find(l=>l.id===w.id)!.id=id;
+    w.id=id;
+  }
+  const issues=foreignTurns(net,d);
+  expect([...issues.keys()]).toEqual(['zzz','aaa']);
+  expect(chooseBranches(issues)!.outer.id).toBe('bay');
+});
+
+it('counts fixed routes against the trial cap',()=>{
+  const {net:labelNet,base}=caption('sample channel',410);
+  const frame=base.drawing.items.find(b=>b.id==='fan')!;
+  // A shared terminal in the rebuilt branch prevents reseating.
+  const owner=base.drawing.items.find(b=>b.parent===frame.id)!;
+  base.drawing.pins.find(p=>p.owner===owner.id)!.fan=2;
+  expect(retryForeignTurn(labelNet,[base],[])).toMatchObject({attempts:4,fixedRoute:4,checked:0});
+});
+
+it('respects both inclusive limits, every ordered family and an incomplete block catalogue',()=>{
+  expect(withinForeignLimit(120,450)).toBe(true);
+  expect(withinForeignLimit(121,450)).toBe(false);
+  expect(withinForeignLimit(120,451)).toBe(false);
+  const {doc,checked}=scene(),net=makeNetwork(doc),base=checked(net);
+  const ordered:Partial<Proposal>[]=[{paired:true},{regionalFabric:true},{strategy:'shared-hubs'},
+    {revisions:['matrix','clearance']},{fabric:{axis:'horizontal',bands:2,rows:2,columns:2,compact:false}}];
+  for(const family of ordered) {
+    expect(retryForeignTurn(net,[{...base,...family}],[])).toMatchObject({skip:'ordered',attempts:0});
+  }
+  const spy=vi.spyOn(blocks,'detectBlocks').mockImplementationOnce((_,work)=>{
+    work!.scanExhausted=true;
+    return {blocks:[],ids:new Set()};
+  });
+  try {
+    expect(retryForeignTurn(net,[base],[])).toMatchObject({skip:'block-limit',attempts:0});
+  } finally {spy.mockRestore();}
+});
+
+it('vetoes a checked attempt that bends a straight protected member',()=>{
+  const doc=read('a-step-keeps-the-vertical-it-reached'),net=makeNetwork(doc);
+  const base=autoLayout(doc).alternatives[0]!,ranked=[base],refused:Refusal[]=[];
+  // Simulate a later router returning a valid bend on a member. The normal
+  // chord generator cannot make this mistake, so exercise the actual veto.
+  const seat=chords.seatChords;
+  const spy=vi.spyOn(chords,'seatChords').mockImplementationOnce((...args)=>{
+    const draft=seat(...args)!;
+    const wire=draft.links.find(w=>w.id==='ct1~core-cloud')!,[a,b]=wire.points;
+    wire.points.splice(1,0,{x:(a!.x+b!.x)/2,y:(a!.y+b!.y)/2+1});
+    return draft;
+  });
+  try {
+    expect(retryForeignTurn(net,ranked,refused)).toMatchObject({guarded:1,changed:false});
+    expect(refused[0]!.errors).toEqual(['W: Revision bends a straight block member']);
+    expect(ranked).toEqual([base]);
+  } finally {spy.mockRestore();}
 });

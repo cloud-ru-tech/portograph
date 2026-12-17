@@ -245,16 +245,28 @@ missing slots, complete checks, guard refusals and members changed.
 
 After `block-chords`, `foreign-turn` retries placement on the settled winner
 alone. Skip ordered families, successful fast shortlists and scenes over
-120 links or 450 items plus pins. Take the longest excess over the chord
-among wires that turn inside an unrelated frame and have three distinct
-branches under a common parent. Break ties by solver link rank. Keep the
-more connected endpoint branch fixed. Try the other two branches on each
-of its four sides, spreading the outer feeds around the intervening frame.
-Reseat their unnamed ports together. Count all attempts in `work.foreignTurn`.
+120 links or 450 items plus pins. Skip an incomplete block catalogue.
+Count each foreign turn once. Follow each wire from its source to the
+first turn where the endpoints and a foreign frame occupy three distinct
+branches of a common container. Among these wires take the greatest excess
+over the chord, breaking ties by solver link rank.
+
+Keep the more connected endpoint branch fixed. Try the other two branches
+on each of its four sides. The prototype reserves 1.5 size units for the
+approach and spreads the outer feeds one size unit beyond each end of the
+intervening frame. Reseat unnamed ports together. Stop an attempt if a
+rebuilt branch needs a labelled wire, shared terminal or frame attachment.
+Translate opposite siblings together toward the anchor, keeping the grid
+gap to stationary siblings with overlapping projections. Leave tighter gaps
+untouched. Outside the rebuilt branches only unlabelled two-point wires may
+span a changing gutter. Count every attempt in `work.foreignTurn`.
 
 Check each complete drawing against the same incumbent. Require fewer
 foreign turns in total, no increase on any wire and every protected chord
-still straight. Use the ordinary revision comparison or, for more crossings,
+still straight. Count each wire that enters a foreign frame once per frame,
+even on re-entry. Refuse an increase in the sheet total. After final label
+alignment refuse any new link label and frame border collision by wire and
+frame identity. Use the ordinary revision comparison or, for more crossings,
 the full detour price and safeguards. Take the lowest cost among admitted
 drawings, then side order. Keep the incumbent as the first alternative.
 

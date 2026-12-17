@@ -77,6 +77,23 @@ function meetsBorder(r:Box,f:Rect) {
   return crosses(a,b,r)||crosses(b,c,r)||crosses(c,e,r)||crosses(e,a,r);
 }
 
+/** Compare the actual caption areas after alignment, including labels
+ * whose wire stayed fixed while a frame moved across it. */
+export function keepsLabelBorders(before:Drawing,after:Drawing) {
+  const old=new Map(before.links.map(w=>[w.id,w]));
+  const prior=new Map(before.items.map(b=>[b.id,b]));
+  const frames=after.items.filter(b=>b.kind==='group');
+  for(const w of after.links) {
+    if(!w.label) continue;
+    const area=labelArea(w),previous=labelArea(old.get(w.id)!);
+    if(!area || !previous) return false;
+    for(const f of frames) {
+      if(meetsBorder(area,f) && !meetsBorder(previous,prior.get(f.id)!)) return false;
+    }
+  }
+  return true;
+}
+
 /** Work on the finished routes, after any reflection and frame adjustments.
  * All other labels remain reserved until their own replacement is safe. */
 export function alignLinkLabels(d:Drawing):Drawing {

@@ -5,14 +5,16 @@ import { minimumAngleSine } from './detour.js';
 import { routeLength } from './detour-graph.js';
 import { paysForCrossings } from './detour-price.js';
 import { compose, finishDrawing, isBend, sizeUnit } from './evaluate.js';
-import { frameSide } from './frame-routes.js';
+import { finalLabels } from './final-labels.js';
+import { entersFrame, frameSide } from './frame-routes.js';
 import { GAP, PAD } from './grid/layout.js';
+import { keepsLabelBorders } from './link-labels.js';
 import { center } from './place.js';
 import type { Candidate, Refusal } from './ranking.js';
 import type { Body, Drawing, Network, Wire } from './types.js';
 
 // Four sides of the anchor. Use the regional revision's small-scene
-// limits. Reserve a size unit beyond each end of the intervening bank
+// limits. Prototype heuristics: reserve a size unit beyond each end of the intervening bank
 // for the outer feeds and a unit and a half for their approach.
 const sides = ['W','E','N','S'] as const;
 const maxLinks=120, maxParts=450, approach=1.5, overhang=1;
@@ -20,7 +22,7 @@ const titleInset=6; // same title ledge as place.assemble
 type Side=typeof sides[number];
 type Axis='x'|'y';
 const extent=(axis:Axis)=>axis==='x'?'w':'h';
-type Issue={wire:Wire;frame:Body;excess:number;count:number};
+type Issue={excess:number;count:number;plan?:Branches};
 
 function ancestry(d:Drawing) {
   const bodies=new Map(d.items.map(b=>[b.id,b]));
@@ -34,33 +36,52 @@ function ancestry(d:Drawing) {
     paths.set(item.id,path.reverse());
   }
   const ends=new Map(d.pins.map(p=>[p.id,paths.get(p.owner)!]));
-  return {paths,ends};
+  function foreign(w:Wire,f:Body) {
+    return !ends.get(w.from)!.includes(f) && !ends.get(w.to)!.includes(f);
+  }
+  return {paths,ends,foreign};
+}
+
+/** Each wire/frame pair counts once regardless of re-entry. */
+export function foreignPairs(d:Drawing,{foreign}=ancestry(d)) {
+  const frames=d.items.filter(b=>b.kind==='group');
+  let count=0;
+  for(const w of d.links) for(const f of frames) {
+    if(foreign(w,f) && w.points.some((p,i,z)=>i>0 && entersFrame(z[i-1]!,p,f))) count++;
+  }
+  return count;
 }
 
 /** One turn counts once, even inside several nested foreign frames.
  * Scan wires in content rank and frames in solver item order. */
-export function foreignTurns(net:Network,d:Drawing,{paths,ends}=ancestry(d)) {
+export function foreignTurns(net:Network,d:Drawing,index=ancestry(d)) {
+  const {paths,foreign}=index;
   const wires=new Map(d.links.map(w=>[w.id,w]));
   const frames=net.items.filter(b=>b.kind==='group').map(b=>paths.get(b.id)!.at(-1)!);
   const issues=new Map<string,Issue>();
   for(const {id} of net.links) {
     const wire=wires.get(id)!,p=wire.points;
+    let count=0,plan:Branches|undefined;
     for(let i=1;i+1<p.length;i++) {
       if(!isBend(p[i-1]!,p[i]!,p[i+1]!)) continue;
-      const frame=frames.find(f=>frameSide(p[i]!,f)>0 && !ends.get(wire.from)!.includes(f) && !ends.get(wire.to)!.includes(f));
-      if(!frame) continue;
-      const prior=issues.get(id);
-      if(prior) prior.count++;
-      else {
-        const a=p[0]!,b=p.at(-1)!;
-        issues.set(id,{wire,frame,count:1,excess:routeLength(wire)-Math.hypot(a.x-b.x,a.y-b.y)});
+      const inside=frames.filter(f=>frameSide(p[i]!,f)>0 && foreign(wire,f));
+      if(!inside.length) continue;
+      count++;
+      // An inseparable frame must not mask a later choice on this wire.
+      if(!plan) for(const f of inside) {
+        plan=branches(d,index,wire,f);
+        if(plan) break;
       }
+    }
+    if(count) {
+      const a=p[0]!,b=p.at(-1)!;
+      issues.set(id,{count,plan,excess:routeLength(wire)-Math.hypot(a.x-b.x,a.y-b.y)});
     }
   }
   return issues;
 }
 
-function branches(d:Drawing,{paths,ends}:ReturnType<typeof ancestry>,{wire,frame}:Issue) {
+function branches(d:Drawing,{paths,ends}:ReturnType<typeof ancestry>,wire:Wire,frame:Body) {
   const left=ends.get(wire.from)!,right=ends.get(wire.to)!,middle=paths.get(frame.id)!;
   // First separate branches under the common container of all three.
   const i=left.findIndex((b,j)=>b!==right[j] || b!==middle[j]);
@@ -69,10 +90,18 @@ function branches(d:Drawing,{paths,ends}:ReturnType<typeof ancestry>,{wire,frame
   const degree=(root:Body)=>d.links.filter(w=>ends.get(w.from)!.includes(root)!==ends.get(w.to)!.includes(root)).length;
   // Keep the more connected end fixed. Equal degrees keep author direction.
   const [outer,anchor]=degree(a)<=degree(b)?[a,b]:[b,a];
-  return {outer,anchor,via,paths,ends};
+  return {outer,anchor,via,paths,ends,frame};
 }
 
 type Branches=NonNullable<ReturnType<typeof branches>>;
+
+export function chooseBranches(issues:ReadonlyMap<string,Issue>) {
+  // Strict comparison keeps the first solver content rank on equal excess.
+  let best:Issue|undefined;
+  for(const issue of issues.values()) if(issue.plan && (!best || issue.excess>best.excess)) best=issue;
+  return best?.plan;
+}
+
 function place(net:Network,d:Drawing,{outer,anchor,via,paths,ends}:Branches,side:Side,unit:number) {
   const axis:Axis=side==='W'||side==='E'?'x':'y', cross:Axis=axis==='x'?'y':'x';
   const sign=side==='W'||side==='N'?-1:1;
@@ -151,9 +180,20 @@ function place(net:Network,d:Drawing,{outer,anchor,via,paths,ends}:Branches,side
 
   // Close the opposite gutter as one rigid translation. Never split a
   // sibling or change its internal routes to obtain a smaller canvas.
-  const opposite=d.items.filter(b=>b.parent===anchor.parent && b!==outer && b!==via &&
-    sign*(near(anchor)-edge(b))>=GAP);
-  const delta=opposite.length?sign*(Math.min(...opposite.map(b=>sign*(near(anchor)-edge(b))))-GAP):0;
+  const siblings=d.items.filter(b=>b.parent===anchor.parent && b!==outer && b!==via);
+  const opposite=siblings.filter(b=>sign*(near(anchor)-edge(b))>=GAP);
+  const fixed=siblings.filter(b=>!opposite.includes(b));
+  let room=Infinity;
+  for(const b of opposite) {
+    room=Math.min(room,sign*(near(anchor)-edge(b))-GAP);
+    for(const f of fixed) {
+      if(b[cross]>=f[cross]+f[height] || f[cross]>=b[cross]+b[height]) continue;
+      // These siblings may straddle the anchor's projection. Preserve
+      // the grid gap, or leave a tighter existing gap untouched.
+      room=Math.min(room,sign*(near(f)-edge(b))-GAP);
+    }
+  }
+  const delta=opposite.length?sign*Math.max(0,room):0;
   const translated=new Set<string>();
   for(const b of opposite) {
     shift(b,axis,delta);
@@ -215,33 +255,33 @@ export function winsPlacement(net:Network,base:Candidate,next:Candidate,changed:
   return paysForCrossings(base.metrics,next.metrics,net.links.length,sizeUnit(net),minimumAngleSine(next.drawing,changed,net));
 }
 
+export function withinForeignLimit(links:number,parts:number) {
+  return links<=maxLinks && parts<=maxParts;
+}
+
 export interface ForeignWork {
   skip?:'ordered'|'large'|'no-turn'|'no-branches'|'block-limit';
   turns:number; attempts:number; fixedRoute:number; noSlots:number; checked:number; guarded:number; lost:number; changed:boolean;
 }
 
-export function retryForeignTurn(net:Network,ranked:Candidate[],refused:Refusal[],previous?:Drawing):ForeignWork {
+export function retryForeignTurn(net:Network,ranked:Candidate[],refused:Refusal[],previous?:Drawing,align=finalLabels(net)):ForeignWork {
   const work:ForeignWork={turns:0,attempts:0,fixedRoute:0,noSlots:0,checked:0,guarded:0,lost:0,changed:false};
   const base=ranked[0]!,d=base.drawing;
   if(orderedRoutes(base)) return {...work,skip:'ordered'};
-  if(d.links.length>maxLinks || d.items.length+d.pins.length>maxParts) return {...work,skip:'large'};
+  if(!withinForeignLimit(d.links.length,d.items.length+d.pins.length)) return {...work,skip:'large'};
   if(!base.metrics.bends) return {...work,skip:'no-turn'};
   const index=ancestry(d),before=foreignTurns(net,d,index);
   if(!before.size) return {...work,skip:'no-turn'};
   for(const issue of before.values()) work.turns+=issue.count;
-  // Stable sort preserves content rank on equal excess.
-  let plan:Branches|undefined;
-  for(const issue of [...before.values()].sort((a,b)=>b.excess-a.excess)) {
-    plan=branches(d,index,issue);
-    if(plan) break;
-  }
+  const plan=chooseBranches(before);
   if(!plan) return {...work,skip:'no-branches'};
   const budget=blockWork(),protection=detectBlocks(net,budget);
   if(budget.sceneTooLarge||budget.scanExhausted) return {...work,skip:'block-limit'};
-  const unit=sizeUnit(net);
-  const reject=(errors:string[])=>refused.push({engine:base.engine,variant:base.variant,revision:'foreign-turn',errors});
+  const unit=sizeUnit(net),pairs=foreignPairs(d,index);
   let best=base;
   for(const side of sides) {
+    const reject=(errors:string[])=>refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,
+      revision:'foreign-turn',errors:errors.map(error=>side+': '+error)});
     work.attempts++;
     try {
       const trial=place(net,d,plan,side,unit);
@@ -259,7 +299,19 @@ export function retryForeignTurn(net:Network,ranked:Candidate[],refused:Refusal[
         work.guarded++;
         continue;
       }
-      if(!improvesTurns(before,foreignTurns(net,drawing))) {
+      const after=ancestry(drawing);
+      if(!improvesTurns(before,foreignTurns(net,drawing,after))) {
+        work.guarded++;
+        continue;
+      }
+      const nextPairs=foreignPairs(drawing,after);
+      if(nextPairs>pairs) {
+        reject([`Foreign wire/frame pairs increased from ${pairs} to ${nextPairs}`]);
+        work.guarded++;
+        continue;
+      }
+      if(!keepsLabelBorders(align(d),align(drawing))) {
+        reject(['New link label collision with a frame border']);
         work.guarded++;
         continue;
       }

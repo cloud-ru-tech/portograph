@@ -1,6 +1,6 @@
-# Expected: the step keeps the vertical it reached. Two wide carrier clouds stand over four zone cantons; six feeds reach them, and the
-# centring aligns four. On main before ticket 65 the crawl under the mean aligned zone3-wan1's feed (link-11) and gave it up again on the next
-# pass (12 bends). Now link-11 stays vertical once reached: 8 bends, one TIER_GAP_GROWN, no gap asks more (architecture-2 ticket 65).
+# Expected: all 26 links are straight with five crossings. ZONE2 feeds pass above and below
+# CONTROLLERS after the placement retry. The zone4-wan1 feed to edge-cloud clips the corner
+# of ZONE1. Architecture-2 ticket 65 kept the zone3-wan1 feed vertical once aligned.
 portograph: 2
 profile: network
 title: "A step keeps the vertical it reached"

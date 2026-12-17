@@ -97,7 +97,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const blockChords=limited ? undefined : blockWork();
     const align=finalLabels(net);
     if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
-    const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous);
+    const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous,align);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
       candidate.drawing=align(candidate.drawing);
