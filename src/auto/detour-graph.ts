@@ -18,7 +18,7 @@ export interface GraphWork {
 
 // Count slots, raw sites and candidate pairs before pruning, even when
 // the search cannot reach any visible edge.
-function scan(work:GraphWork) {
+export function scan(work:GraphWork) {
   if(work.scans>=work.scanLimit) { work.scanExhausted=true; return false; }
   work.scans++;
   return true;
@@ -49,7 +49,7 @@ function laneSites(r:Rect,unit:number) {
   });
 }
 
-function slots(p:Terminal,owner:Body,other:Terminal,wire:Wire,scene:DetourScene,work:GraphWork) {
+function slots(p:Terminal,owner:Body,other:Terminal,wire:Wire,scene:DetourScene,work:GraphWork,slide:boolean) {
   const result=[p];
   if (p.kind!=='anonymous') return result;
   for (const side of ['N','S','E','W'] as const) {
@@ -61,6 +61,8 @@ function slots(p:Terminal,owner:Body,other:Terminal,wire:Wire,scene:DetourScene,
     const pitch=row?p.w:p.h;
     const steps=Math.max(1,Math.min(8,Math.ceil(span/pitch)));
     const anchors=Array.from({length:steps+1},(_,i)=>slotInset+span*i/steps);
+    // For a hook, also sample the slot half a pin in from a blocked corner.
+    if(slide && side===p.side && span>pitch) anchors.push(slotInset+pitch/2,slotInset+span-pitch/2);
     for(const along of anchors) {
       if(!scan(work)) return [];
       const x=owner.x+(row?along:side==='E'?owner.w:0)-p.w/2;
@@ -76,10 +78,8 @@ function slots(p:Terminal,owner:Body,other:Terminal,wire:Wire,scene:DetourScene,
   return result;
 }
 
-/** One graph for each wire. The first search minimizes distance. The second
- * uses offset lanes, a crossing limit and a turn price to find a simpler path.
- * Only the complete drawing can decide if either route wins. */
-export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
+/** Common slot, frame and clearance guards for local route changes. */
+export function routeSpace(w:Wire,scene:DetourScene) {
   const a=scene.pins.get(w.from)!, b=scene.pins.get(w.to)!;
   const u=scene.items.get(a.owner)!, v=scene.items.get(b.owner)!;
   // Shared fans, frame anchors, buses and labelled runs need coordinated edits.
@@ -93,8 +93,38 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
   const clearSite=(p:Point)=>frames.every(f=>!inside(p,f.outer)||inside(p,f.inner));
   const endpoints=(r:Rect)=>r===a || r===b;
 
+  function clearEdge(p:Point,q:Point,start:Terminal|undefined,end:Terminal|undefined,
+    blocked:(sine:number|undefined,bend:Point|undefined)=>boolean) {
+    if((start && !outward(start,p,q)) || (end && !outward(end,q,p))) return false;
+    const box=span(p,q);
+    const edge={a:p,b:q,minX:box.x,maxX:box.x+box.w,minY:box.y,maxY:box.y+box.h};
+    if(limits.inside.some(r=>!inside(p,r)||!inside(q,r)) ||
+       limits.outside.some(r=>hits(p,q,r)) ||
+       frames.some(f=>hits(p,q,f.outer) && !hits(p,q,f.inner))) return false;
+    // Only a terminal's incident edge may leave the owner's clearance band.
+    if(scene.blocked(box,r=>!endpoints(r) && !(start && r===u) && !(end && r===v) &&
+      enters(edge,expand(r,clearance)))) return false;
+    return !scene.occupied(box,s=>{
+      if(s.w===w) return false;
+      const sine=crossing(p,q,s);
+      return sine===0 || mergedRun(p,q,s.a,s.b,(cableWidth(s.w.primary)+cableWidth(w.primary))/2) ||
+        blocked(sine,s.bend?s.a:undefined);
+    });
+  }
+  return {a,b,u,v,clearEdge,clearSite,endpoints,crossing,
+    starts:(work:GraphWork,slide=false)=>slots(a,u,b,w,scene,work,slide),
+    ends:(work:GraphWork,slide=false)=>slots(b,v,a,w,scene,work,slide)};
+}
+
+/** One graph for each wire. The first search minimizes distance. The second
+ * uses offset lanes, a crossing limit and a turn price to find a simpler path.
+ * Only the complete drawing can decide if either route wins. */
+export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
+  const space=routeSpace(w,scene);
+  if(!space) return;
+  const {clearEdge,clearSite,endpoints,crossing,starts:from,ends:to}=space;
   function search(work:GraphWork,limit:number,limited:boolean):Route|undefined {
-    const starts=slots(a,u,b,w,scene,work),ends=slots(b,v,a,w,scene,work);
+    const starts=from(work),ends=to(work);
     if(work.scanExhausted) return;
     let maxLoad=0;
     if(limited) {
@@ -162,25 +192,11 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
         if(!step || length+h[j]!>limit || score>=cost[j]!) continue;
         if(work.probes>=work.limit) { work.exhausted=true; return; }
         work.probes++;
-        if((i<first && !outward(starts[i]!,p,q)) || (j<last && !outward(ends[j-first]!,q,p))) continue;
-        const box=span(p,q);
-        const edge={a:p,b:q,minX:box.x,maxX:box.x+box.w,minY:box.y,maxY:box.y+box.h};
-        if(limits.inside.some(r=>!inside(p,r)||!inside(q,r)) ||
-           limits.outside.some(r=>hits(p,q,r)) ||
-           frames.some(f=>hits(p,q,f.outer) && !hits(p,q,f.inner))) continue;
-        // Only a terminal's incident edge may leave the owner's clearance band.
-        if(scene.blocked(box,r=>!endpoints(r) && !(i<first && r===u) && !(j<last && r===v) &&
-          enters(edge,expand(r,clearance)))) continue;
         let count=counts[i]!;
-        if(scene.occupied(box,s=>{
-          if(s.w===w) return false;
-          const sine=crossing(p,q,s);
-          if(sine===0 || mergedRun(p,q,s.a,s.b,(cableWidth(s.w.primary)+cableWidth(w.primary))/2)) return true;
-          if(limited) {
-            if(s.bend && nearSegment(s.a,p,q)) score+=unit;
-            if(sine!==undefined && (sine<minimumSine || ++count>maxLoad)) return true;
-          }
-          return false;
+        if(!clearEdge(p,q,i<first?starts[i]:undefined,j<last?ends[j-first]:undefined,(sine,turn)=>{
+          if(!limited) return false;
+          if(turn && nearSegment(turn,p,q)) score+=unit;
+          return sine!==undefined && (sine<minimumSine || ++count>maxLoad);
         })) continue;
         if(limited) score+=(count-counts[i]!)*2*unit;
         if(score>=cost[j]!) continue;

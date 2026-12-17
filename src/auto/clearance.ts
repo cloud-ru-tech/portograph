@@ -1,7 +1,7 @@
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
 import { hits } from './routing/visibility.js';
 import { cableWidth, clearance, nearSegment, shallowSine } from './strokes.js';
-import type { Drawing, Network, Point, Rect, Wire } from './types.js';
+import type { Drawing, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 type Candidate = { drawing: Drawing; metrics: Metrics };
 interface Run {
@@ -31,49 +31,60 @@ function exit(a:Point,b:Point,r:Rect) {
   return t>=1 ? b : {x:a.x+x*t,y:a.y+y*t};
 }
 
+export function visibleRuns(wire:Wire,start?:Terminal,end?:Terminal) {
+  const result:Run[]=[];
+  const p=wire.points, last=p.length-2;
+  for(let i=0;i<=last;i++) {
+    const u=p[i]!, v=p[i+1]!, prev=p[i-1];
+    const from=start && i<=1 && inside(u,start) ? start : undefined;
+    const to=end && i>=last-1 && inside(v,end) ? end : undefined;
+    if((from && inside(v,from)) || (to && inside(u,to))) continue;
+    const a=from?exit(u,v,from):u, b=to?exit(v,u,to):v;
+    const length=Math.hypot(b.x-a.x,b.y-a.y);
+    if(length<1e-5) continue;
+    const bend=!!prev && !from && Math.abs((u.x-prev.x)*(v.y-u.y)-(u.y-prev.y)*(v.x-u.x))>1e-5;
+    result.push({wire,i,a,b,length,bend,from:from?.id,to:to?.id,
+      left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)});
+  }
+  return result;
+}
+
 function runs(d:Drawing) {
   const pins=new Map(d.pins.map(p=>[p.id,p]));
-  const result:Run[]=[];
-  for(const wire of d.links) {
-    const p=wire.points, last=p.length-2;
-    const start=pins.get(wire.from), end=pins.get(wire.to);
-    for(let i=0;i<=last;i++) {
-      const u=p[i]!, v=p[i+1]!, prev=p[i-1];
-      const from=start && i<=1 && inside(u,start) ? start : undefined;
-      const to=end && i>=last-1 && inside(v,end) ? end : undefined;
-      if((from && inside(v,from)) || (to && inside(u,to))) continue;
-      const a=from?exit(u,v,from):u, b=to?exit(v,u,to):v;
-      const length=Math.hypot(b.x-a.x,b.y-a.y);
-      if(length<1e-5) continue;
-      const bend=!!prev && !from && Math.abs((u.x-prev.x)*(v.y-u.y)-(u.y-prev.y)*(v.x-u.x))>1e-5;
-      result.push({wire,i,a,b,length,bend,from:from?.id,to:to?.id,
-        left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)});
-    }
-  }
+  const result=d.links.flatMap(w=>visibleRuns(w,pins.get(w.from),pins.get(w.to)));
   return result.sort((s,t)=>s.left-t.left);
 }
 
 // Project onto the longer leg. Count only sustained, same-side approaches.
 // A sign change within the common span is an actual crossing, even at a low angle.
+export const sustained=16; // minimum projected contact in px
 type Stroke = Pick<Run,'a'|'b'|'length'|'wire'>;
-export function strokeDebt(s:Stroke,t:Stroke):number {
-  if(s.length<t.length) return strokeDebt(t,s);
-  if(t.length<16) return 0;
+export function approach(s:Stroke,t:Stroke):{length:number;depth:number;contact:number}|undefined {
+  if(s.length<t.length) return approach(t,s);
+  if(t.length<sustained) return;
   const x=(s.b.x-s.a.x)/s.length, y=(s.b.y-s.a.y)/s.length;
   const u=t.b.x-t.a.x, v=t.b.y-t.a.y, normal=x*v-y*u;
-  if(Math.abs(normal)>shallowSine*t.length) return 0;
+  if(Math.abs(normal)>shallowSine*t.length) return;
   const dx=t.a.x-s.a.x, dy=t.a.y-s.a.y;
   const start=dx*x+dy*y, span=u*x+v*y;
   const lo=Math.max(0,Math.min(start,start+span)), hi=Math.min(s.length,Math.max(start,start+span));
-  if(hi-lo<16) return 0;
+  if(hi-lo<sustained) return;
   const height=x*dy-y*dx, slope=normal/span;
   const a=height+(lo-start)*slope, b=height+(hi-start)*slope;
-  if(a*b<=0) return 0;
-  const gap=clearance+(cableWidth(s.wire.primary)+cableWidth(t.wire.primary))/2;
+  if(a*b<=0) return;
+  const ink=(cableWidth(s.wire.primary)+cableWidth(t.wire.primary))/2;
+  const gap=clearance+ink;
   const near=Math.min(Math.abs(a),Math.abs(b)), far=Math.max(Math.abs(a),Math.abs(b));
-  if(near>=gap) return 0;
+  if(near>=gap) return;
   const length=far<=gap ? hi-lo : (gap-near)/Math.abs(slope);
-  return length<16 ? 0 : Math.min(1,length/64)*(gap-(near+Math.min(far,gap))/2)/clearance;
+  if(length<sustained) return;
+  const contact=near>=ink?0:far<=ink?hi-lo:(ink-near)/Math.abs(slope);
+  return {length,depth:gap-(near+Math.min(far,gap))/2,contact};
+}
+
+export function strokeDebt(s:Stroke,t:Stroke):number {
+  const run=approach(s,t);
+  return run ? Math.min(1,run.length/64)*run.depth/clearance : 0;
 }
 
 function scan(d:Drawing, contacts?:Contact[]) {

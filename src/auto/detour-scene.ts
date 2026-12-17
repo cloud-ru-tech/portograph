@@ -50,7 +50,7 @@ export function detourScene(d:Drawing) {
   const blocks=boxes.concat(d.pins);
   const runs=d.links.flatMap(w=>w.points.slice(1).map((b,i)=>{
     const a=w.points[i]!;
-    return {a,b,w,bend:i>0 && isBend(w.points[i-1]!,a,b)};
+    return {a,b,w,i,bend:i>0 && isBend(w.points[i-1]!,a,b)};
   }));
   return {
     order:new Map(d.links.map((w,i)=>[w,i])),
