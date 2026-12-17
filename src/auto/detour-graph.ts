@@ -2,7 +2,7 @@ import { outward } from './crossing.js';
 import { minimumSine } from './detour-price.js';
 import { crossingSine, enters, isBend } from './evaluate.js';
 import { detourScene, span, type DetourScene } from './detour-scene.js';
-import { frameLimits } from './frame-routes.js';
+import { frameLimits, frameSide, frameTransitions, keepsTransitions } from './frame-routes.js';
 import { frameGap } from './frames.js';
 import { center } from './place.js';
 import { expand, overlaps } from './routing/labels.js';
@@ -26,6 +26,9 @@ export function scan(work:GraphWork) {
 export interface Route { start: Terminal; end: Terminal; points: Point[]; length: number }
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const routeLength=(w:Wire)=>w.points.slice(1).reduce((s,p,i)=>s+distance(w.points[i]!,p),0);
+// Reject any edge the independent bend count treats as a duplicate.
+const pointTolerance=1e-5; // px per axis, inclusive, as in sheet-check.near
+export const shortEdge=(a:Point,b:Point)=>Math.abs(a.x-b.x)<=pointTolerance && Math.abs(a.y-b.y)<=pointTolerance;
 const slotInset=8; // px from a corner, as in refine.exits
 
 function corners(r:Rect,gap:number) {
@@ -84,10 +87,11 @@ export function routeSpace(w:Wire,scene:DetourScene) {
   const u=scene.items.get(a.owner)!, v=scene.items.get(b.owner)!;
   // Shared fans, frame anchors, buses and labelled runs need coordinated edits.
   if (w.labelBox || a.fan || b.fan || u===v || u.kind!=='node' || v.kind!=='node') return;
-  // Stage 5 breaks equal minimum x by drawing order.
-  const crossing=(p:Point,q:Point,s:{w:Wire;a:Point;b:Point})=>scene.order.get(w)!<scene.order.get(s.w)!
+  // Stage 5 breaks equal minimum x by network order.
+  const crossing=(p:Point,q:Point,s:{w:Wire;a:Point;b:Point})=>scene.order.get(w.id)!<scene.order.get(s.w.id)!
     ? crossingSine(p,q,s.a,s.b) : crossingSine(s.a,s.b,p,q);
   const limits=frameLimits(w.points,scene.frames);
+  const single=scene.frames.filter(f=>frameTransitions(w.points,f)===1);
   const frames=scene.frames.map(r=>({inner:expand(r,-frameGap),outer:expand(r,frameGap)}));
   const inside=(p:Point,r:Rect)=>p.x>=r.x && p.x<=r.x+r.w && p.y>=r.y && p.y<=r.y+r.h;
   const clearSite=(p:Point)=>frames.every(f=>!inside(p,f.outer)||inside(p,f.inner));
@@ -98,6 +102,14 @@ export function routeSpace(w:Wire,scene:DetourScene) {
     if((start && !outward(start,p,q)) || (end && !outward(end,q,p))) return false;
     const box=span(p,q);
     const edge={a:p,b:q,minX:box.x,maxX:box.x+box.w,minY:box.y,maxY:box.y+box.h};
+    // A cheaper illegal route must not close a site before a legal one
+    // can reach it. With one required transition, neither a through-cut
+    // nor a return to the start side can be part of a valid path.
+    for(const f of single) {
+      const from=frameSide(p,f),to=frameSide(q,f);
+      if(from<0 && to<0 && enters(edge,f)) return false;
+      if(from*to<0 && to===frameSide(w.points[0]!,f)) return false;
+    }
     if(limits.inside.some(r=>!inside(p,r)||!inside(q,r)) ||
        limits.outside.some(r=>hits(p,q,r)) ||
        frames.some(f=>hits(p,q,f.outer) && !hits(p,q,f.inner))) return false;
@@ -111,7 +123,8 @@ export function routeSpace(w:Wire,scene:DetourScene) {
         blocked(sine,s.bend?s.a:undefined);
     });
   }
-  return {a,b,u,v,clearEdge,clearSite,endpoints,crossing,
+  const allowed=(points:Point[])=>keepsTransitions(w.points,points,scene.frames);
+  return {a,b,u,v,clearEdge,clearSite,endpoints,crossing,allowed,
     starts:(work:GraphWork,slide=false)=>slots(a,u,b,w,scene,work,slide),
     ends:(work:GraphWork,slide=false)=>slots(b,v,a,w,scene,work,slide)};
 }
@@ -122,7 +135,7 @@ export function routeSpace(w:Wire,scene:DetourScene) {
 export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
   const space=routeSpace(w,scene);
   if(!space) return;
-  const {clearEdge,clearSite,endpoints,crossing,starts:from,ends:to}=space;
+  const {clearEdge,clearSite,endpoints,crossing,allowed,starts:from,ends:to}=space;
   function search(work:GraphWork,limit:number,limited:boolean):Route|undefined {
     const starts=from(work),ends=to(work);
     if(work.scanExhausted) return;
@@ -177,7 +190,9 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
         const points=[path[i]!];
         let k=i;
         while(k>=first) { k=prev[k]!; points.push(path[k]!); }
-        return {points:points.reverse(),start:starts[k]!,end:ends[i-first]!,length:lengths[i]!};
+        points.reverse();
+        if(!allowed(points)) continue;
+        return {points,start:starts[k]!,end:ends[i-first]!,length:lengths[i]!};
       }
       const p=path[i]!;
       for(let j=first;j<path.length;j++) {
@@ -189,7 +204,7 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
         // two for a crossing, to seek a different trade from shortest length.
         const bend=i>=last && isBend(path[prev[i]!]!,p,q);
         let score=cost[i]!+step+(limited && bend ? unit : 0);
-        if(!step || length+h[j]!>limit || score>=cost[j]!) continue;
+        if(length+h[j]!>limit || score>=cost[j]! || shortEdge(p,q)) continue;
         if(work.probes>=work.limit) { work.exhausted=true; return; }
         work.probes++;
         let count=counts[i]!;

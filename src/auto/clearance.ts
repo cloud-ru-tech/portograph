@@ -57,6 +57,7 @@ function runs(d:Drawing) {
 
 // Project onto the longer leg. Count only sustained, same-side approaches.
 // A sign change within the common span is an actual crossing, even at a low angle.
+export const debtSpan=64; // projected px at which clearance debt saturates
 export const sustained=16; // minimum projected contact in px
 type Stroke = Pick<Run,'a'|'b'|'length'|'wire'>;
 export function approach(s:Stroke,t:Stroke):{length:number;depth:number;contact:number}|undefined {
@@ -84,7 +85,7 @@ export function approach(s:Stroke,t:Stroke):{length:number;depth:number;contact:
 
 export function strokeDebt(s:Stroke,t:Stroke):number {
   const run=approach(s,t);
-  return run ? Math.min(1,run.length/64)*run.depth/clearance : 0;
+  return run ? Math.min(1,run.length/debtSpan)*run.depth/clearance : 0;
 }
 
 function scan(d:Drawing, contacts?:Contact[]) {

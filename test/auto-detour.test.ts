@@ -6,7 +6,9 @@ import { compose, crossingSine, evaluate, finishDrawing, isBend, sizeUnit } from
 import { center } from '../src/auto/place.js';
 import * as graph from '../src/auto/detour-graph.js';
 import { smoothCables } from '../src/auto/smooth.js';
-import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
+import { frameTransitions, keepsTransitions } from '../src/auto/frame-routes.js';
+import { detourScene } from '../src/auto/detour-scene.js';
+import { detourGraph, routeLength, routeSpace, shortEdge } from '../src/auto/detour-graph.js';
 import { crossingCharge, paysForCrossings } from '../src/auto/detour-price.js';
 import { encounters, outward } from '../src/auto/crossing.js';
 import { detourWork, improveDetours, keepsClearance, minimumAngleSine } from '../src/auto/detour.js';
@@ -353,7 +355,7 @@ it('includes the second encounter with the same neighbour in the minimum angle',
   expect(sines).toHaveLength(2);
   expect(sines[0]).toBe(1);
   expect(sines[1]).toBeLessThan(0.2);
-  expect(minimumAngleSine({...base.drawing,links:[other,w]},new Set([w.id]))).toBe(sines[1]);
+  expect(minimumAngleSine({...base.drawing,links:[other,w]},new Set([w.id]),{links:[w,other]})).toBe(sines[1]);
 });
 
 it.each([330,400])('requires the valid second path to prove severity after an invalid shortest path at height %i',height=>{
@@ -377,4 +379,53 @@ it.each([330,400])('requires the valid second path to prove severity after an in
   } finally {
     search.mockRestore();
   }
+});
+
+it('orders equal left bounds by network rank when drawing links are reversed',()=>{
+  const {base,wire}=fixture(),d=base.drawing;
+  const a={...wire,points:[{x:0,y:0},{x:0.002,y:0}]};
+  const b={...d.links.find(l=>l.id!==wire.id)!,points:[{x:0,y:-0.001},{x:0.009,y:0.008}]};
+  const reversed={...d,links:[b,a]},net={links:[a,b]};
+  const space=routeSpace(b,detourScene(reversed,net))!;
+  expect(space.crossing(b.points[0]!,b.points[1]!,{w:a,a:a.points[0]!,b:a.points[1]!})).toBeCloseTo(Math.SQRT1_2);
+  expect(minimumAngleSine(reversed,new Set([b.id]),net)).toBeCloseTo(Math.SQRT1_2);
+});
+
+it('rejects short splices on the independent per-axis tolerance boundary',()=>{
+  const a={x:0,y:0};
+  expect(shortEdge(a,a)).toBe(true);
+  expect(shortEdge(a,{x:1e-5,y:1e-5})).toBe(true);
+  expect(shortEdge(a,{x:1.01e-5,y:0})).toBe(false);
+});
+
+it('coalesces rim vertices and rejects extra frame crossings in either direction',()=>{
+  const frame={x:0,y:0,w:100,h:100},p=(x:number,y:number)=>({x,y});
+  const direct=[p(50,-30),p(50,0),p(50,60)];
+  const detour=[direct[0]!,p(120,50),direct[2]!];
+  expect(frameTransitions(direct,frame)).toBe(1);
+  expect(frameTransitions(detour,frame)).toBe(3);
+  expect(keepsTransitions(direct,[direct[0]!,direct[2]!],[frame])).toBe(true);
+  expect(keepsTransitions(direct,detour,[frame])).toBe(false);
+  expect(keepsTransitions([...direct].reverse(),[...detour].reverse(),[frame])).toBe(false);
+  expect(keepsTransitions(detour,direct,[frame])).toBe(true);
+  expect(frameTransitions([p(-5,5),p(5,-5)],frame)).toBe(0);
+  expect(frameTransitions([p(-5,0),p(10,0),p(90,0),p(120,0)],frame)).toBe(0);
+  expect(frameTransitions([p(15,5),p(10,0),p(90,0),p(85,10)],frame)).toBe(0);
+  expect(frameTransitions([p(-5,0),p(10,0),p(90,0),p(85,10)],frame)).toBe(1);
+  expect(frameTransitions([p(-5,10),p(110,10)],frame)).toBe(2);
+  expect(frameTransitions([p(-5,0),p(0,0),p(100,100),p(105,100)],frame)).toBe(2);
+  expect(frameTransitions([p(50,20),p(120,50),p(50,60)],frame)).toBe(2);
+});
+
+it('keeps an illegal through-cut from closing a site needed by an entry route',()=>{
+  const {base,wire,net}=fixture(400,400);
+  const scene=detourScene(base.drawing,net);
+  scene.frames.push({...scene.items.get('right')!,kind:'group',id:'frame',x:300,y:-100,w:200,h:200});
+  const space=routeSpace(wire,scene)!;
+  const from={x:250,y:-50},past={x:550,y:-50},inside={x:385,y:-50};
+  const clear=(a:typeof from,b:typeof from)=>space.clearEdge(a,b,undefined,undefined,()=>false);
+  expect(clear(from,past)).toBe(false);
+  expect(clear(from,inside)).toBe(true);
+  expect(clear(inside,past)).toBe(false);
+  expect(clear({x:550,y:-150},past)).toBe(true);
 });

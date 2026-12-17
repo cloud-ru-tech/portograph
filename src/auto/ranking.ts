@@ -144,7 +144,7 @@ export function fitHeight(d: Drawing) {
 }
 
 /** Ordinary revisions and landscape trials must preserve these measures.
- * The detour pass checks a paid crossing separately. */
+ * The detour and shape passes check paid crossings separately. */
 export function preservesTracing(m: Metrics, n: Metrics) {
   return n.crossings<=m.crossings && n.maxCrossingsPerLink<=m.maxCrossingsPerLink &&
     n.shallowCrossings<=m.shallowCrossings && n.crowdedBends<=m.crowdedBends;

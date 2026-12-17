@@ -1,5 +1,5 @@
 import { detourWork, graphWork, record, routePass, type Compare } from './detour.js';
-import { routeLength, routeSpace, scan, type GraphWork, type Route } from './detour-graph.js';
+import { routeLength, routeSpace, scan, shortEdge, type GraphWork, type Route } from './detour-graph.js';
 import { detourScene, withinSceneLimit, type DetourScene } from './detour-scene.js';
 import { closeRuns, defects, ends, improvesEnds, preservesGaps, type Ends } from './end-shape.js';
 import { frameGap } from './frames.js';
@@ -85,6 +85,7 @@ function proposals(w:Wire,old:Ends,scene:DetourScene,d:Drawing,budget:GraphWork,
     const start=left.pin,end=right.pin;
     const points=[center(start),...(left.elbow?[left.elbow]:[]),
       ...path.slice(1+left.drop,-1-right.drop),...(right.elbow?[right.elbow]:[]),center(end)];
+    if(points.some((q,i)=>i>0 && shortEdge(points[i-1]!,q))) continue;
     const wire={...w,points},next=ends(wire,start,end);
     if(!next || !improvesEnds(old,next) || (start!==a && next[0].away) || (end!==b && next[1].away)) continue;
     const key=JSON.stringify(points);
@@ -108,7 +109,8 @@ function proposals(w:Wire,old:Ends,scene:DetourScene,d:Drawing,budget:GraphWork,
       });
     });
     if(budget.exhausted) return picks;
-    if(!clear) continue;
+    // Do not spend one of the four full trials on a forbidden re-entry.
+    if(!clear || !space.allowed(points)) continue;
     const after=measure(wire,start,end);
     if(!preservesGaps(before,after)) continue;
     const close=[...after.values()].reduce((sum,r)=>sum+r.length,0);
@@ -140,7 +142,7 @@ export function improveShape(net:Network,base:Candidate,wins:Compare,work:ShapeW
   let scene:DetourScene|undefined;
   for(const {w,old} of queue.slice(0,shapeLimit)) {
     if(!withinSceneLimit(pass.best.drawing)) {work.sceneTooLarge=true;break;}
-    scene??=detourScene(pass.best.drawing);
+    scene??=detourScene(pass.best.drawing,net);
     work.selected++;
     // A scan can assemble a full polyline here. Count it as an edge
     // instead of using the cheaper graph-pair allowance.

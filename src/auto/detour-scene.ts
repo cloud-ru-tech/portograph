@@ -1,7 +1,7 @@
 import { isBend } from './evaluate.js';
 import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
-import type { Drawing, Point, Rect } from './types.js';
+import type { Drawing, Network, Point, Rect } from './types.js';
 
 /** One immutable index per incumbent. The fixed grid bounds the number
  * of buckets even for a wire spanning the entire drawing. */
@@ -43,7 +43,7 @@ export function withinSceneLimit(d:Drawing) {
     d.links.reduce((sum,w)=>sum+w.points.length-1,0)<=3300;
 }
 
-export function detourScene(d:Drawing) {
+export function detourScene(d:Drawing,net:Pick<Network,'links'>=d) {
   const boxes:Rect[]=d.items.map(t=>t.kind==='group'?t.titleBox:t);
   if(d.titleBox) boxes.push(d.titleBox);
   for(const l of d.links) if(l.labelBox) boxes.push(l.labelBox);
@@ -53,7 +53,7 @@ export function detourScene(d:Drawing) {
     return {a,b,w,i,bend:i>0 && isBend(w.points[i-1]!,a,b)};
   }));
   return {
-    order:new Map(d.links.map((w,i)=>[w,i])),
+    order:new Map(net.links.map((w,i)=>[w.id,i])),
     items:new Map(d.items.map(b=>[b.id,b])),pins:new Map(d.pins.map(p=>[p.id,p])),
     frames:d.items.filter(t=>t.kind==='group'),boxes,blocks,
     blocked:index(d.canvas,blocks,r=>expand(r,clearance)),

@@ -129,7 +129,13 @@ Both searches use outward leads, free slots and a 3 px gap from other bodies,
 ports and titles. A new turn must clear frame edges by 5 px. Keep an inside
 wire inside and an outside wire outside. A tangent must not turn into a cut
 that reaches 1 px inside a frame. Do not increase the length that
-follows a frame edge. Each smoothed wire, including a neighbour, must stay smooth or become straight.
+follows a frame edge. Count changes between the inside and the outside
+of each frame. Ignore a touch or a run along the rim until the wire takes
+a side again. Opposite ends require one change of side. Ends on the same
+side require none. Do not add any extra pairs of changes. Each smoothed
+wire, including a neighbour, must stay smooth or become straight.
+Both passes reject a new edge if its ends differ by at most 0.00001 px
+on each axis. This keeps the bend count consistent with the sheet check.
 The excess is the old route length minus this path length. A severe detour has
 an excess of at least two size units and at least half the old route length.
 The pass checks up to six wires in order of decreasing excess. The solver's content rank breaks ties, including for parallel links.
@@ -165,6 +171,10 @@ to the far end. Also try a new elbow at the current port. For a hook, try a
 slot on the same face nearer the incoming run. Try one elbow in place of
 two along the incoming run. The search samples five positions in the middle
 third of that run and offsets up to six pin widths. These are heuristics.
+Any retained point inside the frame band can move to the inner edge of
+the band, even at the other end of the wire. The pass does not move a
+retained point just outside the frame away from the band. Such a point
+can rule out the draft. Check all resulting segments.
 
 For each wire, allow 12,000 slot and candidate scans, 12,000 edge probes
 and four complete drawings. Keep drafts with fewer end defects and shorter

@@ -1,4 +1,4 @@
-import { approach, sustained, visibleRuns } from './clearance.js';
+import { approach, debtSpan, sustained, visibleRuns } from './clearance.js';
 import { span, type DetourScene } from './detour-scene.js';
 import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
@@ -8,7 +8,11 @@ import type { Face, Point, Terminal, Wire } from './types.js';
 const shortLead=80;
 const reversal=120;
 // One full span on the clearance debt scale, in projected px.
-const longRun=64;
+const longRun=debtSpan;
+// Visual heuristics for a glancing return along the port face.
+const hookTurn=60; // degrees, inclusive
+const hookSlope=2; // minimum tangent to normal ratio
+const angleDrift=1e-10; // degrees of roundoff at an exact angle boundary
 
 export function endShape(a:Point,b:Point,c:Point,far:Point,face:Face) {
   const x=b.x-a.x,y=b.y-a.y,u=c.x-b.x,v=c.y-b.y;
@@ -20,9 +24,9 @@ export function endShape(a:Point,b:Point,c:Point,far:Point,face:Face) {
   const tangent=row?x:y, normal=row?y:x;
   // A hook goes back along the face for at least one sustained contact
   // (16 px). The 2:1 slope and 60 degree turn are visual heuristics.
-  const hook=short && !away && turn>=60 && tangent*(row?dx:dy)<0 &&
-    Math.abs(tangent)>=sustained && Math.abs(tangent)>=2*Math.abs(normal);
-  return {away,hairpin:short && away && turn>reversal,hook};
+  const hook=short && !away && turn>=hookTurn-angleDrift && tangent*(row?dx:dy)<0 &&
+    Math.abs(tangent)>=sustained && Math.abs(tangent)>=hookSlope*Math.abs(normal);
+  return {away,hairpin:short && away && turn>reversal+angleDrift,hook};
 }
 
 export function ends(w:Wire,a:Terminal,b:Terminal) {
@@ -63,8 +67,13 @@ export function closeRuns(w:Wire,a:Terminal,b:Terminal,scene:DetourScene) {
           runs=new Map(visibleRuns(s.w,u,v).map(r=>[r.i,r]));
           others.set(s.w,runs);
         }
-        const t=runs.get(s.i),near=t && approach(run,t);
-        if(near && near.length>=longRun) {
+        const t=runs.get(s.i);
+        if(!t) return false;
+        // On equal lengths neither projection owns the pair. Keep the
+        // larger span in each severity class, independent of the mover.
+        const spans=[approach(run,t)];
+        if(run.length===t.length) spans.push(approach(t,run));
+        for(const near of spans) if(near && near.length>=longRun) {
           const prior=close.get(s.w.id);
           close.set(s.w.id,{length:Math.max(prior?.length??0,near.length),
             overlap:Math.max(prior?.overlap??0,near.contact>=sustained?near.length:0)});

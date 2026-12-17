@@ -80,14 +80,18 @@ visible ends to measure progress.
 - A **long close run** has less than 3 px of clear space between two
   strokes for at least 64 px along the longer segment. The segments
   stay on the same side of each other and within 10° of parallel.
+  For equal segment lengths, measure on both axes of projection and
+  keep the longer close span for each measure.
   Exclude wires that share an endpoint owner. For each pair, also track
   the longest such run with at least 16 px of overlapping ink.
 
 Remove at least one hairpin or hook. Do not add either defect at either
 end. Do not add or extend a long close run in either measure for any pair.
 The [detour admission rule](#severe-detours) still applies. These measures
-do not change the stage 4 prices or the stage 5 checks. The three visual
-thresholds are in `src/auto/end-shape.ts`.
+do not change the stage 4 prices or the stage 5 checks. The visual
+thresholds are in `src/auto/end-shape.ts`. The 64 px span uses the
+clearance scale in `src/auto/clearance.ts`. Each pass has its own starting
+drawing. The 20° limit applies only when a comparison adds crossings.
 
 ## Ranking
 

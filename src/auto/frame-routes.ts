@@ -1,5 +1,5 @@
 import type { Drawing, Network, Point, Rect, Wire } from './types.js';
-import { compose, finishDrawing, type Metrics } from './evaluate.js';
+import { compose, enters, finishDrawing, type Metrics } from './evaluate.js';
 import { fitFrames, frameGap, frameInterior } from './frames.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
@@ -130,6 +130,36 @@ function channel(points:Point[],k:number,frame:Rect,axis:Axis,position:number) {
   if(Math.min(from,to)>=start || Math.max(from,to)<=end) return;
   const lane=(value:number)=>({...points[k]!,[axis]:position,[along]:value});
   return [...points.slice(0,k),lane(from<to?start:end),lane(from<to?end:start),...points.slice(k+1)];
+}
+
+export const frameSide=(p:Point,frame:Rect)=>Math.sign(depth(p,frame));
+
+/** Count changes between the open interior and the exterior. Ignore
+ * rim vertices until the wire takes a side again. Two outside vertices
+ * may still cut across the frame on the same straight segment. */
+export function frameTransitions(points:Point[],frame:Rect) {
+  let side=0,changes=0;
+  function see(next:number) {
+    if(!next) return;
+    if(side && next!==side) changes++;
+    side=next;
+  }
+  for(const [i,b] of points.entries()) {
+    if(i) {
+      const a=points[i-1]!;
+      if(enters({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),
+        maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)},frame)) see(1);
+    }
+    see(frameSide(b,frame));
+  }
+  return changes;
+}
+
+/** One crossing is required exactly when the ends are on opposite
+ * sides. All other transitions come in unnecessary exit/entry pairs. */
+export function keepsTransitions(before:Point[],after:Point[],frames:Rect[]) {
+  const extra=(path:Point[],f:Rect)=>Math.floor(frameTransitions(path,f)/2);
+  return frames.every(f=>extra(after,f)<=extra(before,f));
 }
 
 /** Wholly external and internal wires must stay on their original side. */

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
+import { bendCount } from '../scripts/sheet-check.mjs';
+import { adapt } from '../src/auto/adaptive.js';
 import { parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { compose, evaluate } from '../src/auto/evaluate.js';
@@ -20,6 +22,7 @@ it('requires a short visible lead, negative progress and a turn over 120 degrees
     p(-length-Math.cos(turn*Math.PI/180),Math.sin(turn*Math.PI/180)),p(x,40),'W');
   expect(shape(79,121)).toEqual(hairpin);
   expect(shape(80,121).hairpin).toBe(false);
+  expect(shape(79,120).hairpin).toBe(false);
   expect(shape(79,119).hairpin).toBe(false);
   expect(shape(79,121,0).hairpin).toBe(false);
   const a=pin('a',0,0),b=pin('b',200,40);
@@ -30,6 +33,8 @@ it('requires a short visible lead, negative progress and a turn over 120 degrees
 it('detects a glancing hook on either axis and isolates its limits',()=>{
   const test=(x=16,y=8,dx=-20,dy=200)=>endShape(origin,p(x,y),p(x-5,y+30),p(dx,dy),'S');
   expect(test()).toEqual(hook);
+  // Rotate the (16,8) lead by exactly 60 degrees.
+  expect(endShape(origin,p(16,8),p(24-4*Math.sqrt(3),12+8*Math.sqrt(3)),p(-20,200),'S')).toEqual(hook);
   expect(endShape(origin,p(8,16),p(38,11),p(200,-20),'E')).toEqual(hook);
   expect(test(15,7).hook).toBe(false);
   expect(test(16,9).hook).toBe(false);
@@ -61,6 +66,9 @@ it('counts only sustained same-side contact of unrelated visible strokes',()=>{
     const scene=detourScene({items:[],links:[w,other],pins,canvas:{x:0,y:-10,w:100,h:20}});
     return closeRuns(w,a,b,scene)(w,a,b);
   }
+  // After clipping, separation rises from 0.25 px at 1/16 px per px.
+  // The strokes share exactly 16 px of ink within a 64 px close run.
+  expect(measure(70,0.0625,4.8125).get('cd')).toEqual({length:64,overlap:64});
   expect(measure(64,2).get('cd')).toEqual({length:64,overlap:0});
   expect(measure(63,2).size).toBe(0);
   expect(measure(64,4.25).size).toBe(0);
@@ -150,4 +158,40 @@ it('moves the reversing elbow beside the port, survives reversal and replays the
     nodes:Object.fromEntries(Object.entries(sheet.nodes).reverse())});
   expect(reversed.recommended.drawing).toEqual(winner.drawing);
   expect(reversed.work?.shape).toEqual(r.work?.shape);
+});
+
+it('counts the real turn when a sampled elbow coincides with the retained turn',()=>{
+  const net=makeNetwork(parse(`nodes: {a: {ports: [{name: p}]}, b: {ports: [{name: q}]}}
+links: [[a.p, b.q]]`));
+  const items=net.items.map(n=>{
+    const x=n.id==='a'?-24:200,y=n.id==='a'?0:30,w=48,h=60;
+    return {...n,x,y,w,h,titleBox:{x:x+(w-n.title.w)/2,y:y+(h-n.title.h)/2,w:n.title.w,h:n.title.h}};
+  });
+  const pins=net.pins.map(t=>{
+    const side:Face=t.owner==='a'?'N':'W';
+    return {...t,x:(side==='N'?0:200)-t.w/2,y:(side==='N'?0:60)-t.h/2,side};
+  });
+  const link={...net.links[0]!,points:[origin,p(-40,-30),p(40,-16),p(200,60)]};
+  const drawing=compose(net,{items,pins},[link]);
+  const {metrics,errors}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const candidates:Candidate[]=[{drawing,metrics,engine:'grid',variant:0,selectionCost:metrics.cost}];
+  adapt(net,candidates,undefined,[]);
+  const winner=candidates[0]!,points=winner.drawing.links[0]!.points;
+  expect(winner.revisions).toContain('shape');
+  expect(winner.metrics.bends).toBe(bendCount(points));
+  expect(winner.metrics.bends).toBe(1);
+  expect(points).toEqual([origin,p(40,-16),p(200,60)]);
+});
+
+it('measures equal-length close runs identically from either wire',()=>{
+  const t=36+Math.sqrt(9996);
+  const a=pin('a',0,-50),b=pin('b',100,-50),c=pin('c',36,50),d=pin('d',t,50);
+  const first=wire('a','b',[p(0,-50),origin,p(100,0),p(100,-50)]);
+  const second=wire('c','d',[p(36,50),p(36,2),p(t,4),p(t,50)]);
+  const scene=detourScene({items:[],links:[first,second],pins:[a,b,c,d],canvas:{x:0,y:-50,w:140,h:100}});
+  const left=closeRuns(first,a,b,scene)(first,a,b),right=closeRuns(second,c,d,scene)(second,c,d);
+  expect(left.get(second.id)).toEqual({length:64,overlap:0});
+  expect(right.get(first.id)).toEqual(left.get(second.id));
+  expect(preservesGaps(new Map(),right)).toBe(false);
 });

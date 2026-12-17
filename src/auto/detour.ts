@@ -24,10 +24,13 @@ export function detourWork() {
 export type DetourWork=ReturnType<typeof detourWork>;
 export type Compare=(before:Candidate,after:Candidate)=>boolean;
 
-export function minimumAngleSine(d:Drawing,changed:Set<string>) {
+export function minimumAngleSine(d:Drawing,changed:Set<string>,net:Pick<Network,'links'>) {
+  // The stable stage 5 sweep takes equal left bounds in network order.
+  const byId=new Map(d.links.map(w=>[w.id,w]));
+  const wires=net.links.map(w=>byId.get(w.id)!);
   let sine=1;
-  for(const [i,w] of d.links.entries()) if(changed.has(w.id)) {
-    for(const [j,l] of d.links.entries()) {
+  for(const [i,w] of wires.entries()) if(changed.has(w.id)) {
+    for(const [j,l] of wires.entries()) {
       if(i===j || (j<i && changed.has(l.id))) continue;
       const [a,b]=i<j?[w,l]:[l,w];
       encounters(a.points,b.points,(_,s)=>{sine=Math.min(sine,s);});
@@ -122,7 +125,7 @@ export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWor
   function admits(w:Wire,next:Candidate) {
     const accept=(from:Candidate,ids:Set<string>)=>next.metrics.crossings<=from.metrics.crossings
       ? wins(from,next)
-      : paysForCrossings(from.metrics,next.metrics,net.links.length,unit,minimumAngleSine(next.drawing,ids));
+      : paysForCrossings(from.metrics,next.metrics,net.links.length,unit,minimumAngleSine(next.drawing,ids,net));
     return accept(best,new Set([w.id])) && (best===base || accept(base,new Set([...changed,w.id]))) &&
       keepsClearance(best.drawing,next.drawing,w,curves??=smoothCables(best.drawing));
   }
@@ -158,7 +161,7 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
   const unit=sizeUnit(net);
   const pass=routePass(net,base,wins,work,refused,'detour');
   if(!withinSceneLimit(base.drawing)) {work.sceneTooLarge=true;return;}
-  let scene=detourScene(base.drawing);
+  let scene=detourScene(base.drawing,net);
   for(const {w,short,limit,length} of shortlist(net,base.drawing,unit,work,scene)) {
     const {best}=pass;
     const budget=graphWork(routeProbes);
@@ -183,7 +186,7 @@ export function improveDetours(net:Network,base:Candidate,wins:Compare,work:Deto
     if(pick!==best) {
       pass.commit(w,pick);
       if(!withinSceneLimit(pick.drawing)) {work.sceneTooLarge=true;break;}
-      scene=detourScene(pick.drawing);
+      scene=detourScene(pick.drawing,net);
     }
   }
   return pass.finish();
