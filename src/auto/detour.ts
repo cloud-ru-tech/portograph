@@ -1,0 +1,113 @@
+import { encounters } from './crossing.js';
+import { detourGraph, routeLength, type GraphWork, type Route } from './detour-graph.js';
+import { paysForCrossings } from './detour-price.js';
+import { evaluate, sizeUnit } from './evaluate.js';
+import type { Candidate, Refusal } from './ranking.js';
+import type { Drawing, Network, Wire } from './types.js';
+
+export const linkLimit=6;
+const shortlistProbes=1_000_000; // shared by all shortest paths before sorting
+const routeProbes=200_000; // per selected wire, including a refresh after a win
+
+export function detourWork() {
+  return {probes:0, exhausted:false, selected:0, checked:0, truncated:false};
+}
+export type DetourWork=ReturnType<typeof detourWork>;
+type Compare=(before:Candidate,after:Candidate)=>boolean;
+
+function minimumAngleSine(d:Drawing,changed:Set<string>) {
+  let sine=1;
+  for(const w of d.links) if(changed.has(w.id)) {
+    for(const l of d.links) if(l!==w) encounters(w.points,l.points,(_,s)=>{sine=Math.min(sine,s);});
+  }
+  return sine;
+}
+
+function apply(d:Drawing,w:Wire,r:Route): Drawing {
+  // Keep the frame fit, canvas and trace colours of the incumbent. No other
+  // link can move. Only anonymous, single-use terminals may change slots.
+  const pins=d.pins.map(p=>p.id===w.from?r.start:p.id===w.to?r.end:p);
+  const links=d.links.map(l=>l===w?{...l,points:r.points}:l);
+  return {...d,pins,links};
+}
+
+function shortlist(d:Drawing,unit:number,work:DetourWork) {
+  const pins=new Map(d.pins.map(p=>[p.id,p]));
+  const bodies=new Map(d.items.map(b=>[b.id,b]));
+  const bounds=d.links.flatMap(w=>{
+    const length=routeLength(w);
+    const limit=length-Math.max(2*unit,length/2);
+    if(limit<=0 || w.points.length<3) return [];
+    // The closest points on the two bodies give only an upper bound on
+    // savings. Rank by the shortest visible path with legal slots below.
+    const a=bodies.get(pins.get(w.from)!.owner)!,b=bodies.get(pins.get(w.to)!.owner)!;
+    const floor=Math.hypot(Math.max(0,a.x-b.x-b.w,b.x-a.x-a.w),Math.max(0,a.y-b.y-b.h,b.y-a.y-a.h));
+    return floor>limit ? [] : [{w,length,limit,upper:length-floor}];
+  });
+  const queue:{w:Wire;length:number;limit:number;short:Route;excess:number}[]=[];
+  const budget:GraphWork={probes:0,limit:shortlistProbes,exhausted:false};
+  // Canonical wire id resolves both ties independently of declaration order.
+  const byId=(a:Wire,b:Wire)=>a.id<b.id?-1:a.id>b.id?1:0;
+  for(const {w,length,limit,upper} of bounds.sort((a,b)=>b.upper-a.upper||byId(a.w,b.w))) {
+    if(queue.length===linkLimit && upper<queue.at(-1)!.excess) {work.truncated=true;break;}
+    const short=detourGraph(d,w,unit)?.(budget,limit,false);
+    if(budget.exhausted) break;
+    if(!short) continue;
+    queue.push({w,limit,length,short,excess:length-short.length});
+    queue.sort((a,b)=>b.excess-a.excess||byId(a.w,b.w));
+    if(queue.length>linkLimit) {queue.pop();work.truncated=true;}
+  }
+  work.probes+=budget.probes;
+  work.exhausted=budget.exhausted;
+  work.selected=queue.length;
+  return queue;
+}
+
+/** One pass in excess order. Compare both routes with the same incumbent.
+ * After each win rebuild visibility against the new wires and check both
+ * the incremental trade and the total trade against the original drawing. */
+export function improveDetours(net:Network,base:Candidate,wins:Compare,work:DetourWork,refused:Refusal[]) {
+  const unit=sizeUnit(net),count=net.links.length;
+  const changed=new Set<string>();
+  let best=base;
+  for(const {w,short,limit,length} of shortlist(base.drawing,unit,work)) {
+    const budget:GraphWork={probes:0,limit:routeProbes,exhausted:false};
+    const search=detourGraph(best.drawing,w,unit);
+    if(!search) continue;
+    const shortest=best===base ? short : search(budget,limit,false);
+    // Allow two size units out and back from the shortest path.
+    const limited=shortest && search(budget,Math.min(length,shortest.length+4*unit),true);
+    work.probes+=budget.probes;
+    work.exhausted ||= budget.exhausted;
+    const all=new Set([...changed,w.id]);
+    let pick=best;
+    let severe=false;
+    for(const route of [shortest,limited]) {
+      if(!route || route.length>=length) continue;
+      const drawing=apply(best.drawing,w,route);
+      work.checked++;
+      const {errors,metrics}=evaluate(net,drawing);
+      if(errors.length) {
+        refused.push({engine:base.engine,variant:base.variant,portOrientation:base.portOrientation,revision:'detour',errors});
+        continue;
+      }
+      // Only a valid path can prove the excess. If the shortest draft
+      // failed, the second path must itself meet the trigger.
+      severe ||= route.length<=limit;
+      if(!severe) continue;
+      const next:Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),'detour'],selectionCost:metrics.cost};
+      delete next.stabilityCost;
+      delete next.alsoFoundBy;
+      const accept=(from:Candidate,ids:Set<string>)=>metrics.crossings<=from.metrics.crossings
+        ? wins(from,next)
+        : paysForCrossings(from.metrics,metrics,count,unit,minimumAngleSine(drawing,ids));
+      if(!accept(best,new Set([w.id])) || (best!==base && !accept(base,all))) continue;
+      if(pick===best || metrics.cost<pick.metrics.cost) pick=next;
+    }
+    if(pick!==best) {
+      changed.add(w.id);
+      best=pick;
+    }
+  }
+  return best===base?undefined:best;
+}

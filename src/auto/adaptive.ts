@@ -1,4 +1,5 @@
 import { improvePortOrder } from './port-order.js';
+import { improveDetours, linkLimit, detourWork } from './detour.js';
 import { improveFrameRoutes } from './frame-routes.js';
 import { fitFrames } from './frames.js';
 import type { Drawing, Network } from './types.js';
@@ -65,7 +66,7 @@ function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
  * comparison against its incumbent. Never lose a valid result to a failed
  * optional move. Keep all valid revisions available for inspection. */
 export function adapt(net: Network, ranked: Candidate[], previous: Drawing | undefined,
-  refused: Refusal[], moves: Improvements=portfolio): Allocation {
+  refused: Refusal[], moves: Improvements=portfolio, work=detourWork()): Allocation {
   const limits: Allocation={};
   const original=ranked[0]!;
   let leader=original;
@@ -111,6 +112,21 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
       if (wins(leader,next,previous)) leader=next;
     } catch (e) {
       refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
+    }
+  }
+  // Price the trade on the settled drawing. No later wiring pass may
+  // change the measured angles, or rebuild the frames under this decision.
+  if (moves===portfolio && leader.metrics.bends) {
+    const {engine,variant,portOrientation}=leader;
+    limits.detour=linkLimit;
+    try {
+      const next=improveDetours(net,leader,(a,b)=>wins(a,b,previous),work,refused);
+      if(next) {
+        choices.push(next);
+        leader=next;
+      }
+    } catch (e) {
+      refused.push({engine,variant,portOrientation,revision:'detour',errors:[e instanceof Error ? e.message : String(e)]});
     }
   }
   if (choices.length) {

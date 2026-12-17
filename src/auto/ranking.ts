@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'orient';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'detour' | 'orient';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -62,6 +62,8 @@ export interface SearchWork {
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */
   adaptive?: Partial<Record<Revision,number>>;
+  /** Full search only. Graph edge probes and checked drawings are separate. */
+  detour?: import('./detour.js').DetourWork;
   budget: 'fast' | 'full' | 'fallback';
 }
 
@@ -140,8 +142,8 @@ export function fitHeight(d: Drawing) {
   return Math.max(d.canvas.h, d.canvas.w*9/16);
 }
 
-/** A revision or an improved aspect must keep each cable tracing measure
- * at least as good as the incumbent's. */
+/** Ordinary revisions and landscape trials must preserve these measures.
+ * The detour pass checks a paid crossing separately. */
 export function preservesTracing(m: Metrics, n: Metrics) {
   return n.crossings<=m.crossings && n.maxCrossingsPerLink<=m.maxCrossingsPerLink &&
     n.shallowCrossings<=m.shallowCrossings && n.crowdedBends<=m.crowdedBends;

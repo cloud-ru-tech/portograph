@@ -7,6 +7,7 @@ export type { SvgDiagnostic } from './svg-meta.js';
 import {orderForSearch} from './order.js';
 import {bindDrawing} from './bind.js';
 import { adapt, borderOnly } from './adaptive.js';
+import { detourWork } from './detour.js';
 import { Worker } from 'node:worker_threads';
 import type { InputDocument } from '../schema.js';
 import { makeNetwork, snapshotNetwork } from './network.js';
@@ -62,7 +63,8 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   if (!candidates.length) throw new NoValidLayout(refused);
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
-  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined);
+  const detour=limited ? undefined : detourWork();
+  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined,detour);
   const adaptive=limited ? undefined : limits;
   const {net,only}=jobs[0]!;
   // A second pass is worthwhile only after a tall drawing actually wins.
@@ -93,7 +95,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,
+      adaptive,detour,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,
