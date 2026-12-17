@@ -12,7 +12,7 @@ it('requires a complete cut of at least two by two',()=>{
   expect(count({nodes,links})).toBe(4);
   expect(count({nodes,links:links.slice(1)})).toBe(0);
   expect(count({nodes:{...nodes,z:{}},links:['b','x','y','z'].map(v=>['a',v])})).toBe(0);
-  expect(count({nodes,links:[...links.slice(1),['x','a']]})).toBe(4);
+  expect(count({nodes,links:[...links.slice(1),['x','a']]})).toBe(0);
   expect(count({nodes:{...nodes,z:{}},links:[...links,['a','z'],['b','z']]})).toBe(6);
 });
 
@@ -71,4 +71,36 @@ it('drops an incomplete catalogue at either setup or intersection cutoff',()=>{
   net.links=net.links.filter(l=>l.id.split('~')[0]!.slice(1)!==l.id.split('~')[1]!.slice(1));
   expect(detectBlocks(net,cut).ids.size).toBe(0);
   expect(cut.scanExhausted).toBe(true);
+});
+
+const groups={west:{},east:{}};
+const grouped={a:{group:'west'},b:{group:'west'},x:{group:'east'},y:{group:'east'}};
+
+it('separates a split and merge unless two whole groups establish the sides',()=>{
+  const split=[['a','x'],['a','y'],['x','b'],['y','b']];
+  expect(count({nodes,links:split})).toBe(0);
+  expect(count({nodes:grouped,groups,links:split})).toBe(4);
+  expect(count({nodes:{...grouped,k:{group:'west'}},groups,links:split})).toBe(0);
+  expect(count({nodes:grouped,groups,links:[...links.slice(1),['x','a']]})).toBe(4);
+});
+
+it.each([
+  [['a','z',{label:'line'}]],
+  [['a','z',{class:'dashed'}]],
+  [['a','z'],['z','a']],
+])('keeps an eligible group pair when an extension fails its screen %j',(...extra)=>{
+  const bigger=[...links,...extra,['b','z']];
+  expect(count({nodes:{...nodes,z:{}},links:bigger})).toBe(0);
+  const net=network({groups,nodes:{...grouped,z:{}},links:bigger});
+  expect(detectBlocks(net).ids).toEqual(new Set(['a~x','a~y','b~x','b~y']));
+});
+
+it('keeps maximal eligible cuts and counts overlapping members once',()=>{
+  const bigger=[...links,['a','z'],['b','z']];
+  const full=detectBlocks(network({nodes:{...grouped,z:{}},groups,links:bigger}));
+  expect(full.blocks.map(b=>b.members.length)).toEqual([6]);
+  const overlap=detectBlocks(network({nodes:{...grouped,z:{},c:{}},groups,
+    links:[...bigger,['c','x'],['c','y']]}));
+  expect(overlap.blocks.map(b=>b.members.length)).toEqual([6,6]);
+  expect(overlap.ids.size).toBe(8);
 });

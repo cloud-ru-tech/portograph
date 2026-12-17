@@ -62,12 +62,14 @@ intervening groups. Exclude a block with parallel members, shared terminals,
 labels, broken strokes or the classes `signal`, `flow`, `sync`, `dashed` or
 `dotted`.
 
-Use common destinations to separate successive complete connections.
-Include complete pairs of groups by their direct child nodes in either
-direction. Also consider two sets without internal links in either direction
-if their complete connection contains no pair already found. Keep maximal
-pairs only. Both sets must be whole groups, or all the node neighbours
-of one side must be in the block. Count a member of several blocks once.
+Require the same direction across the cut unless the two sides are
+whole groups of direct child nodes. A split followed by a merge does
+not by itself make a block. Outside the whole-group case, all node
+neighbours of one side must be in the block. Find common destinations before
+checking link styles. Do not select arbitrary subsets of a damaged
+block. Test each complete group pair separately. Only an eligible
+larger block can replace an eligible smaller one. Count a member of
+several blocks once.
 A chord has no measured turn and its length exceeds the direct distance
 by at most 0.00001 px.
 

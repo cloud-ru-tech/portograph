@@ -23,8 +23,8 @@ const subset=(a:string[],b:string[])=>a.length<=b.length && a.every(x=>b.include
 const contains=([a,b]:Rows,[c,d]:Rows)=>subset(c,a)&&subset(d,b)||subset(c,b)&&subset(d,a);
 
 /** Find complete cuts before looking at a placement. Direction separates
- * successive tiers sharing the middle row. A whole pair of groups or an
- * otherwise independent pair of rows may also have mixed directions. */
+ * successive tiers sharing the middle row. Only a whole pair of groups
+ * can establish the two sides independently of link direction. */
 export function detectBlocks(net:Network,work=blockWork()):Protection {
   const empty={blocks:[],ids:new Set<string>()};
   if(net.links.length<4) return empty;
@@ -64,48 +64,31 @@ export function detectBlocks(net:Network,work=blockWork()):Protection {
     if(!scan(a.length*b.length)) return empty;
     if(a.every(u=>b.every(v=>near.get(u)!.has(v)))) cuts.set(key(a,b),[a,b]);
   }
-  const independent=(row:string[])=>row.every(u=>row.every(v=>!near.get(u)!.has(v)));
-  for(const graph of [directed,near]) {
-    const sets=new Map<string,string[]>();
-    for(const adj of graph.values()) if(adj.size>=2) {
-      // Intersect with a snapshot. All previous intersections are already closed.
-      for(const row of [...sets.values(),[...adj].sort()]) {
-        if(!scan(row.length)) return empty;
-        const common=row.filter(id=>adj.has(id));
-        if(common.length>=2) sets.set(JSON.stringify(common),common);
-        if(sets.size>setLimit) {work.scanExhausted=true;return empty;}
-      }
-    }
-    for(const b of sets.values()) {
-      const a:string[]=[];
-      for(const u of nodes) {
-        if(!scan(b.length)) return empty;
-        if(b.every(v=>graph.get(u)!.has(v))) a.push(u);
-      }
-      if(a.length<2) continue;
-      if(graph===near) {
-        if(!scan(a.length*a.length+b.length*b.length)) return empty;
-        if(!independent(a) || !independent(b)) continue;
-        let found=false;
-        for(const cut of cuts.values()) {
-          if(!scan((a.length+b.length)*(cut[0].length+cut[1].length))) return empty;
-          if(contains([a,b],cut)) {found=true;break;}
-        }
-        if(found) continue;
-      }
-      cuts.set(key(a,b),[a,b]);
+  const wholeGroups=new Set(cuts.keys());
+  // Intersect full adjacency sets before screening link style. Otherwise
+  // a damaged fabric would yield arbitrary complete subsets.
+  const sets=new Map<string,string[]>();
+  for(const adj of directed.values()) if(adj.size>=2) {
+    for(const row of [...sets.values(),[...adj].sort()]) {
+      if(!scan(row.length)) return empty;
+      const common=row.filter(id=>adj.has(id));
+      if(common.length>=2) sets.set(JSON.stringify(common),common);
+      if(sets.size>setLimit) {work.scanExhausted=true;return empty;}
     }
   }
-  const blocks:Block[]=[];
-  outer: for(const rows of cuts.values()) {
-    for(const other of cuts.values()) {
-      if(!scan((rows[0].length+rows[1].length)*(other[0].length+other[1].length))) return empty;
-      if(other!==rows && contains(other,rows)) continue outer;
+  for(const b of sets.values()) {
+    const a:string[]=[];
+    for(const u of nodes) {
+      if(!scan(b.length)) return empty;
+      if(b.every(v=>directed.get(u)!.has(v))) a.push(u);
     }
+    if(a.length>=2) cuts.set(key(a,b),[a,b]);
+  }
+  const eligible:Block[]=[];
+  outer: for(const [cut,rows] of cuts) {
     const [a,b]=rows,union=new Set([...a,...b]);
     const closed=rows.some(row=>row.every(u=>[...near.get(u)!].every(v=>union.has(v))));
-    const whole=rows.every(row=>sides.some(s=>s.length===row.length && subset(row,s)));
-    if(!closed && !whole) continue;
+    if(!closed && !wholeGroups.has(cut)) continue;
     const members:string[]=[];
     for(const u of a) for(const v of b) {
       if(!scan()) return empty;
@@ -113,7 +96,20 @@ export function detectBlocks(net:Network,work=blockWork()):Protection {
       if(!id) continue outer;
       members.push(id);
     }
-    blocks.push({rows,members});
+    eligible.push({rows,members});
+  }
+  // An ineligible extension cannot suppress an intact group pair.
+  const blocks:Block[]=[];
+  maximal: for(const block of eligible) {
+    const [a,b]=block.rows;
+    for(const other of eligible) {
+      if(!scan()) return empty;
+      if(other.members.length<=block.members.length) continue;
+      const [c,d]=other.rows;
+      if(!scan((a.length+b.length)*(c.length+d.length))) return empty;
+      if(contains(other.rows,block.rows)) continue maximal;
+    }
+    blocks.push(block);
   }
   // Prefer larger blocks. Ties use solver content rank, never public IDs.
   const rank=new Map(net.links.map((w,i)=>[w.id,i]));
