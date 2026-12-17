@@ -2,6 +2,7 @@ import { bentMembers, detectBlocks, keepsChords, type Block, type BlockWork, typ
 import { keepsClearance } from './detour.js';
 import { routeSpace, shortEdge, slotInset } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
+import { closeRuns, preservesGaps } from './end-shape.js';
 import { finishDrawing } from './evaluate.js';
 import { center } from './place.js';
 import type { Candidate, Proposal, Refusal } from './ranking.js';
@@ -23,7 +24,6 @@ function seat(bank:Seat[],body:Body,others:Terminal[]) {
   const side=bank[0]!.side,row=side==='N'||side==='S',axis=row?'x':'y';
   const low=body[axis]+slotInset,high=body[axis]+(row?body.w:body.h)-slotInset;
   const radius=(s:Seat)=>(row?s.pin.w:s.pin.h)/2;
-  const pitch=(a:Seat,b:Seat)=>radius(a)+radius(b)+clearance;
   // A stable tie retains block.members order (solver content rank).
   bank.sort((a,b)=>center(a.far)[axis]-center(b.far)[axis]);
   // Equal starts keep network pin order. Valid same-face boxes are disjoint.
@@ -38,19 +38,28 @@ function seat(bank:Seat[],body:Body,others:Terminal[]) {
     }
     return pos;
   }
+  // Fixed terminals can already be inverted. Carry the tightest edge
+  // seen so far past every fixed terminal, in both sweep directions.
   const upper:number[]=[];
+  let right=Infinity;
   for(let i=bank.length-1;i>=0;i--) {
-    const s=bank[i]!,next=bank[i+1];
-    upper[i]=s.move?free(s,Math.min(high,next?upper[i+1]!-pitch(s,next):high),false):center(s.pin)[axis];
+    const s=bank[i]!,r=radius(s);
+    const pos=s.move?free(s,Math.min(high,right-clearance-r),false):center(s.pin)[axis];
+    upper[i]=pos;
+    right=Math.min(right,pos-r);
   }
+  let left=-Infinity;
   for(const [i,s] of bank.entries()) {
-    if(!s.move) continue;
-    const prev=bank[i-1];
-    const lower=prev?Math.max(low,center(prev.pin)[axis]+pitch(prev,s)):low;
+    if(!s.move) {
+      left=Math.max(left,center(s.pin)[axis]+radius(s));
+      continue;
+    }
+    const lower=Math.max(low,left+clearance+radius(s));
     if(lower>upper[i]!) return false;
     const ideal=body[axis]+(row?body.w:body.h)*(i+1)/(bank.length+1);
     const pos=free(s,Math.max(lower,Math.min(ideal,upper[i]!)),true);
     if(pos>upper[i]!) return false;
+    left=pos+radius(s);
     s.pin.side=side;
     s.pin.x=(row?pos:body.x+(side==='E'?body.w:0))-s.pin.w/2;
     s.pin.y=(row?body.y+(side==='S'?body.h:0):pos)-s.pin.h/2;
@@ -105,6 +114,11 @@ function draft(d:Drawing,block:Block,ids:Set<string>,axis:Axis|'near') {
 // old path as the reference for frame transitions and rim exposure.
 function clear(net:Network,before:Drawing,d:Drawing,old:Wire[]) {
   const scene=detourScene(d,net),byId=new Map(d.links.map(w=>[w.id,w]));
+  const previous=detourScene(before,net);
+  function gaps(w:Wire,index:typeof scene) {
+    const a=index.pins.get(w.from)!,b=index.pins.get(w.to)!;
+    return closeRuns(w,a,b,index)(w,a,b);
+  }
   for(const prior of old) {
     const w=byId.get(prior.id)!,space=routeSpace(w,scene,prior.points);
     if(!space || !space.allowed(w.points)) return false;
@@ -117,6 +131,8 @@ function clear(net:Network,before:Drawing,d:Drawing,old:Wire[]) {
     }
     const p=center(a),q=center(b);
     if(shortEdge(p,q) || !space.clearEdge(p,q,a,b,()=>false)) return false;
+    // Both indexes include the entire batch, including changed neighbours.
+    if(!preservesGaps(gaps(prior,previous),gaps(w,scene))) return false;
   }
   return keepsClearance(before,d,old);
 }

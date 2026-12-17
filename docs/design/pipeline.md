@@ -213,17 +213,22 @@ Use opposite faces across the larger separation of the two body centres.
 Also try the horizontal and vertical directions for the whole set if they
 give different faces. On each face, order the ports by the opposite body
 centre along that face. Keep the link rank for equal positions. Fit unnamed
-ports between fixed terminals at least 8 px from a corner. Connect each pair
+ports between fixed terminals at least 8 px from a corner. A new seat must
+follow all earlier terminals and precede all later ones, even if some
+fixed terminals are out of order. Connect each pair
 of terminals with one segment. Check the complete drawing. Apply the same
-outward, clearance, frame and smoothing guards as for detours above. Accept
+outward, clearance, frame and smoothing guards as for detours above.
+Apply the shape pass rule for long close runs. Compare each changed
+member with its neighbours before and after the entire move. Accept
 only a decrease in the number of bent protected members. Keep all straight members straight
 on each move. Retain the former winner as the first alternative after a
-successful change. The new wires do not take part in placement selection.
+successful change. If a later revision bends a straight block member,
+record a refusal with the revision name. The new wires do not take part in placement selection.
 
 `work.blockChords` reports the number of blocks and distinct members. Skip
 detection above 3,000 items plus pins or 1,100 cables. Limit the search to
-1,000,000 comparison units and 4,096 distinct common-neighbour sets per
-direction. If the search stops at a limit, discard the partial list.
+1,000,000 comparison units and 4,096 distinct sets of common destinations.
+If the search stops at a limit, discard the partial list.
 Skip route trials above 3,300 segments. Share 24 attempts across all
 blocks, including failures to find a slot. Report scans and attempts,
 missing slots, complete checks, guard refusals and members changed.

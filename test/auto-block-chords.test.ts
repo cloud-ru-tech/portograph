@@ -3,8 +3,11 @@ import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, rankCandidates, type Refusal } from '../src/auto/index.js';
 import { adapt } from '../src/auto/adaptive.js';
-import { bent, bentMembers, blockWork, detectBlocks } from '../src/auto/blocks.js';
+import { bent, bentMembers, blockWork, detectBlocks, keepsChords } from '../src/auto/blocks.js';
 import { chordTrials, improveBlockChords, orderedRoutes } from '../src/auto/block-chords.js';
+import { compose } from '../src/auto/evaluate.js';
+import { keepsClearance } from '../src/auto/detour.js';
+import { preferLandscape } from '../src/auto/ranking.js';
 import { frameTransitions } from '../src/auto/frame-routes.js';
 import { smoothCables } from '../src/auto/smooth.js';
 
@@ -59,10 +62,13 @@ it('straightens the winning placement without changing ordinary ranking or histo
   expect(bent({...wire,points:[{x:0,y:0},{x:8,y:0},{x:4,y:0}]})).toBe(true);
   for(const f of d.items.filter(i=>i.kind==='group')) expect(frameTransitions(wire.points,f)).toBe(f.id==='core'?0:1);
   const keep=[next];
-  const limits=adapt(net,keep,undefined,[],{crossing:()=>base,clearance:()=>base});
+  const refused:Refusal[]=[];
+  const limits=adapt(net,keep,undefined,refused,{crossing:()=>base,clearance:()=>base});
   expect(limits.crossing).toBeGreaterThan(0);
   expect(limits.clearance).toBeGreaterThan(0);
   expect(keep).toEqual([next]);
+  expect(refused.map(r=>r.revision)).toEqual(['crossing','clearance']);
+  expect(refused.every(r=>r.errors[0]?.includes('straight block member'))).toBe(true);
   const reversed=autoLayout({...doc,links:doc.links.slice().reverse()});
   expect(reversed.recommended.drawing).toEqual(d);
   expect(reversed.work!.blockChords).toEqual(work!.blockChords);
@@ -79,4 +85,40 @@ it('respects intentional routing families including a matrix in the revision his
   expect(recommended.fabric).toBeDefined();
   expect(recommended.metrics.crossings).toBe(32);
   expect(work!.blockChords).toMatchObject({ordered:true,attempts:0});
+});
+
+it('does not promote a losing crossing revision or swap a chord for a wider placement',()=>{
+  const doc=read('a-mesh-across-a-tier-goes-round-the-outside'),net=makeNetwork(doc);
+  const {recommended,alternatives}=autoLayout(doc),base=alternatives[0]!;
+  // Reconstruct the all-east/west trial. It fits in a landscape canvas
+  // but takes away the last smooth turn of the unrelated Core wire.
+  const scene=structuredClone(recommended.drawing);
+  for(const [id,y1,y2] of [['n2~s3',194.5,278],['n3~s1',76.5,169],['n3~s3',91.5,266.5]] as const) {
+    const w=scene.links.find(l=>l.id===id)!;
+    const a=scene.pins.find(p=>p.id===w.from)!,b=scene.pins.find(p=>p.id===w.to)!;
+    Object.assign(a,{side:'E',x:189-a.w/2,y:y1-a.h/2});
+    Object.assign(b,{side:'W',x:263-b.w/2,y:y2-b.h/2});
+    w.points=[{x:189,y:y1},{x:263,y:y2}];
+  }
+  function candidate() {
+    const drawing=compose(net,scene,structuredClone(scene.links));
+    const {metrics,errors}=evaluate(net,drawing);
+    expect(errors).toEqual([]);
+    return {...base,drawing,metrics};
+  }
+  const crossing=candidate(),contest=[base];
+  expect(keepsClearance(base.drawing,crossing.drawing,[])).toBe(false);
+  adapt(net,contest,undefined,[],{crossing:()=>crossing});
+  expect(contest).toHaveLength(2);
+  expect(contest[0]).toBe(base);
+  scene.links.find(l=>l.id==='n1~s1')!.points.splice(1,0,{x:234,y:243.75});
+  const wide=candidate(),{ids}=detectBlocks(net);
+  expect(wide.metrics.aspect).toBeGreaterThan(1);
+  expect(bentMembers(base.drawing,ids).size).toBe(3);
+  expect([...bentMembers(wide.drawing,ids)]).toEqual(['n1~s1']);
+  expect(keepsChords(base.drawing,wide.drawing,ids)).toBe(false);
+  const merged=[base,wide];
+  rankCandidates(merged);
+  preferLandscape(merged);
+  expect(merged[0]).toBe(base);
 });

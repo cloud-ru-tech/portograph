@@ -75,7 +75,12 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
   // A later pass on an already revised drawing must preserve its chords.
   // An ordinary search has no block decision at this point.
   const protectedIds=original.revisions?.includes('block-chords')?detectBlocks(net).ids:undefined;
-  const keepsDecision=(d:Drawing)=>!protectedIds || keepsChords(leader.drawing,d,protectedIds);
+  function keepsDecision(base:Candidate,d:Drawing,revision:Revision) {
+    if(!protectedIds || keepsChords(leader.drawing,d,protectedIds)) return true;
+    const {engine,variant,portOrientation}=base;
+    refused.push({engine,variant,portOrientation,revision,errors:['Revision bends a straight block member']});
+    return false;
+  }
   const first=allocation(original);
   const choices: Candidate[]=[];
   for (const kind of ['regional','joint','crossing','clearance','matrix','shortcuts','compact','port-order','frame-routes'] as const) {
@@ -110,7 +115,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
         refused.push({engine,variant,portOrientation,revision:kind,errors});
         continue;
       }
-      if(!keepsDecision(drawing)) continue;
+      if(!keepsDecision(base,drawing,kind)) continue;
       const next: Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),kind]};
       delete next.stabilityCost;
       delete next.alsoFoundBy;
@@ -131,7 +136,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
     try {
       const next=kind==='detour'?improveDetours(net,leader,compare,work,refused)
         :improveShape(net,leader,compare,shape,refused);
-      if(next && keepsDecision(next.drawing)) {
+      if(next && keepsDecision(leader,next.drawing,kind)) {
         choices.push(next);
         leader=next;
       }
