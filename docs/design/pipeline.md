@@ -205,7 +205,7 @@ lower cost. Stop after one visit to each selected wire. `work.shape` reports
 the same counters and limits as `work.detour` for this separate search.
 `trialLimit` means the four-drawing limit dropped a draft.
 
-The final stage 6 revision is `block-chords`. Run it once on the selected
+Run `block-chords` once on the selected
 placement after the landscape and orientation comparisons in stage 7.
 Skip it on a successful fast shortlist. Skip a winner with an
 [ordered routing family](quality.md#complete-solid-blocks).
@@ -243,6 +243,21 @@ missing slots, complete checks, guard refusals and members changed.
 `sceneTooLarge`, `scanExhausted` and `exhausted` identify the limits.
 `ordered` records a skip for an ordered family.
 
+After `block-chords`, `foreign-turn` retries placement on the settled winner
+alone. Skip ordered families, successful fast shortlists and scenes over
+120 links or 450 items plus pins. Take the longest excess over the chord
+among wires that turn inside an unrelated frame and have three distinct
+branches under a common parent. Break ties by solver link rank. Keep the
+more connected endpoint branch fixed. Try the other two branches on each
+of its four sides, spreading the outer feeds around the intervening frame.
+Reseat their unnamed ports together. Count all attempts in `work.foreignTurn`.
+
+Check each complete drawing against the same incumbent. Require fewer
+foreign turns in total, no increase on any wire and every protected chord
+still straight. Use the ordinary revision comparison or, for more crossings,
+the full detour price and safeguards. Take the lowest cost among admitted
+drawings, then side order. Keep the incumbent as the first alternative.
+
 ## Stage 7 — rank
 
 `rankCandidates` (`ranking.ts`):
@@ -278,8 +293,8 @@ throws `NoValidLayout` with every refusal.
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other.
 
-Apply the final [block chords revision](#stage-6--revise) on the winner.
-It does not change the order of the other candidates.
+Apply [block chords and the foreign turn retry](#stage-6--revise) on the winner.
+They preserve the order of the other candidates.
 
 ### Final link labels
 

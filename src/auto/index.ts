@@ -1,3 +1,4 @@
+import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
 import { blockWork } from './blocks.js';
 import { shapeWork } from './shape.js';
@@ -91,11 +92,12 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const oriented=orientPipeline(net,candidates[0]!,previous);
     if (oriented) candidates.unshift(oriented);
-    // Final stage 6 revision. Let every comparison between placements
+    // Let every ordinary comparison between placements
     // finish first, including the comparison with the previous drawing.
     const blockChords=limited ? undefined : blockWork();
     const align=finalLabels(net);
     if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
+    const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
       candidate.drawing=align(candidate.drawing);
@@ -103,7 +105,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,shape,blockChords,
+      adaptive,detour,shape,blockChords,foreignTurn,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

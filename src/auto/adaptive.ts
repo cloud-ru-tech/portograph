@@ -43,7 +43,7 @@ export function allocation({drawing,metrics:m}: State): Allocation {
   return plan;
 }
 
-function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
+export function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
   const m=leader.metrics, n=next.metrics;
   if (!preservesTracing(m,n)) return false;
   // A full lane matrix can clarify a dense cut while adding very long

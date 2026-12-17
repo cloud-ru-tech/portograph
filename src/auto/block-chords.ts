@@ -68,7 +68,7 @@ function seat(bank:Seat[],body:Body,others:Terminal[]) {
   return true;
 }
 
-function draft(d:Drawing,block:Block,ids:Set<string>,axis:Axis|'near') {
+export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|'near') {
   const items=new Map(d.items.map(b=>[b.id,b])),pins=new Map(d.pins.map(p=>[p.id,{...p}]));
   const links=new Map(d.links.map(w=>[w.id,w]));
   const banks=new Map<Body,Map<Face,Seat[]>>();
@@ -82,7 +82,7 @@ function draft(d:Drawing,block:Block,ids:Set<string>,axis:Axis|'near') {
     if(!faces.has(side)) faces.set(side,[]);
     faces.get(side)!.push({pin,far,side,move});
   }
-  for(const id of block.members) {
+  for(const id of members) {
     const w=links.get(id)!,a=pins.get(w.from)!,b=pins.get(w.to)!;
     const u=items.get(a.owner)!,v=items.get(b.owner)!;
     const dx=center(v).x-center(u).x,dy=center(v).y-center(u).y;
@@ -184,7 +184,7 @@ export function improveBlockChords(net:Network,base:Candidate,protection:Protect
     for(const axis of strategies) {
       if(work.attempts>=chordTrials) {work.exhausted=true;return false;}
       work.attempts++;
-      const drawing=draft(d,block,ids,axis);
+      const drawing=seatChords(d,block.members,ids,axis);
       if(!drawing) {work.noSlots++;continue;}
       work.checked++;
       const {errors,metrics}=finishDrawing(net,drawing);
