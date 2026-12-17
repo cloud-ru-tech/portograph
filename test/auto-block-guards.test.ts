@@ -1,13 +1,16 @@
 import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { makeNetwork, type Candidate, type Network, type Wire } from '../src/auto/index.js';
+import { adapt } from '../src/auto/adaptive.js';
+import { orderForSearch } from '../src/auto/order.js';
+import { shapeWork } from '../src/auto/shape.js';
 import { blockWork, detectBlocks } from '../src/auto/blocks.js';
 import { labelSpot } from '../src/auto/angular.js';
 import { alignLinkLabels } from '../src/auto/link-labels.js';
-import { keepsClearance } from '../src/auto/detour.js';
+import { detourWork, keepsClearance } from '../src/auto/detour.js';
 import { smoothCables } from '../src/auto/smooth.js';
 import { improveBlockChords, reviseBlockChords } from '../src/auto/block-chords.js';
-import { compose, evaluate } from '../src/auto/evaluate.js';
+import { compose, evaluate, finishDrawing } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
 import { closeRuns } from '../src/auto/end-shape.js';
 import { detourScene } from '../src/auto/detour-scene.js';
@@ -110,6 +113,46 @@ links: [[a.p,x.p],[a.q,y.q],[b.q,x.q],[b.p,y.p],[u.p,v.p],[h.p,g.p,{label: test}
   expect(ranked).toHaveLength(1);
   expect(ranked[0]).toEqual(original);
   expect(work).toMatchObject({guarded:1,changed:0});
+});
+
+// The long excursion selects detour. The short glancing return selects
+// only shape. In both cases an unrelated caption masks the loss of a curve.
+it.each(['detour','shape'] as const)('checks the final captions before accepting a %s pass',revision=>{
+  const net=orderForSearch(makeNetwork(parse(`sheet: {aspect: "1:2"}
+nodes: {j: {}, a: [p,q], b: [p,q], x: [p,q], y: [p,q], u: [p], v: [p], g: [p], h: [p]}
+links: [[a.p,x.p],[a.q,y.q],[b.q,x.q],[b.p,y.p],[u.p,v.p,{label: u}],[h.p,g.p,{label: test}]]`)));
+  const hook=revision==='shape';
+  const {base}=fixture(net,{
+    j:[200,99,'S'],a:[-24,0,'E'],b:[-24,410,'E'],x:[424,0,'W'],y:[424,410,'W'],
+    u:[100,-166,'S'],v:[300,-166,'S'],g:[100,28,'E'],h:[300,24,'W'],
+  },id=>'abxy'.includes(id)?240:id==='j'?120:36,p=>{
+    if(hook && p.id==='a.p') return -1;
+    if('gh'.includes(p.owner)) return -5;
+    return p.id.endsWith('q')?('ax'.includes(p.owner)?100:-100):0;
+  },{
+    'a.p~x.p':hook?[{x:15,y:-60}]:[
+      {x:20,y:-150},{x:22,y:-250},{x:24,y:-350},{x:30,y:-450},{x:50,y:-450},
+      {x:55,y:-350},{x:60,y:-250},{x:65,y:-150},{x:70,y:-28},{x:200,y:-80},
+    ],
+    'u.p~v.p':[{x:200,y:3}],
+  });
+  const d=base.drawing;
+  expect(finishDrawing(net,d).errors).toEqual([]);
+  const chord={...d,links:d.links.map(w=>w.from==='a.p'?{...w,points:[w.points[0]!,w.points.at(-1)!]}:w)};
+  expect(keepsClearance(d,chord,[])).toBe(true);
+  const parent=alignLinkLabels(d),trial=alignLinkLabels(chord);
+  for(const drawing of [parent,trial]) {
+    expect(evaluate(net,drawing)).toMatchObject({errors:[],metrics:{crossings:3,crowdedBends:0}});
+  }
+  expect(keepsClearance(parent,trial,[])).toBe(false);
+  for(const strategy of [undefined,'shared-hubs'] as const) {
+    const start={...base,strategy},ranked:Candidate[]=[start],original=structuredClone(start);
+    const detour=detourWork(),shape=shapeWork();
+    adapt(net,ranked,undefined,[],undefined,detour,shape);
+    expect(ranked[0]).toBe(start);
+    expect(start).toEqual(original);
+    expect(hook?shape:detour).toMatchObject({selected:1,guarded:1});
+  }
 });
 
 it('uses the chord tolerance even when a short reversal has no measured turn',()=>{

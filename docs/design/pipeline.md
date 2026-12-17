@@ -138,6 +138,11 @@ touch or a run along the rim until the wire takes
 a side again. Opposite ends require one change of side. Ends on the same
 side require none. Do not add any extra pairs of changes. Each smoothed
 wire, including a neighbour, must stay smooth or become straight.
+Check this on each move with the reserved captions. At the end of each
+changed pass, check it again on copies of the starting and winning drawings
+with their final checked label alignment. Include shared hubs. If a wire
+loses its last rounded turn and still bends, discard the pass and count
+one refusal in `guarded`. Keep the original label reservations for selection.
 Both passes reject a new edge if its ends differ by at most 0.00001 px
 on each axis. This keeps the bend count consistent with the sheet check.
 The excess is the old route length minus this path length. A severe detour has

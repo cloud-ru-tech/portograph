@@ -1,6 +1,7 @@
 import { encounters } from './crossing.js';
 import { detourGraph, routeLength, type GraphWork, type Route } from './detour-graph.js';
 import { detourScene, withinSceneLimit, type DetourScene } from './detour-scene.js';
+import { finalLabels } from './final-labels.js';
 import { exposure } from './frame-routes.js';
 import { smoothCables } from './smooth.js';
 import { paysForCrossings } from './detour-price.js';
@@ -19,7 +20,7 @@ export function graphWork(limit:number):GraphWork {
 }
 
 export function detourWork() {
-  return {probes:0, exhausted:false, scans:0, scanExhausted:false, sceneTooLarge:false, selected:0, checked:0, truncated:false};
+  return {probes:0, exhausted:false, scans:0, scanExhausted:false, sceneTooLarge:false, selected:0, checked:0, guarded:0, truncated:false};
 }
 export type DetourWork=ReturnType<typeof detourWork>;
 export type Compare=(before:Candidate,after:Candidate)=>boolean;
@@ -105,6 +106,13 @@ export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],
   return true;
 }
 
+// A reservation can hide a rounded turn that moving the caption frees
+// only in the parent. Compare checked copies and retain the reservations.
+export function keepsFinalCurves(parent:Drawing,trial:Drawing,align:ReturnType<typeof finalLabels>) {
+  const before=align(parent),after=align(trial);
+  return (before===parent && after===trial) || keepsClearance(before,after,[]);
+}
+
 /** One admission rule for the two final wiring passes. Both compare
  * whole drawings against a fixed start and a moving incumbent. */
 export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWork,refused:Refusal[],revision:'detour'|'shape') {
@@ -136,7 +144,7 @@ export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWor
     best=next;
     curves=undefined;
   }
-  function finish() {
+  function tracedWinner() {
     if(best===base) return;
     // Shared hubs have one trace per fan until a regional change replans it.
     if(base.strategy==='shared-hubs' && !base.revisions?.includes('regional')) return best;
@@ -152,6 +160,15 @@ export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWor
       return;
     }
     return {...best,drawing,metrics};
+  }
+  function finish() {
+    const next=tracedWinner();
+    if(!next) return;
+    if(!keepsFinalCurves(base.drawing,next.drawing,finalLabels(net))) {
+      work.guarded++;
+      return;
+    }
+    return next;
   }
   return {check,admits,commit,finish,get best(){return best;}};
 }

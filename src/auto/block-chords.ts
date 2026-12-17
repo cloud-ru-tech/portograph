@@ -1,6 +1,6 @@
 import { finalLabels } from './final-labels.js';
 import { bent, bentMembers, detectBlocks, keepsChords, type Block, type BlockWork, type Protection } from './blocks.js';
-import { keepsClearance } from './detour.js';
+import { keepsClearance, keepsFinalCurves } from './detour.js';
 import { routeSpace, shortEdge, slotInset } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
@@ -153,10 +153,7 @@ export function reviseBlockChords(net:Network,ranked:Candidate[],refused:Refusal
   try {
     const next=improveBlockChords(net,base,detectBlocks(net,work),work,refused);
     if(!next) return;
-    // Moving a caption can free a turn in the parent that a chord
-    // would still obstruct. The per-move checks saw only reservations.
-    const before=align(base.drawing),after=align(next.drawing);
-    if((before!==base.drawing || after!==next.drawing) && !keepsClearance(before,after,[])) {
+    if(!keepsFinalCurves(base.drawing,next.drawing,align)) {
       work.guarded++;
       work.changed=0;
       return;
