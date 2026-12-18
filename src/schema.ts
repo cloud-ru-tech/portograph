@@ -26,7 +26,7 @@ export type NodeContentStyle = 'stacked' | 'card';
 export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-dashed'] as const;
 export type LineStyle = typeof LINE_STYLES[number];
 export interface ClassStyle { line: LineStyle }
-export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle }
+export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number }
 export interface InputDocument {
   portograf: 1;
   title?: string;

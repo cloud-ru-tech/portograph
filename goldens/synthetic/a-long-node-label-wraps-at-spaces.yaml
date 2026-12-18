@@ -1,0 +1,10 @@
+# Expected: Long names wrap into balanced lines and the four links stay straight and uncrossed.
+portograph: 3
+groups: {ridge: {label: Observatory}}
+nodes:
+  hub: {group: ridge, label: Observatory control centre and telemetry exchange for the mountain weather stations and research teams}
+  east: {group: ridge, label: Eastern ridge weather station collecting wind speed and temperature readings from the upper valley}
+  west: {group: ridge, label: Western ridge weather station collecting wind speed and temperature readings from the lower valley}
+  north: {group: ridge, label: Northern valley weather station collecting snow depth and temperature readings from the high plateau}
+  south: {group: ridge, label: Southern valley weather station collecting snow depth and temperature readings from the pine forest}
+links: [[hub, east], [hub, west], [hub, north], [hub, south]]

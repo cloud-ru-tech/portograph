@@ -17,6 +17,13 @@ scaled to that size. Multiline width is the widest line; an empty string has no 
 height. Measured sizes round outward. The engine's caption, port and title boxes add their own
 padding to these sizes (`src/auto/network.ts`).
 
+Node names wrap during measurement (`src/text/node-label.ts`). The default line width is
+28 zero advances, about six minimum node heights at 11 px bold. Each authored line fills
+greedily, then a backward pass moves words onto the following line while that reduces the
+larger width of the pair. The drawing stores the resulting text on the title. Replay checks
+the text against the source and measures the saved lines without choosing new breaks.
+Hand layout carries the measured label into node geometry. See [node drawing style](../schema-input.md#node-drawing-style).
+
 Automatic port labels use 9 px regular Verdana. A one-line pill is 11 px high, with 3 px
 padding on each end and a preferred minimum width of 24 px. The router still reserves the
 larger 10 px bold measurement. Short names use the available width when it is below 24 px.

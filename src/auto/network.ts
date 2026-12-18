@@ -1,3 +1,4 @@
+import { wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
 import { projectMeshes } from './mesh.js';
 import type { Endpoint, InputDocument } from '../schema.js';
@@ -64,7 +65,8 @@ export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   // Re-measure earlier 10 px bold pills for validation. Never change a saved box.
   const label = drawing.pins.find(p => p.kind === 'named')?.label;
   const legacyPills = label?.font === 10 && label.weight === 700;
-  return buildNetwork(source, { legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
+  const savedNames = new Map(drawing.items.map(b => [b.id, b.title?.text]));
+  return buildNetwork(source, { savedNames, legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
 }
 
 export function makeNetwork(doc: InputDocument, options: { expandMeshes?: boolean } = {}): Network {
@@ -94,7 +96,19 @@ function sheetNames(doc:InputDocument,peers:string[][],legacy=false) {
   return captions;
 }
 
-function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; legacyPills?: boolean; legacy?: boolean }): Network {
+// Replay uses the recorded lines, including pre-wrap drawings. Check that
+// only spaces became newlines, then independently measure the recorded text
+// so evaluateSnapshot still checks the entire title and its box.
+function savedName(source: string, saved: string | undefined, columns?: number): string {
+  const original = measureText(source).lines.join('\n');
+  if (saved === original || columns === 0 || typeof saved !== 'string' || saved.length !== original.length) return original;
+  for (let i = 0; i < original.length; i++) {
+    if (original[i] !== saved[i] && !(original[i] === ' ' && saved[i] === '\n')) return original;
+  }
+  return saved;
+}
+
+function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; legacyPills?: boolean; legacy?: boolean; savedNames?: Map<string,string> }): Network {
   let pins: Pin[] = [];
   const items: Item[] = [];
   const peers = effectivePeers(doc);
@@ -107,7 +121,13 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   }
   for (const [id, n] of Object.entries(doc.nodes)) {
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
-    const title=caption(captions.get(id)!, options.legacy ? 12 : 11);
+    const name = captions.get(id)!;
+    const columns = doc.sheet?.nodeLabelWrap;
+    const font = options.legacy ? 12 : 11;
+    const text = options.legacy ? name : options.savedNames
+      ? savedName(name, options.savedNames.get(id), columns)
+      : wrapNodeLabel(name, { fontSize: font, weight: 700 }, columns);
+    const title=caption(text, font);
     const description=!options.legacy && visible(n.description) ? caption(n.description!,9,400) : undefined;
     const icon=resolveNodeIcon(n);
     const cardIcon=doc.sheet?.nodeContent==='card' ? icon : undefined;

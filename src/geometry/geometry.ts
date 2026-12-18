@@ -116,7 +116,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
   // A pill is centred on the box side: half of its length is inside the box, half is outside. On N and S it is turned,
   // so on each side the pill height is along the side and its length is across the side.
   const half = (id: string, side: Side) => widest(id, side) / 2;
-  const contents = new Map(layout.nodes.map(({id}) => [id, measureNodeContent(input.nodes[id]!, id, style, measure, input.sheet?.nodeContent)]));
+  const contents = new Map(layout.nodes.map(({id}) => [id, measureNodeContent(input.nodes[id]!, id, style, measure, input.sheet?.nodeContent, input.sheet?.nodeLabelWrap)]));
   // Node sizes from the content, one port pitch for each point, and the inner halves of the pills.
   const nodeSize = new Map<string, { w: number; h: number; outer: { x: number; y: number } }>();
   for (const { id } of layout.nodes) {
@@ -274,7 +274,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     const placed = placeNodeContent(measured, { x:left, y:top, w:right-left, h:bottom-top }, style);
     const {icon, label:labelBox} = placed;
     const side = points.get(id)!;
-    return { id, cell: copyRect(rect), box, label: { text: node.label ?? id, box: labelBox }, ...(icon ? { icon, iconName: measured.iconName } : {}),
+    return { id, cell: copyRect(rect), box, label: { text: measured.label, box: labelBox }, ...(icon ? { icon, iconName: measured.iconName } : {}),
       ...(placed.description ? {description:{text:node.description!,box:placed.description}} : {}), textAlign:placed.textAlign, portPills: pillSizes.get(id), points: { N: side.N.size, E: side.E.size, S: side.S.size, W: side.W.size } };
   });
 

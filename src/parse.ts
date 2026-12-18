@@ -206,7 +206,7 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
   }
   if (root.has('sheet')) {
     const fields = map(root.get('sheet'), '$.sheet');
-    keys(fields, ['flow', 'aspect', 'nodeContent'], '$.sheet');
+    keys(fields, ['flow', 'aspect', 'nodeContent', 'nodeLabelWrap'], '$.sheet');
     const sheet: Sheet = {};
     if (fields.has('flow')) {
       const flow = fields.get('flow');
@@ -218,6 +218,12 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
       const style = fields.get('nodeContent');
       if (style !== 'stacked' && style !== 'card') fail('$.sheet.nodeContent', 'Expected stacked or card', 'INVALID_TYPE');
       sheet.nodeContent = style;
+    }
+    if (fields.has('nodeLabelWrap')) {
+      const limit = fields.get('nodeLabelWrap');
+      if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0)
+        fail('$.sheet.nodeLabelWrap', 'Expected a non-negative safe integer', 'INVALID_TYPE');
+      sheet.nodeLabelWrap = limit;
     }
     doc.sheet = sheet;
   }

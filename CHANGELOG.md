@@ -13,6 +13,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- Long node labels wrap at spaces by default in automatic and hand layouts. Set `sheet.nodeLabelWrap` to change the width or use `0` to keep only authored breaks. Saved drawings retain their original lines.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added
