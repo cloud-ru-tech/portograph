@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. The title of upstream moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: Sync links do not stack a tier (ranked-groups ticket 18). Three two-rank locations stand in
 # tier 1; each is a gateway over a switch, so the tier takes two sub-tiers. A sync (overlay) fan joins
 # the three switches, which share sub-tier 2, and one routed peer link joins the gateways of the first

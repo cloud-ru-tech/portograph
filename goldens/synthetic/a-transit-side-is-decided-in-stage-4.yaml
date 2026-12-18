@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 1 -> 1. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 1 -> 1. The title of leaf-near moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: the side of a transit corridor is decided in stage 4 with the free row it passes (architecture-2 ticket 72). `sp0` feeds
 # ag0 to ag2 and `sp1` ag3 to ag5; the transit links sp0 -> lf1 and sp1 -> lf0 pass `aggr`. Before the ticket 7a chose each corridor's
 # side on its own, and 7a's direct plan and the stage-5 port order could put a corridor on the side the row order did not count:

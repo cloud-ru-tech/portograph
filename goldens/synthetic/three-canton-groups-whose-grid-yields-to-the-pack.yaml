@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 24 -> 18, crossings 13 -> 15. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 24 -> 17, crossings 13 -> 15. Text below about routes describes the drawing before it.
 # Expected: the linked-group grid gives way to the pack of the beside rows (ticket 136), on the sheet of
 # `three-canton-groups-close-up-to-a-band-gap` (ranked-groups ticket 65) with a side hint on m1 and the feed order off. The grid of
 # `mpls` and `loc-a2` would widen `loc-a2` after 7f packed its row, so it keeps its own extents and GROUP_GRID_YIELDS_TO_PACK names
