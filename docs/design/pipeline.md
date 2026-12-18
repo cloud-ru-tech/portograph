@@ -275,34 +275,52 @@ the winning placement. Keep the frames, bodies and named ports fixed.
 For the node-to-node wires with separate terminals, try every bent
 wire together at the current terminals, and seat their unnamed ports
 together as in the block pass (near, horizontal and vertical); in this
-first batch also with the existing chords in the seating. Copies that
-straighten the same links compare by their whole cost, strategy order
-last, so the seating with fewer crossings wins. If the batch fails, try
-one unit at a time: a wire, together with all bent members of the
-complete solid blocks that share it and all bent parallel links (the
-same two nodes), so a block never mixes chords with its ordered runs. Take
-units in order of decreasing excess over the chord, then solver link rank.
-Shared fans, frame endpoints, buses and self-links keep their routes.
+first batch also with the existing chords in the seating. Each seating
+is tried once: a copy equal to one already tried in the batch costs no
+trial. Copies that straighten the same links compare first by crossing
+points on title text (inside a title box grown by one title line), then
+by their whole cost, strategy order last, so the seating with fewer
+crossings wins. If the batch fails, try one unit at a time: a wire,
+together with all members of the complete solid blocks that share it and
+all parallel links (the same two nodes), bent or already straight, so a
+block never mixes chords with its ordered runs and its straight members
+can give up a slot. Take units in order of decreasing excess over the
+chord, then solver link rank. Shared fans, frame endpoints, buses and
+self-links keep their routes.
+
+A group title stands away from the links. When a new chord passes
+through a group title (with the `clearance` band around it), the title
+takes the side of its frame with fewer link passes; tie order top, then
+bottom, so the top stays the default. The frame keeps its measured size:
+the title strip and the free band on the other side change places, and
+the content moves by the difference (`turnTitle`). Links inside the frame
+move with it; a link that leaves the frame moves its inner end up to its
+first vertical run. An author's `titleSide` and a duo frame keep their
+title. A title never turns onto a left or right side, so the strip never
+moves from a short side to a long side. The side is the place of
+`titleBox`: the saved layout, replay and every export read it, and a
+layout without a turned title reads as before. If the copy with the
+turned title fails a check, the same seating is tried with the titles in
+place: then a crossing may sit on a title, with the halo.
 
 Before a whole-drawing trial, screen the new chords: each keeps the
 clearance band (`clearance`, 3 px) from node and bus bodies that are not
 its ends, terminals of other nodes, the sheet title and labels that stay
-in place, and does not touch another terminal of its own nodes; a
-screened copy costs no trial. Reposition each moved wire's label using
-the final label search, also on a level run. Refuse the copy if a label
-finds no place. Record `titleHalo` on group titles a chord enters. Only a
-two-point wire may pass behind a haloed group title. A link label stays
-solid for every other link: it shows its owner only by its place. No box
-collision is exempt.
+in place (level or turned), and does not touch another terminal of its
+own nodes; a screened copy costs no trial. Reposition each moved wire's
+label using the final label search, also on a level run. Refuse the copy
+if a label finds no place. Record `titleHalo` on each group title that a
+two-point wire enters, and on no other. Only a two-point wire may pass
+behind a haloed group title. A link label stays solid for every other
+link: it shows its owner only by its place. No box collision is exempt.
 
 Crossings and the peak per link may rise: they never justify a roundabout.
 Every other guard of the wiring passes stays, against the incumbent:
 no new shallow crossing, no new crowded bend, no more foreign wire and
-frame pairs, no lost rounded turn (`keepsClearance`, also after the final
-labels), no longer or closer long run (`preservesGaps`) and no new label
-on a frame border, no crossing between two parallel links, and no new
-crossing point on a group title or its halo (one primary cable width
-around the title box). Shared hubs keep one trace per fan; other drawings
+frame pairs, no lost rounded turn and no more length along a frame rim
+(`keepsClearance`, also after the final labels), no longer or closer long
+run (`preservesGaps`) and no new label on a frame border, and no crossing
+between two parallel links. Shared hubs keep one trace per fan; other drawings
 trace the new crossings. Keep the previous winner as an alternative.
 Use the block pass limit of 24 trials and the same scene limits as the
 detour pass; skip the pass when the block catalogue is cut off. See

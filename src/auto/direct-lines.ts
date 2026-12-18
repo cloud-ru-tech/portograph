@@ -10,8 +10,8 @@ import { foreignPairs } from './foreign-turn.js';
 import { alignLinkLabels, keepsLabelBorders } from './link-labels.js';
 import type { Candidate, Refusal } from './ranking.js';
 import { expand } from './routing/labels.js';
-import { cableWidth, clearance } from './strokes.js';
-import type { Drawing, Network, Point, Rect, Wire } from './types.js';
+import { clearance } from './strokes.js';
+import type { Body, Drawing, Network, Point, Rect, Wire } from './types.js';
 
 type Strategy='fixed'|'near'|'x'|'y';
 type Segment={a:Point;b:Point;minX:number;minY:number;maxX:number;maxY:number};
@@ -20,36 +20,128 @@ const segment=(a:Point,b:Point):Segment=>
 
 /** Each guard that refused a checked copy, by name. Crossings and the
  * peak per link are free: they never justify a roundabout. */
-export interface DirectGuards {shallow:number;crowded:number;frames:number;clearance:number;gaps:number;curves:number;labelBorders:number;parallel:number;textCrossings:number}
+export interface DirectGuards {shallow:number;crowded:number;frames:number;clearance:number;gaps:number;curves:number;labelBorders:number;parallel:number}
 export interface DirectWork {
   /** Whole-drawing trials, at most `chordTrials`. Seatings and screens are not trials. */
   attempts:number;
   /** Seated copies whose new chords enter a node, a port, the sheet title or a solid label. */
   blocked:number;
   checked:number; changed:number; exhausted:boolean; sceneTooLarge:boolean; noSlots:number; noLabel:number;
+  /** Seated copies equal to one already tried in the same batch: not a trial. */
+  repeated:number;
+  /** Group titles on the other side of their frame in the winner. */
+  titlesTurned:number;
   /** The complete solid blocks were not catalogued in full: no block can change as one. */
   blockLimit:boolean;
   guarded:DirectGuards;
 }
 
 // Keep ordinary routing and placement comparisons clear of text. Only a
-// finished chord may pass behind a group title, with the halo saved for replay.
+// finished chord may pass behind a group title, with the halo saved for
+// replay. The halo follows the chords of the whole drawing, so a title
+// that moved away from them loses it.
 // A link label shows its owner only by its place, so every label stays solid.
 function protectText(d:Drawing,moved:Set<string>,ids:Set<string>) {
-  const edges=d.links.flatMap(w=>{
-    if(!ids.has(w.id)) return [];
-    const [a,b]=w.points;
-    if(!a || !b || w.points.length!==2) throw Error('Expected chord for '+w.id);
-    return [segment(a,b)];
+  for(const w of d.links) if(ids.has(w.id) && w.points.length!==2) throw Error('Expected chord for '+w.id);
+  const edges=d.links.filter(w=>w.points.length===2).map(w=>segment(w.points[0]!,w.points[1]!));
+  const items=d.items.map(b=>{
+    if(b.kind!=='group') return b;
+    const copy={...b};
+    delete copy.titleHalo;
+    return edges.some(s=>enters(s,b.titleBox)) ? {...copy,titleHalo:true as const} : copy;
   });
-  const items=d.items.map(b=>b.kind==='group' && edges.some(s=>enters(s,b.titleBox))
-    ? {...b,titleHalo:true as const} : b);
   if(!d.links.some(w=>moved.has(w.id) && w.labelBox)) return {...d,items};
   const aligned=alignLinkLabels({...d,items},moved);
   // A moved label must have found a place on the new segment. Never
   // keep an old reservation floating beside the removed route.
   if(aligned.links.some((w,i)=>moved.has(w.id) && w.labelBox && w.labelBox===d.links[i]!.labelBox)) return;
   return aligned;
+}
+
+/** The members of a group: every body below it, at any depth. */
+function members(d:Drawing,id:string) {
+  const items=new Map(d.items.map(b=>[b.id,b])),inside=new Set<string>();
+  for(const b of d.items) for(let p=b.parent;p!==undefined;p=items.get(p)?.parent) {
+    if(p===id) {inside.add(b.id);break;}
+  }
+  return inside;
+}
+
+const isTop=(b:Body)=>b.titleBox.y+b.titleBox.h/2<b.y+b.h/2;
+
+/**
+ * The same drawing with the title of group `id` on the other side of its
+ * frame (top and bottom; a group title is never turned onto a left or
+ * right side). The frame keeps its measured size: the title strip and the
+ * free band on the other side change places, so the content moves by the
+ * difference and keeps its gap to the title. A link inside the frame moves
+ * with it. A link that leaves the frame moves its inner end up to its first
+ * vertical run, which changes length; a chord moves its inner end only.
+ * `undefined` when a leaving link has a label, no vertical run, or a run
+ * that would turn back.
+ */
+export function turnTitle(d:Drawing,id:string):Drawing|undefined {
+  const frame=d.items.find(b=>b.id===id)!,inside=members(d,id);
+  const pins=d.pins.filter(p=>inside.has(p.owner));
+  const boxes=[...d.items.filter(b=>inside.has(b.id)),...pins];
+  const t=frame.titleBox;
+  const above=boxes.length ? Math.min(...boxes.map(b=>b.y))-frame.y : 0;
+  const below=boxes.length ? frame.y+frame.h-Math.max(...boxes.map(b=>b.y+b.h)) : 0;
+  const dy=below-above,y=frame.y+frame.h-(t.y-frame.y)-t.h;
+  const move=<T extends Rect>(r:T):T=>({...r,y:r.y+dy});
+  const items=d.items.map(b=>b.id===id ? {...b,titleBox:{...t,y}} :
+    inside.has(b.id) ? {...move(b),titleBox:move(b.titleBox)} : b);
+  const owner=new Map(d.pins.map(p=>[p.id,p.owner]));
+  const links:Wire[]=[];
+  for(const w of d.links) {
+    const a=inside.has(owner.get(w.from)!),b=inside.has(owner.get(w.to)!);
+    if(!a && !b) {links.push(w);continue;}
+    if(a && b) {
+      links.push({...w,points:w.points.map(p=>({x:p.x,y:p.y+dy})),...(w.labelBox?{labelBox:move(w.labelBox)}:{})});
+      continue;
+    }
+    if(w.labelBox) return;
+    const points=a ? [...w.points] : [...w.points].reverse();
+    if(points.length===2) points[0]={x:points[0]!.x,y:points[0]!.y+dy};
+    else {
+      const k=points.findIndex((p,i)=>i+1<points.length && Math.abs(p.x-points[i+1]!.x)<1e-6);
+      if(k<0) return;
+      const run=points[k+1]!.y-points[k]!.y;
+      if(Math.sign(run-dy)!==Math.sign(run) || Math.abs(run-dy)<1) return;
+      for(let i=0;i<=k;i++) points[i]={x:points[i]!.x,y:points[i]!.y+dy};
+    }
+    links.push({...w,points:a ? points : points.reverse()});
+  }
+  return {...d,items,pins:d.pins.map(p=>inside.has(p.owner)?move(p):p),links};
+}
+
+/** Links that pass through a title, with the band of a cable around it. */
+function passes(d:Drawing,b:Body) {
+  const r=expand(b.titleBox,clearance);
+  return d.links.filter(w=>w.points.slice(1).some((q,i)=>enters(segment(w.points[i]!,q),r))).length;
+}
+
+/**
+ * A group title stands away from the links. When a moved chord passes
+ * through a title, the title takes the side of its frame with fewer link
+ * passes. Tie order: top, then bottom; so the top stays the default and
+ * wins every tie. An author's `titleSide` and a shared frame (duo) keep
+ * their title. The side is the place of `titleBox`, which the saved layout,
+ * replay and every export read.
+ */
+function placeTitles(d:Drawing,moved:Set<string>) {
+  let out=d;
+  const frames=d.items.filter(b=>b.kind==='group' && b.title.text && !b.titleSide && !b.duoId)
+    .sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  for(const frame of frames) {
+    const now=out.items.find(b=>b.id===frame.id)!,r=expand(now.titleBox,clearance);
+    if(!out.links.some(w=>moved.has(w.id) && enters(segment(w.points[0]!,w.points.at(-1)!),r))) continue;
+    const other=turnTitle(out,frame.id);
+    if(!other) continue;
+    const here=passes(out,now),there=passes(other,other.items.find(b=>b.id===frame.id)!);
+    if(there<here || (there===here && !isTop(now))) out=other;
+  }
+  return out;
 }
 
 /** The clearance band of a chord, before any whole-drawing trial: a new
@@ -112,20 +204,16 @@ function companionCrossings(d:Drawing) {
   return n;
 }
 
-/** Crossings of the given links that lie on a group title or its halo:
- * there the reader cannot see which link goes on. The halo covers the
- * widest cable on either side of the glyphs (render.ts). */
-function textCrossings(d:Drawing,ids:Set<string>) {
-  const boxes=d.items.filter(b=>b.kind==='group').map(b=>expand(b.titleBox,cableWidth(true)));
-  if(d.titleBox) boxes.push(expand(d.titleBox,cableWidth(true)));
-  const mine=d.links.filter(w=>ids.has(w.id));
+/** Crossing points on a group title or the sheet title, with one title
+ * line height around the text: there the reader cannot tell which link
+ * goes on, even behind a halo. */
+function textCrossings(d:Drawing) {
+  const boxes=d.items.filter(b=>b.kind==='group' && b.title.text).map(b=>expand(b.titleBox,b.title.lineHeight));
+  if(d.titleBox && d.title) boxes.push(expand(d.titleBox,d.title.lineHeight));
   let n=0;
-  for(const a of mine) for(const b of d.links) {
-    if(a===b || (ids.has(b.id) && b.id<a.id)) continue;
-    eachCrossing(a,b,p=>{
-      if(boxes.some(r=>p.x>r.x && p.x<r.x+r.w && p.y>r.y && p.y<r.y+r.h)) n++;
-    });
-  }
+  for(let i=0;i<d.links.length;i++) for(let j=0;j<i;j++) eachCrossing(d.links[i]!,d.links[j]!,p=>{
+    if(boxes.some(r=>p.x>r.x && p.x<r.x+r.w && p.y>r.y && p.y<r.y+r.h)) n++;
+  });
   return n;
 }
 
@@ -140,8 +228,8 @@ const excess=(w:Wire)=>{
  * passes, label borders and the final curves. The incumbent stays first
  * among the alternatives. A batch removes bends and bends no other wire. */
 export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],align=finalLabels(net),trials=chordTrials) {
-  const work:DirectWork={attempts:0,blocked:0,checked:0,changed:0,exhausted:false,sceneTooLarge:false,noSlots:0,noLabel:0,blockLimit:false,
-    guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0,textCrossings:0}};
+  const work:DirectWork={attempts:0,blocked:0,checked:0,changed:0,exhausted:false,sceneTooLarge:false,noSlots:0,noLabel:0,repeated:0,titlesTurned:0,blockLimit:false,
+    guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0}};
   const base=ranked[0]!,d=base.drawing;
   if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return work;}
   const pins=new Map(d.pins.map(p=>[p.id,p])),items=new Map(d.items.map(b=>[b.id,b]));
@@ -163,13 +251,15 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   // Parallel links (the same two nodes, CONTEXT.md) run as companions:
   // they also change as one.
   const groups=[...blocks.map(b=>b.members),...parallels(d).values()];
-  const bentIds=new Set(pending),units=new Map<string,string[]>();
+  // A unit holds the straight members of its blocks and bundles too, so
+  // they can give up a slot to a member that becomes a chord.
+  const eligible=new Set(all),units=new Map<string,string[]>();
   for(const id of pending) {
     const unit=new Set([id]);
     for(let grew=true;grew;) {
       grew=false;
       for(const members of groups) if(members.some(m=>unit.has(m))) for(const m of members) {
-        if(bentIds.has(m) && !unit.has(m)) {unit.add(m);grew=true;}
+        if(eligible.has(m) && !unit.has(m)) {unit.add(m);grew=true;}
       }
     }
     const ids=[...unit].sort((a,b)=>rank.get(a)!-rank.get(b)!);
@@ -199,19 +289,31 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     aligned??=align(best.drawing);
     if(!keepsLabelBorders(aligned,align(next.drawing))) {g.labelBorders++;return false;}
     if(companionCrossings(next.drawing)>companionCrossings(best.drawing)) {g.parallel++;return false;}
-    const ids=new Set(moved.map(w=>w.id));
-    if(textCrossings(next.drawing,ids)>textCrossings(best.drawing,ids)) {g.textCrossings++;return false;}
     return true;
   }
 
-  function attempt(ids:string[],axis:Strategy):Candidate|undefined {
+  function attempt(ids:string[],axis:Strategy,seen:Set<string>):Candidate|undefined {
     const set=new Set(ids);
-    const seated=seatChords(best.drawing,ids,set,axis);
-    if(!seated) {work.noSlots++;return;}
-    const old=best.drawing.links.filter(w=>set.has(w.id) &&
-      JSON.stringify(w.points)!==JSON.stringify(seated.links.find(n=>n.id===w.id)!.points));
+    const chords=seatChords(best.drawing,ids,set,axis);
+    if(!chords) {work.noSlots++;return;}
+    // The titles move away from the chords first. If that copy fails a
+    // check, the titles stay and a crossing may sit on one, with the halo.
+    const turned=placeTitles(chords,set);
+    for(const seated of turned===chords ? [chords] : [turned,chords]) {
+      const next=check(seated,set,seen);
+      if(next) return next;
+      if(work.exhausted) return;
+    }
+  }
+  function check(seated:Drawing,set:Set<string>,seen:Set<string>):Candidate|undefined {
+    const after=new Map(seated.links.map(w=>[w.id,JSON.stringify(w.points)]));
+    const old=best.drawing.links.filter(w=>after.get(w.id)!==JSON.stringify(w.points));
     const moved=new Set(old.map(w=>w.id));
     if(blocked(seated,moved)) {work.blocked++;return;}
+    // Two strategies often seat the same copy: try it once.
+    const key=JSON.stringify([seated.links.map(w=>w.points),seated.items.map(b=>b.titleBox)]);
+    if(seen.has(key)) {work.repeated++;return;}
+    seen.add(key);
     if(work.attempts>=trials) {work.exhausted=true;return;}
     work.attempts++;
     const drawing=protectText(seated,moved,set);
@@ -224,29 +326,30 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     delete next.alsoFoundBy;
     return keeps(next,old) ? next : undefined;
   }
-  // Fixed terminals first: a copy that keeps every seat ends the batch.
-  // Otherwise take the lowest cost of the three seatings, strategy order
-  // last. Then let the straight neighbours move too: one may hold the only slot.
-  // Copies that straighten the same links compare by their whole cost,
-  // so the seating with fewer crossings wins. Last tie-break: strategy
-  // order, fixed seats first. The straight neighbours may move too in the
-  // first batch: one of them may hold the only slot.
+  // Every seating of a batch is tried. Copies that straighten the same
+  // links compare first by crossing points on title text (a crossing may
+  // sit on a title only where no seat and no title side avoids it), then
+  // by their whole cost, so the seating with fewer crossings wins. Last
+  // tie-break: strategy order, fixed seats first. In the first batch the
+  // straight neighbours may move too: one of them may hold the only slot.
   function batch(target:string[]) {
-    let winner:Candidate|undefined;
+    let winner:{next:Candidate;text:number}|undefined;
     const choose=(ids:string[],axes:readonly Strategy[])=>{
+      const seen=new Set<string>();
       for(const axis of axes) {
         if(work.exhausted) return;
-        const next=attempt(ids,axis);
-        if(next && (!winner || next.metrics.cost<winner.metrics.cost)) winner=next;
+        const next=attempt(ids,axis,seen);
+        if(!next) continue;
+        const text=textCrossings(next.drawing);
+        if(!winner || text<winner.text || (text===winner.text && next.metrics.cost<winner.next.metrics.cost)) winner={next,text};
       }
     };
     choose(target,['fixed','near','x','y']);
     if(target.length===pending.length && pending.length<all.length) choose(all,['near','x','y']);
     if(!winner) return false;
-    best=winner;
+    best=winner.next;
     aligned=undefined;
     pairs=undefined;
-    work.changed+=target.length;
     return true;
   }
   try {
@@ -260,6 +363,10 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
       }
     }
     if(best===base) return work;
+    const final=new Map(best.drawing.links.map(w=>[w.id,w]));
+    work.changed=pending.filter(id=>!bent(final.get(id)!)).length;
+    const was=new Map(d.items.map(b=>[b.id,b]));
+    work.titlesTurned=best.drawing.items.filter(b=>b.kind==='group' && isTop(b)!==isTop(was.get(b.id)!)).length;
     // Shared hubs keep one trace per fan. Other drawings trace the new crossings.
     const keep=keepsFanTraces(base),traces=new Map(d.links.map(w=>[w.id,w.trace]));
     const drawing={...best.drawing,links:best.drawing.links.map(w=>{

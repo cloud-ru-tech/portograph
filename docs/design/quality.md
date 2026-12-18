@@ -90,9 +90,15 @@ crossings and the peak per link for a chord, never a shallow crossing, a
 crowded bend, a frame pass, a rounded turn or a long close run. Between
 equally straight copies the cost decides, so fewer crossings win. A complete
 solid block and a set of parallel links change as one: all their bent
-members become chords, or none, and two parallel links never cross. Two
-links never cross on a group title, where the reader cannot see which one
-goes on. A chord keeps the clearance band from bodies it does not end on.
+members become chords, or none, and two parallel links never cross. A
+group title stands away from the links: when a chord would pass through
+it, the title takes the side of its frame (top or bottom) with fewer link
+passes, the top on a tie, and the content of the frame changes places with
+the title strip. If no side is clear, or the moved copy fails a check, a
+crossing may sit on the title, with the halo; between equally straight
+copies the one with fewer crossings on title text (one title line around
+it) wins before the cost. A chord keeps the clearance band from bodies it
+does not end on.
 The earlier detour price and block guards still govern their own revisions.
 A group title may stand over a chord with a halo: its frame shows which
 group the text names. A link label never stands over another link, because

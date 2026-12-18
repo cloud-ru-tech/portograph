@@ -180,11 +180,32 @@ it('never lets two links between the same two nodes cross each other',()=>{
   expect(recommended.metrics.crossings).toBe(0);
 });
 
-it('refuses a crossing on a group title and keeps the roundabout when every straight copy has one',()=>{
+it('moves a group title away from the chords, and keeps the side in every record',()=>{
+  const doc=read('a-two-by-two-solid-block-prototype-inside-a-canton');
+  const {recommended,work}=autoLayout(doc),d=recommended.drawing;
+  expect(recommended.revisions).toContain('direct-lines');
+  expect(recommended.metrics.bends).toBe(0);
+  expect(work!.direct!.titlesTurned).toBe(1);
+  const upper=d.items.find(b=>b.id==='upper')!;
+  expect(upper.titleBox.y).toBeGreaterThan(upper.y+upper.h/2);
+  expect(upper.titleHalo).toBeUndefined();
+  // No chord passes the moved title, and the side survives a save and restore.
+  for(const w of d.links) expect(w.points.slice(1).some((q,i)=>enters(
+    {a:w.points[i]!,b:q,minX:Math.min(q.x,w.points[i]!.x),maxX:Math.max(q.x,w.points[i]!.x),minY:Math.min(q.y,w.points[i]!.y),maxY:Math.max(q.y,w.points[i]!.y)},
+    upper.titleBox))).toBe(false);
+  expect(restoreAutoLayout(doc,saveAutoLayout(doc,d))).toEqual(d);
+  const xml=renderAutoDrawio(d);
+  expect(xml).toContain('pg-group~upper');
+});
+
+it('lets the crossings sit on a title, with the halo, where the title cannot move',()=>{
   const {recommended,work}=autoLayout(read('a-complete-bar-group-keeps-its-drops'));
-  expect(recommended.revisions ?? []).not.toContain('direct-lines');
-  expect(work!.direct!.guarded.textCrossings).toBeGreaterThan(0);
-  expect(recommended.metrics.bends).toBeGreaterThan(0);
+  expect(recommended.revisions).toContain('direct-lines');
+  expect(recommended.metrics.bends).toBe(0);
+  const leaves=recommended.drawing.items.find(b=>b.id==='leaves')!;
+  expect(leaves.titleHalo).toBe(true);
+  expect(leaves.titleBox.y).toBeLessThan(leaves.y+leaves.h/2);
+  expect(work!.direct!.titlesTurned).toBe(0);
 });
 
 it('keeps a chord the clearance band away from a body that is not its end',()=>{
