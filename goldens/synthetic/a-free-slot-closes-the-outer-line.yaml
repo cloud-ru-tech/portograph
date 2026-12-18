@@ -1,0 +1,47 @@
+# Expected: twig-10 fits below twig-13. Its link to oak-2 gets shorter and the empty outer column disappears.
+portograph: 2
+groups:
+  grove: { tier: 0 }
+  deck: { tier: 1 }
+  bay-1: { tier: 2 }
+  bay-2: { tier: 2 }
+nodes:
+  twig-1: { group: grove }
+  twig-2: { group: grove }
+  twig-3: { group: grove }
+  twig-4: { group: grove }
+  twig-5: { group: grove }
+  twig-6: { group: grove }
+  twig-7: { group: grove }
+  twig-8: { group: grove }
+  twig-9: { group: grove }
+  twig-10: { group: grove }
+  twig-11: { group: grove }
+  twig-12: { group: grove }
+  twig-13: { group: grove }
+  oak-1: { group: deck }
+  oak-2: { group: deck }
+  shelf-1: { group: bay-1 }
+  shelf-2: { group: bay-1 }
+  shelf-3: { group: bay-2 }
+  shelf-4: { group: bay-2 }
+links:
+  - [twig-1, oak-1]
+  - [twig-2, oak-1]
+  - [twig-3, oak-1]
+  - [twig-4, oak-1]
+  - [twig-5, oak-1]
+  - [twig-6, oak-1]
+  - [twig-7, oak-1]
+  - [twig-6, oak-2]
+  - [twig-7, oak-2]
+  - [twig-8, oak-2]
+  - [twig-9, oak-2]
+  - [twig-10, oak-2]
+  - [twig-11, oak-2]
+  - [twig-12, oak-2]
+  - [twig-13, oak-2]
+  - [oak-1, shelf-1]
+  - [oak-1, shelf-2]
+  - [oak-2, shelf-3]
+  - [oak-2, shelf-4]

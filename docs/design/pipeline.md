@@ -284,7 +284,25 @@ frame identity. Use the ordinary revision comparison or, for more crossings,
 the full detour price and safeguards. Take the lowest cost among admitted
 drawings, then side order. Keep the incumbent as the first alternative.
 
-After the foreign turn retry, the full search tries `direct-lines` on
+After `foreign-turn`, `near-slot` can remove a lone outer row or column.
+Look at grouped nodes with one bent, unlabelled link to another node.
+Intersect existing sibling rows and columns between the member and its
+peer. Keep the grid gutter, frame padding and measured margins. Try the
+largest reductions in centre distance first. Trim only the vacated edge,
+preserving the title ledge and measured minimum. Leave frames with
+attachments intact and skip the same ordered families and large scenes
+as the foreign turn retry.
+
+Use the detour shortlist size and share one detour route budget across all
+slots. Try the existing shortest and turn-priced paths from the new body.
+Only this link can change. Require a shorter wire without hooks or hairpins,
+no new or extended long close runs, no more bends or
+crossings, no loss of tracing, no extra foreign turns or foreign frame
+pairs, and no new label collision with a frame border. Check the entire
+drawing. Among ordinary revision wins over the same incumbent, take the
+lowest cost, then probe order. Keep the previous winner as an alternative.
+
+After the near slot retry, the full search tries `direct-lines` on
 the winning placement. Keep the frames and bodies fixed.
 For the node-to-node wires with separate terminals, try every bent
 wire together at the current terminals, and seat their ends together
