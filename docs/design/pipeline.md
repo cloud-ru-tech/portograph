@@ -295,7 +295,8 @@ bottom, so the top stays the default. The frame keeps its measured size:
 the title strip and the free band on the other side change places, and
 the content moves by the difference (`turnTitle`). Links inside the frame
 move with it; a link that leaves the frame moves its inner end up to its
-first vertical run. An author's `titleSide` and a duo frame keep their
+first vertical run. A turn that would tilt a link that was level before
+the batch is not made. An author's `titleSide` and a duo frame keep their
 title. A title never turns onto a left or right side, so the strip never
 moves from a short side to a long side. The side is the place of
 `titleBox`: the saved layout, replay and every export read it, and a

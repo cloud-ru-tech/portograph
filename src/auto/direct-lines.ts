@@ -76,9 +76,10 @@ const isTop=(b:Body)=>b.titleBox.y+b.titleBox.h/2<b.y+b.h/2;
  * free band on the other side change places, so the content moves by the
  * difference and keeps its gap to the title. A link inside the frame moves
  * with it. A link that leaves the frame moves its inner end up to its first
- * vertical run, which changes length; a chord moves its inner end only.
- * `undefined` when a leaving link has a label, no vertical run, or a run
- * that would turn back.
+ * vertical run, which changes length; a straight upright or slanted link
+ * moves its inner end only. A level link stays level, so a turn that would
+ * tilt it is refused: `undefined`, as when a leaving link has a label, no
+ * vertical run, or a run that would turn back.
  */
 export function turnTitle(d:Drawing,id:string):Drawing|undefined {
   const frame=d.items.find(b=>b.id===id)!,inside=members(d,id);
@@ -102,7 +103,10 @@ export function turnTitle(d:Drawing,id:string):Drawing|undefined {
     }
     if(w.labelBox) return;
     const points=a ? [...w.points] : [...w.points].reverse();
-    if(points.length===2) points[0]={x:points[0]!.x,y:points[0]!.y+dy};
+    if(points.length===2) {
+      if(dy && Math.abs(points[0]!.y-points[1]!.y)<1e-6) return;
+      points[0]={x:points[0]!.x,y:points[0]!.y+dy};
+    }
     else {
       const k=points.findIndex((p,i)=>i+1<points.length && Math.abs(p.x-points[i+1]!.x)<1e-6);
       if(k<0) return;
@@ -129,7 +133,10 @@ function passes(d:Drawing,b:Body) {
  * their title. The side is the place of `titleBox`, which the saved layout,
  * replay and every export read.
  */
-function placeTitles(d:Drawing,moved:Set<string>) {
+function placeTitles(d:Drawing,moved:Set<string>,before:Drawing) {
+  // A link that was level before the batch stays level in a copy with a turned title.
+  const level=new Set(before.links.filter(w=>w.points.length===2 && Math.abs(w.points[0]!.y-w.points[1]!.y)<1e-6).map(w=>w.id));
+  const tilts=(x:Drawing)=>x.links.some(w=>level.has(w.id) && (w.points.length!==2 || Math.abs(w.points[0]!.y-w.points[1]!.y)>=1e-6));
   let out=d;
   const frames=d.items.filter(b=>b.kind==='group' && b.title.text && !b.titleSide && !b.duoId)
     .sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
@@ -137,7 +144,7 @@ function placeTitles(d:Drawing,moved:Set<string>) {
     const now=out.items.find(b=>b.id===frame.id)!,r=expand(now.titleBox,clearance);
     if(!out.links.some(w=>moved.has(w.id) && enters(segment(w.points[0]!,w.points.at(-1)!),r))) continue;
     const other=turnTitle(out,frame.id);
-    if(!other) continue;
+    if(!other || tilts(other)) continue;
     const here=passes(out,now),there=passes(other,other.items.find(b=>b.id===frame.id)!);
     if(there<here || (there===here && !isTop(now))) out=other;
   }
@@ -298,7 +305,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     if(!chords) {work.noSlots++;return;}
     // The titles move away from the chords first. If that copy fails a
     // check, the titles stay and a crossing may sit on one, with the halo.
-    const turned=placeTitles(chords,set);
+    const turned=placeTitles(chords,set,best.drawing);
     for(const seated of turned===chords ? [chords] : [turned,chords]) {
       const next=check(seated,set,seen);
       if(next) return next;
