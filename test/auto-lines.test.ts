@@ -242,8 +242,9 @@ it('turns a title by moving the frame where moving the content would tilt a leve
   const south=family.recommended.drawing.items.find(b=>b.id==='south')!;
   expect(south.titleHalo).toBeUndefined();
   expect(south.titleBox.y).toBeGreaterThan(south.y+south.h/2);
+  // Level within the pixel the seat may leave between two terminal centres.
   const echo=family.recommended.drawing.links.find(w=>w.id==='charlie~echo')!;
-  expect(echo.points[0]!.y).toBe(echo.points[1]!.y);
+  expect(Math.abs(echo.points[0]!.y-echo.points[1]!.y)).toBeLessThan(1);
 });
 
 it('keeps the title in place, with the halo, where no form of the turn passes',()=>{

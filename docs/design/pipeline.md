@@ -296,7 +296,7 @@ order for one seating (`titleForms`): first the frame stays and the content
 moves (`turnTitle`): the title strip and the free band on the other side
 change places, links inside the frame move with it, a link that leaves the
 frame moves its inner end up to its first vertical run, and a turn that
-would tilt a link that was level before the batch is not made. Then the
+would tilt a link that is level in the seated copy is not made. Then the
 content stays and the frame moves (`shiftFrame`): both frame edges on that
 axis shift by the difference of the two bands, every link keeps its
 geometry, each ancestor frame grows on that side only as far as it held the

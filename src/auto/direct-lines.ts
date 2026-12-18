@@ -67,6 +67,10 @@ function members(d:Drawing,id:string) {
   return inside;
 }
 
+// Heuristic: a link whose ends differ by less than one pixel in height reads
+// as level; a seat can leave half a pixel between two terminal centres.
+const level=1;
+
 const isTop=(b:Body)=>b.titleBox.y+b.titleBox.h/2<b.y+b.h/2;
 
 /**
@@ -104,7 +108,7 @@ export function turnTitle(d:Drawing,id:string):Drawing|undefined {
     if(w.labelBox) return;
     const points=a ? [...w.points] : [...w.points].reverse();
     if(points.length===2) {
-      if(dy && Math.abs(points[0]!.y-points[1]!.y)<1e-6) return;
+      if(dy && Math.abs(points[0]!.y-points[1]!.y)<level) return;
       points[0]={x:points[0]!.x,y:points[0]!.y+dy};
     }
     else {
@@ -188,10 +192,10 @@ type TitleForm=typeof titleForms[number];
  * their title. The side is the place of `titleBox`, which the saved layout,
  * replay and every export read.
  */
-function placeTitles(d:Drawing,moved:Set<string>,before:Drawing,form:TitleForm) {
-  // A link that was level before the batch stays level in a copy with a turned title.
-  const level=new Set(before.links.filter(w=>w.points.length===2 && Math.abs(w.points[0]!.y-w.points[1]!.y)<1e-6).map(w=>w.id));
-  const tilts=(x:Drawing)=>x.links.some(w=>level.has(w.id) && (w.points.length!==2 || Math.abs(w.points[0]!.y-w.points[1]!.y)>=1e-6));
+function placeTitles(d:Drawing,moved:Set<string>,form:TitleForm) {
+  // A link that is level in the seated copy stays level when its title turns.
+  const flat=new Set(d.links.filter(w=>w.points.length===2 && Math.abs(w.points[0]!.y-w.points[1]!.y)<level).map(w=>w.id));
+  const tilts=(x:Drawing)=>x.links.some(w=>flat.has(w.id) && (w.points.length!==2 || Math.abs(w.points[0]!.y-w.points[1]!.y)>=level));
   let out=d;
   const frames=d.items.filter(b=>b.kind==='group' && b.title.text && !b.titleSide && !b.duoId)
     .sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
@@ -363,7 +367,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     // on one, with the halo. Every copy is one trial against the budget. A
     // copy tried before keeps its verdict: if it passed, it already
     // competes and this seating ends; if it failed, the next copy follows.
-    const copies=titleForms.map(form=>placeTitles(chords,set,best.drawing,form)).filter(c=>c!==chords);
+    const copies=titleForms.map(form=>placeTitles(chords,set,form)).filter(c=>c!==chords);
     for(const seated of [...copies,chords]) {
       const key=JSON.stringify([seated.links.map(w=>w.points),seated.items.map(b=>[b.y,b.h,b.titleBox])]);
       if(seen.has(key)) {
