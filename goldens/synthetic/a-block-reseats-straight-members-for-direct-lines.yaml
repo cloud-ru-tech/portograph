@@ -2,7 +2,7 @@
 sheet: {flow: TB}
 groups:
   upper: {}
-  lower: {}
+  lower: {titleSide: bottom}
 nodes:
   north: {group: upper}
   west: {group: upper}
