@@ -174,10 +174,12 @@ For example, `sheet: {nodeLabelWrap: 40}` allows wider names. Use `sheet: {nodeL
 to keep only authored line breaks. Booleans and numeric strings are invalid.
 
 Each authored line wraps independently when its measured width exceeds the limit.
-A break replaces an ordinary space between words. A long word such as `core-sw-01.example.net`
+A break replaces the last ordinary space in a run between words. Any earlier spaces
+in the run stay on the preceding line. Tabs never supply a break. A long word such as `core-sw-01.example.net`
 stays whole and can widen the node. Other text, including descriptions, group titles, port
 labels and link labels, keeps its existing breaks. The topology retains the authored label.
-Saved layouts replay the lines they recorded, including drawings made before wrapping.
+Saved automatic drawings replay the lines they recorded, including drawings made before wrapping.
+Hand layout files store the arrangement and measure labels again when rendered.
 V2 conversion leaves this setting absent, so the default applies. A v2 `layout.nodeLabelWrap`
 is an unknown layout setting and is reported as dropped.
 

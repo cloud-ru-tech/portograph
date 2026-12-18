@@ -74,6 +74,11 @@ export async function importDrawio(input: InputDocument, drawio: string, options
   const legendUnknown = legendAttr === undefined;
   const legend = legendUnknown ? [...edited.keys()].some(k => k.startsWith('pg:legend:')) : legendAttr !== '0';
   const reference = readDrawio(renderDrawio(input, geometry, routed.routes, { legend }));
+  // Older exports let draw.io wrap node names. Compare against their original
+  // style so an edit back to wrap on a new export still gets a style report.
+  if (edited.get('pg:root')?.attrs['pg-node-whitespace'] === undefined) {
+    for (const {id} of original.nodes) reference.get(id)!.style.set('whiteSpace', 'wrap');
+  }
   // The content size of each node: its box without `fill`.
   const content = new Map(computeGeometry(input, { ...original, nodes: original.nodes.map(({ fill: _fill, ...n }) => n) }).nodes.map(n => [n.id, n.box]));
 

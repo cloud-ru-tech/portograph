@@ -23,11 +23,11 @@ export function groupTexts(input: InputDocument, id: string): string[] {
  * All that a reader can see of a node: the display text of its label and description, its symbol, the frames around it
  * and the labels and paint of its pills. Two nodes with the same look cannot be told apart in the picture.
  */
-export function nodeLooks(input: InputDocument): (id: string) => string {
+export function nodeLooks(input: InputDocument): (id: string, label: string) => string {
   const paint = sheetPaint(input), symbol = nodeSymbols(input, paint);
-  return id => {
+  return (id, label) => {
     const node = input.nodes[id]!;
-    return JSON.stringify([displayText(node.label ?? id), displayText(node.description ?? ''), symbol(id), groupTexts(input, id),
+    return JSON.stringify([displayText(label), displayText(node.description ?? ''), symbol(id), groupTexts(input, id),
       node.ports.map(p => JSON.stringify([displayText(p.label ?? p.name), paint.port(node.class, p.class)])).sort()]);
   };
 }

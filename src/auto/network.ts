@@ -1,4 +1,4 @@
-import { wrapNodeLabel } from '../text/node-label.js';
+import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
 import { projectMeshes } from './mesh.js';
 import type { Endpoint, InputDocument } from '../schema.js';
@@ -94,18 +94,6 @@ function sheetNames(doc:InputDocument,peers:string[][],legacy=false) {
     captions.set(id, title ? distinctTitle(title, id) : '');
   }
   return captions;
-}
-
-// Replay uses the recorded lines, including pre-wrap drawings. Check that
-// only spaces became newlines, then independently measure the recorded text
-// so evaluateSnapshot still checks the entire title and its box.
-function savedName(source: string, saved: string | undefined, columns?: number): string {
-  const original = measureText(source).lines.join('\n');
-  if (saved === original || columns === 0 || typeof saved !== 'string' || saved.length !== original.length) return original;
-  for (let i = 0; i < original.length; i++) {
-    if (original[i] !== saved[i] && !(original[i] === ' ' && saved[i] === '\n')) return original;
-  }
-  return saved;
 }
 
 function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; legacyPills?: boolean; legacy?: boolean; savedNames?: Map<string,string> }): Network {

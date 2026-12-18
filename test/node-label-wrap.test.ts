@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import {
-  autoLayout, checkLayoutText, computeGeometry, convertV2, drawio, makeNetwork, parse,
-  parseInput, parseWithDiagnostics, render, restoreFinalLayout, saveAutoLayout, stringifyInput,
+  autoLayout, checkLayoutText, checkSheet, computeGeometry, convertV2, drawio, makeNetwork, parse,
+  parseInput, parseWithDiagnostics, render, renderDrawio, restoreFinalLayout, routeLayout, saveAutoLayout, stringifyInput,
 } from '../src/index.js';
+import { digest } from '../src/auto/digest.js';
 import { readDrawio } from '../src/drawio-import/model.js';
 
 function name(label: string, columns?: number) {
@@ -106,4 +107,101 @@ it('takes recorded breaks by node ID and checks them against authored lines', ()
   const unbroken = autoLayout(doc).recommended.drawing;
   doc.nodes.a!.label = 'North\nSouth';
   expect(() => saveAutoLayout(doc, unbroken)).toThrow(/invalid body/);
+});
+
+it('fits equality inside a packed line and breaks only at the last interior space', () => {
+  expect(name('P m xxxx', 3)).toBe('P m\nxxxx');
+  expect(name('  abc xyz  ', 3)).toBe('  abc\nxyz  ');
+  expect(name('abc    xyz', 3)).toBe('abc   \nxyz');
+});
+
+const handLayout = readFileSync('test/fixtures/review-11/plain-ab.layout.yaml', 'utf8');
+function handInput(b: string, c: string, nodeLabelWrap?: number) {
+  const doc = parseInput(readFileSync('test/fixtures/review-11/zwsp-ab.input.yaml', 'utf8'));
+  doc.nodes.b!.label = b;
+  doc.nodes.c!.label = c;
+  if (nodeLabelWrap !== undefined) doc.sheet = {nodeLabelWrap};
+  return doc;
+}
+
+it('compares and reports measured names with matching authored and added breaks', async () => {
+  const shown = 'Distribution switch\nof the east wing';
+  const doc = handInput('Distribution switch of the east wing', shown);
+  const {defects} = await checkSheet(doc, handLayout);
+  expect(defects).toMatchObject([{code: 'node-identity', ids: ['b', 'c']}]);
+  expect(defects[0]!.message).toContain(JSON.stringify(shown));
+});
+
+it('distinguishes a wrapped name from a single line and respects zero', async () => {
+  const defects = async (second: string, columns: number) =>
+    (await checkSheet(handInput('North South', second, columns), handLayout)).defects.map(d => d.code);
+  expect(await defects('North\u00a0South', 5)).toEqual([]);
+  expect(await defects('North\nSouth', 5)).toEqual(['node-identity']);
+  expect(await defects('North\nSouth', 0)).toEqual([]);
+  expect(await defects('North\u00a0South', 0)).toEqual(['node-identity']);
+});
+
+it.each([
+  ['North\tSouth', 'North\n\n\n\nSouth'],
+  ['North  South', 'North\n\nSouth'],
+  ['North  South', 'North\n South'],
+  [' North South ', '\nNorth South\n'],
+  ['Start\r\nNorth\t South', 'Start\nNorth   \n South'],
+])('rejects impossible recorded breaks in %j despite valid geometry', (source, drawn) => {
+  const document = (label: string) => parse(JSON.stringify({nodes: {a: {label}}}));
+  const other = document(drawn);
+  const drawing = autoLayout(other).recommended.drawing;
+  const saved = JSON.parse(saveAutoLayout(other, drawing));
+  const doc = document(source);
+  saved.document = doc;
+  saved.topology = digest(doc);
+  expect(() => restoreFinalLayout(JSON.stringify(saved))).toThrow(/invalid body a/);
+  expect(() => saveAutoLayout(doc, drawing)).toThrow(/invalid body a/);
+});
+
+it('locates legal breaks after tabs, CRLF and spare spaces without replay reflow', () => {
+  const doc = handInput('A\tB  C\r\nD\tE F', 'Other', 1);
+  const drawing = autoLayout(doc).recommended.drawing;
+  const saved = saveAutoLayout({...doc, sheet: {nodeLabelWrap: 80}}, drawing);
+  const replay = restoreFinalLayout(saved);
+  expect(replay.drawing.items.find(n => n.id === 'b')!.title.text).toBe('A    B \nC\nD    E\nF');
+});
+
+it.each([5, 0])('keeps the measured hand node label in draw.io at width %i', async columns => {
+  const doc = handInput('North South', 'West', columns);
+  const {geometry, routes} = await routeLayout(doc, checkLayoutText(doc, handLayout).resolved!);
+  const cell = readDrawio(renderDrawio(doc, geometry, routes)).get('b')!;
+  expect(cell.value).toBe(columns ? 'North\nSouth' : 'North South');
+  expect(cell.style.get('whiteSpace')).toBe('nowrap');
+});
+
+it('uses the hand measurement override for the limit, breaks and label box', () => {
+  const doc = handInput('iiiiii iiiiii', 'WWWW WWWW', 10);
+  const layout = checkLayoutText(doc, handLayout).resolved!;
+  const measure = (s: string) => {
+    const lines = s.split('\n');
+    return {width: 10 * Math.max(...lines.map(line => line.length)), height: 16 * lines.length};
+  };
+  const geometry = computeGeometry(doc, layout, {measure});
+  expect(geometry.nodes.find(n => n.id === 'b')!.label).toMatchObject({text: 'iiiiii\niiiiii', box: {w: 60, h: 32}});
+  expect(geometry.nodes.find(n => n.id === 'c')!.label).toMatchObject({text: 'WWWW WWWW', box: {w: 90, h: 16}});
+});
+
+it('uses unrounded default hand advances and accepts exact equality', () => {
+  // At 12 px both names fit three rounded zeros, but only P m fits three actual zeros.
+  const doc = handInput('P W', 'P m', 3);
+  const {nodes} = computeGeometry(doc, checkLayoutText(doc, handLayout).resolved!);
+  expect(nodes.find(n => n.id === 'b')!.label.text).toBe('P\nW');
+  expect(nodes.find(n => n.id === 'c')!.label.text).toBe('P m');
+});
+
+it('measures a custom line as a whole when its width includes fixed padding', () => {
+  const doc = handInput('P m xxxx', 'West', 2);
+  const layout = checkLayoutText(doc, handLayout).resolved!;
+  const measure = (s: string) => {
+    const lines = s.split('\n');
+    return {width: 10 + 10 * Math.max(...lines.map(line => line.length)), height: 16 * lines.length};
+  };
+  const {nodes} = computeGeometry(doc, layout, {measure});
+  expect(nodes.find(n => n.id === 'b')!.label).toMatchObject({text: 'P m\nxxxx', box: {w: 50, h: 32}});
 });

@@ -50,13 +50,15 @@ export function measureText(text: string, style: TextStyle = {}): TextMeasuremen
   return result;
 }
 
+export const expandTabs = (text: string) => text.replace(/\t/g, '    ');
+
 function measurement(text: string, fontSize: number, weight: FontWeight): TextMeasurement {
   const font = FONT_METRICS[weight];
   const scale = fontSize / font.unitsPerEm;
   const ascent = font.ascent * scale;
   const descent = font.descent * scale;
   const lineHeight = Math.ceil((font.ascent + font.descent + font.lineGap) * scale);
-  const lines = text === '' ? [] : text.replace(/\t/g, '    ').split(/\r\n|\r|\n/);
+  const lines = text === '' ? [] : expandTabs(text).split(/\r\n|\r|\n/);
   const unsupported = new Set<string>();
   let width = 0;
   for (const line of lines) {

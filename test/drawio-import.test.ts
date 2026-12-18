@@ -110,6 +110,14 @@ describe('drawio export carries the layout', () => {
     const root = new Edit(xml).doc.getElementsByTagName('UserObject');
     const owner = Array.from(root).find(e => e.getAttribute('id') === 'pg:root')!;
     expect(owner.getAttribute('pg-layout')).toBe(fixtureLayout());
+    expect(owner.getAttribute('pg-node-whitespace')).toBe('nowrap');
+  });
+
+  it('reports an owner enabling node wrapping on a new export', async () => {
+    const input = fixtureInput();
+    const edit = new Edit(await exportDrawio(input, fixtureLayout())).style('b', {whiteSpace: 'wrap'});
+    const {reports} = await importDrawio(input, edit.text());
+    expect(reports).toEqual([expect.stringContaining('style b: whiteSpace=wrap')]);
   });
 });
 

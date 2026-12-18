@@ -28,10 +28,14 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
   const defects = [...checkBoxes(input, result.geometry, boxes), ...lineDefects];
   // Two nodes that look the same: the picture cannot show which of them a link, a port or a place belongs to.
   const look = nodeLooks(input), same = new Map<string, string[]>();
-  for (const n of result.geometry.nodes) same.set(look(n.id), [...same.get(look(n.id)) ?? [], n.id]);
+  for (const n of result.geometry.nodes) {
+    const key = look(n.id, n.label.text);
+    same.set(key, [...same.get(key) ?? [], n.id]);
+  }
   for (const ids of same.values()) if (ids.length > 1) {
-    const text = displayText(input.nodes[ids[0]!]!.label ?? ids[0]!);
-    defects.push({ code: 'node-identity', ids, location: cell(boxes.get(ids[0]!)!.cell),
+    const first = boxes.get(ids[0]!)!;
+    const text = displayText(first.label.text);
+    defects.push({ code: 'node-identity', ids, location: cell(first.cell),
       message: `Nodes ${ids.join(', ')} look the same in the picture: label ${JSON.stringify(text)}, the same description, symbol, frames and pill labels. A reader cannot tell which node is which.`,
       hint: `Give ${ids.slice(1).map(id => `nodes.${id}`).join(', ')} a different label or description in the input.` });
   }

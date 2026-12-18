@@ -22,7 +22,9 @@ Node names wrap during measurement (`src/text/node-label.ts`). The default line 
 greedily, then a backward pass moves words onto the following line while that reduces the
 larger width of the pair. The drawing stores the resulting text on the title. Replay checks
 the text against the source and measures the saved lines without choosing new breaks.
-Hand layout carries the measured label into node geometry. See [node drawing style](../schema-input.md#node-drawing-style).
+Hand layout carries the measured label into node geometry. A supplied measurement callback
+sets both the width of a zero and the width of each proposed line, including any rounding
+or kerning. The default uses unrounded Verdana advances and rounds the final box outward. See [node drawing style](../schema-input.md#node-drawing-style).
 
 Automatic port labels use 9 px regular Verdana. A one-line pill is 11 px high, with 3 px
 padding on each end and a preferred minimum width of 24 px. The router still reserves the

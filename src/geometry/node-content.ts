@@ -2,11 +2,13 @@ import { wrapNodeLabel } from '../text/node-label.js';
 import type {Node,NodeContentStyle} from '../schema.js';
 import {resolveNodeIcon} from '../node-style.js';
 import type {GeometryStyle} from './style.js';
-import type {TextMeasure} from './measure.js';
+import {estimateText, type TextMeasure} from './measure.js';
 import type {Box} from './types.js';
 
 export function measureNodeContent(node:Node,id:string,style:GeometryStyle,measure:TextMeasure,arrangement:NodeContentStyle='stacked',columns?:number) {
-  const label=wrapNodeLabel(node.label??id,style.nodeFont,columns);
+  // The default box rounds outward. Wrap on unrounded advances before that step.
+  const width = measure === estimateText ? undefined : (text: string) => measure(text, style.nodeFont).width;
+  const label=wrapNodeLabel(node.label??id,style.nodeFont,columns,width);
   const name=measure(label,style.nodeFont);
   const description=node.description?measure(node.description,style.descriptionFont):undefined;
   const iconName=resolveNodeIcon(node), iconSize=iconName?Math.max(1,style.iconSize-8):0;
