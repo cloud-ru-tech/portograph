@@ -82,6 +82,8 @@ export function drawingProblems(d: Drawing): string[] {
   const items = new Map(d.items.map(i => [i.id, i]));
   const pins = new Map(d.pins.map(p => [p.id, p]));
   for (const item of d.items) {
+    if (item.titleHalo !== undefined && (item.titleHalo !== true || item.kind !== 'group'))
+      problems.push(`item ${item.id} has a title halo but is not a group`);
     if (item.parent === undefined) continue;
     const parent = items.get(item.parent);
     if (!parent) problems.push(`item ${item.id} has unknown parent ${item.parent}`);

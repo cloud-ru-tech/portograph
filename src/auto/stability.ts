@@ -107,6 +107,10 @@ export function assertPreviousGeometry(value: unknown): asserts value is Drawing
     assertOptionalString(raw.class, `${at}.class`);
     assertOptionalString(raw.icon, `${at}.icon`);
     assertOptionalString(raw.cardIcon, `${at}.cardIcon`);
+    // Absent keeps the title clear of links; true lets a chord pass behind a group title.
+    if (raw.titleHalo !== undefined && (raw.titleHalo !== true || raw.kind !== 'group')) {
+      throw new Error(`Invalid previous geometry: ${at}.titleHalo must be true on a group or absent`);
+    }
     if (raw.mesh !== undefined) {
       if (!Array.isArray(raw.mesh)) {
         throw new Error(`Invalid previous geometry: ${at}.mesh must be an array`);

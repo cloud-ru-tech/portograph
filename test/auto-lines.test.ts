@@ -8,6 +8,7 @@ import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
 import { seatChords } from '../src/auto/block-chords.js';
+import { assertPreviousGeometry } from '../src/auto/stability.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 
@@ -88,4 +89,25 @@ it('keeps a group title halo when the old routes survive a deleted link',()=>{
   const next=autoLayout(doc2,{previous:saveAutoLayout(doc1,first.drawing)});
   const survived=[next.recommended,...next.alternatives].find(c=>c.strategy==='surviving-routes')!;
   expect(survived.drawing.items.find(b=>b.id==='mid')!.titleHalo).toBe(true);
+});
+
+it('accepts a title halo only as true on a group, in a previous drawing and in an export',()=>{
+  const doc=read('a-chord-can-pass-behind-a-group-title'),net=makeNetwork(doc);
+  const d=autoLayout(doc).recommended.drawing;
+  const node=structuredClone(d),item=node.items.find(b=>b.kind==='node')!;
+  item.titleHalo=true;
+  expect(evaluate(net,node).errors).toContainEqual(expect.stringContaining('Missing or invalid body'));
+  expect(()=>renderAutoSvg(node)).toThrow(/title halo/);
+  const saved=JSON.parse(saveAutoLayout(doc,d));
+  const halo=(value:unknown,kind:'node'|'group')=>{
+    const copy=structuredClone(saved);
+    copy.drawing.items.find((b:{kind:string})=>b.kind===kind).titleHalo=value;
+    return copy.drawing;
+  };
+  expect(()=>assertPreviousGeometry(halo(true,'node'))).toThrow(/titleHalo/);
+  expect(()=>assertPreviousGeometry(halo(false,'group'))).toThrow(/titleHalo/);
+  expect(()=>assertPreviousGeometry(halo(true,'group'))).not.toThrow();
+  const odd=structuredClone(d);
+  (odd.items.find(b=>b.kind==='group')! as {titleHalo?:unknown}).titleHalo=false;
+  expect(evaluate(net,odd).errors).toContainEqual(expect.stringContaining('Missing or invalid body'));
 });
