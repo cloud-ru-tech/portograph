@@ -152,3 +152,46 @@ it('changes a complete solid block as one and leaves a fabric block whole when i
   expect(work!.direct).toMatchObject({changed:0,blockLimit:false});
   expect(work!.direct!.attempts).toBeGreaterThan(0);
 });
+
+it('compares copies that straighten the same links by cost, so fewer crossings win',()=>{
+  const {recommended}=autoLayout(read('a-block-routes-only-the-refused-member-around-a-body'));
+  expect(recommended.revisions?.at(-1)).toBe('direct-lines');
+  expect(recommended.metrics).toMatchObject({bends:0,crossings:9,maxCrossingsPerLink:4});
+});
+
+it('never lets two links between the same two nodes cross each other',()=>{
+  const {recommended,alternatives}=autoLayout(read('an-implicit-idle-port-splits-a-bundle'));
+  for(const c of [recommended,...alternatives]) {
+    const pins=new Map(c.drawing.pins.map(p=>[p.id,p]));
+    const pair=c.drawing.links.filter(w=>pins.get(w.from)!.owner==='amber' && pins.get(w.to)!.owner==='leaf0');
+    expect(pair).toHaveLength(2);
+    if(c.revisions?.includes('direct-lines')) expect(pair.every(w=>w.points.length===2)).toBe(true);
+  }
+  expect(recommended.metrics.crossings).toBe(0);
+});
+
+it('refuses a crossing on a group title and keeps the roundabout when every straight copy has one',()=>{
+  const {recommended,work}=autoLayout(read('a-complete-bar-group-keeps-its-drops'));
+  expect(recommended.revisions ?? []).not.toContain('direct-lines');
+  expect(work!.direct!.guarded.textCrossings).toBeGreaterThan(0);
+  expect(recommended.metrics.bends).toBeGreaterThan(0);
+});
+
+it('keeps a chord the clearance band away from a body that is not its end',()=>{
+  const {recommended,work}=autoLayout(read('a-top-leaf-row-takes-the-order-of-its-hubs'));
+  expect(recommended.revisions ?? []).not.toContain('direct-lines');
+  expect(work!.direct!.blocked).toBeGreaterThan(0);
+});
+
+it('counts whole-drawing trials against the budget and skips a scene over the limit',()=>{
+  const doc=read('a-block-routes-only-the-refused-member-around-a-body'),net=makeNetwork(doc);
+  const {alternatives}=autoLayout(doc),base=alternatives[0]!;
+  expect(base.revisions ?? []).not.toContain('direct-lines');
+  const ranked=[base],work=directLines(net,ranked,[],undefined,1);
+  expect(work).toMatchObject({attempts:1,exhausted:true});
+  expect(ranked.length===1 || evaluate(net,ranked[0]!.drawing).errors.length===0).toBe(true);
+  const huge={...base,drawing:{...base.drawing,pins:Array.from({length:3001},()=>base.drawing.pins[0]!)}};
+  const big=[huge];
+  expect(directLines(net,big,[])).toMatchObject({sceneTooLarge:true,attempts:0});
+  expect(big).toEqual([huge]);
+});
