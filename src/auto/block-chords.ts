@@ -15,7 +15,7 @@ import type { Body, Drawing, Face, Network, Terminal, Wire } from './types.js';
 // Heuristic: at most three joint strategies and two axes per fallback.
 // Share twice the complete budget of the length pass across all blocks.
 export const chordTrials=24;
-type Seat={pin:Terminal;far:Body;side:Face;move:boolean};
+type Seat={pin:Terminal;far:Body;side:Face;move:boolean;rank:number};
 type Axis='x'|'y';
 const facingAxis=(dx:number,dy:number):Axis=>Math.abs(dx)>=Math.abs(dy)?'x':'y';
 
@@ -25,10 +25,11 @@ function seat(bank:Seat[],body:Body,others:Terminal[]) {
   const side=bank[0]!.side,row=side==='N'||side==='S',axis=row?'x':'y';
   const low=body[axis]+slotInset,high=body[axis]+(row?body.w:body.h)-slotInset;
   const radius=(s:Seat)=>(row?s.pin.w:s.pin.h)/2;
-  // A stable tie retains block.members order (solver content rank).
-  bank.sort((a,b)=>center(a.far)[axis]-center(b.far)[axis]);
-  // Equal starts keep network pin order. Valid same-face boxes are disjoint.
-  const fixed=others.filter(t=>t.side===side).sort((a,b)=>a[axis]-b[axis]);
+  // Last tie-break: the order of the members (solver content rank).
+  bank.sort((a,b)=>center(a.far)[axis]-center(b.far)[axis] || a.rank-b.rank);
+  // Valid same-face boxes are disjoint. Last tie-break: network pin order.
+  const fixed=others.map((t,i)=>({t,i})).filter(({t})=>t.side===side)
+    .sort((a,b)=>a.t[axis]-b.t[axis] || a.i-b.i).map(({t})=>t);
   const backwards=fixed.slice().reverse();
   // Slide past unrelated fixed ports in the direction of the sweep.
   function free(s:Seat,pos:number,forward:boolean) {
@@ -73,16 +74,16 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|
   const links=new Map(d.links.map(w=>[w.id,w]));
   const banks=new Map<Body,Map<Face,Seat[]>>();
   const terminals=new Set<string>();
-  function add(pin:Terminal,body:Body,far:Body,side:Face,change:boolean) {
+  function add(pin:Terminal,body:Body,far:Body,side:Face,change:boolean,rank:number) {
     terminals.add(pin.id);
     if(!banks.has(body)) banks.set(body,new Map());
     const faces=banks.get(body)!;
     const move=change && pin.kind==='anonymous';
     if(!move) side=pin.side;
     if(!faces.has(side)) faces.set(side,[]);
-    faces.get(side)!.push({pin,far,side,move});
+    faces.get(side)!.push({pin,far,side,move,rank});
   }
-  for(const id of members) {
+  for(const [rank,id] of members.entries()) {
     const w=links.get(id)!,a=pins.get(w.from)!,b=pins.get(w.to)!;
     const u=items.get(a.owner)!,v=items.get(b.owner)!;
     const dx=center(v).x-center(u).x,dy=center(v).y-center(u).y;
@@ -91,8 +92,8 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|
     const other:Face=across?(dx>0?'W':'E'):(dy>0?'N':'S');
     const change=axis!=='fixed' && ids.has(id);
     if(change && ((a.kind==='named' && a.side!==side) || (b.kind==='named' && b.side!==other))) return;
-    add(a,u,v,side,change);
-    add(b,v,u,other,change);
+    add(a,u,v,side,change,rank);
+    add(b,v,u,other,change,rank);
   }
   const others=new Map<string,Terminal[]>();
   for(const p of d.pins) if(!terminals.has(p.id)) {
