@@ -413,7 +413,7 @@ the same way, but its topology may differ.
 SVG, PNG and draw.io read the same drawing (`render.ts`). `drawingProblems` checks the contract
 first (ids, parents, port faces, attachments). Cables are drawn as straight runs, angled bends or
 quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never changes geometry.
-A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one ordinary cable width on each side. Draw.io gives it a filled text cell.
+A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one primary cable width (2.5 px) on each side. Draw.io gives it a filled text cell.
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
 same visible pill bounds and keep its centre on the device edge.
