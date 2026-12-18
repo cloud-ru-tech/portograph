@@ -1,4 +1,4 @@
-import { expandTabs, measureText, type TextStyle } from './index.js';
+import { expandTabs, measureText, textAdvance, type TextStyle } from './index.js';
 
 // Keep a line of text within about six minimum node heights (6 × 36 px).
 // At 11 px bold, 28 Verdana zero advances are 219 px. Scale with the font.
@@ -44,7 +44,9 @@ export function savedName(source: string, saved: string | undefined, columns?: n
 export function wrapNodeLabel(text: string, style: TextStyle, columns = DEFAULT_NODE_LABEL_WRAP,
   measuredWidth?: (s: string) => number): string {
   if (!columns || !text.includes(' ')) return text;
-  const width = measuredWidth ?? ((s: string) => measureText(s, style).width);
+  // Both the limit and the words scale by the same font size. Compare in
+  // font units so fractional pixels cannot turn an exact fit into overflow.
+  const width = measuredWidth ?? ((s: string) => textAdvance(s, style.weight));
   const space = width(' ');
   const limit = columns * width('0');
   if (width(text) <= limit) return text;

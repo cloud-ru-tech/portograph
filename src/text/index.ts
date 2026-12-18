@@ -52,6 +52,11 @@ export function measureText(text: string, style: TextStyle = {}): TextMeasuremen
 
 export const expandTabs = (text: string) => text.replace(/\t/g, '    ');
 
+/** A scale of one keeps glyph advances in integer font units. */
+export function textAdvance(text: string, weight: FontWeight = 400): number {
+  return measureText(text, { weight, fontSize: FONT_METRICS[weight].unitsPerEm }).width;
+}
+
 function measurement(text: string, fontSize: number, weight: FontWeight): TextMeasurement {
   const font = FONT_METRICS[weight];
   const scale = fontSize / font.unitsPerEm;

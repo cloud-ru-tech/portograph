@@ -115,9 +115,37 @@ describe('drawio export carries the layout', () => {
 
   it('reports an owner enabling node wrapping on a new export', async () => {
     const input = fixtureInput();
+    input.nodes.b!.label = 'Distribution switch of the east wing';
     const edit = new Edit(await exportDrawio(input, fixtureLayout())).style('b', {whiteSpace: 'wrap'});
     const {reports} = await importDrawio(input, edit.text());
     expect(reports).toEqual([expect.stringContaining('style b: whiteSpace=wrap')]);
+  });
+});
+
+describe('hand exports before node label wrapping', () => {
+  // Both files came from 0.7.0. Measuring x with automatic breaks would also
+  // change the tracks spanned by the filled node below it.
+  const fixture = 'test/fixtures/review-07/fill-order-ab';
+  const input = () => parseInput(readFileSync(`${fixture}.input.yaml`, 'utf8'));
+  const layout = readFileSync(`${fixture}.layout.yaml`, 'utf8');
+
+  it.each(['pre-wrap', 'pre-wrap-no-legend'])('keeps the carried layout of %s without edits', async file => {
+    const doc = input();
+    const result = await importDrawio(doc, readFileSync(`${FIXTURE}/${file}.drawio`, 'utf8'));
+    expect(result).toEqual({layout, reports: [], errors: []});
+    expect(doc).toEqual(input());
+  });
+
+  it('still finds a move of the long node into the row below filled', async () => {
+    const edit = new Edit(readFileSync(`${FIXTURE}/pre-wrap.drawio`, 'utf8')).move('x', 0, 130);
+    const result = await importDrawio(input(), edit.text());
+    expect(result).toEqual({layout: layout.replace('x: 1 3', 'x: 3 3'), reports: [], errors: []});
+  });
+
+  it('compares the result with the original wrap style after a style edit', async () => {
+    const edit = new Edit(readFileSync(`${FIXTURE}/pre-wrap.drawio`, 'utf8')).style('x', {whiteSpace: 'nowrap'});
+    const result = await importDrawio(input(), edit.text());
+    expect(result).toEqual({layout, reports: [expect.stringContaining('style x: whiteSpace=nowrap')], errors: []});
   });
 });
 

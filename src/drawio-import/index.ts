@@ -14,7 +14,7 @@ import { checkLayoutText } from '../layout-file/check.js';
 import type { LayoutCheck } from '../layout-file/check.js';
 import { stringifyLayout, cellText } from '../layout-file/serialize.js';
 import { routeLayout } from '../route/index.js';
-import type { RouteOptions } from '../route/types.js';
+import type { RouteOptions, RouteResult } from '../route/types.js';
 import { renderDrawio } from '../render/drawio.js';
 import { computeGeometry } from '../geometry/geometry.js';
 import type { Geometry } from '../geometry/types.js';
@@ -58,10 +58,15 @@ interface LinkPlan { id: string; values: { value: Value; why?: string }[]; step:
 
 interface Placed { id: string; rows: Track[]; cols: Track[]; fill?: true; box: Box; moved: boolean; resized: boolean }
 
-export async function importDrawio(input: InputDocument, drawio: string, options: RouteOptions = {}): Promise<ImportResult> {
+export async function importDrawio(authored: InputDocument, drawio: string, options: RouteOptions = {}): Promise<ImportResult> {
   const edited = readDrawio(drawio);
-  const carried = edited.get('pg:root')?.attrs['pg-layout'];
+  const root = edited.get('pg:root')?.attrs;
+  const carried = root?.['pg-layout'];
   if (carried === undefined) throw new Error('the drawio file has no portograf layout on its root cell; export it with "portograph render <input.yaml> --layout <layout.yaml> -o <sheet>.drawio", and edit that file');
+  // Before measured line breaks, only draw.io wrapped names. Use the same
+  // sizing for both routes and all edit inference without changing the source.
+  const legacy = root?.['pg-node-whitespace'] === undefined;
+  const input = legacy ? { ...authored, sheet: { ...authored.sheet, nodeLabelWrap: 0 } } : authored;
   const check = checkLayoutText(input, carried);
   if (!check.resolved) throw new Error(`the layout in the drawio file does not fit the input file: ${check.errors[0]?.path} ${check.errors[0]?.message}`);
   const original = check.resolved;
@@ -70,15 +75,17 @@ export async function importDrawio(input: InputDocument, drawio: string, options
   // The export options are in the file: the reference and the result render as the export did.
   // An older export has no `pg-legend`: the legend option is unknown. The file then renders with a legend when it has
   // legend cells, and a missing legend cell is not a report (a deleted legend and an export without it look the same).
-  const legendAttr = edited.get('pg:root')?.attrs['pg-legend'];
+  const legendAttr = root?.['pg-legend'];
   const legendUnknown = legendAttr === undefined;
   const legend = legendUnknown ? [...edited.keys()].some(k => k.startsWith('pg:legend:')) : legendAttr !== '0';
-  const reference = readDrawio(renderDrawio(input, geometry, routed.routes, { legend }));
-  // Older exports let draw.io wrap node names. Compare against their original
-  // style so an edit back to wrap on a new export still gets a style report.
-  if (edited.get('pg:root')?.attrs['pg-node-whitespace'] === undefined) {
-    for (const {id} of original.nodes) reference.get(id)!.style.set('whiteSpace', 'wrap');
+  function renderCells(route: RouteResult) {
+    const cells = readDrawio(renderDrawio(input, route.geometry, route.routes, { legend }));
+    if (legacy) {
+      for (const { id } of original.nodes) cells.get(id)!.style.set('whiteSpace', 'wrap');
+    }
+    return cells;
   }
+  const reference = renderCells(routed);
   // The content size of each node: its box without `fill`.
   const content = new Map(computeGeometry(input, { ...original, nodes: original.nodes.map(({ fill: _fill, ...n }) => n) }).nodes.map(n => [n.id, n.box]));
 
@@ -128,7 +135,7 @@ export async function importDrawio(input: InputDocument, drawio: string, options
   const text = stringifyLayout(resolved);
   const result = await routeLayout(input, resolved, options);
   const errors = result.errors.map(e => `error ${e.code} ${e.link ?? ''}: ${e.message}`);
-  const final = readDrawio(renderDrawio(input, result.geometry, result.routes, { legend }));
+  const final = renderCells(result);
   const rFirst = result.geometry.nodes[0], rBox = rFirst && absoluteBox(final, rFirst.id);
   const rOffset: Point = rFirst && rBox ? [rBox.x - rFirst.box.x, rBox.y - rFirst.box.y] : [0, 0];
   const bands = (tracks: { start: number; size: number }[], off: number) => tracks.map(t => ({ start: t.start + off, end: t.start + t.size + off }));

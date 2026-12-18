@@ -195,6 +195,14 @@ it('uses unrounded default hand advances and accepts exact equality', () => {
   expect(nodes.find(n => n.id === 'c')!.label.text).toBe('P m');
 });
 
+it('packs an exact fit at a fractional hand font size', () => {
+  // The first three words occupy exactly seven zeros in bold Verdana.
+  const doc = handInput('a o Do00 zzzzzzzzzzzzzz', 'West', 7);
+  const layout = checkLayoutText(doc, handLayout).resolved!;
+  const {nodes} = computeGeometry(doc, layout, {style: {nodeFont: {fontSize: 11.1, lineHeight: 16, weight: 700}}});
+  expect(nodes.find(n => n.id === 'b')!.label).toMatchObject({text: 'a o Do00\nzzzzzzzzzzzzzz', box: {h: 32}});
+});
+
 it('measures a custom line as a whole when its width includes fixed padding', () => {
   const doc = handInput('P m xxxx', 'West', 2);
   const layout = checkLayoutText(doc, handLayout).resolved!;
