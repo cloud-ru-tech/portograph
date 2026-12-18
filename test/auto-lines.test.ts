@@ -175,6 +175,15 @@ it('compares copies that straighten the same links by cost, so fewer crossings w
   expect(recommended.metrics).toMatchObject({bends:0,crossings:9,maxCrossingsPerLink:4});
 });
 
+it('reseats the straight members of a block in its own unit when another unit fails',()=>{
+  let text=readFileSync('goldens/synthetic/a-block-reseats-straight-members-for-direct-lines.yaml','utf8');
+  text=text.replace('groups:\n','groups:\n  island: {}\n').replace('nodes:\n',['nodes:','  isle_top: {group: island, ports: [s]}',
+    '  isle_mid: {group: island, ports: [n, s]}','  isle_bot: {group: island, ports: [n]}',''].join('\n'))+
+    ['  - [isle_top.s, isle_mid.n]','  - [isle_mid.s, isle_bot.n]','  - [isle_top, isle_bot]',''].join('\n');
+  const {recommended}=autoLayout(parse(text));
+  expect(recommended.drawing.links.filter(w=>w.points.length>2).map(w=>w.id)).toEqual(['isle_top~isle_bot']);
+});
+
 it('straightens two links between the same two nodes together and never lets them cross',()=>{
   const {recommended,alternatives}=autoLayout(read('sibling-frames-keep-the-band-gap'));
   const pair=(c:Candidate)=>c.drawing.links.filter(w=>w.id.startsWith('a-sync1~c-sync1'));
@@ -197,6 +206,8 @@ it('moves a group title away from the chords, and keeps the side in every record
   expect(recommended.revisions).toContain('direct-lines');
   expect(recommended.metrics.bends).toBe(0);
   expect(work!.direct!.titlesTurned).toBe(1);
+  // Strategies that seat the same copy cost one trial (R2-F5).
+  expect(work!.direct!.repeated).toBeGreaterThan(0);
   const upper=d.items.find(b=>b.id==='upper')!;
   expect(upper.titleBox.y).toBeGreaterThan(upper.y+upper.h/2);
   expect(upper.titleHalo).toBeUndefined();
