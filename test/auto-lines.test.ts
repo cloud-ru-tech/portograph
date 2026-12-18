@@ -76,3 +76,16 @@ it('never passes a chord behind the label of another link',()=>{
   const s={a:a!,b:b!,minX:Math.min(a!.x,b!.x),maxX:Math.max(a!.x,b!.x),minY:Math.min(a!.y,b!.y),maxY:Math.max(a!.y,b!.y)};
   expect(enters(s,label)).toBe(false);
 });
+
+it('keeps a group title halo when the old routes survive a deleted link',()=>{
+  const lines=['sheet: {flow: TB}','groups:','  top: {}','  mid: {titleSide: top, label: Wide middle station frame along the river}','  bot: {}',
+    'nodes:','  a: {group: top, ports: [p, q, r]}','  m1: {group: mid, ports: [u, d]}','  m2: {group: mid, ports: [u, d]}','  b: {group: bot, ports: [p, q, r]}',
+    'links:','  - [a.p, m1.u]','  - [a.q, b.q]','  - [a.r, m2.u]','  - [m1.d, b.p]'];
+  const doc1=parse([...lines,'  - [m2.d, b.r]'].join('\n'));
+  const first=autoLayout(doc1).recommended;
+  expect(first.drawing.items.find(b=>b.id==='mid')!.titleHalo).toBe(true);
+  const doc2=parse(lines.join('\n'));
+  const next=autoLayout(doc2,{previous:saveAutoLayout(doc1,first.drawing)});
+  const survived=[next.recommended,...next.alternatives].find(c=>c.strategy==='surviving-routes')!;
+  expect(survived.drawing.items.find(b=>b.id==='mid')!.titleHalo).toBe(true);
+});

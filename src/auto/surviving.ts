@@ -18,7 +18,8 @@ export function survivingRoutes(net: Network, previous: Drawing) {
     if (!b || b.kind!==item.kind || b.parent!==item.parent || b.title.text!==item.title.text ||
         b.titleSide!==item.titleSide || b.stackedIcon!==item.stackedIcon || b.cardIcon!==item.cardIcon || b.mesh || item.mesh) return;
     const {x,y,w,h,titleBox} = b;
-    items.push({...item,x,y,w,h,titleBox});
+    // The halo is part of the saved geometry: a surviving chord may pass behind the title.
+    items.push({...item,x,y,w,h,titleBox,...(b.titleHalo ? {titleHalo:b.titleHalo} : {})});
   }
   for (const pin of net.pins) {
     const p = ports.get(pin.id);
