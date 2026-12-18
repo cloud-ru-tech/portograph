@@ -1,11 +1,7 @@
-# Expected: Two links foreign to two neighbouring three-rank frames leave the frames in their columns
-# (ranked-groups ticket 04, ticket 09 review). `east` and `west` stand side by side in three sub-tiers with
-# wide first ranks. `u1` sits between the feeds and links to `l0` and `l1` in the tier below, so two lanes
-# cross all three sub-tiers of both frames. The gap between the frames holds one lane; a second lane
-# would need a push. A push must move every cell of a frame by one dx or be refused, and a frame stays in
-# its column, so the second lane is refused the gap and stands beyond the frames. No cell of a frame
-# moves alone, no lane stands inside a frame box, the frames do not overlap, and gates G2 and G9 stay clean.
-# Test-only input owned by ranked-groups ticket 04; test/pipeline/frame-transit.test.ts reads the layout.
+# Expected (ranked-groups tickets 04 and 09): Both links from u1 to Low run horizontally
+# to the left of East and West. In each frame the gateway connects to the distribution
+# switch on its right. The access node sits above that switch in East and below it in West.
+# Both gateway names wrap to two lines. Every link stays straight.
 portograph: 2
 groups:
   up: { tier: 0, label: Up }

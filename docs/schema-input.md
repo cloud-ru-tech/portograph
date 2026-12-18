@@ -180,8 +180,16 @@ stays whole and can widen the node. Other text, including descriptions, group ti
 labels and link labels, keeps its existing breaks. The topology retains the authored label.
 Saved automatic drawings replay the lines they recorded, including drawings made before wrapping.
 Hand layout files store the arrangement and measure labels again when rendered.
-V2 conversion leaves this setting absent, so the default applies. A v2 `layout.nodeLabelWrap`
-is an unknown layout setting and is reported as dropped.
+
+**The default also applies to v2 inputs.** The v2 converter drops `layout.nodeLabelWrap`
+and reports a warning. To turn wrapping off, first migrate the sheet to v3.
+
+```sh
+portograph migrate old.yaml --output site.yaml
+```
+
+In `site.yaml`, set `sheet.nodeLabelWrap` to `0`. If there is no `sheet` section, add
+`sheet: {nodeLabelWrap: 0}`.
 
 `sheet.nodeContent` accepts `stacked` (default) or `card`. It is a sheet field, not a render option, because it changes node sizes: the check, the geometry, and all exports must use the same value. In stacked drawing, the icon, label, and description form a centred column. In card drawing, the icon sits to the left of a left-aligned label and description block; the icon and text block are centred together in the available node body. Both measurement and drawing use the same boxes.
 
