@@ -56,12 +56,14 @@ function protectText(d:Drawing,moved:Set<string>,ids:Set<string>) {
  * chord keeps `clearance` (strokes.ts, 3 px, the band of the routing
  * passes in detour-graph.ts) from every node and bus body that is not its
  * end, from the terminals of other nodes, the sheet title and the labels
- * that stay in place. Inside the band it would touch or graze them. */
+ * that stay in place, level or turned onto a run by an earlier unit (the
+ * axis-aligned extent of a turned label is the safe side). Inside the band
+ * it would touch or graze them. */
 function blocked(d:Drawing,moved:Set<string>) {
   const pins=new Map(d.pins.map(p=>[p.id,p]));
   const solid:{r:Rect;owner?:string}[]=d.items.filter(b=>b.kind!=='group').map(b=>({r:expand(b,clearance),owner:b.id}));
   if(d.titleBox) solid.push({r:expand(d.titleBox,clearance)});
-  for(const w of d.links) if(w.labelBox && w.labelSegment===undefined && !moved.has(w.id)) solid.push({r:expand(w.labelBox,clearance)});
+  for(const w of d.links) if(w.labelBox && !moved.has(w.id)) solid.push({r:expand(w.labelBox,clearance)});
   for(const w of d.links) {
     if(!moved.has(w.id)) continue;
     const ends=new Set([pins.get(w.from)!.owner,pins.get(w.to)!.owner]);
