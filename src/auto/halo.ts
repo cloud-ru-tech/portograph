@@ -11,23 +11,75 @@ import { enters } from './evaluate.js';
 
 const segment=(a:Point,b:Point)=>({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)});
 
-/** The draw.io body order: groups before nodes, outer before inner, and
- * among siblings a subtree with a haloed title last. Stable on item order. */
-export function drawioOrder(d:Pick<Drawing,'items'>):Body[] {
+/**
+ * The draw.io body order, a preorder of the group tree: each parent before
+ * its children. Among siblings, groups without a haloed title first, then
+ * nodes, then the subtrees that hold a haloed title, so a chord parented
+ * inside such a subtree paints over the root nodes it ends on. A chord
+ * behind a haloed title paints at the end of that title's subtree, so
+ * every other frame it enters must start before: such a frame's sibling
+ * subtree comes first. Last tie-break: the id (R3). The order depends on
+ * the drawing, never on the order of `items` or `links`.
+ */
+export function drawioOrder(d:Pick<Drawing,'items'|'links'>):Body[] {
   const items=new Map(d.items.map(b=>[b.id,b]));
-  const depth=new Map<string,number>(),halo=new Set<string>();
-  for(const b of d.items) {
-    let n=0;
-    for(let p=b.parent;p!==undefined;p=items.get(p)?.parent) n++;
-    depth.set(b.id,n);
-    if(b.titleHalo) for(let p:Body|undefined=b;p;p=p.parent===undefined?undefined:items.get(p.parent)) halo.add(p.id);
+  const halo=new Set<string>();
+  const path=(b:Body)=>{
+    const up:string[]=[];
+    for(let p:Body|undefined=b;p;p=p.parent===undefined?undefined:items.get(p.parent)) up.unshift(p.id);
+    return up;
+  };
+  for(const b of d.items) if(b.titleHalo) for(const id of path(b)) halo.add(id);
+  // Sibling precedence: subtree `a` before subtree `b`, on a shared parent.
+  const before=new Map<string,Set<string>>();
+  for(const w of d.links) {
+    if(w.points.length!==2) continue;
+    const s=segment(w.points[0]!,w.points[1]!);
+    const titles=d.items.filter(b=>b.kind==='group' && b.titleHalo && enters(s,b.titleBox));
+    if(!titles.length) continue;
+    // Haloed titles on one chord must nest; the innermost holds the chord.
+    const inner=titles.reduce((x,y)=>path(y).length>path(x).length || (path(y).length===path(x).length && y.id<x.id)?y:x);
+    const ip=path(inner);
+    for(const f of d.items) {
+      if(f.kind!=='group' || !enters(s,f)) continue;
+      const fp=path(f);
+      let k=0;
+      while(k<fp.length && k<ip.length && fp[k]===ip[k]) k++;
+      if(k===fp.length || k===ip.length) continue;
+      if(!before.has(fp[k]!)) before.set(fp[k]!,new Set());
+      before.get(fp[k]!)!.add(ip[k]!);
+    }
   }
-  return [...d.items].sort((a,b)=>(Number(b.kind==='group')-Number(a.kind==='group')) ||
-    depth.get(a.id)!-depth.get(b.id)! || Number(halo.has(a.id))-Number(halo.has(b.id)));
+  const rank=(b:Body)=>b.kind!=='group' ? 1 : halo.has(b.id) ? 2 : 0;
+  const key=(a:Body,b:Body)=>rank(a)-rank(b) || (a.id<b.id?-1:a.id>b.id?1:0);
+  const children=new Map<string|undefined,Body[]>();
+  for(const b of d.items) {
+    const parent=b.parent!==undefined && items.has(b.parent) ? b.parent : undefined;
+    if(!children.has(parent)) children.set(parent,[]);
+    children.get(parent)!.push(b);
+  }
+  const out:Body[]=[];
+  const visit=(b:Body)=>{
+    out.push(b);
+    for(const c of siblings(children.get(b.id)??[])) visit(c);
+  };
+  // Kahn's order on the precedence edges, smallest key first. An edge
+  // inside a cycle is dropped; `evaluate` refuses the chord no order can paint.
+  function siblings(list:Body[]) {
+    const left=[...list].sort(key),done:Body[]=[];
+    while(left.length) {
+      const ready=left.find(b=>!left.some(a=>a!==b && before.get(a.id)?.has(b.id))) ?? left[0]!;
+      done.push(ready);
+      left.splice(left.indexOf(ready),1);
+    }
+    return done;
+  }
+  for(const b of siblings(children.get(undefined)??[])) visit(b);
+  return out;
 }
 
 /** Preorder start and subtree end of each body in the draw.io model. */
-function spans(d:Pick<Drawing,'items'>) {
+function spans(d:Pick<Drawing,'items'|'links'>) {
   const children=new Map<string|undefined,Body[]>();
   for(const b of drawioOrder(d)) {
     if(!children.has(b.parent)) children.set(b.parent,[]);
@@ -50,7 +102,7 @@ function spans(d:Pick<Drawing,'items'>) {
  * when no parent paints every frame it enters below it and every haloed
  * title it enters above it.
  */
-export function haloParent(d:Pick<Drawing,'items'>,w:Pick<Wire,'points'>,order=spans(d)):string|null|undefined {
+export function haloParent(d:Pick<Drawing,'items'|'links'>,w:Pick<Wire,'points'>,order=spans(d)):string|null|undefined {
   if(w.points.length!==2) return;
   const s=segment(w.points[0]!,w.points[1]!);
   const frames=d.items.filter(b=>b.kind==='group' && enters(s,b));
