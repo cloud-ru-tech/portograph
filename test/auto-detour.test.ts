@@ -17,7 +17,9 @@ import type { Face, Wire } from '../src/auto/types.js';
 it('shortens the return without spending two crossings for a single bend',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-severe-detour-spends-only-crossings-it-can-pay-for.yaml','utf8'));
   const result=autoLayout(sheet);
-  const after=result.recommended;
+  expect(result.recommended.revisions?.at(-1)).toBe('direct-lines');
+  expect(result.recommended.metrics.bends).toBe(0);
+  const after=result.alternatives[0]!;
   expect(after.revisions?.at(-1)).toBe('detour');
   const before=result.alternatives.find(c=>c.engine===after.engine && c.variant===after.variant &&
     c.revisions?.length===after.revisions!.length-1)!;
@@ -37,7 +39,8 @@ it('shortens the return without spending two crossings for a single bend',()=>{
   expect(result.work?.detour).toMatchObject({selected:1,checked:2,exhausted:false});
   const reversed=autoLayout({...sheet,links:sheet.links.slice().reverse(),
     nodes:Object.fromEntries(Object.entries(sheet.nodes).reverse())});
-  expect(reversed.recommended.drawing).toEqual(after.drawing);
+  expect(reversed.recommended.drawing).toEqual(result.recommended.drawing);
+  expect(reversed.alternatives[0]!.drawing).toEqual(after.drawing);
   expect(reversed.work?.detour).toEqual(result.work?.detour);
 });
 

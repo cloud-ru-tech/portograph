@@ -270,6 +270,29 @@ frame identity. Use the ordinary revision comparison or, for more crossings,
 the full detour price and safeguards. Take the lowest cost among admitted
 drawings, then side order. Keep the incumbent as the first alternative.
 
+After the foreign turn retry, the full search tries `direct-lines` on
+the winning placement. Skip ordered routing families to preserve their common runs and trace colours.
+Keep the frames, bodies and named ports fixed.
+For the node-to-node wires with separate terminals, try every bent
+wire together at the current terminals. Also try seating their unnamed
+ports together as in the block pass (near, horizontal and vertical).
+Also include the existing chords in the seating. If the
+batch still fails, try individual bent wires in order of decreasing
+excess over the chord at their current terminals, then solver link rank.
+Do not reseat other wires on an individual trial. Shared fans, frame
+endpoints, buses and self-links keep their routes.
+
+Reposition each moved wire's label using the final label search, also
+on a level run. Refuse the copy if a label finds no place. Record
+`titleHalo` on group titles a chord enters. With link labels present,
+record `underLabels` on the new chords. Only a two-point wire may pass
+under protected text. No box collision is exempt. Compare complete
+drawings with fresh trace colours. Prefer fewer bent wires, then lower
+cost, then strategy order. Keep the previous winner as an alternative.
+Use the block pass limit of 24 trials for this separate pass and the
+same scene limits as the detour pass. See `work.direct` for attempts,
+checks, missing slots or label places, limits and wires straightened.
+
 ## Stage 7 — rank
 
 `rankCandidates` (`ranking.ts`):
@@ -305,7 +328,7 @@ throws `NoValidLayout` with every refusal.
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other.
 
-Apply [block chords and the foreign turn retry](#stage-6--revise) on the winner.
+Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
 They preserve the order of the other candidates.
 
 ### Final link labels
@@ -374,6 +397,7 @@ the same way, but its topology may differ.
 SVG, PNG and draw.io read the same drawing (`render.ts`). `drawingProblems` checks the contract
 first (ids, parents, port faces, attachments). Cables are drawn as straight runs, angled bends or
 quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never changes geometry.
+A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one ordinary cable width on each side. Draw.io gives it a filled text cell.
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
 same visible pill bounds and keep its centre on the device edge.

@@ -1,0 +1,10 @@
+# Expected: A straight wire between fixed ports may pass under the other wire's chip.
+# The test places the two pairs on opposite sides of the label.
+nodes:
+  east: {ports: [one]}
+  west: {ports: [two]}
+  pine: {}
+  ash: {}
+links:
+  - [east.one, west.two, {id: signal}]
+  - [pine, ash, {id: feed, label: Feed}]

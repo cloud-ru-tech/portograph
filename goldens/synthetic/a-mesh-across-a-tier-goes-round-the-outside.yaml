@@ -1,3 +1,4 @@
+# Expected at the block pass, before direct lines try further chords.
 # Expect all nine North to South links to stay straight across the intervening tier.
 # One Core link bends. The sheet has 11 crossings, including two with that Core link.
 # Architecture ticket 22 introduced the spanning chords. Block priority keeps them in place.

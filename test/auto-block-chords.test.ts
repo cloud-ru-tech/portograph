@@ -15,7 +15,10 @@ const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','
 
 it('leaves a refused chord and its terminals in place and tries the other member alone',()=>{
   const doc=read('a-block-routes-only-the-refused-member-around-a-body'),net=makeNetwork(doc);
-  const {recommended,alternatives}=autoLayout(doc);
+  const {recommended:final,alternatives}=autoLayout(doc);
+  expect(final.revisions?.at(-1)).toBe('direct-lines');
+  expect(final.metrics.bends).toBe(0);
+  const recommended=alternatives[0]!;
   const protection=detectBlocks(net),work=blockWork(),refused:Refusal[]=[];
   // The placement with a clear ash to elm chord is an alternative.
   const base=alternatives.find(c=>c.engine==='general' && c.variant===12 &&
@@ -43,8 +46,9 @@ it('leaves a refused chord and its terminals in place and tries the other member
 
 it('straightens the winning placement without changing ordinary ranking or history',()=>{
   const doc=read('a-mesh-across-a-tier-goes-round-the-outside'),net=makeNetwork(doc);
-  const {recommended:next,alternatives,work}=autoLayout(doc);
-  const base=alternatives[0]!;
+  const {recommended,alternatives,work}=autoLayout(doc);
+  expect(recommended.revisions?.at(-1)).toBe('direct-lines');
+  const next=alternatives[0]!,base=alternatives[1]!;
   expect(next.revisions).toEqual([...base.revisions!,'block-chords']);
   expect(next.drawing.items).toEqual(base.drawing.items);
   expect(work!.blockChords).toMatchObject({checked:1,changed:3,members:9});
@@ -70,7 +74,8 @@ it('straightens the winning placement without changing ordinary ranking or histo
   expect(refused.map(r=>r.revision)).toEqual(['crossing','clearance']);
   expect(refused.every(r=>r.errors[0]?.includes('straight block member'))).toBe(true);
   const reversed=autoLayout({...doc,links:doc.links.slice().reverse()});
-  expect(reversed.recommended.drawing).toEqual(d);
+  expect(reversed.recommended.drawing).toEqual(recommended.drawing);
+  expect(reversed.alternatives[0]!.drawing).toEqual(d);
   expect(reversed.work!.blockChords).toEqual(work!.blockChords);
 });
 
@@ -89,7 +94,8 @@ it('respects intentional routing families including a matrix in the revision his
 
 it('does not promote a losing crossing revision or swap a chord for a wider placement',()=>{
   const doc=read('a-mesh-across-a-tier-goes-round-the-outside'),net=makeNetwork(doc);
-  const {recommended,alternatives}=autoLayout(doc),base=alternatives[0]!;
+  const {alternatives}=autoLayout(doc),recommended=alternatives[0]!,base=alternatives[1]!;
+  expect(recommended.revisions?.at(-1)).toBe('block-chords');
   // Reconstruct the all-east/west trial. It fits in a landscape canvas
   // but takes away the last smooth turn of the unrelated Core wire.
   const scene=structuredClone(recommended.drawing);

@@ -1,3 +1,4 @@
+# Expected at the shape pass, before direct lines try further chords.
 # The approach to relayH turns back beside its south port.
 # Move the last elbow to the other side of the port. Keep the port and the crossing count.
 nodes:

@@ -80,6 +80,19 @@ sheet. A regional fan or branch alone does not qualify.
 These families use bends to keep related runs together. Use
 the selected proposal's metadata, independent of the number of hosts.
 
+## Direct lines
+
+The [final wiring pass](pipeline.md#stage-6--revise) prefers chords on the
+chosen placement, except on ordered families. A direct wire runs from
+terminal centre to terminal centre. Changing unnamed port seats can make
+room for it. A route with fewer bends still has a turn and does not qualify.
+This pass can trade crossings, including shallow crossings, for a chord.
+The earlier detour price and block guards still govern their own revisions.
+A group title may stand over a chord with a halo. A foreign link label may
+stand over it on its opaque chip. A turn, a sheet title, a port or a node
+remains an obstacle. Check that the wire can be followed across the text
+and through any new crossings, especially on ordered runs and dense sheets.
+
 ## Severe detours
 
 The [detour revision](pipeline.md#stage-6--revise) checks each shorter route

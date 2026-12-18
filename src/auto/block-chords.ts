@@ -68,7 +68,7 @@ function seat(bank:Seat[],body:Body,others:Terminal[]) {
   return true;
 }
 
-export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|'near') {
+export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|'near'|'fixed') {
   const items=new Map(d.items.map(b=>[b.id,b])),pins=new Map(d.pins.map(p=>[p.id,{...p}]));
   const links=new Map(d.links.map(w=>[w.id,w]));
   const banks=new Map<Body,Map<Face,Seat[]>>();
@@ -89,7 +89,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|
     const across=(axis==='near'?facingAxis(dx,dy):axis)==='x';
     const side:Face=across?(dx>0?'E':'W'):(dy>0?'S':'N');
     const other:Face=across?(dx>0?'W':'E'):(dy>0?'N':'S');
-    const change=ids.has(id);
+    const change=axis!=='fixed' && ids.has(id);
     if(change && ((a.kind==='named' && a.side!==side) || (b.kind==='named' && b.side!==other))) return;
     add(a,u,v,side,change);
     add(b,v,u,other,change);

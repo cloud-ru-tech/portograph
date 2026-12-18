@@ -140,7 +140,8 @@ it('reserves three independent shape slots in content order and checks the aggre
 
 it('moves the reversing elbow beside the port, survives reversal and replays the saved winner',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-short-lead-does-not-reverse-beside-its-port.yaml','utf8'));
-  const r=autoLayout(sheet),winner=r.recommended;
+  const r=autoLayout(sheet),winner=r.alternatives[0]!;
+  expect(r.recommended.revisions?.at(-1)).toBe('direct-lines');
   expect(winner.revisions?.at(-1)).toBe('shape');
   const before=r.alternatives.find(c=>c.engine===winner.engine && c.variant===winner.variant &&
     c.revisions?.length===winner.revisions!.length-1)!;
@@ -157,7 +158,8 @@ it('moves the reversing elbow beside the port, survives reversal and replays the
   expect(restoreAutoLayout(sheet,saveAutoLayout(sheet,winner.drawing))).toEqual(winner.drawing);
   const reversed=autoLayout({...sheet,links:sheet.links.slice().reverse(),
     nodes:Object.fromEntries(Object.entries(sheet.nodes).reverse())});
-  expect(reversed.recommended.drawing).toEqual(winner.drawing);
+  expect(reversed.recommended.drawing).toEqual(r.recommended.drawing);
+  expect(reversed.alternatives[0]!.drawing).toEqual(winner.drawing);
   expect(reversed.work?.shape).toEqual(r.work?.shape);
 });
 
@@ -200,9 +202,10 @@ it('measures equal-length close runs identically from either wire',()=>{
 it('clears a title and the opposite frame corner without transferring a re-entry',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-mesh-across-a-tier-goes-round-the-outside.yaml','utf8'));
   const r=autoLayout(sheet);
-  // Inspect the shape winner before the final structural revision.
-  const d=r.alternatives[0]!.drawing;
-  expect(r.alternatives[0]!.revisions?.at(-1)).toBe('shape');
+  // Inspect the shape winner before the two structural revisions.
+  expect(r.alternatives[0]!.revisions?.at(-1)).toBe('block-chords');
+  const d=r.alternatives[1]!.drawing;
+  expect(r.alternatives[1]!.revisions?.at(-1)).toBe('shape');
   const w=d.links.find(w=>w.id==='n3~s3')!;
   expect(w.points.length).toBeGreaterThan(2);
   const scene=detourScene(d);

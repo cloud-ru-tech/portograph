@@ -96,7 +96,7 @@ export function keepsLabelBorders(before:Drawing,after:Drawing) {
 
 /** Work on the finished routes, after any reflection and frame adjustments.
  * All other labels remain reserved until their own replacement is safe. */
-export function alignLinkLabels(d:Drawing):Drawing {
+export function alignLinkLabels(d:Drawing,rerouted?:Set<string>):Drawing {
   if (!d.links.some(w=>w.labelBox)) return d;
   const solids:Rect[]=[...d.pins,...d.items.map(b=>b.kind==='group'?b.titleBox:b)];
   if (d.titleBox) solids.push(d.titleBox);
@@ -188,6 +188,7 @@ export function alignLinkLabels(d:Drawing):Drawing {
   }
   let changed=false;
   for (const [j,wire] of links.entries()) {
+    if (rerouted && !rerouted.has(wire.id)) continue;
     if (!wire.label || !wire.labelBox || wire.labelSegment!==undefined) continue;
     const {w,h}=wire.label, old=center(wire.labelBox);
     const runs=wire.points.slice(1).flatMap((_,i)=>{
@@ -202,7 +203,7 @@ export function alignLinkLabels(d:Drawing):Drawing {
     // Beside a level run the reserved place is the place of the caption. It moves only to sit:
     // from below its run, or from an inline chip, to a place above the same run that is clear
     // and has room.
-    const level=!near.rotation;
+    const level=!rerouted && !near.rotation;
     if (level && ((old.y-near.a.y)*near.x-(old.x-near.a.x)*near.y)*sittingSide(near)>epsilon) continue;
     const turns=bends(wire.points);
     // A caption sits on its cable: the feet of its letters point to the run, so its centre is

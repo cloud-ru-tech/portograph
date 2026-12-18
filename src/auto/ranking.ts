@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'direct-lines';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -66,6 +66,7 @@ export interface SearchWork {
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */
   adaptive?: Partial<Record<Revision,number>>;
+  direct?: ReturnType<typeof import('./direct-lines.js').directLines>;
   foreignTurn?: import('./foreign-turn.js').ForeignWork;
   blockChords?: import('./blocks.js').BlockWork;
   /** Full search only. Graph edge probes and checked drawings are separate. */
