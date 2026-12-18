@@ -291,12 +291,18 @@ self-links keep their routes.
 A group title stands away from the links. When a new chord passes
 through a group title (with the `clearance` band around it), the title
 takes the side of its frame with fewer link passes; tie order top, then
-bottom, so the top stays the default. The frame keeps its measured size:
-the title strip and the free band on the other side change places, and
-the content moves by the difference (`turnTitle`). Links inside the frame
-move with it; a link that leaves the frame moves its inner end up to its
-first vertical run. A turn that would tilt a link that was level before
-the batch is not made. An author's `titleSide` and a duo frame keep their
+bottom, so the top stays the default. A turn has two forms, tried in this
+order for one seating (`titleForms`): first the frame stays and the content
+moves (`turnTitle`): the title strip and the free band on the other side
+change places, links inside the frame move with it, a link that leaves the
+frame moves its inner end up to its first vertical run, and a turn that
+would tilt a link that was level before the batch is not made. Then the
+content stays and the frame moves (`shiftFrame`): both frame edges on that
+axis shift by the difference of the two bands, every link keeps its
+geometry, each ancestor frame grows on that side only as far as it held the
+frame, and the canvas grows to hold the result. A frame that owns a
+terminal does not shift. The checks of the trial decide each form; a copy
+tried before keeps its verdict. An author's `titleSide` and a duo frame keep their
 title. A title never turns onto a left or right side, so the strip never
 moves from a short side to a long side. The side is the place of
 `titleBox`: the saved layout, replay and every export read it, and a

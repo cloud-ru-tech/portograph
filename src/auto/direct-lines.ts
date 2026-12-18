@@ -119,11 +119,66 @@ export function turnTitle(d:Drawing,id:string):Drawing|undefined {
   return {...d,items,pins:d.pins.map(p=>inside.has(p.owner)?move(p):p),links};
 }
 
+/**
+ * The second form of a title turn: the content stays and the frame moves.
+ * The title strip goes to the other side, so both frame edges on that axis
+ * shift by the difference of the two bands and every link keeps its
+ * geometry. Each ancestor frame grows on that side only as far as it held
+ * the frame before (its title moves with that edge when it stands there),
+ * and the canvas grows to hold the result. `undefined` when the frame owns
+ * a terminal (a link ends on it) or holds no content. Overlaps, gaps and
+ * every other check are left to `evaluate` and the guards of the trial.
+ */
+export function shiftFrame(d:Drawing,id:string):Drawing|undefined {
+  const frame=d.items.find(b=>b.id===id)!,inside=members(d,id);
+  if(d.pins.some(p=>p.owner===id)) return;
+  const boxes=[...d.items.filter(b=>inside.has(b.id)),...d.pins.filter(p=>inside.has(p.owner))];
+  if(!boxes.length) return;
+  const t=frame.titleBox;
+  const above=Math.min(...boxes.map(b=>b.y))-frame.y;
+  const below=frame.y+frame.h-Math.max(...boxes.map(b=>b.y+b.h));
+  const dy=above-below,y=frame.y+dy;
+  if(!dy) return;
+  const items=new Map(d.items.map(b=>[b.id,{...b,titleBox:{...b.titleBox}}]));
+  const moved=items.get(id)!;
+  moved.y=y;
+  moved.titleBox.y=y+frame.h-(t.y-frame.y)-t.h;
+  // Ancestors keep the margin they had round the frame on the side it moves to.
+  let child=frame,next:Body=moved;
+  for(let p=frame.parent;p!==undefined;p=items.get(p)!.parent) {
+    const old=d.items.find(b=>b.id===p)!,box=items.get(p)!;
+    if(dy>0) {
+      const need=next.y+next.h+(old.y+old.h-child.y-child.h)-(box.y+box.h);
+      if(need<=0) break;
+      if(!isTop(old)) box.titleBox.y+=need;
+      box.h+=need;
+    } else {
+      const need=box.y-(next.y-(child.y-old.y));
+      if(need<=0) break;
+      if(isTop(old)) box.titleBox.y-=need;
+      box.y-=need;box.h+=need;
+    }
+    child=old;next=box;
+  }
+  const all=[...items.values()];
+  const lo=Math.min(d.canvas.y,...all.map(b=>b.y-16)),hi=Math.max(d.canvas.y+d.canvas.h,...all.map(b=>b.y+b.h+16));
+  return {...d,items:d.items.map(b=>items.get(b.id)!),canvas:{...d.canvas,y:lo,h:hi-lo}};
+}
+
 /** Links that pass through a title, with the band of a cable around it. */
 function passes(d:Drawing,b:Body) {
   const r=expand(b.titleBox,clearance);
   return d.links.filter(w=>w.points.slice(1).some((q,i)=>enters(segment(w.points[i]!,q),r))).length;
 }
+
+/**
+ * The two forms of a title turn, in the order a seating tries them: the
+ * content moves inside the frame (the canvas stays), then the frame moves
+ * round the content (every link stays). The order is fixed (R1, R3): the
+ * first form changes no frame and no canvas.
+ */
+const titleForms=['content','frame'] as const;
+type TitleForm=typeof titleForms[number];
 
 /**
  * A group title stands away from the links. When a moved chord passes
@@ -133,7 +188,7 @@ function passes(d:Drawing,b:Body) {
  * their title. The side is the place of `titleBox`, which the saved layout,
  * replay and every export read.
  */
-function placeTitles(d:Drawing,moved:Set<string>,before:Drawing) {
+function placeTitles(d:Drawing,moved:Set<string>,before:Drawing,form:TitleForm) {
   // A link that was level before the batch stays level in a copy with a turned title.
   const level=new Set(before.links.filter(w=>w.points.length===2 && Math.abs(w.points[0]!.y-w.points[1]!.y)<1e-6).map(w=>w.id));
   const tilts=(x:Drawing)=>x.links.some(w=>level.has(w.id) && (w.points.length!==2 || Math.abs(w.points[0]!.y-w.points[1]!.y)>=1e-6));
@@ -143,7 +198,7 @@ function placeTitles(d:Drawing,moved:Set<string>,before:Drawing) {
   for(const frame of frames) {
     const now=out.items.find(b=>b.id===frame.id)!,r=expand(now.titleBox,clearance);
     if(!out.links.some(w=>moved.has(w.id) && enters(segment(w.points[0]!,w.points.at(-1)!),r))) continue;
-    const other=turnTitle(out,frame.id);
+    const other=form==='content' ? turnTitle(out,frame.id) : shiftFrame(out,frame.id);
     if(!other || tilts(other)) continue;
     const here=passes(out,now),there=passes(other,other.items.find(b=>b.id===frame.id)!);
     if(there<here || (there===here && !isTop(now))) out=other;
@@ -299,28 +354,34 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     return true;
   }
 
-  function attempt(ids:string[],axis:Strategy,seen:Set<string>):Candidate|undefined {
+  function attempt(ids:string[],axis:Strategy,seen:Map<string,boolean>):Candidate|undefined {
     const set=new Set(ids);
     const chords=seatChords(best.drawing,ids,set,axis);
     if(!chords) {work.noSlots++;return;}
-    // The titles move away from the chords first. If that copy fails a
-    // check, the titles stay and a crossing may sit on one, with the halo.
-    const turned=placeTitles(chords,set,best.drawing);
-    for(const seated of turned===chords ? [chords] : [turned,chords]) {
-      const next=check(seated,set,seen);
-      if(next) return next;
+    // The titles move away from the chords first, in each form of the
+    // turn. If no turned copy passes, the titles stay and a crossing may sit
+    // on one, with the halo. Every copy is one trial against the budget. A
+    // copy tried before keeps its verdict: if it passed, it already
+    // competes and this seating ends; if it failed, the next copy follows.
+    const copies=titleForms.map(form=>placeTitles(chords,set,best.drawing,form)).filter(c=>c!==chords);
+    for(const seated of [...copies,chords]) {
+      const key=JSON.stringify([seated.links.map(w=>w.points),seated.items.map(b=>[b.y,b.h,b.titleBox])]);
+      if(seen.has(key)) {
+        work.repeated++;
+        if(seen.get(key)) return;
+        continue;
+      }
+      const next=check(seated,set);
       if(work.exhausted) return;
+      seen.set(key,next!==undefined);
+      if(next) return next;
     }
   }
-  function check(seated:Drawing,set:Set<string>,seen:Set<string>):Candidate|undefined {
+  function check(seated:Drawing,set:Set<string>):Candidate|undefined {
     const after=new Map(seated.links.map(w=>[w.id,JSON.stringify(w.points)]));
     const old=best.drawing.links.filter(w=>after.get(w.id)!==JSON.stringify(w.points));
     const moved=new Set(old.map(w=>w.id));
     if(blocked(seated,moved)) {work.blocked++;return;}
-    // Two strategies often seat the same copy: try it once.
-    const key=JSON.stringify([seated.links.map(w=>w.points),seated.items.map(b=>b.titleBox)]);
-    if(seen.has(key)) {work.repeated++;return;}
-    seen.add(key);
     if(work.attempts>=trials) {work.exhausted=true;return;}
     work.attempts++;
     const drawing=protectText(seated,moved,set);
@@ -342,7 +403,8 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   function batch(target:string[]) {
     let winner:{next:Candidate;text:number}|undefined;
     const choose=(ids:string[],axes:readonly Strategy[])=>{
-      const seen=new Set<string>();
+      // Two strategies often seat the same copy: try it once.
+      const seen=new Map<string,boolean>();
       for(const axis of axes) {
         if(work.exhausted) return;
         const next=attempt(ids,axis,seen);

@@ -220,20 +220,37 @@ it('moves a group title away from the chords, and keeps the side in every record
   expect(xml).toContain('pg-group~upper');
 });
 
-it('lets the crossings sit on a title, with the halo, where the title cannot move',()=>{
-  const {recommended,work}=autoLayout(read('a-complete-bar-group-keeps-its-drops'));
+it('moves the frame round its content when moving the content would flatten the chords',()=>{
+  const {recommended,alternatives,work}=autoLayout(read('a-title-turn-moves-the-frame-when-moving-the-content-would-flatten-chords'));
+  const before=alternatives.find(c=>!(c.revisions??[]).includes('direct-lines'))!.drawing,d=recommended.drawing;
   expect(recommended.revisions).toContain('direct-lines');
   expect(recommended.metrics.bends).toBe(0);
-  const leaves=recommended.drawing.items.find(b=>b.id==='leaves')!;
-  expect(leaves.titleHalo).toBe(true);
-  expect(leaves.titleBox.y).toBeLessThan(leaves.y+leaves.h/2);
-  expect(work!.direct!.titlesTurned).toBe(0);
-  // A turn of the South title would tilt the level Charlie to Echo link: the title stays, with the halo.
+  expect(work!.direct!.titlesTurned).toBe(1);
+  expect(d.items.some(b=>b.titleHalo)).toBe(false);
+  const was=before.items.find(b=>b.id==='leaves')!,now=d.items.find(b=>b.id==='leaves')!;
+  // Form 2: the frame keeps its size and moves; the content stays where it was.
+  expect(now.h).toBe(was.h);
+  expect(now.y).toBeGreaterThan(was.y);
+  expect(now.titleBox.y).toBeGreaterThan(now.y+now.h/2);
+  for(const id of ['L1','L2','L3','L4']) expect(d.items.find(b=>b.id===id)!.y).toBe(before.items.find(b=>b.id===id)!.y);
+  expect(d.canvas.h).toBeGreaterThanOrEqual(before.canvas.h);
+});
+
+it('turns a title by moving the frame where moving the content would tilt a level link',()=>{
   const family=autoLayout(read('a-group-link-keeps-its-family'));
-  expect(family.work!.direct!.titlesTurned).toBe(0);
-  expect(family.recommended.drawing.items.find(b=>b.id==='south')!.titleHalo).toBe(true);
+  expect(family.work!.direct!.titlesTurned).toBe(1);
+  const south=family.recommended.drawing.items.find(b=>b.id==='south')!;
+  expect(south.titleHalo).toBeUndefined();
+  expect(south.titleBox.y).toBeGreaterThan(south.y+south.h/2);
   const echo=family.recommended.drawing.links.find(w=>w.id==='charlie~echo')!;
   expect(echo.points[0]!.y).toBe(echo.points[1]!.y);
+});
+
+it('keeps the title in place, with the halo, where no form of the turn passes',()=>{
+  const {recommended,work}=autoLayout(read('a-chord-can-pass-behind-a-group-title'));
+  expect(recommended.revisions).toContain('direct-lines');
+  expect(work!.direct!.titlesTurned).toBe(0);
+  expect(recommended.drawing.items.find(b=>b.id==='garden')!.titleHalo).toBe(true);
 });
 
 it('keeps a chord the clearance band away from a body that is not its end',()=>{

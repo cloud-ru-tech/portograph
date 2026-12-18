@@ -93,8 +93,9 @@ solid block and a set of parallel links change as one: all their bent
 members become chords, or none, and two parallel links never cross. A
 group title stands away from the links: when a chord would pass through
 it, the title takes the side of its frame (top or bottom) with fewer link
-passes, the top on a tie, and the content of the frame changes places with
-the title strip. If no side is clear, or the moved copy fails a check, a
+passes, the top on a tie: the content of the frame changes places with the
+title strip, or, where that fails a check, the frame moves round the
+content and the canvas grows. If no side is clear, or the moved copy fails a check, a
 crossing may sit on the title, with the halo; between equally straight
 copies the one with fewer crossings on title text (one title line around
 it) wins before the cost. A chord keeps the clearance band from bodies it
