@@ -2,7 +2,8 @@ import { directLines } from '../src/auto/direct-lines.js';
 import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
 import type { Candidate, Refusal } from '../src/auto/ranking.js';
-import type { Face } from '../src/auto/types.js';
+import type { Body, Face } from '../src/auto/types.js';
+import { drawioOrder, haloParent } from '../src/auto/halo.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
@@ -110,4 +111,16 @@ it('accepts a title halo only as true on a group, in a previous drawing and in a
   const odd=structuredClone(d);
   (odd.items.find(b=>b.kind==='group')! as {titleHalo?:unknown}).titleHalo=false;
   expect(evaluate(net,odd).errors).toContainEqual(expect.stringContaining('Missing or invalid body'));
+});
+
+it('finds a draw.io parent that paints each haloed title above the chord, or none',()=>{
+  const box=(id:string,x:number,parent?:string,titleHalo?:true)=>({id,kind:'group' as const,x,y:0,w:100,h:100,parent,
+    titleBox:{x:x+10,y:10,w:80,h:20},...(titleHalo?{titleHalo}:{})}) as unknown as Body;
+  const chord={points:[{x:-50,y:20},{x:350,y:20}]};
+  // Two sibling frames with haloed titles: whichever paints first stays under the chord.
+  expect(haloParent({items:[box('one',0,undefined,true),box('two',200,undefined,true)]},chord)).toBeNull();
+  // A plain sibling paints first, so the haloed frame can hold the chord.
+  expect(haloParent({items:[box('one',0,undefined,true),box('two',200)]},chord)).toBe('one');
+  expect(drawioOrder({items:[box('one',0,undefined,true),box('two',200)]}).map(b=>b.id)).toEqual(['two','one']);
+  expect(haloParent({items:[box('one',0),box('two',200)]},chord)).toBeUndefined();
 });

@@ -152,7 +152,11 @@ shows a `%name%` in a label as it is.
 A group title has two forms: the `label` of the group `<object>` itself, or a separate text cell, a
 child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a
 group, look for a `group-title` cell with its `pg-of` first. If there is none, use the `label` of the
-group object. A title over a chord gets the separate cell with a background fill. The label is the drawn title: the group label
+group object. A title over a chord gets the separate cell with the fill of its group box behind the
+text. That cell is the last child of its group, and each straight link that passes behind the title
+is an edge child of a group that paints before the title (draw.io paints a parent, then its children in
+order), so the title paints above the link in draw.io as in SVG and PNG. Such an edge keeps its
+`source`, `target` and binding; only its `parent` differs from the diagram layer. The label is the drawn title: the group label
 or the group ID when the label is omitted.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.

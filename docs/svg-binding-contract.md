@@ -39,6 +39,7 @@ contract also: the same writer draws it. Only the SVG of a [hand layout](hand-la
 | port | `[data-pg-kind="port"]` | section 2.2. `data-kind` gives the type of port |
 | link | `[data-pg-kind="link"]` | section 2.1. One element for one link |
 | link label | `[data-pg-kind="link-label"]` | none. `data-cable` is the `data-id` of the link |
+| group title | `[data-pg-kind="group-title"]` or `[data-pg-kind="duo-title"]` | none. `data-of` is the `data-id` of the group or duo. Only a title that a link passes behind is a separate element; it paints after the links |
 | bus | `[data-pg-kind="bus"]` | generated (section 2.3). One element for a mesh of several links |
 | bus tap | `[data-pg-kind="bus-tap"]` | generated. The line from one member node to the bus. It is not a link |
 
@@ -99,7 +100,7 @@ All attribute values are strings.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `data-pg-schema` | the root `<svg>` | `1` |
-| `data-pg-kind` | each bound element | `node`, `group`, `duo`, `port`, `link`, `link-label`, `bus` or `bus-tap` |
+| `data-pg-kind` | each bound element | `node`, `group`, `duo`, `port`, `link`, `link-label`, `group-title`, `duo-title`, `bus` or `bus-tap` |
 | `data-id` | each bound element but a link label | the ID from section 2 |
 | `data-parent` | node, group, duo, bus, only when it has a parent | the `data-id` of the parent group. For a node inside a duo frame the value is `:duo:<duo ID>` (section 4.5) |
 | `data-owner` | port | the `data-id` of the node, the group or the bus that holds the port |
@@ -109,6 +110,7 @@ All attribute values are strings.
 | `data-from` | link, bus tap | link: the `data-id` of the port at the `from` end, in YAML direction. Bus tap: the `data-id` of the port on the member node |
 | `data-to` | link, bus tap | link: the `data-id` of the port at the `to` end. Bus tap: the `data-id` of the joint on the bus |
 | `data-cable` | link label | the `data-id` of the link that the label belongs to |
+| `data-of` | group title | the `data-id` of the group or duo that the title belongs to |
 | `data-members` | bus | the links that the bus stands for, as JSON (section 4.3) |
 | `data-class` | node, group, port, link, bus, bus tap, only when the YAML gives a `class:` | the `class:` text of the author, as written. A character that XML 1.0 cannot carry (a control character other than a tab, a newline and a carriage return) becomes U+FFFD. For a bus and its taps it is the class of the mesh |
 | `data-role` | node, group, only when the YAML gives a `role:` | the role |

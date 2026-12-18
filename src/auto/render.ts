@@ -18,6 +18,7 @@ import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
 import { cableWidth } from './strokes.js';
+import { drawioOrder, haloParents } from './halo.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
@@ -325,12 +326,14 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
   parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,tap(w),palette,css,meta?.link(w)??none,curves?.get(w))).join('')));
   parts.push(element('g', { class: 'pg-terminals' }, Array.from(ix.pins.values(),t=>svgTerminal(t,ix.items.get(t.owner)!,palette,css,meta?.port(t)??none)).join('')));
   parts.push(element('g', { class: 'pg-cable-labels' }, wires.map(w=>svgWireLabel(w,palette,css)).join('')));
-  // One cable stroke of background on either side of the glyphs.
-  for(const b of d.items) if(b.titleHalo && b.title.text) {
-    parts.push(textBlock(b.title,b.titleBox,palette.title,{
-      stroke:palette.box(true,ix.depth.get(b.id)!).fill,'stroke-width':2*cableWidth(false),
-      'stroke-linejoin':'round','paint-order':'stroke',...css.attrs(bodyPath(b,true)),
-    }));
+  // A haloed title paints last, bound to its group. The halo is the fill the
+  // group box gets (author style included) and covers the width of the widest
+  // cable, a primary one, on either side of the glyphs.
+  for(const b of paintOrder(d, ix)) if(b.titleHalo && b.title.text) {
+    const fill={fill:palette.box(true,ix.depth.get(b.id)!).fill,...css.attrs(bodyPath(b))}.fill;
+    parts.push(element('g',{class:'pg-group-title','data-pg-kind':b.duoId?'duo-title':'group-title','data-of':b.duoId??b.id},
+      textBlock(b.title,b.titleBox,palette.title,{...css.attrs(bodyPath(b,true)),
+        stroke:fill,'stroke-width':2*cableWidth(true),'stroke-linejoin':'round','paint-order':'stroke'})));
   }
   parts.push(strip.svg);
   if(css.styles.length) parts.push(element('style',{},escapeText(css.styles.join(''))));
@@ -508,7 +511,9 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  for (const b of paintOrder(d, ix)) {
+  // Haloed titles paint after the edges that pass behind them (halo.ts).
+  const titles: string[] = [], holders = haloParents(d);
+  for (const b of drawioOrder(d)) {
     const group = b.kind === 'group';
     if (b.mesh) {
       const parent = claim(itemCell(b)), tip = withTooltip({}, busText.get(b.id));
@@ -540,16 +545,19 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       }),
     }, rectGeometry(b, originOf(b.parent))));
     const {box,tile,subtitle}=content(b);
+    // The halo is the fill of the group box, author style included.
+    const halo={fillColor:face.fill,...css(bodyPath(b))}.fillColor;
     if(b.titleHalo && !b.duoId && b.title.text) {
-      cells.push(object(claim(cellId('groupTitle',b.id)),b.title.text,{'pg-kind':'group-title','pg-of':b.id},
+      titles.push(object(claim(cellId('groupTitle',b.id)),b.title.text,{'pg-kind':'group-title','pg-of':b.id},
         {parent:id,vertex:1,style:style({...fontStyle(b.title),text:1,align:'center',verticalAlign:'middle',
-          spacing:0,fillColor:face.fill,strokeColor:'none',fontColor:palette.title,...css(bodyPath(b,true),true),...FIXED})},
+          spacing:0,strokeColor:'none',fontColor:palette.title,...css(bodyPath(b,true),true),fillColor:halo,...FIXED})},
         rectGeometry(box,b)));
     }
     if(b.duoId && b.title.text) {
-      cells.push(object(claim(cellId('duoTitle',b.duoId)),b.title.text,{'pg-kind':'duo-title','pg-of':b.duoId},
+      (b.titleHalo ? titles : cells).push(object(claim(cellId('duoTitle',b.duoId)),b.title.text,{'pg-kind':'duo-title','pg-of':b.duoId},
         {parent:id,vertex:1,style:style({...fontStyle(b.title),text:1,align:'center',verticalAlign:'middle',
-          spacing:0,fillColor:b.titleHalo?face.fill:'none',strokeColor:'none',fontColor:palette.title,...FIXED})},rectGeometry(box,b)));
+          spacing:0,strokeColor:'none',fontColor:palette.title,...(b.titleHalo ? css(bodyPath(b,true),true) : {}),
+          fillColor:b.titleHalo?halo:'none',...FIXED})},rectGeometry(box,b)));
     }
     if(b.description && subtitle) {
       cells.push(element('mxCell',{id:claim(cellId('nodeDescription',b.id)),value:b.description.text,vertex:1,parent:id,
@@ -634,7 +642,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     const anchor = w.label && w.labelBox ? labelAnchor(path, center(w.labelBox)) : undefined;
     const area=labelArea(w);
     const rotated=anchor && area?.rotation;
-    const waypoints = path.slice(1, -1).map(p => element('mxPoint', { x: p.x - world.x, y: p.y - world.y })).join('');
+    const holder = holders.get(w.id) ?? undefined, origin = originOf(holder);
+    const waypoints = path.slice(1, -1).map(p => element('mxPoint', { x: p.x - origin.x, y: p.y - origin.y })).join('');
     const children = (waypoints ? element('Array', { as: 'points' }, waypoints) : '')
       + (anchor && !rotated ? element('mxPoint', { x: anchor.offset.x, y: anchor.offset.y, as: 'offset' }) : '');
     // The tap of a mesh bus is a piece of the bus, not one link: it has the bus text and no binding.
@@ -645,7 +654,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     const hidden = [anchor ? undefined : w.label?.text, from.caption, to.caption].filter(line => line !== undefined).join('\n');
     const attributes = link ? withTooltip(link.attributes, hidden) : withTooltip({}, busText.get(bus!.id));
     cells.push(object(claim(id), anchor && !rotated ? w.label!.text : '', attributes, {
-      edge: 1, parent: LAYER, source: from.cell, target: to.cell,
+      edge: 1, parent: parentOf(holder), source: from.cell, target: to.cell,
       style: style({
         ...(w.label ? fontStyle(w.label) : {}), fontColor: w.primary ? palette.title : palette.label, labelBackgroundColor: palette.chip,
         edgeStyle: 'none', rounded: 0, ...marker(from.dot, 'start'), ...marker(to.dot, 'end'),
@@ -669,7 +678,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     }
   }
 
-  cells.push(strip.drawio);
+  cells.push(...titles, strip.drawio);
   const model = element('mxGraphModel', {
     dx: 0, dy: 0, grid: 0, gridSize: 10, guides: 1, tooltips: 1, connect: 1, arrows: 0, fold: 1, page: 0,
     pageScale: 1, pageWidth: strip.canvas.w, pageHeight: strip.canvas.h, background: palette.background, math: 0, shadow: 0,
