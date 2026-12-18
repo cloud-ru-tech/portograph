@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected (architecture-2 ticket 17): a free row takes the order that the corridors through it cross least.
 # Two transit links cross a tier they do not end in: `m0` → `t1` passes beside `upper`, and `b2` → `u0`
 # passes beside `middle`. 7a puts each corridor beside the transited group, on the side `corridorSide`

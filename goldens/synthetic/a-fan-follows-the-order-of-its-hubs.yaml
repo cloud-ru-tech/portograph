@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 1 -> 3. Text below about routes describes the drawing before it.
 # Expected: the cells of a fan follow the order of the far ends they reach (architecture-2 ticket 25, part B). A
 # carrier router feeds two hubs, hub1 left of hub2, and the hubs fan to three locations. Each location has two edge
 # routers in rank 0, e1 linked to hub1 and e2 to hub2, joined to each other, and an access switch in rank 1 that both

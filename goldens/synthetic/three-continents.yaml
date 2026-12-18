@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 19 -> 15, crossings 11 -> 15. Text below about routes describes the drawing before it.
 # Expected: three cantons stand a band gap apart and the top row keeps its spacing (canton-groups ticket 58, fixture 10).
 # Three top locations (tier 0) and an MPLS row (tier 1) stand outside every canton. Canton `a` holds two locations with a zone
 # each (tier 2), canton `b` and canton `c` hold one location each (tier 2); every canton holds client groups on tiers 3 and 4,

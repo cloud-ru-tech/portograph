@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Ticket 83: a complete solid node block under the cap.
 # Expected: all block members straight, compact hubs, full-weight X, 34-degree/top-entry gap reserved before freeze.
 portograph: 2

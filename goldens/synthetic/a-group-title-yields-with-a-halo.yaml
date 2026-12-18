@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 6 -> 0, crossings 2 -> 2. Text below about routes describes the drawing before it.
 # Expected: architecture-2 ticket 54 (a group title yields to its links). `access` holds four switches under one parent; each switch
 # feeds two servers below, so the bottom edge has more link ports and ADR-0011 puts the title on the top edge, where the four drops from
 # `hub` enter. The title is wider than any span between two drops, so no span is free: the title stands at the centre of its band with

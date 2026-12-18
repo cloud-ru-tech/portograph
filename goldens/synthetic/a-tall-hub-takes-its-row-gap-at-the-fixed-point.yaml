@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 5 -> 3, crossings 5 -> 7. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 04, slice 3, step 2, review 1): the corner sheet with `core-b` 1200 px tall. Its bottom corner reaches far
 # past the face of `core-a`, so the members of `core-a` ask a row gap beside it at their floor angle (`blockRowGaps`). Each placement with a
 # larger gap moves the far ends, so the next reading asks a little more: the rounds run to the fixed point (bound: one placement per flat

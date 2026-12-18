@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 24 -> 0, crossings 30 -> 90. Text below about routes describes the drawing before it.
 # Ticket 83: an over-cap block beside foreign boxes.
 # Expected (dense-16x9 ticket 04, slice 3): past the cap the block stays straight and flatter; every member straight beside the foreign boxes.
 portograph: 2

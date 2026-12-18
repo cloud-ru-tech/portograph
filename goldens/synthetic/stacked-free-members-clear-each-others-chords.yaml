@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 1, crossings 8 -> 14. Text below about routes describes the drawing before it.
 # Expected: Two free one-cell members of a canton stand one under the other, and the lower one stands where its overlay chords are
 # straight (ranked-groups ticket 143). The canton `west` holds two ranked members, `left` and `right` (a router
 # row and a zone rank of two servers each, fed from the core row on tier 0), and below them the free members `upper-clients`

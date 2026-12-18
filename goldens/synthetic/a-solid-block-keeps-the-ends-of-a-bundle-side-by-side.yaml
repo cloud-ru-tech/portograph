@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 1 -> 2. Text below about routes describes the drawing before it.
 # Expected: Keep `a` and `d` side by side, `a` immediately left of `d`, in the upper row of a complete block (every upper node links both
 # lower nodes), although the sheet writes `b` between them. The block order takes the declaration order as a tie, and a tie is no reason
 # to split the two ends of the bundle that leaves `a` to the right and enters `d` from the left: stage 4 records the pair

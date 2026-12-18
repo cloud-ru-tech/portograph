@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: the linked-group grid widens `low` and `top` to the extent of `mid`, whose title is wider than its body, and `side` stands a band gap from `low`
 # after it, in a sheet that has a canton (architecture ticket 19 review). With a frame in the document the pack of the beside rows seats the rows again
 # after the grid (`packRowsAfterGrid`), so the grid is not refused here as it is in a sheet with no frame; the gap holds either way.

@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 5 -> 4, crossings 0 -> 3. Text below about routes describes the drawing before it.
 # Expected: The acceptance gate declines a fan wrap that loses a straight link (fan wrap, decision D-Q4, ticket 07; FAN_WRAP_DECLINED).
 # The sheet of a-feeding-chain-moves-over-its-wrapped-block with one more link: Dist one also feeds East gateway. Dist one is then a shared
 # parent of both locations, so the feeding chain is empty and nothing moves over the wrapped `west`. Stage 5 still stands the 24 leaves on

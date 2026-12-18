@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 2, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: Each member has a label, so the complete set keeps its routed members (labelled). All four labels are drawn.
 portograph: 2
 profile: network

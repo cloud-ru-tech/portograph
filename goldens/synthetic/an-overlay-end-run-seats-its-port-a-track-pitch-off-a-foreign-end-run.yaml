@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 1, crossings 0 -> 3. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 26): two overlay end runs of different nodes never stand on one track when a free port can take a seat.
 # T1 and T2 stand side by side on the Top row; each has one `sync` overlay link to the Base row, three tiers down, and each detours round
 # the rows between. T1's link ends on B1 by a riser that comes down beside T2's port, and T2's link leaves that port by a riser that

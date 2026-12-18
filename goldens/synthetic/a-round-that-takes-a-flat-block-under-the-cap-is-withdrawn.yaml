@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 24 -> 0, crossings 30 -> 102. Text below about routes describes the drawing before it.
 # Expected: field 2026-11 ticket 01. Three routers, each in its own tier-0 group, over six one-row pods of two leaves; every leaf links to
 # every router, so each pod is a complete solid block toward the router tier. A flank firewall beside core-3 links to r3 and r1. The outer
 # pods (pod-1, pod-6) are flat blocks past the 600 px cap, the inner pods stand under it. At 23:10 the first placement gives the two flat

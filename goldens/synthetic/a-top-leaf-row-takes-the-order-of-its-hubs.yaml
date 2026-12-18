@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 2 -> 3. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 20): a row that no row above feeds takes the order of its feeds in the row below.
 # `leaves` stands on the top tier and feeds the two hubs of the rank cell `core#0`. `both-1` and `both-2` link to both hubs and are declared
 # inside the run of `hub-1` (leaves 1 to 4). The corridor step does not turn `leaves` (a turn changes a region that holds a frame cell), so the

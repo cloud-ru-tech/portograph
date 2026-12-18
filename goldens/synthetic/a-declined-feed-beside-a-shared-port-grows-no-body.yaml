@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 9 -> 8, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: The shared-port control of a-declined-feed-grows-no-body (architecture-2 ticket 14). rA feeds three ports
 # of n1 from one port: the first child port by x owns the vertical and the other two fan (CENTRE_FAN_REMAINDER).
 # Today: n1 ends 262.5 px wide; a1 stands under rA's port.

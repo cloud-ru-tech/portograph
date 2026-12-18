@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 23 -> 12, crossings 14 -> 32. Text below about routes describes the drawing before it.
 # Expected: a close-up that is tried and put back leaves the layout whole (ranked-groups ticket 65, label geometry), with card nodes.
 # Snack-theme ticket 159 re-forged a-refused-close-up-keeps-the-node-labels-in-order.yaml for the card content of the network profile:
 # with card nodes (11 px titles, 32 px of tile and gap) no close-up of that input is refused any more, so it no longer exercises the

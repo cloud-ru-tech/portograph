@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 14 -> 11, crossings 5 -> 9. Text below about routes describes the drawing before it.
 # Expected: The tier-3 band is the union of edge-near and edge-far, and edge-far, which sets its
 # right edge 1 624.76 px along from the band's x, is inside it. The band keeps x and width, so
 # reading the right edge back as x + width loses one ULP at these coordinates and the band check

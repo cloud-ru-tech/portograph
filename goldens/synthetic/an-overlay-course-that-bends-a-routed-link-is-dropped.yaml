@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Field ticket 43. One of two overlay offers bends routed links.
 # Expected: The round drops that offer and keeps the other one. All routed links stay straight.
 portograph: 2

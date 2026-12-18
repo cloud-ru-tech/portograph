@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: no spanning chord (architecture ticket 22): the middle tier holds a wide group that stands under both ends of the link a-d, and the
 # widest tier cannot move aside, so the corridor is closed (`frame` in the trace). The link keeps its transit lane and the sheet is as it was before the span round.
 # Since architecture-2 ticket 65 the link a-d stands on its transit lane as one straight segment (the centring keeps the vertical it reached), so

@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 31 -> 28, crossings 26 -> 31. Text below about routes describes the drawing before it.
 # Expected: a close-up that is tried and put back leaves the layout whole (ranked-groups ticket 65, label geometry). The input of
 # three-canton-groups-close-up-to-a-band-gap.yaml (the anchor sub-tier inside the span of three cantons, members with child groups,
 # an all-to-all sync mesh from the top locations) with five more sync links from the top locations to nodes of the clients and of the

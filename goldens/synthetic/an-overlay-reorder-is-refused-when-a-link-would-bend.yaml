@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 1, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: ranked-groups ticket 06, the straight guard on ticket 05's placement. `F` is a free group
 # in tier 3 with four overlay links: to `x0` in tier 0, `r0` and `y0` in tier 1, `z0` in tier 2.
 # Where ELK puts it, all four links are one straight segment. The mean of its partners' centres

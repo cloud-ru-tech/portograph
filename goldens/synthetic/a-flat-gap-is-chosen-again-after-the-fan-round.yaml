@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 9 -> 7, crossings 5 -> 7. Text below about routes describes the drawing before it.
 # Expected: dense-16x9 ticket 42, an aspect choice reads the sheet it is judged by. Two components: the fan of ranked-groups ticket 89 (two
 # cores link to the same four edges, a spare router keeps the cores from being a complete block) and a 2x7 flat solid block (`hub` over seven
 # pairs, past the 600 px cap), with the aim 3:1. The first flat-gap choice reads the sheet on the first placement, where the tier gap under

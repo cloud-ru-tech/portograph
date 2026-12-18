@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 9 -> 7, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 36, slice 1, ruling A): the row `west-zone#2` is a fan (`west-1` feeds all 29 of its members), so the stage-5 wrap gate
 # owns its arrangement, and with `layout.moveBeforeGrow: true` the rows rule makes no seat set for it (`SEAT_SET_DECLINED`, clause scope: the wrap
 # gate owns this row). The row stays wrapped on two lines. Before the ruling, a seat set gave the one-line row one vertical (`west-1` over

@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 3, crossings 0 -> 3. Text below about routes describes the drawing before it.
 # Expected (ticket 13, D5): The framed row keeps all feeds straight and four crossings.
 portograph: 2
 groups:

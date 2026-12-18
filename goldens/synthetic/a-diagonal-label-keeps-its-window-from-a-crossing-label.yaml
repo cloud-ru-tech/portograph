@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 1, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected (architecture-2 ticket 20, follow-up): described overlay links rise from `w` in `west` and `e` in `east` to the peers in
 # `outside`; each draws one diagonal from face to face, and its label lies on the line. The line `e`-`p2` (link-10) is short: only
 # a short stretch of it lies between the bottom border of `outside` and the top border of `east`, so 7f grows the tier gap until

@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 36a, ruling on review 1 finding 2): the placements the command compares and the placement it keeps hold the same
 # seat sets. The sheet of ranked-groups ticket 28 with moveBeforeGrow. Under ticket 36 a compared placement (the first run, before its room rounds)
 # withdrew the set of loc#2 at centre (its row was the anchor tier of that placement), and the kept placement withdrew zone#4 on the wall of its

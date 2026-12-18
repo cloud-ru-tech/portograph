@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 1 -> 1. Text below about routes describes the drawing before it.
 # Expected: An unseated lane-end piece holds the row between its tips (ranked-groups ticket 39, the ticket 41 shape).
 # Three tiers; `orthogonal` links keep the ticket 34 chord off them. Link-7 (first tier 0 router to the fourth tier 2 switch)
 # and link-8 (second tier 0 router to the second tier 2 switch) interleave: their sources run left to right, their targets

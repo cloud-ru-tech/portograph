@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 9 -> 8, crossings 5 -> 6. Text below about routes describes the drawing before it.
 # Expected: the 2x7 block of a-two-by-seven-block-past-the-cap-stays-straight with a named port at each member end and an 8:1 aspect aim, so the
 # block stands at its floor (dense-16x9 ticket 04 slice 3, review 1, finding 1). A named port's pill moves the chord's end to the pill's outer
 # edge: the floor is read on the drawn chord, face point to face point (`memberChord`), and every straight member stands at 15 degrees or steeper.

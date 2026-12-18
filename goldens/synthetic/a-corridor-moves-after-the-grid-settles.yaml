@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 42 -> 34, crossings 81 -> 88. Text below about routes describes the drawing before it.
 # Ticket 82: the sync links carry route: overlay (the opt-out from mesh-bus detection), so the geometry this fixture pins stays that of main.
 # Expected: `row-12` and `row-13` are joined by vertical links, so they share one x-extent
 # (ADR-0012) — and on this diagram the merge is the one `laneSidesHold` declines, because the

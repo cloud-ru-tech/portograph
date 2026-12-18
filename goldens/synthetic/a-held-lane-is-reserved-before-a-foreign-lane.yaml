@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Expected (ranked-groups ticket 23, dense-16x9 ticket 01): Low sits between East and West.
 # The East gateway connects directly to l1 and the West gateway to l0. Each link clears
 # the other sibling frames. The link from u1 to the West gateway bends once inside Low.
