@@ -1,0 +1,13 @@
+# Expected: A straight feed can pass behind the group title. Its halo does not excuse a bend.
+sheet: {flow: TB}
+groups:
+  garden: {titleSide: top, label: Garden stations along the river}
+nodes:
+  gate: {}
+  reed: {group: garden}
+  moss: {group: garden}
+  fern: {group: garden}
+links:
+  - [gate, reed]
+  - [gate, moss]
+  - [gate, fern]

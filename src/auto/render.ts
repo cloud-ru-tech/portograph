@@ -17,6 +17,7 @@ import { paint, mediaStyles, type Paint, type AutoTheme } from './snack.js';
 import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
+import { cableWidth } from './strokes.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
@@ -250,7 +251,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
     class: b.duoId ? 'pg-duo' : group ? 'pg-group' : 'pg-node',
     'data-pg-kind': b.duoId ? 'duo' : group ? 'group' : 'node', 'data-id': b.duoId??b.id, 'data-parent': b.parent,
     'data-role': b.role, 'data-class': b.class, 'data-icon': b.icon, ...meta,
-  }, shape + icon + (b.title.text ? textBlock(b.title, box, palette.title,{...alignment,...css.attrs(bodyPath(b,true))}) : '')
+  }, shape + icon + (b.title.text && !b.titleHalo ? textBlock(b.title, box, palette.title,{...alignment,...css.attrs(bodyPath(b,true))}) : '')
     + (b.description && subtitle ? textBlock(b.description,subtitle,palette.secondary,{class:'pg-description',...alignment,...css.attrs([...bodyPath(b).slice(0,2),'node-description'])}) : ''));
 }
 
@@ -322,6 +323,13 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
   parts.push(element('g', { class: 'pg-cables' }, wires.map(w=>svgWire(w,tap(w),palette,css,meta?.link(w)??none,curves?.get(w))).join('')));
   parts.push(element('g', { class: 'pg-terminals' }, Array.from(ix.pins.values(),t=>svgTerminal(t,ix.items.get(t.owner)!,palette,css,meta?.port(t)??none)).join('')));
   parts.push(element('g', { class: 'pg-cable-labels' }, wires.map(w=>svgWireLabel(w,palette,css)).join('')));
+  // One cable stroke of background on either side of the glyphs.
+  for(const b of d.items) if(b.titleHalo && b.title.text) {
+    parts.push(textBlock(b.title,b.titleBox,palette.title,{
+      stroke:palette.box(true,ix.depth.get(b.id)!).fill,'stroke-width':2*cableWidth(false),
+      'stroke-linejoin':'round','paint-order':'stroke',...css.attrs(bodyPath(b,true)),
+    }));
+  }
   parts.push(strip.svg);
   if(css.styles.length) parts.push(element('style',{},escapeText(css.styles.join(''))));
   return element('svg', {
@@ -518,7 +526,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     // A node's label is its name. The further lines of its caption are a text cell of their own, as the contract says.
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
-    cells.push(object(claim(id), b.duoId ? '' : lines.slice(0, named).join('\n'), attributes, {
+    cells.push(object(claim(id), b.duoId || b.titleHalo ? '' : lines.slice(0, named).join('\n'), attributes, {
       vertex: 1, parent: parentOf(b.parent),
       style: style({
         ...fontStyle(b.title), ...titleSpacing(b), fontColor: palette.title,
@@ -530,10 +538,16 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       }),
     }, rectGeometry(b, originOf(b.parent))));
     const {box,tile,subtitle}=content(b);
+    if(b.titleHalo && !b.duoId && b.title.text) {
+      cells.push(object(claim(cellId('groupTitle',b.id)),b.title.text,{'pg-kind':'group-title','pg-of':b.id},
+        {parent:id,vertex:1,style:style({...fontStyle(b.title),text:1,align:'center',verticalAlign:'middle',
+          spacing:0,fillColor:face.fill,strokeColor:'none',fontColor:palette.title,...css(bodyPath(b,true),true),...FIXED})},
+        rectGeometry(box,b)));
+    }
     if(b.duoId && b.title.text) {
       cells.push(object(claim(cellId('duoTitle',b.duoId)),b.title.text,{'pg-kind':'duo-title','pg-of':b.duoId},
         {parent:id,vertex:1,style:style({...fontStyle(b.title),text:1,align:'center',verticalAlign:'middle',
-          spacing:0,fillColor:'none',strokeColor:'none',fontColor:palette.title,...FIXED})},rectGeometry(box,b)));
+          spacing:0,fillColor:b.titleHalo?face.fill:'none',strokeColor:'none',fontColor:palette.title,...FIXED})},rectGeometry(box,b)));
     }
     if(b.description && subtitle) {
       cells.push(element('mxCell',{id:claim(cellId('nodeDescription',b.id)),value:b.description.text,vertex:1,parent:id,

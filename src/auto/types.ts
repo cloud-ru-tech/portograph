@@ -68,7 +68,11 @@ export interface Network {
   aspect?: number;
 }
 export type Placement = Record<string, Rect>
-export interface Body extends Item, Rect { titleBox: Rect }
+export interface Body extends Item, Rect {
+  titleBox: Rect;
+  /** A group title painted over chords. Absent keeps the title clear. */
+  titleHalo?: true;
+}
 export interface Terminal extends Pin, Rect { side: Face }
 export interface Scene {
   items: Body[];
@@ -81,6 +85,8 @@ export interface Wire extends Cable {
   labelBox?: Rect;
   /** Start index of the straight run carrying a turned caption. */
   labelSegment?: number;
+  /** A two-point route may pass behind another link's opaque chip. */
+  underLabels?: true;
   /** Optional tracing colour assigned after checking actual crossings. */
   trace?: number;
 }

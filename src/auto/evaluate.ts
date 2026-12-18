@@ -193,7 +193,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (links.length !== net.links.length || cables.size !== links.length) fail('Wrong number of distinct links');
   if (pins.length !== net.pins.length || terminals.size !== pins.length) fail('Wrong number of distinct ports');
   if (!valid(canvas)) fail('Invalid canvas');
-  const blocks: { r: Rect; area?: Box; id: string; kind: 'port'|'node'|'text'|'link' }[] = [];
+  const blocks: { r: Rect; area?: Box; id: string; halo?: true; kind: 'port'|'node'|'text'|'link' }[] = [];
   function caption(c: Caption | undefined, r: Rect | undefined, id: string, parent: Rect = canvas) {
     if (!c && !r) return;
     if (!c || !r || !valid(r) || !contains(parent,r) || r.w + eps < c.w || r.h + eps < c.h) fail('Invalid label box for ' + id);
@@ -203,7 +203,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (drawing.titleBox) blocks.push({r:drawing.titleBox,id:'sheet',kind:'text'});
   for (const item of net.items) {
     const b = bodies.get(item.id);
-    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind || b.parent !== item.parent ||
+    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind ||
+        (b.titleHalo!==undefined && (item.kind!=='group' || b.titleHalo!==true)) || b.parent !== item.parent ||
         JSON.stringify(b.mesh) !== JSON.stringify(item.mesh) ||
         b.role !== item.role || b.class !== item.class || b.icon !== item.icon || b.cardIcon !== item.cardIcon ||
         b.stackedIcon !== item.stackedIcon || b.contentStyle !== item.contentStyle || b.duoId !== item.duoId ||
@@ -211,7 +212,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     caption(item.title,b.titleBox,item.id,b);
     if (item.parent && (!bodies.has(item.parent) || !contains(bodies.get(item.parent)!,b))) fail('Broken nesting for ' + item.id);
     if (item.kind !== 'group') blocks.push({r:b,id:b.id,kind:'node'});
-    else blocks.push({r:b.titleBox,id:b.id,kind:'text'});
+    else blocks.push({r:b.titleBox,id:b.id,kind:'text',halo:b.titleHalo});
   }
   // Sibling separation and containment imply separation of entire subtrees.
   for (let i=0; i<items.length; i++) for (let j=0; j<i; j++) {
@@ -313,6 +314,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (block.kind==='port' && (block.id===link.from||block.id===link.to)) continue;
       if (block.kind==='link' && block.id===link.id &&
           (!block.area || s.index===link.labelSegment!+1)) continue;
+      // Only a single straight segment can pass behind protected text.
+      // Sheet titles, terminals, nodes and all box collisions stay solid.
+      if (link.points.length===2 && (block.halo===true ||
+          (block.kind==='link' && block.id!==link.id && link.underLabels===true))) continue;
       if (block.area && !segmentHitsBox([s.a.x,s.a.y],[s.b.x,s.b.y],block.area)) continue;
       fail('Link ' + s.id + ' crosses ' + block.kind + ' ' + block.id);
     }
