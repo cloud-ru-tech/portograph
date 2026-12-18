@@ -105,7 +105,11 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:Axis|
   const wires=d.links.map(w=>{
     const copy={...w};
     delete copy.trace;
-    if(ids.has(w.id)) copy.points=[center(pins.get(w.from)!),center(pins.get(w.to)!)];
+    if(ids.has(w.id)) {
+      copy.points=[center(pins.get(w.from)!),center(pins.get(w.to)!)];
+      // A turned caption names a run of the old route. Let the label search place it again.
+      delete copy.labelSegment;
+    }
     return copy;
   });
   return {...d,pins:[...pins.values()],links:wires};

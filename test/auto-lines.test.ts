@@ -1,7 +1,7 @@
 import { directLines } from '../src/auto/direct-lines.js';
-import { compose } from '../src/auto/evaluate.js';
+import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
-import type { Candidate } from '../src/auto/ranking.js';
+import type { Candidate, Refusal } from '../src/auto/ranking.js';
 import type { Face } from '../src/auto/types.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -45,8 +45,10 @@ it('reseats an entire bank without moving bodies and replays the extra crossings
   expect(restoreAutoLayout(doc,saveAutoLayout(doc,next.drawing))).toEqual(next.drawing);
 });
 
-it('keeps named terminals fixed and puts the foreign label over a single segment',()=>{
-  const doc=read('a-ported-chord-passes-under-another-links-label'),net=makeNetwork(doc);
+it('never passes a chord behind the label of another link',()=>{
+  const doc=parse(['nodes:','  east: {ports: [one]}','  west: {ports: [two]}','  pine: {}','  ash: {}',
+    'links:','  - [east.one, west.two, {id: signal}]','  - [pine, ash, {id: feed, label: Feed}]'].join('\n'));
+  const net=makeNetwork(doc);
   const positions:Record<string,[number,number,Face]>={
     east:[240,0,'W'],west:[-240,0,'E'],pine:[0,-120,'S'],ash:[0,120,'N'],
   };
@@ -60,15 +62,17 @@ it('keeps named terminals fixed and puts the foreign label over a single segment
     labelBox:l.label?{x:-l.label.w/2,y:-l.label.h/2,w:l.label.w,h:l.label.h}:undefined}));
   const drawing=compose(net,{items,pins},links),{errors,metrics}=evaluate(net,drawing);
   expect(errors).toEqual([]);
-  const base:Candidate={engine:'grid',variant:0,drawing,metrics},ranked=[base];
+  const chord=structuredClone(drawing),signal=chord.links.find(w=>w.id==='signal')!;
+  signal.points=[signal.points[0]!,signal.points.at(-1)!];
+  expect(evaluate(net,chord).errors).toContain('Link signal crosses link feed');
+  const base:Candidate={engine:'grid',variant:0,drawing,metrics},ranked=[base],refused:Refusal[]=[];
   const initial=JSON.stringify(base);
-  expect(directLines(net,ranked,[]).changed).toBe(1);
-  const next=ranked[0]!.drawing;
+  directLines(net,ranked,refused);
   expect(JSON.stringify(base)).toBe(initial);
-  expect(next.pins).toEqual(pins);
-  expect(next.links.find(w=>w.id==='signal')!.points).toHaveLength(2);
+  // The chord wins only where the label of feed moved to a clear place on feed.
+  const next=ranked[0]!.drawing,label=next.links.find(w=>w.id==='feed')!.labelBox!;
+  const [a,b]=next.links.find(w=>w.id==='signal')!.points;
   expect(evaluate(net,next).errors).toEqual([]);
-  expect(renderAutoSvg(next)).toContain('pg-cable-chip');
-  delete next.links.find(w=>w.id==='signal')!.underLabels;
-  expect(evaluate(net,next).errors).toContain('Link signal crosses link feed');
+  const s={a:a!,b:b!,minX:Math.min(a!.x,b!.x),maxX:Math.max(a!.x,b!.x),minY:Math.min(a!.y,b!.y),maxY:Math.max(a!.y,b!.y)};
+  expect(enters(s,label)).toBe(false);
 });

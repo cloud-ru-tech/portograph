@@ -7,8 +7,9 @@ import { alignLinkLabels } from './link-labels.js';
 import type { Candidate, Refusal } from './ranking.js';
 import type { Drawing, Network, Wire } from './types.js';
 
-// Keep ordinary routing and placement comparisons clear of text. Only
-// a finished chord may go underneath, with its paint order saved for replay.
+// Keep ordinary routing and placement comparisons clear of text. Only a
+// finished chord may pass behind a group title, with the halo saved for replay.
+// A link label shows its owner only by its place, so every label stays solid.
 function protectText(d:Drawing,ids:Set<string>) {
   const edges=d.links.flatMap(w=>{
     if(!ids.has(w.id)) return [];
@@ -19,7 +20,6 @@ function protectText(d:Drawing,ids:Set<string>) {
   const items=d.items.map(b=>b.kind==='group' && edges.some(s=>enters(s,b.titleBox))
     ? {...b,titleHalo:true as const} : b);
   if(!d.links.some(w=>w.labelBox)) return {...d,items};
-  for(const w of d.links) if(ids.has(w.id)) w.underLabels=true;
   const aligned=alignLinkLabels({...d,items},ids);
   // A moved label must have found a place on the new segment. Never
   // keep an old reservation floating beside the removed route.

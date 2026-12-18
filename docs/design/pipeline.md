@@ -284,9 +284,9 @@ endpoints, buses and self-links keep their routes.
 
 Reposition each moved wire's label using the final label search, also
 on a level run. Refuse the copy if a label finds no place. Record
-`titleHalo` on group titles a chord enters. With link labels present,
-record `underLabels` on the new chords. Only a two-point wire may pass
-under protected text. No box collision is exempt. Compare complete
+`titleHalo` on group titles a chord enters. Only a two-point wire may pass
+behind a haloed group title. A link label stays solid for every other
+link: it shows its owner only by its place. No box collision is exempt. Compare complete
 drawings with fresh trace colours. Prefer fewer bent wires, then lower
 cost, then strategy order. Keep the previous winner as an alternative.
 Use the block pass limit of 24 trials for this separate pass and the

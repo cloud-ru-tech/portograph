@@ -88,9 +88,10 @@ terminal centre to terminal centre. Changing unnamed port seats can make
 room for it. A route with fewer bends still has a turn and does not qualify.
 This pass can trade crossings, including shallow crossings, for a chord.
 The earlier detour price and block guards still govern their own revisions.
-A group title may stand over a chord with a halo. A foreign link label may
-stand over it on its opaque chip. A turn, a sheet title, a port or a node
-remains an obstacle. Check that the wire can be followed across the text
+A group title may stand over a chord with a halo: its frame shows which
+group the text names. A link label never stands over another link, because
+only its place shows its owner. A turn, a sheet title, a link label, a port
+or a node remains an obstacle. Check that the wire can be followed across the text
 and through any new crossings, especially on ordered runs and dense sheets.
 
 ## Severe detours

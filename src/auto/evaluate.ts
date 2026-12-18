@@ -314,10 +314,9 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (block.kind==='port' && (block.id===link.from||block.id===link.to)) continue;
       if (block.kind==='link' && block.id===link.id &&
           (!block.area || s.index===link.labelSegment!+1)) continue;
-      // Only a single straight segment can pass behind protected text.
-      // Sheet titles, terminals, nodes and all box collisions stay solid.
-      if (link.points.length===2 && (block.halo===true ||
-          (block.kind==='link' && block.id!==link.id && link.underLabels===true))) continue;
+      // Only a single straight segment can pass behind a haloed group title.
+      // Sheet titles, link labels, terminals, nodes and box collisions stay solid.
+      if (link.points.length===2 && block.halo===true) continue;
       if (block.area && !segmentHitsBox([s.a.x,s.a.y],[s.b.x,s.b.y],block.area)) continue;
       fail('Link ' + s.id + ' crosses ' + block.kind + ' ' + block.id);
     }
