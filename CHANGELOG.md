@@ -15,7 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Changed
 
-- Full automatic layout tries direct lines on the winning placement. Group titles can stand over a straight wire with a halo.
+- Full automatic layout tries direct lines on the winning placement. A direct line may add crossings, but never a shallow crossing, a crowded bend, a frame pass or a lost rounded turn. A complete solid block becomes direct as one. Group titles can stand over a straight wire with a halo; link labels stay clear of other links.
 - Long node names now wrap at spaces by default in automatic and hand layouts. The default width is 28 zeros in the label font. It also applies to v2 inputs. In v3, set [`sheet.nodeLabelWrap`](docs/schema-input.md#node-drawing-style) to change the width or use `0` to keep only authored breaks. Migrate v2 sheets to v3 to set this option. Saved automatic drawings retain their original lines.
 - Hand draw.io exports keep the measured line breaks. When the file carries a hand layout, its root cell records `pg-node-whitespace="nowrap"`. The [importer](docs/drawio-import.md) uses the earlier sizing and wrap style for files without this marker so it can distinguish edits from changes in the default.
 

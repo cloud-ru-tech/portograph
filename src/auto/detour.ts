@@ -6,7 +6,7 @@ import { exposure } from './frame-routes.js';
 import { smoothCables } from './smooth.js';
 import { paysForCrossings } from './detour-price.js';
 import { evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
-import type { Candidate, Refusal } from './ranking.js';
+import type { Candidate, Proposal, Refusal } from './ranking.js';
 import type { Drawing, Network, Wire } from './types.js';
 
 export const linkLimit=6;
@@ -106,6 +106,11 @@ export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],
   return true;
 }
 
+/** Shared hubs have one trace per fan until a regional change replans it. */
+export function keepsFanTraces(p:Proposal) {
+  return p.strategy==='shared-hubs' && !p.revisions?.includes('regional');
+}
+
 // A reservation can hide a rounded turn that moving the caption frees
 // only in the parent. Compare checked copies and retain the reservations.
 export function keepsFinalCurves(parent:Drawing,trial:Drawing,align:ReturnType<typeof finalLabels>) {
@@ -146,8 +151,7 @@ export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWor
   }
   function tracedWinner() {
     if(best===base) return;
-    // Shared hubs have one trace per fan until a regional change replans it.
-    if(base.strategy==='shared-hubs' && !base.revisions?.includes('regional')) return best;
+    if(keepsFanTraces(base)) return best;
     const links=best.drawing.links.map(w=>{
       const copy={...w};
       delete copy.trace;

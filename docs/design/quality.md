@@ -83,10 +83,12 @@ the selected proposal's metadata, independent of the number of hosts.
 ## Direct lines
 
 The [final wiring pass](pipeline.md#stage-6--revise) prefers chords on the
-chosen placement, except on ordered families. A direct wire runs from
-terminal centre to terminal centre. Changing unnamed port seats can make
-room for it. A route with fewer bends still has a turn and does not qualify.
-This pass can trade crossings, including shallow crossings, for a chord.
+chosen placement. A direct wire runs from terminal centre to terminal
+centre. Changing unnamed port seats can make room for it. A route with
+fewer bends still has a turn and does not qualify. This pass trades
+crossings and the peak per link for a chord, never a shallow crossing, a
+crowded bend, a frame pass, a rounded turn or a long close run. A complete
+solid block changes as one: all its bent members become chords, or none.
 The earlier detour price and block guards still govern their own revisions.
 A group title may stand over a chord with a halo: its frame shows which
 group the text names. A link label never stands over another link, because

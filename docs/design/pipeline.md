@@ -271,27 +271,37 @@ the full detour price and safeguards. Take the lowest cost among admitted
 drawings, then side order. Keep the incumbent as the first alternative.
 
 After the foreign turn retry, the full search tries `direct-lines` on
-the winning placement. Skip ordered routing families to preserve their common runs and trace colours.
-Keep the frames, bodies and named ports fixed.
+the winning placement. Keep the frames, bodies and named ports fixed.
 For the node-to-node wires with separate terminals, try every bent
-wire together at the current terminals. Also try seating their unnamed
-ports together as in the block pass (near, horizontal and vertical).
-Also include the existing chords in the seating. If the
-batch still fails, try individual bent wires in order of decreasing
-excess over the chord at their current terminals, then solver link rank.
-Do not reseat other wires on an individual trial. Shared fans, frame
-endpoints, buses and self-links keep their routes.
+wire together at the current terminals. Only if that copy fails, seat
+their unnamed ports together as in the block pass (near, horizontal and
+vertical) and take the lowest cost, strategy order last. Then include
+the existing chords in the seating. If the batch still fails, try one
+unit at a time: a wire, or all bent members of the complete solid blocks
+that share it, so a block never mixes chords with its ordered runs. Take
+units in order of decreasing excess over the chord, then solver link rank.
+Shared fans, frame endpoints, buses and self-links keep their routes.
 
-Reposition each moved wire's label using the final label search, also
-on a level run. Refuse the copy if a label finds no place. Record
-`titleHalo` on group titles a chord enters. Only a two-point wire may pass
-behind a haloed group title. A link label stays solid for every other
-link: it shows its owner only by its place. No box collision is exempt. Compare complete
-drawings with fresh trace colours. Prefer fewer bent wires, then lower
-cost, then strategy order. Keep the previous winner as an alternative.
-Use the block pass limit of 24 trials for this separate pass and the
-same scene limits as the detour pass. See `work.direct` for attempts,
-checks, missing slots or label places, limits and wires straightened.
+Before a whole-drawing trial, screen the new chords against node and bus
+bodies, foreign terminals, the sheet title and labels that stay in place;
+a screened copy costs no trial. Reposition each moved wire's label using
+the final label search, also on a level run. Refuse the copy if a label
+finds no place. Record `titleHalo` on group titles a chord enters. Only a
+two-point wire may pass behind a haloed group title. A link label stays
+solid for every other link: it shows its owner only by its place. No box
+collision is exempt.
+
+Crossings and the peak per link may rise: they never justify a roundabout.
+Every other guard of the wiring passes stays, against the incumbent:
+no new shallow crossing, no new crowded bend, no more foreign wire and
+frame pairs, no lost rounded turn (`keepsClearance`, also after the final
+labels), no longer or closer long run (`preservesGaps`) and no new label
+on a frame border. Shared hubs keep one trace per fan; other drawings
+trace the new crossings. Keep the previous winner as an alternative.
+Use the block pass limit of 24 trials and the same scene limits as the
+detour pass; skip the pass when the block catalogue is cut off. See
+`work.direct` for trials, screens, guards by name, limits and wires
+straightened.
 
 ## Stage 7 — rank
 
