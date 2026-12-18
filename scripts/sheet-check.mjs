@@ -594,10 +594,21 @@ function groupTitleProblems(doc, cells, groups, links, titles, drawing, drawingI
   for (const id of children.get(undefined) ?? []) visit(id);
   const cellOf = new Map(drawingIds.map((id, index) => [id, links.get(contractIds[index])?.[0]]));
   const frames = drawing.items.filter((item) => item.kind === 'group' && !item.duoId);
+  const words = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
+  // Every titled group shows its text once: on its cell, or on its group-title cell.
   for (const body of frames) {
+    const cell = groups.get(body.id)?.[0];
+    if (cell === undefined || !visible(body.title?.text)) continue;
+    const title = titles.find((t) => t.attr('pg-of') === body.id);
+    const shown = title === undefined ? cell.attr('label') : title.attr('label');
+    if (words(shown) !== words(body.title.text)) found.add(`group ${body.id} shows the title "${words(shown)}", not "${words(body.title.text)}"`);
+  }
+  const duoTitles = [...cells.values()].filter((cell) => cell.attr('pg-kind') === 'duo-title');
+  for (const body of drawing.items.filter((item) => item.kind === 'group')) {
     if (!body.titleHalo) continue;
-    const title = titles.find((cell) => cell.attr('pg-of') === body.id);
-    if (title === undefined) { found.add(`group ${body.id} has a title halo and no group-title cell`); continue; }
+    const title = body.duoId === undefined ? titles.find((cell) => cell.attr('pg-of') === body.id)
+      : duoTitles.find((cell) => cell.attr('pg-of') === body.duoId);
+    if (title === undefined) { found.add(`group ${body.id} has a title halo and no ${body.duoId === undefined ? 'group' : 'duo'}-title cell`); continue; }
     for (const wire of drawing.links) {
       if (wire.points.length !== 2 || !segmentEnters(wire.points[0], wire.points[1], body.titleBox)) continue;
       const edge = cellOf.get(wire.id);
