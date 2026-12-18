@@ -228,6 +228,12 @@ it('lets the crossings sit on a title, with the halo, where the title cannot mov
   expect(leaves.titleHalo).toBe(true);
   expect(leaves.titleBox.y).toBeLessThan(leaves.y+leaves.h/2);
   expect(work!.direct!.titlesTurned).toBe(0);
+  // A turn of the South title would tilt the level Charlie to Echo link: the title stays, with the halo.
+  const family=autoLayout(read('a-group-link-keeps-its-family'));
+  expect(family.work!.direct!.titlesTurned).toBe(0);
+  expect(family.recommended.drawing.items.find(b=>b.id==='south')!.titleHalo).toBe(true);
+  const echo=family.recommended.drawing.links.find(w=>w.id==='charlie~echo')!;
+  expect(echo.points[0]!.y).toBe(echo.points[1]!.y);
 });
 
 it('keeps a chord the clearance band away from a body that is not its end',()=>{
