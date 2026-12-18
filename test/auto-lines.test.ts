@@ -8,29 +8,39 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
-import { seatChords } from '../src/auto/block-chords.js';
 import { assertPreviousGeometry } from '../src/auto/stability.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 
-it('requires both the group halo and a single segment behind it, including on replay',()=>{
+it('passes a chord behind a haloed group title through the whole layout, replay and exports',()=>{
   const doc=read('a-chord-can-pass-behind-a-group-title'),net=makeNetwork(doc);
-  const base=autoLayout(doc).recommended.drawing;
-  const ids=net.links.map(w=>w.id);
-  const drawing=seatChords(base,ids,new Set(ids),'y')!;
-  const frame=drawing.items.find(b=>b.kind==='group')!;
-  delete frame.titleHalo;
-  expect(evaluate(net,drawing).errors).toContainEqual(expect.stringContaining('crosses text garden'));
-  frame.titleHalo=true;
-  expect(evaluate(net,drawing).errors).toEqual([]);
-  const restored=restoreAutoLayout(doc,saveAutoLayout(doc,drawing));
-  expect(renderAutoSvg(restored)).toContain('paint-order="stroke"');
-  expect(renderAutoDrawio(restored)).toContain('pg-kind="group-title"');
-  for(const w of drawing.links) {
+  const {recommended,alternatives,work}=autoLayout(doc),drawing=recommended.drawing;
+  expect(recommended.revisions?.at(-1)).toBe('direct-lines');
+  expect(alternatives[0]!.metrics.bends).toBeGreaterThan(0);
+  expect(work!.direct).toMatchObject({exhausted:false,sceneTooLarge:false,blockLimit:false});
+  expect(drawing.links.every(w=>w.points.length===2)).toBe(true);
+  expect(drawing.items.find(b=>b.id==='garden')!.titleHalo).toBe(true);
+  // Absent and true mean different things: without the halo the title refuses the chord.
+  const plain=structuredClone(drawing);
+  delete plain.items.find(b=>b.id==='garden')!.titleHalo;
+  expect(evaluate(net,plain).errors).toContainEqual(expect.stringContaining('crosses text garden'));
+  // A saved layout with sorted keys restores to the same drawing (R11).
+  const sort=(v:unknown):unknown=>Array.isArray(v)?v.map(sort):v&&typeof v==='object'?
+    Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:1).map(([k,x])=>[k,sort(x)])):v;
+  const saved=saveAutoLayout(doc,drawing);
+  expect(restoreAutoLayout(doc,saved)).toEqual(drawing);
+  expect(restoreAutoLayout(doc,JSON.stringify(sort(JSON.parse(saved))))).toEqual(drawing);
+  expect(renderAutoSvg(drawing)).toContain('data-pg-kind="group-title" data-of="garden"');
+  const bent=structuredClone(drawing);
+  for(const w of bent.links) {
     const [a,b]=w.points;
     w.points.splice(1,0,{x:(a!.x+b!.x)/2+1,y:(a!.y+b!.y)/2});
   }
-  expect(()=>saveAutoLayout(doc,drawing)).toThrow(/crosses text garden/);
+  expect(()=>saveAutoLayout(doc,bent)).toThrow(/crosses text garden/);
+  // The fast budget leaves the pass out.
+  const fast=autoLayout(doc,{fast:true});
+  expect(fast.work?.direct).toBeUndefined();
+  expect(fast.recommended.revisions ?? []).not.toContain('direct-lines');
 });
 
 it('reseats an entire bank without moving bodies and replays the extra crossings',()=>{
@@ -123,4 +133,22 @@ it('finds a draw.io parent that paints each haloed title above the chord, or non
   expect(haloParent({items:[box('one',0,undefined,true),box('two',200)]},chord)).toBe('one');
   expect(drawioOrder({items:[box('one',0,undefined,true),box('two',200)]}).map(b=>b.id)).toEqual(['two','one']);
   expect(haloParent({items:[box('one',0),box('two',200)]},chord)).toBeUndefined();
+});
+
+it('draws the halo in the group fill of the author style in every export',()=>{
+  const text=readFileSync('goldens/synthetic/a-chord-can-pass-behind-a-group-title.yaml','utf8')+
+    'css: ".group { stroke: #800000; } .group-box { fill: #ffe4e1; }"\n';
+  const d=autoLayout(parse(text)).recommended.drawing;
+  expect(d.items.find(b=>b.id==='garden')!.titleHalo).toBe(true);
+  const title=renderAutoSvg(d,'light').match(/<g class="pg-group-title" data-pg-kind="group-title" data-of="garden">(.*?)<\/g>/)![1]!;
+  expect(title).toContain('stroke="#ffe4e1"');
+  expect(title).toContain('stroke-width="5"');
+  expect(renderAutoDrawio(d,'light')).toMatch(/pg-of="garden"><mxCell [^>]*fillColor=#ffe4e1;/);
+});
+
+it('changes a complete solid block as one and leaves a fabric block whole when it cannot',()=>{
+  const {recommended,work}=autoLayout(read('a-solid-block-prototype-keeps-terminal-followers-straight'));
+  expect(recommended.revisions ?? []).not.toContain('direct-lines');
+  expect(work!.direct).toMatchObject({changed:0,blockLimit:false});
+  expect(work!.direct!.attempts).toBeGreaterThan(0);
 });
