@@ -195,6 +195,15 @@ it('uses unrounded default hand advances and accepts exact equality', () => {
   expect(nodes.find(n => n.id === 'c')!.label.text).toBe('P m');
 });
 
+it.each(['North South', 'North'])('rejects an unsupported hand font weight for %s', label => {
+  const doc = parseInput(`portograph: 3\ngroups: {g: {}}\nnodes: {a: {group: g, label: "${label}"}}\nlinks: []`);
+  const layout = checkLayoutText(doc, 'layout: 1\nnodes: {a: 1 1}\nlinks: {}').resolved!;
+  // @ts-expect-error JavaScript callers can supply a weight outside the declared union.
+  const measure = () => computeGeometry(doc, layout, {style: {nodeFont: {fontSize: 12, lineHeight: 16, weight: 500}}});
+  expect(measure).toThrow(RangeError);
+  expect(measure).toThrow(/^Supported font weights are 400 and 700$/);
+});
+
 it('packs an exact fit at a fractional hand font size', () => {
   // The first three words occupy exactly seven zeros in bold Verdana.
   const doc = handInput('a o Do00 zzzzzzzzzzzzzz', 'West', 7);
