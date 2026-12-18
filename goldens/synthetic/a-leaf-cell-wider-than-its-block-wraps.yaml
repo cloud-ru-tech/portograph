@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: A rank cell whose one line is wider than the rest of its tier block stands on two lines (fan wrap, decision D-Q4, ticket 07).
 # Two three-rank locations stand in one tier under the core. `west` holds a gateway, a hub and eight leaves fed by the hub; the
 # leaf cell on one line is wider than the gateway cell and the hub cell (the block trigger). Stage 5 seats the leaves on two lines in

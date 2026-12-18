@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 16 -> 9, crossings 10 -> 17. Text below about routes describes the drawing before it.
 # Expected: Authored port order interleaves two bundle blocks and keeps the row on one line.
 portograph: 2
 groups:

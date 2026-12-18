@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 10 -> 3, crossings 13 -> 23. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 10 -> 3, crossings 13 -> 21. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 29, review 1): the same two sibling frames as
 # a-u-course-port-keeps-the-pitch-a-block-chord-needs-past-its-stem, with wide pe labels, named u-turn ports and a 20:1 aim. Both blocks hub -> pe
 # are flat (34 degree demands 1872 and 815 px, past the 600 px cap), and the aspect choice gives them no gap (no `flatBlockGaps`): a floor-only

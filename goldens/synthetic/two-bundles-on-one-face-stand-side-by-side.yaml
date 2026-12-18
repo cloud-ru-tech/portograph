@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 16 -> 9, crossings 10 -> 17. Text below about routes describes the drawing before it.
 # Expected: Two bundles occupy adjacent blocks of four slots on each held face.
 # In node reversal checks, keep the authored row and bar order; the twin also reverses those orders.
 portograph: 2

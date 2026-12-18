@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 13 -> 9, crossings 19 -> 23. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 13 -> 10, crossings 19 -> 21. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 29, review 3): the same two sibling frames as
 # a-u-course-port-keeps-the-pitch-a-block-chord-needs-past-its-stem, with pe labels of medium width, named u-turn ports and a 20:1 aim. The first
 # placement records both blocks hub -> pe under the 600 px cap, so the command places again with both as the input `steepBlocks`. With its 43 px

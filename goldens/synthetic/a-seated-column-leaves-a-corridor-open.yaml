@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 6 -> 5, crossings 2 -> 2. Text below about routes describes the drawing before it.
 # Expected: Six access switches link to two core routers above and to two servers below; one core router links to the far server. On the first version of ticket 31 a seated column stood in the only corridor a foreign link had east of its source stem, and the router dropped that link. The gap now refuses a seat whose column stands within one tip band of a stem tip and every link routes (ranked-groups ticket 31, round 4).
 # Test-only input owned by ranked-groups ticket 31.
 portograph: 2

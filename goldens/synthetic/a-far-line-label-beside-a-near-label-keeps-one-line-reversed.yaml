@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 0, crossings 0 -> 1. Text below about routes describes the drawing before it.
 # Expected (ticket 28, review 1): The near label and the far-line label would need one strip of the gap, so the wrap refuses label-side and the row keeps one line with both labels.
 portograph: 2
 groups:

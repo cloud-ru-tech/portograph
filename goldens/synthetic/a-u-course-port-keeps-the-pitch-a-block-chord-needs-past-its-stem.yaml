@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 11 -> 7, crossings 12 -> 18. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 11 -> 8, crossings 12 -> 19. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 29): the outer pair a-hub-1 to b-hub-1 of the two sibling frames takes a u-turn course on the top face of its
 # sub-tier, beside the member ports of the complete solid blocks hub -> pe. Stage 6 gives each course port a `leg` pair pitch, the pitch at which
 # a member chord at the 34 degree block angle passes the tip of the course's stem with the chord clearance (43 px here), so every member of both

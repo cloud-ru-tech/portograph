@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 8 -> 7, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: A tier above packs over the final x of its feeds (ranked-groups ticket 33). The lowest tier is
 # the anchor tier: three locations, each a frame with a gateway on its first rank and a zone below it,
 # `west` much wider than the other two. Between them stands a tier of one-rank groups: `core`, fed by the

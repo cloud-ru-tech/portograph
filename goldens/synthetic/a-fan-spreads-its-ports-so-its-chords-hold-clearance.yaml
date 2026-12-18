@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Expected: Two core routers each link to the same four edge routers on the rank below, both ranks in one ranked group (one frame).
 # Every link is a pin-to-pin diagonal chord. The four ports on a core router's bottom face stand at the base port pitch,
 # so neighbouring chords run closer than the 10 px chord clearance near the face, and on main only the two outer links

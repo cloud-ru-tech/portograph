@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 25 -> 23, crossings 3 -> 3. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 27): eight sites on tier 2 each link to both hubs of `core`, so they have the same parents and stand as one
 # row unit, centred under the hubs. Before ticket 27, 7c centred each site alone in group order: the sites stood to the right of the hubs, the
 # canvas was 1450 x 741 px with `leaves` on two lines (ticket 22), and 14 of the 28 routed links bent (28 bends). Now the centred unit makes the

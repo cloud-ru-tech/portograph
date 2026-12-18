@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 2, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Expected: An idle port with an authored order splits a bundle block and keeps the row on one line.
 portograph: 2
 groups:

@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 14 -> 11, crossings 8 -> 8. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 14 -> 12, crossings 8 -> 8. Text below about routes describes the drawing before it.
 # Expected: Two free groups on consecutive tiers stand where the overlay chords to the lower one are straight (ranked-groups ticket 143).
 # This is the plain-group variant of `stacked-free-members-clear-each-others-chords`: no canton. The routed
 # groups `west` and `east` stand on tier 1 under the core row. The free groups `upper-clients` (tier 2) and `lower-clients` (tier 3) have

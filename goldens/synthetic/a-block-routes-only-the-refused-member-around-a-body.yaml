@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 0, crossings 1 -> 15. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 0, crossings 1 -> 9. Text below about routes describes the drawing before it.
 # A blocked chord falls back alone. The layout test uses a placement where
 # a straight link from pine to birch would cross elm and ash to elm can straighten.
 groups:

@@ -1,4 +1,3 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 5 -> 2, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: a tier gap seats a row one cover margin inside its low boundary, so that row's cover
 # ends exactly on the boundary, and stage 8 claims the run standing there straight through the touch.
 #
