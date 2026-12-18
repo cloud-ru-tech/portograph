@@ -1,15 +1,7 @@
-# Expected: Three sibling frames of one tier, each of three ranks (gateway, distribution, access), stand
-# side by side under a feed tier, with a client tier below (ranked-groups ticket 14). The access node of
-# each frame stands alone in a child group; it feeds nothing deeper, so the leaf-child rule (ticket 19)
-# puts it after the distribution rank (ticket 27: a plain member is never more than one rank below its
-# neighbour). Every frame has a link from its gateway to its access node that skips a rank, so the link keeps a lane of its own beside the
-# distribution cell and the frame grows to hold it. Four links from the feed tier to the client tier are
-# foreign to every frame and each needs a lane past them. A frame's reach is its cells plus every lane it
-# holds: the foreign lanes stand outside that reach, the frames do not overlap, and no foreign lane stands
-# inside a frame box. (With two frames the same input places without a fault; the third frame is what
-# leaves a foreign lane no free gap.) The test reads the model after the placement stages; the full
-# pipeline for the real sheet stops later, in stage 8, which ticket 14 also covers.
-# Test-only input owned by ranked-groups ticket 14; test/pipeline/frame-held-lanes.test.ts reads the stages.
+# Expected (ranked-groups tickets 14, 19 and 27): West stands to the left of East and Mid.
+# The link from u2 to the West gateway runs straight through the gap between East and Mid.
+# Each gateway connects to its own distribution switch and to a server in a child frame.
+# The four links from Up to Low stay clear of all three sibling frames.
 portograph: 2
 groups:
   up: { tier: 0, label: Up }

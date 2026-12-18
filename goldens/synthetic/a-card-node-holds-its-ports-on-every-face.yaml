@@ -1,21 +1,8 @@
-# Expected (snack-theme ticket 159): with `layout: { nodeContent: card }` (the default is `stacked`), every node is a card.
-# The icon tile (24 x 24) stands left of the title (11 px, bold) and the
-# subtitle (9 px, the node `description`, 2 px under the title), 8 px apart; the tile and the text block are centred together in the
-# inset interior. Each side inset is max(10, the inward half-extent of the pills on that face + 4), so a long pill name on a face moves
-# the content off that face only. Ports stay centred on their faces, whatever the text does. The size is the card's, measured before
-# placement (stage 3) and kept by stage 5. Cases, in node order:
-#   wide     the width comes from the text (a long title and a long subtitle);
-#   hub      the width comes from 5 bottom ports and a short subtitle (5 measured port pitches + 20 px beat the text);
-#   twoline  a subtitle of two authored lines (kept, never wrapped);
-#   lateral  4 left ports, so the left inset grows with the pill and the card shifts right;
-#   crowd    long pills on all four faces: every inset grows, the card is still one block;
-#   plain    no description: no subtitle line and no 2 px gap, so the card is shorter;
-#   bare     no icon (`icon: ""`): no tile and no gap, the text block alone is centred.
-# `layout: { nodeContent: card }` is the switch: without it the document is stacked. The ticket's eighth case, a profile class overridden to
-# `stacked`, is not a document field: the shipped profile carries no override, so test/layout/node-content.test.ts covers it with a stated class table.
-# Test-only input owned by snack-theme ticket 159; test/layout/node-content.test.ts reads it.
-# Since architecture-2 ticket 72 (the joint stage-4 order): crossings 0 (2 before), canvas 799 x 595 (779 before); the test pins
-# `layout.feedOrder: false`.
+# Expected (snack-theme ticket 159, architecture-2 ticket 72): Each card leaves room for its ports.
+# Crowd has one long port label on each face. Hub has two ports on top and Lateral has two below.
+# Each has one port on each remaining face. The name on wide wraps to two lines above its
+# one-line description. Reflector keeps both lines of its description. Flex Mini has no
+# description and the card labelled No icon has only text. All three links stay straight.
 portograph: 2
 layout: { nodeContent: card }
 groups:

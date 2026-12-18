@@ -158,7 +158,7 @@ or the group ID when the label is omitted.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 
-The `label` on a node is its authored name, falling back to the ID only when omitted. Duplicate names stay unchanged. A description goes into a separate unbound `pg-nodeDescription~<node>` text cell inside its node.
+The `label` on a node is its authored name, falling back to the ID only when omitted. It includes authored breaks and the breaks that replaced spaces during measurement. Duplicate names need no suffix. A description goes into a separate unbound `pg-nodeDescription~<node>` text cell inside its node.
 
 ### 3.2 Classes
 

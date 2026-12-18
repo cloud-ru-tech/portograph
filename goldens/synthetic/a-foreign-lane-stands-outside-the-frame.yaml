@@ -1,11 +1,6 @@
-# Expected: A link foreign to a two-rank frame gets ONE lane beside the whole frame, not one lane per
-# sub-tier (ranked-groups ticket 04, review). `mid` has rank 0 = `a0` (the frame's feed from `u0`) and
-# rank 1 = three wide switches, so its two cells are very different in width. The link `u1` to `l0` in the
-# tier below is foreign to `mid` and crosses both of its sub-tiers. Its lane is decided once over the whole
-# frame: it stands at least the group-edge margin beyond the frame's widest cell on one side, in both
-# sub-tiers, at one x, and every cell of `mid` stands on the same side of it. The link never runs inside the
-# frame box, and gates G2 and G9 stay clean.
-# Test-only input owned by ranked-groups ticket 04; test/pipeline/frame-transit.test.ts reads the layout.
+# Expected (ranked-groups ticket 04): The straight link from u1 to l0 stays below the Mid frame.
+# Inside Mid, a0 connects to three wider switches on its left, top and right. Each switch
+# name takes two lines. The link from u0 reaches a0 from below.
 portograph: 2
 groups:
   up: { tier: 0, label: Up }

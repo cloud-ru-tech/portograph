@@ -10,6 +10,7 @@ import { iconPath } from './icons.js';
 import type { Point, RenderOptions, RenderRoutes } from './types.js';
 
 const ROOT = 'pg:root', LAYER = 'pg:sheet';
+const NODE_WHITE_SPACE = 'nowrap';
 const style = (values: Record<string, string | number | undefined>) => Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}=${value}`).join(';') + ';';
 const font = { fontFamily: FONT_FAMILY, fontSize: 12, html: 0, whiteSpace: 'wrap', spacing: 0 };
 const boxGeometry = (box: Box, origin: Point = [0, 0]) => element('mxGeometry', { x: box.x - origin[0], y: box.y - origin[1], width: box.w, height: box.h, as: 'geometry' });
@@ -18,7 +19,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   // The root cell carries the layout file text, so that `import-drawio` can match the cells by id and keep what
   // the owner did not change, and the export options (`pg-legend`). drawio keeps the attributes of a UserObject when it
   // saves the file.
-  const root = options.layout === undefined ? element('mxCell', { id: ROOT }) : element('UserObject', { id: ROOT, label: '', 'pg-layout': options.layout, 'pg-legend': options.legend === false ? 0 : 1 }, element('mxCell', {}));
+  const root = options.layout === undefined ? element('mxCell', { id: ROOT }) : element('UserObject', { id: ROOT, label: '', 'pg-layout': options.layout, 'pg-node-whitespace': NODE_WHITE_SPACE, 'pg-legend': options.legend === false ? 0 : 1 }, element('mxCell', {}));
   const cells = [root, element('mxCell', { id: LAYER, parent: ROOT })];
   const origin = (parent?: string): Point => parent ? [scene.boxes.get(parent)!.x, scene.boxes.get(parent)!.y] : [-scene.offset[0], -scene.offset[1]];
   for (const group of [...geometry.groups].sort((a, b) => a.depth - b.depth)) {
@@ -39,7 +40,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     // The node owns the editable name. Explicit spacing places it in the same band as the SVG name.
     const middle = placed.label.y + placed.label.h / 2 - (node.box.y + node.box.h / 2);
     cells.push(element('mxCell', { id: node.id, value: node.label.text, vertex: 1, parent: content.group,
-      style: style({ ...font, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: 1.5,
+      style: style({ ...font, whiteSpace: NODE_WHITE_SPACE, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: 1.5,
         fontColor: np.text, align: node.textAlign === 'start' ? 'left' : 'center', verticalAlign: 'middle', spacingTop: 2 * middle,
         spacingLeft: node.textAlign === 'start' ? placed.label.x - node.box.x : 2 * (placed.label.x + placed.label.w / 2 - node.box.x - node.box.w / 2) }) }, boxGeometry(node.box, origin(content.group))));
     if (node.description) cells.push(element('mxCell', { id: `pg:description:${node.id}`, value: node.description.text, vertex: 1, parent: node.id, connectable: 0,

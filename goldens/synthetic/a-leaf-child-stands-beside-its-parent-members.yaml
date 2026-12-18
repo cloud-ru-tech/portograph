@@ -1,13 +1,6 @@
-# Expected: a leaf child stands beside the parent members of its ranks (ranked-groups ticket 28).
-# Location `loc` has six depth ranks: a chain of routers and switches (c0 to c3, ranks 0 to 3) and two
-# branches that hang from c3, the two-node child `zone` (z4, z5, ranks 4 and 5) and the parent members
-# p4 and p5 (ranks 4 and 5). Zone feeds nothing deeper, so it is a leaf child and pushes nothing:
-# p4 stands in the parent's own cell of rank 4 and p5 in that of rank 5, beside the zone frame, so
-# sub-tier 4 holds `loc#4` and `zone#4`, and sub-tier 5 holds `loc#5` and `zone#5`. The zone frame and
-# the parent cells are two disjoint columns of one location, 20 px apart. Two overlay links join the
-# zone's ranks to the parent members of the same ranks (z4 with p4, z5 with p5); each is one straight
-# segment, face to face.
-# Test-only input owned by ranked-groups ticket 28; test/pipeline/leaf-child-beside.test.ts reads the layout.
+# Expected (ranked-groups ticket 28): Inside Location, the Zone frame sits above p4 and p5.
+# The name of p4 wraps to two lines. Both links from Zone to the parent members run
+# straight down, z4 to p4 and z5 to p5. The two branches from c3 stay separate.
 portograph: 2
 groups:
   upstream: { tier: 0, label: Upstream }

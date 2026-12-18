@@ -85,6 +85,7 @@ describe('geometry of the examples', () => {
 });
 
 const SMALL = parseInput(`portograf: 1
+sheet: {nodeLabelWrap: 0} # Keep sw wider than the tracks it spans.
 groups:
   site: {label: Site}
   core: {parent: site, label: Core}

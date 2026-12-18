@@ -1,11 +1,7 @@
-# Expected: Two three-rank locations in one tier share their sub-tiers (ranked-groups ticket 03). Each of
-# `east` and `west` is a chain gateway, distribution, access under the ISP, so each has three ranks and the
-# tier takes three sub-tiers. Rank r of both groups stands on sub-tier r: the two gateways share one row, the
-# two distribution switches the next. The two frames stand side by side, each holds only its own nodes and
-# they do not overlap. The east distribution switch is much wider than the east gateway, so the west
-# distribution switch must find room beside a wide rank: every cell of a frame clears its tier neighbours as
-# wide as the frame's widest cell, and every link stays one straight segment.
-# Test-only input owned by ranked-groups ticket 03; test/pipeline/frames.test.ts reads the layout.
+# Expected (ranked-groups ticket 03): East and West form two parallel rows.
+# Each row runs from gateway to distribution switch to access node, left to right.
+# The East distribution switch has a two-line name and is wider than its gateway.
+# All six links stay straight, including both links from the ISP.
 portograph: 2
 groups:
   upstream: { tier: 0, label: Upstream }

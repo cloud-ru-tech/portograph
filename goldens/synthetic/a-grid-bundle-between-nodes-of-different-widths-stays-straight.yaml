@@ -1,6 +1,6 @@
-# Expected: The grid `farm` stands as a grid with a and b in one column. `a` carries a long label and is the wider body; b
-# takes the same width as a floor (stage 3), so the two port blocks stand at one x and the members of the bundle are
-# straight (0 bent, 0 turns). `GRID_BUNDLE_STACKED` is reported once.
+# Expected (architecture ticket 23, phase 4): In Farm, a stands to the right of b.
+# The two-line name makes a wider than b. Both links between them run straight
+# and parallel between separate points on the facing sides.
 portograph: 2
 profile: network
 groups:

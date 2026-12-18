@@ -1,0 +1,53 @@
+{
+  "portografLayout": 1,
+  "document": {
+    "portograf": 1,
+    "groups": {},
+    "nodes": {
+      "hub": {
+        "label": "Observatory control centre and telemetry exchange for mountain weather stations",
+        "group": "",
+        "ports": []
+      }
+    },
+    "links": []
+  },
+  "topology": "9b282032ed86f22f59e1f90c5ea5b493421dbc09635012dfd2d52eb4012cb2a8",
+  "geometry": "ba6fe36b2ab9eda13e75676d9a00b233c6a3b45bbb2cd02476d8f0a5c6b190d9",
+  "drawing": {
+    "items": [
+      {
+        "id": "hub",
+        "kind": "node",
+        "title": {
+          "text": "Observatory control centre and telemetry exchange for mountain weather stations",
+          "font": 11,
+          "weight": 700,
+          "lineHeight": 14,
+          "w": 563,
+          "h": 15
+        },
+        "contentStyle": "stacked",
+        "w": 583,
+        "h": 36,
+        "margin": 0,
+        "x": 0,
+        "y": 0,
+        "titleBox": {
+          "x": 10,
+          "y": 10.5,
+          "w": 563,
+          "h": 15
+        }
+      }
+    ],
+    "pins": [],
+    "links": [],
+    "canvas": {
+      "x": -16,
+      "y": -16,
+      "w": 615,
+      "h": 68
+    }
+  }
+}

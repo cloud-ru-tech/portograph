@@ -1,17 +1,7 @@
-# Expected: The three sibling frames of a-frame-holds-its-lanes-beside-its-siblings (each access node in a leaf
-# child group, so it stands below the distribution rank) with the feed changed:
-# u1 feeds the gateways of east and west, and the west gateway also links to l0 and the east gateway to l1.
-# Each of those two links ends in one frame, so it holds a lane beside that frame's distribution cell and
-# the frame grows to hold it; it is foreign to the other frames, so it must stand outside them. The
-# feed-to-client links are foreign to every frame. A lane a frame holds grows the frame's reach, and lane x
-# is immutable, so it is reserved before the lanes foreign to it: reserved in source order, a foreign lane
-# stood where a frame grew and the lanes stage threw `Lane ... crosses occupied group` (ranked-groups
-# ticket 23). No foreign lane stands inside a frame's cells and the lanes it holds.
-# Two poles (dense-16x9 ticket 01, ADR-0026): a leaf of the gateway, which links up and down, would stand beside it and no lane would cross a
-# row, so each access server hangs from its distribution switch and links to the tier below (the last rank). The gateway link to the tier
-# below then crosses the two rows under it, and the lane stands beside the frame's cells as before. Two foreign feed-to-client links
-# remain (u1 to l0, u0 to l2), and the sheet passes every gate.
-# Test-only input owned by ranked-groups ticket 23; test/pipeline/frame-held-lanes.test.ts reads the stages.
+# Expected (ranked-groups ticket 23, dense-16x9 ticket 01): Low sits between East and West.
+# The East gateway connects directly to l1 and the West gateway to l0. Each link clears
+# the other sibling frames. The link from u1 to the West gateway bends once inside Low.
+# The two links from Up to Low stay straight. No links cross.
 portograph: 2
 groups:
   up: { tier: 0, label: Up }

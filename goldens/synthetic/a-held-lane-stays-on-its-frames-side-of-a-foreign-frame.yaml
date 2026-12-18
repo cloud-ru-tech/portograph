@@ -1,17 +1,7 @@
-# Expected: Two sibling frames, west and east, one tier. u1 feeds both gateways. Each frame holds one lane: the
-# west gateway links to l1 (held in west, foreign to east) and the east gateway links to l0 (held in east,
-# foreign to west). The low nodes stand crossed: l1 is pulled under east by ea and l0 is pulled under west by
-# wa, and both have wide labels, so the far ends stand far apart. The far end of a held link asks for a lane
-# beyond the foreign frame, on the side away from the held link's own frame. Such a lane would make its own
-# frame grow across the foreign frame, and the lane of the other link, which is foreign to that frame, would
-# stand inside it: the lanes stage threw `Lane ... crosses occupied group east#1` (ranked-groups ticket 26).
-# A held lane stays on its own frame's side of every frame it is foreign to, so neither frame grows over the
-# other and both lanes stand outside the frame they are foreign to.
-# Stage 8 (decision-review ticket 18): the two held links end their lanes on one tier boundary, so the
-# first one routed may lay its row through the approach point of the other. The approach is reserved
-# against every batch before its owner, so eg -> l0 does not seal the way of wg -> l1.
-# test/route/lane-approach.test.ts reads it.
-# Test-only input owned by ranked-groups ticket 26; test/pipeline/frame-held-lanes.test.ts reads the stages.
+# Expected (ranked-groups ticket 26, decision-review ticket 18): The links from eg to l0.p
+# and from wg to l1.p are straight. Each stays clear of the other gateway's frame.
+# Both names in Low wrap to two lines. The only bend is on the link from wa to l0.q,
+# to the right of Low.
 portograph: 2
 groups:
   up: { tier: 0, label: Up }

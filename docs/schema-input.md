@@ -69,7 +69,7 @@ Both strict and automatic readers validate supplied groups, nesting, references,
 | `title` | String | Sheet title. |
 | `css` | String | Optional author CSS stylesheet preserved verbatim (on v2 conversion, compatible flat `.link-line.<class>` dash rules are also imported into `classes` without warning on preserved CSS). |
 | `meta` | Map | Flat map of user metadata scalars for draw.io bindings; see [Metadata](#metadata). |
-| `sheet` | Map | Optional `flow`, `aspect`, and `nodeContent` drawing style. |
+| `sheet` | Map | Optional `flow`, `aspect`, `nodeContent` and `nodeLabelWrap`. |
 | `classes` | Map | Optional class line styles; see [Line styles](#line-styles). |
 | `groups` | Map | Groups keyed by ID. Required for `parseInput`; optional for automatic entry. |
 | `nodes` | Map, required | Nodes keyed by ID. An empty map is valid. |
@@ -167,6 +167,29 @@ Classes are content tags on groups, nodes, ports, and links.
 Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles below.
 
 ### Node drawing style
+
+`sheet.nodeLabelWrap` sets the width of a node name in units of the digit `0` in the label font.
+The default is 28 (about 219 px in automatic layout). Use a non-negative safe integer.
+For example, `sheet: {nodeLabelWrap: 40}` allows wider names. Use `sheet: {nodeLabelWrap: 0}`
+to keep only authored line breaks. Booleans and numeric strings are invalid.
+
+Each authored line wraps independently when its measured width exceeds the limit.
+A break replaces the last ordinary space in a run between words. Any earlier spaces
+in the run stay on the preceding line. Tabs never supply a break. A long word such as `core-sw-01.example.net`
+stays whole and can widen the node. Other text, including descriptions, group titles, port
+labels and link labels, keeps its existing breaks. The topology retains the authored label.
+Saved automatic drawings replay the lines they recorded, including drawings made before wrapping.
+Hand layout files store the arrangement and measure labels again when rendered.
+
+**The default also applies to v2 inputs.** The v2 converter drops `layout.nodeLabelWrap`
+and reports a warning. To turn wrapping off, first migrate the sheet to v3.
+
+```sh
+portograph migrate old.yaml --output site.yaml
+```
+
+In `site.yaml`, set `sheet.nodeLabelWrap` to `0`. If there is no `sheet` section, add
+`sheet: {nodeLabelWrap: 0}`.
 
 `sheet.nodeContent` accepts `stacked` (default) or `card`. It is a sheet field, not a render option, because it changes node sizes: the check, the geometry, and all exports must use the same value. In stacked drawing, the icon, label, and description form a centred column. In card drawing, the icon sits to the left of a left-aligned label and description block; the icon and text block are centred together in the available node body. Both measurement and drawing use the same boxes.
 

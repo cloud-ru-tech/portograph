@@ -1,11 +1,6 @@
-# Expected: A link foreign to two neighbouring three-rank frames runs between them (ranked-groups ticket 04,
-# review). `east` and `west` share three sub-tiers (gateway, distribution, access); `u1` sits between the
-# two feeds `u0` and `u2` and links to `l0` in the tier below, so the link crosses all three sub-tiers of
-# both frames. The frames differ in width from rank to rank (a wide middle rank in `east`, wide first and
-# last ranks in `west`). One lane x is decided for the whole crossing and stands in the gap between the
-# frames, at least the group-edge margin from each frame box, in every sub-tier. The frames do not
-# overlap, no routed gap crosses a reserved lane, and gates G2, G6 and G9 stay clean.
-# Test-only input owned by ranked-groups ticket 04; test/pipeline/frame-transit.test.ts reads the layout.
+# Expected (ranked-groups ticket 04): The short horizontal link from u1 to l0 lies
+# entirely between West and East. The chain from gateway to access node runs up
+# in West and down in East. All seven links stay straight.
 portograph: 2
 groups:
   up: { tier: 0, label: Up }

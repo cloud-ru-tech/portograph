@@ -1,17 +1,21 @@
+import { wrapNodeLabel } from '../text/node-label.js';
 import type {Node,NodeContentStyle} from '../schema.js';
 import {resolveNodeIcon} from '../node-style.js';
 import type {GeometryStyle} from './style.js';
-import type {TextMeasure} from './measure.js';
+import {estimateText, type TextMeasure} from './measure.js';
 import type {Box} from './types.js';
 
-export function measureNodeContent(node:Node,id:string,style:GeometryStyle,measure:TextMeasure,arrangement:NodeContentStyle='stacked') {
-  const name=measure(node.label??id,style.nodeFont);
+export function measureNodeContent(node:Node,id:string,style:GeometryStyle,measure:TextMeasure,arrangement:NodeContentStyle='stacked',columns?:number) {
+  // The default box rounds outward. Wrap on unrounded advances before that step.
+  const width = measure === estimateText ? undefined : (text: string) => measure(text, style.nodeFont).width;
+  const label=wrapNodeLabel(node.label??id,style.nodeFont,columns,width);
+  const name=measure(label,style.nodeFont);
   const description=node.description?measure(node.description,style.descriptionFont):undefined;
   const iconName=resolveNodeIcon(node), iconSize=iconName?Math.max(1,style.iconSize-8):0;
   const textWidth=Math.max(name.width,description?.width??0);
   const textHeight=name.height+(description?style.descriptionGap+description.height:0);
   const iconBand=iconName?(arrangement==='card'?iconSize+style.iconGap:style.iconSize):0;
-  return {name,description,iconName,iconSize,textWidth,textHeight,arrangement,
+  return {label,name,description,iconName,iconSize,textWidth,textHeight,arrangement,
     width:arrangement==='card'?textWidth+iconBand:Math.max(textWidth,iconSize),
     height:arrangement==='card'?Math.max(textHeight,iconSize):textHeight+iconBand};
 }

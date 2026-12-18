@@ -48,6 +48,13 @@ Each other edit stays out of the layout file. The final comparison names these e
 
 The export puts the layout file text on the root cell `pg:root` of the drawio file, in the attribute `pg-layout`, and the export options in `pg-legend` (`1` with the legend, `0` with `--no-legend`). drawio shows them under Edit Data with no selection. The import reads them only from that cell. An older export has no `pg-legend`: the legend option is then unknown. The import renders with the legend when the file has legend cells, and a missing legend cell is not a report (a deleted legend and an export without the legend look the same). The cells keep the ids of the input file: a node and a group cell have the id of the node or group, a link edge has the link id, and a port pill has the id `pg:port:<node>.<port>#<n>`.
 
+The root also records `pg-node-whitespace="nowrap"` when the export fixes the measured lines of each
+node name. When this attribute is absent, the import assumes a 0.7.0 or earlier export. It measures
+only authored line breaks and uses the old `whiteSpace=wrap` style throughout the comparison.
+This keeps the original grid and routes as the reference without changing the input file.
+Enabling wrapping in a new file produces a style report.
+Unmarked files from the unreleased wrapping prototype have no separate import mode.
+
 The import renders the carried layout again with the same options (the original export, O) and compares each cell with the edited file (E) by id. A cell that did not change keeps its value from the carried layout: its cell, span, `fill`, size words, rectangle, title anchor, edge words, port list with gaps and `align`, sides, positions, channels, `inline` and label fraction. An edge compares by its ends, pinned points, edge style and line in absolute pixels: an edge that drawio moved into a group with the same line did not change. A changed cell is read by the rules below. So an import without an edit gives the same layout file and no report, with or without the legend.
 
 The import uses no new convention for a point place (see the "Rules in code" table in `docs/schema-layout.md`). It writes only cells, sides, port lists, channels, rectangles and anchors; the router places the points as for any layout file.

@@ -39,24 +39,35 @@ const MEASUREMENT_CACHE_LIMIT = 8192;
 export function measureText(text: string, style: TextStyle = {}): TextMeasurement {
   const fontSize = style.fontSize ?? 12;
   if (!Number.isFinite(fontSize) || fontSize <= 0) throw new RangeError('fontSize must be positive and finite');
-  const weight = style.weight ?? 400;
+  return cachedMeasurement(text, style.weight ?? 400, fontSize);
+}
+
+/** A scale of one keeps glyph advances in integer font units. */
+export function textAdvance(text: string, weight: FontWeight = 400): number {
+  return cachedMeasurement(text, weight).width;
+}
+
+function cachedMeasurement(text: string, weight: FontWeight, sizeInPixels?: number): TextMeasurement {
   if (weight !== 400 && weight !== 700) throw new RangeError('Supported font weights are 400 and 700');
+  const font = FONT_METRICS[weight];
+  const fontSize = sizeInPixels ?? font.unitsPerEm;
   const at = `${weight}|${fontSize}|${text}`;
   const hit = measured.get(at);
   if (hit) return { ...hit, lines: [...hit.lines], unsupportedCharacters: [...hit.unsupportedCharacters] };
-  const result = measurement(text, fontSize, weight);
+  const result = measurement(text, fontSize, font);
   if (measured.size >= MEASUREMENT_CACHE_LIMIT) measured.clear();
   measured.set(at, { ...result, lines: [...result.lines], unsupportedCharacters: [...result.unsupportedCharacters] });
   return result;
 }
 
-function measurement(text: string, fontSize: number, weight: FontWeight): TextMeasurement {
-  const font = FONT_METRICS[weight];
+export const expandTabs = (text: string) => text.replace(/\t/g, '    ');
+
+function measurement(text: string, fontSize: number, font: typeof FONT_METRICS[FontWeight]): TextMeasurement {
   const scale = fontSize / font.unitsPerEm;
   const ascent = font.ascent * scale;
   const descent = font.descent * scale;
   const lineHeight = Math.ceil((font.ascent + font.descent + font.lineGap) * scale);
-  const lines = text === '' ? [] : text.replace(/\t/g, '    ').split(/\r\n|\r|\n/);
+  const lines = text === '' ? [] : expandTabs(text).split(/\r\n|\r|\n/);
   const unsupported = new Set<string>();
   let width = 0;
   for (const line of lines) {
