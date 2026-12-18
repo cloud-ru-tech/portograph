@@ -195,7 +195,7 @@ function eachCrossing(a:Wire,b:Wire,visit:(p:Point)=>void) {
 }
 
 /** Parallel companions never cross each other where they ran side by side. */
-function companionCrossings(d:Drawing) {
+export function companionCrossings(d:Drawing) {
   const links=new Map(d.links.map(w=>[w.id,w]));
   let n=0;
   for(const ids of parallels(d).values()) for(let i=0;i<ids.length;i++) for(let j=0;j<i;j++) {

@@ -1,4 +1,5 @@
-import { directLines } from '../src/auto/direct-lines.js';
+import { companionCrossings, directLines } from '../src/auto/direct-lines.js';
+import { finalLabels } from '../src/auto/final-labels.js';
 import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
 import type { Candidate, Refusal } from '../src/auto/ranking.js';
@@ -87,6 +88,11 @@ it('never passes a chord behind the label of another link',()=>{
   expect(evaluate(net,next).errors).toEqual([]);
   const s={a:a!,b:b!,minX:Math.min(a!.x,b!.x),maxX:Math.max(a!.x,b!.x),minY:Math.min(a!.y,b!.y),maxY:Math.max(a!.y,b!.y)};
   expect(enters(s,label)).toBe(false);
+  // The scene is placed by hand to force the detour round the label; the
+  // final label pass of autoLayout keeps the chord clear of the label too.
+  const final=finalLabels(net)(next),moved=final.links.find(w=>w.id==='feed')!.labelBox!;
+  expect(evaluate(net,final).errors).toEqual([]);
+  expect(enters(s,moved)).toBe(false);
 });
 
 it('keeps a group title halo when the old routes survive a deleted link',()=>{
@@ -169,15 +175,20 @@ it('compares copies that straighten the same links by cost, so fewer crossings w
   expect(recommended.metrics).toMatchObject({bends:0,crossings:9,maxCrossingsPerLink:4});
 });
 
-it('never lets two links between the same two nodes cross each other',()=>{
-  const {recommended,alternatives}=autoLayout(read('an-implicit-idle-port-splits-a-bundle'));
-  for(const c of [recommended,...alternatives]) {
-    const pins=new Map(c.drawing.pins.map(p=>[p.id,p]));
-    const pair=c.drawing.links.filter(w=>pins.get(w.from)!.owner==='amber' && pins.get(w.to)!.owner==='leaf0');
-    expect(pair).toHaveLength(2);
-    if(c.revisions?.includes('direct-lines')) expect(pair.every(w=>w.points.length===2)).toBe(true);
-  }
-  expect(recommended.metrics.crossings).toBe(0);
+it('straightens two links between the same two nodes together and never lets them cross',()=>{
+  const {recommended,alternatives}=autoLayout(read('sibling-frames-keep-the-band-gap'));
+  const pair=(c:Candidate)=>c.drawing.links.filter(w=>w.id.startsWith('a-sync1~c-sync1'));
+  const before=alternatives.find(c=>!(c.revisions??[]).includes('direct-lines'))!;
+  expect(recommended.revisions).toContain('direct-lines');
+  expect(pair(before).every(w=>w.points.length>2)).toBe(true);
+  expect(pair(recommended).map(w=>w.points.length)).toEqual([2,2]);
+  const net=makeNetwork(read('sibling-frames-keep-the-band-gap'));
+  expect(companionCrossings(recommended.drawing)).toBe(0);
+  // The guard counts a crossing between companions: swap the far ends of the pair.
+  const crossed=structuredClone(recommended.drawing),[one,two]=pair({...recommended,drawing:crossed});
+  [one!.points[1],two!.points[1]]=[two!.points[1]!,one!.points[1]!];
+  expect(companionCrossings(crossed)).toBe(1);
+  expect(net.links.length).toBe(crossed.links.length);
 });
 
 it('moves a group title away from the chords, and keeps the side in every record',()=>{
