@@ -11,7 +11,7 @@ import { frameRoom, keepsFramePlace } from './frames.js';
 import { alignLinkLabels, keepsLabelBorders } from './link-labels.js';
 import type { Candidate, Refusal } from './ranking.js';
 import { expand } from './routing/labels.js';
-import { clearance } from './strokes.js';
+import { clearance, nearSegment } from './strokes.js';
 import type { Body, Drawing, Network, Point, Rect, Wire } from './types.js';
 
 type Segment={a:Point;b:Point;minX:number;minY:number;maxX:number;maxY:number};
@@ -543,14 +543,30 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
       if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return;}
       const search=detourGraph(d,w,unit,detourScene(d,net));
       if(!search) continue;
-      const budget=graphWork(routeProbes),route=search(budget,routeLength(w),false);
+      // Both searches of one wire share its probes (R4).
+      const budget=graphWork(routeProbes);
+      const attempt=(closed?:ReadonlySet<string>)=>{
+        const route=search(budget,routeLength(w),false,closed);
+        if(!route) return {};
+        const links=d.links.map(l=>l.id===id ? {...l,points:route.points} : l);
+        if(turns(links.find(l=>l.id===id)!)>=turns(w)) return {};
+        const pins=d.pins.map(p=>p.id===w.from ? route.start : p.id===w.to ? route.end : p);
+        const crowded=work.guarded.crowded;
+        return {route,next:check({...d,pins,links},new Set(),true),crowded:work.guarded.crowded>crowded};
+      };
+      const first=attempt(),{route,crowded}=first;
+      let {next}=first;
+      // When the crowded-bend guard refused the route, close each of its
+      // bends that stands on another cable (the stage 5 predicate,
+      // `nearSegment`) and search once more. One retry, no loop.
+      if(route && !next && crowded) {
+        const others=d.links.filter(l=>l.id!==id);
+        const closed=new Set(route.points.slice(1,-1).filter(p=>others.some(l=>
+          l.points.slice(1).some((q,i)=>nearSegment(p,l.points[i]!,q)))).map(p=>p.x+','+p.y));
+        if(closed.size) ({next}=attempt(closed));
+      }
       work.bent.probes+=budget.probes;
       work.bent.exhausted||=budget.exhausted || budget.scanExhausted;
-      if(!route) continue;
-      const links=d.links.map(l=>l.id===id ? {...l,points:route.points} : l);
-      if(turns(links.find(l=>l.id===id)!)>=turns(w)) continue;
-      const pins=d.pins.map(p=>p.id===w.from ? route.start : p.id===w.to ? route.end : p);
-      const next=check({...d,pins,links},new Set(),true);
       if(!next) continue;
       best=next;
       aligned=undefined;

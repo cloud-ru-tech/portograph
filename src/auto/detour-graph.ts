@@ -172,7 +172,9 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
   const space=routeSpace(w,scene);
   if(!space) return;
   const {clearEdge,clearSite,endpoints,load,allowed,frameSites,starts:from,ends:to}=space;
-  function search(work:GraphWork,limit:number,limited:boolean):Route|undefined {
+  // `shut`: sites (as "x,y") the search may not use, so a route whose
+  // bend a guard refused can be searched once more without that bend.
+  function search(work:GraphWork,limit:number,limited:boolean,shut?:ReadonlySet<string>):Route|undefined {
     const starts=from(work),ends=to(work);
     if(work.scanExhausted) return;
     const maxLoad=limited?load().limit:0;
@@ -194,7 +196,7 @@ export function detourGraph(d:Drawing,w:Wire,unit:number,scene=detourScene(d)) {
     for(const p of sites()) {
       if(!scan(work)) return;
       const key=p.x+","+p.y;
-      if(seen.has(key)) continue;
+      if(seen.has(key) || shut?.has(key)) continue;
       seen.add(key);
       if(nearest(p,0,first)+nearest(p,first,last)>limit ||
         p.x<d.canvas.x || p.y<d.canvas.y || p.x>d.canvas.x+d.canvas.w || p.y>d.canvas.y+d.canvas.h ||
