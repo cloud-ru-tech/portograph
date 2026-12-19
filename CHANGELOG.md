@@ -13,6 +13,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-20
+
 ### Changed
 
 - Full automatic layout tries direct lines on the winning placement. A direct line may add crossings, but never a shallow crossing, a crowded bend, a frame pass or a lost rounded turn. A complete solid block and the links between the same two nodes become direct as one. A group title moves to the other side of its frame (top or bottom) when that side has fewer links through it; where no side is clear, a group title can stand over a straight wire with a halo. Link labels stay clear of other links.
@@ -258,7 +260,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: the `pg-*` attributes on the cells, stable ids, and the `meta:` of the author as attributes. Themes (light, dark, print) and the Cisco glyphs of draw.io are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.5.0...v0.5.1
