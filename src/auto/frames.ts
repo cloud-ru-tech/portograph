@@ -162,8 +162,8 @@ export const separation=(a:Rect,b:Rect)=>Math.max(a.x-right(b),b.x-right(a),a.y-
  *   stems) stays `GAP` away, and a tighter gap never becomes tighter;
  * - no new contact with a cable within `frameGap` of the border;
  * - no new label of a link that does not belong to the frame inside or on it;
- * - its title clear of its children and member terminals by 3 px, as
- *   `fitTitle` keeps it.
+ * - its title clear of its children, member terminals and labels by 3 px,
+ *   as `fitTitle` keeps it (a label it already touched may stay).
  */
 export function keepsFramePlace(room:FrameRoom,d:Drawing,r:Body) {
   if (!frameFits(room,r)) return false;
@@ -179,8 +179,9 @@ export function keepsFramePlace(room:FrameRoom,d:Drawing,r:Body) {
     if (!w.labelBox || (room.member(owners.get(w.from)!) && room.member(owners.get(w.to)!))) continue;
     if (overlaps(expand(r,3),w.labelBox) && !overlaps(expand(room.frame,3),w.labelBox)) return false;
   }
-  const title=expand(r.titleBox,3);
-  return !room.children.some(b=>overlaps(title,b)) && !room.inside.some(p=>overlaps(title,p));
+  const title=expand(r.titleBox,3),was=expand(room.frame.titleBox,3);
+  return !room.children.some(b=>overlaps(title,b)) && !room.inside.some(p=>overlaps(title,p)) &&
+    !room.labels.some(l=>overlaps(title,l) && !overlaps(was,l));
 }
 
 /** Fit frames to the actual routes, after placement and port assignment.
