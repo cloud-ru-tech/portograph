@@ -2,7 +2,7 @@ import { outward } from './crossing.js';
 import { minimumSine } from './detour-price.js';
 import { crossingSine, enters, isBend } from './evaluate.js';
 import { detourScene, span, type DetourScene } from './detour-scene.js';
-import { entersFrame, frameLimits, frameSide, frameTransitions, keepsTransitions } from './frame-routes.js';
+import { entersFrame, frameLimits, frameSide, frameTransitions, keepsTransitions, rimStrip } from './frame-routes.js';
 import { frameGap } from './frames.js';
 import { center } from './place.js';
 import { expand, overlaps } from './routing/labels.js';
@@ -103,7 +103,10 @@ export function routeSpace(w:Wire,scene:DetourScene,prior=w.points) {
     for(const f of scene.frames) if(inside(p,f)) yield* corners(f.titleBox,clearance);
   }
   function* frameSites(unit:number,lanes:boolean) {
-    for(const f of outerFrames) yield* corners(f,frameGap);
+    // A corner site stands clear of the rim strip of the frame
+    // (`rimStrip`, the strip of the rim guard), so a route that turns
+    // there passes the corner without following the rim.
+    for(const f of outerFrames) yield* corners(f,Math.max(frameGap,rimStrip));
     if(!lanes) return;
     // Heuristic: quarter points on each edge, and quarter-unit
     // steps out to one size unit beyond the frame clearance.

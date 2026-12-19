@@ -16,6 +16,11 @@ const span=(r:Rect,axis:Axis)=>axis==='x'?r.w:r.h;
 const other=(axis:Axis)=>axis==='x'?'y':'x';
 const directions=['x','y'] as const;
 
+/** The half width of the strip along a frame side where a cable follows the
+ * rim (px, exclusive edge): `exposure` measures the run inside it. A route
+ * site that must pass a frame cleanly stands at least this far out. */
+export const rimStrip=6;
+
 // Length of a segment inside a narrow strip along a finite frame side.
 // A proper crossing spends very little distance in the strip. A shallow
 // diagonal can follow the border for hundreds of pixels between turns.
@@ -30,9 +35,9 @@ export function exposure(a:Point,b:Point,r:Rect) {
     for (const edge of [r[axis],r[axis]+span(r,axis)]) {
       const offset=edge-a[axis];
       if (!normal) {
-        if (Math.abs(offset)<6) total+=(right-left)*Math.abs(run);
+        if (Math.abs(offset)<rimStrip) total+=(right-left)*Math.abs(run);
       } else {
-        const t=offset/normal, radius=6/Math.abs(normal);
+        const t=offset/normal, radius=rimStrip/Math.abs(normal);
         total+=Math.max(0,Math.min(right,t+radius)-Math.max(left,t-radius))*Math.abs(run);
       }
     }
@@ -250,7 +255,7 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
         for(const amount of offsets) for(const slide of slides) {
           let points=shift(p,k,axis,amount);
           if(points && slide) points=shift(points,k,other(axis),slide);
-          if(!points || gap(points[k]!,frame)<6 || !clear(w,points)) continue;
+          if(!points || gap(points[k]!,frame)<rimStrip || !clear(w,points)) continue;
           const after=inspect(w,points,links,frames,points[k]!);
           if(!after || after.crossings>base.metrics.maxCrossingsPerLink || after.room<4 || after.crossings>before.crossings+Math.min(4,saved) ||
              after.shallow>before.shallow+Math.min(2,shallow) ||
