@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { checkLayoutText, checkPicture, checkSheet, parsePortsValue, parseInput, routeLayout, stringifyLayout } from '../src/index.js';
 import { makeScene } from '../src/render/scene.js';
 import { renderDrawio, renderPng, renderSvg } from '../src/render/index.js';
+import { bareCells } from './drawio-cells.js';
 
 // Port lists (see "Ports" in docs/schema-layout.md).
 const sw12 = `portograf: 1
@@ -137,7 +138,7 @@ describe('port geometry, route and picture', () => {
     const ids = Array.from(svg.getElementsByTagName('g')).map(g => g.getAttribute('id')).filter(id => id?.startsWith('pg:port:'));
     expect(ids).toHaveLength(15);
     expect(ids).toContain('pg:port:sw.p8#1');
-    const cells = Array.from(new DOMParser().parseFromString(renderDrawio(input12, r.geometry, r.routes), 'text/xml').getElementsByTagName('mxCell'));
+    const cells = Array.from(bareCells(new DOMParser().parseFromString(renderDrawio(input12, r.geometry, r.routes), 'text/xml')).getElementsByTagName('mxCell'));
     const p8 = cells.find(c => c.getAttribute('id') === 'pg:port:sw.p8#1')!;
     expect(p8.getAttribute('parent')).toBe('sw');
     expect(p8.getAttribute('value')).toBe('p8');

@@ -474,7 +474,7 @@ describe('direct links', () => {
       'layout: 1\nnodes: {a: 1 1, b: 2 2, c: 2 1}\nlinks: {a~b: S N direct, a~c: S N}\n');
     expect(r.errors).toEqual([]);
     const drawio = renderDrawio(input, r.geometry, r.routes);
-    expect(/<mxCell id="a~b"[^>]*edgeStyle=none/.test(drawio)).toBe(true);
+    expect(/<object id="a~b"[^>]*><mxCell [^>]*edgeStyle=none/.test(drawio)).toBe(true);
     const [p, q] = link(r, 'a~b').points;
     expect(renderSvg(input, r.geometry, r.routes)).toContain('a~b');
     expect(p![0]).not.toBe(q![0]);

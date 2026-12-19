@@ -5,6 +5,7 @@ import { checkLayoutText } from '../src/layout-file/check.js';
 import { computeGeometry } from '../src/geometry/geometry.js';
 import { routeLayout } from '../src/route/index.js';
 import { renderSvg, renderDrawio, renderPng } from '../src/render/index.js';
+import { bareCells } from './drawio-cells.js';
 
 const input = parseInput(`portograf: 1
 title: 'A & B'
@@ -37,7 +38,7 @@ describe('sheet exports', () => {
     expect(document.documentElement!.textContent).toContain('A & <x>');
   });
   it('writes editable drawio cells with group parents and attached links', () => {
-    const document = xml(renderDrawio(input, geometry, routes));
+    const document = bareCells(xml(renderDrawio(input, geometry, routes)));
     const cells = new Map(Array.from(document.getElementsByTagName('mxCell')).map(cell => [cell.getAttribute('id'), cell]));
     for (const id of ['outer', 'inner', 'a', 'b', 'a.p~b.q']) expect(cells.has(id)).toBe(true);
     expect(cells.get('inner')!.getAttribute('parent')).toBe('outer');
@@ -62,7 +63,7 @@ it('keeps every route waypoint and puts the label on the longest segment', () =>
   expect(svg.getElementsByTagName('path')[0]!.getAttribute('d')).toBe('M10 -100 L10 -90 L210 -90 L210 -60');
   const label = Array.from(svg.getElementsByTagName('g')).find(e => e.getAttribute('data-owner') === 'a.p~b.q')!;
   expect(Number(label.getElementsByTagName('tspan')[0]!.getAttribute('x'))).toBe(110);
-  const drawio = xml(renderDrawio(input, geometry, routes));
+  const drawio = bareCells(xml(renderDrawio(input, geometry, routes)));
   const cell = Array.from(drawio.getElementsByTagName('mxCell')).find(e => e.getAttribute('id') === 'a.p~b.q')!;
   const points = Array.from(cell.getElementsByTagName('mxPoint'));
   expect(points).toHaveLength(2);
@@ -79,7 +80,7 @@ it('refuses to render a link without a route', () => {
 });
 
 it('uses parent-relative drawio coordinates without moving nested nodes', () => {
-  const drawio = xml(renderDrawio(input, geometry, routes));
+  const drawio = bareCells(xml(renderDrawio(input, geometry, routes)));
   const cells = new Map(Array.from(drawio.getElementsByTagName('mxCell')).map(c => [c.getAttribute('id'), c]));
   const a = cells.get('a')!.getElementsByTagName('mxGeometry')[0]!;
   const inner = geometry.groups.find(g => g.id === 'inner')!.box;
@@ -91,7 +92,7 @@ it('uses parent-relative drawio coordinates without moving nested nodes', () => 
 it('exports content ids 0 and 1 without colliding with drawio root cells', () => {
   const numeric = parseInput('portograf: 1\ngroups: {"0": {}}\nnodes: {"1": {group: "0"}}\n');
   const resolved = checkLayoutText(numeric, 'layout: 1\nnodes: {"1": "1 1"}\nlinks: {}').resolved!;
-  const document = xml(renderDrawio(numeric, computeGeometry(numeric, resolved)));
+  const document = bareCells(xml(renderDrawio(numeric, computeGeometry(numeric, resolved))));
   const cells = Array.from(document.getElementsByTagName('mxCell'));
   expect(cells.filter(c => c.getAttribute('id') === '0')).toHaveLength(1);
   expect(cells.filter(c => c.getAttribute('id') === '1')).toHaveLength(1);
@@ -106,7 +107,7 @@ it('rejects cross-kind id collisions instead of corrupting editable ids', () => 
 it('substitutes forbidden XML characters and preserves multiline attribute text', () => {
   const text = 'A\nB & <C>\u0001';
   const special = { ...input, title: text };
-  const document = xml(renderDrawio(special, geometry, routes));
+  const document = bareCells(xml(renderDrawio(special, geometry, routes)));
   expect(Array.from(document.getElementsByTagName('mxCell')).find(c => c.getAttribute('id') === 'pg:title')!.getAttribute('value')).toBe('A\nB & <C>\ufffd');
 });
 
@@ -128,7 +129,7 @@ it('preserves derived parallel-link ids and attaches group ends to group cells',
   const content = parseInput('portograf: 1\ngroups: {g: {}}\nnodes: {n: {group: g}}\nlinks: [[n, g], [n, g]]');
   const resolved = checkLayoutText(content, 'layout: 1\nnodes: {n: "1 1"}\nlinks: {n~g: "E E", n~g@2: "E E"}').resolved!;
   const routed = await routeLayout(content, resolved);
-  const doc = xml(renderDrawio(content, routed.geometry, routed.routes));
+  const doc = bareCells(xml(renderDrawio(content, routed.geometry, routed.routes)));
   const links = Array.from(doc.getElementsByTagName('mxCell')).filter(c => c.getAttribute('edge') === '1');
   expect(links.map(c => c.getAttribute('id'))).toEqual(['n~g', 'n~g@2']);
   expect(links.map(c => [c.getAttribute('source'), c.getAttribute('target')])).toEqual([['n', 'g'], ['n', 'g']]);
@@ -149,7 +150,7 @@ it('keeps SVG group titles readable above links and drawio titles attached to th
   const titles = elements.filter(e => e.getAttribute('class') === 'group-label');
   expect(titles.length).toBe(2);
   for (const title of titles) expect(elements.indexOf(title)).toBeGreaterThan(lastLink);
-  const doc = xml(renderDrawio(input, geometry, routes));
+  const doc = bareCells(xml(renderDrawio(input, geometry, routes)));
   const cells = Array.from(doc.getElementsByTagName('mxCell'));
   for (const id of ['outer', 'inner']) expect(cells.find(c => c.getAttribute('id') === id)!.getAttribute('value')).toBe(input.groups[id]!.label ?? id);
   const labels=cells.filter(c=>c.getAttribute('id')?.startsWith('pg:label:'));

@@ -7,6 +7,10 @@ import { element, escapeText } from './xml.js';
 import { makeScene, ownerId } from './scene.js';
 import { PAINT, sheetPaint } from './paint.js';
 import { iconPath } from './icons.js';
+import {
+  BINDING_SCHEMA, authoredLinks, groupBinding, iconBinding, linkBinding, linkLabelBinding, nodeBinding, nodeSymbols,
+  portBinding, rootBinding, type Binding,
+} from '../drawio-binding.js';
 import type { Point, RenderOptions, RenderRoutes } from './types.js';
 
 const ROOT = 'pg:root', LAYER = 'pg:sheet';
@@ -14,17 +18,26 @@ const NODE_WHITE_SPACE = 'nowrap';
 const style = (values: Record<string, string | number | undefined>) => Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}=${value}`).join(';') + ';';
 const font = { fontFamily: FONT_FAMILY, fontSize: 12, html: 0, whiteSpace: 'wrap', spacing: 0 };
 const boxGeometry = (box: Box, origin: Point = [0, 0]) => element('mxGeometry', { x: box.x - origin[0], y: box.y - origin[1], width: box.w, height: box.h, as: 'geometry' });
+/**
+ * A bound cell (docs/drawio-binding-contract.md, section 1): an `<object>` holds the id, the label and the binding
+ * attributes, around an `<mxCell>` that holds the rest. `import-drawio` reads the `label` of the wrapper.
+ */
+const bound = (id: string, label: string | undefined, attributes: Binding, cell: Record<string, string | number | undefined>, geometry: string) =>
+  element('object', { id, label: label ?? '', ...attributes }, element('mxCell', cell, geometry));
 export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: RenderRoutes, options: RenderOptions = {}): string {
   const scene = makeScene(input, geometry, routes, options), paint = sheetPaint(input);
   // The root cell carries the layout file text, so that `import-drawio` can match the cells by id and keep what
   // the owner did not change, and the export options (`pg-legend`). drawio keeps the attributes of a UserObject when it
   // saves the file.
-  const root = options.layout === undefined ? element('mxCell', { id: ROOT }) : element('UserObject', { id: ROOT, label: '', 'pg-layout': options.layout, 'pg-node-whitespace': NODE_WHITE_SPACE, 'pg-legend': options.legend === false ? 0 : 1 }, element('mxCell', {}));
+  // The root always carries the binding schema and the root `meta:`; the `pg-` keys come first, then the meta keys.
+  const carried = options.layout === undefined ? {} : { 'pg-layout': options.layout, 'pg-node-whitespace': NODE_WHITE_SPACE, 'pg-legend': options.legend === false ? 0 : 1 };
+  const root = element('UserObject', { id: ROOT, label: '', 'pg-schema': BINDING_SCHEMA, ...carried, ...rootBinding(input) }, element('mxCell', {}));
+  const links = authoredLinks(input), symbols = nodeSymbols(geometry.nodes.map(node => ({ id: node.id, class: input.nodes[node.id]!.class, icon: input.nodes[node.id]!.icon })));
   const cells = [root, element('mxCell', { id: LAYER, parent: ROOT })];
   const origin = (parent?: string): Point => parent ? [scene.boxes.get(parent)!.x, scene.boxes.get(parent)!.y] : [-scene.offset[0], -scene.offset[1]];
   for (const group of [...geometry.groups].sort((a, b) => a.depth - b.depth)) {
     const anchor = group.titleAnchor ?? { vertical: 'top', horizontal: 'left' };
-    cells.push(element('mxCell', { id: group.id, value: group.label.text, vertex: 1, parent: group.parent ?? LAYER,
+    cells.push(bound(group.id, group.label.text, groupBinding(input, group.id), { vertex: 1, parent: group.parent ?? LAYER,
       style: style({ ...font, fontSize: scene.style.groupFont.fontSize, fontStyle: scene.style.groupFont.weight === 700 ? 1 : 0, fontColor: PAINT.group.text,
         align: anchor.horizontal === 'centre' ? 'center' : anchor.horizontal, verticalAlign: anchor.vertical,
         spacingLeft: anchor.horizontal === 'left' ? group.label.box.x - group.box.x : 0,
@@ -39,7 +52,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const content = input.nodes[node.id]!, np = paint.node(content.class), placed = { label: node.label.box, icon: node.icon };
     // The node owns the editable name. Explicit spacing places it in the same band as the SVG name.
     const middle = placed.label.y + placed.label.h / 2 - (node.box.y + node.box.h / 2);
-    cells.push(element('mxCell', { id: node.id, value: node.label.text, vertex: 1, parent: content.group,
+    cells.push(bound(node.id, node.label.text, nodeBinding(input, { id: node.id, class: content.class, symbol: symbols.get(node.id) }), { vertex: 1, parent: content.group,
       style: style({ ...font, whiteSpace: NODE_WHITE_SPACE, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: 1.5,
         fontColor: np.text, align: node.textAlign === 'start' ? 'left' : 'center', verticalAlign: 'middle', spacingTop: 2 * middle,
         spacingLeft: node.textAlign === 'start' ? placed.label.x - node.box.x : 2 * (placed.label.x + placed.label.w / 2 - node.box.x - node.box.w / 2) }) }, boxGeometry(node.box, origin(content.group))));
@@ -51,13 +64,16 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       const svg = element('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 24, height: 24, viewBox: '0 0 24 24' },
         element('rect', { width: 24, height: 24, rx: 2, fill: np.tile.fill, stroke: np.tile.stroke })
         + element('path', { d: iconPath(node.iconName ?? content.icon!), transform: 'translate(2 2) scale(0.8333333333333334)', fill: 'none', stroke: np.glyph, 'stroke-width': 1.5 }));
-      cells.push(element('mxCell', { id: `pg:icon:${node.id}`, vertex: 1, parent: node.id,
+      cells.push(bound(`pg:icon:${node.id}`, '', iconBinding(node.id), { vertex: 1, parent: node.id,
         style: style({ shape: 'image', image: `data:image/svg+xml,${encodeURIComponent(svg)}`, imageAspect: 0, connectable: 0 }) }, boxGeometry(placed.icon, origin(node.id))));
     }
   }
   for (const p of scene.ports) {
     const pp = paint.port(input.nodes[p.owner]!.class, p.port.class);
-    cells.push(element('mxCell', { id: `pg:port:${p.id}`, value: p.port.label ?? p.port.name, vertex: 1, parent: p.owner,
+    // The scene names a drawn port `<node>.<port>#<n>`; n is its ordinal among the ports of that name.
+    const ordinal = Number(/#(\d+)$/.exec(p.id)?.[1] ?? 1);
+    const binding = portBinding({ node: p.owner, port: p.port.name, ordinal, meta: p.port.meta }, p.port.class, p.side);
+    cells.push(bound(`pg:port:${p.id}`, p.port.label ?? p.port.name, binding, { vertex: 1, parent: p.owner,
       style: style({ ...font, fontSize: scene.style.portFont.fontSize, rounded: 1, absoluteArcSize: 1, arcSize: 4, fillColor: pp.fill, strokeColor: pp.stroke,
         fontColor: pp.text, opacity: pp.opacity * 100, dashed: pp.dash === 'none' ? 0 : 1, dashPattern: pp.dash, connectable: 0, ...(p.turned ? { horizontal: 0 } : {}) }) }, boxGeometry(p.box, origin(p.owner))));
   }
@@ -85,7 +101,10 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const pinned = (point: Point, box: Box, prefix: string) => ({ [`${prefix}X`]: (point[0] - box.x) / box.w, [`${prefix}Y`]: (point[1] - box.y) / box.h, [`${prefix}Perimeter`]: 0 });
     const square = link.points.length > 2 && link.points.slice(1).every((p, i) => p[0] === link.points[i]![0] || p[1] === link.points[i]![1]);
     const waypoints = element('Array', { as: 'points' }, link.points.slice(1, -1).map(([x, y]) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1] })).join(''));
-    cells.push(element('mxCell', { id: link.id, value: link.direct || link.labelBox?.rotation ? '' : link.link.label ?? '', edge: 1, parent: LAYER,
+    const identity = links.get(link.id);
+    // The scene takes its link ids from the same document, so a miss is a defect of the writer, not of the input.
+    if (!identity) throw new Error(`A draw.io export found no binding for link ${link.id}`);
+    cells.push(bound(link.id, link.direct || link.labelBox?.rotation ? '' : link.link.label ?? '', linkBinding(identity, link.link.class), { edge: 1, parent: LAYER,
       source: ownerId(link.link.from), target: ownerId(link.link.to),
       // An edge label has no width in draw.io; with wrap it breaks after each word. Geometry measured one line.
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
@@ -96,7 +115,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     if (link.labelBox && (link.direct || link.labelBox.rotation)) {
       const box=link.labelBox;
       // drawio ignores rotation on an edge's own label; an editable edge-label child accepts it.
-      cells.push(element('mxCell', { id: `pg:label:${link.id}`, value: link.link.label, vertex: 1, parent: link.id, connectable: 0,
+      cells.push(bound(`pg:label:${link.id}`, link.link.label, linkLabelBinding(identity.id), { vertex: 1, parent: link.id, connectable: 0,
         style: style({...font, fontSize: RENDER_FONTS.link.fontSize, shape: 'label', fillColor: 'none', strokeColor: 'none',
           fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, rotation: box.rotation ?? 0, align: 'center', verticalAlign: 'middle'}) },
         element('mxGeometry', {x:relative,y:0,width:box.w,height:box.h,relative:1,as:'geometry'},

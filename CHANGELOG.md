@@ -23,6 +23,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Long node names now wrap at spaces by default in automatic and hand layouts. The default width is 28 zeros in the label font. It also applies to v2 inputs. In v3, set [`sheet.nodeLabelWrap`](docs/schema-input.md#node-drawing-style) to change the width or use `0` to keep only authored breaks. Migrate v2 sheets to v3 to set this option. Saved automatic drawings retain their original lines.
 - Hand draw.io exports keep the measured line breaks. When the file carries a hand layout, its root cell records `pg-node-whitespace="nowrap"`. The [importer](docs/drawio-import.md) uses the earlier sizing and wrap style for files without this marker so it can distinguish edits from changes in the default.
 
+### Fixed
+
+- A draw.io export with a hand layout (`render --layout`) binds its cells as the automatic export does ([#27](https://github.com/cloud-ru-tech/portograph/issues/27)). Each group, node, port and link cell is an `<object>` with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to` and `meta:` attributes; a separate link label and a node icon carry `pg-of`. The root `pg:root` always carries `pg-schema="1"` and the root `meta:`. The cell ids do not change, so `import-drawio` reads the file as before. The cells of a mesh bus are still outside the contract (section 7). The schema version stays 1.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

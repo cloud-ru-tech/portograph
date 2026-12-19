@@ -48,6 +48,14 @@ class Edit {
     return owner.tagName === 'mxCell' ? owner : owner.getElementsByTagName('mxCell')[0]!;
   }
   geometry(id: string): Element { return this.cell(id).getElementsByTagName('mxGeometry')[0]!; }
+  /** The text of a cell: the `label` of an object wrapper, or the `value` of a bare mxCell. */
+  textOf(id: string): string | null { const o = this.owner(id); return o.getAttribute(o.tagName === 'mxCell' ? 'value' : 'label'); }
+  setText(id: string, value: string): this { const o = this.owner(id); o.setAttribute(o.tagName === 'mxCell' ? 'value' : 'label', value); return this; }
+  private owner(id: string): Element {
+    const found = Array.from(this.doc.getElementsByTagName('*')).find(e => e.getAttribute('id') === id);
+    if (!found) throw new Error(`no cell ${id}`);
+    return found;
+  }
   /** The absolute box of a vertex: the parent vertices add their x and y. */
   box(id: string): { x: number; y: number; w: number; h: number } {
     const g = this.geometry(id);
@@ -507,7 +515,7 @@ describe('review 13: an owner edit is never lost in silence', () => {
 
   it('reports the edits that the layout file cannot hold: text, style, a link label, a decoration, a new cell', async () => {
     const input = fixtureInput(), edit = new Edit(await exportDrawio(input, fixtureLayout()));
-    edit.cell('a').setAttribute('value', 'Other');
+    edit.setText('a', 'Other');
     edit.style('b', { fillColor: '#ff0000' });
     edit.geometry('a~b').setAttribute('y', '20');
     edit.move('pg:legend:link::swatch', 10, 0);
@@ -855,9 +863,9 @@ describe('independent edits on a hand-layout link', () => {
 
   it('reports both changed text and an invalid waypoint once', async () => {
     const edit = new Edit(await exportDrawio(input, layout.replace(' direct', '')));
-    expect(edit.cell('ab').getAttribute('value')).toBe('Hi');
+    expect(edit.textOf('ab')).toBe('Hi');
     edit.style('ab', { edgeStyle: 'none' });
-    edit.cell('ab').setAttribute('value', 'Bye');
+    edit.setText('ab', 'Bye');
     edit.waypoints('ab', [[150, 106]]);
     const result = await importDrawio(input, edit.text());
     expect(result.reports.map(r => r.split(': ')[0])).toEqual(['auto ab', 'text ab']);

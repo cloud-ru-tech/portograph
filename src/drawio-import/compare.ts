@@ -16,6 +16,13 @@ import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { absoluteBox, edgePoints } from './model.js';
 import type { Box, DrawioCell, Point } from './model.js';
 
+/** The kinds of cell that the hand writer binds since GitHub issue 27 (docs/drawio-binding-contract.md, section 7). */
+const BOUND_KINDS: ReadonlySet<string> = new Set(['node', 'port', 'group', 'link', 'link-label', 'node-icon']);
+/** The keys of a wrapper that are not data: the cell id and its text. */
+const CELL_TEXT: ReadonlySet<string> = new Set(['id', 'label']);
+/** The root keys that the import reads itself: the carried layout and the export options. */
+const ROOT_CARRIED: ReadonlySet<string> = new Set([...CELL_TEXT, 'pg-layout', 'pg-legend', 'pg-node-whitespace']);
+
 /** Pixel tolerance for sizes and for the places of cells that the import does not read. */
 const PX = 1;
 
@@ -97,10 +104,43 @@ export function compareRenders(c: CompareInput): string[] {
   const overlapPairs = new Set<string>();
   const placedPorts = new Set((c.original.ports ?? []).filter(s => s.port).map(s => s.point));
 
+  // A file from before the binding (GitHub issue 27): its root has no `pg-schema`, and no cell of the reference render
+  // is still bound in it. A cell counts as bound only when its id is in the reference render (O), its `pg-kind` is a
+  // bound kind and the same as in O, and its owner key (`pg-id`, or `pg-of` for a label or an icon) is the same as in
+  // O. An added cell or a `pg-kind` typed by hand on an old cell does not make the file new. A new file whose owner
+  // deleted `pg-schema` keeps its bound cells, so it stays a new file and the deletion is a data edit of the root.
+  // The writer before gave the root and each cell of a bound kind no attributes, so the original side (O) of those
+  // cells is an empty set: a lost attribute that the old writer did give (a bus trunk: tooltip, links, pg-kind) and an
+  // attribute that the owner added are reported, and the attributes that only the new writer gives are not. The
+  // edited file (E) and the result (R) keep their real attributes. A file with no bound cell at all (an empty sheet)
+  // and no `pg-schema` reads as legacy.
+  const bound = (id: string, e: DrawioCell): boolean => {
+    const o = c.O.get(id)?.attrs, kind = e.attrs['pg-kind'];
+    if (!o || kind === undefined || !BOUND_KINDS.has(kind) || o['pg-kind'] !== kind) return false;
+    const owner = o['pg-id'] !== undefined ? 'pg-id' : 'pg-of';
+    return o[owner] !== undefined && e.attrs[owner] === o[owner];
+  };
+  const legacy = c.E.get('pg:root')?.attrs['pg-schema'] === undefined && ![...c.E].some(([id, e]) => bound(id, e));
+  // A root with no `pg-schema` and a cell of the reference with a bound `pg-kind` can be an old file that the owner
+  // tagged by hand, or a new file whose binding data the owner deleted. The legacy rule picks one; the owner learns
+  // that the choice can be wrong, and that a binding edit can be missing from the reports.
+  const unschemed = c.E.get('pg:root')?.attrs['pg-schema'] === undefined;
+  if (unschemed && [...c.E].some(([id, e]) => c.O.has(id) && BOUND_KINDS.has(e.attrs['pg-kind'] ?? ''))) {
+    say('origin', 'pg:root', 'the file has binding cells but no pg-schema; it may be an old export, or binding data was deleted in drawio; binding edits may be missing from this report');
+  }
+  const written = (id: string, attrs: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
+    legacy && (id === 'pg:root' || BOUND_KINDS.has(attrs['pg-kind'] ?? '')) ? {} : attrs;
+  /** Each attribute (except `skip`) that the owner changed in drawio and that the result does not have. */
+  const data = (id: string, e: DrawioCell, o: DrawioCell, r: DrawioCell | undefined, skip: ReadonlySet<string>) => {
+    const before = written(id, o.attrs);
+    const attrs = [...new Set([...Object.keys(before), ...Object.keys(e.attrs)])].filter(k => !skip.has(k) && before[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
+    if (attrs.length) say('data', id, `${attrs.join(', ')} changed in drawio; the layout file cannot hold it`);
+  };
   for (const id of c.E.keys()) if (!c.O.has(id)) say('added', id, 'a new cell; the layout file has no place for it, and the input file holds the content');
   for (const [id, o] of c.O) {
-    if (id === 'pg:root') continue;
     const e = c.E.get(id), r = c.R.get(id);
+    // The root meta is data like the meta of a cell. The import reads the carried layout and the export options itself.
+    if (id === 'pg:root') { if (e) data(id, e, o, r, ROOT_CARRIED); continue; }
     if (!e && c.legendUnknown && id.startsWith('pg:legend:')) continue;
     if (!e) { say('missing', id, 'the drawio file has no such cell; the layout file cannot delete it'); continue; }
     if (e.value !== o.value && e.value !== r?.value) say('text', id, `the text is "${e.value}" in drawio; the layout file holds no text, edit the input file`);
@@ -111,8 +151,7 @@ export function compareRenders(c: CompareInput): string[] {
     const keys = [...new Set([...o.style.keys(), ...e.style.keys()])].filter(k => !read.has(k) && o.style.get(k) !== e.style.get(k) && e.style.get(k) !== r?.style.get(k)
       && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k))));
     if (keys.length) say('style', id, `${keys.map(k => `${k}=${e.style.get(k) ?? '(none)'}`).join(', ')} in drawio; the layout file holds no style, edit the input file`);
-    const attrs = [...new Set([...Object.keys(o.attrs), ...Object.keys(e.attrs)])].filter(k => k !== 'id' && k !== 'label' && o.attrs[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
-    if (attrs.length) say('data', id, `${attrs.join(', ')} changed in drawio; the layout file cannot hold it`);
+    data(id, e, o, r, CELL_TEXT);
     if (!r) continue;
 
     if (nodes.has(id)) node(id, e, o, r);

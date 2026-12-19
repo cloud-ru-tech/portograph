@@ -7,6 +7,7 @@ import { renderDrawio, renderPng } from '../src/render/index.js';
 import { makeScene } from '../src/render/scene.js';
 import { labelPosition } from '../src/geometry/link-label.js';
 import type { InputDocument } from '../src/schema.js';
+import { bareCells } from './drawio-cells.js';
 
 const read = (name: string) => readFileSync(new URL(`./fixtures/review-11/${name}`, import.meta.url), 'utf8');
 const codes = async (input: string, layout: string) => (await checkSheet(parseInput(read(input)), read(layout))).defects.map(d => d.code);
@@ -65,7 +66,7 @@ describe('review 11 high: two inputs must not give one clean picture', () => {
     expect((await checkSheet(doc, read('diagonal.layout.yaml'))).defects).toEqual([]);
     const link = makeScene(doc, r.geometry, r.routes).links.find(l => l.id === 'ab')!;
     const [p0, p1] = [link.points[0]!, link.points.at(-1)!];
-    const cell = Array.from(new DOMParser().parseFromString(renderDrawio(doc, r.geometry, r.routes), 'text/xml').getElementsByTagName('mxCell'))
+    const cell = Array.from(bareCells(new DOMParser().parseFromString(renderDrawio(doc, r.geometry, r.routes), 'text/xml')).getElementsByTagName('mxCell'))
       .find(c => c.getAttribute('id') === 'ab')!;
     const style = cell.getAttribute('style')!;
     const end = (which: string, node: string): [number, number] => {

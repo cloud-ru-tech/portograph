@@ -5,6 +5,7 @@ import { checkSheet, checkLayoutText, convertV2, parseInput, routeLayout } from 
 import { renderDrawio, renderSvg } from '../src/render/index.js';
 import { makeLegend } from '../src/render/legend.js';
 import { sheetPaint } from '../src/render/paint.js';
+import { bareCells } from './drawio-cells.js';
 
 const read = (name: string) => readFileSync(new URL(`./fixtures/review-10/${name}`, import.meta.url), 'utf8');
 const codes = async (input: string, layout: string) => (await checkSheet(parseInput(read(input)), read(layout))).defects.map(d => d.code);
@@ -13,7 +14,7 @@ async function routed(input: string, layout: string) {
   const r = await routeLayout(doc, checkLayoutText(doc, read(layout)).resolved!);
   return { doc, r };
 }
-const cells = (xml: string) => Array.from(new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagName('mxCell'));
+const cells = (xml: string) => Array.from(bareCells(new DOMParser().parseFromString(xml, 'text/xml')).getElementsByTagName('mxCell'));
 
 describe('review 10 blockers: two inputs must not give one clean picture', () => {
   it('B1: labels that differ only in white space are the same name', async () => {
@@ -91,7 +92,7 @@ describe('review 10 should-fix findings', () => {
   it('S3: draw.io edge captions do not wrap', async () => {
     const { doc, r } = await routed('class-side-ab.input.yaml', 'class-side-ab.layout.yaml');
     const xml = renderDrawio(doc, r.geometry, r.routes);
-    const edges = Array.from(new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagName('mxCell')).filter(c => c.getAttribute('edge') === '1');
+    const edges = Array.from(bareCells(new DOMParser().parseFromString(xml, 'text/xml')).getElementsByTagName('mxCell')).filter(c => c.getAttribute('edge') === '1');
     expect(edges.length).toBeGreaterThan(0);
     for (const e of edges) expect(e.getAttribute('style')).not.toContain('whiteSpace=wrap');
   });

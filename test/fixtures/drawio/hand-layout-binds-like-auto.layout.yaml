@@ -1,0 +1,15 @@
+layout: 1
+nodes:
+  router: 1 1-2
+  switch: 2 1
+  server: 2 2
+groups:
+  access: bottom left
+ports:
+  router: S eth0 eth1
+  switch: N p1 E p2
+  server: W nic0
+links:
+  uplink: P P direct
+  switch.p2~server.nic0: P P
+  router.eth1~server: P N

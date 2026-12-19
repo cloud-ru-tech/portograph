@@ -3,6 +3,7 @@ import {expect,it} from 'vitest';
 import {DOMParser} from '@xmldom/xmldom';
 import {convertV2,parseInput,stringifyInput,checkLayoutText,routeLayout,renderSvg,renderDrawio,renderPng} from '../src/index.js';
 import {sheetPaint} from '../src/render/paint.js';
+import { bareCells } from './drawio-cells.js';
 const source=readFileSync('test/fixtures/content-style/source.v2.yaml','utf8');
 const layout=readFileSync('test/fixtures/content-style/sheet.layout.yaml','utf8');
 it('converts card style and exact supported dash patterns while preserving root css without css drop warnings',()=>{
@@ -28,7 +29,7 @@ for(const arrangement of ['card','stacked'] as const)it(`measures and draws desc
  else expect(core.icon!.y+core.icon!.h).toBeLessThanOrEqual(core.label.box.y);
  const svg=renderSvg(input,r.geometry,r.routes),drawio=renderDrawio(input,r.geometry,r.routes);
  expect(svg).toContain('class="node-description"');expect(svg).toContain('PE router');expect(svg).toContain('stroke-dasharray="2 3"');expect(svg).toContain('stroke-dasharray="6 4"');
- const cells=Array.from(new DOMParser().parseFromString(drawio,'text/xml').getElementsByTagName('mxCell'));
+ const cells=Array.from(bareCells(new DOMParser().parseFromString(drawio,'text/xml')).getElementsByTagName('mxCell'));
  expect(cells.find(c=>c.getAttribute('id')==='pg:description:core')!.getAttribute('parent')).toBe('core');
  expect(cells.find(c=>c.getAttribute('id')==='stub1')!.getAttribute('style')).toContain('dashPattern=2 3;');
  expect(cells.find(c=>c.getAttribute('id')==='stub1')!.getAttribute('style')).toContain('fixDash=1;');
