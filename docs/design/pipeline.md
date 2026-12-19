@@ -314,10 +314,12 @@ frame on or inside it, and its title clear of its children. A frame that
 owns a terminal does not shift, and an ancestor that owns a terminal on
 the side it would grow does not grow: then form 2 is not available. The
 checks of the trial decide each form; `keepsClearance` compares every
-frame as it is after the move with every cable near it. Frames decide on
-their own, deepest first, then in solver order (`turnable`): the first
-form of a frame's turn that passes stays and the next frame turns on top
-of it; a frame with no passing form keeps its title. A copy tried before
+frame as it is after the move with every cable near it. All frames first
+turn in form 1 together, since two turns can need each other. Then each
+frame that a chord still passes decides on its own, deepest first, then in
+solver order (`turnable`): the first form of its turn that passes stays
+and the next frame turns on top of it; a frame with no passing form keeps
+its title. A copy tried before
 in the batch keeps its verdict and costs no trial. An author's
 `titleSide` and a duo frame keep their title. A title never turns onto a
 left or right side, so the strip never moves from a short side to a long
