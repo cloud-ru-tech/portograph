@@ -149,3 +149,24 @@ it('keeps the whole box of a moved named end on its face, not only its centre',(
   const idle={...pin('u.idle',u,'S',50,'named',8,8),active:false};
   expect(seatChords({...d,pins:[...d.pins,idle]},['u~v'],new Set(['u~v']),'yx',net)).toBeUndefined();
 });
+
+it('seats the other chords of a face again when the order of its links leaves a new chord no room',()=>{
+  // leaf has one straight chord to mid at the bottom of its east face; the
+  // new chord to low (further down) must stand below it, and there is no room.
+  const leaf=body('leaf',0,0,80,40),mid=body('mid',300,30),low=body('low',300,300);
+  const old=pin('leaf.mid',leaf,'E',32),m=pin('mid.w',mid,'W',50);
+  const a=pin('leaf.low',leaf,'N',40),b=pin('low.w',low,'W',320);
+  const d=drawing([leaf,mid,low],[old,m,a,b],[
+    wire('leaf~mid',old,m),wire('leaf~low',a,b,[center(a),{x:40,y:-20},{x:200,y:-20},{x:200,y:320},center(b)]),
+  ]);
+  const net={items:[],pins:[],links:[],peers:[]} as Network;
+  // Without `net` (block chords) the seat fails as before.
+  expect(seatChords(d,['leaf~low'],new Set(['leaf~low']),'x')).toBeUndefined();
+  const seated=seatChords(d,['leaf~low'],new Set(['leaf~low']),'x',net)!;
+  const at=(id:string)=>center(seated.pins.find(p=>p.id===id)!);
+  expect(seated.pins.find(p=>p.id==='leaf.low')!.side).toBe('E');
+  // Both ends stand on the face in the order of their far bodies, and the old link is still a chord.
+  expect(at('leaf.mid').y).toBeLessThan(at('leaf.low').y);
+  const moved=seated.links.find(w=>w.id==='leaf~mid')!;
+  expect(moved.points).toEqual([at('leaf.mid'),center(m)]);
+});

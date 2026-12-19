@@ -287,7 +287,9 @@ the near one); in this first batch also with the existing chords in the
 seating. An unnamed end moves; a named end moves too when its port has
 this one link, to any face, at the size of its port on that face
 (`sizeOnFace`, as placement seats it). A named port that several links
-share keeps its seat. Each seating
+share keeps its seat. When the order of the links leaves a new chord no
+room on a face, the other chords that end on that face (with an end that
+may move) are seated again with it, once, and stay chords. Each seating
 is tried once: a copy equal to one already tried in the batch costs no
 trial. Copies that straighten the same links compare first by crossing
 points on title text (inside a title box grown by one title line), then

@@ -113,9 +113,11 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
 
 /**
  * Seat the ends of `members` for chords; the links in `ids` become chords.
- * Unnamed ends move. With `net`, a named end of a moved link with one
- * route also moves, to any face, and takes the size of its port on that
- * face (`sizeOnFace`, as placement seats it); without it, a named end
+ * Unnamed ends move. With `net` (direct lines), a named end of a moved
+ * link with one route also moves, to any face, and takes the size of its
+ * port on that face (`sizeOnFace`, as placement seats it), and the other
+ * chords of a face with no room in the order of its links are seated again
+ * with the new ones. Without it (block chords, foreign turn), a named end
  * keeps its seat and a strategy that needs another face for it fails.
  */
 export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatStrategy,net?:Network) {
@@ -168,13 +170,37 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     if(!others.has(p.owner)) others.set(p.owner,[]);
     others.get(p.owner)!.push(p);
   }
-  for(const [body,faces] of banks) for(const bank of faces.values()) {
-    if(bank.some(s=>s.move) && !seat(bank,body,others.get(body.id)??[],routes)) return;
+  // With `net`, a face whose fixed ends leave no room in the order of the
+  // links seats its chords again too: each other chord that ends there
+  // (two points, an end that may move) joins the bank once, and stays a
+  // chord to its far end. So a new chord never has to cross an old one at
+  // their node, and the old one is not tilted where the order has room.
+  const chords=new Map<string,{wire:Wire;far:Body;rank:number}>();
+  if(net) d.links.forEach((w,rank)=>{
+    if(w.points.length!==2 || members.includes(w.id)) return;
+    for(const [end,other] of [[w.from,w.to],[w.to,w.from]] as const) {
+      const pin=pins.get(end)!;
+      if(movable(pin)) chords.set(end,{wire:w,far:items.get(pins.get(other)!.owner)!,rank:members.length+rank});
+    }
+  });
+  const released=new Set<string>();
+  for(const [body,faces] of banks) for(const [side,bank] of faces) {
+    if(!bank.some(s=>s.move)) continue;
+    const own=others.get(body.id)??[];
+    if(seat(bank,body,own,routes)) continue;
+    const loose=own.filter(t=>t.side===side && chords.has(t.id));
+    if(!loose.length) return;
+    const more=loose.map(t=>{
+      const {far,rank}=chords.get(t.id)!,pin=pins.get(t.id)!;
+      return {pin,far,side,move:true,rank};
+    });
+    if(!seat([...bank,...more],body,own.filter(t=>!loose.includes(t)),routes)) return;
+    for(const t of loose) released.add(chords.get(t.id)!.wire.id);
   }
   const wires=d.links.map(w=>{
     const copy={...w};
     delete copy.trace;
-    if(ids.has(w.id)) {
+    if(ids.has(w.id) || released.has(w.id)) {
       copy.points=[center(pins.get(w.from)!),center(pins.get(w.to)!)];
       // A turned caption names a run of the old route. Let the label search place it again.
       delete copy.labelSegment;
