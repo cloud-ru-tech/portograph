@@ -184,6 +184,31 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
     expect(await edited('other')).toEqual(['data router: job changed in drawio; the layout file cannot hold it']);
   });
 
+  it('keeps an older file legacy when the owner adds a cell with pg-kind', async () => {
+    const old = legacy(await handDrawio(input, layoutText));
+    const note = old.ownerDocument!.createElement('object');
+    note.setAttribute('id', 'note'); note.setAttribute('label', 'Note'); note.setAttribute('pg-kind', 'node');
+    const cell = old.ownerDocument!.createElement('mxCell');
+    cell.setAttribute('vertex', '1'); cell.setAttribute('parent', 'pg:sheet');
+    note.appendChild(cell);
+    old.getElementsByTagName('root')[0]!.appendChild(note);
+    const reports = (await importDrawio(input, text(old))).reports;
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatch(/^added note: /);
+  });
+
+  it('keeps an older file legacy when the owner types pg-kind on an old cell', async () => {
+    const old = legacy(await handDrawio(input, layoutText));
+    const router = byId(old, 'router');
+    const wrapper = old.ownerDocument!.createElement('object');
+    wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!); wrapper.setAttribute('pg-kind', 'node');
+    router.parentNode!.replaceChild(wrapper, router);
+    router.removeAttribute('id'); router.removeAttribute('value');
+    wrapper.appendChild(router);
+    // The result file writes pg-kind="node" on router too, so the typed value is not lost, and no other cell is an edit.
+    expect((await importDrawio(input, text(old))).reports).toEqual([]);
+  });
+
   it('reports a root meta value that the owner changed, and keeps the carried layout', async () => {
     const drawio = (await handDrawio(input, layoutText)).replace('datasource="prometheus"', 'datasource="other"');
     const result = await importDrawio(input, drawio);

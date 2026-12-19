@@ -104,14 +104,23 @@ export function compareRenders(c: CompareInput): string[] {
   const overlapPairs = new Set<string>();
   const placedPorts = new Set((c.original.ports ?? []).filter(s => s.port).map(s => s.point));
 
-  // A file from before the binding (GitHub issue 27): its root has no `pg-schema` and no cell has the `pg-kind` of a
-  // bound kind. Both must hold: a new file whose owner deleted `pg-schema` still has its bound cells, so it stays a new
-  // file and the deletion is a data edit of the root. The writer before gave the root and each cell of a bound kind no
-  // attributes, so the original side (O) of those cells is an empty set: a lost attribute that the old writer did give
-  // (a bus trunk: tooltip, links, pg-kind) and an attribute that the owner added are reported, and the attributes that
-  // only the new writer gives are not. The edited file (E) and the result (R) keep their real attributes.
-  const legacy = c.E.get('pg:root')?.attrs['pg-schema'] === undefined
-    && ![...c.E.values()].some(cell => BOUND_KINDS.has(cell.attrs['pg-kind'] ?? ''));
+  // A file from before the binding (GitHub issue 27): its root has no `pg-schema`, and no cell of the reference render
+  // is still bound in it. A cell counts as bound only when its id is in the reference render (O), its `pg-kind` is a
+  // bound kind and the same as in O, and its owner key (`pg-id`, or `pg-of` for a label or an icon) is the same as in
+  // O. An added cell or a `pg-kind` typed by hand on an old cell does not make the file new. A new file whose owner
+  // deleted `pg-schema` keeps its bound cells, so it stays a new file and the deletion is a data edit of the root.
+  // The writer before gave the root and each cell of a bound kind no attributes, so the original side (O) of those
+  // cells is an empty set: a lost attribute that the old writer did give (a bus trunk: tooltip, links, pg-kind) and an
+  // attribute that the owner added are reported, and the attributes that only the new writer gives are not. The
+  // edited file (E) and the result (R) keep their real attributes. A file with no bound cell at all (an empty sheet)
+  // and no `pg-schema` reads as legacy.
+  const bound = (id: string, e: DrawioCell): boolean => {
+    const o = c.O.get(id)?.attrs, kind = e.attrs['pg-kind'];
+    if (!o || kind === undefined || !BOUND_KINDS.has(kind) || o['pg-kind'] !== kind) return false;
+    const owner = o['pg-id'] !== undefined ? 'pg-id' : 'pg-of';
+    return o[owner] !== undefined && e.attrs[owner] === o[owner];
+  };
+  const legacy = c.E.get('pg:root')?.attrs['pg-schema'] === undefined && ![...c.E].some(([id, e]) => bound(id, e));
   const written = (id: string, attrs: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
     legacy && (id === 'pg:root' || BOUND_KINDS.has(attrs['pg-kind'] ?? '')) ? {} : attrs;
   /** Each attribute (except `skip`) that the owner changed in drawio and that the result does not have. */
