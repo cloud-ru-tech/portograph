@@ -371,6 +371,18 @@ two-point wire enters, and on no other. Only a two-point wire may pass
 behind a haloed group title. A link label stays solid for every other
 link: it shows its owner only by its place. No box collision is exempt.
 
+A link that is still bent after the chords has no legal chord seat. It
+still takes the shortest bent route over every free seat of its ends: the
+detour search (`detourGraph`, unnamed ends on any face, named ends in
+place) runs once with no severity bar, 200 000 probes a wire, for at most
+six wires (largest excess first, then solver link rank). The route must
+have fewer bends than the old one (the search keeps it shorter) and is
+judged as a chord is: crossings are free, every guard below holds, and
+stage 5 checks the whole drawing. When the crowded-bend guard refuses it,
+each of its bends that stands on another cable is closed and the search
+runs once more within the same probes. `work.direct.bent` counts the wires,
+trials, probes and changes.
+
 Crossings and the peak per link may rise: they never justify a roundabout.
 Every other guard of the wiring passes stays, against the incumbent:
 no new shallow crossing, no new crowded bend, no more foreign wire and

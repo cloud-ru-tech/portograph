@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout } from '../src/auto/index.js';
-import { crossingSine } from '../src/auto/evaluate.js';
+import { crossingSine, sizeUnit } from '../src/auto/evaluate.js';
+import { makeNetwork } from '../src/auto/network.js';
+import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
+import { detourScene } from '../src/auto/detour-scene.js';
+import { graphWork } from '../src/auto/detour.js';
 import { seatChords, seatLinks } from '../src/auto/block-chords.js';
 import { center, sizeOnFace } from '../src/auto/place.js';
 import type { Body, Drawing, Face, Network, Pin, Terminal, Wire } from '../src/auto/types.js';
@@ -353,4 +357,26 @@ it('orders the new ends of a face the same way whatever the member order, also f
   const ids=links.map(w=>w.id);
   const first=order(ids);
   for(const perm of [[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]) expect(order(perm.map(i=>ids[i]!))).toBe(first);
+});
+
+it('retries a link that stays bent with the detour search, and counts the retry apart from the chord trials',()=>{
+  const doc=sheet('three-continents'),{recommended,work}=autoLayout(doc);
+  const bentWork=work!.direct!.bent;
+  // Every link still bent after the chords is a candidate, at most six.
+  expect(bentWork.selected).toBeGreaterThan(0);
+  expect(bentWork.selected).toBeLessThanOrEqual(6);
+  expect(bentWork.checked).toBeGreaterThanOrEqual(1);
+  expect(bentWork.probes).toBeGreaterThan(0);
+  // A refused retry leaves the drawing as the chords left it.
+  expect(bentWork.changed).toBe(0);
+  const w=recommended.drawing.links.find(l=>l.id==='t2-2~loc-b-gw')!;
+  expect(w.points.length).toBeGreaterThan(2);
+  // The search can close a site: the second route does not use the bends of the first.
+  const net=makeNetwork(doc),unit=sizeUnit(net),scene=detourScene(recommended.drawing,net);
+  const search=detourGraph(recommended.drawing,w,unit,scene)!;
+  const first=search(graphWork(200_000),routeLength(w),false)!;
+  const shut=new Set(first.points.slice(1,-1).map(p=>p.x+','+p.y));
+  const second=search(graphWork(200_000),routeLength(w),false,shut);
+  expect(second).toBeDefined();
+  for(const p of second!.points.slice(1,-1)) expect(shut.has(p.x+','+p.y)).toBe(false);
 });
