@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 1 -> 3. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 1 -> 3. The title of access moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: The face of acc0 aligns one port and leaves the port of a held chord in place (ticket 100 review 3; the user's drawing of
 # 2026-11-03 is the target of the compact-node family). After the end trim of 7f (architecture-2 ticket 68) the sinks are as wide as their
 # ports and content need: snk0 116 px and snk1 56 px (806 and 662 px before). Then `edge-far` closes up toward `edge-near` by the width

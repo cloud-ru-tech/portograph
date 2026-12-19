@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 1, crossings 0 -> 0. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 1, crossings 0 -> 0. The frame of spines moves down round its content, so the title is at the bottom. Text below about routes describes the drawing before it.
 # Expected: Four duos stay side by side on two lines. All eight spine drops stay straight.
 # Generator: scripts/gen-fabric.mjs
 # Parameters: spines=1 leafs=8 hostsPerLeaf=0 mode=ebgp sessions=false bars=true lines=2 pairs=true

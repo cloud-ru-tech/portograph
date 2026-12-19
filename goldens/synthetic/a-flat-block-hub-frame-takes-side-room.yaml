@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 7 -> 3, crossings 6 -> 10. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 7 -> 3, crossings 6 -> 10. The frame of core moves down round its content, so the title is at the bottom. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 04, slice 3, step 2, review 1): the corner sheet with a feeder above and an upper node in `core`, so the
 # hub group is a frame of two ranks. The outer members would pass a corner of that frame within its margin ('edge'); the frame takes the side
 # room at their floor angle (`blockBoxPads`, held by `deriveFrames`, 48.14 px each side), and all 14 members are straight. A frame derived

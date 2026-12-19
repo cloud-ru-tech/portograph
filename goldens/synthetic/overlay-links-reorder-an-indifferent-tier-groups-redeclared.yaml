@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 0 -> 0. The titles of A and Q move to the bottom of their frames. Text below about routes describes the drawing before it.
 # Expected: the scenario of `overlay-links-reorder-an-indifferent-tier` under the canonical link order (ticket DR-04). The groups, nodes
 # and links are the same; the groups are declared N, M, P, Q, B, A, so that the canonical order (groups in declaration order, then nodes
 # inside a group) seats the links as the original's written order did. With the joint order off (`layout.feedOrder: false`, the test

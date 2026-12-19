@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 1 -> 3. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 1 -> 3. The title of access moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: with `layout.moveBeforeGrow: true` (ADR-0027) a seated body keeps the ports its seat stands. The sheet is
 # a-face-aligns-one-port-and-leaves-a-chord-port-in-place-middle-tier-first with the option. The seat record names `snk0` with its four
 # top ports, `src0` with two bottom ports and `src1` with three; each of these ports stands on the x of its feed, and the publication

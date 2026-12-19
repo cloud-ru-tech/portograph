@@ -1,4 +1,4 @@
-# Since direct lines (December 2026) the full layout ends with that pass: bends 5 -> 3, crossings 0 -> 5. Text below about routes describes the drawing before it.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 5 -> 3, crossings 0 -> 5. The frame of access moves down round its content, so the title is at the bottom. Text below about routes describes the drawing before it.
 # Expected: Six access switches link to two core routers above them and to two servers below them, and one
 # core router links straight to the near server. The near server nests three stems, so their tips lie
 # inside the gap the transit rows use. On main an allocated row stood inside the band of one run clearance
