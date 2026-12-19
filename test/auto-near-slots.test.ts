@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, restoreAutoLayout, saveAutoLayout, type Refusal } from '../src/auto/index.js';
 import { center } from '../src/auto/place.js';
-import { centreLines, retryNearSlot } from '../src/auto/near-slots.js';
+import { centreLines, placeSlot, retryNearSlot } from '../src/auto/near-slots.js';
 import * as graph from '../src/auto/detour-graph.js';
 import { keepsClearance } from '../src/auto/detour.js';
 import { routeLength } from '../src/auto/detour-graph.js';
@@ -109,4 +109,23 @@ it('compares a moved frame with every wire, not only the changed ones',()=>{
   Object.assign(grove,{x:123,w:grove.w-123});
   expect(keepsClearance(base.drawing,after,[])).toBe(false);
   expect(keepsClearance(base.drawing,structuredClone(base.drawing),[])).toBe(true);
+});
+
+it('slides a title off a wire when the top ledge moves down',()=>{
+  const {net,base}=prepared();
+  const d=base.drawing,i=d.items.findIndex(b=>b.id==='grove'),frame=d.items[i]!;
+  // Give the frame 60 px of slack above its members, then trim that edge.
+  const grown={...frame,y:frame.y-60,h:frame.h+60,titleBox:{...frame.titleBox,y:frame.titleBox.y-60}};
+  d.items[i]=grown;
+  const t=frame.titleBox,mid=t.x+t.w/2,y=t.y+t.h/2;
+  // A stationary diagonal clear of the old ledge crosses the title where the ledge lands.
+  const other=d.links.find(w=>!w.from.startsWith('twig-1:') && !w.to.startsWith('twig-1:'))!;
+  other.points=[{x:mid-20,y:y-80},{x:mid+20,y:y+80}];
+  const node=d.items.find(b=>b.id==='twig-1')!,wire=d.links.find(w=>w.from.startsWith('twig-1:')||w.to.startsWith('twig-1:'))!;
+  const placed=placeSlot(net,d,{node,frame:grown,wire,axis:'y',sign:1,dx:0,dy:0});
+  expect(placed).toBeDefined();
+  const box=placed!.box.titleBox;
+  expect(box.y).toBeGreaterThan(grown.titleBox.y);
+  const at=(v:number)=>mid-20+40*(v-(y-80))/160;
+  expect(Math.max(at(box.y),at(box.y+box.h))<box.x-3 || Math.min(at(box.y),at(box.y+box.h))>box.x+box.w+3).toBe(true);
 });

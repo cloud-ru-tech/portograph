@@ -82,7 +82,8 @@ function slots(d:Drawing,work:GraphWork) {
   return result.sort((a,b)=>b.gain-a.gain || a.order-b.order);
 }
 
-function place(net:Network,d:Drawing,{node,frame,wire,axis,sign,dx,dy}:Slot) {
+/** The drawing with `node` in its slot and the frame trimmed (exported for tests). */
+export function placeSlot(net:Network,d:Drawing,{node,frame,wire,axis,sign,dx,dy}:Pick<Slot,'node'|'frame'|'wire'|'axis'|'sign'|'dx'|'dy'>) {
   const shift=<T extends {x:number;y:number}>(p:T)=>({...p,x:p.x+dx,y:p.y+dy});
   const moved={...shift(node),titleBox:shift(node.titleBox)};
   const pins=d.pins.map(p=>p.owner===node.id?shift(p):p);
@@ -102,11 +103,12 @@ function place(net:Network,d:Drawing,{node,frame,wire,axis,sign,dx,dy}:Slot) {
   const trim=Math.max(0,Math.min(frame[span]-minimum[span],...room));
   const box={...frame,[span]:frame[span]-trim,[axis]:frame[axis]+(sign>0?trim:0),
     titleBox:{...frame.titleBox,[axis]:frame.titleBox[axis]+(axis==='y' && ledge?sign*trim:0)}};
-  if(axis==='x') {
+  if(axis==='x' || ledge) {
     // A centred title stays centred. Any title takes the nearest free span
-    // of the trimmed ledge (frames.ts fitTitle), clear of the other wires.
+    // of the trimmed ledge (frames.ts fitTitle), clear of the other wires:
+    // a ledge that moves down meets other wires too.
     const t=frame.titleBox;
-    if(Math.abs(t.x-(frame.x+(frame.w-t.w)/2))<=eps) box.titleBox.x=box.x+(box.w-t.w)/2;
+    if(axis==='x' && Math.abs(t.x-(frame.x+(frame.w-t.w)/2))<=eps) box.titleBox.x=box.x+(box.w-t.w)/2;
     const runs=d.links.filter(w=>w!==wire).flatMap(w=>w.points.slice(1).map((b,i)=>({a:w.points[i]!,b})));
     const boxes=[...items.filter(b=>b.parent===frame.id),...pins,...d.links.flatMap(w=>w.labelBox?[w.labelBox]:[])];
     if(!fitTitle(box,runs,boxes)) return;
@@ -132,7 +134,7 @@ export function retryNearSlot(net:Network,ranked:Candidate[],refused:Refusal[],p
     work.attempts++;
     const reject=(errors:string[])=>refused.push({engine,variant,portOrientation,revision,errors});
     try {
-      const placed=place(net,d,slot);
+      const placed=placeSlot(net,d,slot);
       if(!placed) continue;
       const {wire}=slot,{items,pins}=placed;
       // Move the incident endpoint with its body before building the graph.
