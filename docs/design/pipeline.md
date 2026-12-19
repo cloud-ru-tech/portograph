@@ -219,16 +219,20 @@ Also try the horizontal and vertical directions for the whole set if they
 give different faces. On each face, order the ports by the bearing of
 the opposite body centre from the body centre (the angle from the face
 normal toward the face), so a near and a far body at one place along the
-face keep their links apart. Keep the link rank for equal bearings. Fit unnamed
-ports between fixed terminals at least 8 px from a corner. A new seat must
+face keep their links apart. Keep the link rank for equal bearings
+(within `bearingTolerance`, 1e-9 rad). Fit unnamed ports between fixed
+terminals with the centre at least 8 px, and at least half the port span,
+from a corner, so the whole box stays on the face. A new seat must
 follow all earlier terminals and precede all later ones, even if some
 fixed terminals are out of order. The ends of one face stand in the order
 of their directions, so two links of one node do not cross at it: a fixed
-terminal with one route bounds a new seat on the side of its bearing (to
-its first route point off the terminal centre along the face, or to its
-last point for a route square to the face); a fixed terminal with no
-route or with several routes, or one at exactly the bearing of the seat,
-is passed in the sweep. Connect each pair
+terminal with one route bounds a new seat on the side where the seat's
+target lies, as seen from the terminal (the bearing from the terminal to
+the target against the bearing from the terminal to its first route
+point off the terminal centre along the face, or to its last point for a
+route square to the face); a fixed terminal with no route or with
+several routes, or one whose route leaves toward the target (equal
+bearings within `bearingTolerance`), is passed in the sweep. Connect each pair
 of terminals with one segment. Check the complete drawing. Apply the same
 outward, clearance, frame and smoothing guards as for detours above.
 Apply the shape pass rule for long close runs. Compare each changed
@@ -283,15 +287,21 @@ the winning placement. Keep the frames and bodies fixed.
 For the node-to-node wires with separate terminals, try every bent
 wire together at the current terminals, and seat their ends together
 as in the block pass (near, horizontal and vertical, then the two mixed
-seatings: for two bodies apart on both axes, one end on a side face and
-the other on a top or bottom face; for other bodies a mixed seating is
-the near one); in this first batch also with the existing chords in the
-seating. An unnamed end moves; a named end moves too when its port has
-this one link, to any face, at the size of its port on that face
-(`sizeOnFace`, as placement seats it). A named port that several links
-share keeps its seat. When the order of the links leaves a new chord no
-room on a face, the other chords that end on that face (with an end that
-may move) are seated again with it, once, and stay chords. Each seating
+seatings: for two bodies apart on both axes, the end on the left body on
+a side face and the end on the right body on a top or bottom face, or
+the reverse; the faces come from the geometry, not from the direction of
+the link, so parallel companions take the same faces; for other bodies a
+mixed seating is the near one); in this first batch also with the
+existing chords in the seating. An unnamed end moves; a named end moves
+too when its port has this one link, to any face, at the size of its port
+on that face in the port orientation of the candidate (`sizeOnFace`, as
+placement seats it). A named port that several links share keeps its
+seat. When the order of the links leaves a new chord no room on a face,
+the other chords that end on that face are seated again with it, once,
+toward their far ends, and stay chords. Such a chord runs between two
+nodes with no fan end, its end on the face may move, and its far end
+stands on a face where no end moves. Titles turn and labels are placed
+again for these chords as for the new ones. Each seating
 is tried once: a copy equal to one already tried in the batch costs no
 trial. Copies that straighten the same links compare first by crossing
 points on title text (inside a title box grown by one title line), then

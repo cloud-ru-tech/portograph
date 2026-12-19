@@ -1,4 +1,4 @@
-# Expected (detour-2026-12 ticket 11): two links of one node never cross at its face. sink-b has a straight
+# Expected: two links of one node never cross at its face. sink-b has a straight
 # link down to mid-d and a bent link to mid-a, below and to the left. Direct lines makes the bent link a chord.
 # Before, its new end slid past the fixed end of mid-d in the sweep direction (to the right), so the two links
 # of sink-b crossed just below it. Now a fixed end whose one route has a direction bounds the new seat on the

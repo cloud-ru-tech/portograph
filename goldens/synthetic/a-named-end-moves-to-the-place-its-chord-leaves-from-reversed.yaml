@@ -1,4 +1,4 @@
-# Expected (detour-2026-12 ticket 11): a named end of a link that becomes a chord may move to another place or
+# Expected: a named end of a link that becomes a chord may move to another place or
 # face of its node, at the size its port has there. Two spines in the Core frame feed the tips of six Site
 # frames. Placement seats spine-2 et15 at the top of the left face (the only linked port there, before the
 # idle ports), so the link from tip-72 came up between the spines and curled into it. Direct lines kept every
