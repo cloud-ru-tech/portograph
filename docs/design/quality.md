@@ -36,7 +36,7 @@ and port area, so a bloated node does not make the routes look short.
 | Metric | Meaning |
 |---|---|
 | `crossings`, `maxCrossingsPerLink`, `shallowCrossings` | proper crossings; the worst link; crossings at a small angle |
-| `bends`, `crowdedBends`, `traceTurns` | turns; bends too near (within `clearance`) a segment of another link, except the first bend of a link off a node near the end segment of another link of that node (links of one node converge where they leave it); turns weighted by the crossings of their link |
+| `bends`, `crowdedBends`, `traceTurns` | turns; bends too near (within `clearance`) a segment of another link, except the first bend of a link beside its node (within `clearance` of the node box) near the end segment of another link of that node (links of one node converge where they leave it); turns weighted by the crossings of their link |
 | `length` | wire length, the primary path weighted 1.5 |
 | `area`, `aspect` | canvas area and ratio; the aspect is compared with `sheet.aspect`, or 1.5 at a low weight |
 | `againstFlow` | links whose `to` end is not ahead of `from` in `sheet.flow` |

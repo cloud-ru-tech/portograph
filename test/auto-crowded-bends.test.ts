@@ -12,7 +12,7 @@ const along=(a:Point,b:Point,t:number,off:number)=>{
 };
 
 // Links of one node converge where they leave it (crowded bends, evaluate).
-it('does not count the first bend of a link off a node as crowded by another link leaving the same node',()=>{
+it('does not count the first bend of a link beside its node as crowded by another link leaving the same node',()=>{
   const doc=sheet('two-links-of-one-node-do-not-cross-at-its-face'),net=makeNetwork(doc);
   const d:Drawing=autoLayout(doc).recommended.drawing;
   const crowded=(x:Drawing)=>evaluate(net,x).metrics.crowdedBends;
@@ -31,10 +31,13 @@ it('does not count the first bend of a link off a node as crowded by another lin
   const [chord,bent,node]=pair!;
   const start=owner(chord.from)===node ? chord.points[0]! : chord.points[1]!;
   const end=owner(chord.from)===node ? chord.points[1]! : chord.points[0]!;
-  const q=along(start,end,0.15,1);
   const route=(p:Point)=>[bent.points[0]!,p,bent.points[1]!];
   const changed=(p:Point)=>({...d,links:d.links.map(w=>w===bent ? {...w,points:route(p)} : w)});
-  expect(crowded(changed(q))).toBe(0);
+  // Beside the node: 2 px out along the chord from its end, 1 px off it.
+  const l=Math.hypot(end.x-start.x,end.y-start.y);
+  expect(crowded(changed(along(start,end,2/l,1)))).toBe(0);
+  // The same nearness half way along the chord counts.
+  expect(crowded(changed(along(start,end,0.5,1)))).toBe(1);
   // The same bend 1 px from a link of two other nodes counts.
   const foreign=d.links.find(w=>w!==chord && w!==bent && ![owner(w.from),owner(w.to)].includes(owner(bent.from)) &&
     ![owner(w.from),owner(w.to)].includes(owner(bent.to)))!;

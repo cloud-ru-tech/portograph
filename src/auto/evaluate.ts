@@ -4,7 +4,7 @@ import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
 import type { Box } from '../geometry/types.js';
 import { center, onFace, sizeOnFace } from './place.js';
-import { coversBend } from './routing/labels.js';
+import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
@@ -245,24 +245,29 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const load=new Map<string,number>(), turns=new Map<string,number>();
   const segments: Segment[]=[];
   const crowded=new Set<Segment>();
-  // The nodes where a segment of a link starts or ends: `first` names the
-  // node at its first or last point.
-  const ends=(g:Segment,first:boolean)=>{
+  // The nodes where a segment of a link starts or ends. For a bend (`bent`)
+  // only a node that the bend stands beside counts: its first bend off a
+  // node, within `clearance` of the node box on both axes (where the detour
+  // graph turns round a node corner). For a plain segment, the node at its
+  // first or last point.
+  const ends=(g:Segment,bent:boolean)=>{
     const w=cables.get(g.id), n=w?.points.length ?? 0, at:string[]=[];
-    // A bend stands at g.a: it is the first bend off the start node when
-    // g.index is 2, and the last bend before the end node when g.index is n-1.
-    // A plain segment touches the start node at index 1 and the end node at n-1.
-    const start=first ? g.index===2 : g.index===1, end=g.index===n-1;
+    // A bend stands at g.a: the first bend off the start node when g.index
+    // is 2, the last bend before the end node when g.index is n-1. A plain
+    // segment touches the start node at index 1 and the end node at n-1.
+    const start=bent ? g.index===2 : g.index===1, end=g.index===n-1;
     for (const [hit,id] of [[start,w?.from],[end,w?.to]] as const) {
       const body=hit && id!==undefined ? bodies.get(terminals.get(id)?.owner ?? '') : undefined;
-      if (body?.kind==='node') at.push(body.id);
+      if (body?.kind!=='node') continue;
+      if (bent && !contains(expand(body,clearance),{...g.a,w:0,h:0})) continue;
+      at.push(body.id);
     }
     return at;
   };
   // Links of one node converge where they leave it: the first bend of a link
-  // off a node is not crowded by the segment of another link that leaves the
-  // same node there (its end segment at that node). Every other nearness of a
-  // bend to a link counts.
+  // beside its node is not crowded by the segment of another link that
+  // leaves the same node there (its end segment at that node). Every other
+  // nearness of a bend to a link counts.
   const leaving=(s:Segment,t:Segment)=>{
     const near=ends(t,false);
     return near.length>0 && ends(s,true).some(id=>near.includes(id));
