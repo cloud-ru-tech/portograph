@@ -215,18 +215,19 @@ type TitleForm=typeof titleForms[number];
 /**
  * The frames whose title a seating may turn, in a fixed order (R3): the
  * deepest frame first, so a parent turns round children that already
- * stand; then solver order (the order of the items). The id comes last
- * only to keep the order total; item order never ties.
+ * stand; then by place on the sheet, top to bottom, left to right, so
+ * neither group ids nor the order of the items decide. The id comes last
+ * only to keep the order total, for two frames at one place.
  */
 export function turnable(d:Drawing) {
-  const items=new Map(d.items.map(b=>[b.id,b])),index=new Map(d.items.map((b,i)=>[b.id,i]));
+  const items=new Map(d.items.map(b=>[b.id,b]));
   const depth=(b:Body)=>{
     let n=0;
     for(let p=b.parent;p!==undefined;p=items.get(p)!.parent) n++;
     return n;
   };
   return d.items.filter(b=>b.kind==='group' && b.title.text && !b.titleSide && !b.duoId)
-    .sort((a,b)=>depth(b)-depth(a) || index.get(a.id)!-index.get(b.id)! || (a.id<b.id?-1:a.id>b.id?1:0));
+    .sort((a,b)=>depth(b)-depth(a) || a.y-b.y || a.x-b.x || (a.id<b.id?-1:a.id>b.id?1:0));
 }
 
 /**
@@ -437,12 +438,25 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
       if(work.exhausted) return last;
       if(last) current=joint;
     }
-    for(const frame of order) for(const form of titleForms) {
-      const copy=turnOne(net,current,set,frame.id,form,flat);
-      if(!copy) continue;
-      const next=trial(copy,set,seen);
-      if(work.exhausted) return last;
-      if(next) {current=copy;last=next;break;}
+    // A frame that could not turn may turn once a neighbour has moved out
+    // of its way, so the frames that did not turn are tried again while
+    // any frame turned in the round before.
+    let rest=order;
+    for(let turned=true;turned && rest.length;) {
+      turned=false;
+      const left:typeof order=[];
+      for(const frame of rest) {
+        let done=false;
+        for(const form of titleForms) {
+          const copy=turnOne(net,current,set,frame.id,form,flat);
+          if(!copy) continue;
+          const next=trial(copy,set,seen);
+          if(work.exhausted) return last;
+          if(next) {current=copy;last=next;done=turned=true;break;}
+        }
+        if(!done) left.push(frame);
+      }
+      rest=left;
     }
     return last ?? trial(chords,set,seen);
   }

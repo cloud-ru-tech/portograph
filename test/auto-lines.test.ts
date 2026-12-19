@@ -278,11 +278,14 @@ it('counts whole-drawing trials against the budget and skips a scene over the li
   expect(big).toEqual([huge]);
 });
 
-it('turns nested titles deepest first, then in solver order, whatever their ids',()=>{
-  const group=(id:string,parent?:string)=>({id,kind:'group',parent,title:{text:id}}) as unknown as Body;
-  const order=(a:string,b:string)=>turnable({items:[group(a),group(b,a),group('side')]} as unknown as Drawing).map(b=>b.id);
-  expect(order('a_outer','z_inner')).toEqual(['z_inner','a_outer','side']);
-  expect(order('z_outer','a_inner')).toEqual(['a_inner','z_outer','side']);
+it('turns nested titles deepest first, then by place, whatever their ids and item order',()=>{
+  const group=(id:string,y:number,parent?:string)=>({id,kind:'group',parent,x:0,y,title:{text:id}}) as unknown as Body;
+  const order=(items:Body[])=>turnable({items} as unknown as Drawing).map(b=>b.id);
+  expect(order([group('a_outer',0),group('z_inner',20,'a_outer'),group('side',0)])).toEqual(['z_inner','a_outer','side']);
+  // Two stacked siblings: the upper one first, whatever their names or item order.
+  expect(order([group('a_upper',0),group('z_lower',150)])).toEqual(['a_upper','z_lower']);
+  expect(order([group('z_upper',0),group('a_lower',150)])).toEqual(['z_upper','a_lower']);
+  expect(order([group('a_lower',150),group('z_upper',0)])).toEqual(['z_upper','a_lower']);
 });
 
 it('lets each group take its own form of the turn: one that needs the frame to move does not move the others',()=>{
