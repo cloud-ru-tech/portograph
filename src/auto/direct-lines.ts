@@ -448,9 +448,10 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   // straight neighbours may move too: one of them may hold the only slot.
   function batch(target:string[]) {
     let winner:{next:Candidate;text:number}|undefined;
+    // Two strategies often seat the same copy, also across the two
+    // choices of the batch: try it once.
+    const seen=new Map<string,Candidate|undefined>();
     const choose=(ids:string[],axes:readonly Strategy[])=>{
-      // Two strategies often seat the same copy: try it once.
-      const seen=new Map<string,Candidate|undefined>();
       for(const axis of axes) {
         if(work.exhausted) return;
         const next=attempt(ids,axis,seen);

@@ -324,3 +324,19 @@ it('screens only the chords of a copy: a bent link that a title turn carried is 
   // The same ends as a chord pass through m.
   expect(blocked({...d,links:[{...d.links[0]!,points:[{x:20,y:40},{x:220,y:40}]}]},new Set(['a~b']))).toBe(true);
 });
+
+it('tries a copy once per batch, also when the batch widens to the straight links',()=>{
+  const doc=parse(['portograph: 2','groups:','  g: {}','  h: {}','nodes:','  a: { group: g, ports: [s] }','  b: { group: h, ports: [n] }',
+    '  p: { group: g, ports: [s] }','  q: { group: h, ports: [n] }','links:','  - [a.s, b.n]','  - [p.s, q.n]',''].join('\n'));
+  const net=makeNetwork(doc),base=autoLayout(doc).alternatives[0]!;
+  // Give a.s~b.n a bump: the batch straightens it, and the widened batch
+  // (with the straight p.s~q.n, whose named ports cannot move) seats the same copy.
+  const w=base.drawing.links.find(l=>l.id==='a.s~b.n')!,s=w.points[0]!,e=w.points.at(-1)!;
+  const m=(s.x+e.x)/2,k=Math.sign(e.x-s.x)*10;
+  expect(s.y).toBe(e.y);
+  const bump={...w,points:[s,{x:m-k,y:s.y},{x:m-k,y:s.y-30},{x:m+k,y:s.y-30},{x:m+k,y:s.y},e]};
+  const drawing={...base.drawing,links:base.drawing.links.map(l=>l.id===w.id?bump:l)},{errors,metrics}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const work=directLines(net,[{...base,drawing,metrics}],[]);
+  expect(work).toMatchObject({attempts:1,changed:1});
+});
