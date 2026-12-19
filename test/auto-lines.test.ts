@@ -1,9 +1,9 @@
-import { companionCrossings, directLines } from '../src/auto/direct-lines.js';
+import { companionCrossings, directLines, turnable } from '../src/auto/direct-lines.js';
 import { finalLabels } from '../src/auto/final-labels.js';
 import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
 import type { Candidate, Refusal } from '../src/auto/ranking.js';
-import type { Body, Face, Wire } from '../src/auto/types.js';
+import type { Body, Drawing, Face, Wire } from '../src/auto/types.js';
 import { drawioOrder, haloParent } from '../src/auto/halo.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -271,4 +271,44 @@ it('counts whole-drawing trials against the budget and skips a scene over the li
   const big=[huge];
   expect(directLines(net,big,[])).toMatchObject({sceneTooLarge:true,attempts:0});
   expect(big).toEqual([huge]);
+});
+
+it('turns nested titles deepest first, then in solver order, whatever their ids',()=>{
+  const group=(id:string,parent?:string)=>({id,kind:'group',parent,title:{text:id}}) as unknown as Body;
+  const order=(a:string,b:string)=>turnable({items:[group(a),group(b,a),group('side')]} as unknown as Drawing).map(b=>b.id);
+  expect(order('a_outer','z_inner')).toEqual(['z_inner','a_outer','side']);
+  expect(order('z_outer','a_inner')).toEqual(['a_inner','z_outer','side']);
+});
+
+it('lets each group take its own form of the turn: one that needs the frame to move does not move the others',()=>{
+  // Two independent sheets side by side: Leaves needs form 2, upper passes form 1.
+  const strip=(name:string)=>readFileSync('goldens/synthetic/'+name+'.yaml','utf8').split('\n').filter(l=>!l.startsWith('#')).join('\n');
+  const a=strip('a-title-turn-moves-the-frame-when-moving-the-content-would-flatten-chords');
+  const b=strip('a-two-by-two-solid-block-prototype-inside-a-canton');
+  const pre=(t:string)=>autoLayout(parse(t)).alternatives.find(c=>!(c.revisions??[]).includes('direct-lines'))!;
+  const one=pre(a),two=pre(b);
+  const part=(t:string,k:string)=>t.match(new RegExp('^'+k+':\\n((?:  .*\\n?)*)','m'))![1]!;
+  const net=makeNetwork(parse(['portograph: 2','profile: network','groups:',part(a,'groups')+part(b,'groups')+'nodes:',
+    part(a,'nodes')+part(b,'nodes')+'links:',part(a,'links')+part(b,'links')].join('\n')));
+  const dx=one.drawing.canvas.x+one.drawing.canvas.w-two.drawing.canvas.x+40,n=one.drawing.links.length;
+  const mv=<T extends {x:number}>(r:T):T=>({...r,x:r.x+dx});
+  const pin=(id:string)=>id.replace(/:(\d+):/,(_,k:string)=>':'+(Number(k)+n)+':');
+  const rank=new Map(net.items.map((b,i)=>[b.id,i]));
+  const items=[...one.drawing.items,...two.drawing.items.map(b=>({...mv(b),titleBox:mv(b.titleBox)}))]
+    .sort((p,q)=>rank.get(p.id)!-rank.get(q.id)!);
+  const pins=[...one.drawing.pins,...two.drawing.pins.map(p=>({...mv(p),id:pin(p.id)}))];
+  const links=[...one.drawing.links,...two.drawing.links.map(w=>({...w,from:pin(w.from),to:pin(w.to),
+    points:w.points.map(p=>({x:p.x+dx,y:p.y})),...(w.labelBox?{labelBox:mv(w.labelBox)}:{})}))];
+  const drawing=compose(net,{items,pins},links),{errors,metrics}=evaluate(net,drawing);
+  expect(errors).toEqual([]);
+  const ranked=[{...one,drawing,metrics,selectionCost:metrics.cost}];
+  expect(directLines(net,ranked,[]).titlesTurned).toBe(2);
+  const out=ranked[0]!.drawing,at=(x:Drawing,id:string)=>x.items.find(b=>b.id===id)!;
+  // Form 2 for Leaves: its frame moved, its nodes did not.
+  expect(at(out,'leaves').y).toBeGreaterThan(at(drawing,'leaves').y);
+  expect(at(out,'L1').y).toBe(at(drawing,'L1').y);
+  // Form 1 for upper: its frame stayed, its content moved, its canton did not grow.
+  expect(at(out,'upper').y).toBe(at(drawing,'upper').y);
+  expect(at(out,'hub0').y).not.toBe(at(drawing,'hub0').y);
+  expect(at(out,'domain').h).toBe(at(drawing,'domain').h);
 });
