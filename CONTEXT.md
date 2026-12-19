@@ -38,7 +38,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
-| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `direct-lines`). | |
+| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `near-slot`, `direct-lines`). | |
 | **hairpin / hook** | A short lead that reverses direction / a short return along the port face. See [link ends](docs/design/quality.md#link-ends). | |
 | **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |

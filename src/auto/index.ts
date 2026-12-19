@@ -1,4 +1,5 @@
 import { directLines } from './direct-lines.js';
+import { retryNearSlot } from './near-slots.js';
 import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
 import { blockWork } from './blocks.js';
@@ -99,6 +100,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const align=finalLabels(net);
     if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
     const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous,align);
+    const nearSlot=limited ? undefined : retryNearSlot(net,candidates,refused,previous,align);
     const direct=limited ? undefined : directLines(net,candidates,refused,align);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
@@ -107,7 +109,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,shape,blockChords,foreignTurn,direct,
+      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

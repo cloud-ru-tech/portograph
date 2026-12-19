@@ -8,7 +8,8 @@ import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
-const eps = 1e-5;
+/** The owned coordinate tolerance of stage 5, in px. */
+export const eps = 1e-5;
 export { shallowSine };
 export const REFERENCE_ASPECT = 1.5;
 export const OPEN_ASPECT_WEIGHT = 0.35;

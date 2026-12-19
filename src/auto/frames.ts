@@ -60,7 +60,9 @@ function resize(b:Body,side:Face,amount:number):Body {
 
 /** Use actual intersections with the title strip. Projecting the entire
  * span of a diagonal would needlessly exclude most of a broad frame. */
-function fitTitle(r:Body,runs:Run[],boxes:Rect[]) {
+/** Slide the title of frame `r` to the nearest free span of its top ledge,
+ * clear of the runs and boxes. False when no span is free. */
+export function fitTitle(r:Body,runs:readonly {a:Point;b:Point}[],boxes:Rect[]) {
   const {x,y,w,h}=r.titleBox;
   const blocked:[number,number][]=[];
   for (const b of boxes) if (b.y<y+h+3 && bottom(b)>y-3) blocked.push([b.x-w-3,right(b)+3]);
