@@ -153,7 +153,9 @@ The second uses offset lanes on both sides of obstacles. It limits crossings and
 allows up to four size units more than the shortest path. After a change, the
 next search uses the new wires. See [the admission rule](quality.md#severe-detours).
 
-Both passes can turn at the four outside corners of a frame, 5 px from each edge.
+Both passes can turn at the four outside corners of a frame, 6 px from each edge
+(`rimStrip`, the strip of the rim guard; at least the 5 px `frameGap`), so a route
+that turns there passes the corner without following the rim.
 Skip a frame that contains both ends. The lane search and the shape pass also
 sample the quarter points and midpoint of each side. Try four lanes at steps
 of ¼ size unit beyond the 5 px gap. These samples count against the scan limit.

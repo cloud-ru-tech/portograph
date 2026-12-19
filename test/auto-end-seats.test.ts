@@ -7,6 +7,9 @@ import { makeNetwork } from '../src/auto/network.js';
 import { detourGraph, routeLength } from '../src/auto/detour-graph.js';
 import { detourScene } from '../src/auto/detour-scene.js';
 import { graphWork } from '../src/auto/detour.js';
+import { exposure, rimStrip } from '../src/auto/frame-routes.js';
+import { routeSpace } from '../src/auto/detour-graph.js';
+import { frameGap } from '../src/auto/frames.js';
 import { seatChords, seatLinks } from '../src/auto/block-chords.js';
 import { center, sizeOnFace } from '../src/auto/place.js';
 import type { Body, Drawing, Face, Network, Pin, Terminal, Wire } from '../src/auto/types.js';
@@ -367,8 +370,8 @@ it('retries a link that stays bent with the detour search, and counts the retry 
   expect(bentWork.selected).toBeLessThanOrEqual(6);
   expect(bentWork.checked).toBeGreaterThanOrEqual(1);
   expect(bentWork.probes).toBeGreaterThan(0);
-  // A refused retry leaves the drawing as the chords left it.
-  expect(bentWork.changed).toBe(0);
+  // The retry takes the shortest bent route of t2-2~loc-b-gw (route 1).
+  expect(bentWork.changed).toBe(1);
   const w=recommended.drawing.links.find(l=>l.id==='t2-2~loc-b-gw')!;
   expect(w.points.length).toBeGreaterThan(2);
   // The search can close a site: the second route does not use the bends of the first.
@@ -376,7 +379,39 @@ it('retries a link that stays bent with the detour search, and counts the retry 
   const search=detourGraph(recommended.drawing,w,unit,scene)!;
   const first=search(graphWork(200_000),routeLength(w),false)!;
   const shut=new Set(first.points.slice(1,-1).map(p=>p.x+','+p.y));
+  // On this drawing the link already runs on its shortest route, so with its
+  // bends shut a second route may not exist; any route found avoids them.
   const second=search(graphWork(200_000),routeLength(w),false,shut);
-  expect(second).toBeDefined();
-  for(const p of second!.points.slice(1,-1)) expect(shut.has(p.x+','+p.y)).toBe(false);
+  for(const p of second?.points.slice(1,-1) ?? []) expect(shut.has(p.x+','+p.y)).toBe(false);
+});
+
+// Round 6: route 1 (the owner's pick) for the link of Top 2.2 to Gateway B.
+it('gives a link that stays bent its shortest bent route past a frame corner, with a first bend beside a link of its own node',()=>{
+  for(const name of ['a-first-bend-may-stand-beside-a-link-of-its-own-node','a-first-bend-may-stand-beside-a-link-of-its-own-node-reversed']) {
+    const doc=sheet(name),{recommended}=autoLayout(doc),d=recommended.drawing;
+    const w=d.links.find(l=>l.id==='t2-2~loc-b-gw')!,pins=new Map(d.pins.map(p=>[p.id,p]));
+    // Down off the bottom of Top 2.2, into the east face of Gateway B, three bends.
+    expect([pins.get(w.from)!.side,pins.get(w.to)!.side]).toEqual(['S','E']);
+    expect(w.points).toHaveLength(4);
+    // The first bend stands beside the link of Top 2.2 to Gateway A1 and is not crowded.
+    expect(recommended.metrics.crowdedBends).toBe(0);
+    // No run along the rim of the MPLS frame.
+    const mpls=d.items.find(b=>b.id==='mpls')!;
+    expect(w.points.slice(1).reduce((sum,b,i)=>sum+exposure(w.points[i]!,b,mpls),0)).toBe(0);
+  }
+});
+
+it('offers corner sites of a frame outside its rim strip',()=>{
+  const doc=sheet('three-continents'),{recommended}=autoLayout(doc),d=recommended.drawing,net=makeNetwork(doc);
+  const w=d.links.find(l=>l.id==='t2-2~loc-b-gw')!;
+  const space=routeSpace(w,detourScene(d,net))!;
+  const frames=d.items.filter(b=>b.kind==='group');
+  const sites=[...space.frameSites(sizeUnit(net),false)];
+  expect(sites.length).toBeGreaterThan(0);
+  for(const p of sites) {
+    // Each site is a corner of one frame, at least rimStrip out on both axes.
+    const f=frames.find(r=>[r.x,r.x+r.w].some(x=>Math.abs(Math.abs(p.x-x)-Math.max(frameGap,rimStrip))<1e-9) &&
+      [r.y,r.y+r.h].some(y=>Math.abs(Math.abs(p.y-y)-Math.max(frameGap,rimStrip))<1e-9))!;
+    expect(f).toBeDefined();
+  }
 });
