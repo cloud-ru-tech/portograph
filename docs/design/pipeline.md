@@ -94,7 +94,7 @@ refusal keeps the errors. The checks:
   strokes or segments, no self-crossing, no ambiguous junction, no label on a bend.
 
 The metrics (`Metrics`) are crossings, the most crossings on one link, shallow crossings,
-crowded bends, trace turns, bends, length, area, aspect, against-flow, peer distance, and two
+crowded bends (one definition, `evaluate`; every guard and the gate read it), trace turns, bends, length, area, aspect, against-flow, peer distance, and two
 costs. Details: [`quality.md`](quality.md).
 
 ## Stage 6 — revise

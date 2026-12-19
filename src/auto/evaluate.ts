@@ -245,8 +245,30 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const load=new Map<string,number>(), turns=new Map<string,number>();
   const segments: Segment[]=[];
   const crowded=new Set<Segment>();
+  // The nodes where a segment of a link starts or ends: `first` names the
+  // node at its first or last point.
+  const ends=(g:Segment,first:boolean)=>{
+    const w=cables.get(g.id), n=w?.points.length ?? 0, at:string[]=[];
+    // A bend stands at g.a: it is the first bend off the start node when
+    // g.index is 2, and the last bend before the end node when g.index is n-1.
+    // A plain segment touches the start node at index 1 and the end node at n-1.
+    const start=first ? g.index===2 : g.index===1, end=g.index===n-1;
+    for (const [hit,id] of [[start,w?.from],[end,w?.to]] as const) {
+      const body=hit && id!==undefined ? bodies.get(terminals.get(id)?.owner ?? '') : undefined;
+      if (body?.kind==='node') at.push(body.id);
+    }
+    return at;
+  };
+  // Links of one node converge where they leave it: the first bend of a link
+  // off a node is not crowded by the segment of another link that leaves the
+  // same node there (its end segment at that node). Every other nearness of a
+  // bend to a link counts.
+  const leaving=(s:Segment,t:Segment)=>{
+    const near=ends(t,false);
+    return near.length>0 && ends(s,true).some(id=>near.includes(id));
+  };
   const checkBend=(s:Segment,t:Segment)=>{
-    if(!s.bend || !nearBend(s,t)) return;
+    if(!s.bend || !nearBend(s,t) || leaving(s,t)) return;
     crowded.add(s);
     if(close && close.length<64 && s.width && t.width) close.push([s,t]);
   };
