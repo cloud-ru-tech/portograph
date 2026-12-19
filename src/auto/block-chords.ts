@@ -28,21 +28,30 @@ const facingAxis=(dx:number,dy:number):Axis=>Math.abs(dx)>=Math.abs(dy)?'x':'y';
 // of one and a top or bottom face of the other outward.
 const diagonal=(u:Body,v:Body)=>(u.x+u.w<v.x || v.x+v.w<u.x) && (u.y+u.h<v.y || v.y+v.h<u.y);
 
-/** The point along the face where the route of a fixed terminal goes:
- * its first point off the terminal centre on the face axis, or, for a
- * route square to the face, the terminal centre. `route` starts at the
- * terminal. */
+/** The point a fixed terminal's route goes toward: its first point off
+ * the terminal centre along the face axis, or, for a route square to the
+ * face, its last point. `route` starts at the terminal. */
 function departure(route:Point[],axis:Axis) {
   const at=route[0]![axis];
-  return route.find(p=>Math.abs(p[axis]-at)>pointTolerance)?.[axis] ?? at;
+  return route.find(p=>Math.abs(p[axis]-at)>pointTolerance) ?? route.at(-1)!;
+}
+
+/** The direction from the centre of `body` to `p`, as an angle (radians)
+ * from the face normal toward the face axis: ends of one face that stand
+ * in the order of this angle do not cross near the face, also when two far
+ * points have one coordinate along the face (a near one and a far one). */
+function bearing(body:Body,p:Point,axis:Axis) {
+  const c=center(body),across=axis==='x'?'y':'x';
+  return Math.atan2(p[axis]-c[axis],Math.abs(p[across]-c[across]));
 }
 
 // Partition the face at its fixed terminals. Reserve room for the rest
 // of each run before assigning any one anonymous terminal in that run.
 // The ends of one face stand in the order of their directions (two links
-// of one node do not cross at it): a fixed terminal whose one route has a
-// direction bounds each new seat on the side of that direction. Fixed
-// terminals with no route or with several are passed in the sweep.
+// of one node do not cross at it), each the bearing from the body centre
+// (`bearing`): a fixed terminal whose one route has a direction bounds
+// each new seat on the side of that direction. Fixed terminals with no
+// route or with several are passed in the sweep.
 function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,Point[]>) {
   const side=bank[0]!.side,row=side==='N'||side==='S',axis=row?'x':'y';
   const radius=(s:Seat)=>(row?s.pin.w:s.pin.h)/2;
@@ -50,16 +59,15 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
   // stays on the face (a named port is wider than the inset).
   const low=(s:Seat)=>body[axis]+Math.max(slotInset,radius(s));
   const high=(s:Seat)=>body[axis]+(row?body.w:body.h)-Math.max(slotInset,radius(s));
-  const key=(s:Seat)=>center(s.far)[axis];
+  const key=(s:Seat)=>bearing(body,center(s.far),axis);
   // Last tie-break: the order of the members (solver content rank).
   bank.sort((a,b)=>key(a)-key(b) || a.rank-b.rank);
   // Valid same-face boxes are disjoint. Last tie-break: network pin order.
   const onFace=others.map((t,i)=>({t,i})).filter(({t})=>t.side===side)
     .sort((a,b)=>a.t[axis]-b.t[axis] || a.i-b.i).map(({t})=>t);
-  const ordered=onFace.filter(t=>routes.has(t.id)).map(t=>({t,to:departure(routes.get(t.id)!,axis)}));
-  // A terminal that leaves exactly toward the far body centre of a seat
-  // (an equal coordinate, a tie) does not order it: the seat passes it in
-  // the sweep.
+  const ordered=onFace.filter(t=>routes.has(t.id)).map(t=>({t,to:bearing(body,departure(routes.get(t.id)!,axis),axis)}));
+  // A terminal that leaves at exactly the bearing of the far body centre
+  // of a seat (a tie) does not order it: the seat passes it in the sweep.
   const passed=(s:Seat)=>onFace.filter(t=>!routes.has(t.id) || ordered.some(o=>o.t===t && o.to===key(s)));
   const span=(t:Terminal)=>row?t.w:t.h;
   // The room the ordered terminals leave a seat, before and after them.

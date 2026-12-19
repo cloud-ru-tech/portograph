@@ -216,17 +216,19 @@ Keep the bodies, frames, named ports and all other routes fixed.
 
 Use opposite faces across the larger separation of the two body centres.
 Also try the horizontal and vertical directions for the whole set if they
-give different faces. On each face, order the ports by the opposite body
-centre along that face. Keep the link rank for equal positions. Fit unnamed
+give different faces. On each face, order the ports by the bearing of
+the opposite body centre from the body centre (the angle from the face
+normal toward the face), so a near and a far body at one place along the
+face keep their links apart. Keep the link rank for equal bearings. Fit unnamed
 ports between fixed terminals at least 8 px from a corner. A new seat must
 follow all earlier terminals and precede all later ones, even if some
 fixed terminals are out of order. The ends of one face stand in the order
 of their directions, so two links of one node do not cross at it: a fixed
-terminal with one route bounds a new seat on the side its route leaves
-toward (its first point off the terminal centre along the face, or the
-centre for a route square to the face); a fixed terminal with no route or
-with several routes, or one that leaves toward the opposite body centre
-of the seat, is passed in the sweep. Connect each pair
+terminal with one route bounds a new seat on the side of its bearing (to
+its first route point off the terminal centre along the face, or to its
+last point for a route square to the face); a fixed terminal with no
+route or with several routes, or one at exactly the bearing of the seat,
+is passed in the sweep. Connect each pair
 of terminals with one segment. Check the complete drawing. Apply the same
 outward, clearance, frame and smoothing guards as for detours above.
 Apply the shape pass rule for long close runs. Compare each changed

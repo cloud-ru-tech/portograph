@@ -60,12 +60,11 @@ it('tries four sides on the winner alone, keeps the incumbent and replays the wi
 it('leaves the incumbent byte for byte intact when both valid proposals lose',()=>{
   const doc=read('a-foreign-turn-cannot-buy-a-crossing'),net=makeNetwork(doc);
   const {recommended:base,work}=autoLayout(doc);
-  expect(work!.foreignTurn).toMatchObject({turns:3,attempts:4,noSlots:1,checked:3,lost:2,changed:false});
+  expect(work!.foreignTurn).toMatchObject({turns:3,attempts:4,checked:4,lost:2,changed:false});
   expect(base.metrics.crossings).toBe(0);
   const initial=JSON.stringify(base),ranked=[base],refused:Refusal[]=[];
   expect(retryForeignTurn(net,ranked,refused)).toEqual(work!.foreignTurn);
-  // One draft finds no seat in the order of its links; one fails the whole-drawing check.
-  expect(refused.map(r=>r.revision)).toEqual(['foreign-turn']);
+  expect(refused.map(r=>r.revision)).toEqual(['foreign-turn','foreign-turn']);
   expect(ranked).toHaveLength(1);
   expect(JSON.stringify(ranked[0])).toBe(initial);
 });
