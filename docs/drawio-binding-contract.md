@@ -377,6 +377,9 @@ What is different:
   Bind to `pg-id`, never to the cell `id` (section 2).
 - The root is a `UserObject` with `pg-schema` and the root `meta:`. When the layout passes its check,
   it also carries `pg-layout`, `pg-node-whitespace` and `pg-legend` for `import-drawio`.
+- `pg-side` is the face that the drawing gives the port, so it can differ between the two files of one input: in
+  `goldens/synthetic/drawio-hand-layout-binds-like-auto.yaml`, `router:eth0` is on the `bottom` face with the hand
+  layout and on the `left` face in the automatic drawing. A reader that needs the face reads it from the file it binds.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
   rotated label or a label of a direct line. The writer adds no generated `tooltip`.

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { parseInput } from '../src/parse.js';
 import { checkLayoutText } from '../src/layout-file/check.js';
@@ -103,5 +103,69 @@ describe('draw.io binding of a hand layout', () => {
     const cells = wrappers(await handDrawio(example, 'layout: 1\nnodes:\n  router: 1 1\nlinks: {}\n'));
     const router = cells.find(e => e.getAttribute('id') === 'router');
     expect(router && attributes(router)).toEqual({ id: 'router', label: 'router', 'pg-kind': 'node', 'pg-id': 'router', bind: 'device' });
+  });
+});
+
+/** The root keys that the writer before GitHub issue 27 gave: the carried layout and the export options. */
+const LEGACY_ROOT = new Set(['id', 'label', 'pg-layout', 'pg-node-whitespace', 'pg-legend']);
+const BOUND = new Set(['node', 'port', 'group', 'link', 'link-label', 'node-icon']);
+
+/** A cell in the form of the writer before the binding: an mxCell with its own id and value. */
+function bare(wrapper: XmlElement): XmlElement {
+  const inner = wrapper.getElementsByTagName('mxCell')[0]!;
+  const cell = wrapper.ownerDocument!.createElement('mxCell');
+  cell.setAttribute('id', wrapper.getAttribute('id')!);
+  cell.setAttribute('value', wrapper.getAttribute('label') ?? '');
+  for (const { name, value } of Array.from(inner.attributes)) cell.setAttribute(name, value);
+  for (const child of Array.from(inner.childNodes)) cell.appendChild(child);
+  wrapper.parentNode!.replaceChild(cell, wrapper);
+  return cell;
+}
+
+/** A file as the writer before GitHub issue 27 wrote it: bound cells are bare, and the root has no schema and no meta. */
+function legacy(text: string): XmlElement {
+  const doc = new DOMParser().parseFromString(text, 'text/xml');
+  for (const wrapper of Array.from(doc.getElementsByTagName('object'))) if (BOUND.has(wrapper.getAttribute('pg-kind') ?? '')) bare(wrapper);
+  const root = Array.from(doc.getElementsByTagName('UserObject')).find(e => e.getAttribute('id') === 'pg:root')!;
+  for (const { name } of Array.from(root.attributes)) if (!LEGACY_ROOT.has(name)) root.removeAttribute(name);
+  return doc.documentElement!;
+}
+const text = (e: XmlElement) => new XMLSerializer().serializeToString(e.ownerDocument!);
+const byId = (e: XmlElement, id: string) => Array.from(e.getElementsByTagName('*')).find(x => x.getAttribute('id') === id)!;
+const dataReports = (reports: string[]) => reports.filter(report => report.startsWith('data '));
+
+describe('import-drawio compares the data of a cell with what its writer wrote', () => {
+  const input = parseInput(readFileSync(SHEET, 'utf8'));
+  const layoutText = readFileSync(LAYOUT, 'utf8');
+
+  it('reports the tooltip, links and pg-kind that a flattened bus trunk of an older file lost', async () => {
+    const mesh = parseInput('portograf: 1\ngroups: {m: {}}\nnodes:\n  x1: {group: m}\n  x4: {group: m}\n  x7: {group: m}\n'
+      + 'links:\n  - [x1, x4, {class: sync}]\n  - [x1, x7, {class: sync}]\n  - [x4, x7, {class: sync}]\n');
+    const old = legacy(await handDrawio(mesh, 'layout: 1\nnodes: {x1: 1 1, x4: 1 4, x7: 1 7}\ngroups: {m: 1-3 1-7}\nbuses: {mesh: h3 S class sync @0.25}\nlinks: {}\n'));
+    expect(dataReports((await importDrawio(mesh, text(old))).reports)).toEqual([]);
+    const trunk = Array.from(old.getElementsByTagName('UserObject')).find(e => e.getAttribute('pg-kind') === 'bus')!;
+    const id = trunk.getAttribute('id')!;
+    bare(trunk);
+    expect(dataReports((await importDrawio(mesh, text(old))).reports)).toEqual([`data ${id}: tooltip, links, pg-kind changed in drawio; the layout file cannot hold it`]);
+  });
+
+  it('reports only the data that the owner added to a cell of an older file', async () => {
+    const old = legacy(await handDrawio(input, layoutText));
+    expect(dataReports((await importDrawio(input, text(old))).reports)).toEqual([]);
+    // drawio Edit Data wraps the bare cell in an object with the text as its label.
+    const router = byId(old, 'router');
+    const wrapper = old.ownerDocument!.createElement('object');
+    wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!); wrapper.setAttribute('custom', 'mine');
+    router.parentNode!.replaceChild(wrapper, router);
+    router.removeAttribute('id'); router.removeAttribute('value');
+    wrapper.appendChild(router);
+    expect(dataReports((await importDrawio(input, text(old))).reports)).toEqual(['data router: custom changed in drawio; the layout file cannot hold it']);
+  });
+
+  it('reports a root meta value that the owner changed, and keeps the carried layout', async () => {
+    const drawio = (await handDrawio(input, layoutText)).replace('datasource="prometheus"', 'datasource="other"');
+    const result = await importDrawio(input, drawio);
+    expect(dataReports(result.reports)).toEqual(['data pg:root: datasource changed in drawio; the layout file cannot hold it']);
+    expect(checkLayoutText(input, result.layout).errors).toEqual([]);
   });
 });
