@@ -261,8 +261,10 @@ it('keeps the title in place, with the halo, where no form of the turn passes',(
 
 it('keeps a chord the clearance band away from a body that is not its end',()=>{
   const {recommended,work}=autoLayout(read('a-top-leaf-row-takes-the-order-of-its-hubs'));
-  expect(recommended.revisions ?? []).not.toContain('direct-lines');
   expect(work!.direct!.blocked).toBeGreaterThan(0);
+  // A seat on another face can still give a clear chord; each kept chord is clear.
+  const chords=new Set(recommended.drawing.links.filter(w=>w.points.length===2).map(w=>w.id));
+  expect(blocked(recommended.drawing,chords)).toBe(false);
 });
 
 it('counts whole-drawing trials against the budget and skips a scene over the limit',()=>{
@@ -337,8 +339,10 @@ it('tries a copy once per batch, also when the batch widens to the straight link
   const doc=parse(['portograph: 2','groups:','  g: {}','  h: {}','nodes:','  a: { group: g, ports: [s] }','  b: { group: h, ports: [n] }',
     '  p: { group: g, ports: [s] }','  q: { group: h, ports: [n] }','links:','  - [a.s, b.n]','  - [p.s, q.n]',''].join('\n'));
   const net=makeNetwork(doc),base=autoLayout(doc).alternatives[0]!;
-  // Give a.s~b.n a bump: the batch straightens it, and the widened batch
-  // (with the straight p.s~q.n, whose named ports cannot move) seats the same copy.
+  // Give a.s~b.n a bump: the batch straightens it. Each named port has one
+  // link, so a seating may move it on its face: the fixed seats, the centred
+  // seats of the bent link, and the centred seats of both links (the widened
+  // batch) are three copies; the other eight seatings repeat one of them.
   const w=base.drawing.links.find(l=>l.id==='a.s~b.n')!,s=w.points[0]!,e=w.points.at(-1)!;
   const m=(s.x+e.x)/2,k=Math.sign(e.x-s.x)*10;
   expect(s.y).toBe(e.y);
@@ -346,7 +350,7 @@ it('tries a copy once per batch, also when the batch widens to the straight link
   const drawing={...base.drawing,links:base.drawing.links.map(l=>l.id===w.id?bump:l)},{errors,metrics}=evaluate(net,drawing);
   expect(errors).toEqual([]);
   const work=directLines(net,[{...base,drawing,metrics}],[]);
-  expect(work).toMatchObject({attempts:1,changed:1});
+  expect(work).toMatchObject({attempts:3,repeated:8,changed:1});
 });
 
 it('turns titles that need each other together, in the first form, before each decides alone',()=>{

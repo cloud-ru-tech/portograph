@@ -1,0 +1,273 @@
+# Expected (detour-2026-12 ticket 11): a named end of a link that becomes a chord may move to another place or
+# face of its node, at the size its port has there. Two spines in the Core frame feed the tips of six Site
+# frames. Placement seats spine-2 et15 at the top of the left face (the only linked port there, before the
+# idle ports), so the link from tip-72 came up between the spines and curled into it. Direct lines kept every
+# named port in place and could not straighten it. Now the end moves down its face and the link is a chord.
+portograph: 2
+layout: {moveBeforeGrow: true, nodeContent: card}
+groups:
+  upstream: {tier: 0, label: Upstream}
+  core: {tier: 1, label: Core}
+  site-3: {tier: 2, label: Site 3}
+  site-4: {tier: 2, label: Site 4}
+  site-5: {tier: 2, label: Site 5}
+  site-6: {tier: 2, label: Site 6}
+  site-7: {tier: 2, label: Site 7}
+  site-9: {tier: 2, label: Site 9}
+  pod: {tier: 3, label: Pod}
+nodes:
+  spine-1:
+    group: core
+    class: backbone
+    label: hub-1
+    description: Backbone
+    ports:
+    - {name: et01}
+    - {name: et02}
+    - {name: et03}
+    - {name: et04}
+    - {name: et05}
+    - {name: et06}
+    - {name: et07}
+    - {name: et08}
+    - {name: et09}
+    - {name: et10}
+    - {name: et11}
+    - {name: et12}
+    - {name: et13}
+    - {name: et14}
+    - {name: et15}
+    - {name: et16}
+  spine-2:
+    group: core
+    class: backbone
+    label: hub-2
+    description: Backbone
+    ports:
+    - {name: et08}
+    - {name: et09}
+    - {name: et01}
+    - {name: et02}
+    - {name: et03}
+    - {name: et04}
+    - {name: et05}
+    - {name: et06}
+    - {name: et07}
+    - {name: et10}
+    - {name: et11}
+    - {name: et12}
+    - {name: et13}
+    - {name: et14}
+    - {name: et15}
+    - {name: et16}
+  tip-31:
+    group: site-3
+    class: router
+    label: leaf-31
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-32:
+    group: site-3
+    class: router
+    label: leaf-32
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-41:
+    group: site-4
+    class: router
+    label: leaf-41
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-42:
+    group: site-4
+    class: router
+    label: leaf-42
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-51:
+    group: site-5
+    class: router
+    label: leaf-51
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-52:
+    group: site-5
+    class: router
+    label: leaf-52
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-61:
+    group: site-6
+    class: router
+    label: leaf-61
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-62:
+    group: site-6
+    class: router
+    label: leaf-62
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-71:
+    group: site-7
+    class: router
+    label: leaf-71
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-72:
+    group: site-7
+    class: router
+    label: leaf-72
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-91:
+    group: site-9
+    class: router
+    label: leaf-91
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  tip-92:
+    group: site-9
+    class: router
+    label: leaf-92
+    description: PE router
+    ports:
+    - {name: et02}
+    - {name: et01}
+  feed-13: {group: upstream, class: provider, label: up-13}
+  feed-11: {group: upstream, class: provider, label: up-11}
+  rest: {group: pod, class: stub, label: stub, description: out-of-scope links, icon: cloud}
+  rim-3:
+    group: core
+    class: edge
+    label: edge-3
+    description: Edge router
+    ports:
+    - {name: po01}
+    - {name: po02}
+  rim-1:
+    group: core
+    class: edge
+    label: edge-1
+    description: Edge router
+    ports:
+    - {name: po02}
+    - {name: et01}
+    - {name: et02}
+    - {name: et03}
+    - {name: po01}
+  rim-2:
+    group: core
+    class: edge
+    label: edge-2
+    description: Edge router
+    ports:
+    - {name: po03}
+    - {name: et01}
+    - {name: et02}
+    - {name: et03}
+    - {name: et04}
+    - {name: po01}
+    - {name: po02}
+  pool-3:
+    group: core
+    class: router
+    label: agg-3
+    description: PE router
+    ports:
+    - {name: po01}
+    - {name: et01}
+    - {name: et02}
+  pool-2:
+    group: core
+    class: router
+    label: agg-2
+    description: PE router
+    ports:
+    - {name: po02}
+    - {name: po01}
+    - {name: et01}
+    - {name: et02}
+links:
+- - pool-2.po02
+  - rim-2.po03
+  - {route: straight}
+- - pool-3.po01
+  - rim-3.po01
+  - {route: straight}
+- - spine-1.et01
+  - tip-31.et02
+  - {route: straight}
+- - spine-1.et10
+  - tip-41.et02
+  - {route: straight}
+- - spine-1.et12
+  - tip-51.et02
+  - {route: straight}
+- - spine-1.et13
+  - tip-91.et02
+  - {route: straight}
+- - spine-1.et14
+  - tip-61.et02
+  - {route: straight}
+- - spine-1.et15
+  - tip-71.et02
+  - {route: straight}
+- - spine-2.et01
+  - tip-32.et02
+  - {route: straight}
+- - spine-2.et02
+  - pool-2.et02
+  - {route: straight}
+- - spine-2.et03
+  - pool-3.et02
+  - {route: straight}
+- - spine-2.et10
+  - tip-42.et02
+  - {route: straight}
+- - spine-2.et12
+  - tip-52.et02
+  - {route: straight}
+- - spine-2.et13
+  - tip-92.et02
+  - {route: straight}
+- - spine-2.et14
+  - tip-62.et02
+  - {route: straight}
+- - spine-2.et15
+  - tip-72.et02
+  - {route: straight}
+- - rim-1.po01
+  - feed-13
+  - {route: straight}
+- - rim-2.po01
+  - feed-11
+  - {route: straight}
+- - tip-31
+  - rest
+  - {class: stub, route: straight}
+- - tip-32
+  - rest
+  - {class: stub, route: straight}

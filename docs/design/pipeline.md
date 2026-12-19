@@ -220,7 +220,13 @@ give different faces. On each face, order the ports by the opposite body
 centre along that face. Keep the link rank for equal positions. Fit unnamed
 ports between fixed terminals at least 8 px from a corner. A new seat must
 follow all earlier terminals and precede all later ones, even if some
-fixed terminals are out of order. Connect each pair
+fixed terminals are out of order. The ends of one face stand in the order
+of their directions, so two links of one node do not cross at it: a fixed
+terminal with one route bounds a new seat on the side its route leaves
+toward (its first point off the terminal centre along the face, or the
+centre for a route square to the face); a fixed terminal with no route or
+with several routes, or one that leaves toward the opposite body centre
+of the seat, is passed in the sweep. Connect each pair
 of terminals with one segment. Check the complete drawing. Apply the same
 outward, clearance, frame and smoothing guards as for detours above.
 Apply the shape pass rule for long close runs. Compare each changed
@@ -271,11 +277,17 @@ the full detour price and safeguards. Take the lowest cost among admitted
 drawings, then side order. Keep the incumbent as the first alternative.
 
 After the foreign turn retry, the full search tries `direct-lines` on
-the winning placement. Keep the frames, bodies and named ports fixed.
+the winning placement. Keep the frames and bodies fixed.
 For the node-to-node wires with separate terminals, try every bent
-wire together at the current terminals, and seat their unnamed ports
-together as in the block pass (near, horizontal and vertical); in this
-first batch also with the existing chords in the seating. Each seating
+wire together at the current terminals, and seat their ends together
+as in the block pass (near, horizontal and vertical, then the two mixed
+seatings: for two bodies apart on both axes, one end on a side face and
+the other on a top or bottom face; for other bodies a mixed seating is
+the near one); in this first batch also with the existing chords in the
+seating. An unnamed end moves; a named end moves too when its port has
+this one link, to any face, at the size of its port on that face
+(`sizeOnFace`, as placement seats it). A named port that several links
+share keeps its seat. Each seating
 is tried once: a copy equal to one already tried in the batch costs no
 trial. Copies that straighten the same links compare first by crossing
 points on title text (inside a title box grown by one title line), then

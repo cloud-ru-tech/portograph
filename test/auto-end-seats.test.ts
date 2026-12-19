@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { parse } from '../src/input.js';
+import { autoLayout } from '../src/auto/index.js';
+import { crossingSine } from '../src/auto/evaluate.js';
 import { seatChords } from '../src/auto/block-chords.js';
 import { center, sizeOnFace } from '../src/auto/place.js';
 import type { Body, Drawing, Face, Network, Pin, Terminal, Wire } from '../src/auto/types.js';
@@ -95,4 +99,37 @@ it('moves a named end to another face only when the caller gives the port sizes'
   const c=pin('v.c',v,'N',320);
   const shared=drawing([u,v],[a,b,c],[...d.links,wire('u~v@2',a,c,[center(a),{x:-20,y:30},{x:-20,y:180},{x:320,y:180},center(c)])]);
   expect(seatChords(shared,['u~v'],new Set(['u~v']),'yx',net)).toBeUndefined();
+});
+
+const sheet=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
+const crossings=(a:Wire,b:Wire)=>{
+  let n=0;
+  for(let i=1;i<a.points.length;i++) for(let j=1;j<b.points.length;j++) {
+    if(crossingSine(a.points[i-1]!,a.points[i]!,b.points[j-1]!,b.points[j]!)) n++;
+  }
+  return n;
+};
+
+it('draws the two links of sink-b apart: the chord to mid-a never crosses the straight link to mid-d',()=>{
+  for(const name of ['two-links-of-one-node-do-not-cross-at-its-face','two-links-of-one-node-do-not-cross-at-its-face-reversed']) {
+    const {recommended}=autoLayout(sheet(name)),links=new Map(recommended.drawing.links.map(w=>[w.id,w]));
+    const chord=links.get('mid-a~sink-b')!,straight=links.get('mid-d~sink-b')!;
+    expect(recommended.revisions).toContain('direct-lines');
+    expect(chord.points).toHaveLength(2);
+    expect(crossings(chord,straight)).toBe(0);
+  }
+});
+
+it('moves a named end along its face so that its link becomes a chord',()=>{
+  for(const name of ['a-named-end-moves-to-the-place-its-chord-leaves-from','a-named-end-moves-to-the-place-its-chord-leaves-from-reversed']) {
+    const {recommended}=autoLayout(sheet(name));
+    const w=recommended.drawing.links.find(l=>l.id==='spine-2.et15~tip-72.et02')!;
+    expect(w.points).toHaveLength(2);
+    const end=recommended.drawing.pins.find(p=>p.id===w.from)!;
+    expect(end.kind).toBe('named');
+    // The end stands below the idle ports of its face, toward tip-72.
+    const idle=recommended.drawing.pins.filter(p=>p.owner===end.owner && p.side===end.side && !p.active);
+    expect(idle.length).toBeGreaterThan(0);
+    for(const p of idle) expect(end.y).toBeGreaterThan(p.y);
+  }
 });

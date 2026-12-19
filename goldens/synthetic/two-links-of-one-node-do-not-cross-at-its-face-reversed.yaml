@@ -1,0 +1,37 @@
+# Expected (detour-2026-12 ticket 11): two links of one node never cross at its face. sink-b has a straight
+# link down to mid-d and a bent link to mid-a, below and to the left. Direct lines makes the bent link a chord.
+# Before, its new end slid past the fixed end of mid-d in the sweep direction (to the right), so the two links
+# of sink-b crossed just below it. Now a fixed end whose one route has a direction bounds the new seat on the
+# side its route leaves toward: the chord to mid-a leaves sink-b on its left (a side face, as the two bodies
+# stand apart on both axes) or left of the mid-d end, never right of it.
+portograph: 2
+groups:
+  src: { tier: 0 }
+  access: { tier: 1 }
+  edge-far: { tier: 2 }
+  edge-near: { tier: 2 }
+nodes:
+  sink-b: { group: edge-far, label: snk1, class: server, ports: [] }
+  sink-a: { group: edge-near, label: snk0, class: server, ports: [] }
+  mid-f: { group: access, label: acc5, class: switch, ports: [] }
+  mid-e: { group: access, label: acc4, class: switch, ports: [] }
+  mid-d: { group: access, label: acc3, class: switch, ports: [] }
+  mid-c: { group: access, label: acc2, class: switch, ports: [] }
+  mid-b: { group: access, label: acc1, class: switch, ports: [] }
+  mid-a: { group: access, label: acc0, class: switch, ports: [] }
+  root-b: { group: src, label: src1, class: router, ports: [] }
+  root-a: { group: src, label: src0, class: router, ports: [] }
+links:
+  - [root-b, sink-a]
+  - [mid-f, sink-a]
+  - [mid-e, sink-a]
+  - [mid-d, sink-b]
+  - [mid-c, sink-a]
+  - [mid-b, sink-a]
+  - [mid-a, sink-b]
+  - [root-b, mid-f]
+  - [root-a, mid-e]
+  - [root-b, mid-d]
+  - [root-a, mid-c]
+  - [root-b, mid-b]
+  - [root-a, mid-a]
