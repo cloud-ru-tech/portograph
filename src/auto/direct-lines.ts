@@ -1,4 +1,4 @@
-import { chordTrials, seatChords, type SeatStrategy } from './block-chords.js';
+import { chordTrials, seatLinks, type SeatStrategy } from './block-chords.js';
 import { bent, blockWork, detectBlocks } from './blocks.js';
 import { keepsClearance, keepsFanTraces, keepsFinalCurves } from './detour.js';
 import { routeLength } from './detour-graph.js';
@@ -415,9 +415,11 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     return next;
   }
   function attempt(ids:string[],axis:SeatStrategy,seen:Map<string,Candidate|undefined>):Candidate|undefined {
-    const set=new Set(ids);
-    const chords=seatChords(best.drawing,ids,set,axis,net);
-    if(!chords) {work.noSlots++;return;}
+    const seated=seatLinks(best.drawing,ids,new Set(ids),axis,{net,outward:best.portOrientation==='outward'});
+    if(!seated) {work.noSlots++;return;}
+    // The chords seated again move as the new ones: titles turn and labels
+    // are placed again for them too.
+    const chords=seated.drawing,set=new Set([...ids,...seated.released]);
     // The titles move away from the chords first. All frames turn in the
     // first form together: two turns can need each other (one moves a
     // node out of the way of the other's chord). Then, on top of that copy

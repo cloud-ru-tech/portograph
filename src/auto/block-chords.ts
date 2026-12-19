@@ -21,9 +21,11 @@ type Seat={pin:Terminal;toward:Point;side:Face;move:boolean;rank:number};
 type Axis='x'|'y';
 /** How `seatChords` picks the faces of a chord: `fixed` keeps every seat;
  * `near` takes the axis of the larger centre difference for both ends; `x`
- * and `y` force one axis for both ends; `xy` and `yx` put the first end on
- * the first axis and the second end on the other, for two bodies that
- * stand apart on both axes (else as `near`). */
+ * and `y` force one axis for both ends; `xy` and `yx` put the end on the
+ * left body on the first axis and the end on the right body on the other,
+ * for two bodies that stand apart on both axes (else as `near`). The faces
+ * come from the geometry, not from the direction of the link (R3), so
+ * parallel companions take the same faces. */
 export type SeatStrategy=Axis|'near'|'fixed'|'xy'|'yx';
 const facingAxis=(dx:number,dy:number):Axis=>Math.abs(dx)>=Math.abs(dy)?'x':'y';
 // Two bodies apart on both axes: a chord between them leaves a side face
@@ -138,16 +140,27 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
   return true;
 }
 
+/** The ports of the network and the port orientation of the candidate
+ * (`Candidate.portOrientation`), for a named end that moves to a face. */
+export type NamedEnds={net:Network;outward:boolean};
+
 /**
  * Seat the ends of `members` for chords; the links in `ids` become chords.
- * Unnamed ends move. With `net` (direct lines), a named end of a moved
+ * Unnamed ends move. With `named` (direct lines), a named end of a moved
  * link with one route also moves, to any face, and takes the size of its
- * port on that face (`sizeOnFace`, as placement seats it), and the other
- * chords of a face with no room in the order of its links are seated again
- * with the new ones. Without it (block chords, foreign turn), a named end
- * keeps its seat and a strategy that needs another face for it fails.
+ * port on that face (`sizeOnFace`, as placement seats it, in the port
+ * orientation of the candidate), and the other chords of a face with no
+ * room in the order of its links are seated again with the new ones.
+ * Without it (block chords, foreign turn), a named end keeps its seat and a
+ * strategy that needs another face for it fails.
  */
-export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatStrategy,net?:Network) {
+export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatStrategy,named?:NamedEnds) {
+  return seatLinks(d,members,ids,axis,named)?.drawing;
+}
+
+/** `seatChords`, and the chords that it seated again (`released`): they
+ * move as the new chords do. */
+export function seatLinks(d:Drawing,members:string[],ids:Set<string>,axis:SeatStrategy,named?:NamedEnds) {
   const items=new Map(d.items.map(b=>[b.id,b])),pins=new Map(d.pins.map(p=>[p.id,{...p}]));
   const links=new Map(d.links.map(w=>[w.id,w]));
   const banks=new Map<Body,Map<Face,Seat[]>>();
@@ -159,8 +172,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     if(count.get(w.from)===1) routes.set(w.from,w.points);
     if(count.get(w.to)===1) routes.set(w.to,[...w.points].reverse());
   }
-  const ports=net && new Map(net.pins.map(p=>[p.id,p]));
-  const outward=d.pins.some(p=>p.textRotation);
+  const ports=named && new Map(named.net.pins.map(p=>[p.id,p]));
   const movable=(pin:Terminal)=>pin.kind==='anonymous' ||
     (!!ports && pin.kind==='named' && !pin.fan && count.get(pin.id)===1);
   function add(pin:Terminal,body:Body,far:Body,side:Face,change:boolean,rank:number) {
@@ -170,7 +182,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     const move=change && movable(pin);
     if(!move) side=pin.side;
     else if(pin.kind==='named') {
-      const size=sizeOnFace(ports!.get(pin.id)!,side,outward);
+      const size=sizeOnFace(ports!.get(pin.id)!,side,named!.outward);
       pin.w=size.w;pin.h=size.h;
       if(size.textRotation) pin.textRotation=size.textRotation;
       else delete pin.textRotation;
@@ -183,8 +195,10 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     const u=items.get(a.owner)!,v=items.get(b.owner)!;
     const dx=center(v).x-center(u).x,dy=center(v).y-center(u).y;
     const mixed=(axis==='xy' || axis==='yx') && diagonal(u,v);
-    const first:Axis=mixed ? axis[0] as Axis : axis==='x' || axis==='y' ? axis : facingAxis(dx,dy);
-    const second:Axis=mixed ? axis[1] as Axis : first;
+    // `xy`, `yx`: the first axis for the end on the left body (`u` when dx > 0).
+    const [lead,trail]=mixed ? (dx>0 ? [axis[0],axis[1]] : [axis[1],axis[0]]) as [Axis,Axis] : [undefined,undefined];
+    const first:Axis=lead ?? (axis==='x' || axis==='y' ? axis : facingAxis(dx,dy));
+    const second:Axis=trail ?? first;
     const side:Face=first==='x'?(dx>0?'E':'W'):(dy>0?'S':'N');
     const other:Face=second==='x'?(dx>0?'W':'E'):(dy>0?'N':'S');
     const change=axis!=='fixed' && ids.has(id);
@@ -197,17 +211,22 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     if(!others.has(p.owner)) others.set(p.owner,[]);
     others.get(p.owner)!.push(p);
   }
-  // With `net`, a face whose fixed ends leave no room in the order of the
+  // With `named`, a face whose fixed ends leave no room in the order of the
   // links seats its chords again too: each other chord that ends there
-  // (two points, an end that may move) joins the bank once, and stays a
-  // chord to its far end. So a new chord never has to cross an old one at
-  // their node, and the old one is not tilted where the order has room.
-  const chords=new Map<string,{wire:Wire;far:Body;rank:number}>();
-  if(net) d.links.forEach((w,rank)=>{
+  // joins the bank once, and stays a chord to its far end, which stays. So
+  // a new chord never has to cross an old one at their node, and the old
+  // one is not tilted where the order has room. A chord qualifies as for
+  // direct lines: two points between two nodes, no fan end; its end there
+  // may move, and its far end stands on a face where no end moves (so the
+  // far end and its route stay as each bank saw them).
+  const moving=(pin:Terminal)=>!!banks.get(items.get(pin.owner)!)?.get(pin.side)?.some(s=>s.move);
+  const chords=new Map<string,{wire:Wire;far:Terminal;rank:number}>();
+  if(named) d.links.forEach((w,rank)=>{
     if(w.points.length!==2 || members.includes(w.id)) return;
-    for(const [end,other] of [[w.from,w.to],[w.to,w.from]] as const) {
-      const pin=pins.get(end)!;
-      if(movable(pin)) chords.set(end,{wire:w,far:items.get(pins.get(other)!.owner)!,rank:members.length+rank});
+    const a=pins.get(w.from)!,b=pins.get(w.to)!;
+    if(a.owner===b.owner || a.fan || b.fan || items.get(a.owner)!.kind!=='node' || items.get(b.owner)!.kind!=='node') return;
+    for(const [pin,far] of [[a,b],[b,a]] as const) {
+      if(movable(pin) && !terminals.has(far.id) && !moving(far)) chords.set(pin.id,{wire:w,far,rank:members.length+rank});
     }
   });
   const released=new Set<string>();
@@ -234,7 +253,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     }
     return copy;
   });
-  return {...d,pins:[...pins.values()],links:wires};
+  return {drawing:{...d,pins:[...pins.values()],links:wires},released};
 }
 
 // Test every new edge against the simultaneous replacement, with the

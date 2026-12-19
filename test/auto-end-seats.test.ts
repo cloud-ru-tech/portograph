@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout } from '../src/auto/index.js';
 import { crossingSine } from '../src/auto/evaluate.js';
-import { seatChords } from '../src/auto/block-chords.js';
+import { seatChords, seatLinks } from '../src/auto/block-chords.js';
 import { center, sizeOnFace } from '../src/auto/place.js';
 import type { Body, Drawing, Face, Network, Pin, Terminal, Wire } from '../src/auto/types.js';
 
@@ -86,19 +86,18 @@ it('moves a named end to another face only when the caller gives the port sizes'
   expect(seatChords(d,['u~v'],new Set(['u~v']),'yx')).toBeUndefined();
   const net={items:[],pins:[port],links:[],peers:[]} as Network;
   // An upright drawing: a port on S keeps its upright size.
-  const seated=seatChords(d,['u~v'],new Set(['u~v']),'yx',net)!;
+  const seated=seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:false})!;
   const end=seated.pins.find(p=>p.id==='u.et1')!;
   expect(end.side).toBe('S');
   expect({w:end.w,h:end.h}).toEqual({w:sizeOnFace(port,'S').w,h:sizeOnFace(port,'S').h});
   expect(end.textRotation).toBeUndefined();
-  // An outward drawing turns the label on a top or bottom face.
-  const turned=seatChords({...d,pins:[...d.pins,{...pin('v.x',v,'N',340,'named',14,30),active:false,textRotation:-90}]},
-    ['u~v'],new Set(['u~v']),'yx',net)!.pins.find(p=>p.id==='u.et1')!;
+  // An outward candidate turns the label on a top or bottom face.
+  const turned=seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:true})!.pins.find(p=>p.id==='u.et1')!;
   expect(turned).toMatchObject({side:'S',textRotation:-90,w:sizeOnFace(port,'S',true).w,h:sizeOnFace(port,'S',true).h});
   // A named port that two links share keeps its seat.
   const c=pin('v.c',v,'N',320);
   const shared=drawing([u,v],[a,b,c],[...d.links,wire('u~v@2',a,c,[center(a),{x:-20,y:30},{x:-20,y:180},{x:320,y:180},center(c)])]);
-  expect(seatChords(shared,['u~v'],new Set(['u~v']),'yx',net)).toBeUndefined();
+  expect(seatChords(shared,['u~v'],new Set(['u~v']),'yx',{net,outward:false})).toBeUndefined();
 });
 
 const sheet=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
@@ -142,12 +141,12 @@ it('keeps the whole box of a moved named end on its face, not only its centre',(
   const a={...pin('u.up',u,'W',30,'named',50,14),label},b=pin('v.b',v,'W',220);
   const d=drawing([u,v],[a,b],[wire('u~v',a,b,[center(a),{x:-30,y:30},{x:-30,y:220},center(b)])]);
   const net={items:[],pins:[port],links:[],peers:[]} as Network;
-  const end=seatChords(d,['u~v'],new Set(['u~v']),'yx',net)!.pins.find(p=>p.id==='u.up')!;
+  const end=seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:false})!.pins.find(p=>p.id==='u.up')!;
   expect(end).toMatchObject({side:'S',x:25,w:50});
   // An idle port at the face centre pushes the seat right, to x 82: its box
   // would leave the face (it needs its centre at 75 or less), so there is no seat.
   const idle={...pin('u.idle',u,'S',50,'named',8,8),active:false};
-  expect(seatChords({...d,pins:[...d.pins,idle]},['u~v'],new Set(['u~v']),'yx',net)).toBeUndefined();
+  expect(seatChords({...d,pins:[...d.pins,idle]},['u~v'],new Set(['u~v']),'yx',{net,outward:false})).toBeUndefined();
 });
 
 it('seats the other chords of a face again when the order of its links leaves a new chord no room',()=>{
@@ -162,13 +161,15 @@ it('seats the other chords of a face again when the order of its links leaves a 
   const net={items:[],pins:[],links:[],peers:[]} as Network;
   // Without `net` (block chords) the seat fails as before.
   expect(seatChords(d,['leaf~low'],new Set(['leaf~low']),'x')).toBeUndefined();
-  const seated=seatChords(d,['leaf~low'],new Set(['leaf~low']),'x',net)!;
+  const seated=seatChords(d,['leaf~low'],new Set(['leaf~low']),'x',{net,outward:false})!;
   const at=(id:string)=>center(seated.pins.find(p=>p.id===id)!);
   expect(seated.pins.find(p=>p.id==='leaf.low')!.side).toBe('E');
   // Both ends stand on the face in the order of their far bodies, and the old link is still a chord.
   expect(at('leaf.mid').y).toBeLessThan(at('leaf.low').y);
   const moved=seated.links.find(w=>w.id==='leaf~mid')!;
   expect(moved.points).toEqual([at('leaf.mid'),center(m)]);
+  // The chord seated again is reported, so direct lines turns titles and places labels for it too.
+  expect(seatLinks(d,['leaf~low'],new Set(['leaf~low']),'x',{net,outward:false})!.released).toEqual(new Set(['leaf~mid']));
 });
 
 // Review round 4: the order of the ends of a face (BLOCK-1, FIX-3, FIX-5).
@@ -242,4 +243,75 @@ it('passes a fixed end that two links share in the sweep: it has no one directio
   // The far body is left of the shared end, yet the sweep passes the end forward.
   const end=seatChords(d,['hub~west'],new Set(['hub~west']),'y')!.pins.find(x=>x.id==='hub.west')!;
   expect(center(end).x).toBeGreaterThan(t.x+t.w);
+});
+
+// Review round 4: chords seated again, port orientation, mixed faces (BLOCK-2, FIX-1, FIX-2, FIX-5).
+
+it('re-seats a released chord toward its far end, which stays, not toward the far body centre',()=>{
+  // u.old goes to the west end of a wide hub; the new chord to leaf must stand right of it.
+  const u=body('u',200,0,80,40),hub=body('hub',200,200,300,40),leaf=body('leaf',260,200,40,40);
+  const old=pin('u.old',u,'S',270),p1=pin('hub.p1',hub,'N',210,'named',6,6);
+  const a=pin('u.a',u,'N',240),b=pin('leaf.n',leaf,'N',280);
+  const d=drawing([u,hub,leaf],[old,p1,a,b],[
+    wire('u~hub',old,p1),wire('u~leaf',a,b,[center(a),{x:240,y:-20},{x:320,y:-20},{x:320,y:180},{x:280,y:180},center(b)]),
+  ]);
+  const net={items:[],pins:[],links:[],peers:[]} as Network;
+  const seated=seatChords(d,['u~leaf'],new Set(['u~leaf']),'y',{net,outward:false})!;
+  const links=new Map(seated.links.map(w=>[w.id,w]));
+  expect(links.get('u~hub')!.points).toHaveLength(2);
+  expect(cross(links.get('u~hub')!,links.get('u~leaf')!)).toBe(0);
+});
+
+it('releases only chords between two nodes with no fan end: frame links and fan links keep their routes',()=>{
+  const leaf=body('leaf',0,0,80,40),mid=body('mid',300,30),low=body('low',300,300);
+  const frame={...body('frame',280,10,140,100),kind:'group'} as Body;
+  const old=pin('leaf.mid',leaf,'E',32),m=pin('frame.w',frame,'W',50);
+  const a=pin('leaf.low',leaf,'N',40),b=pin('low.w',low,'W',320);
+  const links=[wire('leaf~frame',old,m),wire('leaf~low',a,b,[center(a),{x:40,y:-20},{x:200,y:-20},{x:200,y:320},center(b)])];
+  const net={items:[],pins:[],links:[],peers:[]} as Network;
+  expect(seatChords(drawing([leaf,frame,low],[old,m,a,b],links),['leaf~low'],new Set(['leaf~low']),'x',{net,outward:false})).toBeUndefined();
+  const fan:Terminal={...pin('mid.w',mid,'W',50),fan:1};
+  expect(seatChords(drawing([leaf,mid,low],[old,fan,a,b],[wire('leaf~mid',old,fan),links[1]!]),['leaf~low'],new Set(['leaf~low']),'x',{net,outward:false})).toBeUndefined();
+});
+
+it('puts parallel companions on the same faces under xy and yx, whatever the direction of each link',()=>{
+  const u=body('u',0,0),v=body('v',300,200);
+  const a1=pin('u.1',u,'W',10),b1=pin('v.1',v,'W',210),a2=pin('u.2',u,'W',30),b2=pin('v.2',v,'W',230);
+  const d=drawing([u,v],[a1,b1,a2,b2],[
+    wire('u~v',a1,b1,[center(a1),{x:-20,y:10},{x:-20,y:210},center(b1)]),
+    wire('v~u',b2,a2,[center(b2),{x:-30,y:230},{x:-30,y:30},center(a2)]),
+  ]);
+  for(const axis of ['xy','yx'] as const) {
+    const s=seatChords(d,['u~v','v~u'],new Set(['u~v','v~u']),axis)!;
+    const side=(id:string)=>s.pins.find(p=>p.id===id)!.side;
+    expect(side('u.1')).toBe(side('u.2'));
+    expect(side('v.1')).toBe(side('v.2'));
+  }
+});
+
+it('leaves the input drawing unchanged, also when a later face has no seat',()=>{
+  const u=body('u',0,0,100,60),v=body('v',300,200);
+  const label={text:'uplink',font:9,weight:400 as const,w:40,h:9,lineHeight:9};
+  const port:Pin={id:'u.up',owner:'u',kind:'named',active:true,label,w:50,h:14};
+  const a={...pin('u.up',u,'W',30,'named',50,14),label},b=pin('v.b',v,'W',220);
+  const idle={...pin('u.idle',u,'S',50,'named',8,8),active:false};
+  const net={items:[],pins:[port],links:[],peers:[]} as Network;
+  for(const pins of [[a,b],[a,b,idle]]) {
+    const d=drawing([u,v],pins,[wire('u~v',a,b,[center(a),{x:-30,y:30},{x:-30,y:220},center(b)])]);
+    const before=JSON.stringify(d);
+    seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:true});
+    expect(JSON.stringify(d)).toBe(before);
+  }
+});
+
+it('takes the port orientation of the candidate for a moved named end, not a guess from the other ports',()=>{
+  // No port of this drawing is turned, but the candidate is outward.
+  const u=body('u',0,0,120,60),v=body('v',300,200);
+  const label={text:'et1',font:9,weight:400 as const,w:20,h:9,lineHeight:9};
+  const port:Pin={id:'u.et1',owner:'u',kind:'named',active:true,label,w:30,h:14};
+  const a={...pin('u.et1',u,'W',30,'named',30,14),label},b=pin('v.b',v,'W',220);
+  const d=drawing([u,v],[a,b],[wire('u~v',a,b,[center(a),{x:-20,y:30},{x:-20,y:220},center(b)])]);
+  const net={items:[],pins:[port],links:[],peers:[]} as Network;
+  const end=seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:true})!.pins.find(p=>p.id==='u.et1')!;
+  expect(end).toMatchObject({side:'S',textRotation:-90,w:sizeOnFace(port,'S',true).w,h:sizeOnFace(port,'S',true).h});
 });
