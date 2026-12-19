@@ -104,17 +104,20 @@ export function compareRenders(c: CompareInput): string[] {
   const overlapPairs = new Set<string>();
   const placedPorts = new Set((c.original.ports ?? []).filter(s => s.port).map(s => s.point));
 
-  // A file from before the binding (GitHub issue 27) has no `pg-schema` on its root. Its writer gave the root and each
-  // cell of a bound kind no attributes, so those cells compare with an empty set: a lost attribute that the old
-  // writer did give (a bus trunk: tooltip, links, pg-kind) and an attribute that the owner added are reported, and
-  // the attributes that only the new writer gives are not.
-  const unbound = c.E.get('pg:root')?.attrs['pg-schema'] === undefined;
+  // A file from before the binding (GitHub issue 27): its root has no `pg-schema` and no cell has the `pg-kind` of a
+  // bound kind. Both must hold: a new file whose owner deleted `pg-schema` still has its bound cells, so it stays a new
+  // file and the deletion is a data edit of the root. The writer before gave the root and each cell of a bound kind no
+  // attributes, so the original side (O) of those cells is an empty set: a lost attribute that the old writer did give
+  // (a bus trunk: tooltip, links, pg-kind) and an attribute that the owner added are reported, and the attributes that
+  // only the new writer gives are not. The edited file (E) and the result (R) keep their real attributes.
+  const legacy = c.E.get('pg:root')?.attrs['pg-schema'] === undefined
+    && ![...c.E.values()].some(cell => BOUND_KINDS.has(cell.attrs['pg-kind'] ?? ''));
   const written = (id: string, attrs: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
-    unbound && (id === 'pg:root' || BOUND_KINDS.has(attrs['pg-kind'] ?? '')) ? {} : attrs;
+    legacy && (id === 'pg:root' || BOUND_KINDS.has(attrs['pg-kind'] ?? '')) ? {} : attrs;
   /** Each attribute (except `skip`) that the owner changed in drawio and that the result does not have. */
   const data = (id: string, e: DrawioCell, o: DrawioCell, r: DrawioCell | undefined, skip: ReadonlySet<string>) => {
-    const before = written(id, o.attrs), after = r && written(id, r.attrs);
-    const attrs = [...new Set([...Object.keys(before), ...Object.keys(e.attrs)])].filter(k => !skip.has(k) && before[k] !== e.attrs[k] && e.attrs[k] !== after?.[k]);
+    const before = written(id, o.attrs);
+    const attrs = [...new Set([...Object.keys(before), ...Object.keys(e.attrs)])].filter(k => !skip.has(k) && before[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
     if (attrs.length) say('data', id, `${attrs.join(', ')} changed in drawio; the layout file cannot hold it`);
   };
   for (const id of c.E.keys()) if (!c.O.has(id)) say('added', id, 'a new cell; the layout file has no place for it, and the input file holds the content');

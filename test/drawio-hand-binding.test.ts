@@ -162,6 +162,28 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
     expect(dataReports((await importDrawio(input, text(old))).reports)).toEqual(['data router: custom changed in drawio; the layout file cannot hold it']);
   });
 
+  it('keeps a new file whose root lost pg-schema a new file, and reports the deletion', async () => {
+    const drawio = (await handDrawio(input, layoutText)).replace(' pg-schema="1"', '');
+    expect(drawio).not.toContain('pg-schema');
+    expect(dataReports((await importDrawio(input, drawio)).reports)).toEqual(['data pg:root: pg-schema changed in drawio; the layout file cannot hold it']);
+  });
+
+  it('compares the data that the owner gave a cell of an older file with the result as it is', async () => {
+    const edited = async (job: string) => {
+      const old = legacy(await handDrawio(input, layoutText));
+      const router = byId(old, 'router');
+      const wrapper = old.ownerDocument!.createElement('object');
+      wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!); wrapper.setAttribute('job', job);
+      router.parentNode!.replaceChild(wrapper, router);
+      router.removeAttribute('id'); router.removeAttribute('value');
+      wrapper.appendChild(router);
+      return dataReports((await importDrawio(input, text(old))).reports);
+    };
+    // The result file writes job="node-router" from the input meta, so this value is not lost.
+    expect(await edited('node-router')).toEqual([]);
+    expect(await edited('other')).toEqual(['data router: job changed in drawio; the layout file cannot hold it']);
+  });
+
   it('reports a root meta value that the owner changed, and keeps the carried layout', async () => {
     const drawio = (await handDrawio(input, layoutText)).replace('datasource="prometheus"', 'datasource="other"');
     const result = await importDrawio(input, drawio);
