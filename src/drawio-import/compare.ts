@@ -121,6 +121,13 @@ export function compareRenders(c: CompareInput): string[] {
     return o[owner] !== undefined && e.attrs[owner] === o[owner];
   };
   const legacy = c.E.get('pg:root')?.attrs['pg-schema'] === undefined && ![...c.E].some(([id, e]) => bound(id, e));
+  // A root with no `pg-schema` and a cell of the reference with a bound `pg-kind` can be an old file that the owner
+  // tagged by hand, or a new file whose binding data the owner deleted. The legacy rule picks one; the owner learns
+  // that the choice can be wrong, and that a binding edit can be missing from the reports.
+  const unschemed = c.E.get('pg:root')?.attrs['pg-schema'] === undefined;
+  if (unschemed && [...c.E].some(([id, e]) => c.O.has(id) && BOUND_KINDS.has(e.attrs['pg-kind'] ?? ''))) {
+    say('origin', 'pg:root', 'the file has binding cells but no pg-schema; it may be an old export, or binding data was deleted in drawio; binding edits may be missing from this report');
+  }
   const written = (id: string, attrs: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
     legacy && (id === 'pg:root' || BOUND_KINDS.has(attrs['pg-kind'] ?? '')) ? {} : attrs;
   /** Each attribute (except `skip`) that the owner changed in drawio and that the result does not have. */

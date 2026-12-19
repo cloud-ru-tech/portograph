@@ -386,6 +386,9 @@ What is different:
 - A duo has no frame and no `duo` cell, and no cell has `pg-duo`.
 - The legend cells have the ids `pg:legend:<key>:swatch`, `pg:legend:<key>:icon` and `pg:legend:<key>:label`.
   `pg-symbol` on a node has the same value as in section 3, but it does not name these cells.
+- `import-drawio` reads a file whose root has no `pg-schema` as an export from before the binding. When such a file
+  still has a cell with a bound `pg-kind`, it gives one `origin pg:root` report: the file can be an old export or a new
+  file with deleted binding data, so a binding edit can be missing from the reports.
 - The cells of a mesh bus are outside this contract: the trunk, the pieces and the taps have the ids
   and attributes of the earlier writer (`pg-kind="bus"` on one trunk piece, with a `links` list).
   A reader must not depend on them. The member links of a bus have no link cell, as in section 5.

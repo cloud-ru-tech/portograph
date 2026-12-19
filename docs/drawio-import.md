@@ -136,6 +136,7 @@ Each report is one line `<kind> <cell id>: <what differs>`.
 | `text`, `style`, `data`, `parent` | The comparison | Content: edit the input file. |
 | `moved` | The comparison | A decoration, a legend cell, a bus line or tap. |
 | `added` | The comparison | A new cell. |
+| `origin` | The comparison | `origin pg:root`: the root has no `pg-schema`, but a cell has a bound `pg-kind`. The file can be an old export or a new file with deleted binding data, so a binding edit can be missing from the reports. |
 | `pages` | Reading | A file with more than one page. |
 
 ## Limits

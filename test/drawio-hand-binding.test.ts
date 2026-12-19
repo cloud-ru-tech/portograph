@@ -206,7 +206,8 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
     router.removeAttribute('id'); router.removeAttribute('value');
     wrapper.appendChild(router);
     // The result file writes pg-kind="node" on router too, so the typed value is not lost, and no other cell is an edit.
-    expect((await importDrawio(input, text(old))).reports).toEqual([]);
+    // The bound pg-kind on a file with no pg-schema gives the one origin report (owner ruling, round 4).
+    expect((await importDrawio(input, text(old))).reports).toEqual([ORIGIN]);
   });
 
   it('reports a root meta value that the owner changed, and keeps the carried layout', async () => {
@@ -214,5 +215,43 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
     const result = await importDrawio(input, drawio);
     expect(dataReports(result.reports)).toEqual(['data pg:root: datasource changed in drawio; the layout file cannot hold it']);
     expect(checkLayoutText(input, result.layout).errors).toEqual([]);
+  });
+});
+
+const ORIGIN = 'origin pg:root: the file has binding cells but no pg-schema; it may be an old export, or binding data was deleted in drawio; binding edits may be missing from this report';
+const origin = (reports: string[]) => reports.filter(report => report.startsWith('origin '));
+
+describe('import-drawio reports a file of ambiguous origin', () => {
+  const input = parseInput(readFileSync(SHEET, 'utf8'));
+  const layoutText = readFileSync(LAYOUT, 'utf8');
+
+  it('reports a new file whose pg-schema, pg-id and pg-of were deleted', async () => {
+    const stripped = (await handDrawio(input, layoutText)).replace(/ pg-(?:schema|id|of)="[^"]*"/g, '');
+    expect(stripped).toContain('pg-kind="node"');
+    expect(origin((await importDrawio(input, stripped)).reports)).toEqual([ORIGIN]);
+  });
+
+  it('reports an older file whose router has a pg-kind and a pg-id typed by hand', async () => {
+    const old = legacy(await handDrawio(input, layoutText));
+    const router = byId(old, 'router');
+    const wrapper = old.ownerDocument!.createElement('object');
+    wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!);
+    wrapper.setAttribute('pg-kind', 'node'); wrapper.setAttribute('pg-id', 'router');
+    router.parentNode!.replaceChild(wrapper, router);
+    router.removeAttribute('id'); router.removeAttribute('value');
+    wrapper.appendChild(router);
+    expect(origin((await importDrawio(input, text(old))).reports)).toEqual([ORIGIN]);
+  });
+
+  it('gives no origin report for an authentic older export', async () => {
+    const fixture = 'test/fixtures/review-07/fill-order-ab';
+    const doc = parseInput(readFileSync(`${fixture}.input.yaml`, 'utf8'));
+    const reports = (await importDrawio(doc, readFileSync('test/fixtures/drawio-import/pre-wrap.drawio', 'utf8'))).reports;
+    expect(origin(reports)).toEqual([]);
+    expect(origin((await importDrawio(input, text(legacy(await handDrawio(input, layoutText))))).reports)).toEqual([]);
+  });
+
+  it('gives no origin report for a new file', async () => {
+    expect(origin((await importDrawio(input, await handDrawio(input, layoutText))).reports)).toEqual([]);
   });
 });
