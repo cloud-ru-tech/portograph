@@ -51,8 +51,10 @@ function bearing(from:Point,p:Point,axis:Axis) {
   const across=axis==='x'?'y':'x';
   return Math.atan2(p[axis]-from[axis],Math.abs(p[across]-from[across]));
 }
-/** Two bearings closer than this are one direction (radians): a point
- * 10,000 px away moves less than `pointTolerance` (1e-5 px) across it.
+/** Two bearings within this tolerance (radians, the edge inclusive) are
+ * one direction: a point 10,000 px away moves less than `pointTolerance`
+ * (1e-5 px) across it. Only the pairwise question asks it (a fixed end
+ * against a seat); a sort does not, as nearness is not transitive (R3).
  * Coordinates that are equal in the drawing but are added up in another
  * order (`x + w / 2`) differ by some 1e-15 px, which is far below it. */
 export const bearingTolerance=1e-9;
@@ -75,8 +77,9 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
   const low=(s:Seat)=>body[axis]+Math.max(slotInset,radius(s));
   const high=(s:Seat)=>body[axis]+(row?body.w:body.h)-Math.max(slotInset,radius(s));
   const middle=center(body),key=(s:Seat)=>bearing(middle,s.toward,axis);
-  // Last tie-break: the order of the members (solver content rank).
-  bank.sort((a,b)=>compare(key(a),key(b)) || a.rank-b.rank);
+  // A total order: the exact bearing, then the order of the members
+  // (solver content rank) for equal bearings.
+  bank.sort((a,b)=>key(a)-key(b) || a.rank-b.rank);
   // Valid same-face boxes are disjoint. Last tie-break: network pin order.
   const onFace=others.map((t,i)=>({t,i})).filter(({t})=>t.side===side)
     .sort((a,b)=>a.t[axis]-b.t[axis] || a.i-b.i).map(({t})=>t);

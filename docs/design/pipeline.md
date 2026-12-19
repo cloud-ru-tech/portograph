@@ -220,7 +220,7 @@ give different faces. On each face, order the ports by the bearing of
 the opposite body centre from the body centre (the angle from the face
 normal toward the face), so a near and a far body at one place along the
 face keep their links apart. Keep the link rank for equal bearings
-(within `bearingTolerance`, 1e-9 rad). Fit unnamed ports between fixed
+(exactly equal: the sort needs a total order). Fit unnamed ports between fixed
 terminals with the centre at least 8 px, and at least half the port span,
 from a corner, so the whole box stays on the face. A new seat must
 follow all earlier terminals and precede all later ones, even if some

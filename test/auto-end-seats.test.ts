@@ -335,3 +335,22 @@ it('does not seat an old chord again when its far end stands on a face where an 
   expect(seatLinks({...d,links:d.links.slice(0,2),pins:[old,m,a,b],items:[leaf,mid,low]},['leaf~low'],new Set(['leaf~low']),'x',{net,outward:false})!.released).toEqual(new Set(['leaf~mid']));
   expect(seatChords(d,['leaf~low','src~mid'],new Set(['leaf~low','src~mid']),'x',{net,outward:false})).toBeUndefined();
 });
+
+// Review round 5 (NEW-1).
+it('orders the new ends of a face the same way whatever the member order, also for bearings within the tolerance of each other',()=>{
+  // Three far bodies 3e-7 px apart, 500 px below: bearings 0, 6e-10 and 1.2e-9 rad.
+  // Neighbours are within bearingTolerance, the outer two are not.
+  const hub=body('hub',0,0);
+  const fars=[0,3e-7,6e-7].map((dx,i)=>body('f'+i,dx,500));
+  const ends=fars.map((f,i)=>pin('hub.'+i,hub,'W',10+10*i));
+  const tips=fars.map((f,i)=>pin('f'+i+'.w',f,'W',520));
+  const links=fars.map((f,i)=>wire('hub~f'+i,ends[i]!,tips[i]!,[center(ends[i]!),{x:-20-5*i,y:10+10*i},{x:-20-5*i,y:520},center(tips[i]!)]));
+  const d=drawing([hub,...fars],[...ends,...tips],links);
+  const order=(ids:string[])=>{
+    const s=seatChords(d,ids,new Set(ids),'y')!;
+    return [...s.pins].filter(p=>p.owner==='hub').sort((p,q)=>p.x-q.x).map(p=>p.id).join(' ');
+  };
+  const ids=links.map(w=>w.id);
+  const first=order(ids);
+  for(const perm of [[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]) expect(order(perm.map(i=>ids[i]!))).toBe(first);
+});
