@@ -299,22 +299,40 @@ frame moves its inner end up to its first vertical run, and a turn that
 would tilt a link that is level in the seated copy is not made. Then the
 content stays and the frame moves (`shiftFrame`): both frame edges on that
 axis shift by the difference of the two bands, every link keeps its
-geometry, each ancestor frame grows on that side only as far as it held the
-frame, and the canvas grows to hold the result. A frame that owns a
-terminal does not shift. The checks of the trial decide each form; a copy
-tried before keeps its verdict. An author's `titleSide` and a duo frame keep their
-title. A title never turns onto a left or right side, so the strip never
-moves from a short side to a long side. The side is the place of
-`titleBox`: the saved layout, replay and every export read it, and a
-layout without a turned title reads as before. If the copy with the
-turned title fails a check, the same seating is tried with the titles in
-place: then a crossing may sit on a title, with the halo.
+geometry, each ancestor frame grows on that side only by what its content
+now needs past the margin it had there (once, however many children
+shift), and the canvas is composed again on all sides as stage 4 composes
+it, with the sheet title above the content. Every moved or grown frame
+keeps what placement and `fitFrames` guarantee (`keepsFramePlace`,
+frames.ts): the room of `fitFrames` (minimum size, 8 px inside the parent
+and from siblings and outside terminals, children and member terminals
+8 px inside, labels clear of the border by 3 px, no route pushed out or
+cut), the sibling gap of placement (`GAP`, 36 px, sibling terminals and
+bus tap stems included; a tighter gap is not made tighter), no new cable
+contact within `frameGap`, no label of a link that does not belong to the
+frame on or inside it, and its title clear of its children. A frame that
+owns a terminal does not shift, and an ancestor that owns a terminal on
+the side it would grow does not grow: then form 2 is not available. The
+checks of the trial decide each form; `keepsClearance` compares every
+frame as it is after the move with every cable near it. Frames decide on
+their own, deepest first, then in solver order (`turnable`): the first
+form of a frame's turn that passes stays and the next frame turns on top
+of it; a frame with no passing form keeps its title. A copy tried before
+in the batch keeps its verdict and costs no trial. An author's
+`titleSide` and a duo frame keep their title. A title never turns onto a
+left or right side, so the strip never moves from a short side to a long
+side. The side is the place of `titleBox`: the saved layout, replay and
+every export read it, and a layout without a turned title reads as before.
+If no title turns, the seating is tried with the titles in place: then a
+crossing may sit on a title, with the halo.
 
 Before a whole-drawing trial, screen the new chords: each keeps the
 clearance band (`clearance`, 3 px) from node and bus bodies that are not
 its ends, terminals of other nodes, the sheet title and labels that stay
 in place (level or turned), and does not touch another terminal of its
-own nodes; a screened copy costs no trial. Reposition each moved wire's
+own nodes; a bent link that a title turn moved is not screened here
+(stage 5 checks it), and a link carried with its frame keeps its label.
+A screened copy costs no trial. Reposition each moved wire's
 label using the final label search, also on a level run. Refuse the copy
 if a label finds no place. Record `titleHalo` on each group title that a
 two-point wire enters, and on no other. Only a two-point wire may pass

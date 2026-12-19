@@ -118,7 +118,7 @@ export function haloParent(d:Pick<Drawing,'items'|'links'>,w:Pick<Wire,'points'>
     const end=order.get(p.id)!.end;
     if(!frames.every(f=>order.get(f.id)!.start<=end)) continue;
     if(!titles.every(h=>inside(p,h) || order.get(h.id)!.start>end)) continue;
-    // Last tie-break: the latest preorder start, then item order.
+    // The latest preorder start wins; starts are unique, so it never ties.
     if(!best || order.get(p.id)!.start>order.get(best.id)!.start) best=p;
   }
   return best ? best.id : null;
