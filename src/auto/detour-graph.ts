@@ -27,7 +27,7 @@ export interface Route { start: Terminal; end: Terminal; points: Point[]; length
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const routeLength=(w:Wire)=>w.points.slice(1).reduce((s,p,i)=>s+distance(w.points[i]!,p),0);
 // Reject any edge the independent bend count treats as a duplicate.
-const pointTolerance=1e-5; // px per axis, inclusive, as in sheet-check.near
+export const pointTolerance=1e-5; // px per axis, inclusive, as in sheet-check.near
 export const shortEdge=(a:Point,b:Point)=>Math.abs(a.x-b.x)<=pointTolerance && Math.abs(a.y-b.y)<=pointTolerance;
 export const slotInset=8; // px from a corner, as in refine.exits
 

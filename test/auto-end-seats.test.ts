@@ -1,0 +1,98 @@
+import { expect, it } from 'vitest';
+import { seatChords } from '../src/auto/block-chords.js';
+import { center, sizeOnFace } from '../src/auto/place.js';
+import type { Body, Drawing, Face, Network, Pin, Terminal, Wire } from '../src/auto/types.js';
+
+// Hand-built drawings: the seat rule alone, with no placement or routing.
+const body=(id:string,x:number,y:number,w=80,h=40):Body=>
+  ({id,kind:'node',x,y,w,h,title:{text:id,lines:[id],width:0,height:0,lineHeight:0},titleBox:{x,y,w:0,h:0}} as unknown as Body);
+function pin(id:string,owner:Body,side:Face,at:number,kind:Pin['kind']='anonymous',w=6,h=6):Terminal {
+  const row=side==='N'||side==='S';
+  const x=row?at-w/2:owner.x+(side==='E'?owner.w:0)-w/2;
+  const y=row?owner.y+(side==='S'?owner.h:0)-h/2:at-h/2;
+  return {id,owner:owner.id,kind,active:true,side,x,y,w,h};
+}
+const wire=(id:string,from:Terminal,to:Terminal,points=[center(from),center(to)]):Wire=>({id,from:from.id,to:to.id,primary:false,points});
+const drawing=(items:Body[],pins:Terminal[],links:Wire[]):Drawing=>
+  ({items,pins,links,canvas:{x:0,y:0,w:1000,h:1000}});
+
+it('seats a new chord end on the side of a fixed end that its link leaves toward, not in the sweep direction',()=>{
+  // hub at the top; under stands straight below it, west below and to the left.
+  const hub=body('hub',200,0),under=body('under',200,200),west=body('west',0,200);
+  const down=pin('hub.down',hub,'S',240),up=pin('under.up',under,'N',240);
+  const a=pin('hub.west',hub,'W',20),b=pin('west.n',west,'N',40);
+  const d=drawing([hub,under,west],[down,up,a,b],[
+    wire('hub~under',down,up),
+    // A bent route that the chord replaces.
+    wire('hub~west',a,b,[center(a),{x:40,y:20},center(b)]),
+  ]);
+  const seated=seatChords(d,['hub~west'],new Set(['hub~west']),'y')!;
+  const end=seated.pins.find(p=>p.id==='hub.west')!;
+  expect(end.side).toBe('S');
+  // The face centre (240) is taken; the end stands left of the straight end.
+  expect(center(end).x).toBeLessThan(240);
+  // Two links of one node do not cross at it.
+  const chord=seated.links.find(w=>w.id==='hub~west')!;
+  expect(chord.points).toHaveLength(2);
+  expect(center(end).x+6/2).toBeLessThan(down.x);
+
+  // The same face with the far body on the right: the end stands right of it.
+  const east=body('east',400,200),c=pin('east.n',east,'N',440);
+  const mirrored=drawing([hub,under,east],[down,up,{...a,id:'hub.east'},c],[
+    wire('hub~under',down,up),wire('hub~east',{...a,id:'hub.east'},c,[center(a),{x:440,y:20},center(c)]),
+  ]);
+  const right=seatChords(mirrored,['hub~east'],new Set(['hub~east']),'y')!.pins.find(p=>p.id==='hub.east')!;
+  expect(right.side).toBe('S');
+  expect(center(right).x).toBeGreaterThan(down.x+down.w);
+});
+
+it('passes an idle terminal in the sweep, as before: it has no direction',()=>{
+  const hub=body('hub',200,0),west=body('west',0,200);
+  const idle={...pin('hub.idle',hub,'S',240,'named',8,8),active:false};
+  const a=pin('hub.west',hub,'W',20),b=pin('west.n',west,'N',40);
+  const d=drawing([hub,west],[idle,a,b],[wire('hub~west',a,b,[center(a),{x:40,y:20},center(b)])]);
+  const end=seatChords(d,['hub~west'],new Set(['hub~west']),'y')!.pins.find(p=>p.id==='hub.west')!;
+  expect(center(end).x).toBeGreaterThan(idle.x+idle.w);
+});
+
+it('puts one end on a side face and the other on a top or bottom face for two bodies apart on both axes',()=>{
+  const u=body('u',0,0),v=body('v',300,200),near=body('n',0,300);
+  const a=pin('u.a',u,'S',40),b=pin('v.b',v,'N',340);
+  const p=pin('n.p',near,'N',40),q=pin('u.q',u,'W',20);
+  const d=drawing([u,v,near],[a,b,p,q],[wire('u~v',a,b,[center(a),{x:40,y:220},center(b)]),wire('n~u',p,q,[center(p),{x:-20,y:320},{x:-20,y:20},center(q)])]);
+  const sides=(axis:'xy'|'yx',id:string)=>{
+    const s=seatChords(d,[id],new Set([id]),axis)!;
+    const w=s.links.find(l=>l.id===id)!;
+    return [w.from,w.to].map(t=>s.pins.find(x=>x.id===t)!.side);
+  };
+  expect(sides('xy','u~v')).toEqual(['E','N']);
+  expect(sides('yx','u~v')).toEqual(['S','W']);
+  // Bodies that overlap on one axis keep one axis for both ends, as `near`.
+  expect(sides('xy','n~u')).toEqual(sides('yx','n~u'));
+  expect(sides('xy','n~u')).toEqual(['N','S']);
+});
+
+it('moves a named end to another face only when the caller gives the port sizes',()=>{
+  const u=body('u',0,0,120,60),v=body('v',300,200);
+  const label={text:'et1',font:9,weight:400 as const,w:20,h:9,lineHeight:9};
+  const port:Pin={id:'u.et1',owner:'u',kind:'named',active:true,label,w:30,h:14};
+  const a={...pin('u.et1',u,'W',30,'named',30,14),label},b=pin('v.b',v,'W',220);
+  const d=drawing([u,v],[a,b],[wire('u~v',a,b,[center(a),{x:-20,y:30},{x:-20,y:220},center(b)])]);
+  // Without sizes the named end keeps its face, so a seat on S fails.
+  expect(seatChords(d,['u~v'],new Set(['u~v']),'yx')).toBeUndefined();
+  const net={items:[],pins:[port],links:[],peers:[]} as Network;
+  // An upright drawing: a port on S keeps its upright size.
+  const seated=seatChords(d,['u~v'],new Set(['u~v']),'yx',net)!;
+  const end=seated.pins.find(p=>p.id==='u.et1')!;
+  expect(end.side).toBe('S');
+  expect({w:end.w,h:end.h}).toEqual({w:sizeOnFace(port,'S').w,h:sizeOnFace(port,'S').h});
+  expect(end.textRotation).toBeUndefined();
+  // An outward drawing turns the label on a top or bottom face.
+  const turned=seatChords({...d,pins:[...d.pins,{...pin('v.x',v,'N',340,'named',14,30),active:false,textRotation:-90}]},
+    ['u~v'],new Set(['u~v']),'yx',net)!.pins.find(p=>p.id==='u.et1')!;
+  expect(turned).toMatchObject({side:'S',textRotation:-90,w:sizeOnFace(port,'S',true).w,h:sizeOnFace(port,'S',true).h});
+  // A named port that two links share keeps its seat.
+  const c=pin('v.c',v,'N',320);
+  const shared=drawing([u,v],[a,b,c],[...d.links,wire('u~v@2',a,c,[center(a),{x:-20,y:30},{x:-20,y:180},{x:320,y:180},center(c)])]);
+  expect(seatChords(shared,['u~v'],new Set(['u~v']),'yx',net)).toBeUndefined();
+});

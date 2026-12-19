@@ -1,4 +1,4 @@
-import { chordTrials, seatChords } from './block-chords.js';
+import { chordTrials, seatChords, type SeatStrategy } from './block-chords.js';
 import { bent, blockWork, detectBlocks } from './blocks.js';
 import { keepsClearance, keepsFanTraces, keepsFinalCurves } from './detour.js';
 import { routeLength } from './detour-graph.js';
@@ -14,7 +14,6 @@ import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
 import type { Body, Drawing, Network, Point, Rect, Wire } from './types.js';
 
-type Strategy='fixed'|'near'|'x'|'y';
 type Segment={a:Point;b:Point;minX:number;minY:number;maxX:number;maxY:number};
 const segment=(a:Point,b:Point):Segment=>
   ({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)});
@@ -415,9 +414,9 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     if(!work.exhausted) seen.set(key,next);
     return next;
   }
-  function attempt(ids:string[],axis:Strategy,seen:Map<string,Candidate|undefined>):Candidate|undefined {
+  function attempt(ids:string[],axis:SeatStrategy,seen:Map<string,Candidate|undefined>):Candidate|undefined {
     const set=new Set(ids);
-    const chords=seatChords(best.drawing,ids,set,axis);
+    const chords=seatChords(best.drawing,ids,set,axis,net);
     if(!chords) {work.noSlots++;return;}
     // The titles move away from the chords first. All frames turn in the
     // first form together: two turns can need each other (one moves a
@@ -496,7 +495,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     // Two strategies often seat the same copy, also across the two
     // choices of the batch: try it once.
     const seen=new Map<string,Candidate|undefined>();
-    const choose=(ids:string[],axes:readonly Strategy[])=>{
+    const choose=(ids:string[],axes:readonly SeatStrategy[])=>{
       for(const axis of axes) {
         if(work.exhausted) return;
         const next=attempt(ids,axis,seen);
@@ -505,8 +504,8 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
         if(!winner || text<winner.text || (text===winner.text && next.metrics.cost<winner.next.metrics.cost)) winner={next,text};
       }
     };
-    choose(target,['fixed','near','x','y']);
-    if(target.length===pending.length && pending.length<all.length) choose(all,['near','x','y']);
+    choose(target,['fixed','near','x','y','xy','yx']);
+    if(target.length===pending.length && pending.length<all.length) choose(all,['near','x','y','xy','yx']);
     if(!winner) return false;
     best=winner.next;
     aligned=undefined;
