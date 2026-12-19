@@ -15,7 +15,9 @@ import type { Body, Drawing, Face, Network, Point, Terminal, Wire } from './type
 // Heuristic: at most three joint strategies and two axes per fallback.
 // Share twice the complete budget of the length pass across all blocks.
 export const chordTrials=24;
-type Seat={pin:Terminal;far:Body;side:Face;move:boolean;rank:number};
+// `toward`: the point the seat's link goes to (a far body centre, or the
+// far end of a chord that keeps it).
+type Seat={pin:Terminal;toward:Point;side:Face;move:boolean;rank:number};
 type Axis='x'|'y';
 /** How `seatChords` picks the faces of a chord: `fixed` keeps every seat;
  * `near` takes the axis of the larger centre difference for both ends; `x`
@@ -36,22 +38,33 @@ function departure(route:Point[],axis:Axis) {
   return route.find(p=>Math.abs(p[axis]-at)>pointTolerance) ?? route.at(-1)!;
 }
 
-/** The direction from the centre of `body` to `p`, as an angle (radians)
- * from the face normal toward the face axis: ends of one face that stand
- * in the order of this angle do not cross near the face, also when two far
- * points have one coordinate along the face (a near one and a far one). */
-function bearing(body:Body,p:Point,axis:Axis) {
-  const c=center(body),across=axis==='x'?'y':'x';
-  return Math.atan2(p[axis]-c[axis],Math.abs(p[across]-c[across]));
+/** The direction from `from` to `p`, as an angle (radians) from the face
+ * normal toward the face axis. New ends of one face that stand in the order
+ * of this angle from the body centre do not cross near the face, also when
+ * two far points have one coordinate along the face (a near one and a far
+ * one). A fixed end orders a new seat by both directions from the fixed
+ * end itself: a seat whose target lies on one side of the fixed route
+ * stands on that side of it, so the chord stays clear of the route. */
+function bearing(from:Point,p:Point,axis:Axis) {
+  const across=axis==='x'?'y':'x';
+  return Math.atan2(p[axis]-from[axis],Math.abs(p[across]-from[across]));
 }
+/** Two bearings closer than this are one direction (radians): a point
+ * 10,000 px away moves less than `pointTolerance` (1e-5 px) across it.
+ * Coordinates that are equal in the drawing but are added up in another
+ * order (`x + w / 2`) differ by some 1e-15 px, which is far below it. */
+export const bearingTolerance=1e-9;
+const compare=(a:number,b:number)=>Math.abs(a-b)<=bearingTolerance ? 0 : a-b;
 
 // Partition the face at its fixed terminals. Reserve room for the rest
 // of each run before assigning any one anonymous terminal in that run.
 // The ends of one face stand in the order of their directions (two links
-// of one node do not cross at it), each the bearing from the body centre
-// (`bearing`): a fixed terminal whose one route has a direction bounds
-// each new seat on the side of that direction. Fixed terminals with no
-// route or with several are passed in the sweep.
+// of one node do not cross at it). New seats take the order of their
+// bearings from the body centre (`bearing`). A fixed terminal whose one
+// route has a direction bounds each new seat on the side where the seat's
+// target lies, as seen from the terminal. Fixed terminals with no route or
+// with several, and a target straight on the route (a tie within
+// `bearingTolerance`), are passed in the sweep.
 function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,Point[]>) {
   const side=bank[0]!.side,row=side==='N'||side==='S',axis=row?'x':'y';
   const radius=(s:Seat)=>(row?s.pin.w:s.pin.h)/2;
@@ -59,24 +72,30 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
   // stays on the face (a named port is wider than the inset).
   const low=(s:Seat)=>body[axis]+Math.max(slotInset,radius(s));
   const high=(s:Seat)=>body[axis]+(row?body.w:body.h)-Math.max(slotInset,radius(s));
-  const key=(s:Seat)=>bearing(body,center(s.far),axis);
+  const middle=center(body),key=(s:Seat)=>bearing(middle,s.toward,axis);
   // Last tie-break: the order of the members (solver content rank).
-  bank.sort((a,b)=>key(a)-key(b) || a.rank-b.rank);
+  bank.sort((a,b)=>compare(key(a),key(b)) || a.rank-b.rank);
   // Valid same-face boxes are disjoint. Last tie-break: network pin order.
   const onFace=others.map((t,i)=>({t,i})).filter(({t})=>t.side===side)
     .sort((a,b)=>a.t[axis]-b.t[axis] || a.i-b.i).map(({t})=>t);
-  const ordered=onFace.filter(t=>routes.has(t.id)).map(t=>({t,to:bearing(body,departure(routes.get(t.id)!,axis),axis)}));
-  // A terminal that leaves at exactly the bearing of the far body centre
-  // of a seat (a tie) does not order it: the seat passes it in the sweep.
-  const passed=(s:Seat)=>onFace.filter(t=>!routes.has(t.id) || ordered.some(o=>o.t===t && o.to===key(s)));
+  // Each fixed terminal with one route: the target side of a seat, from the
+  // terminal (below 0: before it along the face, above 0: after it, 0: a tie).
+  const ordered=onFace.filter(t=>routes.has(t.id)).map(t=>{
+    const from=center(t),to=bearing(from,departure(routes.get(t.id)!,axis),axis);
+    return {t,order:(s:Seat)=>compare(bearing(from,s.toward,axis),to)};
+  });
+  // A terminal that leaves toward the target of a seat (a tie) does not
+  // order it: the seat passes it in the sweep.
+  const passed=(s:Seat)=>onFace.filter(t=>!routes.has(t.id) || ordered.some(o=>o.t===t && o.order(s)===0));
   const span=(t:Terminal)=>row?t.w:t.h;
   // The room the ordered terminals leave a seat, before and after them.
   function bounds(s:Seat) {
     const r=radius(s)+clearance;
     let min=-Infinity,max=Infinity;
-    for(const {t,to} of ordered) {
-      if(to<key(s)) min=Math.max(min,t[axis]+span(t)+r);
-      else if(to>key(s)) max=Math.min(max,t[axis]-r);
+    for(const {t,order} of ordered) {
+      const side=order(s);
+      if(side>0) min=Math.max(min,t[axis]+span(t)+r);
+      else if(side<0) max=Math.min(max,t[axis]-r);
     }
     return {min,max};
   }
@@ -157,7 +176,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
       else delete pin.textRotation;
     }
     if(!faces.has(side)) faces.set(side,[]);
-    faces.get(side)!.push({pin,far,side,move,rank});
+    faces.get(side)!.push({pin,toward:center(far),side,move,rank});
   }
   for(const [rank,id] of members.entries()) {
     const w=links.get(id)!,a=pins.get(w.from)!,b=pins.get(w.to)!;
@@ -200,7 +219,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
     if(!loose.length) return;
     const more=loose.map(t=>{
       const {far,rank}=chords.get(t.id)!,pin=pins.get(t.id)!;
-      return {pin,far,side,move:true,rank};
+      return {pin,toward:center(far),side,move:true,rank};
     });
     if(!seat([...bank,...more],body,own.filter(t=>!loose.includes(t)),routes)) return;
     for(const t of loose) released.add(chords.get(t.id)!.wire.id);

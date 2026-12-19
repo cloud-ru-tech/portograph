@@ -170,3 +170,76 @@ it('seats the other chords of a face again when the order of its links leaves a 
   const moved=seated.links.find(w=>w.id==='leaf~mid')!;
   expect(moved.points).toEqual([at('leaf.mid'),center(m)]);
 });
+
+// Review round 4: the order of the ends of a face (BLOCK-1, FIX-3, FIX-5).
+const cross=(a:Wire,b:Wire)=>crossings(a,b);
+
+it('orders a new seat by the direction of a fixed end from that end, not from the body centre (off-centre straight wire)',()=>{
+  // A wide body; the fixed end stands at x 30 and goes straight down; the far body is right of it.
+  const hub=body('hub',0,0,200,40),deep=body('deep',10,360),far=body('far',40,80);
+  const t=pin('hub.t',hub,'S',30),u=pin('deep.n',deep,'N',30);
+  const a=pin('hub.a',hub,'W',20),b=pin('far.w',far,'W',100);
+  const d=drawing([hub,deep,far],[t,u,a,b],[wire('hub~deep',t,u),wire('hub~far',a,b,[center(a),{x:-20,y:20},{x:-20,y:100},center(b)])]);
+  const seated=seatChords(d,['hub~far'],new Set(['hub~far']),'y')!;
+  const end=center(seated.pins.find(p=>p.id==='hub.a')!);
+  expect(end.x).toBeGreaterThan(t.x+t.w);
+  const links=new Map(seated.links.map(w=>[w.id,w]));
+  expect(cross(links.get('hub~far')!,links.get('hub~deep')!)).toBe(0);
+});
+
+it('orders a new seat by the direction of a fixed end from that end, also when its bent route turns toward the body centre',()=>{
+  // The fixed end at x 275 turns left to x 265 15 px below the face; the far body is right of the end.
+  const hub=body('hub',200,0,100,40),far=body('far',270,200,40,40),deep=body('deep',225,300);
+  const t=pin('hub.t',hub,'S',275),u=pin('deep.n',deep,'N',265);
+  const a=pin('hub.a',hub,'E',20),b=pin('far.e',far,'E',220);
+  const d=drawing([hub,far,deep],[t,u,a,b],[
+    wire('hub~deep',t,u,[center(t),{x:275,y:55},{x:265,y:55},center(u)]),
+    wire('hub~far',a,b,[center(a),{x:330,y:20},{x:330,y:220},center(b)]),
+  ]);
+  const seated=seatChords(d,['hub~far'],new Set(['hub~far']),'y')!;
+  expect(center(seated.pins.find(p=>p.id==='hub.a')!).x).toBeGreaterThan(t.x+t.w);
+  const links=new Map(seated.links.map(w=>[w.id,w]));
+  expect(cross(links.get('hub~far')!,links.get('hub~deep')!)).toBe(0);
+});
+
+it('orders two new seats of one face by bearing, so a near and a far body at one coordinate along the face do not cross',()=>{
+  const hub=body('hub',200,0),near=body('near',280,80),far=body('far',280,380);
+  const a=pin('hub.a',hub,'E',10),p=pin('near.e',near,'E',100);
+  const b=pin('hub.b',hub,'E',30),q=pin('far.e',far,'E',400);
+  const d=drawing([hub,near,far],[a,p,b,q],[
+    wire('hub~near',a,p,[center(a),{x:400,y:10},{x:400,y:100},center(p)]),
+    wire('hub~far',b,q,[center(b),{x:420,y:30},{x:420,y:400},center(q)]),
+  ]);
+  const seated=seatChords(d,['hub~near','hub~far'],new Set(['hub~near','hub~far']),'y')!;
+  const at=(id:string)=>center(seated.pins.find(x=>x.id===id)!);
+  // The far body is more nearly straight below: its end stands left.
+  expect(at('hub.b').x).toBeLessThan(at('hub.a').x);
+  const links=new Map(seated.links.map(w=>[w.id,w]));
+  expect(cross(links.get('hub~near')!,links.get('hub~far')!)).toBe(0);
+});
+
+it('passes a fixed end in the sweep when it leaves at the bearing of the far body within the bearing tolerance (a tie)',()=>{
+  // The fixed end and the hub centre are at x 42.27; the far body centre is at
+  // 42.269999999999996 (12.27 + 30 in doubles): one direction, 1 ULP apart.
+  const hub=body('hub',2.27,0),far=body('far',12.27,200,60,40),deep=body('deep',2.27,400);
+  const t=pin('hub.t',hub,'S',42.27,'anonymous',14,6),u=pin('deep.n',deep,'N',42.27,'anonymous',14,6);
+  const a=pin('hub.a',hub,'W',20),b=pin('far.w',far,'W',220);
+  expect(center(far).x).not.toBe(center(t).x);
+  const d=drawing([hub,far,deep],[t,u,a,b],[
+    wire('hub~deep',t,u),
+    wire('hub~far',a,b,[center(a),{x:-10,y:20},{x:-10,y:220},center(b)]),
+  ]);
+  const seated=seatChords(d,['hub~far'],new Set(['hub~far']),'y')!;
+  // As for an idle end: the sweep passes the fixed end forward.
+  expect(center(seated.pins.find(p=>p.id==='hub.a')!).x).toBeGreaterThanOrEqual(t.x+t.w);
+});
+
+it('passes a fixed end that two links share in the sweep: it has no one direction',()=>{
+  const hub=body('hub',200,0),west=body('west',0,200),l=body('l',100,300),r=body('r',300,300);
+  const t=pin('hub.t',hub,'S',240),p=pin('l.n',l,'N',140),q=pin('r.n',r,'N',340);
+  const a=pin('hub.west',hub,'W',20),b=pin('west.n',west,'N',40);
+  const d=drawing([hub,west,l,r],[t,p,q,a,b],[wire('hub~l',t,p),wire('hub~r',t,q),wire('hub~west',a,b,[center(a),{x:40,y:20},center(b)])]);
+  // The far body is left of the shared end, yet the sweep passes the end forward.
+  const end=seatChords(d,['hub~west'],new Set(['hub~west']),'y')!.pins.find(x=>x.id==='hub.west')!;
+  expect(center(end).x).toBeGreaterThan(t.x+t.w);
+});
