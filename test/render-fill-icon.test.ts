@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { DOMParser } from '@xmldom/xmldom';
 import { expect, it } from 'vitest';
 import { parseInput, checkLayoutText, routeLayout, renderSvg, renderPng, renderDrawio } from '../src/index.js';
+import { bareCells } from './drawio-cells.js';
 
 const inputText = readFileSync('testset/cloud-nested-vpc/input.yaml', 'utf8');
 const layoutText = readFileSync('layouts/cloud-nested-vpc/sonnet-1.layout.yaml', 'utf8');
@@ -24,7 +25,7 @@ for (const fill of [false, true]) it(`keeps an explicit icon and centres the con
   const group = Array.from(svg.getElementsByTagName('g')).find(n => n.getAttribute('id') === 'database')!;
   expect(Array.from(group.getElementsByTagName('path')).some(n => n.getAttribute('class') === 'node-icon')).toBe(true);
   expect(group.textContent).toContain('Database');
-  const xml = new DOMParser().parseFromString(renderDrawio(input, geometry, routes), 'text/xml');
+  const xml = bareCells(new DOMParser().parseFromString(renderDrawio(input, geometry, routes), 'text/xml'));
   const cells = Array.from(xml.getElementsByTagName('mxCell'));
   const iconCell = cells.find(n => n.getAttribute('id') === 'pg:icon:database')!;
   expect(iconCell.getAttribute('parent')).toBe('database');

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
 import { parseInput, checkLayoutText, stringifyLayout, computeGeometry, renderSvg, renderDrawio, renderPng, checkRenderLabelCollisions } from '../src/index.js';
+import { bareCells } from './drawio-cells.js';
 
 const input = parseInput('portograf: 1\ngroups: {g: {label: "A group"}}\nnodes: {a: {group: g}}');
 for (const vertical of ['top', 'bottom'] as const) for (const horizontal of ['left', 'centre', 'right'] as const) {
@@ -24,7 +25,7 @@ for (const vertical of ['top', 'bottom'] as const) for (const horizontal of ['le
     const svg = new DOMParser().parseFromString(renderSvg(input, geometry), 'text/xml');
     const title = Array.from(svg.getElementsByTagName('text')).find(e => e.getAttribute('class') === 'group-label')!;
     expect(title.getAttribute('text-anchor')).toBe(horizontal === 'left' ? 'start' : horizontal === 'right' ? 'end' : 'middle');
-    const xml = new DOMParser().parseFromString(renderDrawio(input, geometry), 'text/xml');
+    const xml = bareCells(new DOMParser().parseFromString(renderDrawio(input, geometry), 'text/xml'));
     const cell = Array.from(xml.getElementsByTagName('mxCell')).find(e => e.getAttribute('id') === 'g')!;
     expect(cell.getAttribute('value')).toBe('A group');
     expect(cell.getAttribute('style')).toContain(`align=${horizontal === 'centre' ? 'center' : horizontal};`);

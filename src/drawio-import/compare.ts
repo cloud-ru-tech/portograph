@@ -97,6 +97,9 @@ export function compareRenders(c: CompareInput): string[] {
   const overlapPairs = new Set<string>();
   const placedPorts = new Set((c.original.ports ?? []).filter(s => s.port).map(s => s.point));
 
+  // A file from before the binding (GitHub issue 27) has no `pg-schema` on its root and bare cells: their attributes
+  // did not change in drawio, the export only did not write them. Its owner can add no data to a bare cell either.
+  const unbound = c.E.get('pg:root')?.attrs['pg-schema'] === undefined;
   for (const id of c.E.keys()) if (!c.O.has(id)) say('added', id, 'a new cell; the layout file has no place for it, and the input file holds the content');
   for (const [id, o] of c.O) {
     if (id === 'pg:root') continue;
@@ -111,7 +114,8 @@ export function compareRenders(c: CompareInput): string[] {
     const keys = [...new Set([...o.style.keys(), ...e.style.keys()])].filter(k => !read.has(k) && o.style.get(k) !== e.style.get(k) && e.style.get(k) !== r?.style.get(k)
       && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k))));
     if (keys.length) say('style', id, `${keys.map(k => `${k}=${e.style.get(k) ?? '(none)'}`).join(', ')} in drawio; the layout file holds no style, edit the input file`);
-    const attrs = [...new Set([...Object.keys(o.attrs), ...Object.keys(e.attrs)])].filter(k => k !== 'id' && k !== 'label' && o.attrs[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
+    const bare = unbound && Object.keys(e.attrs).length === 0;
+    const attrs = bare ? [] : [...new Set([...Object.keys(o.attrs), ...Object.keys(e.attrs)])].filter(k => k !== 'id' && k !== 'label' && o.attrs[k] !== e.attrs[k] && e.attrs[k] !== r?.attrs[k]);
     if (attrs.length) say('data', id, `${attrs.join(', ')} changed in drawio; the layout file cannot hold it`);
     if (!r) continue;
 

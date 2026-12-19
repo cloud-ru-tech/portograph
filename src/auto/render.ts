@@ -24,6 +24,7 @@ import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
+import { linkLabelBinding } from '../drawio-binding.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
 const EPSILON = 0.5;
@@ -657,7 +658,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     // stays editable and follows the cable when an endpoint moves.
     if (rotated && area && anchor && w.label && link) {
       const owner=link.attributes['pg-id']!;
-      cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,{'pg-kind':'link-label','pg-of':owner},{
+      cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,linkLabelBinding(owner),{
         vertex:1, parent:id, connectable:0,
         style:style({...fontStyle(w.label),shape:'rectangle',rounded:1,absoluteArcSize:1,arcSize:4,
           rotation:area.rotation,fillColor:palette.chip,strokeColor:'none',align:'center',verticalAlign:'middle',

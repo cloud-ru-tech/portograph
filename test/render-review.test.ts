@@ -7,6 +7,7 @@ import { routeLayout } from '../src/route/index.js';
 import { renderSvg, renderDrawio, renderPng, checkRenderLabelCollisions } from '../src/render/index.js';
 import { makeScene } from '../src/render/scene.js';
 import { measureText } from '../src/text/index.js';
+import { bareCells } from './drawio-cells.js';
 
 for (const id of ['a', 'g']) it(`rejects link id ${id} in the parser when it names content`, () => {
   expect(() => parseInput(`portograf: 1\ngroups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}}\nlinks: [[a, b, {id: ${id}}]]`)).toThrow('An ID cannot name both a link and a node or group');
@@ -39,7 +40,7 @@ it('reserves enough space for the short-link label before export', async () => {
 });
 it('stores the editable group title in the group cell value', async () => {
   const { input, geometry, routes } = await pair();
-  const doc = new DOMParser().parseFromString(renderDrawio(input, geometry, routes), 'text/xml');
+  const doc = bareCells(new DOMParser().parseFromString(renderDrawio(input, geometry, routes), 'text/xml'));
   const cells = Array.from(doc.getElementsByTagName('mxCell'));
   expect(cells.find(c => c.getAttribute('id') === 'g')!.getAttribute('value')).toBe('Group');
   expect(cells.some(c => c.getAttribute('id') === 'pg:label:g')).toBe(false);
@@ -71,7 +72,7 @@ it('carries custom geometry font sizes into both exporters and the port pills', 
   expect(texts.find(t => t.getAttribute('class') === 'group-label')!.getAttribute('font-size')).toBe('20');
   const scene = makeScene(input, geometry, routes);
   expect(scene.ports[0]!.box.h).toBe(24);
-  const cells = Array.from(new DOMParser().parseFromString(renderDrawio(input, geometry, routes), 'text/xml').getElementsByTagName('mxCell'));
+  const cells = Array.from(bareCells(new DOMParser().parseFromString(renderDrawio(input, geometry, routes), 'text/xml')).getElementsByTagName('mxCell'));
   expect(cells.find(c => c.getAttribute('id') === 'a')!.getAttribute('style')).toContain('fontSize=22;');
   expect(cells.find(c => c.getAttribute('id') === 'g')!.getAttribute('style')).toContain('fontSize=20;');
 });

@@ -6,7 +6,7 @@ This document is the interface between the portograph draw.io export and the too
 for example a Grafana panel that binds cells to Prometheus series. A reader can depend on each
 rule in this document. A change to a rule increments the schema version.
 
-The automatic layout engine (ADR-0030) writes this schema. A file from the earlier engine and a file
+The automatic layout engine (ADR-0030) writes this schema. A hand layout writes the same binding with other cell ids (section 7). A file from the earlier engine and a file
 from this engine give one object the same `pg-id` and the same attributes. Where the two drawings are
 different, this document says what the file contains.
 
@@ -355,7 +355,34 @@ schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, 
 - `pg-schema` on the root cell gives the version.
 - A new attribute or a new `pg-kind` value does not change the version. A reader must ignore an
   attribute or a kind that it does not know.
-- A change to an id format or to the meaning of an attribute increments the version.
+- A change to an id format or to the meaning of an attribute increments the version. The cell ids of a
+  hand layout (section 7) are not part of the binding.
 - `pg-rules` is reserved for binding rules on the root cell. The export does not write it yet, and
   `meta:` cannot set it, because all `pg-` keys are reserved. A reader must ignore it until a later
   version defines its content.
+
+## 7. A hand layout
+
+`portograph render <input.yaml> --layout <layout.yaml> -o <out.drawio>` writes a file with the same
+binding. A reader that keys on `pg-kind` and `pg-id` finds the same object in either file, with the
+same `pg-*` keys and the same `meta:` attributes (section 4). A link has the same `pg-id`, `pg-from`
+and `pg-to`. One module decides these values for both writers (`src/drawio-binding.ts`).
+
+What is different:
+
+- The cell ids are different. The root cell is `pg:root` and the layer is `pg:sheet`. A node or a
+  group has its YAML id, a port has `pg:port:<node>.<port>#<n>`, a link has the link id of the engine
+  (`<from>~<to>`, `@<n>` for a parallel link, or the YAML `id:`), a separate link label has
+  `pg:label:<link>` and a node icon has `pg:icon:<node>`. `import-drawio` matches the cells by these ids.
+  Bind to `pg-id`, never to the cell `id` (section 2).
+- The root is a `UserObject` with `pg-schema` and the root `meta:`. When the layout passes its check,
+  it also carries `pg-layout`, `pg-node-whitespace` and `pg-legend` for `import-drawio`.
+- A group title is the `label` of the group object. There is no `group-title` cell.
+- A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
+  rotated label or a label of a direct line. The writer adds no generated `tooltip`.
+- A duo has no frame and no `duo` cell, and no cell has `pg-duo`.
+- The legend cells have the ids `pg:legend:<key>:swatch`, `pg:legend:<key>:icon` and `pg:legend:<key>:label`.
+  `pg-symbol` on a node has the same value as in section 3, but it does not name these cells.
+- The cells of a mesh bus are outside this contract: the trunk, the pieces and the taps have the ids
+  and attributes of the earlier writer (`pg-kind="bus"` on one trunk piece, with a `links` list).
+  A reader must not depend on them. The member links of a bus have no link cell, as in section 5.

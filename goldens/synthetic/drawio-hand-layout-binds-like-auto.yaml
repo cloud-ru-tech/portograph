@@ -1,0 +1,30 @@
+# Expected: a draw.io export with a hand layout binds the same objects as the automatic export
+# (GitHub issue 27, binding contract section 7). Each group, node, port and link with `meta:` gets
+# the same pg-kind, pg-id and meta in both files, and each link the same pg-from and pg-to. The
+# hand layout is test/fixtures/drawio/hand-layout-binds-like-auto.layout.yaml.
+portograph: 3
+meta: { datasource: prometheus }
+groups:
+  core: { meta: { map: core-site } }
+  access: { meta: { map: access-site } }
+nodes:
+  router:
+    group: core
+    class: router
+    meta: { job: node-router, instance: "router:9100" }
+    ports:
+      - { name: eth0, meta: { device: eth0 } }
+      - eth1
+  switch:
+    group: access
+    class: switch
+    meta: { host: switch }
+    ports: [p1, p2]
+  server:
+    group: access
+    meta: { host: server }
+    ports: [{ name: nic0, meta: { device: enp1s0 } }]
+links:
+  - { id: uplink, from: router.eth0, to: switch.p1, label: "10G", meta: { capacity: 1e10 } }
+  - [switch.p2, server.nic0, { meta: { capacity: 1e9 } }]
+  - [router.eth1, server]

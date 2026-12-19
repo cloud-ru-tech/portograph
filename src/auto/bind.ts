@@ -1,38 +1,23 @@
 /**
  * The draw.io binding contract, schema 1 (docs/drawio-binding-contract.md), for a drawing of the automatic engine.
- * One module decides every `pg-*` attribute, every bound cell id and the place of the author's `meta:` keys, so the
- * writer in `render.ts` cannot drift from the contract. A drawing alone gives a complete binding. The topology
- * adds what a drawing does not hold: `meta:`, the exact port ordinals, the authored link ids and the node names.
+ * The identity of each cell (its `pg-*` keys, its meta and the stable link ids) comes from `src/drawio-binding.ts`,
+ * which the writer of a hand layout also calls. This module maps the parts of a drawing to it. A drawing alone gives
+ * a complete binding. The topology adds what a drawing does not hold: `meta:`, the exact port ordinals, the authored
+ * link ids and the node names.
  */
-import { metaKeyFault, metaValueFault, own, put } from '../validation.js';
-import { escapeText } from '../render/xml.js';
-import { endpointText, linkIds } from '../link-id.js';
-import { resolveNodeIcon } from '../node-style.js';
-import { authorClass } from '../render/classes.js';
-import { nodeClassStyle, washToken } from '../render/network-theme.js';
-import type { Endpoint } from '../schema.js';
+import { own } from '../validation.js';
+import {
+  authoredLinks, authoredPorts, bindingLinkIds, cellId, duoBinding, engineLinkIds, groupBinding, iconBinding,
+  linkBinding, nodeBinding, nodeSymbols, portBinding, portId, rootBinding,
+  type Binding, type BindingDocument, type LinkIdentity, type PortIdentity,
+} from '../drawio-binding.js';
 import { isMeshTap } from './mesh.js';
 import type { Cable, Drawing, Item, Pin, Terminal } from './types.js';
 
-/** The version of the binding contract the export writes. */
-export const BINDING_SCHEMA = '1';
-
-export type Meta = Record<string, string | number | boolean>;
-/** The attributes of one cell: the `pg-*` keys first, then the author's `meta:` keys in sorted order. */
-export type Binding = Readonly<Record<string, string>>;
-
-/**
- * The part of a topology the binding reads. `InputDocument` fits it; a field the document does not have is absent.
- * Only a duo with a shared parent can own a frame.
- */
-export interface BindingDocument {
-  meta?: Meta;
-  css?: string;
-  groups: Readonly<Record<string, { meta?: Meta }>>;
-  nodes: Readonly<Record<string, { label?: string; meta?: Meta; ports: readonly { name: string; meta?: Meta }[] }>>;
-  links: readonly { id?: string; from: Endpoint; to: Endpoint; meta?: Meta }[];
-  duos?: Readonly<Record<string, { nodes: readonly [string, string]; label?: string; meta?: Meta }>>;
-}
+export {
+  BINDING_SCHEMA, authoredPorts, bindingLinkIds, cellId, engineLinkIds, idPart, withTooltip,
+  type Binding, type BindingDocument, type Meta, type PortIdentity,
+} from '../drawio-binding.js';
 
 export interface BindingDiagnostic { code: 'DRAWIO_BUS_MEMBER_DROPPED' | 'DRAWIO_DUO_DROPPED'; severity: 'warning'; message: string }
 
@@ -56,107 +41,6 @@ export interface Bindings {
   nameLines(item: Item): number | undefined;
 }
 
-/**
- * One component of a cell id, with the separator escaped so an author's identifier cannot produce it. draw.io drops
- * one of two cells with the same id and reports nothing, so the scheme is injective by construction.
- */
-export const idPart = (value: string): string => value.replace(/[%~]/g, character => `%${character.charCodeAt(0).toString(16)}`);
-export const cellId = (kind: string, ...parts: readonly string[]): string =>
-  parts.length ? `pg-${kind}~${parts.map(idPart).join('~')}` : `pg-${kind}`;
-
-const FACE = { N: 'top', S: 'bottom', W: 'left', E: 'right' } as const;
-
-// Only formatting tags with no attributes are markup. Escape all other
-// text, including entities, before XML attribute encoding.
-function tooltipHtml(value: string) {
-  return escapeText(value).replace(/&lt;(\/?(?:b|i|u|em|strong)|br\s*\/?)&gt;/gi, '<$1>');
-}
-
-/** The `pg-*` keys, then the meta keys in sorted order. A key that would break the XML or the contract is refused here. */
-function binding(own: Binding, meta: Meta | undefined, owner: string): Binding {
-  const result: Record<string, string> = { ...own };
-  for (const key of Object.keys(meta ?? {}).sort()) {
-    const value = meta![key];
-    if (metaKeyFault(key)) throw new Error(`A draw.io export cannot write the meta key ${JSON.stringify(key)} of ${owner}`);
-    const fault = metaValueFault(value, key);
-    if (fault) throw new Error(`A draw.io export cannot write the meta value of ${key} of ${owner}: ${fault.message}`);
-    const text = String(value);
-    put(result, key, /^tooltip(?:_|$)/i.test(key) ? tooltipHtml(text) : text);
-  }
-  return result;
-}
-
-/** `pg-class`: the author's tokens in written order, each once, without the reserved `pg-` tokens; absent when none is left. */
-function classBinding(value: string | undefined): Binding {
-  const tokens = [...new Set((authorClass(value) ?? '').split(/\s+/).filter(Boolean))].join(' ');
-  return tokens ? { 'pg-class': tokens } : {};
-}
-
-/** Adds generated text to `tooltip`. An author's own `meta.tooltip` stays first; the generated text follows on a new line. */
-export function withTooltip(own: Binding, text: string | undefined): Binding {
-  if (text === undefined || text === '') return own;
-  const generated = escapeText(text);
-  return { ...own, tooltip: own['tooltip'] === undefined ? generated : `${own['tooltip']}\n${generated}` };
-}
-
-/** The name of one link end that does not depend on link order (contract section 2.1, rule 2). */
-function endpointId(end: Endpoint): string {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return `${end.node}:${end.port}${(end.ordinal ?? 1) > 1 ? `#${end.ordinal}` : ''}`;
-}
-
-/** One stable id per link, in document order (contract section 2.1). */
-export function bindingLinkIds(doc: Pick<BindingDocument, 'links'>): string[] {
-  const taken = new Set(doc.links.flatMap(link => link.id === undefined ? [] : [link.id]));
-  return doc.links.map(link => {
-    if (link.id !== undefined) return link.id;
-    const base = `${endpointId(link.from)}->${endpointId(link.to)}`;
-    let id = base;
-    for (let k = 2; taken.has(id); k++) id = `${base}@${k}`;
-    taken.add(id);
-    return id;
-  });
-}
-
-/** The legend token of the old writer: `%` and `:` and every character XML cannot carry are spelled out. */
-function symbolToken(value: string): string {
-  let result = '';
-  for (const character of value) {
-    const code = character.codePointAt(0)!;
-    const encode = character === '%' || character === ':'
-      || code < 0x20 || code >= 0xd800 && code <= 0xdfff || code === 0xfffe || code === 0xffff;
-    result += !encode ? character
-      : code <= 0xff ? `%${code.toString(16).toUpperCase().padStart(2, '0')}`
-        : `%u${code.toString(16).toUpperCase().padStart(4, '0')}`;
-  }
-  return result;
-}
-
-/** The legend key of a node class: the profile class that paints it, else the class as written. */
-function symbolKey(value: string): string {
-  const painted = washToken(value);
-  return painted !== undefined && nodeClassStyle(painted) !== undefined ? painted : value;
-}
-
-/** `pg-symbol` of each node that has a class. A class drawn with two icons needs two legend rows, so the icon qualifies the value then. */
-function symbols(d: Drawing): Map<string, string> {
-  const nodes = d.items.filter(item => item.kind === 'node' && item.class !== undefined && item.class !== '');
-  const icons = new Map<string, Set<string>>();
-  for (const node of nodes) {
-    const key = symbolKey(node.class!);
-    icons.set(key, (icons.get(key) ?? new Set<string>()).add(resolveNodeIcon(node) ?? ''));
-  }
-  return new Map(nodes.map(node => {
-    const key = symbolKey(node.class!);
-    const icon = icons.get(key)!.size > 1 ? `:${symbolToken(resolveNodeIcon(node) ?? '')}` : '';
-    return [node.id, idPart(symbolToken(key) + icon)];
-  }));
-}
-
-export interface PortIdentity { node: string; port: string; ordinal: number; meta?: Meta | undefined }
-interface LinkIdentity { id: string; from: string; to: string; meta?: Meta | undefined }
-
 const attached = new WeakMap<Drawing, BindingDocument>();
 
 /**
@@ -169,31 +53,15 @@ export function bindDrawing<T extends Drawing>(drawing: T, doc: BindingDocument)
   return drawing;
 }
 
-/** The ids of the engine, in link order. The reader of `linkIds` uses only `id`, `from` and `to`. */
-export const engineLinkIds = (doc: BindingDocument): string[] => linkIds(doc as unknown as Parameters<typeof linkIds>[0]);
-
 export function drawingSource(d: Drawing) { return attached.get(d); }
-
-/** Each declared port by the id of its pin (`<node>.<port>`, `#<n>` for a repeated name). Both exports find the `meta:` of a port here. */
-export function authoredPorts(doc: BindingDocument | undefined): Map<string, PortIdentity> {
-  const found = new Map<string, PortIdentity>();
-  for (const [node, entry] of Object.entries(doc?.nodes ?? {})) {
-    const seen = new Map<string, number>();
-    for (const port of entry.ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
-      found.set(endpointText({ node, port: port.name, ordinal }), { node, port: port.name, ordinal, meta: port.meta });
-    }
-  }
-  return found;
-}
 
 export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings {
   const doc = source ?? attached.get(d);
   const duoOf=(item?:Item)=>item?.parent ? items.get(item.parent)?.duoId : undefined;
-  const duoFor=(w:Cable):Binding=>{
+  /** The duo of a link between the two members of one drawn duo. */
+  const duoFor=(w:Cable):string|undefined=>{
     const a=duoOf(items.get(pins.get(w.from)!.owner)), b=duoOf(items.get(pins.get(w.to)!.owner));
-    return a && a===b && pins.get(w.from)!.owner!==pins.get(w.to)!.owner ? {'pg-duo':a} : {};
+    return a && a===b && pins.get(w.from)!.owner!==pins.get(w.to)!.owner ? a : undefined;
   };
   const items = new Map(d.items.map(item => [item.id, item]));
   const pins = new Map(d.pins.map(pin => [pin.id, pin]));
@@ -208,22 +76,15 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
     return counted && Number(counted[2]) > 1 ? { node: pin.owner, port: counted[1]!, ordinal: Number(counted[2]) }
       : { node: pin.owner, port: text, ordinal: 1 };
   };
-  const portId = ({ node, port, ordinal }: PortIdentity): string => `${node}:${port}${ordinal > 1 ? `#${ordinal}` : ''}`;
   const endOf = (pin: Pin): string => pin.kind === 'named' ? portId(portOf(pin)) : pin.owner;
 
-  const authoredLinks = new Map<string, LinkIdentity>();
-  if (doc) {
-    const engine = engineLinkIds(doc), stable = bindingLinkIds(doc);
-    doc.links.forEach((link, i) => authoredLinks.set(engine[i]!, {
-      id: stable[i]!, from: endpointId(link.from), to: endpointId(link.to), meta: link.meta,
-    }));
-  }
+  const linksById = authoredLinks(doc);
   /**
    * A drawing without a topology: a link id the engine derived from the ends (`<from>~<to>`, `@<n>` for a parallel
    * link) becomes the contract form; any other id is the author's.
    */
   const linkOf = (wire: Cable): LinkIdentity => {
-    const authored = authoredLinks.get(wire.id);
+    const authored = linksById.get(wire.id);
     if (authored) return authored;
     const from = pins.get(wire.from), to = pins.get(wire.to);
     if (!from || !to) return { id: wire.id, from: wire.from, to: wire.to };
@@ -235,45 +96,27 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
   };
   const isTap = (wire: Cable): boolean => isMeshTap(wire, pins, items);
 
-  const symbolOf = symbols(d);
+  const symbolOf = nodeSymbols(d.items.filter(item => item.kind === 'node'));
   return {
-    root: binding({ 'pg-schema': BINDING_SCHEMA }, doc?.meta, 'the document'),
+    root: rootBinding(doc),
     node: item => ({
       cell: cellId('node', item.id),
-      attributes: binding({
-        'pg-kind': 'node', 'pg-id': item.id, ...classBinding(item.class), ...(duoOf(item) ? {'pg-duo':duoOf(item)!} : {}),
-        ...(symbolOf.has(item.id) ? { 'pg-symbol': symbolOf.get(item.id)! } : {}),
-      }, own(doc?.nodes, item.id)?.meta, `node ${item.id}`),
+      attributes: nodeBinding(doc, { id: item.id, class: item.class, duo: duoOf(item), symbol: symbolOf.get(item.id) }),
     }),
-    group: item => item.duoId ? {
-      cell: cellId('duo',item.duoId),
-      attributes:binding({'pg-kind':'duo','pg-id':item.duoId},own(doc?.duos,item.duoId)?.meta,'duo '+item.duoId),
-    } : ({
-      cell: cellId('group', item.id),
-      attributes: binding({ 'pg-kind': 'group', 'pg-id': item.id }, own(doc?.groups, item.id)?.meta, `group ${item.id}`),
-    }),
-    icon: item => ({ cell: cellId('icon', item.id), attributes: { 'pg-kind': 'node-icon', 'pg-of': item.id } }),
+    group: item => item.duoId
+      ? { cell: cellId('duo', item.duoId), attributes: duoBinding(doc, item.duoId) }
+      : { cell: cellId('group', item.id), attributes: groupBinding(doc, item.id) },
+    icon: item => ({ cell: cellId('icon', item.id), attributes: iconBinding(item.id) }),
     port: pin => {
       const identity = portOf(pin);
-      return {
-        cell: cellId('port', identity.node, identity.port, String(identity.ordinal)),
-        attributes: binding({
-          'pg-kind': 'port', 'pg-id': portId(identity), 'pg-node': identity.node, 'pg-port': identity.port,
-          ...classBinding(pin.class), 'pg-side': FACE[pin.side],
-        }, identity.meta, `port ${portId(identity)}`),
-      };
+      return { cell: cellId('port', identity.node, identity.port, String(identity.ordinal)), attributes: portBinding(identity, pin.class, pin.side) };
     },
     link: wire => {
       if (isTap(wire)) return undefined;
       const identity = linkOf(wire);
-      return {
-        cell: cellId('link', identity.id),
-        attributes: binding({
-          'pg-kind': 'link', 'pg-id': identity.id, 'pg-from': identity.from, 'pg-to': identity.to, ...classBinding(wire.class), ...duoFor(wire),
-        }, identity.meta, `link ${identity.id}`),
-      };
+      return { cell: cellId('link', identity.id), attributes: linkBinding(identity, wire.class, duoFor(wire)) };
     },
-    linkId: id => authoredLinks.get(id)?.id ?? id,
+    linkId: id => linksById.get(id)?.id ?? id,
     nameLines: item => {
       const node = own(doc?.nodes, item.id);
       if (node === undefined) return undefined;
