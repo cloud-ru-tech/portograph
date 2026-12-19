@@ -42,7 +42,7 @@ export interface DirectWork {
 // replay. The halo follows the chords of the whole drawing, so a title
 // that moved away from them loses it.
 // A link label shows its owner only by its place, so every label stays solid.
-function protectText(d:Drawing,moved:Set<string>,ids:Set<string>) {
+function protectText(d:Drawing,moved:Set<string>,ids:Set<string>,carried:Set<string>) {
   for(const w of d.links) if(ids.has(w.id) && w.points.length!==2) throw Error('Expected chord for '+w.id);
   const edges=d.links.filter(w=>w.points.length===2).map(w=>segment(w.points[0]!,w.points[1]!));
   const items=d.items.map(b=>{
@@ -54,8 +54,9 @@ function protectText(d:Drawing,moved:Set<string>,ids:Set<string>) {
   if(!d.links.some(w=>moved.has(w.id) && w.labelBox)) return {...d,items};
   const aligned=alignLinkLabels({...d,items},moved);
   // A moved label must have found a place on the new segment. Never
-  // keep an old reservation floating beside the removed route.
-  if(aligned.links.some((w,i)=>moved.has(w.id) && w.labelBox && w.labelBox===d.links[i]!.labelBox)) return;
+  // keep an old reservation floating beside the removed route. A label
+  // carried with its link and frame is already in place.
+  if(aligned.links.some((w,i)=>moved.has(w.id) && !carried.has(w.id) && w.labelBox && w.labelBox===d.links[i]!.labelBox)) return;
   return aligned;
 }
 
@@ -426,13 +427,14 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   function check(seated:Drawing,set:Set<string>):Candidate|undefined {
     const after=new Map(seated.links.map(w=>[w.id,w]));
     const old=best.drawing.links.filter(w=>JSON.stringify(after.get(w.id)!.points)!==JSON.stringify(w.points));
-    // A link that a title turn carried with its frame, label and all,
-    // keeps its shape: only the others are new routes to screen and label.
-    const moved=new Set(old.filter(w=>!carried(w,after.get(w.id)!)).map(w=>w.id));
+    const moved=new Set(old.map(w=>w.id));
+    // A link that a title turn carried with its frame, label and all, keeps
+    // its label where no better place is found.
+    const kept=new Set(old.filter(w=>carried(w,after.get(w.id)!)).map(w=>w.id));
     if(blocked(seated,moved)) {work.blocked++;return;}
     if(work.attempts>=trials) {work.exhausted=true;return;}
     work.attempts++;
-    const drawing=protectText(seated,moved,set);
+    const drawing=protectText(seated,moved,set,kept);
     if(!drawing) {work.noLabel++;return;}
     work.checked++;
     const {errors,metrics}=evaluate(net,drawing);
