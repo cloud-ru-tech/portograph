@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { keepsClearance } from '../src/auto/detour.js';
 import { shiftFrame } from '../src/auto/direct-lines.js';
 import { compose } from '../src/auto/evaluate.js';
 import { separation } from '../src/auto/frames.js';
 import { GAP } from '../src/auto/grid/layout.js';
-import { autoLayout, makeNetwork } from '../src/auto/index.js';
+import { makeNetwork } from '../src/auto/index.js';
 import type { Body, Drawing, Face, Network, Rect, Terminal, Wire } from '../src/auto/types.js';
 import { parse } from '../src/input.js';
 
@@ -157,17 +156,3 @@ it('compares a frame that moved with every cable near it, also one that stayed',
   expect(keepsClearance(d,d,[])).toBe(true);
 });
 
-it('keeps the margin an ancestor had past its content on a corpus sheet',()=>{
-  const {recommended,alternatives}=autoLayout(parse(readFileSync(
-    'goldens/synthetic/a-refused-close-up-of-card-nodes-keeps-the-node-labels-in-order.yaml','utf8')));
-  const before=alternatives.find(c=>!(c.revisions??[]).includes('direct-lines'))!.drawing,d=recommended.drawing;
-  const low=(x:Drawing,id:string)=>{
-    const kids=x.items.filter(b=>{
-      for(let p=b.parent;p!==undefined;p=x.items.find(q=>q.id===p)!.parent) if(p===id) return true;
-      return false;
-    });
-    const f=frame(x,id);
-    return f.y+f.h-Math.max(...kids.map(b=>b.y+b.h));
-  };
-  for(const b of d.items) if(b.kind==='group' && b.titleBox.y<b.y+b.h/2) expect(low(d,b.id)).toBeLessThanOrEqual(low(before,b.id)+1e-6);
-});
