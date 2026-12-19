@@ -216,8 +216,9 @@ it('moves a group title away from the chords, and keeps the side in every record
     {a:w.points[i]!,b:q,minX:Math.min(q.x,w.points[i]!.x),maxX:Math.max(q.x,w.points[i]!.x),minY:Math.min(q.y,w.points[i]!.y),maxY:Math.max(q.y,w.points[i]!.y)},
     upper.titleBox))).toBe(false);
   expect(restoreAutoLayout(doc,saveAutoLayout(doc,d))).toEqual(d);
-  const xml=renderAutoDrawio(d);
-  expect(xml).toContain('pg-group~upper');
+  // draw.io places the group label at the turned title: spacingTop reaches the bottom strip.
+  const cell=renderAutoDrawio(d).match(/pg-id="upper"[^>]*><mxCell [^>]*style="([^"]*)"/)![1]!;
+  expect(Number(cell.match(/spacingTop=([\d.]+)/)![1])).toBeGreaterThan(upper.h/2);
 });
 
 it('moves the frame round its content when moving the content would flatten the chords',()=>{
@@ -248,10 +249,14 @@ it('turns a title by moving the frame where moving the content would tilt a leve
 });
 
 it('keeps the title in place, with the halo, where no form of the turn passes',()=>{
-  const {recommended,work}=autoLayout(read('a-chord-can-pass-behind-a-group-title'));
+  // edge-far has no author side: both forms are tried and refused, and the
+  // seating with the title in place still straightens its links.
+  const {recommended,work}=autoLayout(read('a-far-end-order-a-full-trial-measures-worse-is-decided-once'));
+  const far=recommended.drawing.items.find(b=>b.id==='edge-far')!;
+  expect(far.titleSide).toBeUndefined();
   expect(recommended.revisions).toContain('direct-lines');
   expect(work!.direct!.titlesTurned).toBe(0);
-  expect(recommended.drawing.items.find(b=>b.id==='garden')!.titleHalo).toBe(true);
+  expect(far.titleHalo).toBe(true);
 });
 
 it('keeps a chord the clearance band away from a body that is not its end',()=>{
