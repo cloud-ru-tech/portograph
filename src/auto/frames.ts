@@ -1,4 +1,5 @@
-import type { Body, Drawing, Face, Network, Point, Rect } from './types.js';
+import type { Body, Drawing, Face, Network, Point, Rect, Size, Terminal } from './types.js';
+import { GAP } from './grid/layout.js';
 import { nearestSlot } from './direct.js';
 import { compose, evaluate } from './evaluate.js';
 import { expand, overlaps } from './routing/labels.js';
@@ -19,6 +20,8 @@ const shifts=[8,-6,12,16,5,-4,20,-8,3,-3];
 const fine=Array.from({length:37},(_,i)=>i-16).filter(v=>v && !shifts.includes(v));
 const right=(r:Rect)=>r.x+r.w;
 const bottom=(r:Rect)=>r.y+r.h;
+// Placement coordinates are sums of measured sizes; compare gaps above float noise.
+const eps=1e-5;
 const contains=(r:Rect,p:Rect)=>p.x>=r.x && p.y>=r.y && right(p)<=right(r) && bottom(p)<=bottom(r);
 const depth=(r:Rect,p:Point)=>Math.min(p.x-r.x,right(r)-p.x,p.y-r.y,bottom(r)-p.y);
 
@@ -73,6 +76,113 @@ function fitTitle(r:Body,runs:Run[],boxes:Rect[]) {
   return true;
 }
 
+/** What placement and `fitFrames` guarantee round one frame, read from
+ * a drawing: the bodies it must hold and clear, the labels and the cable
+ * runs near it, with each run marked internal or unrelated. `bodies` gives
+ * the current boxes (a pass may have changed some); `frame` is the box the
+ * guarantees were measured on. */
+export interface FrameRoom {
+  frame:Body;
+  parent:Body|undefined;
+  siblings:Body[];
+  children:Body[];
+  minimum:Size;
+  outside:Terminal[];
+  inside:Terminal[];
+  labels:Rect[];
+  runs:Run[];
+  member:(id:string)=>boolean;
+}
+export function frameRoom(net:Network,d:Drawing,bodies:Map<string,Body>,frame:Body):FrameRoom {
+  function member(id:string) {
+    let b=bodies.get(id);
+    while (b && b.parent!==undefined) {
+      if (b.parent===frame.id) return true;
+      b=bodies.get(b.parent);
+    }
+    return false;
+  }
+  const owners=new Map(d.pins.map(p=>[p.id,p.owner]));
+  const runs:Run[]=[];
+  for (const w of d.links) {
+    const from=owners.get(w.from)!, to=owners.get(w.to)!;
+    const startsInside=member(from), endsInside=member(to);
+    const internal=startsInside && endsInside;
+    const unrelated=!startsInside && !endsInside && from!==frame.id && to!==frame.id;
+    for (let i=1;i<w.points.length;i++) runs.push({a:w.points[i-1]!,b:w.points[i]!,internal,unrelated,
+      anchoredA:i===1 && from===frame.id,anchoredB:i===w.points.length-1 && to===frame.id});
+  }
+  return {
+    frame,
+    parent:frame.parent===undefined?undefined:bodies.get(frame.parent),
+    siblings:[...bodies.values()].filter(b=>b.parent===frame.parent && b.id!==frame.id),
+    children:[...bodies.values()].filter(b=>b.parent===frame.id),
+    minimum:net.items.find(b=>b.id===frame.id)!,
+    outside:d.pins.filter(p=>p.owner!==frame.id && !member(p.owner)),
+    inside:d.pins.filter(p=>member(p.owner)),
+    labels:d.links.flatMap(w=>w.labelBox?[w.labelBox]:[]),
+    runs,
+    member,
+  };
+}
+
+/** The box `r` keeps what `fitFrames` keeps: its minimum size, 8 px of room
+ * inside its parent (clear of the parent title) and from every sibling and
+ * outside terminal, 8 px round its children and member terminals, its
+ * title inside it, 3 px from every label it does not hold, and no route
+ * pushed out or cut. The title place is left to the caller. */
+export function frameFits(room:FrameRoom,r:Body) {
+  const {frame,parent,siblings,children,minimum,outside,inside,labels,runs}=room;
+  const box=expand(r,8), inner=expand(r,-8);
+  if (r.w<minimum.w || r.h<minimum.h || (parent && (!contains(parent,box) || overlaps(box,parent.titleBox))) ||
+      siblings.some(b=>overlaps(b,box)) || outside.some(p=>overlaps(p,box)) ||
+      children.some(b=>!contains(inner,b)) || inside.some(p=>!contains(inner,p)) ||
+      r.titleBox.y<r.y+2 || bottom(r.titleBox)>bottom(r)-2 ||
+      labels.some(l=>overlaps(expand(r,3),l) && !contains(expand(r,-3),l))) return false;
+  const inset=frameInterior(r), oldInset=frameInterior(frame);
+  for (const {a,b,internal,unrelated} of runs) {
+    // A smaller box must not push an internal route out. A larger
+    // one must not turn a tangent from an unrelated wire into a cut.
+    if (internal) {
+      if (depth(r,b)<0 && depth(r,b)<depth(frame,b)-1e-6) return false;
+    } else if (unrelated && hits(a,b,inset) && !hits(a,b,oldInset)) return false;
+  }
+  return true;
+}
+
+/** Edge-to-edge distance of two boxes on the axis that separates them;
+ * negative when they overlap. */
+export const separation=(a:Rect,b:Rect)=>Math.max(a.x-right(b),b.x-right(a),a.y-bottom(b),b.y-bottom(a));
+
+/**
+ * A revision that moves or resizes a placed frame keeps every guarantee of
+ * placement and `fitFrames` (the room of `frameFits`), and also:
+ * - the sibling gap of placement (`GAP`, grid/layout.ts, as `foreign-turn`
+ *   keeps it): a sibling body with its terminals (a bus bar with its tap
+ *   stems) stays `GAP` away, and a tighter gap never becomes tighter;
+ * - no new contact with a cable within `frameGap` of the border;
+ * - no new label of a link that does not belong to the frame inside or on it;
+ * - its title clear of its children and member terminals by 3 px, as
+ *   `fitTitle` keeps it.
+ */
+export function keepsFramePlace(room:FrameRoom,d:Drawing,r:Body) {
+  if (!frameFits(room,r)) return false;
+  if (penalty(r,room.runs)>penalty(room.frame,room.runs)) return false;
+  for (const b of room.siblings) {
+    const own=d.pins.filter(p=>p.owner===b.id);
+    const x=Math.min(b.x,...own.map(p=>p.x)),y=Math.min(b.y,...own.map(p=>p.y));
+    const span={x,y,w:Math.max(right(b),...own.map(right))-x,h:Math.max(bottom(b),...own.map(bottom))-y};
+    if (separation(r,span)<Math.min(GAP,separation(room.frame,span))-eps) return false;
+  }
+  const owners=new Map(d.pins.map(p=>[p.id,p.owner]));
+  for (const w of d.links) {
+    if (!w.labelBox || (room.member(owners.get(w.from)!) && room.member(owners.get(w.to)!))) continue;
+    if (overlaps(expand(r,3),w.labelBox) && !overlaps(expand(room.frame,3),w.labelBox)) return false;
+  }
+  const title=expand(r.titleBox,3);
+  return !room.children.some(b=>overlaps(title,b)) && !room.inside.some(p=>overlaps(title,p));
+}
+
 /** Fit frames to the actual routes, after placement and port assignment.
  * Keep cables, pins and devices fixed. Only spend nearby free space, never
  * absorb an unrelated run or slide an edge with a frame terminal on it. */
@@ -84,24 +194,13 @@ export function fitFrames(net:Network,d:Drawing, mode:'routes'|'captions'='route
   const labels=d.links.flatMap(w=>w.labelBox?[w.labelBox]:[]);
   let changed=false;
   for (const frame of frames) {
-    function member(id:string) {
-      let b=bodies.get(id);
-      while (b && b.parent!==undefined) {
-        if (b.parent===frame.id) return true;
-        b=bodies.get(b.parent);
-      }
-      return false;
-    }
-    const runs:Run[]=[];
+    const room=frameRoom(net,d,bodies,frame),{member,runs}=room;
     const extent={N:0,S:0,W:0,E:0};
     // A returning cable can leave its caption outside the frame. Moving
     // just the border up to the nearest turn could cut through that text.
     const caption={N:0,S:0,W:0,E:0};
     for (const w of d.links) {
-      const from=owners.get(w.from)!, to=owners.get(w.to)!;
-      const startsInside=member(from), endsInside=member(to);
-      const internal=startsInside && endsInside;
-      const unrelated=!startsInside && !endsInside && from!==frame.id && to!==frame.id;
+      const internal=member(owners.get(w.from)!) && member(owners.get(w.to)!);
       if (mode==='captions' && internal && w.labelBox &&
           w.points.slice(1,-1).some(p=>Math.abs(depth(frame,p))<gap)) {
         const r=w.labelBox;
@@ -110,44 +209,19 @@ export function fitFrames(net:Network,d:Drawing, mode:'routes'|'captions'='route
         caption.W=Math.max(caption.W,frame.x-r.x);
         caption.E=Math.max(caption.E,right(r)-right(frame));
       }
-      for (let i=1;i<w.points.length;i++) {
-        const a=w.points[i-1]!, b=w.points[i]!;
-        runs.push({a,b,internal,unrelated,anchoredA:i===1 && from===frame.id,anchoredB:i===w.points.length-1 && to===frame.id});
-        if (internal && i<w.points.length-1) {
-          extent.N=Math.max(extent.N,frame.y-b.y+padding);
-          extent.S=Math.max(extent.S,b.y-bottom(frame)+padding);
-          extent.W=Math.max(extent.W,frame.x-b.x+padding);
-          extent.E=Math.max(extent.E,b.x-right(frame)+padding);
-        }
+      if (!internal) continue;
+      for (const b of w.points.slice(1,-1)) {
+        extent.N=Math.max(extent.N,frame.y-b.y+padding);
+        extent.S=Math.max(extent.S,b.y-bottom(frame)+padding);
+        extent.W=Math.max(extent.W,frame.x-b.x+padding);
+        extent.E=Math.max(extent.E,b.x-right(frame)+padding);
       }
     }
     let current=frame, score=penalty(frame,runs);
     if (!score && !Object.values(extent).some(n=>n>padding && n<=maxGrowth)) continue;
-    const parent=frame.parent===undefined?undefined:bodies.get(frame.parent);
-    const siblings=[...bodies.values()].filter(b=>b.parent===frame.parent && b!==frame);
-    const children=[...bodies.values()].filter(b=>b.parent===frame.id);
     const locked=new Set(d.pins.filter(p=>p.owner===frame.id).map(p=>p.side));
-    const minimum=net.items.find(b=>b.id===frame.id)!;
-    const outside=d.pins.filter(p=>p.owner!==frame.id && !member(p.owner));
-    const inside=d.pins.filter(p=>member(p.owner));
-    const boxes=[...children,...d.pins,...labels];
-    function fits(r:Body) {
-      const room=expand(r,8), inner=expand(r,-8);
-      if (r.w<minimum.w || r.h<minimum.h || (parent && (!contains(parent,room) || overlaps(room,parent.titleBox))) ||
-          siblings.some(b=>overlaps(b,room)) || outside.some(p=>overlaps(p,room)) ||
-          children.some(b=>!contains(inner,b)) || inside.some(p=>!contains(inner,p)) ||
-          r.titleBox.y<r.y+2 || bottom(r.titleBox)>bottom(r)-2 ||
-          labels.some(l=>overlaps(expand(r,3),l) && !contains(expand(r,-3),l))) return false;
-      const inset=frameInterior(r), oldInset=frameInterior(frame);
-      for (const {a,b,internal,unrelated} of runs) {
-        // A smaller box must not push an internal route out. A larger
-        // one must not turn a tangent from an unrelated wire into a cut.
-        if (internal) {
-          if (depth(r,b)<0 && depth(r,b)<depth(frame,b)-1e-6) return false;
-        } else if (unrelated && hits(a,b,inset) && !hits(a,b,oldInset)) return false;
-      }
-      return fitTitle(r,runs,boxes);
-    }
+    const boxes=[...room.children,...d.pins,...labels];
+    const fits=(r:Body)=>frameFits(room,r) && fitTitle(r,runs,boxes);
     for (const side of ['W','E','N','S'] as const) {
       if (locked.has(side)) continue;
       const grow=Math.ceil(extent[side]);

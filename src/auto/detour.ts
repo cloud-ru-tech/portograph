@@ -7,7 +7,7 @@ import { smoothCables } from './smooth.js';
 import { paysForCrossings } from './detour-price.js';
 import { evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
 import type { Candidate, Proposal, Refusal } from './ranking.js';
-import type { Drawing, Network, Wire } from './types.js';
+import type { Drawing, Network, Rect, Wire } from './types.js';
 
 export const linkLimit=6;
 const shortlistProbes=1_000_000; // shared by all shortest paths before sorting
@@ -91,11 +91,17 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork,scene:Detou
 // need no sweep. Otherwise the exporter decides which turns are safe.
 export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],curves=smoothCables(before)) {
   const byId=new Map(after.links.map(l=>[l.id,l]));
-  for(const w of Array.isArray(changed)?changed:[changed]) {
-    const next=byId.get(w.id)!;
-    for(const frame of before.items) if(frame.kind==='group') {
-      const rim=(l:Wire)=>l.points.slice(1).reduce((sum,b,i)=>sum+exposure(l.points[i]!,b,frame),0);
-      if(rim(next)>rim(w)) return false;
+  // Each frame as it is after the change. A frame that moved or resized
+  // is compared with every cable near it, also those that did not move.
+  const was=new Map(before.items.map(b=>[b.id,b]));
+  const edited=new Set((Array.isArray(changed)?changed:[changed]).map(w=>w.id));
+  const rim=(l:Wire,frame:Rect)=>l.points.slice(1).reduce((sum,b,i)=>sum+exposure(l.points[i]!,b,frame),0);
+  for(const frame of after.items) if(frame.kind==='group') {
+    const old=was.get(frame.id)!;
+    const resized=old.x!==frame.x || old.y!==frame.y || old.w!==frame.w || old.h!==frame.h;
+    for(const w of before.links) {
+      if(!resized && !edited.has(w.id)) continue;
+      if(rim(byId.get(w.id)!,frame)>rim(w,old)) return false;
     }
   }
   const smooth=smoothCables(after);

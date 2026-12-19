@@ -4,9 +4,10 @@ import { keepsClearance, keepsFanTraces, keepsFinalCurves } from './detour.js';
 import { routeLength } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
-import { crossingSine, enters, evaluate, finishDrawing } from './evaluate.js';
+import { compose, crossingSine, enters, evaluate, finishDrawing } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
 import { foreignPairs } from './foreign-turn.js';
+import { frameRoom, keepsFramePlace } from './frames.js';
 import { alignLinkLabels, keepsLabelBorders } from './link-labels.js';
 import type { Candidate, Refusal } from './ranking.js';
 import { expand } from './routing/labels.js';
@@ -127,13 +128,16 @@ export function turnTitle(d:Drawing,id:string):Drawing|undefined {
  * The second form of a title turn: the content stays and the frame moves.
  * The title strip goes to the other side, so both frame edges on that axis
  * shift by the difference of the two bands and every link keeps its
- * geometry. Each ancestor frame grows on that side only as far as it held
- * the frame before (its title moves with that edge when it stands there),
- * and the canvas grows to hold the result. `undefined` when the frame owns
- * a terminal (a link ends on it) or holds no content. Overlaps, gaps and
- * every other check are left to `evaluate` and the guards of the trial.
+ * geometry. Each ancestor frame grows on that side only by what its
+ * content now needs past the margin it had there (its title moves with
+ * that edge when it stands there), and the canvas is composed again as
+ * stage 4 composes it. Every moved or grown frame keeps the guarantees of
+ * placement and `fitFrames` (`keepsFramePlace`, frames.ts). `undefined`
+ * when one of them cannot be kept, when the frame owns a terminal or an
+ * ancestor that must grow owns one on that side, or when the frame holds
+ * no content: then the title stays, with the halo.
  */
-export function shiftFrame(d:Drawing,id:string):Drawing|undefined {
+export function shiftFrame(net:Network,d:Drawing,id:string):Drawing|undefined {
   const frame=d.items.find(b=>b.id===id)!,inside=members(d,id);
   if(d.pins.some(p=>p.owner===id)) return;
   const boxes=[...d.items.filter(b=>inside.has(b.id)),...d.pins.filter(p=>inside.has(p.owner))];
@@ -147,26 +151,35 @@ export function shiftFrame(d:Drawing,id:string):Drawing|undefined {
   const moved=items.get(id)!;
   moved.y=y;
   moved.titleBox.y=y+frame.h-(t.y-frame.y)-t.h;
-  // Ancestors keep the margin they had round the frame on the side it moves to.
-  let child=frame,next:Body=moved;
+  const changed=[frame];
+  const side=dy>0?'S':'N';
+  // The extent of the members of a group, on the side the frame moves to.
+  const reach=(p:string,get:(id:string)=>Rect)=>{
+    const ids=members(d,p),own=[...ids].map(get);
+    for(const q of d.pins) if(ids.has(q.owner)) own.push(q);
+    return dy>0 ? Math.max(...own.map(r=>r.y+r.h)) : Math.min(...own.map(r=>r.y));
+  };
   for(let p=frame.parent;p!==undefined;p=items.get(p)!.parent) {
     const old=d.items.find(b=>b.id===p)!,box=items.get(p)!;
+    const was=reach(p,i=>d.items.find(b=>b.id===i)!),now=reach(p,i=>items.get(i)!);
+    // The margin the ancestor had past its content stays; it never grows twice.
+    const need=dy>0 ? now-was : was-now;
+    if(need<=0) break;
+    if(d.pins.some(q=>q.owner===p && q.side===side)) return;
     if(dy>0) {
-      const need=next.y+next.h+(old.y+old.h-child.y-child.h)-(box.y+box.h);
-      if(need<=0) break;
       if(!isTop(old)) box.titleBox.y+=need;
       box.h+=need;
     } else {
-      const need=box.y-(next.y-(child.y-old.y));
-      if(need<=0) break;
       if(isTop(old)) box.titleBox.y-=need;
       box.y-=need;box.h+=need;
     }
-    child=old;next=box;
+    changed.push(old);
   }
-  const all=[...items.values()];
-  const lo=Math.min(d.canvas.y,...all.map(b=>b.y-16)),hi=Math.max(d.canvas.y+d.canvas.h,...all.map(b=>b.y+b.h+16));
-  return {...d,items:d.items.map(b=>items.get(b.id)!),canvas:{...d.canvas,y:lo,h:hi-lo}};
+  for(const old of changed) {
+    if(!keepsFramePlace(frameRoom(net,d,items,old),d,items.get(old.id)!)) return;
+  }
+  const scene={items:d.items.map(b=>items.get(b.id)!),pins:d.pins};
+  return {...d,...compose(net,scene,d.links)};
 }
 
 /** Links that pass through a title, with the band of a cable around it. */
@@ -192,7 +205,7 @@ type TitleForm=typeof titleForms[number];
  * their title. The side is the place of `titleBox`, which the saved layout,
  * replay and every export read.
  */
-function placeTitles(d:Drawing,moved:Set<string>,form:TitleForm) {
+function placeTitles(net:Network,d:Drawing,moved:Set<string>,form:TitleForm) {
   // A link that is level in the seated copy stays level when its title turns.
   const flat=new Set(d.links.filter(w=>w.points.length===2 && Math.abs(w.points[0]!.y-w.points[1]!.y)<level).map(w=>w.id));
   const tilts=(x:Drawing)=>x.links.some(w=>flat.has(w.id) && (w.points.length!==2 || Math.abs(w.points[0]!.y-w.points[1]!.y)>=level));
@@ -202,7 +215,7 @@ function placeTitles(d:Drawing,moved:Set<string>,form:TitleForm) {
   for(const frame of frames) {
     const now=out.items.find(b=>b.id===frame.id)!,r=expand(now.titleBox,clearance);
     if(!out.links.some(w=>moved.has(w.id) && enters(segment(w.points[0]!,w.points.at(-1)!),r))) continue;
-    const other=form==='content' ? turnTitle(out,frame.id) : shiftFrame(out,frame.id);
+    const other=form==='content' ? turnTitle(out,frame.id) : shiftFrame(net,out,frame.id);
     if(!other || tilts(other)) continue;
     const here=passes(out,now),there=passes(other,other.items.find(b=>b.id===frame.id)!);
     if(there<here || (there===here && !isTop(now))) out=other;
@@ -367,7 +380,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     // on one, with the halo. Every copy is one trial against the budget. A
     // copy tried before keeps its verdict: if it passed, it already
     // competes and this seating ends; if it failed, the next copy follows.
-    const copies=titleForms.map(form=>placeTitles(chords,set,form)).filter(c=>c!==chords);
+    const copies=titleForms.map(form=>placeTitles(net,chords,set,form)).filter(c=>c!==chords);
     for(const seated of [...copies,chords]) {
       const key=JSON.stringify([seated.links.map(w=>w.points),seated.items.map(b=>[b.y,b.h,b.titleBox])]);
       if(seen.has(key)) {
