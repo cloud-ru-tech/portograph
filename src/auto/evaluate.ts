@@ -3,7 +3,7 @@ import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
 import type { Box } from '../geometry/types.js';
-import { center, sizeOnFace } from './place.js';
+import { center, onFace, sizeOnFace } from './place.js';
 import { coversBend } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
@@ -229,10 +229,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         p.w !== size.w || p.h !== size.h || !contains(canvas,p)) {
       fail('Missing or invalid port ' + expected.id); continue;
     }
-    const {x,y} = center(p);
-    const onFace = { N: y-b.y, S: y-bottom(b), W: x-b.x, E: x-right(b) };
-    if (!(Math.abs(onFace[p.side]) < eps) || x < b.x-eps || x > right(b)+eps || y < b.y-eps || y > bottom(b)+eps)
-      fail('Detached port ' + p.id);
+    const {x} = center(p);
+    if (!onFace(p,b,eps)) fail('Detached port ' + p.id);
     if (b.mesh && (x < b.titleBox.x + b.titleBox.w + 6 || (p.side !== 'N' && p.side !== 'S')))
       fail('Invalid bus joint ' + p.id);
     if (overlaps(p,b.titleBox)) fail('Port obscures name ' + p.id);

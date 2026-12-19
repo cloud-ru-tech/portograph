@@ -2,6 +2,16 @@ import type { Body, Face, Item, Network, Pin, Placement, Point, Rect, Scene, Ter
 
 export const center = (b: Rect): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 const faces: Face[] = ['N', 'E', 'S', 'W'];
+/** A terminal stands on its face: its centre on the edge named by its side,
+ * and its whole box along that edge, within `tolerance` px. Stage 5
+ * (`evaluate`) and the render contract (`drawingProblems`) both ask it,
+ * each with its own tolerance. */
+export function onFace(t: Rect & { side: Face }, owner: Rect, tolerance: number) {
+  const c = center(t), row = t.side === 'N' || t.side === 'S';
+  const edge = { N: owner.y, S: owner.y + owner.h, W: owner.x, E: owner.x + owner.w }[t.side];
+  const [at, start, end, low, high] = row ? [c.y, t.x, t.x + t.w, owner.x, owner.x + owner.w] : [c.x, t.y, t.y + t.h, owner.y, owner.y + owner.h];
+  return Math.abs(at - edge) <= tolerance && start >= low - tolerance && end <= high + tolerance;
+}
 const horizontal = (side: Face) => side === 'N' || side === 'S';
 /** A half turn leaves the box unchanged. Keep both vertical headings
  * bottom-to-top, including short names that fit either way. Measure the

@@ -18,6 +18,7 @@ import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
 import { card, stack, subtitleGap } from './network.js';
 import { cableWidth } from './strokes.js';
+import { onFace } from './place.js';
 import { drawioOrder, haloParents } from './halo.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
@@ -55,18 +56,6 @@ interface Index {
 
 const center = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const near = (a: number, b: number) => Math.abs(a - b) <= EPSILON;
-const within = (v: number, lo: number, hi: number) => v >= lo - EPSILON && v <= hi + EPSILON;
-
-/** A terminal centre lies on the owner edge named by its side. */
-function onSide(t: Terminal, owner: Rect): boolean {
-  const c = center(t);
-  switch (t.side) {
-    case 'N': return near(c.y, owner.y) && within(c.x, owner.x, owner.x + owner.w);
-    case 'S': return near(c.y, owner.y + owner.h) && within(c.x, owner.x, owner.x + owner.w);
-    case 'W': return near(c.x, owner.x) && within(c.y, owner.y, owner.y + owner.h);
-    case 'E': return near(c.x, owner.x + owner.w) && within(c.y, owner.y, owner.y + owner.h);
-  }
-}
 
 /** Contract violations that make a drawing unsafe to render. Empty when the drawing is consistent. */
 export function drawingProblems(d: Drawing): string[] {
@@ -103,7 +92,7 @@ export function drawingProblems(d: Drawing): string[] {
       problems.push(`invalid rotation for terminal ${pin.id}`);
     if (!owner) { problems.push(`terminal ${pin.id} has unknown owner ${pin.owner}`); continue; }
     if (pin.kind === 'frame' && owner.kind !== 'group') problems.push(`frame terminal ${pin.id} is not on a group`);
-    if (!onSide(pin, owner)) problems.push(`terminal ${pin.id} centre is not on the ${pin.side} edge of ${pin.owner}`);
+    if (!onFace(pin, owner, EPSILON)) problems.push(`terminal ${pin.id} is not on the ${pin.side} edge of ${pin.owner}`);
   }
   for (const wire of d.links) {
     if (wire.points.length < 2) { problems.push(`cable ${wire.id} has fewer than two points`); continue; }
