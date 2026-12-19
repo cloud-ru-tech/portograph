@@ -71,6 +71,8 @@ function members(d:Drawing,id:string) {
 // Heuristic: a link whose ends differ by less than one pixel in height reads
 // as level; a seat can leave half a pixel between two terminal centres.
 const level=1;
+// Heuristic: a vertical run shorter than one pixel reads as no run.
+const shortRun=1;
 // Coordinates of one run are equal up to float noise (as in stage 5, evaluate.ts).
 const tolerance=1e-5;
 
@@ -115,10 +117,10 @@ export function turnTitle(d:Drawing,id:string):Drawing|undefined {
       points[0]={x:points[0]!.x,y:points[0]!.y+dy};
     }
     else {
-      const k=points.findIndex((p,i)=>i+1<points.length && Math.abs(p.x-points[i+1]!.x)<1e-6);
+      const k=points.findIndex((p,i)=>i+1<points.length && Math.abs(p.x-points[i+1]!.x)<tolerance);
       if(k<0) return;
       const run=points[k+1]!.y-points[k]!.y;
-      if(Math.sign(run-dy)!==Math.sign(run) || Math.abs(run-dy)<1) return;
+      if(Math.sign(run-dy)!==Math.sign(run) || Math.abs(run-dy)<shortRun) return;
       for(let i=0;i<=k;i++) points[i]={x:points[i]!.x,y:points[i]!.y+dy};
     }
     links.push({...w,points:a ? points : points.reverse()});

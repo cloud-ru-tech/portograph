@@ -101,6 +101,9 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
 | Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
+| Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. A seat can leave half a pixel between two terminal centres. |
+| Title crossing band: one title line height | `textCrossings`, `src/auto/direct-lines.ts` | A crossing this near a group or sheet title reads as on it, even behind a halo. A preference among copies of one batch, before the cost. |
+| Sibling gap of a revised frame 36 px | `GAP` via `keepsFramePlace`, `src/auto/frames.ts` | A frame that a revision moves or grows keeps the placement gap to its siblings (bus bars with their tap stems included); a tighter gap never becomes tighter. The same floor as `foreign-turn`. |
 | Raster cap 256 MiB of RGBA | `src/render/raster.ts` | PNG export refuses a surface it cannot allocate. |
 | Fallback clearance 8 px, deadline 10 s a batch | `src/route/fallback.ts` | Hand layout only; libavoid runs in a worker that the host can end. |
 
