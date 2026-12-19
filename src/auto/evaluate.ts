@@ -143,6 +143,14 @@ export function evaluate(net: Network, drawing: Drawing): Evaluation {
 
 /** Earlier snapshots allowed labels over their own turns. Keep their geometry
  * intact on replay and re-save without relaxing checks for new candidates. */
+/** The crowded bends of a drawing (`Metrics.crowdedBends`): the link and
+ * the point of each. The one definition of a crowded bend (`checkBend`). */
+export function crowdedBends(net: Network, drawing: Drawing): {id:string; at:Point}[] {
+  const found: {id:string; at:Point}[] = [];
+  inspect(net, drawing, undefined, undefined, undefined, 'strict', found);
+  return found;
+}
+
 export function evaluateSnapshot(net: Network, drawing: Drawing): Evaluation {
   return inspect(net, drawing, undefined, undefined, undefined, 'snapshot');
 }
@@ -184,7 +192,7 @@ export function finishDrawing(net: Network, drawing: Drawing, repair=false): Eva
   return result;
 }
 
-function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict'): Evaluation {
+function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict', crowdedAt?: {id:string; at:Point}[]): Evaluation {
   const { items, links, pins, canvas } = drawing;
   const errors = new Set<string>();
   function fail(message: string) { if (errors.size < 20) errors.add(message); }
@@ -274,6 +282,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   };
   const checkBend=(s:Segment,t:Segment)=>{
     if(!s.bend || !nearBend(s,t) || leaving(s,t)) return;
+    if(crowdedAt && !crowded.has(s)) crowdedAt.push({id:s.id,at:s.a});
     crowded.add(s);
     if(close && close.length<64 && s.width && t.width) close.push([s,t]);
   };

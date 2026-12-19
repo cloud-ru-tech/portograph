@@ -9,6 +9,7 @@ import { detourScene } from '../src/auto/detour-scene.js';
 import { graphWork } from '../src/auto/detour.js';
 import { exposure, rimStrip } from '../src/auto/frame-routes.js';
 import { routeSpace } from '../src/auto/detour-graph.js';
+import { linkUnits } from '../src/auto/direct-lines.js';
 import { frameGap } from '../src/auto/frames.js';
 import { seatChords, seatLinks } from '../src/auto/block-chords.js';
 import { center, sizeOnFace } from '../src/auto/place.js';
@@ -387,7 +388,8 @@ it('retries a link that stays bent with the detour search, and counts the retry 
 
 // Round 6: route 1 (the owner's pick) for the link of Top 2.2 to Gateway B.
 it('gives a link that stays bent its shortest bent route past a frame corner, with a first bend beside a link of its own node',()=>{
-  for(const name of ['a-first-bend-may-stand-beside-a-link-of-its-own-node','a-first-bend-may-stand-beside-a-link-of-its-own-node-reversed']) {
+  // The only corpus sheets that hold the case: three-continents and its twin with Top 3 first.
+  for(const name of ['three-continents','three-continents-top-3-first']) {
     const doc=sheet(name),{recommended}=autoLayout(doc),d=recommended.drawing;
     const w=d.links.find(l=>l.id==='t2-2~loc-b-gw')!,pins=new Map(d.pins.map(p=>[p.id,p]));
     // Down off the bottom of Top 2.2, into the east face of Gateway B, three bends.
@@ -414,4 +416,30 @@ it('offers corner sites of a frame outside its rim strip',()=>{
       [r.y,r.y+r.h].some(y=>Math.abs(Math.abs(p.y-y)-Math.max(frameGap,rimStrip))<1e-9))!;
     expect(f).toBeDefined();
   }
+});
+
+// Round 7 (FIX-2): the lone-unit rule reads the one unit definition.
+it('keeps a link out of the bent retry when its parallel companion has a fan end and cannot change',()=>{
+  // w1 and w2 join the same two nodes; w2 ends on a shared fan port, so it is
+  // not eligible for direct lines. Its unit for the chords is w1 alone, but
+  // w1 is not alone: its companion binds it.
+  const rank=new Map([['w1',0],['w2',1],['w3',2]]);
+  const {units,alone}=linkUnits(['w1','w3'],[['w1','w2']],new Set(['w1','w3']),rank);
+  expect([...units.values()]).toEqual([['w1'],['w3']]);
+  expect(alone('w1')).toBe(false);
+  expect(alone('w3')).toBe(true);
+});
+
+// Round 7 (FIX-3, FIX-4): the second search after a crowded refusal, and the wire limit.
+it('searches a crowded refusal once more with its crowded bends closed, and says when the wire limit cut the list',()=>{
+  const {work}=autoLayout(sheet('three-canton-groups-close-up-to-a-band-gap'));
+  const b=work!.direct!.bent;
+  // Two first routes had crowded bends; one of the second searches gives a kept route.
+  expect(b.reopened).toBe(2);
+  expect(b.changed).toBe(3);
+  // Six wires searched, more lone bent wires left: the limit cut the list (R4).
+  expect(b.selected).toBe(6);
+  expect(b.truncated).toBe(true);
+  const short=autoLayout(sheet('a-short-lead-does-not-reverse-beside-its-port')).work!.direct!.bent;
+  expect(short).toMatchObject({selected:2,truncated:false});
 });

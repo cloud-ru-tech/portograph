@@ -44,4 +44,16 @@ it('does not count the first bend of a link beside its node as crowded by anothe
   expect(foreign).toBeDefined();
   const f=foreign.points;
   expect(crowded(changed(along(f[0]!,f[1]!,0.5,1)))).toBe(1);
+  // A link of two other nodes that passes beside the node still crowds the
+  // bend there: only another link of the same node is exempt. The foreign
+  // link bends 1 px past the bend of `bent`, so each bend crowds the other.
+  const q=along(start,end,2/l,1),q2=along(start,end,2/l,2);
+  const both={...changed(q),links:changed(q).links.map(w=>w===foreign ? {...w,points:[f[0]!,q2,f.at(-1)!]} : w)};
+  expect(crowded(both)).toBe(2);
+  // The last bend of a link before its node counts as its first bend off it
+  // (the node at the end of the link): beside the node, it is exempt too.
+  const atEnd=owner(bent.to)===node,far=atEnd ? bent.points[0]! : bent.points.at(-1)!,near=atEnd ? bent.points.at(-1)! : bent.points[0]!;
+  const lead=along(far,q,2/Math.hypot(q.x-far.x,q.y-far.y),0);
+  const points=atEnd ? [far,lead,q,near] : [near,q,lead,far];
+  expect(crowded({...d,links:d.links.map(w=>w===bent ? {...w,points} : w)})).toBe(0);
 });

@@ -4,14 +4,14 @@ import { graphWork, keepsClearance, keepsFanTraces, keepsFinalCurves, linkLimit,
 import { detourGraph, routeLength } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
-import { compose, crossingSine, enters, evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
+import { compose, crossingSine, crowdedBends, enters, evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace } from './frames.js';
 import { alignLinkLabels, keepsLabelBorders } from './link-labels.js';
 import type { Candidate, Refusal } from './ranking.js';
 import { expand } from './routing/labels.js';
-import { clearance, nearSegment } from './strokes.js';
+import { clearance } from './strokes.js';
 import type { Body, Drawing, Network, Point, Rect, Wire } from './types.js';
 
 type Segment={a:Point;b:Point;minX:number;minY:number;maxX:number;maxY:number};
@@ -35,9 +35,11 @@ export interface DirectWork {
   blockLimit:boolean;
   /** The bent retry: links still bent after the chords, routed again with
    * the detour search (shortest path, ends free on every face). `selected`
-   * wires (at most `linkLimit`), whole-drawing `checked` trials, `changed`
+   * wires searched (at most `linkLimit`), `truncated` when the limit left
+   * candidates unsearched, `reopened` second searches with the crowded bends
+   * of the first route closed, whole-drawing `checked` trials, `changed`
    * wires kept, graph `probes`, and `exhausted` when a search hit its limit. */
-  bent:{selected:number;checked:number;changed:number;probes:number;exhausted:boolean};
+  bent:{selected:number;truncated:boolean;reopened:number;checked:number;changed:number;probes:number;exhausted:boolean};
   guarded:DirectGuards;
 }
 
@@ -336,6 +338,29 @@ function carried(w:Wire,next:Wire) {
     (!w.labelBox ? !next.labelBox : !!next.labelBox && same(w.labelBox,next.labelBox));
 }
 
+/** The units of direct lines, from the groups that change as one (complete
+ * solid blocks and parallel companions). A unit holds the eligible members
+ * of every group that shares a link with it, straight ones too, so they can
+ * give up a slot to a member that becomes a chord. A link is `alone` when no
+ * group of two or more holds it, eligible or not: a companion on a fan end
+ * still binds it, so the bent retry never moves it one by one. */
+export function linkUnits(pending:string[],groups:string[][],eligible:ReadonlySet<string>,rank:ReadonlyMap<string,number>) {
+  const units=new Map<string,string[]>();
+  for(const id of pending) {
+    const unit=new Set([id]);
+    for(let grew=true;grew;) {
+      grew=false;
+      for(const members of groups) if(members.some(m=>unit.has(m))) for(const m of members) {
+        if(eligible.has(m) && !unit.has(m)) {unit.add(m);grew=true;}
+      }
+    }
+    const ids=[...unit].sort((a,b)=>rank.get(a)!-rank.get(b)!);
+    units.set(ids.join('\n'),ids);
+  }
+  const alone=(id:string)=>groups.every(members=>members.length<2 || !members.includes(id));
+  return {units,alone};
+}
+
 const excess=(w:Wire)=>{
   const a=w.points[0]!,b=w.points.at(-1)!;
   return routeLength(w)-Math.hypot(b.x-a.x,b.y-a.y);
@@ -348,7 +373,7 @@ const excess=(w:Wire)=>{
  * among the alternatives. A batch removes bends and bends no other wire. */
 export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],align=finalLabels(net),trials=chordTrials) {
   const work:DirectWork={attempts:0,blocked:0,checked:0,changed:0,exhausted:false,sceneTooLarge:false,noSlots:0,noLabel:0,repeated:0,titlesTurned:0,blockLimit:false,
-    bent:{selected:0,checked:0,changed:0,probes:0,exhausted:false},
+    bent:{selected:0,truncated:false,reopened:0,checked:0,changed:0,probes:0,exhausted:false},
     guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0}};
   const base=ranked[0]!,d=base.drawing;
   if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return work;}
@@ -371,20 +396,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   // Parallel links (the same two nodes, CONTEXT.md) run as companions:
   // they also change as one.
   const groups=[...blocks.map(b=>b.members),...parallels(d).values()];
-  // A unit holds the straight members of its blocks and bundles too, so
-  // they can give up a slot to a member that becomes a chord.
-  const eligible=new Set(all),units=new Map<string,string[]>();
-  for(const id of pending) {
-    const unit=new Set([id]);
-    for(let grew=true;grew;) {
-      grew=false;
-      for(const members of groups) if(members.some(m=>unit.has(m))) for(const m of members) {
-        if(eligible.has(m) && !unit.has(m)) {unit.add(m);grew=true;}
-      }
-    }
-    const ids=[...unit].sort((a,b)=>rank.get(a)!-rank.get(b)!);
-    units.set(ids.join('\n'),ids);
-  }
+  const {units,alone}=linkUnits(pending,groups,new Set(all),rank);
   let best=base,aligned:Drawing|undefined,pairs:number|undefined;
   const reject=(errors:string[])=>refused.push({engine:base.engine,variant:base.variant,
     portOrientation:base.portOrientation,revision:'direct-lines',errors});
@@ -537,15 +549,17 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   function retryBent() {
     const unit=sizeUnit(net),turns=(w:Wire)=>w.points.filter((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p)).length;
     const current=()=>new Map(best.drawing.links.map(w=>[w.id,w]));
-    const alone=new Set([...units.values()].filter(ids=>ids.length===1).map(ids=>ids[0]!));
-    const order=pending.filter(id=>alone.has(id) && bent(current().get(id)!))
-      .sort((a,b)=>excess(current().get(b)!)-excess(current().get(a)!) || rank.get(a)!-rank.get(b)!).slice(0,linkLimit);
+    const order=pending.filter(id=>alone(id) && bent(current().get(id)!))
+      .sort((a,b)=>excess(current().get(b)!)-excess(current().get(a)!) || rank.get(a)!-rank.get(b)!);
     for(const id of order) {
-      work.bent.selected++;
+      // `linkLimit` wires searched; a wire the search cannot take (a
+      // labelled run, a shared end) takes no place in it.
+      if(work.bent.selected>=linkLimit) {work.bent.truncated=true;return;}
       const d=best.drawing,w=current().get(id)!;
       if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return;}
       const search=detourGraph(d,w,unit,detourScene(d,net));
       if(!search) continue;
+      work.bent.selected++;
       // Both searches of one wire share its probes (R4).
       const budget=graphWork(routeProbes);
       const attempt=(closed?:ReadonlySet<string>)=>{
@@ -554,19 +568,17 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
         const links=d.links.map(l=>l.id===id ? {...l,points:route.points} : l);
         if(turns(links.find(l=>l.id===id)!)>=turns(w)) return {};
         const pins=d.pins.map(p=>p.id===w.from ? route.start : p.id===w.to ? route.end : p);
-        const crowded=work.guarded.crowded;
-        return {route,next:check({...d,pins,links},new Set(),true),crowded:work.guarded.crowded>crowded};
+        const crowded=work.guarded.crowded,seated={...d,pins,links};
+        return {seated,next:check(seated,new Set(),true),crowded:work.guarded.crowded>crowded};
       };
-      const first=attempt(),{route,crowded}=first;
+      const first=attempt(),{seated,crowded}=first;
       let {next}=first;
       // When the crowded-bend guard refused the route, close each of its
-      // bends that stands on another cable (the stage 5 predicate,
-      // `nearSegment`) and search once more. One retry, no loop.
-      if(route && !next && crowded) {
-        const others=d.links.filter(l=>l.id!==id);
-        const closed=new Set(route.points.slice(1,-1).filter(p=>others.some(l=>
-          l.points.slice(1).some((q,i)=>nearSegment(p,l.points[i]!,q)))).map(p=>p.x+','+p.y));
-        if(closed.size) ({next}=attempt(closed));
+      // bends that stage 5 counts as crowded (`crowdedBends`, the one
+      // definition) and search once more. One retry, no loop.
+      if(seated && !next && crowded) {
+        const closed=new Set(crowdedBends(net,seated).filter(c=>c.id===id).map(c=>c.at.x+','+c.at.y));
+        if(closed.size) {work.bent.reopened++;({next}=attempt(closed));}
       }
       work.bent.probes+=budget.probes;
       work.bent.exhausted||=budget.exhausted || budget.scanExhausted;
