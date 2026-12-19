@@ -3,7 +3,9 @@ import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, restoreAutoLayout, saveAutoLayout, type Refusal } from '../src/auto/index.js';
 import { center } from '../src/auto/place.js';
-import { retryNearSlot } from '../src/auto/near-slots.js';
+import { centreLines, retryNearSlot } from '../src/auto/near-slots.js';
+import * as graph from '../src/auto/detour-graph.js';
+import { keepsClearance } from '../src/auto/detour.js';
 import { routeLength } from '../src/auto/detour-graph.js';
 import * as evaluation from '../src/auto/evaluate.js';
 import { orderForSearch } from '../src/auto/order.js';
@@ -44,4 +46,67 @@ it('leaves the incumbent untouched if the new placement fails a geometry check',
     expect(ranked).toHaveLength(1);
     expect(JSON.stringify(base)).toBe(old);
   } finally {check.mockRestore();}
+});
+
+const prepared=()=>({net:orderForSearch(makeNetwork(doc)),base:structuredClone(autoLayout(doc).alternatives[0]!)});
+const rescore=(net:ReturnType<typeof makeNetwork>,c:{drawing:Parameters<typeof evaluate>[1];metrics:unknown;selectionCost?:number})=>{
+  const {errors,metrics}=evaluate(net,c.drawing);
+  expect(errors).toEqual([]);
+  Object.assign(c,{metrics,selectionCost:metrics.cost});
+};
+
+it('keeps the frame padding beside the turns of a wire that stays',()=>{
+  const {net,base}=prepared();
+  // A stationary wire turns at x=125, inside the column the move empties.
+  const w=base.drawing.links.find(l=>l.id==='twig-12~oak-2')!;
+  w.points=[{x:217,y:354},{x:228,y:354},{x:228,y:400},{x:125,y:400},{x:125,y:425},{x:380,y:425},{x:380,y:354},{x:403,y:354}];
+  rescore(net,base);
+  const ranked=[base];
+  expect(retryNearSlot(net,ranked,[]).changed).toBe(true);
+  const grove=ranked[0]!.drawing.items.find(b=>b.id==='grove')!;
+  expect(125-grove.x).toBeGreaterThanOrEqual(16);
+});
+
+it('keeps an off-centre frame title inside the trimmed frame',()=>{
+  const {net,base}=prepared();
+  const g=base.drawing.items.find(b=>b.id==='grove')!;
+  g.titleBox={...g.titleBox,x:g.x+g.w-g.titleBox.w-6};
+  rescore(net,base);
+  const ranked=[base],refused:Refusal[]=[];
+  expect(retryNearSlot(net,ranked,refused).changed).toBe(true);
+  expect(refused).toEqual([]);
+  const box=ranked[0]!.drawing.items.find(b=>b.id==='grove')!;
+  expect(box.titleBox.x).toBeGreaterThanOrEqual(box.x);
+  expect(box.titleBox.x+box.titleBox.w).toBeLessThanOrEqual(box.x+box.w);
+});
+
+it('takes centres within the owned tolerance as one slot line',()=>{
+  const body=(x:number)=>({x,y:0,w:70,h:36} as Parameters<typeof centreLines>[0][number]);
+  expect(centreLines([body(143),body(143+3e-14),body(143+6e-14),body(259)],'x')).toEqual([178,294]);
+});
+
+it('reports a route search cut short on the last slot as truncated',()=>{
+  const {net,base}=prepared();
+  const search=vi.spyOn(graph,'detourGraph').mockReturnValue(((work:{exhausted:boolean})=>{work.exhausted=true;return undefined;}) as never);
+  try {
+    const work=retryNearSlot(net,[base],[]);
+    expect(work.attempts).toBe(1);
+    expect(work.truncated).toBe(true);
+  } finally {search.mockRestore();}
+});
+
+it('skips the near slot retry in fast mode',()=>{
+  expect(autoLayout(doc,{fast:true}).work!.nearSlot).toBeUndefined();
+});
+
+it('compares a moved frame with every wire, not only the changed ones',()=>{
+  const {net,base}=prepared();
+  const w=base.drawing.links.find(l=>l.id==='twig-12~oak-2')!;
+  w.points=[{x:217,y:354},{x:228,y:354},{x:228,y:400},{x:125,y:400},{x:125,y:425},{x:380,y:425},{x:380,y:354},{x:403,y:354}];
+  rescore(net,base);
+  const after=structuredClone(base.drawing),grove=after.items.find(b=>b.id==='grove')!;
+  // The left border closes onto the stationary run at x=125.
+  Object.assign(grove,{x:123,w:grove.w-123});
+  expect(keepsClearance(base.drawing,after,[])).toBe(false);
+  expect(keepsClearance(base.drawing,structuredClone(base.drawing),[])).toBe(true);
 });
