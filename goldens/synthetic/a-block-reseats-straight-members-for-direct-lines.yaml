@@ -1,0 +1,32 @@
+# Expected: All feeds are straight even when crossings cost more than the bends removed: bends 0,
+# crossings 36. The lower title sits at the bottom, so no crossing point falls on a title.
+sheet: {flow: TB}
+groups:
+  upper: {}
+  lower: {titleSide: bottom}
+nodes:
+  north: {group: upper}
+  west: {group: upper}
+  east: {group: upper}
+  south: {group: upper}
+  red: {group: lower}
+  blue: {group: lower}
+  amber: {group: lower}
+  green: {group: lower}
+links:
+  - [north, red]
+  - [north, blue]
+  - [north, amber]
+  - [north, green]
+  - [west, red]
+  - [west, blue]
+  - [west, amber]
+  - [west, green]
+  - [east, red]
+  - [east, blue]
+  - [east, amber]
+  - [east, green]
+  - [south, red]
+  - [south, blue]
+  - [south, amber]
+  - [south, green]

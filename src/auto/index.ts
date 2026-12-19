@@ -1,4 +1,9 @@
-import { alignLinkLabels } from './link-labels.js';
+import { directLines } from './direct-lines.js';
+import { retryForeignTurn } from './foreign-turn.js';
+import { reviseBlockChords } from './block-chords.js';
+import { blockWork } from './blocks.js';
+import { shapeWork } from './shape.js';
+import { finalLabels } from './final-labels.js';
 import { orientPipeline } from './orientation.js';
 import {centerTitles} from './frames.js';
 export type { ExportOptions } from './render.js';
@@ -7,6 +12,7 @@ export type { SvgDiagnostic } from './svg-meta.js';
 import {orderForSearch} from './order.js';
 import {bindDrawing} from './bind.js';
 import { adapt, borderOnly } from './adaptive.js';
+import { detourWork } from './detour.js';
 import { Worker } from 'node:worker_threads';
 import type { InputDocument } from '../schema.js';
 import { makeNetwork, snapshotNetwork } from './network.js';
@@ -62,7 +68,9 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   if (!candidates.length) throw new NoValidLayout(refused);
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
-  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined);
+  const detour=limited ? undefined : detourWork();
+  const shape=limited ? undefined : shapeWork();
+  const limits=adapt(jobs[0]!.net,candidates,previous,refused,limited ? borderOnly : undefined,detour,shape);
   const adaptive=limited ? undefined : limits;
   const {net,only}=jobs[0]!;
   // A second pass is worthwhile only after a tall drawing actually wins.
@@ -85,15 +93,21 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const oriented=orientPipeline(net,candidates[0]!,previous);
     if (oriented) candidates.unshift(oriented);
+    // Let every ordinary comparison between placements
+    // finish first, including the comparison with the previous drawing.
+    const blockChords=limited ? undefined : blockWork();
+    const align=finalLabels(net);
+    if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
+    const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous,align);
+    const direct=limited ? undefined : directLines(net,candidates,refused,align);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
-      const aligned=alignLinkLabels(candidate.drawing);
-      if (aligned!==candidate.drawing && !evaluate(net,aligned).errors.length) candidate.drawing=aligned;
+      candidate.drawing=align(candidate.drawing);
       bindDrawing(candidate.drawing,doc);
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,
+      adaptive,detour,shape,blockChords,foreignTurn,direct,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

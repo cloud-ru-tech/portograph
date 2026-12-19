@@ -1,6 +1,6 @@
 import type { Drawing, Network, Point, Rect, Wire } from './types.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
-import { fitFrames } from './frames.js';
+import { fitFrames, frameGap, frameInterior } from './frames.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
 import { strokeDebt } from './clearance.js';
@@ -16,10 +16,15 @@ const span=(r:Rect,axis:Axis)=>axis==='x'?r.w:r.h;
 const other=(axis:Axis)=>axis==='x'?'y':'x';
 const directions=['x','y'] as const;
 
+/** The half width of the strip along a frame side where a cable follows the
+ * rim (px, exclusive edge): `exposure` measures the run inside it. A route
+ * site that must pass a frame cleanly stands at least this far out. */
+export const rimStrip=6;
+
 // Length of a segment inside a narrow strip along a finite frame side.
 // A proper crossing spends very little distance in the strip. A shallow
 // diagonal can follow the border for hundreds of pixels between turns.
-function exposure(a:Point,b:Point,r:Rect) {
+export function exposure(a:Point,b:Point,r:Rect) {
   let total=0;
   for (const axis of directions) {
     const along=other(axis), normal=b[axis]-a[axis], run=b[along]-a[along];
@@ -30,9 +35,9 @@ function exposure(a:Point,b:Point,r:Rect) {
     for (const edge of [r[axis],r[axis]+span(r,axis)]) {
       const offset=edge-a[axis];
       if (!normal) {
-        if (Math.abs(offset)<6) total+=(right-left)*Math.abs(run);
+        if (Math.abs(offset)<rimStrip) total+=(right-left)*Math.abs(run);
       } else {
-        const t=offset/normal, radius=6/Math.abs(normal);
+        const t=offset/normal, radius=rimStrip/Math.abs(normal);
         total+=Math.max(0,Math.min(right,t+radius)-Math.max(left,t-radius))*Math.abs(run);
       }
     }
@@ -132,6 +137,68 @@ function channel(points:Point[],k:number,frame:Rect,axis:Axis,position:number) {
   return [...points.slice(0,k),lane(from<to?start:end),lane(from<to?end:start),...points.slice(k+1)];
 }
 
+// Distance to the rim in px, inclusive. Use the same coordinate
+// precision as evaluate's box tests, independent of stroke clearance.
+const rimTolerance=1e-5;
+export function frameSide(p:Point,frame:Rect) {
+  const d=depth(p,frame);
+  return Math.abs(d)<=rimTolerance?0:Math.sign(d);
+}
+
+// Clip the segment to depths strictly above the rim tolerance on both
+// axes. A corner graze can span a large bounding box on either axis.
+export function entersFrame(a:Point,b:Point,frame:Rect) {
+  let lo=0,hi=1;
+  for(const axis of directions) {
+    const start=frame[axis],end=start+span(frame,axis);
+    const u=a[axis],v=b[axis];
+    if(Math.max(u,v)-start<=rimTolerance || end-Math.min(u,v)<=rimTolerance) return false;
+    if(u===v) continue;
+    const left=(start-u+rimTolerance)/(v-u),right=(end-u-rimTolerance)/(v-u);
+    lo=Math.max(lo,Math.min(left,right));
+    hi=Math.min(hi,Math.max(left,right));
+  }
+  return lo<hi;
+}
+
+/** Count changes between the open interior and the exterior. Ignore
+ * rim vertices until the wire takes a side again. Two outside vertices
+ * may still cut across the frame on the same straight segment. */
+export function frameTransitions(points:Point[],frame:Rect) {
+  let side=0,changes=0;
+  function see(next:number) {
+    if(!next) return;
+    if(side && next!==side) changes++;
+    side=next;
+  }
+  for(const [i,b] of points.entries()) {
+    if(i && entersFrame(points[i-1]!,b,frame)) see(1);
+    see(frameSide(b,frame));
+  }
+  return changes;
+}
+
+/** One crossing is required exactly when the ends are on opposite
+ * sides. All other transitions come in unnecessary exit/entry pairs. */
+export function keepsTransitions(before:Point[],after:Point[],frames:Rect[]) {
+  const extra=(path:Point[],f:Rect)=>Math.floor(frameTransitions(path,f)/2);
+  return frames.every(f=>extra(after,f)<=extra(before,f));
+}
+
+/** Wholly external and internal wires must stay on their original side. */
+export function frameLimits(points:Point[],frames:Rect[]) {
+  const touches=(r:Rect)=>points.some((b,i)=>i>0 && hits(points[i-1]!,b,r));
+  // Keep disjoint wires disjoint. A corner touch or tangent may stay
+  // on the rim, but must not become a cut through the frame.
+  const outside=frames.flatMap(r=>{
+    if(!touches(r)) return [r];
+    const inset=frameInterior(r);
+    return touches(inset)?[]:[inset];
+  });
+  const inside=frames.filter(r=>points.every(p=>frameSide(p,r)>=0));
+  return {outside,inside};
+}
+
 export function improveFrameRoutes(net:Network,base:State):State|undefined {
   const d=base.drawing,frames=d.items.filter(b=>b.kind==='group');
   if(!frames.length || !d.links.length) return;
@@ -150,16 +217,14 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
   function clear(w:Wire,points:Point[]) {
     let limits=constraints.get(w.points);
     if (!limits) {
-      const outside=frames.filter(r=>!w.points.some((b,i)=>i>0 && hits(w.points[i-1]!,b,r)));
-      const inside=frames.filter(r=>w.points.every(p=>depth(p,r)>=0));
-      limits={outside,inside};
+      limits=frameLimits(w.points,frames);
       constraints.set(w.points,limits);
     }
     for(let j=1;j<points.length;j++){
       const u=points[j-1]!,v=points[j]!;
       if(u===w.points[j-1] && v===w.points[j])continue;
-      if((j<points.length-1 && v!==w.points[j] && frames.some(r=>gap(v,r)<5)) ||
-         limits.outside.some(r=>hits(u,v,r)) || limits.inside.some(r=>depth(v,r)<0) ||
+      if((j<points.length-1 && v!==w.points[j] && frames.some(r=>gap(v,r)<frameGap)) ||
+         limits.outside.some(r=>hits(u,v,r)) || limits.inside.some(r=>frameSide(v,r)<0) ||
          blocks.some(r=>hits(u,v,r)) ||
          d.pins.some(t=>t.id!==w.from&&t.id!==w.to&&hits(u,v,t))) return false;
     }
@@ -174,7 +239,7 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
     if(locked(w) || (!w.labelBox && (!budget || p.length>32))) continue;
     for (let k=1;k+1<p.length;k++) {
       const b=p[k]!,a=p[k-1]!,c=p[k+1]!;
-      const frame=frames.find(r=>gap(b,r)<5);
+      const frame=frames.find(r=>gap(b,r)<frameGap);
       if(!frame) continue;
       if(w.labelBox) { labels=true; break; }
       if (!budget) break;
@@ -190,7 +255,7 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
         for(const amount of offsets) for(const slide of slides) {
           let points=shift(p,k,axis,amount);
           if(points && slide) points=shift(points,k,other(axis),slide);
-          if(!points || gap(points[k]!,frame)<6 || !clear(w,points)) continue;
+          if(!points || gap(points[k]!,frame)<rimStrip || !clear(w,points)) continue;
           const after=inspect(w,points,links,frames,points[k]!);
           if(!after || after.crossings>base.metrics.maxCrossingsPerLink || after.room<4 || after.crossings>before.crossings+Math.min(4,saved) ||
              after.shallow>before.shallow+Math.min(2,shallow) ||

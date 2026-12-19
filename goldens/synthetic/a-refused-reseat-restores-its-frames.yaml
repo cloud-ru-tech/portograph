@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Expected: A refused lane reseat restores everything derived from the lanes it moved, the frames included.
 # The sheet is a-held-lane-is-reserved-before-a-foreign-lane with the access
 # servers renamed shorter (no " of the main building") and the nodes declared in the order l1, l2, l0 (the sheet as ADR-0026 left it: the access servers hang from

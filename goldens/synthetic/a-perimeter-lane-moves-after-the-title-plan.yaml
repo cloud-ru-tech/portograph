@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 0, crossings 0 -> 0. The title of storage moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: architecture-2 tickets 49 and 54. The ticket 49 crash with the fewest nodes, reduced from the `hybrid-platform` sheet
 # by removal (each node and link left is needed) and renamed. Before ticket 54 placement planned the titles, 7f then moved boxes
 # and lanes (ticket 49: the grid widens a box with no lane replay, and a perimeter lane is read again after the last title plan),

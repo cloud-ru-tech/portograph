@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 2. Text below about routes describes the drawing before it.
 # Expected: a stranded growth is given back (architecture-2 ticket 71). The user's tier-gap sheet without its two transit links. The
 # centring passes widen `srv0` toward `sw1`, `sw2` and `sw4` (247 px), and the window of its step clamps `edge-near` right of
 # `edge-far`, so no target of `srv0` stands. At the end of the centre rule that width is given back (`givenBack` names `srv0` with its

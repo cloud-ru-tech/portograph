@@ -11,11 +11,14 @@ describe('paired placement', () => {
     const doc = parseTopology('sheet: {flow: '+flow+'}\n'+chain);
     const {recommended,alternatives} = autoLayout(doc);
     const choices = [recommended,...alternatives];
-    const paired = choices.filter(c=>c.engine==='grid' && c.variant>=20 && c.variant<28 && !c.localMoves);
+    // A revision keeps its proposal's variant and the incumbent stays an alternative.
+    const paired = choices.filter(c=>c.engine==='grid' && c.variant>=20 && c.variant<28 && !c.localMoves &&
+      !c.revisions?.includes('direct-lines'));
     expect(paired.map(c=>c.variant).sort()).toEqual([20,21]);
     expect(choices.some(c=>c.engine==='free')).toBe(true);
     const columns = flow==='LR' || flow==='RL';
     expect(recommended.variant).toBe(columns ? 20 : 21);
+    expect(recommended.paired).toBe(true);
     const [a,b,,,,,g] = recommended.drawing.items.map(center);
     const axis = columns ? 'x' : 'y';
     expect(a![axis]).toBe(b![axis]);

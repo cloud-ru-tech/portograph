@@ -77,9 +77,26 @@ function meetsBorder(r:Box,f:Rect) {
   return crosses(a,b,r)||crosses(b,c,r)||crosses(c,e,r)||crosses(e,a,r);
 }
 
+/** Compare the actual caption areas after alignment, including labels
+ * whose wire stayed fixed while a frame moved across it. */
+export function keepsLabelBorders(before:Drawing,after:Drawing) {
+  const old=new Map(before.links.map(w=>[w.id,w]));
+  const prior=new Map(before.items.map(b=>[b.id,b]));
+  const frames=after.items.filter(b=>b.kind==='group');
+  for(const w of after.links) {
+    if(!w.label) continue;
+    const area=labelArea(w),previous=labelArea(old.get(w.id)!);
+    if(!area || !previous) return false;
+    for(const f of frames) {
+      if(meetsBorder(area,f) && !meetsBorder(previous,prior.get(f.id)!)) return false;
+    }
+  }
+  return true;
+}
+
 /** Work on the finished routes, after any reflection and frame adjustments.
  * All other labels remain reserved until their own replacement is safe. */
-export function alignLinkLabels(d:Drawing):Drawing {
+export function alignLinkLabels(d:Drawing,rerouted?:Set<string>):Drawing {
   if (!d.links.some(w=>w.labelBox)) return d;
   const solids:Rect[]=[...d.pins,...d.items.map(b=>b.kind==='group'?b.titleBox:b)];
   if (d.titleBox) solids.push(d.titleBox);
@@ -171,6 +188,7 @@ export function alignLinkLabels(d:Drawing):Drawing {
   }
   let changed=false;
   for (const [j,wire] of links.entries()) {
+    if (rerouted && !rerouted.has(wire.id)) continue;
     if (!wire.label || !wire.labelBox || wire.labelSegment!==undefined) continue;
     const {w,h}=wire.label, old=center(wire.labelBox);
     const runs=wire.points.slice(1).flatMap((_,i)=>{
@@ -185,7 +203,7 @@ export function alignLinkLabels(d:Drawing):Drawing {
     // Beside a level run the reserved place is the place of the caption. It moves only to sit:
     // from below its run, or from an inline chip, to a place above the same run that is clear
     // and has room.
-    const level=!near.rotation;
+    const level=!rerouted && !near.rotation;
     if (level && ((old.y-near.a.y)*near.x-(old.x-near.a.x)*near.y)*sittingSide(near)>epsilon) continue;
     const turns=bends(wire.points);
     // A caption sits on its cable: the feet of its letters point to the run, so its centre is

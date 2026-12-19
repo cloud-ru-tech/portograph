@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 1. Text below about routes describes the drawing before it.
 # Expected: the scenario of `a-chord-and-a-lane-share-a-middle-tier` under the canonical link order (ticket DR-04). The groups and nodes are the same; `bottom` is declared before `middle`,
 # so the canonical order (groups in declaration order, then nodes inside a group) gives each node its links in the order the
 # original writes them. With the joint order off (`layout.feedOrder: false`, the tests pin it) the layout is the original's

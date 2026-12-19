@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 0 -> 2. The title of c-site moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: canton-groups ticket 57, fixture 2, the swap. The shape of `overlay-links-reorder-two-locations` (ranked-groups ticket 06b) with
 # cantons in place of locations. Three cantons `ca`, `cb` and `cc` stand under one feed group; each holds a site on tier 1 and a lab on tier 2.
 # The feed group has the most nodes, so tier 0 is the anchor tier. Every routed link is a feed from `hub` to a site or a link inside a canton, so

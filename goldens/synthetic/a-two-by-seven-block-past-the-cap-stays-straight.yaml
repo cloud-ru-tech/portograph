@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 8 -> 6, crossings 4 -> 6. Text below about routes describes the drawing before it.
 # Expected: a complete 2x7 block whose 34 degree gap passes the 600 px cap stays straight and flatter (dense-16x9 ticket 04, slice 3).
 # The sheet stays wider than the aspect aim, so the gap takes the whole 34 degree demand; all 14 members are straight.
 portograph: 2

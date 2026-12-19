@@ -1,9 +1,10 @@
+import { haloParents } from './halo.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
 import type { Box } from '../geometry/types.js';
-import { center, sizeOnFace } from './place.js';
-import { coversBend } from './routing/labels.js';
+import { center, onFace, sizeOnFace } from './place.js';
+import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
@@ -56,7 +57,7 @@ function nearBend(s:Segment,t:Segment) {
 }
 
 // Clip against the open interior. Touching a corner is different from entering a body.
-function enters(s: Segment, r: Rect): boolean {
+export function enters(s: Pick<Segment,'a'|'b'|'minX'|'maxX'|'minY'|'maxY'>, r: Rect): boolean {
   if (s.maxX <= r.x + eps || s.minX >= right(r) - eps || s.maxY <= r.y + eps || s.minY >= bottom(r) - eps) return false;
   const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
   if (!dx || !dy) return true;
@@ -67,6 +68,30 @@ function enters(s: Segment, r: Rect): boolean {
 
 function turn(a: Point, b: Point, c: Point) {
   return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+}
+
+export function isBend(a:Point,b:Point,c:Point) {
+  return !same(b,c) && Math.abs(turn(a,b,c))>eps;
+}
+
+/** A proper crossing returns its sine. Zero marks contact at a bend or a
+ * shared run. Disjoint segments return undefined. */
+export function crossingSine(a:Point,b:Point,c:Point,d:Point,add?:(shallow:boolean,sine:number)=>void,
+  u=turn(a,b,c),v=turn(a,b,d)):number|undefined {
+  // Match the stage 5 sweep when callers visit a pair in reverse.
+  // For equal minima callers supply the segments in drawing order.
+  if (Math.min(c.x,d.x)<Math.min(a.x,b.x)) return crossingSine(c,d,a,b,add);
+  if (u*v>0) return;
+  const p=turn(c,d,a), q=turn(c,d,b);
+  if (p*q>0 || same(a,b) || same(c,d)) return;
+  if (u*v<0 && p*q<0 && !(Math.abs(u)<eps && Math.abs(v)<eps)) {
+    const x=distance(a,b), y=distance(c,d);
+    const sine=Math.abs(u-v)/(x*y);
+    add?.(sine<shallowSine,sine);
+    return sine;
+  }
+  if (Math.max(a.x,b.x)>=Math.min(c.x,d.x) && Math.max(c.x,d.x)>=Math.min(a.x,b.x) &&
+      Math.max(a.y,b.y)>=Math.min(c.y,d.y) && Math.max(c.y,d.y)>=Math.min(a.y,b.y)) return 0;
 }
 
 export interface Metrics {
@@ -86,6 +111,14 @@ export interface Metrics {
 }
 
 export interface Evaluation { errors: string[]; metrics: Metrics }
+
+// Keep the length scale and crossing weight common to scoring and revisions.
+export const crossingWeight = 5;
+export function sizeUnit(net: Network) {
+  const nodes=net.items.filter(b=>b.kind!=='group');
+  const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
+  return Math.max(1,Math.sqrt(ink/Math.max(1,nodes.length)));
+}
 
 /** Separate hard-to-follow crossings first. The same cable retains its
  * colour throughout, including in an editable export and in saved layouts. */
@@ -110,6 +143,14 @@ export function evaluate(net: Network, drawing: Drawing): Evaluation {
 
 /** Earlier snapshots allowed labels over their own turns. Keep their geometry
  * intact on replay and re-save without relaxing checks for new candidates. */
+/** The crowded bends of a drawing (`Metrics.crowdedBends`): the link and
+ * the point of each. The one definition of a crowded bend (`checkBend`). */
+export function crowdedBends(net: Network, drawing: Drawing): {id:string; at:Point}[] {
+  const found: {id:string; at:Point}[] = [];
+  inspect(net, drawing, undefined, undefined, undefined, 'strict', found);
+  return found;
+}
+
 export function evaluateSnapshot(net: Network, drawing: Drawing): Evaluation {
   return inspect(net, drawing, undefined, undefined, undefined, 'snapshot');
 }
@@ -151,7 +192,7 @@ export function finishDrawing(net: Network, drawing: Drawing, repair=false): Eva
   return result;
 }
 
-function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict'): Evaluation {
+function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict', crowdedAt?: {id:string; at:Point}[]): Evaluation {
   const { items, links, pins, canvas } = drawing;
   const errors = new Set<string>();
   function fail(message: string) { if (errors.size < 20) errors.add(message); }
@@ -161,7 +202,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (links.length !== net.links.length || cables.size !== links.length) fail('Wrong number of distinct links');
   if (pins.length !== net.pins.length || terminals.size !== pins.length) fail('Wrong number of distinct ports');
   if (!valid(canvas)) fail('Invalid canvas');
-  const blocks: { r: Rect; area?: Box; id: string; kind: 'port'|'node'|'text'|'link' }[] = [];
+  const blocks: { r: Rect; area?: Box; id: string; halo?: true; kind: 'port'|'node'|'text'|'link' }[] = [];
   function caption(c: Caption | undefined, r: Rect | undefined, id: string, parent: Rect = canvas) {
     if (!c && !r) return;
     if (!c || !r || !valid(r) || !contains(parent,r) || r.w + eps < c.w || r.h + eps < c.h) fail('Invalid label box for ' + id);
@@ -171,7 +212,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (drawing.titleBox) blocks.push({r:drawing.titleBox,id:'sheet',kind:'text'});
   for (const item of net.items) {
     const b = bodies.get(item.id);
-    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind || b.parent !== item.parent ||
+    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind ||
+        (b.titleHalo!==undefined && (item.kind!=='group' || b.titleHalo!==true)) || b.parent !== item.parent ||
         JSON.stringify(b.mesh) !== JSON.stringify(item.mesh) ||
         b.role !== item.role || b.class !== item.class || b.icon !== item.icon || b.cardIcon !== item.cardIcon ||
         b.stackedIcon !== item.stackedIcon || b.contentStyle !== item.contentStyle || b.duoId !== item.duoId ||
@@ -179,7 +221,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     caption(item.title,b.titleBox,item.id,b);
     if (item.parent && (!bodies.has(item.parent) || !contains(bodies.get(item.parent)!,b))) fail('Broken nesting for ' + item.id);
     if (item.kind !== 'group') blocks.push({r:b,id:b.id,kind:'node'});
-    else blocks.push({r:b.titleBox,id:b.id,kind:'text'});
+    else blocks.push({r:b.titleBox,id:b.id,kind:'text',halo:b.titleHalo});
   }
   // Sibling separation and containment imply separation of entire subtrees.
   for (let i=0; i<items.length; i++) for (let j=0; j<i; j++) {
@@ -195,10 +237,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         p.w !== size.w || p.h !== size.h || !contains(canvas,p)) {
       fail('Missing or invalid port ' + expected.id); continue;
     }
-    const {x,y} = center(p);
-    const onFace = { N: y-b.y, S: y-bottom(b), W: x-b.x, E: x-right(b) };
-    if (!(Math.abs(onFace[p.side]) < eps) || x < b.x-eps || x > right(b)+eps || y < b.y-eps || y > bottom(b)+eps)
-      fail('Detached port ' + p.id);
+    const {x} = center(p);
+    if (!onFace(p,b,eps)) fail('Detached port ' + p.id);
     if (b.mesh && (x < b.titleBox.x + b.titleBox.w + 6 || (p.side !== 'N' && p.side !== 'S')))
       fail('Invalid bus joint ' + p.id);
     if (overlaps(p,b.titleBox)) fail('Port obscures name ' + p.id);
@@ -213,8 +253,36 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const load=new Map<string,number>(), turns=new Map<string,number>();
   const segments: Segment[]=[];
   const crowded=new Set<Segment>();
+  // The nodes where a segment of a link starts or ends. For a bend (`bent`)
+  // only a node that the bend stands beside counts: its first bend off a
+  // node, within `clearance` of the node box on both axes (where the detour
+  // graph turns round a node corner). For a plain segment, the node at its
+  // first or last point.
+  const ends=(g:Segment,bent:boolean)=>{
+    const w=cables.get(g.id), n=w?.points.length ?? 0, at:string[]=[];
+    // A bend stands at g.a: the first bend off the start node when g.index
+    // is 2, the last bend before the end node when g.index is n-1. A plain
+    // segment touches the start node at index 1 and the end node at n-1.
+    const start=bent ? g.index===2 : g.index===1, end=g.index===n-1;
+    for (const [hit,id] of [[start,w?.from],[end,w?.to]] as const) {
+      const body=hit && id!==undefined ? bodies.get(terminals.get(id)?.owner ?? '') : undefined;
+      if (body?.kind!=='node') continue;
+      if (bent && !contains(expand(body,clearance),{...g.a,w:0,h:0})) continue;
+      at.push(body.id);
+    }
+    return at;
+  };
+  // Links of one node converge where they leave it: the first bend of a link
+  // beside its node is not crowded by the segment of another link that
+  // leaves the same node there (its end segment at that node). Every other
+  // nearness of a bend to a link counts.
+  const leaving=(s:Segment,t:Segment)=>{
+    const near=ends(t,false);
+    return near.length>0 && ends(s,true).some(id=>near.includes(id));
+  };
   const checkBend=(s:Segment,t:Segment)=>{
-    if(!s.bend || !nearBend(s,t)) return;
+    if(!s.bend || !nearBend(s,t) || leaving(s,t)) return;
+    if(crowdedAt && !crowded.has(s)) crowdedAt.push({id:s.id,at:s.a});
     crowded.add(s);
     if(close && close.length<64 && s.width && t.width) close.push([s,t]);
   };
@@ -249,7 +317,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       const u=points[i-1]!, v=points[i]!;
       if (same(u,v)) continue;
       length+=distance(u,v)*(l.primary ? 1.5 : 1);
-      const bend=i>1 && Math.abs(turn(points[i-2]!,u,v))>eps;
+      const bend=i>1 && isBend(points[i-2]!,u,v);
       if (bend) {
         bends++;
         if (i>2 && i<points.length-1) turns.set(l.id,(turns.get(l.id)??0)+1);
@@ -274,6 +342,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     }
   }
   segments.sort((a,b)=>a.minX-b.minX);
+  let parents: ReturnType<typeof haloParents> | undefined;
   for (let i=0;i<segments.length;i++){
     const s=segments[i]!, link=cables.get(s.id)!;
     for (const block of blocks) {
@@ -281,6 +350,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (block.kind==='port' && (block.id===link.from||block.id===link.to)) continue;
       if (block.kind==='link' && block.id===link.id &&
           (!block.area || s.index===link.labelSegment!+1)) continue;
+      // Only a single straight segment can pass behind a haloed group title,
+      // and only where every export can paint the title above it (halo.ts).
+      // Sheet titles, link labels, terminals, nodes and box collisions stay solid.
+      if (link.points.length===2 && block.halo===true && (parents??=haloParents(drawing)).get(link.id)) continue;
       if (block.area && !segmentHitsBox([s.a.x,s.a.y],[s.b.x,s.b.y],block.area)) continue;
       fail('Link ' + s.id + ' crosses ' + block.kind + ' ' + block.id);
     }
@@ -304,14 +377,14 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (t.minX>s.maxX+eps) continue;
       if (t.maxY<s.minY-eps||t.minY>s.maxY+eps) continue;
       const p=turn(s.a,s.b,t.a), q=turn(s.a,s.b,t.b);
+      const sine=crossingSine(s.a,s.b,t.a,t.b,undefined,p,q);
       if (Math.abs(p)<eps && Math.abs(q)<eps) {
         const overlap=Math.max(Math.min(s.maxX,t.maxX)-t.minX,Math.min(s.maxY,t.maxY)-Math.max(s.minY,t.minY));
         if (overlap>eps) fail('Overlapping cable segments ' + s.id + ' and ' + t.id);
-      } else if (p*q<0 && turn(t.a,t.b,s.a)*turn(t.a,t.b,s.b)<0) {
+      } else if (sine) {
         if (s.id===t.id) fail('Self-crossing cable ' + s.id);
         else {
           crossings++;
-          const sine=Math.abs(p-q)/(distance(s.a,s.b)*distance(t.a,t.b));
           if (sine<shallowSine) shallowCrossings++;
           // Primary and ordinary cables have disjoint palettes.
           if (adjacency && link.primary === cables.get(t.id)!.primary) {
@@ -340,9 +413,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const count=Math.max(1,links.length);
   // Use one size reference for every candidate. A bloated node should
   // not make the surrounding routes and white space appear shorter.
-  const nodes=net.items.filter(b=>b.kind!=='group');
-  const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
-  const unit=Math.max(1,Math.sqrt(ink/Math.max(1,nodes.length)));
+  const unit=sizeUnit(net);
   let peerDistance=0;
   for (const set of net.peers) {
     const points=set.flatMap(id=>bodies.has(id)?[center(bodies.get(id)!)]:[]);
@@ -356,7 +427,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   for (const [id,n] of turns) traceTurns+=n*Math.log1p(load.get(id)??0);
   let maxCrossingsPerLink=0;
   for (const n of load.values()) maxCrossingsPerLink=Math.max(maxCrossingsPerLink,n);
-  const refinementCost = Math.log1p(crossings/count)*5 + Math.log1p(shallowCrossings/count)*2.5
+  const refinementCost = Math.log1p(crossings/count)*crossingWeight + Math.log1p(shallowCrossings/count)*2.5
     + (bends*0.28+traceTurns*0.45)/count + Math.log1p(length/(count*unit))
     + Math.log1p(area/(items.length*unit*unit)) + Math.abs(Math.log(aspect/(net.aspect??REFERENCE_ASPECT)))*(net.aspect?1:OPEN_ASPECT_WEIGHT)
     + againstFlow/count + peerDistance/Math.max(1,items.length);

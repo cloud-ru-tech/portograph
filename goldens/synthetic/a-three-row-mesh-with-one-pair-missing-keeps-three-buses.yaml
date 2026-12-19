@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 20 -> 18, crossings 35 -> 35. Text below about routes describes the drawing before it.
 # Expected: Three buses, no trunk: partial-mesh on the pairs of rows 0-1 and 1-2, incomplete on rows 0-2; the cross links draw as plain overlay links.
 # The three-row mesh without the link A2-C2, so the rows 0 and 2 are not joined completely.
 # Source: architecture ticket 21 (docs/design/mesh-bus.md, section 12). Test-only input; test/pipeline/mesh-bus-trunk.test.ts reads it.

@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 1. Text below about routes describes the drawing before it.
 # Expected: one spanning chord and one transit lane in one middle tier (architecture ticket 22): one of the two links between tiers 0 and 2 has a clear
 # corridor beside the middle bodies and draws straight; the other would cross a middle frame and keeps its lane, outside the corridor of the chord.
 # Test-only input owned by architecture ticket 22; test/pipeline/span-chords.test.ts reads it.

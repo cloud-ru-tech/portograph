@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: A frame of two cells slides off a straight overlay chord inside its column slack (ticket 80).
 # The location `loc` has a core cell on tier 1 and a zone cell on tier 2; the zone's long title widens its box, so its nodes have
 # slack. `src` (tier 0) syncs with `dst` (tier 3); the chord runs past the zone cell. Every link of the frame's cells stays off an

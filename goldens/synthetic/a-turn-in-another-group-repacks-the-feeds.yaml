@@ -1,0 +1,25 @@
+# Expected: The feed from fan2 to yew no longer turns inside Den. All six links finish straight
+# with no crossings. The chord from fan1 to oak clips the corner of Den. A straight pass does
+# not trigger a retry. The former winner stays available as the first alternative (ticket 05).
+portograph: 2
+groups:
+  arch: {}
+  bay: {}
+  den: {}
+  fan: {}
+nodes:
+  oak: { group: arch }
+  yew: { group: arch }
+  bay1: { group: bay }
+  bay2: { group: bay }
+  den1: { group: den }
+  den2: { group: den }
+  fan1: { group: fan }
+  fan2: { group: fan }
+links:
+  - [bay1, oak]
+  - [bay2, yew]
+  - [den1, oak]
+  - [den2, yew]
+  - [fan1, oak]
+  - [fan2, yew]

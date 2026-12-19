@@ -184,7 +184,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
     if (budget.exhausted) break;
     const variants = engine === 'grid' && net.items.some(b => b.mesh) ? [0,1,2,3] : [0,1];
     if (!budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
-    const extra: {variant:number; scene:()=>Scene; leading:boolean; strategy?:Candidate['strategy']}[] =
+    const extra: {variant:number; scene:()=>Scene; leading:boolean; paired?:true; strategy?:Candidate['strategy']}[] =
       engine === 'grid' ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
     if (engine==='grid') {
       const fan=fanPlacement(net);
@@ -227,7 +227,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         for (const draft of drafts) {
           const wider=draft.router==='channel';
           if (wider) channels.add(draft.drawing);
-          candidates.push({...draft,engine,variant:wider?variant+10:variant,strategy:trial?.strategy});
+          candidates.push({...draft,engine,variant:wider?variant+10:variant,paired:trial?.paired,strategy:trial?.strategy});
         }
       } catch (error) {
         refused.push({ engine, variant, errors: [error instanceof Error ? error.message : String(error)] });

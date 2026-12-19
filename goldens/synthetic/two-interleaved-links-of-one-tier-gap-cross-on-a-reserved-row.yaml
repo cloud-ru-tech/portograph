@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 1. Text below about routes describes the drawing before it.
 # Expected: Ticket 36's shape (ranked-groups ticket 39). `site` holds three routers on rank 0 and four switches on rank 1
 # in one frame; the `orthogonal` route keeps the links off the ticket 34 chord. Link-4 (first router to the third switch)
 # and link-7 (second router to the second switch) interleave: the source ports of the pair run left to right, the target

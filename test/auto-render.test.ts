@@ -167,7 +167,7 @@ describe('contract checks', () => {
     d.links[0] = { ...d.links[0]!, points: [{ x: 0, y: 0 }, d.links[0]!.points[1]!], dash: '4 x' };
     const problems = drawingProblems(d).join('\n');
     expect(problems).toContain('duplicate terminal id a.p1');
-    expect(problems).toContain('terminal a.p2 centre is not on the E edge of a');
+    expect(problems).toContain('terminal a.p2 is not on the E edge of a');
     expect(problems).toContain('cable L1 does not end at the centre of terminal a.p1');
     expect(problems).toContain('cable L1 has an invalid dash list');
     expect(() => renderAutoSvg(d)).toThrow(/Cannot render drawing/);

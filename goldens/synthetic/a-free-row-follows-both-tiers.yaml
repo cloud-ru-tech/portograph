@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 1, crossings 0 -> 3. The title of leaf-far moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: a free row follows both of its neighbour tiers (architecture-2 ticket 72, the joint stage-4 order). `spine` feeds `aggr`, and
 # `aggr` feeds two sink groups; `sp0` feeds ag0 and ag4 at the two ends of the row, and the transit links sp0 -> lf0 and sp1 -> lf1 pass
 # `aggr`. No corridor sweep judges `aggr` (it is the anchor tier), so before the ticket the row kept ELK's order and sp0 stretched over the

@@ -68,7 +68,11 @@ export interface Network {
   aspect?: number;
 }
 export type Placement = Record<string, Rect>
-export interface Body extends Item, Rect { titleBox: Rect }
+export interface Body extends Item, Rect {
+  titleBox: Rect;
+  /** A group title painted over chords. Absent keeps the title clear. */
+  titleHalo?: true;
+}
 export interface Terminal extends Pin, Rect { side: Face }
 export interface Scene {
   items: Body[];

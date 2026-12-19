@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 6 -> 5, crossings 0 -> 0. The title of core moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: A chain of one-rank tiers packs over the final x of its feeds (ranked-groups ticket 33). The lowest tier is
 # the anchor tier: three locations, `west` much wider than the other two. Above it stand two tiers of one-rank groups
 # in a chain: `dist`, fed by the gateways of the anchor tier, and `core`, fed by `dist`. Two two-rank locations stand

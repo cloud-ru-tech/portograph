@@ -1,0 +1,28 @@
+# Expected: Den's feed to oak keeps its three turns inside Fan. Two of the four placements
+# pass the checks but neither beats the incumbent. Keep zero crossings and every straight
+# member of the block between Bay and Arch (ticket 05).
+portograph: 2
+groups:
+  arch: {}
+  bay: {}
+  den: {}
+  fan: {}
+nodes:
+  oak: { group: arch }
+  yew: { group: arch }
+  bay1: { group: bay }
+  bay2: { group: bay }
+  den1: { group: den }
+  den2: { group: den }
+  fan1: { group: fan }
+  fan2: { group: fan }
+links:
+  - [bay1, oak]
+  - [bay2, yew]
+  - [bay1, yew]
+  - [bay2, oak]
+  - [bay1, bay2]
+  - [den1, oak]
+  - [den2, yew]
+  - [fan1, oak]
+  - [fan2, yew]

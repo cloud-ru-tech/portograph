@@ -1,0 +1,38 @@
+# Expected: All sixteen links of the complete 4 x 4 block are straight chords.
+# With the Leaves title at the top, four chords would cross on it. Moving the
+# content of Leaves up under a bottom title would make the longest chords
+# flatter than 1:3 along the frame rims, so the Leaves frame moves down round
+# its content instead (form 2 of the title turn): the title stands at the
+# bottom, clear of every chord, and no chord changes. The canvas grows by the
+# shift.
+portograph: 2
+profile: network
+groups:
+  spines: { tier: 0, label: Spines }
+  leaves: { tier: 1, label: Leaves }
+nodes:
+  S1: { group: spines, class: router }
+  S2: { group: spines, class: router }
+  S3: { group: spines, class: router }
+  S4: { group: spines, class: router }
+  L1: { group: leaves, class: router }
+  L2: { group: leaves, class: router }
+  L3: { group: leaves, class: router }
+  L4: { group: leaves, class: router }
+links:
+  - { from: S1, to: L1 }
+  - { from: S1, to: L2 }
+  - { from: S1, to: L3 }
+  - { from: S1, to: L4 }
+  - { from: S2, to: L1 }
+  - { from: S2, to: L2 }
+  - { from: S2, to: L3 }
+  - { from: S2, to: L4 }
+  - { from: S3, to: L1 }
+  - { from: S3, to: L2 }
+  - { from: S3, to: L3 }
+  - { from: S3, to: L4 }
+  - { from: S4, to: L1 }
+  - { from: S4, to: L2 }
+  - { from: S4, to: L3 }
+  - { from: S4, to: L4 }

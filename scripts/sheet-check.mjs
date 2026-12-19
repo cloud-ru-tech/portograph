@@ -541,6 +541,7 @@ export function drawioProblems(doc, xml, drawing) {
   }
   for (const id of links.keys()) if (!expected.has(id) && !meshContract.has(id)) found.add(`link cell ${id} is no input link`);
   duoProblems(doc, cells, nodes, groups, links, byKindId('duo'), bound('duo-title'), contractIds, found);
+  groupTitleProblems(doc, cells, groups, links, bound('group-title'), drawing, drawingIds, contractIds, found);
   for (const cell of cells.values()) {
     if (cell.inner.getAttribute('edge') !== '1') continue;
     for (const which of ['source', 'target']) {
@@ -549,6 +550,78 @@ export function drawioProblems(doc, xml, drawing) {
     }
   }
   return found.list();
+}
+
+/** Whether the segment a-b enters the open interior of the box r (Liang-Barsky clip). */
+function segmentEnters(a, b, r) {
+  let lo = 0, hi = 1;
+  const d = [b.x - a.x, b.y - a.y];
+  for (const [p, q] of [[-d[0], a.x - r.x], [d[0], r.x + r.w - a.x], [-d[1], a.y - r.y], [d[1], r.y + r.h - a.y]]) {
+    if (p === 0) { if (q <= 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
+  }
+  return hi - lo > 1e-9;
+}
+
+/**
+ * The group titles of a draw.io file (contract section 3.1): a group has its title on its own cell, or on one `group-title` cell with
+ * `pg-of` that is a child of the group cell, and then the group cell has an empty label. draw.io paints cells in model preorder, so a title
+ * that a straight link passes behind (`titleHalo` in the drawing) must come after that link's edge, and every frame that the edge enters must
+ * come before the edge.
+ */
+function groupTitleProblems(doc, cells, groups, links, titles, drawing, drawingIds, contractIds, found) {
+  for (const title of titles) {
+    const of = title.attr('pg-of'), group = groups.get(of)?.[0];
+    if (group === undefined) { found.add(`group-title cell ${title.id} has pg-of ${of}, which is no group`); continue; }
+    if (title.parent !== group.id) found.add(`group-title cell ${title.id} is a child of ${title.parent}, not of its group cell ${group.id}`);
+    if (visible(group.attr('label'))) found.add(`group ${of} has its title on its cell and on group-title cell ${title.id}`);
+    if (!visible(title.attr('label'))) found.add(`group-title cell ${title.id} has no text`);
+  }
+  for (const id of groups.keys()) {
+    const n = titles.filter((title) => title.attr('pg-of') === id).length;
+    if (n > 1) found.add(`group ${id} has ${n} group-title cells, not one`);
+  }
+  if (drawing === undefined) return;
+  // Model preorder: each parent before its children, children in document order.
+  const children = new Map();
+  for (const cell of cells.values()) {
+    if (!children.has(cell.parent)) children.set(cell.parent, []);
+    children.get(cell.parent).push(cell.id);
+  }
+  const order = new Map();
+  const visit = (id) => { order.set(id, order.size); for (const child of children.get(id) ?? []) visit(child); };
+  for (const id of children.get(undefined) ?? []) visit(id);
+  const cellOf = new Map(drawingIds.map((id, index) => [id, links.get(contractIds[index])?.[0]]));
+  const frames = drawing.items.filter((item) => item.kind === 'group' && !item.duoId);
+  const words = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
+  // Every titled group shows its text once: on its cell, or on its group-title cell.
+  for (const body of frames) {
+    const cell = groups.get(body.id)?.[0];
+    if (cell === undefined || !visible(body.title?.text)) continue;
+    const title = titles.find((t) => t.attr('pg-of') === body.id);
+    const shown = title === undefined ? cell.attr('label') : title.attr('label');
+    if (words(shown) !== words(body.title.text)) found.add(`group ${body.id} shows the title "${words(shown)}", not "${words(body.title.text)}"`);
+  }
+  const duoTitles = [...cells.values()].filter((cell) => cell.attr('pg-kind') === 'duo-title');
+  for (const body of drawing.items.filter((item) => item.kind === 'group')) {
+    if (!body.titleHalo) continue;
+    const title = body.duoId === undefined ? titles.find((cell) => cell.attr('pg-of') === body.id)
+      : duoTitles.find((cell) => cell.attr('pg-of') === body.duoId);
+    if (title === undefined) { found.add(`group ${body.id} has a title halo and no ${body.duoId === undefined ? 'group' : 'duo'}-title cell`); continue; }
+    for (const wire of drawing.links) {
+      if (wire.points.length !== 2 || !segmentEnters(wire.points[0], wire.points[1], body.titleBox)) continue;
+      const edge = cellOf.get(wire.id);
+      if (edge === undefined) continue;
+      if (order.get(edge.id) > order.get(title.id)) found.add(`link ${wire.id} paints over the title of group ${body.id} in draw.io`);
+      for (const frame of frames) {
+        const cell = groups.get(frame.id)?.[0];
+        if (cell !== undefined && segmentEnters(wire.points[0], wire.points[1], frame) && order.get(cell.id) > order.get(edge.id)) {
+          found.add(`frame ${frame.id} paints over link ${wire.id} in draw.io`);
+        }
+      }
+    }
+  }
 }
 
 /**

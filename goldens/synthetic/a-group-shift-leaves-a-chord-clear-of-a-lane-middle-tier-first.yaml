@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 2, crossings 0 -> 3. Text below about routes describes the drawing before it.
 # Expected: a group shift leaves a held chord clear of a transit lane. `src` feeds six switches of `access`; the transit links
 # src0 -> snk1 and src1 -> snk0 pass `access` in corridors. With the joint order off (`layout.feedOrder: false`, as its tests pin it) the
 # centre rule gives snk0 back with its partner src1 (bends 5, G5 alone), src0 keeps its transit port on its lane, and the course

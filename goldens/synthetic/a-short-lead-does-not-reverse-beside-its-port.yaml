@@ -1,0 +1,36 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 5 -> 4, crossings 8 -> 14. Text below about routes describes the drawing before it.
+# Expected at the shape pass, before direct lines try further chords.
+# The approach to relayH turns back beside its south port.
+# Move the last elbow to the other side of the port. Keep the port and the crossing count.
+nodes:
+  relayA: {}
+  relayB: {}
+  relayC: {}
+  relayD: {}
+  relayE: {}
+  relayF: {}
+  relayG: {}
+  relayH: {}
+links:
+  - [relayA, relayB]
+  - [relayA, relayE]
+  - [relayA, relayF]
+  - [relayA, relayG]
+  - [relayA, relayH]
+  - [relayD, relayB]
+  - [relayE, relayB]
+  - [relayB, relayF]
+  - [relayB, relayG]
+  - [relayB, relayH]
+  - [relayC, relayD]
+  - [relayE, relayC]
+  - [relayC, relayG]
+  - [relayC, relayH]
+  - [relayE, relayD]
+  - [relayF, relayD]
+  - [relayD, relayH]
+  - [relayF, relayE]
+  - [relayE, relayG]
+  - [relayE, relayH]
+  - [relayH, relayF]
+  - [relayG, relayH]

@@ -1,0 +1,27 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 4 -> 0, crossings 1 -> 9. The title of middle moves to the bottom of its frame. Text below about routes describes the drawing before it.
+# A blocked chord falls back alone. The layout test uses a placement where
+# a straight link from pine to birch would cross elm and ash to elm can straighten.
+groups:
+  first: {}
+  middle: {}
+  last: {}
+nodes:
+  fir: {group: first, label: Fir grove}
+  pine: {group: first, label: Pine grove station west}
+  ash: {group: first}
+  oak: {group: last}
+  elm: {group: last, label: Elm woods near the springs}
+  birch: {group: last, label: Birch clearing beyond the lake}
+  stone: {group: middle, label: Stone bridge east}
+links:
+  - [ash, stone]
+  - [stone, birch]
+  - [fir, oak]
+  - [fir, elm]
+  - [fir, birch]
+  - [pine, oak]
+  - [pine, elm]
+  - [pine, birch]
+  - [ash, oak]
+  - [ash, elm]
+  - [ash, birch]

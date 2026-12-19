@@ -454,7 +454,7 @@ describe('public v2 fixture corpus compatibility', () => {
     }
   });
 
-  it('converts all valid public synthetic v2 fixtures with duos, meta, and numeric labels', () => {
+  it('round-trips public synthetic topologies and converts v2 fixtures with duos, meta, and numeric labels', () => {
     const dir = join(ROOT, 'goldens/synthetic');
     const files = readdirSync(dir).filter(f => f.endsWith('.yaml') && f !== 'stage-inputs.yaml').sort();
     expect(files.length).toBeGreaterThan(200);
@@ -477,7 +477,17 @@ describe('public v2 fixture corpus compatibility', () => {
         const direct = convertV2(text);
         expect(direct.document).toEqual(res.document);
       }
-      expect(parseInput(stringifyInput(res.document))).toEqual(res.document);
+      const yaml = stringifyInput(res.document);
+      expect(yaml, file).toMatch(/^portograph: 3\n/);
+      expect(parseTopology(yaml), file).toEqual(res.document);
+      // Automatic topologies may have root nodes. Hand layouts require a group on every node.
+      if (Object.values(res.document.nodes).some(node => node.group === '')) {
+        expect(() => parseInput(yaml), file).toThrow(expect.objectContaining({
+          code: 'INVALID_TYPE', path: expect.stringMatching(/^\$\.nodes\..+\.group$/),
+        }));
+      } else {
+        expect(parseInput(yaml), file).toEqual(res.document);
+      }
     }
     expect(convertedCount).toBe(files.length);
     expect(duosCount).toBeGreaterThan(0);

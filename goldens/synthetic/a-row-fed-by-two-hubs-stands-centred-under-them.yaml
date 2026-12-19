@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 1. The frames of hub-b, site-1 and site-4 move down round their content, so their titles are at the bottom. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 27): a row of groups that one pair of feeds centres stands centred under them as one unit.
 # Two hub groups of three nodes stand side by side on tier 0, the anchor tier; five site groups on tier 1 each link to the middle node of
 # both hubs, so every site wants the same x (the mean of the two hub ports it uses). Stage 7c centred each group alone, in group order, and packed each after the one before: the first

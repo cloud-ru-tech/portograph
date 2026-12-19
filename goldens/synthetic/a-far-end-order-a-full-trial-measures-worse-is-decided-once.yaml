@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: A far-end order that a full trial measures worse is decided once (dense-16x9 ticket 49; owner ruling 2026-11-18: the whole-sheet
 # measure wins). The stages after stage 5 move the far ends of `src0` bottom, so one pair of its ports stands the wrong way round. The far-end
 # round proposes the order of the final far ends and places again; the routed trial is worse by the unified order (5 bent links, 10 turns and

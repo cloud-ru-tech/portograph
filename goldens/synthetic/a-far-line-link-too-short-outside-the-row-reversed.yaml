@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 2 -> 0, crossings 4 -> 6. Text below about routes describes the drawing before it.
 # Expected: The short exterior interval grows in 7f without lending room inside the row.
 portograph: 2
 groups:

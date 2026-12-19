@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. The title of upstream moves to the bottom of its frame. Text below about routes describes the drawing before it.
 # Expected: with `layout.moveBeforeGrow: true` (ADR-0027) a body grows to align its links only up to the alignment cap, five times
 # the width its own side needs. The sheet is sync-links-do-not-stack-a-tier with the option. `isp` feeds the three gateways of tier 1
 # from its bottom face. The seat of `isp` keeps two of its bottom ports and grows `isp` to 262 px; the third target needs a wider body,

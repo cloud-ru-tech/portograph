@@ -1,14 +1,15 @@
 import { angularCables } from './angular.js';
 import { branchPlacement } from './branches.js';
 import { clearExits } from './direct.js';
-import { compose, finishDrawing, type Metrics } from './evaluate.js';
+import type { Candidate } from './ranking.js';
+import { compose, finishDrawing } from './evaluate.js';
 import { fabricTrials, frameScene } from './fabric.js';
 import { fanPlacement } from './fan.js';
 import { center, placeScene } from './place.js';
 import { refine } from './refine.js';
 import type { Drawing, Face, Network, Point } from './types.js';
 
-type Result = { drawing: Drawing; metrics: Metrics };
+type Result = Pick<Candidate,'drawing'|'metrics'|'regionalFabric'>;
 
 // Lift a bank or fan to entire root frames. A partial frame would leave
 // its siblings behind and invalidate the saved outside routes.
@@ -114,7 +115,7 @@ function trimArms(local:Network, patch:Drawing) {
   return compose(local,frameScene(local,nodes,patch.pins),patch.links);
 }
 
-function* placements({local,pairs,reserved,cut}:Region) {
+function* placements({local,pairs,reserved,cut}:Region):Generator<{patch:Drawing;regionalFabric?:true}> {
   // The fabric specialist rebuilds frames from their contents.
   const parents=new Set(local.items.map(b=>b.parent));
   if (local.items.some(b=>b.kind==='group' && !parents.has(b.id))) return;
@@ -131,8 +132,7 @@ function* placements({local,pairs,reserved,cut}:Region) {
     for (const t of trials) {
       const patch=t.draw();
       patch.links=patch.links.filter(l=>real.has(l.id));
-      if (t.horizontal) yield patch;
-      else yield trimArms(local,patch);
+      yield {patch:t.horizontal?patch:trimArms(local,patch),regionalFabric:true};
     }
     return;
   }
@@ -142,7 +142,7 @@ function* placements({local,pairs,reserved,cut}:Region) {
     const scene=placeScene(local,place,variant);
     clearExits(scene);
     try {
-      yield compose(local,scene,angularCables(local,scene));
+      yield {patch:compose(local,scene,angularCables(local,scene))};
     } catch { /* No route for this orientation. */ }
   }
 }
@@ -199,7 +199,7 @@ export function improveRegional(net:Network, base:Result, attempts:number): Resu
   let best:Result|undefined;
   for (const region of regions(net)) {
     const changed=new Set(region.local.links.map(l=>l.id));
-    for (const patch of placements(region)) {
+    for (const {patch,regionalFabric} of placements(region)) {
       for (const side of sides) for (const align of side==='W'?[0,0.5]:[0]) {
         attempts--;
         let drawing:Drawing;
@@ -208,7 +208,7 @@ export function improveRegional(net:Network, base:Result, attempts:number): Resu
         drawing=refine(drawing,changed);
         drawing=compose(net,drawing,drawing.links);
         const {errors,metrics}=finishDrawing(net,drawing,true);
-        if (!errors.length && metrics.cost<(best??base).metrics.cost) best={drawing,metrics};
+        if (!errors.length && metrics.cost<(best??base).metrics.cost) best={drawing,metrics,regionalFabric};
         if (!attempts) return best;
       }
     }

@@ -1,6 +1,6 @@
 import { strokeDebt } from './clearance.js';
 import { nearSegment } from './strokes.js';
-import { compose, finishDrawing, shallowSine, type Metrics } from './evaluate.js';
+import { compose, crossingSine, finishDrawing, shallowSine, type Metrics } from './evaluate.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
 import { center } from './place.js';
@@ -8,19 +8,16 @@ import type { Body, Drawing, Network, Point, Terminal, Wire } from './types.js';
 
 type Result = { drawing: Drawing; metrics: Metrics };
 const distance = (a: Point,b: Point) => Math.hypot(b.x-a.x,b.y-a.y);
-const turn = (a: Point,b: Point,c: Point) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const length = (p: Point[]) => p.slice(1).reduce((sum,b,i)=>sum+distance(p[i]!,b),0);
 
 // Count proper Xs, including repeated encounters between the same two cables.
 // Touches and merged strokes are left to the independent hard check.
-export function encounters(p: Point[], q: Point[], add: (shallow: boolean)=>void) {
+export function encounters(p: Point[], q: Point[], add: (shallow: boolean, sine: number)=>void) {
   for (let i=1;i<p.length;i++) {
     const a=p[i-1]!, b=p[i]!;
     for (let j=1;j<q.length;j++) {
       const c=q[j-1]!, d=q[j]!;
-      const u=turn(a,b,c), v=turn(a,b,d);
-      if (u*v<0 && turn(c,d,a)*turn(c,d,b)<0)
-        add(Math.abs(u-v)<shallowSine*distance(a,b)*distance(c,d));
+      crossingSine(a,b,c,d,add);
     }
   }
 }
@@ -199,14 +196,13 @@ function clearChord(wire:Wire, i:number, j:number, links:Wire[]) {
       const span=distance(c,e);
       if (nearSegment(c,a,b) || nearSegment(e,a,b) || nearSegment(a,c,e) || nearSegment(b,c,e) ||
           strokeDebt(chord,{a:c,b:e,wire:other,length:span})) return false;
-      const p=turn(a,b,c), r=turn(a,b,e);
-      if (p*r>=0 || turn(c,e,a)*turn(c,e,b)>=0) continue;
-      const shallow=Math.abs(p-r)<shallowSine*chord.length*span;
+      const sine=crossingSine(a,b,c,e);
+      if (!sine) continue;
+      const shallow=sine<shallowSine;
       let retained=false;
       for (let n=i;n<j;n++) {
-        const h=points[n]!,t=points[n+1]!,x=turn(h,t,c),y=turn(h,t,e);
-        if (x*y<0 && turn(c,e,h)*turn(c,e,t)<0 &&
-            (!shallow || Math.abs(x-y)<shallowSine*distance(h,t)*span)) {
+        const prior=crossingSine(points[n]!,points[n+1]!,c,e);
+        if (prior && (!shallow || prior<shallowSine)) {
           retained=true;
           break;
         }

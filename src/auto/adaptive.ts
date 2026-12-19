@@ -1,4 +1,7 @@
+import { detectBlocks, keepsChords } from './blocks.js';
+import { improveShape, shapeLimit, shapeWork } from './shape.js';
 import { improvePortOrder } from './port-order.js';
+import { improveDetours, linkLimit, detourWork } from './detour.js';
 import { improveFrameRoutes } from './frame-routes.js';
 import { fitFrames } from './frames.js';
 import type { Drawing, Network } from './types.js';
@@ -7,10 +10,10 @@ import { clearanceDebt, improveClearance } from './clearance.js';
 import { improveCrossings, improveShortcuts } from './crossing.js';
 import { improveJoint } from './joint.js';
 import { improveRegional } from './regional.js';
-import { evaluate, type Metrics } from './evaluate.js';
+import { evaluate } from './evaluate.js';
 import { fitHeight, preservesTracing, rankCandidates, type Candidate, type Refusal, type Revision } from './ranking.js';
 
-type State = { drawing: Drawing; metrics: Metrics };
+type State = Pick<Candidate,'drawing'|'metrics'|'regionalFabric'>;
 type Improve = (net: Network, base: Candidate, attempts: number, target:number) => State | undefined;
 type Improvements = Partial<Record<Revision, Improve>>;
 export const borderOnly: Improvements = { 'frame-routes': improveFrameRoutes };
@@ -40,7 +43,7 @@ export function allocation({drawing,metrics:m}: State): Allocation {
   return plan;
 }
 
-function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
+export function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
   const m=leader.metrics, n=next.metrics;
   if (!preservesTracing(m,n)) return false;
   // A full lane matrix can clarify a dense cut while adding very long
@@ -65,10 +68,19 @@ function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
  * comparison against its incumbent. Never lose a valid result to a failed
  * optional move. Keep all valid revisions available for inspection. */
 export function adapt(net: Network, ranked: Candidate[], previous: Drawing | undefined,
-  refused: Refusal[], moves: Improvements=portfolio): Allocation {
+  refused: Refusal[], moves: Improvements=portfolio, work=detourWork(), shape=shapeWork()): Allocation {
   const limits: Allocation={};
   const original=ranked[0]!;
   let leader=original;
+  // A later pass on an already revised drawing must preserve its chords.
+  // An ordinary search has no block decision at this point.
+  const protectedIds=original.revisions?.includes('block-chords')?detectBlocks(net).ids:undefined;
+  function keepsDecision(base:Candidate,d:Drawing,revision:Revision) {
+    if(!protectedIds || keepsChords(leader.drawing,d,protectedIds)) return true;
+    const {engine,variant,portOrientation}=base;
+    refused.push({engine,variant,portOrientation,revision,errors:['Revision bends a straight block member']});
+    return false;
+  }
   const first=allocation(original);
   const choices: Candidate[]=[];
   for (const kind of ['regional','joint','crossing','clearance','matrix','shortcuts','compact','port-order','frame-routes'] as const) {
@@ -103,12 +115,32 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
         refused.push({engine,variant,portOrientation,revision:kind,errors});
         continue;
       }
+      if(!keepsDecision(base,drawing,kind)) continue;
       const next: Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),kind]};
+      if(result.regionalFabric) next.regionalFabric=true;
       delete next.stabilityCost;
       delete next.alsoFoundBy;
       next.selectionCost=metrics.cost;
       choices.push(next);
       if (wins(leader,next,previous)) leader=next;
+    } catch (e) {
+      refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
+    }
+  }
+  // Use the settled frames. Each wiring pass prices its own complete
+  // moves against its start and has an independent shortlist.
+  for(const kind of ['detour','shape'] as const) {
+    if(moves!==portfolio || !leader.metrics.bends) break;
+    const {engine,variant,portOrientation}=leader;
+    limits[kind]=kind==='detour'?linkLimit:shapeLimit;
+    const compare=(a:Candidate,b:Candidate)=>wins(a,b,previous);
+    try {
+      const next=kind==='detour'?improveDetours(net,leader,compare,work,refused)
+        :improveShape(net,leader,compare,shape,refused);
+      if(next && keepsDecision(leader,next.drawing,kind)) {
+        choices.push(next);
+        leader=next;
+      }
     } catch (e) {
       refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
     }

@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 3 -> 0, crossings 3 -> 7. Text below about routes describes the drawing before it.
 # Expected: A plain row with no link takes room in x, on the anchor tier too (field-2026-12 ticket 45, review blocker 5).
 # The canvas fixture without the six sessions to `access`, with one more node in that row and `autoArrange: false`. `access` has no
 # link at all, so it has no routed link out: it is a mover of the room rule by the one predicate of the trigger and of the move

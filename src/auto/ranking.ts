@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'orient';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'direct-lines';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -14,6 +14,10 @@ export interface Proposal {
   variant: number;
   portOrientation?: 'outward';
   fabric?: FabricLayout;
+  /** A fabric patch has ordered arms but no whole-sheet fabric layout. */
+  regionalFabric?: true;
+  /** Paired placement, including a wider channel on the same start. */
+  paired?: true;
   strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes';
   shortened?: boolean;
   localMoves?: LocalMove[];
@@ -62,6 +66,12 @@ export interface SearchWork {
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */
   adaptive?: Partial<Record<Revision,number>>;
+  direct?: ReturnType<typeof import('./direct-lines.js').directLines>;
+  foreignTurn?: import('./foreign-turn.js').ForeignWork;
+  blockChords?: import('./blocks.js').BlockWork;
+  /** Full search only. Graph edge probes and checked drawings are separate. */
+  detour?: import('./detour.js').DetourWork;
+  shape?: import('./shape.js').ShapeWork;
   budget: 'fast' | 'full' | 'fallback';
 }
 
@@ -140,8 +150,8 @@ export function fitHeight(d: Drawing) {
   return Math.max(d.canvas.h, d.canvas.w*9/16);
 }
 
-/** A revision or an improved aspect must keep each cable tracing measure
- * at least as good as the incumbent's. */
+/** Ordinary revisions and landscape trials must preserve these measures.
+ * The detour and shape passes check paid crossings separately. */
 export function preservesTracing(m: Metrics, n: Metrics) {
   return n.crossings<=m.crossings && n.maxCrossingsPerLink<=m.maxCrossingsPerLink &&
     n.shallowCrossings<=m.shallowCrossings && n.crowdedBends<=m.crowdedBends;
@@ -237,8 +247,8 @@ export function distinctDrawings(sorted:Candidate[]) {
     const key=digest(c.drawing);
     const first=bucket.get(key);
     if (first) {
-      const {engine,variant,strategy,router,portOrientation,fabric,shortened,localMoves,revisions}=c;
-      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,shortened,localMoves,revisions});
+      const {engine,variant,strategy,router,portOrientation,fabric,regionalFabric,paired,shortened,localMoves,revisions}=c;
+      (first.alsoFoundBy??=[]).push({engine,variant,strategy,router,portOrientation,fabric,regionalFabric,paired,shortened,localMoves,revisions});
     } else {
       bucket.set(key,c);
       unique.push(c);

@@ -64,8 +64,7 @@ In a cell `id`, the separator is `~`. The export writes a `%` or a `~` inside a 
 A link with a group end is one link and one cell. Its `pg-from` or `pg-to` is the group id, and the
 edge attaches to the group cell (section 3.4). The export does not expand a group end into member links.
 
-The rows for a group title and a link label give the ids of the separate cells. The export does not
-write these two cells today (section 3.1). A reader must look for them first, because a later export
+The rows for a group title and a link label give the ids of the separate cells. Look for them when text is drawn separately (section 3.1). A reader must look for them first, because a later export
 can write them without a change of the schema version.
 
 ### 2.1 Link ids
@@ -102,7 +101,7 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `duo` and `duo-title` today |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` and `duo-title` today |
 | `pg-id` | node, port, link, group | the id from section 2 |
 | `pg-node` | port | the node id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
@@ -153,7 +152,11 @@ shows a `%name%` in a label as it is.
 A group title has two forms: the `label` of the group `<object>` itself, or a separate text cell, a
 child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a
 group, look for a `group-title` cell with its `pg-of` first. If there is none, use the `label` of the
-group object. The export writes the first form today. The label is the drawn title: the group label
+group object. A title over a chord gets the separate cell with the fill of its group box behind the
+text. That cell is the last child of its group, and each straight link that passes behind the title
+is an edge child of a group that paints before the title (draw.io paints a parent, then its children in
+order), so the title paints above the link in draw.io as in SVG and PNG. Such an edge keeps its
+`source`, `target` and binding; only its `parent` differs from the diagram layer. The label is the drawn title: the group label
 or the group ID when the label is omitted.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.

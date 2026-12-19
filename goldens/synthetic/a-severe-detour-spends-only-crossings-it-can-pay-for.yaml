@@ -1,0 +1,22 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 1 -> 4. Text below about routes describes the drawing before it.
+# Expected at the detour pass, before direct lines try further chords.
+# The return from relayB to relayA gets shorter without adding a crossing.
+# Its shortest route adds two crossings for one bend and also increases peak and cost.
+portograph: 3
+nodes:
+  relayA: {}
+  relayB: {}
+  relayC: {}
+  relayD: {}
+  relayE: {}
+links:
+  - [relayB, relayA]
+  - [relayC, relayA]
+  - [relayA, relayD]
+  - [relayA, relayE]
+  - [relayC, relayB]
+  - [relayB, relayD]
+  - [relayE, relayB]
+  - [relayC, relayD]
+  - [relayE, relayC]
+  - [relayD, relayE]

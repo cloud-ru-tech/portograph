@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. Text below about routes describes the drawing before it.
 # Expected: two cantons side by side. `west` holds two sites on tier 2, `w-site-a` and `w-site-b`, each with a zone of its own (a child frame), so the two
 # sites are frames side by side in one row of the canton; `east` holds one site with a zone. A full `sync` mesh joins the four tier-1 nodes and the four
 # tier-3 nodes and the two buses join, so 7a reserves a riser lane in each sub-tier of tier 2, flush against the right edge of `w-site-b`. Centring then

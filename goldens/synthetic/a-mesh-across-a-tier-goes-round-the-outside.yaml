@@ -1,9 +1,11 @@
-# Expected (architecture ticket 22): the nine mesh links draw as spanning chords beside the Core frame, with no transit lane; N2-C1 leaves
-# the top face and drops into C1, C1-S2 enters S2 from the bottom (ticket 15 phase 4): bent links 8 -> 2, turns 16 -> 4, crossings 19 -> 9.
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 11 -> 11. Text below about routes describes the drawing before it.
+# Expected at the block pass, before direct lines try further chords.
+# Expect all nine North to South links to stay straight across the intervening tier.
+# One Core link bends. The sheet has 11 crossings, including two with that Core link.
+# Architecture ticket 22 introduced the spanning chords. Block priority keeps them in place.
 # Three nodes on tier 0 and three on tier 2 form a full mesh of nine routed
 # links. One core node stands on tier 1 between them. Before ticket 22 each mesh link transits tier 1 through its
 # own lane beside the core frame, so nine lanes stand beside one body.
-# Source: 04-mesh-across-a-tier.yaml. Test-only input owned by architecture ticket 15; test/pipeline/outside-lanes.test.ts reads it.
 portograph: 2
 profile: network
 groups:

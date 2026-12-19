@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 12 -> 0, crossings 15 -> 36. The frame of leaves moves down round its content, so the title is at the bottom. Text below about routes describes the drawing before it.
 # Expected: A complete routed group-link keeps its record. Its members take straight bar drops.
 portograph: 2
 profile: network

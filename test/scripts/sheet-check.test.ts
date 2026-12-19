@@ -365,3 +365,36 @@ describe('duo frames', () => {
     expect(drawioProblems(split, duoContract(), drawing)).toEqual(expect.arrayContaining(['duo cell pair is no duo with a frame (its members have two parents)', 'node a has pg-duo pair, not (none)']));
   });
 });
+
+describe('group titles in draw.io', () => {
+  it('requires a haloed title to paint after each chord behind it and to stay a child of its group', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse(readFileSync('goldens/synthetic/a-group-title-yields-with-a-halo.yaml', 'utf8'));
+    const drawing = autoLayout(doc).recommended.drawing;
+    expect(drawing.items.find((b) => b.id === 'access')!.titleHalo).toBe(true);
+    const xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const layer = xml.replace(/parent="pg-group~access"( source)/g, 'parent="pg-layer~diagram"$1');
+    expect(drawioProblems(doc, layer, drawing)).toContainEqual(expect.stringMatching(/^link .* paints over the title of group access in draw.io$/));
+    const loose = xml.replace(/(pg-of="access"><mxCell [^>]*)parent="pg-group~access"/, '$1parent="pg-layer~diagram"');
+    expect(drawioProblems(doc, loose, drawing)).toContain('group-title cell pg-groupTitle~access is a child of pg-layer~diagram, not of its group cell pg-group~access');
+    const wrong = xml.replace(/(id="pg-groupTitle~access" label=")[^"]*"/, '$1Some other words"');
+    expect(wrong).not.toBe(xml);
+    expect(drawioProblems(doc, wrong, drawing)).toContainEqual(expect.stringMatching(/^group access shows the title "Some other words"/));
+  });
+
+  it('requires the title text of a plain group on its cell', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse(readFileSync('goldens/synthetic/a-two-by-two-solid-block-prototype-inside-a-canton.yaml', 'utf8'));
+    const drawing = autoLayout(doc).recommended.drawing;
+    const xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const blank = xml.replace('<object id="pg-group~upper" label="upper"', '<object id="pg-group~upper" label=""');
+    expect(blank).not.toBe(xml);
+    expect(drawioProblems(doc, blank, drawing)).toContain('group upper shows the title "", not "upper"');
+  });
+});

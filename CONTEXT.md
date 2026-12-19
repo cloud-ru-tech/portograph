@@ -30,12 +30,17 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **network** | The measured model (`makeNetwork`): items, pins, cables, each with its size. | the *topology* |
 | **item / pin / cable** | A node, group or mesh; a port (`named`, `anonymous`, `frame`); a link, in the network. | |
 | **body / terminal / wire** | A placed item; a placed pin with its face (`N`, `E`, `S`, `W`); a routed cable with its polyline and label box. | |
+| **complete solid block** | Two sets of at least two nodes each. Each node has one separate solid link to each node in the other set. The [block rule](docs/design/quality.md#complete-solid-blocks) specifies which members to protect. | an overlay mesh |
+| **chord** | A straight wire between its two terminal centres. | |
+| **foreign turn** | A bend strictly inside a group frame that neither contains nor is either endpoint. Count a bend once even inside several such frames. | a straight pass through a frame |
 | **mesh** | One measured box for a complete, equivalent set of overlay links (`sync`, `signal`, `flow`). Never inferred from density, a label or a dashed stroke. | a hub node |
 | **drawing** | Bodies, terminals, wires, canvas and title in world pixels, top-left boxes. | a *saved layout* |
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
-| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `orient`). | |
+| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `direct-lines`). | |
+| **hairpin / hook** | A short lead that reverses direction / a short return along the port face. See [link ends](docs/design/quality.md#link-ends). | |
+| **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |
 | **saved layout** | A drawing for exact replay, with its topology, a topology digest and a geometry digest. | a *layout file* |
 | **previous drawing** | A saved layout given for an edited topology. Read only; it breaks close calls by stability cost. | |
@@ -90,10 +95,15 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. |
 | Clearance tie-break: at most 0.125 | `rankForRevision`, `src/auto/ranking.ts` | Clearer bends never outweigh more crossings or bends. |
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |
+| Detour prototype, 20° and 1.0 times the crossing charge | `src/auto/detour-price.ts` | Require twice the shallow angle threshold and the full saving that offsets the crossing cost. |
+| Shape prototype, 80 px, 120° and 64 px | `src/auto/end-shape.ts` | Screen short reversals and protect sustained gaps between wires. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
 | Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
+| Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. A seat can leave half a pixel between two terminal centres. |
+| Title crossing band: one title line height | `textCrossings`, `src/auto/direct-lines.ts` | A crossing this near a group or sheet title reads as on it, even behind a halo. A preference among copies of one batch, before the cost. |
+| Sibling gap of a revised frame 36 px | `GAP` via `keepsFramePlace`, `src/auto/frames.ts` | A frame that a revision moves or grows keeps the placement gap to its siblings (bus bars with their tap stems included); a tighter gap never becomes tighter. The same floor as `foreign-turn`. |
 | Raster cap 256 MiB of RGBA | `src/render/raster.ts` | PNG export refuses a surface it cannot allocate. |
 | Fallback clearance 8 px, deadline 10 s a batch | `src/route/fallback.ts` | Hand layout only; libavoid runs in a worker that the host can end. |
 

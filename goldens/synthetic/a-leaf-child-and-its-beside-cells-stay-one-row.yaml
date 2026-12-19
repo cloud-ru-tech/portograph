@@ -1,3 +1,4 @@
+# Since direct lines (December 2026) the full layout ends with that pass: bends 1 -> 0, crossings 0 -> 0. The frame of upstream moves down round its content, so the title is at the bottom. Text below about routes describes the drawing before it.
 # Expected: a leaf child and the parent cells beside it stay one packed row (ranked-groups ticket 28).
 # Location `loc` has a rank of six switches (s0 to s5, rank 2). The two-rank leaf child `zone` hangs from
 # the rightmost switch (z4, z5 stand in ranks 3 and 4) and the parent member p4 hangs from the leftmost

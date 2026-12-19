@@ -94,16 +94,17 @@ refusal keeps the errors. The checks:
   strokes or segments, no self-crossing, no ambiguous junction, no label on a bend.
 
 The metrics (`Metrics`) are crossings, the most crossings on one link, shallow crossings,
-crowded bends, trace turns, bends, length, area, aspect, against-flow, peer distance, and two
+crowded bends (one definition, `evaluate`; every guard and the gate read it), trace turns, bends, length, area, aspect, against-flow, peer distance, and two
 costs. Details: [`quality.md`](quality.md).
 
 ## Stage 6 — revise
 
 `adapt` (`adaptive.ts`) spends a counted number of probes on the leader's measured congestion, in
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
-`port-order`, `frame-routes`. Each revision is checked in full; a failed one becomes a refusal with its revision
+`port-order`, `frame-routes`, `detour`, `shape`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
-lost to a failed optional move. `--fast` runs only `frame-routes`.
+lost to a failed optional move. A successful `--fast` shortlist runs only
+`frame-routes`. If it fails, the full search and its revisions run.
 
 The port order pass uses actual cable crossings to try moving one port past up to 24
 neighbours on the same face. It keeps measured gaps and port identities, skips fixed
@@ -118,6 +119,288 @@ the opposite face. The pass keeps the port size and orientation, reconnects to a
 point on the route and checks the entire drawing. It rejects a turn that doubles back
 at the join. This move must reduce bends, length
 and cost without worsening the crossing, congestion or flow measures.
+
+The detour pass uses the settled frames and the current crossing counts.
+It can change a wire and its own unnamed ports. It keeps named ports in place. It assigns trace colours on the winning copy and keeps shared hub colours.
+It skips shared fans, self-links, labels, frame endpoints and mesh endpoints.
+
+For each bent wire, the pass searches for the shortest path on a visibility graph.
+Both searches use outward leads, free slots and a 3 px gap from other bodies,
+ports and titles. A new turn must clear frame edges by 5 px. The earlier
+frame fit prefers more room. It can count a tangent at exactly 5 px as a
+contact. Both wiring passes allow that distance on a fixed frame. Keep an inside
+wire inside and an outside wire outside. A tangent must not turn into a cut
+that reaches 1 px inside a frame. Do not increase the length that
+follows a frame edge. Count changes between the inside and the outside
+of each frame. A point within 0.00001 px of the rim, inclusive, is on the
+rim. Use the same tolerance for a segment that grazes a corner. Ignore a
+touch or a run along the rim until the wire takes
+a side again. Opposite ends require one change of side. Ends on the same
+side require none. Do not add any extra pairs of changes. Each smoothed
+wire, including a neighbour, must stay smooth or become straight.
+Check this on each move with the reserved captions. At the end of each
+changed pass, check it again on copies of the starting and winning drawings
+with their final checked label alignment. Include shared hubs. If a wire
+loses its last rounded turn and still bends, discard the pass and count
+one refusal in `guarded`. Keep the original label reservations for selection.
+Both passes reject a new edge if its ends differ by at most 0.00001 px
+on each axis. This keeps the bend count consistent with the sheet check.
+The excess is the old route length minus this path length. A severe detour has
+an excess of at least two size units and at least half the old route length.
+The pass checks up to six wires in order of decreasing excess. The solver's content rank breaks ties, including for parallel links.
+It tries at most two complete drawings per wire. The first uses the shortest path.
+The second uses offset lanes on both sides of obstacles. It limits crossings and
+allows up to four size units more than the shortest path. After a change, the
+next search uses the new wires. See [the admission rule](quality.md#severe-detours).
+
+Both passes can turn at the four outside corners of a frame, 6 px from each edge
+(`rimStrip`, the strip of the rim guard; at least the 5 px `frameGap`), so a route
+that turns there passes the corner without following the rim.
+Skip a frame that contains both ends. The lane search and the shape pass also
+sample the quarter points and midpoint of each side. Try four lanes at steps
+of ¼ size unit beyond the 5 px gap. These samples count against the scan limit.
+
+The lane search uses heuristics. It samples offsets of ¼, ½, ⅔, 1 and 2
+size units to cover narrow and wide gaps. It adds one size unit for a turn
+or a nearby bend and two for a crossing to find an alternative to the
+shortest route. These prices do not decide whether a drawing wins.
+
+The first search has 1,000,000 graph edge probes for the whole sheet. Each selected
+wire has 200,000 more for both the updated shortest path and the second route.
+`work.detour` reports edge probes, selected wires and complete drawings checked.
+`exhausted` means a graph search reached its limit. `truncated` means the six-wire
+limit cut the list. An incomplete path cannot enter the comparison.
+`scans` counts slots, sites and candidate pairs before pruning. Each search
+has a scan limit of 20 times its probe limit. This heuristic allows for
+cheap rejections. `scanExhausted` reports that limit. The pass indexes boxes
+and segments once per incumbent. `sceneTooLarge` reports the same setup
+limits as frame routing, 3,000 items and pins or 3,300 segments.
+
+The shape pass runs after the detour pass. It has its own budget. Select up
+to three wires with a [hairpin or hook](quality.md#link-ends). Give priority
+to more hairpins, then more hooks. The solver's content rank breaks ties.
+Use the same exclusions, outward leads, clearance, frame limits and curve
+protection as the detour pass.
+
+Try a free port slot on any face that lets the wire start towards or square
+to the far end. Also try a new elbow at the current port. For a hook, try a
+slot on the same face nearer the incoming run. Try one elbow in place of
+two along the incoming run. The search samples five positions in the middle
+third of that run and offsets up to six pin widths. These are heuristics.
+For a hook with one bend, try the frame sites in place of that bend.
+For the frame sites, stay within two size units of the old wire's bounding box.
+If a frame title blocks the way from a fixed port, try a turn 3 px outside
+the title as well. Discard a draft with more crossings if the bend saving
+or the angle cannot pay for them, before selecting the four trials.
+Any retained point inside the frame band can move to the inner edge of
+the band, even at the other end of the wire. The pass does not move a
+retained point just outside the frame away from the band. Such a point
+can rule out the draft. Check all resulting segments.
+
+For each wire, allow 12,000 slot and candidate scans, 12,000 edge probes
+and four complete drawings. Keep drafts with fewer end defects and shorter
+close runs first. Break ties by shallow crossings, nearby bends, crossings,
+length and sample order. Check each drawing and apply the same admission
+rule as for detours, both for the move and from the start of the shape pass.
+Among the winners, prefer fewer end defects, then shorter close runs, then
+lower cost. Stop after one visit to each selected wire. `work.shape` reports
+the same counters and limits as `work.detour` for this separate search.
+`trialLimit` means the four-drawing limit dropped a draft.
+
+Run `block-chords` once on the selected
+placement after the landscape and orientation comparisons in stage 7.
+Skip it on a successful fast shortlist. Skip a winner with an
+[ordered routing family](quality.md#complete-solid-blocks).
+Find the complete solid blocks in the network. Visit larger blocks first. Use the solver's
+link ranks to break ties and to order the members. Try all bent members in one
+block together. If that fails, try one member at a time on the current drawing.
+Keep the bodies, frames, named ports and all other routes fixed.
+
+Use opposite faces across the larger separation of the two body centres.
+Also try the horizontal and vertical directions for the whole set if they
+give different faces. On each face, order the ports by the bearing of
+the opposite body centre from the body centre (the angle from the face
+normal toward the face), so a near and a far body at one place along the
+face keep their links apart. Keep the link rank for equal bearings
+(exactly equal: the sort needs a total order). Fit unnamed ports between fixed
+terminals with the centre at least 8 px, and at least half the port span,
+from a corner, so the whole box stays on the face. A new seat must
+follow all earlier terminals and precede all later ones, even if some
+fixed terminals are out of order. The ends of one face stand in the order
+of their directions, so two links of one node do not cross at it: a fixed
+terminal with one route bounds a new seat on the side where the seat's
+target lies, as seen from the terminal (the bearing from the terminal to
+the target against the bearing from the terminal to its first route
+point off the terminal centre along the face, or to its last point for a
+route square to the face); a fixed terminal with no route or with
+several routes, or one whose route leaves toward the target (equal
+bearings within `bearingTolerance`), is passed in the sweep. Connect each pair
+of terminals with one segment. Check the complete drawing. Apply the same
+outward, clearance, frame and smoothing guards as for detours above.
+Apply the shape pass rule for long close runs. Compare each changed
+member with its neighbours before and after the entire move. Accept
+only a decrease in the number of bent protected members. Keep all straight members straight
+on each move. Compare the winner and its revision again after the final
+checked label alignment. If a cable that still bends loses its last
+rounded turn, discard the revision. Count one guard refusal and report
+zero changed members. Retain the former winner as the first alternative after a
+successful change. If a later revision bends a straight block member,
+record a refusal with the revision name. The new wires do not take part in placement selection.
+
+`work.blockChords` reports the number of blocks and distinct members. Skip
+detection above 3,000 items plus pins or 1,100 cables. Limit the search to
+1,000,000 comparison units and 4,096 distinct sets of common destinations.
+If the search stops at a limit, discard the partial list.
+Skip route trials above 3,300 segments. Share 24 attempts across all
+blocks, including failures to find a slot. Report scans and attempts,
+missing slots, complete checks, guard refusals and members changed.
+`sceneTooLarge`, `scanExhausted` and `exhausted` identify the limits.
+`ordered` records a skip for an ordered family.
+
+After `block-chords`, `foreign-turn` retries placement on the settled winner
+alone. Skip ordered families, successful fast shortlists and scenes over
+120 links or 450 items plus pins. Skip an incomplete block catalogue.
+Count each foreign turn once. Follow each wire from its source to the
+first turn where the endpoints and a foreign frame occupy three distinct
+branches of a common container. Among these wires take the greatest excess
+over the chord, breaking ties by solver link rank.
+
+Keep the more connected endpoint branch fixed. Try the other two branches
+on each of its four sides. The prototype reserves 1.5 size units for the
+approach and spreads the outer feeds one size unit beyond each end of the
+intervening frame. Reseat unnamed ports together. Stop an attempt if a
+rebuilt branch needs a labelled wire, shared terminal or frame attachment.
+Translate opposite siblings together toward the anchor, keeping the grid
+gap to stationary siblings with overlapping projections. Leave tighter gaps
+untouched. Outside the rebuilt branches only unlabelled two-point wires may
+span a changing gutter. Count every attempt in `work.foreignTurn`.
+
+Check each complete drawing against the same incumbent. Require fewer
+foreign turns in total, no increase on any wire and every protected chord
+still straight. Count each wire that enters a foreign frame once per frame,
+even on re-entry. Refuse an increase in the sheet total. After final label
+alignment refuse any new link label and frame border collision by wire and
+frame identity. Use the ordinary revision comparison or, for more crossings,
+the full detour price and safeguards. Take the lowest cost among admitted
+drawings, then side order. Keep the incumbent as the first alternative.
+
+After the foreign turn retry, the full search tries `direct-lines` on
+the winning placement. Keep the frames and bodies fixed.
+For the node-to-node wires with separate terminals, try every bent
+wire together at the current terminals, and seat their ends together
+as in the block pass (near, horizontal and vertical, then the two mixed
+seatings: for two bodies apart on both axes, the end on the left body on
+a side face and the end on the right body on a top or bottom face, or
+the reverse; the faces come from the geometry, not from the direction of
+the link, so parallel companions take the same faces; for other bodies a
+mixed seating is the near one); in this first batch also with the
+existing chords in the seating. An unnamed end moves; a named end moves
+too when its port has this one link, to any face, at the size of its port
+on that face in the port orientation of the candidate (`sizeOnFace`, as
+placement seats it). A named port that several links share keeps its
+seat. When the order of the links leaves a new chord no room on a face,
+the other chords that end on that face are seated again with it, once,
+toward their far ends, and stay chords. Such a chord runs between two
+nodes with no fan end, its end on the face may move, and its far end
+stands on a face where no end moves. Titles turn and labels are placed
+again for these chords as for the new ones. Each seating
+is tried once: a copy equal to one already tried in the batch costs no
+trial. Copies that straighten the same links compare first by crossing
+points on title text (inside a title box grown by one title line), then
+by their whole cost, strategy order last, so the seating with fewer
+crossings wins. If the batch fails, try one unit at a time: a wire,
+together with all members of the complete solid blocks that share it and
+all parallel links (the same two nodes), bent or already straight, so a
+block never mixes chords with its ordered runs and its straight members
+can give up a slot. Take units in order of decreasing excess over the
+chord, then solver link rank. Shared fans, frame endpoints, buses and
+self-links keep their routes.
+
+A group title stands away from the links. When a new chord passes
+through a group title (with the `clearance` band around it), the title
+takes the side of its frame with fewer link passes; tie order top, then
+bottom, so the top stays the default. A turn has two forms, tried in this
+order for one seating (`titleForms`): first the frame stays and the content
+moves (`turnTitle`): the title strip and the free band on the other side
+change places, links inside the frame move with it, a link that leaves the
+frame moves its inner end up to its first vertical run, and a turn that
+would tilt a link that is level in the seated copy is not made. Then the
+content stays and the frame moves (`shiftFrame`): both frame edges on that
+axis shift by the difference of the two bands, every link keeps its
+geometry, each ancestor frame grows on that side only by what its content
+now needs past the margin it had there (once, however many children
+shift), and the canvas is composed again on all sides as stage 4 composes
+it, with the sheet title above the content. Every moved or grown frame
+keeps what placement and `fitFrames` guarantee (`keepsFramePlace`,
+frames.ts): the room of `fitFrames` (minimum size, 8 px inside the parent
+and from siblings and outside terminals, children and member terminals
+8 px inside, labels clear of the border by 3 px, no route pushed out or
+cut), the sibling gap of placement (`GAP`, 36 px, sibling terminals and
+bus tap stems included; a tighter gap is not made tighter), no new cable
+contact within `frameGap`, no label of a link that does not belong to the
+frame on or inside it, and its title clear of its children. A frame that
+owns a terminal does not shift, and an ancestor that owns a terminal on
+the side it would grow does not grow: then form 2 is not available. The
+checks of the trial decide each form; `keepsClearance` compares every
+frame as it is after the move with every cable near it. All frames first
+turn in form 1 together, since two turns can need each other. Then each
+frame that a chord still passes decides on its own, deepest first, then
+by place, top to bottom and left to right (`turnable`; the id only breaks
+a tie of place): the first form of its turn that passes stays and the
+next frame turns on top of it. A frame with no passing form is tried
+again after a round in which another frame turned; then it keeps its
+title. Form 2 leaves the label of a new chord, which still stands at the
+removed route, out of its checks, and the trial composes the canvas again
+after that label has its place. A copy tried before
+in the batch keeps its verdict and costs no trial. An author's
+`titleSide` and a duo frame keep their title. A title never turns onto a
+left or right side, so the strip never moves from a short side to a long
+side. The side is the place of `titleBox`: the saved layout, replay and
+every export read it, and a layout without a turned title reads as before.
+If no title turns, the seating is tried with the titles in place: then a
+crossing may sit on a title, with the halo.
+
+Before a whole-drawing trial, screen the new chords: each keeps the
+clearance band (`clearance`, 3 px) from node and bus bodies that are not
+its ends, terminals of other nodes, the sheet title and labels that stay
+in place (level or turned), and does not touch another terminal of its
+own nodes; a bent link that a title turn moved is not screened here
+(stage 5 checks it), and a link carried with its frame keeps its label.
+A screened copy costs no trial. Reposition each moved wire's
+label using the final label search, also on a level run. Refuse the copy
+if a label finds no place. Record `titleHalo` on each group title that a
+two-point wire enters, and on no other. Only a two-point wire may pass
+behind a haloed group title. A link label stays solid for every other
+link: it shows its owner only by its place. No box collision is exempt.
+
+A link that is still bent after the chords has no legal chord seat. It
+still takes the shortest bent route over every free seat of its ends: the
+detour search (`detourGraph`, unnamed ends on any face, named ends in
+place) runs once with no severity bar, 200 000 probes a wire, for at most
+six searched wires (largest excess first, then solver link rank; a wire the
+search cannot take, such as a labelled run, takes no place). Only a link
+that no complete solid block and no parallel companion holds retries: those
+change as one (`linkUnits`). The route must have fewer bends than the old
+one (the search keeps it shorter) and is judged as a chord is: crossings
+are free, every guard below holds, and stage 5 checks the whole drawing.
+When the crowded-bend guard refuses it, each of its bends that stage 5
+counts as crowded (`crowdedBends`) is closed and the search runs once more
+within the same probes. `work.direct.bent` counts the searched wires,
+`truncated` when the limit left wires unsearched, the second searches
+(`reopened`), trials, probes and changes.
+
+Crossings and the peak per link may rise: they never justify a roundabout.
+Every other guard of the wiring passes stays, against the incumbent:
+no new shallow crossing, no new crowded bend, no more foreign wire and
+frame pairs, no lost rounded turn and no more length along a frame rim
+(`keepsClearance`, also after the final labels), no longer or closer long
+run (`preservesGaps`) and no new label on a frame border, and no crossing
+between two parallel links. Shared hubs keep one trace per fan; other drawings
+trace the new crossings. Keep the previous winner as an alternative.
+Use the block pass limit of 24 trials and the same scene limits as the
+detour pass; skip the pass when the block catalogue is cut off. See
+`work.direct` for trials, screens, guards by name, limits and wires
+straightened.
 
 ## Stage 7 — rank
 
@@ -153,6 +436,9 @@ throws `NoValidLayout` with every refusal.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other.
+
+Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
+They preserve the order of the other candidates.
 
 ### Final link labels
 
@@ -220,6 +506,7 @@ the same way, but its topology may differ.
 SVG, PNG and draw.io read the same drawing (`render.ts`). `drawingProblems` checks the contract
 first (ids, parents, port faces, attachments). Cables are drawn as straight runs, angled bends or
 quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never changes geometry.
+A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one primary cable width (2.5 px) on each side. Draw.io gives it a filled text cell.
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
 same visible pill bounds and keep its centre on the device edge.

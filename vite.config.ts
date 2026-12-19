@@ -36,7 +36,7 @@ const reuse = {
   pool: 'forks' as const,
 };
 const slowFiles = ['test/auto-coordinator.test.ts'];
-const heavyFiles = ['test/auto-integration.test.ts','test/drawio-import.test.ts'];
+const heavyFiles = ['test/auto-integration.test.ts','test/drawio-import.test.ts','test/auto-direct-lines-sheets.test.ts'];
 export default defineConfig({
   test: {
     environment: 'node',

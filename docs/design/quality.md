@@ -36,7 +36,7 @@ and port area, so a bloated node does not make the routes look short.
 | Metric | Meaning |
 |---|---|
 | `crossings`, `maxCrossingsPerLink`, `shallowCrossings` | proper crossings; the worst link; crossings at a small angle |
-| `bends`, `crowdedBends`, `traceTurns` | turns; bends too near another segment; turns weighted by the crossings of their link |
+| `bends`, `crowdedBends`, `traceTurns` | turns; bends too near (within `clearance`) a segment of another link, except the first bend of a link beside its node (within `clearance` of the node box) near the end segment of another link of that node (links of one node converge where they leave it); turns weighted by the crossings of their link |
 | `length` | wire length, the primary path weighted 1.5 |
 | `area`, `aspect` | canvas area and ratio; the aspect is compared with `sheet.aspect`, or 1.5 at a low weight |
 | `againstFlow` | links whose `to` end is not ahead of `from` in `sheet.flow` |
@@ -44,6 +44,119 @@ and port area, so a bloated node does not make the routes look short.
 | `refinementCost`, `cost` | the sum of the terms above as logarithms of counts per link; `cost` adds the worst link |
 
 Count with these values. Never recount crossings or bends in a private copy (R7).
+
+## Complete solid blocks
+
+Only compare the winning placement with its own revised copy.
+Prefer a straight chord for each protected member. Block counts have no
+effect on the search, cost ranking, display fit or stability. Count every crossing
+at full weight in the score. The [block chords revision](pipeline.md#stage-6--revise)
+can accept more crossings and a higher cost when it straightens members.
+The crossing charge below applies to optional detours and changes to link
+ends. It does not apply to this structural revision.
+
+Find blocks in the network, independent of placement. Each side must have
+at least two nodes. Every node on one side must have one solid link to each
+node on the other side. Ignore self-links, frame endpoints, mesh taps and
+intervening groups. Exclude a block with parallel members, shared terminals,
+labels, broken strokes or the classes `signal`, `flow`, `sync`, `dashed` or
+`dotted`.
+
+Require the same direction across the cut unless the two sides are
+whole groups of direct child nodes. A split followed by a merge does
+not by itself make a block. Outside the whole-group case, all node
+neighbours of one side must be in the block. Find common destinations before
+checking link styles. Do not select arbitrary subsets of a damaged
+block. Test each complete group pair separately. Only an eligible
+larger block can replace an eligible smaller one. Count a member of
+several blocks once.
+A chord has no measured turn and its length exceeds the direct distance
+by at most 0.00001 px.
+
+Keep an ordered routing family intact. Skip this revision when the
+winning proposal uses a fabric, paired placement, shared hubs or a matrix
+revision. Include a fabric that a regional revision places on part of the
+sheet. A regional fan or branch alone does not qualify.
+These families use bends to keep related runs together. Use
+the selected proposal's metadata, independent of the number of hosts.
+
+## Direct lines
+
+The [final wiring pass](pipeline.md#stage-6--revise) prefers chords on the
+chosen placement. A direct wire runs from terminal centre to terminal
+centre. Moving unnamed ends, and the named end of a link with one route
+(at the size of its port on the new face), can make room for it. A route with
+fewer bends still has a turn and is no chord; a link that stays bent then takes
+its shortest bent route once (the bent retry, pipeline.md). This pass trades
+crossings and the peak per link for a chord, never a shallow crossing, a
+crowded bend, a frame pass, a rounded turn or a long close run. Between
+equally straight copies the cost decides, so fewer crossings win. A complete
+solid block and a set of parallel links change as one: all their bent
+members become chords, or none, and two parallel links never cross. A
+group title stands away from the links: when a chord would pass through
+it, the title takes the side of its frame (top or bottom) with fewer link
+passes, the top on a tie: the content of the frame changes places with the
+title strip, or, where that fails a check, the frame moves round the
+content, keeping the sibling gap, label and terminal rules of placement,
+and the canvas grows. Each group takes its own form. If no side is clear, or the moved copy fails a check, a
+crossing may sit on the title, with the halo; between equally straight
+copies the one with fewer crossings on title text (one title line around
+it) wins before the cost. A chord keeps the clearance band from bodies it
+does not end on.
+The earlier detour price and block guards still govern their own revisions.
+A group title may stand over a chord with a halo: its frame shows which
+group the text names. A link label never stands over another link, because
+only its place shows its owner. A turn, a sheet title, a link label, a port
+or a node remains an obstacle. Check that the wire can be followed across the text
+and through any new crossings, especially on ordered runs and dense sheets.
+
+## Severe detours
+
+The [detour revision](pipeline.md#stage-6--revise) checks each shorter route
+on a copy of the complete drawing. All objective checks must pass. The link and
+its two endpoint IDs must stay the same. Compare the result with the drawing
+before the move and with the drawing at the start of the pass.
+
+If the change adds no crossings, use the usual revision comparison.
+If it adds `k` crossings, apply all these conditions.
+
+- Remove at least `k` bends. Keep every crossing on the changed wires at 20° or more.
+- Do not increase peak crossings, shallow crossings, crowded bends, trace turns,
+  canvas area or links against the flow. Reduce the cost of the whole drawing.
+- Save at least `(L + N*u) * (1 - ((N + X)/(N + X + k))^5)` weighted pixels.
+
+`L` is the weighted length of all wires before the change. `N` is the link count,
+`X` is the crossing count and `u` is the size unit. The saving offsets the increase
+in the crossing term of the score. The prototype uses a multiplier of 1.0 and
+an angle of 20°, twice the shallow crossing threshold. Both values are in
+`src/auto/detour-price.ts`. If a condition fails, keep the previous drawing.
+
+## Link ends
+
+The shape revision uses these prototype measures. Read each wire from both
+ends. Omit the parts hidden by the terminals. Use the line between the two
+visible ends to measure progress.
+
+- A **hairpin** starts away from the far end and turns more than 120°
+  after less than 80 px.
+- A **hook** starts with nonnegative progress and turns at least 60° after
+  less than 80 px. Along the face, it goes away from the far end by at
+  least 16 px and by at least twice the distance normal to the face.
+- A **long close run** has less than 3 px of clear space between two
+  strokes for at least 64 px along the longer segment. The segments
+  stay on the same side of each other and within 10° of parallel.
+  For equal segment lengths, measure on both axes of projection and
+  keep the longer close span for each measure.
+  Exclude wires that share an endpoint owner. For each pair, also track
+  the longest such run with at least 16 px of overlapping ink.
+
+Remove at least one hairpin or hook. Do not add either defect at either
+end. Do not add or extend a long close run in either measure for any pair.
+The [detour admission rule](#severe-detours) still applies. These measures
+do not change the stage 4 prices or the stage 5 checks. The visual
+thresholds are in `src/auto/end-shape.ts`. The 64 px span uses the
+clearance scale in `src/auto/clearance.ts`. Each pass has its own starting
+drawing. The 20° limit applies only when a comparison adds crossings.
 
 ## Ranking
 
