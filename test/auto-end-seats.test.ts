@@ -289,19 +289,21 @@ it('puts parallel companions on the same faces under xy and yx, whatever the dir
   }
 });
 
-it('leaves the input drawing unchanged, also when a later face has no seat',()=>{
+it('leaves the input drawing unchanged when a later face has no seat (a refused copy)',()=>{
   const u=body('u',0,0,100,60),v=body('v',300,200);
   const label={text:'uplink',font:9,weight:400 as const,w:40,h:9,lineHeight:9};
   const port:Pin={id:'u.up',owner:'u',kind:'named',active:true,label,w:50,h:14};
-  const a={...pin('u.up',u,'W',30,'named',50,14),label},b=pin('v.b',v,'W',220);
-  const idle={...pin('u.idle',u,'S',50,'named',8,8),active:false};
+  const a={...pin('u.up',u,'W',30,'named',50,14),label},b=pin('v.b',v,'N',340);
+  // Idle ports fill the west face of v from 208 to 232: no seat there.
+  const full=[212,220,228].map((y,i)=>({...pin('v.idle'+i,v,'W',y,'named',8,8),active:false}));
   const net={items:[],pins:[port],links:[],peers:[]} as Network;
-  for(const pins of [[a,b],[a,b,idle]]) {
-    const d=drawing([u,v],pins,[wire('u~v',a,b,[center(a),{x:-30,y:30},{x:-30,y:220},center(b)])]);
-    const before=JSON.stringify(d);
-    seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:true});
-    expect(JSON.stringify(d)).toBe(before);
-  }
+  const d=drawing([u,v],[a,b,...full],[wire('u~v',a,b,[center(a),{x:-30,y:30},{x:-30,y:180},{x:340,y:180},center(b)])]);
+  const before=JSON.stringify(d);
+  // u.S comes first and takes the turned port (add() resizes it); v.W then fails.
+  expect(seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:true})).toBeUndefined();
+  expect(JSON.stringify(d)).toBe(before);
+  // Without the idle ports the same call succeeds, so the refusal comes from v.W.
+  expect(seatChords({...d,pins:[a,b]},['u~v'],new Set(['u~v']),'yx',{net,outward:true})).toBeDefined();
 });
 
 it('takes the port orientation of the candidate for a moved named end, not a guess from the other ports',()=>{
@@ -314,4 +316,22 @@ it('takes the port orientation of the candidate for a moved named end, not a gue
   const net={items:[],pins:[port],links:[],peers:[]} as Network;
   const end=seatChords(d,['u~v'],new Set(['u~v']),'yx',{net,outward:true})!.pins.find(p=>p.id==='u.et1')!;
   expect(end).toMatchObject({side:'S',textRotation:-90,w:sizeOnFace(port,'S',true).w,h:sizeOnFace(port,'S',true).h});
+});
+
+// Review round 5 (NEW-2).
+it('does not seat an old chord again when its far end stands on a face where an end moves',()=>{
+  // As the release test, but src~mid moves an end onto the west face of mid,
+  // where the far end of leaf~mid stands: leaf~mid keeps its seat, so leaf has no room.
+  const leaf=body('leaf',0,0,80,40),mid=body('mid',300,30),low=body('low',300,300),src=body('src',150,200);
+  const old=pin('leaf.mid',leaf,'E',32),m=pin('mid.w',mid,'W',50);
+  const a=pin('leaf.low',leaf,'N',40),b=pin('low.w',low,'W',320);
+  const c=pin('src.s',src,'S',190),e=pin('mid.n',mid,'N',340);
+  const d=drawing([leaf,mid,low,src],[old,m,a,b,c,e],[
+    wire('leaf~mid',old,m),wire('leaf~low',a,b,[center(a),{x:40,y:-20},{x:200,y:-20},{x:200,y:320},center(b)]),
+    wire('src~mid',c,e,[center(c),{x:190,y:260},{x:260,y:260},{x:260,y:10},{x:340,y:10},center(e)]),
+  ]);
+  const net={items:[],pins:[],links:[],peers:[]} as Network;
+  // Alone, leaf~low seats leaf~mid again (the release test).
+  expect(seatLinks({...d,links:d.links.slice(0,2),pins:[old,m,a,b],items:[leaf,mid,low]},['leaf~low'],new Set(['leaf~low']),'x',{net,outward:false})!.released).toEqual(new Set(['leaf~mid']));
+  expect(seatChords(d,['leaf~low','src~mid'],new Set(['leaf~low','src~mid']),'x',{net,outward:false})).toBeUndefined();
 });
