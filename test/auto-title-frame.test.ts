@@ -124,6 +124,16 @@ it('never moves a frame edge over the label of a link that passes outside it',()
   expect(shiftFrame(net,d,'top')).toBeUndefined();
 });
 
+it('takes no room for the label of a link that was just straightened: it still stands at the removed route',()=>{
+  // The same label, but the rail is a new chord: its label waits for the
+  // label search, so it neither refuses the move nor widens the canvas.
+  const d=scene(at,pins,links(230,179)),out=shiftFrame(net,d,'top',new Set(['w1~w2']))!;
+  expect(out).toBeDefined();
+  expect(out.links.find(w=>w.id==='w1~w2')!.labelBox).toEqual(d.links.find(w=>w.id==='w1~w2')!.labelBox);
+  const far=scene(at,pins,{...links(),'w1~w2':{points:[[84,298],[556,298]],label:[-300,298]}});
+  expect(shiftFrame(net,far,'top',new Set(['w1~w2']))!.canvas.x).toBeGreaterThan(-300);
+});
+
 it('does not grow an ancestor that owns a terminal on that side',()=>{
   const d=scene(at,{...pins,'outer:0:from':[200,174,'S']},{...links(),'outer~n2':{points:[[200,174],[516,58]]}});
   expect(shiftFrame(net,d,'top')).toBeUndefined();

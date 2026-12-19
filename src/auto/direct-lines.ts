@@ -142,7 +142,17 @@ export function turnTitle(d:Drawing,id:string):Drawing|undefined {
  * ancestor that must grow owns one on that side, or when the frame holds
  * no content: then the title stays, with the halo.
  */
-export function shiftFrame(net:Network,d:Drawing,id:string):Drawing|undefined {
+export function shiftFrame(net:Network,seated:Drawing,id:string,stale:ReadonlySet<string>=new Set()):Drawing|undefined {
+  // A link in `stale` was just straightened: its label still stands at the
+  // removed route, only as a hint for the label search. It is no obstacle
+  // and takes no canvas room; the trial composes the canvas again once the
+  // label has its place.
+  const d={...seated,links:seated.links.map(w=>{
+    if(!stale.has(w.id) || !w.labelBox) return w;
+    const copy={...w};
+    delete copy.labelBox;
+    return copy;
+  })};
   const frame=d.items.find(b=>b.id===id)!,inside=members(d,id);
   if(d.pins.some(p=>p.owner===id)) return;
   const boxes=[...d.items.filter(b=>inside.has(b.id)),...d.pins.filter(p=>inside.has(p.owner))];
@@ -184,7 +194,7 @@ export function shiftFrame(net:Network,d:Drawing,id:string):Drawing|undefined {
     if(!keepsFramePlace(frameRoom(net,d,items,old),d,items.get(old.id)!)) return;
   }
   const scene={items:d.items.map(b=>items.get(b.id)!),pins:d.pins};
-  return {...d,...compose(net,scene,d.links)};
+  return {...seated,...compose(net,scene,d.links),links:seated.links};
 }
 
 /** Links that pass through a title, with the band of a cable around it. */
@@ -232,7 +242,7 @@ export function turnable(d:Drawing) {
 function turnOne(net:Network,d:Drawing,moved:Set<string>,id:string,form:TitleForm,flat:Set<string>) {
   const now=d.items.find(b=>b.id===id)!,r=expand(now.titleBox,clearance);
   if(!d.links.some(w=>moved.has(w.id) && enters(segment(w.points[0]!,w.points.at(-1)!),r))) return;
-  const other=form==='content' ? turnTitle(d,id) : shiftFrame(net,d,id);
+  const other=form==='content' ? turnTitle(d,id) : shiftFrame(net,d,id,moved);
   if(!other || other.links.some(w=>flat.has(w.id) && (w.points.length!==2 || Math.abs(w.points[0]!.y-w.points[1]!.y)>=level))) return;
   const here=passes(d,now),there=passes(other,other.items.find(b=>b.id===id)!);
   return there<here || (there===here && !isTop(now)) ? other : undefined;
@@ -446,8 +456,13 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     if(blocked(seated,moved)) {work.blocked++;return;}
     if(work.attempts>=trials) {work.exhausted=true;return;}
     work.attempts++;
-    const drawing=protectText(seated,moved,set,kept);
-    if(!drawing) {work.noLabel++;return;}
+    const placed=protectText(seated,moved,set,kept);
+    if(!placed) {work.noLabel++;return;}
+    // A frame that moved round its content (form 2) was composed without
+    // the labels of the new chords; compose again with their places.
+    const was=new Map(best.drawing.items.map(b=>[b.id,b]));
+    const shifted=placed.items.some(b=>b.kind==='group' && (b.y!==was.get(b.id)!.y || b.h!==was.get(b.id)!.h));
+    const drawing=shifted ? {...placed,...compose(net,{items:placed.items,pins:placed.pins},placed.links)} : placed;
     work.checked++;
     const {errors,metrics}=evaluate(net,drawing);
     if(errors.length) {reject(errors);return;}
