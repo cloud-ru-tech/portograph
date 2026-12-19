@@ -531,11 +531,14 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   // are free and every guard of `keeps` holds; a bent route must also have
   // fewer bends than the old one (the search keeps it shorter), since a
   // chord has none. Largest roundabout first, then solver link rank (R3);
-  // at most `linkLimit` wires, `routeProbes` graph probes each (R4).
+  // at most `linkLimit` wires, `routeProbes` graph probes each (R4). Only
+  // a link that is a unit of its own retries: the members of a complete
+  // solid block and parallel companions change as one, never one by one.
   function retryBent() {
     const unit=sizeUnit(net),turns=(w:Wire)=>w.points.filter((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p)).length;
     const current=()=>new Map(best.drawing.links.map(w=>[w.id,w]));
-    const order=pending.filter(id=>bent(current().get(id)!))
+    const alone=new Set([...units.values()].filter(ids=>ids.length===1).map(ids=>ids[0]!));
+    const order=pending.filter(id=>alone.has(id) && bent(current().get(id)!))
       .sort((a,b)=>excess(current().get(b)!)-excess(current().get(a)!) || rank.get(a)!-rank.get(b)!).slice(0,linkLimit);
     for(const id of order) {
       work.bent.selected++;
