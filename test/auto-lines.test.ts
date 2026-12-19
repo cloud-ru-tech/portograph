@@ -1,4 +1,4 @@
-import { companionCrossings, directLines, turnable } from '../src/auto/direct-lines.js';
+import { blocked, companionCrossings, directLines, turnable } from '../src/auto/direct-lines.js';
 import { finalLabels } from '../src/auto/final-labels.js';
 import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
@@ -311,4 +311,16 @@ it('lets each group take its own form of the turn: one that needs the frame to m
   expect(at(out,'upper').y).toBe(at(drawing,'upper').y);
   expect(at(out,'hub0').y).not.toBe(at(drawing,'hub0').y);
   expect(at(out,'domain').h).toBe(at(drawing,'domain').h);
+});
+
+it('screens only the chords of a copy: a bent link that a title turn carried is not a chord',()=>{
+  // A bent link from a to b around m: the straight line between its ends would cross m.
+  const box=(id:string,x:number)=>({id,kind:'node',x,y:0,w:40,h:40,title:{text:id}}) as unknown as Body;
+  const pin=(id:string,owner:string,x:number,y:number)=>({id,owner,x:x-3,y:y-3,w:6,h:6,side:'S',kind:'anonymous',active:true});
+  const d={items:[box('a',0),box('m',100),box('b',200)],
+    pins:[pin('a:0:from','a',20,40),pin('b:0:to','b',220,40)],
+    links:[{id:'a~b',from:'a:0:from',to:'b:0:to',primary:false,points:[{x:20,y:40},{x:20,y:80},{x:220,y:80},{x:220,y:40}]}]} as unknown as Drawing;
+  expect(blocked(d,new Set(['a~b']))).toBe(false);
+  // The same ends as a chord pass through m.
+  expect(blocked({...d,links:[{...d.links[0]!,points:[{x:20,y:40},{x:220,y:40}]}]},new Set(['a~b']))).toBe(true);
 });

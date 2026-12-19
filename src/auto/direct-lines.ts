@@ -71,6 +71,8 @@ function members(d:Drawing,id:string) {
 // Heuristic: a link whose ends differ by less than one pixel in height reads
 // as level; a seat can leave half a pixel between two terminal centres.
 const level=1;
+// Coordinates of one run are equal up to float noise (as in stage 5, evaluate.ts).
+const tolerance=1e-5;
 
 const isTop=(b:Body)=>b.titleBox.y+b.titleBox.h/2<b.y+b.h/2;
 
@@ -240,13 +242,15 @@ function turnOne(net:Network,d:Drawing,moved:Set<string>,id:string,form:TitleFor
  * that stay in place, level or turned onto a run by an earlier unit (the
  * axis-aligned extent of a turned label is the safe side). Inside the band
  * it would touch or graze them. */
-function blocked(d:Drawing,moved:Set<string>) {
+export function blocked(d:Drawing,moved:Set<string>) {
   const pins=new Map(d.pins.map(p=>[p.id,p]));
   const solid:{r:Rect;owner?:string}[]=d.items.filter(b=>b.kind!=='group').map(b=>({r:expand(b,clearance),owner:b.id}));
   if(d.titleBox) solid.push({r:expand(d.titleBox,clearance)});
   for(const w of d.links) if(w.labelBox && !moved.has(w.id)) solid.push({r:expand(w.labelBox,clearance)});
   for(const w of d.links) {
-    if(!moved.has(w.id)) continue;
+    // Only a chord is screened here: a bent link that a title turn moved
+    // keeps its own runs, and stage 5 checks them.
+    if(!moved.has(w.id) || w.points.length!==2) continue;
     const ends=new Set([pins.get(w.from)!.owner,pins.get(w.to)!.owner]);
     const s=segment(w.points[0]!,w.points.at(-1)!);
     if(solid.some(({r,owner})=>!(owner && ends.has(owner)) && enters(s,r))) return true;
@@ -304,6 +308,14 @@ function textCrossings(d:Drawing) {
     if(boxes.some(r=>p.x>r.x && p.x<r.x+r.w && p.y>r.y && p.y<r.y+r.h)) n++;
   });
   return n;
+}
+
+/** `next` is `w` moved as one piece: every point and the label by the same offset. */
+function carried(w:Wire,next:Wire) {
+  const dx=next.points[0]!.x-w.points[0]!.x,dy=next.points[0]!.y-w.points[0]!.y;
+  const same=(a:Point,b:Point)=>Math.abs(b.x-a.x-dx)<=tolerance && Math.abs(b.y-a.y-dy)<=tolerance;
+  return next.points.length===w.points.length && w.points.every((p,i)=>same(p,next.points[i]!)) &&
+    (!w.labelBox ? !next.labelBox : !!next.labelBox && same(w.labelBox,next.labelBox));
 }
 
 const excess=(w:Wire)=>{
@@ -410,9 +422,11 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     return last ?? trial(chords,set,seen);
   }
   function check(seated:Drawing,set:Set<string>):Candidate|undefined {
-    const after=new Map(seated.links.map(w=>[w.id,JSON.stringify(w.points)]));
-    const old=best.drawing.links.filter(w=>after.get(w.id)!==JSON.stringify(w.points));
-    const moved=new Set(old.map(w=>w.id));
+    const after=new Map(seated.links.map(w=>[w.id,w]));
+    const old=best.drawing.links.filter(w=>JSON.stringify(after.get(w.id)!.points)!==JSON.stringify(w.points));
+    // A link that a title turn carried with its frame, label and all,
+    // keeps its shape: only the others are new routes to screen and label.
+    const moved=new Set(old.filter(w=>!carried(w,after.get(w.id)!)).map(w=>w.id));
     if(blocked(seated,moved)) {work.blocked++;return;}
     if(work.attempts>=trials) {work.exhausted=true;return;}
     work.attempts++;
