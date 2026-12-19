@@ -54,8 +54,9 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
   const onFace=others.map((t,i)=>({t,i})).filter(({t})=>t.side===side)
     .sort((a,b)=>a.t[axis]-b.t[axis] || a.i-b.i).map(({t})=>t);
   const ordered=onFace.filter(t=>routes.has(t.id)).map(t=>({t,to:departure(routes.get(t.id)!,axis)}));
-  // A terminal that leaves in the direction of a seat, to the pixel, does
-  // not order it: the seat passes it in the sweep.
+  // A terminal that leaves exactly toward the far body centre of a seat
+  // (an equal coordinate, a tie) does not order it: the seat passes it in
+  // the sweep.
   const passed=(s:Seat)=>onFace.filter(t=>!routes.has(t.id) || ordered.some(o=>o.t===t && o.to===key(s)));
   const span=(t:Terminal)=>row?t.w:t.h;
   // The room the ordered terminals leave a seat, before and after them.
