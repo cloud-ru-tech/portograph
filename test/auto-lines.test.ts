@@ -345,3 +345,12 @@ it('tries a copy once per batch, also when the batch widens to the straight link
   const work=directLines(net,[{...base,drawing,metrics}],[]);
   expect(work).toMatchObject({attempts:1,changed:1});
 });
+
+it('turns titles that need each other together, in the first form, before each decides alone',()=>{
+  // Turned alone, A moves a0 under a chord to q0; with Q turned too, both pass.
+  const {recommended,alternatives,work}=autoLayout(read('overlay-links-reorder-an-indifferent-tier'));
+  const before=alternatives.find(c=>!(c.revisions??[]).includes('direct-lines'))!.drawing,d=recommended.drawing;
+  expect(work!.direct!.titlesTurned).toBe(2);
+  for(const id of ['A','Q']) expect(d.items.find(b=>b.id===id)!.y).toBe(before.items.find(b=>b.id===id)!.y);
+  expect(d.canvas).toEqual(before.canvas);
+});

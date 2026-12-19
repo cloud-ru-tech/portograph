@@ -408,14 +408,26 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     const set=new Set(ids);
     const chords=seatChords(best.drawing,ids,set,axis);
     if(!chords) {work.noSlots++;return;}
-    // The titles move away from the chords first. Each frame decides on
-    // its own, in the order of `turnable`: the first form of its turn that
-    // passes the whole-drawing check stays and the next frame turns on top
-    // of it; when no form passes, that title stays and a crossing may sit
-    // on it, with the halo. Every new copy is one trial against the budget.
+    // The titles move away from the chords first. All frames turn in the
+    // first form together: two turns can need each other (one moves a
+    // node out of the way of the other's chord). Then, on top of that copy
+    // if it passed, else on the seated copy, each frame that a chord still
+    // passes decides on its own, in the order of `turnable`: the first form
+    // of its turn that passes the whole-drawing check stays and the next
+    // frame turns on top of it; when no form passes, that title stays and
+    // a crossing may sit on it, with the halo. So one frame that cannot
+    // turn never sends the others to the second form or to the halo.
+    // Every new copy is one trial against the budget.
     const flat=new Set(chords.links.filter(w=>w.points.length===2 && Math.abs(w.points[0]!.y-w.points[1]!.y)<level).map(w=>w.id));
-    let current=chords,last:Candidate|undefined;
-    for(const frame of turnable(chords)) for(const form of titleForms) {
+    const order=turnable(chords);
+    let joint=chords,current=chords,last:Candidate|undefined;
+    for(const frame of order) joint=turnOne(net,joint,set,frame.id,titleForms[0],flat) ?? joint;
+    if(joint!==chords) {
+      last=trial(joint,set,seen);
+      if(work.exhausted) return last;
+      if(last) current=joint;
+    }
+    for(const frame of order) for(const form of titleForms) {
       const copy=turnOne(net,current,set,frame.id,form,flat);
       if(!copy) continue;
       const next=trial(copy,set,seen);
