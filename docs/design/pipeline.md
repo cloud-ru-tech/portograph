@@ -377,13 +377,17 @@ A link that is still bent after the chords has no legal chord seat. It
 still takes the shortest bent route over every free seat of its ends: the
 detour search (`detourGraph`, unnamed ends on any face, named ends in
 place) runs once with no severity bar, 200 000 probes a wire, for at most
-six wires (largest excess first, then solver link rank). The route must
-have fewer bends than the old one (the search keeps it shorter) and is
-judged as a chord is: crossings are free, every guard below holds, and
-stage 5 checks the whole drawing. When the crowded-bend guard refuses it,
-each of its bends that stands on another cable is closed and the search
-runs once more within the same probes. `work.direct.bent` counts the wires,
-trials, probes and changes.
+six searched wires (largest excess first, then solver link rank; a wire the
+search cannot take, such as a labelled run, takes no place). Only a link
+that no complete solid block and no parallel companion holds retries: those
+change as one (`linkUnits`). The route must have fewer bends than the old
+one (the search keeps it shorter) and is judged as a chord is: crossings
+are free, every guard below holds, and stage 5 checks the whole drawing.
+When the crowded-bend guard refuses it, each of its bends that stage 5
+counts as crowded (`crowdedBends`) is closed and the search runs once more
+within the same probes. `work.direct.bent` counts the searched wires,
+`truncated` when the limit left wires unsearched, the second searches
+(`reopened`), trials, probes and changes.
 
 Crossings and the peak per link may rise: they never justify a roundabout.
 Every other guard of the wiring passes stays, against the incumbent:

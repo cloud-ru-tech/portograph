@@ -86,7 +86,8 @@ The [final wiring pass](pipeline.md#stage-6--revise) prefers chords on the
 chosen placement. A direct wire runs from terminal centre to terminal
 centre. Moving unnamed ends, and the named end of a link with one route
 (at the size of its port on the new face), can make room for it. A route with
-fewer bends still has a turn and does not qualify. This pass trades
+fewer bends still has a turn and is no chord; a link that stays bent then takes
+its shortest bent route once (the bent retry, pipeline.md). This pass trades
 crossings and the peak per link for a chord, never a shallow crossing, a
 crowded bend, a frame pass, a rounded turn or a long close run. Between
 equally straight copies the cost decides, so fewer crossings win. A complete
