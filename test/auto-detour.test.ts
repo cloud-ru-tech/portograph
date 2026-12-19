@@ -232,7 +232,8 @@ it('turns outside a sibling frame and samples no outer lane on a common ancestor
   const space=routeSpace(wire,detourScene(d))!;
   const corners=[...space.frameSites(40,false)];
   expect(corners).toHaveLength(4);
-  expect(corners).toContainEqual({x:145,y:-185});
+  // Corner sites stand rimStrip (6 px) out, clear of the rim strip.
+  expect(corners).toContainEqual({x:144,y:-186});
   expect(space.clearSite({x:145,y:0})).toBe(true);
   expect(space.clearSite({x:146,y:0})).toBe(false);
   const lanes=[...space.frameSites(40,true)];
@@ -240,8 +241,8 @@ it('turns outside a sibling frame and samples no outer lane on a common ancestor
   expect(lanes).toContainEqual({x:285,y:-90});
   const budget={probes:0,limit:10000,exhausted:false,scans:0,scanLimit:200000,scanExhausted:false};
   const route=detourGraph(d,wire,40)!(budget,750,false)!;
-  expect(route.points).toContainEqual({x:145,y:-185});
-  expect(route.points).toContainEqual({x:255,y:-185});
+  expect(route.points).toContainEqual({x:144,y:-186});
+  expect(route.points).toContainEqual({x:256,y:-186});
   expect(frameTransitions(route.points,frame)).toBe(0);
 });
 
