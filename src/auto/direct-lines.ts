@@ -1,10 +1,10 @@
 import { chordTrials, seatLinks, type SeatStrategy } from './block-chords.js';
 import { bent, blockWork, detectBlocks } from './blocks.js';
-import { keepsClearance, keepsFanTraces, keepsFinalCurves } from './detour.js';
-import { routeLength } from './detour-graph.js';
+import { graphWork, keepsClearance, keepsFanTraces, keepsFinalCurves, linkLimit, routeProbes } from './detour.js';
+import { detourGraph, routeLength } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
-import { compose, crossingSine, enters, evaluate, finishDrawing } from './evaluate.js';
+import { compose, crossingSine, enters, evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace } from './frames.js';
@@ -33,6 +33,11 @@ export interface DirectWork {
   titlesTurned:number;
   /** The complete solid blocks were not catalogued in full: no block can change as one. */
   blockLimit:boolean;
+  /** The bent retry: links still bent after the chords, routed again with
+   * the detour search (shortest path, ends free on every face). `selected`
+   * wires (at most `linkLimit`), whole-drawing `checked` trials, `changed`
+   * wires kept, graph `probes`, and `exhausted` when a search hit its limit. */
+  bent:{selected:number;checked:number;changed:number;probes:number;exhausted:boolean};
   guarded:DirectGuards;
 }
 
@@ -343,6 +348,7 @@ const excess=(w:Wire)=>{
  * among the alternatives. A batch removes bends and bends no other wire. */
 export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],align=finalLabels(net),trials=chordTrials) {
   const work:DirectWork={attempts:0,blocked:0,checked:0,changed:0,exhausted:false,sceneTooLarge:false,noSlots:0,noLabel:0,repeated:0,titlesTurned:0,blockLimit:false,
+    bent:{selected:0,checked:0,changed:0,probes:0,exhausted:false},
     guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0}};
   const base=ranked[0]!,d=base.drawing;
   if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return work;}
@@ -461,7 +467,8 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     }
     return last ?? trial(chords,set,seen);
   }
-  function check(seated:Drawing,set:Set<string>):Candidate|undefined {
+  // `retry`: a bent retry is a trial of its own budget (`work.bent`), not of `trials`.
+  function check(seated:Drawing,set:Set<string>,retry=false):Candidate|undefined {
     const after=new Map(seated.links.map(w=>[w.id,w]));
     const old=best.drawing.links.filter(w=>JSON.stringify(after.get(w.id)!.points)!==JSON.stringify(w.points));
     const moved=new Set(old.map(w=>w.id));
@@ -469,8 +476,11 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     // its label where no better place is found.
     const kept=new Set(old.filter(w=>carried(w,after.get(w.id)!)).map(w=>w.id));
     if(blocked(seated,moved)) {work.blocked++;return;}
-    if(work.attempts>=trials) {work.exhausted=true;return;}
-    work.attempts++;
+    if(retry) work.bent.checked++;
+    else {
+      if(work.attempts>=trials) {work.exhausted=true;return;}
+      work.attempts++;
+    }
     const placed=protectText(seated,moved,set,kept);
     if(!placed) {work.noLabel++;return;}
     // A frame that moved round its content (form 2) was composed without
@@ -514,6 +524,40 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     pairs=undefined;
     return true;
   }
+  // A link that is still bent has no legal chord seat. It still takes the
+  // shortest bent route over every free seat of its ends (the detour
+  // search, `detourGraph`: unnamed ends on any face, named ends in place),
+  // with no severity bar. As for a chord, crossings and the peak per link
+  // are free and every guard of `keeps` holds; a bent route must also have
+  // fewer bends than the old one (the search keeps it shorter), since a
+  // chord has none. Largest roundabout first, then solver link rank (R3);
+  // at most `linkLimit` wires, `routeProbes` graph probes each (R4).
+  function retryBent() {
+    const unit=sizeUnit(net),turns=(w:Wire)=>w.points.filter((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p)).length;
+    const current=()=>new Map(best.drawing.links.map(w=>[w.id,w]));
+    const order=pending.filter(id=>bent(current().get(id)!))
+      .sort((a,b)=>excess(current().get(b)!)-excess(current().get(a)!) || rank.get(a)!-rank.get(b)!).slice(0,linkLimit);
+    for(const id of order) {
+      work.bent.selected++;
+      const d=best.drawing,w=current().get(id)!;
+      if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return;}
+      const search=detourGraph(d,w,unit,detourScene(d,net));
+      if(!search) continue;
+      const budget=graphWork(routeProbes),route=search(budget,routeLength(w),false);
+      work.bent.probes+=budget.probes;
+      work.bent.exhausted||=budget.exhausted || budget.scanExhausted;
+      if(!route) continue;
+      const links=d.links.map(l=>l.id===id ? {...l,points:route.points} : l);
+      if(turns(links.find(l=>l.id===id)!)>=turns(w)) continue;
+      const pins=d.pins.map(p=>p.id===w.from ? route.start : p.id===w.to ? route.end : p);
+      const next=check({...d,pins,links},new Set(),true);
+      if(!next) continue;
+      best=next;
+      aligned=undefined;
+      pairs=undefined;
+      work.bent.changed++;
+    }
+  }
   try {
     if(!batch(pending) && units.size>1) {
       // Largest roundabout first, then solver link rank.
@@ -524,6 +568,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
         batch(ids);
       }
     }
+    retryBent();
     if(best===base) return work;
     const final=new Map(best.drawing.links.map(w=>[w.id,w]));
     work.changed=pending.filter(id=>!bent(final.get(id)!)).length;

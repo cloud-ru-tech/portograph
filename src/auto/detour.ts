@@ -11,7 +11,7 @@ import type { Drawing, Network, Rect, Wire } from './types.js';
 
 export const linkLimit=6;
 const shortlistProbes=1_000_000; // shared by all shortest paths before sorting
-const routeProbes=200_000; // per selected wire, including a refresh after a win
+export const routeProbes=200_000; // per selected wire, including a refresh after a win
 
 // Include setup and rejected pairs. These heuristic scan caps give each
 // visibility probe room for up to 20 cheaper candidates on average.
