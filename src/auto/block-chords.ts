@@ -45,8 +45,11 @@ function departure(route:Point[],axis:Axis) {
 // terminals with no route or with several are passed in the sweep.
 function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,Point[]>) {
   const side=bank[0]!.side,row=side==='N'||side==='S',axis=row?'x':'y';
-  const low=body[axis]+slotInset,high=body[axis]+(row?body.w:body.h)-slotInset;
   const radius=(s:Seat)=>(row?s.pin.w:s.pin.h)/2;
+  // The centre of a seat stays `slotInset` from a corner, and its whole box
+  // stays on the face (a named port is wider than the inset).
+  const low=(s:Seat)=>body[axis]+Math.max(slotInset,radius(s));
+  const high=(s:Seat)=>body[axis]+(row?body.w:body.h)-Math.max(slotInset,radius(s));
   const key=(s:Seat)=>center(s.far)[axis];
   // Last tie-break: the order of the members (solver content rank).
   bank.sort((a,b)=>key(a)-key(b) || a.rank-b.rank);
@@ -85,7 +88,7 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
   let right=Infinity;
   for(let i=bank.length-1;i>=0;i--) {
     const s=bank[i]!,r=radius(s);
-    const pos=s.move?free(s,Math.min(high,right-clearance-r,bounds(s).max),false):center(s.pin)[axis];
+    const pos=s.move?free(s,Math.min(high(s),right-clearance-r,bounds(s).max),false):center(s.pin)[axis];
     upper[i]=pos;
     right=Math.min(right,pos-r);
   }
@@ -95,7 +98,7 @@ function seat(bank:Seat[],body:Body,others:Terminal[],routes:ReadonlyMap<string,
       left=Math.max(left,center(s.pin)[axis]+radius(s));
       continue;
     }
-    const lower=Math.max(low,left+clearance+radius(s),bounds(s).min);
+    const lower=Math.max(low(s),left+clearance+radius(s),bounds(s).min);
     if(lower>upper[i]!) return false;
     const ideal=body[axis]+(row?body.w:body.h)*(i+1)/(bank.length+1);
     const pos=free(s,Math.max(lower,Math.min(ideal,upper[i]!)),true);

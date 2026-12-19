@@ -133,3 +133,19 @@ it('moves a named end along its face so that its link becomes a chord',()=>{
     for(const p of idle) expect(end.y).toBeGreaterThan(p.y);
   }
 });
+
+it('keeps the whole box of a moved named end on its face, not only its centre',()=>{
+  // A port 50 px wide on a bottom face 100 px wide: its centre stays 25 px from each corner.
+  const u=body('u',0,0,100,60),v=body('v',300,200);
+  const label={text:'uplink',font:9,weight:400 as const,w:40,h:9,lineHeight:9};
+  const port:Pin={id:'u.up',owner:'u',kind:'named',active:true,label,w:50,h:14};
+  const a={...pin('u.up',u,'W',30,'named',50,14),label},b=pin('v.b',v,'W',220);
+  const d=drawing([u,v],[a,b],[wire('u~v',a,b,[center(a),{x:-30,y:30},{x:-30,y:220},center(b)])]);
+  const net={items:[],pins:[port],links:[],peers:[]} as Network;
+  const end=seatChords(d,['u~v'],new Set(['u~v']),'yx',net)!.pins.find(p=>p.id==='u.up')!;
+  expect(end).toMatchObject({side:'S',x:25,w:50});
+  // An idle port at the face centre pushes the seat right, to x 82: its box
+  // would leave the face (it needs its centre at 75 or less), so there is no seat.
+  const idle={...pin('u.idle',u,'S',50,'named',8,8),active:false};
+  expect(seatChords({...d,pins:[...d.pins,idle]},['u~v'],new Set(['u~v']),'yx',net)).toBeUndefined();
+});
