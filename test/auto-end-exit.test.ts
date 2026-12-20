@@ -361,3 +361,26 @@ links:
     }
   });
 });
+
+describe('the end correction after the placement trial', () => {
+  it('corrects the drawing that the placement trial picked, and no alternative', () => {
+    // two-bundles-on-one-face-stand-side-by-side: the trial replaces the leader.
+    const trialDoc = parse(readFileSync('goldens/synthetic/two-bundles-on-one-face-stand-side-by-side.yaml', 'utf8'));
+    const trialNet = orderForSearch(makeNetwork(trialDoc));
+    const r = autoLayout(trialDoc), d = r.recommended.drawing;
+    expect(r.work!.placementTrial!.picked).toBeDefined();
+    expect(r.recommended.revisions?.at(-1)).toBe('end-exit');
+    expect(r.work!.endExit!.corrected).toBeGreaterThan(0);
+    for (const alternative of r.alternatives) expect(alternative.drawing.links.some(w => w.outerEnds)).toBe(false);
+    // The pass ran on the picked drawing as the final labels left it: undoing the moved
+    // ends and correcting again gives the same drawing.
+    const c = structuredClone(r.recommended);
+    c.drawing.links = c.drawing.links.map(w => {
+      const { outerEnds: _, ...rest } = w;
+      return { ...rest, points: centredPoints(w, pin(c.drawing, w.from), pin(c.drawing, w.to)) } as Wire;
+    });
+    c.metrics = evaluate(trialNet, c.drawing).metrics;
+    c.revisions = c.revisions?.filter(v => v !== 'end-exit');
+    expect(saveAutoLayout(trialDoc, correctEndExits(trialNet, c).candidate.drawing)).toBe(saveAutoLayout(trialDoc, d));
+  });
+});

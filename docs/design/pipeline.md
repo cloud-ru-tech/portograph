@@ -443,7 +443,11 @@ straightened.
 ### End correction
 
 The last change of the recommended drawing, in every mode (full, `--fast`, `--previous`,
-`--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). The search is the
+`--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). It runs after the
+[placement trial](#placement-trial) too: the trial can replace the leader, and the correction
+must judge the drawing that is finally recommended. Before the trial it would correct a leader
+that the trial may then put among the alternatives, and the trial would compare a corrected
+leader with uncorrected challengers. The search is the
 same; a link still ends at the centre of its terminal there. The name of a port with one link is
 painted over the first part of its wire. When that wire leaves the painted name box through
 another edge than its outer edge (the edge that faces away from the node), the end correction
