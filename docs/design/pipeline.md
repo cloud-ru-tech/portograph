@@ -556,7 +556,8 @@ challenge the winner in these cases only. One pass serves both triggers.
   drawn length (two size units or half the length, the larger, the edge
   included; the scale of the detour pass, see [stage 6](#stage-6--revise)).
   Curves are paint and are left out. A link with a frame end or a fan end
-  is no member: direct lines never seats it, so no trial can straighten it.
+  is no member: direct lines excludes it from seating, in a trial too; a
+  different placement can still supply a different route for it.
 - **Trigger: a single link with a clear detour** (`sightCases`). A link
   that direct lines seats and that is no member of a parallel unit (a link
   whose only companion direct lines never seats, a fan or frame link, is
@@ -628,10 +629,11 @@ challenge the winner in these cases only. One pass serves both triggers.
     every case that would open the trial again (a single link of
     `sightCases` has this excess, a severe tour on a parallel unit at least
     as much), so the trial ends at a drawing that would not open it, or
-    keeps the winner. A link that direct lines never seats (a self-link, a
-    frame or fan link) is not counted: direct lines leaves its route alone
-    within each placement, but routes differ across placements, so the
-    winner may hold a longer one than the earlier winner.
+    keeps the winner. A link that direct lines excludes from seating (a
+    self-link, a frame or fan link) is not counted: a different placement
+    can supply a different route for it, so the winner may hold a longer
+    one than the earlier winner, and within a placement a title turn can
+    move one of its ends.
 - **Choice.** The accepted drawings are ranked as whole drawings by the
   ordinary ranking (`rankCandidates`, with the previous drawing); the
   first becomes the winner. The sort is stable on input in rank order, so

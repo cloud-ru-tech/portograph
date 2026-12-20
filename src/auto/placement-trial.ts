@@ -43,8 +43,8 @@ export function worstTour(wires:Iterable<{length:number;excess:number}>,unit:num
  * same two nodes that direct lines seats (`directLinks`: no frame end, no
  * fan end). Direct lines changes such a unit as one, and its bent retry
  * never reroutes one member alone. A frame link or a fan wire is no member:
- * direct lines never seats it, so no other placement can straighten it in
- * a trial either.
+ * direct lines excludes it from seating, in the trial too; a different
+ * placement can still supply a different route for it.
  */
 export function companionUnits(net:Network,d:Drawing) {
   const seated=new Set(directLinks(net,d));
@@ -108,11 +108,11 @@ export function excursion(points:Point[]) {
  *   arrangement faces the wrong way. A node at the root, a frame outline or
  *   a terminal is no sibling body; or
  * - `excursion`: its drawn path leaves the rectangle of its visible ends by
- *   more than `excursionUnits` size units, and direct lines would seat its
- *   own chord between the terminal centres (`openChord`: the chord screen,
- *   the text guard with title halos and the label placed again, and stage
- *   5, the one judge of direct lines): the route goes round although the
- *   straight line is open.
+ *   more than `excursionUnits` size units, and its own chord between the
+ *   terminal centres passes the fixed-chord legality screen (`openChord`:
+ *   the chord screen, the text guard with title halos and the label placed
+ *   again, and stage 5; the guards of `keeps` are not asked): the route
+ *   goes round although the straight line is open.
  *
  * `work.screens` counts the inspections of `openChord` (at most one a link). `unit` is
  * the size unit of `net` (px); a test may give another one.
@@ -232,9 +232,10 @@ export function refusesSight(base:{drawing:Drawing},next:{drawing:Drawing}):Tria
  * link of `sightCases` has this excess, and a severe tour on a parallel
  * unit (`companionTour`) has at least as much. So the trial ends at a
  * drawing that would not open it, and no long route stays where its chord
- * is merely no case any more. A link that direct lines never seats (a
- * self-link, a frame or fan link) keeps its route on every placement and
- * is not counted. `unit` is the size unit of `net` (px); a test may give
+ * is merely no case any more. A link that direct lines excludes from
+ * seating (a self-link, a frame or fan link) is not counted: a different
+ * placement can supply a different route for it, and within a placement a
+ * title turn can move one of its ends. `unit` is the size unit of `net` (px); a test may give
  * another one.
  */
 export function keptTours(net:Network,d:Drawing,unit=sizeUnit(net)) {

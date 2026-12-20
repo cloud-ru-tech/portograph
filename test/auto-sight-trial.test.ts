@@ -3,8 +3,9 @@ import { expect, it } from 'vitest';
 import { migrate, parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { severeUnits } from '../src/auto/detour.js';
-import { evaluate, inspectionCount, sizeUnit } from '../src/auto/evaluate.js';
-import { openChord } from '../src/auto/direct-lines.js';
+import { crowdedBends, evaluate, finishDrawing, inspectionCount, sizeUnit } from '../src/auto/evaluate.js';
+import { finalLabels } from '../src/auto/final-labels.js';
+import { openChord, seatLegality } from '../src/auto/direct-lines.js';
 import { alignLinkLabels } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { drawnPaths } from '../src/auto/render.js';
@@ -280,7 +281,7 @@ it('judges an excursion chord behind a group title as direct lines does, whateve
   const ids=(x:Drawing)=>sightCases(flatNet,x,screens()).map(c=>c.id);
   expect(ids(titled(false))).toContain(id);
   expect(ids(titled(true))).toEqual(ids(titled(false)));
-  // The one judge: direct lines would seat the fixed chord behind a halo.
+  // The fixed chord passes the fixed-chord legality screen behind a halo.
   expect(openChord(flatNet,titled(false),id,screens())!.items.find(b=>b.id==='core')).toMatchObject({titleHalo:true});
 });
 
@@ -394,4 +395,44 @@ it('refuses an excursion whose open chord only grazes a body inside the clearanc
   expect(evaluate(net,chord).errors).toEqual([]);
   expect(openChord(net,drawing,'a~b',screens())).toBeUndefined();
   expect(sightCases(net,drawing,screens())).toEqual([]);
+});
+
+// Review round 5: each caller of the stage 5 inspector counts by itself; the
+// expected numbers come from the construction, not from the counter.
+
+const inspected=(run:()=>unknown)=>{const start=inspectionCount();run();return inspectionCount()-start;};
+
+it('counts one inspection for each caller of the stage 5 inspector that a trial run reaches',()=>{
+  const d=flatLead.drawing;
+  expect(inspected(()=>evaluate(flatNet,d))).toBe(1);
+  // The crowded-bend census of a bent retry.
+  expect(inspected(()=>crowdedBends(flatNet,d))).toBe(1);
+  // The finished drawing of a run that changed, without repair.
+  expect(inspected(()=>finishDrawing(flatNet,structuredClone(d)))).toBe(1);
+  // The final labels: one check of a fresh aligned caption, none for its cached repeat.
+  const id='core-b.p9~node3b.up',label={text:'uplink',w:34,h:12,font:9,weight:400 as const,lineHeight:12};
+  const net={...flatNet,links:flatNet.links.map(l=>l.id===id ? {...l,label} : l)};
+  const fresh={...d,links:d.links.map(w=>w.id===id ? {...w,label,labelBox:{x:537.5,y:2,w:34,h:12}} : w)};
+  const align=finalLabels(net);
+  expect(inspected(()=>align(fresh))).toBe(1);
+  expect(inspected(()=>align(fresh))).toBe(0);
+  // A chord seat: one stage 5 check when admitted, none when the screen or the budget refuses it.
+  const w=d.links.find(l=>l.id===id)!,chord=withPoints(d,id,[w.points[0]!,w.points.at(-1)!]),moved=new Set([id]);
+  expect(inspected(()=>seatLegality(flatNet,d,chord,moved,moved,new Set(),()=>true))).toBe(1);
+  expect(inspected(()=>seatLegality(flatNet,d,chord,moved,moved,new Set(),()=>false))).toBe(0);
+  const shut={...chord,titleBox:{x:(w.points[0]!.x+w.points.at(-1)!.x)/2-20,y:(w.points[0]!.y+w.points.at(-1)!.y)/2-10,w:40,h:20}};
+  expect(inspected(()=>seatLegality(flatNet,shut,shut,moved,moved,new Set(),()=>true))).toBe(0);
+});
+
+it('records the inspections of known runs, fixed by their construction',()=>{
+  // Witnesses of the round 4 review, counted by an independent log of every
+  // entry to the inspector: final labels, chord attempts, bent retries,
+  // crowded-bend census and finalization together.
+  const room=parse(migrate(readFileSync('goldens/synthetic/a-room-that-crosses-a-routed-link-is-declined.yaml','utf8')));
+  (room.links[0] as {label?:string}).label='Transit';
+  const fabric=parse(readFileSync('goldens/fabric/s02-l04-h1-ebgp.yaml','utf8'));
+  for(const [sheet,rank,attempts,checks] of [[room,2,25,48],[fabric,19,24,43]] as const) {
+    const run=autoLayout(sheet).work!.placementTrial!.trials.find(t=>t.rank===rank)!;
+    expect([run.attempts,run.checks],String(rank)).toEqual([attempts,checks]);
+  }
 });
