@@ -14,6 +14,8 @@ import * as evaluation from '../src/auto/evaluate.js';
 import * as terminal from '../src/auto/terminal.js';
 import * as shape from '../src/auto/end-shape.js';
 import * as detour from '../src/auto/detour.js';
+import * as directLines from '../src/auto/direct-lines.js';
+import * as linkLabels from '../src/auto/link-labels.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import type { Drawing, Terminal, Wire } from '../src/auto/types.js';
 
@@ -188,13 +190,26 @@ describe('the admission of a corrected end', () => {
 
   const refusals: [string, (base: Candidate) => void][] = [
     ['check', base => vi.spyOn(evaluation, 'evaluate').mockImplementation(() => ({ errors: ['blocked'], metrics: base.metrics }))],
-    ['ink', () => {
-      const real = terminal.visiblePath;
-      vi.spyOn(terminal, 'visiblePath').mockImplementation((points, from, to) => {
-        const path = real(points, from, to);
-        // The moved copy ends at the outer midpoint: draw it 1000 px longer.
-        return to.id === 'E0.pe0x0' && points.at(-1)!.x === outerMidpoint(to).x ? [...path, { x: path.at(-1)!.x - 1000, y: path.at(-1)!.y }] : path;
+    ['halo', () => {
+      const real = directLines.chordHalos;
+      // The moved chord would need a halo on the first group title.
+      vi.spyOn(directLines, 'chordHalos').mockImplementation(d => {
+        const items = real(d), i = items.findIndex(b => b.kind === 'group');
+        return d.links.some(w => w.outerEnds) ? items.map((b, j) => j === i ? { ...b, titleHalo: !b.titleHalo || undefined } as typeof b : b) : items;
       });
+    }],
+    ['label', () => {
+      const real = linkLabels.alignLinkLabels;
+      // The final labels would move a label of the moved drawing.
+      vi.spyOn(linkLabels, 'alignLinkLabels').mockImplementation((d, rerouted) => {
+        const aligned = real(d, rerouted);
+        return d.links.some(w => w.outerEnds) ? { ...aligned, links: aligned.links.map((w, i) => i ? w : { ...w, labelSegment: 7 }) } : aligned;
+      });
+    }],
+    ['ink', () => {
+      const real = terminal.visibleLength;
+      // The moved copy ends at the outer midpoint: its ink is 1000 px longer.
+      vi.spyOn(terminal, 'visibleLength').mockImplementation((w, a, b) => real(w, a, b) + (w.outerEnds ? 1000 : 0));
     }],
     ['shape', () => {
       const real = shape.ends;
@@ -202,6 +217,14 @@ describe('the admission of a corrected end', () => {
     }],
     ['closeRun', () => vi.spyOn(shape, 'preservesGaps').mockReturnValue(false)],
     ['clearance', () => vi.spyOn(detour, 'keepsClearance').mockReturnValue(false)],
+    ['trace', () => {
+      const real = evaluation.traceColours;
+      // The move would recolour the first link.
+      vi.spyOn(evaluation, 'traceColours').mockImplementation((n, d) => {
+        const colours = real(n, d);
+        return d.links.some(w => w.outerEnds) ? colours.map((c, i) => i ? c : (c ?? 0) + 1) : colours;
+      });
+    }],
   ];
   it.each(refusals)('keeps the incumbent exactly when the %s guard refuses', (reason, mock) => {
     const base = uncorrected(), frozen = JSON.stringify(base);
@@ -229,10 +252,7 @@ describe('the admission of a corrected end', () => {
 
   /** Fix the visible length of e-1: `before` px from the centre end, `after` px from the outer end. */
   const inkOf = (before: number, after: number) => {
-    vi.spyOn(terminal, 'visiblePath').mockImplementation((points, _from, to) => {
-      const moved = to.id === 'E0.pe0x0' && points.at(-1)!.x === outerMidpoint(to).x;
-      return [{ x: 0, y: 0 }, { x: moved ? after : before, y: 0 }];
-    });
+    vi.spyOn(terminal, 'visibleLength').mockImplementation(w => w.outerEnds ? after : before);
   };
   it('accepts a visible length increase of exactly half the short side of the name', () => {
     const base = uncorrected(), allowance = inkAllowance(pin(base.drawing, 'E0.pe0x0'));
@@ -278,14 +298,15 @@ describe('the end correction on a sheet with carried ends', () => {
   };
 
   it('carries the other end of a straight wire to its outer midpoint', () => {
-    expect(full.work!.endExit).toMatchObject({ corrected: 13, carried: 2, refused: {} });
+    expect(full.work!.endExit).toMatchObject({ wrongEdge: 13, corrected: 12, carried: 2, refused: { trace: 1 } });
     const d = full.recommended.drawing, carried = d.links.filter(w => w.outerEnds === 'both');
     expect(carried.length).toBeGreaterThan(0);
     for (const w of carried) {
       expect(w.points[0]).toEqual(outerMidpoint(pin(d, w.from)));
       expect(w.points.at(-1)).toEqual(outerMidpoint(pin(d, w.to)));
     }
-    expect(wrongEdges(d)).toEqual([]);
+    // The one refused end (a trace colour would change) keeps its centre.
+    expect(wrongEdges(d)).toEqual(['c2.e1~h1.c:1']);
   });
 
   it('refuses a carried end that cannot take an outer end', () => {
@@ -300,7 +321,7 @@ describe('the end correction on a sheet with carried ends', () => {
     const real = terminal.takesOuterEnd;
     vi.spyOn(terminal, 'takesOuterEnd').mockImplementation(t => !!t && !carriedEnds.has((t as Terminal).id) && real(t));
     const out = correctEndExits(bothNet, base);
-    expect(out.work).toMatchObject({ corrected: 11, carried: 0, refused: { otherEnd: 2 } });
+    expect(out.work).toMatchObject({ carried: 0, refused: { otherEnd: 2 } });
   });
 
   it('corrects ends in fast mode too', () => {

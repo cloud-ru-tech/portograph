@@ -130,7 +130,11 @@ links:
     expect(checked.errors).toEqual([]);
     expect(enters(seg(w.points[0]!, w.points[1]!), g.titleBox)).toBe(true);
     c.metrics = checked.metrics;
-    const out = correctEndExits(net, c).candidate.drawing;
+    // Round 4: the pass compares the halos and does not rewrite them, so the copy is refused.
+    const result = correctEndExits(net, c);
+    expect(result.work).toMatchObject({ corrected: 0, refused: { halo: 1 } });
+    expect(result.candidate).toBe(c);
+    const out = result.candidate.drawing;
     const after = out.links[0]!, frame = out.items.find(i => i.id === 'G')!;
     const chords = out.links.filter(l => l.points.length === 2);
     expect(!!frame.titleHalo).toBe(chords.some(l => enters(seg(l.points[0]!, l.points[1]!), frame.titleBox)));
