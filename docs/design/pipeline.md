@@ -163,7 +163,10 @@ one refusal in `guarded`. Keep the original label reservations for selection.
 Both passes reject a new edge if its ends differ by at most 0.00001 px
 on each axis. This keeps the bend count consistent with the sheet check.
 The excess is the old route length minus this path length. A severe detour has
-an excess of at least two size units and at least half the old route length.
+an excess of at least two size units and at least half the old route length
+(`severeExcess`): two size units are about the width of two nodes, so a jog
+round one node is never severe; half the length means the roundabout costs
+more than the wire needs to reach its other end.
 The pass checks up to six wires in order of decreasing excess. The solver's content rank breaks ties, including for parallel links.
 It tries at most two complete drawings per wire. The first uses the shortest path.
 The second uses offset lanes on both sides of obstacles. It limits crossings and
@@ -474,6 +477,77 @@ With a previous drawing, the general family also tries the surviving routes of t
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
 They preserve the order of the other candidates.
+
+### Placement trial
+
+Direct lines changes the links between the same two nodes (a parallel
+unit) as one, and its bent retry never moves one of them alone. So a
+member can keep a long roundabout on every seating of the winning
+placement, while another placement has a straight seat for it. After direct
+lines, `trialPlacements` (`placement-trial.ts`) lets the other placements
+challenge the winner in that case only.
+
+- **Trigger.** A member of a parallel unit of the winner (`companionUnits`:
+  two or more links between the same two nodes that direct lines seats,
+  `directLinks`) has a severe visible excess: the length of its drawn
+  part, clipped at both terminal boxes by the routine the exporters draw
+  with (`drawnPaths`, `render.ts`), less the distance between its two
+  visible ends, is at least `severeExcess` of that drawn length (two size
+  units or half the length, the larger, the edge included; the scale of
+  the detour pass, see [stage 6](#stage-6--revise)). Curves are paint and
+  are left out. A link with a frame end or a fan end is no member: direct
+  lines never seats it, so no trial can straighten it. A severe link with
+  no companion starts no trial: the bent retry of direct lines reroutes it
+  alone already.
+- **Placements.** Each other returned candidate, in rank order. It is
+  left out when it is larger than the winner (`larger`): a larger canvas
+  area (`metrics.area`, px squared) or a larger height fitted to a 16:9
+  display (`fitHeight`, px: the canvas height or 9/16 of its width, the
+  larger); equal is not larger. It is left out when a link that direct
+  lines cannot seat (a frame endpoint, a fan wire, a self-link) is bent
+  there: then no drawing of it can be all chords. A drawing equal
+  (`digest`) to one tried before, or to the drawing on which the winner had
+  its own direct lines, is not tried again.
+- **Trial.** Every other placement gets one run of direct lines, the same
+  pass as the winner had, on its own copy. The complete solid blocks are
+  catalogued once for all runs.
+- **Acceptance** (`refuses`). A checked drawing of a trial is accepted only
+  when it has no bend and no crossing between two companions, and when no
+  term that the ranking reads is worse than the winner's, except total
+  crossings and the peak per link. The terms come from one place,
+  `rankedTerms` (`evaluate.ts`), which `cost` reads too: shallow crossings,
+  crowded bends, bends, trace turns, length, canvas area, the aspect error
+  (from the authored `sheet.aspect`, else from 3:2), links against the
+  flow and peer distance. The fitted height may not rise either. With a
+  previous drawing, its stability cost may not rise where both drawings
+  compare (as `orientPipeline`). Equal is not worse. Crossings and the
+  peak per link may rise, as in direct lines.
+- **Choice.** The accepted drawings are ranked as whole drawings by the
+  ordinary ranking (`rankCandidates`, with the previous drawing); the
+  first becomes the winner. The sort is stable on input in rank order, so
+  rank order breaks a tie. A winner that direct lines returned unchanged
+  (it was all chords) moves to the front and does not stand twice. The
+  earlier winner stays first among the alternatives.
+
+Only whole checked drawings are compared. No returned candidate changes.
+Work (`work.placementTrial`): at most one direct-lines run per returned
+candidate, a finite list, and at most `trialChecks` (36) whole-drawing
+checks a run: 24 chord trials, and two for each of six bent retries (a
+retry that the crowded-bend guard refused searches once more). It records
+the tour, the placements left out by reason, each run with its rank,
+verdict, checks, bent-retry probes and the bounds that cut it (`cut`:
+chord trials, block census, scene limit, bent-retry wires or probes), the
+total checks, the runs cut and the rank of the chosen placement. Without a
+severe tour on a parallel unit of the winner it does no work. Fast layouts
+skip it, as they skip direct lines. Replay reads the saved drawing and
+never runs it.
+
+A sheet where a link is never a chord (a self-link, a bent frame or fan
+link on every placement) has no all-chord placement, so the trial never
+changes it; the work records that as `unseatable`. Only the members of a
+parallel unit trigger: a broader trigger (any severe link) changed a
+drawing with no crossings into one with crossings for a lone link that the
+bent retry handles.
 
 ### Final link labels
 

@@ -1,4 +1,6 @@
 # Expected: A bundle stem that would hit an intervening bar name keeps the row on one line.
+# The placement trial decides the placement: the shelf-above placement keeps a severe tour on a parallel pair, so
+# a placement with the crown above and every link a chord wins.
 portograph: 2
 groups:
   crown: {tier: 0, shape: bar}

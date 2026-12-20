@@ -113,6 +113,25 @@ export interface Metrics {
 
 export interface Evaluation { errors: string[]; metrics: Metrics }
 
+/**
+ * The measures of a drawing that the ranking reads, each a count or a size
+ * where lower is better: every input of `cost` (stage 5), and the crowded
+ * bends that `rankForRevision` and `rankCandidates` (ranking.ts) compare.
+ * `aspectError` is the distance of the aspect from the authored
+ * `sheet.aspect`, else from the reference 3:2 (a log ratio). `cost` reads
+ * its inputs from here, so a guard that asks whether a drawing is "not
+ * worse" compares these and no hand list (R1).
+ */
+export function rankedTerms(net: Pick<Network,'aspect'>, m: Omit<Metrics,'refinementCost'|'cost'>) {
+  return {
+    crossings:m.crossings, maxCrossingsPerLink:m.maxCrossingsPerLink, shallowCrossings:m.shallowCrossings,
+    crowdedBends:m.crowdedBends, bends:m.bends, traceTurns:m.traceTurns, length:m.length, area:m.area,
+    aspectError:Math.abs(Math.log(m.aspect/(net.aspect??REFERENCE_ASPECT))), againstFlow:m.againstFlow,
+    peerDistance:m.peerDistance,
+  };
+}
+export type RankedTerm = keyof ReturnType<typeof rankedTerms>;
+
 // Keep the length scale and crossing weight common to scoring and revisions.
 export const crossingWeight = 5;
 export function sizeUnit(net: Network) {
@@ -428,14 +447,15 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   for (const [id,n] of turns) traceTurns+=n*Math.log1p(load.get(id)??0);
   let maxCrossingsPerLink=0;
   for (const n of load.values()) maxCrossingsPerLink=Math.max(maxCrossingsPerLink,n);
-  const refinementCost = Math.log1p(crossings/count)*crossingWeight + Math.log1p(shallowCrossings/count)*2.5
-    + (bends*0.28+traceTurns*0.45)/count + Math.log1p(length/(count*unit))
-    + Math.log1p(area/(items.length*unit*unit)) + Math.abs(Math.log(aspect/(net.aspect??REFERENCE_ASPECT)))*(net.aspect?1:OPEN_ASPECT_WEIGHT)
-    + againstFlow/count + peerDistance/Math.max(1,items.length);
+  const crowdedBends=crowded.size;
+  const t=rankedTerms(net,{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance});
+  const refinementCost = Math.log1p(t.crossings/count)*crossingWeight + Math.log1p(t.shallowCrossings/count)*2.5
+    + (t.bends*0.28+t.traceTurns*0.45)/count + Math.log1p(t.length/(count*unit))
+    + Math.log1p(t.area/(items.length*unit*unit)) + t.aspectError*(net.aspect?1:OPEN_ASPECT_WEIGHT)
+    + t.againstFlow/count + t.peerDistance/Math.max(1,items.length);
   // The peak load can move to another cable during refinement. Apply it
   // to the final comparison after crowded routes have been reconsidered.
-  const crowdedBends=crowded.size;
-  const cost=refinementCost+Math.log1p(maxCrossingsPerLink/8);
+  const cost=refinementCost+Math.log1p(t.maxCrossingsPerLink/8);
   if (!Number.isFinite(cost)) fail('Invalid layout metrics');
   return {errors:[...errors],metrics:{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,refinementCost,cost}};
 }

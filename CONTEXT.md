@@ -95,6 +95,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. |
 | Clearance tie-break: at most 0.125 | `rankForRevision`, `src/auto/ranking.ts` | Clearer bends never outweigh more crossings or bends. |
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |
+| Severe detour: an excess of two size units and half the length, the larger | `severeExcess`, `src/auto/detour.ts` | A jog round one node is never severe; a roundabout longer than the way to the other end is. The detour pass and the placement trial read the one scale. |
 | Detour prototype, 20° and 1.0 times the crossing charge | `src/auto/detour-price.ts` | Require twice the shallow angle threshold and the full saving that offsets the crossing cost. |
 | Shape prototype, 80 px, 120° and 64 px | `src/auto/end-shape.ts` | Screen short reversals and protect sustained gaps between wires. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |

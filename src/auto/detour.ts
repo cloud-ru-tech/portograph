@@ -15,6 +15,20 @@ export const routeProbes=200_000; // per selected wire, including a refresh afte
 
 // Include setup and rejected pairs. These heuristic scan caps give each
 // visibility probe room for up to 20 cheaper candidates on average.
+/**
+ * The least excess of a severe detour on a wire `length` px long, in px
+ * (quality.md#severe-detours): two size units (`unit`, px) and half the
+ * length, whichever is larger. Two size units is about the width of two
+ * nodes, so a jog round one node is never severe; half the length means
+ * the roundabout costs more than the wire needs to reach its other end.
+ * The detour pass reads it on the route length before and after a move;
+ * the placement trial (`placement-trial.ts`) on the visible wire. One
+ * scale, one function (R1).
+ */
+export function severeExcess(length:number,unit:number) {
+  return Math.max(2*unit,length/2);
+}
+
 export function graphWork(limit:number):GraphWork {
   return {probes:0,limit,exhausted:false,scans:0,scanLimit:20*limit,scanExhausted:false};
 }
@@ -59,7 +73,7 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork,scene:Detou
   const {pins,items:bodies}=scene;
   const bounds=d.links.flatMap(w=>{
     const length=routeLength(w);
-    const limit=length-Math.max(2*unit,length/2);
+    const limit=length-severeExcess(length,unit);
     if(limit<=0 || !w.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p))) return [];
     // The closest points on the two bodies give only an upper bound on
     // savings. Rank by the shortest visible path with legal slots below.

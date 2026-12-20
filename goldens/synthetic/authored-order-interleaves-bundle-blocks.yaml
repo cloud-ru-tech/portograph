@@ -1,4 +1,6 @@
 # Expected: Authored port order interleaves two bundle blocks and keeps the row on one line.
+# The placement trial decides the row: the two-row placement keeps a severe tour on a parallel pair, so the
+# one-row placement with every link a chord wins.
 portograph: 2
 groups:
   crown: {tier: 0, shape: bar}
