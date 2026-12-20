@@ -43,7 +43,7 @@ SVG or PNG export from draw.io keeps them only when it embeds the diagram XML.
 
 The document background is `mxGraphModel/@background`, with `page="0"`: draw.io then paints the
 whole canvas in it. No cell is drawn only to be a background. Every colour (the background and each
-`…Color` style key) is a `light-dark(<light>,<dark>)` pair. The `auto` theme writes its two modes. A
+`…Color` style key) is a `light-dark(<light>,<dark>)` pair. The `auto` theme writes its two modes (a light-only author colour has the same value on both sides). A
 fixed theme (`light`, `dark`, `print`, `classic`, and the export of a hand layout) writes one colour on
 both sides, because draw.io in a dark UI inverts every colour that is not a pair. draw.io 26.0.0 and
 later read the pair. The colours are paint, not part of the binding.

@@ -510,7 +510,8 @@ export function customPaint(
         const d = dark[prop];
         if (COLOUR_PROPERTIES.has(prop)) {
           if (isHexColour(l) && isHexColour(d)) merged[prop] = drawioColour(l, d);
-          else if (l !== undefined) merged[prop] = l;
+          // A light-only colour stays in a dark scheme (as in the SVG): one value on both sides.
+          else if (l !== undefined) merged[prop] = drawioColour(l);
         } else if (l !== undefined) {
           merged[prop] = l;
         }

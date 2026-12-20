@@ -121,7 +121,8 @@ export type Paint=ReturnType<typeof paint>;
 
 // Attribute selectors leave an explicit light fallback for static SVG readers.
 export function mediaStyles(compact = false) {
-  const colours=[page,body,support,accent,glyph,decor,...traces,...primaryTraces,
+  // The page colour is the root background, not a fill: the background rule below changes it.
+  const colours=[body,support,accent,glyph,decor,...traces,...primaryTraces,
     ...[blue,violet,pink,orange,slate].flatMap(h=>[h.tile,h.pill])];
   const rules=(mode:1|2)=>colours.map(c=>
     '.pg-snack [fill="'+c[0]+'"]{fill:'+c[mode]+'}.pg-snack [stroke="'+c[0]+'"]{stroke:'+c[mode]+'}').join('');
@@ -133,8 +134,9 @@ export function mediaStyles(compact = false) {
   // in different greys. Scope the override to connectors and bus glyphs.
   const printMesh='.pg-snack .pg-mesh [fill="'+overlay[0]+'"]{fill:'+overlay[2]+'}'+
     '.pg-snack .pg-cable[stroke="'+overlay[0]+'"]{stroke:'+overlay[2]+'}';
-  // The root style attribute holds the light background; a rule beats it only with !important.
-  const background=(mode:1|2)=>'svg.pg-snack{background:'+page[mode]+'!important}';
+  // The root style attribute holds the light background; a rule beats it only with !important. :where() keeps the
+  // specificity at zero, so a host page rule with !important still wins in every scheme.
+  const background=(mode:1|2)=>':where(svg.pg-snack){background:'+page[mode]+'!important}';
   return '@media screen and (prefers-color-scheme:dark){'+background(1)+rules(1)+'}@media print{'+background(2)+rules(2)+printMesh+printRoles+
     '.pg-snack .pg-port[data-class~="degraded"] rect:not([stroke-dasharray]){stroke-dasharray:3 1}'+printOverlays+'}';
 }

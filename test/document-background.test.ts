@@ -5,6 +5,10 @@
  * as a `light-dark(c,c)` pair, so draw.io in a dark UI does not invert it. PNG: an opaque raster of the background.
  */
 import { inflateSync } from 'node:zlib';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
 import { autoLayout, parseTopology, renderAutoDrawio, renderAutoPng, renderAutoSvg } from '../src/index.js';
@@ -13,8 +17,9 @@ import { checkLayoutText } from '../src/layout-file/check.js';
 import { routeLayout } from '../src/route/index.js';
 import { renderDrawio, renderPng, renderSvg } from '../src/render/index.js';
 import { PAINT } from '../src/render/paint.js';
-import { drawioColour } from '../src/render/drawio-colour.js';
-import type { AutoTheme } from '../src/auto/snack.js';
+import { drawioColour, sameDrawioValue } from '../src/render/drawio-colour.js';
+import { svgBackground } from '../src/render/svg-background.js';
+import { paint, type AutoTheme } from '../src/auto/snack.js';
 
 const doc = parseTopology(`nodes:
   edge: {class: router, ports: [wan, {name: service, class: mgmt}]}
@@ -68,8 +73,8 @@ describe('the document background of the automatic exports', () => {
     expect(root(svg).getAttribute('style')).toBe('background:#eeeff3');
     expect(canvasRects(svg)).toBe(0);
     // A rule beats the style attribute only with !important.
-    expect(svg).toMatch(/@media screen and \(prefers-color-scheme:dark\)\{svg\.pg-snack\{background:#1c1c24!important\}/);
-    expect(svg).toMatch(/@media print\{svg\.pg-snack\{background:#ffffff!important\}/);
+    expect(svg).toMatch(/@media screen and \(prefers-color-scheme:dark\)\{:where\(svg\.pg-snack\)\{background:#1c1c24!important\}/);
+    expect(svg).toMatch(/@media print\{:where\(svg\.pg-snack\)\{background:#ffffff!important\}/);
   });
 
   it('SVG with no legend: still no canvas rect', () => {
@@ -103,10 +108,46 @@ links: [[edge.wan, net.a]]`);
     expect(file).toContain('strokeColor=light-dark(#ff6347,#ff6347)');
   });
 
-  it.each([['auto', '#eeeff3'], ['light', '#eeeff3'], ['dark', '#1c1c24'], ['print', '#ffffff']] as const)(
-    'PNG %s: an opaque raster of the background', (theme, background) => {
-      expect(cornerPixel(renderAutoPng(drawing, 1, theme))).toBe(background + 'ff');
+  it.each([['auto', '#eeeff3'], ['light', '#eeeff3'], ['dark', '#1c1c24'], ['print', '#ffffff'], ['classic', '#ffffff']] as const)(
+    'PNG %s: an opaque raster of the background, with and without the legend and the title', (theme, background) => {
+      for (const options of [{}, { legend: false }, { title: false }, { legend: false, title: false }])
+        expect(cornerPixel(renderAutoPng(drawing, 1, theme, options))).toBe(background + 'ff');
     });
+
+  it('draw.io classic: groups, a primary path and a logical overlay are pairs too', () => {
+    const rich = parseTopology(`groups:
+  core: {label: Core}
+nodes:
+  r1: {group: core, class: router, ports: [up, down, mon]}
+  r2: {group: core, class: router, ports: [up, mon]}
+  sw: {ports: [up, idle]}
+links:
+  - [r1.up, r2.up, {id: peer}]
+  - [r1.down, sw.up, {id: feed}]
+  - [r1.mon, r2.mon, {class: flow}]
+primaryPath: [peer, feed]`);
+    const d = autoLayout(rich).recommended.drawing;
+    const file = renderAutoDrawio(d, 'classic');
+    const colours = drawioColours(file);
+    for (const colour of colours) expect(colour).toMatch(/^light-dark\((#[0-9a-f]{6}),\1\)$/);
+    // The classic colours that only these parts take: group frame and fill, primary cable.
+    for (const colour of ['#aebcc4', '#f3f6f7', '#22384a']) expect(colours).toContain(drawioColour(colour));
+    // A mesh bus glyph takes the classic mesh colour.
+    expect(paint('classic', 'drawio').mesh).toBe(drawioColour('#425e99'));
+  });
+
+  it('draw.io auto: a light-only author colour is a pair with itself, as the SVG keeps it in a dark scheme', () => {
+    const styled = parseTopology(`css: |
+  @media (prefers-color-scheme: light) { .router { fill: #123456; stroke: #654321 } }
+nodes:
+  edge: {class: router, ports: [wan]}
+  net: {class: provider, ports: [a]}
+links: [[edge.wan, net.a]]`);
+    const file = renderAutoDrawio(autoLayout(styled).recommended.drawing);
+    expect(file).toContain('fillColor=light-dark(#123456,#123456)');
+    expect(file).toContain('strokeColor=light-dark(#654321,#654321)');
+    expect(file).not.toMatch(/Color=#/);
+  });
 });
 
 describe('the document background of the hand layout exports', async () => {
@@ -142,11 +183,37 @@ links: {a.p~b.q: P P}
   });
 });
 
+describe('the SVG to PNG paths take the background of the SVG root', () => {
+  it('svgBackground reads the root style and nothing else', () => {
+    expect(svgBackground('<svg xmlns="http://www.w3.org/2000/svg" style="background:#1c1c24"><g style="background:#fff"/></svg>')).toBe('#1c1c24');
+    expect(svgBackground('<?xml version="1.0"?>\n<svg style="font-variant-ligatures:none; background-color: #F2F2F3 ;"/>')).toBe('#F2F2F3');
+    expect(svgBackground('<svg width="4"><rect style="background:#000"/></svg>')).toBeUndefined();
+  });
+
+  it.each(['dark', 'light', 'auto'] as const)('npm run png (scripts/png.mjs) of a %s SVG paints its background', theme => {
+    const dir = mkdtempSync(join(tmpdir(), 'pg-png-')), svg = join(dir, 'a.svg'), png = join(dir, 'a.png');
+    writeFileSync(svg, renderAutoSvg(drawing, theme));
+    const run = spawnSync(process.execPath, ['scripts/png.mjs', svg, png, '--width', '200'], { encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(cornerPixel(readFileSync(png))).toBe(BACKGROUND[theme === 'auto' ? 'light' : theme] + 'ff');
+  });
+});
+
 describe('drawioColour', () => {
   it('pairs a hex colour and keeps any other value', () => {
     expect(drawioColour('#1c1c24')).toBe('light-dark(#1c1c24,#1c1c24)');
     expect(drawioColour('#eeeff3', '#1c1c24')).toBe('light-dark(#eeeff3,#1c1c24)');
     expect(drawioColour('none')).toBe('none');
     expect(drawioColour('light-dark(#000000,#ffffff)')).toBe('light-dark(#000000,#ffffff)');
+  });
+
+  it('sameDrawioValue: a pair with one value on both sides is that value, in any spacing and hex case', () => {
+    for (const pair of ['light-dark(#ffffff,#ffffff)', 'light-dark(#ffffff, #ffffff)', 'light-dark( #FFFFFF ,#ffffff )', '#FFFFFF'])
+      expect(sameDrawioValue(pair, '#ffffff')).toBe(true);
+    expect(sameDrawioValue('light-dark(#ffffff, #112233)', '#ffffff')).toBe(false);
+    expect(sameDrawioValue('light-dark(#ffffff,#112233)', 'light-dark(#FFFFFF, #112233)')).toBe(true);
+    expect(sameDrawioValue('none', 'none')).toBe(true);
+    expect(sameDrawioValue('Verdana', 'verdana')).toBe(false);
+    expect(sameDrawioValue(undefined, undefined)).toBe(true);
   });
 });

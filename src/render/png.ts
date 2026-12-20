@@ -4,17 +4,17 @@ import { makeScene } from './scene.js';
 import { Resvg } from '@resvg/resvg-js';
 import type { Geometry } from '../geometry/types.js';
 import type { InputDocument } from '../schema.js';
-import { PAINT } from './paint.js';
+import { svgBackground } from './svg-background.js';
 import { renderSvgScene } from './svg.js';
 import type { RenderOptions, RenderRoutes } from './types.js';
 export function renderPng(input: InputDocument, geometry: Geometry, routes?: RenderRoutes, options: RenderOptions = {}): Buffer {
   const scale = options.scale ?? 2;
   const scene=makeScene(input,geometry,routes,options);
   checkRasterSize(scene.width,scene.height,scale);
-  const resvg = new Resvg(renderSvgScene(input, geometry, scene), {
+  const svg = renderSvgScene(input, geometry, scene);
+  const resvg = new Resvg(svg, {
     fitTo: { mode: 'zoom', value: scale },
-    // resvg does not read the root CSS background of the SVG: the raster takes the same colour here.
-    background: PAINT.background, font: { loadSystemFonts: true, defaultFontFamily: 'Verdana' },
+    background: svgBackground(svg), font: { loadSystemFonts: true, defaultFontFamily: 'Verdana' },
   });
   return resvg.render().asPng();
 }

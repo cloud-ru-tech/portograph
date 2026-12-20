@@ -8,6 +8,7 @@ import {drawingSource} from './bind.js';
  */
 import { portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
+import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
 import { FONT_FAMILY, measureText, PORT_FONT } from '../text/index.js';
 import { element, escapeText, num } from '../render/xml.js';
@@ -341,9 +342,10 @@ export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', 
   refuseMetaSelection(options.meta,'PNG');
   const {canvas}=footer(d,paint(theme,'png'),options);
   checkRasterSize(canvas.w,canvas.h,scale);
-  const resvg = new Resvg(renderAutoSvg(d,theme==='auto'?'light':theme,options), {
+  const svg = renderAutoSvg(d,theme==='auto'?'light':theme,options);
+  const resvg = new Resvg(svg, {
     fitTo: { mode: 'zoom', value: scale },
-    background: paint(theme,'png').background,
+    background: svgBackground(svg),
     font: { loadSystemFonts: true, defaultFontFamily: 'Verdana' },
   });
   return resvg.render().asPng();
