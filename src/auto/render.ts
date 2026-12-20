@@ -305,8 +305,8 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
   const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
   const css=svgAppearance(drawingSource(d)?.css,theme);
   const ix = index(d), strip=footer(d,palette,options,css), c=strip.canvas;
-  const parts: string[] = [element('rect', { x: c.x, y: c.y, width: c.w, height: c.h, fill: palette.background })];
-  if(theme==='auto')parts.unshift(element('style',{},mediaStyles(d.pins.some(p => p.label?.font === PORT_FONT.fontSize))));
+  // The root carries the document background: no element is drawn only to be a background (see mediaStyles).
+  const parts: string[] = theme==='auto' ? [element('style',{},mediaStyles(d.pins.some(p => p.label?.font === PORT_FONT.fontSize)))] : [];
   if (options.title!==false && d.title && d.titleBox) parts.push(element('g', { class: 'pg-title' }, textBlock(d.title, d.titleBox, palette.title)));
   for (const b of paintOrder(d, ix)) parts.push(svgBody(b, ix.depth.get(b.id)!, d.pins, palette,css,meta?.body(b)??none));
   // Ordinary cables first, so that primary paths stay on top where they cross.
@@ -331,7 +331,7 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
     class: theme==='auto' ? 'pg-snack' : undefined, 'data-pg-schema': SVG_BINDING_SCHEMA,
     xmlns: 'http://www.w3.org/2000/svg', width: c.w, height: c.h,
     viewBox: `${num(c.x)} ${num(c.y)} ${num(c.w)} ${num(c.h)}`,
-    'font-kerning': 'none', 'font-variant-ligatures': 'none', ...meta?.root,
+    'font-kerning': 'none', 'font-variant-ligatures': 'none', style: 'background:' + palette.background, ...meta?.root,
   }, parts.join('')) + '\n';
 }
 

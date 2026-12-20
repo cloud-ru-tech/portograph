@@ -9,6 +9,7 @@
  * properties or at-rules are refused and reported in `warnings`.
  */
 import type { AutoTheme } from './snack.js';
+import { drawioColour } from '../render/drawio-colour.js';
 
 export type CustomTarget = 'svg' | 'drawio' | 'png';
 export interface CustomPaint {
@@ -452,6 +453,8 @@ const isHexColour = (value: string | undefined): value is string => value !== un
  * - For `theme === 'auto'` and `target === 'drawio'`, colours (`fill`, `stroke`) present in
  *   both light and dark modes are paired as `light-dark(<light>,<dark>)` so draw.io does not
  *   invert explicit author colours in dark mode. Non-colour properties keep the light value.
+ * - For a fixed theme and `target === 'drawio'`, a hex colour is written as a pair with the same value on both sides
+ *   (`drawioColour`), for the same reason.
  * - For `theme === 'auto'` with `svg`/`png`, resolves `'light'` (callers needing adaptive SVG
  *   can invoke `customPaint` separately for `'light'`, `'dark'`, and `'print'`).
  */
@@ -506,7 +509,7 @@ export function customPaint(
         const l = light[prop];
         const d = dark[prop];
         if (COLOUR_PROPERTIES.has(prop)) {
-          if (isHexColour(l) && isHexColour(d)) merged[prop] = `light-dark(${l},${d})`;
+          if (isHexColour(l) && isHexColour(d)) merged[prop] = drawioColour(l, d);
           else if (l !== undefined) merged[prop] = l;
         } else if (l !== undefined) {
           merged[prop] = l;
@@ -525,6 +528,8 @@ export function customPaint(
     const hit = cache.get(key);
     if (hit !== undefined) return { ...hit };
     const resolved = resolveMode(modeRules, path);
+    // A fixed theme in draw.io: one colour on both sides, so draw.io does not invert it in a dark UI.
+    if (target === 'drawio') for (const prop of COLOUR_PROPERTIES) if (isHexColour(resolved[prop])) resolved[prop] = drawioColour(resolved[prop]);
     cache.set(key, resolved);
     return { ...resolved };
   };

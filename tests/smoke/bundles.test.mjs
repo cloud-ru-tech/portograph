@@ -65,6 +65,9 @@ test('browser ESM, browser UMD, CommonJS and the CLI entry draw what the Node ES
   assert.equal(reference.errors, '[]');
   assert.equal(reference.replay, reference.drawing);
   assert.match(reference.svg, /^<svg/);
+  // The document background is on the root; no rect is drawn only to be a background.
+  assert.match(reference.svg, /^<svg[^>]* style="background:#eeeff3"/);
+  assert.match(reference.drawio, / page="0" [^>]*background="light-dark\(#eeeff3,#1c1c24\)"/);
   for (const [name, api] of [['browser.js', browser], ['portograph.umd.cjs', global], ['index.cjs', cjs], ['portograph.js', cli]]) {
     assert.deepEqual(pipeline(api), reference, name);
   }

@@ -115,6 +115,7 @@ These properties are outside the comparison. An edit to them is not read and not
 
 - Visibility: a hidden layer or a hidden cell (`visible="0"`).
 - Page properties: the background, the grid, the page size.
+- Colours that draw the same: `#c` and `light-dark(#c,#c)` are one value, so a file exported before fixed colours were pairs imports with no style report.
 - Text offsets: the label offset of a vertex, and the title spacing of a group (`spacingLeft` and the other `spacing` keys).
 - Pill sizes: a resized port pill.
 - Decoration geometry that drawio draws other than written: for example `relative="1"` on a decoration with the same numbers.

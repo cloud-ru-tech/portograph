@@ -101,8 +101,8 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
   const title = input.title && scene.title ? text(input.title, { x: 12, y: 12, w: scene.width - 24, h: scene.title.height }, RENDER_FONTS.title.fontSize, PAINT.node.text, 'start', 700, 'sheet-title') : '';
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + element('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width: scene.width, height: scene.height, viewBox: `0 0 ${scene.width} ${scene.height}`,
-    class: 'portograf', 'font-family': FONT_FAMILY, 'font-kerning': 'none', style: 'font-variant-ligatures:none',
+    class: 'portograf', 'font-family': FONT_FAMILY, 'font-kerning': 'none', style: 'font-variant-ligatures:none;background:' + PAINT.background,
   }, element('title', {}, escapeText(input.title ?? 'Network sheet'))
-    + rect({ x: 0, y: 0, w: scene.width, h: scene.height }, { fill: PAINT.background }) + title
+    + title
     + element('g', { transform: `translate(${scene.offset.join(' ')})` }, groups + links + buses + nodes + dots + groupLabels + labels + busTop) + legend) + '\n';
 }

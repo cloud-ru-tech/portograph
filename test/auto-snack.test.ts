@@ -19,16 +19,17 @@ describe('Snack exports',()=>{
   it('reserves class tiles during placement and applies port roles over class washes',()=>{
     const svg=renderAutoSvg(d,'light');
     expect(svg.match(/class="pg-tile"/g)).toHaveLength(3);
-    for(const colour of ['#eeeff3','#fdfdfd','#aa6cc1','#5388d1','#a56425','#fed8b8','#e6dcf3'])
+    expect(svg).toContain('style="background:#eeeff3"');
+    for(const colour of ['#fdfdfd','#aa6cc1','#5388d1','#a56425','#fed8b8','#e6dcf3'])
       expect(svg).toContain('fill="'+colour+'"');
     const xml=renderAutoDrawio(d,'light');
     expect(xml).toContain('id="pg-icon~edge"');
-    expect(xml).toContain('fillColor=#fed8b8');
+    expect(xml).toContain('fillColor=light-dark(#fed8b8,#fed8b8)');
     expect(xml).toContain('arcSize=16');
     expect(xml).toContain('arcSize=4');
     expect(xml).toContain('source="pg-port~edge~wan~1"');
     expect(renderAutoSvg(d,'print')).toContain('fill="#ececec"');
-    expect(renderAutoDrawio(d,'print')).toContain('fillColor=#ececec');
+    expect(renderAutoDrawio(d,'print')).toContain('fillColor=light-dark(#ececec,#ececec)');
   });
   it('supports responsive and fixed exports with identical saved geometry',()=>{
     const saved=saveAutoLayout(doc,d);
@@ -39,9 +40,9 @@ describe('Snack exports',()=>{
     for(const [mode,background] of [['light','#eeeff3'],['dark','#1c1c24'],['print','#ffffff']] as const){
       const restored=restoreAutoLayout(doc,saved);
       const svg=renderAutoSvg(restored,mode);
-      expect(svg).toContain('fill="'+background+'"');
+      expect(svg).toContain('style="background:'+background+'"');
       expect(svg).not.toContain('@media');
-      expect(renderAutoDrawio(restored,mode)).toContain('background="'+background+'"');
+      expect(renderAutoDrawio(restored,mode)).toContain('background="light-dark('+background+','+background+')"');
       expect(saveAutoLayout(doc,restored)).toBe(saved);
     }
     expect(()=>parseTheme('neon')).toThrow('--theme');
@@ -78,7 +79,7 @@ describe('compact port labels', () => {
     expect(xml).toMatch(/width="27" height="11" relative="1"|width="11" height="27" relative="1"/);
     expect(xml).toContain('fontSize=9;fontStyle=0;');
     expect(xml).toContain('spacingTop=0.0966796875;');
-    expect(xml).toContain('arcSize=4;fillColor=#e6dcf3;strokeColor=#787b8a;');
+    expect(xml).toContain('arcSize=4;fillColor=light-dark(#e6dcf3,#e6dcf3);strokeColor=light-dark(#787b8a,#787b8a);');
     const saved = serializeLayoutModel(model);
     expect(renderAutoSvg(restoreFinalLayout(saved).drawing, 'light')).toEqual(svg);
   });

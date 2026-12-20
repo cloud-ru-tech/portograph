@@ -8,6 +8,7 @@ import type { Element as XmlElement } from '@xmldom/xmldom';
 import { bindDrawing, type BindingDocument } from '../src/auto/bind.js';
 import { renderAutoDrawio, renderAutoSvg } from '../src/auto/render.js';
 import { paint, type AutoTheme } from '../src/auto/snack.js';
+import { drawioColour } from '../src/render/drawio-colour.js';
 import type { Body, Caption, Drawing, Rect, Terminal, Wire } from '../src/auto/types.js';
 
 const caption = (text: string, font = 12, weight: 400 | 700 = 700): Caption => ({ text, font, weight, lineHeight: font + 2, w: text.length * 6, h: font + 2 });
@@ -140,7 +141,8 @@ describe('the chip behind a cable label', () => {
     expect(labels.map(g => g.getElementsByTagName('text')[0]!.getAttribute('fill'))).toEqual(['#aa0000', '#aa0000', '#0000aa', '#aa0000']);
     expect(new Set(labels.map(g => g.getElementsByTagName('rect')[0]!.getAttribute('fill')))).toEqual(new Set([paint('light', 'svg').chip]));
     const cells = all(parse(renderAutoDrawio(d, 'light')), 'mxCell').filter(c => c.getAttribute('edge') === '1').map(styleOf);
-    expect(cells.map(style => style['fontColor'])).toEqual(['#aa0000', '#aa0000', '#0000aa', '#aa0000']);
+    // A fixed theme writes each draw.io colour as a pair with one value on both sides (drawioColour).
+    expect(cells.map(style => style['fontColor'])).toEqual(['#aa0000', '#aa0000', '#0000aa', '#aa0000'].map(c => drawioColour(c)));
     expect(new Set(cells.map(style => style['labelBackgroundColor']))).toEqual(new Set([paint('light', 'drawio').chip]));
   });
 });

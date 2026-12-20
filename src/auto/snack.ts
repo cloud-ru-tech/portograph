@@ -1,6 +1,7 @@
 import { PORT_FONT } from '../text/index.js';
 import { mixHex, washToken } from '../render/network-theme.js';
 import { cableWidth } from './strokes.js';
+import { drawioColour } from '../render/drawio-colour.js';
 import type { Body, Terminal, Wire } from './types.js';
 
 /** Portograph network profile, Snack UI default brand (figma-tokens 19.0.5).
@@ -54,26 +55,28 @@ export function parseTheme(value='auto'): AutoTheme {
 
 export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
   const classic=theme==='classic';
-  const colour=(c:Colour)=>theme==='auto'&&target==='drawio'?'light-dark('+c[0]+','+c[1]+')':
-    c[theme==='dark'?1:theme==='print'?2:0];
+  // draw.io gets a pair for every colour: the two modes for auto, one colour twice for a fixed theme.
+  const fixed=(v:string)=>target==='drawio'?drawioColour(v):v;
+  const colour=(c:Colour)=>theme==='auto'&&target==='drawio'?drawioColour(c[0],c[1]):
+    fixed(c[theme==='dark'?1:theme==='print'?2:0]);
   const kind=(b:Body)=>classes.get(washToken(b.class)??'')??slate;
-  const background=classic?'#ffffff':colour(page);
-  const title=classic?'#1d2b33':colour(text);
+  const background=classic?fixed('#ffffff'):colour(page);
+  const title=classic?fixed('#1d2b33'):colour(text);
   const border=colour(accent);
-  const mesh=classic?'#425e99':colour(overlay);
+  const mesh=classic?fixed('#425e99'):colour(overlay);
   return {
     classic,background,title,mesh,secondary:colour(support),
     glyph:colour(glyph),
     tile:(b:Body)=>colour(kind(b).tile),
-    label:classic?'#304450':title,
+    label:classic?fixed('#304450'):title,
     // A cable label stands on the page, on a frame or on a node. Its chip differs from
     // all three fills, so it is as visible inside a frame as it is on the page.
-    chip:classic?'#d6e0e5':colour(decor),
+    chip:classic?fixed('#d6e0e5'):colour(decor),
     box(group:boolean,depth:number) {
       const fills=['#f3f6f7','#e9eff1','#e0e8eb'];
       return {
-        fill:classic?(group?fills[Math.min(depth,2)]!:'#ffffff'):colour(body),
-        stroke:classic?(group?'#aebcc4':'#4f6470'):border,
+        fill:classic?fixed(group?fills[Math.min(depth,2)]!:'#ffffff'):colour(body),
+        stroke:classic?fixed(group?'#aebcc4':'#4f6470'):border,
         radius:classic?(group?6:3):8, width:group?1:1.25,
       };
     },
@@ -82,9 +85,9 @@ export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
       let fill=colour(kind(owner).pill),stroke=border,ink=title;
       let dash:string|undefined,opacity:number|undefined;
       if(classic){
-        fill=t.active?'#10594f':'#ffffff';
-        stroke=t.active?'#083e38':'#82949e';
-        ink=t.active?'#ffffff':'#435966';
+        fill=fixed(t.active?'#10594f':'#ffffff');
+        stroke=fixed(t.active?'#083e38':'#82949e');
+        ink=fixed(t.active?'#ffffff':'#435966');
       }else if(t.kind!=='named'){
         fill=t.active?colour(kind(owner).tile):colour(body);
         stroke=t.active?fill:border;
@@ -106,8 +109,8 @@ export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
       const trace=traces[w.trace??-1];
       const logical=w.class?.split(/\s+/).some(t=>['flow','sync','signal'].includes(t));
       const primary=primaryTraces[w.trace??0]??text;
-      const stroke=w.primary?(classic && primary===text?'#22384a':colour(primary)):trace?colour(trace):
-        classic?'#7f939e':logical?mesh:border;
+      const stroke=w.primary?(classic && primary===text?fixed('#22384a'):colour(primary)):trace?colour(trace):
+        classic?fixed('#7f939e'):logical?mesh:border;
       const dash=w.solid ? 'none' : logical && theme==='print' && !w.dash ? '8 2 2 2' : w.dash;
       return {stroke,width:cableWidth(w.primary),dash};
     },
@@ -130,6 +133,8 @@ export function mediaStyles(compact = false) {
   // in different greys. Scope the override to connectors and bus glyphs.
   const printMesh='.pg-snack .pg-mesh [fill="'+overlay[0]+'"]{fill:'+overlay[2]+'}'+
     '.pg-snack .pg-cable[stroke="'+overlay[0]+'"]{stroke:'+overlay[2]+'}';
-  return '@media screen and (prefers-color-scheme:dark){'+rules(1)+'}@media print{'+rules(2)+printMesh+printRoles+
+  // The root style attribute holds the light background; a rule beats it only with !important.
+  const background=(mode:1|2)=>'svg.pg-snack{background:'+page[mode]+'!important}';
+  return '@media screen and (prefers-color-scheme:dark){'+background(1)+rules(1)+'}@media print{'+background(2)+rules(2)+printMesh+printRoles+
     '.pg-snack .pg-port[data-class~="degraded"] rect:not([stroke-dasharray]){stroke-dasharray:3 1}'+printOverlays+'}';
 }

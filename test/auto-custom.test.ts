@@ -171,14 +171,14 @@ describe('customPaint selectors, cascade, and normalization', () => {
     });
     expect(drawioAuto.warnings.some(w => w.includes('stroke-opacity: 0.8'))).toBe(true);
 
-    // Explicit drawio dark theme emits plain #rrggbb (no light-dark())
+    // An explicit drawio dark theme pairs each colour with itself, so draw.io does not invert it in a dark UI
     const drawioDark = customPaint(css, 'dark', 'drawio');
     expect(drawioDark.resolve(['nodes', 'node router', 'node-body router'])).toEqual({
-      fill: '#78350f',
-      stroke: '#112233',
+      fill: 'light-dark(#78350f,#78350f)',
+      stroke: 'light-dark(#112233,#112233)',
     });
     expect(drawioDark.resolve(['overlay-links', 'link', 'overlay-line'])).toEqual({
-      stroke: '#008080',
+      stroke: 'light-dark(#008080,#008080)',
       'stroke-opacity': '0.8',
       'stroke-dasharray': '4 2',
     });

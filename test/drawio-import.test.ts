@@ -981,3 +981,22 @@ describe('review 19: drawio edits keep or drop inline by the drawn line', () => 
     valid(doc, result.layout);
   });
 });
+
+describe('import-drawio colours of a fixed theme', () => {
+  it('reads light-dark(c,c) and a plain c as one colour, and still reports a changed colour', async () => {
+    const input = fixtureInput(), text = fixtureLayout();
+    const fresh = await exportDrawio(input, text);
+    // The export pairs every colour; an older export wrote the plain value.
+    expect(fresh).toMatch(/fillColor=light-dark\((#[0-9a-f]{6}),\1\)/);
+    expect(fresh).not.toMatch(/Color=#/);
+    const canonical = stringifyLayout(checkLayoutText(input, text).resolved!);
+    for (const file of [fresh, fresh.replace(/light-dark\((#[0-9a-f]{6}),\1\)/g, '$1')]) {
+      const result = await importDrawio(input, file);
+      expect(result.errors).toEqual([]);
+      expect(result.reports).toEqual([]);
+      expect(result.layout).toBe(canonical);
+    }
+    const recoloured = await importDrawio(input, new Edit(fresh).style('a', { fillColor: 'light-dark(#ff0000,#ff0000)' }).text());
+    expect(recoloured.reports.some(r => r.startsWith('style a: fillColor=light-dark(#ff0000,#ff0000)'))).toBe(true);
+  });
+});
