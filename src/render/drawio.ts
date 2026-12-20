@@ -6,6 +6,7 @@ import { FONT_FAMILY, RENDER_FONTS } from '../text/index.js';
 import { element, escapeText } from './xml.js';
 import { makeScene, ownerId } from './scene.js';
 import { PAINT, sheetPaint } from './paint.js';
+import { drawioColour } from './drawio-colour.js';
 import { iconPath } from './icons.js';
 import {
   BINDING_SCHEMA, authoredLinks, groupBinding, iconBinding, linkBinding, linkLabelBinding, nodeBinding, nodeSymbols,
@@ -15,7 +16,9 @@ import type { Point, RenderOptions, RenderRoutes } from './types.js';
 
 const ROOT = 'pg:root', LAYER = 'pg:sheet';
 const NODE_WHITE_SPACE = 'nowrap';
-const style = (values: Record<string, string | number | undefined>) => Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}=${value}`).join(';') + ';';
+// Every colour key gets a pair (drawioColour), so draw.io does not invert the light sheet in a dark UI.
+const style = (values: Record<string, string | number | undefined>) => Object.entries(values).filter(([, value]) => value !== undefined)
+  .map(([key, value]) => `${key}=${key.endsWith('Color') && typeof value === 'string' ? drawioColour(value) : value}`).join(';') + ';';
 const font = { fontFamily: FONT_FAMILY, fontSize: 12, html: 0, whiteSpace: 'wrap', spacing: 0 };
 const boxGeometry = (box: Box, origin: Point = [0, 0]) => element('mxGeometry', { x: box.x - origin[0], y: box.y - origin[1], width: box.w, height: box.h, as: 'geometry' });
 /**
@@ -178,6 +181,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     boxGeometry({ x: 12, y: 12, w: scene.width - 24, h: scene.title.height })));
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + element('mxfile', { host: 'app.diagrams.net' },
     element('diagram', { id: 'pg:diagram', name: input.title ?? 'Sheet' },
-      element('mxGraphModel', { page: 1, pageScale: 1, pageWidth: scene.width, pageHeight: scene.height, background: PAINT.background, grid: 0 },
+      // No page: the document background fills the whole canvas, as in the automatic export.
+      element('mxGraphModel', { page: 0, pageScale: 1, pageWidth: scene.width, pageHeight: scene.height, background: drawioColour(PAINT.background), grid: 0 },
         element('root', {}, cells.join(''))))) + '\n';
 }

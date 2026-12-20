@@ -159,7 +159,7 @@ it('draws the halo in the group fill of the author style in every export',()=>{
   const title=renderAutoSvg(d,'light').match(/<g class="pg-group-title" data-pg-kind="group-title" data-of="garden">(.*?)<\/g>/)![1]!;
   expect(title).toContain('stroke="#ffe4e1"');
   expect(title).toContain('stroke-width="5"');
-  expect(renderAutoDrawio(d,'light')).toMatch(/pg-of="garden"><mxCell [^>]*fillColor=#ffe4e1;/);
+  expect(renderAutoDrawio(d,'light')).toMatch(/pg-of="garden"><mxCell [^>]*fillColor=light-dark\(#ffe4e1,#ffe4e1\);/);
 });
 
 it('changes a complete solid block as one and leaves a fabric block whole when it cannot',()=>{

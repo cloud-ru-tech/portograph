@@ -20,6 +20,11 @@ contract also: the same writer draws it. Only the SVG of a [hand layout](hand-la
   contract. A reader selects by attribute, with an XML parser or with CSS attribute selectors.
 - An element with no `data-pg-kind` is not bound. A row of the legend has a `data-id` and a
   `data-kind` of its own; it has no `data-pg-kind`, and a reader must ignore it.
+- The root `<svg>` carries the document background as `style="background:…"`. No element is drawn
+  only to be a background. For the `auto` theme, the `<style>` element changes the background for a
+  dark colour scheme and for print. A viewer that does not read a root CSS background (for
+  example resvg) shows the background as transparent. The background is paint
+  (section 6).
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg" data-pg-schema="1" …>
@@ -323,7 +328,8 @@ schema version:
 - the element type of a bound element (`g`, `polyline`, `path`, `rect`, `circle`, `text`), and the
   number and types of its children,
 - the `class` attribute. The `pg-*` class tokens are for the style sheet of the export,
-- the paint: `fill`, `stroke`, `opacity`, dash lists, fonts, the `<style>` elements and the theme,
+- the paint: `fill`, `stroke`, `opacity`, dash lists, fonts, the `<style>` elements, the theme and
+  the document background,
 - the paint order: the document order of the elements, and the containers that hold them,
 - the geometry attributes (`x`, `y`, `points`, `d`, `transform`) and the `viewBox`,
 - text content, and `<title>` children,
