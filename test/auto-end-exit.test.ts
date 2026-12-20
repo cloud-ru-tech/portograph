@@ -9,12 +9,13 @@ import { correctEndExits, inkAllowance, leavesWrongEdge } from '../src/auto/end-
 import { centredPoints, outerMidpoint, visibleTerminal } from '../src/auto/terminal.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { smoothCables } from '../src/auto/smooth.js';
+import { survivingRoutes } from '../src/auto/surviving.js';
 import * as evaluation from '../src/auto/evaluate.js';
 import * as terminal from '../src/auto/terminal.js';
 import * as shape from '../src/auto/end-shape.js';
 import * as detour from '../src/auto/detour.js';
 import type { Candidate } from '../src/auto/ranking.js';
-import type { Drawing, Wire } from '../src/auto/types.js';
+import type { Drawing, Terminal, Wire } from '../src/auto/types.js';
 
 const sheet = 'goldens/synthetic/a-named-end-leaves-its-name-through-the-outer-edge.yaml';
 const doc = parse(readFileSync(sheet, 'utf8'));
@@ -119,13 +120,23 @@ describe('the end correction on the synthetic sheet', () => {
     expect(Number(geometry.getAttribute('height'))).toBeCloseTo(visibleTerminal(t).h, 6);
   });
 
-  it('gives the same drawing in fast mode, in parallel workers and with the saved layout as the previous drawing', () => {
+  it('gives the same drawing with the saved layout as the previous drawing', () => {
     const d = result.recommended.drawing;
-    const fast = autoLayout(doc, { fast: true });
-    expect(wrongEdges(fast.recommended.drawing)).toEqual([]);
-    expect(fast.work!.endExit!.trials).toBe(fast.work!.endExit!.corrected + Object.values(fast.work!.endExit!.refused).reduce((n, k) => n + k!, 0));
     const again = autoLayout(doc, { previous: saveAutoLayout(doc, d) });
     expect(saveAutoLayout(doc, again.recommended.drawing)).toBe(saveAutoLayout(doc, d));
+  });
+
+  it('draws the corrected end of the SVG wire at the outer midpoint', () => {
+    const d = result.recommended.drawing, mid = outerMidpoint(pin(d, 'E0.pe0x0'));
+    const file = new DOMParser().parseFromString(renderAutoSvg(d), 'image/svg+xml');
+    const lines = Array.from(file.getElementsByTagName('polyline')) as unknown as XmlElement[];
+    const line = lines.find(l => l.getAttribute('data-id') === 'e-1')!;
+    const last = line.getAttribute('points')!.trim().split(/\s+/).at(-1)!.split(',').map(Number);
+    expect(last[0]).toBeCloseTo(mid.x, 2);
+    expect(last[1]).toBeCloseTo(mid.y, 2);
+    // The centre of the name is more than 2 px away: the test sees the move.
+    const t = pin(d, 'E0.pe0x0');
+    expect(Math.abs(t.x + t.w / 2 - mid.x)).toBeGreaterThan(2);
   });
 
   it('corrects the same end in parallel workers', () => {
@@ -191,26 +202,27 @@ describe('the admission of a corrected end', () => {
     }],
     ['closeRun', () => vi.spyOn(shape, 'preservesGaps').mockReturnValue(false)],
     ['clearance', () => vi.spyOn(detour, 'keepsClearance').mockReturnValue(false)],
-    ['crossings', () => {
-      const real = evaluation.evaluate;
-      vi.spyOn(evaluation, 'evaluate').mockImplementation((n, d) => {
-        const e = real(n, d);
-        return { ...e, metrics: { ...e.metrics, crossings: e.metrics.crossings + 1 } };
-      });
-    }],
-    ['cost', () => {
-      const real = evaluation.evaluate;
-      vi.spyOn(evaluation, 'evaluate').mockImplementation((n, d) => {
-        const e = real(n, d);
-        return { ...e, metrics: { ...e.metrics, cost: e.metrics.cost + 1e-6 } };
-      });
-    }],
   ];
   it.each(refusals)('keeps the incumbent exactly when the %s guard refuses', (reason, mock) => {
     const base = uncorrected(), frozen = JSON.stringify(base);
     mock(base);
     const out = correctEndExits(net, base);
     expect(out.work).toMatchObject({ wrongEdge: 1, trials: 1, corrected: 0, refused: { [reason]: 1 } });
+    expect(out.candidate).toBe(base);
+    expect(JSON.stringify(base)).toBe(frozen);
+  });
+
+  // Every metric in which a lower value is better refuses the move when it gets worse.
+  const metricKeys = ['crossings', 'maxCrossingsPerLink', 'shallowCrossings', 'crowdedBends', 'traceTurns', 'bends',
+    'length', 'area', 'againstFlow', 'peerDistance', 'refinementCost', 'cost'] as const;
+  it.each(metricKeys)('keeps the incumbent exactly when the %s metric gets worse', key => {
+    const base = uncorrected(), frozen = JSON.stringify(base), real = evaluation.evaluate;
+    vi.spyOn(evaluation, 'evaluate').mockImplementation((n, d) => {
+      const e = real(n, d);
+      return d.links.some(w => w.outerEnds) ? { ...e, metrics: { ...e.metrics, [key]: e.metrics[key] + 1e-6 } } : e;
+    });
+    const out = correctEndExits(net, base);
+    expect(out.work).toMatchObject({ wrongEdge: 1, trials: 1, corrected: 0, refused: { [key]: 1 } });
     expect(out.candidate).toBe(base);
     expect(JSON.stringify(base)).toBe(frozen);
   });
@@ -247,5 +259,84 @@ describe('the admission of a corrected end', () => {
     const out = correctEndExits(net, base);
     expect(out.work).toMatchObject({ wrongEdge: 0, shared: 1, trials: 0, corrected: 0 });
     expect(out.candidate).toBe(base);
+  });
+});
+
+describe('the end correction on a sheet with carried ends', () => {
+  const both = 'goldens/synthetic/two-open-members-take-one-gap-by-content.yaml';
+  const bothDoc = parse(readFileSync(both, 'utf8'));
+  const bothNet = orderForSearch(makeNetwork(bothDoc));
+  const full = autoLayout(bothDoc);
+  /** The recommended drawing with every end back at its centre. */
+  const centred = (): Candidate => {
+    const c = structuredClone(full.recommended), d = c.drawing;
+    d.links = d.links.map(w => {
+      const { outerEnds: _, ...rest } = w;
+      return { ...rest, points: centredPoints(w, pin(d, w.from), pin(d, w.to)) } as Wire;
+    });
+    return { ...c, metrics: evaluate(bothNet, d).metrics };
+  };
+
+  it('carries the other end of a straight wire to its outer midpoint', () => {
+    expect(full.work!.endExit).toMatchObject({ corrected: 13, carried: 2, refused: {} });
+    const d = full.recommended.drawing, carried = d.links.filter(w => w.outerEnds === 'both');
+    expect(carried.length).toBeGreaterThan(0);
+    for (const w of carried) {
+      expect(w.points[0]).toEqual(outerMidpoint(pin(d, w.from)));
+      expect(w.points.at(-1)).toEqual(outerMidpoint(pin(d, w.to)));
+    }
+    expect(wrongEdges(d)).toEqual([]);
+  });
+
+  it('refuses a carried end that cannot take an outer end', () => {
+    const base = centred(), d = base.drawing;
+    // The carried end of each wire that the search left straight: it leaves its name
+    // through the outer edge until the other end moves.
+    const carriedEnds = new Set(full.recommended.drawing.links.filter(l => l.outerEnds === 'both').flatMap(l => {
+      const w = wire(d, l.id);
+      return [0, 1].filter(end => !leavesWrongEdge(pin(d, end ? w.to : w.from), w, end as 0 | 1)).map(end => end ? w.to : w.from);
+    }));
+    expect(carriedEnds.size).toBe(2);
+    const real = terminal.takesOuterEnd;
+    vi.spyOn(terminal, 'takesOuterEnd').mockImplementation(t => !!t && !carriedEnds.has((t as Terminal).id) && real(t));
+    const out = correctEndExits(bothNet, base);
+    expect(out.work).toMatchObject({ corrected: 11, carried: 0, refused: { otherEnd: 2 } });
+  });
+
+  it('corrects ends in fast mode too', () => {
+    const fast = autoLayout(bothDoc, { fast: true }), work = fast.work!.endExit!;
+    expect(work.corrected).toBeGreaterThan(0);
+    expect(fast.recommended.drawing.links.some(w => w.outerEnds)).toBe(true);
+    expect(wrongEdges(fast.recommended.drawing)).toEqual([]);
+    expect(work.trials).toBe(work.corrected + Object.values(work.refused).reduce((n, k) => n + k!, 0));
+  });
+});
+
+describe('the surviving routes of a previous drawing with outer ends', () => {
+  const head = `portograph: 2
+groups:
+  cores: {}
+  edges: {}
+nodes:
+  C0: { group: cores, class: router, ports: [pc0, pc1] }
+  C1: { group: cores, class: router, ports: [pc0, pc1] }
+  E0: { group: edges, class: router, ports: [pe0x0, pe0x1] }
+  E1: { group: edges, class: router, ports: [pe1x0, pe1x1] }
+links:
+  - { id: e-1, from: C0.pc0, to: E0.pe0x0 }
+  - { id: e-2, from: C0.pc1, to: E1.pe1x0 }
+  - { id: e-3, from: C1.pc0, to: E0.pe0x1 }
+`;
+  it('starts every surviving wire from the centres of its ends', () => {
+    const previous = autoLayout(parse(head + '  - { id: e-4, from: C1.pc1, to: E1.pe1x1 }\n')).recommended.drawing;
+    const moved = previous.links.filter(w => w.id !== 'e-4' && w.outerEnds);
+    expect(moved.length).toBeGreaterThan(0);
+    const kept = survivingRoutes(orderForSearch(makeNetwork(parse(head))), previous)!;
+    expect(kept).toBeDefined();
+    for (const w of kept.drawing.links) {
+      const old = wire(previous, w.id);
+      expect(w.outerEnds).toBeUndefined();
+      expect(w.points).toEqual(centredPoints(old, pin(previous, w.from), pin(previous, w.to)));
+    }
   });
 });
