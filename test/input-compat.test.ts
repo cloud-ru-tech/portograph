@@ -178,9 +178,9 @@ links: [[a, b, {class: backup}]]
   });
 
   it('migrates v2, portograf: 1, and headerless topologies to canonical portograph: 3', () => {
-    const fromV2 = migrate(readRepo('docs/assets/example.yaml'));
+    const fromV2 = migrate(readRepo('test/fixtures/migration/example-v2.yaml'));
     expect(fromV2).toMatch(/^portograph: 3\n/);
-    expect(parseInput(fromV2)).toEqual(parse(readRepo('docs/assets/example.yaml')));
+    expect(parseInput(fromV2)).toEqual(parse(readRepo('test/fixtures/migration/example-v2.yaml')));
 
     const fromV1 = migrate('portograf: 1\ngroups: {g: {}}\nnodes: {a: {group: g}}\n');
     expect(fromV1).toMatch(/^portograph: 3\n/);

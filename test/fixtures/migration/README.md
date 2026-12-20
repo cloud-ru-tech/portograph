@@ -3,6 +3,8 @@
 `legacy.yaml` is a small input in d3-fd's `diagram:` format. `expected-v2.yaml` is the schema-v2
 reference for the previous release. The migrate command now emits v3 with the same resolved connections. This topology is independent of the JPEG golden.
 
+`example-v2.yaml` is a v2 copy of the README example, kept as migration input.
+
 ## Original format and allocation rule
 
 The source checked for the fixture was d3-fd commit

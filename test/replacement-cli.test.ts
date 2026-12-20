@@ -42,7 +42,7 @@ it('replays a self-contained sidecar without the YAML and retains the link bindi
 });
 
 it('migrates v2 and diagram YAML and renders v2 directly', () => {
-  for (const path of ['docs/assets/example.yaml','test/fixtures/migration/legacy.yaml']) {
+  for (const path of ['test/fixtures/migration/example-v2.yaml','test/fixtures/migration/legacy.yaml']) {
     const input = readFileSync(path,'utf8');
     const migrated = run(input,'migrate','-');
     expect(migrated.code, JSON.stringify(migrated.events)).toBe(0);

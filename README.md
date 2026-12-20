@@ -6,7 +6,10 @@
 
 Write nodes, ports and links in YAML. Portograph lays out the map locally and exports SVG, editable draw.io or PNG. It tries several placements, checks the actual cables and recommends one drawing. You can compare the alternatives or save exact geometry for later.
 
-[![A management server, two providers, two core routers and two access switches](docs/assets/example.png)](docs/assets/example.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-dark.svg">
+  <img alt="A management server, two providers, two core routers and two access switches" src="docs/assets/example-light.svg">
+</picture>
 
 [Source map](docs/assets/example.yaml) · [Input reference](docs/schema-input.md) · [How placement works](docs/design/pipeline.md)
 
@@ -73,7 +76,7 @@ In the library use `render(model, {meta: ['zone', 'category']})`.
 | `score` | saved JSON | checks and drawing metrics |
 | `migrate` | v2, v3, Portograf v1 or legacy `diagram:` | v3 YAML |
 
-Use `-` for stdin. Output defaults to stdout. Only an automatic file render writes the two sidecars. Use `--save-layout PATH` to choose another layout destination. The output suffix selects the format, or set `--format svg|drawio|png`. Use `--scale 2` for a 2× PNG. Available themes are `auto`, `light`, `dark`, `print` and `classic`. The fonts are Verdana, DejaVu Sans and the viewer's sans-serif fallback. Installing Verdana gives the closest match to the measured widths.
+Use `-` for stdin. Output defaults to stdout. Only an automatic file render writes the two sidecars. Use `--save-layout PATH` to choose another layout destination. The output suffix selects the format, or set `--format svg|drawio|png`. A PNG is 2× the drawing size by default; set another factor with `--scale`, for example `--scale 1`. Available themes are `auto`, `light`, `dark`, `print` and `classic`. The fonts are Verdana, DejaVu Sans and the viewer's sans-serif fallback. Installing Verdana gives the closest match to the measured widths.
 
 ```sh
 portograph layout site.yaml -o first.json --alternatives choices
