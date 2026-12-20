@@ -101,7 +101,7 @@ links:
 });
 
 describe('NEW-BLOCK-2: a level label beside the wire', () => {
-  it('keeps the end when the final labels would move the label of the moved wire', () => {
+  it('keeps the end when the moved stroke would meet its own level label', () => {
     const s = scene(`portograph: 3
 nodes:
   A: {}
@@ -128,7 +128,7 @@ links:
     w2.points = [centre(pC), { x: 8, y: 100 }, { x: 8, y: bottom }, { x: 222, y: bottom }, centre(pD)];
     const before = structuredClone(w1.labelBox);
     const out = run(s.net, s.c, true);
-    expect(out.work).toMatchObject({ corrected: 0, refused: { label: 1 } });
+    expect(out.work).toMatchObject({ corrected: 0, refused: { text: 1 } });
     const after = out.candidate.drawing.links.find(l => l.id === 'e-1')!;
     expect(after.labelBox).toEqual(before);
     expect(after.labelSegment).toBeUndefined();

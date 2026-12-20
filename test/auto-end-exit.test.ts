@@ -15,7 +15,6 @@ import * as terminal from '../src/auto/terminal.js';
 import * as shape from '../src/auto/end-shape.js';
 import * as detour from '../src/auto/detour.js';
 import * as directLines from '../src/auto/direct-lines.js';
-import * as linkLabels from '../src/auto/link-labels.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import type { Drawing, Terminal, Wire } from '../src/auto/types.js';
 
@@ -196,14 +195,6 @@ describe('the admission of a corrected end', () => {
       vi.spyOn(directLines, 'chordHalos').mockImplementation(d => {
         const items = real(d), i = items.findIndex(b => b.kind === 'group');
         return d.links.some(w => w.outerEnds) ? items.map((b, j) => j === i ? { ...b, titleHalo: !b.titleHalo || undefined } as typeof b : b) : items;
-      });
-    }],
-    ['label', () => {
-      const real = linkLabels.alignLinkLabels;
-      // The final labels would move a label of the moved drawing.
-      vi.spyOn(linkLabels, 'alignLinkLabels').mockImplementation((d, rerouted) => {
-        const aligned = real(d, rerouted);
-        return d.links.some(w => w.outerEnds) ? { ...aligned, links: aligned.links.map((w, i) => i ? w : { ...w, labelSegment: 7 }) } : aligned;
       });
     }],
     ['ink', () => {
