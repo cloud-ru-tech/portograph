@@ -65,7 +65,10 @@ budget and retries the full budget only when every short-listed proposal fails.
 (`route.ts`, `routing/`):
 
 - Each cable end gets its own lane: a short fan segment inside the pin box, then a straight run out.
-- A bounded weighted A* on an adaptive grid joins the two lanes.
+- A bounded weighted A* on an adaptive grid joins the two lanes. A relaxation of an open state is skipped before
+  the occupancy tests when the edge cost alone cannot beat the recorded cost. Every later charge (bend, cross,
+  lane, conflict) is nonnegative, and the `Searcher` refuses a negative or NaN charge, so the final test would
+  skip it too: an equal cost keeps the first predecessor, and no route changes.
 - Wires may cross at right angles. They never share or shadow a length, bend on another wire, or
   enter bodies, ports, titles or link labels.
 - When no free route exists, the router moves the wires in the way and queues them again, with a
@@ -80,6 +83,20 @@ The most promising routes are refined on copies (`refine.ts`, `local.ts`, `banks
 slots, side changes on a small visibility graph, local moves of a body. A refinement is kept only
 if the full drawing is better and passes the check (R2). `finishDrawing` settles lanes and
 clearance; `fitFrames` fits each frame to its content.
+
+A detour prices each chord by its crossings with the foreign segments (`crossingPrices` in
+`refine.ts`). Inside one detour the sites and the foreign segments do not change, so a site can get
+one row of bits per segment: its side of the segment line, and whether the segment box lies beyond
+it in x or in y. A chord whose two ends lie strictly on one side of a segment line cannot cross that
+segment (the floating-point product of the two sides is provably positive), and a segment box beyond
+both ends fails the box test of the chord, so its price skips the segment; every other segment gets
+the scalar test in list order, and the price is the same double. A site gets its row only after one
+chord with that site as an end took the plain list scan (`RENT`). This is a measured choice, not an
+equal-cost proof: a row is one full pass over the segments, while a list scan can stop at its first
+touch. It bounds the rows of a detour to two per plain scan, and a detour that prices one chord per
+site builds no row. A change of the price model (a charge for a near miss, a stroke-width pad, a
+touch tolerance) must change the masks with it; `test/auto-refine-sides.test.ts` compares the masked
+price with the current scalar price, also on a same-side near miss.
 
 ## Stage 5 — check
 

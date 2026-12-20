@@ -99,8 +99,16 @@ export class Searcher {
   expansions = 0;
   /** True when the last search stopped at its expansion limit. */
   truncated = false;
+  /** Relaxations of open states that the lower bound rejected before the
+   * occupancy tests, over the life of this searcher. No limit reads it. */
+  pruned = 0;
 
   constructor(private readonly grid: Grid, private readonly costs: Costs, private readonly weight: number) {
+    // The lower bound in `find` needs every charge after the edge cost to be
+    // nonnegative. A negative or NaN charge would make it inexact: refuse it.
+    if (!(costs.bend >= 0 && costs.cross >= 0 && costs.lane >= 0 && costs.conflict >= 0)) {
+      throw new Error('Searcher: bend, cross, lane and conflict costs must be nonnegative');
+    }
     const states = grid.nodeCount * 4;
     this.g = new Float32Array(states);
     this.parent = new Int32Array(states);
@@ -165,7 +173,22 @@ export class Searcher {
         const vi = v % grid.nx;
         const vj = (v - vi) / grid.nx;
         if (vi < win.i0 || vi > win.i1 || vj < win.j0 || vj > win.j1) continue;
+        const s2 = v * 4 + d2;
+        const st = stamp[s2];
+        // A closed state never reopens (the old test at the end skipped it too,
+        // and the tests between read only). An open state is skipped when even
+        // the edge cost cannot beat its recorded cost: every later charge (bend,
+        // cross, lane, conflict) is nonnegative, and rounded addition is
+        // monotone, so gs + c0 >= g implies gs + c >= g for the final c. Both
+        // sides are the same doubles as in the final test (g holds a Float32
+        // read as a double), so an equal cost is skipped as before and the
+        // first predecessor stays.
+        if (st === done) continue;
         let c = grid.edgeLength(e) + (grid.extra[e] as number) + (grid.history[e] as number);
+        if (st === open && gs + c >= (g[s2] as number)) {
+          this.pruned++;
+          continue;
+        }
         let violated = 0;
         // Edge usability.
         if (grid.isTrunk(e)) {
@@ -220,10 +243,8 @@ export class Searcher {
             c += cross;
           }
         }
-        const s2 = v * 4 + d2;
         const ng = gs + c;
-        const st = stamp[s2];
-        if (st === done || (st === open && ng >= (g[s2] as number))) continue;
+        if (st === open && ng >= (g[s2] as number)) continue;
         stamp[s2] = open;
         g[s2] = ng;
         parent[s2] = s;
