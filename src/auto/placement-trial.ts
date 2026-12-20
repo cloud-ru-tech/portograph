@@ -3,8 +3,8 @@ import { linkLimit, severeExcess, severeUnits } from './detour.js';
 import { withinSceneLimit } from './detour-scene.js';
 import { digest } from './digest.js';
 import { chordTrials } from './block-chords.js';
-import { blockCatalogue, blocked, companionCrossings, directLines, directLinks, parallels } from './direct-lines.js';
-import { enters, evaluate, rankedTerms, sizeUnit, type Metrics, type RankedTerm } from './evaluate.js';
+import { blockCatalogue, companionCrossings, directLines, directLinks, openChord, parallels } from './direct-lines.js';
+import { enters, rankedTerms, sizeUnit, type Metrics, type RankedTerm } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
 import { fitHeight, rankCandidates, type Candidate, type Refusal } from './ranking.js';
 import { drawnPaths } from './render.js';
@@ -93,9 +93,10 @@ export function excursion(points:Point[]) {
 
 /**
  * The single links of `d` with a clear visible detour, sorted by id (R3).
- * A link counts when direct lines seats it (`directLinks`), it is not one of
- * two or more links between the same two owners (`parallels`: those trigger
- * by `companionTour`), and its visible excess (`visibleExcess`, the drawn
+ * A link counts when direct lines seats it (`directLinks`), it is no member
+ * of a parallel unit (`companionUnits`: those trigger by `companionTour`; a
+ * link whose only companion direct lines never seats, a fan or frame link,
+ * is single here), and its visible excess (`visibleExcess`, the drawn
  * part that the exporters draw) is at least `severeUnits` size units, the
  * floor of the severe scale without its half-length part: a long link can
  * hide a roundabout of several nodes below half its length. Then either
@@ -107,9 +108,10 @@ export function excursion(points:Point[]) {
  *   arrangement faces the wrong way. A node at the root, a frame outline or
  *   a terminal is no sibling body; or
  * - `excursion`: its drawn path leaves the rectangle of its visible ends by
- *   more than `excursionUnits` size units, and its own chord between the
- *   terminal centres passes the chord screen of direct lines (`blocked`) and
- *   stage 5 (`evaluate`) in the drawing: the route goes round although the
+ *   more than `excursionUnits` size units, and direct lines would seat its
+ *   own chord between the terminal centres (`openChord`: the chord screen,
+ *   the text guard with title halos and the label placed again, and stage
+ *   5, the one judge of direct lines): the route goes round although the
  *   straight line is open.
  *
  * `work.screens` counts the stage 5 checks (at most one a link). `unit` is
@@ -118,7 +120,7 @@ export function excursion(points:Point[]) {
 export function sightCases(net:Network,d:Drawing,work:{screens:number},unit=sizeUnit(net)):SightCase[] {
   const paths=drawnPaths(d),wires=visibleExcess(d,paths);
   const single=new Set(directLinks(net,d));
-  for(const ids of parallels(d).values()) for(const id of ids) single.delete(id);
+  for(const ids of companionUnits(net,d)) for(const id of ids) single.delete(id);
   const pins=new Map(d.pins.map(p=>[p.id,p])),bodies=new Map(d.items.map(b=>[b.id,b]));
   const out:SightCase[]=[];
   for(const w of d.links) {
@@ -134,10 +136,7 @@ export function sightCases(net:Network,d:Drawing,work:{screens:number},unit=size
       }
     }
     if(excursion(path)<=excursionUnits*unit) continue;
-    const chord={...d,links:d.links.map(q=>q===w ? {...w,points:[w.points[0]!,w.points.at(-1)!]} : q)};
-    if(blocked(chord,new Set([w.id]))) continue;
-    work.screens++;
-    if(!evaluate(net,chord).errors.length) out.push({id:w.id,reason:'excursion',excess});
+    if(openChord(net,d,w.id,work)) out.push({id:w.id,reason:'excursion',excess});
   }
   return out.sort((x,y)=>x.id<y.id ? -1 : x.id>y.id ? 1 : 0);
 }
@@ -167,11 +166,11 @@ export function freeTerms(net:Pick<Network,'aspect'>):ReadonlySet<RankedTerm> {
 }
 
 /** The term of the acceptance that refused a drawing. */
-export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'sight'|'excess'|'worstExcess';
+export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tour'|'sight'|'excess'|'worstExcess';
 
 /**
  * Why a challenger may not replace the leader `base`, or `undefined` when it
- * may. With `chords` (a tour on a parallel unit opened the trial) it must be
+ * may. With `chords` (`allChords`: a tour on a parallel unit alone opened the trial) it must be
  * all chords: no bend on any wire. It may have no crossing between
  * parallel companions. Every term the ranking reads (`rankedTerms`:
  * shallow crossings, crowded bends, bends, trace turns, length, canvas area,
@@ -179,10 +178,14 @@ export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'sig
  * total crossings and the peak per link (`freeTerms`); nor may the height
  * fitted to a 16:9 display (`fitHeight`). With a previous drawing, the
  * stability cost may not rise where both drawings compare to it (as
- * `orientPipeline`). Equal is not worse.
+ * `orientPipeline`). Equal is not worse. A leader with no crossing keeps
+ * none (`crossings`): crossings are free otherwise, but the first one
+ * changes what a reader follows on the whole sheet, more than any
+ * roundabout does.
  */
 export function refuses(net:Pick<Network,'aspect'>,base:Candidate,next:{drawing:Drawing;metrics:Metrics},previous?:Drawing,chords=true):TrialVerdict|undefined {
   if(chords && next.metrics.bends) return 'bends';
+  if(!base.metrics.crossings && next.metrics.crossings) return 'crossings';
   if(companionCrossings(next.drawing)) return 'parallel';
   const was=rankedTerms(net,base.metrics),now=rankedTerms(net,next.metrics),free=freeTerms(net);
   for(const term of Object.keys(now) as RankedTerm[]) if(!free.has(term) && now[term]>was[term]) return term;
@@ -199,12 +202,6 @@ export function refuses(net:Pick<Network,'aspect'>,base:Candidate,next:{drawing:
  * a clear detour (`sightCases`), after `refuses` without `chords`, or
  * `undefined` when it may:
  *
- * - `crossings`: the leader has no crossing and the challenger has one.
- *   Crossings are otherwise free, but the first one changes what a reader
- *   follows on the whole sheet, more than any roundabout does.
- * - `sight`: the challenger keeps a single link with a clear detour. A
- *   placement that only shortens the case that opened the trial pays its
- *   crossings and still leaves the reader on a long way round.
  * - `excess`: its summed visible excess is not smaller. Crossings and the
  *   peak per link may rise, so the trial must buy less roundabout in
  *   total; equal buys nothing.
@@ -213,15 +210,49 @@ export function refuses(net:Pick<Network,'aspect'>,base:Candidate,next:{drawing:
  *
  * Bends and length are ranked terms: `refuses` keeps them from rising, and
  * a drawing with fewer bends and less length but more roundabout is no
- * gain here. `work.screens` counts the stage 5 checks of `sightCases`.
+ * gain here.
  */
-export function refusesSight(net:Network,base:{drawing:Drawing;metrics:Metrics},next:{drawing:Drawing;metrics:Metrics},work:{screens:number}):TrialVerdict|undefined {
-  if(!base.metrics.crossings && next.metrics.crossings) return 'crossings';
+export function refusesSight(base:{drawing:Drawing},next:{drawing:Drawing}):TrialVerdict|undefined {
   const was=excessOf(base.drawing),now=excessOf(next.drawing);
   if(now.sum>=was.sum) return 'excess';
   if(now.worst>was.worst) return 'worstExcess';
-  if(sightCases(net,next.drawing,work).length) return 'sight';
   return undefined;
+}
+
+/**
+ * The case of `d` that would open the placement trial, or `undefined`: a
+ * severe tour on a parallel unit (`tour`, `companionTour`) or a single link
+ * with a clear detour (`sight`, `sightCases`). A winner of the trial has
+ * none: the trial ends at a drawing that would not open it again, or keeps
+ * the leader. A link of the leader's case may stay long in the winner where
+ * it is no case there (its chord is not open and no sibling stands on it).
+ */
+export function opensTrial(net:Network,d:Drawing,work:{screens:number}):'tour'|'sight'|undefined {
+  if(companionTour(net,d)) return 'tour';
+  if(sightCases(net,d,work).length) return 'sight';
+  return undefined;
+}
+
+/** What opened the trial on the leader: the worst severe tour on a
+ * parallel unit (px; 0: none) and the single-link cases. */
+export interface TrialTrigger {tour:number;sight:SightCase[]}
+
+/** The trial asks for all chords only when a tour on a parallel unit alone
+ * opened it: direct lines changes such a unit as one, so the trial is for a
+ * placement where every link is straight. When a single link opened it too,
+ * the terms of the single link decide, and a bent link may stay. */
+export const allChords=(t:TrialTrigger)=>t.tour>0 && !t.sight.length;
+
+/**
+ * The one acceptance of the trial: why the challenger `next` may not
+ * replace the leader `base`, or `undefined`. `refuses` (all chords by
+ * `allChords`), for a single link `refusesSight`, and for every trigger no
+ * case that would open the trial again (`opensTrial`). `work.screens`
+ * counts the stage 5 checks of `sightCases`.
+ */
+export function acceptance(net:Network,base:Candidate,next:{drawing:Drawing;metrics:Metrics},trigger:TrialTrigger,previous:Drawing|undefined,work:{screens:number}):TrialVerdict|undefined {
+  return refuses(net,base,next,previous,allChords(trigger)) ??
+    (trigger.sight.length ? refusesSight(base,next) : undefined) ?? opensTrial(net,next.drawing,work);
 }
 
 /** The whole-drawing checks of one direct-lines run at most: `chordTrials`
@@ -256,7 +287,7 @@ export interface PlacementWork {
   placements:number;
   /** Left out: `larger` than the leader. */
   larger:number;
-  /** Left out when a tour on a parallel unit opened the trial: a link that
+  /** Left out when the trial asks for all chords (`allChords`): a link that
    * direct lines cannot seat (a frame endpoint, a fan wire, a self-link) is
    * bent, so no copy can be all chords. */
   unseatable:number;
@@ -279,12 +310,11 @@ export interface PlacementWork {
  * parallel unit (`companionTour`) or a single link with a clear detour
  * (`sightCases`), the other returned placements challenge it. Each other
  * placement that is not `larger` gets one run of direct lines, the same
- * pass that the leader had, on its own copy; for a tour on a parallel unit
- * a placement with a bent link that direct lines cannot seat is left out
- * too. A drawing equal to one tried before, or to `tried` (the drawing on
+ * pass that the leader had, on its own copy; when the trial asks for all
+ * chords (`allChords`) a placement with a bent link that direct lines
+ * cannot seat is left out too. A drawing equal to one tried before, or to `tried` (the drawing on
  * which the leader had direct lines), is not tried again. A checked drawing
- * is accepted when it passes `refuses` against the leader (all chords only
- * for a tour on a parallel unit) and, for a single link, `refusesSight`.
+ * is accepted when it passes `acceptance` against the leader.
  * The accepted drawings are ranked as whole drawings by the ordinary
  * ranking (`rankCandidates`, with the previous drawing), and the first
  * becomes the leader. Its sort is stable and the input is in rank order, so
@@ -307,7 +337,7 @@ export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[]
   work.tour=companionTour(net,base.drawing);
   work.sight=sightCases(net,base.drawing,work);
   if(!work.tour && !work.sight.length) return work;
-  const chords=work.tour>0;
+  const chords=allChords(work);
   const accepted:{next:Candidate;source:Candidate;rank:number}[]=[];
   const seen=new Set<string>(tried ? [digest(tried)] : []);
   const catalogue=blockCatalogue(net);
@@ -332,7 +362,7 @@ export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[]
     work.checks+=checks;
     if(cut.length) work.cut++;
     const next=trial[0]!;
-    const verdict=refuses(net,base,next,previous,chords) ?? (work.sight.length ? refusesSight(net,base,next,work) : undefined);
+    const verdict=acceptance(net,base,next,work,previous,work);
     work.trials.push({rank,verdict:verdict ?? 'accepted',checks,probes:direct.bent.probes,cut});
     // Rank a copy: the ranking writes its costs on what it sorts.
     if(!verdict) accepted.push({next:{...next},source,rank});

@@ -97,19 +97,24 @@ it('refuses a challenger by the first acceptance term it breaks, and equal is no
 
 it('refuses every accepted trial by the one ranked term on which the leader is better',()=>{
   const ranked=[base!,...search.alternatives.slice(1)];
-  const plain=trialPlacements(net,[...ranked],[]);
-  const accepted=new Set(plain.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank));
-  expect(accepted.size).toBeGreaterThan(0);
-  const free=freeTerms(net),terms=(Object.keys(rankedTerms(net,base!.metrics)) as RankedTerm[]).filter(t=>!free.has(t));
-  expect([...free].sort()).toEqual(['aspectError','crossings','maxCrossingsPerLink']);
-  for(const term of terms) {
-    // A leader that is better than any drawing on this term alone.
-    const metrics=term==='aspectError' ? {...base!.metrics,aspect:REFERENCE_ASPECT} : {...base!.metrics,[term]:-1};
-    const work=trialPlacements(net,[{...base!,metrics},...ranked.slice(1)],[]);
-    expect(work.picked,term).toBeUndefined();
-    // A leader with a smaller canvas leaves every placement out as larger.
-    if(term==='area') expect(work.larger).toBe(work.placements);
-    else expect(new Set(work.trials.filter(t=>accepted.has(t.rank)).map(t=>t.verdict)),term).toEqual(new Set([term]));
+  expect([...freeTerms(net)].sort()).toEqual(['aspectError','crossings','maxCrossingsPerLink']);
+  // Without an authored aspect, and with an authored 3:2 (the reference):
+  // there the aspect error binds and is a term of its own.
+  for(const n of [net,{...net,aspect:REFERENCE_ASPECT}]) {
+    const plain=trialPlacements(n,[...ranked],[]);
+    const accepted=new Set(plain.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank));
+    expect(accepted.size).toBeGreaterThan(0);
+    const free=freeTerms(n),terms=(Object.keys(rankedTerms(n,base!.metrics)) as RankedTerm[]).filter(t=>!free.has(t));
+    expect(terms.includes('aspectError')).toBe(n.aspect!==undefined);
+    for(const term of terms) {
+      // A leader that is better than any drawing on this term alone.
+      const metrics=term==='aspectError' ? {...base!.metrics,aspect:REFERENCE_ASPECT} : {...base!.metrics,[term]:-1};
+      const work=trialPlacements(n,[{...base!,metrics},...ranked.slice(1)],[]);
+      expect(work.picked,term).toBeUndefined();
+      // A leader with a smaller canvas leaves every placement out as larger.
+      if(term==='area') expect(work.larger).toBe(work.placements);
+      else expect(new Set(work.trials.filter(t=>accepted.has(t.rank)).map(t=>t.verdict)),term).toEqual(new Set([term]));
+    }
   }
 });
 

@@ -558,7 +558,9 @@ challenge the winner in these cases only. One pass serves both triggers.
   Curves are paint and are left out. A link with a frame end or a fan end
   is no member: direct lines never seats it, so no trial can straighten it.
 - **Trigger: a single link with a clear detour** (`sightCases`). A link
-  that direct lines seats and that is in no parallel unit has a visible
+  that direct lines seats and that is no member of a parallel unit (a link
+  whose only companion direct lines never seats, a fan or frame link, is
+  single here) has a visible
   excess of at least `severeUnits` (2) size units, the floor of the severe
   scale without its half-length part: a long link can hide a roundabout of
   several nodes below half its length. Then one of:
@@ -570,16 +572,19 @@ challenge the winner in these cases only. One pass serves both triggers.
     sibling body.
   - *excursion*: its drawn path leaves the rectangle of its visible ends by
     more than `excursionUnits` (1) size unit, one node, farther than a lead
-    that turns round one node; and its own chord between the terminal
-    centres passes the chord screen of direct lines (`blocked`) and stage 5
-    in the drawing. The route goes round although the straight line is
-    open. `screens` counts these stage 5 checks, at most one a link.
+    that turns round one node; and direct lines would seat its own chord
+    between the terminal centres (`openChord`, `direct-lines.ts`): the same
+    judge as a fixed seat of direct lines, the chord screen (`blocked`), the
+    text guard (a halo on a group title that a chord enters, the link label
+    placed again on the chord or refused) and stage 5. The route goes round
+    although the straight line is open. `screens` counts these stage 5
+    checks, at most one a link.
 - **Placements.** Each other returned candidate, in rank order. It is
   left out when it is larger than the winner (`larger`): a larger canvas
   area (`metrics.area`, px squared) or a larger height fitted to a 16:9
   display (`fitHeight`, px: the canvas height or 9/16 of its width, the
-  larger); equal is not larger. When a tour on a parallel unit opened the
-  trial, it is left out when a link that direct lines cannot seat (a frame
+  larger); equal is not larger. When a tour on a parallel unit alone opened
+  the trial (`allChords`), it is left out when a link that direct lines cannot seat (a frame
   endpoint, a fan wire, a self-link) is bent there: then no drawing of it
   can be all chords. A drawing equal (`digest`) to one tried before, or to
   the drawing on which the winner had its own direct lines, is not tried
@@ -587,9 +592,11 @@ challenge the winner in these cases only. One pass serves both triggers.
 - **Trial.** Every other placement gets one run of direct lines, the same
   pass as the winner had, on its own copy. The complete solid blocks are
   catalogued once for all runs.
-- **Acceptance** (`refuses`). A checked drawing of a trial is accepted only
-  when it has no crossing between two companions, and when no term that
-  the ranking reads is worse than the winner's, except the free terms
+- **Acceptance** (`acceptance`, one function for both triggers). A checked
+  drawing of a trial is accepted only when (`refuses`) it has no crossing
+  between two companions, a winner with no crossing keeps none (the first
+  crossing changes what a reader follows on the whole sheet), and no term
+  that the ranking reads is worse than the winner's, except the free terms
   (`freeTerms`): total crossings and the peak per link, as in direct lines,
   and the aspect error when the sheet authors no aspect. The default 3:2 is
   a preference that the ranking weighs, and the trial bounds the canvas by
@@ -600,17 +607,20 @@ challenge the winner in these cases only. One pass serves both triggers.
   against the flow and peer distance. The fitted height may not rise
   either. With a previous drawing, its stability cost may not rise where
   both drawings compare (as `orientPipeline`). Equal is not worse.
-  - For a tour on a parallel unit the drawing must also be all chords: no
-    bend.
-  - For a single link (`refusesSight`): a winner with no crossing keeps
-    none (the first crossing changes what a reader follows on the whole
-    sheet); the summed visible excess must be smaller (crossings may rise,
-    so the trial must buy less roundabout; equal buys nothing); the worst
-    visible excess may not rise (the eye finds the worst tour first); and
-    the drawing may keep no single link with a clear detour (a placement
-    that only shortens the case pays its crossings and still sends the
-    reader the long way round). Bends and length are ranked terms: they
-    may not rise, and no drawing must have fewer of them.
+  - When a tour on a parallel unit alone opened the trial (`allChords`),
+    the drawing must also be all chords: no bend.
+  - When a single link opened it (`refusesSight`): the summed visible
+    excess must be smaller (crossings may rise, so the trial must buy less
+    roundabout; equal buys nothing), and the worst visible excess may not
+    rise (the eye finds the worst tour first). Bends and length are ranked
+    terms: they may not rise, and no drawing must have fewer of them. A
+    bent link may stay, also when a tour on a parallel unit opened the
+    trial too.
+  - For both triggers (`opensTrial`): the drawing has no case that would
+    open the trial again, no severe tour on a parallel unit and no single
+    link with a clear detour. The trial ends at a drawing that would not
+    open it, or keeps the winner. A link of a case may stay long where it
+    is no case any more: its chord is not open and no sibling stands on it.
 - **Choice.** The accepted drawings are ranked as whole drawings by the
   ordinary ranking (`rankCandidates`, with the previous drawing); the
   first becomes the winner. The sort is stable on input in rank order, so

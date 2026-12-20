@@ -3,11 +3,13 @@ import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { severeUnits } from '../src/auto/detour.js';
-import { sizeUnit } from '../src/auto/evaluate.js';
+import { evaluate, sizeUnit } from '../src/auto/evaluate.js';
+import { openChord } from '../src/auto/direct-lines.js';
+import { alignLinkLabels } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { drawnPaths } from '../src/auto/render.js';
-import { excessOf, excursion, excursionUnits, freeTerms, refuses, refusesSight, sightCases, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
-import type { Drawing, Point } from '../src/auto/types.js';
+import { acceptance, allChords, companionTour, companionUnits, excessOf, excursion, excursionUnits, freeTerms, opensTrial, refuses, refusesSight, sightCases, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
+import type { Body, Drawing, Point } from '../src/auto/types.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 const screens=()=>({screens:0});
@@ -70,7 +72,8 @@ it('leaves a feed inside one parent and a member of a parallel unit to other tri
   // Give each shadowed link a parallel twin: then none is single.
   const ids=['rr-b-acc-1','rr-b-edge-1','rr-b-edge-2'];
   const twins=d.links.filter(w=>ids.includes(w.id)).map(w=>({...w,id:w.id+'-twin'}));
-  expect(sightCases(roomNet,{...d,links:[...d.links,...twins]},screens())).toEqual([]);
+  const net={...roomNet,links:[...roomNet.links,...roomNet.links.filter(w=>ids.includes(w.id)).map(w=>({...w,id:w.id+'-twin'}))]};
+  expect(sightCases(net,{...d,links:[...d.links,...twins]},screens())).toEqual([]);
   // Both ends under one parent: the sibling that shadows it is no case.
   const w=d.links.find(l=>l.id==='rr-b-edge-2')!,pins=new Map(d.pins.map(p=>[p.id,p]));
   const a=pins.get(w.from)!.owner,b=pins.get(w.to)!.owner;
@@ -81,11 +84,14 @@ it('leaves a feed inside one parent and a member of a parallel unit to other tri
 
 it('refuses a challenger for a single link by each term of the acceptance',()=>{
   const base=roomBase,next=room.recommended,work=screens();
-  expect(refusesSight(roomNet,base,next,work)).toBeUndefined();
+  const trigger={tour:0,sight:sightCases(roomNet,base.drawing,screens())};
+  const accept=(b:Candidate,n:{drawing:Drawing;metrics:Candidate['metrics']})=>acceptance(roomNet,b,n,trigger,undefined,work);
+  expect(accept(base,next)).toBeUndefined();
   // No first crossing: a drawing without crossings keeps none.
-  expect(refusesSight(roomNet,{...base,metrics:{...base.metrics,crossings:0}},next,work)).toBe('crossings');
+  expect(accept({...base,metrics:{...base.metrics,crossings:0}},next)).toBe('crossings');
+  expect(refuses(roomNet,{...base,metrics:{...base.metrics,crossings:0}},{...next,metrics:{...next.metrics,bends:0}})).toBe('crossings');
   // Equal summed excess buys nothing.
-  expect(refusesSight(roomNet,base,base,work)).toBe('excess');
+  expect(refusesSight(base,base)).toBe('excess');
   // Less in sum but a longer worst roundabout.
   const was=excessOf(base.drawing),w=next.drawing.links.find(l=>l.id==='rr-b-edge-2')!;
   const a=w.points[0]!,b=w.points.at(-1)!,len=Math.hypot(b.x-a.x,b.y-a.y);
@@ -94,13 +100,24 @@ it('refuses a challenger for a single link by each term of the acceptance',()=>{
   const now=excessOf(far);
   expect(now.sum).toBeLessThan(was.sum);
   expect(now.worst).toBeGreaterThan(was.worst);
-  expect(refusesSight(roomNet,base,{drawing:far,metrics:next.metrics},work)).toBe('worstExcess');
+  expect(accept(base,{drawing:far,metrics:next.metrics})).toBe('worstExcess');
   // Less roundabout, but a case stays: the worst one gone, two remain.
   const q=base.drawing.links.find(l=>l.id==='rr-b-edge-2')!;
   const shorter=withPoints(base.drawing,q.id,[q.points[0]!,q.points.at(-1)!]);
   expect(excessOf(shorter).sum).toBeLessThan(was.sum);
   expect(sightCases(roomNet,shorter,screens()).length).toBe(2);
-  expect(refusesSight(roomNet,base,{drawing:shorter,metrics:base.metrics},work)).toBe('sight');
+  expect(refusesSight(base,{drawing:shorter})).toBeUndefined();
+  expect(opensTrial(roomNet,shorter,screens())).toBe('sight');
+  expect(accept(base,{drawing:shorter,metrics:base.metrics})).toBe('sight');
+});
+
+it('asks for all chords only when a tour on a parallel unit alone opened the trial',()=>{
+  const sight=sightCases(roomNet,roomBase.drawing,screens());
+  expect([allChords({tour:1,sight:[]}),allChords({tour:1,sight}),allChords({tour:0,sight})]).toEqual([true,false,false]);
+  const bent={...room.recommended,metrics:{...room.recommended.metrics,bends:1}};
+  expect(acceptance(roomNet,roomBase,bent,{tour:1,sight:[]},undefined,screens())).toBe('bends');
+  // Both triggers: the terms of the single link decide; a bend may stay.
+  expect(acceptance(roomNet,roomBase,bent,{tour:1,sight},undefined,screens())).toBeUndefined();
 });
 
 it('frees the aspect error without an authored aspect only, and asks no all-chord drawing for a single link',()=>{
@@ -191,4 +208,102 @@ it('opens no excursion when the open chord fails stage 5',()=>{
   expect(trial.screens).toBe(1);
   expect([trial.sight,trial.trials,trial.checks]).toEqual([[],[],0]);
   expect(sightCases(orderForSearch(makeNetwork(sheet)),recommended.drawing,screens())).toEqual([]);
+});
+
+// Review round 1.
+
+it('judges an excursion chord with a link label as direct lines does: aligned or not, one answer',()=>{
+  const d=flat.recommended.drawing,id='core-b.p9~node3b.up';
+  const label={text:'uplink',w:34,h:12,font:9,weight:400 as const,lineHeight:12};
+  const net={...flatNet,links:flatNet.links.map(l=>l.id===id ? {...l,label} : l)};
+  // A caption beside the bent route, then placed on one of its runs by the label search.
+  const unaligned={...d,links:d.links.map(w=>w.id===id ? {...w,label,labelBox:{x:537.5,y:2,w:34,h:12}} : w)};
+  expect(evaluate(net,unaligned).errors).toEqual([]);
+  const aligned=alignLinkLabels(unaligned);
+  expect(aligned.links.find(w=>w.id===id)!.points).toEqual(d.links.find(w=>w.id===id)!.points);
+  expect(aligned.links.find(w=>w.id===id)!.labelSegment).toBe(2);
+  expect(evaluate(net,aligned).errors).toEqual([]);
+  const ids=(x:Drawing)=>sightCases(net,x,screens()).map(c=>c.id);
+  expect(ids(aligned)).toContain(id);
+  expect(ids(unaligned)).toEqual(ids(aligned));
+  // The fixed chord carries the label on its one segment.
+  expect(openChord(net,aligned,id,screens())!.links.find(w=>w.id===id)!.labelSegment).toBe(0);
+});
+
+it('judges an excursion chord behind a group title as direct lines does, whatever halo the title had',()=>{
+  const d=flat.recommended.drawing,id='core-b.p9~node3b.up';
+  const titled=(halo:boolean)=>({...d,items:d.items.map(b=>{
+    if(b.id!=='core' || b.kind!=='group') return b;
+    const copy={...b,titleBox:{x:540,y:193,w:34,h:15}};
+    delete copy.titleHalo;
+    return halo ? {...copy,titleHalo:true as const} : copy;
+  })});
+  const ids=(x:Drawing)=>sightCases(flatNet,x,screens()).map(c=>c.id);
+  expect(ids(titled(false))).toContain(id);
+  expect(ids(titled(true))).toEqual(ids(titled(false)));
+  // The one judge: direct lines would seat the fixed chord behind a halo.
+  expect(openChord(flatNet,titled(false),id,screens())!.items.find(b=>b.id==='core')).toMatchObject({titleHalo:true});
+});
+
+/** `roomBase` and its all-chord winner with a parallel twin of the shortest
+ * link that is straight in both: straight in the leader, a severe tour in
+ * the challenger. */
+function twinTour() {
+  const base=roomBase.drawing,next=room.recommended.drawing,unit=sizeUnit(roomNet);
+  const straight=(d:Drawing,id:string)=>d.links.find(w=>w.id===id)!.points.length===2;
+  const len=(d:Drawing,id:string)=>{const w=d.links.find(l=>l.id===id)!,a=w.points[0]!,b=w.points.at(-1)!;return Math.hypot(b.x-a.x,b.y-a.y);};
+  const id=roomNet.links.map(w=>w.id).filter(i=>straight(base,i) && straight(next,i)).sort((a,b)=>len(next,a)-len(next,b))[0]!;
+  const twin={...roomNet.links.find(w=>w.id===id)!,id:id+'-twin'};
+  const net={...roomNet,links:[...roomNet.links,twin]};
+  const w=next.links.find(l=>l.id===id)!,a=w.points[0]!,b=w.points.at(-1)!,l=len(next,id);
+  const h=Math.max(unit,l/2)+10,nx=-(b.y-a.y)/l,ny=(b.x-a.x)/l;
+  const tour=[a,{x:a.x+nx*h,y:a.y+ny*h},{x:b.x+nx*h,y:b.y+ny*h},b];
+  const bw=base.links.find(q=>q.id===id)!;
+  return {net,base:{...roomBase,drawing:{...base,links:[...base.links,{...bw,id:twin.id,labelBox:undefined}]}},
+    next:{...room.recommended,drawing:{...next,links:[...next.links,{...w,id:twin.id,points:tour,labelBox:undefined}]}}};
+}
+
+it('accepts no challenger that would open the trial again, by either trigger',()=>{
+  const {net,base,next}=twinTour();
+  expect(companionTour(net,base.drawing)).toBe(0);
+  expect(companionTour(net,next.drawing)).toBeGreaterThan(0);
+  const [was,now]=[excessOf(base.drawing),excessOf(next.drawing)];
+  expect(now.sum).toBeLessThan(was.sum);
+  expect(now.worst).toBeLessThanOrEqual(was.worst);
+  expect(sightCases(net,next.drawing,screens())).toEqual([]);
+  expect(acceptance(net,base,next,{tour:0,sight:sightCases(net,base.drawing,screens())},undefined,screens())).toBe('tour');
+});
+
+it('counts a link as single when its only companion is a link that direct lines never seats',()=>{
+  const d=roomBase.drawing,w=d.links.find(l=>l.id==='rr-b-edge-2')!,from=d.pins.find(p=>p.id===w.from)!;
+  // A second link between the same two nodes from a fan end: no member of a parallel unit.
+  const fan={...from,id:from.id+'-fan',fan:from.w};
+  const link={...roomNet.links.find(l=>l.id===w.id)!,id:'rr-b-edge-2-fan',from:fan.id};
+  const net={...roomNet,links:[...roomNet.links,link]};
+  const drawn={...d,pins:[...d.pins,fan],links:[...d.links,{...w,id:link.id,from:fan.id,labelBox:undefined}]};
+  expect(companionUnits(net,drawn)).toEqual([]);
+  expect(sightCases(net,drawn,screens()).map(c=>c.id)).toContain('rr-b-edge-2');
+});
+
+it('screens only the links that direct lines seats, sibling nodes in a parent group, in id order',()=>{
+  const d=roomBase.drawing,id='rr-b-edge-2',w=d.links.find(l=>l.id===id)!;
+  const ownerOf=(pin:string)=>d.pins.find(p=>p.id===pin)!.owner;
+  const [a,b]=[ownerOf(w.from),ownerOf(w.to)].map(o=>d.items.find(i=>i.id===o)!) as [Body,Body];
+  expect(sightCases(roomNet,d,screens()).find(c=>c.id===id)?.reason).toBe('shadow');
+  // A link with a frame end is not seated by direct lines: no case.
+  const framed={...d,pins:d.pins.map(p=>p.id===w.from ? {...p,owner:a.parent!} : p)};
+  expect(sightCases(roomNet,framed,screens()).some(c=>c.id===id)).toBe(false);
+  // Only a node is a sibling body: a frame of the same parent on the chord is none.
+  const seen=drawnPaths(d).get(id)!,p=seen[0]!,q=seen.at(-1)!,mid={x:(p.x+q.x)/2,y:(p.y+q.y)/2};
+  const box={x:mid.x-3,y:mid.y-3,w:6,h:6};
+  const clear={...d,items:d.items.map(i=>i.kind==='node' && i!==a && i!==b && i.parent!==undefined && (i.parent===a.parent || i.parent===b.parent) ? {...i,parent:'elsewhere'} : i)};
+  expect(sightCases(roomNet,clear,screens()).some(c=>c.id===id && c.reason==='shadow')).toBe(false);
+  const frame=d.items.find(i=>i.kind==='group')!;
+  const asFrame={...clear,items:[...clear.items,{...frame,id:'fake-frame',parent:b.parent,...box}]};
+  expect(sightCases(roomNet,asFrame,screens()).some(c=>c.id===id && c.reason==='shadow')).toBe(false);
+  // A node at the root is no sibling, also of an end at the root.
+  const rootEnd={...clear,items:[...clear.items.map(i=>i===a ? {...i,parent:undefined} : i),{...b,id:'fake-root',parent:undefined,...box}]};
+  expect(sightCases(roomNet,rootEnd,screens()).some(c=>c.id===id && c.reason==='shadow')).toBe(false);
+  // The cases come in id order, whatever the order of the links.
+  expect(sightCases(roomNet,{...d,links:[...d.links].reverse()},screens())).toEqual(sightCases(roomNet,d,screens()));
 });

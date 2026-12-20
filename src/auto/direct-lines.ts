@@ -72,6 +72,33 @@ function protectText(d:Drawing,moved:Set<string>,ids:Set<string>,carried:Set<str
   return aligned;
 }
 
+/**
+ * The drawing `d` with link `id` as the chord between its two terminal
+ * centres, the fixed seat of direct lines, judged as direct lines judges a
+ * seat (`check`): the chord screen (`blocked`), the text guard
+ * (`protectText`: a halo on each group title that a chord enters, the link
+ * label placed again on the chord or refused) and stage 5. `undefined` when
+ * one of them refuses. `work.screens` counts the stage 5 checks.
+ */
+export function openChord(net:Network,d:Drawing,id:string,work:{screens:number}):Drawing|undefined {
+  const links=d.links.map(w=>{
+    const copy={...w};
+    delete copy.trace;
+    if(w.id===id) {
+      copy.points=[w.points[0]!,w.points.at(-1)!];
+      // A label on a run of the old route is placed again on the chord.
+      delete copy.labelSegment;
+    }
+    return copy;
+  });
+  const seated={...d,links},moved=new Set([id]);
+  if(blocked(seated,moved)) return;
+  const placed=protectText(seated,moved,moved,new Set());
+  if(!placed) return;
+  work.screens++;
+  return evaluate(net,placed).errors.length ? undefined : placed;
+}
+
 /** The members of a group: every body below it, at any depth. */
 function members(d:Drawing,id:string) {
   const items=new Map(d.items.map(b=>[b.id,b])),inside=new Set<string>();
