@@ -96,35 +96,73 @@ export function keepsLabelBorders(before:Drawing,after:Drawing) {
 
 /** Work on the finished routes, after any reflection and frame adjustments.
  * All other labels remain reserved until their own replacement is safe. */
-export function alignLinkLabels(d:Drawing,rerouted?:Set<string>):Drawing {
-  if (!d.links.some(w=>w.labelBox)) return d;
+/** What a caption must keep clear of in `d`: the canvas, the solids (ports, nodes, group
+ * titles, the sheet title), the frame borders, the captions of `links` and every cable
+ * segment. `links` may be a list that the label stage updates as it places captions. */
+export function labelScene(d:Drawing,links:Wire[]=d.links) {
   const solids:Rect[]=[...d.pins,...d.items.map(b=>b.kind==='group'?b.titleBox:b)];
   if (d.titleBox) solids.push(d.titleBox);
   const frames=d.items.filter(b=>b.kind==='group');
-  const links=d.links.slice();
   const segments=links.flatMap(w=>w.points.slice(1).map((b,i)=>{
     const a=w.points[i]!;
     return {a,b,id:w.id,i,x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)};
   }));
-  function clear(box:Box,owner:string,index:number,away=padding) {
-    const padded={...expand(box,padding),rotation:box.rotation}, bounds=boxBounds(padded);
-    // The room that the caption keeps from the cables of other links.
-    const wide={...expand(box,away),rotation:box.rotation}, reach=boxBounds(wide);
-    const c=d.canvas;
-    if (bounds.x<c.x || bounds.y<c.y || bounds.x+bounds.w>c.x+c.w || bounds.y+bounds.h>c.y+c.h) return false;
-    for (const r of solids) if (overlaps(bounds,r) && boxesOverlap(padded,r)) return false;
-    for (const f of frames) if (overlaps(bounds,f) && meetsBorder(padded,f)) return false;
-    for (const w of links) if (w.id!==owner && w.labelBox && overlaps(bounds,w.labelBox)) {
-      // A caption that cannot be read refuses the box that meets its stored extent.
-      const area=labelArea(w);
-      if (!area || boxesOverlap(padded,area)) return false;
-    }
-    for (const s of segments) {
-      const own=s.id===owner;
-      if (own?s.i!==index && overlaps(bounds,s) && crosses(s.a,s.b,padded):overlaps(reach,s) && crosses(s.a,s.b,wide)) return false;
-    }
-    return true;
+  return {canvas:d.canvas,solids,frames,links,segments};
+}
+export type LabelScene=ReturnType<typeof labelScene>;
+
+/** Whether the caption box `box` of link `owner`, on its run `index`, is clear in `scene`: the
+ * one validity rule of a caption place. The label stage places captions by it; the end
+ * correction judges a kept caption by it. It reads geometry only. */
+export function labelClear(scene:LabelScene,box:Box,owner:string,index:number,away=padding) {
+  const {canvas:c,solids,frames,links,segments}=scene;
+  const padded={...expand(box,padding),rotation:box.rotation}, bounds=boxBounds(padded);
+  // The room that the caption keeps from the cables of other links.
+  const wide={...expand(box,away),rotation:box.rotation}, reach=boxBounds(wide);
+  if (bounds.x<c.x || bounds.y<c.y || bounds.x+bounds.w>c.x+c.w || bounds.y+bounds.h>c.y+c.h) return false;
+  for (const r of solids) if (overlaps(bounds,r) && boxesOverlap(padded,r)) return false;
+  for (const f of frames) if (overlaps(bounds,f) && meetsBorder(padded,f)) return false;
+  for (const w of links) if (w.id!==owner && w.labelBox && overlaps(bounds,w.labelBox)) {
+    // A caption that cannot be read refuses the box that meets its stored extent.
+    const area=labelArea(w);
+    if (!area || boxesOverlap(padded,area)) return false;
   }
+  for (const s of segments) {
+    const own=s.id===owner;
+    if (own?s.i!==index && overlaps(bounds,s) && crosses(s.a,s.b,padded):overlaps(reach,s) && crosses(s.a,s.b,wide)) return false;
+  }
+  return true;
+}
+
+/** The runs of `w`, nearest to `at` first (a longer run first on a tie), with the place `t`
+ * along each run nearest to `at`. The run of a level caption is the first. */
+function runsNear(w:Wire,at:Point) {
+  return w.points.slice(1).flatMap((_,i)=>{
+    const run=segment(w,i);
+    if (!run) return [];
+    const dx=at.x-run.a.x,dy=at.y-run.a.y;
+    const t=Math.max(0,Math.min(run.len,dx*run.x+dy*run.y));
+    return [{...run,t,distance:Math.hypot(dx-t*run.x,dy-t*run.y)}];
+  }).sort((a,b)=>a.distance-b.distance || b.len-a.len);
+}
+
+/** Whether the stored caption of `w` holds its place in `scene` by the rule of the label stage
+ * (`labelClear` with `padding`, on its recorded run or, for a level caption, its nearest run,
+ * and no bend of its cable inside it). A pure predicate: nothing is placed. */
+export function labelHolds(scene:LabelScene,w:Wire) {
+  if (!w.label || !w.labelBox) return true;
+  const area=labelArea(w);
+  if (!area) return false;
+  const index=w.labelSegment ?? runsNear(w,center(w.labelBox))[0]?.index;
+  if (index===undefined) return false;
+  return labelClear(scene,area,w.id,index) && !coversBend(w.labelBox,w.points);
+}
+
+export function alignLinkLabels(d:Drawing,rerouted?:Set<string>):Drawing {
+  if (!d.links.some(w=>w.labelBox)) return d;
+  const links=d.links.slice();
+  const scene=labelScene(d,links), {solids,frames,segments}=scene;
+  const clear=(box:Box,owner:string,index:number,away=padding)=>labelClear(scene,box,owner,index,away);
   /** The places on one run that the fixed positions step over. Each outline that `clear` tests
    * blocks the centres from which the padded box reaches it, a bend of the cable blocks the
    * centres from which the upright extent of the caption holds it, and the canvas ends the
@@ -191,13 +229,7 @@ export function alignLinkLabels(d:Drawing,rerouted?:Set<string>):Drawing {
     if (rerouted && !rerouted.has(wire.id)) continue;
     if (!wire.label || !wire.labelBox || wire.labelSegment!==undefined) continue;
     const {w,h}=wire.label, old=center(wire.labelBox);
-    const runs=wire.points.slice(1).flatMap((_,i)=>{
-      const run=segment(wire,i);
-      if (!run) return [];
-      const dx=old.x-run.a.x,dy=old.y-run.a.y;
-      const t=Math.max(0,Math.min(run.len,dx*run.x+dy*run.y));
-      return [{...run,t,distance:Math.hypot(dx-t*run.x,dy-t*run.y)}];
-    }).sort((a,b)=>a.distance-b.distance || b.len-a.len);
+    const runs=runsNear(wire,old);
     const near=runs[0];
     if (!near) continue;
     // Beside a level run the reserved place is the place of the caption. It moves only to sit:

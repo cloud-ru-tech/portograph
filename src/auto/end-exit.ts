@@ -3,7 +3,8 @@ import { ends, closeRuns, preservesGaps } from './end-shape.js';
 import { detourScene } from './detour-scene.js';
 import { keepsClearance } from './detour.js';
 import { chordHalos } from './direct-lines.js';
-import { alignLinkLabels } from './link-labels.js';
+import { labelArea, labelHolds, labelScene, type LabelScene } from './link-labels.js';
+import type { Box } from '../geometry/types.js';
 import { smoothCables } from './smooth.js';
 import { cableWidth } from './strokes.js';
 import { exitBox, isOuterEnd, nameOutline, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
@@ -11,7 +12,7 @@ import type { Candidate } from './ranking.js';
 import type { Drawing, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 /** Why the end correction kept a wrong-edge end at its terminal centre. */
-export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
+export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'text' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
 
 /** The counted work of the end correction on one drawing. Each wrong-edge end is
  * tried once, so `trials` is at most the number of named port ends of the sheet. */
@@ -133,11 +134,55 @@ function sameHalos(a: Drawing['items'], b: Drawing['items']) {
   return a.length === b.length && a.every((x, i) => !!x.titleHalo === !!b[i]!.titleHalo);
 }
 
-/** Whether two drawings place every link label in the same box and class. */
-function sameLabels(a: Drawing, b: Drawing) {
-  return a.links.every((w, i) => {
-    const v = b.links[i]!;
-    return w.labelSegment === v.labelSegment && JSON.stringify(w.labelBox) === JSON.stringify(v.labelBox);
+/** The painted text of `d` that a cable stroke must not newly meet, in px: every link label
+ * chip (`labelArea`, turned with its run), every title box of a body, the sheet title, and
+ * the halo of a haloed title (its box grown by the widest cable stroke, as the exports
+ * paint it). */
+export function textRegions(d: Drawing): Box[] {
+  const regions: Box[] = [];
+  for (const w of d.links) if (w.labelBox) regions.push(labelArea(w) ?? w.labelBox);
+  for (const b of d.items) {
+    regions.push(b.titleBox);
+    if (b.titleHalo) { const r = cableWidth(true); regions.push({ x: b.titleBox.x - r, y: b.titleBox.y - r, w: b.titleBox.w + 2 * r, h: b.titleBox.h + 2 * r }); }
+  }
+  if (d.titleBox) regions.push(d.titleBox);
+  return regions;
+}
+
+/** The distance in px from the segment `a`-`b` to the box `r`, turned by its rotation about
+ * its centre as the exports paint it (0 when they meet). */
+function boxGap(a: Point, b: Point, r: Box) {
+  if (!r.rotation) return segmentGap(a, b, r);
+  const c = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, turn = (-r.rotation * Math.PI) / 180;
+  const local = (p: Point) => ({ x: c.x + (p.x - c.x) * Math.cos(turn) - (p.y - c.y) * Math.sin(turn), y: c.y + (p.x - c.x) * Math.sin(turn) + (p.y - c.y) * Math.cos(turn) });
+  return segmentGap(local(a), local(b), { x: r.x, y: r.y, w: r.w, h: r.h });
+}
+
+/** Whether the painted stroke along `path` (half width `reach`, px) meets the region `r`. */
+export function strokeMeets(path: readonly Point[], reach: number, r: Box) {
+  for (let i = 1; i < path.length; i++) if (boxGap(path[i - 1]!, path[i]!, r) < reach) return true;
+  return false;
+}
+
+/** Whether the painted stroke of `moved` meets a text region of `d` that the painted stroke
+ * of `wire` (the same link before the move) did not meet. Pure geometry on the kept text. */
+export function meetsNewText(d: Drawing, wire: Wire, moved: Wire, a: Terminal, b: Terminal) {
+  const reach = cableWidth(!!moved.primary) / 2;
+  const before = visiblePath(wire.points, a, b, wire), after = visiblePath(moved.points, a, b, moved);
+  return textRegions(d).some(r => strokeMeets(after, reach, r) && !strokeMeets(before, reach, r));
+}
+
+/** Whether a caption that held its place before the move loses it after: the rule of the
+ * label stage (`labelHolds`), judged on every caption near the moved wire and on its own. */
+function losesCaption(before: LabelScene, after: LabelScene, wire: Wire, moved: Wire, index: number) {
+  const xs = [...wire.points, ...moved.points].map(p => p.x), ys = [...wire.points, ...moved.points].map(p => p.y);
+  // A caption keeps at most `padding` (2 px) from a cable of another link; 3 px holds it.
+  const near = { x: Math.min(...xs) - 3, y: Math.min(...ys) - 3, w: Math.max(...xs) - Math.min(...xs) + 6, h: Math.max(...ys) - Math.min(...ys) + 6 };
+  return after.links.some((w, i) => {
+    if (!w.labelBox) return false;
+    const box = w.labelBox;
+    if (i !== index && (box.x > near.x + near.w || box.x + box.w < near.x || box.y > near.y + near.h || box.y + box.h < near.y)) return false;
+    return labelHolds(before, before.links[i]!) && !labelHolds(after, w);
   });
 }
 
@@ -167,7 +212,7 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
   let drawing: Drawing = base.drawing, metrics = base.metrics;
   let scene: ReturnType<typeof detourScene> | undefined, curves: ReturnType<typeof smoothCables> | undefined;
   // What the stages derive from the incumbent: computed once for each incumbent.
-  let derived: { halos?: Drawing['items']; labels?: Drawing; traces?: (number | undefined)[] } = {};
+  let derived: { halos?: Drawing['items']; captions?: LabelScene; traces?: (number | undefined)[] } = {};
   const refuse = (reason: EndExitRefusal) => { work.refused[reason] = (work.refused[reason] ?? 0) + 1; };
   // A trial replaces one wire in place, so the positions stay.
   const at = new Map(base.drawing.links.map((w, i) => [w.id, i]));
@@ -199,13 +244,17 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       work.trials++;
       const checked = evaluate(net, trial);
       if (checked.errors.length) { refuse('check'); continue; }
-      // What other stages derive from the wires stays as it is (R1): the pass compares it
-      // by the functions of those stages and never writes it. A move that would need
-      // another title halo or another place or class of a link label is refused.
+      // What other stages derive from the wires stays as it is (R1): the pass never writes
+      // it and asks no placer. The halo rule (`chordHalos`) is a pure function of the
+      // chords; a move that would change a halo is refused.
       if (!sameHalos(chordHalos(trial), derived.halos ??= chordHalos(drawing))) { refuse('halo'); continue; }
-      if (!sameLabels(alignLinkLabels(trial), derived.labels ??= alignLinkLabels(drawing))) { refuse('label'); continue; }
       // Judge the ink that the exports paint: the painted name boxes, not the reservations.
       const a = visibleTerminal(pins.get(wire.from)!), b = visibleTerminal(pins.get(wire.to)!);
+      // The text stays where it is: the painted stroke meets no label chip, title or halo
+      // that it did not meet before, and every caption keeps the place rule of the label
+      // stage (`labelHolds`) that it held.
+      if (meetsNewText(drawing, wire, moved, a, b)) { refuse('text'); continue; }
+      if (losesCaption(derived.captions ??= labelScene(drawing), labelScene(trial), wire, moved, index!)) { refuse('label'); continue; }
       // Each moved end brings its own allowance (a carried end too).
       const allowance = inkAllowance(t) + (carried ? inkAllowance(u!) : 0);
       if (visibleLength(moved, a, b) > visibleLength(wire, a, b) + allowance + inkRoundoff) { refuse('ink'); continue; }
