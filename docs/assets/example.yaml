@@ -1,10 +1,10 @@
 # A small site: two uplinks, a core pair, a server flank and two access switches.
-portograph: 2
+portograph: 3
 groups:
-  internet: { tier: 0, label: Internet }
-  core: { tier: 1, label: Core }
-  servers: { align: right, of: core, label: Servers }
-  access: { tier: 2, label: Access }
+  internet: { role: external, label: Internet }
+  core: { role: core, label: Core }
+  servers: { label: Servers }
+  access: { role: access, label: Access }
 nodes:
   isp-a: { group: internet, class: provider, label: ISP A, ports: [wan] }
   isp-b: { group: internet, class: provider, label: ISP B, ports: [wan] }
