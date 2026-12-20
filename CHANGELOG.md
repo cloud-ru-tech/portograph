@@ -13,6 +13,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- The track router skips an A* relaxation of an open state when the edge cost alone cannot beat the recorded cost; the router refuses a negative or NaN bend, cross, lane or conflict charge. The refinement skips the crossing test of a foreign segment when both chord ends lie strictly on one side of its line or its box lies beyond both ends; a site gets these masks only after one chord with that site as an end took the plain scan. Both skips are exact: no drawing changes.
+
 ## [0.7.1] - 2026-12-20
 
 ### Changed
