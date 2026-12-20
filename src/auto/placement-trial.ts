@@ -155,18 +155,22 @@ export function larger(base:Candidate,c:{drawing:Drawing;metrics:Metrics}) {
   return c.metrics.area>base.metrics.area || fitHeight(c.drawing)>fitHeight(base.drawing);
 }
 
-/** The ranked terms that may rise: direct lines never pays a roundabout
- * to avoid a crossing, so total crossings and the peak per link are free.
- * Without an authored `sheet.aspect`, the aspect error is free as well: the
- * default 3:2 is a preference that the ranking weighs (weight 0.35), and
- * the trial bounds the canvas by its area and fitted height (`larger`). An
- * authored aspect is a requirement of the author and binds. */
-export function freeTerms(net:Pick<Network,'aspect'>):ReadonlySet<RankedTerm> {
-  return new Set(net.aspect===undefined ? ['crossings','maxCrossingsPerLink','aspectError'] : ['crossings','maxCrossingsPerLink']);
-}
+/**
+ * The ranked terms that may rise in the placement trial. Direct lines never
+ * pays a roundabout to avoid a crossing, so total crossings and the peak per
+ * link are free. The aspect error is free too, also from an authored
+ * `sheet.aspect`: the trial bounds the canvas by its area and its height
+ * fitted to a 16:9 display (`larger`, `refuses`), so a challenger is never
+ * larger, and where the trial meets an authored aim no drawing of the search
+ * reaches it (the flat block of named ports authors 8:1; its leader is
+ * 1211x601, 2.01, and the challenger that removes its tours is 890x586,
+ * 1.52, smaller in area and fitted height). The trial may so move away from
+ * an authored aspect when that removes a tour.
+ */
+export const freeTerms:ReadonlySet<RankedTerm>=new Set(['crossings','maxCrossingsPerLink','aspectError']);
 
 /** The term of the acceptance that refused a drawing. */
-export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tour'|'sight'|'excess'|'worstExcess';
+export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tour'|'excess'|'worstExcess';
 
 /**
  * Why a challenger may not replace the leader `base`, or `undefined` when it
@@ -187,8 +191,8 @@ export function refuses(net:Pick<Network,'aspect'>,base:Candidate,next:{drawing:
   if(chords && next.metrics.bends) return 'bends';
   if(!base.metrics.crossings && next.metrics.crossings) return 'crossings';
   if(companionCrossings(next.drawing)) return 'parallel';
-  const was=rankedTerms(net,base.metrics),now=rankedTerms(net,next.metrics),free=freeTerms(net);
-  for(const term of Object.keys(now) as RankedTerm[]) if(!free.has(term) && now[term]>was[term]) return term;
+  const was=rankedTerms(net,base.metrics),now=rankedTerms(net,next.metrics);
+  for(const term of Object.keys(now) as RankedTerm[]) if(!freeTerms.has(term) && now[term]>was[term]) return term;
   if(fitHeight(next.drawing)>fitHeight(base.drawing)) return 'height';
   if(previous) {
     const before=stabilityCost(previous,base.drawing),after=stabilityCost(previous,next.drawing);
@@ -220,17 +224,22 @@ export function refusesSight(base:{drawing:Drawing},next:{drawing:Drawing}):Tria
 }
 
 /**
- * The case of `d` that would open the placement trial, or `undefined`: a
- * severe tour on a parallel unit (`tour`, `companionTour`) or a single link
- * with a clear detour (`sight`, `sightCases`). A winner of the trial has
- * none: the trial ends at a drawing that would not open it again, or keeps
- * the leader. A link of the leader's case may stay long in the winner where
- * it is no case there (its chord is not open and no sibling stands on it).
+ * The links of `d` that keep a tour, by id in link order: a link that direct
+ * lines seats (`directLinks`) with a visible excess of at least
+ * `severeUnits` size units, the floor of the single-link trigger, whether
+ * or not it is a case of a trigger. A winner of the placement trial keeps
+ * none. This holds every case that would open the trial again: a single
+ * link of `sightCases` has this excess, and a severe tour on a parallel
+ * unit (`companionTour`) has at least as much. So the trial ends at a
+ * drawing that would not open it, and no long route stays where its chord
+ * is merely no case any more. A link that direct lines never seats (a
+ * self-link, a frame or fan link) keeps its route on every placement and
+ * is not counted. `unit` is the size unit of `net` (px); a test may give
+ * another one.
  */
-export function opensTrial(net:Network,d:Drawing,work:{screens:number}):'tour'|'sight'|undefined {
-  if(companionTour(net,d)) return 'tour';
-  if(sightCases(net,d,work).length) return 'sight';
-  return undefined;
+export function keptTours(net:Network,d:Drawing,unit=sizeUnit(net)) {
+  const wires=visibleExcess(d);
+  return directLinks(net,d).filter(id=>wires.get(id)!.excess>=severeUnits*unit);
 }
 
 /** What opened the trial on the leader: the worst severe tour on a
@@ -244,15 +253,14 @@ export interface TrialTrigger {tour:number;sight:SightCase[]}
 export const allChords=(t:TrialTrigger)=>t.tour>0 && !t.sight.length;
 
 /**
- * The one acceptance of the trial: why the challenger `next` may not
- * replace the leader `base`, or `undefined`. `refuses` (all chords by
- * `allChords`), for a single link `refusesSight`, and for every trigger no
- * case that would open the trial again (`opensTrial`). `work.screens`
- * counts the stage 5 checks of `sightCases`.
+ * The one acceptance of the trial, for both triggers: why the challenger
+ * `next` may not replace the leader `base`, or `undefined`. `refuses` (all
+ * chords by `allChords`), for a single link `refusesSight`, and at last no
+ * link that keeps a tour (`keptTours`, verdict `tour`).
  */
-export function acceptance(net:Network,base:Candidate,next:{drawing:Drawing;metrics:Metrics},trigger:TrialTrigger,previous:Drawing|undefined,work:{screens:number}):TrialVerdict|undefined {
+export function acceptance(net:Network,base:Candidate,next:{drawing:Drawing;metrics:Metrics},trigger:TrialTrigger,previous?:Drawing):TrialVerdict|undefined {
   return refuses(net,base,next,previous,allChords(trigger)) ??
-    (trigger.sight.length ? refusesSight(base,next) : undefined) ?? opensTrial(net,next.drawing,work);
+    (trigger.sight.length ? refusesSight(base,next) : undefined) ?? (keptTours(net,next.drawing).length ? 'tour' : undefined);
 }
 
 /** The whole-drawing checks of one direct-lines run at most: `chordTrials`
@@ -278,8 +286,8 @@ export interface PlacementWork {
   /** The leader's single links with a clear detour (`sightCases`); empty:
    * this trigger did not open the trial. */
   sight:SightCase[];
-  /** Stage 5 checks of a fixed chord that `sightCases` ran, on the leader
-   * and on the challengers, at most one a link and drawing. */
+  /** Stage 5 checks of a fixed chord that `sightCases` ran on the leader,
+   * at most one a link. */
   screens:number;
   /** The leader was beyond the scene limit of direct lines: no trial. */
   sceneTooLarge:boolean;
@@ -327,7 +335,7 @@ export interface PlacementWork {
  * list), each at most `trialChecks` whole-drawing checks; the complete solid
  * blocks are catalogued once. Each run records its checks, probes and the
  * bounds that cut it. `sightCases` adds at most one stage 5 check a link
- * on the leader and on each run (`screens`). Without either trigger on the
+ * on the leader (`screens`). Without either trigger on the
  * leader the pass runs no trial.
  */
 export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[],previous?:Drawing,align=finalLabels(net),tried?:Drawing):PlacementWork {
@@ -362,7 +370,7 @@ export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[]
     work.checks+=checks;
     if(cut.length) work.cut++;
     const next=trial[0]!;
-    const verdict=acceptance(net,base,next,work,previous,work);
+    const verdict=acceptance(net,base,next,work,previous);
     work.trials.push({rank,verdict:verdict ?? 'accepted',checks,probes:direct.bent.probes,cut});
     // Rank a copy: the ranking writes its costs on what it sorts.
     if(!verdict) accepted.push({next:{...next},source,rank});

@@ -70,12 +70,10 @@ it('refuses a challenger by the first acceptance term it breaks, and equal is no
   expect(refuses(net,base!,with_({area:m.area+1}))).toBe('area');
   expect(refuses(net,base!,with_({peerDistance:m.peerDistance+1}))).toBe('peerDistance');
   expect(refuses(net,base!,with_({traceTurns:m.traceTurns+1}))).toBe('traceTurns');
-  // The aspect error is the distance from the authored aspect; it binds
-  // only where authored, the default 3:2 is free.
+  // The aspect error is free, from the default 3:2 and from an authored aspect.
   const far=REFERENCE_ASPECT*Math.exp(rankedTerms(net,m).aspectError+0.1);
-  expect(refuses({aspect:REFERENCE_ASPECT},base!,with_({aspect:far}))).toBe('aspectError');
+  expect(refuses({aspect:REFERENCE_ASPECT},base!,with_({aspect:far}))).toBeUndefined();
   expect(refuses(net,base!,with_({aspect:far}))).toBeUndefined();
-  expect(refuses({aspect:far},base!,with_({aspect:far}))).toBeUndefined();
   const tall={...next.drawing,canvas:{...next.drawing.canvas,h:fitHeight(base!.drawing)+1}};
   expect(refuses(net,base!,{drawing:tall,metrics:next.metrics})).toBe('height');
   // Equal is not worse: every term of the leader, no bend, the same canvas.
@@ -97,28 +95,22 @@ it('refuses a challenger by the first acceptance term it breaks, and equal is no
 
 it('refuses every accepted trial by the one ranked term on which the leader is better',()=>{
   const ranked=[base!,...search.alternatives.slice(1)];
-  expect([...freeTerms(net)].sort()).toEqual(['aspectError','crossings','maxCrossingsPerLink']);
-  // Without an authored aspect, and with an authored 3:2 (the reference):
-  // there the aspect error binds and is a term of its own.
-  for(const n of [net,{...net,aspect:REFERENCE_ASPECT}]) {
-    const plain=trialPlacements(n,[...ranked],[]);
-    const accepted=new Set(plain.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank));
-    expect(accepted.size).toBeGreaterThan(0);
-    const free=freeTerms(n),terms=(Object.keys(rankedTerms(n,base!.metrics)) as RankedTerm[]).filter(t=>!free.has(t));
-    expect(terms.includes('aspectError')).toBe(n.aspect!==undefined);
-    for(const term of terms) {
-      // A leader that is better than any drawing on this term alone.
-      const metrics=term==='aspectError' ? {...base!.metrics,aspect:REFERENCE_ASPECT} : {...base!.metrics,[term]:-1};
-      const work=trialPlacements(n,[{...base!,metrics},...ranked.slice(1)],[]);
-      expect(work.picked,term).toBeUndefined();
-      // A leader with a smaller canvas leaves every placement out as larger.
-      if(term==='area') expect(work.larger).toBe(work.placements);
-      else expect(new Set(work.trials.filter(t=>accepted.has(t.rank)).map(t=>t.verdict)),term).toEqual(new Set([term]));
-    }
+  expect([...freeTerms].sort()).toEqual(['aspectError','crossings','maxCrossingsPerLink']);
+  const plain=trialPlacements(net,[...ranked],[]);
+  const accepted=new Set(plain.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank));
+  expect(accepted.size).toBeGreaterThan(0);
+  const terms=(Object.keys(rankedTerms(net,base!.metrics)) as RankedTerm[]).filter(t=>!freeTerms.has(t));
+  for(const term of terms) {
+    // A leader that is better than any drawing on this term alone.
+    const work=trialPlacements(net,[{...base!,metrics:{...base!.metrics,[term]:-1}},...ranked.slice(1)],[]);
+    expect(work.picked,term).toBeUndefined();
+    // A leader with a smaller canvas leaves every placement out as larger.
+    if(term==='area') expect(work.larger).toBe(work.placements);
+    else expect(new Set(work.trials.filter(t=>accepted.has(t.rank)).map(t=>t.verdict)),term).toEqual(new Set([term]));
   }
 });
 
-it('keeps authored peers and the authored aspect: a trial may not worsen them',()=>{
+it('keeps authored peers; an authored aspect does not bind the trial',()=>{
   const v3=parse(migrate(readFileSync('goldens/synthetic/'+family+'.yaml','utf8')));
   for(const extra of [{peers:[['leaf0','leaf3']]},{sheet:{...v3.sheet,aspect:'4:3'}}]) {
     const sheet={...v3,...extra,links:v3.links.slice(0,-1)} as typeof v3,{recommended,alternatives,work}=autoLayout(sheet);
@@ -127,8 +119,8 @@ it('keeps authored peers and the authored aspect: a trial may not worsen them',(
     const old=trial.picked===undefined ? recommended : alternatives[0]!;
     const [was,now]=[rankedTerms(n,old.metrics),rankedTerms(n,recommended.metrics)];
     expect(now.peerDistance).toBeLessThanOrEqual(was.peerDistance);
-    expect(now.aspectError).toBeLessThanOrEqual(was.aspectError);
-    expect(trial.trials.map(t=>t.verdict)).toEqual(expect.arrayContaining([n.peers.length ? 'peerDistance' : 'aspectError']));
+    if(n.peers.length) expect(trial.trials.map(t=>t.verdict)).toContain('peerDistance');
+    else expect(trial.trials.map(t=>t.verdict)).not.toContain('aspectError');
   }
 });
 

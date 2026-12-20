@@ -1,3 +1,6 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where the links that a sibling
+# shadowed or that went round an open chord run shorter and no link keeps two size units of roundabout: crossings 7 -> 12, bends 7 -> 4. The trial may move away
+# from the authored 3:1 aspect: 1435x661 (2.17) -> 1310x652 (2.01), smaller in area and fitted height. Text below about routes describes the drawing before it.
 # Since direct lines (December 2026) the full layout ends with that pass: bends 9 -> 7, crossings 5 -> 7. Text below about routes describes the drawing before it.
 # Expected: dense-16x9 ticket 42, an aspect choice reads the sheet it is judged by. Two components: the fan of ranked-groups ticket 89 (two
 # cores link to the same four edges, a spare router keeps the cores from being a complete block) and a 2x7 flat solid block (`hub` over seven

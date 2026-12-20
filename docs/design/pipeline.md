@@ -598,10 +598,16 @@ challenge the winner in these cases only. One pass serves both triggers.
   crossing changes what a reader follows on the whole sheet), and no term
   that the ranking reads is worse than the winner's, except the free terms
   (`freeTerms`): total crossings and the peak per link, as in direct lines,
-  and the aspect error when the sheet authors no aspect. The default 3:2 is
-  a preference that the ranking weighs, and the trial bounds the canvas by
-  area and fitted height; an authored `sheet.aspect` is a requirement of
-  the author and binds. The terms come from one place, `rankedTerms`
+  and the aspect error, from the default 3:2 and from an authored
+  `sheet.aspect` alike. So the placement trial may move away from an
+  authored aspect when that removes a tour. The trial bounds the canvas by
+  area and fitted height, so the winner is never larger; and where the
+  trial meets an authored aim, no drawing of the search reaches it. The
+  flat block of named ports authors 8:1: its leader is 1211x601 (2.01), and
+  the winner that removes its three tours is 890x586 (1.52), smaller in
+  area (521540 against 727811 px squared) and in fitted height (586 against
+  681 px); the sheet with the flat gap authors 3:1 and goes from 2.17 to
+  2.01. The terms come from one place, `rankedTerms`
   (`evaluate.ts`), which `cost` reads too: shallow crossings, crowded
   bends, bends, trace turns, length, canvas area, the aspect error, links
   against the flow and peer distance. The fitted height may not rise
@@ -616,11 +622,15 @@ challenge the winner in these cases only. One pass serves both triggers.
     terms: they may not rise, and no drawing must have fewer of them. A
     bent link may stay, also when a tour on a parallel unit opened the
     trial too.
-  - For both triggers (`opensTrial`): the drawing has no case that would
-    open the trial again, no severe tour on a parallel unit and no single
-    link with a clear detour. The trial ends at a drawing that would not
-    open it, or keeps the winner. A link of a case may stay long where it
-    is no case any more: its chord is not open and no sibling stands on it.
+  - For both triggers, the closing condition (`keptTours`): no link that
+    direct lines seats keeps a visible excess of `severeUnits` (2) size
+    units or more, whether or not it is a case of a trigger. This holds
+    every case that would open the trial again (a single link of
+    `sightCases` has this excess, a severe tour on a parallel unit at least
+    as much), so the trial ends at a drawing that would not open it, or
+    keeps the winner. A link that direct lines never seats (a self-link, a
+    frame or fan link) keeps its route on every placement and is not
+    counted.
 - **Choice.** The accepted drawings are ranked as whole drawings by the
   ordinary ranking (`rankCandidates`, with the previous drawing); the
   first becomes the winner. The sort is stable on input in rank order, so

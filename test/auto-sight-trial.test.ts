@@ -8,7 +8,8 @@ import { openChord } from '../src/auto/direct-lines.js';
 import { alignLinkLabels } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { drawnPaths } from '../src/auto/render.js';
-import { acceptance, allChords, companionTour, companionUnits, excessOf, excursion, excursionUnits, freeTerms, opensTrial, refuses, refusesSight, sightCases, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
+import { fitHeight } from '../src/auto/ranking.js';
+import { acceptance, keptTours, allChords, companionTour, companionUnits, excessOf, excursion, excursionUnits, freeTerms, refuses, refusesSight, sightCases, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
 import type { Body, Drawing, Point } from '../src/auto/types.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
@@ -25,6 +26,8 @@ const roomBase=room.alternatives[0]!;
 const flatDoc=read('a-flat-block-of-named-ports-keeps-the-floor-on-the-drawn-chord');
 const flatNet=orderForSearch(makeNetwork(flatDoc));
 const flat=autoLayout(flatDoc);
+// The trial picks another placement there; the leader before it stays the first alternative.
+const flatLead=flat.alternatives[0]!;
 
 function withPoints(d:Drawing,id:string,points:Point[]):Drawing {
   return {...d,links:d.links.map(w=>w.id===id ? {...w,points} : w)};
@@ -48,7 +51,7 @@ it('opens at two size units of visible excess, the edge included',()=>{
 });
 
 it('finds a clear excursion only past one size unit and with a chord that passes the screen and stage 5',()=>{
-  const d=flat.recommended.drawing,work=screens();
+  const d=flatLead.drawing,work=screens();
   const cases=sightCases(flatNet,d,work);
   expect(cases.map(c=>[c.id,c.reason])).toEqual([['core-a.p5~node6a.up','shadow'],['core-b.p9~node3b.up','excursion']]);
   // One stage 5 check: the other long routes have a blocked chord.
@@ -83,9 +86,9 @@ it('leaves a feed inside one parent and a member of a parallel unit to other tri
 });
 
 it('refuses a challenger for a single link by each term of the acceptance',()=>{
-  const base=roomBase,next=room.recommended,work=screens();
+  const base=roomBase,next=room.recommended;
   const trigger={tour:0,sight:sightCases(roomNet,base.drawing,screens())};
-  const accept=(b:Candidate,n:{drawing:Drawing;metrics:Candidate['metrics']})=>acceptance(roomNet,b,n,trigger,undefined,work);
+  const accept=(b:Candidate,n:{drawing:Drawing;metrics:Candidate['metrics']})=>acceptance(roomNet,b,n,trigger);
   expect(accept(base,next)).toBeUndefined();
   // No first crossing: a drawing without crossings keeps none.
   expect(accept({...base,metrics:{...base.metrics,crossings:0}},next)).toBe('crossings');
@@ -107,31 +110,67 @@ it('refuses a challenger for a single link by each term of the acceptance',()=>{
   expect(excessOf(shorter).sum).toBeLessThan(was.sum);
   expect(sightCases(roomNet,shorter,screens()).length).toBe(2);
   expect(refusesSight(base,{drawing:shorter})).toBeUndefined();
-  expect(opensTrial(roomNet,shorter,screens())).toBe('sight');
-  expect(accept(base,{drawing:shorter,metrics:base.metrics})).toBe('sight');
+  expect(keptTours(roomNet,shorter).length).toBe(2);
+  expect(accept(base,{drawing:shorter,metrics:base.metrics})).toBe('tour');
 });
 
 it('asks for all chords only when a tour on a parallel unit alone opened the trial',()=>{
   const sight=sightCases(roomNet,roomBase.drawing,screens());
   expect([allChords({tour:1,sight:[]}),allChords({tour:1,sight}),allChords({tour:0,sight})]).toEqual([true,false,false]);
   const bent={...room.recommended,metrics:{...room.recommended.metrics,bends:1}};
-  expect(acceptance(roomNet,roomBase,bent,{tour:1,sight:[]},undefined,screens())).toBe('bends');
+  expect(acceptance(roomNet,roomBase,bent,{tour:1,sight:[]})).toBe('bends');
   // Both triggers: the terms of the single link decide; a bend may stay.
-  expect(acceptance(roomNet,roomBase,bent,{tour:1,sight},undefined,screens())).toBeUndefined();
+  expect(acceptance(roomNet,roomBase,bent,{tour:1,sight})).toBeUndefined();
 });
 
-it('frees the aspect error without an authored aspect only, and asks no all-chord drawing for a single link',()=>{
-  expect([...freeTerms({aspect:undefined})].sort()).toEqual(['aspectError','crossings','maxCrossingsPerLink']);
-  expect([...freeTerms({aspect:8})].sort()).toEqual(['crossings','maxCrossingsPerLink']);
+it('frees the aspect error, also from an authored aspect, keeps area and height bound, and asks no all-chord drawing for a single link',()=>{
+  expect([...freeTerms].sort()).toEqual(['aspectError','crossings','maxCrossingsPerLink']);
   const base=roomBase,next=room.recommended;
-  const tall={...next.metrics,aspect:next.metrics.aspect*4,bends:1};
-  expect(refuses(roomNet,base,{drawing:next.drawing,metrics:tall},undefined,false)).toBeUndefined();
-  expect(refuses(roomNet,base,{drawing:next.drawing,metrics:tall})).toBe('bends');
-  expect(refuses({aspect:1.5},base,{drawing:next.drawing,metrics:tall},undefined,false)).toBe('aspectError');
-  // The authored aim binds on the sheet that authors 8:1: its trial is refused there.
-  const verdicts=flat.work!.placementTrial!.trials.map(t=>t.verdict);
-  expect(verdicts).toContain('aspectError');
-  expect(flat.work!.placementTrial!.picked).toBeUndefined();
+  const wide={...next.metrics,aspect:next.metrics.aspect*4,bends:1};
+  for(const aspect of [undefined,1.5,8]) expect(refuses({aspect},base,{drawing:next.drawing,metrics:wide},undefined,false)).toBeUndefined();
+  expect(refuses(roomNet,base,{drawing:next.drawing,metrics:wide})).toBe('bends');
+  // Area and the height fitted to a 16:9 display stay bound.
+  expect(refuses({aspect:8},base,{drawing:next.drawing,metrics:{...wide,area:base.metrics.area+1}},undefined,false)).toBe('area');
+  const tall={...next.drawing,canvas:{...next.drawing.canvas,h:fitHeight(base.drawing)+1}};
+  expect(refuses({aspect:8},base,{drawing:tall,metrics:wide},undefined,false)).toBe('height');
+});
+
+it('refuses a winner that keeps a long link that is no case of a trigger, from the floor of two size units',()=>{
+  const base=roomBase,next=room.recommended,unit=sizeUnit(roomNet),trigger={tour:0,sight:sightCases(roomNet,base.drawing,screens())};
+  // A link of the all-chord winner goes round its own ends: no sibling on its chord, its chord stays open.
+  const id='rr-b-edge-2',w=next.drawing.links.find(l=>l.id===id)!,a=w.points[0]!,b=w.points.at(-1)!,l=Math.hypot(b.x-a.x,b.y-a.y);
+  const nx=-(b.y-a.y)/l,ny=(b.x-a.x)/l,lift=(severeUnits*unit)/2+20;
+  const kept=withPoints(next.drawing,id,[a,{x:a.x+nx*lift,y:a.y+ny*lift},{x:b.x+nx*lift,y:b.y+ny*lift},b]);
+  const excess=visibleExcess(kept).get(id)!.excess;
+  expect(excess).toBeGreaterThanOrEqual(severeUnits*unit);
+  expect(excess).toBeLessThan(excessOf(base.drawing).worst);
+  expect(excessOf(kept).sum).toBeLessThan(excessOf(base.drawing).sum);
+  expect(keptTours(roomNet,kept)).toEqual([id]);
+  expect(acceptance(roomNet,base,{drawing:kept,metrics:next.metrics},trigger)).toBe('tour');
+  // The floor, the edge included: at a unit of half the excess it counts, above it not.
+  expect(keptTours(roomNet,kept,excess/severeUnits)).toEqual([id]);
+  expect(keptTours(roomNet,kept,excess/severeUnits*(1+1e-9))).toEqual([]);
+  // A link that direct lines never seats is not counted (here: its end on a frame).
+  const framed={...kept,pins:kept.pins.map(p=>p.id===w.from ? {...p,owner:kept.items.find(i=>i.id===p.owner)!.parent!} : p)};
+  expect(keptTours(roomNet,framed)).toEqual([]);
+});
+
+it('takes the trial on the two flat sheets that author an aspect (goldens)',()=>{
+  const work=flat.work!.placementTrial!;
+  expect(work.picked).toBeDefined();
+  expect(flatNet.aspect).toBe(8);
+  // The leader 2.01 wide for 1, the winner 1.52: further from 8:1, smaller in area and fitted height.
+  expect(flatLead.metrics.aspect).toBeCloseTo(1211/601,2);
+  expect(flat.recommended.metrics.aspect).toBeCloseTo(890/586,2);
+  expect(flat.recommended.metrics.area).toBeLessThan(flatLead.metrics.area);
+  expect(fitHeight(flat.recommended.drawing)).toBeLessThan(fitHeight(flatLead.drawing));
+  expect(keptTours(flatNet,flat.recommended.drawing)).toEqual([]);
+  expect([flatLead.metrics.bends,flat.recommended.metrics.bends]).toEqual([8,1]);
+  const gapDoc=read('a-flat-gap-is-chosen-again-after-the-fan-round'),gap=autoLayout(gapDoc),gapNet=orderForSearch(makeNetwork(gapDoc));
+  expect(gapNet.aspect).toBe(3);
+  expect(gap.work!.placementTrial!.picked).toBeDefined();
+  expect(keptTours(gapNet,gap.recommended.drawing)).toEqual([]);
+  expect([gap.alternatives[0]!.metrics.bends,gap.recommended.metrics.bends]).toEqual([7,4]);
 });
 
 it('picks the ranking winner among accepted drawings of a single-link trial and keeps the leader as the first alternative',()=>{
@@ -213,7 +252,7 @@ it('opens no excursion when the open chord fails stage 5',()=>{
 // Review round 1.
 
 it('judges an excursion chord with a link label as direct lines does: aligned or not, one answer',()=>{
-  const d=flat.recommended.drawing,id='core-b.p9~node3b.up';
+  const d=flatLead.drawing,id='core-b.p9~node3b.up';
   const label={text:'uplink',w:34,h:12,font:9,weight:400 as const,lineHeight:12};
   const net={...flatNet,links:flatNet.links.map(l=>l.id===id ? {...l,label} : l)};
   // A caption beside the bent route, then placed on one of its runs by the label search.
@@ -231,7 +270,7 @@ it('judges an excursion chord with a link label as direct lines does: aligned or
 });
 
 it('judges an excursion chord behind a group title as direct lines does, whatever halo the title had',()=>{
-  const d=flat.recommended.drawing,id='core-b.p9~node3b.up';
+  const d=flatLead.drawing,id='core-b.p9~node3b.up';
   const titled=(halo:boolean)=>({...d,items:d.items.map(b=>{
     if(b.id!=='core' || b.kind!=='group') return b;
     const copy={...b,titleBox:{x:540,y:193,w:34,h:15}};
@@ -271,7 +310,7 @@ it('accepts no challenger that would open the trial again, by either trigger',()
   expect(now.sum).toBeLessThan(was.sum);
   expect(now.worst).toBeLessThanOrEqual(was.worst);
   expect(sightCases(net,next.drawing,screens())).toEqual([]);
-  expect(acceptance(net,base,next,{tour:0,sight:sightCases(net,base.drawing,screens())},undefined,screens())).toBe('tour');
+  expect(acceptance(net,base,next,{tour:0,sight:sightCases(net,base.drawing,screens())})).toBe('tour');
 });
 
 it('counts a link as single when its only companion is a link that direct lines never seats',()=>{
