@@ -65,7 +65,10 @@ budget and retries the full budget only when every short-listed proposal fails.
 (`route.ts`, `routing/`):
 
 - Each cable end gets its own lane: a short fan segment inside the pin box, then a straight run out.
-- A bounded weighted A* on an adaptive grid joins the two lanes.
+- A bounded weighted A* on an adaptive grid joins the two lanes. A relaxation of an open state is skipped before
+  the occupancy tests when the edge cost alone cannot beat the recorded cost. Every later charge (bend, cross,
+  lane, conflict) is nonnegative, and the `Searcher` refuses a negative or NaN charge, so the final test would
+  skip it too: an equal cost keeps the first predecessor, and no route changes.
 - Wires may cross at right angles. They never share or shadow a length, bend on another wire, or
   enter bodies, ports, titles or link labels.
 - When no free route exists, the router moves the wires in the way and queues them again, with a

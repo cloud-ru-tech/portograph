@@ -165,7 +165,30 @@ function audit(net: Network, scene: Scene, wires: Wire[]): string[] {
   return problems;
 }
 
+const RECORDED = "[[\"l1\",[{\"x\":120,\"y\":20},{\"x\":355.8333333333333,\"y\":20},{\"x\":355.8333333333333,\"y\":320},{\"x\":400,\"y\":320}],{\"x\":358.8333333333333,\"y\":69,\"w\":27,\"h\":14}],[\"l2\",[{\"x\":400,\"y\":20},{\"x\":372,\"y\":20},{\"x\":372,\"y\":38},{\"x\":165,\"y\":38},{\"x\":165,\"y\":320},{\"x\":120,\"y\":320}],{\"x\":168,\"y\":67,\"w\":27,\"h\":14}],[\"l3\",[{\"x\":40,\"y\":60},{\"x\":40,\"y\":256.44444444444446},{\"x\":440,\"y\":256.44444444444446},{\"x\":440,\"y\":300}],null],[\"l4\",[{\"x\":480,\"y\":60},{\"x\":480,\"y\":288},{\"x\":80,\"y\":288},{\"x\":80,\"y\":300}],null],[\"l5\",[{\"x\":120,\"y\":45},{\"x\":400,\"y\":45}],null]]";
+
 describe('routeCables', () => {
+  it('keeps every route when the lower bound skips relaxations', () => {
+    // Four nodes around a blocker: the cables cross and bend, so many open
+    // states are reached again at a higher edge cost. The wires were recorded
+    // with the search before the bound (release 0.7.1).
+    const b = new Builder();
+    const a = b.node('a', 0, 0);
+    const c = b.node('c', 400, 0);
+    const d = b.node('d', 0, 300);
+    const e = b.node('e', 400, 300);
+    b.node('m', 180, 130, 80, 60);
+    b.link('l1', b.pin('a1', a, 'E', 20), b.pin('e1', e, 'W', 20), 'one');
+    b.link('l2', b.pin('c1', c, 'W', 20), b.pin('d1', d, 'E', 20), 'two');
+    b.link('l3', b.pin('a2', a, 'S', 40), b.pin('e2', e, 'N', 40));
+    b.link('l4', b.pin('c2', c, 'S', 80), b.pin('d2', d, 'N', 80));
+    b.link('l5', b.pin('a3', a, 'E', 45), b.pin('c3', c, 'W', 45));
+    const { net, scene } = b.build();
+    const wires = routeCables(net, scene);
+    expect(audit(net, scene, wires)).toEqual([]);
+    expect(JSON.stringify(wires.map((w) => [w.id, w.points, w.labelBox]))).toBe(RECORDED);
+  });
+
   it('draws a straight cable between facing aligned pins', () => {
     const b = new Builder();
     const a = b.node('a', 0, 0);
