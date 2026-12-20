@@ -451,16 +451,21 @@ tries the middle of the outer edge as the end of the link, on a copy: an *outer 
 clip the path at the painted box with one routine (`exitBox` in `terminal.ts`); the pass reads
 the edge where that clip leaves the box. A corner of the outer edge is on the outer edge.
 
-Bodies, faces, port order, seats, the other points of every wire, the labels and the canvas
-stay. What the drawing derives from the moved wire follows it (R1): a straight wire recomputes
-the title halos (`chordHalos`), and a level label takes its place again beside the moved wire;
-a label that finds no place refuses the copy (`label`). The ranking record `alsoFoundBy` is
-dropped from a corrected winner. Keep the copy only when stage 5 passes the whole drawing (an
-outer end leaves its face outward, does not turn back within a short lead, `reverses`, and does
-not enter its painted name), the visible length of the wire
-(between the painted boxes) grows by at most half the short side of each moved name
-(`inkAllowance`: the stroke grows by no more than the thickness of the name it leaves; the
-length metric runs between terminal centres and does not change), the wire gets no new hairpin or hook and no longer long close
+Bodies, faces, port order, seats, the other points of every wire, the labels, the title halos,
+the trace colours and the canvas stay. The pass decides nothing that another stage owns: it
+computes what those stages derive from the wires with their own functions, on the incumbent and
+on the copy, compares the two and never writes the result (R1). A copy that would need another
+title halo (`chordHalos`, refusal `halo`), another box or class of a link label (the final
+labels, `alignLinkLabels`, refusal `label`) or another trace colour (`traceColours`, refusal
+`trace`) is refused. The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
+the copy only when stage 5 passes the whole drawing (an outer end leaves its face outward, does
+not turn back within its lead, `reverses` after the first turn that the ink shows, and does not
+enter its painted name), the visible length of the wire (between the painted boxes) grows by at
+most half the short side of each moved name (`inkAllowance`: half the thickness of the name for
+each moved end, so a wire with two moved ends may grow by the sum; the length metric runs
+between terminal centres and does not change), the painted stroke does not graze the painted
+name beyond the point where it leaves it (`grazesName`: half the cable width, in px, from the
+visible box grown by half its outline; refusal `graze`), the wire gets no new hairpin or hook and no longer long close
 run (all three judged on the painted name boxes that the exports clip at, not on the routing
 reservation), keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
 is worse: crossings, peak, shallow crossings, crowded bends, trace turns, bends, length, area,
