@@ -1,11 +1,11 @@
-import { seatLinks, type SeatStrategy } from './block-chords.js';
 import { bent } from './blocks.js';
 import { severeExcess } from './detour.js';
 import { withinSceneLimit } from './detour-scene.js';
-import { blocked, companionCrossings, directLines, directLinks, parallels, type DirectWork } from './direct-lines.js';
-import { evaluate, sizeUnit, type Metrics } from './evaluate.js';
+import { digest } from './digest.js';
+import { companionCrossings, directLines, directLinks, parallels } from './direct-lines.js';
+import { sizeUnit, type Metrics } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
-import { fitHeight, type Candidate, type Refusal } from './ranking.js';
+import { fitHeight, rankCandidates, type Candidate, type Refusal } from './ranking.js';
 import { drawnPaths } from './render.js';
 import { stabilityCost } from './stability.js';
 import type { Drawing, Network } from './types.js';
@@ -74,110 +74,89 @@ export function refuses(base:Candidate,next:{drawing:Drawing;metrics:Metrics},pr
   return undefined;
 }
 
-/** The seatings of the screen, in this order: every end in place, then
- * the faces toward the other end. The trial itself tries all of them. */
-const seatings:readonly SeatStrategy[]=['fixed','near'];
-
-/** Direct-lines trials on other placements, one by default: the copy that
- * the screen ranks first. Each is at most `chordTrials` whole-drawing checks
- * and `linkLimit` bent retries (direct-lines.ts). */
-export const challengerLimit=1;
+/** One direct-lines trial of the placement trial: the rank of its
+ * placement among the returned candidates, the verdict of `refuses`, and its
+ * whole-drawing checks (chord trials and bent retries). */
+export interface PlacementTrialRun {rank:number;verdict:TrialVerdict|'accepted';checks:number}
 
 export interface PlacementWork {
   /** The leader's worst severe visible excess on a parallel companion, px; 0: no trial. */
   tour:number;
   /** The leader was beyond the scene limit of direct lines: no trial. */
   sceneTooLarge:boolean;
-  /** Other returned placements; each is screened at most once per seating. */
+  /** Other returned candidates, the leader left out. */
   placements:number;
-  /** Placements left out before seating: a larger canvas area or fitted height than the leader. */
+  /** Left out: a larger canvas area (`area`, px squared) or a larger height
+   * fitted to a 16:9 display (`fitHeight`, px) than the leader. */
   larger:number;
-  /** Placements left out before seating: a bent link that direct lines
-   * cannot seat (a frame endpoint, a fan wire, a self-link) stays bent. */
+  /** Left out: a link that direct lines cannot seat (a frame endpoint, a
+   * fan wire, a self-link) is bent, so no copy can be all chords. */
   unseatable:number;
-  /** Seatings with no free seat for every link. */
-  noSlots:number;
-  /** Seated copies equal to one screened before. */
+  /** Left out: the same drawing as a placement tried before (`digest`). */
   repeated:number;
-  /** Seated copies whose chords enter a body, a terminal or a solid label (`blocked`). */
-  blocked:number;
-  /** Seated copies with a crossing between parallel companions. */
-  parallel:number;
-  /** Seated copies checked in full (stage 5): at most `seatings` per placement. */
-  checked:number;
-  /** Checked copies that stage 5 refused (`check`), or a term of `refuses` refused, by name. */
-  refusedBy:Partial<Record<TrialVerdict|'check',number>>;
-  /** Checked copies that pass stage 5 and every term of `refuses`. */
-  eligible:number;
-  /** Direct-lines trials on the placements of eligible copies, at most `challengerLimit`. */
-  challengers:{trial:DirectWork;verdict:TrialVerdict|'accepted'}[];
+  /** One run per tried placement, in rank order. */
+  trials:PlacementTrialRun[];
+  /** Whole-drawing checks of all trials; at most `placements` times
+   * (`chordTrials` + `linkLimit`). */
+  checks:number;
+  /** The rank of the placement whose drawing won the ranking among the
+   * accepted ones; absent when none was accepted. */
+  picked?:number;
 }
 
 /**
  * The placement trial. When the final leader keeps a severe tour on a
- * parallel companion, the other returned placements challenge it. The
- * screen seats every link that direct lines may seat as a chord on each
- * other placement, in rank order, and checks each unblocked copy in full;
- * the least-cost copy that passes `refuses` (tie: rank order, the first
- * wins, R3) names a placement. That placement gets one run of direct
- * lines, the same pass that the leader had, on its own copy. Its checked
- * drawing becomes the leader only when `refuses` passes it against the
- * leader; the leader stays first among the alternatives. The screen only
- * chooses which placement gets the trial: the comparison is between two
- * whole checked drawings (ADR-0030). No candidate in `ranked` changes;
- * refusals of the trial go to `refused`.
+ * parallel companion, the other returned placements challenge it. Each
+ * other placement that is not larger (canvas `area` and `fitHeight` at most
+ * the leader's) and has no bent link that direct lines cannot seat gets one
+ * run of direct lines, the same pass that the leader had, on its own copy.
+ * A drawing equal to one tried before is tried once. Every checked drawing
+ * that `refuses` passes against the leader is accepted; the accepted
+ * drawings are ranked as whole drawings by the ordinary ranking
+ * (`rankCandidates`, with the previous drawing), and the first becomes the
+ * leader. Its sort is stable and the input is in rank order, so rank order
+ * is the last tie-break (R3). The leader stays first among the
+ * alternatives. No candidate in `ranked` changes; refusals of the trials go
+ * to `refused`.
  *
- * Work: the screen checks at most two copies per returned placement, and
- * the returned placements are bounded by the search budget (`Budget`,
- * search.ts); the trials are at most `challengerLimit` (R4).
+ * Work (R4): one direct-lines run per returned placement at most, each at
+ * most `chordTrials` whole-drawing checks and `linkLimit` bent retries; the
+ * search budget (`Budget`, search.ts) bounds the returned placements. With
+ * no severe companion tour on the leader the pass does no work.
  */
-export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[],previous?:Drawing,align=finalLabels(net),limit=challengerLimit):PlacementWork {
-  const work:PlacementWork={tour:0,sceneTooLarge:false,placements:0,larger:0,unseatable:0,noSlots:0,repeated:0,blocked:0,parallel:0,checked:0,refusedBy:{},eligible:0,challengers:[]};
+export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[],previous?:Drawing,align=finalLabels(net)):PlacementWork {
+  const work:PlacementWork={tour:0,sceneTooLarge:false,placements:0,larger:0,unseatable:0,repeated:0,trials:[],checks:0};
   const base=ranked[0]!;
   if(!withinSceneLimit(base.drawing)) {work.sceneTooLarge=true;return work;}
   work.tour=companionTour(net,base.drawing);
   if(!work.tour) return work;
-  const screened:{source:Candidate;cost:number;rank:number}[]=[];
+  const accepted:{next:Candidate;rank:number}[]=[];
   const seen=new Set<string>();
   for(const [rank,source] of ranked.entries()) {
     if(!rank) continue;
     work.placements++;
-    const d=source.drawing,ids=directLinks(net,d),set=new Set(ids);
-    // The trial only straightens: a larger canvas stays larger, and a bent
-    // link outside direct lines stays bent. The full check comes later.
+    const d=source.drawing,set=new Set(directLinks(net,d));
     if(source.metrics.area>base.metrics.area || fitHeight(d)>fitHeight(base.drawing)) {work.larger++;continue;}
     if(d.links.some(w=>!set.has(w.id) && bent(w))) {work.unseatable++;continue;}
-    let best:number|undefined;
-    for(const axis of seatings) {
-      const seated=seatLinks(d,ids,set,axis,{net,outward:source.portOrientation==='outward'});
-      if(!seated) {work.noSlots++;continue;}
-      const copy=seated.drawing;
-      const key=JSON.stringify([copy.items,copy.pins,copy.links.map(w=>[w.points,w.labelBox])]);
-      if(seen.has(key)) {work.repeated++;continue;}
-      seen.add(key);
-      if(blocked(copy,set)) {work.blocked++;continue;}
-      if(companionCrossings(copy)) {work.parallel++;continue;}
-      work.checked++;
-      const {errors,metrics}=evaluate(net,copy);
-      const verdict=errors.length ? 'check' : refuses(base,{drawing:copy,metrics});
-      if(verdict) {work.refusedBy[verdict]=(work.refusedBy[verdict]??0)+1;continue;}
-      work.eligible++;
-      best=Math.min(best??Infinity,metrics.cost);
-    }
-    if(best!==undefined) screened.push({source,cost:best,rank});
-  }
-  // Least screened cost first; rank order is the last tie-break (R3).
-  screened.sort((a,b)=>a.cost-b.cost || a.rank-b.rank);
-  for(const {source} of screened.slice(0,limit)) {
+    const key=digest(d);
+    if(seen.has(key)) {work.repeated++;continue;}
+    seen.add(key);
     const trial=[source];
     const direct=directLines(net,trial,refused,align);
-    // A placement that is all chords already comes back as it was.
+    const checks=direct.attempts+direct.bent.checked;
+    work.checks+=checks;
+    // A placement that is all chords already comes back as it was: rank a
+    // copy, so that the ranking never writes on a returned candidate.
     const next=trial[0]!,verdict=refuses(base,next,previous);
-    work.challengers.push({trial:direct,verdict:verdict ?? 'accepted'});
-    if(verdict) continue;
-    if(next===source) ranked.splice(ranked.indexOf(source),1);
-    ranked.unshift(next);
-    break;
+    work.trials.push({rank,verdict:verdict ?? 'accepted',checks});
+    if(!verdict) accepted.push({next:{...next},rank});
   }
+  if(!accepted.length) return work;
+  const byRank=new Map(accepted.map(a=>[a.next,a.rank]));
+  const order=accepted.map(a=>a.next);
+  rankCandidates(order,previous);
+  const winner=order[0]!;
+  work.picked=byRank.get(winner)!;
+  ranked.unshift(winner);
   return work;
 }

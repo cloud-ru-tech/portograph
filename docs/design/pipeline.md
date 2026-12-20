@@ -495,40 +495,41 @@ challenge the winner in that case only.
   detour pass, see [stage 6](#stage-6--revise)). Curves are paint and are
   left out. A severe link with no companion starts no trial: the bent
   retry of direct lines reroutes it alone already.
-- **Screen.** Each other returned placement, in rank order, is left out
-  when its canvas area or its height on a 16:9 display (`fitHeight`) is
-  larger than the winner's, or when a link that direct lines cannot seat
-  (a frame endpoint, a fan wire, a self-link) is bent there: then no copy
-  can be all chords. Every other placement seats all its direct links as
-  chords, with the ends in place (`fixed`) and toward the other end
-  (`near`). A copy equal to an earlier one, a blocked copy (`blocked`) and
-  a copy where two companions cross are not checked. Each other copy is
-  checked in full (stage 5) and against the acceptance terms below. The
-  placement of the least-cost copy that passes gets the trial; rank order
-  breaks a tie.
-- **Trial.** That placement gets one run of direct lines, the same pass as
-  the winner had, on its own copy (`challengerLimit` 1).
-- **Acceptance** (`refuses`). The checked drawing of the trial wins only
+- **Placements.** Each other returned candidate, in rank order. It is
+  left out when it is larger than the winner: a larger canvas area
+  (`metrics.area`, px squared) or a larger height fitted to a 16:9 display
+  (`fitHeight`, px: the canvas height or 9/16 of its width, the larger).
+  It is left out when a link that direct lines cannot seat (a frame
+  endpoint, a fan wire, a self-link) is bent there: then no drawing of it
+  can be all chords. A drawing equal to one tried before (`digest`) is
+  tried once.
+- **Trial.** Every other placement gets one run of direct lines, the same
+  pass as the winner had, on its own copy.
+- **Acceptance** (`refuses`). A checked drawing of a trial is accepted only
   when it has no bend, no crossing between two companions, and no more
   shallow crossings, crowded bends, links against the flow, length, canvas
   area or fitted height than the winner. Crossings and the peak per link
   may rise, as in direct lines. With a previous drawing, its stability
-  cost may not rise where both drawings compare (as `orientPipeline`). The
-  earlier winner stays first among the alternatives.
+  cost may not rise where both drawings compare (as `orientPipeline`).
+- **Choice.** The accepted drawings are ranked as whole drawings by the
+  ordinary ranking (`rankCandidates`, with the previous drawing); the
+  first becomes the winner. The sort is stable on input in rank order, so
+  rank order breaks a tie. The earlier winner stays first among the
+  alternatives.
 
-The screen only chooses which placement gets the trial; the decision
-compares two whole checked drawings. No screened candidate changes. Work
-(`work.placementTrial`): at most two checked copies per returned placement
-(the search budget bounds the placements) and one direct-lines trial, which
-is at most 24 whole-drawing checks and six bent retries. It records the
-tour, the placements screened and left out by reason, the copies checked
-and refused by term, and each trial with its direct-lines work and verdict.
-Fast layouts skip it, as they skip direct lines. Replay reads the saved
-drawing and never runs it.
+Only whole checked drawings are compared. No returned candidate changes.
+Work (`work.placementTrial`): at most one direct-lines run per returned
+placement (the search budget bounds the placements), each at most 24
+whole-drawing checks and six bent retries, so at most `placements` × 30
+checks. It records the tour, the placements left out by reason, each run
+with its rank, verdict and checks, the total checks and the rank of the
+chosen placement. Without a severe companion tour on the winner it does no
+work. Fast layouts skip it, as they skip direct lines. Replay reads the
+saved drawing and never runs it.
 
 A sheet where a link is never a chord (a self-link, a bent frame or fan
 link on every placement) has no all-chord placement, so the trial never
-changes it; the screen records that as `unseatable`. Only the winner's
+changes it; the work records that as `unseatable`. Only the winner's
 companions trigger: a broader trigger (any severe link) changed a drawing
 with no crossings into one with crossings for a lone link that the bent
 retry handles.

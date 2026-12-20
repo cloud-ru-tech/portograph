@@ -29,17 +29,20 @@ it('needs a parallel companion: a severe tour on a link of its own starts no tri
   const lone=read('a-foreign-turn-cannot-buy-a-crossing'),{recommended,work}=autoLayout(lone);
   const n=orderForSearch(makeNetwork(lone)),unit=sizeUnit(n);
   expect([...visibleExcess(recommended.drawing).values()].some(w=>w.excess>=severeExcess(w.length,unit))).toBe(true);
-  expect(work!.placementTrial).toMatchObject({tour:0,placements:0,challengers:[]});
+  expect(work!.placementTrial).toMatchObject({tour:0,placements:0,trials:[],checks:0});
   expect(recommended.metrics.crossings).toBe(0);
 });
 
-it('makes the screened placement all chords and keeps the incumbent as the first alternative',()=>{
+it('gives every placement that is not larger a direct-lines trial and keeps the incumbent as the first alternative',()=>{
   const work=search.work!.placementTrial!;
   expect(work.tour).toBeCloseTo(788.95,1);
   expect(work.placements).toBe(search.alternatives.length+search.work!.duplicates-1);
-  expect(work.checked).toBeLessThanOrEqual(2*work.placements);
-  expect(work.challengers.map(c=>c.verdict)).toEqual(['accepted']);
-  expect(work.challengers[0]!.trial.attempts).toBeLessThanOrEqual(24);
+  const tried=work.placements-work.larger-work.unseatable-work.repeated;
+  expect(work.trials.length).toBe(tried);
+  expect(work.checks).toBe(work.trials.reduce((n,t)=>n+t.checks,0));
+  expect(work.trials.every(t=>t.checks<=24+6)).toBe(true);
+  expect(work.trials.map(t=>t.rank)).toEqual([...work.trials.map(t=>t.rank)].sort((a,b)=>a-b));
+  expect(work.trials.some(t=>t.rank===work.picked && t.verdict==='accepted')).toBe(true);
   expect(next.revisions).toEqual(['direct-lines']);
   expect(next.metrics).toMatchObject({bends:0,shallowCrossings:0,crowdedBends:0});
   expect(companionCrossings(next.drawing)).toBe(0);
@@ -74,17 +77,20 @@ it('refuses a challenger by the first acceptance term it breaks',()=>{
 
 it('keeps the previous drawing when the challenger moves away from it',()=>{
   const old=autoLayout(doc,{previous:saveAutoLayout(doc,base!.drawing)});
-  expect(old.work!.placementTrial!.challengers.map(c=>c.verdict)).toEqual(['stability']);
+  const verdicts=old.work!.placementTrial!.trials.map(t=>t.verdict);
+  expect(verdicts).toContain('stability');
+  expect(verdicts).not.toContain('accepted');
+  expect(old.work!.placementTrial!.picked).toBeUndefined();
   expect(old.recommended.drawing).toEqual(base!.drawing);
   const same=autoLayout(doc,{previous:saveAutoLayout(doc,next.drawing)});
-  expect(same.work!.placementTrial!.challengers.map(c=>c.verdict)).toEqual(['accepted']);
+  expect(same.work!.placementTrial!.picked).toBeDefined();
   expect(same.recommended.drawing).toEqual(next.drawing);
 });
 
 it('changes no candidate it screens and decides the same with reversed input, in parallel and on replay',async ()=>{
   const ranked=[base!,...search.alternatives.slice(1)],before=JSON.stringify(ranked),refused:Refusal[]=[];
   const work=trialPlacements(net,ranked,refused);
-  expect(work.challengers.map(c=>c.verdict)).toEqual(['accepted']);
+  expect(work.picked).toBe(search.work!.placementTrial!.picked);
   expect(JSON.stringify(ranked.slice(1))).toBe(before);
   const reversed=autoLayout({...doc,links:doc.links.slice().reverse(),nodes:Object.fromEntries(Object.entries(doc.nodes).reverse())});
   expect(reversed.recommended.drawing).toEqual(next.drawing);
@@ -102,6 +108,21 @@ it('screens every placement and tries none when a self-link keeps each one bent'
   expect(trial.tour).toBeGreaterThan(0);
   expect(trial.placements).toBe(trial.larger+trial.unseatable);
   expect(trial.unseatable).toBeGreaterThan(0);
-  expect(trial.challengers).toEqual([]);
+  expect([trial.trials,trial.checks,trial.picked]).toEqual([[],0,undefined]);
   expect(companionTour(orderForSearch(makeNetwork(sheet)),recommended.drawing)).toBe(trial.tour);
+});
+
+it('picks the ranking winner among the accepted drawings, not the first one in rank order',()=>{
+  const sheet=read('a-wrapped-bundle-clears-the-intervening-bar-name'),{recommended,alternatives,work}=autoLayout(sheet);
+  const trial=work!.placementTrial!,accepted=trial.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank);
+  expect(accepted.length).toBeGreaterThan(1);
+  expect(trial.picked).not.toBe(accepted[0]);
+  // Run the trial again on the same returned placements, the leader first.
+  const n=orderForSearch(makeNetwork(sheet)),ranked=[...alternatives];
+  const again=trialPlacements(n,ranked,[]);
+  expect(again.picked).toBe(trial.picked);
+  expect(ranked[0]!.drawing).toEqual(recommended.drawing);
+  const firsts=again.trials.filter(t=>t.verdict==='accepted');
+  expect(firsts.length).toBe(accepted.length);
+  expect(recommended.metrics.cost).toBeLessThanOrEqual(Math.min(...alternatives.filter(c=>c.metrics.bends===0).map(c=>c.metrics.cost)));
 });
