@@ -1,4 +1,5 @@
 import { directLines } from './direct-lines.js';
+import { trialPlacements } from './placement-trial.js';
 import { retryNearSlot } from './near-slots.js';
 import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
@@ -102,6 +103,9 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous,align);
     const nearSlot=limited ? undefined : retryNearSlot(net,candidates,refused,previous,align);
     const direct=limited ? undefined : directLines(net,candidates,refused,align);
+    // The final leader is known only now: a severe tour on a parallel
+    // companion lets the other placements challenge it.
+    const placementTrial=limited ? undefined : trialPlacements(net,candidates,refused,previous,align);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
       candidate.drawing=align(candidate.drawing);
@@ -109,7 +113,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     }
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,
+      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

@@ -439,7 +439,7 @@ function exit(points: Point[], box: Rect): { point: Point; next: number } {
  * The drawn part of a wire. At a port box it starts where the path leaves the box, so draw.io z-order cannot hide the
  * port label. At a dot it starts at the dot centre: a dot has no cell, and the connector paints it.
  */
-function visiblePath(w: Wire, ix: Index): Point[] {
+function visiblePath(w: Wire, ix: Pick<Index, 'pins'>): Point[] {
   const leave = (points: Point[], pin: Terminal) => isDot(pin) ? { point: points[0]!, next: 1 } : exit(points, pin);
   const start = leave(w.points, ix.pins.get(w.from)!);
   const reversed = [...w.points].reverse();
@@ -447,6 +447,15 @@ function visiblePath(w: Wire, ix: Index): Point[] {
   const lastIndex = w.points.length - end.next; // index of the vertex before the end exit point
   if (lastIndex < start.next) return [start.point, end.point];
   return [start.point, ...w.points.slice(start.next, lastIndex), end.point];
+}
+
+/**
+ * The drawn part of each wire of `d`, by id: the stored points clipped at the visible box of each terminal, with the
+ * routine the exporters draw with (`visibleTerminal`, `visiblePath`). Curves are paint at the turns: they are left out.
+ */
+export function drawnPaths(d: Drawing): Map<string, Point[]> {
+  const pins = new Map(d.pins.map(p => [p.id, visibleTerminal(p)]));
+  return new Map(d.links.map(w => [w.id, visiblePath(w, { pins })]));
 }
 
 /** Arc-length position (-1..1) and offset of a point relative to the nearest place on a path. */
