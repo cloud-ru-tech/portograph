@@ -1,3 +1,4 @@
+import { centredPoints } from './terminal.js';
 import { compose, finishDrawing } from './evaluate.js';
 import type { Body, Drawing, Network, Terminal, Wire } from './types.js';
 
@@ -30,7 +31,10 @@ export function survivingRoutes(net: Network, previous: Drawing) {
   for (const cable of net.links) {
     const wire = wires.get(cable.id);
     if (!wire || wire.from!==cable.from || wire.to!==cable.to) return;
-    links.push({...cable,points:wire.points,labelBox:wire.labelBox,...(wire.labelSegment===undefined?{}:{labelSegment:wire.labelSegment})});
+    // An outer end is the last change of a finished drawing: the search
+    // starts from the wire as it was drawn, with its ends at the centres.
+    const points=centredPoints(wire,ports.get(cable.from)!,ports.get(cable.to)!);
+    links.push({...cable,points,labelBox:wire.labelBox,...(wire.labelSegment===undefined?{}:{labelSegment:wire.labelSegment})});
   }
   const drawing = compose(net,{items,pins},links);
   const {metrics, errors} = finishDrawing(net,drawing);

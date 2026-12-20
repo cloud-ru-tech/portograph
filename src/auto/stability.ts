@@ -1,3 +1,4 @@
+import { knownOuterEnds } from './terminal.js';
 import type { Body, Caption, Drawing, Face, Point, Rect, Terminal } from './types.js';
 
 const FACES = new Set<Face>(['N', 'E', 'S', 'W']);
@@ -207,6 +208,9 @@ export function assertPreviousGeometry(value: unknown): asserts value is Drawing
     assertOptionalString(raw.dash, `${at}.dash`);
     if (raw.trace !== undefined && (!isFiniteNumber(raw.trace) || !Number.isInteger(raw.trace) || raw.trace < 0)) {
       throw new Error(`Invalid previous geometry: ${at}.trace must be a non-negative integer`);
+    }
+    if (!knownOuterEnds(raw.outerEnds)) {
+      throw new Error(`Invalid previous geometry: ${at}.outerEnds must be from, to or both`);
     }
     linkIds.add(raw.id);
   }

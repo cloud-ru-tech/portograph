@@ -1,0 +1,229 @@
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DOMParser } from '@xmldom/xmldom';
+import type { Element as XmlElement } from '@xmldom/xmldom';
+import { parse } from '../src/input.js';
+import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
+import { correctEndExits, leavesWrongEdge } from '../src/auto/end-exit.js';
+import { centredPoints, outerMidpoint, visibleTerminal } from '../src/auto/terminal.js';
+import { orderForSearch } from '../src/auto/order.js';
+import { smoothCables } from '../src/auto/smooth.js';
+import * as evaluation from '../src/auto/evaluate.js';
+import * as terminal from '../src/auto/terminal.js';
+import * as shape from '../src/auto/end-shape.js';
+import * as detour from '../src/auto/detour.js';
+import type { Candidate } from '../src/auto/ranking.js';
+import type { Drawing, Wire } from '../src/auto/types.js';
+
+const sheet = 'goldens/synthetic/a-named-end-leaves-its-name-through-the-outer-edge.yaml';
+const doc = parse(readFileSync(sheet, 'utf8'));
+const net = orderForSearch(makeNetwork(doc));
+const result = autoLayout(doc);
+const wire = (d: Drawing, id: string) => d.links.find(w => w.id === id)!;
+const pin = (d: Drawing, id: string) => d.pins.find(p => p.id === id)!;
+
+/** Every end on a named port with one link whose ink leaves its name through another edge. */
+function wrongEdges(d: Drawing) {
+  const found: string[] = [];
+  for (const w of d.links) for (const end of [0, 1] as const) {
+    const t = pin(d, end ? w.to : w.from);
+    if (!t.fan && leavesWrongEdge(t, w, end)) found.push(w.id + ':' + end);
+  }
+  return found;
+}
+
+/** The recommended drawing as the search left it: the exact inverse of the end correction. */
+function uncorrected(): Candidate {
+  const c = structuredClone(result.recommended), d = c.drawing;
+  d.links = d.links.map(w => {
+    const { outerEnds: _, ...rest } = w;
+    return { ...rest, points: centredPoints(w, pin(d, w.from), pin(d, w.to)) } as Wire;
+  });
+  const { metrics, errors } = evaluate(net, d);
+  expect(errors).toEqual([]);
+  return { ...c, metrics, revisions: c.revisions?.filter(r => r !== 'end-exit') };
+}
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('the end correction on the synthetic sheet', () => {
+  it('moves the named end that leaves its name through the top edge to the outer midpoint', () => {
+    const d = result.recommended.drawing, e1 = wire(d, 'e-1'), t = pin(d, e1.to);
+    expect(result.work!.endExit).toEqual({ wrongEdge: 1, shared: 0, trials: 1, corrected: 1, carried: 0, refused: {} });
+    expect(result.recommended.revisions).toContain('end-exit');
+    expect(e1.outerEnds).toBe('to');
+    expect(e1.points.at(-1)).toEqual(outerMidpoint(t));
+    // Without the pass this sheet has one wrong-edge end; with it, none.
+    expect(wrongEdges(uncorrected().drawing)).toEqual(['e-1:1']);
+    expect(wrongEdges(d)).toEqual([]);
+    expect(evaluate(net, d)).toEqual({ errors: [], metrics: result.recommended.metrics });
+  });
+
+  it('keeps every other point, body, port, label and the canvas', () => {
+    const before = uncorrected().drawing, after = result.recommended.drawing;
+    expect(after.items).toEqual(before.items);
+    expect(after.pins).toEqual(before.pins);
+    expect(after.canvas).toEqual(before.canvas);
+    for (const w of after.links) {
+      const old = wire(before, w.id);
+      expect(w.points.slice(1, -1)).toEqual(old.points.slice(1, -1));
+      expect(w.labelBox).toEqual(old.labelBox);
+      if (w.id !== 'e-1') expect(w).toEqual(old);
+    }
+  });
+
+  it('replays the saved choice byte for byte and refuses a forged or misplaced one', () => {
+    const d = result.recommended.drawing, saved = saveAutoLayout(doc, d);
+    expect(JSON.parse(saved).drawing.links.find((w: Wire) => w.id === 'e-1').outerEnds).toBe('to');
+    const restored = restoreAutoLayout(doc, saved);
+    expect(saveAutoLayout(doc, restored)).toBe(saved);
+    expect(renderAutoSvg(restored)).toBe(renderAutoSvg(d));
+    expect(renderAutoDrawio(restored)).toBe(renderAutoDrawio(d));
+    // A layout with sorted keys restores to the same drawing (R11).
+    const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+    expect(restoreAutoLayout(doc, JSON.stringify(sortKeys(JSON.parse(saved))))).toEqual(restored);
+    const forged = (edit: (w: Wire) => void) => {
+      const copy = structuredClone(d);
+      edit(wire(copy, 'e-1'));
+      return evaluate(net, copy).errors;
+    };
+    // The stored decision without its geometry, and the geometry without the decision.
+    expect(forged(w => { w.points[w.points.length - 1] = { x: pin(d, w.to).x + pin(d, w.to).w / 2, y: pin(d, w.to).y + pin(d, w.to).h / 2 }; })).toContain('Missing or misattached link e-1');
+    expect(forged(w => { delete w.outerEnds; })).toContain('Missing or misattached link e-1');
+    // An unknown value, and an outer end on a dot (the unnamed `from` end).
+    expect(forged(w => { (w as { outerEnds?: string }).outerEnds = 'left'; })).toContain('Missing or misattached link e-1');
+    expect(forged(w => { w.outerEnds = 'both'; })).toContain('Missing or misattached link e-1');
+  });
+
+  it('old layouts without the choice replay byte for byte', () => {
+    const d = uncorrected().drawing, saved = saveAutoLayout(doc, d);
+    expect(saved).not.toContain('outerEnds');
+    expect(saveAutoLayout(doc, restoreAutoLayout(doc, saved))).toBe(saved);
+  });
+
+  it('pins the corrected end of the draw.io export to the middle of the outer edge of its port cell', () => {
+    const d = result.recommended.drawing, t = pin(d, 'E0.pe0x0');
+    expect(t.side).toBe('W');
+    const file = new DOMParser().parseFromString(renderAutoDrawio(d, 'auto', doc), 'text/xml');
+    const objects = Array.from(file.getElementsByTagName('object')) as unknown as XmlElement[];
+    const link = objects.find(o => o.getAttribute('pg-kind') === 'link' && o.getAttribute('pg-id') === 'e-1')!;
+    const port = objects.find(o => o.getAttribute('pg-kind') === 'port' && o.getAttribute('pg-port') === 'pe0x0')!;
+    const cell = link.getElementsByTagName('mxCell')[0]!;
+    expect(cell.getAttribute('target')).toBe(port.getAttribute('id'));
+    const style = Object.fromEntries(cell.getAttribute('style')!.split(';').filter(Boolean).map(s => s.split('=') as [string, string]));
+    expect([style.entryX, style.entryY, style.entryPerimeter]).toEqual(['0', '0.5', '0']);
+    // The port cell is the painted name box.
+    const geometry = port.getElementsByTagName('mxGeometry')[0]!;
+    expect(Number(geometry.getAttribute('height'))).toBeCloseTo(visibleTerminal(t).h, 6);
+  });
+
+  it('gives the same drawing in fast mode, in parallel workers and with the saved layout as the previous drawing', () => {
+    const d = result.recommended.drawing;
+    const fast = autoLayout(doc, { fast: true });
+    expect(wrongEdges(fast.recommended.drawing)).toEqual([]);
+    expect(fast.work!.endExit!.trials).toBe(fast.work!.endExit!.corrected + Object.values(fast.work!.endExit!.refused).reduce((n, k) => n + k!, 0));
+    const again = autoLayout(doc, { previous: saveAutoLayout(doc, d) });
+    expect(saveAutoLayout(doc, again.recommended.drawing)).toBe(saveAutoLayout(doc, d));
+  });
+
+  it('corrects the same end in parallel workers', () => {
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import {readFileSync} from 'node:fs';
+      import {autoLayoutParallel,parseTopology,saveAutoLayout} from './dist/index.js';
+      const doc=parseTopology(readFileSync(${JSON.stringify(sheet)},'utf8'));
+      process.stdout.write(saveAutoLayout(doc,(await autoLayoutParallel(doc)).recommended.drawing));
+    `], { encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toBe(saveAutoLayout(doc, result.recommended.drawing));
+  });
+
+  it('smooths a corrected end from the edge of its name', () => {
+    // A square turn close before the outer end: smoothing keeps the lead straight
+    // only until it clears the reservation beyond the edge of the name.
+    const d = structuredClone(result.recommended.drawing), e1 = wire(d, 'e-1'), t = pin(d, e1.to);
+    const mid = outerMidpoint(t), off = t.x + t.w / 2 - mid.x, gap = 3;
+    // The turn stands near the frame border; only the terminal may limit it here.
+    d.items = d.items.filter(b => b.kind !== 'group');
+    expect(off).toBeGreaterThan(2);
+    const lead = t.w / 2 + gap + 1 + 2, bend = { x: mid.x - lead, y: mid.y };
+    e1.points = [e1.points[0]!, { x: bend.x, y: bend.y - 60 }, bend, mid];
+    const arc = smoothCables(d).get(e1)!.steps.find(s => s.arc && s.to.y === mid.y)!;
+    // From the terminal centre the lead would leave 2 px; from the outer end it leaves 2 + off, capped at 4.
+    expect(arc.arc!.radius).toBeCloseTo(Math.min(4, 2 + off), 9);
+    delete e1.outerEnds;
+    e1.points[3] = { x: t.x + t.w / 2, y: mid.y };
+    e1.points[2] = { x: e1.points[3].x - lead, y: mid.y };
+    e1.points[1] = { x: e1.points[2].x, y: mid.y - 60 };
+    const centre = smoothCables(d).get(e1)!.steps.find(s => s.arc && s.to.y === mid.y)!;
+    expect(centre.arc!.radius).toBeCloseTo(2, 9);
+  });
+});
+
+describe('the admission of a corrected end', () => {
+  const tried = () => {
+    const base = uncorrected(), frozen = JSON.stringify(base);
+    const out = correctEndExits(net, base);
+    return { base, frozen, out };
+  };
+  it('accepts the copy when every guard passes', () => {
+    const { base, out } = tried();
+    expect(out.work).toMatchObject({ wrongEdge: 1, trials: 1, corrected: 1, refused: {} });
+    expect(out.candidate).not.toBe(base);
+    expect(saveAutoLayout(doc, out.candidate.drawing)).toBe(saveAutoLayout(doc, result.recommended.drawing));
+    expect(out.candidate.metrics).toEqual(result.recommended.metrics);
+  });
+
+  const refusals: [string, (base: Candidate) => void][] = [
+    ['check', base => vi.spyOn(evaluation, 'evaluate').mockImplementation(() => ({ errors: ['blocked'], metrics: base.metrics }))],
+    ['ink', () => {
+      const real = terminal.visiblePath;
+      vi.spyOn(terminal, 'visiblePath').mockImplementation((points, from, to) => {
+        const path = real(points, from, to);
+        // The moved copy ends at the outer midpoint: draw it 1000 px longer.
+        return to.id === 'E0.pe0x0' && points.at(-1)!.x === outerMidpoint(to).x ? [...path, { x: path.at(-1)!.x - 1000, y: path.at(-1)!.y }] : path;
+      });
+    }],
+    ['shape', () => {
+      const real = shape.ends;
+      vi.spyOn(shape, 'ends').mockImplementation((w, a, b) => w.outerEnds ? [{ away: true, hairpin: true, hook: false }, { away: true, hairpin: false, hook: false }] : real(w, a, b));
+    }],
+    ['closeRun', () => vi.spyOn(shape, 'preservesGaps').mockReturnValue(false)],
+    ['clearance', () => vi.spyOn(detour, 'keepsClearance').mockReturnValue(false)],
+    ['crossings', () => {
+      const real = evaluation.evaluate;
+      vi.spyOn(evaluation, 'evaluate').mockImplementation((n, d) => {
+        const e = real(n, d);
+        return { ...e, metrics: { ...e.metrics, crossings: e.metrics.crossings + 1 } };
+      });
+    }],
+    ['cost', () => {
+      const real = evaluation.evaluate;
+      vi.spyOn(evaluation, 'evaluate').mockImplementation((n, d) => {
+        const e = real(n, d);
+        return { ...e, metrics: { ...e.metrics, cost: e.metrics.cost + 1e-6 } };
+      });
+    }],
+  ];
+  it.each(refusals)('keeps the incumbent exactly when the %s guard refuses', (reason, mock) => {
+    const base = uncorrected(), frozen = JSON.stringify(base);
+    mock(base);
+    const out = correctEndExits(net, base);
+    expect(out.work).toMatchObject({ wrongEdge: 1, trials: 1, corrected: 0, refused: { [reason]: 1 } });
+    expect(out.candidate).toBe(base);
+    expect(JSON.stringify(base)).toBe(frozen);
+  });
+
+  it('counts a wrong-edge end on a shared name and leaves it in place', () => {
+    const base = uncorrected();
+    const t = pin(base.drawing, 'E0.pe0x0');
+    // The visible box of a shared name is its whole reservation; this end still
+    // leaves through the top edge of it.
+    t.fan = 9;
+    expect(leavesWrongEdge(t, wire(base.drawing, 'e-1'), 1)).toBe(true);
+    const out = correctEndExits(net, base);
+    expect(out.work).toMatchObject({ wrongEdge: 0, shared: 1, trials: 0, corrected: 0 });
+    expect(out.candidate).toBe(base);
+  });
+});

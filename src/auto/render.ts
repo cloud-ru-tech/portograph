@@ -1,4 +1,5 @@
 import { labelArea, validLabelRun } from './link-labels.js';
+import { endPoint, isDot, isOuterEnd, knownOuterEnds, takesOuterEnd, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 import {drawingSource} from './bind.js';
@@ -98,11 +99,13 @@ export function drawingProblems(d: Drawing): string[] {
   }
   for (const wire of d.links) {
     if (wire.points.length < 2) { problems.push(`cable ${wire.id} has fewer than two points`); continue; }
-    for (const [end, id] of [[wire.points[0]!, wire.from], [wire.points.at(-1)!, wire.to]] as const) {
+    if (!knownOuterEnds(wire.outerEnds)) problems.push(`cable ${wire.id} has unknown outer ends`);
+    for (const [end, id, k] of [[wire.points[0]!, wire.from, 0], [wire.points.at(-1)!, wire.to, 1]] as const) {
       const pin = pins.get(id);
       if (!pin) { problems.push(`cable ${wire.id} has unknown terminal ${id}`); continue; }
-      const c = center(pin);
-      if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the centre of terminal ${id}`);
+      const outer = isOuterEnd(wire, k), c = endPoint(pin, wire, k);
+      if (outer && !takesOuterEnd(pin)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with one link`);
+      if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the ${outer ? 'outer midpoint' : 'centre'} of terminal ${id}`);
     }
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);
@@ -111,18 +114,6 @@ export function drawingProblems(d: Drawing): string[] {
     if (wire.dash !== undefined && dashList(wire.dash) === undefined) problems.push(`cable ${wire.id} has an invalid dash list`);
   }
   return problems;
-}
-
-/** Single-cable pills sit inside the routing clearance. Keep the centre
- * fixed and use this visible box for both the cell and its connector.
- * A shared port needs its entire face to hide the diverging fan. */
-function visibleTerminal(t: Terminal): Terminal {
-  const label = t.label;
-  if (t.kind !== 'named' || t.fan || label?.font !== PORT_FONT.fontSize || label.weight !== 400) return t;
-  const vertical = t.textRotation === -90;
-  const w = Math.min(t.w, vertical ? label.h : label.w);
-  const h = Math.min(t.h, vertical ? label.w : label.h);
-  return { ...t, x: t.x + (t.w - w) / 2, y: t.y + (t.h - h) / 2, w, h };
 }
 
 function index(d: Drawing): Index {
@@ -159,7 +150,6 @@ function paintOrder(d: Drawing, ix: Index): Body[] {
     (Number(b.kind === 'group') - Number(a.kind === 'group')) || ix.depth.get(a.id)! - ix.depth.get(b.id)!);
 }
 
-const isDot = (t: Terminal) => t.kind !== 'named';
 /** A dot is the circle inscribed in the terminal box, around the same centre. */
 function dotBox(t: Terminal): Rect {
   const c = center(t), d = Math.min(t.w, t.h);
@@ -408,47 +398,13 @@ function titleSpacing(b: Body) {
   };
 }
 
-/** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
-function fraction(value: number, start: number, size: number): number {
+/** Position along a box side as a 0..1 fraction; float noise at the ends is removed,
+ * and at the middle of the edge of an outer end (`midpoint`). */
+function fraction(value: number, start: number, size: number, midpoint = false): number {
   if (!size) return 0.5;
   const f = (value - start) / size;
+  if (midpoint && Math.abs(f - 0.5) < 1e-9) return 0.5;
   return Math.abs(f) < 1e-9 ? 0 : Math.abs(f - 1) < 1e-9 ? 1 : f;
-}
-
-/** Where a polyline leaves a box, walking from one end: the exit point and the index of the next vertex. */
-function exit(points: Point[], box: Rect): { point: Point; next: number } {
-  const inside = (p: Point) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!;
-    if (inside(b)) continue;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const edgeX = dx > 0 ? box.x + box.w : box.x, edgeY = dy > 0 ? box.y + box.h : box.y;
-    const tx = dx ? (edgeX - a.x) / dx : Infinity, ty = dy ? (edgeY - a.y) / dy : Infinity;
-    // The crossed edge coordinate is written exactly, so draw.io pins land on 0 or 1.
-    const point = tx <= ty
-      ? { x: edgeX, y: a.y + Math.min(1, Math.max(0, tx)) * dy }
-      : { x: a.x + Math.min(1, Math.max(0, ty)) * dx, y: edgeY };
-    // A fan lane can already be exactly on the terminal boundary.
-    // The pinned endpoint represents it, on either end of the edge.
-    let next=i;
-    while(next<points.length && Math.hypot(points[next]!.x-point.x,points[next]!.y-point.y)<1e-6) next++;
-    return { point, next };
-  }
-  return { point: points[0]!, next: 1 };
-}
-
-/**
- * The drawn part of a wire. At a port box it starts where the path leaves the box, so draw.io z-order cannot hide the
- * port label. At a dot it starts at the dot centre: a dot has no cell, and the connector paints it.
- */
-function visiblePath(w: Wire, ix: Pick<Index, 'pins'>): Point[] {
-  const leave = (points: Point[], pin: Terminal) => isDot(pin) ? { point: points[0]!, next: 1 } : exit(points, pin);
-  const start = leave(w.points, ix.pins.get(w.from)!);
-  const reversed = [...w.points].reverse();
-  const end = leave(reversed, ix.pins.get(w.to)!);
-  const lastIndex = w.points.length - end.next; // index of the vertex before the end exit point
-  if (lastIndex < start.next) return [start.point, end.point];
-  return [start.point, ...w.points.slice(start.next, lastIndex), end.point];
 }
 
 /**
@@ -457,7 +413,7 @@ function visiblePath(w: Wire, ix: Pick<Index, 'pins'>): Point[] {
  */
 export function drawnPaths(d: Drawing): Map<string, Point[]> {
   const pins = new Map(d.pins.map(p => [p.id, visibleTerminal(p)]));
-  return new Map(d.links.map(w => [w.id, visiblePath(w, { pins })]));
+  return new Map(d.links.map(w => [w.id, visiblePath(w.points, pins.get(w.from)!, pins.get(w.to)!)]));
 }
 
 /** Arc-length position (-1..1) and offset of a point relative to the nearest place on a path. */
@@ -633,11 +589,12 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;
     const from = terminal(fromPin), to = terminal(toPin);
-    const path = visiblePath({...w,points:curves?.get(w)?.waypoints ?? w.points}, ix);
+    const path = visiblePath(curves?.get(w)?.waypoints ?? w.points, fromPin, toPin);
     const first = path[0]!, last = path.at(-1)!;
-    const pinned = (p: Point, box: Rect, prefix: 'exit' | 'entry') => ({
-      [`${prefix}X`]: fraction(p.x, box.x, box.w), [`${prefix}Y`]: fraction(p.y, box.y, box.h), [`${prefix}Perimeter`]: 0,
-    });
+    const pinned = (p: Point, box: Rect, prefix: 'exit' | 'entry') => {
+      const outer = isOuterEnd(w, prefix === 'exit' ? 0 : 1);
+      return { [`${prefix}X`]: fraction(p.x, box.x, box.w, outer), [`${prefix}Y`]: fraction(p.y, box.y, box.h, outer), [`${prefix}Perimeter`]: 0 };
+    };
     const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
       : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };
     const anchor = w.label && w.labelBox ? labelAnchor(path, center(w.labelBox)) : undefined;

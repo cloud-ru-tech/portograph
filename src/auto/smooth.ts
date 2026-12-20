@@ -1,4 +1,5 @@
 import { labelArea } from './link-labels.js';
+import { isOuterEnd, type End } from './terminal.js';
 import { boxCorners } from '../geometry/rotated-box.js';
 import type { Drawing, Point, Rect, Wire } from './types.js';
 
@@ -148,6 +149,15 @@ function arcSamples(start: Point, bend: Point, end: Point) {
 export function smoothCables(d: Drawing): Map<Wire,SmoothPath> {
   const paths = new Map<Wire,SmoothPath>();
   const pins = new Map(d.pins.map(p=>[p.id,p]));
+  /** The part of terminal `id` that a lead from end `end` of `wire` must still clear.
+   * `reach` measures from the wire end: an outer end (`Wire.outerEnds`) stands on the
+   * outer edge of its name, so only the reservation beyond that edge is left. */
+  function remaining(wire:Wire,end:End):Rect {
+    const t=pins.get(end ? wire.to : wire.from)!;
+    if(!isOuterEnd(wire,end)) return t;
+    const at=end ? wire.points.at(-1)! : wire.points[0]!, c={x:t.x+t.w/2,y:t.y+t.h/2};
+    return {...t,w:t.w-2*Math.abs(at.x-c.x),h:t.h-2*Math.abs(at.y-c.y)};
+  }
   const blocks = obstacles(d);
   for (const wire of d.links) {
     const p = wire.points;
@@ -159,8 +169,8 @@ export function smoothCables(d: Drawing): Map<Wire,SmoothPath> {
       const ax=a.x-b.x, ay=a.y-b.y, cx=c.x-b.x, cy=c.y-b.y;
       const turn = ay*cx-ax*cy;
       if (Math.abs(turn)>1e-5) {
-        const incoming=reach(b,a,i===1 ? pins.get(wire.from) : undefined);
-        const outgoing=reach(b,c,i===p.length-2 ? pins.get(wire.to) : undefined);
+        const incoming=reach(b,a,i===1 ? remaining(wire,0) : undefined);
+        const outgoing=reach(b,c,i===p.length-2 ? remaining(wire,1) : undefined);
         // Continuous placement can leave a few millionths of a pixel
         // of drift along a nominally horizontal or vertical run.
         const square=(Math.abs(ax)<1e-5 && Math.abs(cy)<1e-5) ||

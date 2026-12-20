@@ -134,7 +134,8 @@ cell, and the link ends on the node cell. A group end has no cell of its own, an
 the group cell.
 
 A link end is pinned to a point of the drawn path. On a named port this is the point where the path
-leaves the port box. On an anonymous port or a group end it is the centre of the dot on the edge of
+leaves the port box; an outer end (a corrected end, `outerEnds` in the saved layout) is pinned at the
+middle of the outer edge of the port cell (0.5 on that edge). On an anonymous port or a group end it is the centre of the dot on the edge of
 the node or the group, and the connector paints the dot (`startArrow=oval` or `endArrow=oval`). The
 interior waypoints are the drawn path: a square corner is a short arc of waypoints, and a bend with a
 diagonal is a curve of waypoints. `edgeStyle` is `none` for every link.

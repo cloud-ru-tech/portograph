@@ -4,15 +4,12 @@ import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
 import type { Face, Point, Terminal, Wire } from './types.js';
 
-// Prototype screen from the visual review of short reversals, in px and degrees.
-const shortLead=80;
-const reversal=120;
+import { angleDrift, reversal, shortLead } from './terminal.js';
 // One full span on the clearance debt scale, in projected px.
 const longRun=debtSpan;
 // Visual heuristics for a glancing return along the port face.
 const hookTurn=60; // degrees, inclusive
 const hookSlope=2; // minimum tangent to normal ratio
-const angleDrift=1e-10; // degrees of roundoff at an exact angle boundary
 
 export function endShape(a:Point,b:Point,c:Point,far:Point,face:Face) {
   const x=b.x-a.x,y=b.y-a.y,u=c.x-b.x,v=c.y-b.y;

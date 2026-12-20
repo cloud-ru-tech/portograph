@@ -440,6 +440,39 @@ detour pass; skip the pass when the block catalogue is cut off. See
 `work.direct` for trials, screens, guards by name, limits and wires
 straightened.
 
+### End correction
+
+The last change of the recommended drawing, in every mode (full, `--fast`, `--previous`,
+`--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). The search is the
+same; a link still ends at the centre of its terminal there. The name of a port with one link is
+painted over the first part of its wire. When that wire leaves the painted name box through
+another edge than its outer edge (the edge that faces away from the node), the end correction
+tries the middle of the outer edge as the end of the link, on a copy: an *outer end*. The exports
+clip the path at the painted box with one routine (`exitBox` in `terminal.ts`); the pass reads
+the edge where that clip leaves the box. A corner of the outer edge is on the outer edge.
+
+Bodies, faces, port order, seats, the other points of every wire, the labels and the canvas
+stay. Keep the copy only when stage 5 passes the whole drawing (an outer end leaves its face
+outward and does not turn back within a short lead, `reverses`), the wire draws no longer (its
+visible length between the painted boxes), gets no new hairpin or hook and no longer long close
+run, keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
+is worse: crossings, peak, shallow crossings, crowded bends, trace turns, bends, length, area,
+against-flow, peer distance and both costs. Otherwise the end stays at the terminal centre.
+
+On a straight wire the move also turns the run at the other end. When that end then leaves
+its name through another edge, it takes its outer midpoint in the same copy (`carried`); a
+shared name there refuses the copy (`otherEnd`).
+
+Visit the ends once in the order of the solver links, `from` before `to`; an accepted copy is
+the incumbent of the next trial. Each wrong-edge end costs one checked drawing, so the work is
+at most two drawings for each link of the sheet. The wire stores the decision (`outerEnds`:
+`from`, `to` or `both`; absent means no outer end). Stage 5, the saved layout, replay,
+smoothing and every export read that record. The length of a link still runs between
+terminal centres. A shared name (a port with several links) keeps its ends: moving one of its
+lanes would move the whole bank. `work.endExit` counts wrong-edge ends, shared ends, trials,
+corrections, carried ends and the refusals by their first reason. The alternatives keep the ends of the
+search.
+
 ## Stage 7 — rank
 
 `rankCandidates` (`ranking.ts`):
@@ -605,7 +638,8 @@ their file gives.
 ## Stage 8 — save and replay
 
 `saveAutoLayout` checks the drawing and writes it with its topology, a topology digest and a
-geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). `restoreAutoLayout` checks both digests
+geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). An outer end is part of the drawing
+(`outerEnds` on the wire); a layout without it replays as before. `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
 geometry or an old format gives an actionable error. A previous drawing (`--previous`) is checked
 the same way, but its topology may differ.
@@ -618,7 +652,9 @@ quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never
 A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one primary cable width (2.5 px) on each side. Draw.io gives it a filled text cell.
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
-same visible pill bounds and keep its centre on the device edge.
+same visible pill bounds and keep its centre on the device edge. An outer end starts its wire
+on the edge of the pill; smoothing measures its lead from there, and draw.io pins it at the
+middle of the edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
