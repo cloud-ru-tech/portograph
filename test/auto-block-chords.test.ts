@@ -86,9 +86,14 @@ it('respects intentional routing families including a matrix in the revision his
   expect(orderedRoutes({...base,strategy:'shared-hubs'})).toBe(true);
   expect(orderedRoutes({...base,revisions:['matrix','clearance']})).toBe(true);
   const doc=read('a-solid-block-prototype-keeps-terminal-followers-straight');
-  const {recommended,work}=autoLayout(doc);
-  expect(recommended.fabric).toBeDefined();
-  expect(recommended.metrics.crossings).toBe(32);
+  const {recommended,alternatives,work}=autoLayout(doc);
+  // The placement trial for single links takes another placement; the
+  // leader of the block chords stays the first alternative.
+  expect(work!.placementTrial!.picked).toBeDefined();
+  const leader=alternatives[0]!;
+  expect(leader.fabric).toBeDefined();
+  expect(leader.metrics.crossings).toBe(32);
+  expect(recommended.metrics.crossings).toBeGreaterThan(32);
   expect(work!.blockChords).toMatchObject({ordered:true,attempts:0});
 });
 
