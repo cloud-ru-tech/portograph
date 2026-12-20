@@ -282,7 +282,8 @@ export function blocked(d:Drawing,moved:Set<string>) {
   return false;
 }
 
-/** Links between the same two nodes, keyed by the sorted pair of owners. */
+/** Links between the same two owners, keyed by the sorted pair of owners.
+ * An owner is a node or a group frame; a fan end counts as its node. */
 export function parallels(d:Drawing) {
   const pins=new Map(d.pins.map(p=>[p.id,p])),pairs=new Map<string,string[]>();
   for(const w of d.links) {
@@ -366,6 +367,14 @@ const excess=(w:Wire)=>{
   return routeLength(w)-Math.hypot(b.x-a.x,b.y-a.y);
 };
 
+/** The complete solid blocks of the topology with the work of their
+ * census. They depend on the network alone, so a caller that runs direct
+ * lines on several placements catalogues them once. */
+export function blockCatalogue(net:Network) {
+  const budget=blockWork(),{blocks}=detectBlocks(net,budget);
+  return {budget,blocks};
+}
+
 /** The links that direct lines may seat as chords, in network order (the
  * solver content rank, R3): two different nodes at the ends, no shared
  * (fan) end. A frame endpoint, a self-link and a fan wire keep their route. */
@@ -383,7 +392,7 @@ export function directLinks(net:Network,d:Drawing) {
  * turns, long close runs, shallow crossings, crowded bends, foreign frame
  * passes, label borders and the final curves. The incumbent stays first
  * among the alternatives. A batch removes bends and bends no other wire. */
-export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],align=finalLabels(net),trials=chordTrials) {
+export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],align=finalLabels(net),trials=chordTrials,catalogue=blockCatalogue(net)) {
   const work:DirectWork={attempts:0,blocked:0,checked:0,changed:0,exhausted:false,sceneTooLarge:false,noSlots:0,noLabel:0,repeated:0,titlesTurned:0,blockLimit:false,
     bent:{selected:0,truncated:false,reopened:0,checked:0,changed:0,probes:0,exhausted:false},
     guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0}};
@@ -397,7 +406,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
   // A complete solid block changes as one: all its bent members become
   // chords together or none does, so a block never mixes chords with its
   // ordered runs. Overlapping blocks join one unit.
-  const budget=blockWork(),{blocks}=detectBlocks(net,budget);
+  const {budget,blocks}=catalogue;
   if(budget.sceneTooLarge || budget.scanExhausted) {work.blockLimit=true;return work;}
   // Parallel links (the same two nodes, CONTEXT.md) run as companions:
   // they also change as one.

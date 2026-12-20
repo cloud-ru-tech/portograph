@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { parse } from '../src/input.js';
+import { migrate, parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { severeExcess } from '../src/auto/detour.js';
-import { companionCrossings } from '../src/auto/direct-lines.js';
-import { sizeUnit } from '../src/auto/evaluate.js';
+import { companionCrossings, directLines } from '../src/auto/direct-lines.js';
+import { REFERENCE_ASPECT, rankedTerms, sizeUnit, type RankedTerm } from '../src/auto/evaluate.js';
 import { orderForSearch } from '../src/auto/order.js';
-import { companionTour, refuses, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
+import { companionTour, companionUnits, larger, refuses, trialChecks, trialPlacements, visibleExcess, worstTour } from '../src/auto/placement-trial.js';
 import { fitHeight } from '../src/auto/ranking.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
@@ -40,7 +40,9 @@ it('gives every placement that is not larger a direct-lines trial and keeps the 
   const tried=work.placements-work.larger-work.unseatable-work.repeated;
   expect(work.trials.length).toBe(tried);
   expect(work.checks).toBe(work.trials.reduce((n,t)=>n+t.checks,0));
-  expect(work.trials.every(t=>t.checks<=24+6)).toBe(true);
+  expect(trialChecks).toBe(24+2*6);
+  expect(work.trials.every(t=>t.checks<=trialChecks)).toBe(true);
+  expect(work.cut).toBe(work.trials.filter(t=>t.cut.length).length);
   expect(work.trials.map(t=>t.rank)).toEqual([...work.trials.map(t=>t.rank)].sort((a,b)=>a-b));
   expect(work.trials.some(t=>t.rank===work.picked && t.verdict==='accepted')).toBe(true);
   expect(next.revisions).toEqual(['direct-lines']);
@@ -51,28 +53,73 @@ it('gives every placement that is not larger a direct-lines trial and keeps the 
   expect(next.metrics.length).toBeLessThan(base!.metrics.length);
   expect(next.metrics.area).toBeLessThanOrEqual(base!.metrics.area);
   expect(fitHeight(next.drawing)).toBeLessThanOrEqual(fitHeight(base!.drawing));
-  expect(refuses(base!,next)).toBeUndefined();
+  expect(refuses(net,base!,next)).toBeUndefined();
   expect(evaluate(net,next.drawing).errors).toEqual([]);
 });
 
-it('refuses a challenger by the first acceptance term it breaks',()=>{
+it('refuses a challenger by the first acceptance term it breaks, and equal is not worse',()=>{
   const with_=(change:Partial<Candidate['metrics']>)=>({drawing:next.drawing,metrics:{...next.metrics,...change}});
   const m=base!.metrics;
-  expect(refuses(base!,with_({bends:1}))).toBe('bends');
-  expect(refuses(base!,with_({shallowCrossings:m.shallowCrossings+1}))).toBe('shallow');
-  expect(refuses(base!,with_({crowdedBends:m.crowdedBends+1}))).toBe('crowded');
-  expect(refuses(base!,with_({againstFlow:m.againstFlow+1}))).toBe('againstFlow');
-  expect(refuses(base!,with_({length:m.length+1}))).toBe('length');
-  expect(refuses(base!,with_({area:m.area+1}))).toBe('area');
+  expect(refuses(net,base!,with_({bends:1}))).toBe('bends');
+  expect(refuses(net,base!,with_({shallowCrossings:m.shallowCrossings+1}))).toBe('shallowCrossings');
+  expect(refuses(net,base!,with_({crowdedBends:m.crowdedBends+1}))).toBe('crowdedBends');
+  expect(refuses(net,base!,with_({againstFlow:m.againstFlow+1}))).toBe('againstFlow');
+  expect(refuses(net,base!,with_({length:m.length+1}))).toBe('length');
+  expect(refuses(net,base!,with_({area:m.area+1}))).toBe('area');
+  expect(refuses(net,base!,with_({peerDistance:m.peerDistance+1}))).toBe('peerDistance');
+  expect(refuses(net,base!,with_({traceTurns:m.traceTurns+1}))).toBe('traceTurns');
+  // The aspect error is the distance from the authored aspect, else from 3:2.
+  const far=REFERENCE_ASPECT*Math.exp(rankedTerms(net,m).aspectError+0.1);
+  expect(refuses(net,base!,with_({aspect:far}))).toBe('aspectError');
+  expect(refuses({aspect:far},base!,with_({aspect:far}))).toBeUndefined();
   const tall={...next.drawing,canvas:{...next.drawing.canvas,h:fitHeight(base!.drawing)+1}};
-  expect(refuses(base!,{drawing:tall,metrics:next.metrics})).toBe('height');
+  expect(refuses(net,base!,{drawing:tall,metrics:next.metrics})).toBe('height');
+  // Equal is not worse: every term of the leader, no bend, the same canvas.
+  const same={drawing:{...next.drawing,canvas:base!.drawing.canvas},metrics:{...m,bends:0}};
+  expect(fitHeight(same.drawing)).toBe(fitHeight(base!.drawing));
+  expect(refuses(net,base!,same)).toBeUndefined();
   // Two companions that cross each other.
   const a=next.drawing.links.find(w=>w.id==='amber.s6~leaf3.p0')!,b=next.drawing.links.find(w=>w.id==='amber.s7~leaf3.p1')!;
   const crossed={...next.drawing,links:next.drawing.links.map(w=>w===a ? {...w,points:[a.points[0]!,b.points[1]!]} : w===b ? {...w,points:[b.points[0]!,a.points[1]!]} : w)};
   expect(companionCrossings(crossed)).toBeGreaterThan(0);
-  expect(refuses(base!,{drawing:crossed,metrics:next.metrics})).toBe('parallel');
+  expect(refuses(net,base!,{drawing:crossed,metrics:next.metrics})).toBe('parallel');
   // Crossings and the peak per link are free.
-  expect(refuses(base!,with_({crossings:m.crossings+100,maxCrossingsPerLink:m.maxCrossingsPerLink+100}))).toBeUndefined();
+  expect(refuses(net,base!,with_({crossings:m.crossings+100,maxCrossingsPerLink:m.maxCrossingsPerLink+100}))).toBeUndefined();
+  // Not larger: equal area and fitted height are not larger.
+  expect(larger(base!,base!)).toBe(false);
+  expect(larger(base!,{drawing:base!.drawing,metrics:{...m,area:m.area+1}})).toBe(true);
+  expect(larger(base!,{drawing:tall,metrics:m})).toBe(true);
+});
+
+it('refuses every accepted trial by the one ranked term on which the leader is better',()=>{
+  const ranked=[base!,...search.alternatives.slice(1)];
+  const plain=trialPlacements(net,[...ranked],[]);
+  const accepted=new Set(plain.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank));
+  expect(accepted.size).toBeGreaterThan(0);
+  const terms=(Object.keys(rankedTerms(net,base!.metrics)) as RankedTerm[]).filter(t=>t!=='crossings' && t!=='maxCrossingsPerLink');
+  for(const term of terms) {
+    // A leader that is better than any drawing on this term alone.
+    const metrics=term==='aspectError' ? {...base!.metrics,aspect:REFERENCE_ASPECT} : {...base!.metrics,[term]:-1};
+    const work=trialPlacements(net,[{...base!,metrics},...ranked.slice(1)],[]);
+    expect(work.picked,term).toBeUndefined();
+    // A leader with a smaller canvas leaves every placement out as larger.
+    if(term==='area') expect(work.larger).toBe(work.placements);
+    else expect(new Set(work.trials.filter(t=>accepted.has(t.rank)).map(t=>t.verdict)),term).toEqual(new Set([term]));
+  }
+});
+
+it('keeps authored peers and the authored aspect: a trial may not worsen them',()=>{
+  const v3=parse(migrate(readFileSync('goldens/synthetic/'+family+'.yaml','utf8')));
+  for(const extra of [{peers:[['leaf0','leaf3']]},{sheet:{...v3.sheet,aspect:'4:3'}}]) {
+    const sheet={...v3,...extra,links:v3.links.slice(0,-1)} as typeof v3,{recommended,alternatives,work}=autoLayout(sheet);
+    const n=orderForSearch(makeNetwork(sheet)),trial=work!.placementTrial!;
+    expect(trial.tour).toBeGreaterThan(0);
+    const old=trial.picked===undefined ? recommended : alternatives[0]!;
+    const [was,now]=[rankedTerms(n,old.metrics),rankedTerms(n,recommended.metrics)];
+    expect(now.peerDistance).toBeLessThanOrEqual(was.peerDistance);
+    expect(now.aspectError).toBeLessThanOrEqual(was.aspectError);
+    expect(trial.trials.map(t=>t.verdict)).toEqual(expect.arrayContaining([n.peers.length ? 'peerDistance' : 'aspectError']));
+  }
 });
 
 it('keeps the previous drawing when the challenger moves away from it',()=>{
@@ -113,16 +160,87 @@ it('screens every placement and tries none when a self-link keeps each one bent'
 });
 
 it('picks the ranking winner among the accepted drawings, not the first one in rank order',()=>{
-  const sheet=read('a-wrapped-bundle-clears-the-intervening-bar-name'),{recommended,alternatives,work}=autoLayout(sheet);
+  const sheet=parse(readFileSync('goldens/fabric/s02-l04-h1-ebgp.yaml','utf8')),{recommended,alternatives,work}=autoLayout(sheet);
   const trial=work!.placementTrial!,accepted=trial.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank);
   expect(accepted.length).toBeGreaterThan(1);
   expect(trial.picked).not.toBe(accepted[0]);
+  // A run that its chord-trial bound cut says so (R4).
+  expect(trial.cut).toBe(trial.trials.filter(t=>t.cut.length).length);
+  expect(trial.trials.some(t=>t.cut.includes('trials') && t.checks>=24)).toBe(true);
+  // The drawing on which the leader had direct lines is not tried again.
+  expect(trial.repeated).toBeGreaterThan(0);
   // Run the trial again on the same returned placements, the leader first.
   const n=orderForSearch(makeNetwork(sheet)),ranked=[...alternatives];
   const again=trialPlacements(n,ranked,[]);
-  expect(again.picked).toBe(trial.picked);
-  expect(ranked[0]!.drawing).toEqual(recommended.drawing);
-  const firsts=again.trials.filter(t=>t.verdict==='accepted');
-  expect(firsts.length).toBe(accepted.length);
-  expect(recommended.metrics.cost).toBeLessThanOrEqual(Math.min(...alternatives.filter(c=>c.metrics.bends===0).map(c=>c.metrics.cost)));
+  // The final labels move only label boxes.
+  expect(ranked[0]!.drawing.links.map(w=>w.points)).toEqual(recommended.drawing.links.map(w=>w.points));
+  expect(again.trials.filter(t=>t.verdict==='accepted').length).toBe(accepted.length);
+  expect(recommended.metrics.cost).toBeLessThan(alternatives[0]!.metrics.cost);
+});
+
+it('ranks the accepted drawings with the previous drawing',()=>{
+  const ranked=[base!,...search.alternatives.slice(1)];
+  const plain=trialPlacements(net,[...ranked],[]),accepted=plain.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank);
+  const other=accepted.find(r=>r!==plain.picked)!;
+  expect(other).toBeDefined();
+  const trial=[ranked[other]!];
+  directLines(net,trial,[]);
+  const previous=trial[0]!.drawing;
+  const work=trialPlacements(net,[...ranked],[],previous);
+  expect(work.trials.filter(t=>t.verdict==='accepted').map(t=>t.rank)).toEqual(expect.arrayContaining([plain.picked,other]));
+  expect(work.picked).toBe(other);
+});
+
+it('moves an unchanged all-chord winner to the front instead of standing twice, and writes on no candidate',()=>{
+  const clean={...next,selectionCost:123,revisions:[]} as Candidate;
+  delete clean.alsoFoundBy;
+  const ranked=[base!,clean],refused:Refusal[]=[];
+  const work=trialPlacements(net,ranked,refused);
+  expect(work.trials).toEqual([{rank:1,verdict:'accepted',checks:0,probes:0,cut:[]}]);
+  expect(ranked.length).toBe(2);
+  expect(ranked.map(c=>c.drawing)).toEqual([clean.drawing,base!.drawing]);
+  expect(clean.selectionCost).toBe(123);
+  // The same drawing twice is tried once.
+  const twice=trialPlacements(net,[base!,clean,{...clean}],[]);
+  expect([twice.trials.length,twice.repeated]).toEqual([1,1]);
+});
+
+it('does no work beyond the scene limit, and none without a severe tour on a parallel unit',()=>{
+  const far=base!.drawing.links[0]!,a=far.points[0]!,b=far.points.at(-1)!;
+  const points=Array.from({length:3400},(_,i)=>({x:a.x+(b.x-a.x)*i/3399,y:a.y+(b.y-a.y)*i/3399}));
+  const huge={...base!,drawing:{...base!.drawing,links:base!.drawing.links.map(w=>w===far ? {...w,points} : w)}};
+  expect(trialPlacements(net,[huge,...search.alternatives.slice(1)],[])).toMatchObject({sceneTooLarge:true,tour:0,trials:[]});
+  // A jog that is not severe on a companion starts no trial.
+  const unit=sizeUnit(net),w=next.drawing.links.find(l=>l.id==='amber.s6~leaf3.p0')!,[p,q]=w.points as [typeof a,typeof a];
+  const mid={x:(p.x+q.x)/2+4,y:(p.y+q.y)/2};
+  const jog={...next.drawing,links:next.drawing.links.map(l=>l===w ? {...l,points:[p,mid,q]} : l)};
+  const excess=visibleExcess(jog).get(w.id)!;
+  expect(excess.excess).toBeGreaterThan(0);
+  expect(excess.excess).toBeLessThan(severeExcess(excess.length,unit));
+  expect(companionTour(net,jog)).toBe(0);
+  // The edge of the scale is severe.
+  expect(worstTour([{length:1000,excess:severeExcess(1000,unit)}],unit)).toBe(severeExcess(1000,unit));
+  expect(worstTour([{length:1000,excess:severeExcess(1000,unit)-1e-9}],unit)).toBe(0);
+});
+
+it('counts only links that direct lines seats in a parallel unit: no frame link, no fan wire',()=>{
+  const frames=parse(`portograph: 3
+groups:
+  alpha_zone: {label: Alpha Zone}
+  beta_zone: {label: Beta Zone}
+nodes:
+  a1: {group: alpha_zone, ports: [p0, p1]}
+  b1: {group: beta_zone, ports: [p0, p1]}
+  hub: {ports: [shared]}
+  peer: {ports: [q0, q1]}
+links:
+  - [alpha_zone, beta_zone]
+  - [alpha_zone, beta_zone]
+  - [a1.p0, b1.p0]
+  - [a1.p1, b1.p1]
+  - [hub.shared, peer.q0]
+  - [hub.shared, peer.q1]
+`);
+  const n=orderForSearch(makeNetwork(frames)),d=autoLayout(frames).recommended.drawing;
+  expect(companionUnits(n,d)).toEqual([['a1.p0~b1.p0','a1.p1~b1.p1']]);
 });

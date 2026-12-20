@@ -102,10 +102,12 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
     const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous,align);
     const nearSlot=limited ? undefined : retryNearSlot(net,candidates,refused,previous,align);
+    const lined=candidates[0]!.drawing;
     const direct=limited ? undefined : directLines(net,candidates,refused,align);
     // The final leader is known only now: a severe tour on a parallel
-    // companion lets the other placements challenge it.
-    const placementTrial=limited ? undefined : trialPlacements(net,candidates,refused,previous,align);
+    // unit lets the other placements challenge it. `lined` already had
+    // direct lines as the leader.
+    const placementTrial=limited ? undefined : trialPlacements(net,candidates,refused,previous,align,lined);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) {
       candidate.drawing=align(candidate.drawing);
