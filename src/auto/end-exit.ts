@@ -2,13 +2,15 @@ import { evaluate, eps, type Metrics } from './evaluate.js';
 import { ends, closeRuns, preservesGaps } from './end-shape.js';
 import { detourScene } from './detour-scene.js';
 import { keepsClearance } from './detour.js';
+import { chordHalos } from './direct-lines.js';
+import { alignLinkLabels } from './link-labels.js';
 import { smoothCables } from './smooth.js';
 import { exitBox, isOuterEnd, outerEdge, outerMidpoint, takesOuterEnd, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
 import type { Candidate } from './ranking.js';
 import type { Drawing, Network, Point, Terminal, Wire } from './types.js';
 
 /** Why the end correction kept a wrong-edge end at its terminal centre. */
-export type EndExitRefusal = 'otherEnd' | 'check' | 'ink' | 'shape' | 'closeRun' | 'clearance' | MetricKey;
+export type EndExitRefusal = 'otherEnd' | 'label' | 'check' | 'ink' | 'shape' | 'closeRun' | 'clearance' | MetricKey;
 
 /** The counted work of the end correction on one drawing. Each wrong-edge end is
  * tried once, so `trials` is at most the number of named port ends of the sheet. */
@@ -69,7 +71,7 @@ export function leavesWrongEdge(t: Terminal, w: Wire, end: End) {
 
 /** The visible length of a wire in px: its path between the painted terminals. */
 function ink(w: Wire, a: Terminal, b: Terminal) {
-  const path = visiblePath(w.points, visibleTerminal(a), visibleTerminal(b));
+  const path = visiblePath(w.points, visibleTerminal(a), visibleTerminal(b), w);
   let sum = 0;
   for (let i = 1; i < path.length; i++) sum += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y);
   return sum;
@@ -126,11 +128,23 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       }
       const links = drawing.links.slice();
       links[index!] = moved;
-      const trial: Drawing = { ...drawing, links };
+      let trial: Drawing = { ...drawing, links };
       work.trials++;
+      // What the drawing derives from this wire follows it (R1): a chord decides the
+      // title halos, and a level label takes its place again beside the moved wire. A
+      // label that finds no place refuses the copy.
+      if (moved.points.length === 2) trial = { ...trial, items: chordHalos(trial) };
+      if (moved.labelBox && moved.labelSegment === undefined) {
+        const aligned = alignLinkLabels(trial, new Set([moved.id]));
+        const placed = aligned.links[index!]!;
+        if (placed.labelBox === moved.labelBox) { refuse('label'); continue; }
+        trial = aligned;
+        moved = placed;
+      }
       const checked = evaluate(net, trial);
       if (checked.errors.length) { refuse('check'); continue; }
-      const a = pins.get(wire.from)!, b = pins.get(wire.to)!;
+      // Judge the ink that the exports paint: the painted name boxes, not the reservations.
+      const a = visibleTerminal(pins.get(wire.from)!), b = visibleTerminal(pins.get(wire.to)!);
       // Each moved end brings its own allowance (a carried end too).
       const allowance = inkAllowance(t) + (carried ? inkAllowance(u!) : 0);
       if (ink(moved, a, b) > ink(wire, a, b) + allowance + inkRoundoff) { refuse('ink'); continue; }
@@ -148,9 +162,11 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
   }
   if (!work.corrected) return { candidate: base, work };
   const shift = metrics.cost - base.metrics.cost;
+  // Other searches found the drawing before the correction, not this one.
+  const { alsoFoundBy: _, ...kept } = base;
   return {
     candidate: {
-      ...base, drawing, metrics, revisions: [...(base.revisions ?? []), 'end-exit'],
+      ...kept, drawing, metrics, revisions: [...(base.revisions ?? []), 'end-exit'],
       ...(base.selectionCost === undefined ? {} : { selectionCost: base.selectionCost + shift }),
     },
     work,
