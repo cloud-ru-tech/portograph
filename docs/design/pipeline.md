@@ -453,8 +453,10 @@ the edge where that clip leaves the box. A corner of the outer edge is on the ou
 
 Bodies, faces, port order, seats, the other points of every wire, the labels and the canvas
 stay. Keep the copy only when stage 5 passes the whole drawing (an outer end leaves its face
-outward and does not turn back within a short lead, `reverses`), the wire draws no longer (its
-visible length between the painted boxes), gets no new hairpin or hook and no longer long close
+outward and does not turn back within a short lead, `reverses`), the visible length of the wire
+(between the painted boxes) grows by at most half the short side of each moved name
+(`inkAllowance`: the stroke grows by no more than the thickness of the name it leaves; the
+length metric runs between terminal centres and does not change), the wire gets no new hairpin or hook and no longer long close
 run, keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
 is worse: crossings, peak, shallow crossings, crowded bends, trace turns, bends, length, area,
 against-flow, peer distance and both costs. Otherwise the end stays at the terminal centre.

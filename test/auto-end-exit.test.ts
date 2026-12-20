@@ -5,7 +5,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
-import { correctEndExits, leavesWrongEdge } from '../src/auto/end-exit.js';
+import { correctEndExits, inkAllowance, leavesWrongEdge } from '../src/auto/end-exit.js';
 import { centredPoints, outerMidpoint, visibleTerminal } from '../src/auto/terminal.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { smoothCables } from '../src/auto/smooth.js';
@@ -213,6 +213,28 @@ describe('the admission of a corrected end', () => {
     expect(out.work).toMatchObject({ wrongEdge: 1, trials: 1, corrected: 0, refused: { [reason]: 1 } });
     expect(out.candidate).toBe(base);
     expect(JSON.stringify(base)).toBe(frozen);
+  });
+
+  /** Fix the visible length of e-1: `before` px from the centre end, `after` px from the outer end. */
+  const inkOf = (before: number, after: number) => {
+    vi.spyOn(terminal, 'visiblePath').mockImplementation((points, _from, to) => {
+      const moved = to.id === 'E0.pe0x0' && points.at(-1)!.x === outerMidpoint(to).x;
+      return [{ x: 0, y: 0 }, { x: moved ? after : before, y: 0 }];
+    });
+  };
+  it('accepts a visible length increase of exactly half the short side of the name', () => {
+    const base = uncorrected(), allowance = inkAllowance(pin(base.drawing, 'E0.pe0x0'));
+    const box = visibleTerminal(pin(base.drawing, 'E0.pe0x0'));
+    expect(allowance).toBe(Math.min(box.w, box.h) / 2);
+    inkOf(100, 100 + allowance);
+    expect(correctEndExits(net, base).work).toMatchObject({ corrected: 1, refused: {} });
+  });
+  it('refuses a visible length increase just over half the short side of the name', () => {
+    const base = uncorrected(), allowance = inkAllowance(pin(base.drawing, 'E0.pe0x0'));
+    inkOf(100, 100 + allowance + 1e-6);
+    const out = correctEndExits(net, base);
+    expect(out.work).toMatchObject({ corrected: 0, refused: { ink: 1 } });
+    expect(out.candidate).toBe(base);
   });
 
   it('counts a wrong-edge end on a shared name and leaves it in place', () => {

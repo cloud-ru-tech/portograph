@@ -106,6 +106,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. A seat can leave half a pixel between two terminal centres. |
 | Title crossing band: one title line height | `textCrossings`, `src/auto/direct-lines.ts` | A crossing this near a group or sheet title reads as on it, even behind a halo. A preference among copies of one batch, before the cost. |
 | Sibling gap of a revised frame 36 px | `GAP` via `keepsFramePlace`, `src/auto/frames.ts` | A frame that a revision moves or grows keeps the placement gap to its siblings (bus bars with their tap stems included); a tighter gap never becomes tighter. The same floor as `foreign-turn`. |
+| End correction ink allowance: half the short side of the painted name box | `inkAllowance`, `src/auto/end-exit.ts` | The visible stroke of a corrected end may grow by the thickness of the name it leaves, no more: a small local change of the end. Owner: "allow a small length increase". |
 | Raster cap 256 MiB of RGBA | `src/render/raster.ts` | PNG export refuses a surface it cannot allocate. |
 | Fallback clearance 8 px, deadline 10 s a batch | `src/route/fallback.ts` | Hand layout only; libavoid runs in a worker that the host can end. |
 

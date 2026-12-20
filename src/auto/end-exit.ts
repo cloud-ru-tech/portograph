@@ -40,6 +40,16 @@ const metricRoundoff = 1e-8;
 /** Roundoff of the visible length of one wire, in px. */
 const inkRoundoff = 1e-8;
 
+/** How much longer, in px, the ink of a wire may get when end `t` moves to its outer
+ * midpoint: half the short side of the painted name box. The stroke then grows by no
+ * more than the thickness of the name it leaves from, so the move stays a local change
+ * of the end; a move that needs more is a different route, not an end correction.
+ * Owner ruling 2026-12-20: "allow a small length increase". */
+export function inkAllowance(t: Terminal) {
+  const box = visibleTerminal(t);
+  return Math.min(box.w, box.h) / 2;
+}
+
 /** Whether `point`, where the ink of an end leaves the painted name of `t`, is on
  * the outer edge of that name (the corners included). */
 function onOuterEdge(t: Terminal, point: Point) {
@@ -76,7 +86,8 @@ function newEndDefect(before: ReturnType<typeof ends>, after: ReturnType<typeof 
  * ink leaves the name through another edge than its outer edge, try the middle of the
  * outer edge as the end, on a copy. Bodies, faces, port order, seats, the other points,
  * labels and the canvas stay. Keep the copy only when stage 5 passes the whole drawing,
- * the wire draws no longer, gets no new hairpin, hook or longer close run, keeps its
+ * the ink of the wire grows by at most half the short side of
+ * the name (`inkAllowance`), it gets no new hairpin, hook or longer close run, keeps its
  * rounded turns and rim (`keepsClearance`), and no metric is worse. Otherwise the end
  * stays at the terminal centre.
  *
@@ -120,7 +131,9 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       const checked = evaluate(net, trial);
       if (checked.errors.length) { refuse('check'); continue; }
       const a = pins.get(wire.from)!, b = pins.get(wire.to)!;
-      if (ink(moved, a, b) > ink(wire, a, b) + inkRoundoff) { refuse('ink'); continue; }
+      // Each moved end brings its own allowance (a carried end too).
+      const allowance = inkAllowance(t) + (carried ? inkAllowance(u!) : 0);
+      if (ink(moved, a, b) > ink(wire, a, b) + allowance + inkRoundoff) { refuse('ink'); continue; }
       if (newEndDefect(ends(wire, a, b), ends(moved, a, b))) { refuse('shape'); continue; }
       const gaps = closeRuns(wire, a, b, scene ??= detourScene(drawing, net));
       if (!preservesGaps(gaps(wire, a, b), gaps(moved, a, b))) { refuse('closeRun'); continue; }
