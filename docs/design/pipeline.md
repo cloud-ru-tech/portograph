@@ -572,13 +572,16 @@ challenge the winner in these cases only. One pass serves both triggers.
     sibling body.
   - *excursion*: its drawn path leaves the rectangle of its visible ends by
     more than `excursionUnits` (1) size unit, one node, farther than a lead
-    that turns round one node; and direct lines would seat its own chord
-    between the terminal centres (`openChord`, `direct-lines.ts`): the same
-    judge as a fixed seat of direct lines, the chord screen (`blocked`), the
-    text guard (a halo on a group title that a chord enters, the link label
-    placed again on the chord or refused) and stage 5. The route goes round
-    although the straight line is open. `screens` counts these stage 5
-    checks, at most one a link.
+    that turns round one node; and its own chord between the terminal
+    centres is legal (`openChord`): it passes the legality path that every
+    seat of direct lines passes (`seatLegality`, `direct-lines.ts`), the
+    chord screen (`blocked`, the clearance band), the text guard (a halo on
+    a group title that a chord enters, the link label placed again on the
+    chord or refused) and stage 5. The route goes round although the
+    straight line is open. The guards that direct lines adds against its
+    incumbent (shallow crossings, crowded bends and the others of `keeps`)
+    are not asked, so direct lines may still keep the route. `screens`
+    counts these inspections on the winner only, at most one a link.
 - **Placements.** Each other returned candidate, in rank order. It is
   left out when it is larger than the winner (`larger`): a larger canvas
   area (`metrics.area`, px squared) or a larger height fitted to a 16:9
@@ -599,15 +602,12 @@ challenge the winner in these cases only. One pass serves both triggers.
   that the ranking reads is worse than the winner's, except the free terms
   (`freeTerms`): total crossings and the peak per link, as in direct lines,
   and the aspect error, from the default 3:2 and from an authored
-  `sheet.aspect` alike. So the placement trial may move away from an
-  authored aspect when that removes a tour. The trial bounds the canvas by
-  area and fitted height, so the winner is never larger; and where the
-  trial meets an authored aim, no drawing of the search reaches it. The
-  flat block of named ports authors 8:1: its leader is 1211x601 (2.01), and
-  the winner that removes its three tours is 890x586 (1.52), smaller in
-  area (521540 against 727811 px squared) and in fitted height (586 against
-  681 px); the sheet with the flat gap authors 3:1 and goes from 2.17 to
-  2.01. The terms come from one place, `rankedTerms`
+  `sheet.aspect` alike (owner decision). So the placement trial may leave
+  an authored aspect when that removes a long detour, also where the
+  winner meets the aim. The canvas area and the fitted height stay bound,
+  so the winner is never larger; within them, width and height may move
+  with no further bound. On the flat block of named ports, which authors
+  8:1, the leader is 1211x601 (2.01) and the winner 890x586 (1.52). The terms come from one place, `rankedTerms`
   (`evaluate.ts`), which `cost` reads too: shallow crossings, crowded
   bends, bends, trace turns, length, canvas area, the aspect error, links
   against the flow and peer distance. The fitted height may not rise
@@ -629,8 +629,9 @@ challenge the winner in these cases only. One pass serves both triggers.
     `sightCases` has this excess, a severe tour on a parallel unit at least
     as much), so the trial ends at a drawing that would not open it, or
     keeps the winner. A link that direct lines never seats (a self-link, a
-    frame or fan link) keeps its route on every placement and is not
-    counted.
+    frame or fan link) is not counted: direct lines leaves its route alone
+    within each placement, but routes differ across placements, so the
+    winner may hold a longer one than the earlier winner.
 - **Choice.** The accepted drawings are ranked as whole drawings by the
   ordinary ranking (`rankCandidates`, with the previous drawing); the
   first becomes the winner. The sort is stable on input in rank order, so
@@ -640,13 +641,22 @@ challenge the winner in these cases only. One pass serves both triggers.
 
 Only whole checked drawings are compared. No returned candidate changes.
 Work (`work.placementTrial`): at most one direct-lines run per returned
-candidate, a finite list, and at most `trialChecks` (36) whole-drawing
-checks a run: 24 chord trials, and two for each of six bent retries (a
-retry that the crowded-bend guard refused searches once more). The single
-link trigger adds at most one stage 5 check a link on the winner and on
-each run (`screens`). It records the tour, the single-link cases
+candidate, a finite list. A run has at most `trialAttempts` (36) seat
+attempts: 24 chord attempts, and two for each of six bent retries (a retry
+that the crowded-bend guard refused searches once more). An attempt is
+admitted after the chord screen, and the text guard may still refuse it
+before stage 5. The whole-drawing inspections are counted where they
+happen, at the owner of the stage 5 check (`inspectionCount`,
+`evaluate.ts`), and a run has at most `trialChecks` (80) of them: one for
+the final labels of its first incumbent, two for each chord attempt (stage
+5 and the final labels of the copy), five for each bent retry (two
+attempts and one crowded-bend inspection), and one for the finished
+drawing. The acceptance inspects nothing. The single-link trigger adds at
+most one inspection a link on the winner only (`screens`). So a trial
+inspects at most `trialBound`: the links of the sheet, and `trialChecks`
+for each other returned candidate. It records the tour, the single-link cases
 (`sight`), the placements left out by reason, each run with its rank,
-verdict, checks, bent-retry probes and the bounds that cut it (`cut`:
+verdict, attempts, inspections, bent-retry probes and the bounds that cut it (`cut`:
 chord trials, block census, scene limit, bent-retry wires or probes), the
 total checks, the runs cut and the rank of the chosen placement. Without
 either trigger on the winner it runs no trial. Fast layouts skip it, as
@@ -654,7 +664,9 @@ they skip direct lines. Replay reads the saved drawing and never runs it.
 
 A sheet where a link is never a chord (a self-link, a bent frame or fan
 link on every placement) has no all-chord placement, so a tour on a
-parallel unit never changes it; the work records that as `unseatable`.
+parallel unit alone never changes it; the work records that as
+`unseatable`. Where a single link opened the trial too, all chords are not
+asked and such a placement is tried.
 A severe link alone does not open the trial: it opens only with a sibling
 on its chord or an open chord (a broader trigger, any severe link, changed
 a drawing with no crossings into one with crossings for a lone link that

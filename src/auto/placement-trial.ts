@@ -4,7 +4,7 @@ import { withinSceneLimit } from './detour-scene.js';
 import { digest } from './digest.js';
 import { chordTrials } from './block-chords.js';
 import { blockCatalogue, companionCrossings, directLines, directLinks, openChord, parallels } from './direct-lines.js';
-import { enters, rankedTerms, sizeUnit, type Metrics, type RankedTerm } from './evaluate.js';
+import { enters, inspectionCount, rankedTerms, sizeUnit, type Metrics, type RankedTerm } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
 import { fitHeight, rankCandidates, type Candidate, type Refusal } from './ranking.js';
 import { drawnPaths } from './render.js';
@@ -114,7 +114,7 @@ export function excursion(points:Point[]) {
  *   5, the one judge of direct lines): the route goes round although the
  *   straight line is open.
  *
- * `work.screens` counts the stage 5 checks (at most one a link). `unit` is
+ * `work.screens` counts the inspections of `openChord` (at most one a link). `unit` is
  * the size unit of `net` (px); a test may give another one.
  */
 export function sightCases(net:Network,d:Drawing,work:{screens:number},unit=sizeUnit(net)):SightCase[] {
@@ -159,13 +159,12 @@ export function larger(base:Candidate,c:{drawing:Drawing;metrics:Metrics}) {
  * The ranked terms that may rise in the placement trial. Direct lines never
  * pays a roundabout to avoid a crossing, so total crossings and the peak per
  * link are free. The aspect error is free too, also from an authored
- * `sheet.aspect`: the trial bounds the canvas by its area and its height
- * fitted to a 16:9 display (`larger`, `refuses`), so a challenger is never
- * larger, and where the trial meets an authored aim no drawing of the search
- * reaches it (the flat block of named ports authors 8:1; its leader is
- * 1211x601, 2.01, and the challenger that removes its tours is 890x586,
- * 1.52, smaller in area and fitted height). The trial may so move away from
- * an authored aspect when that removes a tour.
+ * `sheet.aspect` (owner decision): the trial may leave an authored aspect
+ * when that removes a long detour, also where the leader meets the aim.
+ * The canvas area and the height fitted to a 16:9 display stay bound
+ * (`larger`, `refuses`); within them, width and height may move without a
+ * further bound. On the flat block of named ports (authored 8:1) the leader
+ * is 1211x601 (2.01) and the winner 890x586 (1.52).
  */
 export const freeTerms:ReadonlySet<RankedTerm>=new Set(['crossings','maxCrossingsPerLink','aspectError']);
 
@@ -179,7 +178,8 @@ export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tou
  * parallel companions. Every term the ranking reads (`rankedTerms`:
  * shallow crossings, crowded bends, bends, trace turns, length, canvas area,
  * aspect error, links against the flow, peer distance) may not rise, except
- * total crossings and the peak per link (`freeTerms`); nor may the height
+ * the free terms (`freeTerms`: total crossings, the peak per link and the
+ * aspect error); nor may the height
  * fitted to a 16:9 display (`fitHeight`). With a previous drawing, the
  * stability cost may not rise where both drawings compare to it (as
  * `orientPipeline`). Equal is not worse. A leader with no crossing keeps
@@ -263,10 +263,37 @@ export function acceptance(net:Network,base:Candidate,next:{drawing:Drawing;metr
     (trigger.sight.length ? refusesSight(base,next) : undefined) ?? (keptTours(net,next.drawing).length ? 'tour' : undefined);
 }
 
-/** The whole-drawing checks of one direct-lines run at most: `chordTrials`
- * chord trials, and two for each of `linkLimit` bent retries (a route that
- * the crowded-bend guard refused is searched once more, direct-lines.ts). */
-export const trialChecks=chordTrials+2*linkLimit;
+/** The seat attempts of one direct-lines run at most: `chordTrials` chord
+ * attempts, and two for each of `linkLimit` bent retries (a route that the
+ * crowded-bend guard refused is searched once more, direct-lines.ts). An
+ * attempt is admitted after the chord screen; the text guard may refuse it
+ * before stage 5, so an attempt is not always an inspection. */
+export const trialAttempts=chordTrials+2*linkLimit;
+
+/**
+ * The whole-drawing inspections (`inspectionCount`, the owner of the stage
+ * 5 check) of one direct-lines run at most, with its acceptance:
+ *
+ * - 1: the final labels of the run's first incumbent (`finalLabels`, one
+ *   check of the aligned copy; cached per drawing);
+ * - 2 for each of `chordTrials` chord attempts: stage 5 of the seat, and
+ *   the final labels of the copy (`keeps` reads them twice, cached once);
+ * - 5 for each of `linkLimit` bent retries: two attempts of 2 each, and one
+ *   `crowdedBends` between them;
+ * - 1: the finished drawing of a run that changed (`finishDrawing`, no
+ *   repair).
+ *
+ * The acceptance (`acceptance`) inspects nothing.
+ */
+export const trialChecks=1+2*chordTrials+5*linkLimit+1;
+
+/** The whole-drawing inspections of one placement trial at most, from the
+ * sheet: one fixed-chord screen for each link of the leader (`sightCases`)
+ * and `trialChecks` for each of the other `candidates` - 1 returned
+ * candidates (R4). */
+export function trialBound(net:Pick<Network,'links'>,candidates:number) {
+  return net.links.length+Math.max(0,candidates-1)*trialChecks;
+}
 
 /** A bound of direct lines that cut a run (R4): `trials` its chord trials
  * (`exhausted`), `blocks` the block census, `scene` the scene limit,
@@ -274,10 +301,11 @@ export const trialChecks=chordTrials+2*linkLimit;
 export type TrialCut='trials'|'blocks'|'scene'|'bentWires'|'bentProbes';
 
 /** One direct-lines trial of the placement trial: the rank of its
- * placement among the returned candidates, the verdict of `refuses`, its
- * whole-drawing checks (at most `trialChecks`), its bent-retry graph probes
- * and the bounds that cut it. */
-export interface PlacementTrialRun {rank:number;verdict:TrialVerdict|'accepted';checks:number;probes:number;cut:TrialCut[]}
+ * placement among the returned candidates, the verdict of `acceptance`, its
+ * seat attempts (at most `trialAttempts`), its whole-drawing inspections
+ * counted at their owner (at most `trialChecks`), its bent-retry graph
+ * probes and the bounds that cut it. */
+export interface PlacementTrialRun {rank:number;verdict:TrialVerdict|'accepted';attempts:number;checks:number;probes:number;cut:TrialCut[]}
 
 export interface PlacementWork {
   /** The leader's worst severe visible excess on a parallel unit, px; 0:
@@ -304,7 +332,9 @@ export interface PlacementWork {
   repeated:number;
   /** One run per tried placement, in rank order. */
   trials:PlacementTrialRun[];
-  /** Whole-drawing checks of all trials; at most `placements` × `trialChecks`. */
+  /** Whole-drawing inspections of all trials, counted at their owner
+   * (`inspectionCount`); at most `placements` × `trialChecks`. With
+   * `screens`, at most `trialBound`. */
   checks:number;
   /** Runs that a bound of direct lines cut (`PlacementTrialRun.cut`). */
   cut:number;
@@ -332,8 +362,11 @@ export interface PlacementWork {
  * front instead of standing twice. Refusals of the trials go to `refused`.
  *
  * Work (R4): one direct-lines run per returned candidate at most (a finite
- * list), each at most `trialChecks` whole-drawing checks; the complete solid
- * blocks are catalogued once. Each run records its checks, probes and the
+ * list), each at most `trialAttempts` seat attempts and `trialChecks`
+ * whole-drawing inspections, counted at their owner (`inspectionCount`); the
+ * complete solid blocks are catalogued once. With the leader's screens a
+ * trial inspects at most `trialBound`. Each run records its attempts,
+ * inspections, probes and the
  * bounds that cut it. `sightCases` adds at most one stage 5 check a link
  * on the leader (`screens`). Without either trigger on the
  * leader the pass runs no trial.
@@ -358,20 +391,21 @@ export function trialPlacements(net:Network,ranked:Candidate[],refused:Refusal[]
     const key=digest(d);
     if(seen.has(key)) {work.repeated++;continue;}
     seen.add(key);
-    const trial=[source];
+    const trial=[source],start=inspectionCount();
     const direct=directLines(net,trial,refused,align,chordTrials,catalogue);
-    const checks=direct.attempts+direct.bent.checked;
+    const attempts=direct.attempts+direct.bent.checked;
     const cut:TrialCut[]=[];
     if(direct.exhausted) cut.push('trials');
     if(direct.blockLimit) cut.push('blocks');
     if(direct.sceneTooLarge) cut.push('scene');
     if(direct.bent.truncated) cut.push('bentWires');
     if(direct.bent.exhausted) cut.push('bentProbes');
-    work.checks+=checks;
     if(cut.length) work.cut++;
     const next=trial[0]!;
     const verdict=acceptance(net,base,next,work,previous);
-    work.trials.push({rank,verdict:verdict ?? 'accepted',checks,probes:direct.bent.probes,cut});
+    const checks=inspectionCount()-start;
+    work.checks+=checks;
+    work.trials.push({rank,verdict:verdict ?? 'accepted',attempts,checks,probes:direct.bent.probes,cut});
     // Rank a copy: the ranking writes its costs on what it sorts.
     if(!verdict) accepted.push({next:{...next},source,rank});
   }

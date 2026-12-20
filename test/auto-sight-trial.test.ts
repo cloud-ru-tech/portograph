@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { parse } from '../src/input.js';
+import { migrate, parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { severeUnits } from '../src/auto/detour.js';
-import { evaluate, sizeUnit } from '../src/auto/evaluate.js';
+import { evaluate, inspectionCount, sizeUnit } from '../src/auto/evaluate.js';
 import { openChord } from '../src/auto/direct-lines.js';
 import { alignLinkLabels } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { drawnPaths } from '../src/auto/render.js';
 import { fitHeight } from '../src/auto/ranking.js';
-import { acceptance, keptTours, allChords, companionTour, companionUnits, excessOf, excursion, excursionUnits, freeTerms, refuses, refusesSight, sightCases, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
+import { acceptance, keptTours, allChords, companionTour, companionUnits, excessOf, excursion, excursionUnits, freeTerms, refuses, refusesSight, sightCases, trialAttempts, trialBound, trialChecks, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
 import type { Body, Drawing, Point } from '../src/auto/types.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
@@ -22,7 +22,7 @@ const roomNet=orderForSearch(makeNetwork(roomDoc));
 const room=autoLayout(roomDoc);
 const roomBase=room.alternatives[0]!;
 
-// A clear excursion and a shadow on a sheet whose authored 8:1 aspect binds.
+// A clear excursion and a shadow on a sheet that authors 8:1; the trial leaves that aspect.
 const flatDoc=read('a-flat-block-of-named-ports-keeps-the-floor-on-the-drawn-chord');
 const flatNet=orderForSearch(makeNetwork(flatDoc));
 const flat=autoLayout(flatDoc);
@@ -345,4 +345,53 @@ it('screens only the links that direct lines seats, sibling nodes in a parent gr
   expect(sightCases(roomNet,rootEnd,screens()).some(c=>c.id===id && c.reason==='shadow')).toBe(false);
   // The cases come in id order, whatever the order of the links.
   expect(sightCases(roomNet,{...d,links:[...d.links].reverse()},screens())).toEqual(sightCases(roomNet,d,screens()));
+});
+
+// Review round 4.
+
+it('counts every whole-drawing inspection of the trial at its owner and stays within the derived bound',()=>{
+  const sheets=[
+    parse(readFileSync('goldens/fabric/s02-l04-h1-ebgp.yaml','utf8')),
+    // A captioned link: the final-label checks inspect too.
+    (()=>{const d=parse(migrate(readFileSync('goldens/synthetic/a-room-that-crosses-a-routed-link-is-declined.yaml','utf8')));(d.links[0] as {label?:string}).label='Transit';return d;})(),
+  ];
+  for(const sheet of sheets) {
+    const n=orderForSearch(makeNetwork(sheet)),{recommended,alternatives,work}=autoLayout(sheet);
+    const ranked=work!.placementTrial!.picked===undefined ? [recommended,...alternatives] : [...alternatives];
+    const before=inspectionCount();
+    const trial=trialPlacements(n,ranked,[]);
+    const counted=inspectionCount()-before;
+    expect(trial.trials.length).toBeGreaterThan(0);
+    expect(counted).toBe(trial.screens+trial.checks);
+    expect(trial.checks).toBe(trial.trials.reduce((s,t)=>s+t.checks,0));
+    for(const t of trial.trials) {
+      expect(t.attempts).toBeLessThanOrEqual(trialAttempts);
+      expect(t.checks).toBeLessThanOrEqual(trialChecks);
+    }
+    expect(counted).toBeLessThanOrEqual(trialBound(n,ranked.length));
+  }
+  expect(trialAttempts).toBe(24+2*6);
+  expect(trialChecks).toBe(1+2*24+5*6+1);
+});
+
+it('refuses an excursion whose open chord only grazes a body inside the clearance band, which stage 5 alone would pass',()=>{
+  const doc=parse('portograph: 3\ngroups: {g: {label: Group}}\nnodes: {a: {}, b: {}, c: {group: g}, f: {}}\nlinks: [[a,b], [g,f]]');
+  const net=orderForSearch(makeNetwork(doc)),d=autoLayout(doc).recommended.drawing;
+  const delta:Record<string,[number,number]>={a:[807,365],b:[0,365],g:[200,369],c:[200,369],f:[200,369]};
+  const shift=<T extends {x:number;y:number}>(p:T,id:string)=>({...p,x:p.x+delta[id]![0],y:p.y+delta[id]![1]});
+  const owner=(pin:string)=>d.pins.find(q=>q.id===pin)!.owner;
+  const drawing:Drawing={...d,canvas:{...d.canvas,x:-100,y:-100,w:1300,h:1200},
+    items:d.items.map(i=>({...shift(i,i.id),titleBox:shift(i.titleBox,i.id)})),pins:d.pins.map(p=>shift(p,p.owner)),
+    links:d.links.map(w=>{
+      const a=shift(w.points[0]!,owner(w.from)),b=shift(w.points.at(-1)!,owner(w.to));
+      return {...w,points:w.id==='a~b' ? [a,{x:870,y:a.y},{x:870,y:90},{x:75,y:90},{x:75,y:b.y},b] : [a,b]};
+    })};
+  expect(evaluate(net,drawing).errors).toEqual([]);
+  const w=drawing.links.find(l=>l.id==='a~b')!;
+  expect(visibleExcess(drawing).get('a~b')!.excess).toBeGreaterThan(severeUnits*sizeUnit(net));
+  // Stage 5 alone passes the open chord; the chord screen refuses it.
+  const chord=withPoints(drawing,'a~b',[w.points[0]!,w.points.at(-1)!]);
+  expect(evaluate(net,chord).errors).toEqual([]);
+  expect(openChord(net,drawing,'a~b',screens())).toBeUndefined();
+  expect(sightCases(net,drawing,screens())).toEqual([]);
 });

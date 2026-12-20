@@ -124,8 +124,10 @@ it('moves a named end along its face so that its link becomes a chord',()=>{
   for(const name of ['a-named-end-moves-to-the-place-its-chord-leaves-from','a-named-end-moves-to-the-place-its-chord-leaves-from-reversed']) {
     // The placement trial for single links takes another placement; direct
     // lines seated this end on the leader, which stays the first alternative.
-    const {alternatives,work}=autoLayout(sheet(name));
+    const {recommended,alternatives,work}=autoLayout(sheet(name));
     expect(work!.placementTrial!.picked).toBeDefined();
+    // On the recommendation the link is a chord too, on whatever face.
+    expect(recommended.drawing.links.find(l=>l.id==='spine-2.et15~tip-72.et02')!.points).toHaveLength(2);
     const leader=alternatives[0]!;
     const w=leader.drawing.links.find(l=>l.id==='spine-2.et15~tip-72.et02')!;
     expect(w.points).toHaveLength(2);

@@ -82,7 +82,7 @@ The only geometric intent is `sheet.flow` and `sheet.aspect`.
 `flow` accepts `TB`, `BT`, `LR`, or `RL` (top-to-bottom, bottom-to-top, left-to-right, right-to-left).
 `aspect` is a quoted `"W:H"` string of two positive finite decimals.
 The parser trims spaces around the parts and separator (for example `" 16 : 9 "` becomes `"16:9"`).
-These fields are preferences and do not fix any object's position or size. If you omit both, the engine can try additional landscape placements for a tall drawing. Set `sheet.flow` or `sheet.aspect` to express a particular preference, including a vertical pipeline or a portrait sheet.
+These fields are preferences and do not fix any object's position or size. A full layout ends with a placement trial ([pipeline](design/pipeline.md#placement-trial)): it may take a drawing farther from an authored `sheet.aspect` when that removes a long detour, also where the drawing before it met the aspect; it never takes a drawing with a larger canvas area or a larger height on a 16:9 display. If you omit both, the engine can try additional landscape placements for a tall drawing. Set `sheet.flow` or `sheet.aspect` to express a particular preference, including a vertical pipeline or a portrait sheet.
 
 ## IDs, references, and labels
 

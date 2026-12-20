@@ -223,7 +223,17 @@ export function finishDrawing(net: Network, drawing: Drawing, repair=false): Eva
   return result;
 }
 
+/** Whole-drawing inspections so far in this process (R4): every stage 5
+ * check (`evaluate`, `finishDrawing`, `crowdedBends`, snapshots and route
+ * scores) counts once here, at the one owner of the check. A pass reads the
+ * difference before and after its work; the count never changes a drawing. */
+let inspections=0;
+export function inspectionCount() {
+  return inspections;
+}
+
 function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict', crowdedAt?: {id:string; at:Point}[]): Evaluation {
+  inspections++;
   const { items, links, pins, canvas } = drawing;
   const errors = new Set<string>();
   function fail(message: string) { if (errors.size < 20) errors.add(message); }

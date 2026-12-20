@@ -4,7 +4,7 @@ import { graphWork, keepsClearance, keepsFanTraces, keepsFinalCurves, linkLimit,
 import { detourGraph, routeLength } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
-import { compose, crossingSine, crowdedBends, enters, evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
+import { compose, crossingSine, crowdedBends, enters, evaluate, finishDrawing, inspectionCount, isBend, sizeUnit, type Metrics } from './evaluate.js';
 import { finalLabels } from './final-labels.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace } from './frames.js';
@@ -72,13 +72,43 @@ function protectText(d:Drawing,moved:Set<string>,ids:Set<string>,carried:Set<str
   return aligned;
 }
 
+/** Why `seatLegality` refused a seated copy: the chord screen
+ * (`blocked`), the attempt budget of the caller (`budget`), the text guard
+ * (`label`: a moved label found no place) or stage 5 (`errors`). */
+export type SeatRefusal={refused:'blocked'|'budget'|'label'}|{refused:'errors';errors:string[]};
+
+/**
+ * The one legality path of a seated copy, for every seat of direct lines
+ * (`check`) and for the fixed chord of the placement trial (`openChord`):
+ * the chord screen (`blocked`) of the `moved` links, then the caller's
+ * attempt budget (`admit`), the text guard (`protectText`: a halo on each
+ * group title that a chord enters, the labels of moved links placed again
+ * or refused), a new composition where a frame moved against `before`, and
+ * stage 5 (`evaluate`). The guards of `keeps` (shallow crossings, crowded
+ * bends, frame passes, clearance, gaps, curves, label borders) are not part
+ * of it: they compare a seat with the incumbent of a run.
+ */
+export function seatLegality(net:Network,before:Drawing,seated:Drawing,moved:Set<string>,ids:Set<string>,kept:Set<string>,admit:()=>boolean):{drawing:Drawing;metrics:Metrics}|SeatRefusal {
+  if(blocked(seated,moved)) return {refused:'blocked'};
+  if(!admit()) return {refused:'budget'};
+  const placed=protectText(seated,moved,ids,kept);
+  if(!placed) return {refused:'label'};
+  // A frame that moved round its content (form 2) was composed without
+  // the labels of the new chords; compose again with their places.
+  const was=new Map(before.items.map(b=>[b.id,b]));
+  const shifted=placed.items.some(b=>b.kind==='group' && (b.y!==was.get(b.id)!.y || b.h!==was.get(b.id)!.h));
+  const drawing=shifted ? {...placed,...compose(net,{items:placed.items,pins:placed.pins},placed.links)} : placed;
+  const {errors,metrics}=evaluate(net,drawing);
+  return errors.length ? {refused:'errors',errors} : {drawing,metrics};
+}
+
 /**
  * The drawing `d` with link `id` as the chord between its two terminal
- * centres, the fixed seat of direct lines, judged as direct lines judges a
- * seat (`check`): the chord screen (`blocked`), the text guard
- * (`protectText`: a halo on each group title that a chord enters, the link
- * label placed again on the chord or refused) and stage 5. `undefined` when
- * one of them refuses. `work.screens` counts the stage 5 checks.
+ * centres, the fixed seat of direct lines, when it passes `seatLegality`,
+ * the legality path of every seat of direct lines; else `undefined`. The
+ * guards of `keeps` are not asked, so a legal chord is not always one that
+ * direct lines would keep (it may add a shallow crossing, for example).
+ * `work.screens` counts its whole-drawing inspections (`inspectionCount`).
  */
 export function openChord(net:Network,d:Drawing,id:string,work:{screens:number}):Drawing|undefined {
   const links=d.links.map(w=>{
@@ -91,12 +121,10 @@ export function openChord(net:Network,d:Drawing,id:string,work:{screens:number})
     }
     return copy;
   });
-  const seated={...d,links},moved=new Set([id]);
-  if(blocked(seated,moved)) return;
-  const placed=protectText(seated,moved,moved,new Set());
-  if(!placed) return;
-  work.screens++;
-  return evaluate(net,placed).errors.length ? undefined : placed;
+  const moved=new Set([id]),start=inspectionCount();
+  const result=seatLegality(net,d,{...d,links},moved,moved,new Set(),()=>true);
+  work.screens+=inspectionCount()-start;
+  return 'drawing' in result ? result.drawing : undefined;
 }
 
 /** The members of a group: every body below it, at any depth. */
@@ -535,22 +563,21 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     // A link that a title turn carried with its frame, label and all, keeps
     // its label where no better place is found.
     const kept=new Set(old.filter(w=>carried(w,after.get(w.id)!)).map(w=>w.id));
-    if(blocked(seated,moved)) {work.blocked++;return;}
-    if(retry) work.bent.checked++;
-    else {
-      if(work.attempts>=trials) {work.exhausted=true;return;}
+    const admit=()=>{
+      if(retry) {work.bent.checked++;return true;}
+      if(work.attempts>=trials) {work.exhausted=true;return false;}
       work.attempts++;
+      return true;
+    };
+    const result=seatLegality(net,best.drawing,seated,moved,set,kept,admit);
+    if('refused' in result) {
+      if(result.refused==='blocked') work.blocked++;
+      else if(result.refused==='label') work.noLabel++;
+      else if(result.refused==='errors') {work.checked++;reject(result.errors);}
+      return;
     }
-    const placed=protectText(seated,moved,set,kept);
-    if(!placed) {work.noLabel++;return;}
-    // A frame that moved round its content (form 2) was composed without
-    // the labels of the new chords; compose again with their places.
-    const was=new Map(best.drawing.items.map(b=>[b.id,b]));
-    const shifted=placed.items.some(b=>b.kind==='group' && (b.y!==was.get(b.id)!.y || b.h!==was.get(b.id)!.h));
-    const drawing=shifted ? {...placed,...compose(net,{items:placed.items,pins:placed.pins},placed.links)} : placed;
     work.checked++;
-    const {errors,metrics}=evaluate(net,drawing);
-    if(errors.length) {reject(errors);return;}
+    const {drawing,metrics}=result;
     const next:Candidate={...base,drawing,metrics,revisions:[...(base.revisions??[]),'direct-lines'],selectionCost:metrics.cost};
     delete next.stabilityCost;
     delete next.alsoFoundBy;

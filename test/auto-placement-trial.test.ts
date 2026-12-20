@@ -6,7 +6,7 @@ import { severeExcess } from '../src/auto/detour.js';
 import { companionCrossings, directLines } from '../src/auto/direct-lines.js';
 import { REFERENCE_ASPECT, rankedTerms, sizeUnit, type RankedTerm } from '../src/auto/evaluate.js';
 import { orderForSearch } from '../src/auto/order.js';
-import { companionTour, companionUnits, freeTerms, larger, refuses, trialChecks, trialPlacements, visibleExcess, worstTour } from '../src/auto/placement-trial.js';
+import { companionTour, companionUnits, freeTerms, larger, refuses, trialAttempts, trialChecks, trialPlacements, visibleExcess, worstTour } from '../src/auto/placement-trial.js';
 import { fitHeight } from '../src/auto/ranking.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
@@ -42,8 +42,8 @@ it('gives every placement that is not larger a direct-lines trial and keeps the 
   const tried=work.placements-work.larger-work.unseatable-work.repeated;
   expect(work.trials.length).toBe(tried);
   expect(work.checks).toBe(work.trials.reduce((n,t)=>n+t.checks,0));
-  expect(trialChecks).toBe(24+2*6);
-  expect(work.trials.every(t=>t.checks<=trialChecks)).toBe(true);
+  expect(trialAttempts).toBe(24+2*6);
+  expect(work.trials.every(t=>t.attempts<=trialAttempts && t.checks<=trialChecks)).toBe(true);
   expect(work.cut).toBe(work.trials.filter(t=>t.cut.length).length);
   expect(work.trials.map(t=>t.rank)).toEqual([...work.trials.map(t=>t.rank)].sort((a,b)=>a-b));
   expect(work.trials.some(t=>t.rank===work.picked && t.verdict==='accepted')).toBe(true);
@@ -168,7 +168,7 @@ it('picks the ranking winner among the accepted drawings, not the first one in r
   expect(trial.picked).not.toBe(accepted[0]);
   // A run that its chord-trial bound cut says so (R4).
   expect(trial.cut).toBe(trial.trials.filter(t=>t.cut.length).length);
-  expect(trial.trials.some(t=>t.cut.includes('trials') && t.checks>=24)).toBe(true);
+  expect(trial.trials.some(t=>t.cut.includes('trials') && t.attempts>=24)).toBe(true);
   // The drawing on which the leader had direct lines is not tried again.
   expect(trial.repeated).toBeGreaterThan(0);
   // Run the trial again on the same returned placements, the leader first.
@@ -198,7 +198,9 @@ it('moves an unchanged all-chord winner to the front instead of standing twice, 
   delete clean.alsoFoundBy;
   const ranked=[base!,clean],refused:Refusal[]=[];
   const work=trialPlacements(net,ranked,refused);
-  expect(work.trials).toEqual([{rank:1,verdict:'accepted',checks:0,probes:0,cut:[]}]);
+  // No seat to try: no attempt; the run inspects only to accept (none) or align.
+  expect(work.trials).toEqual([{rank:1,verdict:'accepted',attempts:0,checks:work.trials[0]!.checks,probes:0,cut:[]}]);
+  expect(work.trials[0]!.checks).toBeLessThanOrEqual(1);
   expect(ranked.length).toBe(2);
   expect(ranked.map(c=>c.drawing)).toEqual([clean.drawing,base!.drawing]);
   expect(clean.selectionCost).toBe(123);
