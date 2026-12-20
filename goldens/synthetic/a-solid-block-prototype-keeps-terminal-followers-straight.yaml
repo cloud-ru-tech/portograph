@@ -1,3 +1,5 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where a link that a sibling
+# shadowed or that went round an open chord runs shorter: crossings 32 -> 48, bends 70 -> 64. Text below about routes describes the drawing before it.
 # Ticket 83: a complete solid node block under the cap.
 # Expected: all block members straight, compact hubs, full-weight X, 34-degree/top-entry gap reserved before freeze.
 portograph: 2

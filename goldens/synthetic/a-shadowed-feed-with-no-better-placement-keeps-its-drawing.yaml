@@ -1,0 +1,39 @@
+# Expected: the placement trial for a single link opens and changes nothing. The feed from `ch2` down to `ex1` (group `star`) goes
+# round a node of the group `star` that stands on its straight line: a shadow with more than two size units of visible excess. So the
+# other placements of the search get direct lines. Every placement that is not larger is refused (a longer drawing or more bends):
+# the drawing stays the one before the trial, with no crossing, and `work.placementTrial.picked` stays absent.
+# Test-only input of the single-link placement trial; test/auto-sight-trial.test.ts reads the layout.
+portograph: 2
+groups:
+  spin: { tier: 0, label: Spin }
+  port: { tier: 1, label: Port }
+  star: { tier: 1, label: Star }
+  low: { tier: 2, label: Low }
+  guests: { tier: 3, label: Guests }
+nodes:
+  ch1: { group: spin, class: router, label: Spin 1 }
+  ch2: { group: spin, class: router, label: Spin 2 }
+  wy1: { group: port, class: server, label: Port 1 }
+  wy2: { group: port, class: server, label: Port 2 }
+  wy3: { group: port, class: server, label: Port 3 }
+  wy4: { group: port, class: server, label: Port 4 }
+  wy5: { group: port, class: server, label: Port 5 }
+  wy6: { group: port, class: server, label: Port 6 }
+  ex1: { group: star, class: server, label: Star 1 }
+  ex2: { group: star, class: server, label: Star 2 }
+  mz1: { group: low, class: server, label: Low gateway with a long legend }
+  kv1: { group: guests, class: server, label: Guests 1 }
+  kv2: { group: guests, class: server, label: Guests 2 }
+links:
+  - [ch1, wy1]
+  - [ch1, wy2]
+  - [ch1, wy3]
+  - [ch1, wy4]
+  - [ch2, wy5]
+  - [ch2, wy6]
+  - [ch2, ex1]
+  - [ch2, ex2]
+  - [ex1, mz1]
+  - [ex2, mz1]
+  - [kv1, ex1, { route: overlay }]
+  - [kv2, ex2, { route: overlay }]

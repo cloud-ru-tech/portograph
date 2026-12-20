@@ -1,3 +1,5 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where a link that a sibling
+# shadowed or that went round an open chord runs shorter: crossings 5 -> 7, bends 7 -> 5. Text below about routes describes the drawing before it.
 # Expected: a named end of a link that becomes a chord may move to another place or
 # face of its node, at the size its port has there. Two spines in the Core frame feed the tips of six Site
 # frames. Placement seats spine-2 et15 at the top of the left face (the only linked port there, before the

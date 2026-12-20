@@ -26,8 +26,13 @@ export const routeProbes=200_000; // per selected wire, including a refresh afte
  * scale, one function (R1).
  */
 export function severeExcess(length:number,unit:number) {
-  return Math.max(2*unit,length/2);
+  return Math.max(severeUnits*unit,length/2);
 }
+
+/** The floor of `severeExcess`, in size units: about the width of two
+ * nodes, so a jog round one node stays below it. The placement trial reads
+ * it alone for a single link (`sightCases`, placement-trial.ts). */
+export const severeUnits=2;
 
 export function graphWork(limit:number):GraphWork {
   return {probes:0,limit,exhausted:false,scans:0,scanLimit:20*limit,scanExhausted:false};

@@ -106,8 +106,8 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const lined=candidates[0]!.drawing;
     const direct=limited ? undefined : directLines(net,candidates,refused,align);
     // The final leader is known only now: a severe tour on a parallel
-    // unit lets the other placements challenge it. `lined` already had
-    // direct lines as the leader.
+    // unit or a single link with a clear detour lets the other placements
+    // challenge it. `lined` already had direct lines as the leader.
     const placementTrial=limited ? undefined : trialPlacements(net,candidates,refused,previous,align,lined);
     const unique=distinctDrawings(candidates);
     for (const candidate of unique) candidate.drawing=align(candidate.drawing);

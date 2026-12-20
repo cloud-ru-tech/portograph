@@ -1,3 +1,5 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where a link that a sibling
+# shadowed or that went round an open chord runs shorter: crossings 5 -> 6, bends 7 -> 6. Text below about routes describes the drawing before it.
 # Since direct lines (December 2026) the full layout ends with that pass: bends 13 -> 10, crossings 4 -> 6. Text below about routes describes the drawing before it.
 # Expected (dense-16x9 ticket 33): a required move of 7f that takes a straight member of a flat block past its reservation lets that member
 # fall back alone; publication never throws. Hub-1 and hub-2 in the Core frame feed the twelve leaves of six Site frames below, a flat block
