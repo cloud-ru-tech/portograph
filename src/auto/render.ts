@@ -1,5 +1,5 @@
 import { labelArea, validLabelRun } from './link-labels.js';
-import { endPoint, isDot, isOuterEnd, knownOuterEnds, takesOuterEnd, visiblePath, visibleTerminal } from './terminal.js';
+import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 import {drawingSource} from './bind.js';
@@ -255,7 +255,7 @@ function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance
       + tooltip(t.label?.text));
   }
   const box = element('rect', { x: t.x, y: t.y, width: t.w, height: t.h, rx: ink.radius || undefined,
-    'stroke-dasharray':ink.dash, fill: ink.fill, stroke: ink.stroke, 'stroke-width': 1, ...css.attrs(pinPath(t,owner)) });
+    'stroke-dasharray':ink.dash, fill: ink.fill, stroke: ink.stroke, 'stroke-width': nameOutline, ...css.attrs(pinPath(t,owner)) });
   const label = t.label === undefined ? '' : turned(t)
     ? textBlock(t.label, { x: c.x - t.h / 2, y: c.y - t.w / 2, w: t.h, h: t.w }, ink.text, { ...css.attrs(pinPath(t,owner,true)), transform: `rotate(-90 ${num(c.x)} ${num(c.y)})` })
     : textBlock(t.label, t, ink.text,css.attrs(pinPath(t,owner,true)));
@@ -578,7 +578,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
         ...(!ink.radius?{rounded:0}:{rounded:1,absoluteArcSize:1,arcSize:2*ink.radius}),
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,
-        fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: 1, fontColor: ink.text,
+        fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: nameOutline, fontColor: ink.text,
         align: 'center', verticalAlign: 'middle', spacing: 0, resizable: 0,
         ...css(pinPath(t,owner)), ...css(pinPath(t,owner,true),true),
         ...(turned(t) ? { horizontal: 0 } : {}),

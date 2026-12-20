@@ -1,5 +1,5 @@
 import { haloParents } from './halo.js';
-import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
+import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -154,6 +154,16 @@ function assignTraces(drawing: Drawing, adjacency: Neighbors) {
     }
     byId.get(id)!.trace=penalty.indexOf(Math.min(...penalty));
   }
+}
+
+/** The trace colours that `assignTraces` gives the links of `drawing` from no colours, in
+ * link order (undefined for a drawing that fails a check). The end correction compares
+ * them before and after a move: a move that would change a colour is refused (R1). */
+export function traceColours(net: Network, drawing: Drawing): (number|undefined)[] {
+  const links=drawing.links.map(l=>{ const copy={...l}; delete copy.trace; return copy; });
+  const copy={...drawing,links}, adjacency: Neighbors=new Map();
+  if (!inspect(net,copy,adjacency).errors.length) assignTraces(copy,adjacency);
+  return links.map(l=>l.trace);
 }
 
 /** Compare the final geometry with the independent topology, including extra or
@@ -326,7 +336,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     if (wire.outerEnds) for (const [end,t,z] of [[0,a,wire.points],[1,b,[...wire.points].reverse()]] as const) {
       if (!isOuterEnd(wire,end)) continue;
       if (!leavesFace(t,z[0]!,z[1]!)) fail('Link '+l.id+' must leave the outer edge of port '+t.id);
-      if (z.length>2 && reverses(z[0]!,z[1]!,z[2]!)) fail('Link '+l.id+' reverses within its lead from port '+t.id);
+      // The lead runs to the first turn that the ink shows: a point in the middle of a
+      // straight run does not shorten it.
+      const lead=leadTurn(z);
+      if (lead && reverses(...lead)) fail('Link '+l.id+' reverses within its lead from port '+t.id);
       // The ink starts on the edge of the name and never runs inside it.
       const box=visibleTerminal(t);
       for (let i=1;i<z.length;i++) {

@@ -21,6 +21,10 @@ export function visibleTerminal(t: Terminal): Terminal {
   return { ...t, x: t.x + (t.w - w) / 2, y: t.y + (t.h - h) / 2, w, h };
 }
 
+/** The outline of a painted port name, in px: the stroke width of the port box in the
+ * SVG and draw.io exports. */
+export const nameOutline = 1;
+
 /** One end of a link: 0 at `from`, 1 at `to`. */
 export type End = 0 | 1;
 
@@ -105,6 +109,19 @@ export function reverses(a: Point, b: Point, c: Point) {
   return Math.hypot(x, y) < shortLead && turn > reversal + angleDrift;
 }
 
+/** The lead of a path from `z[0]`: its start, the point where it first turns and the
+ * next point after the turn (undefined when the path never turns). A repeated point or a
+ * point in the middle of a straight run (a turn of at most `angleDrift`) does not end
+ * the lead, so stage 5 judges the turn that the ink shows. */
+export function leadTurn(z: readonly Point[]): [Point, Point, Point] | undefined {
+  const p = z.filter((q, i) => i === 0 || q.x !== z[i - 1]!.x || q.y !== z[i - 1]!.y);
+  for (let k = 1; k + 1 < p.length; k++) {
+    const a = p[k - 1]!, b = p[k]!, c = p[k + 1]!;
+    const x = b.x - a.x, y = b.y - a.y, u = c.x - b.x, v = c.y - b.y;
+    if (Math.atan2(Math.abs(x * v - y * u), x * u + y * v) * 180 / Math.PI > angleDrift) return [p[0]!, b, c];
+  }
+}
+
 /** Where a polyline leaves a box, walking from one end: the exit point and the index
  * of the next vertex. `left` is false when every later point is inside the box; then
  * the point is the first point. The one clip routine of the exports and the end
@@ -145,4 +162,12 @@ export function visiblePath(points: readonly Point[], from: Terminal, to: Termin
   const lastIndex = points.length - end.next; // index of the vertex before the end exit point
   if (lastIndex < start.next) return [start.point, end.point];
   return [start.point, ...points.slice(start.next, lastIndex), end.point];
+}
+
+/** The visible length of a wire in px: its path between the painted names of its ends. */
+export function visibleLength(w: Wire, a: Terminal, b: Terminal) {
+  const path = visiblePath(w.points, visibleTerminal(a), visibleTerminal(b), w);
+  let sum = 0;
+  for (let i = 1; i < path.length; i++) sum += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y);
+  return sum;
 }
