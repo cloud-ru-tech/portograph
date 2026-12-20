@@ -1,4 +1,4 @@
-import { knownOuterEnds } from './terminal.js';
+import { knownOuterEnds, takesOuterEnd } from './terminal.js';
 import type { Body, Caption, Drawing, Face, Point, Rect, Terminal } from './types.js';
 
 const FACES = new Set<Face>(['N', 'E', 'S', 'W']);
@@ -211,6 +211,14 @@ export function assertPreviousGeometry(value: unknown): asserts value is Drawing
     }
     if (!knownOuterEnds(raw.outerEnds)) {
       throw new Error(`Invalid previous geometry: ${at}.outerEnds must be from, to or both`);
+    }
+    for (const [end, id] of [['from', raw.from], ['to', raw.to]] as const) {
+      if (raw.outerEnds !== end && raw.outerEnds !== 'both') continue;
+      const pin = pinsById.get(id)!;
+      const uses = value.links.reduce((n: number, l) => n + (isRecord(l) ? Number(l.from === id) + Number(l.to === id) : 0), 0);
+      if (!takesOuterEnd(pin) || uses !== 1) {
+        throw new Error(`Invalid previous geometry: ${at}.outerEnds names port ${id}, which is not a named port with one link`);
+      }
     }
     linkIds.add(raw.id);
   }

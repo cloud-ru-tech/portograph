@@ -97,6 +97,10 @@ export function drawingProblems(d: Drawing): string[] {
     if (pin.kind === 'frame' && owner.kind !== 'group') problems.push(`frame terminal ${pin.id} is not on a group`);
     if (!onFace(pin, owner, EPSILON)) problems.push(`terminal ${pin.id} is not on the ${pin.side} edge of ${pin.owner}`);
   }
+  // The link ends on each terminal, counted from the cables themselves: an outer end
+  // needs a named port with one link, whatever its `fan` says (R5).
+  const uses = new Map<string, number>();
+  for (const wire of d.links) for (const id of [wire.from, wire.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
   for (const wire of d.links) {
     if (wire.points.length < 2) { problems.push(`cable ${wire.id} has fewer than two points`); continue; }
     if (!knownOuterEnds(wire.outerEnds)) problems.push(`cable ${wire.id} has unknown outer ends`);
@@ -104,7 +108,7 @@ export function drawingProblems(d: Drawing): string[] {
       const pin = pins.get(id);
       if (!pin) { problems.push(`cable ${wire.id} has unknown terminal ${id}`); continue; }
       const outer = isOuterEnd(wire, k), c = endPoint(pin, wire, k);
-      if (outer && !takesOuterEnd(pin)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with one link`);
+      if (outer && (!takesOuterEnd(pin) || uses.get(id) !== 1)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with one link`);
       if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the ${outer ? 'outer midpoint' : 'centre'} of terminal ${id}`);
     }
     if (wire.labelSegment!==undefined) {
@@ -398,12 +402,10 @@ function titleSpacing(b: Body) {
   };
 }
 
-/** Position along a box side as a 0..1 fraction; float noise at the ends is removed,
- * and at the middle of the edge of an outer end (`midpoint`). */
-function fraction(value: number, start: number, size: number, midpoint = false): number {
+/** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
+function fraction(value: number, start: number, size: number): number {
   if (!size) return 0.5;
   const f = (value - start) / size;
-  if (midpoint && Math.abs(f - 0.5) < 1e-9) return 0.5;
   return Math.abs(f) < 1e-9 ? 0 : Math.abs(f - 1) < 1e-9 ? 1 : f;
 }
 
@@ -413,8 +415,12 @@ function fraction(value: number, start: number, size: number, midpoint = false):
  */
 export function drawnPaths(d: Drawing): Map<string, Point[]> {
   const pins = new Map(d.pins.map(p => [p.id, visibleTerminal(p)]));
-  return new Map(d.links.map(w => [w.id, visiblePath(w.points, pins.get(w.from)!, pins.get(w.to)!)]));
+  return new Map(d.links.map(w => [w.id, visiblePath(w.points, pins.get(w.from)!, pins.get(w.to)!, w)]));
 }
+
+/** The pin of an outer end (`Wire.outerEnds`): the middle of the outer edge of the port
+ * cell, read from the stored decision and the face, never from the path (R1). */
+const outerPin = { N: [0.5, 0], S: [0.5, 1], W: [0, 0.5], E: [1, 0.5] } as const;
 
 /** Arc-length position (-1..1) and offset of a point relative to the nearest place on a path. */
 function labelAnchor(path: Point[], target: Point): { relative: number; offset: Point } {
@@ -589,11 +595,12 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;
     const from = terminal(fromPin), to = terminal(toPin);
-    const path = visiblePath(curves?.get(w)?.waypoints ?? w.points, fromPin, toPin);
+    const path = visiblePath(curves?.get(w)?.waypoints ?? w.points, fromPin, toPin, w);
     const first = path[0]!, last = path.at(-1)!;
     const pinned = (p: Point, box: Rect, prefix: 'exit' | 'entry') => {
-      const outer = isOuterEnd(w, prefix === 'exit' ? 0 : 1);
-      return { [`${prefix}X`]: fraction(p.x, box.x, box.w, outer), [`${prefix}Y`]: fraction(p.y, box.y, box.h, outer), [`${prefix}Perimeter`]: 0 };
+      const pin = prefix === 'exit' ? fromPin : toPin;
+      const [x, y] = isOuterEnd(w, prefix === 'exit' ? 0 : 1) ? outerPin[pin.side] : [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
+      return { [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 };
     };
     const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
       : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };

@@ -1,5 +1,5 @@
 import { haloParents } from './halo.js';
-import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leavesFace, reverses, takesOuterEnd } from './terminal.js';
+import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -250,6 +250,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     if (a.parent === b.parent && overlaps(a,b)) fail('Overlapping bodies ' + a.id + ' and ' + b.id);
   }
   const frames=items.filter(b=>b.kind==='group');
+  const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
     const size = sizeOnFace(expected,p?.side ?? 'N',p?.textRotation === -90);
@@ -313,7 +314,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         !equalLabel(l.label,wire.label) || wire.class !== l.class || wire.dash !== l.dash ||
         (wire.solid!==l.solid && (mode!=='snapshot' || wire.solid!==undefined)) || wire.points.length<2 ||
         !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) || !knownOuterEnds(wire.outerEnds) ||
-        (isOuterEnd(wire,0) && !takesOuterEnd(a)) || (isOuterEnd(wire,1) && !takesOuterEnd(b)) ||
+        // An outer end needs a named port with one link in the topology itself (R5): a
+        // drawing that drops the fan of a shared port does not make it single.
+        (isOuterEnd(wire,0) && !(takesOuterEnd(a) && takesOuterEnd(expectedPins.get(a.id)))) ||
+        (isOuterEnd(wire,1) && !(takesOuterEnd(b) && takesOuterEnd(expectedPins.get(b.id)))) ||
         !same(wire.points[0]!,endPoint(a,wire,0)) || !same(wire.points.at(-1)!,endPoint(b,wire,1))) {
       fail('Missing or misattached link ' + l.id); continue;
     }
@@ -323,6 +327,14 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (!isOuterEnd(wire,end)) continue;
       if (!leavesFace(t,z[0]!,z[1]!)) fail('Link '+l.id+' must leave the outer edge of port '+t.id);
       if (z.length>2 && reverses(z[0]!,z[1]!,z[2]!)) fail('Link '+l.id+' reverses within its lead from port '+t.id);
+      // The ink starts on the edge of the name and never runs inside it.
+      const box=visibleTerminal(t);
+      for (let i=1;i<z.length;i++) {
+        const u=z[i-1]!, v=z[i]!;
+        if (enters({a:u,b:v,minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)},box)) {
+          fail('Link '+l.id+' enters the name of port '+t.id); break;
+        }
+      }
     }
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);

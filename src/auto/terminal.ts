@@ -44,7 +44,8 @@ export function withOuterEnd(value: Wire['outerEnds'], end: End): OuterEnds {
 }
 
 /** Whether a terminal can take an outer end: a named port with one link. */
-export function takesOuterEnd(t: Terminal) {
+export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'> | undefined) {
+  if (!t) return false;
   return t.kind === 'named' && !t.fan;
 }
 
@@ -132,14 +133,15 @@ export function exitBox(points: readonly Point[], box: Rect): { point: Point; ne
 /** A dot: an unnamed port or a group end. The connector paints it; it has no box. */
 export const isDot = (t: Terminal) => t.kind !== 'named';
 
-/** The drawn part of a wire between its painted terminals `from` and `to`
- * (`visibleTerminal`). At a port box it starts where the path leaves the box. At a
- * dot it starts at the dot centre. */
-export function visiblePath(points: readonly Point[], from: Terminal, to: Terminal): Point[] {
-  const leave = (p: readonly Point[], pin: Terminal) => isDot(pin) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
-  const start = leave(points, from);
+/** The drawn part of wire `w` (or of `points`, its smoothed path) between its painted
+ * terminals `from` and `to` (`visibleTerminal`). At a port box it starts where the path
+ * leaves the box. At a dot, and at an outer end (`Wire.outerEnds`, the stored decision),
+ * it starts at the stored end point. */
+export function visiblePath(points: readonly Point[], from: Terminal, to: Terminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
+  const leave = (p: readonly Point[], pin: Terminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
+  const start = leave(points, from, 0);
   const reversed = [...points].reverse();
-  const end = leave(reversed, to);
+  const end = leave(reversed, to, 1);
   const lastIndex = points.length - end.next; // index of the vertex before the end exit point
   if (lastIndex < start.next) return [start.point, end.point];
   return [start.point, ...points.slice(start.next, lastIndex), end.point];

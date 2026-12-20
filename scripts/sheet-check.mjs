@@ -307,6 +307,8 @@ export function geometryProblems(drawing) {
     if (across === undefined) found.add(`terminal ${pin.id} has no face (side ${pin.side})`);
     else if (Math.abs(across) > EPS || Math.min(...along) < -EPS) found.add(`terminal ${pin.id} is off the ${pin.side} face of ${owner.id}`);
   }
+  const uses = new Map();
+  for (const wire of drawing.links) for (const id of [wire.from, wire.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
   for (const wire of drawing.links) {
     if (!Array.isArray(wire.points) || wire.points.length < 2 || !wire.points.every(finitePoint)) { found.add(`cable ${wire.id} has no finite polyline`); continue; }
     if (!wire.points.every((p) => holdsPoint(canvas, p))) found.add(`cable ${wire.id} leaves the canvas`);
@@ -315,6 +317,7 @@ export function geometryProblems(drawing) {
       const pin = pins.get(end);
       if (pin === undefined || !finiteRect(pin)) continue;
       if (wire.outerEnds === k || wire.outerEnds === 'both') {
+        if (uses.get(end) !== 1) found.add(`cable ${wire.id} has an outer end on port ${end}, which more than one link uses`);
         if (!outerEnd(pin, point)) found.add(`cable ${wire.id} does not end on the outer side of the centre line of named port ${end}`);
       } else if (!near(point, centre(pin))) found.add(`cable ${wire.id} does not end on the centre of ${end}`);
     }
