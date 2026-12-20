@@ -452,12 +452,17 @@ clip the path at the painted box with one routine (`exitBox` in `terminal.ts`); 
 the edge where that clip leaves the box. A corner of the outer edge is on the outer edge.
 
 Bodies, faces, port order, seats, the other points of every wire, the labels and the canvas
-stay. Keep the copy only when stage 5 passes the whole drawing (an outer end leaves its face
-outward and does not turn back within a short lead, `reverses`), the visible length of the wire
+stay. What the drawing derives from the moved wire follows it (R1): a straight wire recomputes
+the title halos (`chordHalos`), and a level label takes its place again beside the moved wire;
+a label that finds no place refuses the copy (`label`). The ranking record `alsoFoundBy` is
+dropped from a corrected winner. Keep the copy only when stage 5 passes the whole drawing (an
+outer end leaves its face outward, does not turn back within a short lead, `reverses`, and does
+not enter its painted name), the visible length of the wire
 (between the painted boxes) grows by at most half the short side of each moved name
 (`inkAllowance`: the stroke grows by no more than the thickness of the name it leaves; the
 length metric runs between terminal centres and does not change), the wire gets no new hairpin or hook and no longer long close
-run, keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
+run (all three judged on the painted name boxes that the exports clip at, not on the routing
+reservation), keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
 is worse: crossings, peak, shallow crossings, crowded bends, trace turns, bends, length, area,
 against-flow, peer distance and both costs. Otherwise the end stays at the terminal centre.
 
@@ -469,7 +474,9 @@ Visit the ends once in the order of the solver links, `from` before `to`; an acc
 the incumbent of the next trial. Each wrong-edge end costs one checked drawing, so the work is
 at most two drawings for each link of the sheet. The wire stores the decision (`outerEnds`:
 `from`, `to` or `both`; absent means no outer end). Stage 5, the saved layout, replay,
-smoothing and every export read that record. The length of a link still runs between
+smoothing and every export read that record. Every reader refuses an outer end on a dot, on a
+port with a fan or on a port that more than one link uses (R5). The draw.io export pins an outer
+end at the middle of the outer edge from its face, not from its coordinates. The length of a link still runs between
 terminal centres. A shared name (a port with several links) keeps its ends: moving one of its
 lanes would move the whole bank. `work.endExit` counts wrong-edge ends, shared ends, trials,
 corrections, carried ends and the refusals by their first reason. The alternatives keep the ends of the

@@ -19,7 +19,7 @@ texts name the object:
 | Identity | wrong number of distinct nodes or groups, links or ports; changed sheet title; invalid canvas |
 | Boxes | invalid label box; missing or invalid body; broken nesting; overlapping bodies |
 | Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame |
-| Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend |
+| Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend; an outer end that does not leave the outer edge of its name, turns back within its lead or enters its painted name; an outer end on a dot or a shared port |
 | Metrics | invalid layout metrics (a cost that is not finite) |
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing
@@ -153,8 +153,9 @@ visible ends to measure progress.
 Remove at least one hairpin or hook. Do not add either defect at either
 end. Do not add or extend a long close run in either measure for any pair.
 The [detour admission rule](#severe-detours) still applies. These measures
-do not change the stage 4 prices or the stage 5 checks. The visual
-thresholds are in `src/auto/end-shape.ts`. The 64 px span uses the
+do not change the stage 4 prices. Stage 5 uses the short lead and the reversal angle
+only for an outer end (see [End correction](pipeline.md#end-correction)). The 80 px lead and the
+120° reversal are in `src/auto/terminal.ts`; the other thresholds are in `src/auto/end-shape.ts`. The 64 px span uses the
 clearance scale in `src/auto/clearance.ts`. Each pass has its own starting
 drawing. The 20° limit applies only when a comparison adds crossings.
 
