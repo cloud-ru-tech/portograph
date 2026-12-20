@@ -456,12 +456,16 @@ clip the path at the painted box with one routine (`exitBox` in `terminal.ts`); 
 the edge where that clip leaves the box. A corner of the outer edge is on the outer edge.
 
 Bodies, faces, port order, seats, the other points of every wire, the labels, the title halos,
-the trace colours and the canvas stay. The pass decides nothing that another stage owns: it
-computes what those stages derive from the wires with their own functions, on the incumbent and
-on the copy, compares the two and never writes the result (R1). A copy that would need another
-title halo (`chordHalos`, refusal `halo`), another box or class of a link label (the final
-labels, `alignLinkLabels`, refusal `label`) or another trace colour (`traceColours`, refusal
-`trace`) is refused. The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
+the trace colours and the canvas stay. The pass decides nothing that another stage owns and asks
+no placer: it judges the kept geometry with pure functions and never writes it (R1). A copy that
+would need another title halo (`chordHalos`, a function of the chords, refusal `halo`) or another
+trace colour (`traceColours`, `assignTraces` from no colours, refusal `trace`) is refused. The
+text stays where it is: the painted stroke of the moved wire (its visible path, half the cable
+width on each side) may meet no label chip (`labelArea`), title box or halo (the title box grown
+by the widest cable stroke) that the stroke before the move did not meet (`meetsNewText`,
+refusal `text`); and each caption that held the place rule of the label stage before the move
+holds it after (`labelHolds`: `labelClear` with the caption padding on its run, and no bend
+inside it; the label stage places by the same `labelClear`; refusal `label`). The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
 the copy only when stage 5 passes the whole drawing (an outer end leaves its face outward, does
 not turn back within its lead, `reverses` after the first turn that the ink shows, and does not
 enter its painted name), the visible length of the wire (between the painted boxes) grows by at
