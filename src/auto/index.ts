@@ -123,12 +123,13 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const ends=correctEndExits(net,unique[0]!);
     unique[0]=ends.candidate;
     for (const candidate of unique) bindDrawing(candidate.drawing,doc);
+    // The aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,
+      routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};
