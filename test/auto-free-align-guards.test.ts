@@ -5,6 +5,10 @@ import { autoLayout, evaluate, makeNetwork } from '../src/auto/index.js';
 import { diagonal, freeAlign, insideCanvas, proposals } from '../src/auto/free-align.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { alignLinkLabels, labelHolds, labelScene } from '../src/auto/link-labels.js';
+import { compose } from '../src/auto/evaluate.js';
+import { haloArea, strokeMeets } from '../src/auto/end-exit.js';
+import { cableWidth } from '../src/auto/strokes.js';
+import { visiblePath, visibleTerminal } from '../src/auto/terminal.js';
 import { smoothCables } from '../src/auto/smooth.js';
 import { traceColours } from '../src/auto/evaluate.js';
 import * as directLines from '../src/auto/direct-lines.js';
@@ -23,6 +27,8 @@ interface Plan {
   routes?: Record<string, Point[]>;
   /** Caption boxes (top-left) by link id. */
   captions?: Record<string, [number, number]>;
+  /** Title tops by group id, where not 6 px below the top of the frame. */
+  titles?: Record<string, number>;
   canvas: Rect;
 }
 
@@ -34,7 +40,7 @@ function scene(text: string, plan: Plan) {
   for (const b of d.items) {
     const [x, y, w, h] = plan.bodies[b.id]!;
     // A node caption stands in the middle of the body, a group title at the top of its frame.
-    const ty = b.kind === 'group' ? y + 6 : y + (h - b.titleBox.h) / 2;
+    const ty = plan.titles?.[b.id] ?? (b.kind === 'group' ? y + 6 : y + (h - b.titleBox.h) / 2);
     Object.assign(b, { x, y, w, h, titleBox: { ...b.titleBox, x: x + (w - b.titleBox.w) / 2, y: ty } });
   }
   const at = new Map<string, End>();
@@ -181,6 +187,30 @@ links:
   });
 });
 
+describe('the count of diagonals', () => {
+  it('refuses a copy whose slide misses its peer in floating point (fewer)', () => {
+    // Alpha stands near 2^54 px, where neighbouring numbers are 4 px apart. Its slide by the
+    // offset of the chord rounds and lands 1 px off the level, so the chord stays diagonal.
+    // The slide of Bravo comes too near the idle body.
+    const far = 2 ** 54;
+    const { net, base } = scene(`portograph: 3
+nodes:
+  a: {label: Alpha, ports: [p]}
+  b: {label: Bravo, ports: [p]}
+  idle: {label: Idle}
+links:
+  - {id: main, from: a.p, to: b.p}
+`, {
+      canvas: { x: -128, y: -128, w: 700, h: far + 1024 },
+      bodies: { a: [100, far, 80, 48], b: [300, 1, 80, 48], idle: [300, far, 80, 48] },
+      ends: { main: [[180, far + 24, 'E'], [300, 25, 'W']] },
+    });
+    const { candidate, work } = freeAlign(net, base);
+    expect(candidate).toBeUndefined();
+    expect(work).toMatchObject({ tried: 2, accepted: 0, before: 1, after: 1, refused: { fewer: 1, gap: 1 } });
+  });
+});
+
 describe('a frame that slides', () => {
   const text = `portograph: 3
 groups:
@@ -318,6 +348,36 @@ describe('the canvas', () => {
     for (const r of [{ x: -1, y: 0, w: 50, h: 50 }, { x: 0, y: -1, w: 50, h: 50 }, { x: 51, y: 0, w: 50, h: 50 }, { x: 0, y: 51, w: 50, h: 50 }])
       expect(insideCanvas(r, c)).toBe(false);
   });
+
+  it('reads the padded extent of the copy after its caption is placed again (round 3, R2)', () => {
+    // The leader fills its canvas exactly, with the caption on the rising chord. Sliding Bravo
+    // down levels the chord at y 203; its caption, placed again, stays in the canvas. Sliding
+    // Alpha up levels it at y 103; the caption goes above the chord, past the top padding.
+    const built = scene(`portograph: 3
+nodes:
+  a: {label: Alpha}
+  b: {label: Bravo}
+links:
+  - {id: main, from: a, to: b, label: Caption}
+`, {
+      canvas: { x: -56, y: 84, w: 620, h: 400 },
+      bodies: { a: [100, 200, 80, 48], b: [300, 100, 80, 48] },
+      ends: { main: [[180, 203, 'E'], [300, 103, 'W']] },
+      captions: { main: [182, 173] },
+    });
+    const { net, base } = built;
+    base.drawing = alignLinkLabels(base.drawing);
+    base.drawing.canvas = compose(net, base.drawing, base.drawing.links).canvas;
+    const checked = evaluate(net, base.drawing);
+    expect(checked.errors).toEqual([]);
+    base.metrics = checked.metrics;
+    const { candidate, work } = freeAlign(net, base);
+    expect(work).toMatchObject({ tried: 2, accepted: 1, refused: { canvas: 1 } });
+    const d = candidate!.drawing;
+    expect(d.canvas).toEqual(base.drawing.canvas);
+    expect(insideCanvas(compose(net, d, d.links).canvas, d.canvas)).toBe(true);
+    expect(body(d, 'a').y).toBe(200);
+  });
 });
 
 const pitchSheet = 'goldens/synthetic/a-one-sided-frame-spreads-its-members-to-level-its-links.yaml';
@@ -398,6 +458,65 @@ describe('text', () => {
     const held = autoLayout(doc);
     expect(held.work!.freeAlign!.refused.text).toBe(1);
     expect(held.recommended.revisions ?? []).not.toContain('free-align');
+  });
+
+  it('turns titles in the order of their place, so a rename of frame ids keeps the result (round 3, R3)', () => {
+    // Alpha feeds Bravo on a diagonal; its level form at y 224 or y 324 passes the titles of
+    // Left and Right. Their children are joined by a chord of 10 px. Turning the Left title
+    // first moves its child 10 px and levels that chord, so Right can no longer turn; the
+    // other order turns both. The order of place (Left, then Right) holds under either id.
+    const run = (left: string, right: string) => {
+      const { net, base } = scene(`portograph: 3
+groups: {${left}: {label: Left}, ${right}: {label: Right}}
+nodes: {a: {}, b: {}, c: {group: ${left}}, d: {group: ${right}}}
+links: [{id: main, from: a, to: b}, {id: peer, from: c, to: d}]
+`, {
+        canvas: { x: -40, y: 100, w: 900, h: 300 },
+        bodies: { a: [0, 300, 80, 48], b: [740, 200, 80, 48], c: [188, 264, 44, 32], d: [548, 254, 44, 32],
+          [left]: [155, 210, 110, 130], [right]: [515, 210, 110, 126] },
+        ends: { main: [[80, 324, 'E'], [740, 224, 'W']], peer: [[232, 280, 'E'], [548, 270, 'W']] },
+      });
+      const { candidate, work } = freeAlign(net, base);
+      return { work, links: candidate!.drawing.links.map(w => [w.id, w.points]),
+        titles: candidate!.drawing.items.filter(b => b.kind === 'group').map(b => [b.title.text, b.titleBox.y]).sort() };
+    };
+    const one = run('aa', 'zz'), two = run('zz', 'aa');
+    expect(two).toEqual(one);
+    expect(one.work).toMatchObject({ tried: 6, variants: 1, accepted: 5, refused: { text: 1 } });
+    expect(one.links).toEqual([['main', [{ x: 80, y: 324 }, { x: 740, y: 324 }]], ['peer', [{ x: 232, y: 280 }, { x: 548, y: 270 }]]]);
+  });
+
+  it('counts the painted halo of a title as text that a wire may not newly meet (round 3)', () => {
+    // A vertical wire crosses the title of g, which takes a halo. The other wire, levelled at
+    // y 224, passes 1.5 px above the title box: clear of the bare box, inside the halo. The
+    // copy turns the title to its other ledge, away from the wire.
+    const { net, base } = scene(`portograph: 3
+groups: {g: {label: Title}}
+nodes: {a: {}, b: {}, c: {}, d: {}}
+links: [{id: horizontal, from: a, to: b}, {id: vertical, from: c, to: d}]
+`, {
+      canvas: { x: -20, y: -28, w: 560, h: 430 },
+      bodies: { a: [20, 100, 80, 48], b: [400, 200, 80, 48], c: [200, 10, 80, 48], d: [200, 320, 80, 48], g: [165, 92, 155, 158] },
+      titles: { g: 225.5 },
+      ends: { horizontal: [[100, 124, 'E'], [400, 224, 'W']], vertical: [[240, 58, 'S'], [240, 320, 'N']] },
+    });
+    const g = body(base.drawing, 'g');
+    expect(g.titleHalo).toBe(true);
+    const painted = (d: Drawing, area: Rect) => {
+      const w = wire(d, 'horizontal'), end = (id: string) => visibleTerminal(d.pins.find(p => p.id === id)!);
+      return strokeMeets(visiblePath(w.points, end(w.from), end(w.to), w), cableWidth(false) / 2, area as never);
+    };
+    // The levelled wire meets the halo of the title where it stands, not its bare box.
+    const level = structuredClone(base.drawing);
+    wire(level, 'horizontal').points = [{ x: 100, y: 224 }, { x: 400, y: 224 }];
+    expect([painted(level, g.titleBox), painted(level, haloArea(g)!)]).toEqual([false, true]);
+    const { candidate, work } = freeAlign(net, base);
+    expect(work.variants).toBe(1);
+    const d = candidate!.drawing, now = body(d, 'g');
+    expect(wire(d, 'horizontal').points).toEqual([{ x: 100, y: 224 }, { x: 400, y: 224 }]);
+    expect(now.titleBox.y).not.toBe(225.5);
+    expect(painted(d, haloArea(now) ?? now.titleBox)).toBe(false);
+    expect(evaluate(net, d).errors).toEqual([]);
   });
 
   it('leaves the campus sheet as it was: its feed would meet a title that cannot turn clear', () => {

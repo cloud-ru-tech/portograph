@@ -1,6 +1,7 @@
 import { blocked, chordHalos, companionCrossings, level, turnable, turnTitle } from './direct-lines.js';
 import { keepsClearance, keepsFanTraces } from './detour.js';
 import { detourScene } from './detour-scene.js';
+import { haloArea } from './end-exit.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
 import { compose, evaluate, finishDrawing, rankedTerms, type RankedTerm } from './evaluate.js';
 import { foreignPairs } from './foreign-turn.js';
@@ -118,11 +119,16 @@ export function insideCanvas(extent:Rect,canvas:Rect) {
 }
 
 /** The painted text that a cable stroke may not newly meet, by owner: link captions
- * (`labelArea`), group titles, the sheet title and the names of named ports. */
+ * (`labelArea`), group titles and their painted halos (`haloArea`), the sheet title and the
+ * names of named ports. */
 function textRegions(d:Drawing) {
   const regions=new Map<string,Box>();
   for(const w of d.links) if(w.labelBox) regions.set('caption:'+w.id,labelArea(w)??w.labelBox);
-  for(const b of d.items) if(b.kind==='group' && b.title.text) regions.set('title:'+b.id,b.titleBox);
+  for(const b of d.items) if(b.kind==='group' && b.title.text) {
+    regions.set('title:'+b.id,b.titleBox);
+    const halo=haloArea(b);
+    if(halo) regions.set('halo:'+b.id,halo);
+  }
   if(d.titleBox) regions.set('sheet',d.titleBox);
   for(const p of d.pins) if(p.kind==='named') regions.set('name:'+p.id,visibleTerminal(p));
   return regions;
@@ -178,7 +184,7 @@ function baseScene(net:Network,d:Drawing) {
   const curves=smoothCables(d),captions=labelScene(d);
   return {
     diagonals:d.links.filter(diagonal).length, foreign:foreignPairs(d), companions:companionCrossings(d), curves,
-    turns:roundedTurns(d,curves), held:d.links.map(w=>labelHolds(captions,w)), turnable:new Set(turnable(d).map(b=>b.id)),
+    turns:roundedTurns(d,curves), held:d.links.map(w=>labelHolds(captions,w)), turnable:turnable(d).map(b=>b.id),
     gaps(w:Wire) {
       let close=gaps.get(w.id);
       if(!close) {
@@ -228,12 +234,10 @@ function build(net:Network,d:Drawing,base:Base,{block,members,axis,moves}:Propos
     if(!diagonal(w) && diagonal(next)) return 'tilt';
     links.push(next);
   }
-  // Redundant with the offsets of the proposals and `tilt`; kept as the stated acceptance rule.
+  // Not implied by the offsets of the proposals: in floating point a slide by the offset of
+  // a chord can miss its peer (far from the origin, the sum rounds), and the chord stays
+  // diagonal. The pass promises strictly fewer diagonal chords, so it checks the count.
   if(links.filter(diagonal).length>=base.diagonals) return 'fewer';
-  // Keep the padding that stage 4 reserves: the padded extent of the copy stays inside
-  // the old canvas, which the copy keeps. Containment alone would let a body touch the
-  // edge of the exported drawing.
-  if(!insideCanvas(compose(net,{items,pins},links).canvas,d.canvas)) return 'canvas';
   return {...d,items,pins,links};
 }
 
@@ -250,9 +254,13 @@ function finish(net:Network,d:Drawing,base:Base,raw:Drawing):Drawing|FreeAlignRe
     if(old.points.length===w.points.length && w.points.every((p,j)=>p.x-old.points[j]!.x===v.x && p.y-old.points[j]!.y===v.y)) carried.set(w.id,v);
     else turned.add(w.id);
   }
-  // Only a turned caption is placed again; a carried one keeps its place.
-  const labelled=alignLinkLabels(raw,turned);
-  const next={...labelled,items:chordHalos(labelled)};
+  // Only a turned caption is placed again; a carried one keeps its place. Every guard below
+  // reads this final copy, after the halos and the captions (R2).
+  const next=alignLinkLabels({...raw,items:chordHalos(raw)},turned);
+  // Keep the padding that stage 4 reserves: the padded extent of the copy, with its captions
+  // placed, stays inside the old canvas, which the copy keeps. Containment alone would let a
+  // body or a caption touch the edge of the exported drawing.
+  if(!insideCanvas(compose(net,next,next.links).canvas,d.canvas)) return 'canvas';
   const bodies=new Map(next.items.map(b=>[b.id,b]));
   for(const [i,b] of next.items.entries()) {
     const old=d.items[i]!;
@@ -291,15 +299,18 @@ function finish(net:Network,d:Drawing,base:Base,raw:Drawing):Drawing|FreeAlignRe
   }
   const contacts=newContacts(d,next);
   if(contacts.size) {
-    const titles=[...contacts].map(k=>k.startsWith('title:') ? k.slice(6) : undefined);
-    return titles.every(t=>t!==undefined && base.turnable.has(t)) ? {titles:titles as string[]} : 'text';
+    // A title and its halo belong to the one frame.
+    const titles=new Set([...contacts].map(k=>/^(title|halo):/.test(k) ? k.slice(k.indexOf(':')+1) : ''));
+    return [...titles].every(t=>base.turnable.includes(t)) ? {titles:[...titles]} : 'text';
   }
   return next;
 }
 
 /** One copy of a proposal. A copy that newly meets only group titles is built once more with
  * each of those titles on its other ledge (`turnTitle`, the title turn of direct lines) and
- * checked in full; the owner's rule: move the title away from the links. */
+ * checked in full; the owner's rule: move the title away from the links. One turn can change
+ * whether the next can turn, so the turns go in the order of `turnable` (depth, then place),
+ * never in the order of ids (R3). */
 function copy(net:Network,d:Drawing,base:Base,proposal:Proposal,work:FreeAlignWork):Drawing|FreeAlignRefusal {
   const raw=build(net,d,base,proposal);
   if(typeof raw==='string') return raw;
@@ -307,7 +318,7 @@ function copy(net:Network,d:Drawing,base:Base,proposal:Proposal,work:FreeAlignWo
   if(typeof next==='string' || !('titles' in next)) return next;
   work.variants++;
   let turned:Drawing|undefined=raw;
-  for(const id of [...next.titles].sort()) turned=turned && turnTitle(turned,id);
+  for(const id of base.turnable) if(next.titles.includes(id)) turned=turned && turnTitle(turned,id);
   if(!turned) return 'text';
   const again=finish(net,d,base,turned);
   return typeof again==='string' ? again : 'titles' in again ? 'text' : again;

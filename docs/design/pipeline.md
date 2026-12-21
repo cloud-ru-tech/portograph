@@ -464,9 +464,10 @@ refuses the copy (`caption`). Every caption that held the place rule of the labe
 
 A copy stands only as a whole checked drawing: a level or vertical chord stays level or
 vertical (`tilt`, the 1 px `level` tolerance of direct lines, on either axis), the copy has
-strictly fewer diagonal chords (`fewer`; the proposals and `tilt` already make it so, the
-guard states the rule), its padded extent from `compose` fits the old canvas on all four
-sides, which it keeps (`canvas`), each moved frame and the parent of each moved body keep
+strictly fewer diagonal chords (`fewer`; in floating point a slide far from the origin can
+miss its peer, so the proposals do not make it so), its padded extent from `compose`, with
+its captions placed again, fits the old canvas on all four sides, which it keeps (`canvas`),
+each moved frame and the parent of each moved body keep
 their place and sibling gap (`keepsFramePlace`, `frame`; 36 px `GAP` or the old gap, the
 smaller, `gap`), no moved chord meets a body, terminal or label (`blocked`), no label moves
 onto a frame border (`labels`), no more foreign wire and frame pairs (`foreign`) or crossings
@@ -475,14 +476,17 @@ rounded turn of each wire keeps its vertex (carried with its wire) as a rounded 
 exports (`turns`; a count could trade one corner for another), no longer or closer long run
 (`closeRun`), stage 5 passes (`check`), no term that the ranking reads (`rankedTerms`) is
 worse (refused by the name of the term), and with a previous drawing the stability cost does
-not rise (`stability`). The title halos follow the chords (`chordHalos`).
+not rise (`stability`). The title halos follow the chords (`chordHalos`). Every guard reads
+the copy that is stored: halos and captions are placed first.
 
 The alignment is optional, so a wire stroke (half the cable width) that was clear of a
-caption, a group title, the sheet title or a port name stays clear of it (`text`). The
+caption, a group title or its painted halo (`haloArea`), the sheet title or a port name stays
+clear of it (`text`). The
 owner's rule for titles: move the title away from the links. A copy whose only new contacts
 are with group titles that can turn (`turnable`) is built once more with each of those titles
-on its other ledge (`turnTitle`, the title turn of direct lines) and checked in full again;
-a new contact there, or a title that cannot turn, refuses the copy (`text`).
+on its other ledge (`turnTitle`, the title turn of direct lines) and checked in full again.
+One turn can change whether the next can turn, so the turns go in the order of `turnable`
+(deepest first, then by place), never by id. A new contact there, or a title that cannot turn, refuses the copy (`text`).
 
 Each copy is built from the recommended drawing; no accepted copy feeds another. The fewest
 diagonals win, then the ordinary ranking (`rankCandidates`, with the previous drawing) on
