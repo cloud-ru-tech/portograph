@@ -33,7 +33,9 @@ function scene(text: string, plan: Plan) {
   const d = structuredClone(seed.drawing);
   for (const b of d.items) {
     const [x, y, w, h] = plan.bodies[b.id]!;
-    Object.assign(b, { x, y, w, h, titleBox: { ...b.titleBox, x: x + (w - b.titleBox.w) / 2, y: y + (h - b.titleBox.h) / 2 } });
+    // A node caption stands in the middle of the body, a group title at the top of its frame.
+    const ty = b.kind === 'group' ? y + 6 : y + (h - b.titleBox.h) / 2;
+    Object.assign(b, { x, y, w, h, titleBox: { ...b.titleBox, x: x + (w - b.titleBox.w) / 2, y: ty } });
   }
   const at = new Map<string, End>();
   for (const w of d.links) { at.set(w.from, plan.ends[w.id]![0]); at.set(w.to, plan.ends[w.id]![1]); }
@@ -47,6 +49,7 @@ function scene(text: string, plan: Plan) {
     else delete w.labelBox;
   }
   d.canvas = plan.canvas;
+  d.items = directLines.chordHalos(d);
   const { metrics, errors } = evaluate(net, d);
   if (errors.length) throw Error(errors.join('; '));
   const base: Candidate = { ...seed, drawing: d, metrics, selectionCost: metrics.cost - 0.125 };
@@ -164,17 +167,66 @@ links:
   - {id: ae, from: a, to: e}
   - {id: fa, from: f, to: a}
 `, {
-      canvas: { x: -160, y: 0, w: 720, h: 460 },
-      bodies: { a: [100, 100, 80, 96], b: [300, 186, 80, 48], e: [300, 314, 80, 48], f: [-100, 100, 80, 48] },
+      canvas: { x: -160, y: 0, w: 800, h: 660 },
+      bodies: { a: [100, 100, 80, 96], b: [300, 200, 80, 48], e: [500, 486, 80, 48], f: [-100, 100, 80, 48] },
       ends: {
-        ab1: [[180, 110, 'E'], [300, 210, 'W']], ab2: [[180, 124, 'E'], [300, 224, 'W']], ae: [[180, 138, 'E'], [300, 338, 'W']],
+        ab1: [[180, 124, 'E'], [300, 224, 'W']], ab2: [[180, 138, 'E'], [300, 238, 'W']], ae: [[180, 110, 'E'], [500, 510, 'W']],
         fa: [[-20, 124, 'E'], [100, 124, 'W']],
       },
     });
     const { candidate, work } = freeAlign(net, base);
-    expect(work).toMatchObject({ before: 3, after: 1 });
+    expect(work).toMatchObject({ before: 3, after: 1, accepted: 2 });
     expect(candidate!.drawing.links.filter(diagonal).length).toBe(1);
-    expect(body(candidate!.drawing, 'b').y).toBe(86);
+    expect(body(candidate!.drawing, 'b').y).toBe(100);
+  });
+});
+
+describe('a frame that slides', () => {
+  const text = `portograph: 3
+groups:
+  g: {label: Garden}
+nodes:
+  a: {label: Alpha, group: g}
+  c: {label: Charlie, group: g}
+  b: {label: Bravo}
+links:
+  - {id: main, from: a, to: b}
+  - {id: inner, from: a, to: c, label: In}
+`;
+  it('carries the caption of an internal link with its frame and keeps it on its run', () => {
+    const { net, base } = scene(text, {
+      canvas: { x: -40, y: -40, w: 600, h: 560 },
+      bodies: { g: [60, 40, 160, 240], a: [100, 80, 80, 48], c: [100, 200, 80, 48], b: [300, 260, 80, 48] },
+      ends: { main: [[180, 104, 'E'], [300, 284, 'W']], inner: [[140, 128, 'S'], [140, 200, 'N']] },
+      captions: { inner: [146, 150] },
+    });
+    expect(labelHolds(labelScene(base.drawing), wire(base.drawing, 'inner'))).toBe(true);
+    const { candidate } = freeAlign(net, base);
+    const was = wire(base.drawing, 'inner'), now = wire(candidate!.drawing, 'inner');
+    const dy = body(candidate!.drawing, 'a').y - body(base.drawing, 'a').y;
+    expect(dy).toBe(180);
+    expect(now.labelBox).toEqual({ ...was.labelBox, y: was.labelBox!.y + dy });
+  });
+
+  it('drops the halo of a title that no chord crosses any more', () => {
+    const { net, base } = scene(`portograph: 3
+groups:
+  g: {label: Garden}
+nodes:
+  a: {label: Alpha}
+  b: {label: Bravo}
+  c: {label: Charlie, group: g}
+links:
+  - {id: main, from: a, to: b}
+`, {
+      canvas,
+      bodies: { a: [100, 100, 80, 48], b: [300, 200, 80, 48], g: [196, 150, 88, 120], c: [210, 228, 60, 30] },
+      ends: { main: [[180, 124, 'E'], [300, 224, 'W']] },
+    });
+    expect(body(base.drawing, 'g').titleHalo).toBe(true);
+    const { candidate } = freeAlign(net, base);
+    expect(candidate!.drawing.links.filter(diagonal)).toEqual([]);
+    expect(body(candidate!.drawing, 'g').titleHalo).toBeUndefined();
   });
 });
 
@@ -217,6 +269,10 @@ describe('the proposals', () => {
     const two = plain([{ id: 'a' }, { id: 'b' }, { id: 'c' }], [['a1', 'a', 'E'], ['a2', 'a', 'S'], ['b1', 'b', 'W'], ['c1', 'c', 'N']],
       [['a1', 'b1', chord(40, 10, 100, 60)], ['a2', 'c1', chord(20, 40, 60, 100)]]);
     expect(listed(two).filter(([id]) => id === 'a')).toEqual([]);
+    // A bent link beside a diagonal chord holds the block too.
+    const mixed = plain([{ id: 'a' }, { id: 'b' }, { id: 'c' }], [['a1', 'a', 'E'], ['a2', 'a', 'E'], ['b1', 'b', 'W'], ['c1', 'c', 'W']],
+      [['a1', 'b1', chord(40, 10, 100, 60)], ['a2', 'c1', [{ x: 40, y: 30 }, { x: 70, y: 30 }, { x: 70, y: 90 }, { x: 100, y: 90 }]]]);
+    expect(listed(mixed).filter(([id]) => id === 'a')).toEqual([]);
   });
 
   it('leaves a frame with a link end or a frame child alone', () => {
@@ -238,6 +294,13 @@ describe('the proposals', () => {
     expect(frame.map(p => Object.fromEntries(p.moves))).toEqual([
       { a: 50, c: 50, idle: 50 }, { a: -10, c: -10, idle: -10 }, { a: 50, c: -10, idle: 0 },
     ]);
+  });
+
+  it('offers no change of pitch when a linked member has two offsets', () => {
+    const d = plain([{ id: 'g', kind: 'group' }, { id: 'a', parent: 'g' }, { id: 'c', parent: 'g' }, { id: 'b' }, { id: 'e' }, { id: 'f' }],
+      [['a1', 'a', 'E'], ['a2', 'a', 'E'], ['c1', 'c', 'E'], ['b1', 'b', 'W'], ['e1', 'e', 'W'], ['f1', 'f', 'W']],
+      [['a1', 'b1', chord(40, 10, 100, 60)], ['a2', 'f1', chord(40, 20, 100, 90)], ['c1', 'e1', chord(40, 110, 100, 100)]]);
+    expect([...proposals(d)].filter(p => p.block.id === 'g').map(p => new Set(p.moves.values()).size)).toEqual([1, 1, 1]);
   });
 
   it('offers no copy where no boundary chord is diagonal, also with sub-pixel offsets', () => {
