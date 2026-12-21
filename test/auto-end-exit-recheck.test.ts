@@ -241,12 +241,12 @@ links:
 
   it('refuses the corner grazes of the corpus', () => {
     // a-flat-block-member-pushed-past-its-box-falls-back: et14 left its pill at 84 degrees.
-    // The placement trial now replaces that drawing; it stays the first alternative, and
-    // the correction runs on it here.
+    // The placement trial now replaces that drawing; it stays the first alternative before
+    // free alignment moves the winner, and the correction runs on it here.
     const doc = parse(readFileSync('goldens/synthetic/a-flat-block-member-pushed-past-its-box-falls-back.yaml', 'utf8'));
     const r = autoLayout(doc);
     expect(r.work!.placementTrial!.picked).toBeDefined();
-    const out = correctEndExits(orderForSearch(makeNetwork(doc)), r.alternatives[0]!), d = out.candidate.drawing;
+    const out = correctEndExits(orderForSearch(makeNetwork(doc)), beforeFreeAlign(r).alternatives[0]!), d = out.candidate.drawing;
     expect(out.work.refused.graze).toBe(2);
     const pins = new Map(d.pins.map(p => [p.id, p]));
     for (const w of d.links) for (const end of [0, 1] as const) {

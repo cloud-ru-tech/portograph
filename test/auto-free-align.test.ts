@@ -93,10 +93,12 @@ describe('free alignment on the recommended drawing', () => {
     const { doc, result } = sheet('a-flat-block-member-pushed-past-its-box-falls-back');
     const d = result.recommended.drawing;
     expect(result.recommended.revisions?.slice(-2)).toEqual(['free-align', 'end-exit']);
+    // On the seats of the trial placement both Upstream feeds stand vertical.
+    expect(result.work!.placementTrial!.picked).toBeDefined();
     for (const id of ['edge-1.po01~up-13', 'edge-2.po01~up-11']) {
       const w = d.links.find(l => l.id === id)!;
       expect(w.points).toHaveLength(2);
-      expect(w.points[0]!.y).toBe(w.points[1]!.y);
+      expect(w.points[0]!.x).toBe(w.points[1]!.x);
     }
     const saved = saveAutoLayout(doc, d), restored = restoreAutoLayout(doc, saved);
     expect(saveAutoLayout(doc, restored)).toBe(saved);
