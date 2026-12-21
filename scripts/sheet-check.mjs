@@ -7,7 +7,8 @@
  * the drawing and the draw.io file, and compare the replay byte for byte. A check names each problem it finds; nothing is skipped.
  *
  * The drawing is the `Drawing` of `src/auto/types.ts`: `items` (bodies of nodes, groups and mesh buses), `pins` (terminals on a face),
- * `links` (cables with a polyline from terminal centre to terminal centre) and `canvas`.
+ * `links` (cables with a polyline from terminal centre to terminal centre, or from the outer
+ * end of a named port that `outerEnds` names) and `canvas`.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -28,6 +29,16 @@ const right = (r) => r.x + r.w;
 const bottom = (r) => r.y + r.h;
 const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const near = (a, b) => Math.abs(a.x - b.x) <= EPS && Math.abs(a.y - b.y) <= EPS;
+// An outer end (`outerEnds` of a cable) stands on a named port, on the line through its
+// centre along the face normal, outward of the centre and inside the port box. The
+// engine puts it on the edge of the painted name; this check needs no text measure.
+const outerEnd = (pin, p) => {
+  if (pin.kind !== 'named') return false;
+  const c = centre(pin), row = pin.side === 'N' || pin.side === 'S';
+  const along = row ? p.x - c.x : p.y - c.y, across = row ? p.y - c.y : p.x - c.x;
+  const out = pin.side === 'N' || pin.side === 'W' ? -across : across, half = (row ? pin.h : pin.w) / 2;
+  return Math.abs(along) <= EPS && out > EPS && out <= half + EPS;
+};
 const holds = (outer, inner) => inner.x >= outer.x - EPS && inner.y >= outer.y - EPS && right(inner) <= right(outer) + EPS && bottom(inner) <= bottom(outer) + EPS;
 const holdsPoint = (outer, p) => holds(outer, { x: p.x, y: p.y, w: 0, h: 0 });
 const visible = (text) => typeof text === 'string' && text.trim() !== '';
@@ -296,12 +307,19 @@ export function geometryProblems(drawing) {
     if (across === undefined) found.add(`terminal ${pin.id} has no face (side ${pin.side})`);
     else if (Math.abs(across) > EPS || Math.min(...along) < -EPS) found.add(`terminal ${pin.id} is off the ${pin.side} face of ${owner.id}`);
   }
+  const uses = new Map();
+  for (const wire of drawing.links) for (const id of [wire.from, wire.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
   for (const wire of drawing.links) {
     if (!Array.isArray(wire.points) || wire.points.length < 2 || !wire.points.every(finitePoint)) { found.add(`cable ${wire.id} has no finite polyline`); continue; }
     if (!wire.points.every((p) => holdsPoint(canvas, p))) found.add(`cable ${wire.id} leaves the canvas`);
-    for (const [end, point] of [[wire.from, wire.points[0]], [wire.to, wire.points.at(-1)]]) {
+    if (![undefined, 'from', 'to', 'both'].includes(wire.outerEnds)) found.add(`cable ${wire.id} has unknown outer ends ${wire.outerEnds}`);
+    for (const [end, point, k] of [[wire.from, wire.points[0], 'from'], [wire.to, wire.points.at(-1), 'to']]) {
       const pin = pins.get(end);
-      if (pin !== undefined && finiteRect(pin) && !near(point, centre(pin))) found.add(`cable ${wire.id} does not end on the centre of ${end}`);
+      if (pin === undefined || !finiteRect(pin)) continue;
+      if (wire.outerEnds === k || wire.outerEnds === 'both') {
+        if (uses.get(end) !== 1) found.add(`cable ${wire.id} has an outer end on port ${end}, which more than one link uses`);
+        if (!outerEnd(pin, point)) found.add(`cable ${wire.id} does not end on the outer side of the centre line of named port ${end}`);
+      } else if (!near(point, centre(pin))) found.add(`cable ${wire.id} does not end on the centre of ${end}`);
     }
     if (wire.labelBox !== undefined && (!finiteRect(wire.labelBox) || !holds(canvas, wire.labelBox))) found.add(`the label of cable ${wire.id} leaves the canvas`);
   }

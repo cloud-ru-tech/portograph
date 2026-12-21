@@ -4,15 +4,12 @@ import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
 import type { Face, Point, Terminal, Wire } from './types.js';
 
-// Prototype screen from the visual review of short reversals, in px and degrees.
-const shortLead=80;
-const reversal=120;
+import { angleDrift, reversal, shortLead } from './terminal.js';
 // One full span on the clearance debt scale, in projected px.
 const longRun=debtSpan;
 // Visual heuristics for a glancing return along the port face.
 const hookTurn=60; // degrees, inclusive
 const hookSlope=2; // minimum tangent to normal ratio
-const angleDrift=1e-10; // degrees of roundoff at an exact angle boundary
 
 export function endShape(a:Point,b:Point,c:Point,far:Point,face:Face) {
   const x=b.x-a.x,y=b.y-a.y,u=c.x-b.x,v=c.y-b.y;
@@ -51,7 +48,11 @@ export function improvesEnds(old:Ends,next:Ends) {
 // Track spans with sustained ink overlap separately, so a shorter span
 // cannot hide a new, more severe contact.
 type Close=Map<string,{length:number;overlap:number}>;
-export function closeRuns(w:Wire,a:Terminal,b:Terminal,scene:DetourScene) {
+// `terminal` gives the box at which a neighbour's runs are clipped. The default is the
+// routing reservation of the scene; a pass that clips the measured wire at its painted
+// names (`visibleTerminal`) gives the same clip for the neighbour, so both strokes are
+// compared as the exports paint them. The scene's obstacles stay as they are.
+export function closeRuns(w:Wire,a:Terminal,b:Terminal,scene:DetourScene,terminal:(t:Terminal)=>Terminal=t=>t) {
   type Run=ReturnType<typeof visibleRuns>[number];
   const others=new Map<Wire,Map<number,Run>>();
   return (wire:Wire,start:Terminal,end:Terminal)=>{
@@ -64,7 +65,7 @@ export function closeRuns(w:Wire,a:Terminal,b:Terminal,scene:DetourScene) {
         if(u.owner===a.owner || u.owner===b.owner || v.owner===a.owner || v.owner===b.owner) return false;
         let runs=others.get(s.w);
         if(!runs) {
-          runs=new Map(visibleRuns(s.w,u,v).map(r=>[r.i,r]));
+          runs=new Map(visibleRuns(s.w,terminal(u),terminal(v)).map(r=>[r.i,r]));
           others.set(s.w,runs);
         }
         const t=runs.get(s.i);

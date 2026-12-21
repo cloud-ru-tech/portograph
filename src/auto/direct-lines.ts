@@ -48,15 +48,21 @@ export interface DirectWork {
 // replay. The halo follows the chords of the whole drawing, so a title
 // that moved away from them loses it.
 // A link label shows its owner only by its place, so every label stays solid.
-function protectText(d:Drawing,moved:Set<string>,ids:Set<string>,carried:Set<string>) {
-  for(const w of d.links) if(ids.has(w.id) && w.points.length!==2) throw Error('Expected chord for '+w.id);
+/** The bodies of `d` with `titleHalo` on each group title that a chord (a two-point
+ * wire) enters, and on no other. The one rule of the halo flag (also `end-exit.ts`). */
+export function chordHalos(d:Drawing) {
   const edges=d.links.filter(w=>w.points.length===2).map(w=>segment(w.points[0]!,w.points[1]!));
-  const items=d.items.map(b=>{
+  return d.items.map(b=>{
     if(b.kind!=='group') return b;
     const copy={...b};
     delete copy.titleHalo;
     return edges.some(s=>enters(s,b.titleBox)) ? {...copy,titleHalo:true as const} : copy;
   });
+}
+
+function protectText(d:Drawing,moved:Set<string>,ids:Set<string>,carried:Set<string>) {
+  for(const w of d.links) if(ids.has(w.id) && w.points.length!==2) throw Error('Expected chord for '+w.id);
+  const items=chordHalos(d);
   if(!d.links.some(w=>moved.has(w.id) && w.labelBox)) return {...d,items};
   const aligned=alignLinkLabels({...d,items},moved);
   // A moved label must have found a place on the new segment. Never

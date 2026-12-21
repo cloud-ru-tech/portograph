@@ -38,7 +38,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
-| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `near-slot`, `direct-lines`). | |
+| **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `near-slot`, `direct-lines`, `end-exit`). | |
+| **outer end** | A link end on a named port with one link that stands at the middle of the outer edge of the painted name box, not at the terminal centre. Only the end correction makes one, on the recommended drawing; the wire stores it (`outerEnds`). | the terminal centre, where every other end stands |
 | **hairpin / hook** | A short lead that reverses direction / a short return along the port face. See [link ends](docs/design/quality.md#link-ends). | |
 | **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |
@@ -97,7 +98,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |
 | Severe detour: an excess of two size units and half the length, the larger | `severeExcess`, `src/auto/detour.ts` | A jog round one node is never severe; a roundabout longer than the way to the other end is. The detour pass and the placement trial read the one scale. |
 | Detour prototype, 20° and 1.0 times the crossing charge | `src/auto/detour-price.ts` | Require twice the shallow angle threshold and the full saving that offsets the crossing cost. |
-| Shape prototype, 80 px, 120° and 64 px | `src/auto/end-shape.ts` | Screen short reversals and protect sustained gaps between wires. |
+| Shape prototype, 80 px, 120° and 64 px | `src/auto/terminal.ts` (`shortLead`, `reversal`), `src/auto/end-shape.ts` (64 px) | Screen short reversals and protect sustained gaps between wires. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
@@ -105,6 +106,9 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. A seat can leave half a pixel between two terminal centres. |
 | Title crossing band: one title line height | `textCrossings`, `src/auto/direct-lines.ts` | A crossing this near a group or sheet title reads as on it, even behind a halo. A preference among copies of one batch, before the cost. |
 | Sibling gap of a revised frame 36 px | `GAP` via `keepsFramePlace`, `src/auto/frames.ts` | A frame that a revision moves or grows keeps the placement gap to its siblings (bus bars with their tap stems included); a tighter gap never becomes tighter. The same floor as `foreign-turn`. |
+| End correction ink allowance: half the short side of the painted name box, for each moved end | `inkAllowance`, `src/auto/end-exit.ts` | The visible stroke may grow by half the thickness of the name that each moved end leaves (a wire with two moved ends: the sum), no more: a small local change of the end. Owner: "allow a small length increase". |
+| End correction kept text: no new contact of the painted stroke with a label chip, title or halo | `meetsNewText`, `textRegions`, `src/auto/end-exit.ts`; `labelHolds`, `labelClear`, `src/auto/link-labels.ts` | The halo region is the title box grown by `cableWidth(true)`, as the exports paint it. A caption keeps the place rule of the label stage that it held. |
+| End correction stroke clearance: half the cable width from the painted name | `grazesName`, `src/auto/end-exit.ts`; `nameOutline`, `src/auto/terminal.ts` | The stroke of a corrected end (half of `cableWidth`, px) stays clear of the painted name (the visible box grown by half its 1 px outline) beyond the point where it leaves it. A first run turned so far toward a corner of the outer edge that it grazes the corner is refused. |
 | Raster cap 256 MiB of RGBA | `src/render/raster.ts` | PNG export refuses a surface it cannot allocate. |
 | Fallback clearance 8 px, deadline 10 s a batch | `src/route/fallback.ts` | Hand layout only; libavoid runs in a worker that the host can end. |
 

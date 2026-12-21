@@ -45,7 +45,7 @@ it('gives every placement that is not larger a direct-lines trial and keeps the 
   expect(work.cut).toBe(work.trials.filter(t=>t.cut.length).length);
   expect(work.trials.map(t=>t.rank)).toEqual([...work.trials.map(t=>t.rank)].sort((a,b)=>a-b));
   expect(work.trials.some(t=>t.rank===work.picked && t.verdict==='accepted')).toBe(true);
-  expect(next.revisions).toEqual(['direct-lines']);
+  expect(next.revisions).toEqual(['direct-lines','end-exit']);
   expect(next.metrics).toMatchObject({bends:0,shallowCrossings:0,crowdedBends:0});
   expect(companionCrossings(next.drawing)).toBe(0);
   // The price: more crossings and a higher peak; the gain: no tour, shorter, smaller.

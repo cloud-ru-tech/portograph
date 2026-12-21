@@ -1,5 +1,6 @@
 import { directLines } from './direct-lines.js';
 import { trialPlacements } from './placement-trial.js';
+import { correctEndExits } from './end-exit.js';
 import { retryNearSlot } from './near-slots.js';
 import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
@@ -109,13 +110,15 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     // direct lines as the leader.
     const placementTrial=limited ? undefined : trialPlacements(net,candidates,refused,previous,align,lined);
     const unique=distinctDrawings(candidates);
-    for (const candidate of unique) {
-      candidate.drawing=align(candidate.drawing);
-      bindDrawing(candidate.drawing,doc);
-    }
+    for (const candidate of unique) candidate.drawing=align(candidate.drawing);
+    // The last change of the recommended drawing, in every mode: a named end
+    // whose ink leaves its name through another edge takes the outer midpoint.
+    const ends=correctEndExits(net,unique[0]!);
+    unique[0]=ends.candidate;
+    for (const candidate of unique) bindDrawing(candidate.drawing,doc);
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,
+      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,endExit:ends.work,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,

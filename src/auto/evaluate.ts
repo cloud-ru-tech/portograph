@@ -1,4 +1,5 @@
 import { haloParents } from './halo.js';
+import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -155,6 +156,16 @@ function assignTraces(drawing: Drawing, adjacency: Neighbors) {
   }
 }
 
+/** The trace colours that `assignTraces` gives the links of `drawing` from no colours, in
+ * link order (undefined for a drawing that fails a check). The end correction compares
+ * them before and after a move: a move that would change a colour is refused (R1). */
+export function traceColours(net: Network, drawing: Drawing): (number|undefined)[] {
+  const links=drawing.links.map(l=>{ const copy={...l}; delete copy.trace; return copy; });
+  const copy={...drawing,links}, adjacency: Neighbors=new Map();
+  if (!inspect(net,copy,adjacency).errors.length) assignTraces(copy,adjacency);
+  return links.map(l=>l.trace);
+}
+
 /** Compare the final geometry with the independent topology, including extra or
  * missing records. */
 export function evaluate(net: Network, drawing: Drawing): Evaluation {
@@ -249,6 +260,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     if (a.parent === b.parent && overlaps(a,b)) fail('Overlapping bodies ' + a.id + ' and ' + b.id);
   }
   const frames=items.filter(b=>b.kind==='group');
+  const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
     const size = sizeOnFace(expected,p?.side ?? 'N',p?.textRotation === -90);
@@ -311,9 +323,31 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     if (!a || !b || !wire || wire.from !== l.from || wire.to !== l.to || wire.primary !== l.primary ||
         !equalLabel(l.label,wire.label) || wire.class !== l.class || wire.dash !== l.dash ||
         (wire.solid!==l.solid && (mode!=='snapshot' || wire.solid!==undefined)) || wire.points.length<2 ||
-        !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) ||
-        !same(wire.points[0]!,center(a)) || !same(wire.points.at(-1)!,center(b))) {
+        !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) || !knownOuterEnds(wire.outerEnds) ||
+        // An outer end needs a named port with one link in the topology itself (R5): a
+        // drawing that drops the fan of a shared port does not make it single.
+        (isOuterEnd(wire,0) && !(takesOuterEnd(a) && takesOuterEnd(expectedPins.get(a.id)))) ||
+        (isOuterEnd(wire,1) && !(takesOuterEnd(b) && takesOuterEnd(expectedPins.get(b.id)))) ||
+        !same(wire.points[0]!,endPoint(a,wire,0)) || !same(wire.points.at(-1)!,endPoint(b,wire,1))) {
       fail('Missing or misattached link ' + l.id); continue;
+    }
+    // An outer end (terminal.ts) is ink from the edge of the name: its first run
+    // leaves the face outward and does not turn back within a short lead.
+    if (wire.outerEnds) for (const [end,t,z] of [[0,a,wire.points],[1,b,[...wire.points].reverse()]] as const) {
+      if (!isOuterEnd(wire,end)) continue;
+      if (!leavesFace(t,z[0]!,z[1]!)) fail('Link '+l.id+' must leave the outer edge of port '+t.id);
+      // The lead runs to the first turn that the ink shows: a point in the middle of a
+      // straight run does not shorten it.
+      const lead=leadTurn(z);
+      if (lead && reverses(...lead)) fail('Link '+l.id+' reverses within its lead from port '+t.id);
+      // The ink starts on the edge of the name and never runs inside it.
+      const box=visibleTerminal(t);
+      for (let i=1;i<z.length;i++) {
+        const u=z[i-1]!, v=z[i]!;
+        if (enters({a:u,b:v,minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)},box)) {
+          fail('Link '+l.id+' enters the name of port '+t.id); break;
+        }
+      }
     }
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);
@@ -333,10 +367,13 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (delta[net.flow] <= eps) againstFlow++;
     }
     const points=wire.points;
+    // Length runs between terminal centres: an outer end counts from its
+    // terminal centre, so the end correction does not change the length.
+    const centred=centredPoints(wire,a,b);
+    for (let i=1;i<centred.length;i++) length+=distance(centred[i-1]!,centred[i]!)*(l.primary ? 1.5 : 1);
     for (let i=1;i<points.length;i++){
       const u=points[i-1]!, v=points[i]!;
       if (same(u,v)) continue;
-      length+=distance(u,v)*(l.primary ? 1.5 : 1);
       const bend=i>1 && isBend(points[i-2]!,u,v);
       if (bend) {
         bends++;
@@ -344,8 +381,9 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       }
       // The centre-to-lane fan inside a shared port is covered by its
       // box in SVG and clipped away in draw.io. Keep checking its geometry.
-      const hidden=(i===1 && contains(a,{...v,w:0,h:0})) ||
-        (i===points.length-1 && contains(b,{...u,w:0,h:0}));
+      // An outer end starts its ink on the edge of the name: nothing is hidden.
+      const hidden=(i===1 && !isOuterEnd(wire,0) && contains(a,{...v,w:0,h:0})) ||
+        (i===points.length-1 && !isOuterEnd(wire,1) && contains(b,{...u,w:0,h:0}));
       segments.push({a:u,b:v,bend,id:l.id,index:i,width:hidden?0:cableWidth(l.primary),
         minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)});
     }

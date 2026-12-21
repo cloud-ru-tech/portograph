@@ -79,7 +79,7 @@ export interface Scene {
   pins: Terminal[];
 }
 export interface Wire extends Cable {
-  /** Polyline including both terminal centers. */
+  /** Polyline from end to end: a terminal centre, or the outer midpoint of an outer end. */
   points: Point[];
   /** Axis-aligned extent of the painted label. */
   labelBox?: Rect;
@@ -87,6 +87,10 @@ export interface Wire extends Cable {
   labelSegment?: number;
   /** Optional tracing colour assigned after checking actual crossings. */
   trace?: number;
+  /** The outer ends of the wire: the ends that the end correction (`end-exit.ts`) moved
+   * from the terminal centre to the middle of the outer edge of the painted name box.
+   * Absent: both ends at their terminal centres, as in every drawing through 0.7.x. */
+  outerEnds?: 'from' | 'to' | 'both';
 }
 /** Drawing in world coordinates. Canvas encloses all geometry with padding. */
 export interface Drawing extends Scene {

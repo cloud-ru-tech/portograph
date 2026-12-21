@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'end-exit';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -70,6 +70,8 @@ export interface SearchWork {
   direct?: ReturnType<typeof import('./direct-lines.js').directLines>;
   /** Direct lines on other placements when the leader keeps a severe tour on a parallel companion. */
   placementTrial?: import('./placement-trial.js').PlacementWork;
+  /** The end correction of the recommended drawing (`end-exit.ts`). */
+  endExit?: import('./end-exit.js').EndExitWork;
   foreignTurn?: import('./foreign-turn.js').ForeignWork;
   blockChords?: import('./blocks.js').BlockWork;
   /** Full search only. Graph edge probes and checked drawings are separate. */
