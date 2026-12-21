@@ -519,6 +519,79 @@ links: [{id: horizontal, from: a, to: b}, {id: vertical, from: c, to: d}]
     expect(evaluate(net, d).errors).toEqual([]);
   });
 
+  it('refuses a title turn that tilts the level chords inside its frame (round 4)', () => {
+    // The feed of Alpha levels at y 224 once the title of Group moves to its other ledge. The
+    // turn carries the two peer chords inside the frame 458.2 px down, where their 1 px rise
+    // rounds onto the diagonal tolerance: one diagonal before, two after.
+    const cy = 255.4, dy = 256.4;
+    const { net, base } = scene(`portograph: 3
+groups: {g: {label: Group}}
+nodes: {a: {}, b: {}, c: {group: g}, d: {group: g}, e: {group: g}, f: {group: g}, idle: {}}
+links: [{id: main, from: a, to: b}, {id: peer, from: c, to: d}, {id: second, from: e, to: f}]
+`, {
+      canvas: { x: -40, y: 100, w: 1900, h: 800 },
+      bodies: { a: [0, 300, 80, 48], b: [1740, 200, 80, 48], idle: [1740, 300, 80, 48], c: [188, cy - 16, 44, 32],
+        d: [350, dy - 16, 44, 32], e: [490, cy - 16, 44, 32], f: [650, dy - 16, 44, 32], g: [155, 210, 600, 550] },
+      ends: { main: [[80, 324, 'E'], [1740, 224, 'W']], peer: [[232, cy, 'E'], [350, dy, 'W']], second: [[534, cy, 'E'], [650, dy, 'W']] },
+    });
+    const turned = directLines.turnTitle(base.drawing, 'g')!;
+    expect(turned.links.filter(diagonal).length).toBe(3);
+    const { candidate, work } = freeAlign(net, base);
+    expect(candidate).toBeUndefined();
+    expect(work).toMatchObject({ tried: 2, variants: 1, accepted: 0, before: 1, after: 1, refused: { tilt: 1, gap: 1 } });
+  });
+
+  it('judges the title-turn variant by every guard, on the copy after the turn (round 4)', () => {
+    // The halo sheet: the level feed newly meets the halo of g, and the variant turns the title.
+    // Below it stand a wire with rounded turns, a captioned wire and a free wire. Each case
+    // breaks one guard after the real turn; the plain copy and the other slide stay as they are.
+    const { net, base } = scene(`portograph: 3
+groups: {g: {label: Title}}
+nodes: {a: {}, b: {}, c: {}, d: {}, e: {}, f: {}, h: {}, i: {}, k: {}, l: {}}
+links:
+  - {id: horizontal, from: a, to: b}
+  - {id: vertical, from: c, to: d}
+  - {id: around, from: e, to: f}
+  - {id: captioned, from: h, to: i, label: Station}
+  - {id: free, from: k, to: l}
+`, {
+      canvas: { x: -20, y: -28, w: 640, h: 720 },
+      bodies: { a: [20, 100, 80, 48], b: [400, 200, 80, 48], c: [200, 10, 80, 48], d: [200, 320, 80, 48], g: [165, 92, 155, 158],
+        e: [4, 441, 80, 48], f: [490, 441, 80, 48], h: [4, 541, 80, 48], i: [490, 541, 80, 48], k: [4, 621, 80, 48], l: [490, 621, 80, 48] },
+      titles: { g: 225.5 },
+      ends: { horizontal: [[100, 124, 'E'], [400, 224, 'W']], vertical: [[240, 58, 'S'], [240, 320, 'N']],
+        around: [[84, 465, 'E'], [490, 465, 'W']], captioned: [[84, 565, 'E'], [490, 565, 'W']], free: [[84, 645, 'E'], [490, 645, 'W']] },
+      routes: { around: [{ x: 84, y: 465 }, { x: 138, y: 465 }, { x: 138, y: 448 }, { x: 390, y: 448 }, { x: 390, y: 465 }, { x: 490, y: 465 }] },
+      captions: { captioned: [190, 549] },
+    });
+    const real = directLines.turnTitle;
+    const run = (change?: (t: Drawing, d: Drawing) => Drawing) => {
+      const spy = vi.spyOn(directLines, 'turnTitle').mockImplementation((d, id) => {
+        const t = real(d, id);
+        return t && change ? change(structuredClone(t), d) : t;
+      });
+      const result = freeAlign(net, base);
+      spy.mockRestore();
+      return result;
+    };
+    const plain = run();
+    expect(plain.work).toMatchObject({ tried: 2, variants: 1, accepted: 2, refused: {} });
+    const points = (t: Drawing, id: string, p: Point[]) => { wire(t, id).points = p; return t; };
+    const cases: [string, (t: Drawing, d: Drawing) => Drawing][] = [
+      ['tilt', t => points(t, 'vertical', [{ x: 240, y: 58 }, { x: 242, y: 320 }])],
+      ['fewer', t => points(t, 'horizontal', [{ x: 100, y: 224 }, { x: 400, y: 229 }])],
+      ['canvas', t => { body(t, 'k').x -= 100; return t; }],
+      ['frame', t => { Object.assign(body(t, 'g'), { x: 236, w: 84 }); return t; }],
+      ['caption', t => { wire(t, 'captioned').labelBox = { ...wire(t, 'captioned').labelBox!, y: 640 }; return t; }],
+      ['turns', t => points(t, 'around', [{ x: 84, y: 465 }, { x: 150, y: 465 }, { x: 150, y: 448 }, { x: 390, y: 448 }, { x: 390, y: 465 }, { x: 490, y: 465 }])],
+      ['closeRun', t => points(t, 'free', [{ x: 150, y: 450 }, { x: 380, y: 450 }])],
+      // The turn that does not move the title: the copy still meets it.
+      ['text', (_t, d) => d],
+    ];
+    const seen = cases.map(([, change]) => run(change).work);
+    expect(seen.map(w => [w.variants, w.accepted, w.refused])).toEqual(cases.map(([guard]) => [1, 1, { [guard]: 1 }]));
+  });
+
   it('leaves the campus sheet as it was: its feed would meet a title that cannot turn clear', () => {
     const { recommended, work } = autoLayout(parse(readFileSync('goldens/real/avd-campus-fabric.yaml', 'utf8')));
     expect(work!.freeAlign!.refused.text).toBe(1);

@@ -3,7 +3,7 @@ import { keepsClearance, keepsFanTraces } from './detour.js';
 import { detourScene } from './detour-scene.js';
 import { haloArea } from './end-exit.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
-import { compose, evaluate, finishDrawing, rankedTerms, type RankedTerm } from './evaluate.js';
+import { compose, evaluate, finishDrawing, rankedTerms, type Evaluation, type Metrics, type RankedTerm } from './evaluate.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace, separation } from './frames.js';
 import { GAP } from './grid/layout.js';
@@ -197,11 +197,12 @@ function baseScene(net:Network,d:Drawing) {
 }
 type Base=ReturnType<typeof baseScene>;
 
-/** The moved bodies, terminals and wires of one proposal, before captions and checks, or the
- * reason it cannot stand. Nodes keep their sizes and ports their seats; a frame follows its
+/** The moved bodies, terminals and wires of one proposal, before captions and guards; or
+ * `route` when it cannot be built: the ends of a routed (bent) link would move apart, and the
+ * pass draws no new route. Nodes keep their sizes and ports their seats; a frame follows its
  * members with its old insets, so it grows or shrinks by the change of pitch. A link between
  * two moved owners keeps its shape; a chord between owners that move apart turns. */
-function build(net:Network,d:Drawing,base:Base,{block,members,axis,moves}:Proposal):Drawing|FreeAlignRefusal {
+function build(d:Drawing,{block,members,axis,moves}:Proposal):Drawing|'route' {
   const size=axis==='x'?'w':'h';
   const low=Math.min(...members.map(b=>b[axis]+moves.get(b.id)!))-Math.min(...members.map(b=>b[axis]));
   const high=Math.max(...members.map(b=>b[axis]+b[size]+moves.get(b.id)!))-Math.max(...members.map(b=>b[axis]+b[size]));
@@ -230,23 +231,16 @@ function build(net:Network,d:Drawing,base:Base,{block,members,axis,moves}:Propos
       if(a===b) next.labelBox=slid(w.labelBox,axis,a);
       else delete next.labelSegment;
     }
-    // A level or vertical chord stays level or vertical.
-    if(!diagonal(w) && diagonal(next)) return 'tilt';
     links.push(next);
   }
-  // Not implied by the offsets of the proposals: in floating point a slide by the offset of
-  // a chord can miss its peer (far from the origin, the sum rounds), and the chord stays
-  // diagonal. The pass promises strictly fewer diagonal chords, so it checks the count.
-  if(links.filter(diagonal).length>=base.diagonals) return 'fewer';
   return {...d,items,pins,links};
 }
 
-/** The finished copy of `raw` (captions placed, halos, every guard), or the reason it cannot
- * stand. Wires are compared with `d` by geometry: unchanged, carried (all points by one
- * vector) or turned. */
-function finish(net:Network,d:Drawing,base:Base,raw:Drawing):Drawing|FreeAlignRefusal|{titles:string[]} {
+/** How each wire of `copy` differs from `d`, by geometry: unchanged, carried (all points by
+ * one vector) or turned. */
+function changes(d:Drawing,copy:Drawing) {
   const changed=new Set<string>(),turned=new Set<string>(),carried=new Map<string,Point>();
-  for(const [i,w] of raw.links.entries()) {
+  for(const [i,w] of copy.links.entries()) {
     const old=d.links[i]!;
     if(samePoints(old.points,w.points)) continue;
     changed.add(w.id);
@@ -254,13 +248,46 @@ function finish(net:Network,d:Drawing,base:Base,raw:Drawing):Drawing|FreeAlignRe
     if(old.points.length===w.points.length && w.points.every((p,j)=>p.x-old.points[j]!.x===v.x && p.y-old.points[j]!.y===v.y)) carried.set(w.id,v);
     else turned.add(w.id);
   }
-  // Only a turned caption is placed again; a carried one keeps its place. Every guard below
-  // reads this final copy, after the halos and the captions (R2).
-  const next=alignLinkLabels({...raw,items:chordHalos(raw)},turned);
+  return {changed,turned,carried};
+}
+
+/** The derived parts of a built copy: the title halos follow the chords (`chordHalos`) and
+ * each turned caption is placed again; a carried caption keeps its place. */
+function derive(d:Drawing,raw:Drawing) {
+  return alignLinkLabels({...raw,items:chordHalos(raw)},changes(d,raw).turned);
+}
+
+/** What one round shares: the recommended drawing, what the guards read from it (derived
+ * once, on the first copy) and the whole-drawing check. */
+interface Round {
+  net:Network; d:Drawing; previous:Drawing|undefined; work:FreeAlignWork;
+  scene():Base;
+  judge(drawing:Drawing):Evaluation & {drawing:Drawing};
+  /** The ranked terms and the stability cost of `d`, from its own check. */
+  leader():{was:ReturnType<typeof rankedTerms>;stable:number|undefined};
+}
+
+/**
+ * Every acceptance guard of the pass, on the final copy `next` (halos and captions placed,
+ * title turns done) against the recommended drawing: the one place that decides whether a
+ * copy stands. Each copy, the plain one and its title-turn variant alike, comes here once, as
+ * the last step; after it only stage 5 writes the traces of the copy. Returns the checked
+ * copy, the first failed guard, or the group titles that it newly meets when every other
+ * geometric guard passes and each of them can turn (`text`, see `copy`).
+ */
+function accept(r:Round,next:Drawing):{drawing:Drawing;metrics:Metrics}|FreeAlignRefusal|{titles:string[]} {
+  const {net,d,previous}=r,base=r.scene();
+  // A level or vertical chord stays level or vertical.
+  if(next.links.some((w,i)=>!diagonal(d.links[i]!) && diagonal(w))) return 'tilt';
+  // Not implied by the offsets of the proposals: in floating point a slide by the offset of
+  // a chord can miss its peer (far from the origin, the sum rounds), and a title turn moves
+  // the chords inside its frame. The pass promises strictly fewer diagonal chords.
+  if(next.links.filter(diagonal).length>=base.diagonals) return 'fewer';
   // Keep the padding that stage 4 reserves: the padded extent of the copy, with its captions
   // placed, stays inside the old canvas, which the copy keeps. Containment alone would let a
   // body or a caption touch the edge of the exported drawing.
   if(!insideCanvas(compose(net,next,next.links).canvas,d.canvas)) return 'canvas';
+  const {changed,turned,carried}=changes(d,next);
   const bodies=new Map(next.items.map(b=>[b.id,b]));
   for(const [i,b] of next.items.entries()) {
     const old=d.items[i]!;
@@ -276,11 +303,11 @@ function finish(net:Network,d:Drawing,base:Base,raw:Drawing):Drawing|FreeAlignRe
   if(blocked(next,changed)) return 'blocked';
   if(!keepsLabelBorders(d,next)) return 'labels';
   // Every caption that held the place rule of the label stage holds it on the copy, and a
-  // turned caption was placed again (the label stage wrote a new record for it).
+  // turned caption was placed again (the label stage wrote a new box for it).
   const captions=labelScene(next);
   for(const [i,w] of next.links.entries()) {
     if(!w.labelBox) continue;
-    if(turned.has(w.id) && w===raw.links[i]) return 'caption';
+    if(turned.has(w.id) && w.labelBox===d.links[i]!.labelBox) return 'caption';
     if((base.held[i] || turned.has(w.id)) && !labelHolds(captions,w)) return 'caption';
   }
   if(foreignPairs(next)>base.foreign) return 'foreign';
@@ -303,24 +330,31 @@ function finish(net:Network,d:Drawing,base:Base,raw:Drawing):Drawing|FreeAlignRe
     const titles=new Set([...contacts].map(k=>/^(title|halo):/.test(k) ? k.slice(k.indexOf(':')+1) : ''));
     return [...titles].every(t=>base.turnable.includes(t)) ? {titles:[...titles]} : 'text';
   }
-  return next;
+  const {was,stable}=r.leader();
+  const checked=r.judge(next);
+  if(checked.errors.length) return 'check';
+  const now=rankedTerms(net,checked.metrics);
+  const worse=(Object.keys(was) as RankedTerm[]).find(k=>now[k]>was[k]);
+  if(worse) return worse;
+  if(previous && (stabilityCost(previous,checked.drawing)??0)>(stable??0)) return 'stability';
+  return {drawing:checked.drawing,metrics:checked.metrics};
 }
 
 /** One copy of a proposal. A copy that newly meets only group titles is built once more with
- * each of those titles on its other ledge (`turnTitle`, the title turn of direct lines) and
- * checked in full; the owner's rule: move the title away from the links. One turn can change
- * whether the next can turn, so the turns go in the order of `turnable` (depth, then place),
- * never in the order of ids (R3). */
-function copy(net:Network,d:Drawing,base:Base,proposal:Proposal,work:FreeAlignWork):Drawing|FreeAlignRefusal {
-  const raw=build(net,d,base,proposal);
+ * each of those titles on its other ledge (`turnTitle`, the title turn of direct lines); the
+ * owner's rule: move the title away from the links. One turn can change whether the next can
+ * turn, so the turns go in the order of `turnable` (depth, then place), never in the order of
+ * ids (R3). The variant is a copy of its own and passes every guard (`accept`) again. */
+function copy(r:Round,proposal:Proposal) {
+  const raw=build(r.d,proposal);
   if(typeof raw==='string') return raw;
-  const next=finish(net,d,base,raw);
-  if(typeof next==='string' || !('titles' in next)) return next;
-  work.variants++;
+  const plain=accept(r,derive(r.d,raw));
+  if(typeof plain==='string' || !('titles' in plain)) return plain;
+  r.work.variants++;
   let turned:Drawing|undefined=raw;
-  for(const id of base.turnable) if(next.titles.includes(id)) turned=turned && turnTitle(turned,id);
+  for(const id of r.scene().turnable) if(plain.titles.includes(id)) turned=turned && turnTitle(turned,id);
   if(!turned) return 'text';
-  const again=finish(net,d,base,turned);
+  const again=accept(r,derive(r.d,turned));
   return typeof again==='string' ? again : 'titles' in again ? 'text' : again;
 }
 
@@ -358,24 +392,17 @@ export function freeAlign(net:Network,base:Candidate,previous?:Drawing):{candida
     const traced={...drawing,links:drawing.links.map(w=>{ const copy={...w}; delete copy.trace; return copy; })};
     return {drawing:traced,...finishDrawing(net,traced)};
   };
-  let derived:Base|undefined;
-  let was:ReturnType<typeof rankedTerms>|undefined, stable:number|undefined;
+  let derived:Base|undefined, leader:ReturnType<Round['leader']>|undefined;
+  const round:Round={net,d,previous,work,judge,
+    scene:()=>derived??=baseScene(net,d),
+    leader:()=>leader??={was:rankedTerms(net,judge(d).metrics),stable:previous && stabilityCost(previous,d)},
+  };
   const accepted:{candidate:Candidate;count:number;key:number[]}[]=[];
   for(const proposal of proposals(d)) {
     work.tried++;
-    const next=copy(net,d,derived??=baseScene(net,d),proposal,work);
-    if(typeof next==='string') { refuse(next); continue; }
-    if(!was) {
-      was=rankedTerms(net,judge(d).metrics);
-      stable=previous && stabilityCost(previous,d);
-    }
-    const checked=judge(next);
-    if(checked.errors.length) { refuse('check'); continue; }
-    const now=rankedTerms(net,checked.metrics);
-    const worse=(Object.keys(was) as RankedTerm[]).find(k=>now[k]>was![k]);
-    if(worse) { refuse(worse); continue; }
+    const checked=copy(round,proposal);
+    if(typeof checked==='string') { refuse(checked); continue; }
     const {drawing}=checked;
-    if(previous && (stabilityCost(previous,drawing)??0)>(stable??0)) { refuse('stability'); continue; }
     work.accepted++;
     const {alsoFoundBy:_,...kept}=base;
     accepted.push({count:drawing.links.filter(diagonal).length,key:geometryKey(proposal),candidate:{

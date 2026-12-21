@@ -476,15 +476,18 @@ rounded turn of each wire keeps its vertex (carried with its wire) as a rounded 
 exports (`turns`; a count could trade one corner for another), no longer or closer long run
 (`closeRun`), stage 5 passes (`check`), no term that the ranking reads (`rankedTerms`) is
 worse (refused by the name of the term), and with a previous drawing the stability cost does
-not rise (`stability`). The title halos follow the chords (`chordHalos`). Every guard reads
-the copy that is stored: halos and captions are placed first.
+not rise (`stability`). The title halos follow the chords (`chordHalos`). One function
+(`accept`) runs every guard on the final copy, with its halos and captions placed and its
+title turns done; each copy, the plain one and its title-turn variant alike, goes through it
+once, as the last step. Only `route` is decided while the copy is built: a routed link whose
+ends would move apart gives no copy.
 
 The alignment is optional, so a wire stroke (half the cable width) that was clear of a
 caption, a group title or its painted halo (`haloArea`), the sheet title or a port name stays
 clear of it (`text`). The
 owner's rule for titles: move the title away from the links. A copy whose only new contacts
 are with group titles that can turn (`turnable`) is built once more with each of those titles
-on its other ledge (`turnTitle`, the title turn of direct lines) and checked in full again.
+on its other ledge (`turnTitle`, the title turn of direct lines) and checked in full again by `accept`, with no guard left out.
 One turn can change whether the next can turn, so the turns go in the order of `turnable`
 (deepest first, then by place), never by id. A new contact there, or a title that cannot turn, refuses the copy (`text`).
 
