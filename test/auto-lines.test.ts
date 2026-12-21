@@ -1,4 +1,4 @@
-import { blocked, companionCrossings, directLines, turnable } from '../src/auto/direct-lines.js';
+import { blocked, chordHalos, companionCrossings, directLines, turnable } from '../src/auto/direct-lines.js';
 import { finalLabels } from '../src/auto/final-labels.js';
 import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
@@ -10,13 +10,23 @@ import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
 import { assertPreviousGeometry } from '../src/auto/stability.js';
+import { beforeFreeAlign } from './free-align-stage.js';
+
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 
 it('passes a chord behind a haloed group title through the whole layout, replay and exports',()=>{
   const doc=read('a-chord-can-pass-behind-a-group-title'),net=makeNetwork(doc);
-  const {recommended,alternatives,work}=autoLayout(doc),drawing=recommended.drawing;
+  const full=autoLayout(doc),{recommended,alternatives,work}=beforeFreeAlign(full),drawing=recommended.drawing;
   expect(recommended.revisions?.at(-1)).toBe('direct-lines');
+  // Free alignment then moves a block: every link stays a chord, the halos follow the chords,
+  // and the final drawing replays and exports as it is.
+  const final=full.recommended.drawing;
+  expect(full.recommended.revisions?.at(-1)).toBe('free-align');
+  expect(final.links.every(w=>w.points.length===2)).toBe(true);
+  expect(final.items.map(b=>!!b.titleHalo)).toEqual(chordHalos(final).map(b=>!!b.titleHalo));
+  expect(restoreAutoLayout(doc,saveAutoLayout(doc,final))).toEqual(final);
+  expect(renderAutoSvg(restoreAutoLayout(doc,saveAutoLayout(doc,final)))).toBe(renderAutoSvg(final));
   expect(alternatives[0]!.metrics.bends).toBeGreaterThan(0);
   expect(work!.direct).toMatchObject({exhausted:false,sceneTooLarge:false,blockLimit:false});
   expect(drawing.links.every(w=>w.points.length===2)).toBe(true);
@@ -46,15 +56,18 @@ it('passes a chord behind a haloed group title through the whole layout, replay 
 
 it('reseats an entire bank without moving bodies and replays the extra crossings',()=>{
   const doc=read('a-block-reseats-straight-members-for-direct-lines');
-  const {recommended:next,alternatives,work}=autoLayout(doc),base=alternatives[0]!;
+  const full=autoLayout(doc),{recommended:next,alternatives,work}=beforeFreeAlign(full),base=alternatives[0]!;
   expect(next.revisions?.at(-1)).toBe('direct-lines');
+  expect(full.recommended.revisions?.at(-1)).toBe('free-align');
+  expect(full.recommended.drawing.links.every(w=>w.points.length===2)).toBe(true);
+  expect(restoreAutoLayout(doc,saveAutoLayout(doc,full.recommended.drawing))).toEqual(full.recommended.drawing);
   expect(next.drawing.items.map(({x,y,w,h})=>[x,y,w,h])).toEqual(base.drawing.items.map(({x,y,w,h})=>[x,y,w,h]));
   expect(next.drawing.links.every(w=>w.points.length===2)).toBe(true);
   expect(next.metrics.crossings).toBeGreaterThan(base.metrics.crossings);
   expect(next.metrics.bends).toBe(0);
   expect(work!.direct!.changed).toBeGreaterThan(0);
   const reversed=autoLayout({...doc,links:doc.links.slice().reverse(),nodes:Object.fromEntries(Object.entries(doc.nodes).reverse())});
-  expect(reversed.recommended.drawing).toEqual(next.drawing);
+  expect(reversed.recommended.drawing).toEqual(full.recommended.drawing);
   expect(restoreAutoLayout(doc,saveAutoLayout(doc,next.drawing))).toEqual(next.drawing);
 });
 
@@ -170,9 +183,11 @@ it('changes a complete solid block as one and leaves a fabric block whole when i
 });
 
 it('compares copies that straighten the same links by cost, so fewer crossings win',()=>{
-  const {recommended}=autoLayout(read('a-block-routes-only-the-refused-member-around-a-body'));
+  const full=autoLayout(read('a-block-routes-only-the-refused-member-around-a-body')),{recommended}=beforeFreeAlign(full);
   expect(recommended.revisions?.at(-1)).toBe('direct-lines');
   expect(recommended.metrics).toMatchObject({bends:0,crossings:9,maxCrossingsPerLink:4});
+  // Free alignment keeps every ranked term: no more crossings and no bend.
+  expect(full.recommended.metrics).toMatchObject({bends:0,crossings:9,maxCrossingsPerLink:4});
 });
 
 it('reseats the straight members of a block in its own unit when another unit fails',()=>{
@@ -269,7 +284,7 @@ it('keeps a chord the clearance band away from a body that is not its end',()=>{
 
 it('counts whole-drawing trials against the budget and skips a scene over the limit',()=>{
   const doc=read('a-block-routes-only-the-refused-member-around-a-body'),net=makeNetwork(doc);
-  const {alternatives}=autoLayout(doc),base=alternatives[0]!;
+  const {alternatives}=beforeFreeAlign(autoLayout(doc)),base=alternatives[0]!;
   expect(base.revisions ?? []).not.toContain('direct-lines');
   const ranked=[base],work=directLines(net,ranked,[],undefined,1);
   expect(work).toMatchObject({attempts:1,exhausted:true});

@@ -13,6 +13,7 @@ import { drawnPaths } from '../src/auto/render.js';
 import { fitHeight } from '../src/auto/ranking.js';
 import { acceptance, keptTours, allChords, companionTour, companionUnits, excessOf, excursion, excursionUnits, freeTerms, refuses, refusesSight, sightCases, trialAttempts, trialBound, trialChecks, trialPlacements, visibleExcess } from '../src/auto/placement-trial.js';
 import type { Body, Drawing, Point } from '../src/auto/types.js';
+import { beforeFreeAlign } from './free-align-stage.js';
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 const screens=()=>({screens:0});
@@ -21,13 +22,14 @@ const screens=()=>({screens:0});
 // picks an all-chord placement with more crossings.
 const roomDoc=read('a-room-that-crosses-a-routed-link-is-declined');
 const roomNet=orderForSearch(makeNetwork(roomDoc));
-const room=autoLayout(roomDoc);
+// Free alignment then moves a block of the trial winner: the trial reads the search before it.
+const roomFull=autoLayout(roomDoc),room=beforeFreeAlign(roomFull);
 const roomBase=room.alternatives[0]!;
 
 // A clear excursion and a shadow on a sheet that authors 8:1; the trial leaves that aspect.
 const flatDoc=read('a-flat-block-of-named-ports-keeps-the-floor-on-the-drawn-chord');
 const flatNet=orderForSearch(makeNetwork(flatDoc));
-const flat=autoLayout(flatDoc);
+const flat=beforeFreeAlign(autoLayout(flatDoc));
 // The trial picks another placement there; the leader before it stays the first alternative.
 const flatLead=flat.alternatives[0]!;
 
@@ -168,7 +170,7 @@ it('takes the trial on the two flat sheets that author an aspect (goldens)',()=>
   expect(fitHeight(flat.recommended.drawing)).toBeLessThan(fitHeight(flatLead.drawing));
   expect(keptTours(flatNet,flat.recommended.drawing)).toEqual([]);
   expect([flatLead.metrics.bends,flat.recommended.metrics.bends]).toEqual([8,1]);
-  const gapDoc=read('a-flat-gap-is-chosen-again-after-the-fan-round'),gap=autoLayout(gapDoc),gapNet=orderForSearch(makeNetwork(gapDoc));
+  const gapDoc=read('a-flat-gap-is-chosen-again-after-the-fan-round'),gap=beforeFreeAlign(autoLayout(gapDoc)),gapNet=orderForSearch(makeNetwork(gapDoc));
   expect(gapNet.aspect).toBe(3);
   expect(gap.work!.placementTrial!.picked).toBeDefined();
   expect(keptTours(gapNet,gap.recommended.drawing)).toEqual([]);
@@ -197,7 +199,7 @@ it('picks the ranking winner among accepted drawings of a single-link trial and 
 });
 
 it('keeps a drawing with no crossing: a shadow there buys no crossing',()=>{
-  const lone=read('a-foreign-turn-cannot-buy-a-crossing'),{recommended,work}=autoLayout(lone);
+  const lone=read('a-foreign-turn-cannot-buy-a-crossing'),{recommended,work}=beforeFreeAlign(autoLayout(lone));
   const trial=work!.placementTrial!;
   expect(trial.sight.map(c=>[c.id,c.reason])).toEqual([['den1~oak','shadow']]);
   expect(trial.trials.length).toBeGreaterThan(0);
@@ -217,14 +219,16 @@ it('keeps the previous drawing, and decides the same with reversed input, in par
   expect(old.work!.placementTrial!.trials.map(t=>t.verdict)).toContain('stability');
   expect(old.work!.placementTrial!.picked).toBeUndefined();
   // The end correction runs on the recommended drawing after the trial; the alternative is not corrected.
-  expect(old.recommended.drawing).toEqual(correctEndExits(roomNet,roomBase).candidate.drawing);
-  const same=autoLayout(roomDoc,{previous:saveAutoLayout(roomDoc,room.recommended.drawing)});
-  expect(same.recommended.drawing).toEqual(room.recommended.drawing);
+  // Free alignment may move a block of the kept leader first; then the leader is its first alternative.
+  if(old.recommended.revisions?.includes('free-align')) expect(old.alternatives[0]!.drawing).toEqual(roomBase.drawing);
+  else expect(old.recommended.drawing).toEqual(correctEndExits(roomNet,roomBase).candidate.drawing);
+  const same=autoLayout(roomDoc,{previous:saveAutoLayout(roomDoc,roomFull.recommended.drawing)});
+  expect(same.recommended.drawing).toEqual(roomFull.recommended.drawing);
   const reversed=autoLayout({...roomDoc,links:roomDoc.links.slice().reverse(),nodes:Object.fromEntries(Object.entries(roomDoc.nodes).reverse())});
-  expect(reversed.recommended.drawing).toEqual(room.recommended.drawing);
+  expect(reversed.recommended.drawing).toEqual(roomFull.recommended.drawing);
   const built=await import('../dist/index.js' as string) as typeof import('../src/index.js');
-  expect((await built.autoLayoutParallel(roomDoc)).recommended.drawing).toEqual(room.recommended.drawing);
-  const saved=saveAutoLayout(roomDoc,room.recommended.drawing);
+  expect((await built.autoLayoutParallel(roomDoc)).recommended.drawing).toEqual(roomFull.recommended.drawing);
+  const saved=saveAutoLayout(roomDoc,roomFull.recommended.drawing);
   expect(saveAutoLayout(roomDoc,restoreAutoLayout(roomDoc,saved))).toEqual(saved);
   expect(autoLayout(roomDoc,{fast:true}).work!.placementTrial).toBeUndefined();
   // The alternatives keep the earlier leader first.
@@ -233,7 +237,7 @@ it('keeps the previous drawing, and decides the same with reversed input, in par
 });
 
 it('changes nothing when a shadowed feed has no better placement (golden)',()=>{
-  const sheet=read('a-shadowed-feed-with-no-better-placement-keeps-its-drawing'),{recommended,work}=autoLayout(sheet);
+  const sheet=read('a-shadowed-feed-with-no-better-placement-keeps-its-drawing'),{recommended,work}=beforeFreeAlign(autoLayout(sheet));
   const trial=work!.placementTrial!,n=orderForSearch(makeNetwork(sheet));
   expect(trial.sight.map(c=>[c.id,c.reason])).toEqual([['ch2~ex1','shadow']]);
   expect(trial.trials.length).toBeGreaterThan(0);
@@ -244,7 +248,7 @@ it('changes nothing when a shadowed feed has no better placement (golden)',()=>{
 });
 
 it('opens no excursion when the open chord fails stage 5',()=>{
-  const sheet=read('a-batch-splits-by-the-covers-its-links-cross'),{recommended,work}=autoLayout(sheet);
+  const sheet=read('a-batch-splits-by-the-covers-its-links-cross'),{recommended,work}=beforeFreeAlign(autoLayout(sheet));
   const trial=work!.placementTrial!;
   // The chord passed the screen of direct lines, and stage 5 refused it.
   expect(trial.screens).toBe(1);
@@ -359,7 +363,7 @@ it('counts every whole-drawing inspection of the trial at its owner and stays wi
     (()=>{const d=parse(migrate(readFileSync('goldens/synthetic/a-room-that-crosses-a-routed-link-is-declined.yaml','utf8')));(d.links[0] as {label?:string}).label='Transit';return d;})(),
   ];
   for(const sheet of sheets) {
-    const n=orderForSearch(makeNetwork(sheet)),{recommended,alternatives,work}=autoLayout(sheet);
+    const n=orderForSearch(makeNetwork(sheet)),{recommended,alternatives,work}=beforeFreeAlign(autoLayout(sheet));
     const ranked=work!.placementTrial!.picked===undefined ? [recommended,...alternatives] : [...alternatives];
     const before=inspectionCount();
     const trial=trialPlacements(n,ranked,[]);

@@ -440,11 +440,86 @@ detour pass; skip the pass when the block catalogue is cut off. See
 `work.direct` for trials, screens, guards by name, limits and wires
 straightened.
 
+### Free alignment
+
+On the recommended drawing of a full layout, after the [placement trial](#placement-trial)
+and the final labels and before the [end correction](#end-correction) (`free-align.ts`,
+revision `free-align`). A *block* is a node, or a frame whose children are all nodes and
+that no link ends on. When every link between a block and the rest of the drawing is a chord
+that leaves one side of the block and arrives at the opposite face of its other end, the
+block may slide along that side: one rigid copy for each distinct offset of a diagonal
+chord (the whole frame, idle children too). When each linked member of a frame has one
+offset, one more copy gives each linked member its own offset and leaves each idle (unlinked)
+member in place, if that differs from every rigid slide (a change of pitch). The frame
+follows its members with its old insets, so a change of pitch makes it taller or wider; a
+top title moves with the top edge, a bottom title with the bottom edge. Node sizes, terminal
+faces and terminal offsets stay. A bent link whose two ends would move apart refuses the copy
+(`route`).
+
+A carried wire (all points moved by one vector) keeps its caption on its run. A chord that
+changes its angle drops its stored caption place (segment and envelope), and the label stage
+places the caption again (`alignLinkLabels` for those wires only); a caption it cannot place
+refuses the copy (`caption`). Every caption that held the place rule of the label stage
+(`labelHolds`) before holds it on the copy, moved or not (`caption`).
+
+A copy stands only as a whole checked drawing: a level or vertical chord stays level or
+vertical (`tilt`, the 1 px `level` tolerance of direct lines, on either axis), the copy has
+strictly fewer diagonal chords (`fewer`; in floating point a slide far from the origin can
+miss its peer, so the proposals do not make it so), its padded extent from `compose`, with
+its captions placed again, fits the old canvas on all four sides, which it keeps (`canvas`),
+each moved frame and the parent of each moved body keep
+their place and sibling gap (`keepsFramePlace`, `frame`; 36 px `GAP` or the old gap, the
+smaller, `gap`), no moved chord meets a body, terminal or label (`blocked`), no label moves
+onto a frame border (`labels`), no more foreign wire and frame pairs (`foreign`) or crossings
+of parallel companions (`companion`), no longer run along a frame rim (`clearance`), each
+rounded turn of each wire keeps its vertex (carried with its wire) as a rounded turn of the
+exports (`turns`; a count could trade one corner for another), no longer or closer long run
+(`closeRun`), stage 5 passes (`check`), no term that the ranking reads (`rankedTerms`) is
+worse (refused by the name of the term), and with a previous drawing the stability cost does
+not rise (`stability`). The title halos follow the chords (`chordHalos`). One function
+(`accept`) runs every guard on the final copy, with its halos and captions placed and its
+title turns done; each copy, the plain one and its title-turn variant alike, goes through it
+once, as the last step. Only `route` is decided while the copy is built: a routed link whose
+ends would move apart gives no copy.
+
+The alignment is optional, so a wire stroke (half the cable width) that was clear of a
+caption, a group title or its painted halo (`haloArea`), the sheet title or a port name stays
+clear of it (`text`). The
+owner's rule for titles: move the title away from the links. A copy whose only new contacts
+are with group titles that can turn (`turnable`) is built once more with each of those titles
+on its other ledge (`turnTitle`, the title turn of direct lines) and checked in full again by `accept`, with no guard left out.
+One turn can change whether the next can turn, so the turns go in the order of `turnable`
+(deepest first, then by place), never by id. A new contact there, or a title that cannot turn, refuses the copy (`text`).
+
+Each copy is built from the recommended drawing; no accepted copy feeds another. The fewest
+diagonals win, then the ordinary ranking (`rankCandidates`, with the previous drawing) on
+copies sorted by the geometry of the block (its box, the axis and the moves of its members
+top to bottom), which breaks a last tie; no id decides (R3). The winner keeps the selection
+adjustment of the leader (selection cost less cost) on its own cost. The earlier drawing
+stays the first alternative; `work.duplicates` counts the aligned copy among the inputs of
+the last distinct set. The end correction then judges the aligned drawing; free alignment
+never sees an outer end (a drawing with one is refused, `outerEnds`).
+
+Work (`work.freeAlign`): `bound` bounds the copies, not the inspections: at most four rigid
+copies for each link (its two end nodes and their two frames) and one pitch copy for each
+group; `tried` counts them. A copy with new title contacts is built once more (`variants`,
+at most `tried`). `checks` counts the whole-drawing checks where they happen: one of the
+recommended drawing and one for each copy that passed every geometric guard, at most
+`1 + tried`. Each copy also reads the label scene, the smoothing and the close runs of the
+whole drawing once (twice with a variant), a finite traversal with no cut. It records the
+copies accepted, the diagonal chords before and after and the refusals by their first
+reason. Fast layouts skip it. Replay reads the saved drawing and never runs it.
+
+A frame that spreads its members can hold empty room between them: the room mirrors the
+gap between their peers, and the canvas does not grow. Two equal sibling frames can end at
+different heights after one of them slides: the links are what the input states, and the
+shared edge line of two frames is no relation of the input.
+
 ### End correction
 
 The last change of the recommended drawing, in every mode (full, `--fast`, `--previous`,
 `--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). It runs after the
-[placement trial](#placement-trial) too: the trial can replace the leader, and the correction
+[placement trial](#placement-trial) and [free alignment](#free-alignment) too: the trial can replace the leader, and the correction
 must judge the drawing that is finally recommended. Before the trial it would correct a leader
 that the trial may then put among the alternatives, and the trial would compare a corrected
 leader with uncorrected challengers. The search is the

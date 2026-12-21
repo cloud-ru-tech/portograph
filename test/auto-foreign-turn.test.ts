@@ -12,6 +12,8 @@ import { chooseBranches, foreignPairs, foreignTurns, improvesTurns, retryForeign
 import { finalLabels } from '../src/auto/final-labels.js';
 import { keepsLabelBorders } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
+import { beforeFreeAlign } from './free-align-stage.js';
+
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 const small='a-turn-in-another-group-repacks-the-feeds';
@@ -37,10 +39,15 @@ it('counts actual turns strictly inside unrelated frames once, even in nested gr
 
 it('tries four sides on the winner alone, keeps the incumbent and replays the winning geometry',()=>{
   const doc=read(small),net=makeNetwork(doc);
-  const {recommended:next,alternatives,work}=autoLayout(doc);
+  const full=autoLayout(doc),{recommended:next,alternatives,work}=beforeFreeAlign(full);
   const base=alternatives[0]!;
   expect(work!.foreignTurn).toMatchObject({attempts:4,noSlots:1,checked:3,changed:true});
   expect(next.revisions).toEqual(['foreign-turn']);
+  // Free alignment then moves a block of the retried drawing; the foreign turn stays gone.
+  expect(full.recommended.revisions).toEqual(['foreign-turn','free-align']);
+  expect(foreignTurns(net,full.recommended.drawing).size).toBe(0);
+  const final=saveAutoLayout(doc,full.recommended.drawing);
+  expect(saveAutoLayout(doc,restoreAutoLayout(doc,final))).toEqual(final);
   expect([...foreignTurns(net,base.drawing).keys()]).toEqual(['fan2~yew']);
   expect(foreignTurns(net,next.drawing).size).toBe(0);
   expect([foreignPairs(base.drawing),foreignPairs(next.drawing)]).toEqual([1,1]);
@@ -50,7 +57,7 @@ it('tries four sides on the winner alone, keeps the incumbent and replays the wi
   const saved=saveAutoLayout(doc,next.drawing);
   expect(saveAutoLayout(doc,restoreAutoLayout(doc,saved))).toEqual(saved);
   const reversed=autoLayout({...doc,links:doc.links.slice().reverse(),nodes:Object.fromEntries(Object.entries(doc.nodes).reverse())});
-  expect(reversed.recommended.drawing).toEqual(next.drawing);
+  expect(reversed.recommended.drawing).toEqual(full.recommended.drawing);
   expect(reversed.work!.foreignTurn).toEqual(work!.foreignTurn);
   expect(retryForeignTurn(net,[next],[]).skip).toBe('no-turn');
   expect(retryForeignTurn(net,[{...base,paired:true}],[]).skip).toBe('ordered');
@@ -128,7 +135,7 @@ it('starts from the settled block decision and preserves every protected chord',
 // Extend the small incumbent with measured bodies. Every retry below
 // starts with a complete drawing that passes the strict stage 5 check.
 function scene() {
-  const doc=read(small),d=autoLayout(doc).alternatives[0]!.drawing;
+  const doc=read(small),d=beforeFreeAlign(autoLayout(doc)).alternatives[0]!.drawing;
   function add(net:Network,id:string,x:number,y:number,w:number,h:number) {
     const b=net.items.find(i=>i.id===id)!,t=b.title;
     const top=b.kind==='group'?(b.titleSide==='bottom'?h-t.h-6:6):(h-t.h)/2;

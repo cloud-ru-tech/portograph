@@ -1,0 +1,24 @@
+# Expected (free alignment, December 2026): the Hub frame has two members, and every link out of it is a chord that
+# leaves its east side. Placement packs Hub one and Hub two at the member pitch, closer than the two gateways, so one
+# feed runs on a diagonal. On the recommended drawing each member slides to the height of its gateway (a change of pitch):
+# both feeds are level, the Hub frame grows with its members and keeps its insets, node sizes, faces, port offsets and
+# the canvas stay. test/auto-free-align.test.ts reads the layout.
+portograph: 2
+groups:
+  hub: {label: Hub}
+  north: {label: North site}
+  north-zone: {parent: north, label: Zone of the north site}
+  south: {label: South site}
+  south-zone: {parent: south, label: Zone of the south site}
+nodes:
+  hub-1: {group: hub, class: router, label: Hub one}
+  hub-2: {group: hub, class: router, label: Hub two}
+  n-gw: {group: north, class: router, label: North gateway}
+  n-sw: {group: north-zone, class: switch, label: North switch}
+  s-gw: {group: south, class: router, label: South gateway}
+  s-sw: {group: south-zone, class: switch, label: South switch}
+links:
+  - [hub-1, n-gw]
+  - [hub-2, s-gw]
+  - [n-gw, n-sw]
+  - [s-gw, s-sw]

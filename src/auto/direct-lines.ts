@@ -138,7 +138,7 @@ function members(d:Drawing,id:string) {
 
 // Heuristic: a link whose ends differ by less than one pixel in height reads
 // as level; a seat can leave half a pixel between two terminal centres.
-const level=1;
+export const level=1;
 // Heuristic: a vertical run shorter than one pixel reads as no run.
 const shortRun=1;
 // Coordinates of one run are equal up to float noise (as in stage 5, evaluate.ts).

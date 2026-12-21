@@ -1,6 +1,7 @@
 import { directLines } from './direct-lines.js';
 import { trialPlacements } from './placement-trial.js';
 import { correctEndExits } from './end-exit.js';
+import { freeAlign } from './free-align.js';
 import { retryNearSlot } from './near-slots.js';
 import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
@@ -109,19 +110,26 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     // unit or a single link with a clear detour lets the other placements
     // challenge it. `lined` already had direct lines as the leader.
     const placementTrial=limited ? undefined : trialPlacements(net,candidates,refused,previous,align,lined);
-    const unique=distinctDrawings(candidates);
+    let unique=distinctDrawings(candidates);
     for (const candidate of unique) candidate.drawing=align(candidate.drawing);
+    // Free alignment slides blocks of the recommended drawing on its final seats and
+    // labels. It follows every placement comparison (the trial included), so it moves the
+    // drawing that is finally recommended, and it precedes the end correction, which must
+    // judge the final geometry and owns `outerEnds`. Fast layouts keep their budget.
+    const freeAlignment=limited ? undefined : freeAlign(net,unique[0]!,previous);
+    if(freeAlignment?.candidate) unique=distinctDrawings([freeAlignment.candidate,...unique]);
     // The last change of the recommended drawing, in every mode: a named end
     // whose ink leaves its name through another edge takes the outer midpoint.
     const ends=correctEndExits(net,unique[0]!);
     unique[0]=ends.candidate;
     for (const candidate of unique) bindDrawing(candidate.drawing,doc);
+    // The aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
-      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,endExit:ends.work,
+      adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length-unique.length,
+      routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};

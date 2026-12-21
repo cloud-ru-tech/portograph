@@ -10,7 +10,7 @@ import { smoothCables } from './smooth.js';
 import { cableWidth } from './strokes.js';
 import { exitBox, isOuterEnd, nameOutline, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
 import type { Candidate } from './ranking.js';
-import type { Drawing, Network, Point, Rect, Terminal, Wire } from './types.js';
+import type { Body, Drawing, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 /** Why the end correction kept a wrong-edge end at its terminal centre. */
 export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'text' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
@@ -112,6 +112,14 @@ function sameHalos(a: Drawing['items'], b: Drawing['items']) {
   return a.length === b.length && a.every((x, i) => !!x.titleHalo === !!b[i]!.titleHalo);
 }
 
+/** The painted halo of a haloed title, in px: its box grown by the widest cable stroke, as
+ * the exports paint it; `undefined` for a title without a halo. */
+export function haloArea(b: Body): Box | undefined {
+  if (!b.titleHalo) return;
+  const r = cableWidth(true);
+  return { x: b.titleBox.x - r, y: b.titleBox.y - r, w: b.titleBox.w + 2 * r, h: b.titleBox.h + 2 * r };
+}
+
 /** The painted text of `d` that a cable stroke must not newly meet, in px: every link label
  * chip (`labelArea`, turned with its run), every title box of a body, the sheet title, and
  * the halo of a haloed title (its box grown by the widest cable stroke, as the exports
@@ -121,7 +129,8 @@ export function textRegions(d: Drawing): Box[] {
   for (const w of d.links) if (w.labelBox) regions.push(labelArea(w) ?? w.labelBox);
   for (const b of d.items) {
     regions.push(b.titleBox);
-    if (b.titleHalo) { const r = cableWidth(true); regions.push({ x: b.titleBox.x - r, y: b.titleBox.y - r, w: b.titleBox.w + 2 * r, h: b.titleBox.h + 2 * r }); }
+    const halo = haloArea(b);
+    if (halo) regions.push(halo);
   }
   if (d.titleBox) regions.push(d.titleBox);
   return regions;
