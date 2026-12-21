@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, rankCandidates, type Refusal } from '../src/auto/index.js';
 import { adapt } from '../src/auto/adaptive.js';
@@ -10,6 +10,13 @@ import { keepsClearance } from '../src/auto/detour.js';
 import { preferLandscape } from '../src/auto/ranking.js';
 import { frameTransitions } from '../src/auto/frame-routes.js';
 import { smoothCables } from '../src/auto/smooth.js';
+
+// These tests read the drawings of the passes before free alignment, which moves blocks of
+// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
+vi.mock('../src/auto/free-align.js', async load => ({
+  ...await load<typeof import('../src/auto/free-align.js')>(),
+  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
+}));
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 

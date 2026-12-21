@@ -18,6 +18,13 @@ import * as directLines from '../src/auto/direct-lines.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import type { Drawing, Terminal, Wire } from '../src/auto/types.js';
 
+// These tests read the drawings of the passes before free alignment, which moves blocks of
+// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
+vi.mock('../src/auto/free-align.js', async load => ({
+  ...await load<typeof import('../src/auto/free-align.js')>(),
+  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
+}));
+
 const sheet = 'goldens/synthetic/a-named-end-leaves-its-name-through-the-outer-edge.yaml';
 const doc = parse(readFileSync(sheet, 'utf8'));
 const net = orderForSearch(makeNetwork(doc));

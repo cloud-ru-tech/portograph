@@ -6,10 +6,17 @@ import type { Candidate, Refusal } from '../src/auto/ranking.js';
 import type { Body, Drawing, Face, Wire } from '../src/auto/types.js';
 import { drawioOrder, haloParent } from '../src/auto/halo.js';
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
 import { assertPreviousGeometry } from '../src/auto/stability.js';
+
+// These tests read the drawings of the passes before free alignment, which moves blocks of
+// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
+vi.mock('../src/auto/free-align.js', async load => ({
+  ...await load<typeof import('../src/auto/free-align.js')>(),
+  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
+}));
 
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 

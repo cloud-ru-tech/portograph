@@ -12,6 +12,13 @@ import * as terminal from '../src/auto/terminal.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import type { Body, Drawing, Network, Point, Rect, Terminal, Wire } from '../src/auto/types.js';
 
+// These tests read the drawings of the passes before free alignment, which moves blocks of
+// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
+vi.mock('../src/auto/free-align.js', async load => ({
+  ...await load<typeof import('../src/auto/free-align.js')>(),
+  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
+}));
+
 afterEach(() => { vi.restoreAllMocks(); });
 
 const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });

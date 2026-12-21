@@ -13,6 +13,13 @@ import { finalLabels } from '../src/auto/final-labels.js';
 import { keepsLabelBorders } from '../src/auto/link-labels.js';
 import { orderForSearch } from '../src/auto/order.js';
 
+// These tests read the drawings of the passes before free alignment, which moves blocks of
+// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
+vi.mock('../src/auto/free-align.js', async load => ({
+  ...await load<typeof import('../src/auto/free-align.js')>(),
+  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
+}));
+
 const read=(name:string)=>parse(readFileSync('goldens/synthetic/'+name+'.yaml','utf8'));
 const small='a-turn-in-another-group-repacks-the-feeds';
 
