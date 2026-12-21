@@ -1,3 +1,5 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where a link that a sibling
+# shadowed or that went round an open chord runs shorter: crossings 2 -> 8, bends 6 -> 0. Text below about routes describes the drawing before it.
 # Expected: The judge of the room choice refuses a room that adds a crossing of an overlay link and a routed link (field-2026-12 ticket 45, review blocker 6).
 # The canvas fixture with a plain group `wall` on the tier of `access` and one routed link from its node down to `edge-2`. The room
 # moves `access` so that its sessions cross the routed vertical. The unified order counts routed pairs and overlay pairs only, so the

@@ -1,3 +1,5 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where a link that a sibling
+# shadowed or that went round an open chord runs shorter: crossings 2 -> 8, bends 6 -> 0. Text below about routes describes the drawing before it.
 # Expected: The room guard counts only the drawn wires (field-2026-12 ticket 45, re-check 1). The sheet of
 # `a-room-that-crosses-a-routed-link-is-declined` with the two sessions that the room would put across the routed link of `observer` in the
 # hidden class `sync`. The stored paths of the two hidden sessions are not drawn, so the drawn wires do not cross that link on either side.

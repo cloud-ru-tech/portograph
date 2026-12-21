@@ -68,7 +68,7 @@ export interface SearchWork {
   adaptive?: Partial<Record<Revision,number>>;
   nearSlot?: ReturnType<typeof import('./near-slots.js').retryNearSlot>;
   direct?: ReturnType<typeof import('./direct-lines.js').directLines>;
-  /** Direct lines on other placements when the leader keeps a severe tour on a parallel companion. */
+  /** Direct lines on other placements when the leader keeps a severe tour on a parallel companion or a single link with a clear detour. */
   placementTrial?: import('./placement-trial.js').PlacementWork;
   /** The end correction of the recommended drawing (`end-exit.ts`). */
   endExit?: import('./end-exit.js').EndExitWork;

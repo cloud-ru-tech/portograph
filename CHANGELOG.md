@@ -13,6 +13,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- The placement trial also opens for a single link with a clear detour: a visible roundabout of two size units or more where a node of the same group as one end stands on its straight line (a link between different parents), or where its route leaves the rectangle of its two ends by more than one size unit although its own straight line passes the chord screen, the text guard and every check. Such a trial does not ask for all straight links. The acceptance changes for both triggers: a drawing with no crossings keeps none, and the distance from the aspect may now rise, as crossings and the peak per link may. **This changes what an authored `sheet.aspect` guarantees: the placement trial may take a drawing farther from the authored aspect when that removes a long roundabout, also where the drawing before it met the aspect.** The trial never takes a drawing with a larger canvas area or a larger height on a 16:9 display; within those, width and height may change. One sheet that authors 8:1 goes from 1211x601 (2.01) to 890x586 (1.52). The trial drawing must also keep no straight-seatable link with a roundabout of two size units or more, whether or not that link opened the trial. For a roundabout on a pair of links alone, every link must still be straight; for a single link, the summed roundabout must be smaller and the longest one no longer. `work.placementTrial` records the single-link cases (`sight`), their checks (`screens`), and for each run its seat attempts and its whole-drawing checks, counted where they happen.
+
 ## [0.7.2] - 2026-12-21
 
 ### Changed

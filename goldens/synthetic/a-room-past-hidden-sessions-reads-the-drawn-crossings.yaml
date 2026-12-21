@@ -1,3 +1,5 @@
+# Since the placement trial for a single link (December 2026) the full layout takes another placement, where a link that a sibling
+# shadowed or that went round an open chord runs shorter: crossings 2 -> 8, bends 6 -> 0. Text below about routes describes the drawing before it.
 # Expected: The room guard counts the crossings the sheet draws, not the stored paths (field-2026-12 ticket 45, re-check 1).
 # The sheet of `a-room-that-crosses-a-routed-link-is-declined` with the class `flow` hidden: no overlay link is drawn. A hidden chord asks
 # for no width: no drawn chord stands on `access`, so the room choice has no trigger and runs no trial. The hidden sessions bend, but the
