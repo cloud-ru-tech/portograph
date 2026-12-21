@@ -6,6 +6,7 @@ import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, res
 import { diagonal, freeAlign, type FreeAlignRefusal } from '../src/auto/free-align.js';
 import { orderForSearch } from '../src/auto/order.js';
 import * as evaluation from '../src/auto/evaluate.js';
+import { REFERENCE_ASPECT, type Metrics } from '../src/auto/evaluate.js';
 import * as directLines from '../src/auto/direct-lines.js';
 import * as detour from '../src/auto/detour.js';
 import * as shape from '../src/auto/end-shape.js';
@@ -176,12 +177,16 @@ describe('each refusal leaves the drawing as it was', () => {
       vi.spyOn(evaluation, 'evaluate').mockReturnValue({ errors: ['forged'], metrics: c.metrics });
       vi.spyOn(evaluation, 'finishDrawing').mockReturnValue({ errors: ['forged'], metrics: c.metrics });
     }],
-    ['length', c => {
+    // Each term that the ranking reads, worse on the copy alone.
+    ...(['crossings', 'maxCrossingsPerLink', 'shallowCrossings', 'crowdedBends', 'bends', 'traceTurns', 'length', 'area',
+      'aspectError', 'againstFlow', 'peerDistance'] as const).map(term => [term, (c: Candidate) => {
       let calls = 0;
-      const answer = () => ({ errors: [], metrics: { ...c.metrics, length: c.metrics.length + (calls++ ? 1 : 0) } });
+      const worse = (m: Metrics): Metrics => term === 'aspectError'
+        ? { ...m, aspect: m.aspect >= REFERENCE_ASPECT ? m.aspect * 2 : m.aspect / 2 } : { ...m, [term]: m[term] + 1 };
+      const answer = () => ({ errors: [], metrics: calls++ ? worse(c.metrics) : c.metrics });
       vi.spyOn(evaluation, 'evaluate').mockImplementation(answer);
       vi.spyOn(evaluation, 'finishDrawing').mockImplementation(answer);
-    }],
+    }] as [FreeAlignRefusal, (c: Candidate) => void]),
   ];
   it.each(cases)('refuses by %s', (reason, mock) => {
     const snapshot = JSON.stringify(base);
