@@ -5,6 +5,7 @@ import { keepsClearance } from './detour.js';
 import { chordHalos } from './direct-lines.js';
 import { labelArea, labelHolds, labelScene, type LabelScene } from './link-labels.js';
 import type { Box } from '../geometry/types.js';
+import { segmentBoxGap } from '../geometry/segment-box.js';
 import { smoothCables } from './smooth.js';
 import { cableWidth } from './strokes.js';
 import { exitBox, isOuterEnd, nameOutline, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
@@ -72,29 +73,6 @@ export function leavesWrongEdge(t: Terminal, w: Wire, end: End) {
   return exit.left && !onOuterEdge(t, exit.point);
 }
 
-/** The distance in px from the segment `a`-`b` to the box `r` (0 when they meet). */
-function segmentGap(a: Point, b: Point, r: Rect) {
-  const inside = (p: Point) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-  if (inside(a) || inside(b)) return 0;
-  const corners = [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
-  const cross = (p: Point, q: Point, o: Point) => (q.x - p.x) * (o.y - p.y) - (q.y - p.y) * (o.x - p.x);
-  for (let i = 0; i < 4; i++) {
-    const c = corners[i]!, d = corners[(i + 1) % 4]!;
-    if (cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0) return 0;
-  }
-  const toSegment = (p: Point, u: Point, v: Point) => {
-    const dx = v.x - u.x, dy = v.y - u.y, len = dx * dx + dy * dy;
-    const k = len ? Math.max(0, Math.min(1, ((p.x - u.x) * dx + (p.y - u.y) * dy) / len)) : 0;
-    return Math.hypot(p.x - u.x - k * dx, p.y - u.y - k * dy);
-  };
-  let gap = Infinity;
-  for (let i = 0; i < 4; i++) {
-    const c = corners[i]!, d = corners[(i + 1) % 4]!;
-    gap = Math.min(gap, toSegment(c, a, b), toSegment(a, c, d), toSegment(b, c, d));
-  }
-  return gap;
-}
-
 /** Whether the painted stroke of `w` touches the painted name of its outer end `end`
  * anywhere but where it leaves it. The painted name is the visible box grown by half
  * its outline (`nameOutline`), with square corners (a rounded corner lies inside); the
@@ -120,7 +98,7 @@ export function grazesName(w: Wire, end: End, t: Terminal, a: Terminal, b: Termi
     if (x * dx + y * dy <= 0) continue;
     if (Math.abs(x * dy - y * dx) / len < reach) return true;
   }
-  for (let i = 2; i < z.length; i++) if (segmentGap(z[i - 1]!, z[i]!, name) < reach) return true;
+  for (let i = 2; i < z.length; i++) if (segmentBoxGap(z[i - 1]!, z[i]!, name) < reach) return true;
   return false;
 }
 
@@ -149,18 +127,9 @@ export function textRegions(d: Drawing): Box[] {
   return regions;
 }
 
-/** The distance in px from the segment `a`-`b` to the box `r`, turned by its rotation about
- * its centre as the exports paint it (0 when they meet). */
-function boxGap(a: Point, b: Point, r: Box) {
-  if (!r.rotation) return segmentGap(a, b, r);
-  const c = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, turn = (-r.rotation * Math.PI) / 180;
-  const local = (p: Point) => ({ x: c.x + (p.x - c.x) * Math.cos(turn) - (p.y - c.y) * Math.sin(turn), y: c.y + (p.x - c.x) * Math.sin(turn) + (p.y - c.y) * Math.cos(turn) });
-  return segmentGap(local(a), local(b), { x: r.x, y: r.y, w: r.w, h: r.h });
-}
-
 /** Whether the painted stroke along `path` (half width `reach`, px) meets the region `r`. */
 export function strokeMeets(path: readonly Point[], reach: number, r: Box) {
-  for (let i = 1; i < path.length; i++) if (boxGap(path[i - 1]!, path[i]!, r) < reach) return true;
+  for (let i = 1; i < path.length; i++) if (segmentBoxGap(path[i - 1]!, path[i]!, r) < reach) return true;
   return false;
 }
 
@@ -195,13 +164,18 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
  * A named port with one link draws its name over the first part of the wire. When the
  * ink leaves the name through another edge than its outer edge, try the middle of the
  * outer edge as the end, on a copy. Bodies, faces, port order, seats, the other points,
- * labels, title halos, trace colours and the canvas stay: the copy must derive the same
- * halos, labels and colours as the incumbent by the functions of their stages, which the
- * pass compares and never writes. Keep the copy only when stage 5 passes the whole
- * drawing, the ink of the wire grows by at most half the short side of each moved name
- * (`inkAllowance`), its stroke does not graze a moved name (`grazesName`), it gets no new
- * hairpin, hook or longer close run, keeps its rounded turns and rim (`keepsClearance`),
- * and no metric is worse. Otherwise the end stays at the terminal centre.
+ * labels, title halos, trace colours and the canvas stay, and the pass never writes them
+ * and asks no placer. The halos (`chordHalos`) and the trace colours (`traceColours`) of
+ * the copy must equal those of the incumbent. The text is judged by geometry: the painted
+ * stroke of the moved wire (its visible path, half the cable width on each side) meets no
+ * label chip, title box or halo that the stroke before the move did not meet
+ * (`meetsNewText`), and each caption that held the place rule of the label stage
+ * (`labelHolds`) holds it after the move. Keep the copy only when, in addition, stage 5
+ * passes the whole drawing, the ink of the wire grows by at most half the short side of
+ * each moved name (`inkAllowance`), its stroke does not graze a moved name (`grazesName`),
+ * it gets no new hairpin, hook or longer close run (both wires clipped at their painted
+ * names), keeps its rounded turns and rim (`keepsClearance`), and no metric is worse.
+ * Otherwise the end stays at the terminal centre.
  *
  * The ends are visited once in the order of `net.links` (content order, R3), `from`
  * before `to`; each accepted copy is the incumbent of the next trial. The decision is
