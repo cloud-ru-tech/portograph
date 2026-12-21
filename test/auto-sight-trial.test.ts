@@ -4,6 +4,7 @@ import { migrate, parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
 import { severeUnits } from '../src/auto/detour.js';
 import { crowdedBends, evaluate, finishDrawing, inspectionCount, sizeUnit } from '../src/auto/evaluate.js';
+import { correctEndExits } from '../src/auto/end-exit.js';
 import { finalLabels } from '../src/auto/final-labels.js';
 import { openChord, seatLegality } from '../src/auto/direct-lines.js';
 import { alignLinkLabels } from '../src/auto/link-labels.js';
@@ -215,7 +216,8 @@ it('keeps the previous drawing, and decides the same with reversed input, in par
   const old=autoLayout(roomDoc,{previous:saveAutoLayout(roomDoc,roomBase.drawing)});
   expect(old.work!.placementTrial!.trials.map(t=>t.verdict)).toContain('stability');
   expect(old.work!.placementTrial!.picked).toBeUndefined();
-  expect(old.recommended.drawing).toEqual(roomBase.drawing);
+  // The end correction runs on the recommended drawing after the trial; the alternative is not corrected.
+  expect(old.recommended.drawing).toEqual(correctEndExits(roomNet,roomBase).candidate.drawing);
   const same=autoLayout(roomDoc,{previous:saveAutoLayout(roomDoc,room.recommended.drawing)});
   expect(same.recommended.drawing).toEqual(room.recommended.drawing);
   const reversed=autoLayout({...roomDoc,links:roomDoc.links.slice().reverse(),nodes:Object.fromEntries(Object.entries(roomDoc.nodes).reverse())});
