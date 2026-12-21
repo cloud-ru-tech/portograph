@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout } from '../src/auto/index.js';
+import { beforeFreeAlign } from './free-align-stage.js';
 import { crossingSine } from '../src/auto/evaluate.js';
 import { linkUnits } from '../src/auto/direct-lines.js';
 import { seatChords, seatLinks } from '../src/auto/block-chords.js';
@@ -124,7 +125,9 @@ it('moves a named end along its face so that its link becomes a chord',()=>{
   for(const name of ['a-named-end-moves-to-the-place-its-chord-leaves-from','a-named-end-moves-to-the-place-its-chord-leaves-from-reversed']) {
     // The placement trial for single links takes another placement; direct
     // lines seated this end on the leader, which stays the first alternative.
-    const {recommended,alternatives,work}=autoLayout(sheet(name));
+    const full=autoLayout(sheet(name)),{recommended,alternatives,work}=beforeFreeAlign(full);
+    // Free alignment then moves a block; the link stays a chord on the final drawing.
+    expect(full.recommended.drawing.links.find(l=>l.id==='spine-2.et15~tip-72.et02')!.points).toHaveLength(2);
     expect(work!.placementTrial!.picked).toBeDefined();
     // On the recommendation the link is a chord too, on whatever face.
     expect(recommended.drawing.links.find(l=>l.id==='spine-2.et15~tip-72.et02')!.points).toHaveLength(2);
