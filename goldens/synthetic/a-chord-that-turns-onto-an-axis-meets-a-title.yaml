@@ -1,3 +1,5 @@
+# Since free alignment (December 2026) the full layout slides e-top-b under its mesh tap; the vertical feed would meet the e-top-b title,
+# so that title turns to the bottom ledge and the feed stays clear of it. Text below describes the drawing before it.
 # Expected: a held chord whose angle class 7f changes keeps its chord, and the title yields to it (architecture-2 ticket 54, ADR-0023).
 # `w2` feeds `wb1` across the tier gap, into the frame `w-site-b` (a cell with a child zone). At the end of 7e the feed is a straight
 # chord about 11 degrees off the vertical, a diagonal, and the freeze holds it. 7f then moves the columns and grows the gap: the chord
