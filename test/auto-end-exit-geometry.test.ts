@@ -119,7 +119,10 @@ links:
 });
 
 describe('BLOCK 2: the close run of a neighbour clipped at its painted name (near.mjs)', () => {
-  it('refuses the move that runs 64.6 px beside the painted stroke of the neighbour', () => {
+  // The named port of the neighbour stands at its source, then at its target: the painted
+  // clip holds at either end of the neighbour.
+  it.each([['from C', false], ['to C', true]] as const)('refuses the move that runs 64.6 px beside the painted stroke of the neighbour (%s)', (_, reversed) => {
+    const near = reversed ? '{id: near, from: D, to: C.near_port}' : '{id: near, from: C.near_port, to: D}';
     const doc = parse(`portograph: 3
 nodes:
   A: {}
@@ -128,7 +131,7 @@ nodes:
   D: {}
 links:
   - {id: first, from: A, to: B.i}
-  - {id: near, from: C.near_port, to: D}
+  - ${near}
 `);
     const net = makeNetwork(doc), c: Candidate = structuredClone(autoLayout(doc).recommended), d = c.drawing;
     d.canvas = { x: 0, y: 0, w: 600, h: 600 };
@@ -146,6 +149,7 @@ links:
     delete w.outerEnds; delete v.outerEnds;
     w.points = [pt(start - 38, 120), pt(start, start * slope + offset), pt(end, end * slope + offset + 9.5)];
     v.points = [pt(0, 0), pt(end, end * slope), pt(end, -60)];
+    if (reversed) v.points.reverse();
     const before = evaluate(net, d);
     expect(before.errors).toEqual([]);
     c.metrics = before.metrics;
