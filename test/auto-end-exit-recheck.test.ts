@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, evaluate, makeNetwork } from '../src/auto/index.js';
 import { correctEndExits, grazesName, inkAllowance } from '../src/auto/end-exit.js';
+import { beforeFreeAlign } from './free-align-stage.js';
 import { enters, finishDrawing, traceColours } from '../src/auto/evaluate.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { outerMidpoint, visibleTerminal } from '../src/auto/terminal.js';
@@ -12,12 +13,6 @@ import * as terminal from '../src/auto/terminal.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import type { Body, Drawing, Network, Point, Rect, Terminal, Wire } from '../src/auto/types.js';
 
-// These tests read the drawings of the passes before free alignment, which moves blocks of
-// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
-vi.mock('../src/auto/free-align.js', async load => ({
-  ...await load<typeof import('../src/auto/free-align.js')>(),
-  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
-}));
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -266,8 +261,11 @@ describe('NEW-FIX-2: the allowance of a carried end', () => {
   const doc = parse(readFileSync('goldens/synthetic/two-open-members-take-one-gap-by-content.yaml', 'utf8'));
   const net = orderForSearch(makeNetwork(doc));
   const full = autoLayout(doc);
+  // Free alignment moves a block of this sheet first; the allowance boundary reads the end
+  // correction of the leader before that move, which carries two wires.
+  const leader = correctEndExits(net, beforeFreeAlign(full).recommended).candidate;
   const centred = (): Candidate => {
-    const c = structuredClone(full.recommended), d = c.drawing, pins = new Map(d.pins.map(p => [p.id, p]));
+    const c = structuredClone(leader), d = c.drawing, pins = new Map(d.pins.map(p => [p.id, p]));
     d.links = d.links.map(w => {
       const { outerEnds: _, ...rest } = w;
       return { ...rest, points: terminal.centredPoints(w, pins.get(w.from)!, pins.get(w.to)!) } as Wire;
@@ -277,7 +275,7 @@ describe('NEW-FIX-2: the allowance of a carried end', () => {
   /** The visible length of every carried wire: `before` with centre ends, `before + grow` with both outer ends. */
   const carriedInk = (grow: (w: Wire, d: Drawing) => number) => {
     const real = terminal.visibleLength;
-    vi.spyOn(terminal, 'visibleLength').mockImplementation((w, a, b) => w.outerEnds === 'both' ? 100 + grow(w, full.recommended.drawing) : w.outerEnds ? real(w, a, b) : 100);
+    vi.spyOn(terminal, 'visibleLength').mockImplementation((w, a, b) => w.outerEnds === 'both' ? 100 + grow(w, leader.drawing) : w.outerEnds ? real(w, a, b) : 100);
   };
   const both = (w: Wire, d: Drawing) => {
     const pins = new Map(d.pins.map(p => [p.id, p]));
@@ -286,7 +284,7 @@ describe('NEW-FIX-2: the allowance of a carried end', () => {
   it('lets a carried wire grow by the allowances of both its ends', () => {
     carriedInk((w, d) => both(w, d));
     // More than one end may add: the sum of the two ends.
-    expect(both(full.recommended.drawing.links.find(w => w.outerEnds === 'both')!, full.recommended.drawing)).toBeGreaterThan(inkAllowance(full.recommended.drawing.pins[0]!));
+    expect(both(leader.drawing.links.find(w => w.outerEnds === 'both')!, leader.drawing)).toBeGreaterThan(inkAllowance(leader.drawing.pins[0]!));
     expect(correctEndExits(net, centred()).work.carried).toBe(2);
   });
   it('refuses a carried wire that grows past the allowances of both its ends', () => {

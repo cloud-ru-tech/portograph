@@ -8,6 +8,7 @@ import { autoLayout, evaluate, makeNetwork, renderAutoDrawio, renderAutoSvg, res
 import { correctEndExits, inkAllowance, leavesWrongEdge } from '../src/auto/end-exit.js';
 import { centredPoints, outerMidpoint, visibleTerminal } from '../src/auto/terminal.js';
 import { orderForSearch } from '../src/auto/order.js';
+import { beforeFreeAlign } from './free-align-stage.js';
 import { smoothCables } from '../src/auto/smooth.js';
 import { survivingRoutes } from '../src/auto/surviving.js';
 import * as evaluation from '../src/auto/evaluate.js';
@@ -18,12 +19,6 @@ import * as directLines from '../src/auto/direct-lines.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import type { Drawing, Terminal, Wire } from '../src/auto/types.js';
 
-// These tests read the drawings of the passes before free alignment, which moves blocks of
-// some of their sheets (its own tests: auto-free-align.test.ts). Free alignment returns no copy here.
-vi.mock('../src/auto/free-align.js', async load => ({
-  ...await load<typeof import('../src/auto/free-align.js')>(),
-  freeAlign: () => ({ work: { bound: 0, tried: 0, accepted: 0, before: 0, after: 0, refused: {} } }),
-}));
 
 const sheet = 'goldens/synthetic/a-named-end-leaves-its-name-through-the-outer-edge.yaml';
 const doc = parse(readFileSync(sheet, 'utf8'));
@@ -285,9 +280,12 @@ describe('the end correction on a sheet with carried ends', () => {
   const bothDoc = parse(readFileSync(both, 'utf8'));
   const bothNet = orderForSearch(makeNetwork(bothDoc));
   const full = autoLayout(bothDoc);
-  /** The recommended drawing with every end back at its centre. */
+  // Free alignment moves a block of this sheet first; the exact counts below read the end
+  // correction of the leader before that move.
+  const leader = correctEndExits(bothNet, beforeFreeAlign(full).recommended);
+  /** The corrected leader with every end back at its centre. */
   const centred = (): Candidate => {
-    const c = structuredClone(full.recommended), d = c.drawing;
+    const c = structuredClone(leader.candidate), d = c.drawing;
     d.links = d.links.map(w => {
       const { outerEnds: _, ...rest } = w;
       return { ...rest, points: centredPoints(w, pin(d, w.from), pin(d, w.to)) } as Wire;
@@ -296,22 +294,27 @@ describe('the end correction on a sheet with carried ends', () => {
   };
 
   it('carries the other end of a straight wire to its outer midpoint', () => {
-    expect(full.work!.endExit).toMatchObject({ wrongEdge: 13, corrected: 12, carried: 2, refused: { trace: 1 } });
-    const d = full.recommended.drawing, carried = d.links.filter(w => w.outerEnds === 'both');
-    expect(carried.length).toBeGreaterThan(0);
-    for (const w of carried) {
-      expect(w.points[0]).toEqual(outerMidpoint(pin(d, w.from)));
-      expect(w.points.at(-1)).toEqual(outerMidpoint(pin(d, w.to)));
+    expect(leader.work).toMatchObject({ wrongEdge: 13, corrected: 12, carried: 2, refused: { trace: 1 } });
+    // The final recommendation: the end correction ran after free alignment.
+    expect(full.recommended.revisions?.slice(-2)).toEqual(['free-align', 'end-exit']);
+    expect(full.work!.endExit).toMatchObject({ carried: 1 });
+    for (const d of [leader.candidate.drawing, full.recommended.drawing]) {
+      const carried = d.links.filter(w => w.outerEnds === 'both');
+      expect(carried.length).toBeGreaterThan(0);
+      for (const w of carried) {
+        expect(w.points[0]).toEqual(outerMidpoint(pin(d, w.from)));
+        expect(w.points.at(-1)).toEqual(outerMidpoint(pin(d, w.to)));
+      }
+      // The one refused end (a trace colour would change) keeps its centre.
+      expect(wrongEdges(d)).toEqual(['c2.e1~h1.c:1']);
     }
-    // The one refused end (a trace colour would change) keeps its centre.
-    expect(wrongEdges(d)).toEqual(['c2.e1~h1.c:1']);
   });
 
   it('refuses a carried end that cannot take an outer end', () => {
     const base = centred(), d = base.drawing;
     // The carried end of each wire that the search left straight: it leaves its name
     // through the outer edge until the other end moves.
-    const carriedEnds = new Set(full.recommended.drawing.links.filter(l => l.outerEnds === 'both').flatMap(l => {
+    const carriedEnds = new Set(leader.candidate.drawing.links.filter(l => l.outerEnds === 'both').flatMap(l => {
       const w = wire(d, l.id);
       return [0, 1].filter(end => !leavesWrongEdge(pin(d, end ? w.to : w.from), w, end as 0 | 1)).map(end => end ? w.to : w.from);
     }));
