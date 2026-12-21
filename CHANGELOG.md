@@ -19,6 +19,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 - The placement trial also runs for a single link with a long roundabout. `work.placementTrial` records these cases (`sight`) and their checks (`screens`).
 - **An authored `sheet.aspect` guarantees less: the placement trial may take a drawing farther from it to remove a long roundabout.** The trial never makes the canvas area, or the height on a 16:9 display, larger.
+- Full automatic layout slides a node or a group with free room beside it until its diagonal links become level or vertical; the canvas, node sizes and ports stay. `work.freeAlign` records the pass.
 
 ## [0.7.2] - 2026-12-21
 

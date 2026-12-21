@@ -440,11 +440,54 @@ detour pass; skip the pass when the block catalogue is cut off. See
 `work.direct` for trials, screens, guards by name, limits and wires
 straightened.
 
+### Free alignment
+
+On the recommended drawing of a full layout, after the [placement trial](#placement-trial)
+and the final labels and before the [end correction](#end-correction) (`free-align.ts`,
+revision `free-align`). A *block* is a node, or a frame whose children are all nodes and
+that no link ends on. When every link between a block and the rest of the drawing is a chord
+that leaves one side of the block and arrives at the opposite face of its other end, the
+block may slide along that side: one rigid copy for each distinct offset of a diagonal
+chord. When each linked member of a frame has one offset, and the offsets differ, one more
+copy gives each member its own offset (a change of pitch). The frame follows its members
+with its old insets, so a change of pitch makes it taller or wider; a top title moves with
+the top edge, a bottom title with the bottom edge. Node sizes, terminal faces and terminal
+offsets stay. A bent link whose two ends would move apart refuses the copy (`route`).
+
+A copy stands only as a whole checked drawing: a level or vertical chord stays level or
+vertical (`tilt`, the 1 px `level` tolerance of direct lines, on either axis), the copy has
+strictly fewer diagonal chords (`fewer`), its padded extent from `compose` fits the old
+canvas, which it keeps (`canvas`), each moved frame and the parent of each moved body keep
+their place and sibling gap (`keepsFramePlace`, `frame`; 36 px `GAP` or the old gap, the
+smaller, `gap`), no moved chord meets a body, terminal or label (`blocked`), no label moves
+onto a frame border (`labels`), no more foreign wire and frame pairs (`foreign`) or crossings
+of parallel companions (`companion`), no lost rounded turn or longer run along a frame rim
+(`clearance`), no longer or closer long run (`closeRun`), stage 5 passes (`check`), no term
+that the ranking reads (`rankedTerms`) is worse (refused by the name of the term), and with a
+previous drawing the stability cost does not rise (`stability`). The title halos follow the
+chords (`chordHalos`); moved labels take their places again by the label stage.
+
+Each copy is built from the recommended drawing; no accepted copy feeds another. The fewest
+diagonals win, then the ordinary ranking (`rankCandidates`, with the previous drawing); the
+sort is stable, so the order of the proposals (bodies, then links, in network order) breaks
+a last tie. The earlier drawing stays the first alternative. The end correction then judges
+the aligned drawing; free alignment never sees an outer end (a drawing with one is refused,
+`outerEnds`). Work (`work.freeAlign`): at most four rigid copies for each link (its two end
+nodes and their two frames) and one pitch copy for each group (`bound`), each at most one
+whole-drawing check; it records the copies tried and accepted, the diagonal chords before
+and after and the refusals by their first reason. Fast layouts skip it. Replay reads the
+saved drawing and never runs it.
+
+A frame that spreads its members can hold empty room between them: the room mirrors the
+gap between their peers, and the canvas does not grow. Two equal sibling frames can end at
+different heights after one of them slides: the links are what the input states, and the
+shared edge line of two frames is no relation of the input.
+
 ### End correction
 
 The last change of the recommended drawing, in every mode (full, `--fast`, `--previous`,
 `--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). It runs after the
-[placement trial](#placement-trial) too: the trial can replace the leader, and the correction
+[placement trial](#placement-trial) and [free alignment](#free-alignment) too: the trial can replace the leader, and the correction
 must judge the drawing that is finally recommended. Before the trial it would correct a leader
 that the trial may then put among the alternatives, and the trial would compare a corrected
 leader with uncorrected challengers. The search is the

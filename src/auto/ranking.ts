@@ -6,7 +6,7 @@ import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'end-exit';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'free-align' | 'end-exit';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -71,6 +71,8 @@ export interface SearchWork {
   /** Direct lines on other placements when the leader keeps a severe tour on a parallel companion or a single link with a clear detour. */
   placementTrial?: import('./placement-trial.js').PlacementWork;
   /** The end correction of the recommended drawing (`end-exit.ts`). */
+  /** Free alignment of the recommended drawing on its final seats (full layouts). */
+  freeAlign?: import('./free-align.js').FreeAlignWork;
   endExit?: import('./end-exit.js').EndExitWork;
   foreignTurn?: import('./foreign-turn.js').ForeignWork;
   blockChords?: import('./blocks.js').BlockWork;
