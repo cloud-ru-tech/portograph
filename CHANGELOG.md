@@ -15,6 +15,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-21
+
 ### Changed
 
 - The placement trial also runs for a single link with a long roundabout. `work.placementTrial` records these cases (`sight`) and their checks (`screens`).
@@ -228,7 +230,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: `pg-*` attributes, stable ids, and the author's `meta:` as attributes. Themes (light, dark, print) and the draw.io Cisco glyphs are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.6.0...v0.7.0
