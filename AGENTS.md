@@ -23,6 +23,8 @@ load-bearing rule: a placement score, a partial route or a diagnostic does not s
 
 `npm run gate:branch` is the one command before a merge request; `corpus`, `sweep` and `gate:compare` are its parts. Tests run only through `scripts/test-runner.mjs` (`npm test`); never call `vitest run` raw. How to run each one: [`docs/gates.md`](docs/gates.md).
 
+A user-visible change adds one `CHANGELOG.md` entry under Unreleased: what a user sees or must do, two sentences and 40 words at most. Rules: [`CONTRIBUTING.md`](CONTRIBUTING.md#changelog-entries).
+
 ## Privacy
 
 Use invented names and documentation address ranges in fixtures, tests, docs and commit messages. Never commit a real host, subnet, site name or user path.
