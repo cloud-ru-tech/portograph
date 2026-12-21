@@ -128,6 +128,14 @@ or a document. Use the documentation ranges, for example `192.0.2.0/24`, `198.51
 `src/text/font-metrics.ts` holds the Verdana glyph widths as numbers only. It has no font files.
 To make the table again from the macOS fonts, run `uv run scripts/font-metrics.py`.
 
+## Changelog entries
+
+Every user-visible change adds one entry under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), in the
+same pull request. An entry says what a user sees or must do, in two sentences and 40 words at most.
+Keep the exact names of options, fields, attributes and flags, a change of an export or saved-layout
+format, and a guarantee that changed. Do not write acceptance conditions, guards, counters or corpus
+numbers; they go to [`docs/`](docs/).
+
 ## Release
 
 There are two ways to release:
