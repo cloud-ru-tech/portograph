@@ -234,7 +234,8 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       if (visibleLength(moved, a, b) > visibleLength(wire, a, b) + allowance + inkRoundoff) { refuse('ink'); continue; }
       if (([0, 1] as const).some(e => isOuterEnd(moved, e) && grazesName(moved, e, pins.get(e ? moved.to : moved.from)!, a, b))) { refuse('graze'); continue; }
       if (newEndDefect(ends(wire, a, b), ends(moved, a, b))) { refuse('shape'); continue; }
-      const gaps = closeRuns(wire, a, b, scene ??= detourScene(drawing, net));
+      // Both strokes clipped at their painted names: the measured wire and each neighbour.
+      const gaps = closeRuns(wire, a, b, scene ??= detourScene(drawing, net), visibleTerminal);
       if (!preservesGaps(gaps(wire, a, b), gaps(moved, a, b))) { refuse('closeRun'); continue; }
       if (!keepsClearance(drawing, trial, moved, curves ??= smoothCables(drawing))) { refuse('clearance'); continue; }
       const worse = metricKeys.find(k => checked.metrics[k] > metrics[k] + metricRoundoff);
