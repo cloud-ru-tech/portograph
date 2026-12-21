@@ -462,7 +462,8 @@ would need another title halo (`chordHalos`, a function of the chords, refusal `
 trace colour (`traceColours`, `assignTraces` from no colours, refusal `trace`) is refused. The
 text stays where it is: the painted stroke of the moved wire (its visible path, half the cable
 width on each side) may meet no label chip (`labelArea`), title box or halo (the title box grown
-by the widest cable stroke) that the stroke before the move did not meet (`meetsNewText`,
+by the widest cable stroke) that the stroke before the move did not meet (`meetsNewText`, with
+the one segment-to-box distance `segmentBoxGap` of `src/geometry/segment-box.ts`,
 refusal `text`); and each caption that held the place rule of the label stage before the move
 holds it after (`labelHolds`: `labelClear` with the caption padding on its run, and no bend
 inside it; the label stage places by the same `labelClear`; refusal `label`). The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
@@ -475,7 +476,8 @@ between terminal centres and does not change), the painted stroke does not graze
 name beyond the point where it leaves it (`grazesName`: half the cable width, in px, from the
 visible box grown by half its outline; refusal `graze`), the wire gets no new hairpin or hook and no longer long close
 run (all three judged on the painted name boxes that the exports clip at, not on the routing
-reservation), keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
+reservation; the close run clips the neighbour at its painted names too, while the obstacles of
+the scene stay the routing ones), keeps its rounded turns and its length along frame rims (`keepsClearance`), and no metric
 is worse: crossings, peak, shallow crossings, crowded bends, trace turns, bends, length, area,
 against-flow, peer distance and both costs. Otherwise the end stays at the terminal centre.
 
