@@ -1,15 +1,6 @@
-import { differenceText, firstDifference, safeText, showable, valueText } from '../input-difference.js';
-import type { InputDocument } from '../schema.js';
+import { safeText, showable, valueText } from '../input-difference.js';
 import { bodyField, pinField, placedSize } from './network-match.js';
 import type { Drawing, Network } from './types.js';
-
-/** Why a saved layout does not belong to `doc`: the first input path that differs. */
-export function topologyDifference(saved: unknown, doc: InputDocument): string {
-  if (typeof saved !== 'object' || saved === null) return 'the saved layout holds no input to compare';
-  const found = firstDifference(saved, doc);
-  // The topology digest differs, but the two topologies do not: the digest itself is wrong.
-  return found ? differenceText(found) : 'its topology digest is damaged or modified';
-}
 
 /** The words of the drawing fields that a message can show. A caption text, a class or an icon is not shown. */
 const WORDS: Record<string, readonly string[]> = { labelStyle: ['compact'], contentStyle: ['stacked', 'card'] };

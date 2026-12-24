@@ -1,0 +1,21 @@
+# The rule (ADR-0031): `above: [a, G]` with a inside G puts a over all other members of G at any depth, and
+# `above: [G, a]` puts them all over a. The frames that hold a are not compared, so the title of hub may stand
+# over gate. gate must clear the frame rack, not only the nodes inside it, and sink must stand under it.
+portograph: 3
+title: One gate over its hub and one sink under it
+groups:
+  hub: {label: Hub}
+  rack: {label: Rack, parent: hub}
+nodes:
+  gate: {group: hub, class: router, ports: [wan, lan1, lan2]}
+  r1: {group: rack, class: switch}
+  r2: {group: rack, class: switch}
+  sink: {group: hub, class: server}
+links:
+  - [gate.lan1, r1]
+  - [gate.lan2, r2]
+  - [r1, sink]
+  - [r2, sink]
+placement:
+  - {above: [gate, hub]}
+  - {above: [hub, sink]}

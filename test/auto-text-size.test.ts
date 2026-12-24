@@ -288,9 +288,9 @@ describe('replay with text sizes', () => {
     const with14 = parse(source.replace('fontSize: 16', 'fontSize: 14'));
     expect(() => restoreAutoLayout(with14, saved)).toThrow(
       'Saved layout belongs to a different topology: $.classes.provider.portLabel.fontSize is 16 in the saved layout and 14 in the input');
-    expect(() => restoreAutoLayout(parse(source.replace('  huge:', '  other: { line: dotted }\n  huge:')), saved)).toThrow(/: \$\.classes\.other differs$/);
+    expect(() => restoreAutoLayout(parse(source.replace('  huge:', '  other: { line: dotted }\n  huge:')), saved)).toThrow(/: \$\.classes\.other differs\. Run portograph layout again\.$/);
     const damaged = JSON.stringify({ ...JSON.parse(saved), topology: digest('x') });
-    expect(() => restoreAutoLayout(doc, damaged)).toThrow('Saved layout belongs to a different topology: its topology digest is damaged or modified');
+    expect(() => restoreAutoLayout(doc, damaged)).toThrow('The topology digest of the saved layout is damaged or modified. Run portograph layout again.');
   });
   it('names the object and the field that the input sizes in another way', () => {
     const message = (edit: (d: Drawing) => void) => { try { restoreAutoLayout(doc, resign(saved, s => edit(s.drawing))); return 'restored'; } catch (e) { return (e as Error).message; } };
@@ -329,7 +329,7 @@ describe('replay with text sizes', () => {
       const copy = JSON.parse(text);
       edit(copy.document);
       if (topology) copy.topology = topology;
-      try { restoreAutoLayout(now, JSON.stringify(copy)); return 'restored'; } catch (e) { return (e as Error).message; }
+      try { restoreAutoLayout(now, JSON.stringify(copy)); return 'restored'; } catch (e) { return (e as Error).message.replace(/\. Run portograph layout again\.$/, ''); }
     };
     const prefix = 'Saved layout belongs to a different topology: ';
     expect(message({ ...own, meta: { owner: 'other words', fontSize: 5 } })).toBe(prefix + '$.meta.owner differs');
@@ -352,7 +352,7 @@ describe('replay with text sizes', () => {
   });
   it('does not blame the digest when the saved layout holds no document', () => {
     const { document: _document, ...rest } = JSON.parse(saved);
-    expect(() => restoreAutoLayout(parse(source.replace('fontSize: 16', 'fontSize: 14')), JSON.stringify(rest))).toThrow(/different topology: the saved layout holds no input to compare$/);
+    expect(() => restoreAutoLayout(parse(source.replace('fontSize: 16', 'fontSize: 14')), JSON.stringify(rest))).toThrow('Saved layout belongs to a different topology: its input is absent or damaged. Run portograph layout again.');
   });
   it('never reads a sized topology as an old style', () => {
     const old = JSON.parse(readFileSync('test/fixtures/text/bold-pills.layout.json', 'utf8'));

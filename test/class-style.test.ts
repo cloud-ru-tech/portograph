@@ -108,6 +108,8 @@ describe('the first difference of two inputs', () => {
     const text = (keys: (string | number)[], before: unknown, after: unknown) => differenceText({ keys, before, after });
     expect(text(['classes', 'a', 'title', 'fontSize'], 16, undefined)).toBe('$.classes.a.title.fontSize is 16 in the saved layout and absent in the input');
     expect(text(['classes', 'a', 'line'], 'dotted', 'solid')).toBe('$.classes.a.line is dotted in the saved layout and solid in the input');
+    expect(text(['placement', 2, 'strength'], 'required', 'preferred')).toBe('$.placement[2].strength is required in the saved layout and preferred in the input');
+    expect(text(['placement', 2], undefined, ['a', 'b'])).toBe('$.placement[2] differs');
     expect(text(['sheet', 'flow'], undefined, 'TB')).toBe('$.sheet.flow is absent in the saved layout and TB in the input');
     expect(text(['sheet', 'nodeLabelWrap'], 28, 40)).toBe('$.sheet.nodeLabelWrap is 28 in the saved layout and 40 in the input');
     expect(text(['classes', 'a', 'line'], 'private', 'solid')).toBe('$.classes.a.line differs');

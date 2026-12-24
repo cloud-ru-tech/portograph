@@ -22,6 +22,13 @@ the current code.
 nesting, references, roles, peers and `primaryPath`. Migration writes v3 from v2 or from the older
 `diagram:` format and reports each dropped field. Format: [`docs/schema-input.md`](../schema-input.md).
 
+`readPlacement` (`src/placement/statements.ts`) checks the syntax, the IDs and the duplicates of the
+[placement relations](relative-placement.md) in both readers and keeps their authored order. The automatic
+reader then proves that the required relations can hold together (`requirePossible`, `src/placement/compile.ts`):
+the height equations of the authored tree have no positive cycle (`src/placement/heights.ts`). A contradiction
+is an input error with the smallest conflicting set of statements. `prepare` runs the same proof once before the
+search on direct library input.
+
 Declaration order of groups, nodes and links has no geometric meaning (R3). Port occurrence order
 identifies repeated names.
 
@@ -37,6 +44,9 @@ title strip, icon tile, name, description and link label has its size here, befo
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
   item (`mesh.ts`). An incomplete graph never collapses.
+- `compilePlacement` expands the placement relations on the authored tree into plain comparisons (`relations`):
+  a duo frame or a mesh bar adds no member and hides none. It lists the terminals that each compared item must
+  own. A sheet without relations has no such field.
 
 ## Stage 2 — search
 
@@ -111,7 +121,11 @@ refusal keeps the errors. The checks:
 - ports: attached to their owner face, inside the frame, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
-  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend.
+  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend;
+- placement relations: each required one holds on the actual boxes and terminals (`placementErrors`,
+  `src/placement/measure.ts`). The error `PLACEMENT_VIOLATION` names the statement, the items and the
+  measured range or gap. The check needs no routes, so it comes before the links, and a route draft is
+  refused for it too. Wrong geometry of a compared item is an error also for a preference.
 
 The metrics (`Metrics`) are crossings, the most crossings on one link, shallow crossings,
 crowded bends (one definition, `evaluate`; every guard and the gate read it), trace turns, bends, length, area, aspect, against-flow, peer distance, and two
@@ -605,7 +619,10 @@ alternative. Replay uses the saved coordinates directly.
 
 `distinctDrawings` merges equal drawings and records the other proposals that found them
 (`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
-throws `NoValidLayout` with every refusal.
+throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
+and the message gives the tried proposals and the placements sent to the router, the first failure of each stage in
+proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
+relations a refusal records its `stage` (`place`, `route` or `check`); a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other. When that proposal fails a check, the search
@@ -809,14 +826,16 @@ their file gives.
 ## Stage 8 — save and replay
 
 `saveAutoLayout` checks the drawing and writes it with its topology, a topology digest and a
-geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). An outer end is part of the drawing
+geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). The topology digest (`topology.ts`) reads the placement
+relations in canonical order with the strength written out; every other list keeps its order. An outer end is part of the drawing
 (`outerEnds` on the wire); a layout without it replays as before. The style of a port label is part of it
 too (`labelStyle` on the port, absent at the default; [text measurement](text-measurement.md)). `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
 geometry or an old format gives an actionable error. For a different topology it names the first input path that
-differs (`firstDifference`, `src/input-difference.ts`). For a measured value it names the object and the field
-(`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A message
-shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
+differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
+`PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
+the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
+message shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
 the same way, but its topology may differ.
 
 ## Stage 9 — export
@@ -837,7 +856,8 @@ resvg and is Node only.
 ## Hand layout
 
 A layout file gives node cells, port lists and coarse routes ([`docs/hand-layout.md`](../hand-layout.md),
-[`docs/schema-layout.md`](../schema-layout.md)). `checkLayout` resolves it, `computeGeometry` sizes it,
+[`docs/schema-layout.md`](../schema-layout.md)). It does not apply placement relations: `checkLayout` gives one
+`placement-not-applied` warning, which every hand command prints and which is no defect. `checkLayout` resolves the file, `computeGeometry` sizes it,
 `routeLayout` routes it (the channel router, and libavoid in a Node worker for `auto` links), and
 `check` runs the objective checks. Draw.io edit import (`import-drawio`) writes a layout file back
 ([`docs/drawio-import.md`](../drawio-import.md)). This path is optional and Node only.

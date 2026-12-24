@@ -76,7 +76,7 @@ smaller. Exclude placement margins, wire ink, bends, label chips, halos and shad
 A group uses its whole frame with its own terminals, even when empty. Containment
 separately keeps descendants and their terminals inside. Measure the signed gap
 `top(second) - bottom(first)`. Touching holds. Accept `gap >= -eps` using the
-stage 5 coordinate tolerance (`evaluate.ts`, 0.00001 px) for floating-point
+stage 5 coordinate tolerance (`eps`, `box.ts`, 0.00001 px) for floating-point
 noise (R10). A larger overlap fails even with disjoint x ranges.
 
 **Member and ancestor.** For a strict descendant `a` of `G`, walk the authored
@@ -162,7 +162,9 @@ cost. Preferences that conflict only with each other remain eligible.
 In `evaluate.ts` measure actual boxes in `inspect`. This covers `scoreRoutes`,
 `finishDrawing`, `evaluate` and `evaluateSnapshot`. Keep all identity and geometry
 checks. A required miss rejects the copy, including on replay. Keep the incumbent
-unchanged. Record the stage, statement, IDs and measured range or gap on a refusal.
+unchanged. A refusal records its `stage`, or the `revision` of a pass. Its error text starts
+with `PLACEMENT_VIOLATION` and gives the statement, IDs and measured range or gap.
+Report a merged row once, with the statements that form it.
 Check complete drawings after partial work such as regional joins. Fabric and
 shared hubs combine placement and routing. Their finished drawings go through
 the same check without changes to either strategy.
@@ -386,7 +388,8 @@ probe refunds or retry loops (R2, R4).
 - Reject v2 `placement` in `convertV2Root` before dropping fields, including
   via `parseTopology`. Require migration first. Keep other v2 conversion intact.
 - Preserve authored order in `stringifyInput` and the saved document. Compare
-  and digest the sorted projection excluding `sheet.viewport` and `minScreenPx`.
+  and digest the sorted projection. Ticket 05 adds `sheet.viewport` and
+  `minScreenPx` and excludes them there.
   Changing operator, operand or strength invalidates replay. Give the first
   differing path and regeneration advice. Keep the geometry digest and version.
   Leave derived pairs, counters and reports out of the drawing.
@@ -404,8 +407,9 @@ probe refunds or retry loops (R2, R4).
 Use the existing diagnostic path and source location where available. Print IDs
 and world px, keeping the sign of a miss. Map CLI status by diagnostic code
 in `auto/cli.ts`. Input errors including `PLACEMENT_ENGINE` from `prepare`
-exit 2 even after the phase changes. Exhausted search and invalid saved
-geometry exit 3. Preserve hand command conventions. Warnings permit success.
+exit 2 even after the phase changes. Exhausted search and a saved drawing that
+breaks a required relation (`PLACEMENT_VIOLATION`) exit 3. Other invalid saved
+geometry keeps exit 2. Preserve hand command conventions. Warnings permit success.
 For string-only refusal errors prefix the message with the code.
 
 | Code | Example message |
@@ -416,12 +420,12 @@ For string-only refusal errors prefix the message with the code.
 | `UNKNOWN_REFERENCE` | `sameRow needs nodes. west is a group` |
 | `DUPLICATE_MEMBER` | `above compares a with itself` |
 | `DUPLICATE_RELATION` | `sameRow [a, b] is repeated` |
-| `PLACEMENT_CONTRADICTION` | `$.placement[0] sameRow [a, b] conflicts with $.placement[3] above [west, east]. west contains a and east contains b.` |
+| `PLACEMENT_CONTRADICTION` | `$.placement[0] sameRow [a, b] conflicts with $.placement[3] above [west, east]. west contains a. east contains b.` |
 | `PLACEMENT_ENGINE` | `Required placement needs grid. Remove --engine free or use --engine grid.` |
 | `PLACEMENT_VERSION` | `Migrate v2 to portograph 3 before adding placement.` |
 | `PLACEMENT_VIOLATION` | `above [a, west] failed against rack. Gap −3 px at the south port of a.` |
-| `PLACEMENT_EXHAUSTED` | `No valid drawing found. Tried 4 relation slots and routed 3. Routing failed on link line1.` Append a line such as `Required above [a, west] passed placement in 3 routed slots.` |
-| `PLACEMENT_MISMATCH` | `Saved topology differs at $.placement[0].strength. Run portograph layout again.` |
+| `PLACEMENT_EXHAUSTED` | `No valid drawing found. Tried 14 proposals and sent 14 placements to the router.` Append the first failure of each stage and a line such as `Required above [a, west] held in 11 of 14 placements sent to the router.` Ticket 08 adds the relation slots. |
+| `PLACEMENT_MISMATCH` | `Saved layout belongs to a different topology: $.placement[0].strength is required in the saved layout and preferred in the input. Run portograph layout again.` |
 | `PLACEMENT_CONFLICT` (warning) | `Preferred above [b, a] contradicts required sameRow [a, b].` Include witness paths. |
 | `PLACEMENT_FILTERED` (warning) | `--engine general excludes grid attempts. Preferences still count.` |
 | `PLACEMENT_MISSED` (warning) | `Preferred sameRow [a, b] missed. Centre range 18 px.` |

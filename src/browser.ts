@@ -7,7 +7,7 @@
 export * from './input.js';
 export * from './api.js';
 
-export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, TextStyle, LineStyle, NodeContentStyle, TitleSide } from './schema.js';
+export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, TextStyle, LineStyle, NodeContentStyle, TitleSide, PlacementRelation, PlacementStrength } from './schema.js';
 export { ROLES, TITLE_SIDES } from './schema.js';
 export { InputError } from './validation.js';
 export { parseInput, parseTopology } from './parse.js';

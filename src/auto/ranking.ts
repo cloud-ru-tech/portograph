@@ -5,6 +5,8 @@ import type { LocalMove } from './local.js';
 import type { Draft } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
+import { exhaustedText, type PlacementAttempts, type RefusalStage } from '../placement/attempts.js';
+import type { CompiledPlacement } from '../placement/compile.js';
 
 export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'free-align' | 'end-exit';
 export interface Proposal {
@@ -40,6 +42,8 @@ export interface Refusal {
   engine: Engine;
   variant: number;
   portOrientation?: 'outward';
+  /** Where the proposal failed. Only on a sheet with placement relations; a revision is its own stage. */
+  stage?: RefusalStage;
   errors: string[];
 }
 
@@ -51,9 +55,12 @@ export interface LayoutSearch {
 }
 
 export class NoValidLayout extends Error {
-  constructor(readonly refused: Refusal[]) {
-    super('No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
+  /** `PLACEMENT_EXHAUSTED` when the sheet has required placement relations. */
+  readonly code?: string;
+  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; fallback: boolean }) {
+    super(required ? exhaustedText(required.relations,refused,required.attempts,required.fallback) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
     this.name = 'NoValidLayout';
+    if (required) this.code = 'PLACEMENT_EXHAUSTED';
   }
 }
 

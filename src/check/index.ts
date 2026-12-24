@@ -1,6 +1,6 @@
 import { checkAttachments } from './attachments.js';
 import { parseLayout } from '../layout-file/parse.js';
-import { checkLayout } from '../layout-file/check.js';
+import { checkLayout, isNotApplied } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
 import { routeLayout } from '../route/index.js';
 import { ownerId } from '../geometry/place-labels.js';
@@ -111,10 +111,12 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
 export async function checkSheet(input: InputDocument, layoutText: string, options: RouteOptions = {}): Promise<CheckResult> {
   const parsed = parseLayout(layoutText);
   const checked = checkLayout(input, parsed);
+  const ignored = checked.warnings.filter(isNotApplied);
+  const warnings = ignored.length ? { warnings: ignored } : {};
   if (!checked.resolved) {
     const links = new Map(linkIds(input).map((id, i) => [id, input.links[i]!]));
-    return { defects: sortDefects(checked.errors.map(issue => layoutDefect(issue, parsed.file, links))) };
+    return { defects: sortDefects(checked.errors.map(issue => layoutDefect(issue, parsed.file, links))), ...warnings };
   }
   const routed = await routeLayout(input, checked.resolved, options);
-  return checkPicture(input, checked.resolved, routed);
+  return { ...checkPicture(input, checked.resolved, routed), ...warnings };
 }

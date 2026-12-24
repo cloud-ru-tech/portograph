@@ -1,4 +1,5 @@
-/** Content and intent. No field fixes an object's position; a class can set the text size of names (ADR-0032). */
+/** Content and intent. No field fixes a coordinate. Only a `placement` relation fixes a position, and only relative
+ * to another item (ADR-0031). A class can set the text size of names (ADR-0032). */
 export const ROLES = ['core', 'aggregation', 'access', 'external'] as const;
 export type Role = typeof ROLES[number];
 export const TITLE_SIDES = ['top', 'bottom'] as const;
@@ -36,6 +37,12 @@ export interface ClassStyle {
   portLabel?: TextStyle;
 }
 export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number }
+export const PLACEMENT_STRENGTHS = ['required', 'preferred'] as const;
+export type PlacementStrength = typeof PLACEMENT_STRENGTHS[number];
+/** One relative position. An absent `strength` means `required`. */
+export type PlacementRelation =
+  | { sameRow: string[]; strength?: PlacementStrength }
+  | { above: [string, string]; strength?: PlacementStrength };
 export interface InputDocument {
   portograf: 1;
   title?: string;
@@ -49,4 +56,6 @@ export interface InputDocument {
   links: Link[];
   peers?: string[][];
   primaryPath?: string[];
+  /** Absent and empty mean the same: no relation. The readers and writers omit an empty list. */
+  placement?: PlacementRelation[];
 }

@@ -1,6 +1,5 @@
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
-import { sizesNotApplied } from '../class-style.js';
 import { parseInput } from '../parse.js';
 import { InputError } from '../validation.js';
 import { checkSheet } from './index.js';
@@ -36,15 +35,14 @@ export async function checkMain(args: string[]): Promise<number> {
   }
   let result: CheckResult;
   try {
-    const document = parseInput(files[0]), sizes = sizesNotApplied(document);
-    if (sizes) process.stderr.write(`${sizes.severity} ${sizes.code} ${sizes.path}: ${sizes.message}\n`);
-    result = await checkSheet(document, files[1], { fallbackTimeoutMs: timeout });
+    result = await checkSheet(parseInput(files[0]), files[1], { fallbackTimeoutMs: timeout });
   } catch (error) {
     if (!(error instanceof InputError)) throw error;
     result = { defects: [{ code: 'input-invalid', ids: [], location: error.path, message: error.message, hint: `Edit ${error.path} in the input file.` }] };
   }
   if (json) process.stdout.write(`${JSON.stringify(result.defects, null, 2)}\n`);
   else for (const line of formatDefects(result.defects, max)) process.stdout.write(`${line}\n`);
+  for (const w of result.warnings ?? []) process.stderr.write(`${w.severity} ${w.code} ${w.path}: ${w.message}\n`);
   const i = result.info;
   const partial = i?.undrawn ? `partial (${i.undrawn} ${i.undrawn === 1 ? 'link' : 'links'} not drawn) | ` : '';
   const info = i ? `info | ${partial}canvas ${i.width} x ${i.height} px | aspect ${i.aspect.toFixed(3)} | bends ${i.bends} | crossings ${i.crossings} | direct ${i.direct} | channel ${i.channel} | auto ${i.auto} | corner ${i.corner} | bus ${i.bus} (${i.busLinks} links)`

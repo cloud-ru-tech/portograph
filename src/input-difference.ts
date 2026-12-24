@@ -1,4 +1,4 @@
-import { LINE_STYLES } from './schema.js';
+import { LINE_STYLES, PLACEMENT_STRENGTHS } from './schema.js';
 
 /** One place where two JSON values differ. An absent value is `undefined`. */
 export interface Difference { keys: (string | number)[]; before: unknown; after: unknown }
@@ -45,6 +45,7 @@ const SHOWN: [path: string, words: readonly string[]][] = [
   ['classes.*.title.fontSize', []],
   ['classes.*.portLabel.fontSize', []],
   ['classes.*.line', LINE_STYLES],
+  ['placement.*.strength', PLACEMENT_STRENGTHS],
   ['sheet.flow', ['TB', 'BT', 'LR', 'RL']],
   ['sheet.nodeContent', ['stacked', 'card']],
   ['sheet.nodeLabelWrap', []],

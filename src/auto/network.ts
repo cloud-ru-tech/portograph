@@ -2,6 +2,7 @@ import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
 import { projectMeshes } from './mesh.js';
 import { hasTextSizes, textSizes } from '../class-style.js';
+import { compilePlacement } from '../placement/compile.js';
 import type { Endpoint, InputDocument } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
 import { sheetPaint } from '../render/paint.js';
@@ -223,7 +224,8 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const item = byId.get(pin.owner)!;
     item.margin = Math.max(item.margin, Math.ceil(Math.max(pin.w, pin.h) / 2));
   }
+  const relations = compilePlacement(doc, pins);
   const aspect = doc.sheet?.aspect?.split(':').map(Number);
   return { items, pins, links, peers, flow: doc.sheet?.flow, aspect: aspect && aspect[0]! / aspect[1]!,
-    title: visible(doc.title) ? caption(doc.title!, 16) : undefined };
+    title: visible(doc.title) ? caption(doc.title!, 16) : undefined, ...(relations ? { relations } : {}) };
 }

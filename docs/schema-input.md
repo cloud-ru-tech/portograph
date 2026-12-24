@@ -1,6 +1,6 @@
 # Input schema
 
-The input file contains network content and semantic intent. It does not contain a layout.
+The input file contains network content, semantic intent and optional [placement relations](#placement-relations). It does not contain a layout.
 Use YAML 1.2. The parser also accepts JSON, which is a subset of YAML.
 
 ```yaml
@@ -77,8 +77,9 @@ Both strict and automatic readers validate supplied groups, nesting, references,
 | `links` | List | Links. The default is an empty list. |
 | `peers` | List of ID lists | Each list names two or more peer nodes, including redundant pairs. |
 | `primaryPath` | List of link IDs | An ordered, continuous path through named links. |
+| `placement` | List | Relative heights that the automatic layout must or should keep; see [Placement relations](#placement-relations). |
 
-The only geometric intent is `sheet.flow` and `sheet.aspect`.
+The geometric preferences are `sheet.flow` and `sheet.aspect`. Only `placement` fixes a position, and only relative to another item.
 `flow` accepts `TB`, `BT`, `LR`, or `RL` (top-to-bottom, bottom-to-top, left-to-right, right-to-left).
 `aspect` is a quoted `"W:H"` string of two positive finite decimals.
 The parser trims spaces around the parts and separator (for example `" 16 : 9 "` becomes `"16:9"`).
@@ -322,6 +323,34 @@ A relation does not imply physical adjacency, common ancestry, or a visible link
 `primaryPath` must contain at least one existing link ID and cannot repeat a link.
 The links must form one continuous walk in the given order; traversal is permitted in either direction using each endpoint's node or group regardless of port.
 
+## Placement relations
+
+`placement` says which items stand on one row or above one another in the automatic drawing
+([ADR-0031](adr/0031-relative-placement.md), [design](design/relative-placement.md)):
+
+```yaml
+placement:
+  - {sameRow: [a, b]}
+  - {above: [a, west]}
+  - {above: [b, east], strength: preferred}
+```
+
+- `sameRow` takes two or more nodes, also from different groups. Their centres get one height on the sheet, within 0.5 px.
+- `above` takes two IDs, each a node or a group. The first item, with its ports, stands over all of the second. The boxes can touch. They need not share a column.
+- When one item is inside the other, `above: [a, west]` puts `a` over every other member of `west` at any depth, and `above: [west, a]` puts them all over `a`. The frames that hold `a` are not compared. A new member joins without an edit.
+- `strength` is `required` (the default) or `preferred`. A drawing that misses a required relation is refused. A preferred relation never refuses a drawing.
+- Use plain IDs: no port, label, link or duo name. The order of the entries and of the members of a row has no meaning. An empty list means the same as no list.
+- `sheet.flow` and the direction of the links do not change the meaning.
+
+A contradiction is an input error (`PLACEMENT_CONTRADICTION`) that names the smallest set of statements which cannot hold together.
+A preferred relation that contradicts the required ones gives a warning (`PLACEMENT_CONFLICT`).
+When the heights are possible but the search finds no valid drawing, the layout fails with `PLACEMENT_EXHAUSTED`: it names what was tried and each required relation. That is no proof that a drawing does not exist.
+A required relation needs the grid engine: `--engine free` or `--engine general` alone is an error (`PLACEMENT_ENGINE`).
+
+A saved layout must meet its relations again when it is replayed. A changed relation needs a new layout (`PLACEMENT_MISMATCH`).
+A hand layout checks the syntax and the IDs only, keeps the cells of the layout file and prints the warning `placement-not-applied`.
+A v2 document cannot have `placement` (`PLACEMENT_VERSION`): migrate it to v3 first.
+
 ## Diagnostics
 
 `parseWithDiagnostics` and `migrateWithDiagnostics` never throw on input errors; they return `{ok: true, document|yaml, diagnostics}` or `{ok: false, diagnostics}`.
@@ -345,6 +374,7 @@ Common diagnostic codes:
 
 - **Syntax and headers**: `INVALID_YAML`, `YAML_WARNING` (warning), `VERSION`, `UNSUPPORTED_VERSION`, `VERSION_CONFLICT`, `LEGACY_DIAGRAM`.
 - **Schema and references**: `UNKNOWN_KEY`, `INVALID_TYPE`, `BAD_IDENTIFIER`, `BAD_ENDPOINT`, `UNKNOWN_REFERENCE`, `NAMESPACE_COLLISION`, `DUPLICATE_LINK_ID`, `GROUP_CYCLE`, `DUPLICATE_MEMBER`, `DUPLICATE_RELATION`, `DISCONNECTED_PATH`, `LINK_ENDPOINTS`, `CYCLIC_ALIAS`.
+- **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH` and `PLACEMENT_FILTERED` (warning). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.

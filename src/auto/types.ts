@@ -1,3 +1,4 @@
+import type { CompiledPlacement } from '../placement/compile.js';
 /** Shared local layout model. All coordinates are pixels and boxes use the top-left corner. */
 export interface Point { x: number; y: number }
 export interface Size { w: number; h: number }
@@ -70,6 +71,8 @@ export interface Network {
   peers: string[][];
   flow?: 'TB' | 'BT' | 'LR' | 'RL';
   aspect?: number;
+  /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
+  relations?: CompiledPlacement;
 }
 export type Placement = Record<string, Rect>
 export interface Body extends Item, Rect {

@@ -38,6 +38,9 @@ export function groupAncestors(input: InputDocument, id: string): string[] {
   return result;
 }
 
+/** Whether a warning names a part of the input that a hand layout does not apply. `check` and `import-drawio` pass on these. */
+export const isNotApplied = (issue: LayoutIssue) => issue.code === 'size-not-applied' || issue.code === 'placement-not-applied';
+
 /** Parse the layout text and check it against the parsed input file. */
 export function checkLayoutText(input: InputDocument, text: string): LayoutCheck {
   return checkLayout(input, parseLayout(text));
@@ -45,8 +48,7 @@ export function checkLayoutText(input: InputDocument, text: string): LayoutCheck
 
 /** Check a parsed layout file against the parsed input file. */
 export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCheck {
-  const sizes = sizesNotApplied(input);
-  const issues: LayoutIssue[] = [...parsed.issues, ...(sizes ? [sizes] : [])];
+  const issues: LayoutIssue[] = [...parsed.issues];
   const error = (code: IssueCode, path: string, message: string, ids?: string[], where?: string) =>
     issues.push({ severity: 'error', code, path, message, ...(ids && { ids }), ...(where && { where }) });
   const warning = (code: IssueCode, path: string, message: string) => issues.push({ severity: 'warning', code, path, message });
@@ -57,6 +59,9 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
       ? { ...resolved, ...(resolved.ports ? { ports: resolved.ports.map(({ align, ...s }) => alignOff.has(`${s.node} ${s.side}`) ? s : { ...s, ...(align ? { align } : {}) }) } : {}) } : undefined;
     return { errors, warnings: issues.filter(i => i.severity === 'warning'), ...(errors.length || !resolved ? {} : { resolved }), ...(preview ? { preview } : {}) };
   };
+  const sizes = sizesNotApplied(input);
+  if (sizes) issues.push(sizes);
+  if (input.placement?.length) warning('placement-not-applied', '$.placement', 'Hand layout uses the supplied cells. Automatic placement was not applied.');
   const file = parsed.file;
   if (!file) return done();
 

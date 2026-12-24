@@ -4,6 +4,8 @@ import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, Titl
 import { aspect, fail, identifier, keys, labelString, list, map, own, put, readMeta, readYaml, role, string, strings } from './validation.js';
 import type { WarningCollector } from './validation.js';
 import { convertV2Root } from './convert.js';
+import { readPlacement } from './placement/statements.js';
+import { requirePossible } from './placement/compile.js';
 
 const contentStringKeys = ['label', 'class'] as const;
 const contentKeys = ['label', 'class', 'meta'] as const;
@@ -188,7 +190,7 @@ export function parseTopology(text: string): InputDocument {
 }
 
 export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarning?: WarningCollector): InputDocument {
-  keys(root, ['portograph', 'portograf', 'title', 'css', 'meta', 'sheet', 'classes', 'groups', 'nodes', 'duos', 'links', 'peers', 'primaryPath'], '$');
+  keys(root, ['portograph', 'portograf', 'title', 'css', 'meta', 'sheet', 'classes', 'groups', 'nodes', 'duos', 'links', 'peers', 'primaryPath', 'placement'], '$');
   if (root.has('portograph') && root.has('portograf')) {
     fail('$.portograf', 'Cannot specify both portograph and portograf', 'VERSION_CONFLICT');
   }
@@ -316,5 +318,11 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
   if (root.has('peers')) doc.peers = relations(root.get('peers'), '$.peers', doc);
   mergeDuoPeers(doc);
   if (root.has('primaryPath')) doc.primaryPath = primaryPath(root.get('primaryPath'), doc);
+  const placement = root.has('placement') ? readPlacement(root.get('placement'), doc) : [];
+  if (placement.length) {
+    doc.placement = placement;
+    // A hand layout takes its positions from the layout file: only the automatic reader proves them possible.
+    if (auto) requirePossible(doc, onWarning);
+  }
   return doc;
 }
