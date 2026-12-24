@@ -38,7 +38,7 @@ describe('the minScreenPx warning', () => {
     for (const w of found) {
       // The port `south` has its own size 8 and takes `minScreenPx` from the class of its node.
       expect(w.fontSize).toBe(w.field === 'portLabel' ? 8 : 16);
-      expect(w.reachedPx).toBe(Math.floor(w.fontSize * viewport.width / rootWidth * 10) / 10);
+      expect(w.reachedPx).toBe(Math.round(w.fontSize * viewport.width / rootWidth * 10) / 10);
       expect(w.enough).toEqual(w.fontSize < 10 ? undefined : { width: Math.floor(viewport.width * 1.6), height: 25600 });
     }
     expect(found[0]!.message).toContain('set fontSize to at least 10');
@@ -46,7 +46,7 @@ describe('the minScreenPx warning', () => {
   it('scales by the height of the SVG root', () => {
     const viewport = { width: 16000, height: Math.floor(rootHeight / 2) };
     const title = small(viewport).find(w => w.field === 'title')!;
-    expect([title.limit, title.reachedPx]).toEqual(['height', Math.floor(16 * viewport.height / rootHeight * 10) / 10]);
+    expect([title.limit, title.reachedPx]).toEqual(['height', Math.round(16 * viewport.height / rootHeight * 10) / 10]);
     expect(title.message).toContain('limited by the height');
     // A screen of the size that the message asks for is enough for this name.
     const factor = rootHeight / title.enough!.height;

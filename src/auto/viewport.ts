@@ -26,8 +26,11 @@ export type ViewportWarning = { severity: 'warning'; path: string; message: stri
 
 interface Miss { class: string; field: 'title' | 'portLabel'; min: number; font: number; names: number }
 
-/** One decimal, rounded down: a size just below the wanted one never reads as equal to it. */
-const shown = (px: number) => Math.floor(px * 10) / 10;
+/** One decimal. A size just below the wanted one is rounded down, so it never reads as equal to it. */
+const shown = (px: number, min: number) => {
+  const nearest = Math.round(px * 10) / 10;
+  return nearest < min ? nearest : Math.floor(px * 10) / 10;
+};
 
 /**
  * The warnings for `minScreenPx`: one for each class and field that misses. The screen shows the exported SVG,
@@ -71,7 +74,7 @@ export function viewportWarnings(drawing: Drawing, doc: InputDocument,
     const { class: name, field, min, font, names } = misses.get(key)!;
     const enough = font < min ? undefined
       : { width: Math.floor(viewport.width * font / min), height: Math.floor(viewport.height * font / min) };
-    const reachedPx = shown(font * scale);
+    const reachedPx = shown(font * scale, min);
     const what = field === 'title' ? 'Node names' : 'Port labels';
     const why = limit === 'fontSize' ? 'the font is smaller, and the picture is never enlarged' : `limited by the ${limit}`;
     const advice = enough
