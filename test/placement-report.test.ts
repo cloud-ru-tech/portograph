@@ -126,6 +126,8 @@ describe('the report on the command line', () => {
     const codes = (lines: string[]) => lines.flatMap(l => l.match(/PLACEMENT_\w+/) ?? []).sort();
     const first = cli('', 'render', map, '-o', svg);
     expect(codes(first)).toEqual(['PLACEMENT_CONFLICT', 'PLACEMENT_MISSED']);
+    // Every line is a message for a person: the records belong to JSON.
+    for (const line of first) expect(line).toMatch(/^portograph: /);
     expect(first.find(l => l.includes('MISSED'))).toMatch(/^portograph: warning: PLACEMENT_MISSED at \S+map\.yaml \(\$\.placement\[1\]\): Preferred above \[b, c\] missed\. Minimum gap −\d+(\.\d+)? px\.$/);
     for (const args of [['render', map, '--layout', saved, '-o', join(dir, 'b.svg')], ['render', saved, '-o', join(dir, 'c.svg')], ['score', saved]])
       expect(codes(cli('', ...args)), args.join(' ')).toEqual(['PLACEMENT_CONFLICT', 'PLACEMENT_MISSED']);
