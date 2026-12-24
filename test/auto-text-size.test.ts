@@ -324,7 +324,7 @@ describe('replay with text sizes', () => {
   });
   it('compares -0 as the saved JSON holds it', () => {
     const zero = { ...doc, sheet: { ...doc.sheet, nodeLabelWrap: -0 } }, next = parse(source.replace('fontSize: 16', 'fontSize: 14'));
-    expect(() => restoreAutoLayout({ ...next, sheet: zero.sheet }, saveAutoLayout(zero, autoLayout(zero).recommended.drawing))).toThrow('$.classes.provider.portLabel.fontSize is 16');
+    expect(() => restoreAutoLayout({ sheet: zero.sheet, ...next }, saveAutoLayout(zero, autoLayout(zero).recommended.drawing))).toThrow('$.classes.provider.portLabel.fontSize is 16');
   });
   it('does not blame the digest when the saved layout holds no document', () => {
     const { document: _document, ...rest } = JSON.parse(saved);
