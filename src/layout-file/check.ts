@@ -55,6 +55,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
       ? { ...resolved, ...(resolved.ports ? { ports: resolved.ports.map(({ align, ...s }) => alignOff.has(`${s.node} ${s.side}`) ? s : { ...s, ...(align ? { align } : {}) }) } : {}) } : undefined;
     return { errors, warnings: issues.filter(i => i.severity === 'warning'), ...(errors.length || !resolved ? {} : { resolved }), ...(preview ? { preview } : {}) };
   };
+  if (input.placement?.length) warning('placement-not-applied', '$.placement', 'Hand layout uses the supplied cells. Automatic placement was not applied.');
   const file = parsed.file;
   if (!file) return done();
 

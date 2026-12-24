@@ -5,6 +5,9 @@ import {autoSvgDiagnostics, metaSelection} from './svg-meta.js';
 import { parseWithDiagnostics, migrateWithDiagnostics } from '../input.js';
 import { restoreFinalLayout, score, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
+import { placementFailure } from '../placement/error.js';
+import { engineWarning } from '../placement/engine.js';
+import { canonicalStatements } from '../placement/statements.js';
 import { restoreAutoLayout, type LayoutSearch } from './index.js';
 import { text } from 'node:stream/consumers';
 
@@ -187,6 +190,8 @@ export async function autoMain(args:string[]):Promise<number> {
         if(replay){
           model={document,drawing:restoreAutoLayout(document,await readFile(replay,'utf8'))};
         }else{
+          const filtered=engineWarning(canonicalStatements(document),engine);
+          if(filtered)emit(filtered);
           const previous=previousPath?await readPrevious(previousPath):undefined;
           const options={engine,...(previous===undefined?{}:{previous}),...(flags.has('--fast')?{fast:true}:{})};
           if(flags.has('--progress')||process.env.PORTOGRAPH_PROGRESS==='1')
@@ -229,6 +234,11 @@ export async function autoMain(args:string[]):Promise<number> {
     if(output==='-') process.stdout.write(data);
     return 0;
   } catch(e) {
+    const placed=placementFailure(e);
+    if(placed) {
+      report(json,source,{severity:'error',...placed.diagnostic});
+      return placed.status;
+    }
     report(json,source,{severity:'error',code:status===2?'INPUT_ERROR':'PROCESSING_ERROR',message:e instanceof Error?e.message:String(e)});
     return status;
   }

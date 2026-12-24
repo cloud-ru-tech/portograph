@@ -19,14 +19,16 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 
 | Term | Definition | Not to be confused with |
 |---|---|---|
-| **topology** | Nodes, ports, links, groups and intent, with no positions. The input of the engine. | a *drawing* |
+| **topology** | Nodes, ports, links, groups and intent, with no coordinates. The input of the engine. | a *drawing* |
 | **node** | An element with zero or more ports. It may belong to one group or stand at the root. | *device* (network profile alias) |
 | **port** | A named attachment point on a node. Port occurrence order identifies repeated names (`eth#2`). A declared port with no link is idle and still drawn. | *interface* (alias) |
 | **unnamed port** | The own attachment point of a link end that names only a node. Two such ends never share one point. | a named port that two links reuse |
 | **group** | An optional container of nodes and groups, at most one parent, drawn as a **frame**. Nesting from the input is kept. | *tier* (previous engine) |
 | **group endpoint** | A link end on a frame. It implies no member node. | |
 | **link** | A connection with two ends. `from` and `to` keep the author's direction; a consistent multistage path can guide the default reading direction. Self-links and parallel links are allowed. | *edge* |
-| **intent** | `role`, `peers`, `primaryPath`, `sheet.flow`, `sheet.aspect`. Meaning and preferences; none fixes a position or a size. | a layout rule |
+| **intent** | `role`, `peers`, `primaryPath`, `sheet.flow`, `sheet.aspect`: meaning and preferences, none fixes a position or a size. A `placement` relation is the one exception. | a layout rule |
+| **placement relation** | One authored statement of `placement` about relative heights: `sameRow` (one node centre height on the sheet) or `above` (all of the first item over all of the second, terminals included). `required` (the default) is a check of every drawing; `preferred` never refuses one. The [design](docs/design/relative-placement.md) defines the boxes and the expansion. | a coordinate; a port side |
+| **contradiction / exhausted search** | A proof, before the search, that the height equations of the requirements have no solution / a counted search that found no valid drawing. The second says only what was tried. | each other |
 | **network** | The measured model (`makeNetwork`): items, pins, cables, each with its size. | the *topology* |
 | **item / pin / cable** | A node, group or mesh; a port (`named`, `anonymous`, `frame`); a link, in the network. | |
 | **body / terminal / wire** | A placed item; a placed pin with its face (`N`, `E`, `S`, `W`); a routed cable with its polyline and label box. | |
@@ -66,15 +68,16 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
    before any engine places it. Placement, port order and routing may change together; endpoints
    never change.
 5. **A drawing is valid or it is not a candidate.** `evaluate` checks the whole drawing: counts and
-   identities, containment, overlap, attachment, labels, names that fit their boxes, cable overlap and
-   junctions. One failed check refuses the drawing. A revision is checked again in full; a rejected revision leaves the candidate
+   identities, containment, required placement relations, overlap, attachment, labels, names that fit
+   their boxes, cable overlap and junctions. One failed check refuses the drawing. A revision is checked
+   again in full; a rejected revision leaves the candidate
    as it was.
 6. **Compare whole drawings.** The ranking reads the metrics of complete routed drawings. A partial
    score of a placement never selects the result.
 7. **Work is counted, not timed.** Budgets count proposals, routes and refinements. A clock only ends
    the whole command (`--deadline`) with a named error; it never changes the drawing.
 8. **The output does not depend on incidental order or on execution.** Declaration order of groups,
-   nodes and links has no geometric meaning. Parallel workers merge in proposal order, so a tie never
+   nodes, links, placement relations and the members of a row has no geometric meaning. Parallel workers merge in proposal order, so a tie never
    depends on which worker returned first.
 9. **Replay never searches.** Restoring a saved layout checks both digests and the whole drawing,
    then draws it. It never routes or places. A changed topology or damaged geometry is an
@@ -106,6 +109,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Shape prototype, 80 px, 120° and 64 px | `src/auto/terminal.ts` (`shortLead`, `reversal`), `src/auto/end-shape.ts` (64 px) | Screen short reversals and protect sustained gaps between wires. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
+| Row tolerance 0.5 px, inclusive | `rowTolerance`, `src/placement/measure.ts` | The rendering allowance for one common height: the largest less the smallest node centre of a `sameRow`, over all required rows that share a node. `above` accepts touching, with the stage 5 coordinate tolerance (`eps`, `src/auto/box.ts`). |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
 | Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
 | Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. Free alignment reads the same tolerance on either axis for a diagonal chord. A seat can leave half a pixel between two terminal centres. |

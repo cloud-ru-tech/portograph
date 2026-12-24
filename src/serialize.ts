@@ -24,7 +24,7 @@ export function stringifyInput(doc: InputDocument, options: StringifyOptions = {
   const groups = new Map(declaredEntries(doc.groups));
   const duoEntries = duos && Object.keys(duos).length ? new Map(declaredEntries(duos)) : undefined;
   const header = options.header !== 'portograf' ? { portograph: 3 } : { portograf };
-  const root = { ...header, title, css, meta, sheet, classes, groups, nodes, duos: duoEntries, links, peers, primaryPath };
+  const root = { ...header, title, css, meta, sheet, classes, groups, nodes, duos: duoEntries, links, peers, primaryPath, placement: doc.placement?.length ? doc.placement : undefined };
   const yaml = new Document(Object.fromEntries(Object.entries(root).filter(([, value]) => value !== undefined)));
   for (const key of ['groups', 'nodes', 'duos', 'classes']) {
     const entries = yaml.get(key, true);
@@ -34,5 +34,7 @@ export function stringifyInput(doc: InputDocument, options: StringifyOptions = {
     const entries = yaml.get(key, true);
     if (isSeq(entries)) for (const entry of entries.items) if (isSeq(entry)) entry.flow = true;
   }
+  const relations = yaml.get('placement', true);
+  if (isSeq(relations)) for (const entry of relations.items) if (isMap(entry)) entry.flow = true;
   return yaml.toString({ lineWidth: 120, flowCollectionPadding: false });
 }

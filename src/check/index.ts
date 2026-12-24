@@ -111,10 +111,12 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
 export async function checkSheet(input: InputDocument, layoutText: string, options: RouteOptions = {}): Promise<CheckResult> {
   const parsed = parseLayout(layoutText);
   const checked = checkLayout(input, parsed);
+  const ignored = checked.warnings.filter(w => w.code === 'placement-not-applied');
+  const warnings = ignored.length ? { warnings: ignored } : {};
   if (!checked.resolved) {
     const links = new Map(linkIds(input).map((id, i) => [id, input.links[i]!]));
-    return { defects: sortDefects(checked.errors.map(issue => layoutDefect(issue, parsed.file, links))) };
+    return { defects: sortDefects(checked.errors.map(issue => layoutDefect(issue, parsed.file, links))), ...warnings };
   }
   const routed = await routeLayout(input, checked.resolved, options);
-  return checkPicture(input, checked.resolved, routed);
+  return { ...checkPicture(input, checked.resolved, routed), ...warnings };
 }

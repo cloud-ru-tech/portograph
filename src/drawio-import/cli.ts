@@ -28,6 +28,7 @@ export async function importDrawioMain(args: string[]): Promise<number> {
     const input = parseInput(await readFile(inputPath, 'utf8'));
     const result = await importDrawio(input, await readFile(drawioPath, 'utf8'));
     await writeFile(outputPath, result.layout, 'utf8');
+    for (const warning of result.warnings ?? []) process.stderr.write(`${warning}\n`);
     for (const report of result.reports) process.stderr.write(`report ${report}\n`);
     for (const error of result.errors) process.stderr.write(`${error}\n`);
     // A report is an owner edit that the layout file does not give as drawn: it fails unless the owner accepts it.

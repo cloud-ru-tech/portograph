@@ -38,6 +38,8 @@ export interface ImportResult {
   reports: string[];
   /** The errors of the router on the result. */
   errors: string[];
+  /** What a hand layout does not apply (`placement-not-applied`). It needs no acceptance. Absent when there is nothing to say. */
+  warnings?: string[];
 }
 
 /** Two values that differ by at most this are the same pixel place. */
@@ -149,7 +151,8 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
       : { rows: new Locator(state.rows.bands()), cols: new Locator(state.cols.bands()) },
     rendered: { rows: new Locator(bands(result.geometry.rows, rOffset[1])), cols: new Locator(bands(result.geometry.cols, rOffset[0])) },
   }));
-  return { layout: text, reports, errors };
+  const warnings = check.warnings.filter(w => w.code === 'placement-not-applied').map(issueText);
+  return { layout: text, reports, errors, ...(warnings.length ? { warnings } : {}) };
 
   /**
    * A cell changed when its box differs from the reference in absolute pixels, and also relative to the reference

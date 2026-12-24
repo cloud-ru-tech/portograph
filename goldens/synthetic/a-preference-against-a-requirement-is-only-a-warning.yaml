@@ -1,0 +1,14 @@
+# The rule (ADR-0031): a preferred relation that no drawing can hold together with the requirements gives one
+# warning (PLACEMENT_CONFLICT) and never refuses a drawing. The requirement holds.
+portograph: 3
+title: A wish that contradicts a requirement
+nodes:
+  a: {class: router}
+  b: {class: switch}
+  c: {class: switch}
+links:
+  - [a, b]
+  - [a, c]
+placement:
+  - {above: [b, a], strength: preferred}
+  - {above: [a, b]}
