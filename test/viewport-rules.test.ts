@@ -207,3 +207,16 @@ classes: {red: {title: {minScreenPx: 20, fontSize: ${size}}}}\ngroups: {}\nnodes
     expect(warnings(sheet(20, 'W'))).toEqual([]);
   });
 });
+
+describe('a root side in the message', () => {
+  const screen = { width: 102, height: 102 }, above = 102.00000001020001;
+  it('reads above the advice on the axis that does not fit', () => {
+    expect(found(11, 11, screen, above, 68)[0]!.message).toContain('at most 102x102 px would be enough; this SVG is 102.1x68 px');
+    expect(found(11, 11, screen, 80, above)[0]!.message).toContain('at most 102x102 px would be enough; this SVG is 80x102.1 px');
+    expect(found(11, 11, { width: 1411, height: 1080 }, 1411.0000001411001, 787)[0]!.message).toContain('this SVG is 1411.1x787 px');
+  });
+  it('reads as the whole number on an axis that fits by a rounding error', () => {
+    expect(found(11, 11, screen, 102.0000000102, 200)[0]!.message).toContain('this SVG is 102x200 px');
+    expect(found(11, 11, screen, 200, 102.0000000102)[0]!.message).toContain('this SVG is 200x102 px');
+  });
+});

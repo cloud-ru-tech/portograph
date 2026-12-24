@@ -47,9 +47,9 @@ export const fits = (side: number, font: number, screen: number, min: number) =>
 /** The largest whole side that fits: the size that the advice names. */
 const largest = (font: number, screen: number, min: number) => Math.floor(font * screen * 1000 / thousandths(min));
 
-/** A side of the SVG root in a message: one decimal when it is not whole, rounded up so that a side above the
- * advice never reads as within it. */
-const side = (px: number) => Math.ceil(px * 10 * (1 - FIT_TOLERANCE)) / 10;
+/** A side of the SVG root in a message, to one decimal. A side that does not fit is rounded up, so it reads as
+ * above the advice; a side that fits is rounded to the nearest tenth. `fit` is the answer of `fits` for it. */
+const shownSide = (px: number, fit: boolean) => (fit ? Math.round(px * 10) : Math.ceil(px * 10)) / 10;
 
 /**
  * The warnings for `minScreenPx`: one for each class and field that misses. The screen shows the exported SVG,
@@ -93,11 +93,12 @@ export function viewportWarnings(drawing: Drawing, doc: InputDocument,
     const size = (px: number) => ({ width: largest(px, viewport.width, min), height: largest(px, viewport.height, min) });
     const enough = font < min ? undefined : size(font);
     const reachedPx = shown(font * scale, min);
+    const root = (px: number, screen: number) => shownSide(px, fits(px, font, screen, min));
     const what = field === 'title' ? 'Node names' : 'Port labels';
     const why = limit === 'fontSize' ? 'the font is smaller, and the picture is never enlarged' : `limited by the ${limit}`;
     const least = Math.ceil(min), fit = size(least);
     const advice = enough
-      ? `A drawing of at most ${enough.width}x${enough.height} px would be enough; this SVG is ${side(w)}x${side(h)} px.`
+      ? `A drawing of at most ${enough.width}x${enough.height} px would be enough; this SVG is ${root(w, viewport.width)}x${root(h, viewport.height)} px.`
       : `No drawing size is enough for it: set the effective fontSize of each of these names to at least ${least} px`
         + `${field === 'portLabel' ? ', port classes included' : ''}`
         + `, and keep the drawing within ${fit.width}x${fit.height} px after that change, because a larger font can enlarge it.`;
