@@ -27,6 +27,11 @@ export type NodeContentStyle = 'stacked' | 'card';
 export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-dashed'] as const;
 export type LineStyle = typeof LINE_STYLES[number];
 export interface TextStyle { fontSize: number }
+export const LABEL_TURNS = ['auto', 'always'] as const;
+/** How a port label on a top or bottom side is turned: as the layout decides (`auto`), or by 90 degrees (`always`). */
+export type LabelTurn = typeof LABEL_TURNS[number];
+/** At least one field is present. An absent `turn` means `auto`. */
+export interface PortLabelStyle { fontSize?: number; turn?: LabelTurn }
 /** Each field is optional, and each reader takes only the classes that set its own field. */
 export interface ClassStyle {
   /** The pattern of a link. */
@@ -34,7 +39,7 @@ export interface ClassStyle {
   /** The name of a node. */
   title?: TextStyle;
   /** The label of a port, from its own class or from the class of its node. */
-  portLabel?: TextStyle;
+  portLabel?: PortLabelStyle;
 }
 export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number }
 export const PLACEMENT_STRENGTHS = ['required', 'preferred'] as const;

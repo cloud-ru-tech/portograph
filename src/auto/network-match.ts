@@ -46,6 +46,7 @@ export function pinField(expected: Pin, p: Terminal): string | undefined {
   const caption = captionField(expected.label, p.label, 'label');
   if (caption) return caption;
   if (!knownLabelStyle(p.labelStyle) || p.labelStyle !== expected.labelStyle) return 'labelStyle';
+  if (p.turn !== expected.turn) return 'turn';
   const size = placedSize(expected, p);
   if (p.textRotation !== size.textRotation) return 'textRotation';
   if (p.w !== size.w) return 'w';

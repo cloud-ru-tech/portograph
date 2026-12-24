@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FONT_SIZE, hasTextSizes, textSizes } from '../src/class-style.js';
+import { FONT_SIZE, hasNameStyles, textSizes } from '../src/class-style.js';
 import { differenceText, firstDifference, pathText, safeText } from '../src/input-difference.js';
 import { parse, parseWithDiagnostics } from '../src/input.js';
 import { checkLayoutText } from '../src/layout-file/check.js';
@@ -31,12 +31,35 @@ describe('the text sizes of a class', () => {
     const path = (text: string) => { const r = parseWithDiagnostics(classes(text)); return r.ok ? 'ok' : r.diagnostics[0]!.code + ' ' + r.diagnostics[0]!.path; };
     expect(path('{a: {fontSize: 12}}')).toBe('UNKNOWN_KEY $.classes.a.fontSize');
     expect(path('{a: {title: {fontSize: 12, weight: 400}}}')).toBe('UNKNOWN_KEY $.classes.a.title.weight');
-    expect(path('{a: {portLabel: {fontSize: 12, turn: always}}}')).toBe('UNKNOWN_KEY $.classes.a.portLabel.turn');
+    expect(path('{a: {title: {fontSize: 12, turn: always}}}')).toBe('UNKNOWN_KEY $.classes.a.title.turn');
+    expect(path('{a: {portLabel: {}}}')).toBe('INVALID_TYPE $.classes.a.portLabel');
     expect(path('{a: {portLabel: {fontSize: 12, minScreenPx: 10}}}')).toBe('UNKNOWN_KEY $.classes.a.portLabel.minScreenPx');
     expect(path('{a: {title: {}}}')).toBe('INVALID_TYPE $.classes.a.title.fontSize');
     expect(path('{a: {title: 12}}')).toBe('INVALID_TYPE $.classes.a.title');
     expect(path('{a: {}}')).toBe('INVALID_TYPE $.classes.a');
     expect(path('{a: {line: bogus}}')).toBe('INVALID_TYPE $.classes.a.line');
+  });
+});
+
+describe('the turn of a port label', () => {
+  it('is read with or without a size, and survives the short YAML form', () => {
+    const doc = parse(classes('{a: {portLabel: {turn: always}}, b: {portLabel: {fontSize: 16, turn: auto}}}'));
+    expect(doc.classes).toEqual({ a: { portLabel: { turn: 'always' } }, b: { portLabel: { fontSize: 16, turn: 'auto' } } });
+    expect(parseTopology(stringifyInput(doc))).toEqual(doc);
+  });
+  it('is one of two words, with an error that names the field', () => {
+    for (const bad of ['never', 'Always', 'true', '90', '-90', 'null', '[always]', '""']) {
+      const result = parseWithDiagnostics(classes(`{a: {portLabel: {turn: ${bad}}}}`));
+      expect([bad, result.ok, result.diagnostics[0]?.path, result.diagnostics[0]?.message]).toEqual([bad, false, '$.classes.a.portLabel.turn', 'Expected auto, always']);
+    }
+  });
+  it('is resolved as a size is, field by field', () => {
+    const own = parse('classes: {up: {portLabel: {turn: always}}, big: {portLabel: {fontSize: 16}}, free: {portLabel: {turn: auto}}}\nnodes: {}'), s = textSizes(own);
+    const of = (node?: string, port?: string) => s.turn({ class: node }, { class: port });
+    expect([of('up big'), of('up free'), of('free up'), of('big'), of()]).toEqual(['always', 'auto', 'always', undefined, undefined]);
+    expect([of('up', 'free'), of('up', 'big'), of('free', 'up'), of('up', 'other')]).toEqual(['auto', 'always', 'always', 'always']);
+    expect(s.port({ class: 'big' }, { class: 'up' })).toBe(16);
+    expect(hasNameStyles(parse(classes('{a: {portLabel: {turn: auto}}}')))).toBe(true);
   });
 });
 
@@ -70,9 +93,9 @@ nodes: {}`);
     for (const cls of ['big small', 'small big', 'tag big']) expect(textSizes(turned).title(node(cls))).toBe(sizes.title(node(cls)));
   });
   it('is known to be absent on a sheet with line styles only', () => {
-    expect(hasTextSizes(doc)).toBe(true);
-    expect(hasTextSizes(parse(classes('{a: {line: solid}}')))).toBe(false);
-    expect(hasTextSizes(parse('nodes: {}'))).toBe(false);
+    expect(hasNameStyles(doc)).toBe(true);
+    expect(hasNameStyles(parse(classes('{a: {line: solid}}')))).toBe(false);
+    expect(hasNameStyles(parse('nodes: {}'))).toBe(false);
   });
 });
 
@@ -112,6 +135,8 @@ describe('the first difference of two inputs', () => {
     expect(text(['placement', 2], undefined, ['a', 'b'])).toBe('$.placement[2] differs');
     expect(text(['sheet', 'flow'], undefined, 'TB')).toBe('$.sheet.flow is absent in the saved layout and TB in the input');
     expect(text(['sheet', 'nodeLabelWrap'], 28, 40)).toBe('$.sheet.nodeLabelWrap is 28 in the saved layout and 40 in the input');
+    expect(text(['classes', 'a', 'portLabel', 'turn'], 'always', undefined)).toBe('$.classes.a.portLabel.turn is always in the saved layout and absent in the input');
+    expect(text(['classes', 'a', 'portLabel', 'turn'], 'private', 'auto')).toBe('$.classes.a.portLabel.turn differs');
     expect(text(['classes', 'a', 'line'], 'private', 'solid')).toBe('$.classes.a.line differs');
     expect(text(['sheet', 'flow'], 'TB', { a: 1 })).toBe('$.sheet.flow differs');
     expect(text(['nodes', 'a', 'ports', 1, 'label'], 'x'.repeat(100), 'y')).toBe('$.nodes.a.ports[1].label differs');
@@ -142,6 +167,11 @@ describe('a hand layout', () => {
     expect(warnings.filter(w => w.code === 'size-not-applied')).toEqual([{ severity: 'warning', code: 'size-not-applied', path: '$.classes',
       message: 'the text sizes of the input classes big, port are not applied: a hand layout has fixed fonts' }]);
     expect(checkLayoutText(parseInput(input.replace(/classes: .*\n/, '')), layout).warnings).toEqual([]);
+    const turn = (text: string) => checkLayoutText(parseInput(input.replace(/classes: .*/, `classes: ${text}`)), layout).warnings.map(w => [w.code, w.message]);
+    expect(turn('{up: {portLabel: {turn: always}}}')).toEqual([['size-not-applied',
+      'the label turns of the input classes up are not applied: a hand layout turns each port label on a top or bottom side']]);
+    expect(turn('{up: {portLabel: {fontSize: 12, turn: always}}, big: {title: {fontSize: 20}}}')).toEqual([['size-not-applied',
+      'the text sizes of the input classes up, big and the label turns of the input classes up are not applied: a hand layout has fixed fonts and turns each port label on a top or bottom side']]);
   });
   it('reports it in every hand command', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pg-sizes-')), file = (name: string) => join(dir, name);

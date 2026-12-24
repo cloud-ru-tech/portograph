@@ -37,6 +37,15 @@ classes:
 A size on a class of a group or a link has no effect. A hand layout has fixed fonts: its commands give one
 warning, `size-not-applied`.
 
+`portLabel` can also hold `turn: auto | always`, with or without a size. It resolves as a size does.
+
+- `always` turns the label of a named port on a top or bottom side by 90 degrees. On a left or right side the label
+  stays upright. `auto` is the default: the search compares both forms and gives one of them to all such ports.
+- The network holds `always` as the field `turn` of the pin and omits `auto`. Only `sizeOnFace` (`src/auto/place.ts`)
+  acts on it, and stage 5 refuses a port with another turn than this function gives.
+- `turn` does not move a port to a side. A turned name is as deep as it is long, so a node with such a port on its
+  top or bottom side becomes higher.
+
 ## Considered options
 
 - **Sizes in the author CSS.** Refused: CSS has cascades, units and themes, and a print rule could then
@@ -46,6 +55,7 @@ warning, `size-not-applied`.
 - **The last entry in the `classes` map wins, as for `line`.** Refused for sizes: a saved layout with sorted
   keys would read another size and would not replay.
 
+- **`never` as a third turn.** Not added: nobody asked for it, and `auto` compares the upright form already.
 - **The line step of draw.io in all exports.** Refused: it is up to 2 px smaller than the measured line, and the
   descender of one line then runs into an accent of the next line.
 - **One draw.io cell for each line.** Refused: the name would not be one editable

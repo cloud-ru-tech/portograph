@@ -1,7 +1,7 @@
 import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
 import { projectMeshes } from './mesh.js';
-import { hasTextSizes, textSizes } from '../class-style.js';
+import { hasNameStyles, textSizes } from '../class-style.js';
 import { compilePlacement } from '../placement/compile.js';
 import type { Endpoint, InputDocument } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
@@ -62,8 +62,8 @@ function uniqueNames() {
 // geometry when reopened, including when re-saving an old snapshot.
 export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   // Snapshots predating tile measurement have text-only title boxes.
-  // A topology with text sizes is newer than both old styles.
-  const sized = hasTextSizes(doc);
+  // A topology with text sizes or label turns is newer than both old styles.
+  const sized = hasNameStyles(doc);
   const legacy = !sized && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
   const source = legacy && doc.sheet?.nodeContent==='card' && !drawing.items.some(b=>b.cardIcon)
     ? {...doc,sheet:{...doc.sheet,nodeContent:undefined}} : doc;
@@ -166,7 +166,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
         label.h = Math.min(h, pill.height);
       }
       pins.push({ id: key, owner: id, active: false, kind: 'named', label,
-        ...mark, class: port.class, w, h });
+        ...mark, ...(sizes.turn(n, port) === 'always' ? { turn: 'always' as const } : {}), class: port.class, w, h });
     }
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });

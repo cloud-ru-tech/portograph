@@ -39,7 +39,8 @@ title strip, icon tile, name, description and link label has its size here, befo
 
 - `textSizes` (`src/class-style.ts`) resolves the authored text sizes of node names and port labels first
   ([ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)). The boxes grow with the text, so every
-  later stage reads only boxes.
+  later stage reads only boxes. It also resolves `portLabel.turn`: `always` is the field `turn` of the pin, `auto` is
+  its absence.
 - A bare node end gets its own `anonymous` pin; a group end gets a `frame` pin.
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
@@ -57,6 +58,9 @@ other:
   outward port text. Strategies add trials: fabric stacks (`fabric.ts`), paired trials
   (`pairs.ts`), fan, boundary order, branches, dense cuts, mesh rows, group orientations, and
   shared-hub trials that assign paths and hub colours together.
+  `sizeOnFace` (`place.ts`) gives a port the box and the turn that it has on a face, from its `turn` and from this
+  text policy. Each path that seats a named port on another face asks it, and stage 5 compares the drawn port with
+  it. The outward pass runs only when some named port has no authored turn (`policyMatters`).
 - **general**: a bounded multi-start search over discrete container slots (`general.ts`,
   `grid/`): layered starts on both axes, seeded perturbations, hill climbing on one cost, a
   crossing-aware polish and kicks of the best results.

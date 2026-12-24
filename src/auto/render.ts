@@ -22,7 +22,7 @@ import { content, sizedName, startInset, textLines } from './name-box.js';
 import { NOTE_FONT } from './network.js';
 import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
-import { onFace } from './place.js';
+import { keepsTurn, onFace } from './place.js';
 import { drawioOrder, haloParents } from './halo.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
@@ -95,6 +95,8 @@ export function drawingProblems(d: Drawing): string[] {
     const owner = items.get(pin.owner);
     if (pin.textRotation !== undefined && (pin.textRotation !== -90 || pin.kind !== 'named'))
       problems.push(`invalid rotation for terminal ${pin.id}`);
+    if (pin.turn !== undefined && (pin.turn !== 'always' || pin.kind !== 'named' || !keepsTurn(pin, pin.side)))
+      problems.push(`terminal ${pin.id} does not keep the turn of its class`);
     if (!knownLabelStyle(pin.labelStyle)) problems.push(`unknown label style for terminal ${pin.id}`);
     if (!owner) { problems.push(`terminal ${pin.id} has unknown owner ${pin.owner}`); continue; }
     if (pin.kind === 'frame' && owner.kind !== 'group') problems.push(`frame terminal ${pin.id} is not on a group`);
