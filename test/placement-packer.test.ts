@@ -189,13 +189,18 @@ placement: [{above: [top, g]}, {sameRow: [low, side]}]`);
   });
 
   it('keeps the room of side names after a lost cut', () => {
-    const doc = parse(`nodes: {a: {ports: [a_long_name_right]}, b: {ports: [a_long_name_left, one]}, c: {ports: [long_name_too]}, d: {}}
-links: [[a.a_long_name_right, b.a_long_name_left], [b.one, c.long_name_too], [c, d]]
-placement: [{sameRow: [a, c]}, {above: [b, d]}]`);
+    // `x` stands between two members of the frame, so it can stand neither over the frame nor under it.
+    const doc = parse(`groups: {all: {}, g: {parent: all}, h: {parent: all}}
+nodes: {c: {group: g}, b: {group: g}, x: {group: all, ports: [name_to_the_frame, name_to_the_other]}, y: {group: h}, z: {group: h}}
+links: [[c, x.name_to_the_frame], [b, x.name_to_the_frame], [x.name_to_the_other, y], [x.name_to_the_other, z]]
+placement: [{above: [c, x]}, {above: [x, b]}, {above: [y, x]}, {above: [x, z]}]`);
+    let sides = '';
     for (const layers of ['flow', 'hub'] as const) for (const axis of ['rows', 'relations', 'columns'] as const) for (const policy of [0, 1]) {
       const { net, scene } = solve(doc, { layers, axis, policy });
       sound(doc, net, scene);
+      sides += scene.pins.filter(p => p.kind === 'named').map(p => p.side).join('');
     }
+    expect(sides).toMatch(/E.*W|W.*E/);
   });
 
   it('takes the places along x of the ordinary layout where the slots keep their order', () => {
