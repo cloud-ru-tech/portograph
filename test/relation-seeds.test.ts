@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { initialSlots } from '../src/auto/grid/init.js';
 import { arrange, GAP, newGeometry } from '../src/auto/grid/layout.js';
 import { buildModel } from '../src/auto/grid/model.js';
 import { seedSlots, type Seed } from '../src/auto/grid/relation-seeds.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { makeNetwork, parse } from '../src/index.js';
+import { requirePossible } from '../src/placement/compile.js';
 
 /** The slots of each container by ID, the root as `''`, with an arrow for the axis: `>` rows along x, `v` columns. */
 function seeded(text: string, { layers = 'flow', axis = 'relations' }: Partial<Seed> = {}) {
   const net = orderForSearch(makeNetwork(parse(text))), m = buildModel(net), { slots, axes } = seedSlots(m, net.relations!.statements, { layers, axis });
   return Object.fromEntries(m.containers.map((c, ci) => [c.group < 0 ? '' : m.ids[c.group]!, `${axes[ci] ? '>' : 'v'} ${slots[ci]!.map(row => row.map(l => m.ids[c.members[l]!]).join(' ')).join(' | ')}`]));
 }
+const flat = (ids: string, links: string, relations: string) => `nodes: {${ids.split(' ').map(id => `${id}: {}`).join(', ')}}\nlinks: [${links}]\nplacement: [${relations}]`;
 /** Two sites; `p` stands over all of its site, and `s1`, `s2` have links to both. */
 const sites = (head = '', relations = '{sameRow: [p, q]}, {above: [p, west]}, {above: [q, east]}') => `${head}groups: {west: {}, east: {}}
 nodes: {p: {group: west}, r: {group: west}, m: {group: west}, q: {group: east}, t: {group: east}, u: {group: east}, s1: {}, s2: {}, w1: {}, e1: {}}
@@ -57,6 +60,51 @@ describe('rows that read the relations', () => {
   it('settle a chain of relations that comes in the wrong order', () => {
     expect(seeded('nodes: {b: {}, c: {}, d: {}, h: {}}\nlinks: [[h, b], [h, c], [h, d]]\nplacement: [{above: [b, c]}, {above: [d, b]}]', { layers: 'hub' })['']).toBe('> h | d | b | c');
   });
+  it('leave out a row that would contradict the order of what stands beside a frame, and count it', () => {
+    // `a` and `b` stand at different heights in `g`, so `x` and `y` can both have a row with it. As one layer they cannot.
+    const text = (order: string, flow = '') => `${flow}groups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}}\nlinks: []\nplacement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [${order}]}]`;
+    const left = (sheet: string, axis: Seed['axis'] = 'rows') => { const net = orderForSearch(makeNetwork(parse(sheet))); return seedSlots(buildModel(net), net.relations!.statements, { layers: 'flow', axis }).left; };
+    for (const layers of ['flow', 'hub'] as const) {
+      expect(seeded(text('x, y'), { axis: 'rows', layers })['']).toBe('> g x | y');
+      expect(seeded(text('y, x'), { axis: 'rows', layers })['']).toBe('> y | g x');
+      expect(seeded(text('x, y', 'sheet: {flow: BT}\n'), { layers })['']).toBe('> g x | y');
+    }
+    expect([left(text('x, y')), left(text('y, x')), left(text('x, g').replace('sameRow: [a, x]', 'sameRow: [a, b]'))]).toEqual([1, 1, 0]);
+    // The order can also go over a member that stands in no row.
+    expect(left(`groups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}, z: {}}\nlinks: []\nplacement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, z]}, {above: [z, y]}]`)).toBe(1);
+    // Columns ask for no common height: `x` and `y` stand beside `g`.
+    expect(seeded(text('x, y'))['']).toBe('v g | x | y');
+    expect(left(text('x, y'), 'relations')).toBe(0);
+  });
+  it('keep the order and the rows in the layers of each possible sheet', () => {
+    let seed = 11, sheets = 0, without = 0;
+    const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    for (let round = 0; round < 800; round++) {
+      const ids = ['a1', 'a2', 'b1', 'b2', 'x', 'y', 'z', 'w'], two = (from: string[]) => { const i = random(from.length); return [from[i]!, from[(i + 1 + random(from.length - 1)) % from.length]!]; };
+      const relations = [...new Set(Array.from({ length: 2 + random(5) }, () => random(2) ? `{sameRow: [${ids[random(4)]}, ${ids[4 + random(4)]}]}` : `{above: [${two(random(2) ? ids.slice(4) : [...ids, 'a', 'b']).join(', ')}]}`))];
+      let doc;
+      try {
+        doc = parse(`groups: {a: {}, b: {}}\nnodes: {${ids.map(id => `${id}: {${/\d/.test(id) ? `group: ${id[0]}` : ''}}`).join(', ')}}\nlinks: [${Array.from({ length: random(6) }, () => `[${two(ids).join(', ')}]`).join(', ')}]\nplacement: [${relations.join(', ')}]`);
+        requirePossible(doc);
+      } catch { continue; }
+      const net = orderForSearch(makeNetwork(doc)), m = buildModel(net), { statements } = net.relations!;
+      const { slots, left } = seedSlots(m, statements, { layers: random(2) ? 'flow' : 'hub', axis: 'rows' });
+      const rowOf = new Map(m.containers.flatMap((c, ci) => slots[ci]!.flatMap((row, ri) => row.map(l => [m.ids[c.members[l]!]!, `${ci} ${ri}`.split(' ').map(Number)] as const))));
+      sheets++; without += left;
+      for (const { upper, lower } of statements.flatMap(s => s.pairs)) {
+        const [a, b] = [rowOf.get(upper)!, rowOf.get(lower)!];
+        if (a[0] === b[0]) expect(a[1], `${upper} above ${lower} in ${JSON.stringify(doc.placement)}`).toBeLessThan(b[1]!);
+      }
+    }
+    expect(sheets).toBeGreaterThan(300);
+    expect(without).toBeGreaterThan(10);
+  });
+  it('compare a longer chain of exchanges, and leave an ordinary start as it is', () => {
+    // The first pass gives `d b c a`, the next one `b d c a`.
+    expect(seeded(flat('a b c d', '[a, c], [b, d], [c, d]', '{sameRow: [a, b, c, d]}'), { axis: 'rows' })['']).toBe('> b d c a');
+    const m = buildModel(makeNetwork(parse('nodes: {a: {}, b: {}, c: {}, d: {}}\nlinks: [[a, b], [a, c], [a, d], [b, d]]')));
+    expect(initialSlots(m, 'hub', true, false)[0]!.map(row => row.map(l => m.ids[m.containers[0]!.members[l]!]))).toEqual([['a'], ['b', 'c', 'd']]);
+  });
   it('put linked members of a row next to each other, but keep peers together', () => {
     const row = (head: string, links: string) => seeded(`${head}nodes: {a: {}, b: {}, c: {}, d: {}}\nlinks: [${links}]\nplacement: [{sameRow: [a, b, c, d]}]`, { axis: 'rows' })[''];
     expect(row('', '[a, d], [d, b], [b, c]')).toMatch(/^> (a d b c|c b d a)$/);
@@ -72,7 +120,7 @@ placement: [${wide.map(g => `{sameRow: [${g}1, ${g}2, ${g}3]}`).join(', ')}]`;
 });
 
 describe('columns of a container that a row crosses', () => {
-  const nodes = (ids: string, links: string, relations: string) => seeded(`nodes: {${ids.split(' ').map(id => `${id}: {}`).join(', ')}}\nlinks: [${links}]\nplacement: [${relations}]`)[''];
+  const nodes = (ids: string, links: string, relations: string) => seeded(flat(ids, links, relations))[''];
   it('put a member with links to two branches between them, and one with links to a single branch into its column', () => {
     expect(nodes('a b m x y z', '[a, m], [m, b], [a, x], [x, y], [b, z]', '{sameRow: [a, b]}')).toBe('v a x y | m | b z');
   });
@@ -81,6 +129,25 @@ describe('columns of a container that a row crosses', () => {
     expect(nodes('a b c m n1 n2', '[a, m], [a, m], [a, m], [m, b], [n1, a], [n1, b], [n1, c], [n2, a], [n2, b], [n2, c]', '{sameRow: [a, b, c]}')!.split(' | ')).toEqual(['v a', 'm n2', 'b', 'n1', 'c']);
     // Three links weigh more than one.
     expect(nodes('a b c m', '[a, b], [a, b], [a, b], [b, c], [b, c], [b, c], [a, m], [m, c], [m, c], [m, c]', '{sameRow: [a, b, c]}')).toMatch(/a \| b \| m \| c|c \| m \| b \| a/);
+  });
+  /** Three links from each branch to the next keep them in this order. */
+  const chain = (ids: string) => [...ids].slice(1).flatMap((id, i) => Array<string>(3).fill(`[${ids[i]}, ${id}]`)).join(', ');
+  it('count each member of a free column for a tie, also one of a shorter row and one with a single column', () => {
+    // First wave: `x` and `w` go under `d`, `y` under `e`. Then `m` is pulled to the middle and goes to the emptier side.
+    expect(nodes('a b c d e x y w m', '[x, d], [y, e], [w, d], [x, m], [y, m], [b, c]', '{sameRow: [a, b, c]}, {sameRow: [d, e]}')).toBe('v a | w d x | b | e y m | c');
+    // In one wave `m` comes first by name, but `z` has no choice and counts first.
+    expect(nodes('a b c d e m z', `${chain('abc')}, [m, a], [m, c], [z, d]`, '{sameRow: [a, b, c]}, {sameRow: [d, e]}')).toBe('v c | d z | b | e m | a');
+    // `f` and `g` stand in the two inner ones of four free columns. `m` is as near to the inner right one as to the outer one.
+    expect(nodes('a b c d e f g m', `${chain('abcde')}, [m, c], [m, e]`, '{sameRow: [a, b, c, d, e]}, {sameRow: [f, g]}')).toBe('v a | b | f | c | g | d | m | e');
+    // Equal loads: the left one.
+    expect(nodes('a b c d e m', `${chain('abc')}, [m, a], [m, c]`, '{sameRow: [a, b, c]}, {sameRow: [d, e]}')).toBe('v a | d m | b | e | c');
+  });
+  it('compare the exact mean of the links', () => {
+    // Two links to `a` at 0 and three to `c` at 4: the mean 2.4 is nearer to 3. The middle would be a tie for 1.
+    expect(nodes('a b c m', `${chain('abc')}, [a, m], [a, m], [m, c], [m, c], [m, c]`, '{sameRow: [a, b, c]}')).toBe('v a | b | m | c');
+  });
+  it('join all rows that a later row meets', () => {
+    expect(nodes('a b y z', '', '{sameRow: [a, z]}, {sameRow: [b, y]}, {sameRow: [y, z]}')).toBe('v a | b | y | z');
   });
   it('keep a second row of the same branches in the same columns, and a shorter row on the middle', () => {
     expect(nodes('a b c d m', '[a, m], [b, m], [a, c], [b, d]', '{sameRow: [a, b]}, {sameRow: [c, d]}')).toBe('v a c | m | b d');

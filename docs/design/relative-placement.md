@@ -297,14 +297,22 @@ cost 1.8 more than the best known start, now 0.6. The rules:
 - **Layers of rows.** `above` between two members of a container replaces the direction
   of their links. In a hub start such a member goes up from the hub, not down. Members
   that a row crosses share a layer. A member stands under all that stand above it.
-  Reverse the order for BT.
+  Reverse the order for BT. Rows that share a member are one layer. That is not always
+  possible: two rows can cross one frame at different heights, and `above` can order the
+  nodes that they hold beside it. Before the layers settle, leave out each row (in
+  canonical order) that would close a cycle with the order, and count it in
+  `dropped.layers`. What is left has a solution, so the layers always settle.
 - **Columns that a row crosses.** The members of the row stand side by side with one
-  free column between two of them. A member with links to more than one column goes to
-  the free column nearest to the weighted mean of its links, the emptier one on a tie.
-  A member with links to one column goes into that column. More rows use the same
-  columns. A column follows `above` from top to bottom.
+  free column between two of them. More rows use the same columns, a shorter one on the
+  middle. The other members follow in waves from their links. In each wave first a member
+  with links to one column goes into that column. Then a member with links to more than
+  one goes to the free column nearest to the weighted mean of its links. On a tie take
+  the one with fewer members, whatever put them there, then the left one. A column
+  follows `above` from top to bottom. Columns ask for no common height, so no row is
+  left out here.
 - **Order in a row.** After the ordinary ordering, exchange two members of a row or a
-  column while that shortens the links. The ordinary ordering does not read links
+  column while that shortens the links by more than `LEAST_GAIN`; an equal length changes
+  nothing. The ordinary ordering does not read links
   between members of one row, and the nodes of an authored row often have them.
 
 ### Count attempts independently of the ordinary shortlist
@@ -341,8 +349,10 @@ seen set and budget for these slots. Route each distinct admitted scene once
 with `routeProposal` (`retry: 'full'`, no comparison) in both modes. Use
 `finishCandidates` without extra refinements, then the family's usual
 `revise` and `fitFrames` where applicable. Include routes in `work.routes`.
-In `work.placement` give ordered outcomes per slot (mode, pack count, dropped cuts
-and rows, refusal stage, earlier duplicate slot or candidate count), attempted and routed totals
+One proposal is an exception: the drawing that `previous` retains comes with its routes.
+It counts as tried and routed in the general family, but not in `work.routes`.
+In `work.placement` give ordered outcomes per slot (mode, pack count, dropped cuts,
+rows and layers, refusal stage, earlier duplicate slot or candidate count), attempted and routed totals
 and ordinary proposal, pre-route refusal and route counts by family and batch.
 Retain both budgets' refusals. No timer changes this list (R4).
 
