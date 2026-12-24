@@ -22,6 +22,17 @@ export function visibleTerminal(t: Terminal): Terminal {
   return { ...t, x: t.x + (t.w - w) / 2, y: t.y + (t.h - h) / 2, w, h };
 }
 
+/** How much wider than its box an upright label must be, in px, before a layout that records no turn reads as turned. */
+const turnTolerance = 0.5;
+
+/** Whether a port label is painted turned, bottom to top: the one owner for both exports and stage 5. An old layout
+ * records only the box; there a box higher than wide, with a label wider than the box, holds a turned label. */
+export function turnedLabel(t: Terminal): boolean {
+  if (t.textRotation === -90) return true;
+  const box = visibleTerminal(t);
+  return t.label !== undefined && box.h > box.w && t.label.w > box.w + turnTolerance;
+}
+
 /** The outline of a painted port name, in px: the stroke width of the port box in the
  * SVG and draw.io exports. */
 export const nameOutline = 1;

@@ -14,6 +14,7 @@ import type { Caption, Drawing, Pin } from './types.js';
 export type LabelStyle = NonNullable<Pin['labelStyle']>;
 
 type Font = Pick<Caption, 'font' | 'weight'>;
+/** The present default font of a port label, 9 px regular. */
 const isDefault = (c: Font) => c.font === PORT_FONT.fontSize && c.weight === 400;
 
 /** Whether `value` is a known stored style. */
@@ -31,6 +32,11 @@ export function labelMark(label: Font): { labelStyle?: LabelStyle } {
 export function compactLabel(t: Pick<Pin, 'kind' | 'label' | 'labelStyle'>): boolean {
   if (t.kind !== 'named' || !t.label) return false;
   return t.labelStyle === undefined ? isDefault(t.label) : t.labelStyle === 'compact';
+}
+
+/** Whether the port has a label of the present default style: 9 px regular with no marker. */
+export function defaultLabel(t: Pick<Pin, 'label' | 'labelStyle'>): boolean {
+  return t.labelStyle === undefined && t.label !== undefined && isDefault(t.label);
 }
 
 /** Whether a drawing is from a version that painted 10 px bold port labels. One version drew the

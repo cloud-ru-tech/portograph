@@ -1,5 +1,5 @@
 import { labelArea, validLabelRun } from './link-labels.js';
-import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, visiblePath, visibleTerminal } from './terminal.js';
+import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 import {drawingSource} from './bind.js';
@@ -18,7 +18,7 @@ import type { Body, Caption, Drawing, Point, Rect, Terminal, Wire } from './type
 import { paint, mediaStyles, type Paint, type AutoTheme } from './snack.js';
 import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
-import { content, startInset } from './name-box.js';
+import { content, startInset, textLines } from './name-box.js';
 import { NOTE_FONT } from './network.js';
 import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
@@ -162,25 +162,16 @@ function dotBox(t: Terminal): Rect {
   const c = center(t), d = Math.min(t.w, t.h);
   return { x: c.x - d / 2, y: c.y - d / 2, w: d, h: d };
 }
-/** Older drawings only record the box. Preserve their original rendering. */
-const turned = (t: Terminal) => t.textRotation === -90 ||
-  (t.label !== undefined && t.h > t.w && t.label.w > t.w + EPSILON);
-
 // ---------------------------------------------------------------- SVG
 
 /** Whether a description or a link label has the present font. The 11 px link label of an old layout has not. */
 const isNote = (c: Caption) => c.font === NOTE_FONT.size && c.weight === NOTE_FONT.weight;
 
-/** Multiline text centred in a box, using the measured ascent of the caption font. `tight` puts the ascent at the top
- * of the first line, as compact port labels and notes have it; otherwise the glyphs are centred in the line height. */
+/** Multiline text centred in a box, with the lines of `textLines`. */
 function textBlock(caption: Caption, box: Rect, fill: string, extra: Record<string, string | number | undefined> = {}, tight = false): string {
-  const m = measureText(caption.text, { fontSize: caption.font, weight: caption.weight });
-  const lines = m.lines.length ? m.lines : [''];
-  const c = center(box);
-  const top = c.y - lines.length * caption.lineHeight / 2;
-  const inset = m.ascent + (tight ? 0 : (caption.lineHeight - (m.ascent + m.descent)) / 2);
+  const c = center(box), { lines, baselines } = textLines(caption, c.y, tight);
   const x = extra['text-anchor']==='start' ? box.x+startInset : c.x;
-  const spans = lines.map((line, i) => element('tspan', { x, y: top + i * caption.lineHeight + inset }, escapeText(line))).join('');
+  const spans = lines.map((line, i) => element('tspan', { x, y: baselines[i]! }, escapeText(line))).join('');
   return element('text', {
     'font-family': FONT_FAMILY, 'font-size': caption.font, 'font-weight': caption.weight,
     'text-anchor': 'middle', fill, 'xml:space': 'preserve', ...extra,
@@ -246,7 +237,7 @@ function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance
   }
   const box = element('rect', { x: t.x, y: t.y, width: t.w, height: t.h, rx: ink.radius || undefined,
     'stroke-dasharray':ink.dash, fill: ink.fill, stroke: ink.stroke, 'stroke-width': nameOutline, ...css.attrs(pinPath(t,owner)) });
-  const label = t.label === undefined ? '' : turned(t)
+  const label = t.label === undefined ? '' : turnedLabel(t)
     ? textBlock(t.label, { x: c.x - t.h / 2, y: c.y - t.w / 2, w: t.h, h: t.w }, ink.text, { ...css.attrs(pinPath(t,owner,true)), transform: `rotate(-90 ${num(c.x)} ${num(c.y)})` }, compactLabel(t))
     : textBlock(t.label, t, ink.text,css.attrs(pinPath(t,owner,true)), compactLabel(t));
   return element('g', { class: 'pg-terminal pg-port', 'data-class':t.class, opacity:css.attrs(pinPath(t,owner)).opacity===undefined ? ink.opacity : undefined, ...data }, box + label);
@@ -564,14 +555,14 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       vertex: 1, parent: parentOf(t.owner),
       style: style({
         ...(t.label ? fontStyle(t.label) : {}),
-        ...(t.label && compactLabel(t) ? portTextStyle(t.label.text, t.label.font) : {}),
+        ...(t.label && compactLabel(t) ? portTextStyle(t.label.text, t.label.font, t.label.weight) : {}),
         ...(!ink.radius?{rounded:0}:{rounded:1,absoluteArcSize:1,arcSize:2*ink.radius}),
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,
         fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: nameOutline, fontColor: ink.text,
         align: 'center', verticalAlign: 'middle', spacing: 0, resizable: 0,
         ...css(pinPath(t,owner)), ...css(pinPath(t,owner,true),true),
-        ...(turned(t) ? { horizontal: 0 } : {}),
+        ...(turnedLabel(t) ? { horizontal: 0 } : {}),
       }),
     }, anchoredGeometry(t, owner, portAnchor(t, owner))));
   }

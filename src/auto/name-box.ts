@@ -1,6 +1,7 @@
 import { measureText } from '../text/index.js';
 import { center } from './place.js';
-import { visibleTerminal } from './terminal.js';
+import { compactLabel, defaultLabel } from './port-label.js';
+import { isDot, turnedLabel, visibleTerminal } from './terminal.js';
 import type { Body, Caption, Rect, Terminal } from './types.js';
 
 /** Where a name is painted, and whether its text fits there. The exports and stage 5 (`evaluate`)
@@ -28,6 +29,23 @@ export function content(b: Body): { box: Rect; tile?: Rect; subtitle?: Rect } {
   return {box,tile,subtitle};
 }
 
+/** The baselines of a text whose line block has its centre at `y`, with the stored line step. `tight`
+ * puts the ascent at the top of the first line, as compact port labels and notes have it; otherwise
+ * the glyphs are centred in the line step. The SVG export paints these lines. */
+export function textLines(c: Caption, y: number, tight: boolean) {
+  const m = measureText(c.text, { fontSize: c.font, weight: c.weight });
+  const lines = m.lines.length ? m.lines : [''];
+  const top = y - lines.length * c.lineHeight / 2;
+  const inset = m.ascent + (tight ? 0 : (c.lineHeight - (m.ascent + m.descent)) / 2);
+  return { lines, baselines: lines.map((_, i) => top + i * c.lineHeight + inset), ascent: m.ascent, descent: m.descent };
+}
+
+/** Whether every painted line stands inside a box of height `h`: the stored line step can be wrong (R5). */
+function linesFit(c: Caption, h: number, tight: boolean, tolerance: number) {
+  const { baselines, ascent, descent } = textLines(c, 0, tight);
+  return baselines[0]! - ascent >= -h / 2 - tolerance && baselines.at(-1)! + descent <= h / 2 + tolerance;
+}
+
 /** Whether the text itself, measured again from its font, is at most `w` by `h`. The sizes that
  * the caption claims are not read (R5), and no padding is asked: a short name has none. */
 function textFits(c: Caption, w: number, h: number, tolerance: number) {
@@ -35,11 +53,27 @@ function textFits(c: Caption, w: number, h: number, tolerance: number) {
   return m.width <= w + tolerance && m.height <= h + tolerance;
 }
 
-/** Whether the name of a port fits its painted box, read along the turn of the text. */
+/** The painted box of a port name, read along its text. */
+function readBox(t: Terminal) {
+  const { w, h } = visibleTerminal(t);
+  return turnedLabel(t) ? { w: h, h: w } : { w, h };
+}
+
+/** Whether the name of a port fits its painted box, read along the turn of the text.
+ *
+ * One style is exempt: the present default, 9 px regular with no marker. Its reservation comes from
+ * the 10 px bold size, as in 0.7.3, and `:` and `;` are 0.06 px wider in 9 px regular than in 10 px
+ * bold. So a very long row of them (160 colons) is wider than its box, and that drawing and its saved
+ * layout stay valid. Every other style is checked: a marked label, or another font. */
 export function portNameFits(t: Terminal, tolerance: number): boolean {
-  if (!t.label) return true; // a dot or a frame end paints no name
-  const box = visibleTerminal(t), turned = t.textRotation === -90;
-  return textFits(t.label, turned ? box.h : box.w, turned ? box.w : box.h, tolerance);
+  if (isDot(t) || !t.label || defaultLabel(t)) return true; // the label of a dot is a tooltip
+  const { w, h } = readBox(t);
+  return textFits(t.label, w, h, tolerance);
+}
+
+/** Whether the painted lines of a port name, of any style, stand inside its painted box. */
+export function portLinesFit(t: Terminal, tolerance: number): boolean {
+  return isDot(t) || !t.label || linesFit(t.label, readBox(t).h, compactLabel(t), tolerance);
 }
 
 /** Whether the name of a node fits its place in the title block, and leaves the description
@@ -48,6 +82,6 @@ export function nodeNameFits(b: Body, tolerance: number): boolean {
   if (!b.title.text) return true; // no name is painted
   const { box, subtitle } = content(b), block = b.titleBox;
   const inside = (r: Rect) => r.y >= block.y - tolerance && r.y + r.h <= block.y + block.h + tolerance;
-  return inside(box) && (!subtitle || inside(subtitle)) &&
+  return inside(box) && (!subtitle || inside(subtitle)) && linesFit(b.title, box.h, false, tolerance) &&
     textFits(b.title, box.w - (b.contentStyle === 'card' ? startInset : 0), box.h, tolerance);
 }

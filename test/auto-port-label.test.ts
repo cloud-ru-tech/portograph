@@ -7,10 +7,11 @@ import { evaluateSnapshot } from '../src/auto/evaluate.js';
 import { snapshotNetwork } from '../src/auto/network.js';
 import { compactLabel, labelMark } from '../src/auto/port-label.js';
 import { assertPreviousGeometry } from '../src/auto/stability.js';
+import { nodeNameFits, portLinesFit, portNameFits } from '../src/auto/name-box.js';
 import { sizeOnFace } from '../src/auto/place.js';
-import { centredPoints, visibleTerminal } from '../src/auto/terminal.js';
+import { centredPoints, turnedLabel, visibleTerminal } from '../src/auto/terminal.js';
 import { measureText } from '../src/text/index.js';
-import type { Caption, Drawing, Network, Terminal, Wire } from '../src/auto/types.js';
+import type { Body, Caption, Drawing, Network, Terminal, Wire } from '../src/auto/types.js';
 
 const doc = parse(readFileSync('goldens/synthetic/a-name-fits-the-box-that-it-is-painted-in.yaml', 'utf8'));
 const net = makeNetwork(doc);
@@ -44,6 +45,7 @@ describe('the marker of a compact port label', () => {
     expect(compactLabel(pin(9, 400))).toBe(true);
     expect(compactLabel(pin(10, 700))).toBe(false);
     expect(compactLabel(pin(16, 400))).toBe(false);
+    expect(compactLabel(pin(9, 700))).toBe(false);
   });
   it('reads a present field at any size and weight, and only on a named port with a label', () => {
     expect(compactLabel(pin(16, 400, { labelStyle: 'compact' }))).toBe(true);
@@ -54,6 +56,7 @@ describe('the marker of a compact port label', () => {
   it('is absent at the present default and present at every other size', () => {
     expect(labelMark({ font: 9, weight: 400 })).toEqual({});
     expect(labelMark({ font: 16, weight: 400 })).toEqual({ labelStyle: 'compact' });
+    expect(labelMark({ font: 9, weight: 700 })).toEqual({ labelStyle: 'compact' });
     expect(labelMark({ font: 10, weight: 700 })).toEqual({ labelStyle: 'compact' });
     expect(saveAutoLayout(doc, drawing)).not.toContain('labelStyle');
   });
@@ -69,6 +72,21 @@ describe('the marker of a compact port label', () => {
     expect(() => renderAutoSvg(forged('wide'))).toThrow('unknown label style for terminal ' + id);
     expect(() => assertPreviousGeometry(forged('wide'))).toThrow('labelStyle must be compact');
     expect(() => assertPreviousGeometry(forged('compact'))).not.toThrow();
+  });
+  it('is refused when it is unknown, also when the network holds the same value', () => {
+    const { net: n, drawing: d, errors } = agreed((n, d) => {
+      for (const p of [...n.pins, ...d.pins]) if (p.id === 'Birch.spare') Object.assign(p, { labelStyle: 'wide' });
+    });
+    expect(errors).toEqual(['Missing or invalid port Birch.spare']);
+    expect(evaluateSnapshot(n, d).errors).toEqual(errors);
+  });
+  it('keeps the weight of a marked label in both exports', () => {
+    const d = structuredClone(centred), p = d.pins.find(q => q.id === 'Birch.spare')!;
+    Object.assign(p, { labelStyle: 'compact', label: { ...p.label!, font: 9, weight: 700 } });
+    expect(portGroup(renderAutoSvg(d, 'light'), p.id)).toContain('font-size="9" font-weight="700"');
+    const cell = renderAutoDrawio(d, 'light').split('<object').find(c => c.includes('pg-port~Birch~spare'))!;
+    expect(cell).toContain('fontStyle=1;');
+    expect(cell).not.toContain('fontStyle=0;');
   });
   it('gives a label of another size the paint of a compact label in both exports', () => {
     const { net: n, drawing: d, errors } = agreed((n, d) => {
@@ -141,13 +159,15 @@ describe('the text of a name fits its painted box', () => {
       }
     });
     expect(errors).toContain('Name of port Alder.quartz-ridge-transit does not fit its box');
-    expect(errors.every(e => e.startsWith('Name of port'))).toBe(true);
+    expect(errors.every(e => /^(Name|Lines) of port/.test(e))).toBe(true);
   });
   it('reads the box along the turned text', () => {
     // The same name and box pass or fail by the turn alone.
     const turnedTo = (rotation: -90 | undefined, swap: boolean) => {
       const { errors } = agreed((n, d) => {
         const expected = n.pins.find(p => p.id === 'Alder.quartz-ridge-transit')!, p = d.pins.find(q => q.id === expected.id)!;
+        expected.label = { ...expected.label!, font: 8 };
+        p.label = { ...expected.label };
         const size = sizeOnFace(expected, 'N', rotation === -90);
         const c = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
         const [w, h] = swap ? [size.h, size.w] : [size.w, size.h];
@@ -158,7 +178,79 @@ describe('the text of a name fits its painted box', () => {
       return errors.includes('Name of port Alder.quartz-ridge-transit does not fit its box');
     };
     expect([turnedTo(undefined, false), turnedTo(-90, false)]).toEqual([false, false]);
-    expect([turnedTo(undefined, true), turnedTo(-90, true)]).toEqual([true, true]);
+    // A high box with no recorded turn holds a turned name (an old layout), so only the recorded turn is wrong here.
+    expect([turnedTo(undefined, true), turnedTo(-90, true)]).toEqual([false, true]);
+  });
+  /** A port on the top face of a body, 9 px regular unless `label` says so. */
+  const port = (w: number, h: number, label: Partial<Caption>, rest: Partial<Terminal> = {}): Terminal => ({ id: 'a.p', owner: 'a', kind: 'named', active: false,
+    side: 'N', x: 0, y: 0, w, h, label: { text: 'p', font: 9, weight: 400, lineHeight: 11, w, h, ...label }, ...rest });
+  it('does not apply to the present default style: its reservation comes from the 10 px bold size, as in 0.7.3', () => {
+    const saved = readFileSync('test/fixtures/text/wide-colon-name.layout.json', 'utf8');
+    const { document, drawing: d } = restoreFinalLayout(saved), p = d.pins[0]!;
+    expect(saveAutoLayout(document, d)).toBe(saved);
+    expect(saveAutoLayout(document, autoLayout(document).recommended.drawing)).toBe(saved);
+    // The known case: 160 colons are wider in 9 px regular than in 10 px bold with its padding.
+    expect(measureText(p.label!.text, { fontSize: 9 }).width).toBeGreaterThan(p.w);
+    expect(portNameFits(p, 1e-5)).toBe(true);
+    // The exception holds for no other style: a marker, another size or another weight.
+    expect(portNameFits({ ...p, labelStyle: 'compact' }, 1e-5)).toBe(false);
+    expect(portNameFits({ ...p, label: { ...p.label!, font: 9.5 } }, 1e-5)).toBe(false);
+    expect([400, 700].map(weight => portNameFits(port(24, 16, { text: 'WWWWWW', weight: weight as 400 | 700 }), 1e-5))).toEqual([true, false]);
+  });
+  it('compares the text with the visible box, not with the reservation', () => {
+    expect(portNameFits(port(24, 16, { text: 'i', w: 24, h: 11 }, { labelStyle: 'compact' }), 1e-5)).toBe(true);
+    expect(portNameFits(port(24, 16, { text: 'i', w: 1, h: 11 }, { labelStyle: 'compact' }), 1e-5)).toBe(false);
+  });
+  it('keeps the whole reservation of a shared compact port', () => {
+    const shared = port(60, 16, { w: 24, h: 11 }, { fan: 60 });
+    expect(compactLabel(shared)).toBe(true);
+    expect(visibleTerminal(shared)).toEqual(shared);
+  });
+  it('reads one turn in the check and in both exports, also when an old layout records only the box', () => {
+    const shown = (t: Terminal) => {
+      const body = { id: 'a', kind: 'node', margin: 21, title: { text: '', font: 11, weight: 700, lineHeight: 14, w: 4, h: 1 }, x: -40, y: 21, w: 100, h: 60, titleBox: { x: 0, y: 60, w: 4, h: 1 } } as Body;
+      const d: Drawing = { items: [body], pins: [t], links: [], canvas: { x: -60, y: -20, w: 140, h: 120 } };
+      return { svg: portGroup(renderAutoSvg(d, 'light'), 'a.p').includes('rotate(-90'), drawio: renderAutoDrawio(d, 'light').includes('horizontal=0'), check: turnedLabel(t),
+        errors: evaluate({ items: [body], pins: [t], links: [], peers: [] }, d).errors };
+    };
+    // Three lines of 11 px across a box of 19 px: turned by the box, and too deep for it.
+    expect(shown(port(19, 42, { text: 'i\ni\ni', w: 24, h: 33 }))).toEqual({ svg: true, drawio: true, check: true, errors: ['Lines of port a.p leave its box'] });
+    // An old bold name that stands turned in its box.
+    expect(shown(port(19, 42, { text: 'WWW', font: 10, weight: 700, lineHeight: 13, w: 38, h: 13 }))).toEqual({ svg: true, drawio: true, check: true, errors: [] });
+    expect(shown(port(38, 42, { text: 'WWW', font: 10, weight: 700, lineHeight: 13, w: 38, h: 13 }))).toEqual({ svg: false, drawio: false, check: false, errors: [] });
+  });
+  it('refuses a stored line step that puts a line outside the box', () => {
+    const lines = (lineHeight: number, rest: Partial<Caption> = {}) => portLinesFit(port(24, 42, { text: 'i\ni\ni', w: 24, h: 33, lineHeight, ...rest }), 1e-5);
+    expect([lines(11), lines(30)]).toEqual([true, false]);
+    expect([lines(13, { font: 10, weight: 700, h: 39 }), lines(30, { font: 10, weight: 700, h: 39 })]).toEqual([true, false]);
+    const { errors } = agreed((n, d) => {
+      for (const p of [...n.pins, ...d.pins]) if (p.id === 'Birch.up') p.label = { ...p.label!, lineHeight: 30 };
+    });
+    expect(errors).toEqual(['Lines of port Birch.up leave its box']);
+    // The title of an old layout has no content style: its lines are centred in the title box.
+    const old = (lineHeight: number) => nodeNameFits({ id: 'a', kind: 'node', margin: 0, x: 0, y: 0, w: 60, h: 60,
+      title: { text: 'a\nb', font: 12, weight: 700, lineHeight, w: 13, h: 30 }, titleBox: { x: 20, y: 15, w: 13, h: 30 } }, 1e-5);
+    expect([old(15), old(40)]).toEqual([true, false]);
+  });
+  it('does not check the tooltip of a dot', () => {
+    const plain = parse('nodes: {a: {}, b: {}}\nlinks: [[a, b]]'), n = makeNetwork(plain), d = structuredClone(autoLayout(plain).recommended.drawing);
+    for (const p of [...n.pins, ...d.pins]) p.label = { text: 'Tooltip', font: 16, weight: 400, lineHeight: 20, w: 60, h: 20 };
+    expect(evaluate(n, d).errors).toEqual([]);
+    expect(renderAutoSvg(d, 'light')).toContain('<title>Tooltip</title>');
+  });
+  it('runs in snapshot mode too', () => {
+    const { net: n, drawing: d } = agreed((n, d) => {
+      for (const p of [...n.pins, ...d.pins]) if (p.id === 'Birch.spare') p.label = { ...p.label!, font: 40 };
+      for (const b of [...n.items, ...d.items]) if (b.id === 'Birch') b.title.font = 13;
+    });
+    expect(evaluateSnapshot(n, d).errors).toEqual(['Name of node Birch does not fit its box', 'Name of port Birch.spare does not fit its box',
+      'Lines of port Birch.spare leave its box']);
+  });
+  it('starts the name of a card at its inset', () => {
+    const width = measureText('Alder', { fontSize: 11, weight: 700 }).width;
+    const card = (spare: number) => nodeNameFits({ id: 'a', kind: 'node', contentStyle: 'card', margin: 0, x: 0, y: 0, w: 100, h: 60,
+      title: { text: 'Alder', font: 11, weight: 700, lineHeight: 14, w: width + spare, h: 14 }, titleBox: { x: 20, y: 15, w: width + spare, h: 14 } }, 1e-5);
+    expect([card(1), card(2)]).toEqual([false, true]);
   });
   it('measures a shared port against its whole box', () => {
     const { errors } = agreed((n, d) => {
@@ -175,6 +267,8 @@ describe('the text of a name fits its painted box', () => {
     expect(title('Birch', c => { c.lineHeight = 20; })).toContain(message); // the painted lines leave the block
     // A name that pushes the description out of the block does not fit either.
     expect(title('Alder', c => { c.lineHeight = 40; })).toContain('Name of node Alder does not fit its box');
+    // One pixel more leaves the name inside the block, but not the description under it.
+    expect(title('Alder', c => { c.lineHeight++; })).toEqual(['Name of node Alder does not fit its box']);
     expect(title('Cedar', c => { c.font = 12; })).toContain('Name of node Cedar does not fit its box'); // 12 px needs a 15 px line, the block holds 14 px
   });
   it('does not measure an empty name', () => {

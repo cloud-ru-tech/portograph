@@ -18,13 +18,15 @@ texts name the object:
 |---|---|
 | Identity | wrong number of distinct nodes or groups, links or ports; changed sheet title; invalid canvas |
 | Boxes | invalid label box; missing or invalid body; broken nesting; overlapping bodies; a node name that does not fit its place in the title block |
-| Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame; a port name that does not fit its painted box |
+| Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame; a port name that does not fit its painted box; lines of a port name that leave its box |
 | Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend; an outer end that does not leave the outer edge of its name, turns back within its lead or enters its painted name; an outer end on a dot or a shared port |
 | Metrics | invalid layout metrics (a cost that is not finite) |
 
 The two name checks (`nodeNameFits`, `portNameFits`, `src/auto/name-box.ts`) measure the text again from its
 font: advance and line height, along the turn of the text, against the box that the exports paint. They
 ask for no padding. They do not trust the network, so a reservation that is too small for its text is an error.
+One style is exempt from the port name check, for the drawings of 0.7.3: the default 9 px regular label
+([text measurement](text-measurement.md)). The painted lines of every port name are checked (`portLinesFit`).
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing
 (unique ids, group parents, port faces, attachments, tolerance 0.5 px). A saved layout is checked
