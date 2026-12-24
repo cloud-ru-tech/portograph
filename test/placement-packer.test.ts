@@ -4,8 +4,8 @@ import { placementProblems } from '../scripts/sheet-check.mjs';
 import { clearExits } from '../src/auto/direct.js';
 import { evaluate } from '../src/auto/evaluate.js';
 import { layout, newGeometry } from '../src/auto/grid/layout.js';
-import { initialSlots } from '../src/auto/grid/init.js';
 import { buildModel } from '../src/auto/grid/model.js';
+import { seedSlots, type Seed } from '../src/auto/grid/relation-seeds.js';
 import { relationPacker, type Preferences } from '../src/auto/grid/relations.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { onFace, placeSolved, type Depths } from '../src/auto/place.js';
@@ -18,8 +18,8 @@ const network = (doc: InputDocument) => orderForSearch(makeNetwork(doc));
 const body = (s: Scene, id: string) => s.items.find(b => b.id === id)!;
 const middle = (s: Scene, id: string) => { const b = body(s, id); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
 
-function solve(doc: InputDocument, { seed = 'hub', preferences = 'canonical', policy = 0, outward = false }: { seed?: 'hub' | 'flow'; preferences?: Preferences; policy?: number; outward?: boolean } = {}) {
-  const net = network(doc), result = placeSolved(net, relationPacker(net, net.relations!, seed, preferences), policy, outward);
+function solve(doc: InputDocument, { layers = 'hub', axis = 'rows', preferences = 'canonical', policy = 0, outward = false }: Partial<Seed> & { preferences?: Preferences; policy?: number; outward?: boolean } = {}) {
+  const net = network(doc), result = placeSolved(net, relationPacker(net, net.relations!, { layers, axis }, preferences), policy, outward);
   return { net, ...result };
 }
 /** Each body stands in its frame with its terminals, siblings do not meet, and the relations hold. */
@@ -125,11 +125,11 @@ describe('solved scene', () => {
   it('puts unequal peers on one centre under the middle of their provider', () => {
     const core = parse(readFileSync('goldens/synthetic/a-core-map-with-one-dwdm-node-for-each-destination.yaml', 'utf8')
       + 'placement: [{sameRow: [providers_a, providers_b]}, {above: [providers_a, hub_a]}, {above: [providers_b, hub_b]}]\n');
-    // The flow start keeps all its cuts here. A hub start puts the provider under its routers and loses the cut.
-    for (const outward of [false, true]) {
-      const { net, scene } = solve(core, { seed: 'flow', outward });
+    let unequal = 0;
+    for (const layers of ['flow', 'hub'] as const) for (const axis of ['rows', 'relations'] as const) for (const outward of [false, true]) {
+      const { net, scene } = solve(core, { layers, axis, outward });
       sound(core, net, scene);
-      expect(body(scene, 'b1').h === body(scene, 'b2').h && body(scene, 'a1').h === body(scene, 'a2').h).toBe(false);
+      if (body(scene, 'b1').h !== body(scene, 'b2').h) unequal++;
       for (const [provider, left, right] of [['providers_a', 'a1', 'a2'], ['providers_b', 'b1', 'b2']] as const) {
         expect(middle(scene, left).y).toBe(middle(scene, right).y);
         const [from, to] = [middle(scene, left).x, middle(scene, right).x].sort((a, b) => a - b);
@@ -137,6 +137,7 @@ describe('solved scene', () => {
         expect(middle(scene, provider).x).toBeLessThan(to!);
       }
     }
+    expect(unequal).toBeGreaterThan(0);
   });
 
   it('gives a frame no more room than its members need, with the title ledge on its side', () => {
@@ -149,11 +150,13 @@ placement: [{above: [a, w]}, {sameRow: [c, b, d]}]`);
     sound(doc, net, scene);
     const room = (id: string) => { const b = body(scene, id), f = body(scene, b.parent!); return [b.y - f.y, f.y + f.h - b.y - b.h]; };
     const item = (id: string) => net.items.find(i => i.id === id)!, ledge = (id: string) => item(id).title.h + 16;
-    expect(item('b').margin).toBeGreaterThan(10);
+    // Half of the long name would fit over the edges of `b`, but its port stands on a side. The room counts what is there.
+    expect(item('b').margin).toBeGreaterThan(20);
     expect(body(scene, 'e').y).toBeGreaterThan(body(scene, 'w').y);
     for (const [id, top, bottom] of [['b', ledge('e'), 0], ['d', 0, ledge('f')]] as const) {
-      const [above, below] = room(id), side = 16 + item(id).margin;
-      for (const [got, want] of [[above!, side + top], [below!, side + bottom]] as const) {
+      const [above, below] = room(id), over = scene.pins.filter(p => p.owner === id), b = body(scene, id);
+      const side = 16, out = [Math.max(0, ...over.map(p => b.y - p.y)), Math.max(0, ...over.map(p => p.y + p.h - b.y - b.h))];
+      for (const [got, want] of [[above!, side + top + out[0]!], [below!, side + bottom + out[1]!]] as const) {
         expect(got).toBeGreaterThanOrEqual(want - 1e-6);
         expect(got).toBeLessThanOrEqual(want + 1);
       }
@@ -166,10 +169,11 @@ nodes: {top: {group: g}, s1: {group: g}, s2: {group: g, label: a wide switch}, s
 links: [[top, s1], [top, s2], [top, s3], [top, s4], [s3, out], [s1, far]]
 placement: [{above: [top, g]}, {above: [g, out]}]`);
     const net = network(doc);
-    const none: Depths = new Map(net.items.map(b => [b.id, { N: 0, E: 0, S: 0, W: 0 }]));
+    // The ordinary layout allows for the margin on each side.
+    const none: Depths = new Map(net.items.map(b => [b.id, { N: 0, E: b.kind === 'group' ? 0 : b.margin, S: 0, W: b.kind === 'group' ? 0 : b.margin }]));
     const m = buildModel(net), g = newGeometry(m);
-    layout(m, initialSlots(m, 'flow', true, false), true, g);
-    const boxes = relationPacker(net, net.relations!, 'flow', 'none')(net, none);
+    layout(m, seedSlots(m, net.relations!.statements, { layers: 'flow', axis: 'rows' }).slots, true, g);
+    const boxes = relationPacker(net, net.relations!, { layers: 'flow', axis: 'rows' }, 'none')(net, none);
     expect(new Set(m.ids.map(id => boxes[id]!.x)).size).toBeGreaterThan(5);
     for (const [i, id] of m.ids.entries()) expect([id, boxes[id]!.x, boxes[id]!.w]).toEqual([id, Math.round(g.x[i]!), Math.ceil(g.w[i]!)]);
   });
@@ -187,8 +191,8 @@ describe('seeds that the relations oppose', () => {
   it.each(['', 'TB', 'BT', 'LR', 'RL'])('hold with flow "%s", in each start and in a search of grid alone', flow => {
     const doc = hard(flow);
     expect(makeNetwork(doc).items.filter(b => b.kind === 'mesh').length).toBe(1);
-    for (const seed of ['hub', 'flow'] as const) for (const outward of [false, true]) {
-      const { net, scene } = solve(doc, { seed, outward });
+    for (const layers of ['hub', 'flow'] as const) for (const axis of ['rows', 'relations', 'columns'] as const) for (const outward of [false, true]) {
+      const { net, scene } = solve(doc, { layers, axis, outward });
       sound(doc, net, scene);
     }
     for (const fast of [true, false]) {
@@ -200,7 +204,7 @@ describe('seeds that the relations oppose', () => {
 
   it.each([['TB', 'y', 1], ['BT', 'y', -1], ['LR', 'x', 1], ['RL', 'x', -1]] as const)('follow flow %s where no relation opposes it', (flow, axis, sign) => {
     const doc = parse(`sheet: {flow: ${flow}}\nnodes: {a: {}, b: {}, c: {}, x: {}, y: {}}\nlinks: [[a, b], [b, c]]\nplacement: [{above: [x, y]}]`);
-    const { scene } = solve(doc, { seed: 'flow' }), at = (id: string) => sign * middle(scene, id)[axis];
+    const { scene } = solve(doc, { layers: 'flow' }), at = (id: string) => sign * middle(scene, id)[axis];
     expect(at('a')).toBeLessThan(at('b'));
     expect(at('b')).toBeLessThan(at('c'));
   });

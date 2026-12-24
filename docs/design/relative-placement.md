@@ -214,12 +214,10 @@ guide the seed order, port faces and `againstFlow`, even when it opposes `above`
 
 ### Solve in the pack step
 
-1. Use `buildModel` and `initialSlots` for hierarchy and a deterministic order.
-   Seed horizontal rows with the stated strategy, reversing the layer order for
-   BT. With no flow use horizontal rows in forward order. For LR and RL seed
-   columns instead, reversing their order for RL. Flatten each container in
-   seed order. Treat a column's top-to-bottom order and row breaks from
-   `wrap` as suggestions.
+1. Use `buildModel` and `seedSlots` (`grid/relation-seeds.ts`) for hierarchy and a
+   deterministic order. See [The seed reads the relations](#the-seed-reads-the-relations).
+   Flatten each container in seed order. Treat a column's top-to-bottom order and
+   row breaks from `wrap` as suggestions.
 2. Start with the required graph. For a preference attempt, scan eligible
    preferences in the indicated canonical order. Add each whole statement only
    if the graph remains feasible. Reconsider from scratch in the reverse attempt.
@@ -231,14 +229,17 @@ guide the seed order, port faces and `againstFlow`, even when it opposes `above`
    Reserve the title ledge (`title.h + 16`) on the authored side, top by default.
    Inset each frame edge by `PAD` from `grid/layout.ts`, plus the ledge on
    its side and the inward frame terminal depth on that side. Constrain
-   the child's body inside these limits with a margin on each side equal to
-   the larger of its grid margin and its terminal overhang there. Apply the
+   the child's body inside these limits with its terminal overhang on each side.
+   A side without a terminal gets no extra room, because the grid margin (half of
+   the longest name, on all sides) left an empty band over each node with long
+   names. Apply the
    measured frame minimum even to an empty group.
    For node and mesh offsets use half the current body height plus the outward
    terminal depth on that side. For the first pack bound each side by half
    the largest possible terminal dimension normal to that edge, over all
    pins and permitted turns (`sizeOnFace`). With no pins the depth is zero.
-   Reserve x overhangs likewise. Use the most recent orders on later packs.
+   Reserve the x overhangs in place of the grid margin likewise, left and right
+   apart. Use the most recent orders on later packs.
 4. Add `GAP` to the variant's `above` bounds for routing room. This extra
    space belongs only to packing. For consecutive seed rows try separating
    the bottom extents of the first row from the top extents of the next by
@@ -276,23 +277,53 @@ At most five packs per slot. Try each cut and row equality once per pack,
 each eligible preference at most once per slot. Require zero hash changes
 on the existing corpus and sweep.
 
+### The seed reads the relations
+
+The first version seeded without the relations and always as rows. Its hub starts
+put a provider below its routers, against `above`, and lost the cut. Two groups that
+a row crosses stood in different layers. On 210 larger random sheets the four slots
+cost 1.8 more than the best known start, now 0.6. The rules:
+
+- **Axis.** An authored flow gives one axis to the sheet: rows for TB and BT, columns
+  for LR and RL. Without a flow no axis is authored, and neither is best for each sheet,
+  so the slots cover both. `rows` and `columns` hold for every container. `relations`
+  gives columns to a container that a row crosses (the nodes of a `sameRow` lie in
+  different members of it) and rows to the others.
+- **Layers of rows.** `above` between two members of a container replaces the direction
+  of their links. In a hub start such a member goes up from the hub, not down. Members
+  that a row crosses share a layer. A member stands under all that stand above it.
+  Reverse the order for BT.
+- **Columns that a row crosses.** The members of the row stand side by side with one
+  free column between two of them. A member with links to more than one column goes to
+  the free column nearest to the weighted mean of its links, the emptier one on a tie.
+  A member with links to one column goes into that column. More rows use the same
+  columns. A column follows `above` from top to bottom.
+- **Order in a row.** After the ordinary ordering, exchange two members of a row or a
+  column while that shortens the links. The ordinary ordering does not read links
+  between members of one row, and the nodes of an authored row often have them.
+
 ### Count attempts independently of the ordinary shortlist
 
 Run these slots before ordinary established starts for nonempty placement
 with grid enabled. Port policies follow `placeScene`'s variant argument.
 Outward turns eligible names subject to each pin's policy.
 
-| Grid variant | Seed | Add preferences | Port policy | Outward |
-|---|---|---|---|---|
-| 200 | hub | canonical | 0 | no |
-| 201 | flow | none | 1 | yes |
-| 202 | flow | reverse | 0 | yes |
-| 203 | hub | none | 1 | no |
+| Grid variant | Layers | Axis without a flow | Add preferences | Port policy | Outward |
+|---|---|---|---|---|---|
+| 200 | flow | rows | canonical | 0 | yes |
+| 201 | hub | relations | reverse | 1 | no |
+| 202 | hub | rows | none | 0 | no |
+| 203 | flow | columns | none | 1 | no |
+
+The table comes from routes of all 24 combinations of layers, axis, policy and outward
+names (rows only with a flow) on the core maps, the rule sheets and about 800 random sheets.
+The four starts that are best together differ in all factors. 200 and 201 are the pair for
+a fast search: the best pair on the core maps, and near the best on the random sheets.
 
 | Input | Fast | Full | Additional slots on fallback |
 |---|---|---|---|
 | Any requirement | 200, 201 | 200–203 | 202, 203 |
-| Preferences only | 200, 202 | 200, 202 | none |
+| Preferences only | 200, 201 | 200, 201 | none |
 
 Add a **Relative placement attempts** row to the decisions table in `CONTEXT.md`
 (2 fast, 4 full or including fallback, 2 in every mode for preferences alone).
@@ -493,12 +524,14 @@ for byte-identical saved layouts and absent optional fields on corpus and sweep.
   under a wide provider. Assert equal centre y and a pair centred under the
   provider within row slack (the provider centre lies between the two router
   centres in x). Compare x with `arrange` when all cuts hold.
+- Assert the seed slots by ID: the axis for each container with and without a flow, a
+  member over its hub, a link against `above`, a free column on a tie, two and more rows.
 - Force a wrap and a vertical order contrary to a requirement. Include an
   isolated node, a nested duo and an empty frame. Exercise every flow and
   grid-only search. Assert the solved boxes survive growth, title room and
   mesh extension. A discarded seed cut must never trigger a contradiction.
 - Require 2, 4 and 4 total slots for fast success, full and forced fallback
-  with requirements. Preferences alone always get 200 and 202 with grid.
+  with requirements. Preferences alone always get 200 and 201 with grid.
   Check exact IDs, duplicates, an ordinary fast winner, landscape, opposite
   preferences and all engine filters. Compare serial, parallel and browser
   drawings, ordered refusals and counts where available.

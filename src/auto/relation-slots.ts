@@ -2,7 +2,7 @@ import { placementErrors } from '../placement/measure.js';
 import { isRequired } from '../placement/statements.js';
 import { PlacementTally, type PlacementAttempts, type RefusalStage } from '../placement/attempts.js';
 import type { CompiledPlacement } from '../placement/compile.js';
-import type { Strategy } from './grid/init.js';
+import type { Seed } from './grid/relation-seeds.js';
 import { relationPacker, type Preferences } from './grid/relations.js';
 import { clearExits } from './direct.js';
 import { digest } from './digest.js';
@@ -13,11 +13,11 @@ import type { Engine, Network } from './types.js';
 
 /** The starts of the `relations` strategy, by grid variant. `policy` is the port policy of `placeScene`. */
 const SLOTS = {
-  200: { seed: 'hub', preferences: 'canonical', policy: 0, outward: false },
-  201: { seed: 'flow', preferences: 'none', policy: 1, outward: true },
-  202: { seed: 'flow', preferences: 'reverse', policy: 0, outward: true },
-  203: { seed: 'hub', preferences: 'none', policy: 1, outward: false },
-} as const satisfies Record<number, { seed: Strategy; preferences: Preferences; policy: 0 | 1; outward: boolean }>;
+  200: { layers: 'flow', axis: 'rows', preferences: 'canonical', policy: 0, outward: true },
+  201: { layers: 'hub', axis: 'relations', preferences: 'reverse', policy: 1, outward: false },
+  202: { layers: 'hub', axis: 'rows', preferences: 'none', policy: 0, outward: false },
+  203: { layers: 'flow', axis: 'columns', preferences: 'none', policy: 1, outward: false },
+} as const satisfies Record<number, Seed & { preferences: Preferences; policy: 0 | 1; outward: boolean }>;
 export type RelationSlot = keyof typeof SLOTS;
 
 /** Which part of a search a batch is. A fallback is the full search after a fast one without a candidate. */
@@ -55,7 +55,7 @@ export interface SlotBatch { outcomes: SlotOutcome[]; attempts: PlacementAttempt
  */
 export function relationSlots(relations: CompiledPlacement | undefined, only: Engine | undefined, mode: SearchMode): RelationSlot[] {
   if (!relations || (only && only !== 'grid')) return [];
-  if (!relations.statements.some(isRequired)) return mode === 'fallback' ? [] : [200, 202];
+  if (!relations.statements.some(isRequired)) return mode === 'fallback' ? [] : [200, 201];
   return { fast: [200, 201] as const, full: [200, 201, 202, 203] as const, fallback: [202, 203] as const }[mode].slice();
 }
 
@@ -69,7 +69,7 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const named = net.pins.some(p => p.kind === 'named');
   for (const slot of slots) {
-    const { seed, preferences, policy, outward } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, candidates: 0 };
+    const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, candidates: 0 };
     const origin = { engine: 'grid' as const, variant: slot, ...(outward && named ? { portOrientation: 'outward' as const } : {}), strategy: 'relations' as const };
     outcomes.push(outcome);
     let stage: RefusalStage = 'place';

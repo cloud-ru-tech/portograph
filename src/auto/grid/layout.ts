@@ -79,13 +79,22 @@ export function labelRoom(c: Container, alongX: boolean): (a: number, b: number)
   return (a, b) => room.get(key(a, b)) ?? 0;
 }
 
-/** Arranges one container. Member sizes must be current in g.w/g.h. */
-export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g: Geometry): Arranged {
+/** The clear room of each item beyond the left and the right edge of its body. */
+export interface Overhang { left: readonly number[]; right: readonly number[] }
+
+/** `rowsAlongX` of all containers, or of each one. */
+export type Axes = boolean | readonly boolean[];
+
+/** Arranges one container. Member sizes must be current in g.w/g.h. `overhang` replaces the margin along x. */
+export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g: Geometry, overhang?: Overhang): Arranged {
   const c = m.containers[ci]!;
   const k = c.members.length;
   const ea = (l: number) => (rowsAlongX ? g.w : g.h)[c.members[l]!]!;
   const eb = (l: number) => (rowsAlongX ? g.h : g.w)[c.members[l]!]!;
-  const mg = (l: number) => m.margin[c.members[l]!]!;
+  // The clear room before and after a member along its row, and on the two sides of the row.
+  const { left, right } = overhang ?? { left: m.margin, right: m.margin };
+  const [before, after] = rowsAlongX ? [left, right] : [m.margin, m.margin];
+  const [near, far] = rowsAlongX ? [m.margin, m.margin] : [left, right];
   const rowOf = new Array<number>(k).fill(0);
   const idxOf = new Array<number>(k).fill(0);
   rows.forEach((r, ri) => r.forEach((l, i) => { rowOf[l] = ri; idxOf[l] = i; }));
@@ -98,7 +107,7 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
       const a = r[i]!;
       const b = r[i + 1]!;
       const lab = pairLabel(a, b);
-      s.push((ea(a) + ea(b)) / 2 + mg(a) + mg(b) + GAP + lab);
+      s.push((ea(a) + ea(b)) / 2 + after[c.members[a]!]! + before[c.members[b]!]! + GAP + lab);
     }
     return s;
   });
@@ -137,8 +146,8 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
   let minA = Infinity;
   let maxA = -Infinity;
   for (let l = 0; l < k; l++) {
-    minA = Math.min(minA, pos[l]! - ea(l) / 2 - mg(l));
-    maxA = Math.max(maxA, pos[l]! + ea(l) / 2 + mg(l));
+    minA = Math.min(minA, pos[l]! - ea(l) / 2 - before[c.members[l]!]!);
+    maxA = Math.max(maxA, pos[l]! + ea(l) / 2 + after[c.members[l]!]!);
   }
   if (k === 0) { minA = 0; maxA = 0; }
   for (let l = 0; l < k; l++) pos[l] = pos[l]! - minA;
@@ -164,13 +173,14 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
       tracks[q] = tracks[q]! + Math.min(t.m, 4);
     }
   }
-  const rowExt = rows.map((r) => r.reduce((p, l) => Math.max(p, eb(l) + 2 * mg(l)), 0));
+  const rowNear = rows.map((r) => r.reduce((p, l) => Math.max(p, eb(l) / 2 + near[c.members[l]!]!), 0));
+  const rowFar = rows.map((r) => r.reduce((p, l) => Math.max(p, eb(l) / 2 + far[c.members[l]!]!), 0));
   const jogs = tracks.map((n) => TRACK * Math.min(TRACK_CAP, Math.max(0, n - 1)));
   const rowMid: number[] = [];
   let b = 0;
   for (let ri = 0; ri < nr; ri++) {
-    rowMid.push(b + rowExt[ri]! / 2);
-    b += rowExt[ri]!;
+    rowMid.push(b + rowNear[ri]!);
+    b += rowNear[ri]! + rowFar[ri]!;
     if (ri < nr - 1) b += GAP + labelGap[ri]! + jogs[ri]!;
   }
   const cx = new Array<number>(k);
@@ -196,11 +206,11 @@ export function frame(m: Model, gi: number, cw: number, ch: number): { w: number
 }
 
 /** Full layout: sizes bottom-up, positions top-down. */
-export function layout(m: Model, slots: Slots, rowsAlongX: boolean, g: Geometry): void {
+export function layout(m: Model, slots: Slots, axes: Axes, g: Geometry): void {
   const arr: (Arranged | undefined)[] = new Array(m.containers.length);
   const off: { ox: number; oy: number }[] = new Array(m.containers.length);
   for (const ci of m.postOrder) {
-    const a = arrange(m, ci, slots[ci]!, rowsAlongX, g);
+    const a = arrange(m, ci, slots[ci]!, typeof axes === 'boolean' ? axes : axes[ci]!, g);
     arr[ci] = a;
     const gi = m.containers[ci]!.group;
     if (gi >= 0) {

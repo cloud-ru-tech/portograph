@@ -81,11 +81,15 @@ budget and retries the full budget only when every short-listed proposal fails.
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
 whole sheet. A requirement gets slots 200 and 201 in a fast search and all four in a full one; a fallback adds 202 and 203.
-Preferences alone get 200 and 202. The slots have their own count and their own set of seen scenes. The landscape pass and
+Preferences alone get 200 and 201. The slots have their own count and their own set of seen scenes. The landscape pass and
 the outward pass do not repeat them.
 
-- The packer (`grid/relations.ts`) keeps the layered slots of the start (`initialSlots`). Rows are horizontal, or columns for
-  flow `LR` and `RL`; the world y of a relation never turns.
+- The packer (`grid/relations.ts`) keeps the slots of the start. `seedSlots` (`grid/relation-seeds.ts`) makes them from the
+  relations and the links: `above` gives the order of two layers, members that a row crosses share a layer, and a row gets
+  shorter links by exchanges. An authored flow gives the axis. Without one the slots cover rows, columns, and columns only
+  in the containers that a row crosses. In such a container the members of the row stand side by side, and a member with
+  links to more than one of them stands between them. The world y of a relation never turns.
+- The room round a body is the overhang of the terminals that stand on that side (`Depths`), not the grid margin.
 - `Bounds` (`src/placement/bounds.ts`) holds lower bounds between the centres of nodes and the edges of frames: containment
   with title ledge, padding and terminal depth, then the statements. Those always hold after the proof. Each cut between two
   rows of the start and each common row centre follows as a suggestion: it stays only when the bounds still have a solution.

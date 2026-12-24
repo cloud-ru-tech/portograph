@@ -50,15 +50,17 @@ describe('slots of the relations strategy', () => {
 
   it('use the seed, the preferences, the port policy and the name turn of the contract', () => {
     autoLayout(parse(rows));
-    expect(spy.table).toEqual([['hub', 'canonical', 0, false], ['flow', 'none', 1, true], ['flow', 'reverse', 0, true], ['hub', 'none', 1, false]]);
+    expect(spy.table).toEqual([
+      [{ layers: 'flow', axis: 'rows' }, 'canonical', 0, true], [{ layers: 'hub', axis: 'relations' }, 'reverse', 1, false],
+      [{ layers: 'hub', axis: 'rows' }, 'none', 0, false], [{ layers: 'flow', axis: 'columns' }, 'none', 1, false]]);
   });
 
   it('give two slots to preferences alone in every mode, and none to a search without grid', () => {
     const doc = parse(wish(rows));
     expect(doc.placement!.every(r => r.strength === 'preferred')).toBe(true);
-    expect(ran(autoLayout(doc, { fast: true }))).toEqual([[200, 'fast'], [202, 'fast']]);
-    expect(ran(autoLayout(doc))).toEqual([[200, 'full'], [202, 'full']]);
-    expect(ran(autoLayout(doc, { engine: 'grid' }))).toEqual([[200, 'full'], [202, 'full']]);
+    expect(ran(autoLayout(doc, { fast: true }))).toEqual([[200, 'fast'], [201, 'fast']]);
+    expect(ran(autoLayout(doc))).toEqual([[200, 'full'], [201, 'full']]);
+    expect(ran(autoLayout(doc, { engine: 'grid' }))).toEqual([[200, 'full'], [201, 'full']]);
     for (const engine of ['free', 'general'] as const) expect(autoLayout(doc, { engine }).work!.placement).toMatchObject({ slots: [], attempted: 0, routed: 0 });
     // After a fast search that draws nothing, the two are not repeated.
     Object.assign(spy, { slots: 0, blocked: () => true });
@@ -105,8 +107,8 @@ describe('slots of the relations strategy', () => {
     expect(work!.placement!.slots.map(s => s.stage)).toEqual(['place', 'place', undefined, undefined]);
     expect(work!.placement).toMatchObject({ attempted: 4, routed: 2 });
     expect(refused.filter(r => r.strategy === 'relations')).toEqual([
-      { engine: 'grid', variant: 200, strategy: 'relations', stage: 'place', errors: ['no heights'] },
-      { engine: 'grid', variant: 201, portOrientation: 'outward', strategy: 'relations', stage: 'place', errors: [expect.stringContaining('PLACEMENT_VIOLATION: $.placement[0] sameRow [deep, flat, free] failed. Centre range 30 px')] },
+      { engine: 'grid', variant: 200, portOrientation: 'outward', strategy: 'relations', stage: 'place', errors: ['no heights'] },
+      { engine: 'grid', variant: 201, strategy: 'relations', stage: 'place', errors: [expect.stringContaining('PLACEMENT_VIOLATION: $.placement[0] sameRow [deep, flat, free] failed. Centre range 30 px')] },
     ]);
   });
 
@@ -126,7 +128,7 @@ describe('slots of the relations strategy', () => {
     const y = (c: LayoutSearch['recommended'], id: string) => c.drawing.items.find(b => b.id === id)!.y;
     const from = (slot: number) => [recommended, ...alternatives].find(c => [c, ...c.alsoFoundBy ?? []].some(p => p.variant === slot))!;
     expect(y(from(200), 'a')).toBeLessThan(y(from(200), 'b'));
-    expect(y(from(202), 'a')).toBeGreaterThan(y(from(202), 'b'));
+    expect(y(from(201), 'a')).toBeGreaterThan(y(from(201), 'b'));
   });
 });
 

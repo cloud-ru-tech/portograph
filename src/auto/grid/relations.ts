@@ -8,9 +8,9 @@ import type { CompiledPlacement, CompiledStatement } from '../../placement/compi
 import { isRequired } from '../../placement/statements.js';
 import type { Depths } from '../place.js';
 import type { Network, Placement } from '../types.js';
-import { initialSlots, type Strategy } from './init.js';
-import { arrange, GAP, labelRoom, layout, newGeometry, PAD, type Geometry, type Slots } from './layout.js';
+import { arrange, GAP, labelRoom, layout, newGeometry, PAD, type Geometry, type Overhang } from './layout.js';
 import { buildModel, type Model } from './model.js';
+import { seedSlots, type Seed } from './relation-seeds.js';
 
 /** Which preferences join the requirements, and in which order they are tried. */
 export type Preferences = 'canonical' | 'reverse' | 'none';
@@ -40,7 +40,7 @@ class Sheet {
       this.require(() => [{ from: g.top, to: g.bottom, gap: half(m.h[group]!) }]);
       for (const i of members) {
         const { up, down } = this.items[i]!, a = this.head(i), b = this.foot(i);
-        const above = PAD + (low ? 0 : ledge) + g.up + Math.max(m.margin[i]!, up), below = PAD + (low ? ledge : 0) + g.down + Math.max(m.margin[i]!, down);
+        const above = PAD + (low ? 0 : ledge) + g.up + up, below = PAD + (low ? ledge : 0) + g.down + down;
         this.require(() => [{ from: g.top, to: a.v, gap: half(above + a.off) }, { from: b.v, to: g.bottom, gap: half(below + b.off) }]);
       }
     }
@@ -104,26 +104,26 @@ function statementBounds(sheet: Sheet, index: ReadonlyMap<string, number>, s: Co
 }
 
 /** The members of a container with a lost cut, along x: apart where their heights meet, each block on the middle. */
-function spread(m: Model, ci: number, rows: number[][], sheet: Sheet, g: Geometry) {
+function spread(m: Model, ci: number, rows: number[][], sheet: Sheet, g: Geometry, overhang: Overhang) {
   const c = m.containers[ci]!, label = labelRoom(c, true);
-  const reach = (l: number) => g.w[c.members[l]!]! / 2 + m.margin[c.members[l]!]!;
+  const reach = (l: number, side: keyof Overhang) => g.w[c.members[l]!]! / 2 + overhang[side][c.members[l]!]!;
   const span = c.members.map(i => sheet.span(i)), cx = c.members.map(() => 0);
   const block = rows.map((_, ri) => ri);
   const join = (a: number, b: number) => { const [to, from] = [Math.min(block[a]!, block[b]!), Math.max(block[a]!, block[b]!)]; block.forEach((x, ri) => { if (x === from) block[ri] = to; }); };
   const placed: { l: number; ri: number }[] = [];
   rows.forEach((row, ri) => row.forEach(l => {
-    cx[l] = reach(l);
+    cx[l] = reach(l, 'left');
     for (const p of placed) {
       if (span[p.l]!.to + GAP <= span[l]!.from || span[l]!.to + GAP <= span[p.l]!.from) continue;
-      cx[l] = Math.max(cx[l]!, cx[p.l]! + reach(p.l) + GAP + label(p.l, l) + reach(l));
+      cx[l] = Math.max(cx[l]!, cx[p.l]! + reach(p.l, 'right') + GAP + label(p.l, l) + reach(l, 'left'));
       join(p.ri, ri);
     }
     placed.push({ l, ri });
   }));
-  const cw = Math.max(0, ...placed.map(({ l }) => cx[l]! + reach(l)));
+  const cw = Math.max(0, ...placed.map(({ l }) => cx[l]! + reach(l, 'right')));
   for (const id of new Set(block)) {
     const own = placed.filter(p => block[p.ri] === id);
-    const lo = Math.min(...own.map(({ l }) => cx[l]! - reach(l))), hi = Math.max(...own.map(({ l }) => cx[l]! + reach(l)));
+    const lo = Math.min(...own.map(({ l }) => cx[l]! - reach(l, 'left'))), hi = Math.max(...own.map(({ l }) => cx[l]! + reach(l, 'right')));
     for (const { l } of own) cx[l]! += (cw - lo - hi) / 2;
   }
   return { cx, cw };
@@ -138,29 +138,27 @@ function chosen(relations: CompiledPlacement, preferences: Preferences, feasible
 }
 
 /** A packer for `placeSolved`. The slots and the statements stay the same from pack to pack; the sizes and depths change. */
-export function relationPacker(network: Network, relations: CompiledPlacement, strategy: Strategy, preferences: Preferences) {
-  const { flow } = network, rowsAlongX = flow !== 'LR' && flow !== 'RL';
-  let slots: Slots | undefined, statements: CompiledStatement[] | undefined;
+export function relationPacker(network: Network, relations: CompiledPlacement, seed: Seed, preferences: Preferences) {
+  let seeded: ReturnType<typeof seedSlots> | undefined, statements: CompiledStatement[] | undefined;
   return (net: Network, depths: Depths): Placement => {
     const m = buildModel(net), index = new Map(m.ids.map((id, i) => [id, i]));
-    slots ??= initialSlots(m, strategy, rowsAlongX, flow === 'BT' || flow === 'RL');
-    const g = newGeometry(m);
-    // The ordinary layout of the same slots gives the room between the rows, and the sizes of the frames for it.
-    layout(m, slots, rowsAlongX, g);
-    const gutters = m.containers.map((_, ci) => arrange(m, ci, slots![ci]!, rowsAlongX, g).gutters);
-
     const start = () => new Sheet(m, depths);
     statements ??= chosen(relations, preferences, all => {
       const sheet = start();
       return all.every(s => sheet.bounds.add(() => statementBounds(sheet, index, s)));
     });
+    const { slots, axes } = seeded ??= seedSlots(m, statements, seed);
+    const g = newGeometry(m);
+    // The ordinary layout of the same slots gives the room between the rows, and the sizes of the frames for it.
+    layout(m, slots, axes, g);
+    const gutters = m.containers.map((_, ci) => arrange(m, ci, slots[ci]!, axes[ci]!, g).gutters);
     const sheet = start();
     for (const s of statements) sheet.require(() => statementBounds(sheet, index, s));
 
     const lost = new Set<number>();
     for (const ci of m.postOrder) {
       const { members } = m.containers[ci]!, rows = slots[ci]!.map(row => row.map(l => members[l]!));
-      if (rowsAlongX) for (let ri = 1; ri < rows.length; ri++) {
+      if (axes[ci]) for (let ri = 1; ri < rows.length; ri++) {
         if (!sheet.bounds.add(() => sheet.cut(rows[ri - 1]!, rows[ri]!, GAP + gutters[ci]![ri - 1]!))) lost.add(ci);
       } else {
         const label = labelRoom(m.containers[ci]!, false);
@@ -169,18 +167,20 @@ export function relationPacker(network: Network, relations: CompiledPlacement, s
         }));
       }
     }
-    if (rowsAlongX) for (const ci of m.postOrder) {
+    for (const ci of m.postOrder) if (axes[ci]) {
       const { members } = m.containers[ci]!;
       for (const row of slots[ci]!) if (row.length > 1) sheet.bounds.add(() => sheet.row(row.map(l => members[l]!)));
     }
     sheet.tighten();
 
+    const side = (face: 'E' | 'W') => m.ids.map(id => depths.get(id)![face]);
+    const overhang: Overhang = { left: side('W'), right: side('E') };
     const pads = m.containers.map(({ group }) => { const d = depths.get(m.ids[group]!); return { left: PAD + (d?.W ?? 0), right: PAD + (d?.E ?? 0) }; });
     g.w = [...m.w];
     g.h = m.ids.map((_, i) => { const { top, bottom } = sheet.span(i); return m.isGroup[i] ? bottom - top : m.h[i]!; });
     const along = m.containers.map((): { cx: number[]; cw: number } => ({ cx: [], cw: 0 }));
     for (const ci of m.postOrder) {
-      along[ci] = lost.has(ci) ? spread(m, ci, slots[ci]!, sheet, g) : arrange(m, ci, slots[ci]!, rowsAlongX, g);
+      along[ci] = lost.has(ci) ? spread(m, ci, slots[ci]!, sheet, g, overhang) : arrange(m, ci, slots[ci]!, axes[ci]!, g, overhang);
       const { group } = m.containers[ci]!, { left, right } = pads[ci]!;
       if (group >= 0) g.w[group] = Math.ceil(Math.max(m.w[group]!, along[ci]!.cw + left + right, m.titleW[group]! + 2 * PAD));
     }
