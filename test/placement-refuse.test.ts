@@ -1,11 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FabricTrial } from '../src/auto/fabric.js';
 import { makeNetwork } from '../src/auto/network.js';
+import { orderForSearch } from '../src/auto/order.js';
 import { routeProposal } from '../src/auto/route-proposal.js';
 import { searchFamily } from '../src/auto/search.js';
 import type { Drawing, Scene } from '../src/auto/types.js';
-import { parse, type InputDocument } from '../src/index.js';
+import { autoLayout, parse, saveAutoLayout, type InputDocument } from '../src/index.js';
+import { placementErrors } from '../src/placement/measure.js';
 import { draw, type Box, type Seat } from './placement-scene.js';
 
 /** Counted routers and replaced placements: a refusal before routing shows in the calls only. */
@@ -18,7 +23,8 @@ const spy = vi.hoisted(() => ({
   placed: 0,
   channel: undefined as unknown,
   spread: undefined as undefined | ((scale: number) => unknown),
-  /** Scenes that no router can route. */
+  spreads: 0,
+  /** The scene that no router can route, or `all` scenes. */
   blocked: undefined as unknown,
   fabric: undefined as undefined | unknown[],
   hubs: undefined as undefined | unknown[],
@@ -27,7 +33,7 @@ type Fn = (...args: unknown[]) => unknown;
 const counted = vi.hoisted(() => (name: 'direct' | 'tracks' | 'angular', real: Fn): Fn => (net, scene, ...rest) => {
   spy[name]++;
   spy.sent.push(scene);
-  return scene === spy.blocked ? undefined : real(net, scene, ...rest);
+  return spy.blocked === 'all' || scene === spy.blocked ? undefined : real(net, scene, ...rest);
 });
 vi.mock('../src/auto/direct.js', async original => {
   const real = await original<Record<string, Fn>>();
@@ -39,7 +45,7 @@ vi.mock('../src/auto/route.js', async original => {
 });
 vi.mock('../src/auto/angular.js', async original => {
   const real = await original<Record<string, Fn>>();
-  return { ...real, angularCables: counted('angular', real.angularCables!), spread: (scene: unknown, scale: number) => spy.spread ? spy.spread(scale) : real.spread!(scene, scale) };
+  return { ...real, angularCables: counted('angular', real.angularCables!), spread: (scene: unknown, scale: number) => ++spy.spreads && spy.spread ? spy.spread(scale) : real.spread!(scene, scale) };
 });
 vi.mock('../src/auto/place.js', async original => {
   const real = await original<Record<string, Fn>>();
@@ -53,7 +59,7 @@ vi.mock('../src/auto/shared-hubs.js', async original => {
   const real = await original<Record<string, Fn>>();
   return { ...real, sharedHubTrials: (...args: unknown[]) => spy.hubs ?? real.sharedHubTrials!(...args) };
 });
-beforeEach(() => Object.assign(spy, { direct: 0, tracks: 0, angular: 0, sent: [], place: undefined, placed: 0, channel: undefined, spread: undefined, blocked: undefined, fabric: undefined, hubs: undefined }));
+beforeEach(() => Object.assign(spy, { direct: 0, tracks: 0, angular: 0, sent: [], place: undefined, placed: 0, channel: undefined, spread: undefined, spreads: 0, blocked: undefined, fabric: undefined, hubs: undefined }));
 const calls = () => [spy.direct, spy.tracks, spy.angular];
 
 /** `a` has an idle terminal on its south face, and `b` stands to the right, `gap` px under the outer edge of that terminal. */
@@ -136,6 +142,42 @@ describe('an ordinary placement that misses a requirement', () => {
     ]);
   });
 
+  it('names the strategy of an established start, and none for a plain one', () => {
+    const star = parse('nodes: {h: {}, a: {}, b: {}, c: {}, d: {}, e: {}}\nlinks: [[h, a], [h, b], [h, c], [h, d], [h, e]]\nplacement: [{above: [a, b]}]');
+    const pins = makeNetwork(star).pins.map(p => p.id);
+    const miss = (shift: number) => scene(draw(star, Object.fromEntries([...'habcde'].map((n, i) => [n, [i * 200 + shift, 0] as Box])), Object.fromEntries(pins.map(p => [p, ['N', 20 + shift] as Seat]))));
+    Object.assign(spy, { fabric: [], hubs: [], place: miss });
+    const { refused } = searchFamily({ net: makeNetwork(star), family: 'established', fast: false });
+    const strategies = Object.fromEntries(refused.map(r => [`${r.engine}/${r.variant}`, r.strategy]));
+    expect(strategies).toMatchObject({ 'grid/52': 'fan', 'grid/53': 'fan' });
+    expect(refused.filter(r => r.variant < 2).map(r => Object.hasOwn(r, 'strategy'))).toEqual([false, false, false, false]);
+  });
+
+  it('gets no spread retry, also when a larger scale would hold the requirement', async () => {
+    const net = makeNetwork(idle), start = scene(south(-1)), { spread } = await import('../src/auto/angular.js');
+    expect(placementErrors(net.relations!, start)).toHaveLength(1);
+    expect(placementErrors(net.relations!, spread(start, 1.5))).toEqual([]);
+    for (const family of ['established', 'general'] as const) {
+      Object.assign(spy, { fabric: [], hubs: [], spreads: 0, place: () => start });
+      const { candidates, refused } = searchFamily({ net, family, fast: false });
+      expect([candidates.length, refused.length, spy.spreads, ...calls()]).toEqual([0, 1, 0, 0, 0, 0]);
+    }
+  });
+
+  it.each(['established', 'general'] as const)('is counted once beside failures of the router and of the placement in the %s family', family => {
+    const seen = { miss: 0, unplaced: 0, blocked: 0 };
+    Object.assign(spy, { fabric: [], hubs: [], blocked: 'all', place: (call: number, outward: boolean) => {
+      if (call % 3 === 0) { seen.unplaced++; throw new Error('no place'); }
+      seen[call % 3 === 1 ? 'miss' : 'blocked']++;
+      return scene(south(call % 3 === 1 ? -1 : 0, call * 10, outward));
+    } });
+    const { placement, refused } = searchFamily({ net: makeNetwork(idle), family, fast: false });
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(0);
+    expect(placement).toEqual({ tried: seen.unplaced + seen.miss + seen.blocked, refused: seen.miss, routed: seen.blocked, held: [seen.blocked] });
+    expect(refused.filter(r => r.stage === 'route').length).toBe(seen.blocked);
+    expect(refused.length).toBe(placement!.tried);
+  });
+
   it.each(['established', 'general'] as const)('is routed as usual for a preference in the %s family', family => {
     const count = (doc: InputDocument) => {
       Object.assign(spy, { fabric: [], hubs: [], direct: 0, tracks: 0, angular: 0, placed: 0, place: (call: number, outward: boolean) => scene(south(-1, call, outward)) });
@@ -184,6 +226,7 @@ describe('a retry on a changed scene', () => {
     let message = '';
     try { routeProposal(net, start, { retry: 'full' }); } catch (e) { message = (e as Error).message; }
     expect(message.split('; ').filter(m => m.startsWith(low)).length).toBe(3);
+    expect(message.startsWith('No valid route for placement; ' + low)).toBe(true);
     expect(calls()).toEqual([1, 1, 1]);
   });
 
@@ -192,7 +235,7 @@ describe('a retry on a changed scene', () => {
     for (const [family, engine, variant] of [['established', 'free', 10], ['general', 'general', 0]] as const) {
       const { candidates, refused, routes, placement } = searchFamily({ net, family, fast: true });
       expect(candidates.length).toBeGreaterThan(0);
-      expect(refused).toEqual([{ engine, variant, stage: 'place', errors: [expect.stringContaining(low)] }]);
+      expect(refused).toEqual([{ engine, variant, stage: 'place', retry: 'channel', errors: [expect.stringContaining(low)] }]);
       expect([routes, placement]).toEqual([1, { tried: 1, refused: 0, routed: 1, held: [1] }]);
     }
   });
@@ -213,6 +256,49 @@ describe('a finished drawing of a specialist', () => {
       // The outward pass charges the two trials of the fabric again, before it finds that they turn no name.
       expect(routes).toBe(extra.fabric.length ? 5 : 2);
     }
+  });
+});
+
+describe('surviving routes that no longer fit', () => {
+  const source = `classes: {plain: {portLabel: {fontSize: 9}}}
+nodes: {a: {class: plain, ports: [one, two]}, b: {class: plain, ports: [one, two]}, c: {class: plain, ports: [one]}}
+links: [[a.one, b.one], [b.two, c.one], [a.two, b.two]]
+`;
+  const old = parse(source), drawing = autoLayout(old).recommended.drawing;
+  const [upper, lower] = [...drawing.items].sort((p, q) => p.y - q.y || p.x - q.x).filter((_, i) => i !== 1).map(b => b.id);
+  const fewer = source.replace(', [a.two, b.two]', '');
+  const holds = `placement: [{above: [${upper}, ${lower}]}]\n`, misses = `placement: [{above: [${lower}, ${upper}]}]\n`;
+  it.each([
+    ['a new requirement', fewer + misses, 'PLACEMENT_VIOLATION: '],
+    ['a new port size', fewer.replace('fontSize: 9', 'fontSize: 16') + holds, ''],
+  ])('leave a named refusal and the previous file as it was after %s', (_name, text, reason) => {
+    const doc = parse(text), net = orderForSearch(makeNetwork(doc));
+    const fresh = searchFamily({ net, family: 'general', fast: true }), kept = searchFamily({ net, family: 'general', fast: true, previous: drawing });
+    const named = kept.refused.filter(r => r.strategy === 'surviving-routes');
+    expect(named).toEqual([{ engine: 'general', variant: -1, stage: 'check', strategy: 'surviving-routes', errors: expect.any(Array) }]);
+    expect(named[0]!.errors[0]!.startsWith('Surviving routes: ' + reason)).toBe(true);
+    // It came with its routes: one more placement with routes, and no route of the budget.
+    expect([kept.placement!.tried, kept.placement!.routed, kept.placement!.refused, kept.routes]).toEqual([fresh.placement!.tried + 1, fresh.placement!.routed + 1, fresh.placement!.refused, fresh.routes]);
+    expect(kept.candidates.map(c => c.strategy)).not.toContain('surviving-routes');
+
+    const dir = mkdtempSync(join(tmpdir(), 'pg-refuse-'));
+    try {
+      const [map, prior, next] = ['map.yaml', 'prior.json', 'next.json'].map(f => join(dir, f)) as [string, string, string], saved = saveAutoLayout(old, drawing);
+      writeFileSync(map, text);
+      writeFileSync(prior, saved);
+      const run = spawnSync(process.execPath, ['bin/portograph.mjs', 'layout', map, '--previous', prior, '-o', next], { encoding: 'utf8', timeout: 25000 });
+      expect(run.status, run.stderr).toBe(0);
+      expect(existsSync(next)).toBe(true);
+      expect(readFileSync(prior, 'utf8')).toBe(saved);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('are a candidate and one placement with routes when they hold', () => {
+    const net = orderForSearch(makeNetwork(parse(fewer + holds)));
+    const { candidates, refused, placement, routes } = searchFamily({ net, family: 'general', fast: true, previous: drawing });
+    expect(candidates.map(c => c.strategy)).toContain('surviving-routes');
+    expect(refused.some(r => r.variant === -1)).toBe(false);
+    expect(placement!.routed).toBe(routes + 1);
   });
 });
 

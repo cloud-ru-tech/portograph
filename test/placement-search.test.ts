@@ -121,7 +121,7 @@ describe('exhausted search', () => {
       const { message, code, refused } = error as NoValidLayout;
       expect(code).toBe('PLACEMENT_EXHAUSTED');
       expect(refused.length).toBeGreaterThan(0);
-      const lines = message.split('\n'), [, tried, early, routed] = /^No valid drawing found\. Tried (\d+) proposals, refused (\d+) placements before routing and sent (\d+) to the router\./.exec(lines[0]!)!;
+      const lines = message.split('\n'), [, tried, early, routed] = /^No valid drawing found\. Tried (\d+) proposals\. Refused before routing: (\d+)\. Routed, or placed with routes: (\d+)\./.exec(lines[0]!)!;
       // On this sheet every proposal fails once, so the refusals count the proposals too.
       expect(Number(tried)).toBe(refused.length);
       expect(lines[0]!.includes('the fast search and the full search')).toBe(fast);

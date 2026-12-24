@@ -51,7 +51,6 @@ export function routeProposal(net: Network, scene: Scene, mode: {
     const errors = net.relations ? placementErrors(net.relations,placed) : [];
     if (!errors.length) return true;
     refused.push({retry, errors});
-    for (const error of errors) failures.add(error);
     return false;
   }
 
@@ -84,5 +83,6 @@ export function routeProposal(net: Network, scene: Scene, mode: {
           attempt(larger,'angular',()=>angularCables(net,larger))) return result;
     }
   }
-  throw new Error([...failures].join('; ') || 'No valid route for placement');
+  // The refused retries come after the routing errors: the start itself held its relations.
+  throw new Error([...(failures.size ? failures : ['No valid route for placement']), ...refused.flatMap(r=>r.errors)].join('; '));
 }

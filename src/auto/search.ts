@@ -95,7 +95,9 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
     candidates.push(...general);
     if (previous) {
       const retained=survivingRoutes(net,previous);
-      if (retained?.errors.length) refused.push({engine:'general',variant:-1,errors:['Surviving routes: '+retained.errors[0],...retained.errors.slice(1)]});
+      // It came with its routes, like a specialist drawing, and uses no proposal of the limit.
+      if (retained) budget.tally.route(retained.drawing);
+      if (retained?.errors.length) refused.push({engine:'general',variant:-1,...at(net,'check','surviving-routes'),errors:['Surviving routes: '+retained.errors[0],...retained.errors.slice(1)]});
       else if (retained) {
         const {drawing,metrics}=retained;
         const portOrientation=drawing.pins.some(p=>p.textRotation)?'outward':undefined;
@@ -246,7 +248,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       if (skipReflections && !trial) continue;
       let stage:RefusalStage='place';
       const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
-        refused.push({engine,variant:retry==='channel'?variant+10:variant,...at(net,failed,trial?.strategy),errors});
+        refused.push({engine,variant:retry==='channel'?variant+10:variant,...at(net,failed,trial?.strategy),...(retry ? {retry} : {}),errors});
       try {
         const scene = trial ? trial.scene()
           : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
@@ -337,8 +339,8 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
       if (budget.exhausted) break;
       const variant=(landscape?160:0)+index*2+policy;
       let stage:RefusalStage='place';
-      const refuse=(failed:RefusalStage,errors:string[])=>
-        refused.push({engine,variant,portOrientation,...at(net,failed,landscape?'landscape':undefined),errors});
+      const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
+        refused.push({engine,variant,portOrientation,...at(net,failed,landscape?'landscape':undefined),...(retry ? {retry} : {}),errors});
       try {
         const scene=placeScene(net,starts[index]!,policy,outward);
         clearExits(scene,net);
@@ -357,7 +359,7 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
           if (draft.router==='channel') channels.add(draft.drawing);
           target.push({...draft,engine,variant,portOrientation,...(landscape?{strategy:'landscape' as const}:{})});
         }
-        for (const {errors} of retries) refuse('place',errors);
+        for (const {retry,errors} of retries) refuse('place',errors,retry);
       } catch(e) {
         if (stage==='place') budget.tally.unplaced();
         refuse(stage,[e instanceof Error?e.message:String(e)]);

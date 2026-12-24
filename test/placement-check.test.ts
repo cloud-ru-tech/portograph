@@ -62,11 +62,11 @@ describe('merged rows', () => {
     expect(placement).toEqual({ tried: 4, refused: 1, routed: 2, held: [2, 2] });
     const text = (fallback: boolean) => exhaustedText(compiled, [], [placement!, placement!], fallback).split('\n');
     expect(text(false)).toEqual([
-      'No valid drawing found. Tried 8 proposals, refused 2 placements before routing and sent 4 to the router.',
+      'No valid drawing found. Tried 8 proposals. Refused before routing: 2. Routed, or placed with routes: 4.',
       'Required above [a, e] held in 4 of 6 placements.',
       'Required sameRow [a, d] and sameRow [c, d] held as one row in 4 of 6 placements.',
     ]);
-    expect(text(true)[0]).toBe('No valid drawing found. Tried 8 proposals, refused 2 placements before routing and sent 4 to the router. The counts add the fast search and the full search after it, which can repeat a proposal.');
+    expect(text(true)[0]).toBe('No valid drawing found. Tried 8 proposals. Refused before routing: 2. Routed, or placed with routes: 4. The counts add the fast search and the full search after it, which can repeat a proposal.');
     expect(new PlacementTally(undefined).result()).toEqual({});
   });
 
@@ -74,6 +74,12 @@ describe('merged rows', () => {
     const failure = (variant: number, ...errors: string[]) => ({ engine: 'free', variant, stage: 'route' as const, errors });
     const lines = exhaustedText(compiled, [failure(0, 'No clear path; PLACEMENT_VIOLATION: retry'), failure(1, 'Overlap', 'PLACEMENT_VIOLATION: drawing')], [], false).split('\n');
     expect(lines.slice(1, 3)).toEqual(['Placement failed on free/1: PLACEMENT_VIOLATION: drawing', 'Routing failed on free/0: No clear path; PLACEMENT_VIOLATION: retry']);
+  });
+
+  it('names the surviving routes with every error in the final check', () => {
+    const errors = ['Surviving routes: PLACEMENT_VIOLATION: one', 'PLACEMENT_VIOLATION: two'];
+    const lines = exhaustedText(compiled, [{ engine: 'general', variant: -1, stage: 'check', strategy: 'surviving-routes', errors }], [], false).split('\n');
+    expect(lines[1]).toBe('The final check failed on general/-1: ' + errors.join('; '));
   });
 });
 

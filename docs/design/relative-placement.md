@@ -424,7 +424,7 @@ For string-only refusal errors prefix the message with the code.
 | `PLACEMENT_ENGINE` | `Required placement needs grid. Remove --engine free or use --engine grid.` |
 | `PLACEMENT_VERSION` | `Migrate v2 to portograph 3 before adding placement.` |
 | `PLACEMENT_VIOLATION` | `above [a, west] failed against rack. Gap −3 px at the south port of a.` |
-| `PLACEMENT_EXHAUSTED` | `No valid drawing found. Tried 14 proposals, refused 9 placements before routing and sent 5 to the router.` Append the first failure of each stage and a line such as `Required above [a, west] held in 11 of 14 placements.` Ticket 08 adds the relation slots. |
+| `PLACEMENT_EXHAUSTED` | `No valid drawing found. Tried 14 proposals. Refused before routing: 9. Routed, or placed with routes: 5.` Append the first failure of each stage and a line such as `Required above [a, west] held in 11 of 14 placements.` Ticket 08 adds the relation slots. |
 | `PLACEMENT_MISMATCH` | `Saved layout belongs to a different topology: $.placement[0].strength is required in the saved layout and preferred in the input. Run portograph layout again.` |
 | `PLACEMENT_CONFLICT` (warning) | `Preferred above [b, a] contradicts required sameRow [a, b].` Include witness paths. |
 | `PLACEMENT_FILTERED` (warning) | `--engine general excludes grid attempts. Preferences still count.` |
