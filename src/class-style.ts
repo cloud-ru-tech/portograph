@@ -97,7 +97,7 @@ export function screenSizes(doc: Classes) {
 }
 
 const declaring = (doc: Classes, field: keyof TextStyle) => Object.entries(doc.classes ?? {})
-  .filter(([, style]) => style.title?.[field] !== undefined || style.portLabel?.[field] !== undefined).map(([name]) => name);
+  .filter(([, style]) => style?.title?.[field] !== undefined || style?.portLabel?.[field] !== undefined).map(([name]) => name);
 
 /** Whether any declared class sets `minScreenPx`, used or not. */
 export const hasScreenSizes = (doc: Classes) => declaring(doc, 'minScreenPx').length > 0;
@@ -108,7 +108,7 @@ export const hasTextSizes = (doc: Classes) => declaring(doc, 'fontSize').length 
 /** The one warning of the hand layout commands: their fonts are fixed, and they make no `minScreenPx` check.
  * Absent without sizes and without `sheet.viewport`. */
 export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'>) {
-  const names = Object.entries(doc.classes ?? {}).filter(([, style]) => style.title || style.portLabel).map(([name]) => name);
+  const names = Object.entries(doc.classes ?? {}).filter(([, style]) => style?.title || style?.portLabel).map(([name]) => name);
   const parts = [
     ...(names.length ? [`the text sizes of the input classes ${names.join(', ')}`] : []),
     ...(doc.sheet?.viewport ? ['sheet.viewport'] : []),

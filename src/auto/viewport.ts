@@ -32,9 +32,18 @@ const shown = (px: number, min: number) => {
   return nearest < min ? nearest : Math.floor(px * 10) / 10;
 };
 
-/** The largest side of an SVG, in whole px, at which a font reaches `min` on a screen side. The one boundary of
- * the check and of the advice, in integers: `min` has at most three decimals. */
-const largest = (font: number, screen: number, min: number) => Math.floor(font * screen * 1000 / Math.round(min * 1000));
+/** `min` has at most three decimals, so both sides of the comparison of a fit are whole but for the SVG side. */
+const thousandths = (min: number) => Math.round(min * 1000);
+
+/** Whether a font reaches `min` when an SVG side of `side` px fits a screen side. The one boundary of a fit. */
+const fits = (side: number, font: number, screen: number, min: number) => side * thousandths(min) <= font * screen * 1000;
+
+/** The largest whole side that fits: the size that the advice names. */
+const largest = (font: number, screen: number, min: number) => Math.floor(font * screen * 1000 / thousandths(min));
+
+/** A side of the SVG root in a message: one decimal when it is not whole, rounded up so that a side above the
+ * advice never reads as within it. */
+const side = (px: number) => Math.ceil(px * 10) / 10;
 
 /**
  * The warnings for `minScreenPx`: one for each class and field that misses. The screen shows the exported SVG,
@@ -67,7 +76,7 @@ export function viewportWarnings(drawing: Drawing, doc: InputDocument,
   const limit = scale === 1 ? 'fontSize' : viewport.width / w <= viewport.height / h ? 'width' : 'height';
   const misses = new Map<string, Miss>();
   for (const { class: name, field, min, font } of found) {
-    if (font >= min && w <= largest(font, viewport.width, min) && h <= largest(font, viewport.height, min)) continue;
+    if (font >= min && fits(w, font, viewport.width, min) && fits(h, font, viewport.height, min)) continue;
     const key = `${name} ${field}`, miss = misses.get(key);
     if (miss) { miss.font = Math.min(miss.font, font); miss.names++; }
     else misses.set(key, { class: name, field, min, font, names: 1 });
@@ -82,10 +91,10 @@ export function viewportWarnings(drawing: Drawing, doc: InputDocument,
     const why = limit === 'fontSize' ? 'the font is smaller, and the picture is never enlarged' : `limited by the ${limit}`;
     const least = Math.ceil(min), fit = size(least);
     const advice = enough
-      ? `A drawing of at most ${enough.width}x${enough.height} px would be enough; this SVG is ${Math.ceil(w)}x${Math.ceil(h)} px.`
+      ? `A drawing of at most ${enough.width}x${enough.height} px would be enough; this SVG is ${side(w)}x${side(h)} px.`
       : `No drawing size is enough for it: set the effective fontSize of each of these names to at least ${least} px`
         + `${field === 'portLabel' ? ', port classes included' : ''}`
-        + `${limit === 'fontSize' ? '' : `, and keep the drawing within ${fit.width}x${fit.height} px`}.`;
+        + `, and keep the drawing within ${fit.width}x${fit.height} px after that change, because a larger font can enlarge it.`;
     return { severity: 'warning', code: 'VIEWPORT_TEXT_SMALL', path: `$.classes.${name}.${field}.minScreenPx`,
       class: name, field, fontSize: font, reachedPx, minScreenPx: min, limit, names, ...(enough ? { enough } : {}),
       message: `${what} of class ${name}: ${names} ${names === 1 ? 'name' : 'names'} below minScreenPx ${min} on a `

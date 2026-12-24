@@ -35,7 +35,7 @@ export function sheetPaint(input: InputDocument) {
     const overlay = (value ?? '').split(/\s+/).some(c => ['flow', 'sync', 'signal'].includes(c));
     const styled = linkStyleClass(value) !== undefined;
     const tokens = new Set((value ?? '').split(/\s+/));
-    const custom = Object.entries(input.classes ?? {}).filter(([name, style]) => style.line && tokens.has(name)).at(-1)?.[1].line;
+    const custom = Object.entries(input.classes ?? {}).filter(([name, style]) => style?.line && tokens.has(name)).at(-1)?.[1].line;
     const pattern = custom ? LINE_PAINT[custom] : {dash:style.dash,cap:style.cap};
     return { pattern, solid: custom === 'solid', stroke: overlay && !styled ? PAINT.overlay.stroke : style.stroke, opacity: overlay ? PAINT.overlay.opacity : 1 };
   };
