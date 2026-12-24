@@ -72,6 +72,9 @@ describe('rows that read the relations', () => {
     expect([left(text('x, y')), left(text('y, x')), left(text('x, g').replace('sameRow: [a, x]', 'sameRow: [a, b]'))]).toEqual([1, 1, 0]);
     // The order can also go over a member that stands in no row.
     expect(left(`groups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}, z: {}}\nlinks: []\nplacement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, z]}, {above: [z, y]}]`)).toBe(1);
+    // Each container counts.
+    expect(left(`groups: {g: {}, k: {}, h: {parent: k}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}, c: {group: h}, d: {group: h}, u: {group: k}, v: {group: k}}\nlinks: []
+placement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, y]}, {sameRow: [c, u]}, {sameRow: [d, v]}, {above: [u, v]}]`)).toBe(2);
     // Columns ask for no common height: `x` and `y` stand beside `g`.
     expect(seeded(text('x, y'))['']).toBe('v g | x | y');
     expect(left(text('x, y'), 'relations')).toBe(0);
