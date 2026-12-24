@@ -27,7 +27,7 @@ export type NodeContentStyle = 'stacked' | 'card';
 export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-dashed'] as const;
 export type LineStyle = typeof LINE_STYLES[number];
 /** `minScreenPx` only warns: it never changes a drawing. At least one field is present. */
-export interface TextStyle { fontSize?: number; minScreenPx?: number }
+export type TextStyle = { fontSize: number; minScreenPx?: number } | { fontSize?: number; minScreenPx: number };
 /** Each field is optional, and each reader takes only the classes that set its own field. */
 export interface ClassStyle {
   /** The pattern of a link. */

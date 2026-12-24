@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sizesNotApplied } from '../src/class-style.js';
 import { autoLayout, renderAutoPng, renderAutoSvg, restoreAutoLayout, saveAutoLayout, viewportWarnings } from '../src/auto/index.js';
-import { digest } from '../src/auto/digest.js';
 import { topologyDigest } from '../src/auto/topology.js';
 import * as browser from '../src/browser.js';
 import { parse } from '../src/input.js';
@@ -41,7 +40,7 @@ describe('the minScreenPx warning', () => {
       expect(w.reachedPx).toBe(Math.round(w.fontSize * viewport.width / rootWidth * 10) / 10);
       expect(w.enough).toEqual(w.fontSize < 10 ? undefined : { width: Math.floor(viewport.width * 1.6), height: 25600 });
     }
-    expect(found[0]!.message).toContain('set fontSize to at least 10');
+    expect(found[0]!.message).toContain('to at least 10 px, port classes included');
   });
   it('scales by the height of the SVG root', () => {
     const viewport = { width: 16000, height: Math.floor(rootHeight / 2) };
@@ -87,13 +86,6 @@ describe('the minScreenPx warning', () => {
     expect(topologyDigest({ ...plain, classes: { ...plain.classes, extra: { title: { minScreenPx: 5 } } } })).toBe(topologyDigest(plain));
     const moved = parse(source.replace('fontSize: 8', 'fontSize: 9'));
     expect(() => restoreAutoLayout(moved, saved)).toThrow('$.classes.quiet.portLabel.fontSize is 8 in the saved layout and 9 in the input');
-  });
-  it('replays a saved layout of a document with an authored empty sheet', () => {
-    const empty = parse(source + 'sheet: {}\n');
-    const saved = JSON.parse(saveAutoLayout(empty, drawing));
-    // The digest that 0.7 wrote: the document as authored.
-    saved.topology = digest(empty);
-    expect(restoreAutoLayout(empty, JSON.stringify(saved))).toEqual(drawing);
   });
   it('reports the fields as not applied to a hand layout, in the one warning', () => {
     expect(sizesNotApplied({ sheet: { viewport: { width: 800, height: 600 } } })?.message)

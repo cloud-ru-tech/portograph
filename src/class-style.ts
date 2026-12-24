@@ -11,7 +11,8 @@ import { fail, identifier, keys, map, own, put } from './validation.js';
  * draw.io editor hold whole numbers. */
 export const FONT_SIZE = { min: 6, max: 72 } as const;
 
-/** The limits of `minScreenPx`, in CSS px on the screen; a fraction is allowed, since the reached size is one.
+/** The limits of `minScreenPx`, in CSS px on the screen; a fraction of at most three decimals is allowed, since
+ * the reached size is one and the check counts in thousandths.
  * Below 1 px there is no text to ask for. 72 px is the largest authored size, and the picture is never enlarged. */
 export const SCREEN_SIZE = { min: 1, max: 72 } as const;
 
@@ -19,7 +20,7 @@ function readTextStyle(value: unknown, path: string): TextStyle {
   const fields = map(value, path);
   keys(fields, ['fontSize', 'minScreenPx'], path);
   if (!fields.size) fail(path, 'Expected fontSize or minScreenPx', 'INVALID_TYPE');
-  const style: TextStyle = {};
+  const style: { fontSize?: number; minScreenPx?: number } = {};
   if (fields.has('fontSize')) {
     const size = fields.get('fontSize');
     if (typeof size !== 'number' || !Number.isInteger(size) || size < FONT_SIZE.min || size > FONT_SIZE.max)
@@ -28,11 +29,11 @@ function readTextStyle(value: unknown, path: string): TextStyle {
   }
   if (fields.has('minScreenPx')) {
     const size = fields.get('minScreenPx');
-    if (typeof size !== 'number' || !(size >= SCREEN_SIZE.min && size <= SCREEN_SIZE.max))
-      fail(`${path}.minScreenPx`, `Expected a number of pixels from ${SCREEN_SIZE.min} to ${SCREEN_SIZE.max}`, 'INVALID_TYPE');
+    if (typeof size !== 'number' || !(size >= SCREEN_SIZE.min && size <= SCREEN_SIZE.max) || Math.round(size * 1000) / 1000 !== size)
+      fail(`${path}.minScreenPx`, `Expected a number of pixels from ${SCREEN_SIZE.min} to ${SCREEN_SIZE.max}, with at most three decimals`, 'INVALID_TYPE');
     style.minScreenPx = size;
   }
-  return style;
+  return style as TextStyle;
 }
 
 /** Read the root `classes` map. */
@@ -97,6 +98,9 @@ export function screenSizes(doc: Classes) {
 
 const declaring = (doc: Classes, field: keyof TextStyle) => Object.entries(doc.classes ?? {})
   .filter(([, style]) => style.title?.[field] !== undefined || style.portLabel?.[field] !== undefined).map(([name]) => name);
+
+/** Whether any declared class sets `minScreenPx`, used or not. */
+export const hasScreenSizes = (doc: Classes) => declaring(doc, 'minScreenPx').length > 0;
 
 /** Whether any declared class sets a text size. `minScreenPx` is not a size: it never changes a drawing. */
 export const hasTextSizes = (doc: Classes) => declaring(doc, 'fontSize').length > 0;

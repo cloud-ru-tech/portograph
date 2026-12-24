@@ -9,21 +9,21 @@ import { digest } from './digest.js';
 type Fields = Record<string, unknown>;
 const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A map without `key`, and `undefined` when nothing is left: an empty container is the same as an absent one. */
-function without(value: object | undefined, key: string): Fields | undefined {
-  const rest = Object.entries(value ?? {}).filter(([name, field]) => name !== key && field !== undefined);
-  return rest.length ? Object.fromEntries(rest) : undefined;
-}
-
-/** `sheet.viewport` and `minScreenPx` only warn, so a saved layout does not depend on them: a changed value replays. */
-function drawn(doc: InputDocument): InputDocument {
-  const classes = Object.entries(doc.classes ?? {}).flatMap(([name, style]) => {
-    const rest = without({ ...style, title: without(style.title, 'minScreenPx'), portLabel: without(style.portLabel, 'minScreenPx') }, '');
-    return rest ? [[name, rest]] : [];
-  });
-  const { sheet, classes: _declared, ...others } = doc;
-  const kept = without(sheet, 'viewport');
-  return { ...others, ...(kept ? { sheet: kept } : {}), ...(classes.length ? { classes: Object.fromEntries(classes) } : {}) } as InputDocument;
+/**
+ * `doc` without `sheet.viewport` and `minScreenPx`: they only warn, so a saved layout does not depend on them.
+ * The key order stays. With `prune`, a map that this removal empties is gone; an authored empty map stays.
+ */
+function unwarned(doc: InputDocument, prune: boolean): InputDocument {
+  const edit = (value: unknown, child: (key: string, value: unknown) => unknown): unknown => {
+    if (!isRecord(value)) return value;
+    const entries = Object.entries(value);
+    const next = entries.flatMap(([key, held]) => { const kept = child(key, held); return kept === undefined ? [] : [[key, kept]]; });
+    return prune && entries.length && !next.length ? undefined : Object.fromEntries(next);
+  };
+  const without = (value: unknown, leaf: string) => edit(value, (key, held) => key === leaf ? undefined : held);
+  return edit(doc, (key, value) => key === 'sheet' ? without(value, 'viewport')
+    : key === 'classes' ? edit(value, (_, style) => edit(style, (field, text) => field === 'line' ? text : without(text, 'minScreenPx')))
+    : value) as InputDocument;
 }
 
 /** Link and port order carry identity and stay. The order of `placement` and of its rows has no meaning. */
@@ -36,13 +36,32 @@ function projection(doc: InputDocument): Fields {
   };
 }
 
-/** Equal to `digest(doc)` for a document without relations and without an empty `sheet` or `classes`. */
-export const topologyDigest = (doc: InputDocument): string => digest(projection(drawn(doc)));
+/** Equal to `digest(doc)` for a document without relations and without the warning fields. */
+export const topologyDigest = (doc: InputDocument): string => digest(projection(unwarned(doc, true)));
 
-/** Whether a saved digest belongs to `doc`. Through 0.7 an authored empty `sheet` or `classes` was part of the
- * digest, so such a saved layout matches the document as authored. */
-export const sameTopology = (saved: unknown, doc: InputDocument): boolean =>
-  saved === topologyDigest(doc) || saved === digest(projection(doc));
+/** Whether a saved digest belongs to `doc`. A `sheet` or `classes` with no entry left can stand in the saved
+ * layout as an empty map or not at all, so both are tried. No tried form holds a warning field. */
+export function sameTopology(saved: unknown, doc: InputDocument): boolean {
+  let forms = [projection(unwarned(doc, true))];
+  for (const key of ['sheet', 'classes']) forms = forms.flatMap(form => {
+    if (Object.keys(form[key] ?? {}).length) return [form];
+    const { [key]: _empty, ...rest } = form;
+    return [rest, { ...rest, [key]: {} }];
+  });
+  return forms.some(form => saved === digest(form));
+}
+
+/** A map of maps with nothing in them. */
+const hollow = (value: unknown): boolean => isRecord(value) && Object.values(value).every(hollow);
+
+/** `value` without each hollow map that `other` does not have: to a message they are the same as absent. */
+function aligned(value: unknown, other: unknown): unknown {
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, held]) => {
+    const both = isRecord(other) && Object.hasOwn(other, key);
+    return !both && hollow(held) ? [] : [[key, both ? aligned(held, other[key]) : held]];
+  }));
+}
 
 /** The first statement, in canonical order, that differs, at its place in the supplied document. */
 function placementDifference(saved: InputDocument, doc: InputDocument): Difference | undefined {
@@ -66,7 +85,8 @@ export function topologyMismatch(saved: unknown, doc: InputDocument): Error {
     if (!isRecord(saved)) throw new Error('No saved document');
     const before = saved as unknown as InputDocument, placed = placementDifference(before, doc);
     if (placed) return new PlacementError('PLACEMENT_MISMATCH', text(differenceText(placed)));
-    const found = firstDifference(projection(drawn(before)), projection(drawn(doc)));
+    const old = projection(unwarned(before, false)), now = projection(unwarned(doc, false));
+    const found = firstDifference(aligned(old, now), aligned(now, old));
     return new Error(found ? text(differenceText(found))
       : 'The topology digest of the saved layout is damaged or modified. Run portograph layout again.');
   } catch {

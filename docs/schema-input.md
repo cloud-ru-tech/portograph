@@ -298,13 +298,13 @@ classes:
 ```
 
 `sheet.viewport` is the screen that shows the drawing, in CSS px: whole numbers from 100 to 16384.
-`title.minScreenPx` and `portLabel.minScreenPx` are the smallest size of the name on that screen, from 1 to 72.
+`title.minScreenPx` and `portLabel.minScreenPx` are the smallest size of the name on that screen, from 1 to 72, with at most three decimals.
 They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node.
 
-- The fields only give warnings. The drawing is the same with and without them, and a changed value keeps a saved layout valid.
+- The fields only give warnings. The drawing is the same with and without them, and adding, changing or removing one keeps a saved layout valid.
 - The scale is the smaller of viewport width / SVG width and viewport height / SVG height, with the legend. It is at most 1: the SVG has its own size, so a viewer need not enlarge it. A PNG `--scale` has no effect.
-- `VIEWPORT_TEXT_SMALL`: one warning for each class and field with a name below the size. It gives the font, the reached size, the limit (`width`, `height` or `fontSize`), the number of names and the drawing size that is enough.
-- `VIEWPORT_MISSING`: `minScreenPx` without `sheet.viewport`.
+- `VIEWPORT_TEXT_SMALL`: one warning for each class and field with a name below the size. It gives the number of names below the size, the smallest font among them and its reached size, the limit (`width`, `height` or `fontSize`), and the drawing size or `fontSize` that is enough.
+- `VIEWPORT_MISSING`: a class declares `minScreenPx`, used or not, and there is no `sheet.viewport`.
 - `layout`, `render` and replay print them on stderr. The library function is `viewportWarnings(drawing, document, options)`.
 - A hand layout does not apply these fields and reports `size-not-applied`.
 
