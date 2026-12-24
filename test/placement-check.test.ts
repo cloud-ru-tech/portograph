@@ -8,7 +8,6 @@ import type { Body, Drawing, Scene, Terminal } from '../src/auto/types.js';
 import { compilePlacement } from '../src/placement/compile.js';
 import { measurePlacement, placementErrors, placementText, rowTolerance } from '../src/placement/measure.js';
 import { exhaustedText, PlacementTally } from '../src/placement/attempts.js';
-import { routeProposal } from '../src/auto/route-proposal.js';
 import { draw } from './placement-scene.js';
 import type { Seat } from './placement-scene.js';
 
@@ -55,26 +54,26 @@ describe('merged rows', () => {
 
   it('counts one row once, and every proposal and placement as it was', () => {
     const tally = new PlacementTally(compiled);
-    tally.route(scene(0.8, 40));
+    tally.refuse(scene(0.8, 40));
     tally.route(scene(0.4, 39));
     tally.route(scene(0.4, 40));
     tally.unplaced();
     const { placement } = tally.result();
-    expect(placement).toEqual({ tried: 4, routed: 3, held: [2, 2] });
+    expect(placement).toEqual({ tried: 4, refused: 1, routed: 2, held: [2, 2] });
     const text = (fallback: boolean) => exhaustedText(compiled, [], [placement!, placement!], fallback).split('\n');
     expect(text(false)).toEqual([
-      'No valid drawing found. Tried 8 proposals and sent 6 placements to the router.',
-      'Required above [a, e] held in 4 of 6 placements sent to the router.',
-      'Required sameRow [a, d] and sameRow [c, d] held as one row in 4 of 6 placements sent to the router.',
+      'No valid drawing found. Tried 8 proposals, refused 2 placements before routing and sent 4 to the router.',
+      'Required above [a, e] held in 4 of 6 placements.',
+      'Required sameRow [a, d] and sameRow [c, d] held as one row in 4 of 6 placements.',
     ]);
-    expect(text(true)[0]).toBe('No valid drawing found. Tried 8 proposals and sent 6 placements to the router. The counts add the fast search and the full search after it, which can repeat a proposal.');
+    expect(text(true)[0]).toBe('No valid drawing found. Tried 8 proposals, refused 2 placements before routing and sent 4 to the router. The counts add the fast search and the full search after it, which can repeat a proposal.');
     expect(new PlacementTally(undefined).result()).toEqual({});
   });
 
-  it('keeps every missed requirement when a route draft fails', () => {
-    const source = parseTopology('nodes: {a: {}, b: {}, c: {}}\nplacement: [{above: [a, b]}, {above: [a, c]}]');
-    const drawing = draw(source, { a: [0, 90], b: [100, 0], c: [200, 0] }, {});
-    expect(() => routeProposal(makeNetwork(source), drawing, { retry: 'none' })).toThrow(/\[a, b\] failed.*; PLACEMENT_VIOLATION.*\[a, c\] failed/);
+  it('keeps a routing failure apart from the refused retry after it', () => {
+    const failure = (variant: number, ...errors: string[]) => ({ engine: 'free', variant, stage: 'route' as const, errors });
+    const lines = exhaustedText(compiled, [failure(0, 'No clear path; PLACEMENT_VIOLATION: retry'), failure(1, 'Overlap', 'PLACEMENT_VIOLATION: drawing')], [], false).split('\n');
+    expect(lines.slice(1, 3)).toEqual(['Placement failed on free/1: PLACEMENT_VIOLATION: drawing', 'Routing failed on free/0: No clear path; PLACEMENT_VIOLATION: retry']);
   });
 });
 

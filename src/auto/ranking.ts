@@ -42,6 +42,8 @@ export interface Refusal {
   engine: Engine;
   variant: number;
   portOrientation?: 'outward';
+  /** The strategy of an ordinary start. Only on a sheet with placement relations. */
+  strategy?: Proposal['strategy'];
   /** Where the proposal failed. Only on a sheet with placement relations; a revision is its own stage. */
   stage?: RefusalStage;
   errors: string[];

@@ -64,6 +64,9 @@ a 16:9 target. The original network supplies the measurements and scoring prefer
 every routed candidate. Fast mode and free-only searches skip this pass.
 
 Each placement becomes a scene. A scene whose digest the search has already seen is skipped.
+A new scene that misses a required placement relation is refused before the router (`Budget.admit`), once for each
+distinct scene. It uses one proposal of the budget and no route. A preference never refuses a scene. Fabric and
+shared-hub trials assign their routes with the placement, so stage 5 refuses their finished drawing.
 `Budget` counts complete proposals and refinements, never time (R4). `--fast` uses a smaller
 budget and retries the full budget only when every short-listed proposal fails.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
@@ -86,6 +89,8 @@ budget and retries the full budget only when every short-listed proposal fails.
 - Each labelled cable then gets a label box beside its own wire (`routing/labels.ts`).
 
 A proposal can give two drafts (the normal route and a channel route); both stay candidates.
+The channel route and the spread retries move boxes. Each changed scene is checked for the required placement relations
+before the router. A refused one keeps its reason beside a good draft, and uses no extra proposal.
 
 ## Stage 4 — refine
 
@@ -617,9 +622,9 @@ alternative. Replay uses the saved coordinates directly.
 `distinctDrawings` merges equal drawings and records the other proposals that found them
 (`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the tried proposals and the placements sent to the router, the first failure of each stage in
+and the message gives the tried proposals, the placements refused before routing and those sent to the router, the first failure of each stage in
 proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
-relations a refusal records its `stage` (`place`, `route` or `check`); a revision is its own stage.
+relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other.
