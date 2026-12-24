@@ -37,7 +37,18 @@ classes:
 A size on a class of a group or a link has no effect. A hand layout has fixed fonts: its commands give one
 warning, `size-not-applied`.
 
-A class can also hold `minScreenPx` beside or without `fontSize`, and the sheet `viewport`. Both only give a
+`portLabel` can also hold `turn: auto | always`, with or without a size. It resolves as a size does.
+
+- `always` turns the label of a named port on a top or bottom side by 90 degrees. On a left or right side the label
+  stays upright. `auto` is the default: the search makes drawings with both forms and compares them. One start
+  gives one form to all such ports, but a drawing can hold both: the surviving routes of a previous drawing keep the
+  turns that they had, and a revision can bring in a region with the other form.
+- The network holds `always` as the field `turn` of the pin and omits `auto`. Only `sizeOnFace` (`src/auto/place.ts`)
+  acts on it, and stage 5 refuses a port with another turn than this function gives.
+- `turn` does not move a port to a side. A turned name is as deep as it is long, so a node with such a port on its
+  top or bottom side becomes higher.
+
+`title` and `portLabel` can also hold `minScreenPx`, with or without the other fields, and the sheet `viewport`. Both only give a
 warning: they are not part of the topology digest, and no drawing changes.
 
 ## Considered options
@@ -48,7 +59,7 @@ warning: they are not part of the topology digest, and no drawing changes.
   change of taste touches every element.
 - **The last entry in the `classes` map wins, as for `line`.** Refused for sizes: a saved layout with sorted
   keys would read another size and would not replay.
-
+- **`never` as a third turn.** Not added: nobody asked for it, and `auto` compares the upright form already.
 - **The line step of draw.io in all exports.** Refused: it is up to 2 px smaller than the measured line, and the
   descender of one line then runs into an accent of the next line.
 - **One draw.io cell for each line.** Refused: the name would not be one editable
@@ -61,5 +72,7 @@ warning: they are not part of the topology digest, and no drawing changes.
   size changes the shape of the whole drawing, not only the names.
 - A size is part of the topology. A changed size makes a saved layout fail on replay; the error names the
   input path that differs. It shows values only for numbers and fixed words of the schema, never author text.
+- A long turned name on the bridge between shared hubs can make that special start fail a check. The sheet still
+  gets a drawing from the other starts.
 - 0.7.x refuses the new fields by name, so no version number of the format changes.
 - The type `ClassStyle` has an optional `line` now. It needs one of `line`, `title` or `portLabel`, as the parser does.

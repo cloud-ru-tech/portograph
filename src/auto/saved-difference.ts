@@ -3,7 +3,7 @@ import { bodyField, pinField, placedSize } from './network-match.js';
 import type { Drawing, Network } from './types.js';
 
 /** The words of the drawing fields that a message can show. A caption text, a class or an icon is not shown. */
-const WORDS: Record<string, readonly string[]> = { labelStyle: ['compact'], contentStyle: ['stacked', 'card'] };
+const WORDS: Record<string, readonly string[]> = { labelStyle: ['compact'], turn: ['always'], contentStyle: ['stacked', 'card'] };
 const NUMBERS = /^(?:(?:label|title|description)\.(?:font|weight|lineHeight|w|h)|w|h|textRotation)$/;
 
 const valueAt = (object: object, path: string): unknown =>

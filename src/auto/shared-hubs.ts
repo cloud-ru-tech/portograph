@@ -1,7 +1,7 @@
 import { labelSpot } from './angular.js';
 import { compose } from './evaluate.js';
 import { frameScene } from './fabric.js';
-import { center } from './place.js';
+import { center, sizeOnFace } from './place.js';
 import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 import type { Body, Drawing, Face, Item, Network, Pin, Point, Terminal, Wire } from './types.js';
@@ -155,14 +155,23 @@ function draw(net:Network,pattern:Pattern,wide:boolean):Drawing | undefined {
   const byId=new Map(net.items.map(n=>[n.id,n]));
   // Reserve the vertical bridge track beside the headings it passes.
   const heading=max(middle,n=>n.parent?byId.get(n.parent)!.title.w:0);
-  const track=heading/2+depth/2+8;
+  // The bridge track has the only ports on a top or bottom face. A class can turn
+  // them (`Pin.turn`): then their depth sets the height of the bodies and the room
+  // between them, where the two halves of facing ports stand.
+  const taps=bridge?([[top,'S'],[bottom,'N']] as const).map(([hub,side])=>
+    [sizeOnFace(ports.get(hub.id)!.get(bridge.id)!,side),sizeOnFace(ports.get(bridge.id)!.get(hub.id)!,side)] as const):[];
+  const turned=taps.flat().some(s=>s.textRotation);
+  const across=taps.flat().reduce((m,s)=>Math.max(m,s.w),depth);
+  const rise=taps.flat().reduce((m,s)=>Math.max(m,s.h+5),pitch);
+  const facing=turned?Math.max(...taps.map(([a,b])=>Math.ceil((a.h+b.h)/2))):0;
+  const track=heading/2+across/2+8;
   const coreW=Math.max(max(middle,n=>Math.max(n.w,n.title.w+depth+14)),
-    bridge?2*track+Math.max(depth+32,2*depth+10):heading+16);
+    bridge?2*track+Math.max(across+32,2*across+10):heading+16);
   const idleHeight=(n:Item)=>spare.get(n.id)!.length*pitch;
-  const coreH=max([top,bottom],n=>Math.max(n.h,slots(n)*pitch+leafH+idleHeight(n)));
-  const bridgeH=bridge?Math.max(42,bridge.h+pitch,bridge.title.h+pitch+12,idleHeight(bridge)+pitch):0;
+  const coreH=max([top,bottom],n=>Math.max(n.h,slots(n)*pitch+leafH+idleHeight(n),turned?n.title.h+rise+12:0));
+  const bridgeH=bridge?Math.max(42,bridge.h+rise,bridge.title.h+rise+12,idleHeight(bridge)+rise):0;
   const pad=max(middle,n=>n.parent?byId.get(n.parent)!.title.h+34:0);
-  const spacing=pad+gap+(bridge?Math.ceil(pitch/2):0);
+  const spacing=pad+gap+(bridge?Math.max(Math.ceil(pitch/2),facing):0);
   const distance=Math.max((coreH+(bridge?bridgeH+2*spacing:spacing))/2,bankHeight/2-coreH/2-24);
   const halfSpan=coreW/2+bankWidth/2+Math.max(145,bankHeight*0.39)*(wide?1.35:1);
   const nodes:Body[]=[], pins:Terminal[]=[];
@@ -176,7 +185,8 @@ function draw(net:Network,pattern:Pattern,wide:boolean):Drawing | undefined {
     const c=center(b);
     const x=side==='W'?b.x:side==='E'?b.x+b.w:c.x+delta;
     const y=side==='N'?b.y:side==='S'?b.y+b.h:c.y+delta;
-    pins.push({...p,side,x:x-p.w/2,y:y-p.h/2});
+    const size=sizeOnFace(p,side);
+    pins.push({...p,...size,side,x:x-size.w/2,y:y-size.h/2});
     return {x,y};
   }
   const pin=(b:Body,to:Body,side:Face,delta:number)=>terminal(b,ports.get(b.id)!.get(to.id)!,side,delta);

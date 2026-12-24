@@ -89,9 +89,9 @@ describe('the minScreenPx warning', () => {
   });
   it('reports the fields as not applied to a hand layout, in the one warning', () => {
     expect(sizesNotApplied({ sheet: { viewport: { width: 800, height: 600 } } })?.message)
-      .toBe('sheet.viewport is not applied: a hand layout has fixed fonts');
+      .toBe('a hand layout has no viewport check: sheet.viewport has no effect');
     expect(sizesNotApplied({ classes: { a: { title: { minScreenPx: 8 } } }, sheet: { viewport: { width: 800, height: 600 } } })?.message)
-      .toBe('the text sizes of the input classes a and sheet.viewport are not applied: a hand layout has fixed fonts');
+      .toBe('a hand layout has no viewport check: sheet.viewport and minScreenPx of the input classes a have no effect');
   });
   it('refuses a value out of its limits and an unknown key; v2 drops the field as an unknown key', () => {
     const sheet = (value: string) => () => parseTopology(`nodes: {a: [p]}\nsheet: {viewport: ${value}}\n`);

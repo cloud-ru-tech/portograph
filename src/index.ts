@@ -1,4 +1,4 @@
-export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, TextStyle, LineStyle, NodeContentStyle, TitleSide, PlacementRelation, PlacementStrength, Viewport } from './schema.js';
+export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, TextStyle, PortLabelStyle, LabelTurn, LineStyle, NodeContentStyle, TitleSide, PlacementRelation, PlacementStrength, Viewport } from './schema.js';
 export { InputError } from './validation.js';
 export { parseInput } from './parse.js';
 export { convertV2 } from './convert.js';

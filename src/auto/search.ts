@@ -1,5 +1,5 @@
 import { fitFrames } from './frames.js';
-import { placeScene } from './place.js';
+import { placeScene, policyMatters, seatedOutward } from './place.js';
 import { finishDrawing, compose, evaluate, scoreRoutes } from './evaluate.js';
 import { placeMeshRows } from './mesh-rows.js';
 import { pairedTrials } from './pairs.js';
@@ -15,12 +15,13 @@ import { improvePlacement } from './local.js';
 import { gridCache } from './grid.js';
 import { placeFree } from './free.js';
 import { clearExits } from './direct.js';
-import { routeProposal } from './route-proposal.js';
+import { routeProposal, type RefusedRetry } from './route-proposal.js';
 import { generalPlacements } from './general.js';
 import { rankForRevision, type Candidate, type Refusal } from './ranking.js';
 import { digest } from './digest.js';
 import { survivingRoutes } from './surviving.js';
 import { PlacementTally, type RefusalStage } from '../placement/attempts.js';
+import { placementErrors } from '../placement/measure.js';
 import type { Scene, Drawing, Engine, Network } from './types.js';
 
 type Family='established'|'general';
@@ -41,6 +42,8 @@ const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b
  * the individual strategies' normal shortlists. */
 class Budget {
   routes=0;
+  /** Placements refused before routing. Each one uses a proposal of the limit, and no route. */
+  private refused=0;
   refinements=0;
   readonly tally:PlacementTally;
   readonly limit:number;
@@ -52,7 +55,19 @@ class Budget {
     this.passes=fast ? Math.ceil(perFamily/4) : Infinity;
     this.tally=new PlacementTally(net.relations);
   }
-  get exhausted() { return this.routes>=this.limit; }
+  get exhausted() { return this.routes+this.refused>=this.limit; }
+  /** Take one proposal for a new ordinary placement. The errors of a missed requirement keep it from the router. */
+  admit(net:Network, scene:Scene): string[] {
+    const errors=net.relations ? placementErrors(net.relations,scene) : [];
+    if (errors.length) {
+      this.refused++;
+      this.tally.refuse(scene);
+    } else {
+      this.routes++;
+      this.tally.route(scene);
+    }
+    return errors;
+  }
   refine() {
     if (this.refinements>=this.passes) return false;
     this.refinements++;
@@ -60,8 +75,9 @@ class Budget {
   }
 }
 
-/** The stage of a refusal, on a sheet with placement relations only. */
-const at=(net:Network,stage:RefusalStage)=>net.relations ? {stage} : {};
+/** The stage of a refusal and the strategy of its start, on a sheet with placement relations only. */
+const at=(net:Network,stage:RefusalStage,strategy?:Refusal['strategy'])=>
+  net.relations ? {stage,...(strategy ? {strategy} : {})} : {};
 
 export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob) {
   const budget=new Budget(fast,family,net);
@@ -79,10 +95,12 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
     candidates.push(...general);
     if (previous) {
       const retained=survivingRoutes(net,previous);
-      if (retained?.errors.length) refused.push({engine:'general',variant:-1,errors:['Surviving routes: '+retained.errors[0],...retained.errors.slice(1)]});
+      // It came with its routes, like a specialist drawing, and uses no proposal of the limit.
+      if (retained) budget.tally.route(retained.drawing);
+      if (retained?.errors.length) refused.push({engine:'general',variant:-1,...at(net,'check','surviving-routes'),errors:['Surviving routes: '+retained.errors[0],...retained.errors.slice(1)]});
       else if (retained) {
         const {drawing,metrics}=retained;
-        const portOrientation=drawing.pins.some(p=>p.textRotation)?'outward':undefined;
+        const portOrientation=seatedOutward(drawing.pins)?'outward':undefined;
         const proposals:Candidate[]=[{drawing,metrics,engine:'general',variant:-1,strategy:'surviving-routes',portOrientation}];
         if (!fast) revise(net,proposals);
         candidates.push(...proposals);
@@ -91,7 +109,7 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
   } else {
     const seen=new Set<string>();
     for (const outward of [false,true]) {
-      if (outward && (budget.exhausted || !net.pins.some(p=>p.kind==='named'))) break;
+      if (outward && (budget.exhausted || !policyMatters(net.pins))) break;
       const batch=search(net,only,outward,seen,grid.place,budget);
       candidates.push(...batch.candidates);
       refused.push(...batch.refused);
@@ -160,7 +178,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       let stage:RefusalStage='place';
       try {
         const drawing=trial.draw(crossBands,move);
-        if (outward && !drawing.pins.some(p=>p.textRotation)) return;
+        if (outward && !seatedOutward(drawing.pins)) return;
         budget.tally.route(drawing);
         stage='route';
         const {errors,metrics}=scoreRoutes(net,drawing);
@@ -229,6 +247,8 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       const trial = extra.find(t=>t.variant===variant);
       if (skipReflections && !trial) continue;
       let stage:RefusalStage='place';
+      const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
+        refused.push({engine,variant:retry==='channel'?variant+10:variant,...at(net,failed,trial?.strategy),...(retry ? {retry} : {}),errors});
       try {
         const scene = trial ? trial.scene()
           : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
@@ -238,19 +258,23 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         const key = digest(scene);
         if (seen.has(key)) continue;
         seen.add(key);
-        budget.routes++;
-        budget.tally.route(scene);
+        const errors=budget.admit(net,scene);
+        if (errors.length) {
+          refuse('place',errors);
+          continue;
+        }
         stage='route';
-        const drafts=routeProposal(net,scene,{fan:trial?.strategy==='fan',
+        const {drafts,refused:retries}=routeProposal(net,scene,{fan:trial?.strategy==='fan',
           retry:!trial?'full':trial.leading?'spread':'none'});
         for (const draft of drafts) {
           const wider=draft.router==='channel';
           if (wider) channels.add(draft.drawing);
           candidates.push({...draft,engine,variant:wider?variant+10:variant,paired:trial?.paired,strategy:trial?.strategy});
         }
+        for (const {retry,errors} of retries) refuse('place',errors,retry);
       } catch (error) {
         if (stage==='place') budget.tally.unplaced();
-        refused.push({ engine, variant, ...at(net,stage), errors: [error instanceof Error ? error.message : String(error)] });
+        refuse(stage,[error instanceof Error ? error.message : String(error)]);
       }
     }
   }
@@ -294,7 +318,7 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
   const engine=grid?'grid':'general';
   const seen=new Set<string>(), channels=new Set<Drawing>();
   const upright:Candidate[]=[], turned:Candidate[]=[];
-  const named=net.pins.some(p=>p.kind==='named');
+  const named=policyMatters(net.pins);
   const work=net.links.length*(net.items.length+net.pins.length);
   const limit=Math.min(named?8:10,Math.max(1,Math.floor(120000/Math.max(1,work))));
   let starts:ReturnType<typeof generalPlacements>;
@@ -315,24 +339,30 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
       if (budget.exhausted) break;
       const variant=(landscape?160:0)+index*2+policy;
       let stage:RefusalStage='place';
+      const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
+        refused.push({engine,variant,portOrientation,...at(net,failed,landscape?'landscape':undefined),...(retry ? {retry} : {}),errors});
       try {
         const scene=placeScene(net,starts[index]!,policy,outward);
         clearExits(scene,net);
         const key=digest(scene);
         if (seen.has(key)) continue;
         seen.add(key);
-        budget.routes++;
-        budget.tally.route(scene);
+        const errors=budget.admit(net,scene);
+        if (errors.length) {
+          refuse('place',errors);
+          continue;
+        }
         stage='route';
-        const drafts=routeProposal(net,scene,{compare:!grid && !budget.fast && work<=40000,
+        const {drafts,refused:retries}=routeProposal(net,scene,{compare:!grid && !budget.fast && work<=40000,
           retry:!landscape && index===0 && policy===0?'full':'none'});
         for (const draft of drafts) {
           if (draft.router==='channel') channels.add(draft.drawing);
           target.push({...draft,engine,variant,portOrientation,...(landscape?{strategy:'landscape' as const}:{})});
         }
+        for (const {retry,errors} of retries) refuse('place',errors,retry);
       } catch(e) {
         if (stage==='place') budget.tally.unplaced();
-        refused.push({engine,variant,portOrientation,...at(net,stage),errors:[e instanceof Error?e.message:String(e)]});
+        refuse(stage,[e instanceof Error?e.message:String(e)]);
       }
     }
   };

@@ -2,7 +2,7 @@ import type { Drawing, Engine } from './types.js';
 import { OPEN_ASPECT_WEIGHT, REFERENCE_ASPECT, type Metrics } from './evaluate.js';
 import type { FabricLayout } from './fabric.js';
 import type { LocalMove } from './local.js';
-import type { Draft } from './route-proposal.js';
+import type { Draft, RefusedRetry } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 import { exhaustedText, type PlacementAttempts, type RefusalStage } from '../placement/attempts.js';
@@ -42,6 +42,10 @@ export interface Refusal {
   engine: Engine;
   variant: number;
   portOrientation?: 'outward';
+  /** The strategy of an ordinary start. Only on a sheet with placement relations. */
+  strategy?: Proposal['strategy'];
+  /** The changed scene that was refused beside a good draft of the same start. Only on a sheet with placement relations. */
+  retry?: RefusedRetry['retry'];
   /** Where the proposal failed. Only on a sheet with placement relations; a revision is its own stage. */
   stage?: RefusalStage;
   errors: string[];

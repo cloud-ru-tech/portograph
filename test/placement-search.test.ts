@@ -66,7 +66,7 @@ describe('search with relations', () => {
   it('names the relation, the stage and the measure on a refusal, and adds nothing to a sheet without relations', () => {
     const doc = parse(rules.groups), { refused } = autoLayout(doc);
     const missed = refused.find(r => r.errors.some(e => e.includes('PLACEMENT_VIOLATION')))!;
-    expect(missed.stage).toBe('route');
+    expect(missed.stage).toBe('place');
     expect(missed.errors.join()).toMatch(/PLACEMENT_VIOLATION: \$\.placement\[0\] above \[served, serving\] failed\. Gap −\d+(\.\d+)? px/);
     const { placement: _placement, ...plain } = doc;
     const result = autoLayout(plain), empty = autoLayout({ ...plain, placement: [] });
@@ -121,17 +121,19 @@ describe('exhausted search', () => {
       const { message, code, refused } = error as NoValidLayout;
       expect(code).toBe('PLACEMENT_EXHAUSTED');
       expect(refused.length).toBeGreaterThan(0);
-      const lines = message.split('\n'), [, tried, routed] = /^No valid drawing found\. Tried (\d+) proposals and sent (\d+) placements to the router\./.exec(lines[0]!)!;
+      const lines = message.split('\n'), [, tried, early, routed] = /^No valid drawing found\. Tried (\d+) proposals\. Refused before routing: (\d+)\. Routed, or placed with routes: (\d+)\./.exec(lines[0]!)!;
       // On this sheet every proposal fails once, so the refusals count the proposals too.
       expect(Number(tried)).toBe(refused.length);
       expect(lines[0]!.includes('the fast search and the full search')).toBe(fast);
-      expect(Number(tried)).toBeGreaterThanOrEqual(Number(routed));
+      const placed = Number(early) + Number(routed);
+      expect(Number(early)).toBeGreaterThan(0);
+      expect(Number(tried)).toBeGreaterThanOrEqual(placed);
       expect(lines.filter(l => l.startsWith('Placement failed on ')).length).toBe(1);
       const required = lines.filter(l => l.startsWith('Required '));
       expect(required.map(l => /^Required (.*) held in/.exec(l)![1])).toEqual(['above [a, d]', 'above [b, e]', 'above [c, f]', 'above [d, b]', 'above [e, c]']);
       for (const line of required) {
-        const [, held, of] = /held in (\d+) of (\d+) placements sent to the router\.$/.exec(line)!;
-        expect(of).toBe(routed);
+        const [, held, of] = /held in (\d+) of (\d+) placements\.$/.exec(line)!;
+        expect(Number(of)).toBe(placed);
         expect(Number(held)).toBeLessThanOrEqual(Number(of));
       }
     }

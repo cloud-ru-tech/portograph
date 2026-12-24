@@ -39,7 +39,8 @@ title strip, icon tile, name, description and link label has its size here, befo
 
 - `textSizes` (`src/class-style.ts`) resolves the authored text sizes of node names and port labels first
   ([ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)). The boxes grow with the text, so every
-  later stage reads only boxes.
+  later stage reads only boxes. It also resolves `portLabel.turn`: `always` is the field `turn` of the pin, `auto` is
+  its absence.
 - A bare node end gets its own `anonymous` pin; a group end gets a `frame` pin.
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
@@ -57,6 +58,11 @@ other:
   outward port text. Strategies add trials: fabric stacks (`fabric.ts`), paired trials
   (`pairs.ts`), fan, boundary order, branches, dense cuts, mesh rows, group orientations, and
   shared-hub trials that assign paths and hub colours together.
+  `sizeOnFace` (`place.ts`) gives a port the box and the turn that it has on a face, from its `turn` and from this
+  text policy. Each path that seats a named port on another face asks it, and stage 5 compares the drawn port with
+  it. The outward pass runs only when some named port has no authored turn (`policyMatters`). One place has its own
+  policy: the `banks` move of a fabric (`endBanks`, `fabric.ts`) puts the last ports of a side bank on a top or bottom
+  side and always turns them.
 - **general**: a bounded multi-start search over discrete container slots (`general.ts`,
   `grid/`): layered starts on both axes, seeded perturbations, hill climbing on one cost, a
   crossing-aware polish and kicks of the best results.
@@ -67,6 +73,10 @@ a 16:9 target. The original network supplies the measurements and scoring prefer
 every routed candidate. Fast mode and free-only searches skip this pass.
 
 Each placement becomes a scene. A scene whose digest the search has already seen is skipped.
+A new scene that misses a required placement relation is refused before the router (`Budget.admit`), once for each
+distinct scene. It uses one proposal of the budget and no route. A refused start gets no spread retry, also when a larger scale
+would hold the relation. A preference never refuses a scene. Fabric and
+shared-hub trials assign their routes with the placement, so stage 5 refuses their finished drawing.
 `Budget` counts complete proposals and refinements, never time (R4). `--fast` uses a smaller
 budget and retries the full budget only when every short-listed proposal fails.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
@@ -89,6 +99,8 @@ budget and retries the full budget only when every short-listed proposal fails.
 - Each labelled cable then gets a label box beside its own wire (`routing/labels.ts`).
 
 A proposal can give two drafts (the normal route and a channel route); both stay candidates.
+The channel route and the spread retries move boxes. Each changed scene is checked for the required placement relations
+before the router. A refused one keeps its reason beside a good draft (the refusal names the `retry`), and uses no extra proposal.
 
 ## Stage 4 — refine
 
@@ -620,13 +632,14 @@ alternative. Replay uses the saved coordinates directly.
 `distinctDrawings` merges equal drawings and records the other proposals that found them
 (`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the tried proposals and the placements sent to the router, the first failure of each stage in
+and the message gives the tried proposals, those refused before routing and those routed or placed with routes, the first failure of each stage in
 proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
-relations a refusal records its `stage` (`place`, `route` or `check`); a revision is its own stage.
+relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
 (`surviving.ts`) as one more proposal, checked like any other. When that proposal fails a check, the search
-records a refusal that starts with `Surviving routes:`.
+records a refusal that starts with `Surviving routes:`. It uses no proposal of the limit; the message of an exhausted
+search counts it as placed with routes.
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
 They preserve the order of the other candidates.
@@ -852,6 +865,8 @@ middle of the edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
+The exports read the drawing and not the topology: they refuse a port that does not stand as its own `turn` says, but
+they cannot find a `turn` that is missing. Save and replay compare it with the input.
 
 ## Hand layout
 

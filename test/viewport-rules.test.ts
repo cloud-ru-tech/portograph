@@ -14,6 +14,7 @@ const skeleton = { portograf: 1, nodes: { a: { group: '', class: 'red', ports: [
 const ABSENT = Symbol();
 const sheets = [ABSENT, undefined, {}, { flow: 'TB' }, { flow: undefined }, { viewport: undefined }, { aspect: 1.5, flow: undefined }];
 const classes = [ABSENT, undefined, {}, { red: undefined }, { red: { line: 'dashed' } }, { red: { title: { fontSize: 12 } } },
+  { red: { portLabel: { turn: 'always' } } },
   { red: { title: undefined, portLabel: { fontSize: 9 } }, extra: { line: 'solid' } }];
 const make = (sheet: unknown, cls: unknown, more: Loose = {}): InputDocument => ({ ...skeleton, groups: {},
   ...(sheet === ABSENT ? {} : { sheet }), ...(cls === ABSENT ? {} : { classes: cls }), ...more }) as unknown as InputDocument;

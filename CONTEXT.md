@@ -39,7 +39,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **drawing** | Bodies, terminals, wires, canvas and title in world pixels, top-left boxes. | a *saved layout* |
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
-| **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
+| **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. A placement that misses a required placement relation is refused before routing. | |
 | **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `near-slot`, `direct-lines`, `free-align`, `end-exit`). | |
 | **compact label** | A port name painted in a box of its own size inside the routing reservation of its port. A shared port is the exception: its label is compact, but its box is the whole reservation, which hides the fan. `src/auto/port-label.ts` owns the statement; the saved layout stores `labelStyle` only for another font than the default 9 px regular. | the 10 px bold label of an old layout, which fills its reservation |
 | **outer end** | A link end on a named port with one link that stands at the middle of the outer edge of the painted name box, not at the terminal centre. Only the end correction makes one, on the recommended drawing; the wire stores it (`outerEnds`). | the terminal centre, where every other end stands |
@@ -74,7 +74,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
    as it was.
 6. **Compare whole drawings.** The ranking reads the metrics of complete routed drawings. A partial
    score of a placement never selects the result.
-7. **Work is counted, not timed.** Budgets count proposals, routes and refinements. A clock only ends
+7. **Work is counted, not timed.** Budgets count proposals, routes and refinements. A placement refused
+   before routing counts as one proposal and no route. A clock only ends
    the whole command (`--deadline`) with a named error; it never changes the drawing.
 8. **The output does not depend on incidental order or on execution.** Declaration order of groups,
    nodes, links, placement relations and the members of a row has no geometric meaning. Parallel workers merge in proposal order, so a tie never
@@ -86,8 +87,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
     [schema 1 binding contract](docs/drawio-binding-contract.md) and the author's `meta:`. SVG keeps the
     [native SVG binding contract](docs/svg-binding-contract.md).
 11. **No element is styled by value in YAML.** Nodes, ports, links and groups carry `class`; a profile and a
-    theme give the paint. A declared class can hold a line pattern and the text size of node names and port
-    labels ([ADR-0032](docs/adr/0032-let-a-class-set-the-text-size-of-names.md)).
+    theme give the paint. A declared class can hold a line pattern, the text size of node names and port
+    labels, and the turn of port labels ([ADR-0032](docs/adr/0032-let-a-class-set-the-text-size-of-names.md)).
 12. **The repository holds no real site data.** Fixtures, tests, docs and messages use invented names
     and documentation address ranges ([CONTRIBUTING.md](CONTRIBUTING.md#fixtures-and-personal-data)).
 
@@ -97,7 +98,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 
 | Number | Where | Why |
 |---|---|---|
-| Fast budget: 2 to 8 proposals a family, from `60000 / (links × (items + pins))` | `Budget`, `src/auto/search.ts` | A large sheet gets fewer complete proposals, not shorter ones. |
+| Fast budget: 2 to 8 proposals a family, from `60000 / (links × (items + pins))` | `Budget`, `src/auto/search.ts` | A large sheet gets fewer complete proposals, not shorter ones. A placement refused before routing uses one. |
 | Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. |
 | Clearance tie-break: at most 0.125 | `rankForRevision`, `src/auto/ranking.ts` | Clearer bends never outweigh more crossings or bends. |
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |

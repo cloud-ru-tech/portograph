@@ -70,7 +70,7 @@ Both strict and automatic readers validate supplied groups, nesting, references,
 | `css` | String | Optional author CSS stylesheet preserved verbatim (on v2 conversion, compatible flat `.link-line.<class>` dash rules are also imported into `classes` without warning on preserved CSS). |
 | `meta` | Map | Flat map of user metadata scalars for draw.io bindings; see [Metadata](#metadata). |
 | `sheet` | Map | Optional `flow`, `aspect`, `nodeContent`, `nodeLabelWrap` and `viewport`; see [Screen size](#screen-size). |
-| `classes` | Map | Optional line styles and text sizes of classes; see [Line styles](#line-styles) and [Text sizes](#text-sizes). |
+| `classes` | Map | Optional line styles, text sizes and label turns of classes; see [Line styles](#line-styles) and [Text sizes](#text-sizes). |
 | `groups` | Map | Groups keyed by ID. Required for `parseInput`; optional for automatic entry. |
 | `nodes` | Map, required | Nodes keyed by ID. An empty map is valid. |
 | `duos` | Map | Optional named two-node duos for bindings and peer grouping; see [Duos](#duos). |
@@ -165,7 +165,7 @@ For example, `[eth, wan, eth]` defines `eth#1`, `wan#1`, and `eth#2`.
 The ordinal identifies content. It does not set a port's side or visual order.
 
 Classes are content tags on groups, nodes, ports, and links.
-Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles and the text sizes of names below.
+Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles, the text sizes of names and the turn of port labels below.
 
 ### Node drawing style
 
@@ -264,7 +264,7 @@ The declaration changes the line pattern, not the profile colour or opacity, and
 
 ```yaml
 classes:
-  provider: {title: {fontSize: 14}, portLabel: {fontSize: 16}}
+  provider: {title: {fontSize: 14}, portLabel: {fontSize: 16, turn: always}}
   quiet: {portLabel: {fontSize: 9}}
 nodes:
   handoff-a: {class: provider, ports: [north, {name: spare, class: quiet}]}
@@ -274,19 +274,27 @@ nodes:
 |---|---|---|
 | `title.fontSize` | The name of a node with this class | 11 px bold |
 | `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
+| `portLabel.turn` | The turn of the same labels: `auto` or `always` | `auto` |
 
-`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed.
+`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its two fields.
+
+`turn: always` turns the label of a named port on a top or bottom side by 90 degrees, so it reads from the bottom
+up and takes less width. On a left or right side the label stays upright. With `auto` the layout compares drawings
+with upright and with turned labels on the top and bottom sides. One sheet can have both. `turn` does not select the
+side of a port.
 
 - When several classes of one element set the same field, the last such token in its `class` text wins:
   with `class: provider big`, a size in `big` wins. The order in `classes` has no meaning here.
+  A `turn: auto` in the last token or in the class of a port puts back the default.
 - The class of a port wins over the class of its node.
 - The boxes grow with the text before placement. They never become smaller than for the default size.
-- A size in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
+- A size or a turn in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
 - An added class is a normal class for the paint and the legend too. A node with a profile class (`provider`,
   `router`, `tbr`, `rr`) keeps its legend row. For another class, the legend names the class text as written, so
   `dc` and `dc big` are two rows.
-- Automatic layout only. A hand layout has fixed fonts, and its commands report `size-not-applied`.
-- A changed `fontSize` changes the topology: lay the sheet out again, if necessary with `--previous`.
+- Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
+  `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
+- A changed `fontSize` or `turn` changes the topology: lay the sheet out again, if necessary with `--previous`.
 
 ### Screen size
 
@@ -306,7 +314,7 @@ They resolve as `fontSize` does: the last class token that sets the field, and t
 - `VIEWPORT_TEXT_SMALL`: one warning for each class and field with a name below the size. It gives the number of names below the size, the smallest font among them and its reached size, the limit (`width`, `height` or `fontSize`), and the drawing size that is enough, or both the `fontSize` and the drawing size after that change.
 - `VIEWPORT_MISSING`: a class declares `minScreenPx`, used or not, and there is no `sheet.viewport`.
 - `layout`, `render` and replay print them on stderr. The library function is `viewportWarnings(drawing, document, options)`.
-- A hand layout does not apply these fields and reports `size-not-applied`.
+- A hand layout makes no check. Its one `size-not-applied` warning says so, with the sizes and `turn: always`.
 
 ## Links
 

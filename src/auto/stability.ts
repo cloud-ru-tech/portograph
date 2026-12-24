@@ -181,6 +181,7 @@ export function assertPreviousGeometry(value: unknown): asserts value is Drawing
       throw new Error(`Invalid previous geometry: ${at}.fan must be a finite non-negative number`);
     }
     if (raw.label !== undefined) assertValidCaption(raw.label, `${at}.label`);
+    if (raw.turn !== undefined && raw.turn !== 'always') throw new Error(`Invalid previous geometry: ${at}.turn must be always or absent`);
     if (!knownLabelStyle(raw.labelStyle)) throw new Error(`Invalid previous geometry: ${at}.labelStyle must be compact or absent`);
     pinsById.set(raw.id, raw as unknown as Terminal);
   }
