@@ -62,4 +62,4 @@ warning: they are not part of the topology digest, and no drawing changes.
 - A size is part of the topology. A changed size makes a saved layout fail on replay; the error names the
   input path that differs. It shows values only for numbers and fixed words of the schema, never author text.
 - 0.7.x refuses the new fields by name, so no version number of the format changes.
-- The type `ClassStyle` has an optional `line` now.
+- The type `ClassStyle` has an optional `line` now. It needs one of `line`, `title` or `portLabel`, as the parser does.

@@ -1,5 +1,5 @@
 import { LINE_STYLES } from './schema.js';
-import type { ClassStyle, InputDocument, Node, Port, TextStyle } from './schema.js';
+import type { ClassFields, ClassStyle, InputDocument, Node, Port, TextStyle } from './schema.js';
 import { fail, identifier, keys, map, own, put } from './validation.js';
 
 /** The declared `classes` of an input: how one entry is read, and which entry gives a text size to
@@ -47,7 +47,7 @@ export function readClasses(value: unknown): Record<string, ClassStyle> {
     const fields = map(entry, path);
     keys(fields, ['line', 'title', 'portLabel'], path);
     if (!fields.size) fail(path, 'Expected line, title or portLabel', 'INVALID_TYPE');
-    const style: ClassStyle = {};
+    const style: ClassFields = {};
     if (fields.has('line')) {
       const line = LINE_STYLES.find(known => known === fields.get('line'));
       if (line === undefined) fail(`${path}.line`, `Expected ${LINE_STYLES.join(', ')}`, 'INVALID_TYPE');
@@ -55,7 +55,7 @@ export function readClasses(value: unknown): Record<string, ClassStyle> {
     }
     if (fields.has('title')) style.title = readTextStyle(fields.get('title'), `${path}.title`);
     if (fields.has('portLabel')) style.portLabel = readTextStyle(fields.get('portLabel'), `${path}.portLabel`);
-    put(classes, name, style);
+    put(classes, name, style as ClassStyle);
   }
   return classes;
 }

@@ -35,15 +35,21 @@ const shown = (px: number, min: number) => {
 /** `min` has at most three decimals, so both sides of the comparison of a fit are whole but for the SVG side. */
 const thousandths = (min: number) => Math.round(min * 1000);
 
+/** The relative room of a fit: an SVG side is a computed double, so an exact comparison refuses a side that is the
+ * ratio itself. It is far above the rounding error of a double (2e-16). A whole side that does not fit exceeds the
+ * limit by 1 part in `font x screen x 1000` or more, which is at least 1 / (72 x 16384 x 1000) = 8.5e-10. */
+const FIT_TOLERANCE = 1e-10;
+
 /** Whether a font reaches `min` when an SVG side of `side` px fits a screen side. The one boundary of a fit. */
-const fits = (side: number, font: number, screen: number, min: number) => side * thousandths(min) <= font * screen * 1000;
+export const fits = (side: number, font: number, screen: number, min: number) =>
+  side * thousandths(min) <= font * screen * 1000 * (1 + FIT_TOLERANCE);
 
 /** The largest whole side that fits: the size that the advice names. */
 const largest = (font: number, screen: number, min: number) => Math.floor(font * screen * 1000 / thousandths(min));
 
 /** A side of the SVG root in a message: one decimal when it is not whole, rounded up so that a side above the
  * advice never reads as within it. */
-const side = (px: number) => Math.ceil(px * 10) / 10;
+const side = (px: number) => Math.ceil(px * 10 * (1 - FIT_TOLERANCE)) / 10;
 
 /**
  * The warnings for `minScreenPx`: one for each class and field that misses. The screen shows the exported SVG,

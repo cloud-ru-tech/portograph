@@ -3,9 +3,10 @@ import { sizesNotApplied } from '../src/class-style.js';
 import { autoLayout, viewportWarnings, type ViewportWarning } from '../src/auto/index.js';
 import { digest } from '../src/auto/digest.js';
 import { sameTopology, topologyDigest, topologyMismatch } from '../src/auto/topology.js';
+import { fits } from '../src/auto/viewport.js';
 import { differenceText, firstDifference } from '../src/input-difference.js';
 import { parse } from '../src/input.js';
-import type { InputDocument, Viewport } from '../src/schema.js';
+import type { ClassStyle, InputDocument, Viewport } from '../src/schema.js';
 
 /* Typed documents, also with the `undefined` fields that a program can set and JSON cannot hold. */
 type Loose = Record<string, unknown>;
@@ -25,6 +26,13 @@ function warned(doc: InputDocument, width = 800, min = 12): InputDocument {
   return { ...doc, sheet: { ...doc.sheet, viewport: { width, height: 600 } }, classes: { ...doc.classes,
     red: { ...red, title: { ...(red.title as Loose), minScreenPx: min } }, warn: { portLabel: { minScreenPx: min } } } };
 }
+
+const doc = parse('portograph: 3\ngroups: {}\nnodes: {a: {class: red, ports: [p]}}\nlinks: []\n');
+const drawing = autoLayout(doc).recommended.drawing;
+const found = (font: number, min: number, screen: Viewport, w: number, h: number) => viewportWarnings(
+  { ...drawing, canvas: { ...drawing.canvas, w, h }, items: drawing.items.map(b => ({ ...b, title: { ...b.title, font } })) },
+  { ...doc, classes: { red: { title: { minScreenPx: min } } }, sheet: { viewport: screen } }, { legend: false })
+  .flatMap((v: ViewportWarning) => v.code === 'VIEWPORT_TEXT_SMALL' ? [v] : []);
 
 describe('a saved digest and the two warning fields', () => {
   it('is the digest of the authored document when no warning field is there', () => {
@@ -58,6 +66,57 @@ describe('a saved digest and the two warning fields', () => {
     const drawn = autoLayout(doc).recommended.drawing;
     expect(viewportWarnings(drawn, doc)).toEqual([]);
   });
+});
+
+describe('a class without a drawn field', () => {
+  const forms = [{ red: { title: { minScreenPx: 12 } } }, { red: { title: { minScreenPx: 14 } } }, { red: {} }, { red: { title: {} } }, {}, ABSENT];
+  it('is no class: every edit between these forms keeps the digest', () => {
+    for (const retained of [{}, { green: { line: 'solid' } }]) {
+      const docs = forms.map(cls => make(ABSENT, cls === ABSENT ? (Object.keys(retained).length ? retained : ABSENT) : { ...retained, ...(cls as object | undefined) }));
+      for (const saved of docs) for (const next of docs) {
+        expect([saved, next, sameTopology(topologyDigest(saved), next)]).toEqual([saved, next, true]);
+        expect(topologyMismatch(json(saved), next).message).toContain('damaged or modified');
+      }
+    }
+  });
+  it('keeps a line and a font significant', () => {
+    for (const [a, b] of [[{ red: {} }, { red: { line: 'dashed' } }], [{ red: { title: { minScreenPx: 12 } } }, { red: { title: { fontSize: 12 } } }],
+      [{ red: {}, green: { line: 'solid' } }, {}]])
+      expect(sameTopology(topologyDigest(make(ABSENT, a)), make(ABSENT, b))).toBe(false);
+  });
+  it('paints a link whose class is undefined', () => {
+    const doc = make(ABSENT, { red: undefined }, { nodes: { a: { group: '', ports: [{ name: 'p' }] }, b: { group: '', ports: [{ name: 'q' }] } },
+      links: [{ class: 'red', from: { node: 'a', port: 'p', ordinal: 1 }, to: { node: 'b', port: 'q', ordinal: 1 } }] });
+    expect(() => autoLayout(doc)).not.toThrow();
+  });
+  it('is not a type', () => {
+    // @ts-expect-error a class holds at least one field
+    const nothing: ClassStyle = {};
+    const some: ClassStyle[] = [{ line: 'solid' }, { title: { fontSize: 12 } }, { portLabel: { minScreenPx: 8 } }];
+    expect([nothing, some.length]).toEqual([{}, 3]);
+  });
+});
+
+describe('the tolerance of a fit', () => {
+  it('takes a ratio that a double cannot hold exactly, on both axes', () => {
+    for (const [min, screen, px] of [[5.625, 711, 1390.4], [7.5, 177, 259.6]] as const) {
+      expect(found(11, min, { width: screen, height: 16000 }, px, 100)).toEqual([]);
+      expect(found(11, min, { width: 16000, height: screen }, 100, px)).toEqual([]);
+      expect(found(11, min, { width: screen, height: 16000 }, px * (1 + 1e-6), 100).map(v => v.limit)).toEqual(['width']);
+      expect(found(11, min, { width: 16000, height: screen }, 100, px * (1 + 1e-6)).map(v => v.limit)).toEqual(['height']);
+    }
+    const [warning] = found(11, 5.625, { width: 711, height: 1080 }, 1390.4, 3000);
+    expect(warning!.message).toContain('this SVG is 1390.4x3000 px');
+  });
+  it('is far below one pixel for every font and minimum on the largest screen', () => {
+    const screen = 16384, wrong: number[][] = [];
+    for (let font = 6; font <= 72; font++) for (let t = 1000; t <= 72000; t++) {
+      const min = t / 1000, whole = Math.floor(font * screen * 1000 / t), exact = font * screen * 1000 / t;
+      if (!fits(whole, font, screen, min) || fits(whole + 1, font, screen, min)
+        || !fits(exact, font, screen, min) || fits(exact * (1 + 1e-6), font, screen, min)) wrong.push([font, min]);
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, 120_000);
 });
 
 describe('the path that a mismatch names', () => {
@@ -101,17 +160,10 @@ describe('the path that a mismatch names', () => {
   it('says that a digest is damaged only when nothing differs', () => {
     for (const doc of documents) for (const [x, y] of [[doc, warned(doc)], [warned(doc), doc], [doc, doc]] as const)
       expect(said(x, y)).toContain('damaged or modified');
-    // A typed class without any field is not an empty one of a file, yet it has a path to name.
-    expect(said(make(ABSENT, { red: {} }), make(ABSENT, ABSENT))).toContain('$.classes');
+    // A typed class without a drawn field is no class, so nothing differs.
+    expect(said(make(ABSENT, { red: {} }), make(ABSENT, ABSENT))).toContain('damaged or modified');
   });
 });
-
-const doc = parse('portograph: 3\ngroups: {}\nnodes: {a: {class: red, ports: [p]}}\nlinks: []\n');
-const drawing = autoLayout(doc).recommended.drawing;
-const found = (font: number, min: number, screen: Viewport, w: number, h: number) => viewportWarnings(
-  { ...drawing, canvas: { ...drawing.canvas, w, h }, items: drawing.items.map(b => ({ ...b, title: { ...b.title, font } })) },
-  { ...doc, classes: { red: { title: { minScreenPx: min } } }, sheet: { viewport: screen } }, { legend: false })
-  .flatMap((v: ViewportWarning) => v.code === 'VIEWPORT_TEXT_SMALL' ? [v] : []);
 
 describe('the boundary of a fit, on the real side of the SVG', () => {
   it('takes a fractional side that reaches the size', () => {

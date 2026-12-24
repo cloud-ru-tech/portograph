@@ -28,8 +28,9 @@ export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-d
 export type LineStyle = typeof LINE_STYLES[number];
 /** `minScreenPx` only warns: it never changes a drawing. At least one field is present. */
 export type TextStyle = { fontSize: number; minScreenPx?: number } | { fontSize?: number; minScreenPx: number };
-/** Each field is optional, and each reader takes only the classes that set its own field. */
-export interface ClassStyle {
+/** At least one field is present, and each reader takes only the classes that set its own field. */
+export type ClassStyle = ClassFields & ({ line: LineStyle } | { title: TextStyle } | { portLabel: TextStyle });
+export interface ClassFields {
   /** The pattern of a link. */
   line?: LineStyle;
   /** The name of a node. */
