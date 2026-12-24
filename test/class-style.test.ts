@@ -168,10 +168,11 @@ describe('a hand layout', () => {
       message: 'the text sizes of the input classes big, port are not applied: a hand layout has fixed fonts' }]);
     expect(checkLayoutText(parseInput(input.replace(/classes: .*\n/, '')), layout).warnings).toEqual([]);
     const turn = (text: string) => checkLayoutText(parseInput(input.replace(/classes: .*/, `classes: ${text}`)), layout).warnings.map(w => [w.code, w.message]);
+    expect(turn('{free: {portLabel: {turn: auto}}}')).toEqual([]);
     expect(turn('{up: {portLabel: {turn: always}}}')).toEqual([['size-not-applied',
-      'the label turns of the input classes up are not applied: a hand layout turns each port label on a top or bottom side']]);
+      'turn: always of the input classes up has no effect: a hand layout already turns each port label on a top or bottom side']]);
     expect(turn('{up: {portLabel: {fontSize: 12, turn: always}}, big: {title: {fontSize: 20}}}')).toEqual([['size-not-applied',
-      'the text sizes of the input classes up, big and the label turns of the input classes up are not applied: a hand layout has fixed fonts and turns each port label on a top or bottom side']]);
+      'the text sizes of the input classes up, big are not applied: a hand layout has fixed fonts; turn: always of the input classes up has no effect: a hand layout already turns each port label on a top or bottom side']]);
   });
   it('reports it in every hand command', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pg-sizes-')), file = (name: string) => join(dir, name);

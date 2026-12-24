@@ -273,19 +273,22 @@ describe('each path that seats a named port', () => {
     };
     expect([swapped(false), swapped(true)]).toEqual([true, false]);
   });
-  it('keeps the turn in every search of sheets that use the late passes', () => {
-    const revisions = new Set<string>();
-    for (const name of ['a-free-slot-closes-the-outer-line', 'a-named-end-leaves-its-name-through-the-outer-edge', 'a-class-sets-the-size-of-names']) {
-      const file = `goldens/synthetic/${name}.yaml`;
-      const input = parse(readFileSync(file, 'utf8'));
-      for (const takes of [() => true, (_: string, i: number) => i % 2 === 0]) {
-        const r = autoLayout(always(input, takes));
-        expect(all(r).flatMap(c => wrong(c.drawing))).toEqual([]);
-        expect(r.refused.flatMap(x => x.errors).filter(e => /invalid port/.test(e))).toEqual([]);
-        for (const c of all(r)) for (const v of c.revisions ?? []) revisions.add(v);
-      }
-    }
-    expect(revisions.size).toBeGreaterThan(0);
+  // Each sheet has a candidate with turned names that this revision changed.
+  for (const [name, expected] of [['a-weighted-bundle-keeps-its-member-gap', ['direct-lines', 'end-exit']], ['row4-duo', ['block-chords']],
+    ['a-stem-tip-stands-beyond-its-pill-text', ['free-align']]] as const) it(`keeps the turn through ${expected.join(' and ')}`, () => {
+    const r = autoLayout(always(parse(readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8'))));
+    const revisions = new Set(all(r).filter(c => turned(c.drawing) > 0).flatMap(c => c.revisions ?? []));
+    for (const revision of expected) expect(revisions).toContain(revision);
+    // Stage 5 refuses a wrong turn before a drawing is a candidate, so a path that loses the turn shows here.
+    expect(r.refused.flatMap(x => x.errors).filter(e => /invalid port/.test(e))).toEqual([]);
+  });
+  it('does not search with the outward policy when every name has the turn', () => {
+    const input = parse(readFileSync('goldens/synthetic/named-ports-widen-the-line-gap.yaml', 'utf8')), r = autoLayout(always(input));
+    // Counted work (R4). A second pass places the same scenes again: 20 cache hits. With two policies to compare, the
+    // general family takes 8 starts and not 10: 34 routes.
+    expect(r.work).toMatchObject({ routes: 41, gridCacheHits: 10 });
+    expect(all(r).some(c => c.portOrientation)).toBe(false);
+    expect(all(autoLayout(input)).some(c => c.portOrientation)).toBe(true);
   });
 });
 

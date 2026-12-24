@@ -292,8 +292,8 @@ side of a port.
 - An added class is a normal class for the paint and the legend too. A node with a profile class (`provider`,
   `router`, `tbr`, `rr`) keeps its legend row. For another class, the legend names the class text as written, so
   `dc` and `dc big` are two rows.
-- Automatic layout only. A hand layout has fixed fonts and turns each port label on a top or bottom side. Its
-  commands report `size-not-applied`, one time for sizes and turns.
+- Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
+  `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
 - A changed size or turn changes the topology: lay the sheet out again, if necessary with `--previous`.
 
 ## Links

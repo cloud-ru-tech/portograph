@@ -60,7 +60,9 @@ other:
   shared-hub trials that assign paths and hub colours together.
   `sizeOnFace` (`place.ts`) gives a port the box and the turn that it has on a face, from its `turn` and from this
   text policy. Each path that seats a named port on another face asks it, and stage 5 compares the drawn port with
-  it. The outward pass runs only when some named port has no authored turn (`policyMatters`).
+  it. The outward pass runs only when some named port has no authored turn (`policyMatters`). One place has its own
+  policy: the `banks` move of a fabric (`endBanks`, `fabric.ts`) puts the last ports of a side bank on a top or bottom
+  side and always turns them.
 - **general**: a bounded multi-start search over discrete container slots (`general.ts`,
   `grid/`): layered starts on both axes, seeded perturbations, hill climbing on one cost, a
   crossing-aware polish and kicks of the best results.
@@ -856,6 +858,8 @@ middle of the edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
+The exports read the drawing and not the topology: they refuse a port that does not stand as its own `turn` says, but
+they cannot find a `turn` that is missing. Save and replay compare it with the input.
 
 ## Hand layout
 

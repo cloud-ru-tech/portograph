@@ -33,7 +33,8 @@ export const policyMatters = (pins: readonly Pin[]) => pins.some(followsPolicy);
 /** The port policy that seated these terminals: outward when a port that follows the policy is turned.
  * A label that its class turns says nothing about the others. */
 export const seatedOutward = (pins: readonly Terminal[]) => pins.some(p => p.textRotation === -90 && followsPolicy(p));
-/** Whether a terminal can move to `side` with the box and the turn that it has. */
+/** Whether a terminal can move to `side` with the box and the turn that it has. Only the turn is read: the box of a
+ * seated terminal can be turned already, so the `w` and `h` that `sizeOnFace` gives for it have no meaning here. */
 export const keepsTurn = (p: Terminal, side: Face) =>
   p.textRotation === sizeOnFace(p, side, p.textRotation === -90).textRotation;
 const span = (p: Pin, side: Face) => horizontal(side) ? p.w : p.h;

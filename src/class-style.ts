@@ -95,15 +95,14 @@ const turn = (style: ClassStyle) => style.portLabel?.turn;
 /** Whether any declared class sets a text size or a label turn. */
 export const hasNameStyles = (doc: Classes) => setBy(doc, style => size(style) ?? turn(style)).length > 0;
 
-/** The one warning of the hand layout commands: their fonts are fixed, and they turn each label on a
- * top or bottom side. Absent without sizes and turns. */
+/** The one warning of the hand layout commands: their fonts are fixed, and they already turn each label on a
+ * top or bottom side. Absent without a size and without `turn: always`; `auto` asks for nothing. */
 export function sizesNotApplied(doc: Classes) {
+  const sizes = setBy(doc, size), turns = setBy(doc, style => turn(style) === 'always' ? true : undefined);
   const parts = [
-    { names: setBy(doc, size), what: 'text sizes', why: 'has fixed fonts' },
-    { names: setBy(doc, turn), what: 'label turns', why: 'turns each port label on a top or bottom side' },
-  ].filter(part => part.names.length);
+    ...(sizes.length ? [`the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
+    ...(turns.length ? [`turn: always of the input classes ${turns.join(', ')} has no effect: a hand layout already turns each port label on a top or bottom side`] : []),
+  ];
   if (!parts.length) return undefined;
-  return { severity: 'warning', code: 'size-not-applied', path: '$.classes',
-    message: parts.map(({ names, what }) => `the ${what} of the input classes ${names.join(', ')}`).join(' and ')
-      + ` are not applied: a hand layout ${parts.map(part => part.why).join(' and ')}` } as const;
+  return { severity: 'warning', code: 'size-not-applied', path: '$.classes', message: parts.join('; ') } as const;
 }
