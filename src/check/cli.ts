@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
+import { sizesNotApplied } from '../class-style.js';
 import { parseInput } from '../parse.js';
 import { InputError } from '../validation.js';
 import { checkSheet } from './index.js';
@@ -35,7 +36,9 @@ export async function checkMain(args: string[]): Promise<number> {
   }
   let result: CheckResult;
   try {
-    result = await checkSheet(parseInput(files[0]), files[1], { fallbackTimeoutMs: timeout });
+    const document = parseInput(files[0]), sizes = sizesNotApplied(document);
+    if (sizes) process.stderr.write(`${sizes.severity} ${sizes.code} ${sizes.path}: ${sizes.message}\n`);
+    result = await checkSheet(document, files[1], { fallbackTimeoutMs: timeout });
   } catch (error) {
     if (!(error instanceof InputError)) throw error;
     result = { defects: [{ code: 'input-invalid', ids: [], location: error.path, message: error.message, hint: `Edit ${error.path} in the input file.` }] };

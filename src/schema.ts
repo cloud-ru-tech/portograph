@@ -1,4 +1,4 @@
-/** Content and intent only. No field fixes an object's position or size. */
+/** Content and intent. No field fixes an object's position; a class can set the text size of names (ADR-0032). */
 export const ROLES = ['core', 'aggregation', 'access', 'external'] as const;
 export type Role = typeof ROLES[number];
 export const TITLE_SIDES = ['top', 'bottom'] as const;
@@ -25,7 +25,16 @@ export interface Link extends Content { id?: string; from: Endpoint; to: Endpoin
 export type NodeContentStyle = 'stacked' | 'card';
 export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-dashed'] as const;
 export type LineStyle = typeof LINE_STYLES[number];
-export interface ClassStyle { line: LineStyle }
+export interface TextStyle { fontSize: number }
+/** Each field is optional, and each reader takes only the classes that set its own field. */
+export interface ClassStyle {
+  /** The pattern of a link. */
+  line?: LineStyle;
+  /** The name of a node. */
+  title?: TextStyle;
+  /** The label of a port, from its own class or from the class of its node. */
+  portLabel?: TextStyle;
+}
 export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number }
 export interface InputDocument {
   portograf: 1;

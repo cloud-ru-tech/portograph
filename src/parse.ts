@@ -1,4 +1,5 @@
-import { LINE_STYLES, TITLE_SIDES } from './schema.js';
+import { readClasses } from './class-style.js';
+import { TITLE_SIDES } from './schema.js';
 import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, TitleSide } from './schema.js';
 import { aspect, fail, identifier, keys, labelString, list, map, own, put, readMeta, readYaml, role, string, strings } from './validation.js';
 import type { WarningCollector } from './validation.js';
@@ -228,18 +229,7 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
     doc.sheet = sheet;
   }
   if (root.has('classes')) {
-    doc.classes = {};
-    for (const [name, value] of map(root.get('classes'), '$.classes')) {
-      const path = `$.classes.${name}`;
-      identifier(name, path);
-      // A key such as "2" would move to the front of the map, and the last matching entry would change.
-      if (!/^[A-Za-z]/.test(name)) fail(path, 'A class with a line style must start with a letter', 'BAD_IDENTIFIER');
-      const fields = map(value, path);
-      keys(fields, ['line'], path);
-      const line = fields.get('line');
-      if (!LINE_STYLES.some(style => style === line)) fail(`${path}.line`, `Expected ${LINE_STYLES.join(', ')}`, 'INVALID_TYPE');
-      put(doc.classes, name, { line: line as import('./schema.js').LineStyle });
-    }
+    doc.classes = readClasses(root.get('classes'));
   }
   const sourceGroups = auto && !root.has('groups') ? new Map<string, unknown>() : map(root.get('groups'), '$.groups');
   for (const [id, value] of sourceGroups) {

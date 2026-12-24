@@ -23,6 +23,7 @@ import { makeNetwork, snapshotNetwork } from './network.js';
 import { evaluate, evaluateSnapshot } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
+import { measuredDifference, topologyDifference } from './saved-difference.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
 import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
@@ -192,9 +193,10 @@ function previousDrawing(source: string): Drawing {
 export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   const saved = JSON.parse(source);
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
-  if (saved.topology !== digest(doc)) throw new Error('Saved layout belongs to a different topology');
+  if (saved.topology !== digest(doc)) throw new Error('Saved layout belongs to a different topology: ' + topologyDifference(saved.document, doc));
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
-  const { errors } = evaluateSnapshot(snapshotNetwork(doc,saved.drawing), saved.drawing);
-  if (errors.length) throw new Error('Invalid saved geometry: ' + errors.join('; '));
+  const net = snapshotNetwork(doc,saved.drawing);
+  const { errors } = evaluateSnapshot(net, saved.drawing);
+  if (errors.length) throw new Error('Invalid saved geometry: ' + [measuredDifference(net,saved.drawing) ?? [], errors].flat().join('; '));
   return bindDrawing(saved.drawing,doc);
 }

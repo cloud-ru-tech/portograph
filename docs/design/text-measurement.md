@@ -26,11 +26,17 @@ Hand layout carries the measured label into node geometry. A supplied measuremen
 sets both the width of a zero and the width of each proposed line, including any rounding
 or kerning. The default uses unrounded Verdana advances and rounds the final box outward. See [node drawing style](../schema-input.md#node-drawing-style).
 
-Automatic port labels use 9 px regular Verdana. A one-line pill is 11 px high, with 3 px
+A class can set the size of node names and port labels (`textSizes`, `src/class-style.ts`; [ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)).
+The weight stays. A node name takes the larger width of its own measurement and the 12 px bold reserve.
+The wrap width is in zeros of the size of the name, so the line breaks do not depend on the size.
+
+Automatic port labels use 9 px regular Verdana by default. A one-line pill is 11 px high, with 3 px
 padding on each end and a preferred minimum width of 24 px. The router still reserves the
 10 px bold measurement. It is larger for every glyph but `:` and `;`, which are 0.06 px wider at 9 px
 regular: a very long row of them (160 colons) is wider than its box, as in 0.7.3.
 Short names use the available width when it is below 24 px.
+A label of another size reserves its own text with the same clearance as the 10 px bold measurement (the
+advance and 9 px, the lines and 3 px), or the default reservation when that is larger.
 A quarter turn swaps the dimensions. A shared port keeps its full face to cover the cable
 fan. SVG and draw.io use the same measured baseline and visible pill bounds.
 Replaying earlier 10 px bold labels preserves their measured boxes.

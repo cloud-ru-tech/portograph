@@ -70,7 +70,7 @@ Both strict and automatic readers validate supplied groups, nesting, references,
 | `css` | String | Optional author CSS stylesheet preserved verbatim (on v2 conversion, compatible flat `.link-line.<class>` dash rules are also imported into `classes` without warning on preserved CSS). |
 | `meta` | Map | Flat map of user metadata scalars for draw.io bindings; see [Metadata](#metadata). |
 | `sheet` | Map | Optional `flow`, `aspect`, `nodeContent` and `nodeLabelWrap`. |
-| `classes` | Map | Optional class line styles; see [Line styles](#line-styles). |
+| `classes` | Map | Optional line styles and text sizes of classes; see [Line styles](#line-styles) and [Text sizes](#text-sizes). |
 | `groups` | Map | Groups keyed by ID. Required for `parseInput`; optional for automatic entry. |
 | `nodes` | Map, required | Nodes keyed by ID. An empty map is valid. |
 | `duos` | Map | Optional named two-node duos for bindings and peer grouping; see [Duos](#duos). |
@@ -164,12 +164,14 @@ For example, `[eth, wan, eth]` defines `eth#1`, `wan#1`, and `eth#2`.
 The ordinal identifies content. It does not set a port's side or visual order.
 
 Classes are content tags on groups, nodes, ports, and links.
-Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles below.
+Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles and the text sizes of names below.
 
 ### Node drawing style
 
 `sheet.nodeLabelWrap` sets the width of a node name in units of the digit `0` in the label font.
 The default is 28 (about 219 px in automatic layout). Use a non-negative safe integer.
+The digits have the size of the name: with a [text size](#text-sizes), a larger name breaks at the same
+words, and its lines are wider in proportion.
 For example, `sheet: {nodeLabelWrap: 40}` allows wider names. Use `sheet: {nodeLabelWrap: 0}`
 to keep only authored line breaks. Booleans and numeric strings are invalid.
 
@@ -193,7 +195,7 @@ In `site.yaml`, set `sheet.nodeLabelWrap` to `0`. If there is no `sheet` section
 
 `sheet.nodeContent` accepts `stacked` (default) or `card`. It is a sheet field, not a render option, because it changes node sizes: the check, the geometry, and all exports must use the same value. In stacked drawing, the icon, label, and description form a centred column. In card drawing, the icon sits to the left of a left-aligned label and description block; the icon and text block are centred together in the available node body. Both measurement and drawing use the same boxes.
 
-Automatic diagrams use bold 12 px group headings, bold 11 px device names and regular 9 px descriptions, port labels and cable labels. The stacked tile measures 16 px and the card tile 24 px. The draw.io option `--icons cisco19` uses native router, switch and server badges plus the editor's solid cloud. Other glyphs use embedded SVG. The option changes only the exported shapes.
+Automatic diagrams use bold 12 px group headings, bold 11 px device names and regular 9 px descriptions, port labels and cable labels. A class can change the size of device names and port labels ([Text sizes](#text-sizes)). The stacked tile measures 16 px and the card tile 24 px. The draw.io option `--icons cisco19` uses native router, switch and server badges plus the editor's solid cloud. Other glyphs use embedded SVG. The option changes only the exported shapes.
 
 ### Author paint
 
@@ -245,7 +247,7 @@ links:
   - [r1, r2, {class: stub}]
 ```
 
-A class key is one ID token that starts with a letter (keys such as `"2"` are rejected so declaration order stays stable). Its value has one required field, `line`, from this closed list:
+A class key is one ID token that starts with a letter (keys such as `"2"` are rejected so declaration order stays stable). Its value has at least one of the fields `line`, `title` and `portLabel`. `line` is from this closed list:
 
 | Value | Dash and gap in geometry pixels |
 |---|---|
@@ -255,7 +257,35 @@ A class key is one ID token that starts with a letter (keys such as `"2"` are re
 | `dashed` | `4 4` |
 | `long-dashed` | `6 4` |
 
-The declaration changes the line pattern, not the profile colour or opacity, and applies to links, buses, and legend swatches across SVG, PNG, and draw.io. When several class tokens on a link have declarations, the last matching entry in `classes` wins, independent of token order.
+The declaration changes the line pattern, not the profile colour or opacity, and applies to links, buses, and legend swatches across SVG, PNG, and draw.io. When several class tokens on a link have declarations, the last matching entry in `classes` with a `line` wins, independent of token order.
+
+## Text sizes
+
+```yaml
+classes:
+  provider: {title: {fontSize: 14}, portLabel: {fontSize: 16}}
+  quiet: {portLabel: {fontSize: 9}}
+nodes:
+  handoff-a: {class: provider, ports: [north, {name: spare, class: quiet}]}
+```
+
+| Field | Applies to | Default |
+|---|---|---|
+| `title.fontSize` | The name of a node with this class | 11 px bold |
+| `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
+
+`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed.
+
+- When several classes of one element set the same field, the last such token in its `class` text wins:
+  with `class: provider big`, a size in `big` wins. The order in `classes` has no meaning here.
+- The class of a port wins over the class of its node.
+- The boxes grow with the text before placement. They never become smaller than for the default size.
+- A size in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
+- An added class is a normal class for the paint and the legend too. A node with a profile class (`provider`,
+  `router`, `tbr`, `rr`) keeps its legend row. For another class, the legend names the class text as written, so
+  `dc` and `dc big` are two rows.
+- Automatic layout only. A hand layout has fixed fonts, and its commands report `size-not-applied`.
+- A changed size changes the topology: lay the sheet out again, if necessary with `--previous`.
 
 ## Links
 

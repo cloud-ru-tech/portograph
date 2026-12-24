@@ -650,6 +650,8 @@ node bin/portograph.mjs geometry input.yaml --layout sheet.v1.layout.yaml > geom
 `check-layout` prints one line for each error and warning: severity, code, path, message. The exit code is 1 when there is an error.
 It checks the syntax and the structure in cell space. The six objective checks on the geometry are not part of it.
 `geometry` prints the `Geometry` object as JSON. It refuses a file with errors.
+The fonts of a hand layout are fixed. When the input has text sizes in `classes`, each hand command gives one
+warning, `size-not-applied`, and draws the fixed sizes.
 
 ```ts
 import { checkLayoutText, computeGeometry, stringifyLayout } from 'portograph';

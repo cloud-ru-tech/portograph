@@ -15,8 +15,13 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Added
+
+- `classes.<name>` accepts `title: {fontSize}` for node names and `portLabel: {fontSize}` for port labels, in whole pixels from 6 to 72; `line` is now optional. Hand layouts do not apply the sizes and warn with `size-not-applied`.
+
 ### Changed
 
+- A saved layout that does not belong to the input now names the first input path that differs.
 - The layout check now refuses a node name or a port name that does not fit its box; port names in the default 9 px regular font are exempt. Drawings and saved layouts of 0.7.3 do not change.
 
 ## [0.7.3] - 2026-12-21

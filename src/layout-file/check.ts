@@ -1,5 +1,6 @@
 import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointText, linkIds } from '../link-id.js';
+import { sizesNotApplied } from '../class-style.js';
 import { parseLayout } from './parse.js';
 import { busMembers, resolveBuses } from './bus.js';
 import { cellText } from './serialize.js';
@@ -44,7 +45,8 @@ export function checkLayoutText(input: InputDocument, text: string): LayoutCheck
 
 /** Check a parsed layout file against the parsed input file. */
 export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCheck {
-  const issues: LayoutIssue[] = [...parsed.issues];
+  const sizes = sizesNotApplied(input);
+  const issues: LayoutIssue[] = [...parsed.issues, ...(sizes ? [sizes] : [])];
   const error = (code: IssueCode, path: string, message: string, ids?: string[], where?: string) =>
     issues.push({ severity: 'error', code, path, message, ...(ids && { ids }), ...(where && { where }) });
   const warning = (code: IssueCode, path: string, message: string) => issues.push({ severity: 'warning', code, path, message });

@@ -1,6 +1,7 @@
 import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
 import { projectMeshes } from './mesh.js';
+import { hasTextSizes, textSizes } from '../class-style.js';
 import type { Endpoint, InputDocument } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
 import { sheetPaint } from '../render/paint.js';
@@ -60,11 +61,13 @@ function uniqueNames() {
 // geometry when reopened, including when re-saving an old snapshot.
 export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   // Snapshots predating tile measurement have text-only title boxes.
-  const legacy = !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
+  // A topology with text sizes is newer than both old styles.
+  const sized = hasTextSizes(doc);
+  const legacy = !sized && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
   const source = legacy && doc.sheet?.nodeContent==='card' && !drawing.items.some(b=>b.cardIcon)
     ? {...doc,sheet:{...doc.sheet,nodeContent:undefined}} : doc;
   // Re-measure earlier 10 px bold pills for validation. Never change a saved box.
-  const legacyPills = boldLabels(drawing);
+  const legacyPills = !sized && boldLabels(drawing);
   const savedNames = new Map(drawing.items.map(b => [b.id, b.title?.text]));
   return buildNetwork(source, { savedNames, legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
 }
@@ -101,6 +104,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   const items: Item[] = [];
   const peers = effectivePeers(doc);
   const captions = sheetNames(doc,peers,options.legacy);
+  const sizes = textSizes(doc);
   const framesOnly=!options.legacy && !Object.keys(doc.nodes).length;
   for (const [id, g] of Object.entries(doc.groups)) {
     const title = caption(captions.get(id)!);
@@ -111,7 +115,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
     const name = captions.get(id)!;
     const columns = doc.sheet?.nodeLabelWrap;
-    const font = options.legacy ? 12 : 11;
+    const font = options.legacy ? 12 : sizes.title(n) ?? 11;
     const text = options.legacy ? name : options.savedNames
       ? savedName(name, options.savedNames.get(id), columns)
       : wrapNodeLabel(name, { fontSize: font, weight: 700 }, columns);
@@ -122,9 +126,9 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const stackedIcon=contentStyle==='stacked' ? icon : undefined;
     if (!options.legacy) {
       const textHeight=(title.text ? title.h : 0)+(description ? description.h+(title.text ? subtitleGap : 0) : 0);
-      // Reserve a little extra heading width for font fallback and edge ports.
+      // Reserve a little extra heading width for font fallback and edge ports. A larger name needs its own width.
       const reserve=caption(title.text);
-      title.w=Math.max(reserve.w, description?.w ?? 0, stackedIcon ? stack.tile : 0);
+      title.w=Math.max(title.w, reserve.w, description?.w ?? 0, stackedIcon ? stack.tile : 0);
       title.h=Math.max(title.text?reserve.h:1,textHeight+(stackedIcon ? stack.tile+(textHeight ? stack.gap : 0) : 0));
     }
     if (cardIcon) {
@@ -147,16 +151,22 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       // Keep the 0.6 routing clearance even for lighter labels. Shrinking
       // the obstacle here also changes the face pitch and can add crossings.
       const reserve = caption(name, 10);
-      const w = Math.max(19, reserve.w + 5), h = reserve.h + 3;
-      const label = options.legacyPills ? reserve : caption(name, PORT_FONT.fontSize, 400);
+      let w = Math.max(19, reserve.w + 5), h = reserve.h + 3;
+      const label = options.legacyPills ? reserve : caption(name, sizes.port(n, port) ?? PORT_FONT.fontSize, 400);
+      const mark = options.legacyPills ? {} : labelMark(label);
+      // A label of another size also reserves its own text, with the same clearance.
+      if (mark.labelStyle) {
+        w = Math.max(w, label.w + 5);
+        h = Math.max(h, label.h + 3);
+      }
       if (!options.legacyPills) {
-        const pill = portPill(label.text);
+        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
         // A very short name may have less than 24 px of reserved room.
         label.w = Math.min(w, pill.width);
         label.h = Math.min(h, pill.height);
       }
       pins.push({ id: key, owner: id, active: false, kind: 'named', label,
-        ...(options.legacyPills ? {} : labelMark(label)), class: port.class, w, h });
+        ...mark, class: port.class, w, h });
     }
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });

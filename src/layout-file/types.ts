@@ -65,7 +65,7 @@ export interface BusValue {
 }
 
 export type IssueCode =
-  | 'yaml' | 'root-field' | 'version' | 'section'
+  | 'yaml' | 'root-field' | 'version' | 'section' | 'size-not-applied'
   | 'node-missing' | 'node-unknown' | 'node-duplicate' | 'cell-syntax' | 'cell-overlap'
   | 'group-title' | 'group-unknown' | 'group-duplicate' | 'group-members' | 'group-foreign-node' | 'group-overlap' | 'group-empty'
   | 'link-missing' | 'link-unknown' | 'link-duplicate' | 'link-syntax'

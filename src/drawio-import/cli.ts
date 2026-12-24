@@ -1,5 +1,6 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { sizesNotApplied } from '../class-style.js';
 import { parseInput } from '../parse.js';
 import { importDrawio } from './index.js';
 
@@ -25,7 +26,8 @@ export async function importDrawioMain(args: string[]): Promise<number> {
         throw new Error('Output must differ from the input and drawio files');
       }
     }
-    const input = parseInput(await readFile(inputPath, 'utf8'));
+    const input = parseInput(await readFile(inputPath, 'utf8')), sizes = sizesNotApplied(input);
+    if (sizes) process.stderr.write(`${sizes.severity} ${sizes.code} ${sizes.path}: ${sizes.message}\n`);
     const result = await importDrawio(input, await readFile(drawioPath, 'utf8'));
     await writeFile(outputPath, result.layout, 'utf8');
     for (const report of result.reports) process.stderr.write(`report ${report}\n`);
