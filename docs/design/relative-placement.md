@@ -1,8 +1,7 @@
 # Relative placement
 
-Implementation contract for [ADR-0031](../adr/0031-relative-placement.md), tickets 07–10.
-The examples describe the new behaviour. Source references identify where it belongs
-in the [pipeline](pipeline.md).
+Implementation contract for [ADR-0031](../adr/0031-relative-placement.md) and
+the [pipeline](pipeline.md), tickets 07a–10.
 
 ```yaml
 portograph: 3
@@ -27,7 +26,7 @@ must clear the top of `rack`, including its frame ports. A new node in `west` jo
 the comparison automatically. Putting `b` above `d` is worth trying even if the
 first two statements already hold.
 
-## 07 · Read the statements once
+## 07a · Read and check relative placement
 
 Add optional `placement` to `InputDocument`. Accept it wherever `parseDocument`
 reads native input (v3, headerless automatic input and the v1 alias). Absence and
@@ -41,13 +40,12 @@ means required. No weights, relation IDs, lists inside operands or port-side rul
   (`parse.ts`, `validation.ts`). Use exact IDs, never labels, roles, peer sets,
   duo IDs, links or generated items. An ID that also names a link still selects
   the node or group. A repeated member or self comparison is malformed at either strength.
-- Sort row IDs by code unit. Use the tuple (operator, ID sequence) in lexical order
-  as key, preserving the direction of `above`. Reject repeated keys even across
-  strengths. Overlapping rows with different keys are legal. Sort statements by
-  key and omit explicit default strength in the canonical document. Use the same
-  normalization for programmatic input, serialization, migration and digesting (R1, R3).
-  Keep original zero-based YAML paths separately until diagnostics are emitted.
-  Never sort ports, links or `primaryPath` for this purpose.
+- Keep statement and member order in the document, migration, serialization and
+  saved input. Use original indices for diagnostics. Only compilation and the
+  topology digest projection sort row IDs by code unit, then statements by
+  (operator, ID sequence), preserving `above` direction. Normalize omitted and
+  explicit required strength alike. Reject duplicate keys even across strengths.
+  Overlapping rows with different keys are legal. Leave all other lists intact.
 
 Compile the authored tree and statements to plain data on the measured network
 (`buildNetwork` for both `makeNetwork` and `snapshotNetwork`). Keep original
@@ -76,10 +74,10 @@ all terminals it owns. Use the actual reserved terminal rectangles after seating
 and turning, including idle, unnamed and frame terminals. The painted name can be
 smaller. Exclude placement margins, wire ink, bends, label chips, halos and shadows.
 A group uses its whole frame with its own terminals, even when empty. Containment
-separately keeps descendants and their terminals inside. A comparison holds when
-`gap = top(second) - bottom(first) >= 0` px. Touching passes. Any negative gap fails,
-even with disjoint x ranges. There is no row allowance on an edge. Normal overlap,
-title and routing checks still apply.
+separately keeps descendants and their terminals inside. Measure the signed gap
+`top(second) - bottom(first)`. Touching holds. Accept `gap >= -eps` using the
+stage 5 coordinate tolerance (`evaluate.ts`, 0.00001 px) for floating-point
+noise (R10). A larger overlap fails even with disjoint x ranges.
 
 **Member and ancestor.** For a strict descendant `a` of `G`, walk the authored
 path from `G` to `a`. At each step collect every child except the next one on the
@@ -154,46 +152,61 @@ adding required `above: [west, east]` conflicts with `sameRow: [a, b]` alone.
 Containment puts `a` in `west` and `b` in `east`. No placement of `rack` can help.
 
 Run the proof in the automatic reader and before search on direct library input,
-never once per proposal. Check required statements together. Then test **each**
-preference alone with all requirements. A positive cycle now gives a warning
-with that preference and the
-smallest required witness. Retain the preference for scoring and reporting, omit
-it from solving. Two preferences that conflict only with each other remain eligible.
-They can compete. Never promote a failed preference to an input error.
+never once per proposal. Check requirements together, then each preference
+alone with the requirements. A proven conflict gives one warning identifying
+the preference and the smallest required witness. Exclude it from solving and
+cost. Preferences that conflict only with each other remain eligible.
 
-### Gate every proposal
+### Check the whole drawing
 
-Before routing a complete placement, run the common measurement after port seating,
-growth, boundary swaps, group reflections and `clearExits` (which can move a subtree
-for a bottom title). Refuse a required miss by key, IDs and measured range or gap.
-Keep engine, strategy, variant and port orientation. Record the attempt even when
-it never spends a route. A preference miss always permits routing.
+In `evaluate.ts` measure actual boxes in `inspect`. This covers `scoreRoutes`,
+`finishDrawing`, `evaluate` and `evaluateSnapshot`. Keep all identity and geometry
+checks. A required miss rejects the copy, including on replay. Keep the incumbent
+unchanged. Record the stage, statement, IDs and measured range or gap on a refusal.
+Check complete drawings after partial work such as regional joins. Fabric and
+shared hubs combine placement and routing. Their finished drawings go through
+the same check without changes to either strategy.
 
-- In `search.ts` cover free, grid, mesh rows, paired, fan, branches, dense, boundary,
-  oriented, general and landscape starts. Check before deduplication and charging
-  a route. In `routeProposal` check a changed scene again before the channel or
-  spread retry. A refused retry cannot erase a good draft. Retain its reason even
-  when another router wins.
-- Fabric builds a scene in `arrange` before making wires. Check there, including
-  matrix rebuilds. Shared hubs currently build paths while seating terminals.
-  Split this into seats and deferred connections, check after `frameScene` and
-  before materializing paths. Its outer channels widen frames in x. Check the
-  finished drawing too. Charge either specialist's route only after admission.
-- Partial models (paired containers, regional patches) cannot certify a whole
-  relation. Check the expanded scene, including the join before routing bridges.
-  Keep local measurement separate from whole-network acceptance.
+`--previous` remains a read-only reference. Check its geometry digest and shape.
+Its topology can differ. The 0.10 stability band compares valid candidates only.
 
-In `evaluate.ts` call the same function in `inspect` on actual boxes. This covers
-`scoreRoutes`, `finishDrawing`, `evaluate` and `evaluateSnapshot`, including
-drafts, repairs and legacy replay. Keep the existing identity and geometry checks.
-One broken requirement refuses the whole copy. A proposal never enters ranking on
-placement score. Protect the incumbent at every adoption, including alternatives.
+Validate engine options in `prepare` before launching jobs. With requirements,
+reject `--engine free` or `general` alone, including library equivalents.
+With preferences alone honour the filter, warn that it excludes grid attempts
+and still score and report.
+
+If retries leave no candidate, throw `NoValidLayout` with all refusals and
+publish nothing. With requirements print attempted and routed counts, one
+line per requirement and the first failure per phase in proposal order.
+Placement may have passed even if every route failed. Without requirements
+keep the ordinary failure. A command deadline remains a separate error.
+
+## 07b · Refuse an ordinary placement before routing
+
+In both `search` and `searchGeneral` in `search.ts`, finish seating, growth,
+swaps, reflections and `clearExits`. Check the complete scene after the digest
+duplicate test and `seen.add`, before `budget.routes++`. Use the 07a measurement.
+A required miss records one refusal per distinct scene in that seen set with
+engine, strategy, variant and port orientation. Preferences never bar routing.
+
+Charge a distinct refused placement one ordinary proposal and zero routes.
+Use ordinary routes plus these refusals for `Budget.exhausted`, including
+across the outward pass. Preserve the existing family limits and specialist
+charges. Within `routeProposal` recheck each new channel or spread scene once
+before routing it. A refused retry keeps its reason and any good draft and
+uses no extra proposal.
+
+In the general family distinguish an inapplicable `survivingRoutes` (for example
+after adding a link) from a constructed proposal that fails `finishDrawing`.
+Record the latter as `general/-1`, `surviving-routes`, with its errors, including
+stale port sizes or a newly required row. Never repair the reference.
 
 ## 08 · Give grid a feasible start
 
 A local row in `grid/layout.ts` is centred within its own container. Two first
 rows in unequal frames can land at different world heights. Add a separate grid
-strategy `relations` in the established family. Keep the existing engines available.
+strategy `relations` to the `Proposal.strategy` union in `ranking.ts` and run
+it in the established family. Keep the existing engines available.
 Do not rotate the constraint axis. Support `TB`, `BT`, `LR` and `RL`. Flow can
 guide the seed order, port faces and `againstFlow`, even when it opposes `above`.
 
@@ -213,10 +226,9 @@ guide the seed order, port faces and `againstFlow`, even when it opposes `above`
 3. At each pack, replace the ordinary local y calculation with the global height
    solve **before** returning boxes to `orderPorts`. Include actual containment
    through duo frames, mesh boxes as leaves and measured minimum heights.
-   Reserve the title ledge (`title.h + 16`) on the authored side, top by
-   default. Keep the opposite
-   padding. Inset each frame edge by `PAD` from `grid/layout.ts`, plus the
-   ledge on its side and the inward frame terminal depth on that side. Constrain
+   Reserve the title ledge (`title.h + 16`) on the authored side, top by default.
+   Inset each frame edge by `PAD` from `grid/layout.ts`, plus the ledge on
+   its side and the inward frame terminal depth on that side. Constrain
    the child's body inside these limits with a margin on each side equal to
    the larger of its grid margin and its terminal overhang there. Apply the
    measured frame minimum even to an empty group.
@@ -231,48 +243,42 @@ guide the seed order, port faces and `againstFlow`, even when it opposes `above`
    `GAP` and the grid gutter allowance (label gap and track room from the
    ordinary layout of those slots at the current sizes, before solving).
    In column seeds try successive members of each column instead.
-   Process containers in stable postorder,
-   then cuts in seed order. Admit a cut as a unit only if still feasible.
-   Otherwise leave the cut out and allow horizontal separation. No forced
-   equality between unrelated items in a local row. A failed cut, wrap or
-   order is never an input contradiction.
-5. Solve by longest distances as above. The two frame edges can move apart
-   to fit the deepest child and a title. Preserve the solved world centres
-   and edges, including half pixels. Bypass independent `Math.round` on y
-   in `grid.ts`. Pack x bottom-up in seed order. For each pair of siblings
-   whose margin boxes have less than `GAP` vertical clearance, separate
-   their margin boxes in x by `GAP` plus direct label room. Use the largest
-   such lower bound, starting at zero. Use the same side margins as for
-   containment and the direct label allowance from `grid/layout.ts`.
-   Centre this content horizontally in the smallest frame that fits it,
-   padding, terminals, title and measured minimum width. Translate x down
-   the tree. Never recenter y per frame.
-   Extending an ancestor in y requires another whole solve.
-6. Freeze the seed order through resizes. Bypass ordinary grid perturbations,
-   `candidateRows` swaps, local rewrapping and post-pack reflections on this
-   path. Reuse `placeScene`'s measured growth loop (`place.ts`, passes 0–2).
-   Repack after every growth. For the final assembly freeze the chosen orders
-   including idle pins, recompute actual insets and solve once more even when
-   no body grew. No further face change after that solve. Keep mesh extension
-   horizontal, seat the terminals, apply `clearExits` and check. If a changed
-   order needs more space than reserved, keep the last order that fits, as
-   `placeScene` does on pass 2. If no order fits, refuse the attempt by name.
-   Never route the old boxes with the new sizes.
+   In stable postorder, then seed order, try each cut as a unit. After the
+   cuts try one equality of body centres per horizontal seed row in the same
+   order. Keep each whole suggestion only if feasible. For a frame use its
+   solved half-height on both bounds `T → R → B`. Recheck every accepted row
+   after each trial in case a frame grew asymmetrically. Discarding a trial
+   never proves an input contradiction.
+5. Solve by longest distances. Preserve world y and half pixels through
+   frame growth. Skip independent y rounding in `grid.ts`. Pack x bottom-up
+   with the current child sizes and margins. Where all cuts held, reuse
+   `arrange`'s `cx` unchanged (neighbour-aligned positions in rows, column
+   centres for LR and RL). Only in containers with a discarded cut, separate
+   siblings with less than `GAP` vertical clearance in seed order by the
+   largest x lower bound from preceding margin boxes plus `GAP` and direct
+   label room. Centre each kept row on the content width within these bounds,
+   moving rows joined by a discarded cut together. Size frames for content, padding,
+   terminals, title and minimum width. Translate x down the tree. Never
+   recenter y per frame.
+6. Freeze the seed order. Skip grid perturbations, `candidateRows` swaps,
+   rewrapping, reflections and the ordinary grid cache. Give this variant
+   its own sizing loop in `place.ts`. The current `Placer` lacks port orders
+   and `placeScene` returns immediately without growth. Keep ordinary starts
+   unchanged. After the initial pack, allow three growth repacks, each with
+   current orders. Stop growth when sizes fit. Freeze the last fitting order
+   per item including idle pins, or refuse by name if none fits. Solve once
+   more with actual insets even without growth. Extend mesh bars horizontally,
+   seat terminals, run `clearExits` and check before routing.
 
-Each suggested cut gets one feasibility test per pack. Each preference gets
-at most one test per attempt. At most five packs run per slot (initial, three
-growth passes, final). These are finite traversals. Cache only within a
-request, keyed by statement set, seed, order, dimensions and insets, or bypass
-the ordinary grid cache. Longest distances and x packing may yield a wide sheet.
-No packing choice is a promise of routability.
+At most five packs per slot. Try each cut and row equality once per pack,
+each eligible preference at most once per slot. Require zero hash changes
+on the existing corpus and sweep.
 
 ### Count attempts independently of the ordinary shortlist
 
-Only with nonempty placement and grid enabled, run the following slots once
-in order before ordinary established starts, including on a preferred-only
-sheet. The first two are the fast budget, all four the full
-budget. The two port policies are the `variant` argument of `placeScene`. Outward
-requests turn eligible names, subject to each pin's own policy.
+Run these slots before ordinary established starts for nonempty placement
+with grid enabled. Port policies follow `placeScene`'s variant argument.
+Outward turns eligible names subject to each pin's policy.
 
 | Grid variant | Seed | Add preferences | Port policy | Outward |
 |---|---|---|---|---|
@@ -281,72 +287,60 @@ requests turn eligible names, subject to each pin's own policy.
 | 202 | flow | reverse | 0 | yes |
 | 203 | hub | none | 1 | no |
 
-For preferred-only input, “none” still uses the new packer. With required input
-the second slot always offers a start independent of preferences. For a failed
-fast shortlist repeat the full four alongside the ordinary full retry (six slots
-total). Never rerun them for the extra landscape comparison or inside an outward
-loop. Use `strategy: relations` and the slot number even for a channel draft.
-These are additional slots, independent of ordinary `Budget.limit`, route counts,
-seen sets and refinement shortlists. Never wait for an ordinary winner to fail.
+| Input | Fast | Full | Additional slots on fallback |
+|---|---|---|---|
+| Any requirement | 200, 201 | 200–203 | 202, 203 |
+| Preferences only | 200, 202 | 200, 202 | none |
 
-Count a slot on entry. A failed solve, invalid placement or duplicate within this
-batch consumes it. Record the reason or the earlier slot for a duplicate. Route
-every distinct admitted scene once with `routeProposal` (`retry: 'full'`, no
-comparison), including in fast mode. A route attempt can yield several drafts.
-Use `finishCandidates` on them, without extra refinement passes. Keep them for
-the family's normal full `revise` and `fitFrames`. Include their route attempts
-in `work.routes` without using up the ordinary budget. Add `work.placement` with
-ordered slot outcomes (variant, fast/full, refused before route, duplicate,
-route failed, refused after route or candidates), total attempted and routed, and ordinary pre-route
-refusal count. Retain refusals from both budgets. No timer changes this list (R4).
+Add a **Relative placement attempts** row to the decisions table in `CONTEXT.md`
+(2 fast, 4 full or including fallback, 2 in every mode for preferences alone).
+Pass the remaining slots and prior scene digests through `retryJobs`. Never
+repeat a slot for landscape or outward passes. Keep `strategy: relations` and
+the slot number even for channel drafts.
 
-- `prepare` in `auto/index.ts` validates before launching jobs. Default and
-  `--engine grid` include the variant. Required input with `free` or `general`
-  alone is an input error, including library options. With only preferences
-  honour either filter, warn that the grid attempts are excluded, and still
-  score and report. Use the same jobs and `searchFamily` for serial and
-  `autoLayoutParallel`. Merge in job then proposal order, including failures.
-  Retry all families only if **every** fast batch is empty, in the same execution
-  mode. Preserve the existing `work.budget` and limited revision policy.
-- `--previous` stays read-only. Check its geometry digest and shape as a
-  reference. Its topology can differ. The existing 0.10 stability band in
-  `ranking.ts` compares valid candidates only. The general family's
-  `survivingRoutes` may be inapplicable (for example after adding a link).
-  Once it constructs a proposal, a failed `finishDrawing` must return its
-  errors as a refusal (`general/-1`, `surviving-routes`), including stale
-  port sizes or a newly required row. Never repair the reference.
-- If no candidate remains after retries, throw `NoValidLayout` with the full
-  refusal records. For required input print the attempted and routed counts,
-  one line per canonical requirement and the first failure in proposal order per phase
-  (including routing if reached). A requirement can have passed placement
-  even if every route failed. No dump of repeated refusals, silent downgrade,
-  invalid fallback or output publication. Without requirements use the
-  ordinary no-valid-layout failure. A command deadline remains a separate error.
+Count on entry, including failed solves and duplicate scenes. Keep a separate
+seen set and budget for these slots. Route each distinct admitted scene once
+with `routeProposal` (`retry: 'full'`, no comparison) in both modes. Use
+`finishCandidates` without extra refinements, then the family's usual
+`revise` and `fitFrames` where applicable. Include routes in `work.routes`.
+In `work.placement` give ordered outcomes per slot (mode, pack count, refusal
+stage, earlier duplicate slot or candidate count), attempted and routed totals
+and ordinary proposal, pre-route refusal and route counts by family and batch.
+Retain both budgets' refusals. No timer changes this list (R4).
+
+Default and grid-only searches include the variant. Serial and parallel runs
+use the same jobs and `searchFamily`, merging in job then proposal order.
+Retry all families in the same mode only if every fast batch is empty.
+Keep `work.budget` and the limited revision policy.
 
 ## 09 · Rank preferences and explain the result
 
-Measure once per authored preference. A row miss costs one miss regardless of
-member count. An `above` miss costs one even if many other members precede the
-provider. Use the minimum expanded gap and the first limiting pair in canonical
-ID order. A vacuous success has no limiting pair or gap.
+Let `E` count eligible preferences and `M` count those missed. Exclude proven
+conflicts from both. Each missed statement costs a fixed `W`, independent of
+distance, row size, expanded pair count and other preferences. Use the minimum
+expanded gap and the first limiting pair in canonical ID order. A vacuous
+success has no limiting pair or gap.
 
-Let `P` be the number of authored preferences and `M` the number missed.
-For `P > 0` add `placementCost = W × (M / P)` once to `refinementCost` in
-`inspect`, so `cost` inherits it. Expose it in `Metrics` and `rankedTerms`.
-Omit the field for zero preferences and use zero in arithmetic. No charge for
-required relations. Count impossible preferences too, a constant across valid
-drawings. The total is in `[0,W]` even for distant nodes or a growing group.
-A valid drawing can win with a miss. Keep the existing ranking adjustments,
-including stability. No charge on a partial placement.
+Add `placementCost = W × M` once to `refinementCost` in `inspect`, so `cost`
+inherits it. Expose it in `Metrics` and `rankedTerms`. The bound is
+`0 ≤ placementCost ≤ W × E`. With no eligible preferences omit the metric and
+use zero in arithmetic. Keep all ranking adjustments including stability.
+Only compare whole drawings. A drawing with a miss can win.
 
-**W is pending owner review.** For ticket 09 compare complete paired drawings
-on the same input with and without a satisfied preference. Show the drawings,
-all shared metrics, cost before this term, miss fractions and the weight at
-which the order changes. For a pure cost comparison divide the cost disadvantage
-by the decrease in miss fraction. Also replay the actual ranking and late passes.
-Include a cheap win and a costly trade. Set the positive finite weight from
-owner-reviewed pairs and record it in `CONTEXT.md`. No provisional constant
-ships. Never calibrate by comparing costs across font sizes.
+**Owner review.** Compare pairs on the same input showing a cheap win and a
+costly trade in crossings. Show all shared metrics, cost before this term and
+miss counts. For the cost break-even weight divide the extra cost by the
+number of misses avoided. Replay the actual ranking and late passes. Set the
+positive finite `W` from these pairs and record it in `CONTEXT.md`. Never
+compare costs across font sizes.
+
+**Proposal (P) for the same review.** A replacement outside cost ranking
+must preserve every held eligible preference. Compare statement keys even
+when the miss count stays equal. Apply this to frame fitting, block chords,
+paid crossings, direct lines and overrides in `adaptive.wins` whenever they
+bypass ranking. Keep `placementCost` out of `freeTerms` in `placement-trial.ts`.
+That pass and `free-align.ts` already compare `rankedTerms`, but equal cost
+alone cannot detect a swap. Show the owner a pair where this veto matters.
 
 Use a pure `placementReport(document, drawing)` exported by Node and the browser.
 Return one record per canonical statement with operator, IDs, strength, `held`,
@@ -354,86 +348,64 @@ row range or signed minimum gap in px, limiting IDs and any proven conflict.
 Use the same measurement as `inspect`. Read the **final recommended drawing**
 in `select.finish` after placement trial, final labels, free alignment and end
 correction. Expose the records as optional `placement` on `LayoutSearch` and
-`score(model)`, including the score sidecar and replay. In `ranking.json`
-measure each alternative on its own drawing. Emit one CLI diagnostic per
-statement on layout, render and score, including stdout-only runs. Keep warnings
-on stderr. Emit a proven conflict once, including its measured outcome when
-available. Never claim why a preference lost from a cost or refusal alone.
+`score(model)`. Include full records in the score JSON, `--diagnostics json`
+and `ranking.json` (each drawing measured separately). In ordinary text mode
+emit only misses and conflicts for statement outcomes on stderr. A proven
+conflict gets just its warning, never an additional miss.
 
-## 10 · Preserve useful revisions
+## 10 · Guard only passes with measured refusals
 
-Correctness belongs to 07. Guards save a good move or a later probe when an
-early choice breaks a relation. On a disposable copy check the complete changed
-scene as soon as the relevant boxes are final, before rerouting where possible.
-Reject only the offending move, continue within the original bound and retain the
-incumbent unchanged (R2). A failed proposal or submitted revision records a
-refusal with its stage and IDs. Count a screened probe under its pass with the
-same reason. Never refund a probe or introduce a retry loop.
+After 08 count required-relation refusals by pass on both synthetic hub
+fixtures and the rule sheets, including failed copies screened inside a pass.
+Use the stage recorded by 07a. The table identifies possible causes. Add an
+early guard only where the count is positive. If all counts are zero, report
+them and stop. Correctness already belongs to `inspect`.
 
-| Pass in `src/auto/` | What to check on the copy |
+On a disposable copy measure the changed scene before rerouting where possible.
+Reject only the offending move, record the reason and continue within the
+original bound. Preserve the incumbent and the full check. No extra inspections,
+probe refunds or retry loops (R2, R4).
+
+| Pass in `src/auto/` | Possible change |
 |---|---|
-| `boundary`, `orient`, `direct`, `angular` | A boundary swap, vertical group reflection or bottom title shift can move one branch. Check after each complete change. Recheck `openChannel` and `spread` with current frame edges and centres. |
-| `refine`, `local`, `banks` | Face changes can extend a terminal. Shifts, swaps, half turns and bank growth can move a centre or grow the parent. Try the next move if the equality component would split. |
-| `regional`, `joint` | A joined patch, exchanged subtrees, obstacle slide or endpoint pull needs the full parent and peer geometry. A patch alone cannot check a cross-parent row. |
-| `crossing`, `port-order`, `detour`, `shape` | Inspect terminal extents after exchanges, opposite-face returns and anonymous reseating. A body can stay fixed while its lowest port changes. |
-| `matrix`, `compact` in `compact.ts`, `fitFrames` | Fabric rebuilds, compression and fitted edges can close a gap. Check every frame resize, including fitting after an adaptive revision. Keep a valid unfitted result if fitting fails. |
-| `clearance`, `shortcuts`, `frame-routes`, `centerTitles`, `orientPipeline` | Wire-only changes, title centring and final horizontal reflection preserve y. Still check the whole drawing, including any associated frame fit. |
-| `block-chords`, `foreign-turn`, `near-slot` | Check anonymous seats, repacked branches, moved leaves and trimmed frames. A named end fixed by block chords can move in direct lines. |
-| `direct-lines`, `trialPlacements` | Test changed faces, title turns moving descendants, shifted or enlarged frames and every challenger on its own geometry. Retain the checked leader if a trial fails. |
-| Final labels, `freeAlign`, `correctEndExits` | Labels and wire ends alone preserve relations. A rigid slide, changed pitch or title turn can break them. Check the combined copy before adoption. |
+| `boundary`, `orient`, `direct`, `angular` | Swaps, reflections, bottom title room, channel widening and spread can shift branches or frame edges. |
+| `local`, `banks`, `regional`, `joint` | Slides, bank growth, patch joins and subtree swaps can split rows. |
+| `refine`, `crossing`, `port-order`, `detour`, `shape`, `block-chords` | Reseating can extend a terminal on a fixed body. |
+| `matrix`, `compact`, `fitFrames` | Rebuilding, compression and frame fitting can close gaps. Keep a valid unfitted copy if fitting fails. |
+| `foreign-turn`, `near-slot` | Repacked branches, moved leaves and trimmed frames change extents. |
+| `direct-lines`, `trialPlacements`, `freeAlign` | Face changes, title turns, new placements, slides and pitch changes can affect both relations. |
+| `clearance`, `shortcuts`, `frame-routes`, `centerTitles`, `orientPipeline`, final labels, `correctEndExits` | Wires, captions and horizontal reflection alone preserve y. Watch associated frame fits. |
 
-Where a revision wins through the ordinary ranking, let the bounded cost compete.
-Where a pass can replace a leader without paying the ranking cost (including
-frame fitting, block chords, paid crossings, direct lines and special overrides
-in `adaptive.wins`), require no increase in the aggregate preference cost for
-that shortcut. Keep it among checked alternatives if that pass already does so.
-Keep this term out of `freeTerms` in `placement-trial.ts`. The no-worse checks
-there and in `free-align.ts` read `rankedTerms`. Preserve the existing inspection
-bounds by using the scene measurement for early guards, without extra calls
-to `inspect`. No guard replaces the full check or locks a preferred relation.
+## 07a · Entry points and replay
 
-## Entry points and replay
-
-- Hand layouts use the strict reader (`parseInput`). Check syntax, IDs and
-  duplicates. Leave solving, ranking and automatic contradiction checks to
-  automatic layout. Report one `placement-not-applied` warning at `$.placement`
-  through `checkLayout` and every hand command, including import and preview.
-  Forward it explicitly where only defects or edit reports are returned today
-  (`checkSheet`, `import-drawio`). Keep it separate from defects and edits
+- Hand layouts (`parseInput`) check syntax, IDs and duplicates only. Keep the
+  supplied cells and faces. Forward one `placement-not-applied` warning at
+  `$.placement` from `checkLayout` through every hand command, including
+  preview, `checkSheet` and `import-drawio`. Keep it outside defects and edits
   requiring acceptance.
-  Do not move cells, choose faces or judge hand geometry by automatic relations.
-- For v2 keep conversion unchanged on old inputs. Reject a root `placement` in
-  `convertV2Root` before the generic dropped-field walk, including conversion
-  through `parseTopology`. Direct the author to migrate first. Otherwise a
-  required statement could disappear in a reader that returns only a document.
-  Never infer placement from older tiers or alignment fields.
-- Write canonical authored statements through `stringifyInput` and in the
-  embedded document of a saved layout. Include them in the topology digest,
-  with the same projection everywhere (exclude `sheet.viewport` and
-  `minScreenPx`). Changing an operator, operand or strength invalidates replay.
-  Give the first differing input path and tell the author to regenerate.
-  Keep the geometry digest and layout version unchanged. No derived pairs,
-  work counters or reports in the saved drawing.
-- `saveAutoLayout` and `restoreAutoLayout` validate against the supplied
-  topology. `restoreFinalLayout` reparses the embedded document through
-  `stringifyInput` and `parseTopology` (`api.ts`). Verify both digests on
-  restore, then check the drawing even if a matching digest or a report claims
-  success. Recompute the report on score and replay. No placement or routing
-  during replay. Cover both the saved JSON branch of `render/cli.ts` and
-  `auto/cli.ts`. Old files without placement continue to replay and re-save.
-- Node ESM, CommonJS and the browser builds share the parser, height solve,
-  measurement and report. Use plain TypeScript, no solver dependency, DOM,
-  file access or new worker in the core. Keep parallel layout and PNG in
-  Node. SVG, PNG and draw.io consume the same checked geometry. No export
-  transformation gets to repair a required miss.
+- Reject v2 `placement` in `convertV2Root` before dropping fields, including
+  via `parseTopology`. Require migration first. Keep other v2 conversion intact.
+- Preserve authored order in `stringifyInput` and the saved document. Compare
+  and digest the sorted projection excluding `sheet.viewport` and `minScreenPx`.
+  Changing operator, operand or strength invalidates replay. Give the first
+  differing path and regeneration advice. Keep the geometry digest and version.
+  Leave derived pairs, counters and reports out of the drawing.
+- Check the drawing against the supplied topology on save and restore.
+  `restoreFinalLayout` reparses the embedded document via `stringifyInput`
+  and `parseTopology`. Verify both digests, then check the whole drawing.
+  Never place or route on replay. Recompute the 09 report on score and replay
+  in both `render/cli.ts` and `auto/cli.ts`. Old files replay and re-save.
+- Share pure TypeScript across Node ESM, CommonJS and browser builds. No new
+  solver, DOM, file access or worker in the core. Parallel layout and PNG
+  stay in Node. Every export consumes the same checked drawing.
 
 ## Diagnostics
 
 Use the existing diagnostic path and source location where available. Print IDs
-and world px, keeping the sign of a miss even near a boundary. Preserve specific
-codes through the CLI catch in `auto/cli.ts`. In that entry point input errors
-exit 2, exhausted search and invalid saved geometry exit 3. Preserve the hand
-command exit conventions. Warnings alone permit success.
+and world px, keeping the sign of a miss. Map CLI status by diagnostic code
+in `auto/cli.ts`. Input errors including `PLACEMENT_ENGINE` from `prepare`
+exit 2 even after the phase changes. Exhausted search and invalid saved
+geometry exit 3. Preserve hand command conventions. Warnings permit success.
 For string-only refusal errors prefix the message with the code.
 
 | Code | Example message |
@@ -453,7 +425,7 @@ For string-only refusal errors prefix the message with the code.
 | `PLACEMENT_CONFLICT` (warning) | `Preferred above [b, a] contradicts required sameRow [a, b].` Include witness paths. |
 | `PLACEMENT_FILTERED` (warning) | `--engine general excludes grid attempts. Preferences still count.` |
 | `PLACEMENT_MISSED` (warning) | `Preferred sameRow [a, b] missed. Centre range 18 px.` |
-| `PLACEMENT_HELD` (info) | `Required above [a, west] holds. Minimum gap 36 px to rack.` |
+| `PLACEMENT_HELD` (JSON info only) | `Required above [a, west] holds. Minimum gap 36 px to rack.` |
 | `placement-not-applied` (hand warning) | `Hand layout uses the supplied cells. Automatic placement was not applied.` |
 
 Use `INVALID_TYPE` also for bad strength, arity or nested lists. Missing geometry
@@ -469,43 +441,63 @@ on final boxes and ordered endpoints. Check reversals of statements and row
 members explicitly in addition to the ordinary R3 runs. Keep no-placement controls
 for byte-identical saved layouts and absent optional fields on corpus and sweep.
 
-### 07 · Reader, proof and common check
+### 07a · Reader, proof, common check and replay
 
 - Round-trip all native forms, default strength, empty list, permutations and
   migration. Reject wrong kind, bad arity, null, self, duplicates, unknown IDs,
   duo and mesh targets, mixed operators, list operands and v2 placement.
-  Check diagnostic path, location, CLI status, hand warning and unchanged cells.
+  Verify authored order survives serialization while permuting placement or
+  row members preserves the digest and replay. Check diagnostic paths, CLI
+  status including engine errors, exhaustion without output and hand warnings.
 - Prove a direct cycle, a transitive row against an order, a containment conflict
   across parents and an expanded ancestor conflict. Supply disjoint two- and
   three-statement conflicts and assert the two-statement witness under reversal.
-  Check a multi-node row is charged once. Pure equalities and an empty expansion pass.
-- Exercise both ancestor directions through two containing groups, a compared
-  subgroup, a new nested sibling, an empty frame, both kinds of duo membership
-  and a mesh tap. Check touching, a negative gap, unequal heights and row ranges
-  at 0.5 px and just above. A chain of 0.4 px steps spanning 0.8 px must fail.
-- Horizontally disjoint bodies clear each other but an idle
-  south terminal extends 1 px below the other top. Require refusal before any
-  router call and again in a saved layout with recomputed digests. Repeat with
-  a frame terminal, an anonymous terminal and a turned name. Test missing and
-  duplicate geometry, sorted-key replay, changed strength and an old snapshot.
-- Count router calls on ordinary, fabric, shared-hub and changed retry scenes.
-  Exercise a checked surviving proposal with stale boxes. Verify the refusal,
-  unchanged previous file, engine errors and exhausted search without output.
+  Charge a multi-node row and an ancestor statement expanding to three pairs
+  once each. Pure equalities and an empty expansion pass.
+- Table-test trees of up to six items with both operators. On success solve
+  heights and verify the resulting boxes by measurement. On failure check
+  the witness alone fails and every proper subset passes.
+- Exercise both ancestor directions at depth, subgroup operands, new siblings,
+  empty frames, both kinds of duo membership and mesh taps. Let a mesh bar
+  or generated duo frame stand higher than `a` under `above: [a, G]`.
+- Check touching, `-eps`, just below it and roundoff after spread. Test unequal heights,
+  row ranges at 0.5 px and just above, and two 0.4 px steps spanning 0.8 px.
+- Horizontally disjoint bodies clear each other but an idle south terminal
+  projects 1 px too far. Refuse in `inspect` and on replay with recomputed
+  digests. Repeat for frame, unnamed and turned terminals. Test missing and
+  duplicate geometry, sorted keys, changed strength and an old snapshot.
+
+### 07b · Refusals and router calls
+
+- Repeat the idle terminal miss on both ordinary search paths. Require zero
+  router calls, one refusal even for duplicate scenes and no excess ordinary
+  proposals in either fast family, including outward starts.
+- Count calls on changed channel and spread scenes. Retain the valid draft
+  and refused retry. Check finished fabric and shared-hub drawings still fail
+  on a required miss. A constructed surviving proposal with stale boxes must
+  leave a named refusal and an unchanged previous file.
 
 ### 08 · Grid and budgets
 
-- Put both nodes first in unequal nested frames, one with a
-  bottom title. Force port growth and odd/even body heights. Assert world
-  centres after the last repack, both frames' containment and at least one
-  routed `relations` proposal. Local row numbers cannot pass this assertion.
+- Force growth with odd/even body heights in unequal nested frames, one with
+  a bottom title. Check final world centres and containment. Require a valid
+  `strategy: relations` candidate on a sheet where `work.placement` shows
+  every ordinary proposal was refused before routing and at least one ran.
+- Change face order on each growth repack. Assert five packs, ending with
+  the last fitting order or a named refusal.
+- On the expanded fixture put unequal-height peer routers in one seed row
+  under a wide provider. Assert equal centre y and a pair centred under the
+  provider within row slack (the provider centre lies between the two router
+  centres in x). Compare x with `arrange` when all cuts hold.
 - Force a wrap and a vertical order contrary to a requirement. Include an
   isolated node, a nested duo and an empty frame. Exercise every flow and
   grid-only search. Assert the solved boxes survive growth, title room and
   mesh extension. A discarded seed cut must never trigger a contradiction.
-- Assert 2, 4 and 6 attempted slots for successful fast, full and forced
-  fallback. Include duplicates, an ordinary fast winner, landscape eligibility,
-  preference-only input and conflicting preferences. Compare serial, parallel
-  and browser drawings, ordered refusals and counts where available.
+- Require 2, 4 and 4 total slots for fast success, full and forced fallback
+  with requirements. Preferences alone always get 200 and 202 with grid.
+  Check exact IDs, duplicates, an ordinary fast winner, landscape, opposite
+  preferences and all engine filters. Compare serial, parallel and browser
+  drawings, ordered refusals and counts where available.
 - On both synthetic hub variants at 9 and 16 px, add one provider port and link
   to one hub. Require successful full and fast layouts before and after the
   edit, with and without a previous drawing for the edit. Reverse nodes, groups,
@@ -515,26 +507,24 @@ for byte-identical saved layouts and absent optional fields on corpus and sweep.
 
 ### 09 · Ranking and report
 
-- Check zero, one and several misses, two equally ranked drawings separated
-  by a preference, a miss that wins on readability, the stability band and a
-  conflicting preference. Reverse mutually incompatible preferences. Verify
-  the owner-reviewed weight, bounded total and one charge per statement.
-- Add ten descendants under the same limiting subgroup.
-  A miss still costs one share. A much larger gap deficit cannot cost more.
-- Make the final leader differ from the initial ranking. Compare actual centre
-  ranges and limiting gaps with CLI text and JSON, score, individual alternatives,
-  saved replay and browser output. Check one warning per conflict, no invented
-  gap on an empty expansion and filter warnings on preferred-only searches.
+- Verify 0, W and 2W for zero, one and two eligible misses, the W × E bound,
+  stability, a ranking tie decided by W and a miss that wins on readability.
+  Reverse mutually incompatible preferences. Add a proven conflict and
+  require the same costs and ordering for both drawings and one warning.
+- Add ten descendants under the same limiting subgroup or increase the
+  deficit. One missed statement still costs W. Adding a held preference
+  must leave that price unchanged.
+- Under proposal P refuse a shortcut that trades one held preference for
+  another at equal cost. Allow a paid trade through ranking.
+- Change the leader after ranking. Measure after end correction and compare
+  score, JSON diagnostics, alternatives, replay and browser records. Check
+  quiet text output for held statements, filter warnings and empty expansions.
 
 ### 10 · Guards
 
-- Exercise each moving pass in the table with a forbidden copy and a legal
-  control. Assert the pass ran, the named guard or refusal, unchanged incumbent
-  bytes and a later legal move surviving within the same count. Include a joined
-  patch, vertical reflection, bottom title, bank resize, fitted frame, trial
-  challenger and free alignment. A no-op pass cannot establish protection.
-- A direct-line seat keeps endpoints and node boxes and saves
-  a bend, but a newly turned south terminal crosses the required top. Refuse it.
-  Also test a title turn splitting a cross-parent row and an x-only move that
-  should still win. Check preference regressions on a shortcut and a legal
-  paid trade through ranking. Verify final reports after end correction.
+- For each pass with a positive count, reproduce a measured refusal and a
+  legal control. Assert the guard ran, incumbent bytes survived and a later
+  valid move could win within the same bound. Repeat the refusal counts.
+- Include a visually plausible failure in the measurements, such as a new
+  south seat that saves a bend but crosses the required top, or a title
+  turn that splits a cross-parent row. Keep a legal x-only move as control.

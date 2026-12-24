@@ -16,14 +16,22 @@ author's groups, link direction and endpoints stay intact.
 `sameRow` equates node centre heights on the sheet. `above` separates vertical extents,
 including port boxes. A member above its own group stands above the other members,
 including those in nested groups. The reverse order puts the member below them.
+Generated duo frames and mesh bars are outside this comparison and may stand
+higher than the member. All four `sheet.flow` directions are supported and leave
+the meaning of each relation unchanged.
 The [relative placement design](../design/relative-placement.md) defines the boxes,
 expansion and checks.
 
 A relation is required unless marked preferred. Required relations join the checks of
 [ADR-0030](0030-replace-the-layout-engine.md) for every candidate, revision and replay.
-Preferred relations can cost a bounded amount in the comparison of whole drawings.
-The final drawing shows which held. Both strengths get dedicated grid proposals when
-grid is enabled. Other engines can still win.
+Each missed preference costs the same fixed amount in the comparison of whole
+drawings. A proven conflict with requirements gives only a warning. Both strengths
+get dedicated grid proposals when grid is enabled. Other engines can still win.
+
+**Proposal (P) for owner review with the ticket 09 pairs.** A pass that replaces
+the leader outside cost ranking must preserve every preference the leader held.
+This veto applies whatever the price of a miss. Show its effect alongside the
+proposed price in crossings.
 
 ## Failure and compatibility
 
