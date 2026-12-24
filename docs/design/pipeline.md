@@ -617,8 +617,8 @@ alternative. Replay uses the saved coordinates directly.
 `distinctDrawings` merges equal drawings and records the other proposals that found them
 (`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the tried and routed proposals, the first failure of each stage in proposal order and, for
-each requirement, the routed placements in which it held (`src/placement/attempts.ts`). On a sheet with
+and the message gives the tried proposals and the placements sent to the router, the first failure of each stage in
+proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
 relations a refusal records its `stage` (`place`, `route` or `check`); a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
@@ -823,8 +823,7 @@ their file gives.
 
 `saveAutoLayout` checks the drawing and writes it with its topology, a topology digest and a
 geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). The topology digest (`topology.ts`) reads the placement
-relations in canonical order with the strength written out, and leaves out `sheet.viewport` and `minScreenPx`,
-which change no drawing; every other list keeps its order. An outer end is part of the drawing
+relations in canonical order with the strength written out; every other list keeps its order. An outer end is part of the drawing
 (`outerEnds` on the wire); a layout without it replays as before. `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
 geometry or an old format gives an actionable error; a topology error names the first input path that differs. A previous drawing (`--previous`) is checked

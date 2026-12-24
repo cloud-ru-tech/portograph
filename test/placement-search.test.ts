@@ -8,6 +8,10 @@ import {
   parseWithDiagnostics, renderDrawio, restoreFinalLayout, routeLayout, saveAutoLayout,
 } from '../src/index.js';
 import type { Drawing, InputDocument } from '../src/index.js';
+import { digest } from '../src/auto/digest.js';
+import { topologyDigest } from '../src/auto/topology.js';
+import { engineWarning } from '../src/placement/engine.js';
+import { canonicalStatements } from '../src/placement/statements.js';
 
 const sheet = (name: string) => readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8');
 const rules = {
@@ -101,6 +105,10 @@ describe('engine option', () => {
   it('keeps the filter for preferences alone', () => {
     const wish: InputDocument = { ...required, placement: [{ above: ['served', 'serving'], strength: 'preferred' }] };
     expect(autoLayout(wish, { engine: 'free' }).recommended.engine).toBe('free');
+    const warns = (doc: InputDocument, engine?: 'free' | 'grid') => engineWarning(canonicalStatements(doc), engine)?.code;
+    expect([warns(wish, 'free'), warns(wish, 'grid'), warns(wish)]).toEqual(['PLACEMENT_FILTERED', undefined, undefined]);
+    // A requirement gives the error alone, also beside a preference.
+    expect(warns({ ...wish, placement: [...wish.placement!, { sameRow: ['a', 'b'] }] }, 'free')).toBeUndefined();
   });
 });
 
@@ -113,13 +121,16 @@ describe('exhausted search', () => {
       const { message, code, refused } = error as NoValidLayout;
       expect(code).toBe('PLACEMENT_EXHAUSTED');
       expect(refused.length).toBeGreaterThan(0);
-      const lines = message.split('\n'), [, tried, routed] = /^No valid drawing found\. Tried (\d+) proposals and routed (\d+)\.$/.exec(lines[0]!)!;
+      const lines = message.split('\n'), [, tried, routed] = /^No valid drawing found\. Tried (\d+) proposals and sent (\d+) placements to the router\./.exec(lines[0]!)!;
+      // On this sheet every proposal fails once, so the refusals count the proposals too.
+      expect(Number(tried)).toBe(refused.length);
+      expect(lines[0]!.includes('the fast search and the full search')).toBe(fast);
       expect(Number(tried)).toBeGreaterThanOrEqual(Number(routed));
       expect(lines.filter(l => l.startsWith('Placement failed on ')).length).toBe(1);
       const required = lines.filter(l => l.startsWith('Required '));
       expect(required.map(l => /^Required (.*) held in/.exec(l)![1])).toEqual(['above [a, d]', 'above [b, e]', 'above [c, f]', 'above [d, b]', 'above [e, c]']);
       for (const line of required) {
-        const [, held, of] = /held in (\d+) of (\d+) routed placements\.$/.exec(line)!;
+        const [, held, of] = /held in (\d+) of (\d+) placements sent to the router\.$/.exec(line)!;
         expect(of).toBe(routed);
         expect(Number(held)).toBeLessThanOrEqual(Number(of));
       }
@@ -146,7 +157,7 @@ describe('command line', () => {
       expect(existsSync(out)).toBe(false);
       return { status: r.status, error: r.err.trim().split('\n').map(l => JSON.parse(l)).find(e => e.severity === 'error') };
     };
-    expect(run(rules.groups, '--engine', 'general')).toMatchObject({ status: 2, error: { code: 'PLACEMENT_ENGINE', path: '$.placement' } });
+    expect(run(rules.groups, '--engine', 'general')).toMatchObject({ status: 2, error: { code: 'PLACEMENT_ENGINE', path: '$.placement', message: 'Required placement needs grid. Remove --engine general or use --engine grid.' } });
     expect(run(rules.groups + '  - {above: [serving, served]}\n')).toMatchObject({ status: 2, error: { code: 'PLACEMENT_CONTRADICTION', line: 17 } });
     expect(run(exhausted)).toMatchObject({ status: 3, error: { code: 'PLACEMENT_EXHAUSTED' } });
   });
@@ -158,10 +169,19 @@ describe('command line', () => {
     expect(saved.status, saved.err).toBe(0);
     expect(cli('', 'layout', map, '--parallel').out).toBe(readFileSync(layout, 'utf8'));
     expect(cli('', 'render', map, '--layout', layout, '-o', join(dir, 'map.svg')).status).toBe(0);
+    // The lower frame moves up by itself: both digests are right, and the requirement fails.
+    const file = JSON.parse(readFileSync(layout, 'utf8')), lone = parse('nodes: {a: {}, b: {}}\nplacement: [{above: [a, b]}]');
+    const drawing = autoLayout(lone).recommended.drawing, broken = join(dir, 'broken.layout.json');
+    for (const b of drawing.items) if (b.id === 'b') { const y = drawing.items.find(x => x.id === 'a')!.y; b.titleBox.y += y - b.y; b.y = y; b.x += 200; b.titleBox.x += 200; }
+    drawing.canvas.w += 400;
+    writeFileSync(broken, JSON.stringify({ ...file, document: lone, topology: topologyDigest(lone), drawing, geometry: digest(drawing) }));
+    const refused = cli('', 'render', broken, '-o', join(dir, 'broken.svg'));
+    expect(refused.err).toContain('PLACEMENT_VIOLATION at ' + broken + ': Invalid saved geometry: PLACEMENT_VIOLATION: $.placement[0] above [a, b] failed.');
+    expect(refused.status).toBe(3);
     writeFileSync(map, rules.groups.replace('{above: [served, serving]}', '{above: [served, serving], strength: preferred}'));
     const changed = cli('', 'render', map, '--layout', layout, '-o', join(dir, 'other.svg'));
     expect(changed.status).toBe(2);
-    expect(changed.err).toContain('PLACEMENT_MISMATCH at ' + map + ': Saved topology differs at $.placement[0].strength. Run portograph layout again.');
+    expect(changed.err).toContain('PLACEMENT_MISMATCH at ' + map + ': Saved topology differs at $.placement[0].strength: it is required in the saved layout and preferred in the input. Run portograph layout again.');
   });
 
   it('warns once for a conflict, and names a filter that excludes grid', () => {

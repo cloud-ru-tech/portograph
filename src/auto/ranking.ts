@@ -57,8 +57,8 @@ export interface LayoutSearch {
 export class NoValidLayout extends Error {
   /** `PLACEMENT_EXHAUSTED` when the sheet has required placement relations. */
   readonly code?: string;
-  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[] }) {
-    super(required ? exhaustedText(required.relations,refused,required.attempts) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
+  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; fallback: boolean }) {
+    super(required ? exhaustedText(required.relations,refused,required.attempts,required.fallback) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
     this.name = 'NoValidLayout';
     if (required) this.code = 'PLACEMENT_EXHAUSTED';
   }

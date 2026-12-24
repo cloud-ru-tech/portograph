@@ -64,10 +64,10 @@ ${placement}`;
     const read = (placement: string) => parseWithDiagnostics(source(placement)).diagnostics;
     expect(read('  - {sameRow: [a, b]}\n  - {above: [a, west]}\n  - {above: [d, b], strength: preferred}\n  - {above: [west, east]}\n')).toEqual([{
       code: 'PLACEMENT_CONTRADICTION', severity: 'error', path: '$.placement[3]', line: 7, column: 5,
-      message: '$.placement[0] sameRow [a, b] conflicts with $.placement[3] above [west, east]. west contains a and east contains b.',
+      message: '$.placement[0] sameRow [a, b] conflicts with $.placement[3] above [west, east]. west contains a. east contains b.',
     }]);
     expect(read('  - {above: [a, west]}\n  - {sameRow: [a, c, d]}\n')[0]!.message).toBe(
-      '$.placement[0] above [a, west] conflicts with $.placement[1] sameRow [a, c, d]. above [a, west] puts a over rack and rack contains c and sameRow [a, c, d] joins c and a.');
+      '$.placement[0] above [a, west] conflicts with $.placement[1] sameRow [a, c, d]. above [a, west] puts a over rack. rack contains c. sameRow [a, c, d] joins c and a.');
     expect(read('  - {above: [west, east]}\n  - {sameRow: [c, d]}\n')[0]!.message).toContain('west contains c through rack');
   });
 
@@ -124,7 +124,7 @@ describe('proof against boxes', () => {
   }
 
   it('gives boxes that measure as held, or a witness that fails alone while every proper subset passes', () => {
-    let held = 0, failed = 0;
+    let held = 0, failed = 0, chains = 0;
     for (const [s, shape] of shapes.entries()) {
       const all = statements(shape);
       // A fixed walk over sets of two to four statements.
@@ -145,6 +145,15 @@ describe('proof against boxes', () => {
         }
         failed++;
         expect(scene).toBeUndefined();
+        // The fewest edges keep each containment sentence on the one true path between its two items.
+        for (const fact of contradiction.facts) {
+          const [, outer, inner, through] = /^(\w+) contains (\w+?)(?: through (.*))?\.$/.exec(fact) ?? [];
+          if (!outer) continue;
+          const path: string[] = [];
+          for (let up = shape[inner!]!.replace('^', ''); up !== outer; up = shape[up]!.replace('^', '')) path.unshift(up);
+          expect(through ?? '', `${s}/${i}: ${fact}`).toBe(path.join(', '));
+          chains++;
+        }
         const witness = contradiction.statements.map(x => picked[x.index]!);
         expect(prove(tree(shape, witness)).contradiction, `${s}/${i}`).toBeDefined();
         for (const out of witness) {
@@ -155,6 +164,7 @@ describe('proof against boxes', () => {
     }
     expect(held).toBeGreaterThan(300);
     expect(failed).toBeGreaterThan(300);
+    expect(chains).toBeGreaterThan(100);
   });
 
   it('handles a deep valid tree without recursion', () => {

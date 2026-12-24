@@ -18,6 +18,8 @@ export interface Statement {
   key: string;
 }
 
+export const byCode = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+export const isRequired = (s: Pick<Statement, 'strength'>) => s.strength === 'required';
 export const statementPath = (s: Pick<Statement, 'index'>) => `$.placement[${s.index}]`;
 export const statementText = (s: Pick<Statement, 'operator' | 'ids'>) => `${s.operator} [${s.ids.join(', ')}]`;
 
@@ -81,5 +83,5 @@ export function canonicalStatements(doc: Items & Pick<InputDocument, 'placement'
       ? new Map(Object.entries(item).filter(([, field]) => field !== undefined)) : item)
     : source;
   // The keys are distinct, so the order is total.
-  return readPlacement(value, doc).map(canonical).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  return readPlacement(value, doc).map(canonical).sort((a, b) => byCode(a.key, b.key));
 }

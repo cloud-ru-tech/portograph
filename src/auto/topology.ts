@@ -1,51 +1,27 @@
 import type { InputDocument } from '../schema.js';
+import { PlacementError } from '../placement/error.js';
 import { canonicalStatements, statementPath } from '../placement/statements.js';
 import { digest } from './digest.js';
 
-/** The part of a document that a saved layout depends on, and its digest. */
+/** The part of a document that a saved layout depends on: its digest, and where two of them differ. */
 
 type Fields = Record<string, unknown>;
 const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** `value` without `key`: the same object when it has no such key, undefined when nothing else was in it. */
-function without(value: unknown, key: string): unknown {
-  if (!isRecord(value) || !Object.hasOwn(value, key)) return value;
-  const { [key]: _omitted, ...rest } = value;
-  return Object.keys(rest).length ? rest : undefined;
-}
-function replace(value: Fields, key: string, next: unknown): Fields | undefined {
-  if (next === value[key]) return value;
-  return next === undefined ? without(value, key) as Fields | undefined : { ...value, [key]: next };
-}
-
-/** `sheet.viewport` and `minScreenPx` only make a warning, which a replay computes again. They change no drawing. */
-function withoutScreen(doc: Fields): Fields {
-  let result = replace(doc, 'sheet', without(doc.sheet, 'viewport'))!;
-  if (!isRecord(doc.classes)) return result;
-  let classes: Fields | undefined = doc.classes;
-  for (const [name, style] of Object.entries(doc.classes)) {
-    if (!isRecord(style)) continue;
-    let kept: Fields | undefined = style;
-    for (const text of ['title', 'portLabel']) if (kept) kept = replace(kept, text, without(kept[text], 'minScreenPx'));
-    if (kept !== style && classes) classes = replace(classes, name, kept);
-  }
-  result = replace(result, 'classes', classes)!;
-  return result;
-}
 
 /** Link and port order carry identity and stay. The order of `placement` and of its rows has no meaning. */
 function projection(doc: InputDocument): Fields {
   const { placement: _authored, ...rest } = doc;
   const statements = canonicalStatements(doc);
   return {
-    ...withoutScreen(rest),
+    ...rest,
     ...(statements.length ? { placement: statements.map(({ operator, ids, strength }) => ({ [operator]: ids, strength })) } : {}),
   };
 }
 
-/** Equal to `digest(doc)` for a document without relations and screen fields, as every saved layout through 0.7 has it. */
+/** Equal to `digest(doc)` for a document without relations, as every saved layout through 0.7 has it. */
 export const topologyDigest = (doc: InputDocument): string => digest(projection(doc));
 
+/** The first path that differs. The keys are sorted: the key order of a saved file has no meaning. */
 function firstPath(a: unknown, b: unknown, path: string): string | undefined {
   if (Object.is(a, b)) return;
   const lists = Array.isArray(a) && Array.isArray(b);
@@ -60,21 +36,31 @@ function firstPath(a: unknown, b: unknown, path: string): string | undefined {
 }
 
 /** The first statement, in canonical order, that differs, at its place in the supplied document. */
-function placementPath(saved: InputDocument, doc: InputDocument): string | undefined {
+function placementDifference(saved: InputDocument, doc: InputDocument): string | undefined {
   const before = new Map(canonicalStatements(saved).map(s => [s.key, s])), after = canonicalStatements(doc);
   for (const s of after) {
     const old = before.get(s.key);
     if (!old) return statementPath(s);
-    if (old.strength !== s.strength) return `${statementPath(s)}.strength`;
+    if (old.strength !== s.strength) return `${statementPath(s)}.strength: it is ${old.strength} in the saved layout and ${s.strength} in the input`;
   }
   // Every supplied statement is in the saved layout, so the saved layout has one more.
   return before.size > after.length ? '$.placement' : undefined;
 }
 
-/** The first input path at which the topology of a saved layout differs from the supplied one. */
-export function topologyDifference(saved: InputDocument, doc: InputDocument): { path: string; placement: boolean } | undefined {
-  const placed = placementPath(saved, doc);
-  if (placed) return { path: placed, placement: true };
-  const path = firstPath(projection(saved), projection(doc), '$');
-  return path === undefined ? undefined : { path, placement: false };
+/**
+ * Why a saved layout does not belong to `doc`. The saved document is a claim (R5): it only words the error. The text
+ * gives paths and words of the schema, never a label or a `meta` value of the author.
+ */
+export function topologyMismatch(saved: unknown, doc: InputDocument): Error {
+  const advice = '. Run portograph layout again.';
+  try {
+    const placed = placementDifference(saved as InputDocument, doc);
+    if (placed) return new PlacementError('PLACEMENT_MISMATCH', 'Saved topology differs at ' + placed + advice);
+    const path = firstPath(projection(saved as InputDocument), projection(doc), '$');
+    return new Error(path ? `Saved layout belongs to a different topology: ${path} differs${advice}`
+      : 'The topology digest of the saved layout is damaged or modified' + advice);
+  } catch {
+    // A damaged saved document has no topology to compare. The digests already differ.
+    return new Error('Saved layout belongs to a different topology' + advice);
+  }
 }

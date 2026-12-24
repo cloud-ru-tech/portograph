@@ -2,40 +2,50 @@ import type { InputDocument } from '../schema.js';
 import { fail, own } from '../validation.js';
 import type { WarningCollector } from '../validation.js';
 import { provePlacement } from './heights.js';
-import { canonicalStatements, statementPath, statementText } from './statements.js';
-import type { Statement } from './statements.js';
+import { byCode, canonicalStatements, isRequired, statementPath, statementText } from './statements.js';
+import type { Operator, Statement } from './statements.js';
 
 /** All of `upper` stands above all of `lower`. Each is a node or a whole group. */
 export interface PlacementPair { upper: string; lower: string }
 /** `pairs` is the expansion of an `above` statement in (upper, lower) order; a row has none. */
 export interface CompiledStatement extends Statement { pairs: PlacementPair[] }
-/** Required rows that share a node, merged: one height for all of `ids`. */
-export interface RowComponent { ids: string[]; statements: string[] }
+/** One thing that a drawing must hold: an `above` statement, or all required rows that share a node, as one row of `ids`. */
+export interface Requirement { operator: Operator; ids: string[]; statements: string[] }
 
 /** The authored tree and the statements as plain data, so a worker can take them. It holds no generated frame or mesh. */
 export interface CompiledPlacement {
   /** Canonical order. */
   statements: CompiledStatement[];
-  rows: RowComponent[];
+  /** By the key of the first statement of each. A check, a count and a message name each one once. */
+  requirements: Requirement[];
   /** Every authored node and group, by ID. */
   tree: { id: string; kind: 'node' | 'group'; parent?: string }[];
   /** The items that a statement measures, by ID, with the terminals that each must own in a drawing. */
   measured: { id: string; pins: string[] }[];
 }
 
-const byCode = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const parentOf = (doc: InputDocument, id: string) => own(doc.nodes, id)?.group || own(doc.groups, id)?.parent;
 
 /** The frames that hold `id`, from the nearest outwards. */
 function ancestry(doc: InputDocument, id: string): string[] {
-  const path: string[] = [], seen = new Set([id]);
-  for (let at = parentOf(doc, id); at !== undefined; at = parentOf(doc, at)) {
-    // Only direct library input can hold a cycle here: the readers refuse it earlier.
-    if (seen.has(at)) fail(`$.groups.${at}.parent`, 'Group parent cycle', 'GROUP_CYCLE');
-    seen.add(at);
-    path.push(at);
-  }
+  const path: string[] = [];
+  for (let at = parentOf(doc, id); at !== undefined; at = parentOf(doc, at)) path.push(at);
   return path;
+}
+
+/** The readers refuse these trees earlier; direct library input can hold one. Each item is walked once. */
+function checkTree(doc: InputDocument, tree: CompiledPlacement['tree']) {
+  const checked = new Set<string>();
+  for (const { id, kind, parent } of tree) {
+    const path = `$.${kind}s.${id}.${kind === 'node' ? 'group' : 'parent'}`;
+    if (parent !== undefined && !own(doc.groups, parent)) fail(path, `Unknown group ${parent}`, 'UNKNOWN_REFERENCE');
+    const walk = new Set<string>();
+    for (let at: string | undefined = id; at !== undefined && !checked.has(at); at = parentOf(doc, at)) {
+      if (walk.has(at)) fail(`$.groups.${at}.parent`, 'Group parent cycle', 'GROUP_CYCLE');
+      walk.add(at);
+    }
+    for (const at of walk) checked.add(at);
+  }
 }
 
 /**
@@ -56,19 +66,19 @@ function expand(doc: InputDocument, children: ReadonlyMap<string, string[]>, [fi
   return [{ upper: first!, lower: second! }];
 }
 
-function mergeRows(statements: readonly Statement[]): RowComponent[] {
-  let rows: RowComponent[] = [];
-  for (const s of statements) {
-    if (s.operator !== 'sameRow' || s.strength !== 'required') continue;
-    const met = rows.filter(row => row.ids.some(id => s.ids.includes(id)));
-    rows = rows.filter(row => !met.includes(row));
-    rows.push({
-      ids: [...new Set([...met.flatMap(row => row.ids), ...s.ids])].sort(byCode),
-      statements: [...met.flatMap(row => row.statements), s.key].sort(byCode),
-    });
+function mergeRequired(statements: readonly Statement[]): Requirement[] {
+  let found: Requirement[] = [];
+  for (const s of statements.filter(isRequired)) {
+    const { operator } = s;
+    const met = operator === 'above' ? [] : found.filter(r => r.operator === operator && r.ids.some(id => s.ids.includes(id)));
+    found = [...found.filter(r => !met.includes(r)), {
+      operator,
+      ids: met.length ? [...new Set([...met.flatMap(r => r.ids), ...s.ids])].sort(byCode) : s.ids,
+      statements: [...met.flatMap(r => r.statements), s.key].sort(byCode),
+    }];
   }
-  // The components are disjoint, so their first IDs differ.
-  return rows.sort((a, b) => byCode(a.ids[0]!, b.ids[0]!));
+  // No statement is in two of them, so the first keys differ.
+  return found.sort((a, b) => byCode(a.statements[0]!, b.statements[0]!));
 }
 
 /**
@@ -85,14 +95,15 @@ export function compilePlacement(doc: InputDocument, pins: readonly { id: string
     const parent = parentOf(doc, item.id);
     return parent === undefined ? item : { ...item, parent };
   }).sort((a, b) => byCode(a.id, b.id));
+  checkTree(doc, tree);
   const children = new Map(Object.keys(doc.groups).map(id => [id, [] as string[]]));
-  for (const { id, parent } of tree) if (parent !== undefined) children.get(parent)?.push(id);
+  for (const { id, parent } of tree) if (parent !== undefined) children.get(parent)!.push(id);
   const compiled = statements.map((s): CompiledStatement => ({ ...s, pairs: s.operator === 'above' ? expand(doc, children, s.ids) : [] }));
   const ids = new Set(compiled.flatMap(s => s.operator === 'sameRow' ? s.ids : s.pairs.flatMap(p => [p.upper, p.lower])));
   const terminals = new Map([...ids].sort(byCode).map(id => [id, [] as string[]]));
   for (const pin of pins) terminals.get(pin.owner)?.push(pin.id);
   return {
-    statements: compiled, rows: mergeRows(statements), tree,
+    statements: compiled, requirements: mergeRequired(statements), tree,
     measured: [...terminals].map(([id, own]) => ({ id, pins: own.sort(byCode) })),
   };
 }

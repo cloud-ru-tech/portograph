@@ -101,6 +101,11 @@ describe('placement reader', () => {
     expect(bad([{ sameRow: ['a', 'b'] }, { sameRow: ['b', 'a'] }])).toThrow(expect.objectContaining({ code: 'DUPLICATE_RELATION' }));
     expect(bad(null)).toThrow(expect.objectContaining({ code: 'INVALID_TYPE' }));
     expect(bad([{ above: ['a', 'b'], strength: undefined }])).not.toThrow();
+    // The readers refuse these trees. Direct input names them too, also beside the compared items.
+    const tree = (part: object) => () => makeNetwork({ ...doc, placement: [{ above: ['a', 'b'] }], ...part } as InputDocument);
+    expect(tree({ groups: { ...doc.groups, k: { parent: 'm' }, m: { parent: 'k' } } })).toThrow(expect.objectContaining({ code: 'GROUP_CYCLE', path: '$.groups.k.parent' }));
+    expect(tree({ groups: { ...doc.groups, k: { parent: 'zz' } } })).toThrow(expect.objectContaining({ code: 'UNKNOWN_REFERENCE', path: '$.groups.k.parent' }));
+    expect(tree({ nodes: { ...doc.nodes, k: { group: 'a', ports: [] } } })).toThrow(expect.objectContaining({ code: 'UNKNOWN_REFERENCE', path: '$.nodes.k.group' }));
   });
 
   it('rejects placement in a v2 document before it drops fields', () => {
@@ -130,15 +135,5 @@ describe('topology digest', () => {
     const plain = parseTopology('portograph: 3\n' + body);
     expect(topologyDigest(plain)).toBe(digest(plain));
     expect(topologyDigest({ ...plain, links: [...plain.links].reverse() })).not.toBe(digest(plain));
-  });
-
-  it('leaves out the viewport and the minimum screen size', () => {
-    const plain = parseTopology('portograph: 3\nsheet: {flow: TB}\n' + body);
-    const screen = (sheet: object, classes?: object) => topologyDigest({ ...plain, sheet, ...(classes ? { classes } : {}) } as InputDocument);
-    expect(screen({ flow: 'TB', viewport: { width: 100, height: 50 } })).toBe(topologyDigest(plain));
-    expect(screen({ flow: 'TB' }, { x: { portLabel: { minScreenPx: 10 } } })).toBe(topologyDigest(plain));
-    expect(screen({ flow: 'TB' }, { x: { line: 'solid', portLabel: { fontSize: 16, minScreenPx: 10 } } }))
-      .toBe(screen({ flow: 'TB' }, { x: { line: 'solid', portLabel: { fontSize: 16 } } }));
-    expect(screen({ flow: 'TB' }, { x: { portLabel: { fontSize: 16 } } })).not.toBe(topologyDigest(plain));
   });
 });

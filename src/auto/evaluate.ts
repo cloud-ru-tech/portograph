@@ -1,5 +1,6 @@
 import { haloParents } from './halo.js';
 import { placementErrors } from '../placement/measure.js';
+import { eps, validBox as valid } from './box.js';
 import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
@@ -10,9 +11,7 @@ import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
-/** The owned coordinate tolerance of stage 5, in px. */
-export const eps = 1e-5;
-export { shallowSine };
+export { eps, shallowSine };
 export const REFERENCE_ASPECT = 1.5;
 export const OPEN_ASPECT_WEIGHT = 0.35;
 const right = (a: Rect) => a.x + a.w;
@@ -22,7 +21,6 @@ const contains = (a: Rect, b: Rect) => b.x >= a.x - eps && b.y >= a.y - eps &&
 const overlaps = (a: Rect, b: Rect) => right(a) > b.x + eps && right(b) > a.x + eps &&
   bottom(a) > b.y + eps && bottom(b) > a.y + eps;
 const finite = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
-const valid = (r: Rect) => finite(r) && Number.isFinite(right(r)) && Number.isFinite(bottom(r)) && r.w > 0 && r.h > 0;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const same = (a: Point, b: Point) => distance(a, b) < eps;
 const equalLabel = (a?: Caption, b?: Caption) => a?.text === b?.text && a?.w === b?.w && a?.h === b?.h &&

@@ -23,7 +23,7 @@ import { makeNetwork, snapshotNetwork } from './network.js';
 import { evaluate, evaluateSnapshot } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
-import { topologyDifference, topologyDigest } from './topology.js';
+import { topologyDigest, topologyMismatch } from './topology.js';
 import { requirePossible } from '../placement/compile.js';
 import { engineAllowed } from '../placement/engine.js';
 import { isViolation, VIOLATION } from '../placement/measure.js';
@@ -80,8 +80,8 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
   if (!candidates.length) {
     const {relations}=jobs[0]!.net;
-    throw new NoValidLayout(refused,relations?.statements.some(s=>s.strength==='required')
-      ? {relations,attempts:batches.flatMap(b=>b.placement??[])} : undefined);
+    throw new NoValidLayout(refused,relations?.requirements.length
+      ? {relations,attempts:batches.flatMap(b=>b.placement??[]),fallback} : undefined);
   }
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
@@ -188,18 +188,6 @@ function invalid(prefix:string,errors:string[],advice='') {
   return errors.some(isViolation) ? new PlacementError(VIOLATION,message+advice) : new Error(message);
 }
 
-/** Say where the topologies differ. The saved document is a claim (R5): it only words the error. */
-function mismatch(saved:{document?:unknown},doc:InputDocument) {
-  let difference:ReturnType<typeof topologyDifference>;
-  try {
-    difference=topologyDifference(saved.document as InputDocument,doc);
-  } catch {
-    // A damaged saved document has no comparable topology. The digests already differ.
-  }
-  if (difference?.placement) return new PlacementError('PLACEMENT_MISMATCH','Saved topology differs at '+difference.path+'. Run portograph layout again.');
-  return new Error('Saved layout belongs to a different topology'+(difference ? '. The first difference is at '+difference.path : '')+'. Run portograph layout again.');
-}
-
 export function saveAutoLayout(doc: InputDocument, drawing: Drawing): string {
   const { errors } = evaluateSnapshot(snapshotNetwork(doc,drawing), drawing);
   if (errors.length) throw invalid('Cannot save invalid drawing: ',errors);
@@ -226,7 +214,7 @@ function previousDrawing(source: string): Drawing {
 export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   const saved = JSON.parse(source);
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
-  if (saved.topology !== topologyDigest(doc)) throw mismatch(saved,doc);
+  if (saved.topology !== topologyDigest(doc)) throw topologyMismatch(saved.document,doc);
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
   const { errors } = evaluateSnapshot(snapshotNetwork(doc,saved.drawing), saved.drawing);
   if (errors.length) throw invalid('Invalid saved geometry: ',errors,' Run portograph layout again.');

@@ -17,7 +17,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
-- `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. A contradiction is an input error; a required relation that no drawing found keeps fails the layout.
+- `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. The layout fails when no valid drawing keeps a required relation.
 
 ## [0.7.3] - 2026-12-21
 

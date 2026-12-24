@@ -1,5 +1,5 @@
 import type { CompiledPlacement, CompiledStatement } from './compile.js';
-import { statementText } from './statements.js';
+import { byCode, isRequired, statementText } from './statements.js';
 
 /**
  * The height equations of the authored tree and the statements, as a graph of lower bounds: an edge `u -> v (gap)`
@@ -24,7 +24,7 @@ interface Graph { vertices: Vertex[]; edges: Edge[]; out: Edge[][] }
 export interface Witness {
   /** The smallest set of statements that cannot hold together, in authored order. */
   statements: CompiledStatement[];
-  /** At most one sentence: the containment and the expansions that join the statements. */
+  /** One sentence for each containment and each expansion that joins the statements. */
   facts: string[];
 }
 export interface PlacementProof {
@@ -32,8 +32,6 @@ export interface PlacementProof {
   /** Each preference that contradicts the requirements, in canonical order. */
   conflicts: { statement: CompiledStatement; witness: Witness }[];
 }
-
-const byCode = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 function heightGraph(compiled: CompiledPlacement, statements: readonly CompiledStatement[]): Graph {
   const kinds = new Map(compiled.tree.map(item => [item.id, item.kind]));
@@ -201,7 +199,7 @@ function witness(graph: Graph, cycle: readonly Edge[]): Witness {
       facts.push(`${statementText(statement)} puts ${id(edge.from)} over ${id(edge.to)}`);
   }
   close();
-  return { statements, facts: facts.length ? [facts.join(' and ') + '.'] : [] };
+  return { statements, facts: facts.map(fact => fact + '.') };
 }
 
 function conflict(compiled: CompiledPlacement, statements: readonly CompiledStatement[]): Witness | undefined {
@@ -212,11 +210,11 @@ function conflict(compiled: CompiledPlacement, statements: readonly CompiledStat
 
 /** Test the requirements together, then each preference alone with them. Preferences that conflict only with each other pass. */
 export function provePlacement(compiled: CompiledPlacement): PlacementProof {
-  const required = compiled.statements.filter(s => s.strength === 'required');
+  const required = compiled.statements.filter(isRequired);
   const contradiction = conflict(compiled, required);
   if (contradiction) return { contradiction, conflicts: [] };
   return {
-    conflicts: compiled.statements.filter(s => s.strength === 'preferred').flatMap(statement => {
+    conflicts: compiled.statements.filter(s => !isRequired(s)).flatMap(statement => {
       const found = conflict(compiled, [...required, statement]);
       return found ? [{ statement, witness: found }] : [];
     }),
@@ -228,7 +226,7 @@ export function provePlacement(compiled: CompiledPlacement): PlacementProof {
  * a common zero, with one value for each component. Undefined for a contradiction.
  */
 export function solveHeights(compiled: CompiledPlacement): Map<string, number> | undefined {
-  const graph = heightGraph(compiled, compiled.statements.filter(s => s.strength === 'required'));
+  const graph = heightGraph(compiled, compiled.statements.filter(isRequired));
   const component = components(graph);
   if (impossible(graph, component).length) return;
   const height = new Map<number, number>();

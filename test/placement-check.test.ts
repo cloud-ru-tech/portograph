@@ -6,7 +6,9 @@ import { eps } from '../src/auto/evaluate.js';
 import { snapshotNetwork } from '../src/auto/network.js';
 import type { Body, Drawing, Scene, Terminal } from '../src/auto/types.js';
 import { compilePlacement } from '../src/placement/compile.js';
-import { measurePlacement, placementErrors, rowTolerance } from '../src/placement/measure.js';
+import { measurePlacement, placementErrors, placementText, rowTolerance } from '../src/placement/measure.js';
+import { exhaustedText, PlacementTally } from '../src/placement/attempts.js';
+import { routeProposal } from '../src/auto/route-proposal.js';
 import { draw } from './placement-scene.js';
 import type { Seat } from './placement-scene.js';
 
@@ -22,7 +24,10 @@ describe('row measure', () => {
   it('compares the centres of unequal bodies, inclusive at 0.5 px', () => {
     const row = (shift: number) => measure([{ sameRow: ['b', 'a'] }], { items: [body('a', 0, 40), body('b', -20 + shift, 80)], pins: [port('b.p', 'b', 90, 300)] }).records[0]!;
     expect(rowTolerance).toBe(0.5);
-    expect(row(0)).toMatchObject({ held: true, range: 0, limiting: ['a', 'a'] });
+    expect(row(0)).toMatchObject({ held: true, range: 0 });
+    // Equal centres have no two ends to name.
+    expect(row(0).limiting).toBeUndefined();
+    expect(placementText([row(0)])).toBe('sameRow [a, b] holds. Centre range 0 px.');
     expect(row(0.5)).toMatchObject({ held: true, range: 0.5, limiting: ['a', 'b'] });
     expect(row(0.5 + 1 / 1024)).toMatchObject({ held: false, limiting: ['a', 'b'] });
     expect(row(-0.75)).toMatchObject({ held: false, range: 0.75, limiting: ['b', 'a'] });
@@ -38,6 +43,41 @@ describe('row measure', () => {
   });
 });
 
+describe('merged rows', () => {
+  const doc = nodes(['a', 'b', 'c', 'd', 'e'], [{ sameRow: ['c', 'd'] }, { above: ['a', 'e'] }, { sameRow: ['a', 'd'] }]);
+  const compiled = compilePlacement(doc)!;
+  const scene = (d: number, e: number): Scene => ({ items: [body('a', 0), body('b', 0), body('c', 0.4), body('d', d), body('e', e)], pins: [] });
+
+  it('reports one row once, with the statements that form it', () => {
+    expect(placementErrors(compiled, scene(0.8, 40))).toEqual([
+      'PLACEMENT_VIOLATION: $.placement[2] sameRow [a, d] and $.placement[0] sameRow [c, d] failed as one row. Centre range 0.8 px between a and d.']);
+  });
+
+  it('counts one row once, and every proposal and placement as it was', () => {
+    const tally = new PlacementTally(compiled);
+    tally.route(scene(0.8, 40));
+    tally.route(scene(0.4, 39));
+    tally.route(scene(0.4, 40));
+    tally.unplaced();
+    const { placement } = tally.result();
+    expect(placement).toEqual({ tried: 4, routed: 3, held: [2, 2] });
+    const text = (fallback: boolean) => exhaustedText(compiled, [], [placement!, placement!], fallback).split('\n');
+    expect(text(false)).toEqual([
+      'No valid drawing found. Tried 8 proposals and sent 6 placements to the router.',
+      'Required above [a, e] held in 4 of 6 placements sent to the router.',
+      'Required sameRow [a, d] and sameRow [c, d] held as one row in 4 of 6 placements sent to the router.',
+    ]);
+    expect(text(true)[0]).toBe('No valid drawing found. Tried 8 proposals and sent 6 placements to the router. The counts add the fast search and the full search after it, which can repeat a proposal.');
+    expect(new PlacementTally(undefined).result()).toEqual({});
+  });
+
+  it('keeps every missed requirement when a route draft fails', () => {
+    const source = parseTopology('nodes: {a: {}, b: {}, c: {}}\nplacement: [{above: [a, b]}, {above: [a, c]}]');
+    const drawing = draw(source, { a: [0, 90], b: [100, 0], c: [200, 0] }, {});
+    expect(() => routeProposal(makeNetwork(source), drawing, { retry: 'none' })).toThrow(/\[a, b\] failed.*; PLACEMENT_VIOLATION.*\[a, c\] failed/);
+  });
+});
+
 describe('above measure', () => {
   const gap = (y: number) => measure([{ above: ['a', 'b'] }], { items: [body('a', 0), body('b', y)], pins: [] }).records[0]!;
   it('accepts touching and the stage 5 tolerance, and refuses a larger overlap', () => {
@@ -47,6 +87,15 @@ describe('above measure', () => {
     expect(measure([{ above: ['a', 'b'] }], { items: [body('a', 0), body('b', -eps, 40)], pins: [] }).records[0]!.held).toBe(false);
     const edge = measure([{ above: ['a', 'b'] }], { items: [body('b', -eps), body('a', -40)], pins: [] }).records[0]!;
     expect(edge).toMatchObject({ held: true, gap: -eps });
+  });
+
+  it('prints a miss smaller than the print step in full', () => {
+    const near = measure([{ above: ['a', 'b'] }], { items: [body('b', -1.04e-5), body('a', -40)], pins: [] }).records[0]!;
+    expect(near.held).toBe(false);
+    expect(placementText([near])).toBe('above [a, b] failed. Gap −0.0000104 px.');
+    const wide = measure([{ sameRow: ['a', 'b'] }], { items: [body('a', -20), body('b', -19.4999996)], pins: [] }).records[0]!;
+    expect(placementText([wide])).toMatch(/^sameRow \[a, b\] failed\. Centre range 0\.50000040* ?\d* px/);
+    expect(placementText([{ ...wide, range: 12.3456 }])).toContain('Centre range 12.35 px');
   });
 
   it('accepts the roundoff of a scaled scene', () => {
@@ -207,13 +256,21 @@ describe('whole drawing', () => {
     const saved = saveAutoLayout(doc, good), [row, over, wish] = doc.placement!;
     const restore = (placement: PlacementRelation[] | undefined) => () => restoreAutoLayout({ ...doc, placement }, saved);
     const mismatch = (path: string) => expect.objectContaining({ code: 'PLACEMENT_MISMATCH', message: `Saved topology differs at ${path}. Run portograph layout again.` });
-    expect(restore([{ ...row!, strength: 'preferred' }, over!, wish!])).toThrow(mismatch('$.placement[0].strength'));
-    expect(restore([row!, over!, { ...wish!, strength: 'required' }])).toThrow(mismatch('$.placement[2].strength'));
+    const strength = (index: number, before: string, after: string) => mismatch(`$.placement[${index}].strength: it is ${before} in the saved layout and ${after} in the input`);
+    expect(restore([{ ...row!, strength: 'preferred' }, over!, wish!])).toThrow(strength(0, 'required', 'preferred'));
+    expect(restore([row!, over!, { ...wish!, strength: 'required' }])).toThrow(strength(2, 'preferred', 'required'));
     expect(restore([row!, { above: ['c', 'a'] }, wish!])).toThrow(mismatch('$.placement[1]'));
     expect(restore([row!, over!])).toThrow(mismatch('$.placement'));
     expect(restore(undefined)).toThrow(mismatch('$.placement'));
     expect(() => restoreAutoLayout({ ...doc, nodes: { ...doc.nodes, a: { ...doc.nodes.a!, label: 'A' } } }, saved))
-      .toThrow('Saved layout belongs to a different topology. The first difference is at $.nodes.a.label. Run portograph layout again.');
+      .toThrow('Saved layout belongs to a different topology: $.nodes.a.label differs. Run portograph layout again.');
+    // The first path does not depend on the key order of the file, and a list that only grows differs at its new entry.
+    const file = JSON.parse(saved), moved: InputDocument = { ...doc, nodes: { a: { ...doc.nodes.a!, label: 'A' }, b: doc.nodes.b!, c: { ...doc.nodes.c!, label: 'C' } } };
+    for (const nodes of [file.document.nodes, Object.fromEntries(Object.entries(file.document.nodes).reverse())])
+      expect(() => restoreAutoLayout(moved, JSON.stringify({ ...file, document: { ...file.document, nodes } }))).toThrow('$.nodes.a.label differs');
+    expect(() => restoreAutoLayout({ ...doc, links: [{ from: { node: 'a' }, to: { node: 'c' } }] }, saved)).toThrow('$.links[0] differs');
+    expect(() => restoreAutoLayout(doc, JSON.stringify({ ...JSON.parse(saved), topology: '0'.repeat(64) })))
+      .toThrow('The topology digest of the saved layout is damaged or modified. Run portograph layout again.');
     const damaged = JSON.stringify({ ...JSON.parse(saved), document: null });
     expect(() => restoreAutoLayout({ ...doc, placement: [] }, damaged)).toThrow(/^Saved layout belongs to a different topology\. Run/);
   });

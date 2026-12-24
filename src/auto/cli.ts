@@ -7,6 +7,7 @@ import { restoreFinalLayout, score, incompatibleLayout, type LayoutModel } from 
 import { publish } from '../publish.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
+import { canonicalStatements } from '../placement/statements.js';
 import { restoreAutoLayout, type LayoutSearch } from './index.js';
 import { text } from 'node:stream/consumers';
 
@@ -189,7 +190,7 @@ export async function autoMain(args:string[]):Promise<number> {
         if(replay){
           model={document,drawing:restoreAutoLayout(document,await readFile(replay,'utf8'))};
         }else{
-          const filtered=engineWarning(document,engine);
+          const filtered=engineWarning(canonicalStatements(document),engine);
           if(filtered)emit(filtered);
           const previous=previousPath?await readPrevious(previousPath):undefined;
           const options={engine,...(previous===undefined?{}:{previous}),...(flags.has('--fast')?{fast:true}:{})};
