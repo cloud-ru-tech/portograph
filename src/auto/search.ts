@@ -1,5 +1,5 @@
 import { fitFrames } from './frames.js';
-import { placeScene } from './place.js';
+import { placeScene, policyMatters, seatedOutward } from './place.js';
 import { finishDrawing, compose, evaluate, scoreRoutes } from './evaluate.js';
 import { placeMeshRows } from './mesh-rows.js';
 import { pairedTrials } from './pairs.js';
@@ -106,7 +106,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
       if (retained?.errors.length) refused.push({engine:'general',variant:-1,...at(net,'check','surviving-routes'),errors:['Surviving routes: '+retained.errors[0],...retained.errors.slice(1)]});
       else if (retained) {
         const {drawing,metrics}=retained;
-        const portOrientation=drawing.pins.some(p=>p.textRotation)?'outward':undefined;
+        const portOrientation=seatedOutward(drawing.pins)?'outward':undefined;
         const proposals:Candidate[]=[{drawing,metrics,engine:'general',variant:-1,strategy:'surviving-routes',portOrientation}];
         if (!fast) revise(net,proposals);
         candidates.push(...proposals);
@@ -123,7 +123,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     }
     const seen=new Set<string>();
     for (const outward of [false,true]) {
-      if (outward && (budget.exhausted || !net.pins.some(p=>p.kind==='named'))) break;
+      if (outward && (budget.exhausted || !policyMatters(net.pins))) break;
       const batch=search(net,only,outward,seen,grid.place,budget);
       candidates.push(...batch.candidates);
       refused.push(...batch.refused);
@@ -195,7 +195,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       let stage:RefusalStage='place';
       try {
         const drawing=trial.draw(crossBands,move);
-        if (outward && !drawing.pins.some(p=>p.textRotation)) return;
+        if (outward && !seatedOutward(drawing.pins)) return;
         budget.tally.route(drawing);
         stage='route';
         const {errors,metrics}=scoreRoutes(net,drawing);
@@ -335,7 +335,7 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
   const engine=grid?'grid':'general';
   const seen=new Set<string>(), channels=new Set<Drawing>();
   const upright:Candidate[]=[], turned:Candidate[]=[];
-  const named=net.pins.some(p=>p.kind==='named');
+  const named=policyMatters(net.pins);
   const work=net.links.length*(net.items.length+net.pins.length);
   const limit=Math.min(named?8:10,Math.max(1,Math.floor(120000/Math.max(1,work))));
   let starts:ReturnType<typeof generalPlacements>;

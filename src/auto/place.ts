@@ -15,14 +15,28 @@ export function onFace(t: Rect & { side: Face }, owner: Rect, tolerance: number)
 const horizontal = (side: Face) => side === 'N' || side === 'S';
 /** A half turn leaves the box unchanged. Keep both vertical headings
  * bottom-to-top, including short names that fit either way. Measure the
- * attachment span in world coordinates after turning the label. */
+ * attachment span in world coordinates after turning the label.
+ * The one rule of the turn: on a top or bottom face a named port is turned
+ * when its class says `always` (`Pin.turn`), else when the port policy
+ * (`outward`) does. On a left or right face no label is turned. */
 export function sizeOnFace(p: Pin, side: Face, outward = false) {
   const fan = p.fan ?? 0;
-  if (outward && horizontal(side) && p.kind === 'named') {
+  if ((outward || p.turn === 'always') && horizontal(side) && p.kind === 'named') {
     return { w: Math.max(p.h, fan), h: p.w, textRotation: -90 as const };
   }
   return horizontal(side) ? { w: Math.max(p.w, fan), h: p.h } : { w: p.w, h: Math.max(p.h, fan) };
 }
+/** Whether the port policy (`outward`) decides the turn of this port: a named port without an authored turn. */
+const followsPolicy = (p: Pin) => sizeOnFace(p, 'N', true).textRotation !== sizeOnFace(p, 'N').textRotation;
+/** Whether the two port policies can give two drawings: at least one port follows the policy. */
+export const policyMatters = (pins: readonly Pin[]) => pins.some(followsPolicy);
+/** The port policy that seated these terminals: outward when a port that follows the policy is turned.
+ * A label that its class turns says nothing about the others. */
+export const seatedOutward = (pins: readonly Terminal[]) => pins.some(p => p.textRotation === -90 && followsPolicy(p));
+/** Whether a terminal can move to `side` with the box and the turn that it has. Only the turn is read: the box of a
+ * seated terminal can be turned already, so the `w` and `h` that `sizeOnFace` gives for it have no meaning here. */
+export const keepsTurn = (p: Terminal, side: Face) =>
+  p.textRotation === sizeOnFace(p, side, p.textRotation === -90).textRotation;
 const span = (p: Pin, side: Face) => horizontal(side) ? p.w : p.h;
 const pitch = (p: Pin, side: Face) => span(p, side) + (p.kind === 'named' ? 4 : 9);
 interface Slot { pin: Pin; order: number; tie: number }
@@ -102,9 +116,9 @@ function orderPorts(net: Network, boxes: Placement, variant: number, outward: bo
     all.get(pin.owner)![side].push({ pin, order: Infinity, tie: 0 });
   }
   // Keep the declared order of idle banks when reading each face. Slots
-  // with the same measured size are interchangeable without a new layout.
+  // with the same measured size and turn are interchangeable without a new layout.
   const idle = new Map<string, Pin[]>();
-  const bank = (p: Pin) => JSON.stringify([p.owner,p.w,p.h]);
+  const bank = (p: Pin) => JSON.stringify([p.owner,p.w,p.h,followsPolicy(p)]);
   for (const pin of net.pins) if (!pin.active) {
     const key = bank(pin);
     if (!idle.has(key)) idle.set(key,[]);

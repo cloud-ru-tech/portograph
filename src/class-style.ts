@@ -1,9 +1,9 @@
-import { LINE_STYLES } from './schema.js';
-import type { ClassStyle, InputDocument, Node, Port, TextStyle } from './schema.js';
+import { LABEL_TURNS, LINE_STYLES } from './schema.js';
+import type { ClassStyle, InputDocument, Node, Port, PortLabelStyle, TextStyle } from './schema.js';
 import { fail, identifier, keys, map, own, put } from './validation.js';
 
-/** The declared `classes` of an input: how one entry is read, and which entry gives a text size to
- * a node or a port (ADR-0032). Every reader of a size asks `textSizes` (CODING_STANDARDS R1). */
+/** The declared `classes` of an input: how one entry is read, and which entry gives a text size or a
+ * label turn to a node or a port (ADR-0032). Every reader asks `textSizes` (CODING_STANDARDS R1). */
 
 /** The limits of an authored text size, in whole px of the drawing. Below 6 px a lower-case letter
  * is about 3 px high and no reader can read it at native size. 72 px is eight times the default
@@ -11,13 +11,30 @@ import { fail, identifier, keys, map, own, put } from './validation.js';
  * draw.io editor hold whole numbers. */
 export const FONT_SIZE = { min: 6, max: 72 } as const;
 
+function readFontSize(size: unknown, path: string): number {
+  if (typeof size !== 'number' || !Number.isInteger(size) || size < FONT_SIZE.min || size > FONT_SIZE.max)
+    fail(`${path}.fontSize`, `Expected a whole number of pixels from ${FONT_SIZE.min} to ${FONT_SIZE.max}`, 'INVALID_TYPE');
+  return size;
+}
+
 function readTextStyle(value: unknown, path: string): TextStyle {
   const fields = map(value, path);
   keys(fields, ['fontSize'], path);
-  const size = fields.get('fontSize');
-  if (typeof size !== 'number' || !Number.isInteger(size) || size < FONT_SIZE.min || size > FONT_SIZE.max)
-    fail(`${path}.fontSize`, `Expected a whole number of pixels from ${FONT_SIZE.min} to ${FONT_SIZE.max}`, 'INVALID_TYPE');
-  return { fontSize: size };
+  return { fontSize: readFontSize(fields.get('fontSize'), path) };
+}
+
+function readPortLabelStyle(value: unknown, path: string): PortLabelStyle {
+  const fields = map(value, path);
+  keys(fields, ['fontSize', 'turn'], path);
+  if (!fields.size) fail(path, 'Expected fontSize or turn', 'INVALID_TYPE');
+  const style: PortLabelStyle = {};
+  if (fields.has('fontSize')) style.fontSize = readFontSize(fields.get('fontSize'), path);
+  if (fields.has('turn')) {
+    const turn = LABEL_TURNS.find(known => known === fields.get('turn'));
+    if (turn === undefined) fail(`${path}.turn`, `Expected ${LABEL_TURNS.join(', ')}`, 'INVALID_TYPE');
+    style.turn = turn;
+  }
+  return style;
 }
 
 /** Read the root `classes` map. */
@@ -38,7 +55,7 @@ export function readClasses(value: unknown): Record<string, ClassStyle> {
       style.line = line;
     }
     if (fields.has('title')) style.title = readTextStyle(fields.get('title'), `${path}.title`);
-    if (fields.has('portLabel')) style.portLabel = readTextStyle(fields.get('portLabel'), `${path}.portLabel`);
+    if (fields.has('portLabel')) style.portLabel = readPortLabelStyle(fields.get('portLabel'), `${path}.portLabel`);
     put(classes, name, style);
   }
   return classes;
@@ -56,27 +73,36 @@ export function classField<T>(doc: Classes, text: string | undefined, read: (sty
   return undefined;
 }
 
-/** The authored text sizes in px. `undefined` means that no class sets one: the default applies.
- * The class of a port wins over the class of its node. */
+/** The authored text sizes in px, and the turn of a port label. `undefined` means that no class sets
+ * one: the default applies. The class of a port wins over the class of its node, field by field. */
 export function textSizes(doc: Classes) {
-  const label = (style: ClassStyle) => style.portLabel?.fontSize;
+  const ofPort = <K extends keyof PortLabelStyle>(field: K) => (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => {
+    const read = (style: ClassStyle) => style.portLabel?.[field];
+    return classField(doc, port.class, read) ?? classField(doc, node.class, read);
+  };
   return {
     title: (node: Pick<Node, 'class'>) => classField(doc, node.class, style => style.title?.fontSize),
-    port: (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) =>
-      classField(doc, port.class, label) ?? classField(doc, node.class, label),
+    port: ofPort('fontSize'),
+    turn: ofPort('turn'),
   };
 }
 
-const sized = (doc: Classes) => Object.entries(doc.classes ?? {})
-  .filter(([, style]) => style.title?.fontSize !== undefined || style.portLabel?.fontSize !== undefined).map(([name]) => name);
+const setBy = (doc: Classes, field: (style: ClassStyle) => unknown) => Object.entries(doc.classes ?? {})
+  .filter(([, style]) => field(style) !== undefined).map(([name]) => name);
+const size = (style: ClassStyle) => style.title?.fontSize ?? style.portLabel?.fontSize;
+const turn = (style: ClassStyle) => style.portLabel?.turn;
 
-/** Whether any declared class sets a text size. */
-export const hasTextSizes = (doc: Classes) => sized(doc).length > 0;
+/** Whether any declared class sets a text size or a label turn. */
+export const hasNameStyles = (doc: Classes) => setBy(doc, style => size(style) ?? turn(style)).length > 0;
 
-/** The one warning of the hand layout commands: their fonts are fixed. Absent without sizes. */
+/** The one warning of the hand layout commands: their fonts are fixed, and they already turn each label on a
+ * top or bottom side. Absent without a size and without `turn: always`; `auto` asks for nothing. */
 export function sizesNotApplied(doc: Classes) {
-  const names = sized(doc);
-  if (!names.length) return undefined;
-  return { severity: 'warning', code: 'size-not-applied', path: '$.classes',
-    message: `the text sizes of the input classes ${names.join(', ')} are not applied: a hand layout has fixed fonts` } as const;
+  const sizes = setBy(doc, size), turns = setBy(doc, style => turn(style) === 'always' ? true : undefined);
+  const parts = [
+    ...(sizes.length ? [`the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
+    ...(turns.length ? [`turn: always of the input classes ${turns.join(', ')} has no effect: a hand layout already turns each port label on a top or bottom side`] : []),
+  ];
+  if (!parts.length) return undefined;
+  return { severity: 'warning', code: 'size-not-applied', path: '$.classes', message: parts.join('; ') } as const;
 }

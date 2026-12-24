@@ -1,4 +1,4 @@
-import { LINE_STYLES, PLACEMENT_STRENGTHS } from './schema.js';
+import { LABEL_TURNS, LINE_STYLES, PLACEMENT_STRENGTHS } from './schema.js';
 
 /** One place where two JSON values differ. An absent value is `undefined`. */
 export interface Difference { keys: (string | number)[]; before: unknown; after: unknown }
@@ -44,6 +44,7 @@ export const pathText = (keys: readonly (string | number)[]): string =>
 const SHOWN: [path: string, words: readonly string[]][] = [
   ['classes.*.title.fontSize', []],
   ['classes.*.portLabel.fontSize', []],
+  ['classes.*.portLabel.turn', LABEL_TURNS],
   ['classes.*.line', LINE_STYLES],
   ['placement.*.strength', PLACEMENT_STRENGTHS],
   ['sheet.flow', ['TB', 'BT', 'LR', 'RL']],

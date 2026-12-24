@@ -87,8 +87,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
     [schema 1 binding contract](docs/drawio-binding-contract.md) and the author's `meta:`. SVG keeps the
     [native SVG binding contract](docs/svg-binding-contract.md).
 11. **No element is styled by value in YAML.** Nodes, ports, links and groups carry `class`; a profile and a
-    theme give the paint. A declared class can hold a line pattern and the text size of node names and port
-    labels ([ADR-0032](docs/adr/0032-let-a-class-set-the-text-size-of-names.md)).
+    theme give the paint. A declared class can hold a line pattern, the text size of node names and port
+    labels, and the turn of port labels ([ADR-0032](docs/adr/0032-let-a-class-set-the-text-size-of-names.md)).
 12. **The repository holds no real site data.** Fixtures, tests, docs and messages use invented names
     and documentation address ranges ([CONTRIBUTING.md](CONTRIBUTING.md#fixtures-and-personal-data)).
 

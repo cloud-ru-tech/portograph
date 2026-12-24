@@ -49,6 +49,9 @@ export interface Pin extends Size {
    * Absent: a 9 px regular label is compact, and the 10 px bold label of an old layout fills
    * the reservation. Only `port-label.ts` reads and writes the field. */
   labelStyle?: 'compact';
+  /** The label is always turned on a top or bottom side (`turn: always` of a class, ADR-0032).
+   * Absent: `auto`, the port policy of the search decides. Only `sizeOnFace` (place.ts) acts on it. */
+  turn?: 'always';
   active: boolean;
   kind: 'named' | 'anonymous' | 'frame';
 }

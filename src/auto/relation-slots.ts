@@ -6,7 +6,7 @@ import type { Seed } from './grid/relation-seeds.js';
 import { relationPacker, type Dropped, type Preferences } from './grid/relations.js';
 import { clearExits } from './direct.js';
 import { digest } from './digest.js';
-import { placeSolved } from './place.js';
+import { placeSolved, policyMatters } from './place.js';
 import { routeProposal } from './route-proposal.js';
 import type { Candidate, Refusal } from './ranking.js';
 import type { Engine, Network } from './types.js';
@@ -69,10 +69,10 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   earlierScenes: SlotBatch['seen'], refused: Refusal[], finish: (candidates: Candidate[]) => Candidate[]) {
   const seen = new Map(earlierScenes);
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
-  const named = net.pins.some(p => p.kind === 'named');
+  const turnable = policyMatters(net.pins);
   for (const slot of slots) {
     const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0 }, candidates: 0 };
-    const origin = { engine: 'grid' as const, variant: slot, ...(outward && named ? { portOrientation: 'outward' as const } : {}), strategy: 'relations' as const };
+    const origin = { engine: 'grid' as const, variant: slot, ...(outward && turnable ? { portOrientation: 'outward' as const } : {}), strategy: 'relations' as const };
     outcomes.push(outcome);
     let stage: RefusalStage = 'place';
     try {

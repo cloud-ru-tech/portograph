@@ -144,6 +144,14 @@ describe('slots of the relations strategy', () => {
     expect(refused.filter(r => r.strategy === 'relations').length).toBe(1);
   });
 
+  it('name the outward policy only where it decides the turn of a port', () => {
+    const origin = (turn: string) => {
+      const { recommended, alternatives } = autoLayout(parse(`classes: {up: {portLabel: {turn: ${turn}}}}\nnodes: {a: {class: up, ports: [p]}, b: {}}\nlinks: [[a.p, b]]\nplacement: [{above: [a, b]}]`), { engine: 'grid', fast: true });
+      return [recommended, ...alternatives].flatMap(c => [c, ...c.alsoFoundBy ?? []]).find(c => c.variant === 200)!.portOrientation;
+    };
+    expect([origin('auto'), origin('always')]).toEqual(['outward', undefined]);
+  });
+
   it('count an ordinary proposal without a placement', () => {
     spy.unplaced = true;
     const { work, refused } = autoLayout(parse(rows)), established = work!.placement!.ordinary.find(o => o.family === 'established')!;

@@ -345,7 +345,7 @@ function drawn(seed: number): string {
     const [list, name] = roll(2) ? [nodes, 'sameRow'] : [any, 'above'], a = pick(list);
     return `{${name}: [${a}, ${pick(list.filter(id => id !== a))}]}`;
   };
-  return `${roll(3) ? '' : `sheet: {flow: ${pick(['TB', 'BT', 'LR', 'RL'])}}\n`}classes: {big: {portLabel: {fontSize: ${pick([9, 40, 72])}}}}
+  return `${roll(3) ? '' : `sheet: {flow: ${pick(['TB', 'BT', 'LR', 'RL'])}}\n`}classes: {big: {portLabel: {fontSize: ${pick([9, 40, 72])}, turn: ${pick(['auto', 'always'])}}}}
 groups: {${groups.map((id, i) => `${id}: {${[i && roll(2) ? `parent: ${groups[roll(i)]}` : '', roll(3) ? '' : 'titleSide: bottom', roll(4) ? '' : 'label: A title that is wider than the nodes'].filter(Boolean).join(', ')}}`).join(', ')}}
 nodes: {${nodes.map(id => `${id}: {${[roll(3) ? `group: ${pick(groups)}` : '', named.includes(id) ? 'ports: [p, long_name]' : '', roll(2) ? 'class: big' : ''].filter(Boolean).join(', ')}}`).join(', ')}}
 links: [${links.join(', ')}]
