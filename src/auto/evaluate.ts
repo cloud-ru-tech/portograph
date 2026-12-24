@@ -1,5 +1,5 @@
 import { haloParents } from './halo.js';
-import { placementErrors } from '../placement/measure.js';
+import { checkPlacement } from '../placement/measure.js';
 import { eps, validBox as valid } from './box.js';
 import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
@@ -108,6 +108,8 @@ export interface Metrics {
   aspect: number;
   againstFlow: number;
   peerDistance: number;
+  /** The cost of the missed preferred placement relations. Only on a sheet with a preference that its requirements permit. */
+  placementCost?: number;
   refinementCost: number;
   cost: number;
 }
@@ -128,13 +130,15 @@ export function rankedTerms(net: Pick<Network,'aspect'>, m: Omit<Metrics,'refine
     crossings:m.crossings, maxCrossingsPerLink:m.maxCrossingsPerLink, shallowCrossings:m.shallowCrossings,
     crowdedBends:m.crowdedBends, bends:m.bends, traceTurns:m.traceTurns, length:m.length, area:m.area,
     aspectError:Math.abs(Math.log(m.aspect/(net.aspect??REFERENCE_ASPECT))), againstFlow:m.againstFlow,
-    peerDistance:m.peerDistance,
+    peerDistance:m.peerDistance, placementCost:m.placementCost??0,
   };
 }
 export type RankedTerm = keyof ReturnType<typeof rankedTerms>;
 
 // Keep the length scale and crossing weight common to scoring and revisions.
 export const crossingWeight = 5;
+/** The cost of one missed preferred placement relation. Provisional: the owner sets it from pairs of drawings. */
+export const missWeight = 0.5;
 export function sizeUnit(net: Network) {
   const nodes=net.items.filter(b=>b.kind!=='group');
   const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
@@ -288,9 +292,15 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       fail('Port ' + p.id + ' overlaps unrelated frame ' + f.id);
     blocks.push({r:p,id:p.id,kind:'port'});
   }
-  // Bodies and terminals are known here. Add every missed requirement, also past the
-  // limit above: the search counts each statement from these errors.
-  if (net.relations) for (const error of placementErrors(net.relations,drawing)) errors.add(error);
+  // Bodies and terminals are known here. Each preference that the requirements permit and the drawing misses costs the same,
+  // however far it misses.
+  let placementCost: number | undefined;
+  if (net.relations) {
+    const {preferences}=net.relations, {errors:wrong,held}=checkPlacement(net.relations,drawing);
+    // Add every missed requirement, also past the limit above: the search counts each statement from these errors.
+    for (const error of wrong) errors.add(error);
+    if (preferences.length) placementCost=missWeight*(preferences.length-held.length);
+  }
   let length=0, bends=0, crossings=0, shallowCrossings=0, againstFlow=0;
   const load=new Map<string,number>(), turns=new Map<string,number>();
   const segments: Segment[]=[];
@@ -496,14 +506,14 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   let maxCrossingsPerLink=0;
   for (const n of load.values()) maxCrossingsPerLink=Math.max(maxCrossingsPerLink,n);
   const crowdedBends=crowded.size;
-  const t=rankedTerms(net,{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance});
+  const t=rankedTerms(net,{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,placementCost});
   const refinementCost = Math.log1p(t.crossings/count)*crossingWeight + Math.log1p(t.shallowCrossings/count)*2.5
     + (t.bends*0.28+t.traceTurns*0.45)/count + Math.log1p(t.length/(count*unit))
     + Math.log1p(t.area/(items.length*unit*unit)) + t.aspectError*(net.aspect?1:OPEN_ASPECT_WEIGHT)
-    + t.againstFlow/count + t.peerDistance/Math.max(1,items.length);
+    + t.againstFlow/count + t.peerDistance/Math.max(1,items.length) + t.placementCost;
   // The peak load can move to another cable during refinement. Apply it
   // to the final comparison after crowded routes have been reconsidered.
   const cost=refinementCost+Math.log1p(t.maxCrossingsPerLink/8);
   if (!Number.isFinite(cost)) fail('Invalid layout metrics');
-  return {errors:[...errors],metrics:{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,refinementCost,cost}};
+  return {errors:[...errors],metrics:{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,...(placementCost===undefined ? {} : {placementCost}),refinementCost,cost}};
 }

@@ -21,6 +21,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - `sheet.viewport` and `minScreenPx` in `title` and `portLabel` give a warning when names are too small on that screen. The drawing does not change.
 - `classes.<name>.portLabel` accepts `turn: always`: port names on top and bottom sides are always turned by 90 degrees, and names on left and right sides stay upright. The default, `auto`, leaves the choice to the layout.
 - `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. The layout fails when no valid drawing keeps a required relation.
+- Each missed preferred relation has a fixed cost in the ranking and a warning. `score`, `ranking.json`, `--diagnostics json` and `placementReport` give the result of each relation.
 
 ### Changed
 

@@ -7,6 +7,8 @@ import { routeLayout } from '../route/index.js';
 import { renderSvg, renderDrawio, renderPng } from './index.js';
 import { autoMain, exportDrawing } from '../auto/cli.js';
 import { parseTopology, restoreAutoLayout } from '../auto/index.js';
+import { placementReport } from '../api.js';
+import { outcomeEvents } from '../placement/report.js';
 import { parseTheme, type AutoTheme } from '../auto/snack.js';
 
 export const renderUsage = '       portograph render <input.yaml> --layout <layout.yaml> -o <out.svg|out.drawio|out.png> [--scale 2] [--no-legend] [--preview]';
@@ -58,7 +60,8 @@ export async function renderMain(args: string[]): Promise<number> {
     const layoutText = await readFile(layoutPath!, 'utf8');
     if (layoutText.trimStart().startsWith('{') && layoutText.includes('"portografLayout"')) {
       if (preview || !legend) throw new Error('--preview and --no-legend apply only to hand-written layouts');
-      const drawing = restoreAutoLayout(parseTopology(text), layoutText);
+      const document = parseTopology(text), drawing = restoreAutoLayout(document, layoutText);
+      for (const { severity, code, path, message } of outcomeEvents(placementReport(document, drawing))) if (severity !== 'info') process.stderr.write(`${severity} ${code} ${path}: ${message}\n`);
       await writeFile(outputPath!, exportDrawing(drawing, extension, scale, theme));
       return 0;
     }

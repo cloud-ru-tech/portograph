@@ -2,6 +2,7 @@ import type { Body, Drawing, Face, Network, Point, Rect, Size, Terminal } from '
 import { GAP } from './grid/layout.js';
 import { nearestSlot } from './direct.js';
 import { compose, evaluate } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 
@@ -269,7 +270,8 @@ export function fitFrames(net:Network,d:Drawing, mode:'routes'|'captions'='route
   if (!changed) return;
   const drawing=compose(net,{items:[...bodies.values()],pins:d.pins},d.links);
   const {errors,metrics}=evaluate(net,drawing);
-  if (!errors.length) return {drawing,metrics};
+  // No cost decides a fit, and a frame edge can stand in an `above` relation.
+  if (!errors.length && keepsPreferences(net,d,drawing)) return {drawing,metrics};
 }
 
 /** A projected exit can turn inside its frame. Once routing is complete,

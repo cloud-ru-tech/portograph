@@ -169,7 +169,8 @@ refusal keeps the errors. The checks:
 
 The metrics (`Metrics`) are crossings, the most crossings on one link, shallow crossings,
 crowded bends (one definition, `evaluate`; every guard and the gate read it), trace turns, bends, length, area, aspect, against-flow, peer distance, and two
-costs. Details: [`quality.md`](quality.md).
+costs. On a sheet with preferred placement relations, `placementCost` is `missWeight` for each one that the drawing misses.
+A preference that contradicts the requirements does not count, and without another one the metric is absent. Details: [`quality.md`](quality.md).
 
 ## Stage 6 — revise
 
@@ -177,7 +178,10 @@ costs. Details: [`quality.md`](quality.md).
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
 `port-order`, `frame-routes`, `detour`, `shape`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
-lost to a failed optional move. A successful `--fast` shortlist runs only
+lost to a failed optional move. A replacement that no ranking decides also keeps every preferred placement relation
+that holds (`keepsPreferences`, `preferences.ts`): frame fitting, block chords, paid crossings, direct lines, the
+placement trial, free alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
+equal cost can hide that one relation went for another. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
 
 The port order pass uses actual cable crossings to try moving one port past up to 24

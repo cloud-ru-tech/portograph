@@ -366,7 +366,7 @@ placement:
 - `sameRow` takes two or more nodes, also from different groups. Their centres get one height on the sheet, within 0.5 px.
 - `above` takes two IDs, each a node or a group. The first item, with its ports, stands over all of the second. The boxes can touch. They need not share a column.
 - When one item is inside the other, `above: [a, west]` puts `a` over every other member of `west` at any depth, and `above: [west, a]` puts them all over `a`. The frames that hold `a` are not compared. A new member joins without an edit.
-- `strength` is `required` (the default) or `preferred`. A drawing that misses a required relation is refused. A preferred relation never refuses a drawing.
+- `strength` is `required` (the default) or `preferred`. A drawing that misses a required relation is refused. A preferred relation never refuses a drawing: each miss has one fixed cost in the comparison of the drawings, so a much clearer drawing can win without it.
 - Use plain IDs: no port, label, link or duo name. The order of the entries and of the members of a row has no meaning. An empty list means the same as no list.
 - `sheet.flow` and the direction of the links do not change the meaning.
 
@@ -374,6 +374,11 @@ A contradiction is an input error (`PLACEMENT_CONTRADICTION`) that names the sma
 A preferred relation that contradicts the required ones gives a warning (`PLACEMENT_CONFLICT`).
 When the heights are possible but the search finds no valid drawing, the layout fails with `PLACEMENT_EXHAUSTED`: it names what was tried and each required relation. That is no proof that a drawing does not exist.
 A required relation needs the grid engine: `--engine free` or `--engine general` alone is an error (`PLACEMENT_ENGINE`).
+
+The layout, its replay and `portograph score` report each relation on the final drawing. The text on stderr names only the preferences that the drawing misses (`PLACEMENT_MISSED`) and the conflicts.
+`--diagnostics json` also names each relation that holds (`PLACEMENT_HELD`) and adds one line `{"kind": "placement", "source", "statements"}` with all records. `score.json` and each drawing of `ranking.json` have the same records in `placement`.
+A record has `path`, `operator`, `ids`, `strength` and `held`. A row has the `range` of its node centres in px, `above` has the smallest `gap` in px (negative for an overlap), and `limiting` names the two items that make it. `conflict` names the requirements that make a preference impossible.
+From code, read `placementReport(document, drawing)`, `score(model).placement` or `autoLayout(document).placement`.
 
 A saved layout must meet its relations again when it is replayed. A changed relation needs a new layout (`PLACEMENT_MISMATCH`).
 A hand layout checks the syntax and the IDs only, keeps the cells of the layout file and prints the warning `placement-not-applied`.
@@ -402,7 +407,7 @@ Common diagnostic codes:
 
 - **Syntax and headers**: `INVALID_YAML`, `YAML_WARNING` (warning), `VERSION`, `UNSUPPORTED_VERSION`, `VERSION_CONFLICT`, `LEGACY_DIAGRAM`.
 - **Schema and references**: `UNKNOWN_KEY`, `INVALID_TYPE`, `BAD_IDENTIFIER`, `BAD_ENDPOINT`, `UNKNOWN_REFERENCE`, `NAMESPACE_COLLISION`, `DUPLICATE_LINK_ID`, `GROUP_CYCLE`, `DUPLICATE_MEMBER`, `DUPLICATE_RELATION`, `DISCONNECTED_PATH`, `LINK_ENDPOINTS`, `CYCLIC_ALIAS`.
-- **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH` and `PLACEMENT_FILTERED` (warning). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
+- **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.

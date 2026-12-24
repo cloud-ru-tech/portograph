@@ -7,6 +7,7 @@ import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
 import { exhaustedText, type PlacementAttempts, type RefusalStage, type SlotCounts } from '../placement/attempts.js';
 import type { CompiledPlacement } from '../placement/compile.js';
+import type { PlacementOutcome } from '../placement/report.js';
 
 export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'free-align' | 'end-exit';
 export interface Proposal {
@@ -55,6 +56,8 @@ export interface LayoutSearch {
   recommended: Candidate;
   alternatives: Candidate[];
   refused: Refusal[];
+  /** What the recommended drawing shows of each placement relation. Only on a sheet with relations. */
+  placement?: PlacementOutcome[];
   work?: SearchWork;
 }
 

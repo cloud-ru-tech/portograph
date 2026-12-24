@@ -4,6 +4,7 @@ import { detourScene } from './detour-scene.js';
 import { haloArea } from './end-exit.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
 import { compose, evaluate, finishDrawing, rankedTerms, type Evaluation, type Metrics, type RankedTerm } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace, separation } from './frames.js';
 import { GAP } from './grid/layout.js';
@@ -21,7 +22,7 @@ import type { Body, Drawing, Face, Network, Point, Rect, Terminal, Wire } from '
 export type FreeAlignRefusal =
   | 'outerEnds' | 'route' | 'tilt' | 'fewer' | 'canvas' | 'frame' | 'gap' | 'blocked' | 'labels'
   | 'caption' | 'foreign' | 'companion' | 'clearance' | 'turns' | 'closeRun' | 'text' | 'check'
-  | 'stability' | RankedTerm;
+  | 'stability' | 'preference' | RankedTerm;
 
 export interface FreeAlignWork {
   /** The bound on the copies of the round: four rigid slides for each link (its two end nodes
@@ -336,6 +337,7 @@ function accept(r:Round,next:Drawing):{drawing:Drawing;metrics:Metrics}|FreeAlig
   const now=rankedTerms(net,checked.metrics);
   const worse=(Object.keys(was) as RankedTerm[]).find(k=>now[k]>was[k]);
   if(worse) return worse;
+  if(!keepsPreferences(net,d,checked.drawing)) return 'preference';
   if(previous && (stabilityCost(previous,checked.drawing)??0)>(stable??0)) return 'stability';
   return {drawing:checked.drawing,metrics:checked.metrics};
 }

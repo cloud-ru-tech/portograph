@@ -164,7 +164,7 @@ export function retryNearSlot(net:Network,ranked:Candidate[],refused:Refusal[],p
         delete next.stabilityCost;
         delete next.alsoFoundBy;
         if(metrics.bends>base.metrics.bends || metrics.area>base.metrics.area || metrics.againstFlow>base.metrics.againstFlow ||
-          metrics.traceTurns>base.metrics.traceTurns || metrics.length>=base.metrics.length || !wins(base,next,previous)) continue;
+          metrics.traceTurns>base.metrics.traceTurns || metrics.length>=base.metrics.length || !wins(net,base,next,previous)) continue;
         // No wire crosses any frame more often than before the move.
         const frames=new Map(d.items.filter(b=>b.kind==='group').map(b=>[b.id,b]));
         if(items.some(b=>b.kind==='group' && links.some(w=>frameTransitions(w.points,b)>

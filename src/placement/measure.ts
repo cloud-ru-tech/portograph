@@ -123,6 +123,8 @@ function px(value: number, holds: (value: number) => boolean) {
   const short = Number(value.toFixed(Math.abs(value) < 1 ? 6 : 2));
   return String(holds(short) && !holds(value) ? value : short).replace('-', '−') + ' px';
 }
+export const rangeText = (range: number) => px(range, rowHolds);
+export const gapText = (gap: number) => px(gap, gapHolds);
 const face = { N: 'north', E: 'east', S: 'south', W: 'west' };
 const at = (terminal: Terminal) => `the ${face[terminal.side]} port of ${terminal.owner} (${terminal.id})`;
 
@@ -130,17 +132,25 @@ const at = (terminal: Terminal) => `the ${face[terminal.side]} port of ${termina
 export function placementText(records: readonly PlacementRecord[], name: (s: Statement) => string = statementText): string {
   const { ids, held, range, gap, limiting, terminals } = records[0]!;
   const text = `${records.map(name).join(' and ')} ${held ? records.length > 1 ? 'hold' : 'holds' : 'failed'}${records.length > 1 ? ' as one row' : ''}`;
-  if (range !== undefined) return `${text}. Centre range ${px(range, rowHolds)}${limiting ? ` between ${limiting.join(' and ')}` : ''}.`;
+  if (range !== undefined) return `${text}. Centre range ${rangeText(range)}${limiting ? ` between ${limiting.join(' and ')}` : ''}.`;
   if (gap === undefined || !limiting) return text + '. No other member to compare.';
   // An expanded statement names the member that it meets.
   const other = limiting.find(id => !ids.includes(id));
   const ports = [terminals?.upper, terminals?.lower].flatMap(t => t ? [at(t)] : []);
-  return `${text}${other === undefined ? '' : ` against ${other}`}. Gap ${px(gap, gapHolds)}${ports.length ? ' at ' + ports.join(' and ') : ''}.`;
+  return `${text}${other === undefined ? '' : ` against ${other}`}. Gap ${gapText(gap)}${ports.length ? ' at ' + ports.join(' and ') : ''}.`;
 }
 
-/** The refusals of a drawing: wrong geometry of a measured item, and each missed requirement once, in canonical order. */
-export function placementErrors(compiled: CompiledPlacement, scene: Scene): string[] {
+/**
+ * The refusals of a drawing: wrong geometry of a measured item, and each missed requirement once, in canonical order.
+ * And the keys of the preferences that hold, of those that the requirements permit.
+ */
+export function checkPlacement(compiled: CompiledPlacement, scene: Scene): { errors: string[]; held: string[] } {
   const { errors, records } = measurePlacement(compiled, scene);
-  return [...errors, ...requiredRecords(compiled, records).filter(r => r.length && !r[0]!.held)
-    .map(r => `${VIOLATION}: ${placementText(r, s => `${statementPath(s)} ${statementText(s)}`)}`)];
+  const holds = new Set(records.filter(r => r.held).map(r => r.key));
+  return {
+    errors: [...errors, ...requiredRecords(compiled, records).filter(r => r.length && !r[0]!.held)
+      .map(r => `${VIOLATION}: ${placementText(r, s => `${statementPath(s)} ${statementText(s)}`)}`)],
+    held: compiled.preferences.filter(key => holds.has(key)),
+  };
 }
+export const placementErrors = (compiled: CompiledPlacement, scene: Scene): string[] => checkPlacement(compiled, scene).errors;

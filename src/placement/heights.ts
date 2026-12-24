@@ -33,7 +33,10 @@ export interface PlacementProof {
   conflicts: { statement: CompiledStatement; witness: Witness }[];
 }
 
-function heightGraph(compiled: CompiledPlacement, statements: readonly CompiledStatement[]): Graph {
+/** What the proof reads: the statements and the authored tree. */
+type Authored = Pick<CompiledPlacement, 'statements' | 'tree'>;
+
+function heightGraph(compiled: Authored, statements: readonly CompiledStatement[]): Graph {
   const kinds = new Map(compiled.tree.map(item => [item.id, item.kind]));
   const vertices: Vertex[] = [];
   for (const { id, kind } of compiled.tree) {
@@ -202,14 +205,14 @@ function witness(graph: Graph, cycle: readonly Edge[]): Witness {
   return { statements, facts: facts.map(fact => fact + '.') };
 }
 
-function conflict(compiled: CompiledPlacement, statements: readonly CompiledStatement[]): Witness | undefined {
+function conflict(compiled: Authored, statements: readonly CompiledStatement[]): Witness | undefined {
   const graph = heightGraph(compiled, statements), component = components(graph);
   const starts = impossible(graph, component);
   return starts.length ? witness(graph, smallestCycle(graph, component, starts)) : undefined;
 }
 
 /** Test the requirements together, then each preference alone with them. Preferences that conflict only with each other pass. */
-export function provePlacement(compiled: CompiledPlacement): PlacementProof {
+export function provePlacement(compiled: Authored): PlacementProof {
   const required = compiled.statements.filter(isRequired);
   const contradiction = conflict(compiled, required);
   if (contradiction) return { contradiction, conflicts: [] };

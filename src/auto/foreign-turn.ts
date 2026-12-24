@@ -5,6 +5,7 @@ import { minimumAngleSine } from './detour.js';
 import { routeLength } from './detour-graph.js';
 import { paysForCrossings } from './detour-price.js';
 import { compose, finishDrawing, isBend, sizeUnit } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { finalLabels } from './final-labels.js';
 import { entersFrame, frameSide } from './frame-routes.js';
 import { GAP, PAD } from './grid/layout.js';
@@ -251,8 +252,9 @@ export function improvesTurns(before:Counts,after:Counts) {
 // Each placement starts from the same settled drawing. Never accumulate
 // savings from another attempt or give crossing credit for a cleared turn.
 export function winsPlacement(net:Network,base:Candidate,next:Candidate,changed:Set<string>,previous?:Drawing) {
-  if(next.metrics.crossings<=base.metrics.crossings) return wins(base,next,previous);
-  return paysForCrossings(base.metrics,next.metrics,net.links.length,sizeUnit(net),minimumAngleSine(next.drawing,changed,net));
+  if(next.metrics.crossings<=base.metrics.crossings) return wins(net,base,next,previous);
+  return paysForCrossings(base.metrics,next.metrics,net.links.length,sizeUnit(net),minimumAngleSine(next.drawing,changed,net)) &&
+    keepsPreferences(net,base.drawing,next.drawing);
 }
 
 export function withinForeignLimit(links:number,parts:number) {

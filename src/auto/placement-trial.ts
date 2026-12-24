@@ -5,6 +5,7 @@ import { digest } from './digest.js';
 import { chordTrials } from './block-chords.js';
 import { blockCatalogue, companionCrossings, directLines, directLinks, openChord, parallels } from './direct-lines.js';
 import { enters, inspectionCount, rankedTerms, sizeUnit, type Metrics, type RankedTerm } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { finalLabels } from './final-labels.js';
 import { fitHeight, rankCandidates, type Candidate, type Refusal } from './ranking.js';
 import { drawnPaths } from './render.js';
@@ -169,7 +170,7 @@ export function larger(base:Candidate,c:{drawing:Drawing;metrics:Metrics}) {
 export const freeTerms:ReadonlySet<RankedTerm>=new Set(['crossings','maxCrossingsPerLink','aspectError']);
 
 /** The term of the acceptance that refused a drawing. */
-export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tour'|'excess'|'worstExcess';
+export type TrialVerdict='bends'|'parallel'|RankedTerm|'preference'|'height'|'stability'|'tour'|'excess'|'worstExcess';
 
 /**
  * Why a challenger may not replace the leader `base`, or `undefined` when it
@@ -177,7 +178,7 @@ export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tou
  * all chords: no bend on any wire. It may have no crossing between
  * parallel companions. Every term the ranking reads (`rankedTerms`:
  * shallow crossings, crowded bends, bends, trace turns, length, canvas area,
- * aspect error, links against the flow, peer distance) may not rise, except
+ * aspect error, links against the flow, peer distance, missed preferred relations) may not rise, except
  * the free terms (`freeTerms`: total crossings, the peak per link and the
  * aspect error); nor may the height
  * fitted to a 16:9 display (`fitHeight`). With a previous drawing, the
@@ -187,12 +188,14 @@ export type TrialVerdict='bends'|'parallel'|RankedTerm|'height'|'stability'|'tou
  * changes what a reader follows on the whole sheet, more than any
  * roundabout does.
  */
-export function refuses(net:Pick<Network,'aspect'>,base:Candidate,next:{drawing:Drawing;metrics:Metrics},previous?:Drawing,chords=true):TrialVerdict|undefined {
+export function refuses(net:Pick<Network,'aspect'|'relations'>,base:Candidate,next:{drawing:Drawing;metrics:Metrics},previous?:Drawing,chords=true):TrialVerdict|undefined {
   if(chords && next.metrics.bends) return 'bends';
   if(!base.metrics.crossings && next.metrics.crossings) return 'crossings';
   if(companionCrossings(next.drawing)) return 'parallel';
   const was=rankedTerms(net,base.metrics),now=rankedTerms(net,next.metrics);
   for(const term of Object.keys(now) as RankedTerm[]) if(!freeTerms.has(term) && now[term]>was[term]) return term;
+  // As many misses can still be another miss.
+  if(!keepsPreferences(net,base.drawing,next.drawing)) return 'preference';
   if(fitHeight(next.drawing)>fitHeight(base.drawing)) return 'height';
   if(previous) {
     const before=stabilityCost(previous,base.drawing),after=stabilityCost(previous,next.drawing);

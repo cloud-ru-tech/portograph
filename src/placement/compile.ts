@@ -2,6 +2,8 @@ import type { InputDocument } from '../schema.js';
 import { fail, own } from '../validation.js';
 import type { WarningCollector } from '../validation.js';
 import { provePlacement } from './heights.js';
+import type { PlacementProof } from './heights.js';
+import { conflictWarnings } from './report.js';
 import { byCode, canonicalStatements, isRequired, statementPath, statementText } from './statements.js';
 import type { Operator, Statement } from './statements.js';
 
@@ -22,6 +24,10 @@ export interface CompiledPlacement {
   tree: { id: string; kind: 'node' | 'group'; parent?: string }[];
   /** The items that a statement measures, by ID, with the terminals that each must own in a drawing. */
   measured: { id: string; pins: string[] }[];
+  /** What the authored tree alone decides about the statements. */
+  proof: PlacementProof;
+  /** The keys of the preferences that the requirements permit, in canonical order. Only these have a cost when a drawing misses them. */
+  preferences: string[];
 }
 
 const parentOf = (doc: InputDocument, id: string) => own(doc.nodes, id)?.group || own(doc.groups, id)?.parent;
@@ -102,9 +108,11 @@ export function compilePlacement(doc: InputDocument, pins: readonly { id: string
   const ids = new Set(compiled.flatMap(s => s.operator === 'sameRow' ? s.ids : s.pairs.flatMap(p => [p.upper, p.lower])));
   const terminals = new Map([...ids].sort(byCode).map(id => [id, [] as string[]]));
   for (const pin of pins) terminals.get(pin.owner)?.push(pin.id);
+  const proof = provePlacement({ statements: compiled, tree }), impossible = new Set(proof.conflicts.map(c => c.statement.key));
   return {
     statements: compiled, requirements: mergeRequired(statements), tree,
     measured: [...terminals].map(([id, own]) => ({ id, pins: own.sort(byCode) })),
+    proof, preferences: compiled.filter(s => !isRequired(s) && !impossible.has(s.key)).map(s => s.key),
   };
 }
 
@@ -115,15 +123,11 @@ export function compilePlacement(doc: InputDocument, pins: readonly { id: string
  */
 export function requirePossible(doc: InputDocument, onWarning?: WarningCollector, compiled = compilePlacement(doc)): void {
   if (!compiled) return;
-  const { contradiction, conflicts } = provePlacement(compiled);
+  const { contradiction } = compiled.proof;
   if (contradiction) {
     const [first, ...rest] = contradiction.statements.map(s => `${statementPath(s)} ${statementText(s)}`);
     const at = contradiction.statements.reduce((a, b) => b.key < a.key ? b : a);
     fail(statementPath(at), [`${first} conflicts with ${rest.join(' and ')}.`, ...contradiction.facts].join(' '), 'PLACEMENT_CONTRADICTION');
   }
-  for (const { statement, witness } of conflicts) onWarning?.({
-    code: 'PLACEMENT_CONFLICT', path: statementPath(statement), severity: 'warning',
-    message: [`Preferred ${statementText(statement)} contradicts required ${witness.statements.filter(s => s.key !== statement.key)
-      .map(s => `${statementPath(s)} ${statementText(s)}`).join(' and ')}.`, ...witness.facts].join(' '),
-  });
+  if (onWarning) conflictWarnings(compiled).forEach(onWarning);
 }

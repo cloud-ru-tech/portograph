@@ -3,11 +3,12 @@ import type { ExportOptions } from './render.js';
 import {autoDrawioDiagnostics, type BindingDocument} from './bind.js';
 import {autoSvgDiagnostics, metaSelection} from './svg-meta.js';
 import { parseWithDiagnostics, migrateWithDiagnostics } from '../input.js';
-import { restoreFinalLayout, score, incompatibleLayout, type LayoutModel } from '../api.js';
+import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
+import { outcomeEvents } from '../placement/report.js';
 import { restoreAutoLayout, viewportWarnings, type LayoutSearch } from './index.js';
 import { text } from 'node:stream/consumers';
 
@@ -139,7 +140,7 @@ async function alternatives(dir:string,result:LayoutSearch,model:LayoutModel,the
     const {drawing,...info}=c;
     await writeFile(join(dir,name+'.svg'), renderAutoSvg(drawing,theme,meta ? {meta} : {},model.document));
     await writeFile(join(dir,name+'.json'), saveAutoLayout(model.document,drawing));
-    ranking.push({name,...info});
+    ranking.push({name,...info,...(result.placement ? {placement:placementReport(model.document,drawing)} : {})});
   }
   await writeFile(join(dir,'ranking.json'), JSON.stringify({ranking,refused:result.refused,work:result.work},null,2)+'\n');
 }
@@ -165,7 +166,11 @@ export async function autoMain(args:string[]):Promise<number> {
     await distinctFiles(paths);
     if(dir && paths.some(p=>resolve(p)===resolve(dir)))throw Error('Alternatives must have a separate directory');
     const raw=file==='-'?await text(process.stdin):await readFile(file,'utf8');
-    const emit=(event:Parameters<typeof report>[2])=>report(json,file,event);
+    const conflicts=new Set<string|undefined>();
+    const emit=(event:Parameters<typeof report>[2])=>{
+      if(event.code==='PLACEMENT_CONFLICT') conflicts.add(event.path);
+      report(json,file,event);
+    };
     const entries:[string,string|Buffer][]=[];
     let data:string|Buffer;
     let result:LayoutSearch|undefined,model:LayoutModel|undefined;
@@ -205,6 +210,12 @@ export async function autoMain(args:string[]):Promise<number> {
       status=3;
       const evaluation=score(model);
       if(evaluation.errors.length)throw Error(evaluation.errors.join('; '));
+      if(evaluation.placement) {
+        // The input alone proves a conflict, so the reader has named it already, except for a saved file.
+        for(const event of outcomeEvents(evaluation.placement))
+          if(event.code==='PLACEMENT_CONFLICT' ? !conflicts.has(event.path) : json || event.severity!=='info') emit(event);
+        if(json) process.stderr.write(JSON.stringify({kind:'placement',source:file,statements:evaluation.placement})+'\n');
+      }
       if(flags.has('--timings') && (verb==='layout' || (verb==='render' && !sidecars)))
         emit({severity:'info',code:'ELAPSED',message:String(Date.now()-start)+' ms'});
       const summary=JSON.stringify({...evaluation,...(flags.has('--timings')?{elapsedMs:Date.now()-start}:{})},null,2)+'\n';

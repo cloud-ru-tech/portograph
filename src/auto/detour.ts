@@ -6,6 +6,7 @@ import { exposure } from './frame-routes.js';
 import { smoothCables } from './smooth.js';
 import { paysForCrossings } from './detour-price.js';
 import { evaluate, finishDrawing, isBend, sizeUnit } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import type { Candidate, Proposal, Refusal } from './ranking.js';
 import type { Drawing, Network, Rect, Wire } from './types.js';
 
@@ -165,7 +166,8 @@ export function routePass(net:Network,base:Candidate,wins:Compare,work:DetourWor
   function admits(w:Wire,next:Candidate) {
     const accept=(from:Candidate,ids:Set<string>)=>next.metrics.crossings<=from.metrics.crossings
       ? wins(from,next)
-      : paysForCrossings(from.metrics,next.metrics,net.links.length,unit,minimumAngleSine(next.drawing,ids,net));
+      : paysForCrossings(from.metrics,next.metrics,net.links.length,unit,minimumAngleSine(next.drawing,ids,net)) &&
+        keepsPreferences(net,from.drawing,next.drawing);
     return accept(best,new Set([w.id])) && (best===base || accept(base,new Set([...changed,w.id]))) &&
       keepsClearance(best.drawing,next.drawing,w,curves??=smoothCables(best.drawing));
   }

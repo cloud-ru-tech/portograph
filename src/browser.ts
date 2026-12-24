@@ -23,5 +23,5 @@ export {
 } from './auto/index.js';
 export type {
   LayoutOptions, ExportOptions, ViewportWarning, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
-  LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork,
+  PlacementConflict, PlacementOutcome, LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork,
 } from './auto/index.js';

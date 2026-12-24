@@ -10,6 +10,7 @@ import { frameSide, frameTransitions, keepsTransitions } from '../src/auto/frame
 import { detourScene } from '../src/auto/detour-scene.js';
 import { detourGraph, routeLength, routeSpace, shortEdge } from '../src/auto/detour-graph.js';
 import { crossingCharge, paysForCrossings } from '../src/auto/detour-price.js';
+import * as preferences from '../src/auto/preferences.js';
 import { encounters, outward } from '../src/auto/crossing.js';
 import { detourWork, improveDetours, keepsClearance, minimumAngleSine } from '../src/auto/detour.js';
 import type { Face, Wire } from '../src/auto/types.js';
@@ -106,6 +107,10 @@ it('buys a steep crossing only after checking the whole drawing and both termina
   expect(restoreAutoLayout(doc,sorted)).toEqual(result.drawing);
   expect(base).toEqual(before);
   expect(improveDetours(net,result,()=>true,detourWork(),[])).toBeUndefined();
+  // No ranking decides a paid crossing, so it may not cost a preferred relation.
+  const veto=vi.spyOn(preferences,'keepsPreferences').mockReturnValue(false);
+  expect(improveDetours(net,base,()=>true,detourWork(),[])).toBeUndefined();
+  veto.mockRestore();
 });
 
 it('keeps the previous drawing on insufficient savings and on a failed identity check',()=>{

@@ -29,6 +29,7 @@ import { requirePossible } from '../placement/compile.js';
 import { engineAllowed } from '../placement/engine.js';
 import { isViolation, VIOLATION } from '../placement/measure.js';
 import { PlacementError } from '../placement/error.js';
+import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
 import type { PlacementWork } from './relation-slots.js';
 import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
@@ -45,6 +46,7 @@ export type { Drawing, Engine, Network, Wire, Terminal } from './types.js';
 export type { Metrics } from './evaluate.js';
 
 export { rankCandidates, NoValidLayout } from './ranking.js';
+export type { PlacementConflict, PlacementOutcome } from '../placement/report.js';
 export type { LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork } from './ranking.js';
 
 export interface LayoutOptions {
@@ -153,9 +155,11 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const ends=correctEndExits(net,unique[0]!);
     unique[0]=ends.candidate;
     for (const candidate of unique) bindDrawing(candidate.drawing,doc);
+    // No later step changes the recommended drawing, so the report reads it here.
+    const placement=net.relations && placementOutcomes(net.relations,unique[0]!.drawing);
     // The aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
-    return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
+    return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',
