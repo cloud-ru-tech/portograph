@@ -230,7 +230,32 @@ describe('the text of a name fits its painted box', () => {
     // The title of an old layout has no content style: its lines are centred in the title box.
     const old = (lineHeight: number) => nodeNameFits({ id: 'a', kind: 'node', margin: 0, x: 0, y: 0, w: 60, h: 60,
       title: { text: 'a\nb', font: 12, weight: 700, lineHeight, w: 13, h: 30 }, titleBox: { x: 20, y: 15, w: 13, h: 30 } }, 1e-5);
-    expect([old(15), old(40)]).toEqual([true, false]);
+    expect([old(15), old(40), old(-40), old(-1)]).toEqual([true, false, false, false]);
+  });
+  it('refuses a line step that is not a finite positive number, on a port and in an old title', () => {
+    const doc = parse(JSON.stringify({ nodes: { a: { ports: [{ name: 'p', label: 'i\ni\ni' }] } }, links: [] }));
+    const n = makeNetwork(doc), d = structuredClone(autoLayout(doc).recommended.drawing);
+    expect(evaluate(n, d).errors).toEqual([]);
+    for (const step of [-40, -1, 0, NaN, Infinity]) {
+      for (const p of [...n.pins, ...d.pins]) p.label = { ...p.label!, lineHeight: step };
+      // NaN never equals the network, so there the comparison refuses the port first.
+      const expected = [Number.isNaN(step) ? 'Missing or invalid port a.p' : 'Lines of port a.p leave its box'];
+      expect([step, evaluate(n, d).errors]).toEqual([step, expected]);
+      expect([step, evaluateSnapshot(n, d).errors]).toEqual([step, expected]);
+      expect(portLinesFit(d.pins[0]!, 1e-5)).toBe(false);
+    }
+  });
+  it('checks the lower edge of the last line', () => {
+    // A step of 10 px starts one line of 10.94 px lower in its box of 11 px.
+    expect(portLinesFit(port(24, 16, { w: 24, h: 11, lineHeight: 10 }), 1e-5)).toBe(false);
+  });
+  it('reads an unrecorded turn from the visible box, with half a pixel of tolerance', () => {
+    const bold = (w: number) => turnedLabel(port(19, 42, { text: 'WWW', font: 10, weight: 700, lineHeight: 13, w, h: 13 }));
+    expect([bold(19.5), bold(19.501)]).toEqual([false, true]);
+    // The reservation is higher than wide, but the visible box of the short label is not.
+    const short = port(19, 42, { w: 24, h: 11 });
+    expect(visibleTerminal(short)).toMatchObject({ w: 19, h: 11 });
+    expect(turnedLabel(short)).toBe(false);
   });
   it('does not check the tooltip of a dot', () => {
     const plain = parse('nodes: {a: {}, b: {}}\nlinks: [[a, b]]'), n = makeNetwork(plain), d = structuredClone(autoLayout(plain).recommended.drawing);

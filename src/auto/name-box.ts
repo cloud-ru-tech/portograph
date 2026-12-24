@@ -40,10 +40,12 @@ export function textLines(c: Caption, y: number, tight: boolean) {
   return { lines, baselines: lines.map((_, i) => top + i * c.lineHeight + inset), ascent: m.ascent, descent: m.descent };
 }
 
-/** Whether every painted line stands inside a box of height `h`: the stored line step can be wrong (R5). */
+/** Whether every painted line stands inside a box of height `h`: the stored line step can be wrong (R5).
+ * A step that is not a finite positive number is refused, so the lines run down in reading order. */
 function linesFit(c: Caption, h: number, tight: boolean, tolerance: number) {
   const { baselines, ascent, descent } = textLines(c, 0, tight);
-  return baselines[0]! - ascent >= -h / 2 - tolerance && baselines.at(-1)! + descent <= h / 2 + tolerance;
+  return Number.isFinite(c.lineHeight) && c.lineHeight > 0 &&
+    baselines.every(y => y - ascent >= -h / 2 - tolerance && y + descent <= h / 2 + tolerance);
 }
 
 /** Whether the text itself, measured again from its font, is at most `w` by `h`. The sizes that
