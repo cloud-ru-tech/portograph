@@ -48,6 +48,9 @@ warning, `size-not-applied`.
 - `turn` does not move a port to a side. A turned name is as deep as it is long, so a node with such a port on its
   top or bottom side becomes higher.
 
+`title` and `portLabel` can also hold `minScreenPx`, with or without the other fields, and the sheet `viewport`. Both only give a
+warning: they are not part of the topology digest, and no drawing changes.
+
 ## Considered options
 
 - **Sizes in the author CSS.** Refused: CSS has cascades, units and themes, and a print rule could then
@@ -72,4 +75,4 @@ warning, `size-not-applied`.
 - A long turned name on the bridge between shared hubs can make that special start fail a check. The sheet still
   gets a drawing from the other starts.
 - 0.7.x refuses the new fields by name, so no version number of the format changes.
-- The type `ClassStyle` has an optional `line` now.
+- The type `ClassStyle` has an optional `line` now. It needs one of `line`, `title` or `portLabel`, as the parser does.

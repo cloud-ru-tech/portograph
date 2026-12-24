@@ -7,7 +7,7 @@
 export * from './input.js';
 export * from './api.js';
 
-export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, TextStyle, PortLabelStyle, LabelTurn, LineStyle, NodeContentStyle, TitleSide, PlacementRelation, PlacementStrength } from './schema.js';
+export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, ClassFields, TextStyle, PortLabelStyle, LabelTurn, LineStyle, NodeContentStyle, TitleSide, PlacementRelation, PlacementStrength, Viewport } from './schema.js';
 export { ROLES, TITLE_SIDES } from './schema.js';
 export { InputError } from './validation.js';
 export { parseInput, parseTopology } from './parse.js';
@@ -19,9 +19,9 @@ export { measureText, FONT_FAMILY } from './text/index.js';
 
 export {
   autoLayout, autoDrawioDiagnostics, autoSvgDiagnostics, makeNetwork, evaluate, saveAutoLayout, restoreAutoLayout,
-  renderAutoSvg, renderAutoDrawio, rankCandidates, NoValidLayout, SVG_BINDING_SCHEMA,
+  renderAutoSvg, renderAutoDrawio, viewportWarnings, rankCandidates, NoValidLayout, SVG_BINDING_SCHEMA,
 } from './auto/index.js';
 export type {
-  LayoutOptions, ExportOptions, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
+  LayoutOptions, ExportOptions, ViewportWarning, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
   LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork,
 } from './auto/index.js';

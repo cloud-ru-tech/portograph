@@ -18,11 +18,13 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Added
 
 - `classes.<name>` accepts `title: {fontSize}` for node names and `portLabel: {fontSize}` for port labels, in whole pixels from 6 to 72; `line` is now optional. Hand layouts do not apply the sizes and warn with `size-not-applied`.
+- `sheet.viewport` and `minScreenPx` in `title` and `portLabel` give a warning when names are too small on that screen. The drawing does not change.
 - `classes.<name>.portLabel` accepts `turn: always`: port names on top and bottom sides are always turned by 90 degrees, and names on left and right sides stay upright. The default, `auto`, leaves the choice to the layout.
 - `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. The layout fails when no valid drawing keeps a required relation.
 
 ### Changed
 
+- `ClassStyle` is now a union type, and `line` is optional. In TypeScript, extend `ClassFields` instead and check `line` before use.
 - A saved layout that does not belong to the input now names the first input path that differs.
 - The layout check now refuses a node name or a port name that does not fit its box; port names in the default 9 px regular font are exempt. Drawings and saved layouts of 0.7.3 do not change.
 

@@ -26,14 +26,17 @@ export interface Link extends Content { id?: string; from: Endpoint; to: Endpoin
 export type NodeContentStyle = 'stacked' | 'card';
 export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-dashed'] as const;
 export type LineStyle = typeof LINE_STYLES[number];
-export interface TextStyle { fontSize: number }
+/** `minScreenPx` only warns: it never changes a drawing. At least one field is present. */
+export type TextStyle = { fontSize: number; minScreenPx?: number } | { fontSize?: number; minScreenPx: number };
 export const LABEL_TURNS = ['auto', 'always'] as const;
 /** How a port label on a top or bottom side is turned: as the layout decides (`auto`), or by 90 degrees (`always`). */
 export type LabelTurn = typeof LABEL_TURNS[number];
+export interface PortLabelFields { fontSize?: number; minScreenPx?: number; turn?: LabelTurn }
 /** At least one field is present. An absent `turn` means `auto`. */
-export interface PortLabelStyle { fontSize?: number; turn?: LabelTurn }
-/** Each field is optional, and each reader takes only the classes that set its own field. */
-export interface ClassStyle {
+export type PortLabelStyle = PortLabelFields & ({ fontSize: number } | { minScreenPx: number } | { turn: LabelTurn });
+/** At least one field is present, and each reader takes only the classes that set its own field. */
+export type ClassStyle = ClassFields & ({ line: LineStyle } | { title: TextStyle } | { portLabel: PortLabelStyle });
+export interface ClassFields {
   /** The pattern of a link. */
   line?: LineStyle;
   /** The name of a node. */
@@ -41,7 +44,9 @@ export interface ClassStyle {
   /** The label of a port, from its own class or from the class of its node. */
   portLabel?: PortLabelStyle;
 }
-export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number }
+export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number; viewport?: Viewport }
+/** The screen that shows the drawing, in CSS px. It only feeds the `minScreenPx` warning. */
+export interface Viewport { width: number; height: number }
 export const PLACEMENT_STRENGTHS = ['required', 'preferred'] as const;
 export type PlacementStrength = typeof PLACEMENT_STRENGTHS[number];
 /** One relative position. An absent `strength` means `required`. */

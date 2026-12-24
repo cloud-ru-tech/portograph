@@ -9,6 +9,37 @@ import { digest } from './digest.js';
 type Fields = Record<string, unknown>;
 const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** `doc` as JSON holds it (an `undefined` field is no field), without `sheet.viewport` and `minScreenPx`: they
+ * only warn, so a saved layout does not depend on them. The key order and the maps stay. */
+function unwarned(doc: InputDocument): InputDocument {
+  const plain = JSON.parse(JSON.stringify(doc)) as InputDocument;
+  delete plain.sheet?.viewport;
+  for (const style of Object.values(plain.classes ?? {})) {
+    delete style.title?.minScreenPx;
+    delete style.portLabel?.minScreenPx;
+  }
+  return plain;
+}
+
+/** `map` without each map in it that holds nothing, at any depth: in `classes`, that is no entry and no field. */
+const filled = (map: object): Fields => Object.fromEntries(Object.entries(map).flatMap(([key, held]) => {
+  const next: unknown = isRecord(held) ? filled(held) : held;
+  return isRecord(next) && !Object.keys(next).length ? [] : [[key, next]];
+}));
+
+/** The form that the digest reads. `sheet` and `classes` are gone when they had entries and lost all of them; a map
+ * that was empty stays. */
+function normal(doc: InputDocument): InputDocument {
+  const plain = unwarned(doc);
+  if (doc.sheet?.viewport && !Object.keys(plain.sheet!).length) delete plain.sheet;
+  if (plain.classes && Object.keys(plain.classes).length) {
+    const classes = filled(plain.classes) as InputDocument['classes'];
+    if (Object.keys(classes!).length) plain.classes = classes;
+    else delete plain.classes;
+  }
+  return plain;
+}
+
 /** Link and port order carry identity and stay. The order of `placement` and of its rows has no meaning. */
 function projection(doc: InputDocument): Fields {
   const { placement: _authored, ...rest } = doc;
@@ -19,8 +50,41 @@ function projection(doc: InputDocument): Fields {
   };
 }
 
-/** Equal to `digest(doc)` for a document without relations, as every saved layout through 0.7 has it. */
-export const topologyDigest = (doc: InputDocument): string => digest(projection(doc));
+/** Equal to `digest(doc)` for a document without relations and without the warning fields. */
+export const topologyDigest = (doc: InputDocument): string => digest(projection(normal(doc)));
+
+/** Whether a saved digest belongs to `doc`. A `sheet` or `classes` with no entry left can stand in the saved
+ * layout as an empty map or not at all, so both are tried. No tried form holds a warning field. */
+export function sameTopology(saved: unknown, doc: InputDocument): boolean {
+  let forms = [projection(normal(doc))];
+  for (const key of ['sheet', 'classes']) forms = forms.flatMap(form => {
+    if (Object.keys(form[key] ?? {}).length) return [form];
+    const { [key]: _empty, ...rest } = form;
+    return [rest, { ...rest, [key]: {} }];
+  });
+  return forms.some(form => saved === digest(form));
+}
+
+/** A map of maps with nothing in them. */
+const hollow = (value: unknown): boolean => isRecord(value) && Object.values(value).every(hollow);
+
+/** `value` without each map that `other` does not have and that can be left of warning fields only: `sheet`,
+ * `classes` and the maps of a class entry. Every other empty map, such as a group, is content. */
+function aligned(value: unknown, other: unknown, path: readonly string[] = []): unknown {
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, held]) => {
+    const at = [...path, key], both = isRecord(other) && Object.hasOwn(other, key);
+    const droppable = at[0] === 'classes' || (at.length === 1 && at[0] === 'sheet');
+    return !both && droppable && hollow(held) ? [] : [[key, both ? aligned(held, other[key], at) : held]];
+  }));
+}
+
+/** The first difference of the two documents without their warning fields, in the key order of `doc`. The maps stay,
+ * so that a path reaches the field, and `aligned` makes what `sameTopology` takes as one show no difference. */
+function topologyDifference(before: InputDocument, doc: InputDocument): Difference | undefined {
+  const old = projection(unwarned(before)), now = projection(unwarned(doc));
+  return firstDifference(aligned(old, now), aligned(now, old));
+}
 
 /** The first statement, in canonical order, that differs, at its place in the supplied document. */
 function placementDifference(saved: InputDocument, doc: InputDocument): Difference | undefined {
@@ -44,7 +108,7 @@ export function topologyMismatch(saved: unknown, doc: InputDocument): Error {
     if (!isRecord(saved)) throw new Error('No saved document');
     const before = saved as unknown as InputDocument, placed = placementDifference(before, doc);
     if (placed) return new PlacementError('PLACEMENT_MISMATCH', text(differenceText(placed)));
-    const found = firstDifference(projection(before), projection(doc));
+    const found = topologyDifference(before, doc);
     return new Error(found ? text(differenceText(found))
       : 'The topology digest of the saved layout is damaged or modified. Run portograph layout again.');
   } catch {

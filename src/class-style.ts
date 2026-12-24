@@ -1,5 +1,5 @@
 import { LABEL_TURNS, LINE_STYLES } from './schema.js';
-import type { ClassStyle, InputDocument, Node, Port, PortLabelStyle, TextStyle } from './schema.js';
+import type { ClassFields, ClassStyle, InputDocument, Node, Port, PortLabelFields, PortLabelStyle, TextStyle } from './schema.js';
 import { fail, identifier, keys, map, own, put } from './validation.js';
 
 /** The declared `classes` of an input: how one entry is read, and which entry gives a text size or a
@@ -11,30 +11,42 @@ import { fail, identifier, keys, map, own, put } from './validation.js';
  * draw.io editor hold whole numbers. */
 export const FONT_SIZE = { min: 6, max: 72 } as const;
 
-function readFontSize(size: unknown, path: string): number {
-  if (typeof size !== 'number' || !Number.isInteger(size) || size < FONT_SIZE.min || size > FONT_SIZE.max)
-    fail(`${path}.fontSize`, `Expected a whole number of pixels from ${FONT_SIZE.min} to ${FONT_SIZE.max}`, 'INVALID_TYPE');
-  return size;
+/** The limits of `minScreenPx`, in CSS px on the screen; a fraction of at most three decimals is allowed, since
+ * the reached size is one and the check counts in thousandths.
+ * Below 1 px there is no text to ask for. 72 px is the largest authored size, and the picture is never enlarged. */
+export const SCREEN_SIZE = { min: 1, max: 72 } as const;
+
+/** The map of a `title` or `portLabel` entry with the two fields that both have, and at least one of `known`. */
+function readTextFields(value: unknown, path: string, known: readonly string[]) {
+  const fields = map(value, path);
+  keys(fields, known, path);
+  if (!fields.size) fail(path, `Expected ${known.slice(0, -1).join(', ')} or ${known.at(-1)}`, 'INVALID_TYPE');
+  const style: PortLabelFields = {};
+  if (fields.has('fontSize')) {
+    const size = fields.get('fontSize');
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < FONT_SIZE.min || size > FONT_SIZE.max)
+      fail(`${path}.fontSize`, `Expected a whole number of pixels from ${FONT_SIZE.min} to ${FONT_SIZE.max}`, 'INVALID_TYPE');
+    style.fontSize = size;
+  }
+  if (fields.has('minScreenPx')) {
+    const size = fields.get('minScreenPx');
+    if (typeof size !== 'number' || !(size >= SCREEN_SIZE.min && size <= SCREEN_SIZE.max) || Math.round(size * 1000) / 1000 !== size)
+      fail(`${path}.minScreenPx`, `Expected a number of pixels from ${SCREEN_SIZE.min} to ${SCREEN_SIZE.max}, with at most three decimals`, 'INVALID_TYPE');
+    style.minScreenPx = size;
+  }
+  return { fields, style };
 }
 
-function readTextStyle(value: unknown, path: string): TextStyle {
-  const fields = map(value, path);
-  keys(fields, ['fontSize'], path);
-  return { fontSize: readFontSize(fields.get('fontSize'), path) };
-}
+const readTitleStyle = (value: unknown, path: string) => readTextFields(value, path, ['fontSize', 'minScreenPx']).style as TextStyle;
 
 function readPortLabelStyle(value: unknown, path: string): PortLabelStyle {
-  const fields = map(value, path);
-  keys(fields, ['fontSize', 'turn'], path);
-  if (!fields.size) fail(path, 'Expected fontSize or turn', 'INVALID_TYPE');
-  const style: PortLabelStyle = {};
-  if (fields.has('fontSize')) style.fontSize = readFontSize(fields.get('fontSize'), path);
+  const { fields, style } = readTextFields(value, path, ['fontSize', 'minScreenPx', 'turn']);
   if (fields.has('turn')) {
     const turn = LABEL_TURNS.find(known => known === fields.get('turn'));
     if (turn === undefined) fail(`${path}.turn`, `Expected ${LABEL_TURNS.join(', ')}`, 'INVALID_TYPE');
     style.turn = turn;
   }
-  return style;
+  return style as PortLabelStyle;
 }
 
 /** Read the root `classes` map. */
@@ -48,15 +60,15 @@ export function readClasses(value: unknown): Record<string, ClassStyle> {
     const fields = map(entry, path);
     keys(fields, ['line', 'title', 'portLabel'], path);
     if (!fields.size) fail(path, 'Expected line, title or portLabel', 'INVALID_TYPE');
-    const style: ClassStyle = {};
+    const style: ClassFields = {};
     if (fields.has('line')) {
       const line = LINE_STYLES.find(known => known === fields.get('line'));
       if (line === undefined) fail(`${path}.line`, `Expected ${LINE_STYLES.join(', ')}`, 'INVALID_TYPE');
       style.line = line;
     }
-    if (fields.has('title')) style.title = readTextStyle(fields.get('title'), `${path}.title`);
+    if (fields.has('title')) style.title = readTitleStyle(fields.get('title'), `${path}.title`);
     if (fields.has('portLabel')) style.portLabel = readPortLabelStyle(fields.get('portLabel'), `${path}.portLabel`);
-    put(classes, name, style);
+    put(classes, name, style as ClassStyle);
   }
   return classes;
 }
@@ -65,9 +77,9 @@ type Classes = Pick<InputDocument, 'classes'>;
 
 /** The value of one field for a class text: the last token whose declared class sets the field wins.
  * The order of the `classes` map has no meaning here, because a saved layout can sort its keys. */
-export function classField<T>(doc: Classes, text: string | undefined, read: (style: ClassStyle) => T | undefined): T | undefined {
+export function classField<T>(doc: Classes, text: string | undefined, read: (style: ClassStyle, name: string) => T | undefined): T | undefined {
   for (const token of (text ?? '').split(/\s+/).reverse()) {
-    const style = own(doc.classes, token), value = style && read(style);
+    const style = own(doc.classes, token), value = style && read(style, token);
     if (value !== undefined) return value;
   }
   return undefined;
@@ -87,22 +99,47 @@ export function textSizes(doc: Classes) {
   };
 }
 
+/** The `minScreenPx` that holds for a node name or a port label, with the class that sets it. Resolved as
+ * `textSizes` resolves `fontSize`: field by field, and the class of a port before the class of its node. */
+export function screenSizes(doc: Classes) {
+  const pick = (field: 'title' | 'portLabel', text: string | undefined) => classField(doc, text, (style, name) => {
+    const min = style[field]?.minScreenPx;
+    return min === undefined ? undefined : { name, min };
+  });
+  return {
+    title: (node: Pick<Node, 'class'>) => pick('title', node.class),
+    port: (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => pick('portLabel', port.class) ?? pick('portLabel', node.class),
+  };
+}
+
 const setBy = (doc: Classes, field: (style: ClassStyle) => unknown) => Object.entries(doc.classes ?? {})
-  .filter(([, style]) => field(style) !== undefined).map(([name]) => name);
+  .filter(([, style]) => style && field(style) !== undefined).map(([name]) => name);
 const size = (style: ClassStyle) => style.title?.fontSize ?? style.portLabel?.fontSize;
 const turn = (style: ClassStyle) => style.portLabel?.turn;
+const minimum = (style: ClassStyle) => style.title?.minScreenPx ?? style.portLabel?.minScreenPx;
 
-/** Whether any declared class sets a text size or a label turn. */
+/** Whether any declared class sets `minScreenPx`, used or not. */
+export const hasScreenSizes = (doc: Classes) => setBy(doc, minimum).length > 0;
+
+/** Whether any declared class sets a text size or a label turn. `minScreenPx` is neither: it never changes a drawing. */
 export const hasNameStyles = (doc: Classes) => setBy(doc, style => size(style) ?? turn(style)).length > 0;
 
-/** The one warning of the hand layout commands: their fonts are fixed, and they already turn each label on a
- * top or bottom side. Absent without a size and without `turn: always`; `auto` asks for nothing. */
-export function sizesNotApplied(doc: Classes) {
+/** The one warning of the hand layout commands: their fonts are fixed, they already turn each label on a top or
+ * bottom side, and they make no viewport check. Absent when the input asks for none of these; `turn: auto` asks
+ * for nothing. */
+export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'>) {
   const sizes = setBy(doc, size), turns = setBy(doc, style => turn(style) === 'always' ? true : undefined);
+  const minima = setBy(doc, minimum);
+  const screen = [
+    ...(doc.sheet?.viewport ? ['sheet.viewport'] : []),
+    ...(minima.length ? [`minScreenPx of the input classes ${minima.join(', ')}`] : []),
+  ];
   const parts = [
     ...(sizes.length ? [`the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
     ...(turns.length ? [`turn: always of the input classes ${turns.join(', ')} has no effect: a hand layout already turns each port label on a top or bottom side`] : []),
+    ...(screen.length ? [`a hand layout has no viewport check: ${screen.join(' and ')} ${screen.length > 1 || minima.length > 1 ? 'have' : 'has'} no effect`] : []),
   ];
   if (!parts.length) return undefined;
-  return { severity: 'warning', code: 'size-not-applied', path: '$.classes', message: parts.join('; ') } as const;
+  const path = sizes.length || turns.length || minima.length ? '$.classes' : '$.sheet.viewport';
+  return { severity: 'warning', code: 'size-not-applied', path, message: parts.join('; ') } as const;
 }

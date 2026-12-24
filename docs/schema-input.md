@@ -69,7 +69,7 @@ Both strict and automatic readers validate supplied groups, nesting, references,
 | `title` | String | Sheet title. |
 | `css` | String | Optional author CSS stylesheet preserved verbatim (on v2 conversion, compatible flat `.link-line.<class>` dash rules are also imported into `classes` without warning on preserved CSS). |
 | `meta` | Map | Flat map of user metadata scalars for draw.io bindings; see [Metadata](#metadata). |
-| `sheet` | Map | Optional `flow`, `aspect`, `nodeContent` and `nodeLabelWrap`. |
+| `sheet` | Map | Optional `flow`, `aspect`, `nodeContent`, `nodeLabelWrap` and `viewport`; see [Screen size](#screen-size). |
 | `classes` | Map | Optional line styles, text sizes and label turns of classes; see [Line styles](#line-styles) and [Text sizes](#text-sizes). |
 | `groups` | Map | Groups keyed by ID. Required for `parseInput`; optional for automatic entry. |
 | `nodes` | Map, required | Nodes keyed by ID. An empty map is valid. |
@@ -294,7 +294,27 @@ side of a port.
   `dc` and `dc big` are two rows.
 - Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
   `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
-- A changed size or turn changes the topology: lay the sheet out again, if necessary with `--previous`.
+- A changed `fontSize` or `turn` changes the topology: lay the sheet out again, if necessary with `--previous`.
+
+### Screen size
+
+```yaml
+sheet:
+  viewport: {width: 2350, height: 940}
+classes:
+  provider: {portLabel: {fontSize: 16, minScreenPx: 10}}
+```
+
+`sheet.viewport` is the screen that shows the drawing, in CSS px: whole numbers from 100 to 16384.
+`title.minScreenPx` and `portLabel.minScreenPx` are the smallest size of the name on that screen, from 1 to 72, with at most three decimals.
+They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node.
+
+- The fields only give warnings. The drawing is the same with and without them, and adding, changing or removing one keeps a saved layout valid.
+- The scale is the smaller of viewport width / SVG width and viewport height / SVG height, with the legend. It is at most 1: the SVG has its own size, so a viewer need not enlarge it. A PNG `--scale` has no effect.
+- `VIEWPORT_TEXT_SMALL`: one warning for each class and field with a name below the size. It gives the number of names below the size, the smallest font among them and its reached size, the limit (`width`, `height` or `fontSize`), and the drawing size that is enough, or both the `fontSize` and the drawing size after that change.
+- `VIEWPORT_MISSING`: a class declares `minScreenPx`, used or not, and there is no `sheet.viewport`.
+- `layout`, `render` and replay print them on stderr. The library function is `viewportWarnings(drawing, document, options)`.
+- A hand layout makes no check. Its one `size-not-applied` warning says so, with the sizes and `turn: always`.
 
 ## Links
 
@@ -383,6 +403,7 @@ Common diagnostic codes:
 - **Syntax and headers**: `INVALID_YAML`, `YAML_WARNING` (warning), `VERSION`, `UNSUPPORTED_VERSION`, `VERSION_CONFLICT`, `LEGACY_DIAGRAM`.
 - **Schema and references**: `UNKNOWN_KEY`, `INVALID_TYPE`, `BAD_IDENTIFIER`, `BAD_ENDPOINT`, `UNKNOWN_REFERENCE`, `NAMESPACE_COLLISION`, `DUPLICATE_LINK_ID`, `GROUP_CYCLE`, `DUPLICATE_MEMBER`, `DUPLICATE_RELATION`, `DISCONNECTED_PATH`, `LINK_ENDPOINTS`, `CYCLIC_ALIAS`.
 - **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH` and `PLACEMENT_FILTERED` (warning). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
+- **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.

@@ -466,7 +466,7 @@ The parser checks the layout file against its input file. An error stops the ren
 | Two groups that are not nested share a cell | Error |
 | Group without members and without a rectangle | Warning, not drawn |
 | The input has `placement` relations (`placement-not-applied`) | Warning: the cells of the layout file decide |
-| The input has text sizes or `turn: always` in `classes` (`size-not-applied`) | Warning: a hand layout has fixed fonts and already turns each label on `N` and `S` |
+| The input has text sizes or `turn: always` in `classes`, `sheet.viewport` or `minScreenPx` (`size-not-applied`) | Warning: a hand layout has fixed fonts, already turns each label on `N` and `S`, and has no viewport check |
 | A link ends at a group that is not drawn (also an `auto` link) | Error |
 | Side not `N`, `E`, `S` or `W`; bad channel name; channel number or port position above 1000 | Error |
 | `direct` with a channel, or not as the last word | Error |
@@ -653,7 +653,8 @@ node bin/portograph.mjs geometry input.yaml --layout sheet.v1.layout.yaml > geom
 It checks the syntax and the structure in cell space. The six objective checks on the geometry are not part of it.
 `geometry` prints the `Geometry` object as JSON. It refuses a file with errors.
 The fonts of a hand layout are fixed, and each port label on `N` and `S` is turned. When the input has text sizes or
-`turn: always` in `classes`, each hand command gives one warning, `size-not-applied`, and draws the fixed form.
+`turn: always` in `classes`, `sheet.viewport` or `minScreenPx`, each hand command gives one warning,
+`size-not-applied`, and draws the fixed form. It makes no viewport check.
 
 ```ts
 import { checkLayoutText, computeGeometry, stringifyLayout } from 'portograph';

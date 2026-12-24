@@ -8,7 +8,7 @@ import { publish } from '../publish.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
-import { restoreAutoLayout, type LayoutSearch } from './index.js';
+import { restoreAutoLayout, viewportWarnings, type LayoutSearch } from './index.js';
 import { text } from 'node:stream/consumers';
 
 import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
@@ -209,6 +209,7 @@ export async function autoMain(args:string[]):Promise<number> {
         emit({severity:'info',code:'ELAPSED',message:String(Date.now()-start)+' ms'});
       const summary=JSON.stringify({...evaluation,...(flags.has('--timings')?{elapsedMs:Date.now()-start}:{})},null,2)+'\n';
       const snapshot=verb==='layout'||layoutPath?saveAutoLayout(model.document,model.drawing):'';
+      if(verb==='render' || verb==='layout') viewportWarnings(model.drawing,model.document,{...appearance,theme}).forEach(emit);
       if(layoutPath&&!reuse) entries.push([layoutPath,snapshot]);
       if(scorePath)entries.push([scorePath,summary]);
       if(verb==='render' && model.document.css) {
