@@ -644,6 +644,8 @@ search.
 3. With a previous drawing, the candidates within 0.10 of the winner sort by stability cost
    (`stability.ts`). If one has no comparable arrangement, the order stays.
 
+The cost of a missed preferred relation is part of the cost, so these steps and the landscape comparison below can outweigh it.
+
 After adaptive revisions, `preferLandscape` compares the original winner with valid
 alternatives from both passes. A closer fit to 3:2 earns extra weight only when it preserves
 or improves total crossings, worst crossings on one link, shallow crossings and crowded
@@ -662,7 +664,9 @@ cable readability and stability against any previous drawing. The original remai
 alternative. Replay uses the saved coordinates directly.
 
 `distinctDrawings` merges equal drawings and records the other proposals that found them
-(`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
+(`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`,
+and `placement` on a sheet with placement relations: the outcome of each statement on the final recommended drawing, after the
+end correction (`placementOutcomes`, `src/placement/report.ts`). `score` and the CLI measure it again from the drawing. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
 and the message gives the relation slots, the other proposals by what became of them, the first failure of each stage in
 proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with

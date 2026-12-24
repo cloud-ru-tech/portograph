@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { autoLayout, evaluate, makeNetwork, parse, parseWithDiagnostics, rankCandidates } from '../src/index.js';
 import type { Candidate, Drawing, InputDocument, PlacementRelation } from '../src/index.js';
 import { wins } from '../src/auto/adaptive.js';
+import { clearanceDebt } from '../src/auto/clearance.js';
 import { missWeight, rankedTerms } from '../src/auto/evaluate.js';
 import { stabilityCost } from '../src/auto/stability.js';
 import { draw, type Box, type Seat } from './placement-scene.js';
@@ -143,6 +144,17 @@ describe('a rule of the revisions past the ranking', () => {
     // The same clear border wins where the preference stays, and on the same boxes without a preference.
     expect(wins(net, leader, revised(low, 'frame-routes'))).toBe(true);
     expect(wins({}, leader, next)).toBe(true);
+  });
+
+  it('nor for a visible gap between parallel runs', () => {
+    const leader = candidate(doc, low), next = { ...revised(high, 'compact'), revisions: ['clearance' as const] };
+    // Two level runs 3 px apart read as one stroke; the revision takes them apart.
+    const wires = leader.drawing.links.map((w, i) => ({ ...w, points: [{ x: 0, y: 300 + 3 * i }, { x: 600, y: 300 + 3 * i }] }));
+    leader.drawing = { ...leader.drawing, links: wires };
+    next.metrics.cost = leader.metrics.cost;
+    expect(clearanceDebt(next.drawing)).toBeLessThan(clearanceDebt(leader.drawing));
+    expect(wins({}, leader, next)).toBe(true);
+    expect(wins(net, leader, next)).toBe(false);
   });
 
   it('can when the whole drawing wins the ranking', () => {
