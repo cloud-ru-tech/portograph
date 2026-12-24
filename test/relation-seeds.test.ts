@@ -28,6 +28,9 @@ describe('the axis of a container', () => {
   it('comes from an authored flow in each start', () => {
     for (const axis of ['rows', 'relations', 'columns'] as const) for (const [flow, sign] of [['TB', '>'], ['BT', '>'], ['LR', 'v'], ['RL', 'v']] as const)
       expect(Object.values(seeded(sites(`sheet: {flow: ${flow}}\n`), { axis })).map(s => s[0])).toEqual([sign, sign, sign]);
+    // Columns of a flow are its layers, also where a row crosses them.
+    expect(seeded('sheet: {flow: LR}\nnodes: {a: {}, m: {}, b: {}, x: {}}\nlinks: [[a, m], [m, b], [b, x]]\nplacement: [{sameRow: [a, b]}]')['']).toBe('v a | m | b | x');
+    expect(seeded('sheet: {flow: LR}\nnodes: {a: {}, m: {}, b: {}, x: {}}\nlinks: [[a, m], [m, b], [a, x]]\nplacement: [{sameRow: [a, b]}]')['']).toBe('v a | m x | b');
   });
 });
 
@@ -48,6 +51,23 @@ describe('rows that read the relations', () => {
   it('put the members of a row, or the frames that hold them, on one layer', () => {
     const text = 'groups: {g: {}}\nnodes: {a: {}, b: {}, c: {}, d: {group: g}}\nlinks: [[a, b], [b, c], [a, d]]\nplacement: [{sameRow: [c, d]}, {above: [b, d]}]';
     expect(seeded(text, { axis: 'rows' })['']).toBe('> a | b | g c');
+    // Also when no link joins them.
+    expect(seeded('nodes: {a: {}, x: {}, y: {}, b: {}}\nlinks: [[a, x], [y, b]]\nplacement: [{sameRow: [a, b]}]', { axis: 'rows' })['']).toBe('> y | a b x');
+  });
+  it('settle a chain of relations that comes in the wrong order', () => {
+    expect(seeded('nodes: {b: {}, c: {}, d: {}, h: {}}\nlinks: [[h, b], [h, c], [h, d]]\nplacement: [{above: [b, c]}, {above: [d, b]}]', { layers: 'hub' })['']).toBe('> h | d | b | c');
+  });
+  it('put linked members of a row next to each other, but keep peers together', () => {
+    const row = (head: string, links: string) => seeded(`${head}nodes: {a: {}, b: {}, c: {}, d: {}}\nlinks: [${links}]\nplacement: [{sameRow: [a, b, c, d]}]`, { axis: 'rows' })[''];
+    expect(row('', '[a, d], [d, b], [b, c]')).toMatch(/^> (a d b c|c b d a)$/);
+    expect(row('peers: [[a, b]]\n', '[a, d], [d, b], [b, c]')).toMatch(/a b|b a/);
+  });
+  it('wrap by the sizes of the frames', () => {
+    const wide = ['e', 'f', 'g', 'h'], text = `groups: {${wide.map(g => `${g}: {}`).join(', ')}}
+nodes: {${wide.flatMap(g => [1, 2, 3].map(i => `${g}${i}: {group: ${g}}`)).join(', ')}, top: {}}
+links: [${wide.map(g => `[top, ${g}1]`).join(', ')}]
+placement: [${wide.map(g => `{sameRow: [${g}1, ${g}2, ${g}3]}`).join(', ')}]`;
+    expect(seeded(text, { axis: 'rows' })['']!.split(' | ').map(row => row.split(' ').length)).toEqual([2, 2, 2]);
   });
 });
 
@@ -59,6 +79,8 @@ describe('columns of a container that a row crosses', () => {
   it('use the free column nearest to the links, and the emptier one on a tie', () => {
     // `m` has links to the first two only. `n1` and `n2` are pulled to the middle, so each side gets one of them.
     expect(nodes('a b c m n1 n2', '[a, m], [a, m], [a, m], [m, b], [n1, a], [n1, b], [n1, c], [n2, a], [n2, b], [n2, c]', '{sameRow: [a, b, c]}')!.split(' | ')).toEqual(['v a', 'm n2', 'b', 'n1', 'c']);
+    // Three links weigh more than one.
+    expect(nodes('a b c m', '[a, b], [a, b], [a, b], [b, c], [b, c], [b, c], [a, m], [m, c], [m, c], [m, c]', '{sameRow: [a, b, c]}')).toMatch(/a \| b \| m \| c|c \| m \| b \| a/);
   });
   it('keep a second row of the same branches in the same columns, and a shorter row on the middle', () => {
     expect(nodes('a b c d m', '[a, m], [b, m], [a, c], [b, d]', '{sameRow: [a, b]}, {sameRow: [c, d]}')).toBe('v a c | m | b d');
@@ -66,6 +88,9 @@ describe('columns of a container that a row crosses', () => {
   });
   it('put branches with links to each other next to each other', () => {
     expect(nodes('a b c d', '[a, d], [d, b], [b, c]', '{sameRow: [a, b, c, d]}')).toMatch(/^v (a \| d \| b \| c|c \| b \| d \| a)$/);
+  });
+  it('put linked members of a column next to each other', () => {
+    expect(nodes('a x y z b', '[a, z], [z, x], [x, y]', '{sameRow: [a, b]}')).toMatch(/a z x y|y x z a/);
   });
   it('join rows that share a branch, and place a member without a link', () => {
     expect(nodes('a b c x y lone', '[a, x], [b, x], [b, y], [c, y]', '{sameRow: [a, b]}, {sameRow: [b, c]}')).toBe('v a | lone x | b | y | c');

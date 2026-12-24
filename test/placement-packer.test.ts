@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { placementProblems } from '../scripts/sheet-check.mjs';
 import { clearExits } from '../src/auto/direct.js';
 import { evaluate } from '../src/auto/evaluate.js';
-import { layout, newGeometry } from '../src/auto/grid/layout.js';
+import { GAP, layout, newGeometry } from '../src/auto/grid/layout.js';
 import { buildModel } from '../src/auto/grid/model.js';
 import { seedSlots, type Seed } from '../src/auto/grid/relation-seeds.js';
 import { relationPacker, type Preferences } from '../src/auto/grid/relations.js';
@@ -22,7 +22,11 @@ function solve(doc: InputDocument, { layers = 'hub', axis = 'rows', preferences 
   const net = network(doc), result = placeSolved(net, relationPacker(net, net.relations!, { layers, axis }, preferences), policy, outward);
   return { net, ...result };
 }
-/** Each body stands in its frame with its terminals, siblings do not meet, and the relations hold. */
+const extent = (scene: Scene, b: Scene['items'][number]) => {
+  const all = [b, ...scene.pins.filter(p => p.owner === b.id)];
+  return { left: Math.min(...all.map(r => r.x)), right: Math.max(...all.map(r => r.x + r.w)), top: Math.min(...all.map(r => r.y)), bottom: Math.max(...all.map(r => r.y + r.h)) };
+};
+/** Each body stands in its frame with its terminals, siblings keep a gap with theirs, and the relations hold. */
 function sound(doc: InputDocument, net: Network, scene: Scene) {
   expect(placementErrors(net.relations!, scene)).toEqual([]);
   expect(placementProblems(doc, scene)).toEqual([]);
@@ -32,6 +36,11 @@ function sound(doc: InputDocument, net: Network, scene: Scene) {
     if (frame) for (const r of [b, ...reach]) expect(r.x >= frame.x && r.y >= frame.y && r.x + r.w <= frame.x + frame.w && r.y + r.h <= frame.y + frame.h, `${b.id} in ${frame.id}`).toBe(true);
     for (const o of scene.items) if (o !== b && o.parent === b.parent)
       expect(b.x + b.w <= o.x || o.x + o.w <= b.x || b.y + b.h <= o.y || o.y + o.h <= b.y, `${b.id} and ${o.id}`).toBe(true);
+    // A mesh bar is drawn out to its siblings. Each x is rounded to a pixel.
+    for (const o of scene.items) if (o !== b && o.parent === b.parent && o.kind !== 'mesh' && b.kind !== 'mesh') {
+      const p = extent(scene, b), q = extent(scene, o), gap = (from: 'left' | 'top', to: 'right' | 'bottom') => Math.max(p[from] - q[to], q[from] - p[to]);
+      expect(gap('left', 'right') >= GAP - 1 || gap('top', 'bottom') >= GAP - 1e-6, `room between ${b.id} and ${o.id}`).toBe(true);
+    }
   }
 }
 
@@ -160,6 +169,32 @@ placement: [{above: [a, w]}, {sameRow: [c, b, d]}]`);
         expect(got).toBeGreaterThanOrEqual(want - 1e-6);
         expect(got).toBeLessThanOrEqual(want + 1);
       }
+    }
+  });
+
+  it('counts the overhang of a terminal on its own side only', () => {
+    const doc = parse(`groups: {g: {}}
+nodes: {top: {}, low: {group: g, ports: [a_long_port_name]}, side: {group: g}}
+links: [[top, low.a_long_port_name], [low, side]]
+placement: [{above: [top, g]}, {sameRow: [low, side]}]`);
+    const { net, scene } = solve(doc, { layers: 'flow', outward: true }), low = body(scene, 'low'), frame = body(scene, 'g'), port = scene.pins.find(p => p.owner === 'low' && p.kind === 'named')!;
+    sound(doc, net, scene);
+    expect(port.side).toBe('N');
+    expect(low.y - port.y).toBeGreaterThan(20);
+    // The title ledge and the padding stay free over the name; the other sides have the padding alone, or the small dot of a link.
+    expect(port.y - frame.y).toBeCloseTo(16 + net.items.find(i => i.id === 'g')!.title.h + 16, 0);
+    expect(frame.y + frame.h - low.y - low.h).toBeLessThan(16 + 8);
+    const [left, right] = [low, body(scene, 'side')].sort((a, b) => a.x - b.x);
+    expect(right!.x - left!.x - left!.w).toBeLessThan(GAP + 16);
+  });
+
+  it('keeps the room of side names after a lost cut', () => {
+    const doc = parse(`nodes: {a: {ports: [a_long_name_right]}, b: {ports: [a_long_name_left, one]}, c: {ports: [long_name_too]}, d: {}}
+links: [[a.a_long_name_right, b.a_long_name_left], [b.one, c.long_name_too], [c, d]]
+placement: [{sameRow: [a, c]}, {above: [b, d]}]`);
+    for (const layers of ['flow', 'hub'] as const) for (const axis of ['rows', 'relations', 'columns'] as const) for (const policy of [0, 1]) {
+      const { net, scene } = solve(doc, { layers, axis, policy });
+      sound(doc, net, scene);
     }
   });
 
