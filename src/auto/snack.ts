@@ -1,5 +1,5 @@
-import { PORT_FONT } from '../text/index.js';
 import { mixHex, washToken } from '../render/network-theme.js';
+import { compactLabel } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { drawioColour } from '../render/drawio-colour.js';
 import type { Body, Terminal, Wire } from './types.js';
@@ -94,9 +94,10 @@ export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
       }else{
         for(const [role,h] of roles)if(tokens.has(role))fill=colour(h);
         // Keep class and role colours on spare ports. Only an explicit
-        // unused status fades them. Retain the old treatment on replay.
+        // unused status fades them. Retain the old treatment on replay
+        // of a label that is not compact.
         if(tokens.has('loopback'))fill=colour(body);
-        if(!t.active && t.label?.font!==PORT_FONT.fontSize){fill=colour(body);ink=colour(support);}
+        if(!t.active && !compactLabel(t)){fill=colour(body);ink=colour(support);}
         if(tokens.has('up')||tokens.has('degraded'))stroke=title;
         if(tokens.has('degraded')&&theme==='print')dash='3 1';
         if(tokens.has('down')||tokens.has('admin-down'))dash='2 2';

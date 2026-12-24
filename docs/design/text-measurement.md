@@ -31,7 +31,18 @@ padding on each end and a preferred minimum width of 24 px. The router still res
 larger 10 px bold measurement. Short names use the available width when it is below 24 px.
 A quarter turn swaps the dimensions. A shared port keeps its full face to cover the cable
 fan. SVG and draw.io use the same measured baseline and visible pill bounds.
-Replaying earlier 10 px bold labels preserves their measured boxes. Hand-authored layouts
+Replaying earlier 10 px bold labels preserves their measured boxes.
+
+A label with a box of its own size is *compact*. `src/auto/port-label.ts` is the one owner of this
+statement: the painted box, the baselines, the paint of idle ports and the print rules ask it. The saved
+layout stores it on the port as `labelStyle: compact`. The field is absent at the present default. Absent
+means: a 9 px regular label is compact, and any other label fills its reservation (the 10 px bold label of
+old layouts). A layout replays with the 10 px bold measurement only when each named port has that old style.
+The descriptions and link labels are also 9 px regular, but they are not port labels: they have their own
+font (`NOTE_FONT`, `src/auto/network.ts`).
+
+The whole-drawing check measures each port name and node name again and refuses one that does not fit its
+painted box ([objective checks](quality.md#objective-checks)). Hand-authored layouts
 keep their original 10 px regular measurements for draw.io edit import.
 
 `uv run scripts/font-reference.py` measures SVG `getBBox()` in a fresh temporary Chrome profile.

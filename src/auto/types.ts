@@ -44,6 +44,10 @@ export interface Pin extends Size {
   /** Minimum span along the face for separate cable attachments. */
   fan?: number;
   label?: Caption;
+  /** `compact`: the label is painted in a box of its own size inside this reservation.
+   * Absent: a 9 px regular label is compact, and the 10 px bold label of an old layout fills
+   * the reservation. Only `port-label.ts` reads and writes the field. */
+  labelStyle?: 'compact';
   active: boolean;
   kind: 'named' | 'anonymous' | 'frame';
 }

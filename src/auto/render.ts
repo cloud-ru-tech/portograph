@@ -11,14 +11,16 @@ import { portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
 import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
-import { FONT_FAMILY, measureText, PORT_FONT } from '../text/index.js';
+import { FONT_FAMILY, measureText } from '../text/index.js';
 import { element, escapeText, num } from '../render/xml.js';
 import type { Body, Caption, Drawing, Point, Rect, Terminal, Wire } from './types.js';
 
 import { paint, mediaStyles, type Paint, type AutoTheme } from './snack.js';
 import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
-import { card, stack, subtitleGap } from './network.js';
+import { content, startInset } from './name-box.js';
+import { NOTE_FONT } from './network.js';
+import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { onFace } from './place.js';
 import { drawioOrder, haloParents } from './halo.js';
@@ -93,6 +95,7 @@ export function drawingProblems(d: Drawing): string[] {
     const owner = items.get(pin.owner);
     if (pin.textRotation !== undefined && (pin.textRotation !== -90 || pin.kind !== 'named'))
       problems.push(`invalid rotation for terminal ${pin.id}`);
+    if (!knownLabelStyle(pin.labelStyle)) problems.push(`unknown label style for terminal ${pin.id}`);
     if (!owner) { problems.push(`terminal ${pin.id} has unknown owner ${pin.owner}`); continue; }
     if (pin.kind === 'frame' && owner.kind !== 'group') problems.push(`frame terminal ${pin.id} is not on a group`);
     if (!onFace(pin, owner, EPSILON)) problems.push(`terminal ${pin.id} is not on the ${pin.side} edge of ${pin.owner}`);
@@ -165,15 +168,18 @@ const turned = (t: Terminal) => t.textRotation === -90 ||
 
 // ---------------------------------------------------------------- SVG
 
-/** Multiline text centred in a box, using the measured ascent of the caption font. */
-function textBlock(caption: Caption, box: Rect, fill: string, extra: Record<string, string | number | undefined> = {}): string {
+/** Whether a description or a link label has the present font. The 11 px link label of an old layout has not. */
+const isNote = (c: Caption) => c.font === NOTE_FONT.size && c.weight === NOTE_FONT.weight;
+
+/** Multiline text centred in a box, using the measured ascent of the caption font. `tight` puts the ascent at the top
+ * of the first line, as compact port labels and notes have it; otherwise the glyphs are centred in the line height. */
+function textBlock(caption: Caption, box: Rect, fill: string, extra: Record<string, string | number | undefined> = {}, tight = false): string {
   const m = measureText(caption.text, { fontSize: caption.font, weight: caption.weight });
   const lines = m.lines.length ? m.lines : [''];
   const c = center(box);
   const top = c.y - lines.length * caption.lineHeight / 2;
-  const inset = m.ascent + (caption.weight === 400 && caption.font === PORT_FONT.fontSize
-    ? 0 : (caption.lineHeight - (m.ascent + m.descent)) / 2);
-  const x = extra['text-anchor']==='start' ? box.x+2 : c.x;
+  const inset = m.ascent + (tight ? 0 : (caption.lineHeight - (m.ascent + m.descent)) / 2);
+  const x = extra['text-anchor']==='start' ? box.x+startInset : c.x;
   const spans = lines.map((line, i) => element('tspan', { x, y: top + i * caption.lineHeight + inset }, escapeText(line))).join('');
   return element('text', {
     'font-family': FONT_FAMILY, 'font-size': caption.font, 'font-weight': caption.weight,
@@ -182,22 +188,6 @@ function textBlock(caption: Caption, box: Rect, fill: string, extra: Record<stri
 }
 
 const tooltip = (text: string | undefined) => text === undefined ? '' : element('title', {}, escapeText(text));
-
-/** Both exports use the same sub-boxes of the measured title block. */
-function content(b:Body): {box: Rect; tile?: Rect; subtitle?: Rect} {
-  const block=b.titleBox, c=center(block);
-  const shift=b.cardIcon ? card.tile+card.gap : 0;
-  const tile=b.cardIcon ? {x:block.x,y:c.y-card.tile/2,w:card.tile,h:card.tile}
-    : b.stackedIcon ? {x:c.x-stack.tile/2,y:block.y,w:stack.tile,h:stack.tile} : undefined;
-  const area={...block,x:block.x+shift,w:block.w-shift};
-  if(b.kind!=='node'||!b.contentStyle) return {box:area,tile};
-  const h=b.title.text ? b.title.lineHeight*b.title.text.split('\n').length : 0;
-  const extra=b.description ? b.description.h+(h?subtitleGap:0) : 0;
-  const y=b.stackedIcon ? block.y+stack.tile+stack.gap : c.y-(h+extra)/2;
-  const box={...area,y,h};
-  const subtitle=b.description && {...area,y:y+h+(h?subtitleGap:0),h:b.description.h};
-  return {box,tile,subtitle};
-}
 
 function glyph(b:Body,ink:Paint) {
   return element('rect',{width:24,height:24,rx:4,fill:ink.tile(b)})+
@@ -240,7 +230,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
     'data-pg-kind': b.duoId ? 'duo' : group ? 'group' : 'node', 'data-id': b.duoId??b.id, 'data-parent': b.parent,
     'data-role': b.role, 'data-class': b.class, 'data-icon': b.icon, ...meta,
   }, shape + icon + (b.title.text && !b.titleHalo ? textBlock(b.title, box, palette.title,{...alignment,...css.attrs(bodyPath(b,true))}) : '')
-    + (b.description && subtitle ? textBlock(b.description,subtitle,palette.secondary,{class:'pg-description',...alignment,...css.attrs([...bodyPath(b).slice(0,2),'node-description'])}) : ''));
+    + (b.description && subtitle ? textBlock(b.description,subtitle,palette.secondary,{class:'pg-description',...alignment,...css.attrs([...bodyPath(b).slice(0,2),'node-description'])},isNote(b.description)) : ''));
 }
 
 function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance, meta: MetaAttributes): string {
@@ -257,8 +247,8 @@ function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance
   const box = element('rect', { x: t.x, y: t.y, width: t.w, height: t.h, rx: ink.radius || undefined,
     'stroke-dasharray':ink.dash, fill: ink.fill, stroke: ink.stroke, 'stroke-width': nameOutline, ...css.attrs(pinPath(t,owner)) });
   const label = t.label === undefined ? '' : turned(t)
-    ? textBlock(t.label, { x: c.x - t.h / 2, y: c.y - t.w / 2, w: t.h, h: t.w }, ink.text, { ...css.attrs(pinPath(t,owner,true)), transform: `rotate(-90 ${num(c.x)} ${num(c.y)})` })
-    : textBlock(t.label, t, ink.text,css.attrs(pinPath(t,owner,true)));
+    ? textBlock(t.label, { x: c.x - t.h / 2, y: c.y - t.w / 2, w: t.h, h: t.w }, ink.text, { ...css.attrs(pinPath(t,owner,true)), transform: `rotate(-90 ${num(c.x)} ${num(c.y)})` }, compactLabel(t))
+    : textBlock(t.label, t, ink.text,css.attrs(pinPath(t,owner,true)), compactLabel(t));
   return element('g', { class: 'pg-terminal pg-port', 'data-class':t.class, opacity:css.attrs(pinPath(t,owner)).opacity===undefined ? ink.opacity : undefined, ...data }, box + label);
 }
 
@@ -288,7 +278,7 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
   return element('g', { class: 'pg-cable-label', 'data-pg-kind': 'link-label', 'data-cable': w.id,
     transform: box.rotation ? `rotate(${num(box.rotation)} ${num(c.x)} ${num(c.y)})` : undefined },
     element('rect', { class: 'pg-cable-chip', x: box.x, y: box.y, width: box.w, height: box.h, rx: 2, fill: palette.chip })
-    + textBlock(w.label, box, w.primary ? palette.title : palette.label,css.attrs(wirePath(w,true))));
+    + textBlock(w.label, box, w.primary ? palette.title : palette.label,css.attrs(wirePath(w,true)),isNote(w.label)));
 }
 
 /**
@@ -301,7 +291,7 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
   const css=svgAppearance(drawingSource(d)?.css,theme);
   const ix = index(d), strip=footer(d,palette,options,css), c=strip.canvas;
   // The root carries the document background: no element is drawn only to be a background (see mediaStyles).
-  const parts: string[] = theme==='auto' ? [element('style',{},mediaStyles(d.pins.some(p => p.label?.font === PORT_FONT.fontSize)))] : [];
+  const parts: string[] = theme==='auto' ? [element('style',{},mediaStyles(d.pins.some(compactLabel)))] : [];
   if (options.title!==false && d.title && d.titleBox) parts.push(element('g', { class: 'pg-title' }, textBlock(d.title, d.titleBox, palette.title)));
   for (const b of paintOrder(d, ix)) parts.push(svgBody(b, ix.depth.get(b.id)!, d.pins, palette,css,meta?.body(b)??none));
   // Ordinary cables first, so that primary paths stay on top where they cross.
@@ -397,7 +387,7 @@ function titleSpacing(b: Body) {
   return {
     align: b.contentStyle==='card'?'left':'center', verticalAlign: 'top', spacing: 0,
     spacingTop: box.y - b.y + (box.h - b.title.lineHeight * Math.max(1, measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines.length)) / 2,
-    spacingLeft: box.x - b.x + (b.contentStyle==='card'?2:0),
+    spacingLeft: box.x - b.x + (b.contentStyle==='card'?startInset:0),
     spacingRight: b.x + b.w - b.titleBox.x - b.titleBox.w,
   };
 }
@@ -525,7 +515,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     if(b.description && subtitle) {
       cells.push(element('mxCell',{id:claim(cellId('nodeDescription',b.id)),value:b.description.text,vertex:1,parent:id,
         style:style({...fontStyle(b.description),text:1,align:b.contentStyle==='card'?'left':'center',verticalAlign:'middle',spacing:0,
-          spacingLeft:b.contentStyle==='card'?2:0,
+          spacingLeft:b.contentStyle==='card'?startInset:0,
           fillColor:'none',strokeColor:'none',fontColor:palette.secondary,...css([...bodyPath(b).slice(0,2),'node-description'],true),...FIXED})},
         anchoredGeometry(subtitle,b,{x:0.5,y:0})));
     } else if (named < lines.length) {
@@ -574,7 +564,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       vertex: 1, parent: parentOf(t.owner),
       style: style({
         ...(t.label ? fontStyle(t.label) : {}),
-        ...(t.label?.font === PORT_FONT.fontSize && t.label.weight === 400 ? portTextStyle(t.label.text, t.label.font) : {}),
+        ...(t.label && compactLabel(t) ? portTextStyle(t.label.text, t.label.font) : {}),
         ...(!ink.radius?{rounded:0}:{rounded:1,absoluteArcSize:1,arcSize:2*ink.radius}),
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,

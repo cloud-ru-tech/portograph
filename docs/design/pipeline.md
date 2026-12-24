@@ -806,7 +806,8 @@ their file gives.
 
 `saveAutoLayout` checks the drawing and writes it with its topology, a topology digest and a
 geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). An outer end is part of the drawing
-(`outerEnds` on the wire); a layout without it replays as before. `restoreAutoLayout` checks both digests
+(`outerEnds` on the wire); a layout without it replays as before. The style of a port label is part of it
+too (`labelStyle` on the port, absent at the default; [text measurement](text-measurement.md)). `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
 geometry or an old format gives an actionable error. A previous drawing (`--previous`) is checked
 the same way, but its topology may differ.

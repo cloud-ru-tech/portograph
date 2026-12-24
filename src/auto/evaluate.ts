@@ -7,6 +7,7 @@ import type { Box } from '../geometry/types.js';
 import { center, onFace, sizeOnFace } from './place.js';
 import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
+import { nodeNameFits, portNameFits } from './name-box.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
 /** The owned coordinate tolerance of stage 5, in px. */
@@ -260,6 +261,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         b.stackedIcon !== item.stackedIcon || b.contentStyle !== item.contentStyle || b.duoId !== item.duoId ||
         b.titleSide !== item.titleSide || !equalLabel(item.description,b.description) || !equalLabel(item.title,b.title)) { fail('Missing or invalid body ' + item.id); continue; }
     caption(item.title,b.titleBox,item.id,b);
+    if (item.kind === 'node' && !nodeNameFits(b,eps)) fail('Name of node ' + item.id + ' does not fit its box');
     if (item.parent && (!bodies.has(item.parent) || !contains(bodies.get(item.parent)!,b))) fail('Broken nesting for ' + item.id);
     if (item.kind !== 'group') blocks.push({r:b,id:b.id,kind:'node'});
     else blocks.push({r:b.titleBox,id:b.id,kind:'text',halo:b.titleHalo});
@@ -275,10 +277,12 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
     const size = sizeOnFace(expected,p?.side ?? 'N',p?.textRotation === -90);
     if (!p || !b || p.owner !== b.id || !valid(p) || p.kind !== expected.kind || p.active !== expected.active ||
-        p.class !== expected.class || p.textRotation !== size.textRotation || !equalLabel(p.label,expected.label) ||
+        p.class !== expected.class || p.textRotation !== size.textRotation || !equalLabel(p.label,expected.label) || p.labelStyle !== expected.labelStyle ||
         p.w !== size.w || p.h !== size.h || !contains(canvas,p)) {
       fail('Missing or invalid port ' + expected.id); continue;
     }
+    // The boxes agree with the network. Measure the text too: a network can hold a size that is too small (R5).
+    if (!portNameFits(p,eps)) fail('Name of port ' + p.id + ' does not fit its box');
     const {x} = center(p);
     if (!onFace(p,b,eps)) fail('Detached port ' + p.id);
     if (b.mesh && (x < b.titleBox.x + b.titleBox.w + 6 || (p.side !== 'N' && p.side !== 'S')))

@@ -1,5 +1,5 @@
-import { PORT_FONT } from '../text/index.js';
 import { center } from './place.js';
+import { compactLabel } from './port-label.js';
 import type { Point, Rect, Terminal, Wire } from './types.js';
 
 /** Where a link end stands on its terminal, and where its ink starts (CODING_STANDARDS R1).
@@ -10,11 +10,12 @@ import type { Point, Rect, Terminal, Wire } from './types.js';
  * (`Wire.outerEnds`); stage 5, smoothing and every export read it from there. */
 
 /** The painted box of a terminal. A named port with one link sits inside a larger
- * routing reservation: keep the centre and use the box of the name. A shared port
+ * routing reservation: keep the centre and use the box of the name (a compact label,
+ * `port-label.ts`; an old 10 px bold label fills its reservation). A shared port
  * needs its whole reservation to hide its fan, and a dot or a frame end has no name. */
 export function visibleTerminal(t: Terminal): Terminal {
   const label = t.label;
-  if (t.kind !== 'named' || t.fan || label?.font !== PORT_FONT.fontSize || label.weight !== 400) return t;
+  if (t.fan || !label || !compactLabel(t)) return t;
   const vertical = t.textRotation === -90;
   const w = Math.min(t.w, vertical ? label.h : label.w);
   const h = Math.min(t.h, vertical ? label.w : label.h);

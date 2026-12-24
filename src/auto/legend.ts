@@ -9,7 +9,7 @@ import { authorClass } from '../render/classes.js';
 import { iconPath } from '../render/icons.js';
 import { NETWORK_LINK_CLASSES, NETWORK_NODE_CLASSES, NETWORK_PORT_ROLES, linkStyleClass, nodeClassStyle, washToken } from '../render/network-theme.js';
 import { element, escapeText, num } from '../render/xml.js';
-import { FONT_FAMILY, PORT_FONT, measureText } from '../text/index.js';
+import { FONT_FAMILY, measureText } from '../text/index.js';
 import { cellId, drawingBindings } from './bind.js';
 import type { Paint } from './snack.js';
 import type { Body, Drawing, Rect, Terminal, Wire } from './types.js';
@@ -110,8 +110,7 @@ function variants(d: Drawing, palette: Paint): Entry[] {
   };
   /** A sample port of a role on a node with no class, so the swatch has the paint of the role alone. */
   const samplePort = (role: string | undefined, owner: Body): Ink => {
-    const pin = { id: '', owner: owner.id, kind: 'named', active: true, class: role, side: 'N', x: 0, y: 0, w: LEGEND.portWidth, h: LEGEND.portHeight,
-      label: { text: '', font: PORT_FONT.fontSize, weight: 400, lineHeight: PORT_FONT.lineHeight, w: 0, h: 0 } } as Terminal;
+    const pin = { id: '', owner: owner.id, kind: 'named', active: true, class: role, side: 'N', x: 0, y: 0, w: LEGEND.portWidth, h: LEGEND.portHeight } as Terminal;
     const ink = palette.pin(pin, owner);
     return { fill: ink.fill, stroke: ink.stroke, width: 1, dash: ink.dash, radius: ink.radius, opacity: ink.opacity };
   };

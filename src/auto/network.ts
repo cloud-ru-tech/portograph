@@ -6,11 +6,12 @@ import { linkIds, endpointText } from '../link-id.js';
 import { sheetPaint } from '../render/paint.js';
 import { resolveNodeIcon } from '../node-style.js';
 import { displayText, measureText, PORT_FONT, portPill } from '../text/index.js';
+import { card, stack, subtitleGap } from './name-box.js';
+import { boldLabels, labelMark } from './port-label.js';
 import type { Caption, Drawing, Item, Network, Pin } from './types.js';
 
-export const card = { tile: 24, gap: 8 } as const;
-export const stack = { tile: 16, gap: 4 } as const;
-export const subtitleGap = 2;
+/** The font of node descriptions and link labels. A port label has its own (`PORT_FONT`). */
+export const NOTE_FONT = { size: 9, weight: 400 } as const;
 
 /** Measurement precedes placement, even for peer annotations and port ordinals. */
 function caption(text: string, font = 12, weight: 400 | 700 = 700): Caption {
@@ -63,8 +64,7 @@ export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   const source = legacy && doc.sheet?.nodeContent==='card' && !drawing.items.some(b=>b.cardIcon)
     ? {...doc,sheet:{...doc.sheet,nodeContent:undefined}} : doc;
   // Re-measure earlier 10 px bold pills for validation. Never change a saved box.
-  const label = drawing.pins.find(p => p.kind === 'named')?.label;
-  const legacyPills = label?.font === 10 && label.weight === 700;
+  const legacyPills = boldLabels(drawing);
   const savedNames = new Map(drawing.items.map(b => [b.id, b.title?.text]));
   return buildNetwork(source, { savedNames, legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
 }
@@ -116,7 +116,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       ? savedName(name, options.savedNames.get(id), columns)
       : wrapNodeLabel(name, { fontSize: font, weight: 700 }, columns);
     const title=caption(text, font);
-    const description=!options.legacy && visible(n.description) ? caption(n.description!,9,400) : undefined;
+    const description=!options.legacy && visible(n.description) ? caption(n.description!,NOTE_FONT.size,NOTE_FONT.weight) : undefined;
     const icon=resolveNodeIcon(n);
     const cardIcon=doc.sheet?.nodeContent==='card' ? icon : undefined;
     const stackedIcon=contentStyle==='stacked' ? icon : undefined;
@@ -155,7 +155,8 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
         label.w = Math.min(w, pill.width);
         label.h = Math.min(h, pill.height);
       }
-      pins.push({ id: key, owner: id, active: false, kind: 'named', label, class: port.class, w, h });
+      pins.push({ id: key, owner: id, active: false, kind: 'named', label,
+        ...(options.legacyPills ? {} : labelMark(label)), class: port.class, w, h });
     }
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });
@@ -195,7 +196,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   let links: Network['links'] = doc.links.map((link, i) => ({
     id: ids[i]!, from: attach(link.from, ranks[i]!, 'from'), to: attach(link.to, ranks[i]!, 'to'),
     primary: doc.primaryPath?.includes(ids[i]!) ?? false,
-    label: visible(link.label) ? caption(link.label!, options.legacy ? 11 : 9, 400) : undefined,
+    label: visible(link.label) ? caption(link.label!, options.legacy ? 11 : NOTE_FONT.size, NOTE_FONT.weight) : undefined,
     class: link.class, ...paint.cablePattern(link.class),
   }));
   if (!options.expandMeshes) {

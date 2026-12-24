@@ -39,6 +39,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
 | **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
 | **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `near-slot`, `direct-lines`, `free-align`, `end-exit`). | |
+| **compact label** | A port name painted in a box of its own size inside the larger routing reservation of its port. `src/auto/port-label.ts` owns the statement; the saved layout stores `labelStyle` only for another font than the default 9 px regular. | the 10 px bold label of an old layout, which fills its reservation |
 | **outer end** | A link end on a named port with one link that stands at the middle of the outer edge of the painted name box, not at the terminal centre. Only the end correction makes one, on the recommended drawing; the wire stores it (`outerEnds`). | the terminal centre, where every other end stands |
 | **hairpin / hook** | A short lead that reverses direction / a short return along the port face. See [link ends](docs/design/quality.md#link-ends). | |
 | **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
@@ -65,8 +66,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
    before any engine places it. Placement, port order and routing may change together; endpoints
    never change.
 5. **A drawing is valid or it is not a candidate.** `evaluate` checks the whole drawing: counts and
-   identities, containment, overlap, attachment, labels, cable overlap and junctions. One failed check
-   refuses the drawing. A revision is checked again in full; a rejected revision leaves the candidate
+   identities, containment, overlap, attachment, labels, names that fit their boxes, cable overlap and
+   junctions. One failed check refuses the drawing. A revision is checked again in full; a rejected revision leaves the candidate
    as it was.
 6. **Compare whole drawings.** The ranking reads the metrics of complete routed drawings. A partial
    score of a placement never selects the result.
