@@ -1,0 +1,19 @@
+# Expected: Each port name and each node name stands inside its own box: a one-letter name, a long name, a name with wide glyphs, a repeated name with its ordinal, a name on two lines, a shared port, and a node name with an icon, a description or both.
+nodes:
+  Alder:
+    class: router
+    label: Alder relay
+    description: a description that is wider than the name of its node
+    ports: [a, { name: wide, label: "WWWWMMMM@@" }, quartz-ridge-transit, trunk, trunk]
+  Birch:
+    label: "WWWMMM\niiilll"
+    ports: [x, { name: up, label: "upper\nlink" }, spare]
+  Cedar: { class: provider, ports: [hub, i] }
+  Dogwood: { description: north room, ports: [eth0, eth1] }
+links:
+  - [Alder.a, Birch.x]
+  - [Alder.wide, Cedar.i]
+  - [Alder.quartz-ridge-transit, Dogwood.eth0]
+  - ["Alder.trunk#1", Cedar.hub]
+  - ["Alder.trunk#2", Birch.up]
+  - [Dogwood.eth1, Cedar.hub]

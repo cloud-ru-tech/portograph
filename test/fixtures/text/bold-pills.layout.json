@@ -1,0 +1,467 @@
+{
+  "portografLayout": 1,
+  "document": {
+    "portograf": 1,
+    "groups": {},
+    "nodes": {
+      "core": {
+        "class": "router",
+        "group": "",
+        "ports": [
+          {
+            "name": "uplink"
+          },
+          {
+            "name": "shared"
+          },
+          {
+            "name": "spare-port"
+          },
+          {
+            "name": "service",
+            "class": "mgmt"
+          }
+        ]
+      },
+      "edge": {
+        "label": "Edge router",
+        "description": "north room",
+        "group": "",
+        "ports": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "very-long-port-name"
+          }
+        ]
+      },
+      "leaf": {
+        "group": "",
+        "ports": [
+          {
+            "name": "eth0"
+          }
+        ]
+      }
+    },
+    "links": [
+      {
+        "from": {
+          "node": "core",
+          "port": "uplink",
+          "ordinal": 1
+        },
+        "to": {
+          "node": "edge",
+          "port": "a",
+          "ordinal": 1
+        }
+      },
+      {
+        "label": "trunk",
+        "from": {
+          "node": "core",
+          "port": "service",
+          "ordinal": 1
+        },
+        "to": {
+          "node": "edge",
+          "port": "very-long-port-name",
+          "ordinal": 1
+        }
+      },
+      {
+        "from": {
+          "node": "core",
+          "port": "shared",
+          "ordinal": 1
+        },
+        "to": {
+          "node": "leaf",
+          "port": "eth0",
+          "ordinal": 1
+        }
+      },
+      {
+        "from": {
+          "node": "core",
+          "port": "shared",
+          "ordinal": 1
+        },
+        "to": {
+          "node": "edge"
+        }
+      }
+    ]
+  },
+  "topology": "4091b06c8c7ac7d7b2fee613934707673a38b1c08126f50d0fb60ac8a3fe757d",
+  "geometry": "20c6b424710465236b1aaf4278686b90f628fce44a3395601cf96281ddea7d66",
+  "drawing": {
+    "items": [
+      {
+        "id": "core",
+        "kind": "node",
+        "title": {
+          "text": "core",
+          "font": 11,
+          "weight": 700,
+          "lineHeight": 14,
+          "w": 34,
+          "h": 34
+        },
+        "class": "router",
+        "stackedIcon": "router",
+        "contentStyle": "stacked",
+        "w": 112,
+        "h": 107,
+        "margin": 35,
+        "x": 406,
+        "y": 42,
+        "titleBox": {
+          "x": 457.5,
+          "y": 84,
+          "w": 34,
+          "h": 34
+        }
+      },
+      {
+        "id": "edge",
+        "kind": "node",
+        "title": {
+          "text": "Edge router",
+          "font": 11,
+          "weight": 700,
+          "lineHeight": 14,
+          "w": 84,
+          "h": 27
+        },
+        "description": {
+          "text": "north room",
+          "font": 9,
+          "weight": 400,
+          "lineHeight": 11,
+          "w": 55,
+          "h": 11
+        },
+        "contentStyle": "stacked",
+        "w": 166,
+        "h": 63,
+        "margin": 64,
+        "x": 64,
+        "y": 64,
+        "titleBox": {
+          "x": 73,
+          "y": 82,
+          "w": 84,
+          "h": 27
+        }
+      },
+      {
+        "id": "leaf",
+        "kind": "node",
+        "title": {
+          "text": "leaf",
+          "font": 11,
+          "weight": 700,
+          "lineHeight": 14,
+          "w": 30,
+          "h": 15
+        },
+        "contentStyle": "stacked",
+        "w": 50,
+        "h": 47,
+        "margin": 18,
+        "x": 437,
+        "y": 238,
+        "titleBox": {
+          "x": 447,
+          "y": 263,
+          "w": 30,
+          "h": 15
+        }
+      }
+    ],
+    "pins": [
+      {
+        "id": "core.spare-port",
+        "owner": "core",
+        "active": false,
+        "kind": "named",
+        "label": {
+          "text": "spare-port",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 64,
+          "h": 13
+        },
+        "w": 16,
+        "h": 69,
+        "textRotation": -90,
+        "side": "N",
+        "x": 466.5,
+        "y": 7.5
+      },
+      {
+        "id": "core.shared",
+        "owner": "core",
+        "active": true,
+        "kind": "named",
+        "label": {
+          "text": "shared",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 43,
+          "h": 13
+        },
+        "w": 16,
+        "h": 48,
+        "fan": 9,
+        "textRotation": -90,
+        "side": "S",
+        "x": 466.5,
+        "y": 125
+      },
+      {
+        "id": "core.service",
+        "owner": "core",
+        "active": true,
+        "kind": "named",
+        "label": {
+          "text": "service",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 44,
+          "h": 13
+        },
+        "class": "mgmt",
+        "w": 49,
+        "h": 16,
+        "side": "W",
+        "x": 381.5,
+        "y": 83
+      },
+      {
+        "id": "core.uplink",
+        "owner": "core",
+        "active": true,
+        "kind": "named",
+        "label": {
+          "text": "uplink",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 39,
+          "h": 13
+        },
+        "w": 44,
+        "h": 16,
+        "side": "W",
+        "x": 384,
+        "y": 103
+      },
+      {
+        "id": "edge.very-long-port-name",
+        "owner": "edge",
+        "active": true,
+        "kind": "named",
+        "label": {
+          "text": "very-long-port-name",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 122,
+          "h": 13
+        },
+        "w": 127,
+        "h": 16,
+        "side": "E",
+        "x": 166.5,
+        "y": 70
+      },
+      {
+        "id": "edge:1:to",
+        "owner": "edge",
+        "kind": "anonymous",
+        "w": 6,
+        "h": 6,
+        "active": true,
+        "side": "E",
+        "x": 227,
+        "y": 92.5
+      },
+      {
+        "id": "edge.a",
+        "owner": "edge",
+        "active": true,
+        "kind": "named",
+        "label": {
+          "text": "a",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 11,
+          "h": 13
+        },
+        "w": 19,
+        "h": 16,
+        "side": "E",
+        "x": 220.5,
+        "y": 105
+      },
+      {
+        "id": "leaf.eth0",
+        "owner": "leaf",
+        "active": true,
+        "kind": "named",
+        "label": {
+          "text": "eth0",
+          "font": 10,
+          "weight": 700,
+          "lineHeight": 13,
+          "w": 30,
+          "h": 13
+        },
+        "w": 16,
+        "h": 35,
+        "textRotation": -90,
+        "side": "N",
+        "x": 454,
+        "y": 220.5
+      }
+    ],
+    "links": [
+      {
+        "id": "core.service~edge.very-long-port-name",
+        "from": "core.service",
+        "to": "edge.very-long-port-name",
+        "primary": false,
+        "label": {
+          "text": "trunk",
+          "font": 9,
+          "weight": 400,
+          "lineHeight": 11,
+          "w": 29,
+          "h": 11
+        },
+        "points": [
+          {
+            "x": 406,
+            "y": 91
+          },
+          {
+            "x": 299.5,
+            "y": 91
+          },
+          {
+            "x": 299.5,
+            "y": 78
+          },
+          {
+            "x": 230,
+            "y": 78
+          }
+        ],
+        "labelBox": {
+          "x": 295.5,
+          "y": 94,
+          "w": 29,
+          "h": 11
+        }
+      },
+      {
+        "id": "core.shared~edge",
+        "from": "core.shared",
+        "to": "edge:1:to",
+        "primary": false,
+        "points": [
+          {
+            "x": 474.5,
+            "y": 149
+          },
+          {
+            "x": 470.5,
+            "y": 173
+          },
+          {
+            "x": 470.5,
+            "y": 179
+          },
+          {
+            "x": 245.5,
+            "y": 179
+          },
+          {
+            "x": 245.5,
+            "y": 95.5
+          },
+          {
+            "x": 230,
+            "y": 95.5
+          }
+        ]
+      },
+      {
+        "id": "core.shared~leaf.eth0",
+        "from": "core.shared",
+        "to": "leaf.eth0",
+        "primary": false,
+        "points": [
+          {
+            "x": 474.5,
+            "y": 149
+          },
+          {
+            "x": 478.5,
+            "y": 173
+          },
+          {
+            "x": 478.5,
+            "y": 214.5
+          },
+          {
+            "x": 462,
+            "y": 214.5
+          },
+          {
+            "x": 462,
+            "y": 238
+          }
+        ]
+      },
+      {
+        "id": "core.uplink~edge.a",
+        "from": "core.uplink",
+        "to": "edge.a",
+        "primary": false,
+        "points": [
+          {
+            "x": 406,
+            "y": 111
+          },
+          {
+            "x": 269.5,
+            "y": 111
+          },
+          {
+            "x": 269.5,
+            "y": 113
+          },
+          {
+            "x": 230,
+            "y": 113
+          }
+        ]
+      }
+    ],
+    "canvas": {
+      "x": 48,
+      "y": -8.5,
+      "w": 486,
+      "h": 309.5
+    }
+  }
+}

@@ -15,6 +15,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- The layout check now refuses a node name or a port name that does not fit its box; port names in the default 9 px regular font are exempt. Drawings and saved layouts of 0.7.3 do not change.
+
 ## [0.7.3] - 2026-12-21
 
 ### Changed

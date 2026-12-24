@@ -5,7 +5,7 @@ import { center } from '../src/auto/place.js';
 import type { Body, Network, Terminal } from '../src/auto/types.js';
 
 function parallel(mixedSizes=false) {
-  const title={text:'A',w:12,h:12,font:10,lineHeight:12,weight:400 as const};
+  const title={text:'A',w:12,h:12,font:8,lineHeight:12,weight:400 as const};
   const items: Body[]=[0,700].map(x=>({
     id:String(x),kind:'node',title,margin:8,x,y:0,w:100,h:100,
     titleBox:{x:x+40,y:40,w:12,h:12},

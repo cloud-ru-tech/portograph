@@ -4,7 +4,7 @@ import { improveJoint } from '../src/auto/joint.js';
 import { center } from '../src/auto/place.js';
 import type { Body, Caption, Network, Terminal, Wire } from '../src/auto/types.js';
 
-const caption:Caption={text:'link',font:12,weight:400,lineHeight:14,w:24,h:14};
+const caption:Caption={text:'link',font:11,weight:400,lineHeight:14,w:24,h:14};
 function node(id:string,x:number,y:number,parent?:string):Body {
   return {id,x,y,parent,w:80,h:80,kind:'node',margin:6,title:caption,titleBox:{x:x+28,y:y+33,w:24,h:14}};
 }
