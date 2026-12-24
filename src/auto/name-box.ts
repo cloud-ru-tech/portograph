@@ -2,7 +2,7 @@ import { measureText } from '../text/index.js';
 import { center } from './place.js';
 import { compactLabel, defaultLabel } from './port-label.js';
 import { isDot, turnedLabel, visibleTerminal } from './terminal.js';
-import type { Body, Caption, Rect, Terminal } from './types.js';
+import type { Body, Caption, Item, Rect, Terminal } from './types.js';
 
 /** Where a name is painted, and whether its text fits there. The exports and stage 5 (`evaluate`)
  * read the same boxes (CODING_STANDARDS R1). All sizes in px. */
@@ -12,6 +12,13 @@ export const stack = { tile: 16, gap: 4 } as const;
 export const subtitleGap = 2;
 /** A left-aligned text (`contentStyle: card`) starts this far inside its box. */
 export const startInset = 2;
+
+/** The present default font of a node name. */
+export const NAME_FONT = { size: 11, weight: 700 } as const;
+
+/** Whether the name of a node has an authored size (ADR-0032). A body of an old layout has no `contentStyle`. */
+export const sizedName = (b: Pick<Item, 'kind' | 'contentStyle' | 'title'>) =>
+  b.kind === 'node' && b.contentStyle !== undefined && b.title.font !== NAME_FONT.size;
 
 /** The parts of the measured title block of a body: its name, its icon tile and its description. */
 export function content(b: Body): { box: Rect; tile?: Rect; subtitle?: Rect } {
@@ -31,20 +38,22 @@ export function content(b: Body): { box: Rect; tile?: Rect; subtitle?: Rect } {
 
 /** The baselines of a text whose line block has its centre at `y`, with the stored line step. `tight`
  * puts the ascent at the top of the first line, as compact port labels and notes have it; otherwise
- * the glyphs are centred in the line step. The SVG export paints these lines. */
+ * the glyphs are centred in the line step. The SVG export paints these lines. The draw.io export puts the
+ * middle of its own lines at the middle of these. */
 export function textLines(c: Caption, y: number, tight: boolean) {
   const m = measureText(c.text, { fontSize: c.font, weight: c.weight });
   const lines = m.lines.length ? m.lines : [''];
   const top = y - lines.length * c.lineHeight / 2;
   const inset = m.ascent + (tight ? 0 : (c.lineHeight - (m.ascent + m.descent)) / 2);
-  return { lines, baselines: lines.map((_, i) => top + i * c.lineHeight + inset), ascent: m.ascent, descent: m.descent };
+  return { lines, baselines: lines.map((_, i) => top + i * c.lineHeight + inset), ascent: m.ascent, descent: m.descent, measuredStep: m.lineHeight };
 }
 
 /** Whether every painted line stands inside a box of height `h`: the stored line step can be wrong (R5).
- * A step that is not a finite positive number is refused, so the lines run down in reading order. */
+ * A step below the measured line is refused, for each style: the ink of each glyph of the table is inside the ascent
+ * and the descent, so two lines at the measured step or more do not touch. */
 function linesFit(c: Caption, h: number, tight: boolean, tolerance: number) {
-  const { baselines, ascent, descent } = textLines(c, 0, tight);
-  return Number.isFinite(c.lineHeight) && c.lineHeight > 0 &&
+  const { baselines, ascent, descent, measuredStep } = textLines(c, 0, tight);
+  return Number.isFinite(c.lineHeight) && c.lineHeight >= measuredStep &&
     baselines.every(y => y - ascent >= -h / 2 - tolerance && y + descent <= h / 2 + tolerance);
 }
 

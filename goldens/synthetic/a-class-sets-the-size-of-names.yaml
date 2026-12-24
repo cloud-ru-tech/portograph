@@ -1,0 +1,19 @@
+# Expected: The names of the provider node and of its ports are larger than all others, and each name stands inside its own box. Port `small` keeps the default size through its own class. The last class of the text sets a size: `Elm` is larger than `Ash`, and its ports keep the size of the provider class.
+classes:
+  provider: { title: { fontSize: 14 }, portLabel: { fontSize: 16 } }
+  huge: { title: { fontSize: 22 } }
+  plain: { portLabel: { fontSize: 9 } }
+nodes:
+  Ash:
+    class: provider
+    description: outside plant
+    ports: [quartz-ridge-transit, { name: small, class: plain }, spare]
+  Elm: { class: provider huge, label: Elm exchange, ports: [north, south] }
+  Oak: { class: router, ports: [a, b, c, d] }
+  Fir: { ports: [e, f] }
+links:
+  - [Ash.quartz-ridge-transit, Oak.a]
+  - [Ash.small, Fir.e]
+  - [Elm.north, Oak.b]
+  - [Elm.south, Fir.f, { label: backup }]
+  - [Ash.small, Oak.c]

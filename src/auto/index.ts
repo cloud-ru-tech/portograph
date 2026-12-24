@@ -23,6 +23,7 @@ import { makeNetwork, snapshotNetwork } from './network.js';
 import { evaluate, evaluateSnapshot } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
+import { measuredDifference } from './saved-difference.js';
 import { topologyDigest, topologyMismatch } from './topology.js';
 import { requirePossible } from '../placement/compile.js';
 import { engineAllowed } from '../placement/engine.js';
@@ -216,7 +217,8 @@ export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
   if (saved.topology !== topologyDigest(doc)) throw topologyMismatch(saved.document,doc);
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
-  const { errors } = evaluateSnapshot(snapshotNetwork(doc,saved.drawing), saved.drawing);
-  if (errors.length) throw invalid('Invalid saved geometry: ',errors,' Run portograph layout again.');
+  const net = snapshotNetwork(doc,saved.drawing);
+  const { errors } = evaluateSnapshot(net, saved.drawing);
+  if (errors.length) throw invalid('Invalid saved geometry: ',[measuredDifference(net,saved.drawing) ?? [],errors].flat(),' Run portograph layout again.');
   return bindDrawing(saved.drawing,doc);
 }

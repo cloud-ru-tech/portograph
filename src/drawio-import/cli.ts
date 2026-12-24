@@ -25,8 +25,7 @@ export async function importDrawioMain(args: string[]): Promise<number> {
         throw new Error('Output must differ from the input and drawio files');
       }
     }
-    const input = parseInput(await readFile(inputPath, 'utf8'));
-    const result = await importDrawio(input, await readFile(drawioPath, 'utf8'));
+    const result = await importDrawio(parseInput(await readFile(inputPath, 'utf8')), await readFile(drawioPath, 'utf8'));
     await writeFile(outputPath, result.layout, 'utf8');
     for (const warning of result.warnings ?? []) process.stderr.write(`${warning}\n`);
     for (const report of result.reports) process.stderr.write(`report ${report}\n`);

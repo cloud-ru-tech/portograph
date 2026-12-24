@@ -1,0 +1,9 @@
+# Expected: Both nodes have the same long name. The large one breaks at the same words as the small one, because `sheet.nodeLabelWrap` counts digits of the size of the name; only its box is larger. In a card the icon stands to the left of the lines.
+sheet: { nodeContent: card, nodeLabelWrap: 18 }
+classes:
+  large: { title: { fontSize: 20 } }
+nodes:
+  first: { class: router, label: Observatory control centre and telemetry exchange, description: north ridge }
+  second: { class: router large, label: Observatory control centre and telemetry exchange, description: south ridge }
+links:
+  - [first, second]

@@ -183,7 +183,7 @@ describe('command line', () => {
     writeFileSync(map, rules.groups.replace('{above: [served, serving]}', '{above: [served, serving], strength: preferred}'));
     const changed = cli('', 'render', map, '--layout', layout, '-o', join(dir, 'other.svg'));
     expect(changed.status).toBe(2);
-    expect(changed.err).toContain('PLACEMENT_MISMATCH at ' + map + ': Saved topology differs at $.placement[0].strength: it is required in the saved layout and preferred in the input. Run portograph layout again.');
+    expect(changed.err).toContain('PLACEMENT_MISMATCH at ' + map + ': Saved layout belongs to a different topology: $.placement[0].strength is required in the saved layout and preferred in the input. Run portograph layout again.');
   });
 
   it('warns once for a conflict, and names a filter that excludes grid', () => {

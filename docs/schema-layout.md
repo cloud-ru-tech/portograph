@@ -466,6 +466,7 @@ The parser checks the layout file against its input file. An error stops the ren
 | Two groups that are not nested share a cell | Error |
 | Group without members and without a rectangle | Warning, not drawn |
 | The input has `placement` relations (`placement-not-applied`) | Warning: the cells of the layout file decide |
+| The input has text sizes in `classes` (`size-not-applied`) | Warning: a hand layout has fixed fonts |
 | A link ends at a group that is not drawn (also an `auto` link) | Error |
 | Side not `N`, `E`, `S` or `W`; bad channel name; channel number or port position above 1000 | Error |
 | `direct` with a channel, or not as the last word | Error |
@@ -648,9 +649,11 @@ node bin/portograph.mjs check-layout input.yaml --layout sheet.v1.layout.yaml
 node bin/portograph.mjs geometry input.yaml --layout sheet.v1.layout.yaml > geometry.json
 ```
 
-`check-layout` prints one line for each error and warning: severity, code, path, message. The exit code is 1 when there is an error.
+`check-layout` prints one line for each error and warning: severity, code, path, message. All of them go to stdout, also a warning such as `size-not-applied`; the other hand commands write warnings to stderr. The exit code is 1 when there is an error.
 It checks the syntax and the structure in cell space. The six objective checks on the geometry are not part of it.
 `geometry` prints the `Geometry` object as JSON. It refuses a file with errors.
+The fonts of a hand layout are fixed. When the input has text sizes in `classes`, each hand command gives one
+warning, `size-not-applied`, and draws the fixed sizes.
 
 ```ts
 import { checkLayoutText, computeGeometry, stringifyLayout } from 'portograph';

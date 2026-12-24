@@ -21,7 +21,7 @@ export interface CheckInfo {
 export interface CheckResult {
   defects: Defect[];
   info?: CheckInfo;
-  /** What the hand layout does not apply (`placement-not-applied`). No defect, and absent when there is nothing to say. */
+  /** What the hand layout does not apply (`size-not-applied`, `placement-not-applied`). No defect, and absent when there is nothing to say. */
   warnings?: LayoutIssue[];
 }
 

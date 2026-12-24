@@ -86,8 +86,9 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 10. **One drawing, three exports.** SVG, PNG and draw.io read the same geometry. Draw.io keeps the
     [schema 1 binding contract](docs/drawio-binding-contract.md) and the author's `meta:`. SVG keeps the
     [native SVG binding contract](docs/svg-binding-contract.md).
-11. **Nothing is styled by value in YAML.** Nodes, links and groups carry `class`; a profile and a
-    theme give the paint.
+11. **No element is styled by value in YAML.** Nodes, ports, links and groups carry `class`; a profile and a
+    theme give the paint. A declared class can hold a line pattern and the text size of node names and port
+    labels ([ADR-0032](docs/adr/0032-let-a-class-set-the-text-size-of-names.md)).
 12. **The repository holds no real site data.** Fixtures, tests, docs and messages use invented names
     and documentation address ranges ([CONTRIBUTING.md](CONTRIBUTING.md#fixtures-and-personal-data)).
 
@@ -112,7 +113,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
 | Row tolerance 0.5 px, inclusive | `rowTolerance`, `src/placement/measure.ts` | The rendering allowance for one common height: the largest less the smallest node centre of a `sameRow`, over all required rows that share a node. `above` accepts touching, with the stage 5 coordinate tolerance (`eps`, `src/auto/box.ts`). |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
-| Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
+| Authored text size: whole px from 6 to 72 | `FONT_SIZE`, `src/class-style.ts` | Below 6 px a lower-case letter is about 3 px high and cannot be read at native size. 72 px is eight times the default port label; a larger name is a picture. Whole px, as the text fields of the draw.io editor. |
+| Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. The zeros have the size of the name, so a larger name breaks at the same words. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
 | Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. Free alignment reads the same tolerance on either axis for a diagonal chord. A seat can leave half a pixel between two terminal centres. |
 | Title crossing band: one title line height | `textCrossings`, `src/auto/direct-lines.ts` | A crossing this near a group or sheet title reads as on it, even behind a halo. A preference among copies of one batch, before the cost. |
 | Sibling gap of a revised frame 36 px | `GAP` via `keepsFramePlace`, `src/auto/frames.ts` | A frame that a revision moves or grows keeps the placement gap to its siblings (bus bars with their tap stems included); a tighter gap never becomes tighter. The same floor as `foreign-turn`. |

@@ -37,6 +37,9 @@ identifies repeated names.
 `makeNetwork` (`network.ts`) turns the topology into a network. Every caption, port box, group
 title strip, icon tile, name, description and link label has its size here, before any placement (R2).
 
+- `textSizes` (`src/class-style.ts`) resolves the authored text sizes of node names and port labels first
+  ([ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)). The boxes grow with the text, so every
+  later stage reads only boxes.
 - A bare node end gets its own `anonymous` pin; a group end gets a `frame` pin.
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
@@ -627,7 +630,8 @@ proposal order and, for each requirement, the placements in which it held. Requi
 relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
-(`surviving.ts`) as one more proposal, checked like any other.
+(`surviving.ts`) as one more proposal, checked like any other. When that proposal fails a check, the search
+records a refusal that starts with `Surviving routes:`.
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
 They preserve the order of the other candidates.
@@ -832,7 +836,11 @@ relations in canonical order with the strength written out; every other list kee
 (`outerEnds` on the wire); a layout without it replays as before. The style of a port label is part of it
 too (`labelStyle` on the port, absent at the default; [text measurement](text-measurement.md)). `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
-geometry or an old format gives an actionable error; a topology error names the first input path that differs. A previous drawing (`--previous`) is checked
+geometry or an old format gives an actionable error. For a different topology it names the first input path that
+differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
+`PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
+the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
+message shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
 the same way, but its topology may differ.
 
 ## Stage 9 — export

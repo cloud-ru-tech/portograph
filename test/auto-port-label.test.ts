@@ -245,6 +245,16 @@ describe('the text of a name fits its painted box', () => {
       expect(portLinesFit(d.pins[0]!, 1e-5)).toBe(false);
     }
   });
+  it('refuses a line step below the measured line, also in a tall box', () => {
+    const measured = (font: number, weight: 400 | 700) => measureText('', { fontSize: font, weight }).lineHeight;
+    for (const [font, weight] of [[9, 400], [10, 700], [16, 400], [72, 400]] as const) {
+      const step = measured(font, weight), fits = (lineHeight: number) => portLinesFit(port(300, 300, { text: 'g\n\u00d9', font, weight, w: 300, h: 300, lineHeight }, { labelStyle: 'compact' }), 1e-5);
+      expect([font, fits(step), fits(step - 1), fits(1)]).toEqual([font, true, false, false]);
+    }
+    const title = (lineHeight: number) => nodeNameFits({ id: 'a', kind: 'node', contentStyle: 'stacked', margin: 0, x: 0, y: 0, w: 200, h: 200,
+      title: { text: 'g\n\u00d9', font: 16, weight: 700, lineHeight, w: 100, h: 150 }, titleBox: { x: 20, y: 15, w: 100, h: 150 } }, 1e-5);
+    expect([title(20), title(19), title(1)]).toEqual([true, false, false]);
+  });
   it('checks the lower edge of the last line', () => {
     // A step of 10 px starts one line of 10.94 px lower in its box of 11 px.
     expect(portLinesFit(port(24, 16, { w: 24, h: 11, lineHeight: 10 }), 1e-5)).toBe(false);

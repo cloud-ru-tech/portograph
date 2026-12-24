@@ -5,7 +5,9 @@ import type { Body, Drawing, Network, Terminal, Wire } from './types.js';
 /** Removing links can make the old routes a strong placement on the new
  * topology. Use only geometry from the reference. Rebuild all content,
  * including idle flags and line styles, then check the whole drawing again.
- * If any surviving route lacks a reliable identity, rely on fresh search. */
+ * If any surviving route lacks a reliable identity, rely on fresh search.
+ * `errors` is not empty when the old boxes do not fit the new topology, for
+ * example after a change of a text size: the caller records the refusal. */
 export function survivingRoutes(net: Network, previous: Drawing) {
   if (!net.links.length || net.links.length >= previous.links.length) return;
   if (net.pins.some(p=>p.kind!=='named' || p.id.includes('#')) ||
@@ -38,5 +40,5 @@ export function survivingRoutes(net: Network, previous: Drawing) {
   }
   const drawing = compose(net,{items,pins},links);
   const {metrics, errors} = finishDrawing(net,drawing);
-  if (!errors.length) return {drawing,metrics};
+  return {drawing,metrics,errors};
 }

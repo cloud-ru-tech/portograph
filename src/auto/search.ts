@@ -95,9 +95,11 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
     candidates.push(...general);
     if (previous) {
       const retained=survivingRoutes(net,previous);
-      if (retained) {
-        const portOrientation=retained.drawing.pins.some(p=>p.textRotation)?'outward':undefined;
-        const proposals:Candidate[]=[{...retained,engine:'general',variant:-1,strategy:'surviving-routes',portOrientation}];
+      if (retained?.errors.length) refused.push({engine:'general',variant:-1,errors:['Surviving routes: '+retained.errors[0],...retained.errors.slice(1)]});
+      else if (retained) {
+        const {drawing,metrics}=retained;
+        const portOrientation=drawing.pins.some(p=>p.textRotation)?'outward':undefined;
+        const proposals:Candidate[]=[{drawing,metrics,engine:'general',variant:-1,strategy:'surviving-routes',portOrientation}];
         if (!fast) revise(net,proposals);
         candidates.push(...proposals);
       }

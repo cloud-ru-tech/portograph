@@ -6,10 +6,10 @@ import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
 import type { Box } from '../geometry/types.js';
-import { center, onFace, sizeOnFace } from './place.js';
+import { center, onFace } from './place.js';
 import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
-import { knownLabelStyle } from './port-label.js';
+import { bodyField, captionField, pinField } from './network-match.js';
 import { nodeNameFits, portLinesFit, portNameFits } from './name-box.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
@@ -25,8 +25,7 @@ const overlaps = (a: Rect, b: Rect) => right(a) > b.x + eps && right(b) > a.x + 
 const finite = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const same = (a: Point, b: Point) => distance(a, b) < eps;
-const equalLabel = (a?: Caption, b?: Caption) => a?.text === b?.text && a?.w === b?.w && a?.h === b?.h &&
-  a?.font === b?.font && a?.weight === b?.weight && a?.lineHeight === b?.lineHeight;
+const equalLabel = (a?: Caption, b?: Caption) => captionField(a, b, 'caption') === undefined;
 
 export function compose(net: Network, scene: Scene, links: Wire[]): Drawing {
   let x = Infinity, y = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -254,12 +253,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (drawing.titleBox) blocks.push({r:drawing.titleBox,id:'sheet',kind:'text'});
   for (const item of net.items) {
     const b = bodies.get(item.id);
-    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind ||
-        (b.titleHalo!==undefined && (item.kind!=='group' || b.titleHalo!==true)) || b.parent !== item.parent ||
-        JSON.stringify(b.mesh) !== JSON.stringify(item.mesh) ||
-        b.role !== item.role || b.class !== item.class || b.icon !== item.icon || b.cardIcon !== item.cardIcon ||
-        b.stackedIcon !== item.stackedIcon || b.contentStyle !== item.contentStyle || b.duoId !== item.duoId ||
-        b.titleSide !== item.titleSide || !equalLabel(item.description,b.description) || !equalLabel(item.title,b.title)) { fail('Missing or invalid body ' + item.id); continue; }
+    if (!b || !valid(b) || !contains(canvas,b) || bodyField(item,b) ||
+        (b.titleHalo!==undefined && (item.kind!=='group' || b.titleHalo!==true))) { fail('Missing or invalid body ' + item.id); continue; }
     caption(item.title,b.titleBox,item.id,b);
     if (item.kind === 'node' && !nodeNameFits(b,eps)) fail('Name of node ' + item.id + ' does not fit its box');
     if (item.parent && (!bodies.has(item.parent) || !contains(bodies.get(item.parent)!,b))) fail('Broken nesting for ' + item.id);
@@ -275,10 +270,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
-    const size = sizeOnFace(expected,p?.side ?? 'N',p?.textRotation === -90);
-    if (!p || !b || p.owner !== b.id || !valid(p) || p.kind !== expected.kind || p.active !== expected.active ||
-        p.class !== expected.class || p.textRotation !== size.textRotation || !equalLabel(p.label,expected.label) || !knownLabelStyle(p.labelStyle) || p.labelStyle !== expected.labelStyle ||
-        p.w !== size.w || p.h !== size.h || !contains(canvas,p)) {
+    if (!p || !b || !valid(p) || pinField(expected,p) || !contains(canvas,p)) {
       fail('Missing or invalid port ' + expected.id); continue;
     }
     // The boxes agree with the network. Measure the text too: a network can hold a size that is too small (R5).

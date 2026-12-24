@@ -254,13 +254,13 @@ describe('whole drawing', () => {
   it('names the first input path that differs, and asks for a new layout', () => {
     const saved = saveAutoLayout(doc, good), [row, over, wish] = doc.placement!;
     const restore = (placement: PlacementRelation[] | undefined) => () => restoreAutoLayout({ ...doc, placement }, saved);
-    const mismatch = (path: string) => expect.objectContaining({ code: 'PLACEMENT_MISMATCH', message: `Saved topology differs at ${path}. Run portograph layout again.` });
-    const strength = (index: number, before: string, after: string) => mismatch(`$.placement[${index}].strength: it is ${before} in the saved layout and ${after} in the input`);
+    const mismatch = (path: string) => expect.objectContaining({ code: 'PLACEMENT_MISMATCH', message: `Saved layout belongs to a different topology: ${path}. Run portograph layout again.` });
+    const strength = (index: number, before: string, after: string) => mismatch(`$.placement[${index}].strength is ${before} in the saved layout and ${after} in the input`);
     expect(restore([{ ...row!, strength: 'preferred' }, over!, wish!])).toThrow(strength(0, 'required', 'preferred'));
     expect(restore([row!, over!, { ...wish!, strength: 'required' }])).toThrow(strength(2, 'preferred', 'required'));
-    expect(restore([row!, { above: ['c', 'a'] }, wish!])).toThrow(mismatch('$.placement[1]'));
-    expect(restore([row!, over!])).toThrow(mismatch('$.placement'));
-    expect(restore(undefined)).toThrow(mismatch('$.placement'));
+    expect(restore([row!, { above: ['c', 'a'] }, wish!])).toThrow(mismatch('$.placement[1] differs'));
+    expect(restore([row!, over!])).toThrow(mismatch('$.placement differs'));
+    expect(restore(undefined)).toThrow(mismatch('$.placement differs'));
     expect(() => restoreAutoLayout({ ...doc, nodes: { ...doc.nodes, a: { ...doc.nodes.a!, label: 'A' } } }, saved))
       .toThrow('Saved layout belongs to a different topology: $.nodes.a.label differs. Run portograph layout again.');
     // The first path does not depend on the key order of the file, and a list that only grows differs at its new entry.
@@ -270,8 +270,9 @@ describe('whole drawing', () => {
     expect(() => restoreAutoLayout({ ...doc, links: [{ from: { node: 'a' }, to: { node: 'c' } }] }, saved)).toThrow('$.links[0] differs');
     expect(() => restoreAutoLayout(doc, JSON.stringify({ ...JSON.parse(saved), topology: '0'.repeat(64) })))
       .toThrow('The topology digest of the saved layout is damaged or modified. Run portograph layout again.');
-    const damaged = JSON.stringify({ ...JSON.parse(saved), document: null });
-    expect(() => restoreAutoLayout({ ...doc, placement: [] }, damaged)).toThrow(/^Saved layout belongs to a different topology\. Run/);
+    for (const document of [null, undefined, 'text', { ...file.document, placement: [{ above: ['a'] }] }])
+      expect(() => restoreAutoLayout({ ...doc, placement: [] }, JSON.stringify({ ...file, document })))
+        .toThrow('Saved layout belongs to a different topology: its input is absent or damaged. Run portograph layout again.');
   });
 
   it('replays a layout that was saved without relations, and refuses it for a sheet that now has one', () => {
@@ -280,7 +281,7 @@ describe('whole drawing', () => {
     expect(JSON.parse(saved).topology).toBe(digest(plain));
     expect(saveAutoLayout(plain, restoreAutoLayout(plain, saved))).toBe(saved);
     expect(Object.hasOwn(JSON.parse(saveAutoLayout({ ...plain, placement: [] }, old)).document, 'placement')).toBe(false);
-    expect(() => restoreAutoLayout(doc, saved)).toThrow('Saved topology differs at $.placement[1].');
+    expect(() => restoreAutoLayout(doc, saved)).toThrow('different topology: $.placement[1] differs.');
     expect(snapshotNetwork(doc, good).relations).toEqual(makeNetwork(doc).relations);
   });
 });

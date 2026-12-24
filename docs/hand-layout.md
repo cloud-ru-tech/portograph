@@ -21,6 +21,7 @@ node bin/portograph.mjs render <input.yaml> --layout <layout.yaml> -o <out.png> 
 - The last line is the info line: `info | canvas W x H px | aspect | bends | crossings | direct | channel | auto | corner | bus <n> (<m> links)`. Use it to compare rounds and variants. It is not a score. Fewer crossings is not always better.
 - `check` takes about 0.1 s on a mid sheet. Run it after each edit. It costs nothing.
 - A `placement` list in the input does not apply here: the cells of the layout file decide. Each command prints one warning, `placement-not-applied`. It is no defect.
+- The text sizes of `classes` do not apply here either: a hand layout has fixed fonts. The warning is `size-not-applied`.
 - `render` writes the picture even when a label collision exists, and warns. Do not trust a render that has defects.
 - An error of the layout check or of the router stops `render` (exit code 1, no file). With `--preview`, `render` writes the picture all the same, and the exit code stays 1. Use it to look at a `port-align` error: the sides of that error show their even places (a layout-check `port-align` removes `align` from its two sides for the picture only).
 - The renderer draws a legend of the node and link classes below the sheet (`--no-legend` hides it), and a small dot at each link end on a node. Nothing in the layout file controls them. Keep this in mind for the canvas size and the aspect.
