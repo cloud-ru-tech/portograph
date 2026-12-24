@@ -37,6 +37,9 @@ classes:
 A size on a class of a group or a link has no effect. A hand layout has fixed fonts: its commands give one
 warning, `size-not-applied`.
 
+A class can also hold `minScreenPx` beside or without `fontSize`, and the sheet `viewport`. Both only give a
+warning: they are not part of the topology digest, and no drawing changes.
+
 ## Considered options
 
 - **Sizes in the author CSS.** Refused: CSS has cascades, units and themes, and a print rule could then

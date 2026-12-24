@@ -24,7 +24,7 @@ import { evaluate, evaluateSnapshot } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
 import { measuredDifference } from './saved-difference.js';
-import { topologyDigest, topologyMismatch } from './topology.js';
+import { sameTopology, topologyDigest, topologyMismatch } from './topology.js';
 import { requirePossible } from '../placement/compile.js';
 import { engineAllowed } from '../placement/engine.js';
 import { isViolation, VIOLATION } from '../placement/measure.js';
@@ -37,6 +37,8 @@ export { parseTopology } from '../parse.js';
 export { makeNetwork, evaluate };
 export {autoDrawioDiagnostics} from './bind.js';
 export { renderAutoDrawio, renderAutoPng, renderAutoSvg, SVG_BINDING_SCHEMA } from './render.js';
+export { viewportWarnings } from './viewport.js';
+export type { ViewportWarning } from './viewport.js';
 export type { AutoTheme } from './snack.js';
 export type { Drawing, Engine, Network, Wire, Terminal } from './types.js';
 export type { Metrics } from './evaluate.js';
@@ -215,7 +217,7 @@ function previousDrawing(source: string): Drawing {
 export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   const saved = JSON.parse(source);
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
-  if (saved.topology !== topologyDigest(doc)) throw topologyMismatch(saved.document,doc);
+  if (!sameTopology(saved.topology, doc)) throw topologyMismatch(saved.document,doc);
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
   const net = snapshotNetwork(doc,saved.drawing);
   const { errors } = evaluateSnapshot(net, saved.drawing);

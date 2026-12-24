@@ -32,8 +32,8 @@ describe('the text sizes of a class', () => {
     expect(path('{a: {fontSize: 12}}')).toBe('UNKNOWN_KEY $.classes.a.fontSize');
     expect(path('{a: {title: {fontSize: 12, weight: 400}}}')).toBe('UNKNOWN_KEY $.classes.a.title.weight');
     expect(path('{a: {portLabel: {fontSize: 12, turn: always}}}')).toBe('UNKNOWN_KEY $.classes.a.portLabel.turn');
-    expect(path('{a: {portLabel: {fontSize: 12, minScreenPx: 10}}}')).toBe('UNKNOWN_KEY $.classes.a.portLabel.minScreenPx');
-    expect(path('{a: {title: {}}}')).toBe('INVALID_TYPE $.classes.a.title.fontSize');
+    expect(path('{a: {portLabel: {fontSize: 12, minScreenPx: 10}}}')).toBe('ok');
+    expect(path('{a: {title: {}}}')).toBe('INVALID_TYPE $.classes.a.title');
     expect(path('{a: {title: 12}}')).toBe('INVALID_TYPE $.classes.a.title');
     expect(path('{a: {}}')).toBe('INVALID_TYPE $.classes.a');
     expect(path('{a: {line: bogus}}')).toBe('INVALID_TYPE $.classes.a.line');

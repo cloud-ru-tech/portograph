@@ -53,6 +53,10 @@ function footer(d:Drawing,palette:Paint,options:ExportOptions,css?:SvgAppearance
   return options.legend===false ? {canvas:d.canvas,svg:'',drawio:''} : legend(d,palette,options.icons,css);
 }
 
+/** The canvas of the SVG export: its root `width` and `height`, legend and title included. */
+export const svgCanvas = (d: Drawing, theme: AutoTheme = 'auto', options: ExportOptions = {}): Rect =>
+  footer(d, paint(theme, 'svg'), options).canvas;
+
 interface Index {
   items: Map<string, Body>;
   pins: Map<string, Terminal>;

@@ -1,6 +1,6 @@
 import { readClasses } from './class-style.js';
 import { TITLE_SIDES } from './schema.js';
-import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, TitleSide } from './schema.js';
+import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, TitleSide, Viewport } from './schema.js';
 import { aspect, fail, identifier, keys, labelString, list, map, own, put, readMeta, readYaml, role, string, strings } from './validation.js';
 import type { WarningCollector } from './validation.js';
 import { convertV2Root } from './convert.js';
@@ -12,6 +12,22 @@ const contentKeys = ['label', 'class', 'meta'] as const;
 const groupKeys = [...contentKeys, 'parent', 'role', 'titleSide'] as const;
 const nodeKeys = [...contentKeys, 'group', 'role', 'description', 'icon', 'ports'] as const;
 export const linkKeys = [...contentKeys, 'id'] as const;
+
+/** The limits of a side of `sheet.viewport`, in CSS px. Below 100 px no screen shows a map. 16384 px is above
+ * the width of a 16K display (15360), and a larger value is a mistake of the unit. */
+export const VIEWPORT_SIDE = { min: 100, max: 16384 } as const;
+
+function readViewport(value: unknown, path: string): Viewport {
+  const fields = map(value, path);
+  keys(fields, ['width', 'height'], path);
+  const side = (key: 'width' | 'height') => {
+    const size = fields.get(key);
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < VIEWPORT_SIDE.min || size > VIEWPORT_SIDE.max)
+      fail(`${path}.${key}`, `Expected a whole number of CSS pixels from ${VIEWPORT_SIDE.min} to ${VIEWPORT_SIDE.max}`, 'INVALID_TYPE');
+    return size;
+  };
+  return { width: side('width'), height: side('height') };
+}
 
 export function readTitleSide(value: unknown, path: string): TitleSide {
   for (const side of TITLE_SIDES) if (value === side) return side;
@@ -209,7 +225,7 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
   }
   if (root.has('sheet')) {
     const fields = map(root.get('sheet'), '$.sheet');
-    keys(fields, ['flow', 'aspect', 'nodeContent', 'nodeLabelWrap'], '$.sheet');
+    keys(fields, ['flow', 'aspect', 'nodeContent', 'nodeLabelWrap', 'viewport'], '$.sheet');
     const sheet: Sheet = {};
     if (fields.has('flow')) {
       const flow = fields.get('flow');
@@ -228,6 +244,7 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
         fail('$.sheet.nodeLabelWrap', 'Expected a non-negative safe integer', 'INVALID_TYPE');
       sheet.nodeLabelWrap = limit;
     }
+    if (fields.has('viewport')) sheet.viewport = readViewport(fields.get('viewport'), '$.sheet.viewport');
     doc.sheet = sheet;
   }
   if (root.has('classes')) {

@@ -18,6 +18,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Added
 
 - `classes.<name>` accepts `title: {fontSize}` for node names and `portLabel: {fontSize}` for port labels, in whole pixels from 6 to 72; `line` is now optional. Hand layouts do not apply the sizes and warn with `size-not-applied`.
+- `sheet.viewport` and `minScreenPx` in `title` and `portLabel` give a warning when names are too small on that screen. The drawing does not change.
 - `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. The layout fails when no valid drawing keeps a required relation.
 
 ### Changed

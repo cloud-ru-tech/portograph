@@ -19,9 +19,9 @@ export { measureText, FONT_FAMILY } from './text/index.js';
 
 export {
   autoLayout, autoDrawioDiagnostics, autoSvgDiagnostics, makeNetwork, evaluate, saveAutoLayout, restoreAutoLayout,
-  renderAutoSvg, renderAutoDrawio, rankCandidates, NoValidLayout, SVG_BINDING_SCHEMA,
+  renderAutoSvg, renderAutoDrawio, viewportWarnings, rankCandidates, NoValidLayout, SVG_BINDING_SCHEMA,
 } from './auto/index.js';
 export type {
-  LayoutOptions, ExportOptions, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
+  LayoutOptions, ExportOptions, ViewportWarning, AutoTheme, Drawing, Engine, Network, Wire, Terminal, Metrics,
   LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork,
 } from './auto/index.js';

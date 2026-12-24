@@ -1,0 +1,85 @@
+import { screenSizes } from '../class-style.js';
+import { endpointText } from '../link-id.js';
+import type { InputDocument } from '../schema.js';
+import { svgCanvas, type ExportOptions } from './render.js';
+import type { AutoTheme } from './snack.js';
+import type { Drawing } from './types.js';
+
+/** A warning that names too small on the screen of `sheet.viewport` give. It never changes a drawing. */
+export type ViewportWarning = { severity: 'warning'; path: string; message: string } & (
+  | { code: 'VIEWPORT_MISSING' }
+  | {
+    code: 'VIEWPORT_TEXT_SMALL';
+    class: string;
+    field: 'title' | 'portLabel';
+    /** The smallest font among the names that miss, in px of the drawing. */
+    fontSize: number;
+    /** Its size on the screen, in CSS px. */
+    reachedPx: number;
+    minScreenPx: number;
+    /** `fontSize`: the drawing fits at its own size, and the font itself is below `minScreenPx`. */
+    limit: 'width' | 'height' | 'fontSize';
+    names: number;
+    /** The largest SVG that would be enough. Absent when no size is: the font is below `minScreenPx`. */
+    enough?: { width: number; height: number };
+  });
+
+interface Miss { class: string; field: 'title' | 'portLabel'; min: number; font: number; names: number }
+
+/** One decimal, rounded down: a size just below the wanted one never reads as equal to it. */
+const shown = (px: number) => Math.floor(px * 10) / 10;
+
+/**
+ * The warnings for `minScreenPx`: one for each class and field that misses. The screen shows the exported SVG,
+ * made smaller to fit `sheet.viewport` and never enlarged: the SVG root has its own width and height, so a
+ * viewer can show it at that size. A PNG scale changes pixels and not this size.
+ */
+export function viewportWarnings(drawing: Drawing, doc: InputDocument,
+  options: ExportOptions & { theme?: AutoTheme } = {}): ViewportWarning[] {
+  const wanted = screenSizes(doc);
+  const items = new Map(drawing.items.map(b => [b.id, b])), pins = new Map(drawing.pins.map(p => [p.id, p]));
+  const found: Omit<Miss, 'names'>[] = [];
+  for (const [id, node] of Object.entries(doc.nodes)) {
+    const title = items.get(id)?.title, name = wanted.title(node);
+    if (name && title?.text) found.push({ class: name.name, field: 'title', min: name.min, font: title.font });
+    const seen = new Map<string, number>();
+    for (const port of node.ports) {
+      const ordinal = (seen.get(port.name) ?? 0) + 1;
+      seen.set(port.name, ordinal);
+      const label = pins.get(endpointText({ node: id, port: port.name, ordinal }))?.label, own = wanted.port(node, port);
+      if (own && label?.text) found.push({ class: own.name, field: 'portLabel', min: own.min, font: label.font });
+    }
+  }
+  if (!found.length) return [];
+  const viewport = doc.sheet?.viewport;
+  if (!viewport) return [{ severity: 'warning', code: 'VIEWPORT_MISSING', path: '$.sheet.viewport',
+    message: 'minScreenPx is not checked: the sheet has no sheet.viewport. Add sheet.viewport: {width, height} in CSS px.' }];
+
+  const { w, h } = svgCanvas(drawing, options.theme, options);
+  const scale = Math.min(1, viewport.width / w, viewport.height / h);
+  const limit = scale === 1 ? 'fontSize' : viewport.width / w <= viewport.height / h ? 'width' : 'height';
+  const misses = new Map<string, Miss>();
+  for (const { class: name, field, min, font } of found) {
+    // Products, not the quotient `scale`: a canvas of exactly the size that the message names is enough.
+    if (font >= min && font * viewport.width >= min * w && font * viewport.height >= min * h) continue;
+    const key = `${name} ${field}`, miss = misses.get(key);
+    if (miss) { miss.font = Math.min(miss.font, font); miss.names++; }
+    else misses.set(key, { class: name, field, min, font, names: 1 });
+  }
+  // The keys are unique, and their order does not depend on the order of the input.
+  return [...misses.keys()].sort().map(key => {
+    const { class: name, field, min, font, names } = misses.get(key)!;
+    const enough = font < min ? undefined
+      : { width: Math.floor(viewport.width * font / min), height: Math.floor(viewport.height * font / min) };
+    const reachedPx = shown(font * scale);
+    const what = field === 'title' ? 'Node names' : 'Port labels';
+    const why = limit === 'fontSize' ? 'the font is smaller, and the picture is never enlarged' : `limited by the ${limit}`;
+    const advice = enough
+      ? `A drawing of at most ${enough.width}x${enough.height} px would be enough; this SVG is ${Math.ceil(w)}x${Math.ceil(h)} px.`
+      : `No drawing size is enough at ${font} px: set fontSize to at least ${Math.ceil(min)}.`;
+    return { severity: 'warning', code: 'VIEWPORT_TEXT_SMALL', path: `$.classes.${name}.${field}.minScreenPx`,
+      class: name, field, fontSize: font, reachedPx, minScreenPx: min, limit, names, ...(enough ? { enough } : {}),
+      message: `${what} of class ${name} (${names} ${names === 1 ? 'name' : 'names'}, ${font} px) reach ${reachedPx} px on a `
+        + `${viewport.width}x${viewport.height} screen, below minScreenPx ${min}: ${why}. ${advice}` };
+  });
+}
