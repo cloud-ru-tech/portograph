@@ -212,6 +212,16 @@ describe('exhausted search', () => {
     }
   });
 
+  it('counts apart the proposals without a placement and those that reached the router', () => {
+    Object.assign(spy, { blocked: () => true, hubs: [() => undefined] });
+    let error: unknown;
+    try { autoLayout(parse(sheet('two-nodes-of-different-groups-stand-on-one-row'))); } catch (e) { error = e; }
+    const [tried, early, unplaced, routed] = /Other proposals tried: (\d+)\. Refused before routing: (\d+)\. Without a placement: (\d+)\. Routed, or placed with routes: (\d+)\./.exec((error as Error).message)!.slice(1).map(Number) as [number, number, number, number];
+    expect(unplaced).toBe(1);
+    expect(routed).toBeGreaterThan(0);
+    expect(tried).toBe(early + unplaced + routed);
+  });
+
   it('exits 3 and writes nothing', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pg-slots-')), map = join(dir, 'map.yaml'), out = join(dir, 'map.svg');
     let text = '';

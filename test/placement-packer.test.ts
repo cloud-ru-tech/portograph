@@ -244,6 +244,30 @@ placement: [{above: [a, c]}, {above: [c, d]}, {sameRow: [d, b]}]`), { net, scene
     expect(body(scene, 'out').y).toBeGreaterThan(body(scene, 'w').y);
   });
 
+  it('keeps the slots of the first pack when the bodies grow, also where a new start would wrap the row', () => {
+    const doc = parse('nodes: {top: {}, a: {}, b: {}, c: {}, d: {}}\nlinks: [[top, a], [top, b], [top, c], [top, d]]\nplacement: [{above: [top, a]}]'), net = network(doc);
+    const none: Depths = new Map(net.items.map(b => [b.id, { N: 0, E: 0, S: 0, W: 0 }])), wide = { ...net, items: net.items.map(b => ({ ...b, w: b.id === 'top' ? b.w : 400 })) };
+    const start = () => relationPacker(net, net.relations!, { layers: 'flow', axis: 'rows' }, 'none');
+    const heights = (boxes: Placement) => new Set(['a', 'b', 'c', 'd'].map(id => boxes[id]!.y)).size, pack = start();
+    expect([heights(pack(net, none)), heights(pack(wide, none)), heights(start()(wide, none))]).toEqual([1, 1, 2]);
+  });
+
+  it('gives a frame in a common row the height that its members need', () => {
+    // The row with the lowest node of `w` pushes `b` down, far from `y`. The frame of `b` has a common centre with `x`.
+    const doc = parse(`groups: {w: {}, o: {}, e: {parent: o}}
+nodes: {a: {group: w}, m: {group: w}, n: {group: w}, c: {group: w}, y: {group: o}, b: {group: e}, x: {group: o}}
+links: [[a, m], [m, n], [n, c], [y, b], [y, x], [c, b]]
+placement: [{above: [a, m]}, {above: [m, n]}, {above: [n, c]}, {sameRow: [c, b]}]`);
+    let rows = 0;
+    for (const layers of ['flow', 'hub'] as const) {
+      const { net, scene } = solve(doc, { layers }), frame = body(scene, 'e'), title = net.items.find(i => i.id === 'e')!.title.h;
+      sound(doc, net, scene);
+      if (Math.abs(middle(scene, 'e').y - middle(scene, 'x').y) < 1e-6) rows++;
+      expect(frame.h).toBeLessThan(body(scene, 'b').h + title + 16 + 2 * PAD + 14);
+    }
+    expect(rows).toBeGreaterThan(0);
+  });
+
   it('takes the places along x of the ordinary layout where the slots keep their order', () => {
     const doc = parse(`groups: {g: {}, h: {parent: g}}
 nodes: {top: {group: g}, s1: {group: g}, s2: {group: g, label: a wide switch}, s3: {group: h}, s4: {group: h}, out: {}, far: {}}
