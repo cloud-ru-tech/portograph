@@ -6,12 +6,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayoutSearch } from '../src/index.js';
 
 type Fn = (...args: unknown[]) => unknown;
-/** `blocked` tells for each router call if it finds no path. `solve` can replace the scene of the n-th slot. */
-const spy = vi.hoisted(() => ({ slots: 0, table: [] as unknown[], blocked: () => false as boolean, solve: undefined as undefined | ((slot: number, real: () => unknown) => unknown) }));
+/**
+ * `blocked` tells for each router call if it finds no path. `solve` can replace the scene of the n-th slot. `unplaced` makes
+ * the free placer fail. `broken` tells for each final check if it finds an error. `hubs` replaces the shared-hub trials.
+ */
+const spy = vi.hoisted(() => ({ slots: 0, table: [] as unknown[], blocked: () => false as boolean, solve: undefined as undefined | ((slot: number, real: () => unknown) => unknown), unplaced: false, broken: () => false as boolean, hubs: undefined as undefined | (() => unknown)[] }));
 const gated = vi.hoisted(() => (real: Fn): Fn => (...args) => spy.blocked() ? undefined : real(...args));
 vi.mock('../src/auto/direct.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, directCables: gated(real.directCables!) }; });
 vi.mock('../src/auto/route.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, routeCables: gated(real.routeCables!) }; });
 vi.mock('../src/auto/angular.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, angularCables: gated(real.angularCables!) }; });
+vi.mock('../src/auto/shared-hubs.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, sharedHubTrials: (...args: unknown[]) => spy.hubs ?? real.sharedHubTrials!(...args) }; });
+vi.mock('../src/auto/free.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, placeFree: (...args: unknown[]) => { if (spy.unplaced) throw new Error('no place'); return real.placeFree!(...args); } }; });
+vi.mock('../src/auto/evaluate.js', async original => {
+  const real = await original<Record<string, Fn>>();
+  return { ...real, finishDrawing: (...args: unknown[]) => { const result = real.finishDrawing!(...args) as { errors: string[] }; return spy.broken() ? { ...result, errors: ['broken drawing'] } : result; } };
+});
 vi.mock('../src/auto/place.js', async original => {
   const real = await original<Record<string, Fn>>();
   return { ...real, placeSolved: (...args: unknown[]) => { (spy.table.at(-1) as unknown[]).push(args[2], args[3]); const run = () => real.placeSolved!(...args), slot = spy.slots++; return spy.solve ? spy.solve(slot, run) : run(); } };
@@ -20,7 +29,7 @@ vi.mock('../src/auto/grid/relations.js', async original => {
   const real = await original<Record<string, Fn>>();
   return { ...real, relationPacker: (...args: unknown[]) => { spy.table.push([args[2], args[3]]); return real.relationPacker!(...args); } };
 });
-beforeEach(() => Object.assign(spy, { slots: 0, table: [], blocked: () => false, solve: undefined }));
+beforeEach(() => Object.assign(spy, { slots: 0, table: [], blocked: () => false, solve: undefined, unplaced: false, broken: () => false, hubs: undefined }));
 
 const { autoLayout, NoValidLayout, parse } = await import('../src/index.js');
 const { renderMain } = await import('../src/render/cli.js');
@@ -110,6 +119,55 @@ describe('slots of the relations strategy', () => {
       { engine: 'grid', variant: 200, portOrientation: 'outward', strategy: 'relations', stage: 'place', errors: ['no heights'] },
       { engine: 'grid', variant: 201, strategy: 'relations', stage: 'place', errors: [expect.stringContaining('PLACEMENT_VIOLATION: $.placement[0] sameRow [deep, flat, free] failed. Centre range 30 px')] },
     ]);
+  });
+
+  it('record a slot whose drawings all fail the final check, with the refusal of each', () => {
+    spy.broken = () => spy.slots === 1;
+    const { work, refused } = autoLayout(parse(rows), { fast: true });
+    expect(work!.placement!.slots.map(s => [s.slot, s.stage, s.candidates > 0])).toEqual([[200, 'check', false], [201, undefined, true]]);
+    const own = refused.filter(r => r.strategy === 'relations');
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.every(r => r.variant === 200 && r.stage === 'check' && r.errors[0] === 'broken drawing')).toBe(true);
+    // The scene went to the router, so it counts as routed.
+    expect(work!.placement!.routed).toBe(2);
+  });
+
+  it('name the earlier slot also for a scene that was refused', () => {
+    let first: unknown;
+    spy.solve = (slot, run) => {
+      if (slot > 1) return run();
+      if (!first) { first = run(); (first as { scene: { items: { id: string; y: number }[] } }).scene.items.find(b => b.id === 'free')!.y += 30; }
+      return structuredClone(first);
+    };
+    const { work, refused } = autoLayout(parse(rows));
+    expect(work!.placement!.slots.map(s => [s.stage, s.duplicateOf])).toEqual([['place', undefined], [undefined, 200], [undefined, undefined], [undefined, undefined]]);
+    expect(refused.filter(r => r.strategy === 'relations').length).toBe(1);
+  });
+
+  it('count an ordinary proposal without a placement', () => {
+    spy.unplaced = true;
+    const { work, refused } = autoLayout(parse(rows)), established = work!.placement!.ordinary.find(o => o.family === 'established')!;
+    expect(established.unplaced).toBeGreaterThan(0);
+    expect(established.unplaced).toBe(refused.filter(r => r.engine === 'free' && r.errors[0] === 'no place').length);
+    expect(established.tried).toBe(established.refused + established.unplaced + established.routed);
+  });
+
+  it('count a shared-hub trial without a drawing as unplaced, and leave the work of a sheet without relations as it is', () => {
+    const run = (text: string, hubs: (() => unknown)[]) => { spy.hubs = hubs; return autoLayout(parse(text)).work!; };
+    const trials = [() => undefined, () => { throw new Error('no room'); }], bare = rows.slice(0, rows.indexOf('placement:'));
+    const own = (w: LayoutSearch['work']) => w!.placement!.ordinary.find(o => o.family === 'established')!;
+    const [without, tried] = [run(rows, []), run(rows, trials)];
+    expect(own(tried)).toEqual({ ...own(without), tried: own(without).tried + 2, unplaced: own(without).unplaced + 2 });
+    expect(tried.routes).toBe(without.routes);
+    expect(tried.routes).toBe(tried.placement!.routed + tried.placement!.ordinary.reduce((n, o) => n + o.routed, 0));
+    expect(run(bare, trials).routes).toBe(run(bare, []).routes + 2);
+  });
+
+  it('tell the cuts and the rows of the seed that gave way', () => {
+    // The flow puts `g` over `x`, but `x` stands between two members of `g`. No start can keep the two apart.
+    const torn = autoLayout(parse('groups: {g: {}}\nnodes: {c: {group: g}, b: {group: g}, x: {}}\nlinks: [[c, x], [b, x]]\nplacement: [{above: [c, x]}, {above: [x, b]}]'));
+    expect(torn.work!.placement!.slots.find(s => s.slot === 200)!.dropped.cuts).toBeGreaterThan(0);
+    expect(autoLayout(parse('nodes: {a: {}, b: {}}\nlinks: [[a, b]]\nplacement: [{above: [a, b]}]')).work!.placement!.slots.map(s => s.dropped)).toEqual(Array(4).fill({ cuts: 0, rows: 0 }));
   });
 
   it('are not repeated by the landscape pass, and let an ordinary start win', () => {

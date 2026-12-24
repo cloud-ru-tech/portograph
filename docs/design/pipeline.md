@@ -97,10 +97,11 @@ the outward pass do not repeat them.
   meet stand side by side in seed order.
 - `placeSolved` (`place.ts`) packs once with every terminal on every face, at most three times more while bodies grow, and once
   with the frozen terminals. An order that no longer fits gives way to the last one that did. `y` is not rounded: rounding each
-  box alone would split a row of odd and even heights.
+  box alone would split a row of odd and even heights. The bounds are half pixels, so a frame in a common row can put its
+  centre, and the row with it, on a quarter pixel.
 
 Each distinct scene is checked, routed once with the spread retries, and finished like an ordinary candidate. `work.placement`
-gives each slot with its packs, its stage of failure or its earlier duplicate, and the counts of the ordinary proposals by
+gives each slot with its packs, the cuts and rows of the seed that it dropped, its stage of failure or its earlier duplicate, and the counts of the ordinary proposals by
 family and batch.
 
 ## Stage 3 — route

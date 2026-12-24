@@ -249,10 +249,14 @@ guide the seed order, port faces and `againstFlow`, even when it opposes `above`
    In stable postorder, then seed order, try each cut as a unit. After the
    cuts try one equality of body centres per horizontal seed row in the same
    order. Keep each whole suggestion only if feasible. For a frame use its
-   solved half-height on both bounds `T → R → B`. Recheck every accepted row
-   after each trial in case a frame grew asymmetrically. Discarding a trial
-   never proves an input contradiction.
-5. Solve by longest distances. Preserve world y and half pixels through
+   solved half-height on both bounds `T → R → B`, and fix its height with one more
+   bound. A later suggestion that would lengthen the frame at one edge, and so move
+   its centre, is then infeasible and drops out whole. This needs no recheck of the
+   accepted rows. Only a suggestion can put a frame in a row, because `sameRow`
+   refuses a group. Discarding a trial never proves an input contradiction.
+5. Solve by longest distances. The least solution leaves a frame top where it is when
+   a row or an order pushes the members down. Pull each top down to its members, inner
+   frames first (`tighten`). It moves only as far as each bound permits. Preserve world y and half pixels through
    frame growth. Skip independent y rounding in `grid.ts`. Pack x bottom-up
    with the current child sizes and margins. Where all cuts held, reuse
    `arrange`'s `cx` unchanged (neighbour-aligned positions in rows, column
@@ -269,7 +273,8 @@ guide the seed order, port faces and `againstFlow`, even when it opposes `above`
    and `placeScene` returns immediately without growth. Keep ordinary starts
    unchanged. After the initial pack, allow three growth repacks, each with
    current orders. Stop growth when sizes fit. Freeze the last fitting order
-   per item including idle pins, or refuse by name if none fits. Solve once
+   per item including idle pins. One always fits: a body grows for each order, so the
+   boxes of the next pack have room for the order before. No refusal is necessary. Solve once
    more with actual insets even without growth. Extend mesh bars horizontally,
    seat terminals, run `clearExits` and check before routing.
 
@@ -336,8 +341,8 @@ seen set and budget for these slots. Route each distinct admitted scene once
 with `routeProposal` (`retry: 'full'`, no comparison) in both modes. Use
 `finishCandidates` without extra refinements, then the family's usual
 `revise` and `fitFrames` where applicable. Include routes in `work.routes`.
-In `work.placement` give ordered outcomes per slot (mode, pack count, refusal
-stage, earlier duplicate slot or candidate count), attempted and routed totals
+In `work.placement` give ordered outcomes per slot (mode, pack count, dropped cuts
+and rows, refusal stage, earlier duplicate slot or candidate count), attempted and routed totals
 and ordinary proposal, pre-route refusal and route counts by family and batch.
 Retain both budgets' refusals. No timer changes this list (R4).
 
@@ -519,7 +524,7 @@ for byte-identical saved layouts and absent optional fields on corpus and sweep.
   `strategy: relations` candidate on a sheet where `work.placement` shows
   every ordinary proposal was refused before routing and at least one ran.
 - Change face order on each growth repack. Assert five packs, ending with
-  the last fitting order or a named refusal.
+  the last fitting order.
 - On the expanded fixture put unequal-height peer routers in one seed row
   under a wide provider. Assert equal centre y and a pair centred under the
   provider within row slack (the provider centre lies between the two router

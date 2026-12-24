@@ -88,7 +88,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
   const grid=gridCache(fast?5_000_000:undefined);
   const candidates:Candidate[]=[], refused:Refusal[]=[];
   const mode:SearchMode=fast?'fast':fallback?'fallback':'full';
-  let slots:SlotBatch|undefined;
+  let slots:SlotBatch|undefined, unrouted=0;
   if (landscape) {
     // Give the optional pass its own refinement budget. Never displace an
     // ordinary proposal before it has finished routing and local revision.
@@ -130,6 +130,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     }
     // These trials assign complete paths and hub colours together. Keep the
     // ordinary searches and their refinement budgets independent.
+    // A trial uses a route of the limit also when it gives no drawing.
     if(!budget.exhausted && (!only || only==='grid')) for(const [i,trial] of sharedHubTrials(net).entries()) {
       if (budget.exhausted) break;
       budget.routes++;
@@ -138,14 +139,14 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
       let stage:RefusalStage='place';
       try {
         const drawing=trial();
-        if(!drawing) continue;
+        if(!drawing) { budget.tally.unplaced(); unrouted++; continue; }
         budget.tally.route(drawing);
         stage='route';
         const {errors,metrics}=evaluate(net,drawing);
         if(errors.length) refused.push({engine:'grid',variant,...at(net,stage),errors});
         else candidates.push({engine:'grid',variant,strategy:'shared-hubs',drawing,metrics});
       } catch(e) {
-        if(stage==='place') budget.tally.unplaced();
+        if(stage==='place') { budget.tally.unplaced(); unrouted++; }
         refused.push({engine:'grid',variant,...at(net,stage),errors:[e instanceof Error?e.message:String(e)]});
       }
     }
@@ -156,7 +157,8 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     if (fitted) Object.assign(c,fitted);
   }
   return {candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
-    routes:budget.routes+(slots?.attempts.routed ?? 0),refinements:budget.refinements,...budget.tally.result(),
+    // The placement counts of a sheet with relations tell routed proposals from the others, so its routes do too.
+    routes:budget.routes-(net.relations ? unrouted : 0)+(slots?.attempts.routed ?? 0),refinements:budget.refinements,...budget.tally.result(),
     ...(net.relations ? {family,batch:landscape ? 'landscape' as const : mode} : {}),...(slots ? {slots} : {})};
 }
 export type SearchBatch=ReturnType<typeof searchFamily>;

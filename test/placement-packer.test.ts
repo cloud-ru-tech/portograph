@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { placementProblems } from '../scripts/sheet-check.mjs';
 import { clearExits } from '../src/auto/direct.js';
 import { evaluate } from '../src/auto/evaluate.js';
-import { GAP, layout, newGeometry } from '../src/auto/grid/layout.js';
+import { GAP, layout, newGeometry, PAD } from '../src/auto/grid/layout.js';
 import { buildModel } from '../src/auto/grid/model.js';
 import { seedSlots, type Seed } from '../src/auto/grid/relation-seeds.js';
 import { relationPacker, type Preferences } from '../src/auto/grid/relations.js';
@@ -12,6 +12,7 @@ import { onFace, placeSolved, type Depths } from '../src/auto/place.js';
 import type { Network, Placement, Scene } from '../src/auto/types.js';
 import { autoLayout, makeNetwork, parse, type InputDocument } from '../src/index.js';
 import { Bounds, half, type Bound } from '../src/placement/bounds.js';
+import { requirePossible } from '../src/placement/compile.js';
 import { placementErrors } from '../src/placement/measure.js';
 
 const network = (doc: InputDocument) => orderForSearch(makeNetwork(doc));
@@ -26,23 +27,35 @@ const extent = (scene: Scene, b: Scene['items'][number]) => {
   const all = [b, ...scene.pins.filter(p => p.owner === b.id)];
   return { left: Math.min(...all.map(r => r.x)), right: Math.max(...all.map(r => r.x + r.w)), top: Math.min(...all.map(r => r.y)), bottom: Math.max(...all.map(r => r.y + r.h)) };
 };
-/** Each body stands in its frame with its terminals, siblings keep a gap with theirs, and the relations hold. */
-function sound(doc: InputDocument, net: Network, scene: Scene) {
-  expect(placementErrors(net.relations!, scene)).toEqual([]);
-  expect(placementProblems(doc, scene)).toEqual([]);
+/**
+ * What is wrong in a solved scene: a relation, a terminal off its face, a member without the padding of its frame (with the
+ * title ledge and the terminals of the frame), a frame narrower than its title, or two siblings without a gap. Terminals
+ * count with their owner. Each x is rounded to a pixel. A mesh bar is drawn out to its siblings.
+ */
+function faults(doc: InputDocument, net: Network, scene: Scene): string[] {
+  const found = [...placementErrors(net.relations!, scene), ...placementProblems(doc, scene)];
+  const of = new Map(scene.items.map(b => [b.id, extent(scene, b)])), items = new Map(net.items.map(b => [b.id, b]));
+  const pins = (id: string) => scene.pins.filter(p => p.owner === id);
   for (const b of scene.items) {
-    const reach = scene.pins.filter(p => p.owner === b.id), frame = scene.items.find(f => f.id === b.parent);
-    for (const p of reach) expect(onFace(p, b, 1e-6), p.id).toBe(true);
-    if (frame) for (const r of [b, ...reach]) expect(r.x >= frame.x && r.y >= frame.y && r.x + r.w <= frame.x + frame.w && r.y + r.h <= frame.y + frame.h, `${b.id} in ${frame.id}`).toBe(true);
-    for (const o of scene.items) if (o !== b && o.parent === b.parent)
-      expect(b.x + b.w <= o.x || o.x + o.w <= b.x || b.y + b.h <= o.y || o.y + o.h <= b.y, `${b.id} and ${o.id}`).toBe(true);
-    // A mesh bar is drawn out to its siblings. Each x is rounded to a pixel.
-    for (const o of scene.items) if (o !== b && o.parent === b.parent && o.kind !== 'mesh' && b.kind !== 'mesh') {
-      const p = extent(scene, b), q = extent(scene, o), gap = (from: 'left' | 'top', to: 'right' | 'bottom') => Math.max(p[from] - q[to], q[from] - p[to]);
-      expect(gap('left', 'right') >= GAP - 1 || gap('top', 'bottom') >= GAP - 1e-6, `room between ${b.id} and ${o.id}`).toBe(true);
+    const own = of.get(b.id)!, frame = scene.items.find(f => f.id === b.parent), title = items.get(b.id)!.title;
+    for (const p of pins(b.id)) if (!onFace(p, b, 1e-6)) found.push(`${p.id} is off its face`);
+    if (b.kind === 'group' && b.w < title.w + 2 * PAD) found.push(`${b.id} is narrower than its title`);
+    if (frame) {
+      const depth = (side: string) => Math.max(0, ...pins(frame.id).filter(p => p.side === side).map(p => (side === 'N' || side === 'S' ? p.h : p.w) / 2));
+      const low = items.get(frame.id)!.titleSide === 'bottom', ledge = items.get(frame.id)!.title.h + 16, x = b.kind === 'mesh' ? Infinity : 1;
+      const room = [own.left - frame.x - PAD - depth('W') + x, frame.x + frame.w - own.right - PAD - depth('E') + x,
+        own.top - frame.y - PAD - depth('N') - (low ? 0 : ledge) + 1e-6, frame.y + frame.h - own.bottom - PAD - depth('S') - (low ? ledge : 0) + 1e-6];
+      if (room.some(r => r < 0)) found.push(`${b.id} has no room in ${frame.id}: ${room.join(', ')}`);
+    }
+    for (const o of scene.items) if (o.id > b.id && o.parent === b.parent) {
+      const q = of.get(o.id)!, bar = b.kind === 'mesh' || o.kind === 'mesh';
+      const across = Math.max(own.left - q.right, q.left - own.right), down = Math.max(own.top - q.bottom, q.top - own.bottom);
+      if (across < (bar ? 0 : GAP - 1) && down < (bar ? 0 : GAP - 1e-6)) found.push(`${b.id} and ${o.id} are too near: ${across}, ${down}`);
     }
   }
+  return found;
 }
+const sound = (doc: InputDocument, net: Network, scene: Scene) => expect(faults(doc, net, scene)).toEqual([]);
 
 describe('lower bounds', () => {
   /** Longest distances by repeated passes; undefined for a positive cycle. */
@@ -126,9 +139,12 @@ describe('solved scene', () => {
     // The fourth order (south) comes too late to fit, so the third one (east) stays.
     expect(new Set(scene.pins.filter(p => p.kind === 'named').map(p => p.side))).toEqual(new Set(['E']));
     for (const p of scene.pins) expect(onFace(p, body(scene, p.owner), 1e-6), p.id).toBe(true);
-    // The first pack allows for a name on each face; later ones read the seats.
+    // The first pack allows for a name on each face, turned where the start turns names; later ones read the seats.
     expect(seen[0]!.get('a')).toMatchObject({ N: long.pins[0]!.h / 2, E: 30 });
     expect(Object.values(seen[4]!.get('a')!).filter(d => d > 0).length).toBe(1);
+    seen.length = 0;
+    placeSolved(long, pack, 0, true);
+    expect(seen[0]!.get('a')).toMatchObject({ N: 30, S: 30, E: 30 });
   });
 
   it('puts unequal peers on one centre under the middle of their provider', () => {
@@ -203,6 +219,31 @@ placement: [{above: [c, x]}, {above: [x, b]}, {above: [y, x]}, {above: [x, z]}]`
     expect(sides).toMatch(/E.*W|W.*E/);
   });
 
+  it('keeps room for the labels of links between rows and in a column, and for links that jog', () => {
+    const gap = (text: string, seed: Partial<Seed>) => {
+      const { net, scene } = solve(parse(text), seed), a = extent(scene, body(scene, 'a')), b = extent(scene, body(scene, 'b'));
+      return { gap: Math.max(b.top - a.bottom, a.top - b.bottom), label: Math.max(...net.links.map(l => l.label?.h ?? 0)) };
+    };
+    const rows = gap('nodes: {a: {}, b: {}}\nlinks: [[a, b, {label: two words}]]\nplacement: [{above: [a, b]}]', {});
+    expect(rows.label).toBeGreaterThan(5);
+    expect(rows.gap).toBeGreaterThanOrEqual(GAP + rows.label + 12);
+    const column = gap('nodes: {a: {}, b: {}, c: {}}\nlinks: [[a, b, {label: two words}]]\nplacement: [{sameRow: [a, c]}]', { axis: 'relations' });
+    expect(column.gap).toBeGreaterThanOrEqual(GAP + column.label + 12);
+  });
+
+  it('pulls each frame down to its members, the inner one first', () => {
+    // The row pushes `b` down, and the two frames round it come down with it.
+    const doc = parse(`groups: {w: {}, out: {}, in: {parent: out}}
+nodes: {a: {group: w}, c: {group: w}, d: {group: w}, b: {group: in}}
+links: [[a, c], [c, d], [d, b]]
+placement: [{above: [a, c]}, {above: [c, d]}, {sameRow: [d, b]}]`), { net, scene } = solve(doc);
+    sound(doc, net, scene);
+    const room = (id: string, frame: string) => extent(scene, body(scene, id)).top - body(scene, frame).y - net.items.find(i => i.id === frame)!.title.h - 32;
+    expect(room('b', 'in')).toBeLessThan(6);
+    expect(room('in', 'out')).toBeLessThan(6);
+    expect(body(scene, 'out').y).toBeGreaterThan(body(scene, 'w').y);
+  });
+
   it('takes the places along x of the ordinary layout where the slots keep their order', () => {
     const doc = parse(`groups: {g: {}, h: {parent: g}}
 nodes: {top: {group: g}, s1: {group: g}, s2: {group: g, label: a wide switch}, s3: {group: h}, s4: {group: h}, out: {}, far: {}}
@@ -261,5 +302,44 @@ it('chooses preferences in the order of the start, each whole or not at all', ()
   const doc = parse('nodes: {a: {}, b: {}, c: {}}\nlinks: [[a, b]]\nplacement: [{above: [a, b], strength: preferred}, {above: [b, a], strength: preferred}, {sameRow: [a, c]}]');
   const over = (preferences: Preferences) => { const { scene } = solve(doc, { preferences }); return Math.sign(middle(scene, 'b').y - middle(scene, 'a').y); };
   expect([over('canonical'), over('reverse')]).toEqual([1, -1]);
-  expect(over('none')).not.toBeNaN();
+  // The link puts `a` over `b`. A start without preferences keeps that also when the only preference opposes it.
+  const against = parse('nodes: {a: {}, b: {}, c: {}}\nlinks: [[a, b]]\nplacement: [{above: [b, a], strength: preferred}, {sameRow: [a, c]}]');
+  for (const [preferences, sign] of [['none', 1], ['canonical', -1], ['reverse', -1]] as const) {
+    const { scene } = solve(against, { layers: 'flow', preferences });
+    expect([preferences, Math.sign(middle(scene, 'b').y - middle(scene, 'a').y)]).toEqual([preferences, sign]);
+  }
 });
+
+/** An invented sheet: groups in groups, ports with small and very large names, frame ends, flows and one to three relations. */
+function drawn(seed: number): string {
+  let state = seed * 7919 + 17;
+  const roll = (n: number) => { state = (state * 48271) % 2147483647; return state % n; }, pick = <T>(list: readonly T[]) => list[roll(list.length)]!;
+  const groups = Array.from({ length: 1 + roll(3) }, (_, i) => `g${i}`), nodes = Array.from({ length: 4 + roll(4) }, (_, i) => `n${i}`);
+  const named = nodes.filter(() => roll(2)), end = (id: string) => named.includes(id) && roll(3) ? `${id}.${pick(['p', 'long_name'])}` : id;
+  const links = [...nodes.slice(1).map((id, i) => `[${end(nodes[roll(i + 1)]!)}, ${end(id)}]`), ...(roll(3) ? [] : [`[{group: ${pick(groups)}}, ${pick(nodes)}]`])];
+  const any = [...nodes, ...groups], relation = () => {
+    const [list, name] = roll(2) ? [nodes, 'sameRow'] : [any, 'above'], a = pick(list);
+    return `{${name}: [${a}, ${pick(list.filter(id => id !== a))}]}`;
+  };
+  return `${roll(3) ? '' : `sheet: {flow: ${pick(['TB', 'BT', 'LR', 'RL'])}}\n`}classes: {big: {portLabel: {fontSize: ${pick([9, 40, 72])}}}}
+groups: {${groups.map((id, i) => `${id}: {${[i && roll(2) ? `parent: ${groups[roll(i)]}` : '', roll(3) ? '' : 'titleSide: bottom', roll(4) ? '' : 'label: A title that is wider than the nodes'].filter(Boolean).join(', ')}}`).join(', ')}}
+nodes: {${nodes.map(id => `${id}: {${[roll(3) ? `group: ${pick(groups)}` : '', named.includes(id) ? 'ports: [p, long_name]' : '', roll(2) ? 'class: big' : ''].filter(Boolean).join(', ')}}`).join(', ')}}
+links: [${links.join(', ')}]
+placement: [${[...new Set(Array.from({ length: 1 + roll(3) }, relation))].join(', ')}]`;
+}
+it('solves sheets with very large and turned names in each start without a fault', () => {
+  let solved = 0, deep = 0;
+  for (let seed = 0; seed < 150; seed++) {
+    const text = drawn(seed);
+    let doc: InputDocument;
+    try { doc = parse(text); requirePossible(doc); } catch { continue; }
+    for (const [layers, axis, policy, outward] of [['flow', 'rows', 0, true], ['hub', 'relations', 1, false], ['hub', 'rows', 0, false], ['flow', 'columns', 1, false]] as const) {
+      const { net, scene } = solve(doc, { layers, axis, policy, outward });
+      expect(faults(doc, net, scene), text).toEqual([]);
+      solved++;
+      if (scene.pins.some(p => (p.side === 'N' || p.side === 'S') && p.h / 2 > GAP)) deep++;
+    }
+  }
+  expect(solved).toBeGreaterThan(200);
+  expect(deep).toBeGreaterThan(50);
+}, 30000);

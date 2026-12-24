@@ -3,7 +3,7 @@ import { isRequired } from '../placement/statements.js';
 import { PlacementTally, type PlacementAttempts, type RefusalStage } from '../placement/attempts.js';
 import type { CompiledPlacement } from '../placement/compile.js';
 import type { Seed } from './grid/relation-seeds.js';
-import { relationPacker, type Preferences } from './grid/relations.js';
+import { relationPacker, type Dropped, type Preferences } from './grid/relations.js';
 import { clearExits } from './direct.js';
 import { digest } from './digest.js';
 import { placeSolved } from './place.js';
@@ -29,6 +29,8 @@ export interface SlotOutcome {
   mode: SearchMode;
   /** Height solves of the slot: at most five. */
   packs: number;
+  /** Suggestions of the seed that the relations did not permit in the last pack. A dropped cut is a sign of a poor seed. */
+  dropped: Dropped;
   /** The slot that gave the same scene before. Such a slot is not routed again. */
   duplicateOf?: RelationSlot;
   /** Where the slot failed. Absent with a candidate or a duplicate. */
@@ -69,12 +71,12 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const named = net.pins.some(p => p.kind === 'named');
   for (const slot of slots) {
-    const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, candidates: 0 };
+    const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0 }, candidates: 0 };
     const origin = { engine: 'grid' as const, variant: slot, ...(outward && named ? { portOrientation: 'outward' as const } : {}), strategy: 'relations' as const };
     outcomes.push(outcome);
     let stage: RefusalStage = 'place';
     try {
-      const pack = relationPacker(net, relations, seed, preferences);
+      const pack = relationPacker(net, relations, seed, preferences, counts => { outcome.dropped = counts; });
       const { scene, packs } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, outward);
       outcome.packs = packs;
       clearExits(scene, net);
@@ -97,7 +99,6 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
       if (!kept.length) outcome.stage = 'check';
       candidates.push(...kept);
     } catch (e) {
-      if (stage === 'place') tally.unplaced();
       outcome.stage = stage;
       refused.push({ ...origin, stage, errors: [e instanceof Error ? e.message : String(e)] });
     }

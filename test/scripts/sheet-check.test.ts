@@ -418,4 +418,13 @@ describe('placementProblems', () => {
     expect(placementProblems(doc([{ above: ['a', 'g'] }]), port)).toEqual(['above [a, g]: a ends 1 px below the top of b']);
     expect(placementProblems(doc([{ above: ['a', 'x'] }]), drawing)).toEqual(['above [a, x]: x is not drawn']);
   });
+
+  it('leaves the contents of a subgroup out, accepts bodies that touch, and refuses a row without one of its nodes', () => {
+    // `h` holds `a` and `b`: `h` stands above `c`, the only other item of `g`. Its own contents are not compared with it.
+    expect(placementProblems(doc([{ above: ['h', 'g'] }]), drawing)).toEqual([]);
+    const touching = { ...drawing, items: drawing.items.map((b) => (b.id === 'b' ? item('b', 70) : b)) };
+    expect(placementProblems(doc([{ above: ['a', 'b'] }]), touching)).toEqual([]);
+    const without = { ...drawing, items: drawing.items.filter((b) => b.id !== 'd') };
+    expect(placementProblems(doc([{ sameRow: ['a', 'd'] }]), without)).toEqual(['sameRow [a, d]: a node is not drawn']);
+  });
 });

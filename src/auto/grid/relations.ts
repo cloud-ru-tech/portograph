@@ -36,7 +36,7 @@ class Sheet {
       if (group < 0) continue;
       const g = this.items[group]!;
       if (!('top' in g)) continue;
-      const ledge = m.titleH[group]! + 16, low = m.net.items[group]!.titleSide === 'bottom';
+      const ledge = m.titleH[group]! + 16, low = m.titleLow[group]!;
       this.require(() => [{ from: g.top, to: g.bottom, gap: half(m.h[group]!) }]);
       for (const i of members) {
         const { up, down } = this.items[i]!, a = this.head(i), b = this.foot(i);
@@ -137,8 +137,14 @@ function chosen(relations: CompiledPlacement, preferences: Preferences, feasible
   return kept;
 }
 
-/** A packer for `placeSolved`. The slots and the statements stay the same from pack to pack; the sizes and depths change. */
-export function relationPacker(network: Network, relations: CompiledPlacement, seed: Seed, preferences: Preferences) {
+/** The suggestions of the seed that gave way in the last pack: cuts between rows (or neighbours in a column) and common row centres. */
+export interface Dropped { cuts: number; rows: number }
+
+/**
+ * A packer for `placeSolved`. The slots and the statements stay the same from pack to pack; the sizes and depths change.
+ * `dropped` is told after each pack.
+ */
+export function relationPacker(network: Network, relations: CompiledPlacement, seed: Seed, preferences: Preferences, dropped?: (counts: Dropped) => void) {
   let seeded: ReturnType<typeof seedSlots> | undefined, statements: CompiledStatement[] | undefined;
   return (net: Network, depths: Depths): Placement => {
     const m = buildModel(net), index = new Map(m.ids.map((id, i) => [id, i]));
@@ -155,22 +161,24 @@ export function relationPacker(network: Network, relations: CompiledPlacement, s
     const sheet = start();
     for (const s of statements) sheet.require(() => statementBounds(sheet, index, s));
 
-    const lost = new Set<number>();
+    const lost = new Set<number>(), gone: Dropped = { cuts: 0, rows: 0 };
+    const cut = (ci: number, unit: () => Bound[]) => { if (!sheet.bounds.add(unit)) { lost.add(ci); gone.cuts++; } };
     for (const ci of m.postOrder) {
       const { members } = m.containers[ci]!, rows = slots[ci]!.map(row => row.map(l => members[l]!));
       if (axes[ci]) for (let ri = 1; ri < rows.length; ri++) {
-        if (!sheet.bounds.add(() => sheet.cut(rows[ri - 1]!, rows[ri]!, GAP + gutters[ci]![ri - 1]!))) lost.add(ci);
+        cut(ci, () => sheet.cut(rows[ri - 1]!, rows[ri]!, GAP + gutters[ci]![ri - 1]!));
       } else {
         const label = labelRoom(m.containers[ci]!, false);
         slots[ci]!.forEach((row, ri) => row.slice(1).forEach((l, i) => {
-          if (!sheet.bounds.add(() => [sheet.over(rows[ri]![i]!, rows[ri]![i + 1]!, GAP + label(row[i]!, l))])) lost.add(ci);
+          cut(ci, () => [sheet.over(rows[ri]![i]!, rows[ri]![i + 1]!, GAP + label(row[i]!, l))]);
         }));
       }
     }
     for (const ci of m.postOrder) if (axes[ci]) {
       const { members } = m.containers[ci]!;
-      for (const row of slots[ci]!) if (row.length > 1) sheet.bounds.add(() => sheet.row(row.map(l => members[l]!)));
+      for (const row of slots[ci]!) if (row.length > 1 && !sheet.bounds.add(() => sheet.row(row.map(l => members[l]!)))) gone.rows++;
     }
+    dropped?.(gone);
     sheet.tighten();
 
     const side = (face: 'E' | 'W') => m.ids.map(id => depths.get(id)![face]);
