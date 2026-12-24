@@ -67,11 +67,12 @@ export const SIZE_COLUMNS = ['length', 'canvas'];
  *   metrics    the reported metrics differ from those of the restored drawing, or from the independent counts
  *   wiring     the drawing does not carry every authored node, group, port and link once, with the right ends (a mesh bus included)
  *   geometry   a body outside its frame, a port off its owner's face, a cable end off its port, a point off the canvas
+ *   placement  the drawing misses a required placement relation of the input
  *   replay     the saved layout does not restore to the same drawing, the same bytes and the same exports, or a damaged one restores
  *   svg        the SVG export fails or is not one well-formed `<svg>` document
  *   drawio     the draw.io export fails or breaks the binding contract (docs/drawio-binding-contract.md)
  */
-export const CHECKS = ['evaluate', 'metrics', 'wiring', 'geometry', 'replay', 'svg', 'drawio'];
+export const CHECKS = ['evaluate', 'metrics', 'wiring', 'geometry', 'placement', 'replay', 'svg', 'drawio'];
 
 /** The exports of `dist/index.js` that the gate uses. A build without one of them is another engine. */
 export const REQUIRED_EXPORTS = ['parse', 'migrate', 'autoLayout', 'makeNetwork', 'evaluate', 'renderAutoSvg', 'renderAutoDrawio', 'saveAutoLayout', 'restoreAutoLayout', 'restoreFinalLayout'];

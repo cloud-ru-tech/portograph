@@ -204,34 +204,35 @@ function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): S
   return { items, pins };
 }
 
+/** Let the bar fill its available gap toward its members. Stop at
+ * sibling bounds and leave the same clearance as a normal route. */
+function extendBars(net: Network, boxes: Placement) {
+  for (const bus of net.items) if (bus.mesh) {
+    const r = boxes[bus.id]!;
+    const frame = bus.parent ? boxes[bus.parent]! : undefined;
+    const siblings = net.items.filter(b=>b.parent===bus.parent && b!==bus);
+    let lo = frame ? frame.x + 16 : Math.min(...siblings.map(b=>boxes[b.id]!.x));
+    let hi = frame ? frame.x + frame.w - 16 : Math.max(...siblings.map(b=>boxes[b.id]!.x+boxes[b.id]!.w));
+    for (const b of siblings) {
+      const s=boxes[b.id]!, gap=36+b.margin+bus.margin;
+      if (s.y+s.h+gap<=r.y || s.y>=r.y+r.h+gap) continue;
+      if (s.x<r.x) lo=Math.max(lo,s.x+s.w+gap);
+      else hi=Math.min(hi,s.x-gap);
+    }
+    const end=Math.max(r.x+r.w,hi);
+    r.x=Math.min(r.x,lo);
+    r.w=end-r.x;
+  }
+  return boxes;
+}
+
 export type Placer = (net: Network, variant: number) => Placement;
 
 /** Alternate positions and side assignments. The last pass freezes the measured
  * order before repacking so a change of side cannot overflow a body. */
 export function placeScene(network: Network, place: Placer, variant: number, outward = false, paired?: PairedAxis, plan?: PortPlan): Scene {
   const net = { ...network, items: network.items.map(item => ({ ...item })) };
-  const pack = () => {
-    const boxes = place(net, variant);
-    // Let the bar fill its available gap toward its members. Stop at
-    // sibling bounds and leave the same clearance as a normal route.
-    for (const bus of net.items) if (bus.mesh) {
-      const r = boxes[bus.id]!;
-      const frame = bus.parent ? boxes[bus.parent]! : undefined;
-      const siblings = net.items.filter(b=>b.parent===bus.parent && b!==bus);
-      let lo = frame ? frame.x + 16 : Math.min(...siblings.map(b=>boxes[b.id]!.x));
-      let hi = frame ? frame.x + frame.w - 16 : Math.max(...siblings.map(b=>boxes[b.id]!.x+boxes[b.id]!.w));
-      for (const b of siblings) {
-        const s=boxes[b.id]!, gap=36+b.margin+bus.margin;
-        if (s.y+s.h+gap<=r.y || s.y>=r.y+r.h+gap) continue;
-        if (s.x<r.x) lo=Math.max(lo,s.x+s.w+gap);
-        else hi=Math.min(hi,s.x-gap);
-      }
-      const end=Math.max(r.x+r.w,hi);
-      r.x=Math.min(r.x,lo);
-      r.w=end-r.x;
-    }
-    return boxes;
-  };
+  const pack = () => extendBars(net, place(net, variant));
   let boxes = pack();
   for (let pass = 0; ; pass++) {
     const orders = orderPorts(net, boxes, variant, outward, paired, plan);
@@ -255,4 +256,52 @@ export function placeScene(network: Network, place: Placer, variant: number, out
       return assemble(net, boxes, orders);
     }
   }
+}
+
+/** Half of the largest terminal on each face, across the edge: what stands outside the body there, and inside it. */
+export type Depths = ReadonlyMap<string, Record<Face, number>>;
+
+/** Before the first order no face is known: allow for each terminal on each face, turned as the pass permits. */
+function possibleDepths(net: Network, outward: boolean): Depths {
+  const depths = new Map(net.items.map(b => [b.id, { N: 0, E: 0, S: 0, W: 0 }]));
+  for (const pin of net.pins) for (const side of faces) {
+    const own = depths.get(pin.owner)!, size = sizeOnFace(pin, side, outward);
+    own[side] = Math.max(own[side], (horizontal(side) ? size.h : size.w) / 2);
+  }
+  return depths;
+}
+const seatedDepths = (orders: ReadonlyMap<string, Sides>): Depths => new Map([...orders].map(([id, sides]) => {
+  const deepest = (side: Face) => sides[side].reduce((n, { pin }) => Math.max(n, (horizontal(side) ? pin.h : pin.w) / 2), 0);
+  return [id, { N: deepest('N'), E: deepest('E'), S: deepest('S'), W: deepest('W') }];
+}));
+
+/** The growth repacks of a solved scene. With the first and the final pack this bounds a scene to five packs. */
+const GROWTHS = 3;
+
+/**
+ * Place with a packer whose heights must survive the terminals (`grid/relations.ts`). The packer takes the depth of
+ * the seated terminals. Bodies grow to fit their terminals, at most `GROWTHS` times. An order that needs more room after
+ * that gives way to the last order that fitted, and the frozen orders get one more pack: no later step moves a box.
+ */
+export function placeSolved(network: Network, pack: (net: Network, depths: Depths) => Placement, variant: number, outward: boolean) {
+  const net = { ...network, items: network.items.map(item => ({ ...item })) };
+  let packs = 0;
+  const solve = (depths: Depths) => { packs++; return extendBars(net, pack(net, depths)); };
+  const seats = new Map<string, Sides>();
+  let boxes = solve(possibleDepths(net, outward));
+  for (let growth = 0; ; growth++) {
+    const orders = orderPorts(net, boxes, variant, outward);
+    let grew = false;
+    for (const item of net.items) {
+      const sides = orders.get(item.id)!, need = required(item, sides), box = boxes[item.id]!;
+      const fits = need.w <= box.w && need.h <= box.h;
+      if (!fits) grew = true;
+      if (!fits && growth === GROWTHS) continue;
+      item.w = need.w; item.h = need.h;
+      seats.set(item.id, sides);
+    }
+    if (!grew || growth === GROWTHS) break;
+    boxes = solve(seatedDepths(seats));
+  }
+  return { scene: assemble(net, solve(seatedDepths(seats)), seats), packs };
 }

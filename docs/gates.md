@@ -45,7 +45,7 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 | `npm run sweep -- <out.txt> [--only a,b]` | Measures every `test/fixtures/sweep/*.yaml` the same way. One line per sheet: `ok`, `FAIL <checks>`, `ERROR` or `TIMEOUT`. Prints `N failed of M`. |
 | `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side, flags every cell that is worse (`WORSE`) and every head sheet that fails on its own (`FAIL`). |
 | `npm run gate:pairs -- <base.tsv> <head.tsv> --base-bin <bin> --head-bin <bin>` | Renders the sheets that the two files judge most worse and most better, before and after, into one `index.html`. |
-| `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out again, and with `links`, `nodes` and `groups` reversed. Prints `SAME` or the first difference. |
+| `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out again, and with `links`, `nodes`, `groups` and `placement` reversed. Prints `SAME` or the first difference. |
 
 ### The measure of one sheet
 
@@ -57,6 +57,7 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 | `metrics` | The metrics that `autoLayout` reported differ from those of the restored drawing, or the bends and crossings counted again from the polylines differ from `evaluate`. |
 | `wiring` | The drawing does not hold each authored node and group once with its parent, each declared port once on its node, and each link once with its two ends. A link can also be a member of one mesh bus: the members must be a complete graph of one overlay class on three or more nodes, with one tap from each member node. Nothing else is drawn. |
 | `geometry` | A box is not finite, a box or a point is outside the canvas, a body is outside its frame, a terminal is off the face of its owner, or a cable does not end on the centre of its terminal (an outer end, `outerEnds`: on the outward half of the centre line of its named port). |
+| `placement` | A required [placement relation](schema-input.md#placement-relations) does not hold in the drawing: the node centres of a row differ by more than 0.5 px, or an item of an `above`, its terminals included, stands too low. The check expands a member against its own frame itself. |
 | `replay` | The saved layout does not restore to the same drawing, with the input (`restoreAutoLayout`) and on its own (`restoreFinalLayout`, to the same topology). Or the restored drawing saves to other bytes, or exports another SVG or draw.io file. Or a damaged copy restores: one moved cable point, or a wider canvas when the drawing has no cable. |
 | `svg` | The SVG export fails, or it is not one well-formed `<svg>` with a finite `viewBox`. |
 | `drawio` | The draw.io export fails, or it breaks the [binding contract](drawio-binding-contract.md): the root cell, one bound cell for each node, group and declared port (child of its node, with `pg-side` equal to the face in the drawing), one or more link cells with the contract id for each link that is not a mesh bus member, `pg-from` and `pg-to`, `source` and `target` on the cells of the authored ends (through a joint is permitted), `pg-class` equal to the authored class, and every edge end on a cell that exists. |
@@ -86,6 +87,7 @@ Only like metrics compare. `gate:compare` reads files with the columns above onl
 `npm run r3 -- <sheet.yaml>...` prints, for each sheet, one line per check: `<sheet>\t<kind>\t<text>`.
 
 - `repeat`: the sheet as written is laid out again and must save to the same bytes as the corpus run of the same build (through `PORTOGRAPH_R3_CACHE_DIR`), or as a first run in the same worker.
+- `placement`: only on a sheet that has it. The statements and the members of each `sameRow` are reversed. The order of an `above` has meaning and stays.
 - `links`, `nodes`, `groups`: the block is reversed (a record that spans lines moves whole, a flow list is reversed through the YAML document) and must give the same drawing. Group, node and link declaration order has no geometric meaning ([schema](schema-input.md)). Port occurrence order and `primaryPath` order have meaning, so R3 does not reverse them.
 
 The comparison ignores only the names that follow input order: the `@k` of a derived link id, the id of an unnamed or frame terminal (it is named by its owner and its centre), and the id of a mesh bus (it is named by its class and its members). The lists are sorted, so two parallel links that only exchange their index are the same. An authored id stays: a binding must find the same cable.

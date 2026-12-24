@@ -1,0 +1,168 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LayoutSearch } from '../src/index.js';
+
+type Fn = (...args: unknown[]) => unknown;
+/** `blocked` tells for each router call if it finds no path. `solve` can replace the scene of the n-th slot. */
+const spy = vi.hoisted(() => ({ slots: 0, blocked: () => false as boolean, solve: undefined as undefined | ((slot: number, real: () => unknown) => unknown) }));
+const gated = vi.hoisted(() => (real: Fn): Fn => (...args) => spy.blocked() ? undefined : real(...args));
+vi.mock('../src/auto/direct.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, directCables: gated(real.directCables!) }; });
+vi.mock('../src/auto/route.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, routeCables: gated(real.routeCables!) }; });
+vi.mock('../src/auto/angular.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, angularCables: gated(real.angularCables!) }; });
+vi.mock('../src/auto/place.js', async original => {
+  const real = await original<Record<string, Fn>>();
+  return { ...real, placeSolved: (...args: unknown[]) => { const run = () => real.placeSolved!(...args), slot = spy.slots++; return spy.solve ? spy.solve(slot, run) : run(); } };
+});
+beforeEach(() => Object.assign(spy, { slots: 0, blocked: () => false, solve: undefined }));
+
+const { autoLayout, NoValidLayout, parse } = await import('../src/index.js');
+const { renderMain } = await import('../src/render/cli.js');
+const sheet = (name: string) => readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8');
+const rows = sheet('a-row-crosses-groups-of-unequal-depth');
+const wish = (text: string) => text.replace(/^( {2}- \{(?:sameRow|above):.*)\}$/gm, '$1, strength: preferred}');
+const ran = (r: LayoutSearch) => r.work!.placement!.slots.map(s => [s.slot, s.mode]);
+
+describe('slots of the relations strategy', () => {
+  it('run by strength and mode, before the ordinary starts and with their own counts', () => {
+    const doc = parse(rows), fast = autoLayout(doc, { fast: true }), full = autoLayout(doc);
+    expect(ran(fast)).toEqual([[200, 'fast'], [201, 'fast']]);
+    expect(ran(full)).toEqual([[200, 'full'], [201, 'full'], [202, 'full'], [203, 'full']]);
+    for (const { work, refused, recommended, alternatives } of [fast, full]) {
+      const { slots, attempted, routed, ordinary } = work!.placement!;
+      expect(attempted).toBe(slots.length);
+      expect(routed).toBe(slots.filter(s => s.duplicateOf === undefined).length);
+      expect(work!.routes).toBe(routed + ordinary.reduce((n, o) => n + o.routed, 0));
+      expect(ordinary.every(o => o.tried === o.refused + o.unplaced + o.routed && o.tried > 0)).toBe(true);
+      expect(slots.every(s => s.packs >= 2 && s.packs <= 5)).toBe(true);
+      expect(refused.some(r => r.strategy === 'relations')).toBe(false);
+      const own = [recommended, ...alternatives].flatMap(c => [c, ...c.alsoFoundBy ?? []]).filter(c => c.strategy === 'relations');
+      expect(own.length).toBeGreaterThan(0);
+      expect(own.every(c => c.engine === 'grid' && slots.some(s => s.slot === c.variant && s.candidates > 0))).toBe(true);
+    }
+  });
+
+  it('give two slots to preferences alone in every mode, and none to a search without grid', () => {
+    const doc = parse(wish(rows));
+    expect(doc.placement!.every(r => r.strength === 'preferred')).toBe(true);
+    expect(ran(autoLayout(doc, { fast: true }))).toEqual([[200, 'fast'], [202, 'fast']]);
+    expect(ran(autoLayout(doc))).toEqual([[200, 'full'], [202, 'full']]);
+    expect(ran(autoLayout(doc, { engine: 'grid' }))).toEqual([[200, 'full'], [202, 'full']]);
+    for (const engine of ['free', 'general'] as const) expect(autoLayout(doc, { engine }).work!.placement).toMatchObject({ slots: [], attempted: 0, routed: 0 });
+    // After a fast search that draws nothing, the two are not repeated.
+    Object.assign(spy, { slots: 0, blocked: () => true });
+    expect(() => autoLayout(doc, { fast: true })).toThrow(NoValidLayout);
+    expect(spy.slots).toBe(2);
+  });
+
+  it('try only the two slots that are left after a fast search without a drawing', () => {
+    // Every router fails until slot 202 has its scene. The start of each slot is moved, so that no two are equal.
+    spy.blocked = () => spy.slots < 3;
+    spy.solve = (slot, run) => {
+      const solved = run() as { scene: { items: { x: number; titleBox: { x: number } }[]; pins: { x: number }[] } };
+      for (const box of [...solved.scene.items, ...solved.scene.items.map(b => b.titleBox), ...solved.scene.pins]) box.x += slot * 10;
+      return solved;
+    };
+    const { recommended, work, refused } = autoLayout(parse(rows), { fast: true });
+    expect(work!.budget).toBe('fallback');
+    expect(work!.placement!.slots.map(s => [s.slot, s.mode, s.stage, s.candidates > 0])).toEqual([
+      [200, 'fast', 'route', false], [201, 'fast', 'route', false], [202, 'fallback', undefined, true], [203, 'fallback', undefined, true]]);
+    expect(work!.placement!.ordinary.map(o => `${o.family} ${o.batch}`)).toEqual(['established fast', 'general fast', 'established fallback', 'general fallback']);
+    expect(refused.filter(r => r.strategy === 'relations').map(r => [r.variant, r.stage])).toEqual([[200, 'route'], [201, 'route']]);
+    expect(recommended.drawing.links.length).toBe(5);
+  });
+
+  it('do not route a scene twice, also across the fallback', () => {
+    let first: unknown;
+    spy.solve = (_slot, run) => (first ??= run(), structuredClone(first));
+    expect(autoLayout(parse(rows)).work!.placement!.slots.map(s => [s.slot, s.duplicateOf, s.candidates > 0])).toEqual([[200, undefined, true], [201, 200, false], [202, 200, false], [203, 200, false]]);
+    spy.blocked = () => spy.slots < 7;
+    let error: unknown;
+    try { autoLayout(parse(rows), { fast: true }); } catch (e) { error = e; }
+    const { refused } = error as InstanceType<typeof NoValidLayout>;
+    expect(refused.filter(r => r.strategy === 'relations').map(r => r.variant)).toEqual([200]);
+  });
+
+  it('record a slot that finds no scene or a scene that misses, and go on', () => {
+    spy.solve = (slot, run) => {
+      if (slot === 0) throw new Error('no heights');
+      const solved = run() as { scene: { items: { id: string; y: number; titleBox: { y: number } }[] } };
+      if (slot === 1) solved.scene.items.find(b => b.id === 'free')!.y += 30;
+      return solved;
+    };
+    const { work, refused } = autoLayout(parse(rows));
+    expect(work!.placement!.slots.map(s => s.stage)).toEqual(['place', 'place', undefined, undefined]);
+    expect(work!.placement).toMatchObject({ attempted: 4, routed: 2 });
+    expect(refused.filter(r => r.strategy === 'relations')).toEqual([
+      { engine: 'grid', variant: 200, strategy: 'relations', stage: 'place', errors: ['no heights'] },
+      { engine: 'grid', variant: 201, portOrientation: 'outward', strategy: 'relations', stage: 'place', errors: [expect.stringContaining('PLACEMENT_VIOLATION: $.placement[0] sameRow [deep, flat, free] failed. Centre range 30 px')] },
+    ]);
+  });
+
+  it('are not repeated by the landscape pass, and let an ordinary start win', () => {
+    const tall = parse(`nodes: {${Array.from({ length: 7 }, (_, i) => `n${i}: {}`).join(', ')}}\nlinks: [[n0, n1], [n1, n2], [n2, n3], [n3, n4], [n4, n5], [n5, n6]]\nplacement: [${Array.from({ length: 6 }, (_, i) => `{above: [n${i}, n${i + 1}]}`).join(', ')}]`);
+    const { work } = autoLayout(tall);
+    expect(work!.placement!.ordinary.map(o => o.batch)).toContain('landscape');
+    expect(ran({ work } as LayoutSearch).map(([slot]) => slot)).toEqual([200, 201, 202, 203]);
+    const fast = autoLayout(parse(sheet('a-member-above-its-group-stands-over-every-other-member')), { fast: true });
+    expect(fast.recommended.strategy).not.toBe('relations');
+    expect(ran(fast).length).toBe(2);
+  });
+
+  it('solve opposite preferences in both orders', () => {
+    const doc = parse('nodes: {a: {}, b: {}}\nlinks: [[a, b]]\nplacement: [{above: [a, b], strength: preferred}, {above: [b, a], strength: preferred}]');
+    const { recommended, alternatives } = autoLayout(doc);
+    const y = (c: LayoutSearch['recommended'], id: string) => c.drawing.items.find(b => b.id === id)!.y;
+    const from = (slot: number) => [recommended, ...alternatives].find(c => [c, ...c.alsoFoundBy ?? []].some(p => p.variant === slot))!;
+    expect(y(from(200), 'a')).toBeLessThan(y(from(200), 'b'));
+    expect(y(from(202), 'a')).toBeGreaterThan(y(from(202), 'b'));
+  });
+});
+
+describe('exhausted search', () => {
+  it('names the slots, the other proposals, the first failure of each stage and each requirement', () => {
+    spy.blocked = () => true;
+    for (const fast of [false, true]) {
+      let error: unknown;
+      try { autoLayout(parse(rows), { fast }); } catch (e) { error = e; }
+      expect(error).toBeInstanceOf(NoValidLayout);
+      const { message, code, refused } = error as InstanceType<typeof NoValidLayout>, lines = message.split('\n');
+      expect(code).toBe('PLACEMENT_EXHAUSTED');
+      const [, slots, sent, tried, early, unplaced, routed] = /^No valid drawing found\. Relation slots tried: (\d+), routed: (\d+)\. Other proposals tried: (\d+)\. Refused before routing: (\d+)\. Without a placement: (\d+)\. Routed, or placed with routes: (\d+)\./.exec(lines[0]!)!.map(Number) as number[];
+      expect([slots, sent! <= 4 && sent! > 0]).toEqual([4, true]);
+      expect(tried).toBe(early! + unplaced! + routed!);
+      expect(early).toBe(refused.filter(r => r.stage === 'place' && r.strategy !== 'relations').length);
+      expect(lines[0]!.includes('the fast search and the full search')).toBe(fast);
+      expect(lines.filter(l => l.startsWith('Placement failed on ')).length).toBe(1);
+      expect(lines.filter(l => l.startsWith('Routing failed on ')).length).toBe(1);
+      const required = lines.filter(l => l.startsWith('Required ')).map(l => /^Required (.*) held in (\d+) of (\d+) placements\.$/.exec(l)!);
+      expect(required.map(r => r[1])).toEqual(['above [flat, east]', 'sameRow [deep, flat, free]']);
+      for (const [, , held, of] of required) { expect(Number(of)).toBe(sent! + early! + routed!); expect(Number(held)).toBeGreaterThanOrEqual(sent!); }
+    }
+  });
+
+  it('exits 3 and writes nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pg-slots-')), map = join(dir, 'map.yaml'), out = join(dir, 'map.svg');
+    let text = '';
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { text += String(chunk); return true; });
+    try {
+      writeFileSync(map, rows);
+      spy.blocked = () => true;
+      expect(await renderMain(['render', map, '-o', out, '--diagnostics', 'json'])).toBe(3);
+      expect(text).toContain('PLACEMENT_EXHAUSTED');
+      expect(existsSync(out)).toBe(false);
+    } finally { stderr.mockRestore(); rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+it('gives the same drawing, refusals and counts serial, parallel and in the browser build', async () => {
+  type Built = typeof import('../src/index.js');
+  const built = await import(pathToFileURL('dist/index.js').href) as Built, browser = await import(pathToFileURL('dist/browser.js').href) as Pick<Built, 'autoLayout'>;
+  for (const text of [rows, sheet('a-second-row-lines-up-under-unequal-groups')]) for (const fast of [true, false]) {
+    const doc = parse(text), serial = JSON.parse(JSON.stringify(autoLayout(doc, { fast })));
+    expect(JSON.parse(JSON.stringify(await built.autoLayoutParallel(doc, { fast })))).toEqual(serial);
+    expect(JSON.parse(JSON.stringify(browser.autoLayout(doc, { fast })))).toEqual(serial);
+  }
+});

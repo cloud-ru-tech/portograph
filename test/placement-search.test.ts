@@ -20,12 +20,6 @@ const rules = {
   groups: sheet('a-group-stands-above-another-against-the-link-direction'),
   wish: sheet('a-preference-against-a-requirement-is-only-a-warning'),
 };
-/** Six nodes in a ring whose required order no ordinary placement draws. The proof finds no contradiction. */
-const exhausted = `nodes: {a: {}, b: {}, c: {}, d: {}, e: {}, f: {}}
-links: [[a, b], [b, c], [c, d], [d, e], [e, f], [f, a]]
-placement: [{above: [a, d]}, {above: [d, b]}, {above: [b, e]}, {above: [e, c]}, {above: [c, f]}]
-`;
-
 /** The heights of an item with its terminals, read from the drawing without the measurement of the engine. */
 function extent(d: Drawing, id: string) {
   const boxes = [d.items.find(b => b.id === id)!, ...d.pins.filter(p => p.owner === id)];
@@ -112,32 +106,7 @@ describe('engine option', () => {
   });
 });
 
-describe('exhausted search', () => {
-  it('names what it tried, the first failure and each requirement', () => {
-    for (const fast of [false, true]) {
-      let error: unknown;
-      try { autoLayout(parse(exhausted), { fast }); } catch (e) { error = e; }
-      expect(error).toBeInstanceOf(NoValidLayout);
-      const { message, code, refused } = error as NoValidLayout;
-      expect(code).toBe('PLACEMENT_EXHAUSTED');
-      expect(refused.length).toBeGreaterThan(0);
-      const lines = message.split('\n'), [, tried, early, routed] = /^No valid drawing found\. Tried (\d+) proposals\. Refused before routing: (\d+)\. Routed, or placed with routes: (\d+)\./.exec(lines[0]!)!;
-      // On this sheet every proposal fails once, so the refusals count the proposals too.
-      expect(Number(tried)).toBe(refused.length);
-      expect(lines[0]!.includes('the fast search and the full search')).toBe(fast);
-      const placed = Number(early) + Number(routed);
-      expect(Number(early)).toBeGreaterThan(0);
-      expect(Number(tried)).toBeGreaterThanOrEqual(placed);
-      expect(lines.filter(l => l.startsWith('Placement failed on ')).length).toBe(1);
-      const required = lines.filter(l => l.startsWith('Required '));
-      expect(required.map(l => /^Required (.*) held in/.exec(l)![1])).toEqual(['above [a, d]', 'above [b, e]', 'above [c, f]', 'above [d, b]', 'above [e, c]']);
-      for (const line of required) {
-        const [, held, of] = /held in (\d+) of (\d+) placements\.$/.exec(line)!;
-        expect(Number(of)).toBe(placed);
-        expect(Number(held)).toBeLessThanOrEqual(Number(of));
-      }
-    }
-  });
+describe('failed search', () => {
   it('keeps the ordinary failure without a requirement', () => {
     expect(new NoValidLayout([{ engine: 'grid', variant: 1, errors: ['x'] }])).toMatchObject({ message: 'No valid local layout. grid/1: x', code: undefined });
   });
@@ -152,7 +121,7 @@ function cli(input: string, ...args: string[]) {
 }
 
 describe('command line', () => {
-  it('exits 2 for an input fault and 3 for an exhausted search, and writes nothing', () => {
+  it('exits 2 for an input fault and writes nothing', () => {
     const out = join(scratch(), 'map.svg');
     const run = (text: string, ...flags: string[]) => {
       const r = cli(text, 'render', '-', '-o', out, '--diagnostics', 'json', ...flags);
@@ -161,7 +130,6 @@ describe('command line', () => {
     };
     expect(run(rules.groups, '--engine', 'general')).toMatchObject({ status: 2, error: { code: 'PLACEMENT_ENGINE', path: '$.placement', message: 'Required placement needs grid. Remove --engine general or use --engine grid.' } });
     expect(run(rules.groups + '  - {above: [serving, served]}\n')).toMatchObject({ status: 2, error: { code: 'PLACEMENT_CONTRADICTION', line: 17 } });
-    expect(run(exhausted)).toMatchObject({ status: 3, error: { code: 'PLACEMENT_EXHAUSTED' } });
   });
 
   it('maps a replay to its status, and gives the same layout in parallel', () => {

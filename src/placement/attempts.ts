@@ -20,6 +20,9 @@ export interface PlacementAttempts {
   held: number[];
 }
 
+/** The slots of the `relations` strategy. A slot that repeats a scene is attempted and has no placement of its own. */
+export interface SlotCounts { attempted: number; attempts: PlacementAttempts[] }
+
 /** Counts the proposals of one search family. Without a relation it gives no result. */
 export class PlacementTally {
   private tried = 0;
@@ -41,10 +44,9 @@ export class PlacementTally {
     const { records } = measurePlacement(this.relations, scene);
     for (const [i, r] of requiredRecords(this.relations, records).entries()) if (r[0]?.held) this.held[i]!++;
   }
+  attempts(): PlacementAttempts { return { tried: this.tried, refused: this.refused, routed: this.routed, held: this.held }; }
   /** Spread into a result: a sheet without relations gets no field. */
-  result(): { placement?: PlacementAttempts } {
-    return this.relations ? { placement: { tried: this.tried, refused: this.refused, routed: this.routed, held: this.held } } : {};
-  }
+  result(): { placement?: PlacementAttempts } { return this.relations ? { placement: this.attempts() } : {}; }
 }
 
 const stages = [['Placement', 'place'], ['Routing', 'route'], ['The final check', 'check']] as const;
@@ -58,10 +60,11 @@ const violation = (r: Failure) => r.strategy === 'surviving-routes' ? undefined 
  * It says only what was tried: a contradiction is proven and reported before the search. After a `fallback` the counts
  * add both searches.
  */
-export function exhaustedText(relations: CompiledPlacement, refused: readonly Failure[], attempts: readonly PlacementAttempts[], fallback: boolean): string {
-  const sum = (count: (a: PlacementAttempts) => number) => attempts.reduce((n, a) => n + count(a), 0);
-  const early = sum(a => a.refused), routed = sum(a => a.routed);
-  const lines = [`No valid drawing found. Tried ${sum(a => a.tried)} proposals. Refused before routing: ${early}. Routed, or placed with routes: ${routed}.`
+export function exhaustedText(relations: CompiledPlacement, refused: readonly Failure[], attempts: readonly PlacementAttempts[], fallback: boolean, slots: SlotCounts): string {
+  const sum = (count: (a: PlacementAttempts) => number, of = attempts) => of.reduce((n, a) => n + count(a), 0);
+  const early = sum(a => a.refused), routed = sum(a => a.routed), tried = sum(a => a.tried), all = [...attempts, ...slots.attempts];
+  const lines = [`No valid drawing found. Relation slots tried: ${slots.attempted}, routed: ${sum(a => a.routed, slots.attempts)}. Other proposals tried: ${tried}. `
+    + `Refused before routing: ${early}. Without a placement: ${tried - early - routed}. Routed, or placed with routes: ${routed}.`
     + (fallback ? ' The counts add the fast search and the full search after it, which can repeat a proposal.' : '')];
   for (const [name, stage] of stages) {
     // A missed requirement is a failure of the placement, wherever the check found it.
@@ -70,7 +73,7 @@ export function exhaustedText(relations: CompiledPlacement, refused: readonly Fa
   }
   for (const [i, { statements }] of relations.requirements.entries()) {
     const text = relations.statements.filter(s => statements.includes(s.key)).map(statementText).join(' and ');
-    lines.push(`Required ${text} held ${statements.length > 1 ? 'as one row ' : ''}in ${sum(a => a.held[i]!)} of ${early + routed} placements.`);
+    lines.push(`Required ${text} held ${statements.length > 1 ? 'as one row ' : ''}in ${sum(a => a.held[i]!, all)} of ${sum(a => a.refused + a.routed, all)} placements.`);
   }
   return lines.join('\n');
 }

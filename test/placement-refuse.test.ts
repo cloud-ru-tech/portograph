@@ -28,6 +28,10 @@ const spy = vi.hoisted(() => ({
   blocked: undefined as unknown,
   fabric: undefined as undefined | unknown[],
   hubs: undefined as undefined | unknown[],
+  /** The starts of the `relations` strategy. Off for the tests of the ordinary starts. */
+  slots: false,
+  solved: 0,
+  solve: undefined as undefined | ((call: number) => unknown),
 }));
 type Fn = (...args: unknown[]) => unknown;
 const counted = vi.hoisted(() => (name: 'direct' | 'tracks' | 'angular', real: Fn): Fn => (net, scene, ...rest) => {
@@ -49,7 +53,7 @@ vi.mock('../src/auto/angular.js', async original => {
 });
 vi.mock('../src/auto/place.js', async original => {
   const real = await original<Record<string, Fn>>();
-  return { ...real, placeScene: (...args: unknown[]) => spy.place ? structuredClone(spy.place(spy.placed++, !!args[3])) : real.placeScene!(...args) };
+  return { ...real, placeSolved: (...args: unknown[]) => spy.solve?.(spy.solved++) ?? real.placeSolved!(...args), placeScene: (...args: unknown[]) => spy.place ? structuredClone(spy.place(spy.placed++, !!args[3])) : real.placeScene!(...args) };
 });
 vi.mock('../src/auto/fabric.js', async original => {
   const real = await original<Record<string, Fn>>();
@@ -59,7 +63,11 @@ vi.mock('../src/auto/shared-hubs.js', async original => {
   const real = await original<Record<string, Fn>>();
   return { ...real, sharedHubTrials: (...args: unknown[]) => spy.hubs ?? real.sharedHubTrials!(...args) };
 });
-beforeEach(() => Object.assign(spy, { direct: 0, tracks: 0, angular: 0, sent: [], place: undefined, placed: 0, channel: undefined, spread: undefined, spreads: 0, blocked: undefined, fabric: undefined, hubs: undefined }));
+vi.mock('../src/auto/relation-slots.js', async original => {
+  const real = await original<Record<string, Fn>>();
+  return { ...real, relationSlots: (...args: unknown[]) => spy.slots ? real.relationSlots!(...args) : [] };
+});
+beforeEach(() => Object.assign(spy, { direct: 0, tracks: 0, angular: 0, sent: [], place: undefined, placed: 0, channel: undefined, spread: undefined, spreads: 0, blocked: undefined, slots: false, solved: 0, solve: undefined, fabric: undefined, hubs: undefined }));
 const calls = () => [spy.direct, spy.tracks, spy.angular];
 
 /** `a` has an idle terminal on its south face, and `b` stands to the right, `gap` px under the outer edge of that terminal. */

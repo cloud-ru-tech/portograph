@@ -1,0 +1,49 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { canonicalDrawing, firstDifference, reversed, reversedPlacement } from '../scripts/r3-lib.mjs';
+import { placementProblems } from '../scripts/sheet-check.mjs';
+import { autoLayout, evaluate, makeNetwork, parse, restoreAutoLayout, saveAutoLayout } from '../src/index.js';
+import type { Drawing, InputDocument } from '../src/index.js';
+
+/** The two core maps with the relations that the ADR is for: the providers of both hubs on one row, each over its hub. */
+const related = (variant: string, size: number) => {
+  const text = readFileSync(`goldens/synthetic/a-core-map-with-one-dwdm-node-${variant}.yaml`, 'utf8')
+    + 'placement:\n  - {sameRow: [providers_a, providers_b]}\n  - {above: [providers_a, hub_a]}\n  - {above: [providers_b, hub_b]}\n';
+  return size === 9 ? text : text.replace('groups:\n', `classes: {provider: {portLabel: {fontSize: ${size}}}}\ngroups:\n`);
+};
+/** One provider port and its link more, on the first router of hub A. */
+function edited(text: string) {
+  const next = text.replace('      - { name: ha10, label: Tyrnix }\n', '$&      - { name: ha11, label: Brenquil }\n')
+    .replace('ports: [ha01, ha03,', 'ports: [ha11, ha01, ha03,').replace('  - [providers_a.ha10, a2.ha10, { id: ha10 }]\n', '$&  - [providers_a.ha11, a1.ha11, { id: ha11 }]\n');
+  expect(next.match(/ha11/g)).toHaveLength(5);
+  return next;
+}
+function sound(doc: InputDocument, drawing: Drawing) {
+  expect(evaluate(makeNetwork(doc), drawing).errors).toEqual([]);
+  expect(placementProblems(doc, drawing)).toEqual([]);
+  const ends = (l: { from: object; to: object }) => [l.from, l.to].map(e => { const { node, port } = e as { node: string; port: string }; return `${node}.${port}`; });
+  expect(Object.fromEntries(drawing.links.map(l => [l.id, [l.from, l.to]]))).toEqual(Object.fromEntries(doc.links.map(l => [l.id, ends(l)])));
+}
+
+/** One test file for each map, so that they run at the same time. */
+export const coreMap = (variant: 'in-each-hub' | 'for-each-destination') => describe(`core map with one DWDM node ${variant}`, () => {
+  it.each([[9, true], [9, false], [16, true], [16, false]])('holds its relations at %i px before and after an edit (fast: %s)', (size, fast) => {
+    const text = related(variant, size), doc = parse(text), next = parse(edited(text));
+    const before = autoLayout(doc, { fast }), previous = saveAutoLayout(doc, before.recommended.drawing);
+    expect(restoreAutoLayout(doc, previous)).toEqual(before.recommended.drawing);
+    expect(before.work!.budget).toBe(fast ? 'fast' : 'full');
+    // Each ordinary start was refused before the router, so the drawing comes from a slot.
+    expect(before.work!.placement!.ordinary.every(o => o.tried > 0 && o.refused === o.tried)).toBe(true);
+    expect(before.recommended.strategy).toBe('relations');
+    for (const [of, result] of [[doc, before], [next, autoLayout(next, { fast })], [next, autoLayout(next, { fast, previous })]] as const)
+      for (const { drawing } of [result.recommended, ...result.alternatives]) sound(of, drawing);
+  });
+
+  it('does not depend on the order of the input', () => {
+    const text = related(variant, 9), lay = (yaml: string) => canonicalDrawing(autoLayout(parse(yaml), { fast: true }).recommended.drawing), written = lay(text);
+    for (const turned of [...(['nodes', 'groups', 'links'] as const).map(key => reversed(text, key)), reversedPlacement(text)]) {
+      expect(turned).not.toBe(text);
+      expect(firstDifference(written, lay(turned))).toBeUndefined();
+    }
+  });
+});

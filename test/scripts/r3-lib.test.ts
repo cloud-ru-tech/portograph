@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { canonicalDrawing, checkSheet, differences, firstDifference, reversed, topologyKey } from '../../scripts/r3-lib.mjs';
+import { canonicalDrawing, checkSheet, differences, firstDifference, reversed, reversedPlacement, topologyKey } from '../../scripts/r3-lib.mjs';
 
 describe('reversed', () => {
   const sheet = ['portograph: 2', 'nodes:', '  a: { group: g }', '  b: { group: g }', '  c: { group: g }', 'links:', '  - [a, b]', '  - [b, c]', '  - [c, a]', ''].join('\n');
@@ -193,5 +193,16 @@ describe('checkSheet', () => {
     const result = await checkSheet({ read: () => sheet, lay: () => laid(fixed), topology, migrate: () => sheet, describe: (error) => `ERROR ${(error as Error).message}` });
     expect(result.lines[2]).toEqual(['nodes', 'ERROR the reversal changes the topology in the migrated v3 document too: $: "same" != "other"']);
     expect(result.bad).toBe(1);
+  });
+
+  it('reverses the statements and rows of `placement` only on a sheet that has it, and keeps the order of an `above`', async () => {
+    const related = sheet + 'placement:\n  - {sameRow: [a, b]}\n  - {above: [a, g], strength: preferred}\n';
+    expect(parse(reversedPlacement(related)).placement).toEqual([{ above: ['a', 'g'], strength: 'preferred' }, { sameRow: ['b', 'a'] }]);
+    expect(topologyKey(parse(reversedPlacement(related)))).toBe(topologyKey(parse(related)));
+    expect(topologyKey(parse(related.replace('[a, g]', '[g, a]')))).not.toBe(topologyKey(parse(related)));
+    const result = await checkSheet({ read: () => related, lay: (text) => laid(text.includes('[ b, a ]') || text.includes('sameRow: [b, a]') ? { ...fixed, canvas: { x: 7 } } : fixed), describe: String });
+    expect(result.lines.at(-1)).toEqual(['placement', '$.canvas.x: 0 != 7']);
+    const one = await checkSheet({ read: () => sheet + 'placement: [{above: [a, b]}]\n', lay: () => laid(fixed), describe: String });
+    expect(one.lines.at(-1)).toEqual(['placement', expect.stringContaining('SKIP reversed: `placement:` has one statement')]);
   });
 });

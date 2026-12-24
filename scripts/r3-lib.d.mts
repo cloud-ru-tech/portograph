@@ -1,4 +1,6 @@
 export function reversed(yaml: string, key: 'links' | 'nodes' | 'groups'): string;
+export function reversedPlacement(yaml: string): string;
+export function hasPlacement(yaml: string): boolean;
 export function differences(a: unknown, b: unknown, path?: string): Generator<string>;
 export function firstDifference(a: unknown, b: unknown, allowed?: RegExp): string | undefined;
 export const INCIDENTAL: readonly ['links', 'nodes', 'groups'];

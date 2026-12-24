@@ -30,6 +30,7 @@ import { engineAllowed } from '../placement/engine.js';
 import { isViolation, VIOLATION } from '../placement/measure.js';
 import { PlacementError } from '../placement/error.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
+import type { PlacementWork } from './relation-slots.js';
 import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
 
@@ -70,7 +71,20 @@ function prepare(doc:InputDocument, options:LayoutOptions) {
  * mode. In particular a parallel request never retries on the main thread. */
 function retryJobs(jobs:SearchJob[],batches:SearchBatch[]) {
   return jobs[0]!.fast && batches.every(b=>!b.candidates.length)
-    ? jobs.map(job=>({...job,fast:false})) : [];
+    ? jobs.map((job,i)=>({...job,fast:false,...(job.net.relations ? {fallback:{seen:batches[i]!.slots?.seen ?? []}} : {})})) : [];
+}
+
+const slotCounts=(batches:SearchBatch[])=>{
+  const slots=batches.flatMap(b=>b.slots ?? []);
+  return {attempted:slots.reduce((n,s)=>n+s.outcomes.length,0),attempts:slots.map(s=>s.attempts)};
+};
+
+/** The counts behind a drawing of a sheet with placement relations, in job order. */
+function placementWork(batches:SearchBatch[]):PlacementWork {
+  const {attempted,attempts}=slotCounts(batches);
+  return {slots:batches.flatMap(b=>b.slots?.outcomes ?? []),attempted,routed:attempts.reduce((n,a)=>n+a.routed,0),
+    ordinary:batches.flatMap(({family,batch,placement:p})=>p && family && batch
+      ? [{family,batch,tried:p.tried,refused:p.refused,unplaced:p.tried-p.refused-p.routed,routed:p.routed}] : [])};
 }
 
 /** Both runners merge in proposal order. A tie can never depend on which
@@ -82,7 +96,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   if (!candidates.length) {
     const {relations}=jobs[0]!.net;
     throw new NoValidLayout(refused,relations?.requirements.length
-      ? {relations,attempts:batches.flatMap(b=>b.placement??[]),fallback} : undefined);
+      ? {relations,attempts:batches.flatMap(b=>b.placement??[]),slots:slotCounts(batches),fallback} : undefined);
   }
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
@@ -141,6 +155,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
+      ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,

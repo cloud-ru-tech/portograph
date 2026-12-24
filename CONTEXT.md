@@ -99,6 +99,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Number | Where | Why |
 |---|---|---|
 | Fast budget: 2 to 8 proposals a family, from `60000 / (links × (items + pins))` | `Budget`, `src/auto/search.ts` | A large sheet gets fewer complete proposals, not shorter ones. A placement refused before routing uses one. |
+| Relative placement attempts: 2 fast, 4 full or including a fallback, 2 in every mode for preferences alone; at most 5 packs each | `relationSlots`, `src/auto/relation-slots.ts`; `GROWTHS`, `src/auto/place.ts` | Starts of the `relations` strategy, apart from the fast budget: a sheet whose ordinary starts all miss a relation still gets a drawing. |
 | Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. |
 | Clearance tie-break: at most 0.125 | `rankForRevision`, `src/auto/ranking.ts` | Clearer bends never outweigh more crossings or bends. |
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |

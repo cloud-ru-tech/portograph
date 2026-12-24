@@ -1,5 +1,5 @@
 /** Turns discrete slots (rows of members per container) into absolute boxes. */
-import type { Model } from './model.js';
+import type { Container, Model } from './model.js';
 
 /** Clear space between the outward margins of two siblings. */
 export const GAP = 36;
@@ -27,7 +27,11 @@ export interface Geometry {
   height: number;
 }
 
-interface Arranged { cx: number[]; cy: number[]; cw: number; ch: number }
+export interface Arranged {
+  cx: number[]; cy: number[]; cw: number; ch: number;
+  /** Room between two rows beyond `GAP`: labels and jogging cables. */
+  gutters: number[];
+}
 
 export function newGeometry(m: Model): Geometry {
   const z = () => new Array<number>(m.n).fill(0);
@@ -64,8 +68,19 @@ function placeOrdered(desired: number[], weight: number[], sep: number[]): numbe
   return out;
 }
 
+/** The room that the labels of the direct cables of two members need between them, along x or along y. */
+export function labelRoom(c: Container, alongX: boolean): (a: number, b: number) => number {
+  const k = c.members.length, room = new Map<number, number>();
+  const key = (a: number, b: number) => Math.min(a, b) * k + Math.max(a, b);
+  for (const t of c.intra) {
+    const lab = alongX ? t.labelW : t.labelH;
+    if (lab > 0) room.set(key(t.a, t.b), Math.max(room.get(key(t.a, t.b)) ?? 0, lab + LABEL_CLEAR));
+  }
+  return (a, b) => room.get(key(a, b)) ?? 0;
+}
+
 /** Arranges one container. Member sizes must be current in g.w/g.h. */
-function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g: Geometry): Arranged {
+export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g: Geometry): Arranged {
   const c = m.containers[ci]!;
   const k = c.members.length;
   const ea = (l: number) => (rowsAlongX ? g.w : g.h)[c.members[l]!]!;
@@ -76,20 +91,13 @@ function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g:
   rows.forEach((r, ri) => r.forEach((l, i) => { rowOf[l] = ri; idxOf[l] = i; }));
 
   // Separation between neighbours in a row, including room for labels of their direct cables.
-  const pairLabel = new Map<number, number>();
-  for (const t of c.intra) {
-    const lab = rowsAlongX ? t.labelW : t.labelH;
-    if (lab > 0) {
-      const key = Math.min(t.a, t.b) * k + Math.max(t.a, t.b);
-      pairLabel.set(key, Math.max(pairLabel.get(key) ?? 0, lab + LABEL_CLEAR));
-    }
-  }
+  const pairLabel = labelRoom(c, rowsAlongX);
   const seps = rows.map((r) => {
     const s: number[] = [];
     for (let i = 0; i + 1 < r.length; i++) {
       const a = r[i]!;
       const b = r[i + 1]!;
-      const lab = pairLabel.get(Math.min(a, b) * k + Math.max(a, b)) ?? 0;
+      const lab = pairLabel(a, b);
       s.push((ea(a) + ea(b)) / 2 + mg(a) + mg(b) + GAP + lab);
     }
     return s;
@@ -157,12 +165,13 @@ function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g:
     }
   }
   const rowExt = rows.map((r) => r.reduce((p, l) => Math.max(p, eb(l) + 2 * mg(l)), 0));
+  const jogs = tracks.map((n) => TRACK * Math.min(TRACK_CAP, Math.max(0, n - 1)));
   const rowMid: number[] = [];
   let b = 0;
   for (let ri = 0; ri < nr; ri++) {
     rowMid.push(b + rowExt[ri]! / 2);
     b += rowExt[ri]!;
-    if (ri < nr - 1) b += GAP + labelGap[ri]! + TRACK * Math.min(TRACK_CAP, Math.max(0, tracks[ri]! - 1));
+    if (ri < nr - 1) b += GAP + labelGap[ri]! + jogs[ri]!;
   }
   const cx = new Array<number>(k);
   const cy = new Array<number>(k);
@@ -175,7 +184,7 @@ function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: boolean, g:
     cy[l] = rowsAlongX ? bb : pos[l]!;
   }
   const la = maxA - minA;
-  return { cx, cy, cw: rowsAlongX ? la : b, ch: rowsAlongX ? b : la };
+  return { cx, cy, cw: rowsAlongX ? la : b, ch: rowsAlongX ? b : la, gutters: jogs.map((jog, ri) => labelGap[ri]! + jog) };
 }
 
 /** Group frame size and content offset for an arranged content box. */

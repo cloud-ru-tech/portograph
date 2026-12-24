@@ -5,7 +5,7 @@ import type { LocalMove } from './local.js';
 import type { Draft, RefusedRetry } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
-import { exhaustedText, type PlacementAttempts, type RefusalStage } from '../placement/attempts.js';
+import { exhaustedText, type PlacementAttempts, type RefusalStage, type SlotCounts } from '../placement/attempts.js';
 import type { CompiledPlacement } from '../placement/compile.js';
 
 export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'free-align' | 'end-exit';
@@ -20,7 +20,7 @@ export interface Proposal {
   regionalFabric?: true;
   /** Paired placement, including a wider channel on the same start. */
   paired?: true;
-  strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes';
+  strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes' | 'relations';
   shortened?: boolean;
   localMoves?: LocalMove[];
   router?: Draft['router'];
@@ -61,8 +61,8 @@ export interface LayoutSearch {
 export class NoValidLayout extends Error {
   /** `PLACEMENT_EXHAUSTED` when the sheet has required placement relations. */
   readonly code?: string;
-  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; fallback: boolean }) {
-    super(required ? exhaustedText(required.relations,refused,required.attempts,required.fallback) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
+  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; slots: SlotCounts; fallback: boolean }) {
+    super(required ? exhaustedText(required.relations,refused,required.attempts,required.fallback,required.slots) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
     this.name = 'NoValidLayout';
     if (required) this.code = 'PLACEMENT_EXHAUSTED';
   }
@@ -90,6 +90,8 @@ export interface SearchWork {
   /** Full search only. Graph edge probes and checked drawings are separate. */
   detour?: import('./detour.js').DetourWork;
   shape?: import('./shape.js').ShapeWork;
+  /** Slots and ordinary proposals. Only on a sheet with placement relations. */
+  placement?: import('./relation-slots.js').PlacementWork;
   budget: 'fast' | 'full' | 'fallback';
 }
 

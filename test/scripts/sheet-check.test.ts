@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems,
+  bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
   replayProblems, svgProblems, wiringProblems,
 } from '../../scripts/sheet-check.mjs';
 
@@ -396,5 +396,26 @@ describe('group titles in draw.io', () => {
     const blank = xml.replace('<object id="pg-group~upper" label="upper"', '<object id="pg-group~upper" label=""');
     expect(blank).not.toBe(xml);
     expect(drawioProblems(doc, blank, drawing)).toContain('group upper shows the title "", not "upper"');
+  });
+});
+
+describe('placementProblems', () => {
+  const item = (id: string, y: number, h = 40) => ({ id, kind: 'node', x: 0, y, w: 40, h });
+  const doc = (placement: object[]) => ({ groups: { g: {}, h: { parent: 'g' } }, nodes: { a: { group: 'h' }, b: { group: 'h' }, c: { group: 'g' }, d: {} }, links: [], placement });
+  const drawing = { items: [{ ...item('g', 0, 400), kind: 'group' }, { ...item('h', 20, 200), kind: 'group' }, item('a', 30), item('b', 100), item('c', 300), item('d', 30.4, 40)], pins: [] as object[] };
+
+  it('holds a row up to half a pixel, joins rows that share a node, and skips a preference', () => {
+    expect(placementProblems(doc([{ sameRow: ['a', 'd'] }]), drawing)).toEqual([]);
+    const moved = { ...drawing, items: drawing.items.map((b) => (b.id === 'c' ? item('c', 30.8) : b)) };
+    expect(placementProblems(doc([{ sameRow: ['a', 'd'] }, { sameRow: ['c', 'd'] }]), moved)).toEqual([expect.stringContaining('the centres differ by 0.79')]);
+    expect(placementProblems(doc([{ sameRow: ['a', 'b'], strength: 'preferred' }]), drawing)).toEqual([]);
+  });
+
+  it('compares a member with the other items of its frame, never with the frames around it, and counts the terminals', () => {
+    expect(placementProblems(doc([{ above: ['a', 'g'] }]), drawing)).toEqual([]);
+    expect(placementProblems(doc([{ above: ['g', 'a'] }]), drawing)).toEqual([expect.stringContaining('b ends'), expect.stringContaining('c ends')]);
+    const port = { ...drawing, pins: [{ id: 'a.p', owner: 'a', x: 0, y: 65, w: 6, h: 36 }] };
+    expect(placementProblems(doc([{ above: ['a', 'g'] }]), port)).toEqual(['above [a, g]: a ends 1 px below the top of b']);
+    expect(placementProblems(doc([{ above: ['a', 'x'] }]), drawing)).toEqual(['above [a, x]: x is not drawn']);
   });
 });

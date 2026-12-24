@@ -57,6 +57,7 @@ other:
   outward port text. Strategies add trials: fabric stacks (`fabric.ts`), paired trials
   (`pairs.ts`), fan, boundary order, branches, dense cuts, mesh rows, group orientations, and
   shared-hub trials that assign paths and hub colours together.
+  A sheet with placement relations first gets the [solved starts](#solved-starts-for-placement-relations).
 - **general**: a bounded multi-start search over discrete container slots (`general.ts`,
   `grid/`): layered starts on both axes, seeded perturbations, hill climbing on one cost, a
   crossing-aware polish and kicks of the best results.
@@ -75,6 +76,28 @@ shared-hub trials assign their routes with the placement, so stage 5 refuses the
 budget and retries the full budget only when every short-listed proposal fails.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
+
+### Solved starts for placement relations
+
+The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
+whole sheet. A requirement gets slots 200 and 201 in a fast search and all four in a full one; a fallback adds 202 and 203.
+Preferences alone get 200 and 202. The slots have their own count and their own set of seen scenes. The landscape pass and
+the outward pass do not repeat them.
+
+- The packer (`grid/relations.ts`) keeps the layered slots of the start (`initialSlots`). Rows are horizontal, or columns for
+  flow `LR` and `RL`; the world y of a relation never turns.
+- `Bounds` (`src/placement/bounds.ts`) holds lower bounds between the centres of nodes and the edges of frames: containment
+  with title ledge, padding and terminal depth, then the statements. Those always hold after the proof. Each cut between two
+  rows of the start and each common row centre follows as a suggestion: it stays only when the bounds still have a solution.
+- Along x a container that keeps its cuts takes the positions of the ordinary grid. After a lost cut, members whose heights
+  meet stand side by side in seed order.
+- `placeSolved` (`place.ts`) packs once with every terminal on every face, at most three times more while bodies grow, and once
+  with the frozen terminals. An order that no longer fits gives way to the last one that did. `y` is not rounded: rounding each
+  box alone would split a row of odd and even heights.
+
+Each distinct scene is checked, routed once with the spread retries, and finished like an ordinary candidate. `work.placement`
+gives each slot with its packs, its stage of failure or its earlier duplicate, and the counts of the ordinary proposals by
+family and batch.
 
 ## Stage 3 — route
 
@@ -626,7 +649,7 @@ alternative. Replay uses the saved coordinates directly.
 `distinctDrawings` merges equal drawings and records the other proposals that found them
 (`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the tried proposals, those refused before routing and those routed or placed with routes, the first failure of each stage in
+and the message gives the relation slots, the other proposals by what became of them, the first failure of each stage in
 proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
 relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 

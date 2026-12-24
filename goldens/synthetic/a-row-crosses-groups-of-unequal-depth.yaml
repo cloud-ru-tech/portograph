@@ -1,0 +1,25 @@
+# The rule (ADR-0031): a row has one world height, also when its nodes stand at other depths of the group tree and the
+# frames over them have other heights. Each frame grows around its own members; no frame centres its row alone.
+portograph: 3
+title: One row through three frames
+groups:
+  west: {label: West}
+  hall: {label: Hall, parent: west}
+  cage: {label: Cage, parent: hall}
+  east: {label: East}
+nodes:
+  deep: {group: cage, class: router, ports: [up, down1, down2]}
+  shelf: {group: hall, class: switch}
+  desk: {group: west, class: server}
+  flat: {group: east, class: router}
+  box: {group: east, class: server}
+  free: {class: router}
+links:
+  - [deep.down1, shelf]
+  - [deep.down2, desk]
+  - [flat, box]
+  - [deep.up, flat]
+  - [flat, free]
+placement:
+  - {sameRow: [deep, flat, free]}
+  - {above: [flat, east]}

@@ -22,6 +22,7 @@ import { digest } from './digest.js';
 import { survivingRoutes } from './surviving.js';
 import { PlacementTally, type RefusalStage } from '../placement/attempts.js';
 import { placementErrors } from '../placement/measure.js';
+import { relationSlots, runRelationSlots, type SearchMode, type SlotBatch } from './relation-slots.js';
 import type { Scene, Drawing, Engine, Network } from './types.js';
 
 type Family='established'|'general';
@@ -32,6 +33,9 @@ export interface SearchJob {
   only?:Engine;
   fast:boolean;
   previous?:Drawing;
+  /** A full search after a fast one without a candidate, with the scenes of its relation slots.
+   * Only on a sheet with placement relations. */
+  fallback?:{seen:SlotBatch['seen']};
 }
 
 const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b.metrics.refinementCost;
@@ -79,10 +83,12 @@ class Budget {
 const at=(net:Network,stage:RefusalStage,strategy?:Refusal['strategy'])=>
   net.relations ? {stage,...(strategy ? {strategy} : {})} : {};
 
-export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob) {
+export function searchFamily({net,family,only,fast,previous,landscape,fallback}:SearchJob) {
   const budget=new Budget(fast,family,net);
   const grid=gridCache(fast?5_000_000:undefined);
   const candidates:Candidate[]=[], refused:Refusal[]=[];
+  const mode:SearchMode=fast?'fast':fallback?'fallback':'full';
+  let slots:SlotBatch|undefined;
   if (landscape) {
     // Give the optional pass its own refinement budget. Never displace an
     // ordinary proposal before it has finished routing and local revision.
@@ -107,6 +113,14 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
       }
     }
   } else {
+    const planned=relationSlots(net.relations,only,mode);
+    if (planned.length) {
+      // These starts solve the relations first. They have their own count and leave the ordinary budget alone.
+      const solved=runRelationSlots(net,net.relations!,planned,mode,fallback?.seen ?? [],refused,
+        list=>finishCandidates(net,list,refused));
+      candidates.push(...solved.candidates);
+      slots=solved.slots;
+    }
     const seen=new Set<string>();
     for (const outward of [false,true]) {
       if (outward && (budget.exhausted || !net.pins.some(p=>p.kind==='named'))) break;
@@ -142,7 +156,8 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
     if (fitted) Object.assign(c,fitted);
   }
   return {candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
-    routes:budget.routes,refinements:budget.refinements,...budget.tally.result()};
+    routes:budget.routes+(slots?.attempts.routed ?? 0),refinements:budget.refinements,...budget.tally.result(),
+    ...(net.relations ? {family,batch:landscape ? 'landscape' as const : mode} : {}),...(slots ? {slots} : {})};
 }
 export type SearchBatch=ReturnType<typeof searchFamily>;
 
@@ -299,7 +314,7 @@ function finishCandidates(net:Network, candidates:Candidate[], refused:Refusal[]
   return candidates.filter(c=>{
     const {errors,metrics}=finishDrawing(net,c.drawing,true);
     if(errors.length) {
-      refused.push({engine:c.engine,variant:c.variant,portOrientation:c.portOrientation,...at(net,'check'),errors});
+      refused.push({engine:c.engine,variant:c.variant,portOrientation:c.portOrientation,...at(net,'check',c.strategy),errors});
       return false;
     }
     c.metrics=metrics;

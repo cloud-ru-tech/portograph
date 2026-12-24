@@ -33,6 +33,22 @@ export function reversed(yaml, key) {
   return text;
 }
 
+/**
+ * The YAML with the statements of `placement:` in the reverse order, and the members of each `sameRow` too. The order of an `above` has a
+ * meaning and stays. Throws when that changes nothing. A sheet without the key has nothing to reverse (`hasPlacement`).
+ */
+export function reversedPlacement(yaml) {
+  const document = parseDocument(yaml);
+  if (document.errors.length > 0) throw new Error(`reversed: the sheet does not parse: ${document.errors[0].message}`);
+  const list = document.get('placement', true);
+  const rows = isSeq(list) ? list.items.flatMap((item) => (isMap(item) && isSeq(item.get('sameRow', true)) ? [item.get('sameRow', true)] : [])) : [];
+  if (!isSeq(list) || (list.items.length < 2 && rows.length === 0)) throw new Error('reversed: `placement:` has one statement without a row; reversing it changes nothing');
+  list.items.reverse();
+  for (const row of rows) row.items.reverse();
+  return document.toString();
+}
+export const hasPlacement = (yaml) => /^placement\s*:/m.test(yaml);
+
 /** True when the YAML parses and every alias finds its anchor (the library reports an alias before its anchor only when it reads the values). */
 function readable(yaml) {
   const document = parseDocument(yaml);
@@ -199,7 +215,7 @@ const byText = (list) => list.map(sortedKeys).sort((a, b) => { const x = JSON.st
 
 /**
  * The topology of a parsed document (`parse`) without the orders that have no meaning: groups and nodes by id, links as a multiset, each
- * peer set sorted. Port occurrence order, `primaryPath` order and `classes` order stay (docs/schema-input.md: they carry meaning).
+ * peer set sorted, placement statements as a multiset with each row sorted. Port occurrence order, `primaryPath` order and `classes` order stay (docs/schema-input.md: they carry meaning).
  * Two texts with the same topology are a permutation of one map; R3 then compares their drawings.
  */
 export function topologyKey(doc) {
@@ -209,6 +225,7 @@ export function topologyKey(doc) {
     nodes: doc.nodes ?? {},
     links: byText(doc.links ?? []),
     ...(doc.peers === undefined ? {} : { peers: byText(doc.peers.map((set) => [...set].sort())) }),
+    ...(doc.placement === undefined ? {} : { placement: byText(doc.placement.map((s) => (s.sameRow === undefined ? s : { ...s, sameRow: [...s.sameRow].sort() }))) }),
     ...(doc.classes === undefined ? {} : { classes: Object.entries(doc.classes) }),
   }));
 }
@@ -220,7 +237,7 @@ export function topologyKey(doc) {
  * - `topology(text)` gives `topologyKey` of a text and `migrate(text)` the equivalent v3 document. Both are optional (tests).
  * - `repeat`: the sheet as written is laid out again and must save to the same bytes as the corpus run (or as a first run here). A layout
  *   that depends on time, on a process or on hash order shows here.
- * - `links`, `nodes`, `groups` (`INCIDENTAL`): the block in the reverse order must give the same canonical drawing (`canonicalDrawing`).
+ * - `links`, `nodes`, `groups` (`INCIDENTAL`), and `placement` on a sheet that has it: the block in the reverse order must give the same canonical drawing (`canonicalDrawing`).
  *   When the reversed text is not the same topology (a v2 wildcard or repeated port name takes its port in declaration order), the block
  *   is reversed in the migrated v3 document instead, which must then be the same topology, and its drawing is compared with the same
  *   written drawing; the line says so. A reversal that changes the topology in both forms is a failure, never a skip.
@@ -253,10 +270,11 @@ export async function checkSheet({ read, readWritten = () => undefined, lay, des
   const written = canonicalDrawing(first.drawing);
   let original;
   let migrated;
-  for (const key of INCIDENTAL) {
+  const turn = (text, key) => (key === 'placement' ? reversedPlacement(text) : reversed(text, key));
+  for (const key of hasPlacement(source) ? [...INCIDENTAL, 'placement'] : INCIDENTAL) {
     let text;
     try {
-      text = reversed(source, key);
+      text = turn(source, key);
     } catch (error) {
       lines.push([key, `SKIP ${error instanceof Error ? error.message : String(error)}`]);
       continue;
@@ -269,7 +287,7 @@ export async function checkSheet({ read, readWritten = () => undefined, lay, des
         if (changed !== undefined) {
           if (migrate === undefined) throw new Error(`the reversal changes the topology (${changed}) and no migration is given`);
           migrated ??= migrate(source);
-          text = reversed(migrated, key);
+          text = turn(migrated, key);
           const still = firstDifference(JSON.parse(original), JSON.parse(topology(text)));
           if (still !== undefined) throw new Error(`the reversal changes the topology in the migrated v3 document too: ${still}`);
           note = ` (reversed in the migrated v3 document: the reversal of the source changes the topology at ${changed})`;

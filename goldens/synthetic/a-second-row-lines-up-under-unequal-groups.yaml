@@ -1,0 +1,24 @@
+# The rule (ADR-0031): two rows across the same two groups each have one height. The bottom title of one group, the
+# nested group of the other and nodes of unequal height take room, but neither row splits.
+portograph: 3
+title: Two rows through two unequal groups
+groups:
+  left: {label: Left, titleSide: bottom}
+  right: {label: Right}
+  bay: {label: Bay, parent: right}
+nodes:
+  a1: {group: left, class: router, ports: [wan1, wan2, wan3, lan]}
+  a2: {group: left, class: switch, label: "Switch with\na long\nname"}
+  b0: {group: right, class: server}
+  b1: {group: right, class: router}
+  b2: {group: bay, class: switch, ports: [p1, p2]}
+links:
+  - [a1.lan, a2]
+  - [b0, b1]
+  - [b1, b2.p1]
+  - [a1.wan1, b1]
+  - [a2, b2.p2]
+placement:
+  - {sameRow: [a1, b1]}
+  - {sameRow: [a2, b2]}
+  - {above: [b0, right]}
