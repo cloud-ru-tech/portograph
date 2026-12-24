@@ -7,7 +7,7 @@ import {drawingSource} from './bind.js';
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
  */
-import { portTextStyle } from '../render/port-text.js';
+import { namePlace, portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
 import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
@@ -18,7 +18,7 @@ import type { Body, Caption, Drawing, Point, Rect, Terminal, Wire } from './type
 import { paint, mediaStyles, type Paint, type AutoTheme } from './snack.js';
 import { iconPath } from '../render/icons.js';
 import { legend } from './legend.js';
-import { content, startInset, textLines } from './name-box.js';
+import { content, sizedName, startInset, textLines } from './name-box.js';
 import { NOTE_FONT } from './network.js';
 import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
@@ -344,8 +344,9 @@ function object(id: string, label: string, attributes: Binding, attrs: Record<st
   return element('object', { id, label, ...attributes }, element('mxCell', attrs, geometry));
 }
 
-function rectGeometry(r: Rect, origin: Point): string {
-  return element('mxGeometry', { x: r.x - origin.x, y: r.y - origin.y, width: r.w, height: r.h, as: 'geometry' });
+function rectGeometry(r: Rect, origin: Point, textOffset?: Point): string {
+  return element('mxGeometry', { x: r.x - origin.x, y: r.y - origin.y, width: r.w, height: r.h, as: 'geometry' },
+    textOffset === undefined ? undefined : element('mxPoint', { ...textOffset, as: 'offset' }));
 }
 
 /**
@@ -372,15 +373,21 @@ function portAnchor(t: Terminal, owner: Rect): Point {
     : { x: t.side === 'W' ? 0 : 1, y: along(c.y, owner.y, owner.h) };
 }
 
-/** Text placement inside a box: centred over the title box, top-aligned at its first line. */
-function titleSpacing(b: Body) {
-  const {box}=content(b);
-  return {
-    align: b.contentStyle==='card'?'left':'center', verticalAlign: 'top', spacing: 0,
+/** Text placement inside a box: centred over the title box, top-aligned at its first line. The name of a node with an
+ * authored size also has an offset, so that each of its lines stands where the SVG has it. */
+function titlePlace(b: Body): { spacing: Record<string, string | number>; offset?: Point } {
+  const {box}=content(b), align = b.contentStyle==='card'?'left':'center';
+  const left = box.x - b.x + (b.contentStyle==='card'?startInset:0), right = b.x + b.w - b.titleBox.x - b.titleBox.w;
+  const fixed = { align, verticalAlign: 'top', spacing: 0 };
+  if (sizedName(b) && b.title.text) {
+    const first = textLines(b.title, center(box).y, false).baselines[0]! - b.y;
+    const place = namePlace(b.title.font, first, left, right, align);
+    return { spacing: { ...fixed, ...place.spacing }, offset: place.offset };
+  }
+  return { spacing: { ...fixed,
     spacingTop: box.y - b.y + (box.h - b.title.lineHeight * Math.max(1, measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines.length)) / 2,
-    spacingLeft: box.x - b.x + (b.contentStyle==='card'?startInset:0),
-    spacingRight: b.x + b.w - b.titleBox.x - b.titleBox.w,
-  };
+    spacingLeft: left, spacingRight: right,
+  } };
 }
 
 /** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
@@ -463,7 +470,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       const parent = claim(itemCell(b)), tip = withTooltip({}, busText.get(b.id));
       cells.push(object(parent, b.title.text, tip, {
         vertex:1, parent:parentOf(b.parent),
-        style:style({...fontStyle(b.title),...titleSpacing(b),fontColor:palette.mesh,fillColor:'none',
+        style:style({...fontStyle(b.title),...titlePlace(b).spacing,fontColor:palette.mesh,fillColor:'none',
           strokeColor:'none',container:1,collapsible:0}),
       },rectGeometry(b,originOf(b.parent))));
       meshParts(b,d.pins).forEach((r,i) => {
@@ -477,17 +484,18 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     // A node's label is its name. The further lines of its caption are a text cell of their own, as the contract says.
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
+    const title = titlePlace(b);
     cells.push(object(claim(id), b.duoId || b.titleHalo ? '' : lines.slice(0, named).join('\n'), attributes, {
       vertex: 1, parent: parentOf(b.parent),
       style: style({
-        ...fontStyle(b.title), ...titleSpacing(b), fontColor: palette.title,
+        ...fontStyle(b.title), ...title.spacing, fontColor: palette.title,
         rounded: 1, absoluteArcSize: 1, arcSize: 2*face.radius,
         fillColor:face.fill,strokeColor:face.stroke,strokeWidth:face.width,
         ...(b.duoId ? {dashed:1,dashPattern:'5 3',fixDash:1} : {}),
         ...css(bodyPath(b)), ...css(bodyPath(b,true),true),
         ...(group ? { container: 1, recursiveResize: 0, collapsible: 0 } : {}),
       }),
-    }, rectGeometry(b, originOf(b.parent))));
+    }, rectGeometry(b, originOf(b.parent), title.offset)));
     const {box,tile,subtitle}=content(b);
     // The halo is the fill of the group box, author style included.
     const halo={fillColor:face.fill,...css(bodyPath(b))}.fillColor;
@@ -555,7 +563,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       vertex: 1, parent: parentOf(t.owner),
       style: style({
         ...(t.label ? fontStyle(t.label) : {}),
-        ...(t.label && compactLabel(t) ? portTextStyle(t.label.text, t.label.font, t.label.weight) : {}),
+        ...(t.label && compactLabel(t) ? portTextStyle(t.label, textLines(t.label, 0, true).baselines[0]!, t.labelStyle !== undefined) : {}),
         ...(!ink.radius?{rounded:0}:{rounded:1,absoluteArcSize:1,arcSize:2*ink.radius}),
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,

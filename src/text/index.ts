@@ -87,6 +87,14 @@ function measurement(text: string, fontSize: number, font: typeof FONT_METRICS[F
     unsupportedCharacters: [...unsupported] };
 }
 
+/** The step between the lines of a name with an authored size: the only step that draw.io paints for plain text.
+ * It is up to 2 px less than the measured line, so the measured line stays the room of a single line. */
+export const lineStep = (fontSize: number): number => Math.round(fontSize * 1.2);
+
+/** The height of `lines` lines that stand `step` apart. The outer edges keep the room of a measured line. */
+export const linesHeight = (lines: number, step: number, measuredLine: number): number =>
+  lines ? (lines - 1) * step + Math.max(step, measuredLine) : 0;
+
 /** Fonts for content that does not size a node or group. */
 export const RENDER_FONTS = { link: { fontSize: 12, lineHeight: 16 }, title: { fontSize: 16, lineHeight: 20 } } as const;
 

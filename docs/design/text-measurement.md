@@ -29,6 +29,13 @@ or kerning. The default uses unrounded Verdana advances and rounds the final box
 A class can set the size of node names and port labels (`textSizes`, `src/class-style.ts`; [ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)).
 The weight stays. A node name takes the larger width of its own measurement and the 12 px bold reserve.
 The wrap width is in zeros of the size of the name, so the line breaks do not depend on the size.
+A name below 11 px keeps the height of the 11 px name, so its node is never smaller than with the default size.
+
+The lines of a name with an authored size stand `round(1.2 × size)` apart (`lineStep`, `src/text/index.ts`). draw.io
+paints plain text with this step and has no style for another one. The step is up to 2 px less than
+the measured line, so the first line keeps the room of a measured line: the height is `(lines − 1) × step + line`
+(`linesHeight`). Capitals and descenders do not touch. The measurement, the check and both exports read
+this one step. Names of the default size keep the measured line as their step, and their bytes.
 
 Automatic port labels use 9 px regular Verdana by default. A one-line pill is 11 px high, with 3 px
 padding on each end and a preferred minimum width of 24 px. The router still reserves the

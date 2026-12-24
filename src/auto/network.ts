@@ -6,20 +6,25 @@ import type { Endpoint, InputDocument } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
 import { sheetPaint } from '../render/paint.js';
 import { resolveNodeIcon } from '../node-style.js';
-import { displayText, measureText, PORT_FONT, portPill } from '../text/index.js';
-import { card, stack, subtitleGap } from './name-box.js';
+import { displayText, linesHeight, lineStep, measureText, PORT_FONT, portPill } from '../text/index.js';
+import { card, NAME_FONT, stack, subtitleGap } from './name-box.js';
 import { boldLabels, labelMark } from './port-label.js';
 import type { Caption, Drawing, Item, Network, Pin } from './types.js';
 
 /** The font of node descriptions and link labels. A port label has its own (`PORT_FONT`). */
 export const NOTE_FONT = { size: 9, weight: 400 } as const;
 
-/** Measurement precedes placement, even for peer annotations and port ordinals. */
-function caption(text: string, font = 12, weight: 400 | 700 = 700): Caption {
-  const size = measureText(text, { fontSize: font, weight });
-  return { text: size.lines.join('\n'), font, weight, lineHeight: size.lineHeight,
-    w: Math.ceil(size.width) + 4, h: Math.max(1, Math.ceil(size.height)) };
+/** Measurement precedes placement, even for peer annotations and port ordinals. `step` is the line step of a name
+ * with an authored size; each other text has the measured line as its step. */
+function caption(text: string, font = 12, weight: 400 | 700 = 700, step?: number): Caption {
+  const size = measureText(text, { fontSize: font, weight }), lineHeight = step ?? size.lineHeight;
+  return { text: size.lines.join('\n'), font, weight, lineHeight,
+    w: Math.ceil(size.width) + 4, h: Math.max(1, linesHeight(size.lines.length, lineHeight, size.lineHeight)) };
 }
+
+/** A name with the size of its class, or with the default size. */
+const sizedCaption = (text: string, size: number | undefined, normal: number, weight: 400 | 700) =>
+  size === undefined || size === normal ? caption(text, normal, weight) : caption(text, size, weight, lineStep(size));
 
 function counts(values: string[]): Map<string, number> {
   const result = new Map<string, number>();
@@ -115,17 +120,19 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
     const name = captions.get(id)!;
     const columns = doc.sheet?.nodeLabelWrap;
-    const font = options.legacy ? 12 : sizes.title(n) ?? 11;
+    const font = options.legacy ? 12 : sizes.title(n) ?? NAME_FONT.size;
     const text = options.legacy ? name : options.savedNames
       ? savedName(name, options.savedNames.get(id), columns)
       : wrapNodeLabel(name, { fontSize: font, weight: 700 }, columns);
-    const title=caption(text, font);
+    const title=options.legacy ? caption(text) : sizedCaption(text, font, NAME_FONT.size, NAME_FONT.weight);
     const description=!options.legacy && visible(n.description) ? caption(n.description!,NOTE_FONT.size,NOTE_FONT.weight) : undefined;
     const icon=resolveNodeIcon(n);
     const cardIcon=doc.sheet?.nodeContent==='card' ? icon : undefined;
     const stackedIcon=contentStyle==='stacked' ? icon : undefined;
     if (!options.legacy) {
-      const textHeight=(title.text ? title.h : 0)+(description ? description.h+(title.text ? subtitleGap : 0) : 0);
+      // A name below the default size keeps the room of the default size.
+      const nameHeight=title.text ? Math.max(title.h,caption(title.text,NAME_FONT.size).h) : 0;
+      const textHeight=nameHeight+(description ? description.h+(title.text ? subtitleGap : 0) : 0);
       // Reserve a little extra heading width for font fallback and edge ports. A larger name needs its own width.
       const reserve=caption(title.text);
       title.w=Math.max(title.w, reserve.w, description?.w ?? 0, stackedIcon ? stack.tile : 0);
@@ -151,16 +158,14 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       // Keep the 0.6 routing clearance even for lighter labels. Shrinking
       // the obstacle here also changes the face pitch and can add crossings.
       const reserve = caption(name, 10);
-      let w = Math.max(19, reserve.w + 5), h = reserve.h + 3;
-      const label = options.legacyPills ? reserve : caption(name, sizes.port(n, port) ?? PORT_FONT.fontSize, 400);
+      const label = options.legacyPills ? reserve : sizedCaption(name, sizes.port(n, port), PORT_FONT.fontSize, 400);
       const mark = options.legacyPills ? {} : labelMark(label);
       // A label of another size also reserves its own text, with the same clearance.
-      if (mark.labelStyle) {
-        w = Math.max(w, label.w + 5);
-        h = Math.max(h, label.h + 3);
-      }
+      const room = mark.labelStyle ? { w: Math.max(reserve.w, label.w), h: Math.max(reserve.h, label.h) } : reserve;
+      const w = Math.max(19, room.w + 5), h = room.h + 3;
       if (!options.legacyPills) {
-        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
+        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight },
+          (text, style) => ({ width: measureText(text, style).width, height: label.h }));
         // A very short name may have less than 24 px of reserved room.
         label.w = Math.min(w, pill.width);
         label.h = Math.min(h, pill.height);

@@ -815,7 +815,8 @@ too (`labelStyle` on the port, absent at the default; [text measurement](text-me
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
 geometry or an old format gives an actionable error. For a different topology it names the first input path that
 differs (`firstDifference`, `src/input-difference.ts`). For a measured value it names the object and the field
-(`measuredDifference`, `saved-difference.ts`). A previous drawing (`--previous`) is checked
+(`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A message
+shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
 the same way, but its topology may differ.
 
 ## Stage 9 — export

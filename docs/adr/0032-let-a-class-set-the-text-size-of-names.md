@@ -26,6 +26,8 @@ classes:
   drawing and the saved layout hold the result as the font of each caption.
 - The box grows with the text, before any engine places it. It is never smaller than the box of the default
   size, so a small size does not make a sheet denser.
+- The lines of a sized name stand `round(1.2 × size)` apart, because draw.io paints no other step for plain text.
+  Then SVG and draw.io show each line at the same place (0.5 px).
 - Weight and padding are fixed. Group titles, descriptions and link labels keep their sizes.
 - A size is a whole number of pixels from 6 to 72.
 - A size that equals the default gives the drawing without the field, byte for byte.
@@ -42,11 +44,15 @@ warning, `size-not-applied`.
 - **The last entry in the `classes` map wins, as for `line`.** Refused for sizes: a saved layout with sorted
   keys would read another size and would not replay.
 
+- **The measured line step, with one draw.io cell for each line.** Refused: the name would not be one editable
+  label, and the binding contract promises that. HTML labels can hold a line height, but the export writes
+  plain text.
+
 ## Consequences
 
 - The author can make important names larger, and the engine can choose another arrangement for them. Label
   size changes the shape of the whole drawing, not only the names.
 - A size is part of the topology. A changed size makes a saved layout fail on replay; the error names the
-  input path that differs.
+  input path that differs. It shows values only for numbers and fixed words of the schema, never author text.
 - 0.7.x refuses the new fields by name, so no version number of the format changes.
 - The type `ClassStyle` has an optional `line` now.

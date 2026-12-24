@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FONT_SIZE, hasTextSizes, textSizes } from '../src/class-style.js';
-import { firstDifference } from '../src/input-difference.js';
+import { differenceText, firstDifference, pathText, safeText } from '../src/input-difference.js';
 import { parse, parseWithDiagnostics } from '../src/input.js';
 import { checkLayoutText } from '../src/layout-file/check.js';
 import { parseInput, parseTopology } from '../src/parse.js';
@@ -52,6 +52,7 @@ nodes: {}`);
     expect(sizes.title(node('big small'))).toBe(8);
     expect(sizes.title(node('small big'))).toBe(20);
     expect(sizes.title(node('small  big\tsmall tag other'))).toBe(8);
+    expect(sizes.title(node('small\tbig'))).toBe(20); // a tab alone separates two tokens
     expect(sizes.port(node('big small'), {})).toBe(18);
     expect(sizes.title(node('tag other constructor'))).toBeUndefined();
     expect(sizes.title(node())).toBeUndefined();
@@ -88,15 +89,40 @@ describe('the first difference of two inputs', () => {
   it('names the deepest path that differs', () => {
     const a = { x: 1, nodes: { r1: { ports: [{}, { name: 'q' }] } }, links: [1] };
     expect(firstDifference(a, structuredClone(a))).toBeUndefined();
-    expect(firstDifference(a, { ...a, x: 2 })).toEqual({ path: '$.x', before: 1, after: 2 });
-    expect(firstDifference(a, { ...a, nodes: { r1: { ports: [{}, { name: 'z' }] } } })).toEqual({ path: '$.nodes.r1.ports[1].name', before: 'q', after: 'z' });
-    expect(firstDifference(a, { ...a, links: [1, 2] })).toEqual({ path: '$.links[1]', before: undefined, after: 2 });
-    expect(firstDifference(a, { ...a, nodes: {} })).toMatchObject({ path: '$.nodes.r1', after: undefined });
+    expect(firstDifference(a, { ...a, x: 2 })).toEqual({ keys: ['x'], before: 1, after: 2 });
+    expect(firstDifference(a, { ...a, nodes: { r1: { ports: [{}, { name: 'z' }] } } })).toEqual({ keys: ['nodes', 'r1', 'ports', 1, 'name'], before: 'q', after: 'z' });
+    expect(firstDifference(a, { ...a, links: [1, 2] })).toEqual({ keys: ['links', 1], before: undefined, after: 2 });
+    expect(firstDifference(a, { ...a, nodes: {} })).toMatchObject({ keys: ['nodes', 'r1'], after: undefined });
   });
   it('reads as JSON does: key order and an undefined value are no difference, and a map is no list', () => {
     expect(firstDifference({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1, e: undefined })).toBeUndefined();
-    expect(firstDifference({ a: {} }, { a: [] })).toMatchObject({ path: '$.a' });
-    expect(firstDifference(null, { a: 1 })).toMatchObject({ path: '$' });
+    expect(firstDifference({ a: {} }, { a: [] })).toMatchObject({ keys: ['a'] });
+    expect(firstDifference(null, { a: 1 })).toMatchObject({ keys: [] });
+  });
+  it('reads own keys only, and no sign of 0', () => {
+    expect(firstDifference({}, { constructor: 1 })).toEqual({ keys: ['constructor'], before: undefined, after: 1 });
+    expect(firstDifference({ toString: 1 }, {})).toEqual({ keys: ['toString'], before: 1, after: undefined });
+    expect(firstDifference({ a: 0, b: 1 }, { a: -0, b: 2 })).toMatchObject({ keys: ['b'] });
+  });
+  it('has a text with the path, and with the values only where they are numbers or words of the schema', () => {
+    const text = (keys: (string | number)[], before: unknown, after: unknown) => differenceText({ keys, before, after });
+    expect(text(['classes', 'a', 'title', 'fontSize'], 16, undefined)).toBe('$.classes.a.title.fontSize is 16 in the saved layout and absent in the input');
+    expect(text(['classes', 'a', 'line'], 'dotted', 'solid')).toBe('$.classes.a.line is dotted in the saved layout and solid in the input');
+    expect(text(['sheet', 'flow'], undefined, 'TB')).toBe('$.sheet.flow is absent in the saved layout and TB in the input');
+    expect(text(['sheet', 'nodeLabelWrap'], 28, 40)).toBe('$.sheet.nodeLabelWrap is 28 in the saved layout and 40 in the input');
+    expect(text(['classes', 'a', 'line'], 'private', 'solid')).toBe('$.classes.a.line differs');
+    expect(text(['sheet', 'flow'], 'TB', { a: 1 })).toBe('$.sheet.flow differs');
+    expect(text(['nodes', 'a', 'ports', 1, 'label'], 'x'.repeat(100), 'y')).toBe('$.nodes.a.ports[1].label differs');
+    expect(text(['nodes', 'a', 'meta', 'fontSize'], 5, 6)).toBe('$.nodes.a.meta.fontSize differs');
+    expect(text(['meta', 'classes', 'a', 'title', 'fontSize'], 5, 6)).toBe('$.meta.classes.a.title.fontSize differs');
+    expect(text([], undefined, {})).toBe('$ differs');
+  });
+  it('has a safe path of a limited length', () => {
+    expect(safeText('a\n\u0085\u2028\u202e\ud800b')).toBe('a\\u000a\\u0085\\u2028\\u202e\\ud800b');
+    expect(safeText('é漢😀')).toBe('é漢😀');
+    expect(safeText('k'.repeat(40))).toHaveLength(40);
+    expect(safeText('k'.repeat(41))).toBe('k'.repeat(37) + '...');
+    expect(pathText(Array.from({ length: 100 }, () => 'k'.repeat(99)))).toHaveLength(240);
   });
   it('gives the same answer for sorted keys', () => {
     const now = { b: 1, a: 1 };
