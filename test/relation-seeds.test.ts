@@ -147,7 +147,7 @@ describe('columns of a container that a row crosses', () => {
     expect(nodes('a b c m', `${chain('abc')}, [a, m], [a, m], [m, c], [m, c], [m, c]`, '{sameRow: [a, b, c]}')).toBe('v a | b | m | c');
   });
   it('join all rows that a later row meets', () => {
-    expect(nodes('a b y z', '', '{sameRow: [a, z]}, {sameRow: [b, y]}, {sameRow: [y, z]}')).toBe('v a | b | y | z');
+    expect(nodes('a b x y z', '', '{sameRow: [a, x]}, {sameRow: [b, y, z]}, {sameRow: [x, y]}')).toBe('v a | b | x | y | z');
   });
   it('keep a second row of the same branches in the same columns, and a shorter row on the middle', () => {
     expect(nodes('a b c d m', '[a, m], [b, m], [a, c], [b, d]', '{sameRow: [a, b]}, {sameRow: [c, d]}')).toBe('v a c | m | b d');
