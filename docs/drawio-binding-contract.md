@@ -343,9 +343,12 @@ A reader can ignore a locked cell with no `pg-kind`.
 Known difference: draw.io draws plain text at its own line pitch, `round(size × 1.2)`, and has no
 style to change it. When the measured pitch of a multi-line label differs,
 its further lines can sit about 1 px a line off the SVG.
-A node name or port label with an authored size (`classes`) does not have this difference: the SVG uses the pitch
-of draw.io, and each line is at most 0.5 px off. The geometry of a node with such a name has an
-`<mxPoint as="offset"/>`. It moves the text only, by less than 1.5 px, not the node.
+A node name or port label with an authored size (`classes`) has the middle of its lines at the middle of the SVG
+lines. One line is at most 0.5 px off. In a label of `n` lines, a line is at most
+`0.5 px + (n - 1) / 2 × (measured pitch - draw.io pitch)` off. The pitch of draw.io can be up to 2 px smaller, so two
+lines can touch in draw.io, for example `g` above `Ù`. They do not touch in the SVG.
+The geometry of a node with such a name has an `<mxPoint as="offset"/>`. It moves the text only, by less than
+1.5 px, not the node.
 
 ### 5.1 An export without the topology
 

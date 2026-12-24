@@ -1,4 +1,4 @@
-import { lineStep, linesHeight, measureText } from '../text/index.js';
+import { measureText } from '../text/index.js';
 import { center } from './place.js';
 import { compactLabel, defaultLabel } from './port-label.js';
 import { isDot, turnedLabel, visibleTerminal } from './terminal.js';
@@ -20,11 +20,6 @@ export const NAME_FONT = { size: 11, weight: 700 } as const;
 export const sizedName = (b: Pick<Item, 'kind' | 'contentStyle' | 'title'>) =>
   b.kind === 'node' && b.contentStyle !== undefined && b.title.font !== NAME_FONT.size;
 
-/** The height of the lines of a caption, with its stored line step. */
-function captionHeight(c: Caption, lines: number) {
-  return linesHeight(lines, c.lineHeight, measureText('', { fontSize: c.font, weight: c.weight }).lineHeight);
-}
-
 /** The parts of the measured title block of a body: its name, its icon tile and its description. */
 export function content(b: Body): { box: Rect; tile?: Rect; subtitle?: Rect } {
   const block=b.titleBox, c=center(block);
@@ -33,7 +28,7 @@ export function content(b: Body): { box: Rect; tile?: Rect; subtitle?: Rect } {
     : b.stackedIcon ? {x:c.x-stack.tile/2,y:block.y,w:stack.tile,h:stack.tile} : undefined;
   const area={...block,x:block.x+shift,w:block.w-shift};
   if(b.kind!=='node'||!b.contentStyle) return {box:area,tile};
-  const h=b.title.text ? captionHeight(b.title,b.title.text.split('\n').length) : 0;
+  const h=b.title.text ? b.title.lineHeight*b.title.text.split('\n').length : 0;
   const extra=b.description ? b.description.h+(h?subtitleGap:0) : 0;
   const y=b.stackedIcon ? block.y+stack.tile+stack.gap : c.y-(h+extra)/2;
   const box={...area,y,h};
@@ -43,29 +38,30 @@ export function content(b: Body): { box: Rect; tile?: Rect; subtitle?: Rect } {
 
 /** The baselines of a text whose line block has its centre at `y`, with the stored line step. `tight`
  * puts the ascent at the top of the first line, as compact port labels and notes have it; otherwise
- * the glyphs are centred in the room of the first line. The SVG export paints these lines, and the draw.io
- * export puts its own lines there. */
+ * the glyphs are centred in the line step. The SVG export paints these lines. The draw.io export puts the
+ * middle of its own lines at the middle of these. */
 export function textLines(c: Caption, y: number, tight: boolean) {
   const m = measureText(c.text, { fontSize: c.font, weight: c.weight });
   const lines = m.lines.length ? m.lines : [''];
-  const top = y - linesHeight(lines.length, c.lineHeight, m.lineHeight) / 2;
-  const inset = m.ascent + (tight ? 0 : (Math.max(c.lineHeight, m.lineHeight) - (m.ascent + m.descent)) / 2);
-  return { lines, baselines: lines.map((_, i) => top + i * c.lineHeight + inset), ascent: m.ascent, descent: m.descent };
+  const top = y - lines.length * c.lineHeight / 2;
+  const inset = m.ascent + (tight ? 0 : (c.lineHeight - (m.ascent + m.descent)) / 2);
+  return { lines, baselines: lines.map((_, i) => top + i * c.lineHeight + inset), ascent: m.ascent, descent: m.descent, measuredStep: m.lineHeight };
 }
 
 /** Whether every painted line stands inside a box of height `h`: the stored line step can be wrong (R5).
- * A step below the one of draw.io is refused, so the lines run down in reading order and do not overlap. */
+ * A step below the measured line is refused, for each style: the ink of each glyph of the table is inside the ascent
+ * and the descent, so two lines at the measured step or more do not touch. */
 function linesFit(c: Caption, h: number, tight: boolean, tolerance: number) {
-  const { baselines, ascent, descent } = textLines(c, 0, tight);
-  return Number.isFinite(c.lineHeight) && c.lineHeight >= lineStep(c.font) &&
+  const { baselines, ascent, descent, measuredStep } = textLines(c, 0, tight);
+  return Number.isFinite(c.lineHeight) && c.lineHeight >= measuredStep &&
     baselines.every(y => y - ascent >= -h / 2 - tolerance && y + descent <= h / 2 + tolerance);
 }
 
-/** Whether the text itself, measured again from its font, is at most `w` by `h`. The box that
- * the caption claims is not read (R5), and no padding is asked: a short name has none. */
+/** Whether the text itself, measured again from its font, is at most `w` by `h`. The sizes that
+ * the caption claims are not read (R5), and no padding is asked: a short name has none. */
 function textFits(c: Caption, w: number, h: number, tolerance: number) {
   const m = measureText(c.text, { fontSize: c.font, weight: c.weight });
-  return m.width <= w + tolerance && linesHeight(m.lines.length, c.lineHeight, m.lineHeight) <= h + tolerance;
+  return m.width <= w + tolerance && m.height <= h + tolerance;
 }
 
 /** The painted box of a port name, read along its text. */

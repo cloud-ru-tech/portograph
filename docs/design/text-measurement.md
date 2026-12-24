@@ -31,11 +31,12 @@ The weight stays. A node name takes the larger width of its own measurement and 
 The wrap width is in zeros of the size of the name, so the line breaks do not depend on the size.
 A name below 11 px keeps the height of the 11 px name, so its node is never smaller than with the default size.
 
-The lines of a name with an authored size stand `round(1.2 × size)` apart (`lineStep`, `src/text/index.ts`). draw.io
-paints plain text with this step and has no style for another one. The step is up to 2 px less than
-the measured line, so the first line keeps the room of a measured line: the height is `(lines − 1) × step + line`
-(`linesHeight`). Capitals and descenders do not touch. The measurement, the check and both exports read
-this one step. Names of the default size keep the measured line as their step, and their bytes.
+The lines of each name, of any size, stand one measured line apart. The ink of every glyph in the table is inside
+the ascent and the descent, so two lines do not touch in the SVG and the PNG. The check refuses a smaller step.
+draw.io paints plain text with its own step, `round(1.2 × size)`, and has no style for another one. That step is up to
+2 px smaller. For a name with an authored size the draw.io export puts the middle of the lines at the middle of the
+SVG lines (`src/render/port-text.ts`). One line is then at most 0.5 px off. In a name of `n` lines, a line is at most
+`0.5 px + (n − 1) / 2 × (measured step − draw.io step)` off, and in draw.io two lines can touch, for example `g` above `Ù`.
 
 Automatic port labels use 9 px regular Verdana by default. A one-line pill is 11 px high, with 3 px
 padding on each end and a preferred minimum width of 24 px. The router still reserves the

@@ -7,7 +7,7 @@ import {drawingSource} from './bind.js';
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
  */
-import { namePlace, portTextStyle } from '../render/port-text.js';
+import { namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
 import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
@@ -373,15 +373,18 @@ function portAnchor(t: Terminal, owner: Rect): Point {
     : { x: t.side === 'W' ? 0 : 1, y: along(c.y, owner.y, owner.h) };
 }
 
+/** The mean of the baselines of a text: the middle of its lines. */
+const meanLine = (baselines: number[]) => (baselines[0]! + baselines.at(-1)!) / 2;
+
 /** Text placement inside a box: centred over the title box, top-aligned at its first line. The name of a node with an
- * authored size also has an offset, so that each of its lines stands where the SVG has it. */
+ * authored size also has an offset, so that the middle of its lines stands where the SVG has it. */
 function titlePlace(b: Body): { spacing: Record<string, string | number>; offset?: Point } {
   const {box}=content(b), align = b.contentStyle==='card'?'left':'center';
   const left = box.x - b.x + (b.contentStyle==='card'?startInset:0), right = b.x + b.w - b.titleBox.x - b.titleBox.w;
   const fixed = { align, verticalAlign: 'top', spacing: 0 };
   if (sizedName(b) && b.title.text) {
-    const first = textLines(b.title, center(box).y, false).baselines[0]! - b.y;
-    const place = namePlace(b.title.font, first, left, right, align);
+    const { baselines } = textLines(b.title, center(box).y, false);
+    const place = namePlace(b.title.font, baselines.length, meanLine(baselines) - b.y, left, right, align);
     return { spacing: { ...fixed, ...place.spacing }, offset: place.offset };
   }
   return { spacing: { ...fixed,
@@ -563,7 +566,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
       vertex: 1, parent: parentOf(t.owner),
       style: style({
         ...(t.label ? fontStyle(t.label) : {}),
-        ...(t.label && compactLabel(t) ? portTextStyle(t.label, textLines(t.label, 0, true).baselines[0]!, t.labelStyle !== undefined) : {}),
+        ...(t.label && compactLabel(t) ? portTextStyle(t.label.text, t.label.font, t.label.weight) : {}),
+        ...(t.label && t.labelStyle ? { spacingTop: portSpacing(t.label.font, meanLine(textLines(t.label, 0, true).baselines)) } : {}),
         ...(!ink.radius?{rounded:0}:{rounded:1,absoluteArcSize:1,arcSize:2*ink.radius}),
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,

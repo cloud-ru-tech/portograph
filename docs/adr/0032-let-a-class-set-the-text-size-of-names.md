@@ -26,8 +26,10 @@ classes:
   drawing and the saved layout hold the result as the font of each caption.
 - The box grows with the text, before any engine places it. It is never smaller than the box of the default
   size, so a small size does not make a sheet denser.
-- The lines of a sized name stand `round(1.2 × size)` apart, because draw.io paints no other step for plain text.
-  Then SVG and draw.io show each line at the same place (0.5 px).
+- The lines of a sized name stand one measured line apart, as for the default size, so they never touch in our
+  drawing. draw.io paints plain text with its own smaller step, and the name stays one editable label there. The
+  export makes the middle of the lines agree: one line is at most 0.5 px off, and in a name of `n` lines a line is at
+  most `0.5 px + (n - 1) / 2 × (measured step - draw.io step)` off. In draw.io two lines can touch.
 - Weight and padding are fixed. Group titles, descriptions and link labels keep their sizes.
 - A size is a whole number of pixels from 6 to 72.
 - A size that equals the default gives the drawing without the field, byte for byte.
@@ -44,7 +46,9 @@ warning, `size-not-applied`.
 - **The last entry in the `classes` map wins, as for `line`.** Refused for sizes: a saved layout with sorted
   keys would read another size and would not replay.
 
-- **The measured line step, with one draw.io cell for each line.** Refused: the name would not be one editable
+- **The line step of draw.io in all exports.** Refused: it is up to 2 px smaller than the measured line, and the
+  descender of one line then runs into an accent of the next line.
+- **One draw.io cell for each line.** Refused: the name would not be one editable
   label, and the binding contract promises that. HTML labels can hold a line height, but the export writes
   plain text.
 

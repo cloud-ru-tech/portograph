@@ -88,16 +88,24 @@ function paintedLines(d: Drawing) {
   }
   return { svg, drawio, sideways };
 }
-/** draw.io also moves each shape, and no text, by 0.5 px. So a text that is 0 to 0.5 px low is at most 0.5 px off in both views. */
-function expectSameLines(d: Drawing, ids: string[]) {
+/** One label of draw.io has its own line step, so only the middle of the lines agrees: line `i` of `n` differs by its distance
+ * from the middle times the difference of the steps. draw.io also moves each shape, and no text, by 0.5 px: a middle that is
+ * 0 to 0.5 px low is at most 0.5 px off in both views. */
+function expectSameMiddle(d: Drawing, ids: string[]) {
   const { svg, drawio, sideways } = paintedLines(d);
   expect(sideways.svg.size).toBeGreaterThan(0);
   for (const [id, x] of sideways.svg) expect(sideways.drawio.get(id)! - x).toBeCloseTo(0.25, 2);
   for (const id of ids) {
-    expect(drawio.get(id)).toHaveLength(svg.get(id)!.length);
+    const n = svg.get(id)!.length, name = id.startsWith('node ') ? body(d, id.slice(5)).title : pin(d, id.slice(5)).label!, size = name.font;
+    const step = measureText('', { fontSize: size, weight: name.weight }).lineHeight;
+    expect(name.lineHeight).toBe(step);
+    expect(drawio.get(id)).toHaveLength(n);
+    if (n > 1) expect(svg.get(id)![1]! - svg.get(id)![0]!).toBeCloseTo(step, 2);
     svg.get(id)!.forEach((y, i) => {
-      expect(drawio.get(id)![i]! - y).toBeGreaterThan(-1e-3);
-      expect(drawio.get(id)![i]! - y).toBeLessThan(0.5 + 1e-3);
+      const steps = (i - (n - 1) / 2) * (step - Math.round(size * 1.2)), off = drawio.get(id)![i]! - y;
+      expect(off + steps).toBeGreaterThan(-1e-3);
+      expect(off + steps).toBeLessThan(0.5 + 1e-3);
+      expect(Math.abs(off)).toBeLessThan(0.5 + (n - 1) / 2 * (step - Math.round(size * 1.2)) + 1e-3);
     });
   }
 }
@@ -114,11 +122,26 @@ links: [[n.a, m.a], [n.b, m.b], [n.c, m.c], [n.b, o]]
 
 describe('the lines of a sized name', () => {
   const ids = (d: Drawing) => [...d.items.filter(b => b.kind === 'node').map(b => 'node ' + b.id), ...d.pins.filter(p => p.kind === 'named').map(p => 'port ' + p.id)];
-  for (const content of ['stacked', 'card']) for (const size of [6, 8, 10, 13, 16, 17, 72]) it(`stand at the same place in both exports: ${content}, ${size} px`, () => {
+  for (const content of ['stacked', 'card']) for (const size of [6, 8, 10, 13, 16, 17, 72]) it(`have the same middle in both exports: ${content}, ${size} px`, () => {
     const { recommended, alternatives } = autoLayout(manyLines(size, content));
     const turned = alternatives.find(c => c.drawing.pins.some(p => p.textRotation === -90 && p.label!.text.includes('\n')));
     expect(turned ?? recommended).toBeDefined();
-    for (const c of [recommended, ...(turned ? [turned] : [])]) expectSameLines(c.drawing, ids(c.drawing));
+    for (const c of [recommended, ...(turned ? [turned] : [])]) expectSameMiddle(c.drawing, ids(c.drawing));
+  });
+  // The lowest and the highest ink of the two lines, in 2048 units of Verdana regular and bold: `g` and `Ù`.
+  for (const size of [16, 72]) it(`do not touch in the SVG at ${size} px`, () => {
+    const low = 423 / 2048 * size, high = 2049 / 2048 * size;
+    const { recommended, alternatives } = autoLayout(parse(`classes: {z: {title: {fontSize: ${size}}, portLabel: {fontSize: ${size}}}}
+nodes:
+  n: {class: z, label: "g\\nÙ", ports: [{name: a, label: "g\\nÙ"}, {name: b, label: "g\\nÙg\\nÙ"}]}
+  m: {class: z, label: "g\\nÙ", ports: [{name: a, label: "g\\nÙ"}, {name: b, label: "g\\nÙ"}]}
+links: [[n.a, m.a], [n.b, m.b]]
+`)), drawings = [recommended, ...alternatives].map(c => c.drawing);
+    for (const rotation of [undefined, -90]) expect(drawings.some(d => d.pins.some(p => p.textRotation === rotation))).toBe(true);
+    for (const d of drawings) for (const [name, lines] of paintedLines(d).svg) {
+      expect([name, lines.length > 1]).toEqual([name, true]);
+      for (let i = 1; i < lines.length; i++) expect(lines[i]! - high).toBeGreaterThan(lines[i - 1]! + low);
+    }
   });
   it('have turned samples', () => {
     const { recommended, alternatives } = autoLayout(manyLines(16, 'stacked'));
@@ -158,19 +181,20 @@ describe('text sizes from classes', () => {
     for (const size of [6, 8, 10, 12, 16, 24, 72]) {
       const net = at(size);
       net.pins.forEach((p, i) => {
-        const text = measureText(p.label!.text, { fontSize: size }), lines = text.lines.length;
+        const text = measureText(p.label!.text, { fontSize: size });
         expect(p.label!.font).toBe(size);
-        expect(p.label!.lineHeight).toBe(Math.round(size * 1.2));
+        expect(p.label!.lineHeight).toBe(text.lineHeight);
         // The clearance of the default reservation: 4 px of the caption and 5 px in the width, 3 px in the height.
         expect(p.w).toBe(Math.max(base.pins[i]!.w, Math.ceil(text.width) + 9));
-        expect(p.h).toBe(Math.max(base.pins[i]!.h, (lines - 1) * Math.round(size * 1.2) + text.lineHeight + 3));
+        expect(p.h).toBe(Math.max(base.pins[i]!.h, text.height + 3));
         expect(p.label!.w).toBeGreaterThanOrEqual(text.width);
       });
       net.items.forEach((b, i) => {
         expect(b.title.font).toBe(size);
         expect(b.title.w).toBeGreaterThanOrEqual(Math.max(measureText(b.title.text, { fontSize: size, weight: 700 }).width, base.items[i]!.title.w));
         const text = measureText(b.title.text, { fontSize: size, weight: 700 });
-        expect(b.title.h).toBeGreaterThanOrEqual(Math.max((text.lines.length - 1) * Math.round(size * 1.2) + text.lineHeight, base.items[i]!.title.h));
+        expect(b.title.lineHeight).toBe(text.lineHeight);
+        expect(b.title.h).toBeGreaterThanOrEqual(Math.max(text.height, base.items[i]!.title.h));
       });
     }
     // 10 px regular needs no more room than the 10 px bold size that is reserved today.

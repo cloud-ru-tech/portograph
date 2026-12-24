@@ -9,7 +9,8 @@ const captionFields = ['text', 'font', 'weight', 'lineHeight', 'w', 'h'] as cons
 
 /** The first field of a caption that differs, as `<name>.<field>`. */
 export function captionField(expected: Caption | undefined, drawn: Caption | undefined, name: string): string | undefined {
-  if (expected === drawn) return undefined;
+  // The same object is compared too: a drawing can share a caption with its network.
+  if (expected === undefined && drawn === undefined) return undefined;
   if (!expected || !drawn) return name;
   for (const field of captionFields) if (expected[field] !== drawn[field]) return `${name}.${field}`;
   return undefined;
