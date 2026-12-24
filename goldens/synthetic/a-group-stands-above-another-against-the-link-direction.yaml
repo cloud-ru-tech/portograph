@@ -1,0 +1,17 @@
+# The rule (ADR-0031): `above` between two groups compares the whole frames with their terminals. It does not change
+# with the direction of the links: every link here goes from the lower group to the upper one.
+portograph: 3
+title: The served group over the serving group
+groups:
+  serving: {label: Serving}
+  served: {label: Served}
+nodes:
+  a: {group: serving, class: server}
+  b: {group: serving, class: server}
+  c: {group: served, class: switch}
+  d: {group: served, class: switch}
+links:
+  - [a, c]
+  - [b, d]
+placement:
+  - {above: [served, serving]}

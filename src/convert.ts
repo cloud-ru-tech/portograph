@@ -109,6 +109,8 @@ function allocateV2(records: SourceLink[], doc: InputDocument): Map<SourceLink, 
 
 export function convertV2Root(root: Map<string, unknown>): { document: InputDocument; dropped: DroppedField[]; warnings: InputWarning[] } {
   if (root.get('portograph') !== 2) fail('$.portograph', 'Expected portograph: 2; legacy files and fixture collections are not v2 documents', 'VERSION');
+  // Dropping a requirement would draw another meaning: refuse it before any field is dropped.
+  if (root.has('placement')) fail('$.placement', 'Migrate v2 to portograph 3 before adding placement', 'PLACEMENT_VERSION');
   if (root.has('profile') && root.get('profile') !== 'network') fail('$.profile', 'Only the network profile is supported', 'UNSUPPORTED_PROFILE');
   const sourceGroups = map(root.get('groups'), '$.groups');
   const sourceNodes = map(root.get('nodes'), '$.nodes');

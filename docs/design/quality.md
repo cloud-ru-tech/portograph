@@ -20,6 +20,7 @@ texts name the object:
 | Boxes | invalid label box; missing or invalid body; broken nesting; overlapping bodies |
 | Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame |
 | Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend; an outer end that does not leave the outer edge of its name, turns back within its lead or enters its painted name; an outer end on a dot or a shared port |
+| Placement relations | `PLACEMENT_VIOLATION`: a required `sameRow` or `above` that does not hold; a duplicate body, a duplicate port or an unexpected port on an item that a relation compares ([design](relative-placement.md)) |
 | Metrics | invalid layout metrics (a cost that is not finite) |
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing

@@ -20,6 +20,7 @@ import { generalPlacements } from './general.js';
 import { rankForRevision, type Candidate, type Refusal } from './ranking.js';
 import { digest } from './digest.js';
 import { survivingRoutes } from './surviving.js';
+import { PlacementTally, type RefusalStage } from '../placement/attempts.js';
 import type { Scene, Drawing, Engine, Network } from './types.js';
 
 type Family='established'|'general';
@@ -41,6 +42,7 @@ const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b
 class Budget {
   routes=0;
   refinements=0;
+  readonly tally:PlacementTally;
   readonly limit:number;
   readonly passes:number;
   constructor(readonly fast:boolean, family:Family, net:Network) {
@@ -48,6 +50,7 @@ class Budget {
     const perFamily=Math.max(2,Math.min(8,Math.floor(60000/Math.max(1,work))));
     this.limit=fast ? perFamily*(family==='general'?1:2) : Infinity;
     this.passes=fast ? Math.ceil(perFamily/4) : Infinity;
+    this.tally=new PlacementTally(net.relations);
   }
   get exhausted() { return this.routes>=this.limit; }
   refine() {
@@ -56,6 +59,9 @@ class Budget {
     return true;
   }
 }
+
+/** The stage of a refusal, on a sheet with placement relations only. */
+const at=(net:Network,stage:RefusalStage)=>net.relations ? {stage} : {};
 
 export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob) {
   const budget=new Budget(fast,family,net);
@@ -95,14 +101,18 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
       budget.routes++;
       // Variants 60–107 belong to the fabric search.
       const variant=i<2?58+i:110+i-2;
+      let stage:RefusalStage='place';
       try {
         const drawing=trial();
         if(!drawing) continue;
+        budget.tally.route(drawing);
+        stage='route';
         const {errors,metrics}=evaluate(net,drawing);
-        if(errors.length) refused.push({engine:'grid',variant,errors});
+        if(errors.length) refused.push({engine:'grid',variant,...at(net,stage),errors});
         else candidates.push({engine:'grid',variant,strategy:'shared-hubs',drawing,metrics});
       } catch(e) {
-        refused.push({engine:'grid',variant,errors:[e instanceof Error?e.message:String(e)]});
+        if(stage==='place') budget.tally.unplaced();
+        refused.push({engine:'grid',variant,...at(net,stage),errors:[e instanceof Error?e.message:String(e)]});
       }
     }
     if (!fast) revise(net,candidates);
@@ -112,7 +122,7 @@ export function searchFamily({net,family,only,fast,previous,landscape}:SearchJob
     if (fitted) Object.assign(c,fitted);
   }
   return {candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
-    routes:budget.routes,refinements:budget.refinements};
+    routes:budget.routes,refinements:budget.refinements,...budget.tally.result()};
 }
 export type SearchBatch=ReturnType<typeof searchFamily>;
 
@@ -145,19 +155,23 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
     function tryFabric(trial:FabricTrial, variant:number, crossBands?:number, move?:FabricMove) {
       if (budget.exhausted) return;
       budget.routes++;
+      let stage:RefusalStage='place';
       try {
         const drawing=trial.draw(crossBands,move);
         if (outward && !drawing.pins.some(p=>p.textRotation)) return;
+        budget.tally.route(drawing);
+        stage='route';
         const {errors,metrics}=scoreRoutes(net,drawing);
         if (errors.length) {
-          refused.push({engine,variant,errors});
+          refused.push({engine,variant,...at(net,stage),errors});
           return;
         }
         channels.add(drawing);
         candidates.push({engine,variant,drawing,metrics,fabric:trial.layout(crossBands,move)});
         return metrics.refinementCost;
       } catch (e) {
-        refused.push({engine,variant,errors:[e instanceof Error ? e.message : String(e)]});
+        if (stage==='place') budget.tally.unplaced();
+        refused.push({engine,variant,...at(net,stage),errors:[e instanceof Error ? e.message : String(e)]});
       }
     }
     if (engine==='grid') {
@@ -212,6 +226,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         candidates.some(c => !c.fabric && c.metrics.crossings < Math.max(1,net.links.length/2)))) skipReflections = true;
       const trial = extra.find(t=>t.variant===variant);
       if (skipReflections && !trial) continue;
+      let stage:RefusalStage='place';
       try {
         const scene = trial ? trial.scene()
           : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
@@ -222,6 +237,8 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         if (seen.has(key)) continue;
         seen.add(key);
         budget.routes++;
+        budget.tally.route(scene);
+        stage='route';
         const drafts=routeProposal(net,scene,{fan:trial?.strategy==='fan',
           retry:!trial?'full':trial.leading?'spread':'none'});
         for (const draft of drafts) {
@@ -230,7 +247,8 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
           candidates.push({...draft,engine,variant:wider?variant+10:variant,paired:trial?.paired,strategy:trial?.strategy});
         }
       } catch (error) {
-        refused.push({ engine, variant, errors: [error instanceof Error ? error.message : String(error)] });
+        if (stage==='place') budget.tally.unplaced();
+        refused.push({ engine, variant, ...at(net,stage), errors: [error instanceof Error ? error.message : String(error)] });
       }
     }
   }
@@ -255,7 +273,7 @@ function finishCandidates(net:Network, candidates:Candidate[], refused:Refusal[]
   return candidates.filter(c=>{
     const {errors,metrics}=finishDrawing(net,c.drawing,true);
     if(errors.length) {
-      refused.push({engine:c.engine,variant:c.variant,portOrientation:c.portOrientation,errors});
+      refused.push({engine:c.engine,variant:c.variant,portOrientation:c.portOrientation,...at(net,'check'),errors});
       return false;
     }
     c.metrics=metrics;
@@ -284,7 +302,8 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
       : generalPlacements(landscape?{...net,aspect:LANDSCAPE}:net,
         budget.fast||landscape?LANDSCAPE_WORK:undefined).slice(0,limit);
   } catch (e) {
-    refused.push({engine,variant:0,errors:[e instanceof Error?e.message:String(e)]});
+    budget.tally.unplaced();
+    refused.push({engine,variant:0,...at(net,'place'),errors:[e instanceof Error?e.message:String(e)]});
     return [];
   }
   const probe=(index:number,outward:boolean)=>{
@@ -293,6 +312,7 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
     for(const policy of [0,1]) {
       if (budget.exhausted) break;
       const variant=(landscape?160:0)+index*2+policy;
+      let stage:RefusalStage='place';
       try {
         const scene=placeScene(net,starts[index]!,policy,outward);
         clearExits(scene,net);
@@ -300,6 +320,8 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
         if (seen.has(key)) continue;
         seen.add(key);
         budget.routes++;
+        budget.tally.route(scene);
+        stage='route';
         const drafts=routeProposal(net,scene,{compare:!grid && !budget.fast && work<=40000,
           retry:!landscape && index===0 && policy===0?'full':'none'});
         for (const draft of drafts) {
@@ -307,7 +329,8 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
           target.push({...draft,engine,variant,portOrientation,...(landscape?{strategy:'landscape' as const}:{})});
         }
       } catch(e) {
-        refused.push({engine,variant,portOrientation,errors:[e instanceof Error?e.message:String(e)]});
+        if (stage==='place') budget.tally.unplaced();
+        refused.push({engine,variant,portOrientation,...at(net,stage),errors:[e instanceof Error?e.message:String(e)]});
       }
     }
   };

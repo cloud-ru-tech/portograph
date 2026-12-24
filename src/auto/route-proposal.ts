@@ -2,6 +2,7 @@ import { compose, scoreRoutes, type Metrics } from './evaluate.js';
 import { routeCables } from './route.js';
 import { clearExits, directCables, openChannel } from './direct.js';
 import { angularCables, spread } from './angular.js';
+import { isViolation } from '../placement/measure.js';
 import type { Scene, Wire, Drawing, Network } from './types.js';
 
 export interface Draft {
@@ -27,6 +28,7 @@ export function routeProposal(net: Network, scene: Scene, mode: {
       const { errors, metrics } = scoreRoutes(net, drawing);
       if (errors.length) {
         failures.add(errors[0]!);
+        for (const error of errors) if (isViolation(error)) failures.add(error);
         return;
       }
       const draft = {drawing, metrics, router};

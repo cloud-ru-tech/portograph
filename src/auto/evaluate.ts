@@ -1,4 +1,5 @@
 import { haloParents } from './halo.js';
+import { placementErrors } from '../placement/measure.js';
 import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
@@ -291,6 +292,9 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       fail('Port ' + p.id + ' overlaps unrelated frame ' + f.id);
     blocks.push({r:p,id:p.id,kind:'port'});
   }
+  // Bodies and terminals are known here. Add every missed requirement, also past the
+  // limit above: the search counts each statement from these errors.
+  if (net.relations) for (const error of placementErrors(net.relations,drawing)) errors.add(error);
   let length=0, bends=0, crossings=0, shallowCrossings=0, againstFlow=0;
   const load=new Map<string,number>(), turns=new Map<string,number>();
   const segments: Segment[]=[];

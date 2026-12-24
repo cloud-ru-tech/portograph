@@ -66,6 +66,8 @@ export interface Network {
   peers: string[][];
   flow?: 'TB' | 'BT' | 'LR' | 'RL';
   aspect?: number;
+  /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
+  relations?: import('../placement/compile.js').CompiledPlacement;
 }
 export type Placement = Record<string, Rect>
 export interface Body extends Item, Rect {
