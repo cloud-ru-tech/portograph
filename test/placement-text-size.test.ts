@@ -60,6 +60,11 @@ describe('relative placement with text sizes', () => {
       expect(error.code).toBeUndefined();
     }
   });
+  it('compares the canonical relations: another order is no difference, also before a field that only the saved layout has', () => {
+    const { classes: _classes, ...plain } = doc, placement = [...doc.placement!].reverse();
+    for (const input of [{ ...plain, placement }, { placement, ...plain, title: 'Sheet' }])
+      expect(refusal({ ...input, placement })!.message).toBe(prefix + ('title' in input ? '$.title' : '$.classes') + ' differs' + advice);
+  });
   it('names a changed strength at its authored place, with the code of a changed relation', () => {
     const [row, over, wish] = doc.placement!;
     const error = refusal({ ...doc, placement: [{ ...wish!, strength: 'required' }, over!, row!] })!;
