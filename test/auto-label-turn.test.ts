@@ -7,10 +7,11 @@ import { seatLinks } from '../src/auto/block-chords.js';
 import { improveMatrix } from '../src/auto/compact.js';
 import { improveCrossings } from '../src/auto/crossing.js';
 import { digest } from '../src/auto/digest.js';
-import { compose, finishDrawing } from '../src/auto/evaluate.js';
+import { compose, finishDrawing, inspectionCount } from '../src/auto/evaluate.js';
 import { fabricTrials } from '../src/auto/fabric.js';
 import { snapshotNetwork } from '../src/auto/network.js';
 import { center, keepsTurn, placeScene, policyMatters, seatedOutward, sizeOnFace } from '../src/auto/place.js';
+import { searchFamily } from '../src/auto/search.js';
 import { sharedHubTrials } from '../src/auto/shared-hubs.js';
 import { survivingRoutes } from '../src/auto/surviving.js';
 import { visibleTerminal } from '../src/auto/terminal.js';
@@ -91,6 +92,15 @@ links: [[a.link, b.z]]`);
     for (const c of upright) expect(c.drawing.pins.filter(p => !p.turn && p.textRotation)).toEqual([]);
     expect(upright.some(c => turned(c.drawing) > 0 && c.drawing.pins.some(p => !p.turn && !p.active && onRow(p)))).toBe(true);
   });
+});
+
+it('leaves an idle port on the side that suits its turn', () => {
+  const ports = Array.from({ length: 12 }, (_, i) => i % 2 ? `{name: port${i + 10}, class: up}` : `port${i + 10}`).join(', ');
+  const net = makeNetwork(parse(`classes: {up: {portLabel: {turn: always}}}\nnodes: {a: {ports: [link, ${ports}]}, b: [z]}\nlinks: [[a.link, b.z]]`));
+  const scene = placeScene(net, n => Object.fromEntries(n.items.map(({ id, w, h }, i) => [id, { x: 900 * i, y: 0, w, h }])), 0);
+  const idle = scene.pins.filter(p => p.owner === 'a' && !p.active);
+  // A turned name takes less of a top or bottom side, an upright name less of a left or right side.
+  expect(idle.map(p => [p.id, onRow(p)])).toEqual(idle.map(p => [p.id, p.turn === 'always']));
 });
 
 describe('the rule of the turn', () => {
@@ -191,6 +201,36 @@ describe('each path that seats a named port', () => {
       for (const d of after) expect(turned(d)).toBe(takes('north') ? 4 : 2);
     }
   });
+  for (const { name, hub, mid, size, label } of [
+    { name: 'long', hub: 'a-long-name-of-the-port-to-the-middle', mid: ['a', 'b'], size: 16 },
+    { name: 'long on the middle node', hub: 'm', mid: ['a-long-upper-port', 'a-long-lower-port'], size: 16, label: 'a middle node with a wide name' },
+    { name: 'short and high', hub: 'm', mid: ['a', 'b'], size: 72 },
+    { name: 'narrow and high', hub: 'l', mid: ['i', 'j'], size: 72 },
+  ]) it(`leaves room for ${name} names on the bridge`, () => {
+    // One-letter names elsewhere: only the names of the bridge set the room that it needs.
+    const units = Array.from({ length: 4 }, (_, i) => 'unit' + i), ports = ['r', 's', 't', 'f'];
+    const net = makeNetwork(always(parse(JSON.stringify({
+      nodes: { north: { ports: [...ports, hub] }, south: { ports: [...ports, hub] }, third: { ports },
+        mid: { ...(label ? { label } : {}), ports: mid }, ...Object.fromEntries(units.map(u => [u, { ports: ports.slice(0, 3) }])) },
+      links: [[`mid.${mid[0]}`, `north.${hub}`], [`mid.${mid[1]}`, `south.${hub}`],
+        ...units.flatMap((u, i) => ['north', 'south', 'third'].map((h, k) => [`${u}.${ports[k]}`, `${h}.${ports[i]}`]))],
+    })), () => true, size));
+    const drawn = sharedHubTrials(net).map(trial => trial()).filter(d => d !== undefined);
+    expect(drawn.length).toBeGreaterThan(0);
+    // Hubs far apart can make two leaf cables merge. Stage 5 then refuses this start; the names stand clear all the same.
+    const aboutNames = (d: Drawing) => evaluate(net, d).errors.filter(e => !e.startsWith('Overlapping cable strokes unit'));
+    for (const d of drawn) expect([aboutNames(d), wrong(d), turned(d)]).toEqual([[], [], 4]);
+  });
+  it('does not draw a fabric again when the outward policy changes nothing', () => {
+    // All ports of the wide partition have the turn, so both policies give one drawing for one of the two axes.
+    const net = bank(6, 8, id => id.startsWith('amber'));
+    const both = [false, true].map(outward => fabricTrials(net, outward).map(t => JSON.stringify(t.draw(1).pins)));
+    const same = both[1]!.filter((pins, i) => pins === both[0]![i]);
+    expect(same.length).toBeGreaterThan(0);
+    const { candidates, refused } = searchFamily({ net, family: 'established', only: 'grid', fast: false });
+    for (const c of candidates) if (c.portOrientation && c.fabric) expect(seatedOutward(c.drawing.pins)).toBe(true);
+    expect([...candidates, ...refused].filter(c => c.portOrientation && c.variant >= 40 && c.variant < 48)).toHaveLength(both[1]!.length - same.length);
+  });
   it('turns a name that direct lines move to a top or bottom side, and stands it upright again', () => {
     const net = makeNetwork(always(parse('nodes: {a: [alpha], b: [beta]}\nlinks: [{from: a.alpha, to: b.beta, id: l}]'), id => id === 'a'));
     const at = (dx: number, dy: number) => {
@@ -221,6 +261,9 @@ describe('each path that seats a named port', () => {
       const d = compose(net, { items, pins }, net.links.map(l => ({ ...l, points: [l.from, l.to].map(id => center(pins.find(p => p.id === id)!)) })));
       return { net, base: { drawing: d, ...finishDrawing(net, d) } };
     };
+    // The exchange is not tried at all: no attempt of the budget goes to a drawing that stage 5 refuses.
+    const checked = (turn: boolean) => { const { net, base } = build(turn), before = inspectionCount(); improveCrossings(net, base, 24); return inspectionCount() - before; };
+    expect([checked(false) > 0, checked(true)]).toEqual([true, 0]);
     const swapped = (turn: boolean) => {
       const { net, base } = build(turn);
       expect([base.errors, base.metrics.crossings]).toEqual([[], 1]);

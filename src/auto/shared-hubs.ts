@@ -156,19 +156,22 @@ function draw(net:Network,pattern:Pattern,wide:boolean):Drawing | undefined {
   // Reserve the vertical bridge track beside the headings it passes.
   const heading=max(middle,n=>n.parent?byId.get(n.parent)!.title.w:0);
   // The bridge track has the only ports on a top or bottom face. A class can turn
-  // them (`Pin.turn`): then the deepest one needs more height than an upright port.
-  const taps=bridge?([[top,'S'],[bottom,'N']] as const).flatMap(([hub,side])=>
-    [sizeOnFace(ports.get(hub.id)!.get(bridge.id)!,side),sizeOnFace(ports.get(bridge.id)!.get(hub.id)!,side)]):[];
-  const across=taps.reduce((m,s)=>Math.max(m,s.w),depth);
-  const rise=taps.reduce((m,s)=>Math.max(m,s.h+5),pitch), deep=rise>pitch;
+  // them (`Pin.turn`): then their depth sets the height of the bodies and the room
+  // between them, where the two halves of facing ports stand.
+  const taps=bridge?([[top,'S'],[bottom,'N']] as const).map(([hub,side])=>
+    [sizeOnFace(ports.get(hub.id)!.get(bridge.id)!,side),sizeOnFace(ports.get(bridge.id)!.get(hub.id)!,side)] as const):[];
+  const turned=taps.flat().some(s=>s.textRotation);
+  const across=taps.flat().reduce((m,s)=>Math.max(m,s.w),depth);
+  const rise=taps.flat().reduce((m,s)=>Math.max(m,s.h+5),pitch);
+  const facing=turned?Math.max(...taps.map(([a,b])=>Math.ceil((a.h+b.h)/2))):0;
   const track=heading/2+across/2+8;
   const coreW=Math.max(max(middle,n=>Math.max(n.w,n.title.w+depth+14)),
     bridge?2*track+Math.max(across+32,2*across+10):heading+16);
   const idleHeight=(n:Item)=>spare.get(n.id)!.length*pitch;
-  const coreH=max([top,bottom],n=>Math.max(n.h,slots(n)*pitch+leafH+idleHeight(n),deep?n.title.h+rise+12:0));
+  const coreH=max([top,bottom],n=>Math.max(n.h,slots(n)*pitch+leafH+idleHeight(n),turned?n.title.h+rise+12:0));
   const bridgeH=bridge?Math.max(42,bridge.h+rise,bridge.title.h+rise+12,idleHeight(bridge)+rise):0;
   const pad=max(middle,n=>n.parent?byId.get(n.parent)!.title.h+34:0);
-  const spacing=pad+gap+(bridge?Math.ceil(deep?rise:pitch/2):0);
+  const spacing=pad+gap+(bridge?Math.max(Math.ceil(pitch/2),facing):0);
   const distance=Math.max((coreH+(bridge?bridgeH+2*spacing:spacing))/2,bankHeight/2-coreH/2-24);
   const halfSpan=coreW/2+bankWidth/2+Math.max(145,bankHeight*0.39)*(wide?1.35:1);
   const nodes:Body[]=[], pins:Terminal[]=[];
