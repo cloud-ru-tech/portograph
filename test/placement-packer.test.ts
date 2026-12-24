@@ -139,6 +139,27 @@ describe('solved scene', () => {
     }
   });
 
+  it('gives a frame no more room than its members need, with the title ledge on its side', () => {
+    // The row pushes `b` down, and the frame of `b` comes down with it.
+    const doc = parse(`groups: {w: {}, e: {}, f: {titleSide: bottom}}
+nodes: {a: {group: w}, c: {group: w}, b: {group: e, ports: [long_name]}, d: {group: f}}
+links: [[a, c], [c, b.long_name], [c, d]]
+placement: [{above: [a, w]}, {sameRow: [c, b, d]}]`);
+    const { net, scene } = solve(doc);
+    sound(doc, net, scene);
+    const room = (id: string) => { const b = body(scene, id), f = body(scene, b.parent!); return [b.y - f.y, f.y + f.h - b.y - b.h]; };
+    const item = (id: string) => net.items.find(i => i.id === id)!, ledge = (id: string) => item(id).title.h + 16;
+    expect(item('b').margin).toBeGreaterThan(10);
+    expect(body(scene, 'e').y).toBeGreaterThan(body(scene, 'w').y);
+    for (const [id, top, bottom] of [['b', ledge('e'), 0], ['d', 0, ledge('f')]] as const) {
+      const [above, below] = room(id), side = 16 + item(id).margin;
+      for (const [got, want] of [[above!, side + top], [below!, side + bottom]] as const) {
+        expect(got).toBeGreaterThanOrEqual(want - 1e-6);
+        expect(got).toBeLessThanOrEqual(want + 1);
+      }
+    }
+  });
+
   it('takes the places along x of the ordinary layout where the slots keep their order', () => {
     const doc = parse(`groups: {g: {}, h: {parent: g}}
 nodes: {top: {group: g}, s1: {group: g}, s2: {group: g, label: a wide switch}, s3: {group: h}, s4: {group: h}, out: {}, far: {}}
@@ -176,6 +197,13 @@ describe('seeds that the relations oppose', () => {
       expect(work!.placement!.slots.every(s => s.candidates > 0 || s.duplicateOf !== undefined)).toBe(true);
     }
   }, 60000);
+
+  it.each([['TB', 'y', 1], ['BT', 'y', -1], ['LR', 'x', 1], ['RL', 'x', -1]] as const)('follow flow %s where no relation opposes it', (flow, axis, sign) => {
+    const doc = parse(`sheet: {flow: ${flow}}\nnodes: {a: {}, b: {}, c: {}, x: {}, y: {}}\nlinks: [[a, b], [b, c]]\nplacement: [{above: [x, y]}]`);
+    const { scene } = solve(doc, { seed: 'flow' }), at = (id: string) => sign * middle(scene, id)[axis];
+    expect(at('a')).toBeLessThan(at('b'));
+    expect(at('b')).toBeLessThan(at('c'));
+  });
 
   it('draws a chain that no ordinary start draws', () => {
     const chain = parse('nodes: {a: {}, b: {}, c: {}, d: {}, e: {}, f: {}}\nlinks: [[a, b], [b, c], [c, d], [d, e], [e, f], [f, a]]\nplacement: [{above: [a, d]}, {above: [d, b]}, {above: [b, e]}, {above: [e, c]}, {above: [c, f]}]');

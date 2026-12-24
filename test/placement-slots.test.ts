@@ -7,16 +7,20 @@ import type { LayoutSearch } from '../src/index.js';
 
 type Fn = (...args: unknown[]) => unknown;
 /** `blocked` tells for each router call if it finds no path. `solve` can replace the scene of the n-th slot. */
-const spy = vi.hoisted(() => ({ slots: 0, blocked: () => false as boolean, solve: undefined as undefined | ((slot: number, real: () => unknown) => unknown) }));
+const spy = vi.hoisted(() => ({ slots: 0, table: [] as unknown[], blocked: () => false as boolean, solve: undefined as undefined | ((slot: number, real: () => unknown) => unknown) }));
 const gated = vi.hoisted(() => (real: Fn): Fn => (...args) => spy.blocked() ? undefined : real(...args));
 vi.mock('../src/auto/direct.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, directCables: gated(real.directCables!) }; });
 vi.mock('../src/auto/route.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, routeCables: gated(real.routeCables!) }; });
 vi.mock('../src/auto/angular.js', async original => { const real = await original<Record<string, Fn>>(); return { ...real, angularCables: gated(real.angularCables!) }; });
 vi.mock('../src/auto/place.js', async original => {
   const real = await original<Record<string, Fn>>();
-  return { ...real, placeSolved: (...args: unknown[]) => { const run = () => real.placeSolved!(...args), slot = spy.slots++; return spy.solve ? spy.solve(slot, run) : run(); } };
+  return { ...real, placeSolved: (...args: unknown[]) => { (spy.table.at(-1) as unknown[]).push(args[2], args[3]); const run = () => real.placeSolved!(...args), slot = spy.slots++; return spy.solve ? spy.solve(slot, run) : run(); } };
 });
-beforeEach(() => Object.assign(spy, { slots: 0, blocked: () => false, solve: undefined }));
+vi.mock('../src/auto/grid/relations.js', async original => {
+  const real = await original<Record<string, Fn>>();
+  return { ...real, relationPacker: (...args: unknown[]) => { spy.table.push([args[2], args[3]]); return real.relationPacker!(...args); } };
+});
+beforeEach(() => Object.assign(spy, { slots: 0, table: [], blocked: () => false, solve: undefined }));
 
 const { autoLayout, NoValidLayout, parse } = await import('../src/index.js');
 const { renderMain } = await import('../src/render/cli.js');
@@ -42,6 +46,11 @@ describe('slots of the relations strategy', () => {
       expect(own.length).toBeGreaterThan(0);
       expect(own.every(c => c.engine === 'grid' && slots.some(s => s.slot === c.variant && s.candidates > 0))).toBe(true);
     }
+  });
+
+  it('use the seed, the preferences, the port policy and the name turn of the contract', () => {
+    autoLayout(parse(rows));
+    expect(spy.table).toEqual([['hub', 'canonical', 0, false], ['flow', 'none', 1, true], ['flow', 'reverse', 0, true], ['hub', 'none', 1, false]]);
   });
 
   it('give two slots to preferences alone in every mode, and none to a search without grid', () => {
