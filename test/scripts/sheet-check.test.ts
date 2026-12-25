@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as api from '../../src/index.js';
 import {
   bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
   replayProblems, svgProblems, wiringProblems,
@@ -426,5 +427,31 @@ describe('placementProblems', () => {
     expect(placementProblems(doc([{ above: ['a', 'b'] }]), touching)).toEqual([]);
     const without = { ...drawing, items: drawing.items.filter((b) => b.id !== 'd') };
     expect(placementProblems(doc([{ sameRow: ['a', 'd'] }]), without)).toEqual(['sameRow [a, d]: a node is not drawn']);
+  });
+});
+
+describe('the viewport check', () => {
+  const screen = (sheet: string) => `portograph: 3
+${sheet}classes: {provider: {portLabel: {fontSize: 16, minScreenPx: 10}}}
+nodes: {p: {class: provider, ports: [a_long_provider_name]}, r: {ports: [e1]}}
+links: [[p.a_long_provider_name, r.e1]]
+`;
+  const measured = (text: string, engine: object = api) => measureSheet(engine, text);
+
+  it('passes a sheet whose names are large enough on its screen', () => {
+    expect(measured(screen('sheet: {viewport: {width: 2000, height: 2000}}\n')).cells.checks).toBe('-');
+  });
+
+  it.each([
+    ['VIEWPORT_TEXT_SMALL', 'sheet: {viewport: {width: 100, height: 100}}\n'],
+    ['VIEWPORT_MISSING', ''],
+  ])('fails a sheet with %s', (code, sheet) => {
+    const result = measured(screen(sheet));
+    expect(result.cells.checks).toBe('viewport');
+    expect(result.problems.viewport).toEqual([expect.stringContaining(`${code}: `)]);
+  });
+
+  it('skips the check for a build without viewportWarnings', () => {
+    expect(measured(screen(''), { ...api, viewportWarnings: undefined }).cells.checks).toBe('-');
   });
 });

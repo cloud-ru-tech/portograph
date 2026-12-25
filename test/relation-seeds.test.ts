@@ -72,6 +72,9 @@ describe('rows that read the relations', () => {
     expect([left(text('x, y')), left(text('y, x')), left(text('x, g').replace('sameRow: [a, x]', 'sameRow: [a, b]'))]).toEqual([1, 1, 0]);
     // The order can also go over a member that stands in no row.
     expect(left(`groups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}, z: {}}\nlinks: []\nplacement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, z]}, {above: [z, y]}]`)).toBe(1);
+    // A row is no member: `g` is the first member and stands over the first row.
+    const first = 'groups: {g: {}}\nnodes: {a: {group: g}, x: {}, y: {}}\nlinks: []\nplacement: [{above: [g, x]}, {sameRow: [x, y]}]';
+    expect([left(first), seeded(first, { axis: 'rows' })['']]).toEqual([0, '> g | x y']);
     // Each container counts.
     expect(left(`groups: {g: {}, k: {}, h: {parent: k}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}, c: {group: h}, d: {group: h}, u: {group: k}, v: {group: k}}\nlinks: []
 placement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, y]}, {sameRow: [c, u]}, {sameRow: [d, v]}, {above: [u, v]}]`)).toBe(2);
@@ -144,6 +147,9 @@ describe('columns of a container that a row crosses', () => {
     expect(nodes('a b c d e f g m', `${chain('abcde')}, [m, c], [m, e]`, '{sameRow: [a, b, c, d, e]}, {sameRow: [f, g]}')).toBe('v a | b | f | c | g | d | m | e');
     // Equal loads: the left one.
     expect(nodes('a b c d e m', `${chain('abc')}, [m, a], [m, c]`, '{sameRow: [a, b, c]}, {sameRow: [d, e]}')).toBe('v a | d m | b | e | c');
+  });
+  it('put a member with links to two members of one column into that column', () => {
+    expect(nodes('a b c d x', '[a, x], [c, x]', '{sameRow: [a, b]}, {sameRow: [c, d]}')).toBe('v a x c | b d');
   });
   it('compare the exact mean of the links', () => {
     // Two links to `a` at 0 and three to `c` at 4: the mean 2.4 is nearer to 3. The middle would be a tie for 1.

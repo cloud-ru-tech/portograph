@@ -299,9 +299,11 @@ cost 1.8 more than the best known start, now 0.6. The rules:
   that a row crosses share a layer. A member stands under all that stand above it.
   Reverse the order for BT. Rows that share a member are one layer. That is not always
   possible: two rows can cross one frame at different heights, and `above` can order the
-  nodes that they hold beside it. Before the layers settle, leave out each row (in
-  canonical order) that would close a cycle with the order, and count it in
-  `dropped.layers`. What is left has a solution, so the layers always settle.
+  nodes that they hold beside it. Before the layers settle, take the rows one by one:
+  first the required ones, then the preferences that the start added, in the order in
+  which it tried them (see the table below). Leave out each row that would close a cycle
+  with the order, and count it in `dropped.layers`. Thus 200 and 201 can leave out
+  different preferred rows. What is left has a solution, so the layers always settle.
 - **Columns that a row crosses.** The members of the row stand side by side with one
   free column between two of them. More rows use the same columns, a shorter one on the
   middle. The other members follow in waves from their links. In each wave first a member

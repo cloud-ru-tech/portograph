@@ -779,6 +779,8 @@ export function measureSheet(api, text) {
   found.wiring.push(...wiringProblems(doc, replayed));
   found.geometry.push(...geometryProblems(replayed));
   found.placement.push(...placementProblems(doc, replayed));
+  // A base build from before the screen size has no such function; only its side skips the check.
+  if (typeof api.viewportWarnings === 'function') found.viewport.push(...api.viewportWarnings(replayed, doc).map((warning) => `${warning.code}: ${oneLine(warning.message, 300)}`));
   const metrics = evaluation.metrics ?? {};
   const count = (value) => (finite(value) ? String(Math.round(value)) : '0');
   const failed = CHECKS.filter((id) => found[id].length > 0);
