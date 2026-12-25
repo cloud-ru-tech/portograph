@@ -180,6 +180,14 @@ describe('a rule of the revisions past the ranking', () => {
     expect(wins({}, leader, next)).toBe(true);
   });
 
+  it('may gain a preference', () => {
+    const gain = { ...doc, placement: [wish({ above: ['b', 'a'] })] }, leader = candidate(gain, low), next = { ...candidate(gain, high), revisions: ['frame-routes' as const] };
+    expect([leader.metrics.placementCost, next.metrics.placementCost]).toEqual([missWeight, 0]);
+    // Other terms take the whole gain, so the ranking does not decide.
+    next.metrics.cost = leader.metrics.cost;
+    expect(wins(makeNetwork(gain), leader, next)).toBe(true);
+  });
+
   it('nor for a visible gap between parallel runs', () => {
     const leader = candidate(doc, low), next = { ...revised(high, 'compact'), revisions: ['clearance' as const] };
     // Two level runs 3 px apart read as one stroke; the revision takes them apart.
