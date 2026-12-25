@@ -115,8 +115,10 @@ it('buys a steep crossing only after checking the whole drawing and both termina
 it('buys no crossing with a preferred relation',()=>{
   // The new route leaves other sides of its two nodes. On the turned sheet their ports then stand above and below them.
   const run=(turned:boolean,want:'lost'|'gained')=>{
-    const {net,base}=fixture(2400,0,false,turned),next=improveDetours(net,base,()=>false,detourWork(),[])!;
+    const {net,base}=fixture(20000,0,false,turned),next=improveDetours(net,base,()=>false,detourWork(),[])!;
     expect(next.metrics.crossings).toBeGreaterThan(base.metrics.crossings);
+    // The detour is so long that its return is worth more than the miss, so only the veto can refuse it.
+    expect(base.metrics.cost-next.metrics.cost).toBeGreaterThan(missWeight);
     const relations=contested(doc,base.drawing,next.drawing),own=relations.with([relations[want]!]);
     const {metrics}=evaluate(own.net,own.drawing);
     return {before:metrics.placementCost,after:improveDetours(own.net,{...base,...own,metrics},()=>false,detourWork(),[])?.metrics.placementCost};
