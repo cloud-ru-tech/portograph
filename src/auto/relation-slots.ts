@@ -11,13 +11,16 @@ import { routeProposal } from './route-proposal.js';
 import type { Candidate, Refusal } from './ranking.js';
 import type { Engine, Network } from './types.js';
 
-/** The starts of the `relations` strategy, by grid variant. `policy` is the port policy of `placeScene`. */
+/**
+ * The starts of the `relations` strategy, by grid variant. `policy` is the port policy of `placeScene`. Names on top and
+ * bottom are turned (`outward`), upright, or as the node area decides (`measured`). Two starts always offer them upright.
+ */
 const SLOTS = {
   200: { layers: 'flow', axis: 'rows', preferences: 'canonical', policy: 0, outward: true },
-  201: { layers: 'hub', axis: 'relations', preferences: 'reverse', policy: 1, outward: false },
+  201: { layers: 'hub', axis: 'relations', preferences: 'reverse', policy: 1, outward: 'measured' },
   202: { layers: 'hub', axis: 'rows', preferences: 'none', policy: 0, outward: false },
   203: { layers: 'flow', axis: 'columns', preferences: 'none', policy: 1, outward: false },
-} as const satisfies Record<number, Seed & { preferences: Preferences; policy: 0 | 1; outward: boolean }>;
+} as const satisfies Record<number, Seed & { preferences: Preferences; policy: 0 | 1; outward: boolean | 'measured' }>;
 export type RelationSlot = keyof typeof SLOTS;
 
 /** Which part of a search a batch is. A fallback is the full search after a fast one without a candidate. */
@@ -74,13 +77,16 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const turnable = policyMatters(net.pins);
   for (const slot of slots) {
-    const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0 };
-    const origin = { engine: 'grid' as const, variant: slot, ...(outward && turnable ? { portOrientation: 'outward' as const } : {}), strategy: 'relations' as const };
+    const { preferences, policy, outward: names, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0 };
+    const origin: Pick<Candidate, 'variant' | 'portOrientation'> & { engine: 'grid'; strategy: 'relations' } = { engine: 'grid', variant: slot, strategy: 'relations' };
+    const turned = (outward: boolean) => { if (outward && turnable) origin.portOrientation = 'outward'; };
+    turned(names === true);
     outcomes.push(outcome);
     let stage: RefusalStage = 'place';
     try {
       const pack = relationPacker(net, relations, seed, preferences, counts => { outcome.dropped = counts; });
-      const { scene, packs } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, outward);
+      const { scene, packs, outward } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names);
+      turned(outward);
       outcome.packs = packs;
       clearExits(scene, net);
       const key = digest(scene), earlier = seen.get(key);

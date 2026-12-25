@@ -326,7 +326,7 @@ Outward turns eligible names subject to each pin's policy.
 | Grid variant | Layers | Axis without a flow | Add preferences | Port policy | Outward |
 |---|---|---|---|---|---|
 | 200 | flow | rows | canonical | 0 | yes |
-| 201 | hub | relations | reverse | 1 | no |
+| 201 | hub | relations | reverse | 1 | measured |
 | 202 | hub | rows | none | 0 | no |
 | 203 | flow | columns | none | 1 | no |
 
@@ -334,6 +334,32 @@ The table comes from routes of all 24 combinations of layers, axis, policy and o
 names (rows only with a flow) on the core maps, the rule sheets and about 800 random sheets.
 The four starts that are best together differ in all factors. 200 and 201 are the pair for
 a fast search: the best pair on the core maps, and near the best on the random sheets.
+
+`measured` starts with upright names. After the first pack it compares the summed node area
+with upright and with turned names, each port on its own best side. It turns the names once when
+the area falls to `TURNED_AREA` (0.8) or less. Many upright names on top and bottom make a node
+long, and turned ones take one text height each. 202 and 203 stay upright: there the
+measured turn made more random sheets worse than better, and an author who prefers upright names
+still gets such starts in a full search.
+
+### Slim nodes
+
+The box of a node is max(N, S) by max(W, E). `orderPorts` gives each port the side of the
+smallest angle, so a node with many ports to several directions gets wide and high with an empty
+middle. In the relation starts `slimSides` (`place.ts`) gathers the ports of such a node on one axis:
+
+- Compare the box with all ports moved from left and right to top and bottom, and the reverse.
+  A port moves only when each of its other ends lies completely beyond the new side. Without this
+  condition the links go round the node: on the compact core map 298 bends instead of 166.
+- Ports of the short sides stay there while the box does not grow for them, those with
+  the strongest pull first. All four sides stay in use.
+- Take the smaller box only when its area is at most `SLIM_AREA` (0.7) of the present one and its short
+  side loses at least `SLIM_SAVING` (72 px, two gaps between nodes). Ties go to the axis with fewer moves.
+- The first choice of the axis holds for the later packs. A node that changes back and forth does not settle.
+
+Sizes are measured: the pitch of upright and turned names, the port text size, the title and the icon.
+Idle ports follow after the rule and fill the free room. Ordinary starts (`placeScene`) do not use the rule,
+so a sheet without `placement` keeps its drawing.
 
 | Input | Fast | Full | Additional slots on fallback |
 |---|---|---|---|

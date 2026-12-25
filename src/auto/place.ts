@@ -44,7 +44,11 @@ type Sides = Record<Face, Slot[]>;
 interface PairedAxis { owners: ReadonlyMap<string,object>; columns: boolean }
 export type PortPlan = ReadonlyMap<string, { side: Face; order: number }>;
 
-function orderPorts(net: Network, boxes: Placement, variant: number, outward: boolean, paired?: PairedAxis, plan?: PortPlan): Map<string, Sides> {
+/** The nodes whose ports are gathered on one axis, by ID: true for top and bottom. */
+type Gathered = Map<string, boolean>;
+
+/** `gathered` turns the rule for slim nodes on (`slimSides`) and keeps its choices from pass to pass. */
+function orderPorts(net: Network, boxes: Placement, variant: number, outward: boolean, paired?: PairedAxis, plan?: PortPlan, gathered?: Gathered): Map<string, Sides> {
   const all = new Map<string, Sides>();
   for (const item of net.items) all.set(item.id, { N: [], S: [], W: [], E: [] });
   const targets = new Map(net.pins.map(p => [p.id, [] as { end: Pin; index: number }[]]));
@@ -102,6 +106,12 @@ function orderPorts(net: Network, boxes: Placement, variant: number, outward: bo
     all.get(pin.owner)![side].push({ pin: sized, order: fixed?.order ?? (horizontal(side) ? x : y) / far.length, tie: far[0]!.index });
     load[side] += pitch(sized, side);
   }
+  if (gathered) for (const item of net.items) if (item.kind === 'node') {
+    const slim = slimSides(item, all.get(item.id)!, boxes[item.id]!, id => targets.get(id)!.map(({ end }) => boxes[end.owner]!), pin => pins.get(pin.id)!, outward, gathered);
+    if (!slim) continue;
+    all.set(item.id, slim);
+    for (const side of faces) loads.get(item.id)![side] = slim[side].reduce((n, s) => n + pitch(s.pin, side), 0);
+  }
   for (const sides of all.values()) for (const side of faces) {
     sides[side].sort((a, b) => a.order - b.order || a.tie - b.tie);
   }
@@ -148,6 +158,62 @@ function required(item: Item, sides: Sides) {
     w: Math.max(item.w, left + right + Math.max(item.title.w + 18, total('N') + 8, total('S') + 8)),
     h: Math.max(item.h, top + bottom + Math.max(item.title.h + 14, total('W') + 8, total('E') + 8)),
   };
+}
+
+/** The slim box has at most this part of the area of the present one. A smaller change is not worth the move of a port. */
+const SLIM_AREA = 0.7;
+/** The short side of the box loses at least this many px, two gaps between nodes. Less is not visible on the sheet. */
+const SLIM_SAVING = 72;
+
+/** Each linked port with the boxes at its other ends, and their mean centre. */
+interface Seat { slot: Slot; side: Face; ends: Placement[string][]; at: Point }
+
+/** The sides of a node when its ports leave the left and the right for the top and the bottom (`rows`), or the reverse. */
+function gather(item: Item, seats: readonly Seat[], rows: boolean, box: Rect, pinOf: (pin: Pin) => Pin, outward: boolean) {
+  const sides: Sides = { N: [], S: [], W: [], E: [] }, short = rows ? 'h' : 'w', middle = center(box);
+  const beyond = (b: Rect, side: Face) => ({ N: b.y + b.h <= box.y, S: b.y >= box.y + box.h, W: b.x + b.w <= box.x, E: b.x >= box.x + box.w })[side];
+  const movable: (Seat & { to: Face; pull: number })[] = [];
+  for (const seat of seats) {
+    const dx = seat.at.x - middle.x, dy = seat.at.y - middle.y, to: Face = rows ? (dy < 0 ? 'N' : 'S') : dx < 0 ? 'W' : 'E';
+    // A link never goes round the node: the other ends lie completely beyond the new side.
+    if (horizontal(seat.side) !== rows && seat.ends.every(b => beyond(b, to)))
+      movable.push({ ...seat, to, pull: rows ? Math.abs(dx) / (Math.abs(dy) + 1) : Math.abs(dy) / (Math.abs(dx) + 1) });
+    else sides[seat.side].push(seat.slot);
+  }
+  // First come the ports that point most along their present side. They stay while the short side does not grow for them.
+  // A port of the node has its own first link, so `tie` ends the order.
+  const least = required(item, sides)[short];
+  let moved = 0;
+  for (const { slot, side, to, at } of movable.sort((a, b) => b.pull - a.pull || a.slot.tie - b.slot.tie)) {
+    sides[side].push(slot);
+    if (required(item, sides)[short] <= least) continue;
+    sides[side].pop();
+    const pin = pinOf(slot.pin);
+    sides[to].push({ pin: { ...pin, ...sizeOnFace(pin, to, outward) }, order: horizontal(to) ? at.x : at.y, tie: slot.tie });
+    moved++;
+  }
+  return { rows, sides, moved, ...required(item, sides) };
+}
+
+/**
+ * Many ports on both axes make a node wide and high, with an empty middle: the box is max(N, S) by max(W, E). Such a
+ * node gathers its ports on one axis when that makes the box clearly smaller. Ports of the other axis stay while they
+ * fit the size that the node has anyway, so all four sides stay in use. The first choice of the axis holds for the
+ * later passes, because a change back and forth would never settle.
+ */
+function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => Placement[string][], pinOf: (pin: Pin) => Pin, outward: boolean, gathered: Gathered): Sides | undefined {
+  const seats = faces.flatMap(side => sides[side].map((slot): Seat => {
+    const ends = endsOf(slot.pin.id), mean = (axis: 'x' | 'y') => ends.reduce((n, b) => n + center(b)[axis], 0) / ends.length;
+    return { slot, side, ends, at: { x: mean('x'), y: mean('y') } };
+  }));
+  const now = required(item, sides), area = (b: { w: number; h: number }) => b.w * b.h, axis = gathered.get(item.id);
+  const [best] = (axis === undefined ? [true, false] : [axis]).map(rows => gather(item, seats, rows, box, pinOf, outward))
+    .filter(next => next.moved && (axis === undefined
+      ? area(next) <= SLIM_AREA * area(now) && Math.min(now.w, now.h) - Math.min(next.w, next.h) >= SLIM_SAVING
+      : area(next) < area(now)))
+    .sort((a, b) => area(a) - area(b) || a.moved - b.moved);
+  if (best) gathered.set(item.id, best.rows);
+  return best?.sides;
 }
 
 function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): Scene {
@@ -289,6 +355,17 @@ const seatedDepths = (orders: ReadonlyMap<string, Sides>): Depths => new Map([..
   return [id, { N: deepest('N'), E: deepest('E'), S: deepest('S'), W: deepest('W') }];
 }));
 
+/** Turned names must bring the node area down to this part of the area with upright names. */
+const TURNED_AREA = 0.8;
+/** Whether port names turned on top and bottom make the nodes of the sheet clearly smaller, with each port on its own best side. */
+function turnedIsSmaller(net: Network, boxes: Placement, variant: number) {
+  const area = (outward: boolean) => {
+    const orders = orderPorts(net, boxes, variant, outward);
+    return net.items.reduce((n, item) => { const { w, h } = required(item, orders.get(item.id)!); return item.kind === 'node' ? n + w * h : n; }, 0);
+  };
+  return area(true) <= TURNED_AREA * area(false);
+}
+
 /** The growth repacks of a solved scene. With the first and the final pack this bounds a scene to five packs. */
 const GROWTHS = 3;
 
@@ -296,15 +373,19 @@ const GROWTHS = 3;
  * Place with a packer whose heights must survive the terminals (`grid/relations.ts`). The packer takes the depth of
  * the seated terminals. Bodies grow to fit their terminals, at most `GROWTHS` times. An order that needs more room after
  * that gives way to the last order that fitted, and the frozen orders get one more pack: no later step moves a box.
+ * Nodes with many ports stay slim (`slimSides`). The port policy `measured` starts upright and turns the names once,
+ * after the first pack, when the nodes are clearly smaller then.
  */
-export function placeSolved(network: Network, pack: (net: Network, depths: Depths) => Placement, variant: number, outward: boolean) {
+export function placeSolved(network: Network, pack: (net: Network, depths: Depths) => Placement, variant: number, policy: boolean | 'measured') {
   const net = { ...network, items: network.items.map(item => ({ ...item })) };
-  let packs = 0;
+  let packs = 0, outward = policy === true;
+  const gathered: Gathered = new Map();
   const solve = (depths: Depths) => { packs++; return extendBars(net, pack(net, depths)); };
   const seats = new Map<string, Sides>();
   let boxes = solve(possibleDepths(net, outward));
+  if (policy === 'measured') outward = turnedIsSmaller(net, boxes, variant);
   for (let growth = 0; ; growth++) {
-    const orders = orderPorts(net, boxes, variant, outward);
+    const orders = orderPorts(net, boxes, variant, outward, undefined, undefined, gathered);
     let grew = false;
     for (const item of net.items) {
       const sides = orders.get(item.id)!, need = required(item, sides), box = boxes[item.id]!;
@@ -317,5 +398,5 @@ export function placeSolved(network: Network, pack: (net: Network, depths: Depth
     if (!grew || growth === GROWTHS) break;
     boxes = solve(seatedDepths(seats));
   }
-  return { scene: assemble(net, solve(seatedDepths(seats)), seats), packs };
+  return { scene: assemble(net, solve(seatedDepths(seats)), seats), packs, outward };
 }

@@ -39,6 +39,9 @@ export const coreMap = (variant: 'in-each-hub' | 'for-each-destination') => desc
     expect(before.recommended.strategy).toBe('relations');
     for (const [of, result] of [[doc, before], [next, autoLayout(next, { fast })], [next, autoLayout(next, { fast, previous })]] as const)
       for (const { drawing } of [result.recommended, ...result.alternatives]) sound(of, drawing);
+    // No node is wide and high: its ports are on one axis, apart from those that fit anyway.
+    const nodes = before.recommended.drawing.items.filter(b => b.kind === 'node');
+    expect(Math.max(...nodes.map(b => Math.min(b.w, b.h)))).toBeLessThan(230);
     if (size === 16) for (const { drawing } of [before.recommended, ...before.alternatives]) {
       const names = drawing.pins.filter(p => p.owner.startsWith('providers') && p.kind === 'named');
       expect(names.length).toBeGreaterThan(20);

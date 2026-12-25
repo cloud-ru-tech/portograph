@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import { canonicalDrawing, firstDifference, reversed, reversedPlacement } from '../scripts/r3-lib.mjs';
+import { autoLayout, makeNetwork, parse } from '../src/index.js';
+import { orderForSearch } from '../src/auto/order.js';
+import { placeScene, placeSolved } from '../src/auto/place.js';
+import type { Face, Network, Placement, Scene } from '../src/auto/types.js';
+
+type Bundle = { x: number; y: number; links: number; group?: string };
+/** A node `hub` at the origin, and for each neighbour its centre and its links to the hub. The packer never moves a centre. */
+function star(around: Record<string, Bundle>, { label = 'hub', name = 'p', classes = '' } = {}) {
+  const ids = Object.keys(around), ports = (id: string) => Array.from({ length: around[id]!.links }, (_, i) => `${name}${id}${i}`);
+  const doc = parse(`${classes}nodes:
+  hub: {label: ${label}, ${classes && 'class: big, '}ports: [${ids.flatMap(ports).join(', ')}]}
+${ids.map(id => `  ${id}: {ports: [${ports(id).join(', ')}]}`).join('\n')}
+links: [${ids.flatMap(id => ports(id).map(p => `[hub.${p}, ${id}.${p}]`)).join(', ')}]`);
+  const net = orderForSearch(makeNetwork(doc));
+  const pack = (sized: Network): Placement => Object.fromEntries(sized.items.map(({ id, w, h }) => {
+    const { x, y } = around[id] ?? { x: 0, y: 0 };
+    return [id, { x: x - w / 2, y: y - h / 2, w, h }];
+  }));
+  return { plain: (outward = false) => placeScene(net, pack, 1, outward), slim: (policy: boolean | 'measured' = false) => placeSolved(net, pack, 1, policy) };
+}
+const box = ({ items }: Scene, id = 'hub') => items.find(b => b.id === id)!;
+const sides = ({ pins }: Scene, id = 'hub') => Object.fromEntries((['N', 'E', 'S', 'W'] as Face[]).map(side => [side, pins.filter(p => p.owner === id && p.side === side).length]));
+const shape = (scene: Scene) => ({ ...sides(scene), w: Math.round(box(scene).w), h: Math.round(box(scene).h) });
+
+describe('a node with many ports on both axes', () => {
+  // By the angle alone 12 ports go to the top and 14 to the right. The right node also lies completely above the hub.
+  const both = { up: { x: 0, y: -900, links: 12 }, side: { x: 1400, y: -900, links: 14 } };
+
+  it('gathers them on one axis when the other nodes lie beyond that side', () => {
+    const { plain, slim } = star(both), before = plain(true), { scene } = slim(true);
+    expect(sides(before)).toEqual({ N: 12, E: 14, S: 0, W: 0 });
+    const [was, now] = [box(before), box(scene)];
+    expect(now.w * now.h).toBeLessThanOrEqual(0.7 * was.w * was.h);
+    expect(Math.min(was.w, was.h) - Math.min(now.w, now.h)).toBeGreaterThanOrEqual(72);
+    // One port fits beside the title in any case, so the right side stays in use.
+    expect(sides(scene)).toEqual({ N: 25, E: 1, S: 0, W: 0 });
+  });
+
+  it('does the same for the other axis', () => {
+    const { plain, slim } = star({ right: { x: 1400, y: 0, links: 14 }, below: { x: 1000, y: 1100, links: 12 } });
+    expect(sides(plain(true))).toEqual({ N: 0, E: 14, S: 12, W: 0 });
+    const { scene } = slim(true), hub = box(scene);
+    expect(sides(scene).E).toBeGreaterThan(20);
+    expect(hub.w).toBeLessThan(120);
+  });
+
+  it('uses the side toward the other end', () => {
+    const { slim } = star({ up: { x: 0, y: -900, links: 12 }, high: { x: 1400, y: -900, links: 8 }, low: { x: 1400, y: 900, links: 8 } });
+    expect(sides(slim(true).scene)).toEqual({ N: 19, E: 1, S: 8, W: 0 });
+  });
+
+  it('keeps the ports of a node that stands beside it, because their links would go round', () => {
+    const level = { up: { x: 0, y: -900, links: 12 }, side: { x: 1400, y: 0, links: 14 } }, { plain, slim } = star(level);
+    expect(shape(slim(true).scene)).toEqual(shape(plain(true)));
+  });
+
+  it('leaves a node alone when the change is small', () => {
+    const { plain, slim } = star({ up: { x: 0, y: -900, links: 4 }, side: { x: 1400, y: -900, links: 4 } });
+    expect(sides(plain(true))).toEqual({ N: 4, E: 4, S: 0, W: 0 });
+    expect(shape(slim(true).scene)).toEqual(shape(plain(true)));
+  });
+
+  it('keeps the ports that fit beside a large title', () => {
+    const classes = 'classes: {big: {title: {fontSize: 72}}}\n', { slim } = star(both, { classes, label: 'Core' });
+    expect(sides(slim(true).scene).E).toBeGreaterThan(sides(star(both).slim(true).scene).E!);
+  });
+
+  it('does not change an ordinary start', () => {
+    const { plain } = star(both);
+    expect(sides(plain(false)).E).toBe(14);
+  });
+
+  it('settles in at most five packs', () => {
+    for (const policy of [true, false, 'measured'] as const) expect(star(both).slim(policy).packs).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('the measured turn of port names', () => {
+  const above = { up: { x: 0, y: -900, links: 14 }, down: { x: 0, y: 900, links: 14 } };
+  it('turns the names when upright ones make the nodes clearly larger', () => {
+    const { slim } = star(above, { name: 'uplink' });
+    expect(slim('measured').outward).toBe(true);
+    expect(slim('measured').scene).toEqual(slim(true).scene);
+    expect(box(slim('measured').scene).w).toBeLessThan(box(slim(false).scene).w / 2);
+  });
+  it('leaves them upright on the left and the right, and where the title sets the width', () => {
+    const across = { left: { x: -900, y: 0, links: 3 }, right: { x: 900, y: 0, links: 3 } };
+    for (const { slim } of [star(across, { name: 'uplink' }), star({ up: { x: 0, y: -900, links: 1 } })]) {
+      expect(slim('measured').outward).toBe(false);
+      expect(slim('measured').scene).toEqual(slim(false).scene);
+    }
+  });
+});
+
+it('does not read the order of the input', () => {
+  const ports = (n: number, p: string) => Array.from({ length: n }, (_, i) => p + i);
+  const text = `groups: {g: {}}
+nodes:
+  t: {group: g, ports: [${ports(10, 't')}]}
+  r: {group: g, ports: [${[...ports(10, 't'), ...ports(9, 'a'), ...ports(9, 'b'), ...ports(9, 'c')]}]}
+  a: {ports: [${ports(9, 'a')}]}
+  b: {ports: [${ports(9, 'b')}]}
+  c: {ports: [${ports(9, 'c')}]}
+links:
+${[...ports(10, 't').map(p => `  - [t.${p}, r.${p}]`), ...['a', 'b', 'c'].flatMap(n => ports(9, n).map(p => `  - [r.${p}, ${n}.${p}]`))].join('\n')}
+placement:
+  - {above: [t, g]}
+  - {sameRow: [a, b]}
+`;
+  const lay = (yaml: string) => canonicalDrawing(autoLayout(parse(yaml)).recommended.drawing), written = lay(text);
+  for (const turned of [...(['nodes', 'links'] as const).map(key => reversed(text, key)), reversedPlacement(text)]) {
+    expect(turned).not.toBe(text);
+    expect(firstDifference(written, lay(turned))).toBeUndefined();
+  }
+});

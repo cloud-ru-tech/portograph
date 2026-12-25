@@ -101,6 +101,8 @@ the outward pass do not repeat them.
   rows of the start and each common row centre follows as a suggestion: it stays only when the bounds still have a solution.
 - Along x a container that keeps its cuts takes the positions of the ordinary grid. After a lost cut, members whose heights
   meet stand side by side in seed order.
+- A node with many ports on both axes gathers them on one axis when its box gets clearly smaller and no link must go
+  round it (`slimSides`, `place.ts`). Start 201 turns the port names when that makes the nodes clearly smaller.
 - `placeSolved` (`place.ts`) packs once with every terminal on every face, at most three times more while bodies grow, and once
   with the frozen terminals. An order that no longer fits gives way to the last one that did. `y` is not rounded: rounding each
   box alone would split a row of odd and even heights. The bounds are half pixels, so a frame in a common row can put its

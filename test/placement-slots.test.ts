@@ -67,7 +67,7 @@ describe('slots of the relations strategy', () => {
   it('use the seed, the preferences, the port policy and the name turn of the contract', () => {
     autoLayout(parse(rows));
     expect(spy.table).toEqual([
-      [{ layers: 'flow', axis: 'rows' }, 'canonical', 0, true], [{ layers: 'hub', axis: 'relations' }, 'reverse', 1, false],
+      [{ layers: 'flow', axis: 'rows' }, 'canonical', 0, true], [{ layers: 'hub', axis: 'relations' }, 'reverse', 1, 'measured'],
       [{ layers: 'hub', axis: 'rows' }, 'none', 0, false], [{ layers: 'flow', axis: 'columns' }, 'none', 1, false]]);
   });
 
@@ -167,6 +167,18 @@ describe('slots of the relations strategy', () => {
     expect(refused.filter(r => r.strategy === 'relations').length).toBe(1);
   });
 
+  it('turn the names of start 201 only where that makes the nodes clearly smaller', () => {
+    const policy = (text: string) => {
+      const { recommended, alternatives } = autoLayout(parse(text), { fast: true });
+      return [recommended, ...alternatives].flatMap(c => [c, ...c.alsoFoundBy ?? []]).find(c => c.variant === 201)!.portOrientation;
+    };
+    const names = (to: string, n: number, name: string) => Array.from({ length: n }, (_, i) => name + to + i);
+    const sheet = (n: number, name: string) => `nodes: {a: {ports: [${[...names('b', n, name), ...names('c', n, name)]}]}, b: {ports: [${names('b', n, name)}]}, c: {ports: [${names('c', n, name)}]}}
+links: [${['b', 'c'].flatMap(to => names(to, n, name).map(p => `[a.${p}, ${to}.${p}]`))}]
+placement: [{sameRow: [b, c]}, {above: [a, b]}]`;
+    expect(policy(sheet(12, 'uplink'))).toBe('outward');
+    expect(policy(sheet(1, 'p'))).toBeUndefined();
+  });
   it('name the outward policy only where it decides the turn of a port', () => {
     const origin = (turn: string) => {
       const { recommended, alternatives } = autoLayout(parse(`classes: {up: {portLabel: {turn: ${turn}}}}\nnodes: {a: {class: up, ports: [p]}, b: {}}\nlinks: [[a.p, b]]\nplacement: [{above: [a, b]}]`), { engine: 'grid', fast: true });
