@@ -20,7 +20,7 @@ export interface PlacementAttempts {
   held: number[];
 }
 
-/** The slots of the `relations` strategy. A slot that repeats a scene is attempted and has no placement of its own. */
+/** The scenes of the `relations` strategy: one for each slot, and a second one toward a previous drawing. A repeated scene is attempted and has no placement of its own. */
 export interface SlotCounts { attempted: number; attempts: PlacementAttempts[] }
 
 /** Counts the proposals of one search family. Without a relation it gives no result. */
@@ -63,7 +63,7 @@ const violation = (r: Failure) => r.strategy === 'surviving-routes' ? undefined 
 export function exhaustedText(relations: CompiledPlacement, refused: readonly Failure[], attempts: readonly PlacementAttempts[], fallback: boolean, slots: SlotCounts): string {
   const sum = (count: (a: PlacementAttempts) => number, of = attempts) => of.reduce((n, a) => n + count(a), 0);
   const early = sum(a => a.refused), routed = sum(a => a.routed), tried = sum(a => a.tried), all = [...attempts, ...slots.attempts];
-  const lines = [`No valid drawing found. Relation slots tried: ${slots.attempted}, routed: ${sum(a => a.routed, slots.attempts)}. Other proposals tried: ${tried}. `
+  const lines = [`No valid drawing found. Relation scenes tried: ${slots.attempted}, routed: ${sum(a => a.routed, slots.attempts)}. Other proposals tried: ${tried}. `
     + `Refused before routing: ${early}. Without a placement: ${tried - early - routed}. Routed, or placed with routes: ${routed}.`
     + (fallback ? ' The counts add the fast search and the full search after it, which can repeat a proposal.' : '')];
   for (const [name, stage] of stages) {

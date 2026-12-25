@@ -128,6 +128,27 @@ describe('slots of the relations strategy', () => {
     expect(work!.placement).toMatchObject({ attempted: 4, routed: 3 });
   });
 
+  it('give a second scene only where the old form of a node changes a decision', () => {
+    const doc = parse(rows), previous = saveAutoLayout(doc, autoLayout(doc, { fast: true }).recommended.drawing);
+    for (const [fast, second] of [[true, []], [false, [203]]] as const) {
+      const plain = autoLayout(doc, { fast }).work!, { placement, routes } = autoLayout(doc, { fast, previous }).work!;
+      expect(placement!.slots.filter(s => !s.towardPrevious)).toEqual(plain.placement!.slots);
+      expect(placement!.slots.filter(s => s.towardPrevious).map(s => s.slot)).toEqual(second);
+      if (fast) expect(routes).toBe(plain.routes);
+    }
+  });
+
+  it('do not route a second scene that repeats an earlier one', () => {
+    const doc = parse(rows), plain = autoLayout(doc, { fast: true }), previous = saveAutoLayout(doc, plain.recommended.drawing);
+    let first: unknown;
+    spy.slots = 0;
+    spy.solve = (slot, run) => slot === 0 ? (first = { ...run() as object, differs: true }, structuredClone(first)) : slot === 2 ? structuredClone(first) : run();
+    const { work } = autoLayout(doc, { fast: true, previous });
+    expect(work!.placement!.slots.map(s => [s.slot, s.towardPrevious, s.duplicateOf, s.candidates > 0])).toEqual([[200, undefined, undefined, true], [201, undefined, undefined, true], [200, true, 200, false]]);
+    expect(work!.placement).toMatchObject({ attempted: 3, routed: 2 });
+    expect(work!.routes).toBe(plain.work!.routes);
+  });
+
   it('record a slot that finds no scene or a scene that misses, and go on', () => {
     spy.solve = (slot, run) => {
       if (slot === 0) throw new Error('no heights');
@@ -278,7 +299,7 @@ describe('exhausted search', () => {
       expect(error).toBeInstanceOf(NoValidLayout);
       const { message, code, refused } = error as InstanceType<typeof NoValidLayout>, lines = message.split('\n');
       expect(code).toBe('PLACEMENT_EXHAUSTED');
-      const [, slots, sent, tried, early, unplaced, routed] = /^No valid drawing found\. Relation slots tried: (\d+), routed: (\d+)\. Other proposals tried: (\d+)\. Refused before routing: (\d+)\. Without a placement: (\d+)\. Routed, or placed with routes: (\d+)\./.exec(lines[0]!)!.map(Number) as number[];
+      const [, slots, sent, tried, early, unplaced, routed] = /^No valid drawing found\. Relation scenes tried: (\d+), routed: (\d+)\. Other proposals tried: (\d+)\. Refused before routing: (\d+)\. Without a placement: (\d+)\. Routed, or placed with routes: (\d+)\./.exec(lines[0]!)!.map(Number) as number[];
       expect([slots, sent! <= 4 && sent! > 0]).toEqual([4, true]);
       expect(tried).toBe(early! + unplaced! + routed!);
       expect(early).toBe(refused.filter(r => r.stage === 'place' && r.strategy !== 'relations').length);

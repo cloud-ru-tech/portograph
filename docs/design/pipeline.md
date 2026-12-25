@@ -87,8 +87,9 @@ budget and retries the full budget only when every short-listed proposal fails.
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
 whole sheet. A requirement gets slots 200 and 201 in a fast search and all four in a full one; a fallback adds 202 and 203.
-Preferences alone get 200 and 201. The slots have their own count and their own set of seen scenes. The landscape pass and
-the outward pass do not repeat them.
+Preferences alone get 200 and 201. A slot gives one scene. With a previous drawing it can give a second one, so the limits are
+4 scenes in a fast search or for preferences alone, and 8 in a full search or with a fallback. The scenes have their own count and their own set of seen
+scenes. The landscape pass and the outward pass do not repeat them.
 
 - The packer (`grid/relations.ts`) keeps the slots of the start. `seedSlots` (`grid/relation-seeds.ts`) makes them from the
   relations and the links: `above` gives the order of two layers, members that a row crosses share a layer, and a row gets
@@ -670,7 +671,7 @@ alternative. Replay uses the saved coordinates directly.
 and `placement` on a sheet with placement relations: the outcome of each statement on the final recommended drawing, after the
 end correction (`placementOutcomes`, `src/placement/report.ts`). `score` and the CLI measure it again from the drawing. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the relation slots, the other proposals by what became of them, the first failure of each stage in
+and the message gives the scenes of the relation slots, the other proposals by what became of them, the first failure of each stage in
 proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
 relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
@@ -679,7 +680,7 @@ With a previous drawing, the general family also tries the surviving routes of t
 records a refusal that starts with `Surviving routes:`. It uses no proposal of the limit; the message of an exhausted
 search counts it as placed with routes.
 
-On a sheet with placement relations, a previous drawing can also give a relation start a second scene, in which nodes
+On a sheet with placement relations, a previous drawing can also give a relation slot a second scene, in which nodes
 keep their old form (`runRelationSlots`). It is one more candidate for the ordinary ranking, so the result can differ from
 a search without the previous drawing by more than the stability band.
 

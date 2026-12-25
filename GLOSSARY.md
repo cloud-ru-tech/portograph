@@ -26,7 +26,7 @@ A drawing retained for exact replay of the same topology. It carries its topolog
 A previous drawing can also guide the layout of an edited topology.
 
 **Previous drawing**:
-A saved layout given with `--previous`. It is read only. It breaks close calls between candidates; it is never drawn. On a sheet with `placement` it also adds candidates.
+A saved layout given with `--previous`. It is read only. It breaks close calls between candidates; it is never drawn. On a sheet with `placement` it also adds candidates, so the result can differ by more than a close call.
 
 **Layout file**:
 An authored YAML description of node cells, port lists and coarse routes for one sheet (hand layout).

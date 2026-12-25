@@ -62,11 +62,11 @@ describe('merged rows', () => {
     expect(placement).toEqual({ tried: 4, refused: 1, routed: 2, held: [2, 2] });
     const text = (fallback: boolean) => exhaustedText(compiled, [], [placement!, placement!], fallback, { attempted: 3, attempts: [{ tried: 2, refused: 0, routed: 2, held: [2, 1] }] }).split('\n');
     expect(text(false)).toEqual([
-      'No valid drawing found. Relation slots tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4.',
+      'No valid drawing found. Relation scenes tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4.',
       'Required above [a, e] held in 6 of 8 placements.',
       'Required sameRow [a, d] and sameRow [c, d] held as one row in 5 of 8 placements.',
     ]);
-    expect(text(true)[0]).toBe('No valid drawing found. Relation slots tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4. The counts add the fast search and the full search after it, which can repeat a proposal.');
+    expect(text(true)[0]).toBe('No valid drawing found. Relation scenes tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4. The counts add the fast search and the full search after it, which can repeat a proposal.');
     expect(new PlacementTally(undefined).result()).toEqual({});
   });
 

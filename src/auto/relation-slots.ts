@@ -26,7 +26,7 @@ export type RelationSlot = keyof typeof SLOTS;
 /** Which part of a search a batch is. A fallback is the full search after a fast one without a candidate. */
 export type SearchMode = 'fast' | 'full' | 'fallback';
 
-/** What one slot gave. It counts on entry, also when it finds no heights or repeats a scene. */
+/** What one scene of a slot gave. It counts on entry, also when it finds no heights or repeats a scene. */
 export interface SlotOutcome {
   slot: RelationSlot;
   mode: SearchMode;
@@ -36,19 +36,20 @@ export interface SlotOutcome {
   packs: number;
   /** Suggestions of the seed that the relations did not permit, the cuts and rows of the last pack. A dropped cut is a sign of a poor seed. */
   dropped: Dropped;
-  /** The slot that gave the same scene before. Such a slot is not routed again. */
+  /** The slot that gave the same scene before. A repeated scene is not routed again. */
   duplicateOf?: RelationSlot;
-  /** Where the slot failed. Absent with a candidate or a duplicate. */
+  /** Where the scene failed. Absent with a candidate or a duplicate. */
   stage?: RefusalStage;
   candidates: number;
 }
 
 /** The placement counts of a search, on a sheet with placement relations only. */
 export interface PlacementWork {
-  /** Every slot in the order in which it ran. */
+  /** Every scene of the slots in the order in which it ran. A slot has a second entry for its second scene. */
   slots: SlotOutcome[];
+  /** The number of entries in `slots`. */
   attempted: number;
-  /** Slots that sent a scene to the router. */
+  /** Scenes that went to the router. */
   routed: number;
   /**
    * The other proposals, by family and batch. `unplaced` proposals gave no placement. A drawing that `previous` retains came
