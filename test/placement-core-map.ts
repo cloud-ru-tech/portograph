@@ -5,11 +5,13 @@ import { placementProblems } from '../scripts/sheet-check.mjs';
 import { autoLayout, evaluate, makeNetwork, parse, restoreAutoLayout, saveAutoLayout } from '../src/index.js';
 import type { Drawing, InputDocument } from '../src/index.js';
 
-/** The two core maps with the relations that the ADR is for: the providers of both hubs on one row, each over its hub. */
-const related = (variant: string, size: number, turn = '') => {
-  const text = readFileSync(`goldens/synthetic/a-core-map-with-one-dwdm-node-${variant}.yaml`, 'utf8')
-    + 'placement:\n  - {sameRow: [providers_a, providers_b]}\n  - {above: [providers_a, hub_a]}\n  - {above: [providers_b, hub_b]}\n';
-  return size === 9 ? text : text.replace('groups:\n', `classes: {provider: {portLabel: {fontSize: ${size}${turn}}}}\ngroups:\n`);
+/** The core maps with the providers of both hubs on one row, each over its hub. The sheet has turned names at 16 px; at 9 px it has no classes. */
+const related = (variant: string, size: number) => {
+  const text = readFileSync(`goldens/synthetic/a-core-map-keeps-its-providers-on-one-row-with-one-dwdm-node-${variant}.yaml`, 'utf8');
+  if (size === 16) return text;
+  const plain = text.replace(/^classes: .*\n/m, '');
+  expect(plain).not.toBe(text);
+  return plain;
 };
 /** One provider port and its link more, on the first router of hub A. */
 function edited(text: string) {
@@ -37,13 +39,7 @@ export const coreMap = (variant: 'in-each-hub' | 'for-each-destination') => desc
     expect(before.recommended.strategy).toBe('relations');
     for (const [of, result] of [[doc, before], [next, autoLayout(next, { fast })], [next, autoLayout(next, { fast, previous })]] as const)
       for (const { drawing } of [result.recommended, ...result.alternatives]) sound(of, drawing);
-  });
-
-  it('holds its relations with provider names that are always turned', () => {
-    const doc = parse(related(variant, 16, ', turn: always')), { recommended, alternatives } = autoLayout(doc, { fast: true });
-    expect(recommended.strategy).toBe('relations');
-    for (const { drawing } of [recommended, ...alternatives]) {
-      sound(doc, drawing);
+    if (size === 16) for (const { drawing } of [before.recommended, ...before.alternatives]) {
       const names = drawing.pins.filter(p => p.owner.startsWith('providers') && p.kind === 'named');
       expect(names.length).toBeGreaterThan(20);
       expect(names.every(p => p.turn === 'always' && (p.textRotation === -90) === (p.side === 'N' || p.side === 'S'))).toBe(true);
