@@ -44,11 +44,16 @@ type Sides = Record<Face, Slot[]>;
 interface PairedAxis { owners: ReadonlyMap<string,object>; columns: boolean }
 export type PortPlan = ReadonlyMap<string, { side: Face; order: number }>;
 
-/** The nodes whose ports are gathered on one axis, by ID: true for top and bottom. */
-type Gathered = Map<string, boolean>;
+/** What the rule for slim nodes remembers. */
+interface Slim {
+  /** The nodes whose ports are gathered on one axis, by ID: true for top and bottom. */
+  gathered: Map<string, boolean>;
+  /** The boxes of a previous drawing. A node keeps the form that it had there, unless the other one is much smaller. */
+  previous: ReadonlyMap<string, Rect>;
+}
 
-/** `gathered` turns the rule for slim nodes on (`slimSides`) and keeps its choices from pass to pass. */
-function orderPorts(net: Network, boxes: Placement, variant: number, outward: boolean, paired?: PairedAxis, plan?: PortPlan, gathered?: Gathered): Map<string, Sides> {
+/** `slim` turns the rule for slim nodes on (`slimSides`) and keeps its choices from pass to pass. */
+function orderPorts(net: Network, boxes: Placement, variant: number, outward: boolean, paired?: PairedAxis, plan?: PortPlan, slim?: Slim): Map<string, Sides> {
   const all = new Map<string, Sides>();
   for (const item of net.items) all.set(item.id, { N: [], S: [], W: [], E: [] });
   const targets = new Map(net.pins.map(p => [p.id, [] as { end: Pin; index: number }[]]));
@@ -106,11 +111,11 @@ function orderPorts(net: Network, boxes: Placement, variant: number, outward: bo
     all.get(pin.owner)![side].push({ pin: sized, order: fixed?.order ?? (horizontal(side) ? x : y) / far.length, tie: far[0]!.index });
     load[side] += pitch(sized, side);
   }
-  if (gathered) for (const item of net.items) if (item.kind === 'node') {
-    const slim = slimSides(item, all.get(item.id)!, boxes[item.id]!, id => targets.get(id)!.map(({ end }) => boxes[end.owner]!), pin => pins.get(pin.id)!, outward, gathered);
-    if (!slim) continue;
-    all.set(item.id, slim);
-    for (const side of faces) loads.get(item.id)![side] = slim[side].reduce((n, s) => n + pitch(s.pin, side), 0);
+  if (slim) for (const item of net.items) if (item.kind === 'node') {
+    const next = slimSides(item, all.get(item.id)!, boxes[item.id]!, id => targets.get(id)!.map(({ end }) => boxes[end.owner]!), pin => pins.get(pin.id)!, outward, slim);
+    if (!next) continue;
+    all.set(item.id, next);
+    for (const side of faces) loads.get(item.id)![side] = next[side].reduce((n, s) => n + pitch(s.pin, side), 0);
   }
   for (const sides of all.values()) for (const side of faces) {
     sides[side].sort((a, b) => a.order - b.order || a.tie - b.tie);
@@ -164,6 +169,8 @@ function required(item: Item, sides: Sides) {
 const SLIM_AREA = 0.7;
 /** The short side of the box loses at least this many px, two gaps between nodes. Less is not visible on the sheet. */
 const SLIM_SAVING = 72;
+/** The same part of the area when a previous drawing shows the node in its present form: one more port must not change it. */
+const SLIM_CHANGE = 0.5;
 
 /** Each linked port with the boxes at its other ends, and their mean centre. */
 interface Seat { slot: Slot; side: Face; ends: Placement[string][]; at: Point }
@@ -199,18 +206,22 @@ function gather(item: Item, seats: readonly Seat[], rows: boolean, box: Rect, pi
  * Many ports on both axes make a node wide and high, with an empty middle: the box is max(N, S) by max(W, E). Such a
  * node gathers its ports on one axis when that makes the box clearly smaller. Ports of the other axis stay while they
  * fit the size that the node has anyway, so all four sides stay in use. The first choice of the axis holds for the
- * later passes, because a change back and forth would never settle.
+ * later passes, because a change back and forth would never settle. With a previous drawing the form that the node had
+ * there has the advantage: `SLIM_CHANGE` against it, and any smaller box for it.
  */
-function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => Placement[string][], pinOf: (pin: Pin) => Pin, outward: boolean, gathered: Gathered): Sides | undefined {
+function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => Placement[string][], pinOf: (pin: Pin) => Pin, outward: boolean, { gathered, previous }: Slim): Sides | undefined {
   const seats = faces.flatMap(side => sides[side].map((slot): Seat => {
     const ends = endsOf(slot.pin.id), mean = (axis: 'x' | 'y') => ends.reduce((n, b) => n + center(b)[axis], 0) / ends.length;
     return { slot, side, ends, at: { x: mean('x'), y: mean('y') } };
   }));
-  const now = required(item, sides), area = (b: { w: number; h: number }) => b.w * b.h, axis = gathered.get(item.id);
+  const now = required(item, sides), area = (b: { w: number; h: number }) => b.w * b.h, axis = gathered.get(item.id), old = previous.get(item.id);
+  const form = (b: { w: number; h: number }) => Math.log(b.w / b.h);
+  const accepts = (next: { w: number; h: number }) => {
+    if (axis !== undefined || (old && Math.abs(form(next) - form(old)) < Math.abs(form(now) - form(old)))) return area(next) < area(now);
+    return area(next) <= (old ? SLIM_CHANGE : SLIM_AREA) * area(now) && Math.min(now.w, now.h) - Math.min(next.w, next.h) >= SLIM_SAVING;
+  };
   const [best] = (axis === undefined ? [true, false] : [axis]).map(rows => gather(item, seats, rows, box, pinOf, outward))
-    .filter(next => next.moved && (axis === undefined
-      ? area(next) <= SLIM_AREA * area(now) && Math.min(now.w, now.h) - Math.min(next.w, next.h) >= SLIM_SAVING
-      : area(next) < area(now)))
+    .filter(next => next.moved && accepts(next))
     .sort((a, b) => area(a) - area(b) || a.moved - b.moved);
   if (best) gathered.set(item.id, best.rows);
   return best?.sides;
@@ -376,16 +387,16 @@ const GROWTHS = 3;
  * Nodes with many ports stay slim (`slimSides`). The port policy `measured` starts upright and turns the names once,
  * after the first pack, when the nodes are clearly smaller then.
  */
-export function placeSolved(network: Network, pack: (net: Network, depths: Depths) => Placement, variant: number, policy: boolean | 'measured') {
+export function placeSolved(network: Network, pack: (net: Network, depths: Depths) => Placement, variant: number, policy: boolean | 'measured', previous?: Pick<Scene, 'items'>) {
   const net = { ...network, items: network.items.map(item => ({ ...item })) };
   let packs = 0, outward = policy === true;
-  const gathered: Gathered = new Map();
+  const slim: Slim = { gathered: new Map(), previous: new Map(previous?.items.map(b => [b.id, b])) };
   const solve = (depths: Depths) => { packs++; return extendBars(net, pack(net, depths)); };
   const seats = new Map<string, Sides>();
   let boxes = solve(possibleDepths(net, outward));
   if (policy === 'measured') outward = turnedIsSmaller(net, boxes, variant);
   for (let growth = 0; ; growth++) {
-    const orders = orderPorts(net, boxes, variant, outward, undefined, undefined, gathered);
+    const orders = orderPorts(net, boxes, variant, outward, undefined, undefined, slim);
     let grew = false;
     for (const item of net.items) {
       const sides = orders.get(item.id)!, need = required(item, sides), box = boxes[item.id]!;

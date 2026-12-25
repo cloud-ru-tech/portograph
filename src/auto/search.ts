@@ -117,7 +117,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     if (planned.length) {
       // These starts solve the relations first. They have their own count and leave the ordinary budget alone.
       const solved=runRelationSlots(net,net.relations!,planned,mode,fallback?.seen ?? [],refused,
-        list=>finishCandidates(net,list,refused));
+        list=>finishCandidates(net,list,refused),previous);
       candidates.push(...solved.candidates);
       slots=solved.slots;
     }

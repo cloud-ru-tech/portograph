@@ -18,7 +18,7 @@ links: [${ids.flatMap(id => ports(id).map(p => `[hub.${p}, ${id}.${p}]`)).join('
     const { x, y } = around[id] ?? { x: 0, y: 0 };
     return [id, { x: x - w / 2, y: y - h / 2, w, h }];
   }));
-  return { plain: (outward = false) => placeScene(net, pack, 1, outward), slim: (policy: boolean | 'measured' = false) => placeSolved(net, pack, 1, policy) };
+  return { plain: (outward = false) => placeScene(net, pack, 1, outward), slim: (policy: boolean | 'measured' = false, previous?: Scene) => placeSolved(net, pack, 1, policy, previous) };
 }
 const box = ({ items }: Scene, id = 'hub') => items.find(b => b.id === id)!;
 const sides = ({ pins }: Scene, id = 'hub') => Object.fromEntries((['N', 'E', 'S', 'W'] as Face[]).map(side => [side, pins.filter(p => p.owner === id && p.side === side).length]));
@@ -65,6 +65,24 @@ describe('a node with many ports on both axes', () => {
   it('keeps the ports that fit beside a large title', () => {
     const classes = 'classes: {big: {title: {fontSize: 72}}}\n', { slim } = star(both, { classes, label: 'Core' });
     expect(sides(slim(true).scene).E).toBeGreaterThan(sides(star(both).slim(true).scene).E!);
+  });
+
+  it('keeps the form of a previous drawing near the threshold, and leaves it for a much smaller box', () => {
+    const at = (up: number, side: number) => star({ up: { x: 0, y: -900, links: up }, side: { x: 1400, y: -900, links: side } });
+    const near = at(5, 5), wide = box(near.plain(true)), flat = box(near.slim(true).scene), ratio = flat.w * flat.h / (wide.w * wide.h);
+    // Between the two limits: without a previous drawing the node gets flat.
+    expect(ratio).toBeGreaterThan(0.5);
+    expect(ratio).toBeLessThan(0.7);
+    const boxOf = (w: number, h: number) => ({ items: [{ ...wide, w, h }] }) as unknown as Scene;
+    expect(shape(near.slim(true, near.plain(true)).scene)).toEqual(shape(near.plain(true)));
+    expect(shape(near.slim(true, near.slim(true).scene).scene)).toEqual(shape(near.slim(true).scene));
+    // A node that was flat stays flat also where the saving alone would be too small.
+    const small = at(4, 4);
+    expect(shape(small.slim(true).scene)).toEqual(shape(small.plain(true)));
+    expect(sides(small.slim(true, boxOf(300, 50)).scene)).toMatchObject({ N: 7, E: 1 });
+    // The large node is now less than half of its old box, so an old drawing does not hold it back.
+    const large = at(20, 20);
+    expect(sides(large.slim(true, large.plain(true)).scene).N).toBeGreaterThan(35);
   });
 
   it('does not change an ordinary start', () => {

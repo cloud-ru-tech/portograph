@@ -356,6 +356,9 @@ middle. In the relation starts `slimSides` (`place.ts`) gathers the ports of suc
 - Take the smaller box only when its area is at most `SLIM_AREA` (0.7) of the present one and its short
   side loses at least `SLIM_SAVING` (72 px, two gaps between nodes). Ties go to the axis with fewer moves.
 - The first choice of the axis holds for the later packs. A node that changes back and forth does not settle.
+- With a previous drawing the node keeps the form that it had there: the other form needs at most `SLIM_CHANGE` (0.5)
+  of the area, and its own form only a smaller box. Without this one more port changed a router from slim to flat,
+  and every node of the compact core map moved.
 
 Sizes are measured: the pitch of upright and turned names, the port text size, the title and the icon.
 Idle ports follow after the rule and fill the free room. Ordinary starts (`placeScene`) do not use the rule,

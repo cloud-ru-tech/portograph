@@ -9,7 +9,7 @@ import { digest } from './digest.js';
 import { placeSolved, policyMatters } from './place.js';
 import { routeProposal } from './route-proposal.js';
 import type { Candidate, Refusal } from './ranking.js';
-import type { Engine, Network } from './types.js';
+import type { Drawing, Engine, Network } from './types.js';
 
 /**
  * The starts of the `relations` strategy, by grid variant. `policy` is the port policy of `placeScene`. Names on top and
@@ -70,9 +70,10 @@ export function relationSlots(relations: CompiledPlacement | undefined, only: En
 /**
  * Place, check and route each slot once, apart from the ordinary budget. `earlierScenes` holds the scenes of earlier slots, also
  * of the fast search before a fallback. `finish` keeps the drawings that pass the complete check and records the others.
+ * The nodes of `previous` keep their form near the threshold of the rule for slim nodes.
  */
 export function runRelationSlots(net: Network, relations: CompiledPlacement, slots: readonly RelationSlot[], mode: SearchMode,
-  earlierScenes: SlotBatch['seen'], refused: Refusal[], finish: (candidates: Candidate[]) => Candidate[]) {
+  earlierScenes: SlotBatch['seen'], refused: Refusal[], finish: (candidates: Candidate[]) => Candidate[], previous?: Drawing) {
   const seen = new Map(earlierScenes);
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const turnable = policyMatters(net.pins);
@@ -85,7 +86,7 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
     let stage: RefusalStage = 'place';
     try {
       const pack = relationPacker(net, relations, seed, preferences, counts => { outcome.dropped = counts; });
-      const { scene, packs, outward } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names);
+      const { scene, packs, outward } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names, previous);
       turned(outward);
       outcome.packs = packs;
       clearExits(scene, net);

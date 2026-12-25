@@ -66,7 +66,7 @@ function prepare(doc:InputDocument, options:LayoutOptions) {
     engineAllowed(net.relations,only);
   }
   const jobs:SearchJob[]=[];
-  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established'});
+  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established',...(net.relations && previous ? {previous} : {})});
   if (!only || only==='general') jobs.push({net,only,fast:!!options.fast,family:'general',previous});
   return {jobs,previous,doc};
 }

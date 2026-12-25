@@ -37,7 +37,13 @@ export const coreMap = (variant: 'in-each-hub' | 'for-each-destination') => desc
     // Each ordinary start was refused before the router, so the drawing comes from a slot.
     expect(before.work!.placement!.ordinary.every(o => o.tried > 0 && o.refused === o.tried)).toBe(true);
     expect(before.recommended.strategy).toBe('relations');
-    for (const [of, result] of [[doc, before], [next, autoLayout(next, { fast })], [next, autoLayout(next, { fast, previous })]] as const)
+    const after = autoLayout(next, { fast, previous }), old = new Map(before.recommended.drawing.items.map(b => [b.id, b]));
+    // One more provider leaves each node where it was.
+    for (const b of after.recommended.drawing.items) if (b.kind === 'node') {
+      const o = old.get(b.id)!;
+      expect(Math.hypot(b.x + b.w / 2 - o.x - o.w / 2, b.y + b.h / 2 - o.y - o.h / 2), b.id).toBeLessThan(40);
+    }
+    for (const [of, result] of [[doc, before], [next, autoLayout(next, { fast })], [next, after]] as const)
       for (const { drawing } of [result.recommended, ...result.alternatives]) sound(of, drawing);
     // No node is wide and high: its ports are on one axis, apart from those that fit anyway.
     const nodes = before.recommended.drawing.items.filter(b => b.kind === 'node');
