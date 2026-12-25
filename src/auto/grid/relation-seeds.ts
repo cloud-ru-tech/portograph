@@ -97,7 +97,10 @@ function sorted(column: readonly number[], over: Order['over']): number[] {
   return out;
 }
 
-/** For each member of a frame the centres of the bodies outside that it has links to. A link on the frame itself moves no member. */
+/**
+ * For each member of a frame the centres of the bodies outside that it has links to, in the layout of the seed. A link that ends on
+ * the frame itself, or that joins a member to a frame around it, moves no member.
+ */
 function outside(m: Model, ci: number, alongX: boolean, g: Geometry): Anchor[][] {
   const { group, members, local } = m.containers[ci]!, [from, size] = alongX ? [g.x, g.w] : [g.y, g.h];
   const anchors = members.map((): Anchor[] => []);
@@ -112,7 +115,9 @@ function outside(m: Model, ci: number, alongX: boolean, g: Geometry): Anchor[][]
 
 /**
  * Order the members of each frame again, now also by the links that leave it: the seed of a container knows only the links
- * inside it. One pass, the outer frames first, because the place of a frame gives the places of its members.
+ * inside it. One pass, where each frame sees the new order of those before it. The order of the frames changes the result, so
+ * it must be fixed. Outer first has no measured gain over inner first. The places are those of the seed layout: the relations
+ * have not moved a body yet. In a column `sorted` comes last, so the order of `above` can put a member between two peers.
  */
 function orderByOutside(m: Model, slots: Slots, axes: readonly boolean[], orders: readonly Said[], g: Geometry): void {
   layout(m, slots, axes, g);

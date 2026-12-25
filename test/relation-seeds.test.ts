@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { initialSlots } from '../src/auto/grid/init.js';
+import { initialSlots, orderRows } from '../src/auto/grid/init.js';
 import { arrange, GAP, newGeometry } from '../src/auto/grid/layout.js';
 import { buildModel } from '../src/auto/grid/model.js';
 import { seedSlots, type Seed } from '../src/auto/grid/relation-seeds.js';
@@ -232,9 +232,45 @@ links: [[a, y1], [a2, x1], [b, x1], [b, x1], [t, p], [t, q]]\nplacement: [{above
     expect(own.length).toBeGreaterThan(0);
     expect(own.every(n => n === 0)).toBe(true);
   });
-  it('keep peers together, and the order of the relations in a column', () => {
+  /** Nodes with their group after a slash, or none. */
+  const small = (nodes: string, links: string, relation: string, groups = 'g: {}', head = '') =>
+    `${head}groups: {${groups}}\nnodes: {${nodes.split(' ').map(n => n.split('/')).map(([id, g]) => `${id}: {${g ? `group: ${g}` : ''}}`).join(', ')}}\nlinks: [${links}]\nplacement: [${relation}]`;
+  it('are sorted by their links out before the exchanges in a row', () => {
+    // The link out pulls `a` to the middle and the link inside pulls `d` there. The tie goes to `a`. An exchange alone gains nothing and leaves `d a`.
+    expect(seeded(small('a/g d/g e/g x', '[d, e], [a, x]', '{above: [a, x]}'), { layers: 'hub', axis: 'rows' })).toEqual({ '': '> g | x', g: '> a d | e' });
+  });
+  it('divide by the weight of a link out', () => {
+    // `y` is over the middle, left of the place of `b`, which has no link out. Without the weight in the sum the mean of `a` lies far to the right.
+    expect(rows(small('a/g b/g y', '[y, a], {from: b, to: {group: g}}', '{above: [a, y]}'))).toEqual({ '': '> y | g', g: '> a b' });
+  });
+  it('have the weighted mean of their links out as their place', () => {
+    // Three links to the left edge and one to the right edge give 0.25, before the 0.4 of the other member. The plain mean is 0.5.
+    const c = buildModel(makeNetwork(parse('nodes: {a: {}, b: {}}\nlinks: []'))).containers[0]!, rows = [[1, 0]];
+    orderRows(c, rows, [[{ at: 0, w: 3 }, { at: 1, w: 1 }], [{ at: 0.4, w: 1 }]]);
+    expect(rows).toEqual([[0, 1]]);
+  });
+  it('count a link out as much as one inside', () => {
+    // Each time one link inside and one link out pull two members. With twice or half the weight of the link out they change places.
+    expect(rows(small('a/g b/g c/g d/g z', '[c, b], [d, z]', '{above: [a, b]}'))).toEqual({ '': '> g | z', g: '> a c d | b' });
+    expect(rows(small('a/g b/g c/g d/g x', '[x, c], [d, a]', '{above: [b, a]}'))).toEqual({ '': '> x | g', g: '> b c d | a' });
+  });
+  it('are ordered in the outer frames first, and each frame sees the new order of the ones before it', () => {
+    // Each frame can follow the other one. The order of the frames decides which one stays, so this fixes it: `h` follows `g` here.
+    expect(seeded(small('a/h b/h c/g d/g', '[b, c], [d, a]', '{above: [a, c]}', 'g: {}, h: {}'), { layers: 'hub' })).toEqual({ '': '> g | h', g: '> c d', h: '> b a' });
+    // Here `h` stands in `g`. It gets its place beside `d` before its own members get theirs.
+    expect(seeded(small('a/h b/h d/g x y', '[a, x], [b, y], [x, d], [x, a]', '{above: [a, y]}', 'g: {}, h: {parent: g}'), { layers: 'hub', axis: 'rows' })).toEqual({ '': '> g | x y', g: '> d h', h: '> a b' });
+  });
+  it('keep their order in a frame with no link out, and do not count a link inside it or to a frame around it', () => {
+    const hub = { layers: 'hub', axis: 'relations' } as const;
+    expect(seeded(small('a/g b/g c/g d/h e/g', '[b, e], [d, a], [a, b]', '{sameRow: [a, c, d]}, {above: [e, b]}', 'g: {}, h: {parent: g}'), hub)).toEqual({ '': '> g', g: 'v a e b | h | c', h: '> d' });
+    const LR = 'sheet: {flow: LR}\n';
+    expect(seeded(small('a/g b/g c/g', '[c, b], [b, a]', '{above: [a, b]}', 'g: {}', LR), { layers: 'hub' }).g).toBe('v b | a c');
+    expect(seeded(small('a/h c/h d/h', '{from: c, to: {group: g}}, [d, a]', '{above: [a, d]}', 'g: {}, h: {parent: g}', LR), { layers: 'hub' }).h).toBe('v a c | d');
+  });
+  it('keep peers together, except where the relations order a column between them', () => {
     expect(rows(frame('[a, x], [a, x], [b, z], [b, z], [c, y], [c, y]', { head: 'peers: [[a, b]]\n' })).g).toMatch(/a b|b a/);
     expect(seeded(frame('[a, z], [b, y], [c, x]', { head: 'sheet: {flow: LR}\n', relations: '{above: [a, b]}' }), { axis: 'rows' }).g).toBe('v c a b');
+    expect(seeded(frame('[a, x], [b, y], [c, z]', { head: 'sheet: {flow: LR}\npeers: [[a, b]]\n', relations: '{above: [a, c]}, {above: [c, b]}' }), { axis: 'rows' }).g).toBe('v a c b');
   });
 });
 
