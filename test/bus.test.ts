@@ -37,6 +37,27 @@ describe('bus value syntax', () => {
 });
 
 describe('bus check in cell space', () => {
+  it('names no class that sets only text, in the trunk label and in the legend line', () => {
+    const input = (text: string) => `portograf: 1
+classes: {big: {title: {fontSize: 14}}}
+groups: {g: {}}
+nodes: {a: {group: g, class: ${text}lb}, b: {group: g, class: ${text}lb}, c: {group: g}}
+links:
+  - [a, c, {class: ${text}fab}]
+  - [b, c, {class: ${text}fab}]
+`;
+    const labels = (text: string, selector: string) => {
+      const c = checkLayoutText(parseInput(input(text)), `layout: 1\nnodes: {a: 3 1, b: 3 3, c: 1 2}\nbuses:\n  m: h2 N c=S ${selector}\nlinks: {}\n`);
+      expect(c.errors).toEqual([]);
+      return [c.resolved!.buses![0]!.short, c.resolved!.buses![0]!.legend];
+    };
+    const plain = labels('', 'class fab');
+    expect(plain[0]).toBe('fab 2 × 1');
+    expect(labels('big ', 'class fab')).toEqual(plain);
+    // A text class as the selector names the members, not the bus.
+    expect(labels('big ', 'class big')).toEqual(plain);
+  });
+
   it('resolves members by class; member links are not under links and are not missing', () => {
     const c = check('h2 N class sync');
     expect(c.errors).toEqual([]);

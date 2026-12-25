@@ -358,11 +358,13 @@ The library call `renderAutoDrawio(drawing, theme, document)` gets the topology 
 
 A drawing with no topology (for example a copy from JSON, with no third argument) still gives a
 schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, `pg-side` and
-`pg-symbol` on every cell. Three things are different:
+`pg-symbol` on every cell. Four things are different:
 
 - no cell has `meta:` attributes,
 - the author stylesheet is unavailable,
-- an authored link id that has the form of a derived engine id is read as a derived id.
+- an authored link id that has the form of a derived engine id is read as a derived id,
+- the declared classes are unknown, so a class that sets only text names its own legend row and
+  `pg-symbol`. `renderAutoPng` has no `document` argument, so the PNG of such a copy keeps those rows too.
 
 ## 6. Versioning
 

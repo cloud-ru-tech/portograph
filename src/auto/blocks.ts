@@ -1,3 +1,4 @@
+import {OVERLAY_CLASSES} from '../render/network-theme.js';
 import { isBend } from './evaluate.js';
 import type { Drawing, Network, Point, Wire } from './types.js';
 
@@ -44,7 +45,7 @@ export function detectBlocks(net:Network,work=blockWork()):Protection {
     near.get(u)!.add(v);
     near.get(v)!.add(u);
     const pair=key([u],[v]);
-    const overlay=l.class?.split(/\s+/).some(t=>['signal','flow','sync','dashed','dotted'].includes(t));
+    const overlay=l.class?.split(/\s+/).some(t=>[...OVERLAY_CLASSES,'dashed','dotted'].includes(t));
     const excluded=overlay || l.label || a.fan || b.fan || l.dash && l.dash!=='none' || cells.has(pair);
     cells.set(pair,excluded?null:l.id);
   }

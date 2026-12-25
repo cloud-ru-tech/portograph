@@ -1,10 +1,11 @@
 import { endpointText } from '../link-id.js';
+import { OVERLAY_CLASSES } from '../render/network-theme.js';
 import type { InputDocument } from '../schema.js';
 import type { Cable, Caption, Item, Pin } from './types.js';
 
 // Portograph's network profile treats these as logical relationships.
 // Never infer a logical relationship from density, a label or a dashed stroke.
-const overlay = new Set(['sync', 'signal', 'flow']);
+const overlay = new Set(OVERLAY_CLASSES);
 
 export type MeshMember = [id: string, from: string, to: string];
 

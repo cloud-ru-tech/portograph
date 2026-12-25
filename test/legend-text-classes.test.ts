@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoLayout, parse, parseTopology, render, renderAutoDrawio, renderAutoPng, renderAutoSvg, restoreAutoLayout, restoreFinalLayout,
-  saveAutoLayout, serializeLayoutModel,
+  saveAutoLayout, serializeLayoutModel, viewportWarnings,
 } from '../src/index.js';
 import { legendClasses } from '../src/class-style.js';
 import { renderDrawio } from '../src/render/drawio.js';
+import { sheetPaint } from '../src/render/paint.js';
+import { renderSvg } from '../src/render/svg.js';
 import { makeLegend } from '../src/render/legend.js';
 import { checkLayoutText, routeLayout } from '../src/index.js';
 
@@ -18,7 +20,7 @@ describe('which class tokens a legend shows', () => {
       big: { portLabel: { fontSize: 16, turn: 'always' as const, minScreenPx: 10 } },
       heading: { title: { fontSize: 14 }, portLabel: { turn: 'auto' as const } },
       dashed: { portLabel: { fontSize: 16 } }, router: { title: { fontSize: 14 } }, backbone: { title: { fontSize: 14 } },
-      uplink: { portLabel: { fontSize: 16 } }, sync: { portLabel: { fontSize: 16 } }, internet: { title: { fontSize: 14 } },
+      uplink: { portLabel: { fontSize: 16 } }, up: { portLabel: { fontSize: 16 } }, sync: { portLabel: { fontSize: 16 } }, internet: { title: { fontSize: 14 } },
       lined: { line: 'dotted' as const, portLabel: { fontSize: 16 } },
       painted: { portLabel: { fontSize: 16 } }, printed: { portLabel: { fontSize: 16 } },
     },
@@ -33,11 +35,22 @@ describe('which class tokens a legend shows', () => {
   });
 
   it('keeps an undeclared, a lined, a built-in and a painted class, and the text as written', () => {
-    for (const name of ['dc', 'dashed', 'router', 'backbone', 'uplink', 'sync', 'internet', 'lined', 'painted', 'printed'])
+    for (const name of ['dc', 'dashed', 'router', 'backbone', 'uplink', 'up', 'sync', 'internet', 'lined', 'painted', 'printed'])
       expect(shown(`${name} big`), name).toBe(name);
-    expect(shown('dc  other')).toBe('dc  other');
     expect(shown(undefined)).toBeUndefined();
-    expect(legendClasses({})('dc big')).toBe('dc big');
+  });
+
+  it('joins the tokens of a sheet that has a text class, and keeps the written text of any other sheet', () => {
+    expect(shown('dc  other')).toBe('dc other');
+    expect(shown('dc\tother big')).toBe('dc other');
+    for (const none of [{}, { classes: { lined: { line: 'dotted' as const } } }]) {
+      expect(legendClasses(none)('dc  other')).toBe('dc  other');
+      expect(legendClasses(none)('dc big')).toBe('dc big');
+    }
+  });
+
+  it('takes no class name from a css block that the resolver refuses', () => {
+    expect(legendClasses({ classes: doc.classes, css: '.big { fill: #ff0000 } /* open' })('dc big')).toBe('dc');
   });
 });
 
@@ -87,6 +100,24 @@ describe('the automatic legend with a text-only class', () => {
     expect(renderAutoPng(drawing, 1, 'light').readUInt32BE(20)).toBe(Math.ceil(height(renderAutoSvg(drawing, 'light'))));
   });
 
+  it('labels the row without the text class, also when the node with it comes first', () => {
+    const first = parse(text({}).replace('d1: {class: dc,', 'd1: {class: dc big,'));
+    const svg = renderAutoSvg(autoLayout(first, { fast: true }).recommended.drawing);
+    expect([...svg.matchAll(/data-id="symbol:dc"[\s\S]*?<text[^>]*>([^<]*)</g)].map(m => m[1])).toEqual(['dc']);
+  });
+
+  it('checks the screen size with the legend of the passed document', () => {
+    // A narrow drawing: one row more in the legend makes it taller.
+    const narrow = parse(`portograph: 3
+sheet: {viewport: {width: 100, height: 100}}
+classes: {big: {portLabel: {fontSize: 16, minScreenPx: 10}}}
+nodes: {a: {class: a_rather_long_class_name, ports: [e]}, b: {class: a_rather_long_class_name big, ports: [e]}}
+links: [[a.e, b.e]]
+`);
+    const laid = autoLayout(narrow, { fast: true }).recommended.drawing;
+    expect(viewportWarnings(structuredClone(laid), narrow)).toEqual(viewportWarnings(laid, narrow));
+  });
+
   it('keeps the row of a class that the author CSS paints', () => {
     const painted = parse(text({ dc: 'dc big' }, "css: '.big { fill: #ff0000 }'\n"));
     expect(rows(renderAutoSvg(autoLayout(painted, { fast: true }).recommended.drawing)))
@@ -100,6 +131,25 @@ describe('the hand layout legend with a text-only class', () => {
   it('has no entry and no label for the text class', () => {
     const legend = makeLegend(doc, 800, 0)!;
     expect(legend.entries.map(e => [e.key, e.label])).toEqual([['node:dc', 'Dc'], ['node:router', 'Router'], ['node:', 'Default node'], ['link:', 'Default link']]);
+  });
+
+  it('paints a node by the classes that its legend shows, also when the text class is first', async () => {
+    const marked = (a: string, b: string, d: string) => parseTopology(`portograph: 3
+classes: {big: {title: {fontSize: 14}}}
+groups: {g: {}}
+nodes: {a: {class: ${a}}, b: {${b}}, c: {}, d: {class: ${d}}}
+links: [[a, b], [a, c], [a, d]]
+`);
+    const doc = marked('big dc', 'class: big', 'dc big'), paint = sheetPaint(doc);
+    expect(paint.node('big dc')).toEqual(paint.node('dc'));
+    expect(paint.node('big')).toEqual(paint.node(undefined));
+    expect(makeLegend(doc, 800, 0)!.entries.map(e => e.label)).toEqual(['Dc', 'Default node', 'Default link']);
+    const fills = async (input: typeof doc) => {
+      const checked = checkLayoutText(input, 'layout: 1\nnodes: {a: 8 1, b: 1 8, c: 8 8, d: 15 8}\nlinks: {a~b: auto, a~c: auto, a~d: auto}');
+      const routed = await routeLayout(input, checked.resolved!);
+      return [...renderSvg(input, routed.geometry, routed.routes).matchAll(/ fill="([^"]+)"/g)].map(m => m[1]);
+    };
+    expect(await fills(doc)).toEqual(await fills(marked('dc', '', 'dc')));
   });
 
   it('points each draw.io node at the row of its class without the text class', async () => {

@@ -1,8 +1,9 @@
 import type { LineStyle } from '../schema.js';
 const LINE_PAINT: Record<LineStyle, {dash?: string; cap?: string}> = {solid:{}, dotted:{dash:'1 3',cap:'round'}, dashed:{dash:'4 4'}, 'short-dashed':{dash:'2 3'}, 'long-dashed':{dash:'6 4'}};
 /** Network palette copied from portograph; both exports resolve classes here. */
+import { legendClasses } from '../class-style.js';
 import {
-  NETWORK_THEME, NETWORK_LINK_CLASSES, NETWORK_PORT_ROLES, NETWORK_PORT_STATUS,
+  NETWORK_THEME, OVERLAY_CLASSES, NETWORK_LINK_CLASSES, NETWORK_PORT_ROLES, NETWORK_PORT_STATUS,
   linkStyleClass, nodeBodyFill, nodeClassPaint, nodeClassStyle, portRolePaint,
   washAssignment, washFillAt, washToken,
 } from './network-theme.js';
@@ -10,9 +11,11 @@ import type { InputDocument } from '../schema.js';
 export const PAINT = NETWORK_THEME.light;
 export const RADII = { node: 4, group: 4, pill: 2, tile: 2 };
 export function sheetPaint(input: InputDocument) {
-  const washes = washAssignment(Object.values(input.nodes).map(n => n.class));
+  // A class that sets only text never changes the paint, so that each node has its row in the legend.
+  const shown = legendClasses(input);
+  const washes = washAssignment(Object.values(input.nodes).map(n => shown(n.class)));
   const node = (value?: string) => {
-    const token = washToken(value), known = nodeClassStyle(token);
+    const token = washToken(shown(value)), known = nodeClassStyle(token);
     const wash = token === undefined ? undefined : washes.get(token);
     return {
       ...PAINT.node,
@@ -32,7 +35,7 @@ export function sheetPaint(input: InputDocument) {
   };
   const resolveLink = (value?: string) => {
     const style = NETWORK_LINK_CLASSES.find(([name]) => name === (linkStyleClass(value) ?? 'default'))![1];
-    const overlay = (value ?? '').split(/\s+/).some(c => ['flow', 'sync', 'signal'].includes(c));
+    const overlay = (value ?? '').split(/\s+/).some(c => OVERLAY_CLASSES.includes(c));
     const styled = linkStyleClass(value) !== undefined;
     const tokens = new Set((value ?? '').split(/\s+/));
     const custom = Object.entries(input.classes ?? {}).filter(([name, style]) => style?.line && tokens.has(name)).at(-1)?.[1].line;
