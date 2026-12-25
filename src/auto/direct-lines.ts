@@ -21,7 +21,9 @@ const segment=(a:Point,b:Point):Segment=>
 
 /** Each guard that refused a checked copy, by name. Crossings and the
  * peak per link are free: they never justify a roundabout. */
-export interface DirectGuards {shallow:number;crowded:number;frames:number;clearance:number;gaps:number;curves:number;labelBorders:number;parallel:number;preferences:number}
+export interface DirectGuards {shallow:number;crowded:number;frames:number;clearance:number;gaps:number;curves:number;labelBorders:number;parallel:number;
+  /** Only after a refusal: a sheet without preferred relations has no such counter. */
+  preferences?:number}
 export interface DirectWork {
   /** Whole-drawing trials, at most `chordTrials`. Seatings and screens are not trials. */
   attempts:number;
@@ -457,7 +459,7 @@ export function directLinks(net:Network,d:Drawing) {
 export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],align=finalLabels(net),trials=chordTrials,catalogue=blockCatalogue(net)) {
   const work:DirectWork={attempts:0,blocked:0,checked:0,changed:0,exhausted:false,sceneTooLarge:false,noSlots:0,noLabel:0,repeated:0,titlesTurned:0,blockLimit:false,
     bent:{selected:0,truncated:false,reopened:0,checked:0,changed:0,probes:0,exhausted:false},
-    guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0,preferences:0}};
+    guarded:{shallow:0,crowded:0,frames:0,clearance:0,gaps:0,curves:0,labelBorders:0,parallel:0}};
   const base=ranked[0]!,d=base.drawing;
   if(!withinSceneLimit(d)) {work.sceneTooLarge=true;return work;}
   const links=new Map(d.links.map(w=>[w.id,w]));
@@ -488,7 +490,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     const m=next.metrics,b=best.metrics,g=work.guarded;
     if(m.shallowCrossings>b.shallowCrossings) {g.shallow++;return false;}
     if(m.crowdedBends>b.crowdedBends) {g.crowded++;return false;}
-    if(!keepsPreferences(net,best.drawing,next.drawing)) {g.preferences++;return false;}
+    if(!keepsPreferences(net,best.drawing,next.drawing)) {g.preferences=(g.preferences??0)+1;return false;}
     pairs??=foreignPairs(best.drawing);
     if(foreignPairs(next.drawing)>pairs) {g.frames++;return false;}
     if(!keepsClearance(best.drawing,next.drawing,moved)) {g.clearance++;return false;}

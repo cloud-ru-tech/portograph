@@ -366,7 +366,7 @@ placement:
 - `sameRow` takes two or more nodes, also from different groups. Their centres get one height on the sheet, within 0.5 px.
 - `above` takes two IDs, each a node or a group. The first item, with its ports, stands over all of the second. The boxes can touch. They need not share a column.
 - When one item is inside the other, `above: [a, west]` puts `a` over every other member of `west` at any depth, and `above: [west, a]` puts them all over `a`. The frames that hold `a` are not compared. A new member joins without an edit.
-- `strength` is `required` (the default) or `preferred`. A drawing that misses a required relation is refused. A preferred relation never refuses a drawing: each miss has one fixed cost in the comparison of the drawings, so a much clearer drawing can win without it.
+- `strength` is `required` (the default) or `preferred`. A drawing that misses a required relation is refused. A preferred relation never refuses a drawing: each miss has one fixed cost in the comparison of the drawings, about as much as one more crossing for every two links of the map. So a preference holds when it costs some bends or a few crossings, and a much clearer drawing wins without it. Write `required` when the position must hold at any price, for example one row across a whole core map.
 - Use plain IDs: no port, label, link or duo name. The order of the entries and of the members of a row has no meaning. An empty list means the same as no list.
 - `sheet.flow` and the direction of the links do not change the meaning.
 
@@ -375,7 +375,7 @@ A preferred relation that contradicts the required ones gives a warning (`PLACEM
 When the heights are possible but the search finds no valid drawing, the layout fails with `PLACEMENT_EXHAUSTED`: it names what was tried and each required relation. That is no proof that a drawing does not exist.
 A required relation needs the grid engine: `--engine free` or `--engine general` alone is an error (`PLACEMENT_ENGINE`).
 
-The layout, its replay and `portograph score` report each relation on the final drawing. The text on stderr names only the preferences that the drawing misses (`PLACEMENT_MISSED`) and the conflicts.
+The layout, its replay and `portograph score` report each relation on the final drawing. The text on stderr names only the preferences that the drawing misses (`PLACEMENT_MISSED`, with the line of the statement in a YAML input) and the conflicts.
 `--diagnostics json` also names each relation that holds (`PLACEMENT_HELD`) and adds one line `{"kind": "placement", "source", "statements"}` with all records. `score.json` and each drawing of `ranking.json` have the same records in `placement`.
 A record has `path`, `operator`, `ids`, `strength` and `held`. A row has the `range` of its node centres in px, `above` has the smallest `gap` in px (negative for an overlap), and `limiting` names the two items that make it. `conflict` names the requirements that make a preference impossible.
 From code, read `placementReport(document, drawing)`, `score(model).placement` or `autoLayout(document).placement`.

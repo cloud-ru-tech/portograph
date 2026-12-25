@@ -536,8 +536,8 @@ of parallel companions (`companion`), no longer run along a frame rim (`clearanc
 rounded turn of each wire keeps its vertex (carried with its wire) as a rounded turn of the
 exports (`turns`; a count could trade one corner for another), no longer or closer long run
 (`closeRun`), stage 5 passes (`check`), no term that the ranking reads (`rankedTerms`) is
-worse (refused by the name of the term), and with a previous drawing the stability cost does
-not rise (`stability`). The title halos follow the chords (`chordHalos`). One function
+worse (refused by the name of the term), each preferred placement relation that holds still
+holds (`preference`), and with a previous drawing the stability cost does not rise (`stability`). The title halos follow the chords (`chordHalos`). One function
 (`accept`) runs every guard on the final copy, with its halos and captions placed and its
 title turns done; each copy, the plain one and its title-turn variant alike, goes through it
 once, as the last step. Only `route` is decided while the copy is built: a routed link whose
@@ -756,8 +756,10 @@ challenge the winner in these cases only. One pass serves both triggers.
   8:1, the leader is 1211x601 (2.01) and the winner 890x586 (1.52). The terms come from one place, `rankedTerms`
   (`evaluate.ts`), which `cost` reads too: shallow crossings, crowded
   bends, bends, trace turns, length, canvas area, the aspect error, links
-  against the flow and peer distance. The fitted height may not rise
-  either. With a previous drawing, its stability cost may not rise where
+  against the flow, peer distance and missed preferred placement relations.
+  Each preferred relation that the winner holds must still hold
+  (`preference`), because an equal number of misses can hide another miss.
+  The fitted height may not rise either. With a previous drawing, its stability cost may not rise where
   both drawings compare (as `orientPipeline`). Equal is not worse.
   - When a tour on a parallel unit alone opened the trial (`allChords`),
     the drawing must also be all chords: no bend.

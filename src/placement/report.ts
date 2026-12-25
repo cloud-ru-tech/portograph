@@ -4,7 +4,7 @@ import type { CompiledPlacement, CompiledStatement } from './compile.js';
 import type { Witness } from './heights.js';
 import { gapText, measurePlacement, rangeText } from './measure.js';
 import type { PlacementRecord } from './measure.js';
-import { isRequired, statementPath, statementText } from './statements.js';
+import { byCode, isRequired, statementPath, statementText } from './statements.js';
 import type { Statement } from './statements.js';
 
 /** What a drawing shows of each authored statement, for a person and for a tool. It reads the one measurement (`measure.ts`). */
@@ -21,8 +21,10 @@ export interface PlacementOutcome extends Pick<PlacementRecord, 'operator' | 'id
   conflict?: PlacementConflict;
 }
 
+/** In canonical order, so that the authored order of the statements changes only the paths. */
 const conflictOf = (statement: CompiledStatement, { statements, facts }: Witness): PlacementConflict => ({
-  statements: statements.filter(s => s.key !== statement.key).map(s => ({ path: statementPath(s), operator: s.operator, ids: s.ids })), facts,
+  statements: statements.filter(s => s.key !== statement.key).sort((a, b) => byCode(a.key, b.key)).map(s => ({ path: statementPath(s), operator: s.operator, ids: s.ids })),
+  facts: [...facts].sort(byCode),
 });
 
 /** The outcome of each statement on a valid scene, in canonical order. A statement on missing geometry has none. */

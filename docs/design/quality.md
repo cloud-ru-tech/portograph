@@ -48,7 +48,8 @@ and port area, so a bloated node does not make the routes look short.
 | `area`, `aspect` | canvas area and ratio; the aspect is compared with `sheet.aspect`, or 1.5 at a low weight |
 | `againstFlow` | links whose `to` end is not ahead of `from` in `sheet.flow` |
 | `peerDistance` | the distance between peers, in size units |
-| `refinementCost`, `cost` | the sum of the terms above as logarithms of counts per link; `cost` adds the worst link |
+| `placementCost` | `missWeight` for each preferred placement relation that the drawing misses; absent without a preference that can hold |
+| `refinementCost`, `cost` | the sum of the terms above, most of them as logarithms of counts per link, and `placementCost` as it is; `cost` adds the worst link |
 
 Count with these values. Never recount crossings or bends in a private copy (R7).
 

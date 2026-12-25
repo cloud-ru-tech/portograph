@@ -69,6 +69,17 @@ describe('the report of one drawing', () => {
     expect(outcomeEvents([joined])[0]!.message).toBe('Required sameRow [a, b] holds. Centre range 0.4 px between a and d.');
   });
 
+  it('names a conflict in the same order for each authored order', () => {
+    const wall = ['{above: [c, g]}', '{sameRow: [a, p, b]}', '{above: [b, c]}', '{above: [m, a], strength: preferred}'];
+    const conflict = (list: string[]) => {
+      const text = `groups: {g: {}, h: {parent: g}}\nnodes: {a: {}, b: {}, c: {}, p: {}, m: {group: h}}\nplacement: [${list.join(', ')}]`, compiled = makeNetwork(parse(text)).relations!;
+      const { statements, facts } = placementOutcomes(compiled, { items: ['a', 'b', 'c', 'p', 'm', 'g', 'h'].map(id => body(id, 0)), pins: [] }).find(p => p.conflict)!.conflict!;
+      return { statements: statements.map(({ operator, ids }) => [operator, ...ids].join(' ')), facts };
+    };
+    expect(conflict(wall)).toEqual({ statements: ['above b c', 'above c g', 'sameRow a b p'], facts: ['g contains m through h.', 'sameRow [a, b, p] joins a and b.'] });
+    expect(conflict([...wall].reverse())).toEqual(conflict(wall));
+  });
+
   it('measures the terminals too', () => {
     const lone = parse('nodes: {a: {ports: [p]}, b: {}}\nlinks: [[a.p, b]]\nplacement: [{above: [a, b], strength: preferred}]'), net = makeNetwork(lone);
     const pins = net.pins.map(p => ({ ...p, side: 'S', x: 0, y: p.owner === 'a' ? 45 : 60, w: 8, h: 10 }) as Terminal);
@@ -101,6 +112,14 @@ describe('the report of a search', () => {
     expect(JSON.stringify(drawing)).not.toContain('placement');
   });
 
+  it('leaves no trace in the result of a sheet without relations', () => {
+    const { placement: _placement, ...bare } = parse(sheet), names = new Set<string>();
+    const walk = (value: unknown) => { if (value && typeof value === 'object') for (const [key, inner] of Object.entries(value)) { names.add(key); walk(inner); } };
+    for (const fast of [true, false]) walk(autoLayout(bare as InputDocument, { fast }));
+    // The placement trial is an older pass; it has no part in the relations.
+    expect([...names].filter(name => /prefer|placement/i.test(name)).sort()).toEqual(['placementTrial', 'placements']);
+  });
+
   it('is absent without relations', () => {
     const { placement: _placement, ...bare } = parse(sheet), result = autoLayout(bare as InputDocument, { fast: true });
     expect(Object.hasOwn(result, 'placement')).toBe(false);
@@ -128,9 +147,11 @@ describe('the report on the command line', () => {
     expect(codes(first)).toEqual(['PLACEMENT_CONFLICT', 'PLACEMENT_MISSED']);
     // Every line is a message for a person: the records belong to JSON.
     for (const line of first) expect(line).toMatch(/^portograph: /);
-    expect(first.find(l => l.includes('MISSED'))).toMatch(/^portograph: warning: PLACEMENT_MISSED at \S+map\.yaml \(\$\.placement\[1\]\): Preferred above \[b, c\] missed\. Minimum gap −\d+(\.\d+)? px\.$/);
+    expect(first.find(l => l.includes('MISSED'))).toMatch(/^portograph: warning: PLACEMENT_MISSED at \S+map\.yaml:3:30 \(\$\.placement\[1\]\): Preferred above \[b, c\] missed\. Minimum gap −\d+(\.\d+)? px\.$/);
     for (const args of [['render', map, '--layout', saved, '-o', join(dir, 'b.svg')], ['render', saved, '-o', join(dir, 'c.svg')], ['score', saved]])
       expect(codes(cli('', ...args)), args.join(' ')).toEqual(['PLACEMENT_CONFLICT', 'PLACEMENT_MISSED']);
+    // A saved file has no line of the author.
+    expect(cli('', 'score', saved).join('\n')).toMatch(/MISSED at \S+map\.layout\.json \(/);
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     try {
       expect(await renderMain(['render', map, '--layout', saved, '-o', join(dir, 'd.svg')])).toBe(0);

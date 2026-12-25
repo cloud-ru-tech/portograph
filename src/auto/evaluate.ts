@@ -137,8 +137,8 @@ export type RankedTerm = keyof ReturnType<typeof rankedTerms>;
 
 // Keep the length scale and crossing weight common to scoring and revisions.
 export const crossingWeight = 5;
-/** The cost of one missed preferred placement relation. Provisional: the owner sets it from pairs of drawings. */
-export const missWeight = 0.5;
+/** The cost of one missed preferred placement relation. The owner chose it from pairs of drawings (ADR-0031). */
+export const missWeight = 2;
 export function sizeUnit(net: Network) {
   const nodes=net.items.filter(b=>b.kind!=='group');
   const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);

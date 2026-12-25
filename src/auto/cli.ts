@@ -2,9 +2,10 @@ import {customPaint} from './custom.js';
 import type { ExportOptions } from './render.js';
 import {autoDrawioDiagnostics, type BindingDocument} from './bind.js';
 import {autoSvgDiagnostics, metaSelection} from './svg-meta.js';
-import { parseWithDiagnostics, migrateWithDiagnostics } from '../input.js';
+import { parseWithDiagnostics, migrateWithDiagnostics, warningToDiagnostic } from '../input.js';
 import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
+import { readYamlWithSource } from '../validation.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
@@ -173,14 +174,14 @@ export async function autoMain(args:string[]):Promise<number> {
     };
     const entries:[string,string|Buffer][]=[];
     let data:string|Buffer;
-    let result:LayoutSearch|undefined,model:LayoutModel|undefined;
+    let result:LayoutSearch|undefined,model:LayoutModel|undefined,saved=false;
     if(verb==='migrate'){
       const migrated=migrateWithDiagnostics(raw);
       migrated.diagnostics.forEach(emit);
       if(!migrated.ok)return 2;
       data=migrated.yaml;
     } else {
-      const saved=looksSaved(raw);
+      saved=looksSaved(raw);
       if(verb==='score' && !saved)throw Error(incompatibleLayout);
       if((saved||replay) && (searchOptions.some(k=>flags.has(k))||flags.has('--progress')))throw Error('Search options cannot be used with saved geometry');
       if(saved){
@@ -212,8 +213,9 @@ export async function autoMain(args:string[]):Promise<number> {
       if(evaluation.errors.length)throw Error(evaluation.errors.join('; '));
       if(evaluation.placement) {
         // The input alone proves a conflict, so the reader has named it already, except for a saved file.
+        const source=saved ? undefined : readYamlWithSource(raw); // A saved file has no line of the author.
         for(const event of outcomeEvents(evaluation.placement))
-          if(event.code==='PLACEMENT_CONFLICT' ? !conflicts.has(event.path) : json || event.severity!=='info') emit(event);
+          if(event.code==='PLACEMENT_CONFLICT' ? !conflicts.has(event.path) : json || event.severity!=='info') emit(warningToDiagnostic(event,source));
         if(json) process.stderr.write(JSON.stringify({kind:'placement',source:file,statements:evaluation.placement})+'\n');
       }
       if(flags.has('--timings') && (verb==='layout' || (verb==='render' && !sidecars)))

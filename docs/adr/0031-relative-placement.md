@@ -28,10 +28,17 @@ Each missed preference costs the same fixed amount in the comparison of whole
 drawings. A proven conflict with requirements gives only a warning. Both strengths
 get dedicated grid proposals when grid is enabled. Other engines can still win.
 
-**Proposal (P) for owner review with the ticket 09 pairs.** A pass that replaces
-the leader outside cost ranking must preserve every preference the leader held.
-This veto applies whatever the price of a miss. Show its effect alongside the
-proposed price in crossings.
+The price of a miss is 2 (`missWeight`). The owner chose it on 2026-12-25 from measured
+pairs of drawings, among 0.25, 0.5, 1 and 2. The owner accepts more bends and crossings
+so that a preference holds more often. In the measured sheets without a core map, 9 % of
+the preferences that need no extra crossing still lose at 2, and 27 % at 1. A row across
+a whole core map that doubles the crossings (527 to 1032) still loses at 2. There the
+author writes `required`. A higher price is no substitute, because it would accept the
+same trade on every other sheet.
+
+A pass that replaces the leader outside cost ranking must preserve every preference the
+leader held, whatever the price of a miss. The owner confirmed this veto with the same
+pairs.
 
 ## Failure and compatibility
 

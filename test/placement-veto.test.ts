@@ -1,31 +1,23 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { autoLayout, evaluate, makeNetwork, parse } from '../src/index.js';
-import type { Drawing } from '../src/index.js';
+import type { Candidate, Drawing, InputDocument, PlacementRelation } from '../src/index.js';
 import { reviseBlockChords } from '../src/auto/block-chords.js';
 import { blockWork } from '../src/auto/blocks.js';
 import { crossingCharge } from '../src/auto/detour-price.js';
 import { directLines } from '../src/auto/direct-lines.js';
-import { compose, sizeUnit } from '../src/auto/evaluate.js';
+import { compose, missWeight, sizeUnit } from '../src/auto/evaluate.js';
 import { winsPlacement } from '../src/auto/foreign-turn.js';
 import { freeAlign } from '../src/auto/free-align.js';
 import { fitFrames } from '../src/auto/frames.js';
 import { orderForSearch } from '../src/auto/order.js';
 import { refuses } from '../src/auto/placement-trial.js';
 import { center, placeScene } from '../src/auto/place.js';
-import type { Placement, Scene } from '../src/auto/types.js';
-
-/** The real rule, and one that finds a lost preference in every replacement: a pass that asks it then changes nothing. */
-const veto = vi.hoisted(() => ({ all: false }));
-vi.mock('../src/auto/preferences.js', async original => {
-  const real = await original<typeof import('../src/auto/preferences.js')>();
-  return { keepsPreferences: (...args: Parameters<typeof real.keepsPreferences>) => !veto.all && real.keepsPreferences(...args) };
-});
-afterEach(() => { veto.all = false; });
-const { keepsPreferences } = await vi.importActual<typeof import('../src/auto/preferences.js')>('../src/auto/preferences.js');
+import { keepsPreferences } from '../src/auto/preferences.js';
+import type { Network, Placement, Scene } from '../src/auto/types.js';
+import { contested } from './placement-scene.js';
 
 const read = (name: string) => parse(readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8'));
-const vetoed = <T>(run: () => T) => { veto.all = true; try { return run(); } finally { veto.all = false; } };
 
 describe('keepsPreferences', () => {
   const doc = parse(`nodes: {a: {}, b: {}, c: {}, d: {}}
@@ -63,47 +55,89 @@ describe('a pass outside the ranking keeps the preferences that hold', () => {
     expect(example('{above: [g, c], strength: preferred}')).toBeUndefined();
   });
 
+  /** The wires by ID, and the misses of a drawing. The two nodes beside it have no link. */
+  const wires = ({ drawing }: Pick<Candidate, 'drawing'>) => new Map(drawing.links.map(w => [w.id, w.points]));
+  const misses = (net: Network, { drawing }: Pick<Candidate, 'drawing'>) => evaluate(net, drawing).metrics.placementCost! / missWeight;
+
+  /** The pass on the first candidate that it changes so that one preference is lost and one gained: without, and with some of the two. */
+  function real<Work>(doc: InputDocument, starts: Candidate[], pass: (net: Network, start: Candidate) => { next?: Candidate | undefined; work: Work }) {
+    for (const start of starts) {
+      const { next } = pass(orderForSearch(makeNetwork(doc)), start);
+      if (!next) continue;
+      const { lost, gained, with: place } = contested(doc, start.drawing, next.drawing);
+      if (lost && gained) return { next, lost, gained, on: (...placement: PlacementRelation[]) => {
+        const { net, drawing } = place(placement), { errors, metrics } = evaluate(net, drawing);
+        expect(errors).toEqual([]);
+        const before = { ...start, drawing, metrics }, result = pass(net, before);
+        return { ...result, misses: [misses(net, before), misses(net, result.next ?? before)] };
+      } };
+    }
+    throw Error('The pass decides no preference on these candidates');
+  }
+
   it('paid crossings of a new placement', () => {
-    const doc = read('a-turn-in-another-group-repacks-the-feeds'), net = makeNetwork(doc), base = autoLayout(doc).recommended;
-    const m = { ...base.metrics, crossings: 1, maxCrossingsPerLink: 1, bends: 1, length: 5000 }, d = base.drawing, [a, b] = d.links;
-    const n = { ...m, crossings: 2, bends: 0, cost: m.cost - 1, length: m.length - crossingCharge(m, net.links.length, sizeUnit(net), 1) - 1 };
-    a!.points = [{ x: 0, y: 0 }, { x: 10, y: 0 }]; b!.points = [{ x: 5, y: -1 }, { x: 5, y: 1 }];
-    const accept = () => winsPlacement(net, { ...base, metrics: m }, { ...base, metrics: n }, new Set([a!.id]));
-    expect(accept()).toBe(true);
-    expect(vetoed(accept)).toBe(false);
+    const doc = read('a-turn-in-another-group-repacks-the-feeds'), { drawing, ...base } = autoLayout(doc).recommended, id = Object.keys(doc.nodes)[0]!;
+    const lower = <T extends { y: number }>(box: T) => ({ ...box, y: box.y + 20 });
+    const moved: Drawing = { ...drawing, items: drawing.items.map(b => b.id === id ? lower(b) : b), pins: drawing.pins.map(p => p.owner === id ? lower(p) : p) };
+    const { lost, gained, with: place } = contested(doc, drawing, moved);
+    // The next drawing buys one crossing with a much shorter wire. Its two nodes stand at other heights.
+    const accept = (...placement: PlacementRelation[]) => {
+      const { net, drawing: before } = place(placement), after = place(placement, moved).drawing, [a, b] = after.links;
+      a!.points = [{ x: 0, y: 0 }, { x: 10, y: 0 }]; b!.points = [{ x: 5, y: -1 }, { x: 5, y: 1 }];
+      const m = { ...base.metrics, crossings: 1, maxCrossingsPerLink: 1, bends: 1, length: 5000 };
+      const n = { ...m, crossings: 2, bends: 0, cost: m.cost - 1, length: m.length - crossingCharge(m, net.links.length, sizeUnit(net), 1) - 1 };
+      return winsPlacement(net, { ...base, drawing: before, metrics: m }, { ...base, drawing: after, metrics: n }, new Set([a!.id]));
+    };
+    expect([accept(), accept(gained!), accept(lost!), accept(lost!, gained!)]).toEqual([true, true, false, false]);
   });
 
   it('block chords', () => {
-    const doc = read('a-block-routes-only-the-refused-member-around-a-body'), net = makeNetwork(doc);
-    const base = autoLayout(doc).alternatives.find(c => c.engine === 'general' && c.variant === 12 && c.metrics.bends)!;
-    const run = () => { const ranked = [base], work = blockWork(); reviseBlockChords(net, ranked, [], work); return { added: ranked.length - 1, work }; };
-    expect(run()).toMatchObject({ added: 1, work: { changed: 1 } });
-    const refused = vetoed(run);
-    expect(refused).toMatchObject({ added: 0, work: { changed: 0 } });
-    expect(refused.work.guarded).toBeGreaterThan(0);
+    const doc = read('a-mesh-across-a-middle-tier-draws-straight-chords-beside-its-frame');
+    const { next, lost, gained, on } = real(doc, autoLayout(doc).alternatives, (net, start) => {
+      const ranked = [start], work = blockWork();
+      reviseBlockChords(net, ranked, [], work);
+      return { next: ranked.length > 1 ? ranked[0] : undefined, work };
+    });
+    const better = on(gained);
+    expect([better.misses, wires(better.next!)]).toEqual([[1, 0], wires(next)]);
+    // The pass refuses the copies that lose the preference and finds another one.
+    const kept = on(lost);
+    expect(kept.misses).toEqual([0, 0]);
+    expect(kept.work.guarded).toBeGreaterThan(better.work.guarded);
+    expect(wires(kept.next!)).not.toEqual(wires(next));
   });
 
-  const trial = read('two-bundles-on-one-face-stand-side-by-side'), net = orderForSearch(makeNetwork(trial));
-  const { recommended: next, alternatives } = autoLayout(trial), base = alternatives[0]!;
   it('direct lines', () => {
-    const start = alternatives.find(c => c.metrics.bends && directLines(net, [c], []).changed)!;
-    const ranked = [start], work = vetoed(() => directLines(net, ranked, []));
-    expect(ranked).toEqual([start]);
-    expect(work.guarded.preferences).toBeGreaterThan(0);
+    const doc = read('an-unseated-lane-end-piece-holds-the-row-between-its-tips');
+    const { next, lost, gained, on } = real(doc, autoLayout(doc).alternatives, (net, start) => {
+      const ranked = [start], work = directLines(net, ranked, []);
+      return { next: ranked.length > 1 ? ranked[0] : undefined, work };
+    });
+    const better = on(gained);
+    expect([better.misses, wires(better.next!)]).toEqual([[1, 0], wires(next)]);
+    expect(Object.hasOwn(better.work.guarded, 'preferences')).toBe(false);
+    const kept = on(lost);
+    expect(kept.misses).toEqual([0, 0]);
+    expect(kept.work.guarded.preferences).toBeGreaterThan(0);
   });
 
   it('the placement trial', () => {
-    expect(refuses(net, base, next)).toBeUndefined();
-    expect(vetoed(() => refuses(net, base, next))).toBe('preference');
-    // One more miss is a worse term of its own.
-    expect(refuses(net, base, { ...next, metrics: { ...next.metrics, placementCost: 1 } })).toBe('placementCost');
+    const doc = read('two-bundles-on-one-face-stand-side-by-side'), { recommended: next, alternatives: [base] } = autoLayout(doc);
+    const { lost, gained, with: place } = contested(doc, base!.drawing, next.drawing);
+    const verdict = (...placement: PlacementRelation[]) => {
+      const [was, now] = [base!, next].map(({ drawing: d }) => { const { net, drawing } = place(placement, d); return { net, drawing, metrics: evaluate(net, drawing).metrics }; });
+      return refuses(was!.net, { ...base!, ...was! }, now!);
+    };
+    // One more miss is a worse term of its own. One for another has no cost.
+    expect([verdict(), verdict(gained!), verdict(lost!), verdict(lost!, gained!)]).toEqual([undefined, undefined, 'placementCost', 'preference']);
   });
 
   it('free alignment', () => {
-    const doc = read('a-node-spans-both-peers-to-keep-its-links-straight'), own = orderForSearch(makeNetwork(doc)), start = autoLayout(doc).alternatives[0]!;
-    expect(freeAlign(own, start).candidate).toBeDefined();
-    const { candidate, work } = vetoed(() => freeAlign(own, start));
-    expect(candidate).toBeUndefined();
-    expect(work).toMatchObject({ accepted: 0, refused: { preference: 1 } });
+    const doc = read('a-node-spans-both-peers-to-keep-its-links-straight');
+    const { next, lost, gained, on } = real(doc, autoLayout(doc).alternatives, (net, start) => { const { candidate, work } = freeAlign(net, start); return { next: candidate, work }; });
+    const better = on(gained);
+    expect([better.misses, wires(better.next!)]).toEqual([[1, 0], wires(next)]);
+    expect(on(lost)).toMatchObject({ next: undefined, work: { accepted: 0, refused: { placementCost: 1 } } });
+    expect(on(lost, gained)).toMatchObject({ next: undefined, misses: [1, 1], work: { accepted: 0, refused: { preference: 1 } } });
   });
 });

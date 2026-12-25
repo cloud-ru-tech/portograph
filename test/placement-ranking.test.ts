@@ -104,14 +104,18 @@ describe('the ranking with preferences', () => {
   });
 
   it('lets a miss win when the drawing that holds it is much worse to read', () => {
-    const doc = sheet([wish({ above: ['a', 'b'] })]);
-    const long = { ...column, b: box(0, 9000) };
-    expect(metrics({ ...doc, placement: [] }, long).cost - metrics({ ...doc, placement: [] }, turned).cost).toBeGreaterThan(missWeight);
-    expect(order(doc, [long, turned])).toEqual([1, 0]);
+    const doc = sheet([wish({ above: ['a', 'b'] })]), plain = (boxes: Record<string, Box>) => metrics({ ...doc, placement: [] }, boxes).cost;
+    // The first length that costs more than the miss.
+    let far = 200;
+    while (plain({ ...column, b: box(0, far) }) - plain(turned) <= missWeight) far *= 2;
+    expect(order(doc, [{ ...column, b: box(0, far) }, turned])).toEqual([1, 0]);
+    expect(order(doc, [{ ...column, b: box(0, 210) }, turned])).toEqual([0, 1]);
   });
 
   it('keeps the comparison with the previous drawing among close calls', () => {
     const doc = sheet([wish({ above: ['a', 'b'] })]), other = { ...column, c: box(-200, 0) };
+    // The premise: a miss costs more than the band of the close calls.
+    expect(missWeight).toBeGreaterThan(0.1);
     for (const [i, previous] of [column, other].entries()) {
       const old = at(doc, previous);
       expect(stabilityCost(old, old)).toBe(0);
@@ -125,6 +129,36 @@ describe('the ranking with preferences', () => {
     const doc = sheet([wish({ above: ['a', 'b'] }), wish({ sameRow: ['a', 'c'] })]), { recommended, alternatives, placement } = autoLayout(doc);
     expect(recommended.metrics.placementCost).toBe(missWeight * placement!.filter(p => !p.held).length);
     expect(new Set([recommended, ...alternatives].map(c => c.metrics.placementCost)).size).toBeGreaterThan(1);
+  });
+});
+
+describe('the price that the owner chose', () => {
+  /** The first drawing of the whole search, with the price of a miss that `weight` gives. */
+  const decides = (text: string, weight: number) => {
+    const { recommended, alternatives } = autoLayout(parse(text));
+    const list = [recommended, ...alternatives].map((c): Candidate => {
+      const { placementCost = 0, cost, refinementCost } = c.metrics, change = placementCost / missWeight * weight - placementCost;
+      const { selectionCost: _cost, stabilityCost: _stability, ...rest } = c;
+      return { ...rest, metrics: { ...c.metrics, placementCost: placementCost + change, cost: cost + change, refinementCost: refinementCost + change } };
+    });
+    rankCandidates(list);
+    return list[0]!.metrics.placementCost ? 'missed' : 'held';
+  };
+  const found = (text: string) => autoLayout(parse(text)).placement!.map(p => p.held);
+  const row = (ids: string, links: string, groups = '') => `${groups}nodes: {${ids}}\nlinks: [${links}]\nplacement: [{sameRow: [${ids.match(/\w+(?=: \{)/g)!.filter(id => id !== 'isp').join(', ')}], strength: preferred}]`;
+
+  it('is 2: a ring of five on one row wins at 2 and loses at 1', () => {
+    expect(missWeight).toBe(2);
+    const ring = row('a: {}, b: {}, c: {}, d: {}, e: {}', '[a, b], [b, c], [c, d], [d, e], [e, a]');
+    expect(found(ring)).toEqual([true]);
+    expect([decides(ring, 1), decides(ring, 2)]).toEqual(['missed', 'held']);
+  });
+
+  it('is not without a limit: a row across two sites with a common provider still loses at 2', () => {
+    const sites = row('isp: {}, n1: {group: north}, n2: {group: north}, s1: {group: south}, s2: {group: south}', '[isp, n1], [isp, n2], [isp, s1], [isp, s2], [n1, s1], [n2, s2]', 'groups: {north: {}, south: {}}\n');
+    expect(found(sites)).toEqual([false]);
+    expect([decides(sites, 2), decides(sites, 5)]).toEqual(['missed', 'held']);
+    expect(autoLayout(parse(sites.replace(', strength: preferred', ''))).placement!.map(p => p.held)).toEqual([true]);
   });
 });
 

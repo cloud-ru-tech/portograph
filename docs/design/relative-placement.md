@@ -380,21 +380,22 @@ Only compare whole drawings. A drawing with a miss can win.
 **Owner review.** Compare pairs on the same input showing a cheap win and a
 costly trade in crossings. Show all shared metrics, cost before this term and
 miss counts. For the cost break-even weight divide the extra cost by the
-number of misses avoided. Replay the actual ranking and late passes. Set the
-positive finite `W` from these pairs and record it in `CONTEXT.md`. Never
-compare costs across font sizes.
+number of misses avoided. Replay the actual ranking and late passes. Never
+compare costs across font sizes. The owner chose `W = 2` from these pairs on
+2026-12-25, see [ADR-0031](../adr/0031-relative-placement.md). `CONTEXT.md` records it.
 
-**Proposal (P) for the same review.** A replacement outside cost ranking
+**Veto.** The owner confirmed it in the same review. A replacement outside cost ranking
 must preserve every held eligible preference. Compare statement keys even
 when the miss count stays equal. Apply this to frame fitting, block chords,
 paid crossings, direct lines and overrides in `adaptive.wins` whenever they
 bypass ranking. Keep `placementCost` out of `freeTerms` in `placement-trial.ts`.
 That pass and `free-align.ts` already compare `rankedTerms`, but equal cost
-alone cannot detect a swap. Show the owner a pair where this veto matters.
+alone cannot detect a swap.
 
 Use a pure `placementReport(document, drawing)` exported by Node and the browser.
 Return one record per canonical statement with operator, IDs, strength, `held`,
 row range or signed minimum gap in px, limiting IDs and any proven conflict.
+The statements and facts of a conflict stand in canonical order too.
 Use the same measurement as `inspect`. Read the **final recommended drawing**
 in `select.finish` after placement trial, final labels, free alignment and end
 correction. Expose the records as optional `placement` on `LayoutSearch` and
