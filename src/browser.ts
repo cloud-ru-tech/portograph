@@ -2,9 +2,11 @@
 // saved layout, SVG and draw.io export, and the input readers. scripts/build-bundles.mjs bundles it
 // with `yaml` and refuses any Node builtin, except two stubs: `node:worker_threads` (only
 // `autoLayoutParallel` uses it, and this entry does not export it) and `@resvg/resvg-js` (PNG
-// export). Explicit exports below take precedence over the `export *` lines.
+// export). Explicit exports below take precedence over the `export *` line. The names of `input.ts` are
+// listed as in `index.ts`: that module also exports helpers that only the CLI uses.
 
-export * from './input.js';
+export { parse, parseWithDiagnostics, ParseError, migrate, migrateWithDiagnostics } from './input.js';
+export type { InputDiagnostic, DiagnosticSeverity, SourceDiagnostic, ParseResult, MigrationResult } from './input.js';
 export * from './api.js';
 
 export type { Content, Endpoint, Group, InputDocument, Link, Node, Port, Role, Sheet, ClassStyle, ClassFields, TextStyle, PortLabelStyle, LabelTurn, LineStyle, NodeContentStyle, TitleSide, PlacementRelation, PlacementStrength, Viewport } from './schema.js';
