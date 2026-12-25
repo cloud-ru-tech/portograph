@@ -8,10 +8,12 @@ export type Strategy = 'flow' | 'hub';
 export interface Order {
   /** The first stands above the second. */
   over: readonly (readonly [number, number])[];
-  /** Members on one height: rows that share a member are one. */
+  /** Members on one height: rows that share a member are one. With the rows as single members, `over` has no cycle. */
   level: readonly (readonly number[])[];
 }
 
+/** An exchange in a row must shorten its links by more than this, else it is a tie and does not happen. In row widths times links. */
+const LEAST_GAIN = 1e-9;
 const DEFAULT_ASPECT = 1.5;
 const WRAP_SLACK = 2;
 
@@ -151,7 +153,7 @@ export function shortenRows(c: Container, rows: number[][]): void {
     moved = false;
     for (const r of rows) for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
       const a = r[i]!, b = r[j]!, x = at.get(a)!, y = at.get(b)!;
-      if (length(a, y, b) + length(b, x, a) >= length(a, x, b) + length(b, y, a) - 1e-9) continue;
+      if (length(a, y, b) + length(b, x, a) >= length(a, x, b) + length(b, y, a) - LEAST_GAIN) continue;
       [r[i], r[j]] = [b, a]; at.set(a, y); at.set(b, x); moved = true;
     }
   }
@@ -186,7 +188,8 @@ export function initContainer(m: Model, ci: number, strategy: Strategy, rowsAlon
       const lo = Math.min(...p.map((l) => layer[l]!));
       for (const l of p) layer[l] = lo;
     }
-    // Below what stands above it, and level with its row. Statements that hold together settle within `k` passes.
+    // Below what stands above it, and level with its row. Without a cycle in `Order` each pass settles one more step of the
+    // longest chain, so `k` passes are enough.
     for (let pass = 0, moved = true; moved && pass < k; pass++) {
       moved = false;
       const down = (l: number, to: number) => { if (layer[l]! < to) { layer[l] = to; moved = true; } };

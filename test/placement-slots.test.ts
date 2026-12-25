@@ -31,11 +31,18 @@ vi.mock('../src/auto/grid/relations.js', async original => {
 });
 beforeEach(() => Object.assign(spy, { slots: 0, table: [], blocked: () => false, solve: undefined, unplaced: false, broken: () => false, hubs: undefined }));
 
-const { autoLayout, NoValidLayout, parse } = await import('../src/index.js');
+const { autoLayout, NoValidLayout, parse, saveAutoLayout } = await import('../src/index.js');
 const { renderMain } = await import('../src/render/cli.js');
 const sheet = (name: string) => readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8');
 const rows = sheet('a-row-crosses-groups-of-unequal-depth');
 const wish = (text: string) => text.replace(/^( {2}- \{(?:sameRow|above):.*)\}$/gm, '$1, strength: preferred}');
+type Work = NonNullable<LayoutSearch['work']>;
+/** Three rows across two frames in frames, with large and small names that turn. */
+const deep = parse(JSON.stringify({ sheet: { flow: 'TB' }, classes: { small: { title: { fontSize: 6 }, portLabel: { turn: 'always', fontSize: 6 } }, big: { title: { fontSize: 72 }, portLabel: { turn: 'always', fontSize: 72 } } },
+  groups: { G: { titleSide: 'bottom' }, H: {}, D: { parent: 'G' }, K: { parent: 'H' } },
+  nodes: { n00: { class: 'big', group: 'D', label: 'x\ny' }, n01: { class: 'big', group: 'K', label: 'x\ny' }, n10: { class: 'small', group: 'D' }, n11: { class: 'small', group: 'K' }, n20: { class: 'small', group: 'D' }, n21: { class: 'big', group: 'K' } },
+  links: [['n20', 'n21'], ['n11', 'n20'], ['n10', 'n21'], ['n01', 'n20'], ['n11', 'n20']],
+  placement: [{ sameRow: ['n00', 'n01'] }, { sameRow: ['n10', 'n11'] }, { above: ['n00', 'n11'] }, { above: ['n01', 'n10'] }, { sameRow: ['n20', 'n21'] }, { above: ['n10', 'n21'] }, { above: ['n11', 'n20'] }] }));
 const ran = (r: LayoutSearch) => r.work!.placement!.slots.map(s => [s.slot, s.mode]);
 
 describe('slots of the relations strategy', () => {
@@ -103,6 +110,22 @@ describe('slots of the relations strategy', () => {
     try { autoLayout(parse(rows), { fast: true }); } catch (e) { error = e; }
     const { refused } = error as InstanceType<typeof NoValidLayout>;
     expect(refused.filter(r => r.strategy === 'relations').map(r => r.variant)).toEqual([200]);
+  });
+
+  it('compare a fallback with the scene of each fast slot', () => {
+    // Two different fast scenes fail in the router. Slot 203 gives the scene of 201 again.
+    let second: unknown;
+    spy.blocked = () => spy.slots < 3;
+    spy.solve = (slot, run) => {
+      if (slot === 3) return structuredClone(second);
+      const solved = run() as { scene: { items: { x: number; titleBox: { x: number } }[]; pins: { x: number }[] } };
+      for (const box of [...solved.scene.items, ...solved.scene.items.map(b => b.titleBox), ...solved.scene.pins]) box.x += slot * 10;
+      if (slot === 1) second = structuredClone(solved);
+      return solved;
+    };
+    const { work } = autoLayout(parse(rows), { fast: true });
+    expect(work!.placement!.slots.map(s => [s.slot, s.stage, s.duplicateOf])).toEqual([[200, 'route', undefined], [201, 'route', undefined], [202, undefined, undefined], [203, undefined, 201]]);
+    expect(work!.placement).toMatchObject({ attempted: 4, routed: 3 });
   });
 
   it('record a slot that finds no scene or a scene that misses, and go on', () => {
@@ -175,7 +198,27 @@ describe('slots of the relations strategy', () => {
     // The flow puts `g` over `x`, but `x` stands between two members of `g`. No start can keep the two apart.
     const torn = autoLayout(parse('groups: {g: {}}\nnodes: {c: {group: g}, b: {group: g}, x: {}}\nlinks: [[c, x], [b, x]]\nplacement: [{above: [c, x]}, {above: [x, b]}]'));
     expect(torn.work!.placement!.slots.find(s => s.slot === 200)!.dropped.cuts).toBeGreaterThan(0);
-    expect(autoLayout(parse('nodes: {a: {}, b: {}}\nlinks: [[a, b]]\nplacement: [{above: [a, b]}]')).work!.placement!.slots.map(s => s.dropped)).toEqual(Array(4).fill({ cuts: 0, rows: 0 }));
+    expect(autoLayout(parse('nodes: {a: {}, b: {}}\nlinks: [[a, b]]\nplacement: [{above: [a, b]}]')).work!.placement!.slots.map(s => s.dropped)).toEqual(Array(4).fill({ cuts: 0, rows: 0, layers: 0 }));
+  });
+
+  it('tell the rows that gave way in the last pack, and those that the seed left out', () => {
+    // The names turn on the faces of the first pack, so its rows are not those of the last one.
+    const slot = (doc: ReturnType<typeof parse>, n: number) => autoLayout(doc, { fast: true }).work!.placement!.slots.find(s => s.slot === n)!;
+    expect(slot(deep, 201)).toMatchObject({ packs: 3, dropped: { cuts: 1, rows: 3, layers: 0 } });
+    // `x` and `y` have a row with different members of `g`.
+    expect(slot(parse('groups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}}\nlinks: []\nplacement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, y]}]'), 200).dropped.layers).toBe(1);
+  });
+
+  it('count the drawing that `previous` retains as routed, but not in the routes of the search', () => {
+    const cables = (links: string) => parse(`nodes: {a: {ports: [p, q]}, b: {ports: [p, q]}}\nlinks: [${links}]\nplacement: [{above: [a, b]}]`);
+    const both = cables('[a.p, b.p], [a.q, b.q]'), one = cables('[a.p, b.p]'), previous = saveAutoLayout(both, autoLayout(both).recommended.drawing);
+    for (const fast of [true, false]) {
+      const [plain, kept] = [autoLayout(one, { fast }), autoLayout(one, { fast, previous })].map(r => r.work!) as [Work, Work];
+      const general = (w: Work) => w.placement!.ordinary.find(o => o.family === 'general')!, routed = (w: Work) => w.placement!.routed + w.placement!.ordinary.reduce((n, o) => n + o.routed, 0);
+      expect(general(kept)).toEqual({ ...general(plain), tried: general(plain).tried + 1, routed: general(plain).routed + 1 });
+      expect(kept.routes).toBe(plain.routes);
+      expect([routed(plain) - plain.routes, routed(kept) - kept.routes]).toEqual([0, 1]);
+    }
   });
 
   it('are not repeated by the landscape pass, and let an ordinary start win', () => {

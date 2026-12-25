@@ -137,8 +137,11 @@ function chosen(relations: CompiledPlacement, preferences: Preferences, feasible
   return kept;
 }
 
-/** The suggestions of the seed that gave way in the last pack: cuts between rows (or neighbours in a column) and common row centres. */
-export interface Dropped { cuts: number; rows: number }
+/**
+ * The suggestions of the seed that gave way: in the last pack the cuts between rows (or neighbours in a column) and the common
+ * row centres; and `layers`, the authored rows that the seed could not keep on one layer beside the order of `above`.
+ */
+export interface Dropped { cuts: number; rows: number; layers: number }
 
 /**
  * A packer for `placeSolved`. The slots and the statements stay the same from pack to pack; the sizes and depths change.
@@ -153,7 +156,7 @@ export function relationPacker(network: Network, relations: CompiledPlacement, s
       const sheet = start();
       return all.every(s => sheet.bounds.add(() => statementBounds(sheet, index, s)));
     });
-    const { slots, axes } = seeded ??= seedSlots(m, statements, seed);
+    const { slots, axes, left } = seeded ??= seedSlots(m, statements, seed);
     const g = newGeometry(m);
     // The ordinary layout of the same slots gives the room between the rows, and the sizes of the frames for it.
     layout(m, slots, axes, g);
@@ -161,7 +164,7 @@ export function relationPacker(network: Network, relations: CompiledPlacement, s
     const sheet = start();
     for (const s of statements) sheet.require(() => statementBounds(sheet, index, s));
 
-    const lost = new Set<number>(), gone: Dropped = { cuts: 0, rows: 0 };
+    const lost = new Set<number>(), gone: Dropped = { cuts: 0, rows: 0, layers: left };
     const cut = (ci: number, unit: () => Bound[]) => { if (!sheet.bounds.add(unit)) { lost.add(ci); gone.cuts++; } };
     for (const ci of m.postOrder) {
       const { members } = m.containers[ci]!, rows = slots[ci]!.map(row => row.map(l => members[l]!));

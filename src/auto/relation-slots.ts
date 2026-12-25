@@ -29,7 +29,7 @@ export interface SlotOutcome {
   mode: SearchMode;
   /** Height solves of the slot: at most five. */
   packs: number;
-  /** Suggestions of the seed that the relations did not permit in the last pack. A dropped cut is a sign of a poor seed. */
+  /** Suggestions of the seed that the relations did not permit, the cuts and rows of the last pack. A dropped cut is a sign of a poor seed. */
   dropped: Dropped;
   /** The slot that gave the same scene before. Such a slot is not routed again. */
   duplicateOf?: RelationSlot;
@@ -45,7 +45,10 @@ export interface PlacementWork {
   attempted: number;
   /** Slots that sent a scene to the router. */
   routed: number;
-  /** The other proposals, by family and batch. `unplaced` proposals gave no placement. */
+  /**
+   * The other proposals, by family and batch. `unplaced` proposals gave no placement. A drawing that `previous` retains came
+   * with its routes: it counts as tried and routed in the general family, but it uses no route of `work.routes`.
+   */
   ordinary: { family: 'established' | 'general'; batch: SearchMode | 'landscape'; tried: number; refused: number; unplaced: number; routed: number }[];
 }
 /** The slots of one batch, with the scenes that a fallback must not route again. */
@@ -71,7 +74,7 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const turnable = policyMatters(net.pins);
   for (const slot of slots) {
-    const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0 }, candidates: 0 };
+    const { preferences, policy, outward, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0 };
     const origin = { engine: 'grid' as const, variant: slot, ...(outward && turnable ? { portOrientation: 'outward' as const } : {}), strategy: 'relations' as const };
     outcomes.push(outcome);
     let stage: RefusalStage = 'place';
