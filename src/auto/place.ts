@@ -48,6 +48,8 @@ export type PortPlan = ReadonlyMap<string, { side: Face; order: number }>;
 interface Slim {
   /** The nodes whose ports are gathered on one axis, by ID: true for top and bottom. */
   gathered: Map<string, boolean>;
+  /** The nodes that are gathered in the present pass. A node can lose its gathered form in a later pass. */
+  present: Set<string>;
   /** The boxes of a previous drawing. A node keeps the form that it had there, unless the other one is much smaller. */
   previous: ReadonlyMap<string, Rect>;
 }
@@ -55,6 +57,7 @@ interface Slim {
 /** `slim` turns the rule for slim nodes on (`slimSides`) and keeps its choices from pass to pass. */
 function orderPorts(net: Network, boxes: Placement, variant: number, outward: boolean, paired?: PairedAxis, plan?: PortPlan, slim?: Slim): Map<string, Sides> {
   const all = new Map<string, Sides>();
+  slim?.present.clear();
   for (const item of net.items) all.set(item.id, { N: [], S: [], W: [], E: [] });
   const targets = new Map(net.pins.map(p => [p.id, [] as { end: Pin; index: number }[]]));
   const pins = new Map(net.pins.map(p => [p.id, p]));
@@ -209,7 +212,7 @@ function gather(item: Item, seats: readonly Seat[], rows: boolean, box: Rect, pi
  * later passes, because a change back and forth would never settle. With a previous drawing the form that the node had
  * there has the advantage: `SLIM_CHANGE` against it, and any smaller box for it.
  */
-function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => Placement[string][], pinOf: (pin: Pin) => Pin, outward: boolean, { gathered, previous }: Slim): Sides | undefined {
+function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => Placement[string][], pinOf: (pin: Pin) => Pin, outward: boolean, { gathered, present, previous }: Slim): Sides | undefined {
   const seats = faces.flatMap(side => sides[side].map((slot): Seat => {
     const ends = endsOf(slot.pin.id), mean = (axis: 'x' | 'y') => ends.reduce((n, b) => n + center(b)[axis], 0) / ends.length;
     return { slot, side, ends, at: { x: mean('x'), y: mean('y') } };
@@ -223,7 +226,7 @@ function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => 
   const [best] = (axis === undefined ? [true, false] : [axis]).map(rows => gather(item, seats, rows, box, pinOf, outward))
     .filter(next => next.moved && accepts(next))
     .sort((a, b) => area(a) - area(b) || a.moved - b.moved);
-  if (best) gathered.set(item.id, best.rows);
+  if (best) { gathered.set(item.id, best.rows); present.add(item.id); }
   return best?.sides;
 }
 
@@ -390,7 +393,7 @@ const GROWTHS = 3;
 export function placeSolved(network: Network, pack: (net: Network, depths: Depths) => Placement, variant: number, policy: boolean | 'measured', previous?: Pick<Scene, 'items'>) {
   const net = { ...network, items: network.items.map(item => ({ ...item })) };
   let packs = 0, outward = policy === true;
-  const slim: Slim = { gathered: new Map(), previous: new Map(previous?.items.map(b => [b.id, b])) };
+  const slim: Slim = { gathered: new Map(), present: new Set(), previous: new Map(previous?.items.map(b => [b.id, b])) };
   const solve = (depths: Depths) => { packs++; return extendBars(net, pack(net, depths)); };
   const seats = new Map<string, Sides>();
   let boxes = solve(possibleDepths(net, outward));
@@ -398,8 +401,10 @@ export function placeSolved(network: Network, pack: (net: Network, depths: Depth
   for (let growth = 0; ; growth++) {
     const orders = orderPorts(net, boxes, variant, outward, undefined, undefined, slim);
     let grew = false;
-    for (const item of net.items) {
-      const sides = orders.get(item.id)!, need = required(item, sides), box = boxes[item.id]!;
+    for (const [i, item] of net.items.entries()) {
+      // A node that loses its gathered form does not keep the size of that form.
+      const left = slim.gathered.has(item.id) && !slim.present.has(item.id);
+      const sides = orders.get(item.id)!, need = required(left ? network.items[i]! : item, sides), box = boxes[item.id]!;
       const fits = need.w <= box.w && need.h <= box.h;
       if (!fits) grew = true;
       if (!fits && growth === GROWTHS) continue;

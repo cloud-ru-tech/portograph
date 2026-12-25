@@ -6,19 +6,28 @@ import { placeScene, placeSolved } from '../src/auto/place.js';
 import type { Face, Network, Placement, Scene } from '../src/auto/types.js';
 
 type Bundle = { x: number; y: number; links: number; group?: string; /** Every second link runs to the hub. */ mixed?: boolean };
-/** A node `hub` at the origin, and for each neighbour its centre and its links to the hub. The packer never moves a centre. */
-function star(around: Record<string, Bundle>, { label = 'hub', name = 'p', classes = '', groups = '', idle = 0, more = '' } = {}) {
+/**
+ * A node `hub` at the origin, and for each neighbour its centre and its links to the hub. The packer never moves a centre,
+ * unless `later` gives the centres from the second pack on.
+ */
+function star(around: Record<string, Bundle>, { label = 'hub', name = 'p', classes = '', groups = '', idle = 0, more = '', later = [] as Record<string, { x: number; y: number }>[] } = {}) {
   const ids = Object.keys(around), ports = (id: string) => Array.from({ length: around[id]!.links }, (_, i) => `${name}${id}${i}`);
   const doc = parse(`${classes}${groups}nodes:
   hub: {label: ${label}, ${classes && 'class: big, '}ports: [${[...ids.flatMap(ports), ...Array.from({ length: idle }, (_, i) => `idle${i}`)].join(', ')}]}
 ${ids.map(id => `  ${id}: {${around[id]!.group ? `group: ${around[id]!.group}, ` : ''}ports: [${ports(id).join(', ')}]}`).join('\n')}
 links: [${ids.flatMap(id => ports(id).map((p, i) => around[id]!.mixed && i % 2 ? `[${id}.${p}, hub.${p}]` : `[hub.${p}, ${id}.${p}]`)).join(', ')}${more}]`);
   const net = orderForSearch(makeNetwork(doc));
-  const pack = (sized: Network): Placement => Object.fromEntries(sized.items.map(({ id, w, h }) => {
-    const { x, y } = around[id] ?? { x: 0, y: 0 };
-    return [id, { x: x - w / 2, y: y - h / 2, w, h }];
-  }));
-  return { plain: (outward = false) => placeScene(net, pack, 1, outward), slim: (policy: boolean | 'measured' = false, previous?: Scene) => placeSolved(net, pack, 1, policy, previous) };
+  const packer = () => {
+    let packs = 0;
+    return (sized: Network): Placement => {
+      const centres = later[Math.min(packs++, later.length) - 1] ?? around;
+      return Object.fromEntries(sized.items.map(({ id, w, h }) => {
+        const { x, y } = centres[id] ?? { x: 0, y: 0 };
+        return [id, { x: x - w / 2, y: y - h / 2, w, h }];
+      }));
+    };
+  };
+  return { plain: (outward = false) => placeScene(net, packer(), 1, outward), slim: (policy: boolean | 'measured' = false, previous?: Scene) => placeSolved(net, packer(), 1, policy, previous) };
 }
 const box = ({ items }: Scene, id = 'hub') => items.find(b => b.id === id)!;
 const sides = ({ pins }: Scene, id = 'hub') => Object.fromEntries((['N', 'E', 'S', 'W'] as Face[]).map(side => [side, pins.filter(p => p.owner === id && p.side === side).length]));
@@ -74,6 +83,9 @@ describe('a node with many ports on both axes', () => {
     expect(change(long).area).toBeGreaterThan(0.7);
     expect(change(long).saving).toBeGreaterThan(72);
     for (const { plain, slim } of [low, long]) expect(shape(slim(false).scene)).toEqual(shape(plain()));
+    // Just above the limit of the area: 0.76, and 90 px saved.
+    const near = star({ up: { x: 0, y: -900, links: 9 }, side: { x: 1400, y: -900, links: 8 } }, { classes: 'classes: {big: {title: {fontSize: 48}}}\n', label: 'Core' });
+    expect(shape(near.slim(true).scene)).toEqual(shape(near.plain(true)));
   });
 
   it('takes the axis with the smaller box', () => {
@@ -142,6 +154,47 @@ describe('a node with many ports on both axes', () => {
     // The large node is now less than half of its old box, so an old drawing does not hold it back.
     const large = at(20, 20);
     expect(sides(large.slim(true, large.plain(true)).scene).N).toBeGreaterThan(35);
+  });
+
+  it('takes the axis that moves fewer ports when both boxes have the same area', () => {
+    // The title is as wide as it is high: 199 by 61 px as a row that moves 9 ports, and turned as a column that moves 4.
+    const { scene } = star({ a: { x: 1300, y: 1200, links: 9 }, b: { x: -1500, y: -600, links: 8 } }, { classes: 'classes: {big: {title: {fontSize: 13}}}\n', label: 'c' }).slim(true);
+    expect(shape(scene)).toMatchObject({ E: 8, w: 61, h: 199 });
+  });
+
+  // First all four neighbours lie beyond the top. Then one stands on each side, and no port can move to the top or the bottom.
+  const four = { a: { x: 0, y: -900, links: 12 }, b: { x: 0, y: -1100, links: 12 }, c: { x: 1400, y: -900, links: 12 }, d: { x: 1500, y: -1000, links: 12 } };
+  const cross = { a: { x: 0, y: -900 }, b: { x: 0, y: 900 }, c: { x: 1400, y: 0 }, d: { x: -1400, y: 0 } };
+
+  it('gives a node that loses its gathered form the size of its own ports', () => {
+    const first = box(star(four).slim(true).scene), { scene } = star(four, { later: [cross] }).slim(true);
+    const plain = star(Object.fromEntries(Object.entries(cross).map(([id, at]) => [id, { ...at, links: 12 }]))).plain(true);
+    expect(first.w).toBeGreaterThan(2 * box(plain).w);
+    expect(shape(scene)).toEqual(shape(plain));
+  });
+
+  it('holds the first axis when only the other axis is possible in a later pack', () => {
+    // At the end two neighbours lie beyond the left side also, and two stand beside the node.
+    const last = { a: { x: -900, y: -1400 }, b: { x: -950, y: -1500 }, c: { x: 1400, y: 0 }, d: { x: 1500, y: 0 } };
+    const fresh = star(Object.fromEntries(Object.entries(last).map(([id, at]) => [id, { ...at, links: 12 }]))).slim(true).scene;
+    expect(sides(fresh)).toMatchObject({ N: 2, W: 22 });
+    expect(sides(star(four, { later: [cross, last] }).slim(true).scene)).toEqual({ N: 24, E: 24, S: 0, W: 0 });
+  });
+
+  it('leaves the ports of a frame where they are', () => {
+    const ids = { up: { x: 0, y: -1500, links: 30 }, side: { x: 2400, y: -1500, links: 30 } };
+    const text = (kind: string) => `${kind === 'frame' ? 'groups: {hub: {}}' : ''}
+nodes: {${kind === 'frame' ? 'm: {group: hub}' : 'hub: {}'}, up: {}, side: {}}
+links: [${Object.entries(ids).flatMap(([id, { links }]) => Array<string>(links).fill(kind === 'frame' ? `[{group: hub}, ${id}]` : `[hub, ${id}]`)).join(', ')}]`;
+    const lay = (kind: string) => {
+      const net = orderForSearch(makeNetwork(parse(text(kind)))), centre = (id: string) => id in ids ? ids[id as 'up'] : { x: 0, y: 0 };
+      const pack = (sized: Network): Placement => Object.fromEntries(sized.items.map(({ id, w, h }) => [id, { x: centre(id).x - w / 2, y: centre(id).y - h / 2, w, h }]));
+      return [placeScene(net, pack, 1, false), placeSolved(net, pack, 1, false).scene];
+    };
+    const [plain, slim] = lay('frame'), [wide, flat] = lay('node');
+    expect(sides(plain!).E).toBeGreaterThan(20);
+    expect(shape(slim!)).toEqual(shape(plain!));
+    expect(sides(flat!).E).toBeLessThan(sides(wide!).E! / 2);
   });
 
   it('does not change an ordinary start', () => {
