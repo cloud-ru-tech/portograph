@@ -77,7 +77,7 @@ export function viewportWarnings(drawing: Drawing, doc: InputDocument,
   }
   if (!found.length) return [];
 
-  const { w, h } = svgCanvas(drawing, options.theme, options);
+  const { w, h } = svgCanvas(drawing, options.theme, options, doc);
   const scale = Math.min(1, viewport.width / w, viewport.height / h);
   const limit = scale === 1 ? 'fontSize' : viewport.width / w <= viewport.height / h ? 'width' : 'height';
   const misses = new Map<string, Miss>();

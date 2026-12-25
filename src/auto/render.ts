@@ -49,13 +49,13 @@ export interface ExportOptions {
   meta?: readonly string[];
 }
 
-function footer(d:Drawing,palette:Paint,options:ExportOptions,css?:SvgAppearance|ReturnType<typeof cellAppearance>) {
-  return options.legend===false ? {canvas:d.canvas,svg:'',drawio:''} : legend(d,palette,options.icons,css);
+function footer(d:Drawing,palette:Paint,options:ExportOptions,css?:SvgAppearance|ReturnType<typeof cellAppearance>,doc?:BindingDocument) {
+  return options.legend===false ? {canvas:d.canvas,svg:'',drawio:''} : legend(d,palette,options.icons,css,doc);
 }
 
 /** The canvas of the SVG export: its root `width` and `height`, legend and title included. */
-export const svgCanvas = (d: Drawing, theme: AutoTheme = 'auto', options: ExportOptions = {}): Rect =>
-  footer(d, paint(theme, 'svg'), options).canvas;
+export const svgCanvas = (d: Drawing, theme: AutoTheme = 'auto', options: ExportOptions = {}, doc?: BindingDocument): Rect =>
+  footer(d, paint(theme, 'svg'), options, undefined, doc).canvas;
 
 interface Index {
   items: Map<string, Body>;
@@ -280,13 +280,13 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
 
 /**
  * The SVG file, with the native binding contract of schema 1 (docs/svg-binding-contract.md). `doc` is the topology of
- * the drawing. Only the `meta` option reads it, and without it the record of `bindDrawing` is used.
+ * the drawing. The `meta` option and the legend read it, and without it the record of `bindDrawing` is used.
  */
 export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, doc?: BindingDocument): string {
   const palette=paint(theme,'svg');
   const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
   const css=svgAppearance(drawingSource(d)?.css,theme);
-  const ix = index(d), strip=footer(d,palette,options,css), c=strip.canvas;
+  const ix = index(d), strip=footer(d,palette,options,css,doc), c=strip.canvas;
   // The root carries the document background: no element is drawn only to be a background (see mediaStyles).
   const parts: string[] = theme==='auto' ? [element('style',{},mediaStyles(d.pins.some(compactLabel)))] : [];
   if (options.title!==false && d.title && d.titleBox) parts.push(element('g', { class: 'pg-title' }, textBlock(d.title, d.titleBox, palette.title)));
@@ -443,7 +443,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
   const ix = index(d);
   const bound = drawingBindings(d, doc);
   const css=cellAppearance((doc??drawingSource(d))?.css,theme);
-  const strip=footer(d,palette,options,css);
+  const strip=footer(d,palette,options,css,doc);
   const world = { x: d.canvas.x, y: d.canvas.y };
   const claimed = new Set<string>();
   /** draw.io keeps one of two cells with the same id and reports nothing, so a collision is refused here. */
