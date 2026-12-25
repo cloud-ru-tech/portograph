@@ -276,7 +276,8 @@ nodes:
 | `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
 | `portLabel.turn` | The turn of the same labels: `auto` or `always` | `auto` |
 
-`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its two fields.
+`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its three
+fields, and each one is enough alone: `fontSize`, `turn`, or `minScreenPx` (see [Screen size](#screen-size)).
 
 `turn: always` turns the label of a named port on a top or bottom side by 90 degrees, so it reads from the bottom
 up and takes less width. On a left or right side the label stays upright. With `auto` the layout compares drawings
