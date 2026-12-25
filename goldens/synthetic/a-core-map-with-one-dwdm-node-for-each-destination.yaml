@@ -1,6 +1,6 @@
 # Expected: two hubs, each with its provider node, two core routers and a DWDM frame of small nodes, one for each
 # destination (13 in all); seven DC nodes outside. Each circuit passes through the DWDM node of its destination.
-# The names are invented. The 61 router-to-DC and local links are invented too and will be tuned later.
+# The names are invented. The 61 router-to-DC and local links are invented too.
 # Generator: scripts/gen-core-map.mjs
 # Parameters: expanded
 portograph: 3

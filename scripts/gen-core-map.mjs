@@ -126,9 +126,7 @@ export function generateCoreMap(variant, { providerRow = false } = {}) {
   const lines = [
     ...EXPECTED[variant],
     ...(providerRow ? ROW_EXPECTED : []),
-    // The line of the sheets without relations stays byte for byte; the new sheets say what is true now.
-    providerRow ? '# The names are invented. The 61 router-to-DC and local links are invented too.'
-      : '# The names are invented. The 61 router-to-DC and local links are invented too and will be tuned later.',
+    '# The names are invented. The 61 router-to-DC and local links are invented too.',
     '# Generator: scripts/gen-core-map.mjs',
     `# Parameters: ${providerRow ? `${variant} provider-row` : variant}`,
     'portograph: 3',
