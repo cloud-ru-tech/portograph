@@ -27,7 +27,7 @@ links: [${ids.flatMap(id => ports(id).map((p, i) => around[id]!.mixed && i % 2 ?
       }));
     };
   };
-  return { plain: (outward = false) => placeScene(net, packer(), 1, outward), slim: (policy: boolean | 'measured' = false, previous?: Scene) => placeSolved(net, packer(), 1, policy, previous) };
+  return { plain: (outward = false) => placeScene(net, packer(), 1, outward), slim: (policy: boolean | 'measured' = false, previous?: Scene, toward = true) => placeSolved(net, packer(), 1, policy, previous, toward) };
 }
 const box = ({ items }: Scene, id = 'hub') => items.find(b => b.id === id)!;
 const sides = ({ pins }: Scene, id = 'hub') => Object.fromEntries((['N', 'E', 'S', 'W'] as Face[]).map(side => [side, pins.filter(p => p.owner === id && p.side === side).length]));
@@ -136,6 +136,14 @@ describe('a node with many ports on both axes', () => {
   it('keeps the ports that fit beside a large title', () => {
     const classes = 'classes: {big: {title: {fontSize: 72}}}\n', { slim } = star(both, { classes, label: 'Core' });
     expect(sides(slim(true).scene).E).toBeGreaterThan(sides(star(both).slim(true).scene).E!);
+  });
+
+  it('only tells that a previous drawing would change the node when the scene does not go toward it', () => {
+    const { plain, slim } = star({ up: { x: 0, y: -900, links: 5 }, side: { x: 1400, y: -900, links: 5 } }), fresh = slim(true);
+    const own = slim(true, plain(true), false);
+    expect(own.scene).toEqual(fresh.scene);
+    expect([fresh.differs, own.differs, slim(true, fresh.scene, false).differs]).toEqual([false, true, false]);
+    expect(slim(true, plain(true)).scene).not.toEqual(fresh.scene);
   });
 
   it('keeps the form of a previous drawing near the threshold, and leaves it for a much smaller box', () => {

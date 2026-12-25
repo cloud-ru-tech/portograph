@@ -171,6 +171,8 @@ the same check without changes to either strategy.
 
 `--previous` remains a read-only reference. Check its geometry digest and shape.
 Its topology can differ. The 0.10 stability band compares valid candidates only.
+On a sheet with `placement` a previous drawing also adds candidates ([Slim nodes](#slim-nodes)),
+so the result can differ from a search without it by more than the band.
 
 Validate engine options in `prepare` before launching jobs. With requirements,
 reject `--engine free` or `general` alone, including library equivalents.
@@ -357,9 +359,13 @@ middle. In the relation starts `slimSides` (`place.ts`) gathers the ports of suc
   side loses at least `SLIM_SAVING` (72 px, `2 * GAP`). Ties go to the axis with fewer moves.
 - The first choice of the axis holds for the later packs. A node that changes back and forth does not settle.
   When no port can move in a later pack, the node takes its ordinary order again, with the size that this order needs.
-- With a previous drawing the node keeps the form that it had there: the other form needs at most `SLIM_CHANGE` (0.5)
-  of the area, and its own form only a smaller box. Without this one more port changed a router from slim to flat,
-  and every node of the compact core map moved.
+- With a previous drawing, a start can give a second scene. There the old form of a node needs only a smaller box, and
+  the other form at most `SLIM_CHANGE` (0.5) of the area. The start makes that scene only when one of these limits changes a
+  decision. It goes through routing, scoring and all checks beside the scene of the start, and the ordinary ranking decides.
+  The candidate can win by its cost alone. So the result can differ from a search without the previous drawing by more
+  than the stability band.
+  On the compact core map one more port turned a router from a column into a row, and every node moved. The second
+  scene keeps the column and costs less.
 
 Sizes are measured: the pitch of upright and turned names, the port text size, the title and the icon.
 Idle ports follow after the rule and fill the free room. Ordinary starts (`placeScene`) do not use the rule,

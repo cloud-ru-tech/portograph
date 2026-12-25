@@ -30,7 +30,9 @@ export type SearchMode = 'fast' | 'full' | 'fallback';
 export interface SlotOutcome {
   slot: RelationSlot;
   mode: SearchMode;
-  /** Height solves of the slot: at most five. */
+  /** The second scene of the slot, with its nodes toward the form that they have in the previous drawing. */
+  towardPrevious?: true;
+  /** Height solves of the scene: at most five. */
   packs: number;
   /** Suggestions of the seed that the relations did not permit, the cuts and rows of the last pack. A dropped cut is a sign of a poor seed. */
   dropped: Dropped;
@@ -70,15 +72,17 @@ export function relationSlots(relations: CompiledPlacement | undefined, only: En
 /**
  * Place, check and route each slot once, apart from the ordinary budget. `earlierScenes` holds the scenes of earlier slots, also
  * of the fast search before a fallback. `finish` keeps the drawings that pass the complete check and records the others.
- * The nodes of `previous` keep their form near the threshold of the rule for slim nodes.
+ * With `previous`, a slot in which the old form of a node changes a decision of the rule for slim nodes gives a second
+ * scene. All scenes of a search without `previous` come first, so a previous drawing only adds candidates.
  */
 export function runRelationSlots(net: Network, relations: CompiledPlacement, slots: readonly RelationSlot[], mode: SearchMode,
   earlierScenes: SlotBatch['seen'], refused: Refusal[], finish: (candidates: Candidate[]) => Candidate[], previous?: Drawing) {
   const seen = new Map(earlierScenes);
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const turnable = policyMatters(net.pins);
-  for (const slot of slots) {
-    const { preferences, policy, outward: names, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0 };
+  const second: RelationSlot[] = [];
+  const run = (slot: RelationSlot, toward: boolean) => {
+    const { preferences, policy, outward: names, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0, ...(toward ? { towardPrevious: true } : {}) };
     const origin: Pick<Candidate, 'variant' | 'portOrientation'> & { engine: 'grid'; strategy: 'relations' } = { engine: 'grid', variant: slot, strategy: 'relations' };
     const turned = (outward: boolean) => { if (outward && turnable) origin.portOrientation = 'outward'; };
     turned(names === true);
@@ -86,19 +90,20 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
     let stage: RefusalStage = 'place';
     try {
       const pack = relationPacker(net, relations, seed, preferences, counts => { outcome.dropped = counts; });
-      const { scene, packs, outward } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names, previous);
+      const { scene, packs, outward, differs } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names, previous, toward);
+      if (differs && !toward) second.push(slot);
       turned(outward);
       outcome.packs = packs;
       clearExits(scene, net);
       const key = digest(scene), earlier = seen.get(key);
-      if (earlier !== undefined) { outcome.duplicateOf = earlier; continue; }
+      if (earlier !== undefined) { outcome.duplicateOf = earlier; return; }
       seen.set(key, slot);
       const errors = placementErrors(relations, scene);
       if (errors.length) {
         tally.refuse(scene);
         outcome.stage = stage;
         refused.push({ ...origin, stage, errors });
-        continue;
+        return;
       }
       tally.route(scene);
       stage = 'route';
@@ -112,6 +117,8 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
       outcome.stage = stage;
       refused.push({ ...origin, stage, errors: [e instanceof Error ? e.message : String(e)] });
     }
-  }
+  };
+  for (const slot of slots) run(slot, false);
+  for (const slot of second) run(slot, true);
   return { candidates, slots: { outcomes, attempts: tally.attempts(), seen: [...seen] } satisfies SlotBatch };
 }

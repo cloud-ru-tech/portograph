@@ -27,6 +27,7 @@ export const autoUsage = [
   '       Both automatic commands accept [--alternatives NEW_DIR] [--engine free|grid|general] [--previous saved.json].',
   '       --parallel runs placement families in two local workers. --fast uses a smaller search budget.',
   '       --previous gives the saved layout of the topology before an edit. It is read only and breaks close calls.',
+  '       On a sheet with placement it also adds candidates, so the result can differ by more than a close call.',
   '       portograph render <input.yaml> --layout <layout.json> -o <out.svg|out.drawio|out.png> [--scale 2]',
   '       Automatic exports accept [--theme auto|light|dark|print|classic] [--no-legend] [--no-title]. Draw.io accepts --icons profile|cisco19.',
   '       SVG accepts --meta key[,key...]: the user meta keys to write as data-meta-<key> attributes. The default writes none.',

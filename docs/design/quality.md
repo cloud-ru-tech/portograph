@@ -191,7 +191,8 @@ networks, so the engine keeps the alternatives (`--alternatives DIR` writes each
 With `--previous`, `stabilityCost` (`src/auto/stability.ts`) measures how far a candidate moves the
 unaffected groups (scale- and translation-free displacement and order discordance) and the
 surviving ports. It decides only close calls. An unaffected group keeps a recognizable arrangement
-after an edit.
+after an edit. On a sheet with `placement` a previous drawing also adds candidates, so the result can
+differ from a search without it by more than 0.10 ([relative placement](relative-placement.md#slim-nodes)).
 
 ## Look at the render
 

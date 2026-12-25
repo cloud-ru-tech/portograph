@@ -679,6 +679,10 @@ With a previous drawing, the general family also tries the surviving routes of t
 records a refusal that starts with `Surviving routes:`. It uses no proposal of the limit; the message of an exhausted
 search counts it as placed with routes.
 
+On a sheet with placement relations, a previous drawing can also give a relation start a second scene, in which nodes
+keep their old form (`runRelationSlots`). It is one more candidate for the ordinary ranking, so the result can differ from
+a search without the previous drawing by more than the stability band.
+
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
 They preserve the order of the other candidates.
 
