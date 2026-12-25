@@ -10,7 +10,7 @@
  * result always passes the layout check: where an edit breaks it, the import steps back (and reports it).
  */
 import type { Endpoint, InputDocument } from '../schema.js';
-import { checkLayoutText } from '../layout-file/check.js';
+import { checkLayoutText, isNotApplied } from '../layout-file/check.js';
 import type { LayoutCheck } from '../layout-file/check.js';
 import { stringifyLayout, cellText } from '../layout-file/serialize.js';
 import { routeLayout } from '../route/index.js';
@@ -38,6 +38,8 @@ export interface ImportResult {
   reports: string[];
   /** The errors of the router on the result. */
   errors: string[];
+  /** What a hand layout does not apply (`size-not-applied`, `placement-not-applied`). It needs no acceptance. Absent when there is nothing to say. */
+  warnings?: string[];
 }
 
 /** Two values that differ by at most this are the same pixel place. */
@@ -149,7 +151,8 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
       : { rows: new Locator(state.rows.bands()), cols: new Locator(state.cols.bands()) },
     rendered: { rows: new Locator(bands(result.geometry.rows, rOffset[1])), cols: new Locator(bands(result.geometry.cols, rOffset[0])) },
   }));
-  return { layout: text, reports, errors };
+  const warnings = check.warnings.filter(isNotApplied).map(issueText);
+  return { layout: text, reports, errors, ...(warnings.length ? { warnings } : {}) };
 
   /**
    * A cell changed when its box differs from the reference in absolute pixels, and also relative to the reference

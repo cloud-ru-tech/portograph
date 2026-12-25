@@ -7,6 +7,7 @@ import type { InputDocument } from '../schema.js';
 import { cellText } from './serialize.js';
 import { displayText } from '../text/index.js';
 import { groupTexts as frameTexts, nodeSymbols } from '../identity.js';
+import { legendClasses } from '../class-style.js';
 import { sheetPaint } from '../render/paint.js';
 import { along, blocks, channelName, trackSpan } from './route.js';
 import type { AttachEnd, BusValue, CellRect, Channel, IssueCode, LayoutFile, ResolvedBus, Segment, Side, Span2 } from './types.js';
@@ -93,7 +94,7 @@ export function resolveBuses(input: InputDocument, file: LayoutFile, ids: string
   const index = new Map(ids.map((id, i) => [id, i]));
   const rect = new Map(nodes.map(n => [n.id, n.rect]));
   const result: ResolvedBus[] = [];
-  const paint = sheetPaint(input);
+  const paint = sheetPaint(input), shownClasses = legendClasses(input);
   for (const [busId, links] of members) {
     const value: BusValue = file.buses!.get(busId)!;
     const path = `$.buses.${busId}`;
@@ -174,7 +175,7 @@ export function resolveBuses(input: InputDocument, file: LayoutFile, ids: string
       continue;
     }
     const members = links.map(id => input.links[index.get(id)!]!);
-    const label = busLabel(input, members, shape, value.members, paint), short = busShortLabel(members, shape, value.members);
+    const label = busLabel(input, members, shape, value.members, paint), short = busShortLabel(members, shape, value.members, shownClasses);
     if (typeof label !== 'string' && 'separator' in label) {
       fail('bus-name', `the two sides of bus ${busId} cannot be told apart in the picture: the legend line lists the labels of one side, separated by ", ", but tap node ${label.node} shows the label ${JSON.stringify(label.text)}, which holds the separator ", ", so the reader cannot see where a name ends; give ${label.node} a label without ", ", or draw these member links under links`, [label.node]);
       continue;
@@ -191,18 +192,18 @@ export function resolveBuses(input: InputDocument, file: LayoutFile, ids: string
   const same = new Map<string, number>();
   for (const b of result) same.set(b.short, (same.get(b.short) ?? 0) + 1);
   for (const b of result) if (same.get(b.short)! > 1) b.short = `${b.short} (${b.id})`;
-  for (const b of result) b.legend = busLegendText(b, busBase(b.links.map(id => input.links[index.get(id)!]!), b.members));
+  for (const b of result) b.legend = busLegendText(b, busBase(b.links.map(id => input.links[index.get(id)!]!), b.members, shownClasses));
   return result;
 }
 
 type Shape = ResolvedBus['shape'];
 
 /** The base of a bus label: the common label of the member links, else the selector class, else their common class. */
-function busBase(links: InputDocument['links'], members: BusValue['members']): string | undefined {
+function busBase(links: InputDocument['links'], members: BusValue['members'], shown: ReturnType<typeof legendClasses>): string | undefined {
   const labels = new Set(links.map(l => l.label));
-  const tokens = (c?: string) => (c ?? '').split(/\s+/).filter(Boolean);
+  const tokens = (c?: string) => (shown(c) ?? '').split(/\s+/).filter(Boolean);
   const commonClass = links.reduce<string[] | undefined>((acc, l) => acc ? acc.filter(t => tokens(l.class).includes(t)) : tokens(l.class), undefined) ?? [];
-  return labels.size === 1 && [...labels][0] ? [...labels][0]! : 'class' in members ? members.class : commonClass[0];
+  return labels.size === 1 && [...labels][0] ? [...labels][0]! : ('class' in members ? shown(members.class) : undefined) ?? commonClass[0];
 }
 
 /**
@@ -210,8 +211,8 @@ function busBase(links: InputDocument['links'], members: BusValue['members']): s
  * for a complete bipartite set (side A first), without the base when there is none, and `, <m> links` when two links
  * join the same pair. The full sentence is in the legend.
  */
-export function busShortLabel(links: InputDocument['links'], shape: Shape, members: BusValue['members']): string {
-  const base = busBase(links, members);
+export function busShortLabel(links: InputDocument['links'], shape: Shape, members: BusValue['members'], shown = legendClasses({})): string {
+  const base = busBase(links, members, shown);
   const pairs = new Set(links.map(l => [(l.from as { node: string }).node, (l.to as { node: string }).node].sort().join('\0'))).size;
   const extra = pairs === links.length ? '' : `, ${links.length} links`;
   const body = shape.kind === 'mesh' ? `mesh ×${shape.nodes.length}` : `${shape.a.length} × ${shape.b.length}`;
@@ -275,7 +276,8 @@ export interface BusListConflict { text: string; node: string; separator: true }
  */
 export function busLabel(input: InputDocument, links: InputDocument['links'], shape: Shape, members: BusValue['members'],
   paint = sheetPaint(input)): string | BusNameConflict | BusListConflict {
-  const base = busBase(links, members), tokens = (c?: string) => (c ?? '').split(/\s+/).filter(Boolean);
+  const shown = legendClasses(input);
+  const base = busBase(links, members, shown), tokens = (c?: string) => (shown(c) ?? '').split(/\s+/).filter(Boolean);
   const pairs = new Set(links.map(l => [(l.from as { node: string }).node, (l.to as { node: string }).node].sort().join('\0'))).size;
   const extra = pairs === links.length ? '' : ` (${links.length} links)`;
   if (shape.kind === 'mesh') return `${base ?? 'full'} mesh (${shape.nodes.length} nodes)${extra}`;

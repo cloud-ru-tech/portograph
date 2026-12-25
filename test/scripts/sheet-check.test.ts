@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as api from '../../src/index.js';
 import {
-  bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems,
+  bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
   replayProblems, svgProblems, wiringProblems,
 } from '../../scripts/sheet-check.mjs';
 
@@ -396,5 +397,61 @@ describe('group titles in draw.io', () => {
     const blank = xml.replace('<object id="pg-group~upper" label="upper"', '<object id="pg-group~upper" label=""');
     expect(blank).not.toBe(xml);
     expect(drawioProblems(doc, blank, drawing)).toContain('group upper shows the title "", not "upper"');
+  });
+});
+
+describe('placementProblems', () => {
+  const item = (id: string, y: number, h = 40) => ({ id, kind: 'node', x: 0, y, w: 40, h });
+  const doc = (placement: object[]) => ({ groups: { g: {}, h: { parent: 'g' } }, nodes: { a: { group: 'h' }, b: { group: 'h' }, c: { group: 'g' }, d: {} }, links: [], placement });
+  const drawing = { items: [{ ...item('g', 0, 400), kind: 'group' }, { ...item('h', 20, 200), kind: 'group' }, item('a', 30), item('b', 100), item('c', 300), item('d', 30.4, 40)], pins: [] as object[] };
+
+  it('holds a row up to half a pixel, joins rows that share a node, and skips a preference', () => {
+    expect(placementProblems(doc([{ sameRow: ['a', 'd'] }]), drawing)).toEqual([]);
+    const moved = { ...drawing, items: drawing.items.map((b) => (b.id === 'c' ? item('c', 30.8) : b)) };
+    expect(placementProblems(doc([{ sameRow: ['a', 'd'] }, { sameRow: ['c', 'd'] }]), moved)).toEqual([expect.stringContaining('the centres differ by 0.79')]);
+    expect(placementProblems(doc([{ sameRow: ['a', 'b'], strength: 'preferred' }]), drawing)).toEqual([]);
+  });
+
+  it('compares a member with the other items of its frame, never with the frames around it, and counts the terminals', () => {
+    expect(placementProblems(doc([{ above: ['a', 'g'] }]), drawing)).toEqual([]);
+    expect(placementProblems(doc([{ above: ['g', 'a'] }]), drawing)).toEqual([expect.stringContaining('b ends'), expect.stringContaining('c ends')]);
+    const port = { ...drawing, pins: [{ id: 'a.p', owner: 'a', x: 0, y: 65, w: 6, h: 36 }] };
+    expect(placementProblems(doc([{ above: ['a', 'g'] }]), port)).toEqual(['above [a, g]: a ends 1 px below the top of b']);
+    expect(placementProblems(doc([{ above: ['a', 'x'] }]), drawing)).toEqual(['above [a, x]: x is not drawn']);
+  });
+
+  it('leaves the contents of a subgroup out, accepts bodies that touch, and refuses a row without one of its nodes', () => {
+    // `h` holds `a` and `b`: `h` stands above `c`, the only other item of `g`. Its own contents are not compared with it.
+    expect(placementProblems(doc([{ above: ['h', 'g'] }]), drawing)).toEqual([]);
+    const touching = { ...drawing, items: drawing.items.map((b) => (b.id === 'b' ? item('b', 70) : b)) };
+    expect(placementProblems(doc([{ above: ['a', 'b'] }]), touching)).toEqual([]);
+    const without = { ...drawing, items: drawing.items.filter((b) => b.id !== 'd') };
+    expect(placementProblems(doc([{ sameRow: ['a', 'd'] }]), without)).toEqual(['sameRow [a, d]: a node is not drawn']);
+  });
+});
+
+describe('the viewport check', () => {
+  const screen = (sheet: string) => `portograph: 3
+${sheet}classes: {provider: {portLabel: {fontSize: 16, minScreenPx: 10}}}
+nodes: {p: {class: provider, ports: [a_long_provider_name]}, r: {ports: [e1]}}
+links: [[p.a_long_provider_name, r.e1]]
+`;
+  const measured = (text: string, engine: object = api) => measureSheet(engine, text);
+
+  it('passes a sheet whose names are large enough on its screen', () => {
+    expect(measured(screen('sheet: {viewport: {width: 2000, height: 2000}}\n')).cells.checks).toBe('-');
+  });
+
+  it.each([
+    ['VIEWPORT_TEXT_SMALL', 'sheet: {viewport: {width: 100, height: 100}}\n'],
+    ['VIEWPORT_MISSING', ''],
+  ])('fails a sheet with %s', (code, sheet) => {
+    const result = measured(screen(sheet));
+    expect(result.cells.checks).toBe('viewport');
+    expect(result.problems.viewport).toEqual([expect.stringContaining(`${code}: `)]);
+  });
+
+  it('skips the check for a build without viewportWarnings', () => {
+    expect(measured(screen(''), { ...api, viewportWarnings: undefined }).cells.checks).toBe('-');
   });
 });

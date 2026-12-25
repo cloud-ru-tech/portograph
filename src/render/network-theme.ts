@@ -44,6 +44,9 @@ export const NETWORK_THEME = { light: {
   }
 } };
 export type ThemePaint = typeof NETWORK_THEME.light;
+/** The link classes that draw a logical overlay. */
+export const OVERLAY_CLASSES: readonly string[] = ['flow', 'sync', 'signal'];
+
 export const NETWORK_NODE_CLASSES: ReadonlyArray<readonly [string, NodeClassStyle]> = [
   [
     "provider",

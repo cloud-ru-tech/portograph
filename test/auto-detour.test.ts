@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { parse } from '../src/input.js';
 import { autoLayout, makeNetwork, restoreAutoLayout, saveAutoLayout, type Candidate, type Refusal } from '../src/auto/index.js';
-import { compose, crossingSine, evaluate, finishDrawing, isBend, sizeUnit } from '../src/auto/evaluate.js';
+import { compose, crossingSine, evaluate, finishDrawing, isBend, missWeight, sizeUnit } from '../src/auto/evaluate.js';
 import { center } from '../src/auto/place.js';
 import * as graph from '../src/auto/detour-graph.js';
 import { smoothCables } from '../src/auto/smooth.js';
@@ -13,6 +13,7 @@ import { crossingCharge, paysForCrossings } from '../src/auto/detour-price.js';
 import { encounters, outward } from '../src/auto/crossing.js';
 import { detourWork, improveDetours, keepsClearance, minimumAngleSine } from '../src/auto/detour.js';
 import type { Face, Wire } from '../src/auto/types.js';
+import { contested } from './placement-scene.js';
 
 it('shortens the return without spending two crossings for a single bend',()=>{
   const sheet=parse(readFileSync('goldens/synthetic/a-severe-detour-spends-only-crossings-it-can-pay-for.yaml','utf8'));
@@ -49,7 +50,8 @@ links: [[left, right], [top, bottom], [west, east], [north, south]]`);
 
 // Pin down just the incumbent scene. No placement search is needed to
 // reproduce the trade. A separate pair already has one crossing per wire.
-function fixture(height=2400,offset=0,second=false) {
+// `turned` exchanges x and y.
+function fixture(height=2400,offset=0,second=false,turned=false) {
   const net=makeNetwork(doc);
   const centres:Record<string,[number,number,Face]>={
     left:[0,0,'N'],right:[400,0,'N'],top:[200+offset,-120,'S'],bottom:[200+offset,120,'N'],
@@ -59,6 +61,8 @@ function fixture(height=2400,offset=0,second=false) {
     const dy=210*Math.tan(Math.PI/12)+18;
     Object.assign(centres,{east:[1700,0,'W'],north:[1040,-dy,'S'],south:[1460,dy,'N']});
   }
+  const faces={N:'W',W:'N',S:'E',E:'S'} as const;
+  if(turned) for(const [id,[x,y,side]] of Object.entries(centres)) centres[id]=[y,x,faces[side]];
   const items=net.items.map(b=>{
     const [x,y]=centres[b.id]!;
     return {...b,x:x-b.w/2,y:y-b.h/2,titleBox:{x:x-b.title.w/2,y:y-b.title.h/2,w:b.title.w,h:b.title.h}};
@@ -70,7 +74,7 @@ function fixture(height=2400,offset=0,second=false) {
   });
   const at=(id:string)=>center(pins.find(p=>p.id===id)!);
   const links:Wire[]=net.links.map(w=>({...w,points:[at(w.from),...(w.id==='left~right'?
-    [{x:0,y:-height},{x:400,y:-height}]:second && w.id==='west~east'?
+    [{x:0,y:-height},{x:400,y:-height}].map(p=>turned?{x:p.y,y:p.x}:p):second && w.id==='west~east'?
     [{x:878,y:-700},{x:1320,y:-700},{x:1320,y:250},{x:1580,y:250}]:[]),at(w.to)]}));
   const drawing=compose(net,{items,pins},links);
   const {metrics,errors}=evaluate(net,drawing);
@@ -106,6 +110,21 @@ it('buys a steep crossing only after checking the whole drawing and both termina
   expect(restoreAutoLayout(doc,sorted)).toEqual(result.drawing);
   expect(base).toEqual(before);
   expect(improveDetours(net,result,()=>true,detourWork(),[])).toBeUndefined();
+});
+
+it('buys no crossing with a preferred relation',()=>{
+  // The new route leaves other sides of its two nodes. On the turned sheet their ports then stand above and below them.
+  const run=(turned:boolean,want:'lost'|'gained')=>{
+    const {net,base}=fixture(20000,0,false,turned),next=improveDetours(net,base,()=>false,detourWork(),[])!;
+    expect(next.metrics.crossings).toBeGreaterThan(base.metrics.crossings);
+    // The detour is so long that its return is worth more than the miss, so only the veto can refuse it.
+    expect(base.metrics.cost-next.metrics.cost).toBeGreaterThan(missWeight);
+    const relations=contested(doc,base.drawing,next.drawing),own=relations.with([relations[want]!]);
+    const {metrics}=evaluate(own.net,own.drawing);
+    return {before:metrics.placementCost,after:improveDetours(own.net,{...base,...own,metrics},()=>false,detourWork(),[])?.metrics.placementCost};
+  };
+  expect(run(false,'gained')).toEqual({before:missWeight,after:0});
+  expect(run(true,'lost')).toEqual({before:0,after:undefined});
 });
 
 it('keeps the previous drawing on insufficient savings and on a failed identity check',()=>{

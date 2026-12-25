@@ -73,6 +73,8 @@ export type IssueCode =
   | 'port-side' | 'port-position' | 'link-auto'
   | 'corner-sides' | 'corner-blocked' | 'link-inline' | 'node-size' | 'group-edge'
   | 'port-syntax' | 'port-align' | 'port-unplaced' | 'port-unknown' | 'port-repeat'
+  /** The input has text sizes or placement relations. Only the automatic layout applies them. */
+  | 'size-not-applied' | 'placement-not-applied'
   | 'bus-syntax' | 'bus-id' | 'bus-member' | 'bus-trunk' | 'bus-tap' | 'bus-blocked' | 'bus-shape' | 'bus-style' | 'bus-name';
 
 /** One error or warning. `path` is a JSONPath-like position in the layout file, for example `$.links.rtr~x1`. */

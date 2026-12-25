@@ -447,6 +447,13 @@ function resolveMode(rules: readonly PaintRule[], path: readonly string[]): Reco
 
 const isHexColour = (value: string | undefined): value is string => value !== undefined && HEX_COLOUR.test(value);
 
+/** Every class that a selector of a rule of `css` names, in any theme. Empty when the resolver refuses the whole block. */
+export function cssClassNames(css: string | undefined): Set<string> {
+  const lexed = css === undefined ? undefined : lex(css), rules: PaintRule[] = [];
+  if (!lexed || lexed.malformed || !parseBlock(lexed.text, lexed.mask, 0, lexed.text.length, MODES, rules, [])) return new Set();
+  return new Set(rules.flatMap(rule => [...rule.subject, ...rule.context.flatMap(part => part.classes)]));
+}
+
 /**
  * Build a deterministic paint resolver for author `css` under `theme` and `target`.
  *

@@ -3,7 +3,7 @@ import { nearSegment } from './strokes.js';
 import { compose, crossingSine, finishDrawing, shallowSine, type Metrics } from './evaluate.js';
 import { hits } from './routing/visibility.js';
 import { expand } from './routing/labels.js';
-import { center } from './place.js';
+import { center, keepsTurn } from './place.js';
 import type { Body, Drawing, Network, Point, Terminal, Wire } from './types.js';
 
 type Result = { drawing: Drawing; metrics: Metrics };
@@ -137,7 +137,8 @@ export function improveCrossings(net: Network, base: Result, attempts: number): 
       for (let j=0;j<links.length;j++) {
         if (!movable[j] || visited.has(j)) continue;
         for (const q of ends[j]!) {
-          if (p.owner!==q.owner || p.w!==q.w || p.h!==q.h || p.textRotation!==q.textRotation) continue;
+          if (p.owner!==q.owner || p.w!==q.w || p.h!==q.h || p.textRotation!==q.textRotation ||
+              !keepsTurn(p,q.side) || !keepsTurn(q,p.side)) continue;
           swaps.push({j,q,span:distance(p,q)});
         }
       }

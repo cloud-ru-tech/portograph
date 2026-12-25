@@ -23,7 +23,15 @@ import { makeNetwork, snapshotNetwork } from './network.js';
 import { evaluate, evaluateSnapshot } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
+import { measuredDifference } from './saved-difference.js';
+import { sameTopology, topologyDigest, topologyMismatch } from './topology.js';
+import { requirePossible } from '../placement/compile.js';
+import { engineAllowed } from '../placement/engine.js';
+import { isViolation, VIOLATION } from '../placement/measure.js';
+import { PlacementError } from '../placement/error.js';
+import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
+import type { PlacementWork } from './relation-slots.js';
 import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
 
@@ -31,11 +39,14 @@ export { parseTopology } from '../parse.js';
 export { makeNetwork, evaluate };
 export {autoDrawioDiagnostics} from './bind.js';
 export { renderAutoDrawio, renderAutoPng, renderAutoSvg, SVG_BINDING_SCHEMA } from './render.js';
+export { viewportWarnings } from './viewport.js';
+export type { ViewportWarning } from './viewport.js';
 export type { AutoTheme } from './snack.js';
 export type { Drawing, Engine, Network, Wire, Terminal } from './types.js';
 export type { Metrics } from './evaluate.js';
 
 export { rankCandidates, NoValidLayout } from './ranking.js';
+export type { PlacementConflict, PlacementOutcome } from '../placement/report.js';
 export type { LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork } from './ranking.js';
 
 export interface LayoutOptions {
@@ -50,8 +61,12 @@ function prepare(doc:InputDocument, options:LayoutOptions) {
   const previous=options.previous===undefined ? undefined : previousDrawing(options.previous);
   const net=orderForSearch(makeNetwork(doc));
   const only=options.engine;
+  if (net.relations) {
+    requirePossible(doc,undefined,net.relations);
+    engineAllowed(net.relations,only);
+  }
   const jobs:SearchJob[]=[];
-  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established'});
+  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established',...(net.relations && previous ? {previous} : {})});
   if (!only || only==='general') jobs.push({net,only,fast:!!options.fast,family:'general',previous});
   return {jobs,previous,doc};
 }
@@ -60,7 +75,20 @@ function prepare(doc:InputDocument, options:LayoutOptions) {
  * mode. In particular a parallel request never retries on the main thread. */
 function retryJobs(jobs:SearchJob[],batches:SearchBatch[]) {
   return jobs[0]!.fast && batches.every(b=>!b.candidates.length)
-    ? jobs.map(job=>({...job,fast:false})) : [];
+    ? jobs.map((job,i)=>({...job,fast:false,...(job.net.relations ? {fallback:{seen:batches[i]!.slots?.seen ?? []}} : {})})) : [];
+}
+
+const slotCounts=(batches:SearchBatch[])=>{
+  const slots=batches.flatMap(b=>b.slots ?? []);
+  return {attempted:slots.reduce((n,s)=>n+s.outcomes.length,0),attempts:slots.map(s=>s.attempts)};
+};
+
+/** The counts behind a drawing of a sheet with placement relations, in job order. */
+function placementWork(batches:SearchBatch[]):PlacementWork {
+  const {attempted,attempts}=slotCounts(batches);
+  return {slots:batches.flatMap(b=>b.slots?.outcomes ?? []),attempted,routed:attempts.reduce((n,a)=>n+a.routed,0),
+    ordinary:batches.flatMap(({family,batch,placement:p})=>p && family && batch
+      ? [{family,batch,tried:p.tried,refused:p.refused,unplaced:p.tried-p.refused-p.routed,routed:p.routed}] : [])};
 }
 
 /** Both runners merge in proposal order. A tie can never depend on which
@@ -69,7 +97,11 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   const fast=jobs[0]!.fast;
   const fallback=batches.length>jobs.length;
   const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
-  if (!candidates.length) throw new NoValidLayout(refused);
+  if (!candidates.length) {
+    const {relations}=jobs[0]!.net;
+    throw new NoValidLayout(refused,relations?.requirements.length
+      ? {relations,attempts:batches.flatMap(b=>b.placement??[]),slots:slotCounts(batches),fallback} : undefined);
+  }
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
   const detour=limited ? undefined : detourWork();
@@ -123,10 +155,13 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     const ends=correctEndExits(net,unique[0]!);
     unique[0]=ends.candidate;
     for (const candidate of unique) bindDrawing(candidate.drawing,doc);
+    // No later step changes the recommended drawing, so the report reads it here.
+    const placement=net.relations && placementOutcomes(net.relations,unique[0]!.drawing);
     // The aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
-    return {recommended:unique[0]!,alternatives:unique.slice(1),refused,work:{
+    return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
+      ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
@@ -169,10 +204,19 @@ async function runWorkers(jobs:SearchJob[]) {
   }
 }
 
+/** A missed requirement gives the error its code; its text already names the statement and the measure. */
+function invalid(prefix:string,errors:string[],advice='') {
+  const message=prefix+errors.join('; ');
+  return errors.some(isViolation) ? new PlacementError(VIOLATION,message+advice) : new Error(message);
+}
+
 export function saveAutoLayout(doc: InputDocument, drawing: Drawing): string {
   const { errors } = evaluateSnapshot(snapshotNetwork(doc,drawing), drawing);
-  if (errors.length) throw new Error('Cannot save invalid drawing: ' + errors.join('; '));
-  return JSON.stringify({ portografLayout: 1, document: doc, topology: digest(doc), geometry: digest(drawing), drawing }, null, 2) + '\n';
+  if (errors.length) throw invalid('Cannot save invalid drawing: ',errors);
+  // An empty relation list means none: the saved document omits it, as the readers do.
+  const { placement, ...plain } = doc;
+  const document = placement && !placement.length ? plain : doc;
+  return JSON.stringify({ portografLayout: 1, document, topology: topologyDigest(doc), geometry: digest(drawing), drawing }, null, 2) + '\n';
 }
 
 /** A reference is never restored or drawn. Its topology may differ from
@@ -192,9 +236,10 @@ function previousDrawing(source: string): Drawing {
 export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   const saved = JSON.parse(source);
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
-  if (saved.topology !== digest(doc)) throw new Error('Saved layout belongs to a different topology');
+  if (!sameTopology(saved.topology, doc)) throw topologyMismatch(saved.document,doc);
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
-  const { errors } = evaluateSnapshot(snapshotNetwork(doc,saved.drawing), saved.drawing);
-  if (errors.length) throw new Error('Invalid saved geometry: ' + errors.join('; '));
+  const net = snapshotNetwork(doc,saved.drawing);
+  const { errors } = evaluateSnapshot(net, saved.drawing);
+  if (errors.length) throw invalid('Invalid saved geometry: ',[measuredDifference(net,saved.drawing) ?? [],errors].flat(),' Run portograph layout again.');
   return bindDrawing(saved.drawing,doc);
 }

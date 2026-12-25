@@ -1,3 +1,4 @@
+import type { CompiledPlacement } from '../placement/compile.js';
 /** Shared local layout model. All coordinates are pixels and boxes use the top-left corner. */
 export interface Point { x: number; y: number }
 export interface Size { w: number; h: number }
@@ -44,6 +45,13 @@ export interface Pin extends Size {
   /** Minimum span along the face for separate cable attachments. */
   fan?: number;
   label?: Caption;
+  /** `compact`: the label is painted in a box of its own size inside this reservation.
+   * Absent: a 9 px regular label is compact, and the 10 px bold label of an old layout fills
+   * the reservation. Only `port-label.ts` reads and writes the field. */
+  labelStyle?: 'compact';
+  /** The label is always turned on a top or bottom side (`turn: always` of a class, ADR-0032).
+   * Absent: `auto`, the port policy of the search decides. Only `sizeOnFace` (place.ts) acts on it. */
+  turn?: 'always';
   active: boolean;
   kind: 'named' | 'anonymous' | 'frame';
 }
@@ -66,6 +74,8 @@ export interface Network {
   peers: string[][];
   flow?: 'TB' | 'BT' | 'LR' | 'RL';
   aspect?: number;
+  /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
+  relations?: CompiledPlacement;
 }
 export type Placement = Record<string, Rect>
 export interface Body extends Item, Rect {

@@ -11,6 +11,7 @@ import { improveCrossings, improveShortcuts } from './crossing.js';
 import { improveJoint } from './joint.js';
 import { improveRegional } from './regional.js';
 import { evaluate } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { fitHeight, preservesTracing, rankCandidates, type Candidate, type Refusal, type Revision } from './ranking.js';
 
 type State = Pick<Candidate,'drawing'|'metrics'|'regionalFabric'>;
@@ -43,7 +44,7 @@ export function allocation({drawing,metrics:m}: State): Allocation {
   return plan;
 }
 
-export function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
+export function wins(net: Pick<Network,'relations'>, leader: Candidate, next: Candidate, previous?: Drawing) {
   const m=leader.metrics, n=next.metrics;
   if (!preservesTracing(m,n)) return false;
   // A full lane matrix can clarify a dense cut while adding very long
@@ -57,7 +58,10 @@ export function wins(leader: Candidate, next: Candidate, previous?: Drawing) {
   // Compare against a copy so a rejected revision cannot change the prior ranking.
   const contest=[{...leader},next];
   rankCandidates(contest,previous);
-  if (contest[0]===next || clearsFrame) return true;
+  if (contest[0]===next) return true;
+  // Past the ranking, a preferred relation that holds must stay.
+  if (!keepsPreferences(net,leader.drawing,next.drawing)) return false;
+  if (clearsFrame) return true;
   // A small increase in length can open a visible gap between parallel runs.
   return next.revisions?.at(-1)==='clearance' && n.cost<=m.cost+0.02 &&
     clearanceDebt(next.drawing)<clearanceDebt(leader.drawing)-1e-8 &&
@@ -122,7 +126,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
       delete next.alsoFoundBy;
       next.selectionCost=metrics.cost;
       choices.push(next);
-      if (wins(leader,next,previous)) leader=next;
+      if (wins(net,leader,next,previous)) leader=next;
     } catch (e) {
       refused.push({engine,variant,portOrientation,revision:kind,errors:[e instanceof Error ? e.message : String(e)]});
     }
@@ -133,7 +137,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
     if(moves!==portfolio || !leader.metrics.bends) break;
     const {engine,variant,portOrientation}=leader;
     limits[kind]=kind==='detour'?linkLimit:shapeLimit;
-    const compare=(a:Candidate,b:Candidate)=>wins(a,b,previous);
+    const compare=(a:Candidate,b:Candidate)=>wins(net,a,b,previous);
     try {
       const next=kind==='detour'?improveDetours(net,leader,compare,work,refused)
         :improveShape(net,leader,compare,shape,refused);

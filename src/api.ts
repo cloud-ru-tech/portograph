@@ -2,6 +2,9 @@ import type { ExportOptions } from './auto/render.js';
 import { snapshotNetwork } from './auto/network.js';
 import { autoLayout, evaluate, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from './auto/index.js';
 import type { AutoTheme, Drawing, LayoutOptions } from './auto/index.js';
+import type { Evaluation } from './auto/evaluate.js';
+import { placementOutcomes } from './placement/report.js';
+import type { PlacementOutcome } from './placement/report.js';
 import type { InputDocument } from './schema.js';
 import { stringifyInput } from './serialize.js';
 import { parseTopology } from './parse.js';
@@ -15,8 +18,16 @@ export function layout(document: InputDocument, options: LayoutOptions = {}): La
   return { document, drawing: autoLayout(document, options).recommended.drawing };
 }
 
-export function score({document,drawing}: LayoutModel) {
-  return evaluate(snapshotNetwork(document,drawing),drawing);
+/** The check and the metrics of a drawing, and the outcome of each placement relation when the document has some. */
+export function score({document,drawing}: LayoutModel): Evaluation & {placement?: PlacementOutcome[]} {
+  const net=snapshotNetwork(document,drawing), result=evaluate(net,drawing);
+  return net.relations ? {...result,placement:placementOutcomes(net.relations,drawing)} : result;
+}
+
+/** What a valid drawing shows of each placement relation of the document, in canonical order. Empty without relations. */
+export function placementReport(document: InputDocument, drawing: Drawing): PlacementOutcome[] {
+  const {relations}=snapshotNetwork(document,drawing);
+  return relations ? placementOutcomes(relations,drawing) : [];
 }
 
 export function render(model: LayoutModel, options: ExportOptions & {theme?: AutoTheme} = {}) {

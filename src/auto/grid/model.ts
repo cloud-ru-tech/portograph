@@ -54,6 +54,8 @@ export interface Model {
   margin: number[];
   titleW: number[];
   titleH: number[];
+  /** The groups with their title at the bottom. */
+  titleLow: boolean[];
   containers: Container[];
   /** Container index per group item, -1 for nodes. */
   contOf: number[];
@@ -109,6 +111,7 @@ export function buildModel(net: Network): Model {
   const margin = src.map((i) => Math.max(0, num(i.margin)));
   const titleW = src.map((i) => Math.max(0, num(i.title?.w)));
   const titleH = src.map((i) => Math.max(0, num(i.title?.h)));
+  const titleLow = src.map((i) => i.titleSide === 'bottom');
 
   const containers: Container[] = [];
   const contOf = new Array<number>(n).fill(-1);
@@ -204,5 +207,5 @@ export function buildModel(net: Network): Model {
     for (const [ci, arr] of byCont) if (arr.length > 1) containers[ci]!.peers.push(arr);
   }
 
-  return { net, n, ids, isGroup, parent, chain, w, h, margin, titleW, titleH, containers, contOf, memberOf, postOrder, edges, linked, degree, peerPairs };
+  return { net, n, ids, isGroup, parent, chain, w, h, margin, titleW, titleH, titleLow, containers, contOf, memberOf, postOrder, edges, linked, degree, peerPairs };
 }

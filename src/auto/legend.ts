@@ -9,8 +9,9 @@ import { authorClass } from '../render/classes.js';
 import { iconPath } from '../render/icons.js';
 import { NETWORK_LINK_CLASSES, NETWORK_NODE_CLASSES, NETWORK_PORT_ROLES, linkStyleClass, nodeClassStyle, washToken } from '../render/network-theme.js';
 import { element, escapeText, num } from '../render/xml.js';
-import { FONT_FAMILY, PORT_FONT, measureText } from '../text/index.js';
-import { cellId, drawingBindings } from './bind.js';
+import { FONT_FAMILY, measureText } from '../text/index.js';
+import { legendClasses } from '../class-style.js';
+import { cellId, drawingBindings, drawingSource, type BindingDocument } from './bind.js';
 import type { Paint } from './snack.js';
 import type { Body, Drawing, Rect, Terminal, Wire } from './types.js';
 
@@ -98,7 +99,7 @@ const shownIcon = (b: Body): string | undefined => b.cardIcon ?? b.stackedIcon;
  * A named port gives one variant for each profile role of its class; a status or an unknown token paints no role.
  * The tap of a mesh bus is a link of the class of the bus, so the bus has its line.
  */
-function variants(d: Drawing, palette: Paint): Entry[] {
+function variants(d: Drawing, palette: Paint, doc: BindingDocument | undefined): Entry[] {
   const found: Entry[] = [], seen = new Set<string>();
   const add = (kind: Kind, id: string, key: string, rest: Pick<Entry, 'ink' | 'swatch' | 'path'> & Partial<Pick<Entry, 'icon' | 'tile'>>): void => {
     if (seen.has(id)) return;
@@ -110,19 +111,18 @@ function variants(d: Drawing, palette: Paint): Entry[] {
   };
   /** A sample port of a role on a node with no class, so the swatch has the paint of the role alone. */
   const samplePort = (role: string | undefined, owner: Body): Ink => {
-    const pin = { id: '', owner: owner.id, kind: 'named', active: true, class: role, side: 'N', x: 0, y: 0, w: LEGEND.portWidth, h: LEGEND.portHeight,
-      label: { text: '', font: PORT_FONT.fontSize, weight: 400, lineHeight: PORT_FONT.lineHeight, w: 0, h: 0 } } as Terminal;
+    const pin = { id: '', owner: owner.id, kind: 'named', active: true, class: role, side: 'N', x: 0, y: 0, w: LEGEND.portWidth, h: LEGEND.portHeight } as Terminal;
     const ink = palette.pin(pin, owner);
     return { fill: ink.fill, stroke: ink.stroke, width: 1, dash: ink.dash, radius: ink.radius, opacity: ink.opacity };
   };
-  const bound = drawingBindings(d);
+  const bound = drawingBindings(d, doc), shown = legendClasses(doc ?? {});
   for (const b of d.items) {
     if (b.kind !== 'node') continue;
     const symbol = bound.node(b).attributes['pg-symbol'];
     if (symbol === undefined) continue;
     const icon = shownIcon(b);
     // A node with an icon shows its class in the tile. A node with no icon shows it in the wash of its ports.
-    add('symbol', `symbol:${symbol}`, symbolKey(b.class!), {
+    add('symbol', `symbol:${symbol}`, symbolKey(shown(b.class)!), {
       swatch: { w: LEGEND.symbol, h: LEGEND.symbol }, icon,
       ...(icon === undefined ? { ink: samplePort(undefined, b) } : { ink: { stroke: 'none', width: 0 }, tile: { fill: palette.tile(b), glyph: palette.glyph } }),
     });
@@ -137,7 +137,8 @@ function variants(d: Drawing, palette: Paint): Entry[] {
     }
   }
   for (const w of d.links) {
-    const key = linkStyleClass(authorClass(w.class)) ?? (w.class !== undefined && /\S/.test(w.class) ? w.class : DEFAULT_LINE);
+    const text = shown(w.class);
+    const key = linkStyleClass(authorClass(text)) ?? (text !== undefined && /\S/.test(text) ? text : DEFAULT_LINE);
     // The sample has the paint of the class: not the heavier primary stroke and not a tracing colour of one link.
     const sample: Wire = { ...w, primary: false };
     delete sample.trace;
@@ -275,9 +276,9 @@ function drawioEntry(entry: Placed, legend: Rect, palette: Paint, icons?:string,
  * the drawing grown over the strip, with the padding the drawing has. A drawing that needs no legend gives its own
  * canvas and two empty strings.
  */
-export function legend(d: Drawing, palette: Paint, icons?:string, css?:SvgAppearance|ReturnType<typeof cellAppearance>): { canvas: Rect; svg: string; drawio: string } {
+export function legend(d: Drawing, palette: Paint, icons?:string, css?:SvgAppearance|ReturnType<typeof cellAppearance>, doc:BindingDocument|undefined=drawingSource(d)): { canvas: Rect; svg: string; drawio: string } {
   const none = { canvas: d.canvas, svg: '', drawio: '' };
-  const entries = variants(d, palette), content = painted(d);
+  const entries = variants(d, palette, doc), content = painted(d);
   if (!content || !required(entries)) return none;
   const placed = place(entries, content);
   const x = content.x, y = Math.min(...placed.map(entry => entry.row.y));

@@ -119,7 +119,7 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | `pg-side` | port | the face of the node that holds the port: `top`, `bottom`, `left` or `right`. Every port cell has it: it is the resolved face, and an anonymous port has no cell. The geometry of a pill that is off centre on a side face has `y=0` or `y=1` (or `x`) by design, so read the face here, not from the geometry. Optional: it does not change the schema version |
 | `pg-of` | link label, node icon, group title, duo title | the `pg-id` of the owner |
 | `pg-duo` | both members and their mutual links | the ID of the containing duo (section 3.5) |
-| `pg-symbol` | node, only when the node has a class | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that a legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A symbol ID remains available with a hidden legend. |
+| `pg-symbol` | node, only when the node has a class that a legend shows: a declared class that sets [only text](schema-input.md#text-sizes) does not count | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that a legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A symbol ID remains available with a hidden legend. |
 | `pg-rules` | root cell `id="0"` | reserved, not written in version 1. It will hold binding rules as one YAML or JSON string, versioned with `pg-schema` |
 
 A link from `pg-from` to `pg-to` has the YAML direction. Use it to select the counter for each
@@ -343,6 +343,12 @@ A reader can ignore a locked cell with no `pg-kind`.
 Known difference: draw.io draws plain text at its own line pitch, `round(size × 1.2)`, and has no
 style to change it. When the measured pitch of a multi-line label differs,
 its further lines can sit about 1 px a line off the SVG.
+A node name or port label with an authored size (`classes`) has the middle of its lines at the middle of the SVG
+lines. One line is at most 0.5 px off. In a label of `n` lines, a line is at most
+`0.5 px + (n - 1) / 2 × (measured pitch - draw.io pitch)` off. The pitch of draw.io can be up to 2 px smaller, so two
+lines can touch in draw.io, for example `g` above `Ù`. They do not touch in the SVG.
+The geometry of a node with such a name has an `<mxPoint as="offset"/>`. It moves the text only, by less than
+1.5 px, not the node.
 
 ### 5.1 An export without the topology
 
@@ -352,11 +358,13 @@ The library call `renderAutoDrawio(drawing, theme, document)` gets the topology 
 
 A drawing with no topology (for example a copy from JSON, with no third argument) still gives a
 schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, `pg-side` and
-`pg-symbol` on every cell. Three things are different:
+`pg-symbol` on every cell. Four things are different:
 
 - no cell has `meta:` attributes,
 - the author stylesheet is unavailable,
-- an authored link id that has the form of a derived engine id is read as a derived id.
+- an authored link id that has the form of a derived engine id is read as a derived id,
+- the declared classes are unknown, so a class that sets only text names its own legend row and
+  `pg-symbol`. `renderAutoPng` has no `document` argument, so the PNG of such a copy keeps those rows too.
 
 ## 6. Versioning
 

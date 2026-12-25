@@ -22,6 +22,13 @@ the current code.
 nesting, references, roles, peers and `primaryPath`. Migration writes v3 from v2 or from the older
 `diagram:` format and reports each dropped field. Format: [`docs/schema-input.md`](../schema-input.md).
 
+`readPlacement` (`src/placement/statements.ts`) checks the syntax, the IDs and the duplicates of the
+[placement relations](relative-placement.md) in both readers and keeps their authored order. The automatic
+reader then proves that the required relations can hold together (`requirePossible`, `src/placement/compile.ts`):
+the height equations of the authored tree have no positive cycle (`src/placement/heights.ts`). A contradiction
+is an input error with the smallest conflicting set of statements. `prepare` runs the same proof once before the
+search on direct library input.
+
 Declaration order of groups, nodes and links has no geometric meaning (R3). Port occurrence order
 identifies repeated names.
 
@@ -30,10 +37,17 @@ identifies repeated names.
 `makeNetwork` (`network.ts`) turns the topology into a network. Every caption, port box, group
 title strip, icon tile, name, description and link label has its size here, before any placement (R2).
 
+- `textSizes` (`src/class-style.ts`) resolves the authored text sizes of node names and port labels first
+  ([ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)). The boxes grow with the text, so every
+  later stage reads only boxes. It also resolves `portLabel.turn`: `always` is the field `turn` of the pin, `auto` is
+  its absence.
 - A bare node end gets its own `anonymous` pin; a group end gets a `frame` pin.
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
   item (`mesh.ts`). An incomplete graph never collapses.
+- `compilePlacement` expands the placement relations on the authored tree into plain comparisons (`relations`):
+  a duo frame or a mesh bar adds no member and hides none. It lists the terminals that each compared item must
+  own. A sheet without relations has no such field.
 
 ## Stage 2 — search
 
@@ -44,6 +58,12 @@ other:
   outward port text. Strategies add trials: fabric stacks (`fabric.ts`), paired trials
   (`pairs.ts`), fan, boundary order, branches, dense cuts, mesh rows, group orientations, and
   shared-hub trials that assign paths and hub colours together.
+  `sizeOnFace` (`place.ts`) gives a port the box and the turn that it has on a face, from its `turn` and from this
+  text policy. Each path that seats a named port on another face asks it, and stage 5 compares the drawn port with
+  it. The outward pass runs only when some named port has no authored turn (`policyMatters`). One place has its own
+  policy: the `banks` move of a fabric (`endBanks`, `fabric.ts`) puts the last ports of a side bank on a top or bottom
+  side and always turns them.
+  A sheet with placement relations first gets the [solved starts](#solved-starts-for-placement-relations).
 - **general**: a bounded multi-start search over discrete container slots (`general.ts`,
   `grid/`): layered starts on both axes, seeded perturbations, hill climbing on one cost, a
   crossing-aware polish and kicks of the best results.
@@ -54,10 +74,44 @@ a 16:9 target. The original network supplies the measurements and scoring prefer
 every routed candidate. Fast mode and free-only searches skip this pass.
 
 Each placement becomes a scene. A scene whose digest the search has already seen is skipped.
+A new scene that misses a required placement relation is refused before the router (`Budget.admit`), once for each
+distinct scene. It uses one proposal of the budget and no route. A refused start gets no spread retry, also when a larger scale
+would hold the relation. A preference never refuses a scene. Fabric and
+shared-hub trials assign their routes with the placement, so stage 5 refuses their finished drawing.
 `Budget` counts complete proposals and refinements, never time (R4). `--fast` uses a smaller
 budget and retries the full budget only when every short-listed proposal fails.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
+
+### Solved starts for placement relations
+
+The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
+whole sheet. A requirement gets slots 200 and 201 in a fast search and all four in a full one; a fallback adds 202 and 203.
+Preferences alone get 200 and 201. A slot gives one scene. With a previous drawing it can give a second one, so the limits are
+4 scenes in a fast search or for preferences alone, and 8 in a full search or with a fallback. The scenes have their own count and their own set of seen
+scenes. The landscape pass and the outward pass do not repeat them.
+
+- The packer (`grid/relations.ts`) keeps the slots of the start. `seedSlots` (`grid/relation-seeds.ts`) makes them from the
+  relations and the links: `above` gives the order of two layers, members that a row crosses share a layer, and a row gets
+  shorter links by exchanges. An authored flow gives the axis. Without one the slots cover rows, columns, and columns only
+  in the containers that a row crosses. In such a container the members of the row stand side by side, and a member with
+  links to more than one of them stands between them. The world y of a relation never turns.
+- The room round a body is the overhang of the terminals that stand on that side (`Depths`), not the grid margin.
+- `Bounds` (`src/placement/bounds.ts`) holds lower bounds between the centres of nodes and the edges of frames: containment
+  with title ledge, padding and terminal depth, then the statements. Those always hold after the proof. Each cut between two
+  rows of the start and each common row centre follows as a suggestion: it stays only when the bounds still have a solution.
+- Along x a container that keeps its cuts takes the positions of the ordinary grid. After a lost cut, members whose heights
+  meet stand side by side in seed order.
+- A node with many ports on both axes gathers them on one axis when its box gets clearly smaller and no link must go
+  round it (`slimSides`, `place.ts`). Start 201 turns the port names when that makes the nodes clearly smaller.
+- `placeSolved` (`place.ts`) packs once with every terminal on every face, at most three times more while bodies grow, and once
+  with the frozen terminals. An order that no longer fits gives way to the last one that did. `y` is not rounded: rounding each
+  box alone would split a row of odd and even heights. The bounds are half pixels, so a frame in a common row can put its
+  centre, and the row with it, on a quarter pixel.
+
+Each distinct scene is checked, routed once with the spread retries, and finished like an ordinary candidate. `work.placement`
+gives each slot with its packs, the cuts and rows of the seed that it dropped, its stage of failure or its earlier duplicate, and the counts of the ordinary proposals by
+family and batch.
 
 ## Stage 3 — route
 
@@ -76,6 +130,8 @@ budget and retries the full budget only when every short-listed proposal fails.
 - Each labelled cable then gets a label box beside its own wire (`routing/labels.ts`).
 
 A proposal can give two drafts (the normal route and a channel route); both stay candidates.
+The channel route and the spread retries move boxes. Each changed scene is checked for the required placement relations
+before the router. A refused one keeps its reason beside a good draft (the refusal names the `retry`), and uses no extra proposal.
 
 ## Stage 4 — refine
 
@@ -108,11 +164,16 @@ refusal keeps the errors. The checks:
 - ports: attached to their owner face, inside the frame, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
-  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend.
+  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend;
+- placement relations: each required one holds on the actual boxes and terminals (`placementErrors`,
+  `src/placement/measure.ts`). The error `PLACEMENT_VIOLATION` names the statement, the items and the
+  measured range or gap. The check needs no routes, so it comes before the links, and a route draft is
+  refused for it too. Wrong geometry of a compared item is an error also for a preference.
 
 The metrics (`Metrics`) are crossings, the most crossings on one link, shallow crossings,
 crowded bends (one definition, `evaluate`; every guard and the gate read it), trace turns, bends, length, area, aspect, against-flow, peer distance, and two
-costs. Details: [`quality.md`](quality.md).
+costs. On a sheet with preferred placement relations, `placementCost` is `missWeight` for each one that the drawing misses.
+A preference that contradicts the requirements does not count, and without another one the metric is absent. Details: [`quality.md`](quality.md).
 
 ## Stage 6 — revise
 
@@ -120,7 +181,10 @@ costs. Details: [`quality.md`](quality.md).
 one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortcuts`, `compact`,
 `port-order`, `frame-routes`, `detour`, `shape`. Each revision is checked in full. A failed one becomes a refusal with its revision
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
-lost to a failed optional move. A successful `--fast` shortlist runs only
+lost to a failed optional move. A replacement that no ranking decides also keeps every preferred placement relation
+that holds (`keepsPreferences`, `preferences.ts`): frame fitting, block chords, paid crossings, direct lines, the
+placement trial, free alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
+equal cost can hide that one relation went for another. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
 
 The port order pass uses actual cable crossings to try moving one port past up to 24
@@ -475,8 +539,8 @@ of parallel companions (`companion`), no longer run along a frame rim (`clearanc
 rounded turn of each wire keeps its vertex (carried with its wire) as a rounded turn of the
 exports (`turns`; a count could trade one corner for another), no longer or closer long run
 (`closeRun`), stage 5 passes (`check`), no term that the ranking reads (`rankedTerms`) is
-worse (refused by the name of the term), and with a previous drawing the stability cost does
-not rise (`stability`). The title halos follow the chords (`chordHalos`). One function
+worse (refused by the name of the term), each preferred placement relation that holds still
+holds (`preference`), and with a previous drawing the stability cost does not rise (`stability`). The title halos follow the chords (`chordHalos`). One function
 (`accept`) runs every guard on the final copy, with its halos and captions placed and its
 title turns done; each copy, the plain one and its title-turn variant alike, goes through it
 once, as the last step. Only `route` is decided while the copy is built: a routed link whose
@@ -583,6 +647,8 @@ search.
 3. With a previous drawing, the candidates within 0.10 of the winner sort by stability cost
    (`stability.ts`). If one has no comparable arrangement, the order stays.
 
+The cost of a missed preferred relation is part of the cost, so these steps and the landscape comparison below can outweigh it.
+
 After adaptive revisions, `preferLandscape` compares the original winner with valid
 alternatives from both passes. A closer fit to 3:2 earns extra weight only when it preserves
 or improves total crossings, worst crossings on one link, shallow crossings and crowded
@@ -601,11 +667,22 @@ cable readability and stability against any previous drawing. The original remai
 alternative. Replay uses the saved coordinates directly.
 
 `distinctDrawings` merges equal drawings and records the other proposals that found them
-(`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`. No valid candidate
-throws `NoValidLayout` with every refusal.
+(`alsoFoundBy`). The result is `{recommended, alternatives, refused, work}`,
+and `placement` on a sheet with placement relations: the outcome of each statement on the final recommended drawing, after the
+end correction (`placementOutcomes`, `src/placement/report.ts`). `score` and the CLI measure it again from the drawing. No valid candidate
+throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
+and the message gives the scenes of the relation slots, the other proposals by what became of them, the first failure of each stage in
+proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
+relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
-(`surviving.ts`) as one more proposal, checked like any other.
+(`surviving.ts`) as one more proposal, checked like any other. When that proposal fails a check, the search
+records a refusal that starts with `Surviving routes:`. It uses no proposal of the limit; the message of an exhausted
+search counts it as placed with routes.
+
+On a sheet with placement relations, a previous drawing can also give a relation slot a second scene, in which nodes
+keep their old form (`runRelationSlots`). It is one more candidate for the ordinary ranking, so the result can differ from
+a search without the previous drawing by more than the stability band.
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
 They preserve the order of the other candidates.
@@ -686,8 +763,10 @@ challenge the winner in these cases only. One pass serves both triggers.
   8:1, the leader is 1211x601 (2.01) and the winner 890x586 (1.52). The terms come from one place, `rankedTerms`
   (`evaluate.ts`), which `cost` reads too: shallow crossings, crowded
   bends, bends, trace turns, length, canvas area, the aspect error, links
-  against the flow and peer distance. The fitted height may not rise
-  either. With a previous drawing, its stability cost may not rise where
+  against the flow, peer distance and missed preferred placement relations.
+  Each preferred relation that the winner holds must still hold
+  (`preference`), because an equal number of misses can hide another miss.
+  The fitted height may not rise either. With a previous drawing, its stability cost may not rise where
   both drawings compare (as `orientPipeline`). Equal is not worse.
   - When a tour on a parallel unit alone opened the trial (`allChords`),
     the drawing must also be all chords: no bend.
@@ -805,10 +884,16 @@ their file gives.
 ## Stage 8 — save and replay
 
 `saveAutoLayout` checks the drawing and writes it with its topology, a topology digest and a
-geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). An outer end is part of the drawing
-(`outerEnds` on the wire); a layout without it replays as before. `restoreAutoLayout` checks both digests
+geometry digest (SHA-256 of key-sorted JSON, `digest.ts`). The topology digest (`topology.ts`) reads the placement
+relations in canonical order with the strength written out; every other list keeps its order. An outer end is part of the drawing
+(`outerEnds` on the wire); a layout without it replays as before. The style of a port label is part of it
+too (`labelStyle` on the port, absent at the default; [text measurement](text-measurement.md)). `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
-geometry or an old format gives an actionable error. A previous drawing (`--previous`) is checked
+geometry or an old format gives an actionable error. For a different topology it names the first input path that
+differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
+`PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
+the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
+message shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
 the same way, but its topology may differ.
 
 ## Stage 9 — export
@@ -825,11 +910,14 @@ middle of the edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
+The exports read the drawing and not the topology: they refuse a port that does not stand as its own `turn` says, but
+they cannot find a `turn` that is missing. Save and replay compare it with the input.
 
 ## Hand layout
 
 A layout file gives node cells, port lists and coarse routes ([`docs/hand-layout.md`](../hand-layout.md),
-[`docs/schema-layout.md`](../schema-layout.md)). `checkLayout` resolves it, `computeGeometry` sizes it,
+[`docs/schema-layout.md`](../schema-layout.md)). It does not apply placement relations: `checkLayout` gives one
+`placement-not-applied` warning, which every hand command prints and which is no defect. `checkLayout` resolves the file, `computeGeometry` sizes it,
 `routeLayout` routes it (the channel router, and libavoid in a Node worker for `auto` links), and
 `check` runs the objective checks. Draw.io edit import (`import-drawio`) writes a layout file back
 ([`docs/drawio-import.md`](../drawio-import.md)). This path is optional and Node only.

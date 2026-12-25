@@ -1,0 +1,20 @@
+# The rule (ADR-0031): `sameRow` equates node centre heights on the sheet, also across parent groups. A local row of
+# each frame does not give this. Each of the two nodes also stands over the other members of its own group.
+portograph: 3
+title: Two edge routers on one row
+groups:
+  west: {label: West}
+  east: {label: East}
+nodes:
+  a: {group: west, class: router}
+  b: {group: east, class: router}
+  c: {group: west, class: switch}
+  d: {group: east, class: switch}
+links:
+  - [a, c]
+  - [b, d]
+  - [a, b]
+placement:
+  - {sameRow: [b, a]}
+  - {above: [a, west]}
+  - {above: [b, east]}

@@ -328,9 +328,9 @@ export interface FabricTrial {
 
 // Horizontal arms use the north and south edges, including the host
 // opposite each downlink. Measure once before computing strides and leads.
-function outwardFabric(fabric:Fabric, rows:Item[]):Fabric {
+function sizedFabric(fabric:Fabric, rows:Item[], outward:boolean):Fabric {
   const ports=new Map(fabric.ports), spare=new Map(fabric.spare);
-  const turn=(p:Pin)=>({...p,...sizeOnFace(p,'N',true)});
+  const turn=(p:Pin)=>({...p,...sizeOnFace(p,'N',outward)});
   for (const row of rows) for (const item of [row,fabric.hosts.get(row.id)]) {
     if (!item) continue;
     ports.set(item.id,new Map([...ports.get(item.id)!].map(([id,p])=>[id,turn(p)])));
@@ -347,7 +347,7 @@ export function fabricTrials(net:Network, outward = false): FabricTrial[] {
   const trials:FabricTrial[]=[];
   for (const horizontal of [true,false]) {
     const x=horizontal?long:short,y=horizontal?short:long;
-    const measured=outward?outwardFabric(fabric,x):fabric;
+    const measured=sizedFabric(fabric,x,outward);
     const aspect=net.aspect??16/9;
     for(let bands=1;bands<=Math.min(4,Math.floor(long.length/2));bands++){
       const maxCrossBands=Math.min(4,Math.floor(short.length/2));
@@ -385,5 +385,5 @@ export function matrixFabric(net:Network, layout:FabricLayout, outward:boolean) 
   const long=a.length>=b.length?a:b,short=long===a?b:a;
   const horizontal=layout.axis==='horizontal';
   const x=horizontal?long:short,y=horizontal?short:long;
-  return arrange(net,outward?outwardFabric(fabric,x):fabric,x,y,layout,{x:0,y:0},true);
+  return arrange(net,sizedFabric(fabric,x,outward),x,y,layout,{x:0,y:0},true);
 }

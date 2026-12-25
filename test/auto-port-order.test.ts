@@ -18,7 +18,7 @@ it('connects shuffled port banks without a crossing or a detour',()=>{
 // A returning cable crosses three neighbours. Its first bend is above the
 // bank, while the rest of the route passes below it.
 function returning(side: Face, blocked=false) {
-  const title={text:'A',w:12,h:12,font:10,lineHeight:12,weight:400 as const};
+  const title={text:'A',w:12,h:12,font:8,lineHeight:12,weight:400 as const};
   const horizontal=side==='N' || side==='S';
   function point(x: number,y: number) {
     if (side==='E' || side==='S') x=500-x;

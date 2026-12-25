@@ -18,7 +18,12 @@ export interface CheckInfo {
   /** Buses, and the member links that they draw. */
   bus: number; busLinks: number;
 }
-export interface CheckResult { defects: Defect[]; info?: CheckInfo }
+export interface CheckResult {
+  defects: Defect[];
+  info?: CheckInfo;
+  /** What the hand layout does not apply (`size-not-applied`, `placement-not-applied`). No defect, and absent when there is nothing to say. */
+  warnings?: LayoutIssue[];
+}
 
 export const cell = (rect: CellRect) => `cell ${cellText(rect)}`;
 export function locationAt(geometry: Geometry, [x, y]: RoutePoint): string {

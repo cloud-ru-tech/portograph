@@ -2,6 +2,7 @@ import type { InputDocument } from '../schema.js';
 import { measureText } from '../text/index.js';
 import { LEGEND_STYLE as S } from '../geometry/style.js';
 import { sheetPaint } from './paint.js';
+import { legendClasses } from '../class-style.js';
 import { resolveNodeIcon } from '../node-style.js';
 import { iconPath } from './icons.js';
 import { NETWORK_PORT_ROLES, NETWORK_PORT_STATUS } from './network-theme.js';
@@ -12,9 +13,9 @@ const STATUS_TOKENS=new Set(NETWORK_PORT_STATUS.map(([name])=>name));
  * such as admin-down), known roles in profile order first, then the others in input order. A port without a class
  * has no entry.
  */
-function portRoleEntries(input: InputDocument): LegendEntry[] {
+function portRoleEntries(input: InputDocument, shown: ReturnType<typeof legendClasses>): LegendEntry[] {
   const seen:string[]=[];
-  for(const node of Object.values(input.nodes))for(const port of node.ports)for(const token of (port.class??'').split(/\s+/))
+  for(const node of Object.values(input.nodes))for(const port of node.ports)for(const token of (shown(port.class)??'').split(/\s+/))
     if(token&&!STATUS_TOKENS.has(token)&&!seen.includes(token))seen.push(token);
   const order=(t:string)=>{const i=NETWORK_PORT_ROLES.findIndex(([name])=>name===t);return i<0?NETWORK_PORT_ROLES.length:i;};
   return [...seen].sort((a,b)=>order(a)-order(b)||seen.indexOf(a)-seen.indexOf(b))
@@ -26,16 +27,16 @@ const titleCase=(text:string)=>text.replace(/[-_]+/g,' ').replace(/\b\w/g,c=>c.t
 /** Input has no class-label table. Known profile names take precedence over title-cased class names. */
 /** `buses`: one legend line for each bus, with its short label and the full sentence, in the style of its line. */
 export function makeLegend(input: InputDocument, width:number, top:number, buses:{id:string;link:{class?:string};legend:string}[]=[]) {
-  const entries:LegendEntry[]=[],paint=sheetPaint(input);
+  const entries:LegendEntry[]=[],paint=sheetPaint(input),shown=legendClasses(input);
   // One candidate for each class string and, for nodes, each icon that a node of that class really shows (explicit
   // icons included). Candidates with the same paint and icon share one entry. A key tags an absent class with an empty
   // class part, so a class named "default" has its own key.
   const key=(kind:string,value:string|undefined,variant?:string)=>`${kind}:${value===undefined?'':encodeURIComponent(value)}${variant===undefined?'':`@${encodeURIComponent(variant)}`}`;
   for(const kind of ['node','link'] as const){
-    if(kind==='link')entries.push(...portRoleEntries(input));
+    if(kind==='link')entries.push(...portRoleEntries(input,shown));
     const candidates:{value?:string;icon?:string}[]=[];
-    if(kind==='node')for(const n of Object.values(input.nodes))candidates.push({value:n.class?.trim()||undefined,icon:resolveNodeIcon(n)});
-    else for(const l of input.links)candidates.push({value:l.class?.trim()||undefined});
+    if(kind==='node')for(const n of Object.values(input.nodes))candidates.push({value:shown(n.class)?.trim()||undefined,icon:resolveNodeIcon(n)});
+    else for(const l of input.links)candidates.push({value:shown(l.class)?.trim()||undefined});
     const unique=[...new Map(candidates.map(c=>[JSON.stringify([c.value??null,c.icon??null]),c])).values()]
       .sort((a,b)=>a.value===b.value?(a.icon??'').localeCompare(b.icon??''):a.value===undefined?1:b.value===undefined?-1:a.value<b.value?-1:1);
     const variants=new Map<string|undefined,number>();

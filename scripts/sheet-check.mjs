@@ -326,6 +326,50 @@ export function geometryProblems(drawing) {
   return found.list();
 }
 
+/** The largest difference of the node centres of one row, px (docs/design/relative-placement.md). */
+const ROW = 0.5;
+
+/**
+ * Whether the drawing holds every required placement relation of the input, in world y. A group holds its whole frame. An item that stands
+ * against a frame that holds it is compared with every authored item of that frame, except the frames around it and its own contents.
+ */
+export function placementProblems(doc, drawing) {
+  const found = problems();
+  const bodies = new Map(drawing.items.map((item) => [item.id, item]));
+  const parent = (id) => doc.nodes[id]?.group || doc.groups?.[id]?.parent || undefined;
+  const inside = (id, frame) => { for (let at = parent(id); at !== undefined; at = parent(at)) if (at === frame) return true; return false; };
+  const extent = (id) => {
+    const boxes = [bodies.get(id), ...drawing.pins.filter((pin) => pin.owner === id)];
+    return boxes.every((box) => finiteRect(box ?? {})) ? { top: Math.min(...boxes.map((box) => box.y)), bottom: Math.max(...boxes.map(bottom)) } : undefined;
+  };
+  const items = [...Object.keys(doc.nodes), ...Object.keys(doc.groups ?? {})];
+  const others = (id, frame) => items.filter((other) => other !== id && inside(other, frame) && !inside(id, other) && !inside(other, id));
+  const rows = [];
+  for (const relation of doc.placement ?? []) {
+    if (relation.strength === 'preferred') continue;
+    if (relation.sameRow !== undefined) {
+      const joined = rows.filter((row) => relation.sameRow.some((id) => row.has(id)));
+      for (const row of joined) rows.splice(rows.indexOf(row), 1);
+      rows.push(new Set([...relation.sameRow, ...joined.flatMap((row) => [...row])]));
+      continue;
+    }
+    const [first, second] = relation.above;
+    const pairs = inside(first, second) ? others(first, second).map((other) => [first, other])
+      : inside(second, first) ? others(second, first).map((other) => [other, second]) : [[first, second]];
+    for (const [upper, lower] of pairs) {
+      const a = extent(upper), b = extent(lower);
+      if (a === undefined || b === undefined) found.add(`above [${first}, ${second}]: ${a === undefined ? upper : lower} is not drawn`);
+      else if (b.top - a.bottom < -EPS) found.add(`above [${first}, ${second}]: ${upper} ends ${a.bottom - b.top} px below the top of ${lower}`);
+    }
+  }
+  for (const row of rows) {
+    const centres = [...row].map((id) => bodies.get(id)).filter((body) => finiteRect(body ?? {})).map((body) => centre(body).y);
+    if (centres.length < row.size) found.add(`sameRow [${[...row].join(', ')}]: a node is not drawn`);
+    else if (Math.max(...centres) - Math.min(...centres) > ROW) found.add(`sameRow [${[...row].join(', ')}]: the centres differ by ${Math.max(...centres) - Math.min(...centres)} px`);
+  }
+  return found.list();
+}
+
 /** The metrics of `evaluate` that the corpus reports, and the independent counts they must equal. */
 export function metricProblems(reported, measured, drawing) {
   const found = problems();
@@ -734,6 +778,9 @@ export function measureSheet(api, text) {
   found.metrics.push(...metricProblems(search.recommended.metrics, evaluation.metrics, replayed));
   found.wiring.push(...wiringProblems(doc, replayed));
   found.geometry.push(...geometryProblems(replayed));
+  found.placement.push(...placementProblems(doc, replayed));
+  // A base build from before the screen size has no such function; only its side skips the check.
+  if (typeof api.viewportWarnings === 'function') found.viewport.push(...api.viewportWarnings(replayed, doc).map((warning) => `${warning.code}: ${oneLine(warning.message, 300)}`));
   const metrics = evaluation.metrics ?? {};
   const count = (value) => (finite(value) ? String(Math.round(value)) : '0');
   const failed = CHECKS.filter((id) => found[id].length > 0);

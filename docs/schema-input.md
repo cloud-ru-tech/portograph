@@ -1,6 +1,6 @@
 # Input schema
 
-The input file contains network content and semantic intent. It does not contain a layout.
+The input file contains network content, semantic intent and optional [placement relations](#placement-relations). It does not contain a layout.
 Use YAML 1.2. The parser also accepts JSON, which is a subset of YAML.
 
 ```yaml
@@ -69,16 +69,17 @@ Both strict and automatic readers validate supplied groups, nesting, references,
 | `title` | String | Sheet title. |
 | `css` | String | Optional author CSS stylesheet preserved verbatim (on v2 conversion, compatible flat `.link-line.<class>` dash rules are also imported into `classes` without warning on preserved CSS). |
 | `meta` | Map | Flat map of user metadata scalars for draw.io bindings; see [Metadata](#metadata). |
-| `sheet` | Map | Optional `flow`, `aspect`, `nodeContent` and `nodeLabelWrap`. |
-| `classes` | Map | Optional class line styles; see [Line styles](#line-styles). |
+| `sheet` | Map | Optional `flow`, `aspect`, `nodeContent`, `nodeLabelWrap` and `viewport`; see [Screen size](#screen-size). |
+| `classes` | Map | Optional line styles, text sizes and label turns of classes; see [Line styles](#line-styles) and [Text sizes](#text-sizes). |
 | `groups` | Map | Groups keyed by ID. Required for `parseInput`; optional for automatic entry. |
 | `nodes` | Map, required | Nodes keyed by ID. An empty map is valid. |
 | `duos` | Map | Optional named two-node duos for bindings and peer grouping; see [Duos](#duos). |
 | `links` | List | Links. The default is an empty list. |
 | `peers` | List of ID lists | Each list names two or more peer nodes, including redundant pairs. |
 | `primaryPath` | List of link IDs | An ordered, continuous path through named links. |
+| `placement` | List | Relative heights that the automatic layout must or should keep; see [Placement relations](#placement-relations). |
 
-The only geometric intent is `sheet.flow` and `sheet.aspect`.
+The geometric preferences are `sheet.flow` and `sheet.aspect`. Only `placement` fixes a position, and only relative to another item.
 `flow` accepts `TB`, `BT`, `LR`, or `RL` (top-to-bottom, bottom-to-top, left-to-right, right-to-left).
 `aspect` is a quoted `"W:H"` string of two positive finite decimals.
 The parser trims spaces around the parts and separator (for example `" 16 : 9 "` becomes `"16:9"`).
@@ -164,12 +165,14 @@ For example, `[eth, wan, eth]` defines `eth#1`, `wan#1`, and `eth#2`.
 The ordinal identifies content. It does not set a port's side or visual order.
 
 Classes are content tags on groups, nodes, ports, and links.
-Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles below.
+Optional author stylesheets are carried at the root `css` field; the optional `classes` map declares portable link line styles, the text sizes of names and the turn of port labels below.
 
 ### Node drawing style
 
 `sheet.nodeLabelWrap` sets the width of a node name in units of the digit `0` in the label font.
 The default is 28 (about 219 px in automatic layout). Use a non-negative safe integer.
+The digits have the size of the name: with a [text size](#text-sizes), a larger name breaks at the same
+words, and its lines are wider in proportion.
 For example, `sheet: {nodeLabelWrap: 40}` allows wider names. Use `sheet: {nodeLabelWrap: 0}`
 to keep only authored line breaks. Booleans and numeric strings are invalid.
 
@@ -193,7 +196,7 @@ In `site.yaml`, set `sheet.nodeLabelWrap` to `0`. If there is no `sheet` section
 
 `sheet.nodeContent` accepts `stacked` (default) or `card`. It is a sheet field, not a render option, because it changes node sizes: the check, the geometry, and all exports must use the same value. In stacked drawing, the icon, label, and description form a centred column. In card drawing, the icon sits to the left of a left-aligned label and description block; the icon and text block are centred together in the available node body. Both measurement and drawing use the same boxes.
 
-Automatic diagrams use bold 12 px group headings, bold 11 px device names and regular 9 px descriptions, port labels and cable labels. The stacked tile measures 16 px and the card tile 24 px. The draw.io option `--icons cisco19` uses native router, switch and server badges plus the editor's solid cloud. Other glyphs use embedded SVG. The option changes only the exported shapes.
+Automatic diagrams use bold 12 px group headings, bold 11 px device names and regular 9 px descriptions, port labels and cable labels. A class can change the size of device names and port labels ([Text sizes](#text-sizes)). The stacked tile measures 16 px and the card tile 24 px. The draw.io option `--icons cisco19` uses native router, switch and server badges plus the editor's solid cloud. Other glyphs use embedded SVG. The option changes only the exported shapes.
 
 ### Author paint
 
@@ -245,7 +248,7 @@ links:
   - [r1, r2, {class: stub}]
 ```
 
-A class key is one ID token that starts with a letter (keys such as `"2"` are rejected so declaration order stays stable). Its value has one required field, `line`, from this closed list:
+A class key is one ID token that starts with a letter (keys such as `"2"` are rejected so declaration order stays stable). Its value has at least one of the fields `line`, `title` and `portLabel`. `line` is from this closed list:
 
 | Value | Dash and gap in geometry pixels |
 |---|---|
@@ -255,7 +258,68 @@ A class key is one ID token that starts with a letter (keys such as `"2"` are re
 | `dashed` | `4 4` |
 | `long-dashed` | `6 4` |
 
-The declaration changes the line pattern, not the profile colour or opacity, and applies to links, buses, and legend swatches across SVG, PNG, and draw.io. When several class tokens on a link have declarations, the last matching entry in `classes` wins, independent of token order.
+The declaration changes the line pattern, not the profile colour or opacity, and applies to links, buses, and legend swatches across SVG, PNG, and draw.io. When several class tokens on a link have declarations, the last matching entry in `classes` with a `line` wins, independent of token order.
+
+## Text sizes
+
+```yaml
+classes:
+  provider: {title: {fontSize: 14}, portLabel: {fontSize: 16, turn: always}}
+  quiet: {portLabel: {fontSize: 9}}
+nodes:
+  handoff-a: {class: provider, ports: [north, {name: spare, class: quiet}]}
+```
+
+| Field | Applies to | Default |
+|---|---|---|
+| `title.fontSize` | The name of a node with this class | 11 px bold |
+| `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
+| `portLabel.turn` | The turn of the same labels: `auto` or `always` | `auto` |
+
+`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its three
+fields, and each one is enough alone: `fontSize`, `turn`, or `minScreenPx` (see [Screen size](#screen-size)).
+
+`turn: always` turns the label of a named port on a top or bottom side by 90 degrees, so it reads from the bottom
+up and takes less width. On a left or right side the label stays upright. With `auto` the layout compares drawings
+with upright and with turned labels on the top and bottom sides. One sheet can have both. `turn` does not select the
+side of a port.
+
+- When several classes of one element set the same field, the last such token in its `class` text wins:
+  with `class: provider big`, a size in `big` wins. The order in `classes` has no meaning here.
+  A `turn: auto` in the last token or in the class of a port puts back the default.
+- The class of a port wins over the class of its node.
+- The boxes grow with the text before placement. They never become smaller than for the default size.
+- A size or a turn in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
+- A declared class that sets only text (`title`, `portLabel`, no `line`) does not show in a legend: `dc` and
+  `dc big` are one row `dc`, and a node with only `big` is in the row of a node without a class. In draw.io,
+  `pg-symbol` follows the row. Its `pg-class` and the CSS classes stay as written. Such a class
+  never changes the paint, and a bus label and its legend line do not name it.
+- A class stays in the legend as written when it is not declared, sets `line`, is a built-in class (for example
+  `router` or `uplink`), or has a CSS rule. A node with a profile class (`provider`, `router`, `tbr`, `rr`)
+  keeps its profile row.
+- Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
+  `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
+- A changed `fontSize` or `turn` changes the topology: lay the sheet out again, if necessary with `--previous`.
+
+### Screen size
+
+```yaml
+sheet:
+  viewport: {width: 2350, height: 940}
+classes:
+  provider: {portLabel: {fontSize: 16, minScreenPx: 10}}
+```
+
+`sheet.viewport` is the screen that shows the drawing, in CSS px: whole numbers from 100 to 16384.
+`title.minScreenPx` and `portLabel.minScreenPx` are the smallest size of the name on that screen, from 1 to 72, with at most three decimals.
+They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node.
+
+- The fields only give warnings. The drawing is the same with and without them, and adding, changing or removing one keeps a saved layout valid.
+- The scale is the smaller of viewport width / SVG width and viewport height / SVG height, with the legend. It is at most 1: the SVG has its own size, so a viewer need not enlarge it. A PNG `--scale` has no effect.
+- `VIEWPORT_TEXT_SMALL`: one warning for each class and field with a name below the size. It gives the number of names below the size, the smallest font among them and its reached size, the limit (`width`, `height` or `fontSize`), and the drawing size that is enough, or both the `fontSize` and the drawing size after that change.
+- `VIEWPORT_MISSING`: a class declares `minScreenPx`, used or not, and there is no `sheet.viewport`.
+- `layout`, `render` and replay print them on stderr. The library function is `viewportWarnings(drawing, document, options)`.
+- A hand layout makes no check. Its one `size-not-applied` warning says so, with the sizes and `turn: always`.
 
 ## Links
 
@@ -292,6 +356,39 @@ A relation does not imply physical adjacency, common ancestry, or a visible link
 `primaryPath` must contain at least one existing link ID and cannot repeat a link.
 The links must form one continuous walk in the given order; traversal is permitted in either direction using each endpoint's node or group regardless of port.
 
+## Placement relations
+
+`placement` says which items stand on one row or above one another in the automatic drawing
+([ADR-0031](adr/0031-relative-placement.md), [design](design/relative-placement.md)):
+
+```yaml
+placement:
+  - {sameRow: [a, b]}
+  - {above: [a, west]}
+  - {above: [b, east], strength: preferred}
+```
+
+- `sameRow` takes two or more nodes, also from different groups. Their centres get one height on the sheet, within 0.5 px.
+- `above` takes two IDs, each a node or a group. The first item, with its ports, stands over all of the second. The boxes can touch. They need not share a column.
+- When one item is inside the other, `above: [a, west]` puts `a` over every other member of `west` at any depth, and `above: [west, a]` puts them all over `a`. The frames that hold `a` are not compared. A new member joins without an edit.
+- `strength` is `required` (the default) or `preferred`. A drawing that misses a required relation is refused. A preferred relation never refuses a drawing: each miss has one fixed cost in the comparison of the drawings, about as much as one more crossing for every two links of the map. So a preference holds when it costs some bends or a few crossings, and a much clearer drawing wins without it. Write `required` when the position must hold at any price, for example one row across a whole core map.
+- Use plain IDs: no port, label, link or duo name. The order of the entries and of the members of a row has no meaning. An empty list means the same as no list.
+- `sheet.flow` and the direction of the links do not change the meaning.
+
+A contradiction is an input error (`PLACEMENT_CONTRADICTION`) that names the smallest set of statements which cannot hold together.
+A preferred relation that contradicts the required ones gives a warning (`PLACEMENT_CONFLICT`).
+When the heights are possible but the search finds no valid drawing, the layout fails with `PLACEMENT_EXHAUSTED`: it names what was tried and each required relation. That is no proof that a drawing does not exist.
+A required relation needs the grid engine: `--engine free` or `--engine general` alone is an error (`PLACEMENT_ENGINE`).
+
+The layout, its replay and `portograph score` report each relation on the final drawing. The text on stderr names only the preferences that the drawing misses (`PLACEMENT_MISSED`, with the line of the statement in a YAML input) and the conflicts.
+`--diagnostics json` also names each relation that holds (`PLACEMENT_HELD`) and adds one line `{"kind": "placement", "source", "statements"}` with all records. `score.json` and each drawing of `ranking.json` have the same records in `placement`.
+A record has `path`, `operator`, `ids`, `strength` and `held`. A row has the `range` of its node centres in px, `above` has the smallest `gap` in px (negative for an overlap), and `limiting` names the two items that make it. `conflict` names the requirements that make a preference impossible.
+From code, read `placementReport(document, drawing)`, `score(model).placement` or `autoLayout(document).placement`.
+
+A saved layout must meet its relations again when it is replayed. A changed relation needs a new layout (`PLACEMENT_MISMATCH`).
+A hand layout checks the syntax and the IDs only, keeps the cells of the layout file and prints the warning `placement-not-applied`.
+A v2 document cannot have `placement` (`PLACEMENT_VERSION`): migrate it to v3 first.
+
 ## Diagnostics
 
 `parseWithDiagnostics` and `migrateWithDiagnostics` never throw on input errors; they return `{ok: true, document|yaml, diagnostics}` or `{ok: false, diagnostics}`.
@@ -315,6 +412,8 @@ Common diagnostic codes:
 
 - **Syntax and headers**: `INVALID_YAML`, `YAML_WARNING` (warning), `VERSION`, `UNSUPPORTED_VERSION`, `VERSION_CONFLICT`, `LEGACY_DIAGRAM`.
 - **Schema and references**: `UNKNOWN_KEY`, `INVALID_TYPE`, `BAD_IDENTIFIER`, `BAD_ENDPOINT`, `UNKNOWN_REFERENCE`, `NAMESPACE_COLLISION`, `DUPLICATE_LINK_ID`, `GROUP_CYCLE`, `DUPLICATE_MEMBER`, `DUPLICATE_RELATION`, `DISCONNECTED_PATH`, `LINK_ENDPOINTS`, `CYCLIC_ALIAS`.
+- **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
+- **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.

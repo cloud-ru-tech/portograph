@@ -5,6 +5,7 @@ import { detourGraph, routeLength } from './detour-graph.js';
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
 import { compose, crossingSine, crowdedBends, enters, evaluate, finishDrawing, inspectionCount, isBend, sizeUnit, type Metrics } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { finalLabels } from './final-labels.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace } from './frames.js';
@@ -20,7 +21,9 @@ const segment=(a:Point,b:Point):Segment=>
 
 /** Each guard that refused a checked copy, by name. Crossings and the
  * peak per link are free: they never justify a roundabout. */
-export interface DirectGuards {shallow:number;crowded:number;frames:number;clearance:number;gaps:number;curves:number;labelBorders:number;parallel:number}
+export interface DirectGuards {shallow:number;crowded:number;frames:number;clearance:number;gaps:number;curves:number;labelBorders:number;parallel:number;
+  /** Only after a refusal: a sheet without preferred relations has no such counter. */
+  preferences?:number}
 export interface DirectWork {
   /** Whole-drawing trials, at most `chordTrials`. Seatings and screens are not trials. */
   attempts:number;
@@ -487,6 +490,7 @@ export function directLines(net:Network,ranked:Candidate[],refused:Refusal[],ali
     const m=next.metrics,b=best.metrics,g=work.guarded;
     if(m.shallowCrossings>b.shallowCrossings) {g.shallow++;return false;}
     if(m.crowdedBends>b.crowdedBends) {g.crowded++;return false;}
+    if(!keepsPreferences(net,best.drawing,next.drawing)) {g.preferences=(g.preferences??0)+1;return false;}
     pairs??=foreignPairs(best.drawing);
     if(foreignPairs(next.drawing)>pairs) {g.frames++;return false;}
     if(!keepsClearance(best.drawing,next.drawing,moved)) {g.clearance++;return false;}

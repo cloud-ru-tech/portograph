@@ -1,16 +1,19 @@
 import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
 import { projectMeshes } from './mesh.js';
+import { hasNameStyles, textSizes } from '../class-style.js';
+import { compilePlacement } from '../placement/compile.js';
 import type { Endpoint, InputDocument } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
 import { sheetPaint } from '../render/paint.js';
 import { resolveNodeIcon } from '../node-style.js';
 import { displayText, measureText, PORT_FONT, portPill } from '../text/index.js';
+import { card, NAME_FONT, stack, subtitleGap } from './name-box.js';
+import { boldLabels, labelMark } from './port-label.js';
 import type { Caption, Drawing, Item, Network, Pin } from './types.js';
 
-export const card = { tile: 24, gap: 8 } as const;
-export const stack = { tile: 16, gap: 4 } as const;
-export const subtitleGap = 2;
+/** The font of node descriptions and link labels. A port label has its own (`PORT_FONT`). */
+export const NOTE_FONT = { size: 9, weight: 400 } as const;
 
 /** Measurement precedes placement, even for peer annotations and port ordinals. */
 function caption(text: string, font = 12, weight: 400 | 700 = 700): Caption {
@@ -59,12 +62,13 @@ function uniqueNames() {
 // geometry when reopened, including when re-saving an old snapshot.
 export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   // Snapshots predating tile measurement have text-only title boxes.
-  const legacy = !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
+  // A topology with text sizes or label turns is newer than both old styles.
+  const sized = hasNameStyles(doc);
+  const legacy = !sized && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
   const source = legacy && doc.sheet?.nodeContent==='card' && !drawing.items.some(b=>b.cardIcon)
     ? {...doc,sheet:{...doc.sheet,nodeContent:undefined}} : doc;
   // Re-measure earlier 10 px bold pills for validation. Never change a saved box.
-  const label = drawing.pins.find(p => p.kind === 'named')?.label;
-  const legacyPills = label?.font === 10 && label.weight === 700;
+  const legacyPills = !sized && boldLabels(drawing);
   const savedNames = new Map(drawing.items.map(b => [b.id, b.title?.text]));
   return buildNetwork(source, { savedNames, legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
 }
@@ -101,6 +105,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   const items: Item[] = [];
   const peers = effectivePeers(doc);
   const captions = sheetNames(doc,peers,options.legacy);
+  const sizes = textSizes(doc);
   const framesOnly=!options.legacy && !Object.keys(doc.nodes).length;
   for (const [id, g] of Object.entries(doc.groups)) {
     const title = caption(captions.get(id)!);
@@ -111,20 +116,22 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
     const name = captions.get(id)!;
     const columns = doc.sheet?.nodeLabelWrap;
-    const font = options.legacy ? 12 : 11;
+    const font = options.legacy ? 12 : sizes.title(n) ?? NAME_FONT.size;
     const text = options.legacy ? name : options.savedNames
       ? savedName(name, options.savedNames.get(id), columns)
       : wrapNodeLabel(name, { fontSize: font, weight: 700 }, columns);
     const title=caption(text, font);
-    const description=!options.legacy && visible(n.description) ? caption(n.description!,9,400) : undefined;
+    const description=!options.legacy && visible(n.description) ? caption(n.description!,NOTE_FONT.size,NOTE_FONT.weight) : undefined;
     const icon=resolveNodeIcon(n);
     const cardIcon=doc.sheet?.nodeContent==='card' ? icon : undefined;
     const stackedIcon=contentStyle==='stacked' ? icon : undefined;
     if (!options.legacy) {
-      const textHeight=(title.text ? title.h : 0)+(description ? description.h+(title.text ? subtitleGap : 0) : 0);
-      // Reserve a little extra heading width for font fallback and edge ports.
+      // A name below the default size keeps the room of the default size.
+      const nameHeight=title.text ? Math.max(title.h,caption(title.text,NAME_FONT.size).h) : 0;
+      const textHeight=nameHeight+(description ? description.h+(title.text ? subtitleGap : 0) : 0);
+      // Reserve a little extra heading width for font fallback and edge ports. A larger name needs its own width.
       const reserve=caption(title.text);
-      title.w=Math.max(reserve.w, description?.w ?? 0, stackedIcon ? stack.tile : 0);
+      title.w=Math.max(title.w, reserve.w, description?.w ?? 0, stackedIcon ? stack.tile : 0);
       title.h=Math.max(title.text?reserve.h:1,textHeight+(stackedIcon ? stack.tile+(textHeight ? stack.gap : 0) : 0));
     }
     if (cardIcon) {
@@ -147,15 +154,19 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       // Keep the 0.6 routing clearance even for lighter labels. Shrinking
       // the obstacle here also changes the face pitch and can add crossings.
       const reserve = caption(name, 10);
-      const w = Math.max(19, reserve.w + 5), h = reserve.h + 3;
-      const label = options.legacyPills ? reserve : caption(name, PORT_FONT.fontSize, 400);
+      const label = options.legacyPills ? reserve : caption(name, sizes.port(n, port) ?? PORT_FONT.fontSize, 400);
+      const mark = options.legacyPills ? {} : labelMark(label);
+      // A label of another size also reserves its own text, with the same clearance.
+      const room = mark.labelStyle ? { w: Math.max(reserve.w, label.w), h: Math.max(reserve.h, label.h) } : reserve;
+      const w = Math.max(19, room.w + 5), h = room.h + 3;
       if (!options.legacyPills) {
-        const pill = portPill(label.text);
+        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
         // A very short name may have less than 24 px of reserved room.
         label.w = Math.min(w, pill.width);
         label.h = Math.min(h, pill.height);
       }
-      pins.push({ id: key, owner: id, active: false, kind: 'named', label, class: port.class, w, h });
+      pins.push({ id: key, owner: id, active: false, kind: 'named', label,
+        ...mark, ...(sizes.turn(n, port) === 'always' ? { turn: 'always' as const } : {}), class: port.class, w, h });
     }
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });
@@ -195,7 +206,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   let links: Network['links'] = doc.links.map((link, i) => ({
     id: ids[i]!, from: attach(link.from, ranks[i]!, 'from'), to: attach(link.to, ranks[i]!, 'to'),
     primary: doc.primaryPath?.includes(ids[i]!) ?? false,
-    label: visible(link.label) ? caption(link.label!, options.legacy ? 11 : 9, 400) : undefined,
+    label: visible(link.label) ? caption(link.label!, options.legacy ? 11 : NOTE_FONT.size, NOTE_FONT.weight) : undefined,
     class: link.class, ...paint.cablePattern(link.class),
   }));
   if (!options.expandMeshes) {
@@ -213,7 +224,8 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const item = byId.get(pin.owner)!;
     item.margin = Math.max(item.margin, Math.ceil(Math.max(pin.w, pin.h) / 2));
   }
+  const relations = compilePlacement(doc, pins);
   const aspect = doc.sheet?.aspect?.split(':').map(Number);
   return { items, pins, links, peers, flow: doc.sheet?.flow, aspect: aspect && aspect[0]! / aspect[1]!,
-    title: visible(doc.title) ? caption(doc.title!, 16) : undefined };
+    title: visible(doc.title) ? caption(doc.title!, 16) : undefined, ...(relations ? { relations } : {}) };
 }

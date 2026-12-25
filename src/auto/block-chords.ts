@@ -5,6 +5,7 @@ import { pointTolerance, routeSpace, shortEdge, slotInset } from './detour-graph
 import { detourScene, withinSceneLimit } from './detour-scene.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
 import { finishDrawing } from './evaluate.js';
+import { keepsPreferences } from './preferences.js';
 import { center, sizeOnFace } from './place.js';
 import type { Candidate, Proposal, Refusal } from './ranking.js';
 import { expand, overlaps } from './routing/labels.js';
@@ -342,7 +343,7 @@ export function improveBlockChords(net:Network,base:Candidate,protection:Protect
       }
       if(!keepsChords(d,drawing,protection.ids) ||
         bentMembers(drawing,protection.ids).size>=bentMembers(d,protection.ids).size ||
-        !clear(net,d,drawing,old)) {work.guarded++;continue;}
+        !clear(net,d,drawing,old) || !keepsPreferences(net,d,drawing)) {work.guarded++;continue;}
       best={...base,drawing,metrics,revisions:[...(base.revisions??[]),'block-chords'],selectionCost:metrics.cost};
       delete best.stabilityCost;
       delete best.alsoFoundBy;

@@ -2,10 +2,15 @@ import {customPaint} from './custom.js';
 import type { ExportOptions } from './render.js';
 import {autoDrawioDiagnostics, type BindingDocument} from './bind.js';
 import {autoSvgDiagnostics, metaSelection} from './svg-meta.js';
-import { parseWithDiagnostics, migrateWithDiagnostics } from '../input.js';
-import { restoreFinalLayout, score, incompatibleLayout, type LayoutModel } from '../api.js';
+import { parseWithDiagnostics, migrateWithDiagnostics, warningToDiagnostic } from '../input.js';
+import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
-import { restoreAutoLayout, type LayoutSearch } from './index.js';
+import { readYamlWithSource } from '../validation.js';
+import { placementFailure } from '../placement/error.js';
+import { engineWarning } from '../placement/engine.js';
+import { canonicalStatements } from '../placement/statements.js';
+import { outcomeEvents } from '../placement/report.js';
+import { restoreAutoLayout, viewportWarnings, type LayoutSearch } from './index.js';
 import { text } from 'node:stream/consumers';
 
 import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
@@ -22,6 +27,7 @@ export const autoUsage = [
   '       Both automatic commands accept [--alternatives NEW_DIR] [--engine free|grid|general] [--previous saved.json].',
   '       --parallel runs placement families in two local workers. --fast uses a smaller search budget.',
   '       --previous gives the saved layout of the topology before an edit. It is read only and breaks close calls.',
+  '       On a sheet with placement it also adds candidates, so the result can differ by more than a close call.',
   '       portograph render <input.yaml> --layout <layout.json> -o <out.svg|out.drawio|out.png> [--scale 2]',
   '       Automatic exports accept [--theme auto|light|dark|print|classic] [--no-legend] [--no-title]. Draw.io accepts --icons profile|cisco19.',
   '       SVG accepts --meta key[,key...]: the user meta keys to write as data-meta-<key> attributes. The default writes none.',
@@ -136,7 +142,7 @@ async function alternatives(dir:string,result:LayoutSearch,model:LayoutModel,the
     const {drawing,...info}=c;
     await writeFile(join(dir,name+'.svg'), renderAutoSvg(drawing,theme,meta ? {meta} : {},model.document));
     await writeFile(join(dir,name+'.json'), saveAutoLayout(model.document,drawing));
-    ranking.push({name,...info});
+    ranking.push({name,...info,...(result.placement ? {placement:placementReport(model.document,drawing)} : {})});
   }
   await writeFile(join(dir,'ranking.json'), JSON.stringify({ranking,refused:result.refused,work:result.work},null,2)+'\n');
 }
@@ -162,17 +168,21 @@ export async function autoMain(args:string[]):Promise<number> {
     await distinctFiles(paths);
     if(dir && paths.some(p=>resolve(p)===resolve(dir)))throw Error('Alternatives must have a separate directory');
     const raw=file==='-'?await text(process.stdin):await readFile(file,'utf8');
-    const emit=(event:Parameters<typeof report>[2])=>report(json,file,event);
+    const conflicts=new Set<string|undefined>();
+    const emit=(event:Parameters<typeof report>[2])=>{
+      if(event.code==='PLACEMENT_CONFLICT') conflicts.add(event.path);
+      report(json,file,event);
+    };
     const entries:[string,string|Buffer][]=[];
     let data:string|Buffer;
-    let result:LayoutSearch|undefined,model:LayoutModel|undefined;
+    let result:LayoutSearch|undefined,model:LayoutModel|undefined,saved=false;
     if(verb==='migrate'){
       const migrated=migrateWithDiagnostics(raw);
       migrated.diagnostics.forEach(emit);
       if(!migrated.ok)return 2;
       data=migrated.yaml;
     } else {
-      const saved=looksSaved(raw);
+      saved=looksSaved(raw);
       if(verb==='score' && !saved)throw Error(incompatibleLayout);
       if((saved||replay) && (searchOptions.some(k=>flags.has(k))||flags.has('--progress')))throw Error('Search options cannot be used with saved geometry');
       if(saved){
@@ -187,6 +197,8 @@ export async function autoMain(args:string[]):Promise<number> {
         if(replay){
           model={document,drawing:restoreAutoLayout(document,await readFile(replay,'utf8'))};
         }else{
+          const filtered=engineWarning(canonicalStatements(document),engine);
+          if(filtered)emit(filtered);
           const previous=previousPath?await readPrevious(previousPath):undefined;
           const options={engine,...(previous===undefined?{}:{previous}),...(flags.has('--fast')?{fast:true}:{})};
           if(flags.has('--progress')||process.env.PORTOGRAPH_PROGRESS==='1')
@@ -200,10 +212,18 @@ export async function autoMain(args:string[]):Promise<number> {
       status=3;
       const evaluation=score(model);
       if(evaluation.errors.length)throw Error(evaluation.errors.join('; '));
+      if(evaluation.placement) {
+        // The input alone proves a conflict, so the reader has named it already, except for a saved file.
+        const source=saved ? undefined : readYamlWithSource(raw); // A saved file has no line of the author.
+        for(const event of outcomeEvents(evaluation.placement))
+          if(event.code==='PLACEMENT_CONFLICT' ? !conflicts.has(event.path) : json || event.severity!=='info') emit(warningToDiagnostic(event,source));
+        if(json) process.stderr.write(JSON.stringify({kind:'placement',source:file,statements:evaluation.placement})+'\n');
+      }
       if(flags.has('--timings') && (verb==='layout' || (verb==='render' && !sidecars)))
         emit({severity:'info',code:'ELAPSED',message:String(Date.now()-start)+' ms'});
       const summary=JSON.stringify({...evaluation,...(flags.has('--timings')?{elapsedMs:Date.now()-start}:{})},null,2)+'\n';
       const snapshot=verb==='layout'||layoutPath?saveAutoLayout(model.document,model.drawing):'';
+      if(verb==='render' || verb==='layout') viewportWarnings(model.drawing,model.document,{...appearance,theme}).forEach(emit);
       if(layoutPath&&!reuse) entries.push([layoutPath,snapshot]);
       if(scorePath)entries.push([scorePath,summary]);
       if(verb==='render' && model.document.css) {
@@ -229,6 +249,11 @@ export async function autoMain(args:string[]):Promise<number> {
     if(output==='-') process.stdout.write(data);
     return 0;
   } catch(e) {
+    const placed=placementFailure(e);
+    if(placed) {
+      report(json,source,{severity:'error',...placed.diagnostic});
+      return placed.status;
+    }
     report(json,source,{severity:'error',code:status===2?'INPUT_ERROR':'PROCESSING_ERROR',message:e instanceof Error?e.message:String(e)});
     return status;
   }

@@ -32,10 +32,11 @@ function umd() {
 const global = umd();
 
 const SAMPLE = `title: Smoke network
+classes: {big: {title: {fontSize: 16}, portLabel: {fontSize: 14, turn: always}}}
 groups: {site: {label: Site}}
 nodes:
   edge: {group: site, ports: [p1, p2, spare]}
-  core: {group: site, ports: [a, b]}
+  core: {group: site, class: big, ports: [a, b]}
   storage: [nic, nic]
 links:
   - [edge.p1, core.a]

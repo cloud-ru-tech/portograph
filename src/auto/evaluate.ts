@@ -1,17 +1,19 @@
 import { haloParents } from './halo.js';
+import { checkPlacement } from '../placement/measure.js';
+import { eps, validBox as valid } from './box.js';
 import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
 import type { Box } from '../geometry/types.js';
-import { center, onFace, sizeOnFace } from './place.js';
+import { center, onFace } from './place.js';
 import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
+import { bodyField, captionField, pinField } from './network-match.js';
+import { nodeNameFits, portLinesFit, portNameFits } from './name-box.js';
 import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
 
-/** The owned coordinate tolerance of stage 5, in px. */
-export const eps = 1e-5;
-export { shallowSine };
+export { eps, shallowSine };
 export const REFERENCE_ASPECT = 1.5;
 export const OPEN_ASPECT_WEIGHT = 0.35;
 const right = (a: Rect) => a.x + a.w;
@@ -21,11 +23,9 @@ const contains = (a: Rect, b: Rect) => b.x >= a.x - eps && b.y >= a.y - eps &&
 const overlaps = (a: Rect, b: Rect) => right(a) > b.x + eps && right(b) > a.x + eps &&
   bottom(a) > b.y + eps && bottom(b) > a.y + eps;
 const finite = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
-const valid = (r: Rect) => finite(r) && Number.isFinite(right(r)) && Number.isFinite(bottom(r)) && r.w > 0 && r.h > 0;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const same = (a: Point, b: Point) => distance(a, b) < eps;
-const equalLabel = (a?: Caption, b?: Caption) => a?.text === b?.text && a?.w === b?.w && a?.h === b?.h &&
-  a?.font === b?.font && a?.weight === b?.weight && a?.lineHeight === b?.lineHeight;
+const equalLabel = (a?: Caption, b?: Caption) => captionField(a, b, 'caption') === undefined;
 
 export function compose(net: Network, scene: Scene, links: Wire[]): Drawing {
   let x = Infinity, y = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -108,6 +108,8 @@ export interface Metrics {
   aspect: number;
   againstFlow: number;
   peerDistance: number;
+  /** The cost of the missed preferred placement relations. Only on a sheet with a preference that its requirements permit. */
+  placementCost?: number;
   refinementCost: number;
   cost: number;
 }
@@ -128,13 +130,15 @@ export function rankedTerms(net: Pick<Network,'aspect'>, m: Omit<Metrics,'refine
     crossings:m.crossings, maxCrossingsPerLink:m.maxCrossingsPerLink, shallowCrossings:m.shallowCrossings,
     crowdedBends:m.crowdedBends, bends:m.bends, traceTurns:m.traceTurns, length:m.length, area:m.area,
     aspectError:Math.abs(Math.log(m.aspect/(net.aspect??REFERENCE_ASPECT))), againstFlow:m.againstFlow,
-    peerDistance:m.peerDistance,
+    peerDistance:m.peerDistance, placementCost:m.placementCost??0,
   };
 }
 export type RankedTerm = keyof ReturnType<typeof rankedTerms>;
 
 // Keep the length scale and crossing weight common to scoring and revisions.
 export const crossingWeight = 5;
+/** The cost of one missed preferred placement relation. The owner chose it from pairs of drawings (ADR-0031). */
+export const missWeight = 2;
 export function sizeUnit(net: Network) {
   const nodes=net.items.filter(b=>b.kind!=='group');
   const ink=nodes.reduce((n,b)=>n+b.w*b.h,0) + net.pins.reduce((n,p)=>n+p.w*p.h,0);
@@ -253,13 +257,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   if (drawing.titleBox) blocks.push({r:drawing.titleBox,id:'sheet',kind:'text'});
   for (const item of net.items) {
     const b = bodies.get(item.id);
-    if (!b || !valid(b) || !contains(canvas,b) || b.kind !== item.kind ||
-        (b.titleHalo!==undefined && (item.kind!=='group' || b.titleHalo!==true)) || b.parent !== item.parent ||
-        JSON.stringify(b.mesh) !== JSON.stringify(item.mesh) ||
-        b.role !== item.role || b.class !== item.class || b.icon !== item.icon || b.cardIcon !== item.cardIcon ||
-        b.stackedIcon !== item.stackedIcon || b.contentStyle !== item.contentStyle || b.duoId !== item.duoId ||
-        b.titleSide !== item.titleSide || !equalLabel(item.description,b.description) || !equalLabel(item.title,b.title)) { fail('Missing or invalid body ' + item.id); continue; }
+    if (!b || !valid(b) || !contains(canvas,b) || bodyField(item,b) ||
+        (b.titleHalo!==undefined && (item.kind!=='group' || b.titleHalo!==true))) { fail('Missing or invalid body ' + item.id); continue; }
     caption(item.title,b.titleBox,item.id,b);
+    if (item.kind === 'node' && !nodeNameFits(b,eps)) fail('Name of node ' + item.id + ' does not fit its box');
     if (item.parent && (!bodies.has(item.parent) || !contains(bodies.get(item.parent)!,b))) fail('Broken nesting for ' + item.id);
     if (item.kind !== 'group') blocks.push({r:b,id:b.id,kind:'node'});
     else blocks.push({r:b.titleBox,id:b.id,kind:'text',halo:b.titleHalo});
@@ -273,12 +274,12 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
-    const size = sizeOnFace(expected,p?.side ?? 'N',p?.textRotation === -90);
-    if (!p || !b || p.owner !== b.id || !valid(p) || p.kind !== expected.kind || p.active !== expected.active ||
-        p.class !== expected.class || p.textRotation !== size.textRotation || !equalLabel(p.label,expected.label) ||
-        p.w !== size.w || p.h !== size.h || !contains(canvas,p)) {
+    if (!p || !b || !valid(p) || pinField(expected,p) || !contains(canvas,p)) {
       fail('Missing or invalid port ' + expected.id); continue;
     }
+    // The boxes agree with the network. Measure the text too: a network can hold a size that is too small (R5).
+    if (!portNameFits(p,eps)) fail('Name of port ' + p.id + ' does not fit its box');
+    if (!portLinesFit(p,eps)) fail('Lines of port ' + p.id + ' leave its box');
     const {x} = center(p);
     if (!onFace(p,b,eps)) fail('Detached port ' + p.id);
     if (b.mesh && (x < b.titleBox.x + b.titleBox.w + 6 || (p.side !== 'N' && p.side !== 'S')))
@@ -290,6 +291,15 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     for (const f of frames) if (f!==b && f.parent===b.parent && overlaps(p,f))
       fail('Port ' + p.id + ' overlaps unrelated frame ' + f.id);
     blocks.push({r:p,id:p.id,kind:'port'});
+  }
+  // Bodies and terminals are known here. Each preference that the requirements permit and the drawing misses costs the same,
+  // however far it misses.
+  let placementCost: number | undefined;
+  if (net.relations) {
+    const {preferences}=net.relations, {errors:wrong,held}=checkPlacement(net.relations,drawing);
+    // Add every missed requirement, also past the limit above: the search counts each statement from these errors.
+    for (const error of wrong) errors.add(error);
+    if (preferences.length) placementCost=missWeight*(preferences.length-held.length);
   }
   let length=0, bends=0, crossings=0, shallowCrossings=0, againstFlow=0;
   const load=new Map<string,number>(), turns=new Map<string,number>();
@@ -496,14 +506,14 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   let maxCrossingsPerLink=0;
   for (const n of load.values()) maxCrossingsPerLink=Math.max(maxCrossingsPerLink,n);
   const crowdedBends=crowded.size;
-  const t=rankedTerms(net,{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance});
+  const t=rankedTerms(net,{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,placementCost});
   const refinementCost = Math.log1p(t.crossings/count)*crossingWeight + Math.log1p(t.shallowCrossings/count)*2.5
     + (t.bends*0.28+t.traceTurns*0.45)/count + Math.log1p(t.length/(count*unit))
     + Math.log1p(t.area/(items.length*unit*unit)) + t.aspectError*(net.aspect?1:OPEN_ASPECT_WEIGHT)
-    + t.againstFlow/count + t.peerDistance/Math.max(1,items.length);
+    + t.againstFlow/count + t.peerDistance/Math.max(1,items.length) + t.placementCost;
   // The peak load can move to another cable during refinement. Apply it
   // to the final comparison after crowded routes have been reconsidered.
   const cost=refinementCost+Math.log1p(t.maxCrossingsPerLink/8);
   if (!Number.isFinite(cost)) fail('Invalid layout metrics');
-  return {errors:[...errors],metrics:{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,refinementCost,cost}};
+  return {errors:[...errors],metrics:{crossings,maxCrossingsPerLink,shallowCrossings,crowdedBends,traceTurns,bends,length,area,aspect,againstFlow,peerDistance,...(placementCost===undefined ? {} : {placementCost}),refinementCost,cost}};
 }

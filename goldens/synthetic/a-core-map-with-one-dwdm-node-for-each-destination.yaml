@@ -1,0 +1,319 @@
+# Expected: two hubs, each with its provider node, two core routers and a DWDM frame of small nodes, one for each
+# destination (13 in all); seven DC nodes outside. Each circuit passes through the DWDM node of its destination.
+# The names are invented. The 61 router-to-DC and local links are invented too.
+# Generator: scripts/gen-core-map.mjs
+# Parameters: expanded
+portograph: 3
+title: Synthetic transport core
+sheet: { aspect: "5:2" }
+peers: [[a1, a2], [b1, b2]]
+groups:
+  hub_a: { label: Hub A }
+  site_a: { parent: hub_a, label: DWDM A }
+  hub_b: { label: Hub B }
+  site_b: { parent: hub_b, label: DWDM B }
+nodes:
+  providers_a:
+    label: Handoffs A
+    class: provider
+    role: external
+    group: hub_a
+    ports:
+      - { name: ha01, label: Zyrli }
+      - { name: ha02, label: Quilvexa Lorghenac Transit }
+      - { name: ha03, label: Zyrli }
+      - { name: ha04, label: Nymbrail }
+      - { name: ha05, label: Esvori }
+      - { name: ha06, label: Fynxul }
+      - { name: ha07, label: Veylith Interdomain Exchange }
+      - { name: ha08, label: Quilvexa Lorghenac Transit }
+      - { name: ha09, label: Imbrixo }
+      - { name: ha10, label: Tyrnix }
+  a1:
+    label: Core A1
+    class: router
+    role: core
+    group: hub_a
+    ports: [ha01, ha03, ha05, ha07, ha09, c01, c03, c05, c07, c09, c11, c13, d1a11, d2a11, d2a12, d2a13, d3a11, d4a11, d4a12, d4a13, d5a11, d6a11, d6a12, d6a13, d7a11, t1, t2]
+  a2:
+    label: Core A2
+    class: router
+    role: core
+    group: hub_a
+    ports: [ha02, ha04, ha06, ha08, ha10, c02, c04, c06, c08, c10, c12, c14, d1a21, d2a21, d2a22, d2a23, d3a21, d4a21, d4a22, d4a23, d5a21, d6a21, d6a22, d6a23, d7a21, t1, t2, t5]
+  providers_b:
+    label: Handoffs B
+    class: provider
+    role: external
+    group: hub_b
+    ports:
+      - { name: hb01, label: Imbrixo }
+      - { name: hb02, label: Nymbrail }
+      - { name: hb03, label: Veylith Interdomain Exchange }
+      - { name: hb04, label: Jexru }
+      - { name: hb05, label: Tyrnix }
+      - { name: hb06, label: Zyrli }
+      - { name: hb07, label: Nymbrail }
+      - { name: hb08, label: Morvynix Optical Interconnect }
+      - { name: hb09, label: Ulvixar }
+      - { name: hb10, label: Esvori }
+      - { name: hb11, label: Jexru }
+      - { name: hb12, label: Wyrhune }
+      - { name: hb13, label: Fynxul }
+      - { name: hb14, label: Morvynix Optical Interconnect }
+      - { name: hb15, label: Zyrli }
+      - { name: hb16, label: Wyrhune }
+      - { name: hb17, label: Orylliq }
+  b1:
+    label: Core B1
+    class: router
+    role: core
+    group: hub_b
+    ports: [hb01, hb03, hb05, hb07, hb09, hb11, hb13, hb15, hb17, c13, c15, c17, c19, c21, c23, c25, d1b11, d1b12, d1b13, d2b11, d3b11, d3b12, d3b13, d4b11, d5b11, d5b12, d5b13, d6b11, d7b11, d7b12, d7b13, t3, t4, t5]
+  b2:
+    label: Core B2
+    class: router
+    role: core
+    group: hub_b
+    ports: [hb02, hb04, hb06, hb08, hb10, hb12, hb14, hb16, c14, c16, c18, c20, c22, c24, c26, d1b21, d1b22, d1b23, d2b21, d3b21, d3b22, d3b23, d4b21, d5b21, d5b22, d5b23, d6b21, d7b21, d7b22, d7b23, t3, t4]
+  dc01:
+    label: DC 01
+    class: dc
+    role: access
+    ports: [c01, c02, c15, c16, d1a11, d1a21, d1b11, d1b12, d1b13, d1b21, d1b22, d1b23]
+  dc02:
+    label: DC 02
+    class: dc
+    role: access
+    ports: [c03, c04, c17, c18, d2a11, d2a12, d2a13, d2a21, d2a22, d2a23, d2b11, d2b21]
+  dc03:
+    label: DC 03
+    class: dc
+    role: access
+    ports: [c05, c06, c19, c20, d3a11, d3a21, d3b11, d3b12, d3b13, d3b21, d3b22, d3b23]
+  dc04:
+    label: DC 04
+    class: dc
+    role: access
+    ports: [c07, c08, c21, c22, d4a11, d4a12, d4a13, d4a21, d4a22, d4a23, d4b11, d4b21]
+  dc05:
+    label: DC 05
+    class: dc
+    role: access
+    ports: [c09, c10, c23, c24, d5a11, d5a21, d5b11, d5b12, d5b13, d5b21, d5b22, d5b23]
+  dc06:
+    label: DC 06
+    class: dc
+    role: access
+    ports: [c11, c12, d6a11, d6a12, d6a13, d6a21, d6a22, d6a23, d6b11, d6b21]
+  dc07:
+    label: DC 07
+    class: dc
+    role: access
+    ports: [c25, c26, d7a11, d7a21, d7b11, d7b12, d7b13, d7b21, d7b22, d7b23]
+  mux_a_dc01:
+    label: To DC 01
+    class: dwdm
+    group: site_a
+    ports: [c01x, c01y, c02x, c02y]
+  mux_a_dc02:
+    label: To DC 02
+    class: dwdm
+    group: site_a
+    ports: [c03x, c03y, c04x, c04y]
+  mux_a_dc03:
+    label: To DC 03
+    class: dwdm
+    group: site_a
+    ports: [c05x, c05y, c06x, c06y]
+  mux_a_dc04:
+    label: To DC 04
+    class: dwdm
+    group: site_a
+    ports: [c07x, c07y, c08x, c08y]
+  mux_a_dc05:
+    label: To DC 05
+    class: dwdm
+    group: site_a
+    ports: [c09x, c09y, c10x, c10y]
+  mux_a_dc06:
+    label: To DC 06
+    class: dwdm
+    group: site_a
+    ports: [c11x, c11y, c12x, c12y]
+  mux_a_hub_b:
+    label: To Hub B
+    class: dwdm
+    group: site_a
+    ports: [c13x, c13y, c14x, c14y]
+  mux_b_dc01:
+    label: To DC 01
+    class: dwdm
+    group: site_b
+    ports: [c15x, c15y, c16x, c16y]
+  mux_b_dc02:
+    label: To DC 02
+    class: dwdm
+    group: site_b
+    ports: [c17x, c17y, c18x, c18y]
+  mux_b_dc03:
+    label: To DC 03
+    class: dwdm
+    group: site_b
+    ports: [c19x, c19y, c20x, c20y]
+  mux_b_dc04:
+    label: To DC 04
+    class: dwdm
+    group: site_b
+    ports: [c21x, c21y, c22x, c22y]
+  mux_b_dc05:
+    label: To DC 05
+    class: dwdm
+    group: site_b
+    ports: [c23x, c23y, c24x, c24y]
+  mux_b_dc07:
+    label: To DC 07
+    class: dwdm
+    group: site_b
+    ports: [c25x, c25y, c26x, c26y]
+links:
+  - [providers_a.ha01, a1.ha01, { id: ha01 }]
+  - [providers_a.ha02, a2.ha02, { id: ha02 }]
+  - [providers_a.ha03, a1.ha03, { id: ha03 }]
+  - [providers_a.ha04, a2.ha04, { id: ha04 }]
+  - [providers_a.ha05, a1.ha05, { id: ha05 }]
+  - [providers_a.ha06, a2.ha06, { id: ha06 }]
+  - [providers_a.ha07, a1.ha07, { id: ha07 }]
+  - [providers_a.ha08, a2.ha08, { id: ha08 }]
+  - [providers_a.ha09, a1.ha09, { id: ha09 }]
+  - [providers_a.ha10, a2.ha10, { id: ha10 }]
+  - [providers_b.hb01, b1.hb01, { id: hb01 }]
+  - [providers_b.hb02, b2.hb02, { id: hb02 }]
+  - [providers_b.hb03, b1.hb03, { id: hb03 }]
+  - [providers_b.hb04, b2.hb04, { id: hb04 }]
+  - [providers_b.hb05, b1.hb05, { id: hb05 }]
+  - [providers_b.hb06, b2.hb06, { id: hb06 }]
+  - [providers_b.hb07, b1.hb07, { id: hb07 }]
+  - [providers_b.hb08, b2.hb08, { id: hb08 }]
+  - [providers_b.hb09, b1.hb09, { id: hb09 }]
+  - [providers_b.hb10, b2.hb10, { id: hb10 }]
+  - [providers_b.hb11, b1.hb11, { id: hb11 }]
+  - [providers_b.hb12, b2.hb12, { id: hb12 }]
+  - [providers_b.hb13, b1.hb13, { id: hb13 }]
+  - [providers_b.hb14, b2.hb14, { id: hb14 }]
+  - [providers_b.hb15, b1.hb15, { id: hb15 }]
+  - [providers_b.hb16, b2.hb16, { id: hb16 }]
+  - [providers_b.hb17, b1.hb17, { id: hb17 }]
+  - [a1.c01, mux_a_dc01.c01x, { id: c01x }]
+  - [mux_a_dc01.c01y, dc01.c01, { id: c01y }]
+  - [a2.c02, mux_a_dc01.c02x, { id: c02x }]
+  - [mux_a_dc01.c02y, dc01.c02, { id: c02y }]
+  - [a1.c03, mux_a_dc02.c03x, { id: c03x }]
+  - [mux_a_dc02.c03y, dc02.c03, { id: c03y }]
+  - [a2.c04, mux_a_dc02.c04x, { id: c04x }]
+  - [mux_a_dc02.c04y, dc02.c04, { id: c04y }]
+  - [a1.c05, mux_a_dc03.c05x, { id: c05x }]
+  - [mux_a_dc03.c05y, dc03.c05, { id: c05y }]
+  - [a2.c06, mux_a_dc03.c06x, { id: c06x }]
+  - [mux_a_dc03.c06y, dc03.c06, { id: c06y }]
+  - [a1.c07, mux_a_dc04.c07x, { id: c07x }]
+  - [mux_a_dc04.c07y, dc04.c07, { id: c07y }]
+  - [a2.c08, mux_a_dc04.c08x, { id: c08x }]
+  - [mux_a_dc04.c08y, dc04.c08, { id: c08y }]
+  - [a1.c09, mux_a_dc05.c09x, { id: c09x }]
+  - [mux_a_dc05.c09y, dc05.c09, { id: c09y }]
+  - [a2.c10, mux_a_dc05.c10x, { id: c10x }]
+  - [mux_a_dc05.c10y, dc05.c10, { id: c10y }]
+  - [a1.c11, mux_a_dc06.c11x, { id: c11x }]
+  - [mux_a_dc06.c11y, dc06.c11, { id: c11y }]
+  - [a2.c12, mux_a_dc06.c12x, { id: c12x }]
+  - [mux_a_dc06.c12y, dc06.c12, { id: c12y }]
+  - [a1.c13, mux_a_hub_b.c13x, { id: c13x }]
+  - [mux_a_hub_b.c13y, b1.c13, { id: c13y }]
+  - [a2.c14, mux_a_hub_b.c14x, { id: c14x }]
+  - [mux_a_hub_b.c14y, b2.c14, { id: c14y }]
+  - [b1.c15, mux_b_dc01.c15x, { id: c15x }]
+  - [mux_b_dc01.c15y, dc01.c15, { id: c15y }]
+  - [b2.c16, mux_b_dc01.c16x, { id: c16x }]
+  - [mux_b_dc01.c16y, dc01.c16, { id: c16y }]
+  - [b1.c17, mux_b_dc02.c17x, { id: c17x }]
+  - [mux_b_dc02.c17y, dc02.c17, { id: c17y }]
+  - [b2.c18, mux_b_dc02.c18x, { id: c18x }]
+  - [mux_b_dc02.c18y, dc02.c18, { id: c18y }]
+  - [b1.c19, mux_b_dc03.c19x, { id: c19x }]
+  - [mux_b_dc03.c19y, dc03.c19, { id: c19y }]
+  - [b2.c20, mux_b_dc03.c20x, { id: c20x }]
+  - [mux_b_dc03.c20y, dc03.c20, { id: c20y }]
+  - [b1.c21, mux_b_dc04.c21x, { id: c21x }]
+  - [mux_b_dc04.c21y, dc04.c21, { id: c21y }]
+  - [b2.c22, mux_b_dc04.c22x, { id: c22x }]
+  - [mux_b_dc04.c22y, dc04.c22, { id: c22y }]
+  - [b1.c23, mux_b_dc05.c23x, { id: c23x }]
+  - [mux_b_dc05.c23y, dc05.c23, { id: c23y }]
+  - [b2.c24, mux_b_dc05.c24x, { id: c24x }]
+  - [mux_b_dc05.c24y, dc05.c24, { id: c24y }]
+  - [b1.c25, mux_b_dc07.c25x, { id: c25x }]
+  - [mux_b_dc07.c25y, dc07.c25, { id: c25y }]
+  - [b2.c26, mux_b_dc07.c26x, { id: c26x }]
+  - [mux_b_dc07.c26y, dc07.c26, { id: c26y }]
+  - [a1.d1a11, dc01.d1a11, { id: d1a11 }]
+  - [a2.d1a21, dc01.d1a21, { id: d1a21 }]
+  - [b1.d1b11, dc01.d1b11, { id: d1b11 }]
+  - [b1.d1b12, dc01.d1b12, { id: d1b12 }]
+  - [b1.d1b13, dc01.d1b13, { id: d1b13 }]
+  - [b2.d1b21, dc01.d1b21, { id: d1b21 }]
+  - [b2.d1b22, dc01.d1b22, { id: d1b22 }]
+  - [b2.d1b23, dc01.d1b23, { id: d1b23 }]
+  - [a1.d2a11, dc02.d2a11, { id: d2a11 }]
+  - [a1.d2a12, dc02.d2a12, { id: d2a12 }]
+  - [a1.d2a13, dc02.d2a13, { id: d2a13 }]
+  - [a2.d2a21, dc02.d2a21, { id: d2a21 }]
+  - [a2.d2a22, dc02.d2a22, { id: d2a22 }]
+  - [a2.d2a23, dc02.d2a23, { id: d2a23 }]
+  - [b1.d2b11, dc02.d2b11, { id: d2b11 }]
+  - [b2.d2b21, dc02.d2b21, { id: d2b21 }]
+  - [a1.d3a11, dc03.d3a11, { id: d3a11 }]
+  - [a2.d3a21, dc03.d3a21, { id: d3a21 }]
+  - [b1.d3b11, dc03.d3b11, { id: d3b11 }]
+  - [b1.d3b12, dc03.d3b12, { id: d3b12 }]
+  - [b1.d3b13, dc03.d3b13, { id: d3b13 }]
+  - [b2.d3b21, dc03.d3b21, { id: d3b21 }]
+  - [b2.d3b22, dc03.d3b22, { id: d3b22 }]
+  - [b2.d3b23, dc03.d3b23, { id: d3b23 }]
+  - [a1.d4a11, dc04.d4a11, { id: d4a11 }]
+  - [a1.d4a12, dc04.d4a12, { id: d4a12 }]
+  - [a1.d4a13, dc04.d4a13, { id: d4a13 }]
+  - [a2.d4a21, dc04.d4a21, { id: d4a21 }]
+  - [a2.d4a22, dc04.d4a22, { id: d4a22 }]
+  - [a2.d4a23, dc04.d4a23, { id: d4a23 }]
+  - [b1.d4b11, dc04.d4b11, { id: d4b11 }]
+  - [b2.d4b21, dc04.d4b21, { id: d4b21 }]
+  - [a1.d5a11, dc05.d5a11, { id: d5a11 }]
+  - [a2.d5a21, dc05.d5a21, { id: d5a21 }]
+  - [b1.d5b11, dc05.d5b11, { id: d5b11 }]
+  - [b1.d5b12, dc05.d5b12, { id: d5b12 }]
+  - [b1.d5b13, dc05.d5b13, { id: d5b13 }]
+  - [b2.d5b21, dc05.d5b21, { id: d5b21 }]
+  - [b2.d5b22, dc05.d5b22, { id: d5b22 }]
+  - [b2.d5b23, dc05.d5b23, { id: d5b23 }]
+  - [a1.d6a11, dc06.d6a11, { id: d6a11 }]
+  - [a1.d6a12, dc06.d6a12, { id: d6a12 }]
+  - [a1.d6a13, dc06.d6a13, { id: d6a13 }]
+  - [a2.d6a21, dc06.d6a21, { id: d6a21 }]
+  - [a2.d6a22, dc06.d6a22, { id: d6a22 }]
+  - [a2.d6a23, dc06.d6a23, { id: d6a23 }]
+  - [b1.d6b11, dc06.d6b11, { id: d6b11 }]
+  - [b2.d6b21, dc06.d6b21, { id: d6b21 }]
+  - [a1.d7a11, dc07.d7a11, { id: d7a11 }]
+  - [a2.d7a21, dc07.d7a21, { id: d7a21 }]
+  - [b1.d7b11, dc07.d7b11, { id: d7b11 }]
+  - [b1.d7b12, dc07.d7b12, { id: d7b12 }]
+  - [b1.d7b13, dc07.d7b13, { id: d7b13 }]
+  - [b2.d7b21, dc07.d7b21, { id: d7b21 }]
+  - [b2.d7b22, dc07.d7b22, { id: d7b22 }]
+  - [b2.d7b23, dc07.d7b23, { id: d7b23 }]
+  - [a1.t1, a2.t1, { id: t1 }]
+  - [a1.t2, a2.t2, { id: t2 }]
+  - [b1.t3, b2.t3, { id: t3 }]
+  - [b1.t4, b2.t4, { id: t4 }]
+  - [a2.t5, b1.t5, { id: t5 }]

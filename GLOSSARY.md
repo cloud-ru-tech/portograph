@@ -12,7 +12,7 @@ This glossary gives short definitions. One term has one meaning: use these words
 One diagram. One input file gives one sheet.
 
 **Input file**:
-The YAML that describes the content of a sheet: groups, nodes, ports, links and intent. It has no positions.
+The YAML that describes the content of a sheet: groups, nodes, ports, links and intent. It has no coordinates.
 New files use `portograph: 3`; the reader also accepts `portograf: 1`. See [docs/schema-input.md](docs/schema-input.md).
 
 **Topology**:
@@ -26,7 +26,7 @@ A drawing retained for exact replay of the same topology. It carries its topolog
 A previous drawing can also guide the layout of an edited topology.
 
 **Previous drawing**:
-A saved layout given with `--previous`. It is read only. It breaks close calls between candidates; it is never drawn.
+A saved layout given with `--previous`. It is read only. It breaks close calls between candidates; it is never drawn. On a sheet with `placement` it also adds candidates, so the result can differ by more than a close call.
 
 **Layout file**:
 An authored YAML description of node cells, port lists and coarse routes for one sheet (hand layout).
@@ -61,6 +61,9 @@ A style and kind label for a node, port or link. A profile gives it paint, an ic
 
 **Intent**:
 A field that gives meaning, not position: role, peers, primary path, flow, aspect.
+
+**Placement relation**:
+A statement about relative heights: `sameRow` or `above`. It is required or preferred. It gives no coordinate.
 
 **Role**:
 The function of a node or group in the network: `core`, `aggregation`, `access` or `external`.
@@ -162,4 +165,4 @@ The generated key to the classes and line styles present in a hand-layout render
 - **Edge**, **connection**, **wire** for the domain object: use *link* (*wire* is a placed cable inside the engine).
 - **Container**, **cluster**: use *group*.
 - **Tier**, **rank**, **canton**, **band**, **bar**, **bundle**: terms of the previous engine. They name no current object. Use *role* for meaning.
-- **Rule**, **constraint**, **hint** for a position: the input has none. Use *intent* for meaning and *objective check* for defects.
+- **Rule**, **constraint**, **hint** for a position: use *placement relation* for a relative height; the input has no other. Use *intent* for meaning and *objective check* for defects.

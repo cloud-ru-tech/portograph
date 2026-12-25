@@ -19,14 +19,16 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 
 | Term | Definition | Not to be confused with |
 |---|---|---|
-| **topology** | Nodes, ports, links, groups and intent, with no positions. The input of the engine. | a *drawing* |
+| **topology** | Nodes, ports, links, groups and intent, with no coordinates. The input of the engine. | a *drawing* |
 | **node** | An element with zero or more ports. It may belong to one group or stand at the root. | *device* (network profile alias) |
 | **port** | A named attachment point on a node. Port occurrence order identifies repeated names (`eth#2`). A declared port with no link is idle and still drawn. | *interface* (alias) |
 | **unnamed port** | The own attachment point of a link end that names only a node. Two such ends never share one point. | a named port that two links reuse |
 | **group** | An optional container of nodes and groups, at most one parent, drawn as a **frame**. Nesting from the input is kept. | *tier* (previous engine) |
 | **group endpoint** | A link end on a frame. It implies no member node. | |
 | **link** | A connection with two ends. `from` and `to` keep the author's direction; a consistent multistage path can guide the default reading direction. Self-links and parallel links are allowed. | *edge* |
-| **intent** | `role`, `peers`, `primaryPath`, `sheet.flow`, `sheet.aspect`. Meaning and preferences; none fixes a position or a size. | a layout rule |
+| **intent** | `role`, `peers`, `primaryPath`, `sheet.flow`, `sheet.aspect`: meaning and preferences, none fixes a position or a size. A `placement` relation is the one exception. | a layout rule |
+| **placement relation** | One authored statement of `placement` about relative heights: `sameRow` (one node centre height on the sheet) or `above` (all of the first item over all of the second, terminals included). `required` (the default) is a check of every drawing; `preferred` never refuses one, but a miss has a fixed cost in the ranking. The [design](docs/design/relative-placement.md) defines the boxes and the expansion. | a coordinate; a port side |
+| **contradiction / exhausted search** | A proof, before the search, that the height equations of the requirements have no solution / a counted search that found no valid drawing. The second says only what was tried. | each other |
 | **network** | The measured model (`makeNetwork`): items, pins, cables, each with its size. | the *topology* |
 | **item / pin / cable** | A node, group or mesh; a port (`named`, `anonymous`, `frame`); a link, in the network. | |
 | **body / terminal / wire** | A placed item; a placed pin with its face (`N`, `E`, `S`, `W`); a routed cable with its polyline and label box. | |
@@ -37,14 +39,15 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **drawing** | Bodies, terminals, wires, canvas and title in world pixels, top-left boxes. | a *saved layout* |
 | **proposal** | One placement plus its routes, from one engine (`free`, `grid`, `general`), variant and strategy. | |
 | **candidate** | A proposal whose drawing passed every objective check, with its metrics. | a *refusal* |
-| **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. | |
+| **refusal** | A failed proposal with its errors. Kept for diagnostics; never drawn. A placement that misses a required placement relation is refused before routing. | |
 | **revision** | A change to a candidate after routing (`regional`, `joint`, `crossing`, `clearance`, `matrix`, `compact`, `shortcuts`, `port-order`, `frame-routes`, `detour`, `shape`, `orient`, `block-chords`, `foreign-turn`, `near-slot`, `direct-lines`, `free-align`, `end-exit`). | |
+| **compact label** | A port name painted in a box of its own size inside the routing reservation of its port. A shared port is the exception: its label is compact, but its box is the whole reservation, which hides the fan. `src/auto/port-label.ts` owns the statement; the saved layout stores `labelStyle` only for another font than the default 9 px regular. | the 10 px bold label of an old layout, which fills its reservation |
 | **outer end** | A link end on a named port with one link that stands at the middle of the outer edge of the painted name box, not at the terminal centre. Only the end correction makes one, on the recommended drawing; the wire stores it (`outerEnds`). | the terminal centre, where every other end stands |
 | **hairpin / hook** | A short lead that reverses direction / a short return along the port face. See [link ends](docs/design/quality.md#link-ends). | |
 | **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |
 | **saved layout** | A drawing for exact replay, with its topology, a topology digest and a geometry digest. | a *layout file* |
-| **previous drawing** | A saved layout given for an edited topology. Read only; it breaks close calls by stability cost. | |
+| **previous drawing** | A saved layout given for an edited topology. Read only; it breaks close calls by stability cost. On a sheet with `placement` it also adds candidates in which nodes keep their old form, so the result can differ from a search without it by more than the stability band. | |
 | **layout file** | An authored hand layout: node cells, port lists, coarse routes ([docs/schema-layout.md](docs/schema-layout.md)). | a *saved layout* |
 | **profile** | Vocabulary, conventions, theme and icons for a kind of diagram. The network profile ships. | |
 | **theme** | `auto`, `light`, `dark`, `print`, `classic`. Paint only. | |
@@ -65,15 +68,17 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
    before any engine places it. Placement, port order and routing may change together; endpoints
    never change.
 5. **A drawing is valid or it is not a candidate.** `evaluate` checks the whole drawing: counts and
-   identities, containment, overlap, attachment, labels, cable overlap and junctions. One failed check
-   refuses the drawing. A revision is checked again in full; a rejected revision leaves the candidate
+   identities, containment, required placement relations, overlap, attachment, labels, names that fit
+   their boxes, cable overlap and junctions. One failed check refuses the drawing. A revision is checked
+   again in full; a rejected revision leaves the candidate
    as it was.
 6. **Compare whole drawings.** The ranking reads the metrics of complete routed drawings. A partial
    score of a placement never selects the result.
-7. **Work is counted, not timed.** Budgets count proposals, routes and refinements. A clock only ends
+7. **Work is counted, not timed.** Budgets count proposals, routes and refinements. A placement refused
+   before routing counts as one proposal and no route. A clock only ends
    the whole command (`--deadline`) with a named error; it never changes the drawing.
 8. **The output does not depend on incidental order or on execution.** Declaration order of groups,
-   nodes and links has no geometric meaning. Parallel workers merge in proposal order, so a tie never
+   nodes, links, placement relations and the members of a row has no geometric meaning. Parallel workers merge in proposal order, so a tie never
    depends on which worker returned first.
 9. **Replay never searches.** Restoring a saved layout checks both digests and the whole drawing,
    then draws it. It never routes or places. A changed topology or damaged geometry is an
@@ -81,8 +86,9 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 10. **One drawing, three exports.** SVG, PNG and draw.io read the same geometry. Draw.io keeps the
     [schema 1 binding contract](docs/drawio-binding-contract.md) and the author's `meta:`. SVG keeps the
     [native SVG binding contract](docs/svg-binding-contract.md).
-11. **Nothing is styled by value in YAML.** Nodes, links and groups carry `class`; a profile and a
-    theme give the paint.
+11. **No element is styled by value in YAML.** Nodes, ports, links and groups carry `class`; a profile and a
+    theme give the paint. A declared class can hold a line pattern, the text size of node names and port
+    labels, and the turn of port labels ([ADR-0032](docs/adr/0032-let-a-class-set-the-text-size-of-names.md)).
 12. **The repository holds no real site data.** Fixtures, tests, docs and messages use invented names
     and documentation address ranges ([CONTRIBUTING.md](CONTRIBUTING.md#fixtures-and-personal-data)).
 
@@ -92,8 +98,11 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 
 | Number | Where | Why |
 |---|---|---|
-| Fast budget: 2 to 8 proposals a family, from `60000 / (links × (items + pins))` | `Budget`, `src/auto/search.ts` | A large sheet gets fewer complete proposals, not shorter ones. |
-| Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. |
+| Fast budget: 2 to 8 proposals a family, from `60000 / (links × (items + pins))` | `Budget`, `src/auto/search.ts` | A large sheet gets fewer complete proposals, not shorter ones. A placement refused before routing uses one. |
+| Relative placement slots: 2 fast, 4 full or including a fallback, 2 in every mode for preferences alone. One scene each, with a previous drawing at most two; at most 5 packs a scene | `relationSlots`, `src/auto/relation-slots.ts`; `GROWTHS`, `src/auto/place.ts` | Starts of the `relations` strategy, apart from the fast budget: a sheet whose ordinary starts all miss a relation still gets a drawing. Their seeds read the relations (`seedSlots`, `src/auto/grid/relation-seeds.ts`) and, without a flow, cover both axes. |
+| Slim nodes in the relation starts: area at most 0.7, short side at least 72 px less; in the second scene toward a previous drawing at most 0.5 of the area to leave the old form; names turned at 0.8 of the node area | `SLIM_AREA`, `SLIM_SAVING`, `SLIM_CHANGE`, `TURNED_AREA`, `src/auto/place.ts` | A node with many ports on both axes is wide and high with an empty middle. It favours one axis, and the other sides keep the ports that fit anyway. |
+| Stability band: 0.10 of selection cost | `rankCandidates`, `src/auto/ranking.ts` | Only candidates this close to the winner are reordered by a previous drawing. The band does not limit the candidates that a previous drawing adds. |
+| Missed preferred relation: 2 of cost each | `missWeight`, `src/auto/evaluate.ts` | One fixed price for a statement, whatever the distance or the number of members, so a preference can lose to a much clearer drawing. Chosen by the owner from measured pairs ([ADR-0031](docs/adr/0031-relative-placement.md)). A preference that contradicts the requirements costs nothing. Only the ranking can pay it: a replacement outside the ranking keeps each preference that holds (`keepsPreferences`, `src/auto/preferences.ts`). |
 | Clearance tie-break: at most 0.125 | `rankForRevision`, `src/auto/ranking.ts` | Clearer bends never outweigh more crossings or bends. |
 | Primary path weight 1.5 | `src/auto/ranking.ts` | A detour on the primary path costs more. |
 | Severe detour: an excess of two size units and half the length, the larger | `severeExcess`, `src/auto/detour.ts` | A jog round one node is never severe; a roundabout longer than the way to the other end is. The detour pass and the placement trial read the one scale. |
@@ -105,8 +114,14 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | Shape prototype, 80 px, 120° and 64 px | `src/auto/terminal.ts` (`shortLead`, `reversal`), `src/auto/end-shape.ts` (64 px) | Screen short reversals and protect sustained gaps between wires. |
 | Default aspect 1.5 at weight 0.35 when `sheet.aspect` is absent; weight 1 when present | `src/auto/evaluate.ts` | A preference, never a fixed shape. |
 | Contract tolerance 0.5 px | `EPSILON`, `src/auto/render.ts` | Geometry checks before export. |
+| Row tolerance 0.5 px, inclusive | `rowTolerance`, `src/placement/measure.ts` | The rendering allowance for one common height: the largest less the smallest node centre of a `sameRow`, over all required rows that share a node. `above` accepts touching, with the stage 5 coordinate tolerance (`eps`, `src/auto/box.ts`). |
 | Label room 11 px | `apart`, `src/auto/link-labels.ts` | A link label prefers a place this far from the cables of other links, so that it reads as the label of its own cable. A preference: where no place has the room, 2 px is the limit. A fixed number from the corpus (each label judged worse to read had a foreign cable 9.2 px or nearer), about one line of the present 9 px label text; it does not follow the label height. |
-| Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
+| Authored text size: whole px from 6 to 72 | `FONT_SIZE`, `src/class-style.ts` | Below 6 px a lower-case letter is about 3 px high and cannot be read at native size. 72 px is eight times the default port label; a larger name is a picture. Whole px, as the text fields of the draw.io editor. |
+| Screen text size: `minScreenPx` from 1 to 72, at most three decimals, warning only | `SCREEN_SIZE`, `src/class-style.ts` | Below 1 CSS px there is no text to ask for. 72 is the largest authored size, and the picture is never enlarged. Three decimals let the check count in whole thousandths. |
+| Fit tolerance 1e-10, relative | `FIT_TOLERANCE`, `src/auto/viewport.ts` | An SVG side is a computed double. The room is far above its rounding error and below 8.5e-10, the least excess of a whole side that does not fit. |
+| `sheet.viewport` sides: whole CSS px from 100 to 16384 | `VIEWPORT_SIDE`, `src/parse.ts` | Below 100 px no screen shows a map. 16384 is above a 16K width (15360); more is a wrong unit. |
+| Screen scale at most 1 | `viewportWarnings`, `src/auto/viewport.ts` | The SVG root has its own width and height, so a warning does not count on a viewer that enlarges. |
+| Node label width of 28 zeros | `DEFAULT_NODE_LABEL_WRAP`, `src/text/node-label.ts` | About six minimum node heights of text in the automatic caption font. The zeros have the size of the name, so a larger name breaks at the same words. `sheet.nodeLabelWrap: 0` keeps only authored breaks. |
 | Level 1 px | `level`, `src/auto/direct-lines.ts` | A link whose two ends differ by less than one pixel in height reads as level; a title turn never tilts it. Free alignment reads the same tolerance on either axis for a diagonal chord. A seat can leave half a pixel between two terminal centres. |
 | Title crossing band: one title line height | `textCrossings`, `src/auto/direct-lines.ts` | A crossing this near a group or sheet title reads as on it, even behind a halo. A preference among copies of one batch, before the cost. |
 | Sibling gap of a revised frame 36 px | `GAP` via `keepsFramePlace`, `src/auto/frames.ts` | A frame that a revision moves or grows keeps the placement gap to its siblings (bus bars with their tap stems included); a tighter gap never becomes tighter. The same floor as `foreign-turn`. |

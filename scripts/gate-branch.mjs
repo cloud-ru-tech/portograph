@@ -1,16 +1,16 @@
 /**
  * The one command before a merge request: run from a branch worktree, `npm run gate:branch` merges
- * main in, runs typecheck, lint and the tests, measures the branch against main (corpus and sweep)
+ * main in, runs typecheck, lint, the package smoke suite and the tests, measures the branch against main (corpus and sweep)
  * and prints a verdict. The last line is exactly `GATE PASS` or `GATE FAIL: <reasons>`.
  *
  * Usage: npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict] [--r3-all]
- *   --skip-tests    skip `npm test` (docs-only changes)
+ *   --skip-tests    skip `npm test` (docs-only changes); the package smoke suite still runs
  *   --allow-canvas  a longer length or a larger canvas does not fail the gate (the default)
  *   --strict        a longer length or a larger canvas fails the gate too
  *   --r3-all        run R3 on every changed sheet, not on the first R3_MAX
  *
  * Fails on: a dirty tree or a merge conflict, a `src/` change without a `CHANGELOG.md` `## [Unreleased]`
- * update, a typecheck, lint or test failure, any FAIL row of `gate:compare` (a head sheet that does not lay out or fails a check,
+ * update, a typecheck, lint, package smoke suite or test failure, any FAIL row of `gate:compare` (a head sheet that does not lay out or fails a check,
  * whatever the base), any WORSE row (length and canvas aside, unless --strict), any sweep sheet that is not `ok`, and any R3 line that
  * is not SAME or SKIP on the sheets whose hash changed. While running after the `main` merge, it holds `<git-dir>/gate.lock` (checked
  * by `.githooks/pre-merge-commit`). The base is measured with this branch's gate scripts; a base whose `dist/` builds another engine
@@ -198,6 +198,12 @@ async function main(argv) {
       }
       say(`gate:branch: ${script} ok`);
     }
+    // The packaged entries (`tests/smoke/`) are not in `npm test`: they need `dist/`. The build stays for the tests and the corpus.
+    const built = run('node', [join(ROOT, 'scripts', 'ensure-build.mjs')]);
+    if (!built.ok) throw new Stop(`build failed\n${tail(built.out)}`);
+    const smoke = run('npm', ['run', 'test:package', '--silent']);
+    if (!smoke.ok) throw new Stop(`package smoke suite failed\n${tail(smoke.out, 40)}`);
+    say('gate:branch: package smoke suite ok');
     if (skipTests) say('gate:branch: tests skipped');
     else {
       const result = run('npm', ['test', '--silent']);

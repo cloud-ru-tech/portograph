@@ -76,7 +76,7 @@ In the library use `render(model, {meta: ['zone', 'category']})`.
 | `score` | saved JSON | checks and drawing metrics |
 | `migrate` | v2, v3, Portograf v1 or legacy `diagram:` | v3 YAML |
 
-Use `-` for stdin. Output defaults to stdout. Only an automatic file render writes the two sidecars. Use `--save-layout PATH` to choose another layout destination. The output suffix selects the format, or set `--format svg|drawio|png`. A PNG is 2× the drawing size by default; set another factor with `--scale`, for example `--scale 1`. Available themes are `auto`, `light`, `dark`, `print` and `classic`. The fonts are Verdana, DejaVu Sans and the viewer's sans-serif fallback. Installing Verdana gives the closest match to the measured widths.
+Use `-` for stdin. Output defaults to stdout. Only an automatic file render writes the two sidecars. Use `--save-layout PATH` to choose another layout destination. The output suffix selects the format, or set `--format svg|drawio|png`. These rules are for automatic layouts. With a hand layout, `render` reads files only, has no `--format` and needs `-o PATH`; the suffix selects the format. A PNG is 2× the drawing size by default; set another factor with `--scale`, for example `--scale 1`. Available themes are `auto`, `light`, `dark`, `print` and `classic`. The fonts are Verdana, DejaVu Sans and the viewer's sans-serif fallback. Installing Verdana gives the closest match to the measured widths.
 
 ```sh
 portograph layout site.yaml -o first.json --alternatives choices
@@ -87,9 +87,9 @@ portograph migrate old.yaml --diagnostics json -o upgraded.yaml
 ```
 
 - **Exact replay** uses a saved JSON as the input, or `--layout saved.json` beside unchanged YAML. A mismatched topology or damaged geometry fails validation.
-- **After an edit** use `--previous saved.json` to favor familiar positions and port order when readability is close. Without it the search starts fresh.
+- **After an edit** use `--previous saved.json` to favor familiar positions and port order when readability is close. Without it the search starts fresh. On a sheet with `placement`, the saved drawing also adds candidates in which nodes keep their old form. The result can then differ from a fresh layout by more than a close call.
 - **Alternatives** go into a new directory with numbered SVG and JSON files and `ranking.json`. `--engine free|grid|general` restricts the search. `--fast` reduces the work budget and retries the full search if needed. `--parallel` runs independent search families in local Node workers.
-- **Diagnostics** go to stderr. Use `--diagnostics json` for one event per line and `--progress` when laying out a map. `--timings` adds elapsed time. The 120-second computation deadline includes stdin and can be set with `--deadline SECONDS`. Use `--force` for maps above 1,000 nodes.
+- **Diagnostics** go to stderr. Use `--diagnostics json` for one event per line and `--progress` when laying out a map. `--timings` adds elapsed time. The 120-second computation deadline includes stdin and can be set with `--deadline SECONDS`. Use `--force` for maps above 1,000 nodes. This too is for automatic layouts: the hand-layout commands do not take these options, and `check-layout` writes its warnings on stdout.
 - **Exit status** is 0 for success, 2 for invalid input or usage and 3 for processing failures including the deadline. The separate hand-layout commands also use 1 for issues that need review.
 
 Run `portograph --help` for the full command list.

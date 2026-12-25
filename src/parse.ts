@@ -1,14 +1,33 @@
-import { LINE_STYLES, TITLE_SIDES } from './schema.js';
-import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, TitleSide } from './schema.js';
+import { readClasses } from './class-style.js';
+import { TITLE_SIDES } from './schema.js';
+import type { Duo, Endpoint, Group, InputDocument, Link, Node, Port, Sheet, TitleSide, Viewport } from './schema.js';
 import { aspect, fail, identifier, keys, labelString, list, map, own, put, readMeta, readYaml, role, string, strings } from './validation.js';
 import type { WarningCollector } from './validation.js';
 import { convertV2Root } from './convert.js';
+import { readPlacement } from './placement/statements.js';
+import { requirePossible } from './placement/compile.js';
 
 const contentStringKeys = ['label', 'class'] as const;
 const contentKeys = ['label', 'class', 'meta'] as const;
 const groupKeys = [...contentKeys, 'parent', 'role', 'titleSide'] as const;
 const nodeKeys = [...contentKeys, 'group', 'role', 'description', 'icon', 'ports'] as const;
 export const linkKeys = [...contentKeys, 'id'] as const;
+
+/** The limits of a side of `sheet.viewport`, in CSS px. Below 100 px no screen shows a map. 16384 px is above
+ * the width of a 16K display (15360), and a larger value is a mistake of the unit. */
+export const VIEWPORT_SIDE = { min: 100, max: 16384 } as const;
+
+function readViewport(value: unknown, path: string): Viewport {
+  const fields = map(value, path);
+  keys(fields, ['width', 'height'], path);
+  const side = (key: 'width' | 'height') => {
+    const size = fields.get(key);
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < VIEWPORT_SIDE.min || size > VIEWPORT_SIDE.max)
+      fail(`${path}.${key}`, `Expected a whole number of CSS pixels from ${VIEWPORT_SIDE.min} to ${VIEWPORT_SIDE.max}`, 'INVALID_TYPE');
+    return size;
+  };
+  return { width: side('width'), height: side('height') };
+}
 
 export function readTitleSide(value: unknown, path: string): TitleSide {
   for (const side of TITLE_SIDES) if (value === side) return side;
@@ -187,7 +206,7 @@ export function parseTopology(text: string): InputDocument {
 }
 
 export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarning?: WarningCollector): InputDocument {
-  keys(root, ['portograph', 'portograf', 'title', 'css', 'meta', 'sheet', 'classes', 'groups', 'nodes', 'duos', 'links', 'peers', 'primaryPath'], '$');
+  keys(root, ['portograph', 'portograf', 'title', 'css', 'meta', 'sheet', 'classes', 'groups', 'nodes', 'duos', 'links', 'peers', 'primaryPath', 'placement'], '$');
   if (root.has('portograph') && root.has('portograf')) {
     fail('$.portograf', 'Cannot specify both portograph and portograf', 'VERSION_CONFLICT');
   }
@@ -206,7 +225,7 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
   }
   if (root.has('sheet')) {
     const fields = map(root.get('sheet'), '$.sheet');
-    keys(fields, ['flow', 'aspect', 'nodeContent', 'nodeLabelWrap'], '$.sheet');
+    keys(fields, ['flow', 'aspect', 'nodeContent', 'nodeLabelWrap', 'viewport'], '$.sheet');
     const sheet: Sheet = {};
     if (fields.has('flow')) {
       const flow = fields.get('flow');
@@ -225,21 +244,11 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
         fail('$.sheet.nodeLabelWrap', 'Expected a non-negative safe integer', 'INVALID_TYPE');
       sheet.nodeLabelWrap = limit;
     }
+    if (fields.has('viewport')) sheet.viewport = readViewport(fields.get('viewport'), '$.sheet.viewport');
     doc.sheet = sheet;
   }
   if (root.has('classes')) {
-    doc.classes = {};
-    for (const [name, value] of map(root.get('classes'), '$.classes')) {
-      const path = `$.classes.${name}`;
-      identifier(name, path);
-      // A key such as "2" would move to the front of the map, and the last matching entry would change.
-      if (!/^[A-Za-z]/.test(name)) fail(path, 'A class with a line style must start with a letter', 'BAD_IDENTIFIER');
-      const fields = map(value, path);
-      keys(fields, ['line'], path);
-      const line = fields.get('line');
-      if (!LINE_STYLES.some(style => style === line)) fail(`${path}.line`, `Expected ${LINE_STYLES.join(', ')}`, 'INVALID_TYPE');
-      put(doc.classes, name, { line: line as import('./schema.js').LineStyle });
-    }
+    doc.classes = readClasses(root.get('classes'));
   }
   const sourceGroups = auto && !root.has('groups') ? new Map<string, unknown>() : map(root.get('groups'), '$.groups');
   for (const [id, value] of sourceGroups) {
@@ -326,5 +335,11 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
   if (root.has('peers')) doc.peers = relations(root.get('peers'), '$.peers', doc);
   mergeDuoPeers(doc);
   if (root.has('primaryPath')) doc.primaryPath = primaryPath(root.get('primaryPath'), doc);
+  const placement = root.has('placement') ? readPlacement(root.get('placement'), doc) : [];
+  if (placement.length) {
+    doc.placement = placement;
+    // A hand layout takes its positions from the layout file: only the automatic reader proves them possible.
+    if (auto) requirePossible(doc, onWarning);
+  }
   return doc;
 }

@@ -4,6 +4,7 @@ import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
 import { matrixFabric, type FabricLayout } from './fabric.js';
+import { seatedOutward } from './place.js';
 import type { Drawing, Network, Rect, Terminal } from './types.js';
 
 type Result = {drawing: Drawing; metrics: Metrics};
@@ -78,7 +79,7 @@ export function improveMatrix(net: Network, base: Result & {fabric?: FabricLayou
     }
     return;
   }
-  const drawing=matrixFabric(net,base.fabric,base.drawing.pins.some(p=>p.textRotation));
+  const drawing=matrixFabric(net,base.fabric,seatedOutward(base.drawing.pins));
   if (!drawing) return;
   const {metrics,errors}=finishDrawing(net,drawing);
   if (!errors.length && metrics.length<=base.metrics.length && metrics.bends<base.metrics.bends)

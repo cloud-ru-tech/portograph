@@ -67,7 +67,8 @@ function fromError(error: unknown, source?: YamlSource): InputDiagnostic {
   };
 }
 
-function warningToDiagnostic(warning: InputWarning, source?: YamlSource): InputDiagnostic {
+/** With the line and the column of its path, when there is a text. Internal, for the CLI: no package entry exports it. */
+export function warningToDiagnostic(warning: InputWarning, source?: YamlSource): InputDiagnostic {
   const base: InputDiagnostic = {
     code: warning.code,
     message: warning.message,

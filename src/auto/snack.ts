@@ -1,5 +1,5 @@
-import { PORT_FONT } from '../text/index.js';
-import { mixHex, washToken } from '../render/network-theme.js';
+import { mixHex, OVERLAY_CLASSES, washToken } from '../render/network-theme.js';
+import { compactLabel } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { drawioColour } from '../render/drawio-colour.js';
 import type { Body, Terminal, Wire } from './types.js';
@@ -94,9 +94,10 @@ export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
       }else{
         for(const [role,h] of roles)if(tokens.has(role))fill=colour(h);
         // Keep class and role colours on spare ports. Only an explicit
-        // unused status fades them. Retain the old treatment on replay.
+        // unused status fades them. Retain the old treatment on replay
+        // of a label that is not compact.
         if(tokens.has('loopback'))fill=colour(body);
-        if(!t.active && t.label?.font!==PORT_FONT.fontSize){fill=colour(body);ink=colour(support);}
+        if(!t.active && !compactLabel(t)){fill=colour(body);ink=colour(support);}
         if(tokens.has('up')||tokens.has('degraded'))stroke=title;
         if(tokens.has('degraded')&&theme==='print')dash='3 1';
         if(tokens.has('down')||tokens.has('admin-down'))dash='2 2';
@@ -107,7 +108,7 @@ export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
     },
     cable(w:Wire){
       const trace=traces[w.trace??-1];
-      const logical=w.class?.split(/\s+/).some(t=>['flow','sync','signal'].includes(t));
+      const logical=w.class?.split(/\s+/).some(t=>OVERLAY_CLASSES.includes(t));
       const primary=primaryTraces[w.trace??0]??text;
       const stroke=w.primary?(classic && primary===text?fixed('#22384a'):colour(primary)):trace?colour(trace):
         classic?fixed('#7f939e'):logical?mesh:border;
@@ -128,7 +129,7 @@ export function mediaStyles(compact = false) {
     '.pg-snack [fill="'+c[0]+'"]{fill:'+c[mode]+'}.pg-snack [stroke="'+c[0]+'"]{stroke:'+c[mode]+'}').join('');
   const port='.pg-snack .pg-port'+(compact?'':'[data-active="true"]')+':not([data-class~="admin-down"]):not([data-class~="loopback"])';
   const printRoles=Array.from(roles,([role,h])=>port+'[data-class~="'+role+'"] rect{fill:'+h[2]+'}').join('');
-  const printOverlays=['flow','sync','signal'].map(name=>
+  const printOverlays=OVERLAY_CLASSES.map(name=>
     '.pg-snack .pg-cable[data-class~="'+name+'"]:not([stroke-dasharray]){stroke-dasharray:8 2 2 2}').join('');
   // The provider tile and logical overlays share light blue but print
   // in different greys. Scope the override to connectors and bus glyphs.

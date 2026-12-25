@@ -17,10 +17,17 @@ texts name the object:
 | Group | Errors |
 |---|---|
 | Identity | wrong number of distinct nodes or groups, links or ports; changed sheet title; invalid canvas |
-| Boxes | invalid label box; missing or invalid body; broken nesting; overlapping bodies |
-| Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame |
+| Boxes | invalid label box; missing or invalid body; broken nesting; overlapping bodies; a node name that does not fit its place in the title block |
+| Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame; a port name that does not fit its painted box; lines of a port name that leave its box |
 | Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend; an outer end that does not leave the outer edge of its name, turns back within its lead or enters its painted name; an outer end on a dot or a shared port |
+| Placement relations | `PLACEMENT_VIOLATION`: a required `sameRow` or `above` that does not hold; a duplicate body, a duplicate port or an unexpected port on an item that a relation compares ([design](relative-placement.md)) |
 | Metrics | invalid layout metrics (a cost that is not finite) |
+
+The two name checks (`nodeNameFits`, `portNameFits`, `src/auto/name-box.ts`) measure the text again from its
+font: advance and line height, along the turn of the text, against the box that the exports paint. They
+ask for no padding. They do not trust the network, so a reservation that is too small for its text is an error.
+One style is exempt from the port name check, for the drawings of 0.7.3: the default 9 px regular label
+([text measurement](text-measurement.md)). The painted lines of every port name are checked (`portLinesFit`).
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing
 (unique ids, group parents, port faces, attachments, tolerance 0.5 px). A saved layout is checked
@@ -41,7 +48,8 @@ and port area, so a bloated node does not make the routes look short.
 | `area`, `aspect` | canvas area and ratio; the aspect is compared with `sheet.aspect`, or 1.5 at a low weight |
 | `againstFlow` | links whose `to` end is not ahead of `from` in `sheet.flow` |
 | `peerDistance` | the distance between peers, in size units |
-| `refinementCost`, `cost` | the sum of the terms above as logarithms of counts per link; `cost` adds the worst link |
+| `placementCost` | `missWeight` for each preferred placement relation that the drawing misses; absent without a preference that can hold |
+| `refinementCost`, `cost` | the sum of the terms above, most of them as logarithms of counts per link, and `placementCost` as it is; `cost` adds the worst link |
 
 Count with these values. Never recount crossings or bends in a private copy (R7).
 
@@ -183,7 +191,8 @@ networks, so the engine keeps the alternatives (`--alternatives DIR` writes each
 With `--previous`, `stabilityCost` (`src/auto/stability.ts`) measures how far a candidate moves the
 unaffected groups (scale- and translation-free displacement and order discordance) and the
 surviving ports. It decides only close calls. An unaffected group keeps a recognizable arrangement
-after an edit.
+after an edit. On a sheet with `placement` a previous drawing also adds candidates, so the result can
+differ from a search without it by more than 0.10 ([relative placement](relative-placement.md#slim-nodes)).
 
 ## Look at the render
 

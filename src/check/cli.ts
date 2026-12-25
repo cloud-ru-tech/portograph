@@ -42,6 +42,7 @@ export async function checkMain(args: string[]): Promise<number> {
   }
   if (json) process.stdout.write(`${JSON.stringify(result.defects, null, 2)}\n`);
   else for (const line of formatDefects(result.defects, max)) process.stdout.write(`${line}\n`);
+  for (const w of result.warnings ?? []) process.stderr.write(`${w.severity} ${w.code} ${w.path}: ${w.message}\n`);
   const i = result.info;
   const partial = i?.undrawn ? `partial (${i.undrawn} ${i.undrawn === 1 ? 'link' : 'links'} not drawn) | ` : '';
   const info = i ? `info | ${partial}canvas ${i.width} x ${i.height} px | aspect ${i.aspect.toFixed(3)} | bends ${i.bends} | crossings ${i.crossings} | direct ${i.direct} | channel ${i.channel} | auto ${i.auto} | corner ${i.corner} | bus ${i.bus} (${i.busLinks} links)`

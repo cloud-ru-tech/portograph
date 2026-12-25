@@ -11,6 +11,7 @@ export function bendCount(points: { x: number; y: number }[]): number;
 export function crossingCount(links: { points: { x: number; y: number }[] }[]): number;
 export function wiringProblems(doc: Doc, drawing: Drawing): string[];
 export function geometryProblems(drawing: Drawing): string[];
+export function placementProblems(doc: Doc, drawing: Drawing): string[];
 export function metricProblems(reported: object, measured: object, drawing: Drawing): string[];
 export function replayProblems(api: object, doc: Doc, drawing: Drawing, saved: string, exports: { svg?: string; drawio?: string }): { problems: string[]; restored?: Drawing };
 export function svgProblems(svg: string): string[];

@@ -45,7 +45,7 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 | `npm run sweep -- <out.txt> [--only a,b]` | Measures every `test/fixtures/sweep/*.yaml` the same way. One line per sheet: `ok`, `FAIL <checks>`, `ERROR` or `TIMEOUT`. Prints `N failed of M`. |
 | `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side, flags every cell that is worse (`WORSE`) and every head sheet that fails on its own (`FAIL`). |
 | `npm run gate:pairs -- <base.tsv> <head.tsv> --base-bin <bin> --head-bin <bin>` | Renders the sheets that the two files judge most worse and most better, before and after, into one `index.html`. |
-| `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out again, and with `links`, `nodes` and `groups` reversed. Prints `SAME` or the first difference. |
+| `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out again, and with `links`, `nodes`, `groups` and `placement` reversed. Prints `SAME` or the first difference. |
 
 ### The measure of one sheet
 
@@ -57,6 +57,8 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 | `metrics` | The metrics that `autoLayout` reported differ from those of the restored drawing, or the bends and crossings counted again from the polylines differ from `evaluate`. |
 | `wiring` | The drawing does not hold each authored node and group once with its parent, each declared port once on its node, and each link once with its two ends. A link can also be a member of one mesh bus: the members must be a complete graph of one overlay class on three or more nodes, with one tap from each member node. Nothing else is drawn. |
 | `geometry` | A box is not finite, a box or a point is outside the canvas, a body is outside its frame, a terminal is off the face of its owner, or a cable does not end on the centre of its terminal (an outer end, `outerEnds`: on the outward half of the centre line of its named port). |
+| `placement` | A required [placement relation](schema-input.md#placement-relations) does not hold in the drawing: the node centres of a row differ by more than 0.5 px, or an item of an `above`, its terminals included, stands too low. The check expands a member against its own frame itself. |
+| `viewport` | A sheet that declares `minScreenPx` gets a [screen size](schema-input.md#screen-size) warning for the restored drawing: a name is below the size, or the sheet has no `sheet.viewport`. A build without `viewportWarnings` skips this check. |
 | `replay` | The saved layout does not restore to the same drawing, with the input (`restoreAutoLayout`) and on its own (`restoreFinalLayout`, to the same topology). Or the restored drawing saves to other bytes, or exports another SVG or draw.io file. Or a damaged copy restores: one moved cable point, or a wider canvas when the drawing has no cable. |
 | `svg` | The SVG export fails, or it is not one well-formed `<svg>` with a finite `viewBox`. |
 | `drawio` | The draw.io export fails, or it breaks the [binding contract](drawio-binding-contract.md): the root cell, one bound cell for each node, group and declared port (child of its node, with `pg-side` equal to the face in the drawing), one or more link cells with the contract id for each link that is not a mesh bus member, `pg-from` and `pg-to`, `source` and `target` on the cells of the authored ends (through a joint is permitted), `pg-class` equal to the authored class, and every edge end on a cell that exists. |
@@ -86,6 +88,7 @@ Only like metrics compare. `gate:compare` reads files with the columns above onl
 `npm run r3 -- <sheet.yaml>...` prints, for each sheet, one line per check: `<sheet>\t<kind>\t<text>`.
 
 - `repeat`: the sheet as written is laid out again and must save to the same bytes as the corpus run of the same build (through `PORTOGRAPH_R3_CACHE_DIR`), or as a first run in the same worker.
+- `placement`: only on a sheet that has it. The statements and the members of each `sameRow` are reversed. The order of an `above` has meaning and stays.
 - `links`, `nodes`, `groups`: the block is reversed (a record that spans lines moves whole, a flow list is reversed through the YAML document) and must give the same drawing. Group, node and link declaration order has no geometric meaning ([schema](schema-input.md)). Port occurrence order and `primaryPath` order have meaning, so R3 does not reverse them.
 
 The comparison ignores only the names that follow input order: the `@k` of a derived link id, the id of an unnamed or frame terminal (it is named by its owner and its centre), and the id of a mesh bus (it is named by its class and its members). The lists are sorted, so two parallel links that only exchange their index are the same. An authored id stays: a binding must find the same cable.
@@ -116,7 +119,9 @@ From the branch worktree, one command does the whole check:
 npm run gate:branch -- [--skip-tests] [--allow-canvas] [--strict] [--r3-all]
 ```
 
-It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it writes `<git-dir>/gate.lock` with its PID (removed on exit; `.githooks/pre-merge-commit` refuses merges into the worktree while that PID lives), checks that `CHANGELOG.md` `## [Unreleased]` changed when `src/` differs from `main`, and runs typecheck, lint and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed and on the sheets that only the branch has (at most 40, sorted; `--r3-all` takes all of them). It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
+It refuses a dirty tree and merges `main` into the branch (a conflict stops it). Then it writes `<git-dir>/gate.lock` with its PID (removed on exit; `.githooks/pre-merge-commit` refuses merges into the worktree while that PID lives), checks that `CHANGELOG.md` `## [Unreleased]` changed when `src/` differs from `main`, and runs typecheck, lint, the package smoke suite and `npm test`. It measures `main` and the branch with `corpus` and `sweep`, prints the `gate:compare` result and the sweep difference, and runs R3 on the sheets whose hash changed and on the sheets that only the branch has (at most 40, sorted; `--r3-all` takes all of them). It ends with exactly `GATE PASS` or `GATE FAIL: <reasons>`.
+
+The package smoke suite (`npm run test:package`, `tests/smoke/`) checks the built entries: the same exports and drawings in each one, the workers and the types. It takes a few seconds with the build, which the later steps use again, so it also runs with `--skip-tests`.
 
 The gate measures the base with the branch scripts so both sides write the same columns. It recognizes the retired engine by the presence of `src/pipeline` and `src/score` without `src/auto` and skips building that obsolete toolchain. In that case or when measurement reports an incompatible engine (exit 3), both base files record `# not comparable: <reason>`. Every head sheet still has to pass its own checks and enters the R3 selection. Other build failures stop the gate.
 
@@ -128,7 +133,7 @@ The gate measures the base again if its header is not that of this gate or a she
 It writes the corpus, its timings and the sweep to temporary files in the output directory.
 It renames each file after its measurement completes.
 
-It fails on each `FAIL` row, on each `WORSE` row (a `length` or `canvas` row passes unless `--strict`), on each sweep line that is not `ok`, on each R3 line that is not `SAME` or `SKIP`, and on a typecheck, lint or test failure. Use `--skip-tests` for a change that touches only documents.
+It fails on each `FAIL` row, on each `WORSE` row (a `length` or `canvas` row passes unless `--strict`), on each sweep line that is not `ok`, on each R3 line that is not `SAME` or `SKIP`, and on a typecheck, lint, package smoke suite or test failure. Use `--skip-tests` for a change that touches only documents.
 
 ## Measure a branch by hand
 
@@ -148,7 +153,7 @@ Merge `main` into the branch first, so the two differ by the branch alone. Keep 
 
 ## GitHub workflows
 
-- `ci.yml` runs on a push to `main`, on each pull request and by hand (`workflow_dispatch`), on Node 26 only: typecheck, lint, `npm test`, the build, and a render of `goldens/m1-sip-edge.yaml` that it uploads as an artifact. The runners get Verdana from `ttf-mscorefonts-installer`.
+- `ci.yml` runs on a push to `main`, on each pull request and by hand (`workflow_dispatch`), on Node 26 only: typecheck, lint, `npm test`, the build, the package smoke suite, and a render of `goldens/m1-sip-edge.yaml` that it uploads as an artifact. The runners get Verdana from `ttf-mscorefonts-installer`.
 - `gate.yml` runs `npm run gate:branch` on a branch that you pick, by hand only (Actions, gate, Run workflow). It compares the branch with `origin/main` and uploads the log, the corpus, sweep, timings and diagnostics files.
 - `release.yml` runs on a push to `main` and on a push of a tag `v*`. A tag must equal `v<package.json version>`, or the run fails. Both paths read the version and ask npm. If npm has the version, the run stops with a notice and publishes nothing, so a push that does not change the version is safe, and a tag push after the `main` run (or the reverse) does not publish twice. Otherwise it runs the `ci.yml` checks and publishes to npm with trusted publishing (no token, `--provenance`). Then the release job pushes the annotated tag `v<version>` (only on the `main` path; the tag path has it) and creates a GitHub release with generated notes if none exists. The tag that the workflow pushes uses `GITHUB_TOKEN`, and GitHub starts no workflow run for an event that `GITHUB_TOKEN` creates, so the workflow does not start itself. One concurrency group per version covers both triggers. `id-token: write` is only on the publish job; `contents: write` is only on the release job. The checks of a release have their own concurrency group per commit, so a later push never cancels them. One commit is published, tagged and released: the plan job fails before the publish if the tag `v<version>` already points to another commit, and only the run that published makes the tag and the release (it fails, and changes nothing, if the tag points to another commit). The publish job reads npm and the tag again on each try, so a re-run is safe: it fails if a conflicting tag appeared, and if npm has the version with a `gitHead` equal to this commit (an earlier try uploaded and then failed), it skips the publish and lets the release job make the missing tag and release. A version on npm from another commit, or without `gitHead`, makes no tag and no release. If a job fails after the publish, re-run the failed jobs (a full re-run stops in the plan job, because npm has the version).
 
