@@ -15,12 +15,15 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
 ### Added
 
 - `classes.<name>` accepts `title: {fontSize}` and `portLabel: {fontSize}`, 6 to 72 pixels; `line` is optional, and a text-only class stays out of legends and `pg-symbol`. Hand layouts warn with `size-not-applied` and skip sizes.
 - `sheet.viewport` and `minScreenPx` in `title` and `portLabel` give a warning when names are too small on that screen. The drawing does not change.
 - `classes.<name>.portLabel` accepts `turn: always`: port names on top and bottom sides are always turned by 90 degrees, and names on left and right sides stay upright. The default, `auto`, leaves the choice to the layout.
-- `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. The layout fails when no valid drawing keeps a required relation.
+- `placement` in the input fixes relative heights: `sameRow` for nodes, `above` for nodes or groups, each `required` or `preferred`. The layout fails when it finds no valid drawing that keeps the required relations.
+- On a sheet with `placement`, `--previous` also adds candidates in which nodes keep their old form. The result can differ from a layout without `--previous` by more than a close call.
 - Each missed preferred relation has a fixed cost in the ranking and a warning. `score`, `ranking.json`, `--diagnostics json` and `placementReport` give the result of each relation.
 
 ### Changed
@@ -244,7 +247,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: `pg-*` attributes, stable ids, and the author's `meta:` as attributes. Themes (light, dark, print) and the draw.io Cisco glyphs are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.3...v0.8.0
 [0.7.3]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.0...v0.7.1
