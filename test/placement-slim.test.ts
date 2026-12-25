@@ -5,14 +5,14 @@ import { orderForSearch } from '../src/auto/order.js';
 import { placeScene, placeSolved } from '../src/auto/place.js';
 import type { Face, Network, Placement, Scene } from '../src/auto/types.js';
 
-type Bundle = { x: number; y: number; links: number; group?: string };
+type Bundle = { x: number; y: number; links: number; group?: string; /** Every second link runs to the hub. */ mixed?: boolean };
 /** A node `hub` at the origin, and for each neighbour its centre and its links to the hub. The packer never moves a centre. */
 function star(around: Record<string, Bundle>, { label = 'hub', name = 'p', classes = '', groups = '', idle = 0, more = '' } = {}) {
   const ids = Object.keys(around), ports = (id: string) => Array.from({ length: around[id]!.links }, (_, i) => `${name}${id}${i}`);
   const doc = parse(`${classes}${groups}nodes:
   hub: {label: ${label}, ${classes && 'class: big, '}ports: [${[...ids.flatMap(ports), ...Array.from({ length: idle }, (_, i) => `idle${i}`)].join(', ')}]}
 ${ids.map(id => `  ${id}: {${around[id]!.group ? `group: ${around[id]!.group}, ` : ''}ports: [${ports(id).join(', ')}]}`).join('\n')}
-links: [${ids.flatMap(id => ports(id).map(p => `[hub.${p}, ${id}.${p}]`)).join(', ')}${more}]`);
+links: [${ids.flatMap(id => ports(id).map((p, i) => around[id]!.mixed && i % 2 ? `[${id}.${p}, hub.${p}]` : `[hub.${p}, ${id}.${p}]`)).join(', ')}${more}]`);
   const net = orderForSearch(makeNetwork(doc));
   const pack = (sized: Network): Placement => Object.fromEntries(sized.items.map(({ id, w, h }) => {
     const { x, y } = around[id] ?? { x: 0, y: 0 };
@@ -97,6 +97,14 @@ describe('a node with many ports on both axes', () => {
     const classes = 'classes: {big: {title: {fontSize: 72}}}\n';
     const { slim } = star({ up: { x: 0, y: -900, links: 14 }, steep: { x: 1500, y: -1300, links: 8 }, level: { x: 1500, y: -300, links: 8 } }, { classes, label: 'Core' });
     expect(new Set(names(slim(true).scene, 'E'))).toEqual(new Set(['level']));
+  });
+
+  it('splits the links to one node in their own order, not in the order of the port names', () => {
+    const classes = 'classes: {big: {title: {fontSize: 72}}}\n', around = { up: { x: 0, y: -900, links: 14 }, side: { x: 1500, y: -900, links: 14, mixed: true } };
+    const stay = star(around, { classes, label: 'Core' }).slim(true).scene.pins.filter(p => p.owner === 'hub' && p.side === 'E').map(p => /\d+$/.exec(p.id)![0]).sort();
+    // The links from the hub (even numbers) stand before the links to the hub, each part in the order of the text.
+    expect(stay.length).toBeGreaterThan(1);
+    expect(stay).toEqual(['0', '10', '12', '2', '4', '6', '8'].slice(0, stay.length));
   });
 
   it('keeps a port with one end beside the node', () => {

@@ -188,7 +188,7 @@ function gather(item: Item, seats: readonly Seat[], rows: boolean, box: Rect, pi
     else sides[seat.side].push(seat.slot);
   }
   // First come the ports that point most along their present side. They stay while the short side does not grow for them.
-  // A port of the node has its own first link, so `tie` ends the order.
+  // Links to one node pull alike. `tie` splits them in the order of the links, so that the two parts do not cross.
   const least = required(item, sides)[short];
   let moved = 0;
   for (const { slot, side, to, at } of movable.sort((a, b) => b.pull - a.pull || a.slot.tie - b.slot.tie)) {
