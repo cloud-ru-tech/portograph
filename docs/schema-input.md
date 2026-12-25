@@ -292,7 +292,8 @@ side of a port.
 - A size or a turn in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
 - A declared class that sets only text (`title`, `portLabel`, no `line`) does not show in a legend: `dc` and
   `dc big` are one row `dc`, and a node with only `big` is in the row of a node without a class. In draw.io,
-  `pg-symbol` follows the row. Its `pg-class` and the CSS classes stay as written.
+  `pg-symbol` follows the row. Its `pg-class` and the CSS classes stay as written. Such a class
+  never changes the paint, and a bus label and its legend line do not name it.
 - A class stays in the legend as written when it is not declared, sets `line`, is a built-in class (for example
   `router` or `uplink`), or has a CSS rule. A node with a profile class (`provider`, `router`, `tbr`, `rr`)
   keeps its profile row.
