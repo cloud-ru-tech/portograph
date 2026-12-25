@@ -13,6 +13,11 @@ const related = (variant: string, size: number) => {
   expect(plain).not.toBe(text);
   return plain;
 };
+/** The shift in px of a centre that a reader does not see as a move: about one gap between nodes (36 px). */
+const SAME_PLACE = 40;
+/** The largest short side of a node in px. Without the rule for slim nodes six nodes have 236 px or more, with it the largest has 211. */
+const SLIM = 230;
+
 /** One provider port and its link more, on the first router of hub A. */
 function edited(text: string) {
   const next = text.replace('      - { name: ha10, label: Tyrnix }\n', '$&      - { name: ha11, label: Brenquil }\n')
@@ -41,13 +46,13 @@ export const coreMap = (variant: 'in-each-hub' | 'for-each-destination') => desc
     // One more provider leaves each node where it was.
     for (const b of after.recommended.drawing.items) if (b.kind === 'node') {
       const o = old.get(b.id)!;
-      expect(Math.hypot(b.x + b.w / 2 - o.x - o.w / 2, b.y + b.h / 2 - o.y - o.h / 2), b.id).toBeLessThan(40);
+      expect(Math.hypot(b.x + b.w / 2 - o.x - o.w / 2, b.y + b.h / 2 - o.y - o.h / 2), b.id).toBeLessThan(SAME_PLACE);
     }
     for (const [of, result] of [[doc, before], [next, autoLayout(next, { fast })], [next, after]] as const)
       for (const { drawing } of [result.recommended, ...result.alternatives]) sound(of, drawing);
     // No node is wide and high: its ports are on one axis, apart from those that fit anyway.
     const nodes = before.recommended.drawing.items.filter(b => b.kind === 'node');
-    expect(Math.max(...nodes.map(b => Math.min(b.w, b.h)))).toBeLessThan(230);
+    expect(Math.max(...nodes.map(b => Math.min(b.w, b.h)))).toBeLessThan(SLIM);
     if (size === 16) for (const { drawing } of [before.recommended, ...before.alternatives]) {
       const names = drawing.pins.filter(p => p.owner.startsWith('providers') && p.kind === 'named');
       expect(names.length).toBeGreaterThan(20);

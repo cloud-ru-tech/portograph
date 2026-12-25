@@ -1,3 +1,4 @@
+import { GAP } from './grid/layout.js';
 import type { Body, Face, Item, Network, Pin, Placement, Point, Rect, Scene, Terminal } from './types.js';
 
 export const center = (b: Rect): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -170,8 +171,8 @@ function required(item: Item, sides: Sides) {
 
 /** The slim box has at most this part of the area of the present one. A smaller change is not worth the move of a port. */
 const SLIM_AREA = 0.7;
-/** The short side of the box loses at least this many px, two gaps between nodes. Less is not visible on the sheet. */
-const SLIM_SAVING = 72;
+/** The short side of the box loses at least this many px. Less is not visible on the sheet. */
+const SLIM_SAVING = 2 * GAP;
 /** The same part of the area when a previous drawing shows the node in its present form: one more port must not change it. */
 const SLIM_CHANGE = 0.5;
 
@@ -186,6 +187,7 @@ function gather(item: Item, seats: readonly Seat[], rows: boolean, box: Rect, pi
   for (const seat of seats) {
     const dx = seat.at.x - middle.x, dy = seat.at.y - middle.y, to: Face = rows ? (dy < 0 ? 'N' : 'S') : dx < 0 ? 'W' : 'E';
     // A link never goes round the node: the other ends lie completely beyond the new side.
+    // `pull` is the slope toward the present side. The 1 px only prevents a division by zero.
     if (horizontal(seat.side) !== rows && seat.ends.every(b => beyond(b, to)))
       movable.push({ ...seat, to, pull: rows ? Math.abs(dx) / (Math.abs(dy) + 1) : Math.abs(dy) / (Math.abs(dx) + 1) });
     else sides[seat.side].push(seat.slot);
