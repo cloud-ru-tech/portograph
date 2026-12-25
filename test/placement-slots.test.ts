@@ -209,6 +209,22 @@ describe('slots of the relations strategy', () => {
     expect(slot(parse('groups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, x: {}, y: {}}\nlinks: []\nplacement: [{sameRow: [a, x]}, {sameRow: [b, y]}, {above: [x, y]}]'), 200).dropped.layers).toBe(1);
   });
 
+  it('tell each row that the seed left out, in the order in which the start takes them', () => {
+    // `x` stands over `y` and `z`, and each of them has a row with a member of `g`.
+    const layers = (flow: string, wished: number) => {
+      const strength = (i: number) => i < wished ? ', strength: preferred' : '';
+      return autoLayout(parse(`sheet: {flow: ${flow}}\ngroups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, c: {group: g}, x: {}, y: {}, z: {}}\nlinks: []
+placement: [${['a, x', 'b, y', 'c, z'].map((ids, i) => `{sameRow: [${ids}]${strength(i)}}`).join(', ')}, {above: [x, y]}, {above: [x, z]}]`)).work!.placement!.slots.map(s => s.dropped.layers);
+    };
+    for (const flow of ['TB', 'BT']) {
+      expect(layers(flow, 0)).toEqual([2, 2, 2, 2]);
+      // The requirements come first, so only the preferred row of `x` gives way.
+      expect(layers(flow, 1).slice(0, 2)).toEqual([1, 1]);
+      // 200 takes the preferred rows in canonical order, 201 in reverse. The other two starts add none.
+      expect(layers(flow, 3)).toEqual([2, 1, 0, 0]);
+    }
+  });
+
   it('count the drawing that `previous` retains as routed, but not in the routes of the search', () => {
     const cables = (links: string) => parse(`nodes: {a: {ports: [p, q]}, b: {ports: [p, q]}}\nlinks: [${links}]\nplacement: [{above: [a, b]}]`);
     const both = cables('[a.p, b.p], [a.q, b.q]'), one = cables('[a.p, b.p]'), previous = saveAutoLayout(both, autoLayout(both).recommended.drawing);
