@@ -7,12 +7,12 @@ import type { Face, Network, Placement, Scene } from '../src/auto/types.js';
 
 type Bundle = { x: number; y: number; links: number; group?: string };
 /** A node `hub` at the origin, and for each neighbour its centre and its links to the hub. The packer never moves a centre. */
-function star(around: Record<string, Bundle>, { label = 'hub', name = 'p', classes = '' } = {}) {
+function star(around: Record<string, Bundle>, { label = 'hub', name = 'p', classes = '', groups = '', idle = 0, more = '' } = {}) {
   const ids = Object.keys(around), ports = (id: string) => Array.from({ length: around[id]!.links }, (_, i) => `${name}${id}${i}`);
-  const doc = parse(`${classes}nodes:
-  hub: {label: ${label}, ${classes && 'class: big, '}ports: [${ids.flatMap(ports).join(', ')}]}
-${ids.map(id => `  ${id}: {ports: [${ports(id).join(', ')}]}`).join('\n')}
-links: [${ids.flatMap(id => ports(id).map(p => `[hub.${p}, ${id}.${p}]`)).join(', ')}]`);
+  const doc = parse(`${classes}${groups}nodes:
+  hub: {label: ${label}, ${classes && 'class: big, '}ports: [${[...ids.flatMap(ports), ...Array.from({ length: idle }, (_, i) => `idle${i}`)].join(', ')}]}
+${ids.map(id => `  ${id}: {${around[id]!.group ? `group: ${around[id]!.group}, ` : ''}ports: [${ports(id).join(', ')}]}`).join('\n')}
+links: [${ids.flatMap(id => ports(id).map(p => `[hub.${p}, ${id}.${p}]`)).join(', ')}${more}]`);
   const net = orderForSearch(makeNetwork(doc));
   const pack = (sized: Network): Placement => Object.fromEntries(sized.items.map(({ id, w, h }) => {
     const { x, y } = around[id] ?? { x: 0, y: 0 };
@@ -22,6 +22,7 @@ links: [${ids.flatMap(id => ports(id).map(p => `[hub.${p}, ${id}.${p}]`)).join('
 }
 const box = ({ items }: Scene, id = 'hub') => items.find(b => b.id === id)!;
 const sides = ({ pins }: Scene, id = 'hub') => Object.fromEntries((['N', 'E', 'S', 'W'] as Face[]).map(side => [side, pins.filter(p => p.owner === id && p.side === side).length]));
+const names = ({ pins }: Scene, side: Face) => pins.filter(p => p.owner === 'hub' && p.side === side).sort((a, b) => side === 'N' || side === 'S' ? a.x - b.x : a.y - b.y).map(p => p.id.replace(/^hub\.p|\d+$/g, ''));
 const shape = (scene: Scene) => ({ ...sides(scene), w: Math.round(box(scene).w), h: Math.round(box(scene).h) });
 
 describe('a node with many ports on both axes', () => {
@@ -60,6 +61,56 @@ describe('a node with many ports on both axes', () => {
     const { plain, slim } = star({ up: { x: 0, y: -900, links: 4 }, side: { x: 1400, y: -900, links: 4 } });
     expect(sides(plain(true))).toEqual({ N: 4, E: 4, S: 0, W: 0 });
     expect(shape(slim(true).scene)).toEqual(shape(plain(true)));
+  });
+
+  it('needs a clearly smaller area and a visibly shorter side, each alone', () => {
+    const classes = 'classes: {big: {title: {fontSize: 28}}}\n', at = (up: number, side: number) => ({ up: { x: 0, y: -900, links: up }, side: { x: 1400, y: -900, links: side } });
+    const as = (w: number, h: number) => ({ items: [{ id: 'hub', w, h }] }) as unknown as Scene;
+    // What the rule would give, from a previous drawing with a flat node.
+    const change = ({ plain, slim }: ReturnType<typeof star>) => { const was = box(plain()), now = box(slim(false, as(900, 10)).scene); return { area: now.w * now.h / (was.w * was.h), saving: Math.min(was.w, was.h) - Math.min(now.w, now.h) }; };
+    const low = star(at(4, 4)), long = star(at(4, 6), { classes, label: 'Core' });
+    expect(change(low).area).toBeLessThan(0.7);
+    expect(change(low).saving).toBeLessThan(72);
+    expect(change(long).area).toBeGreaterThan(0.7);
+    expect(change(long).saving).toBeGreaterThan(72);
+    for (const { plain, slim } of [low, long]) expect(shape(slim(false).scene)).toEqual(shape(plain()));
+  });
+
+  it('takes the axis with the smaller box', () => {
+    // Both nodes lie beyond the top and beyond the right. Upright names are longer than high, so the right is better.
+    const around = { a: { x: 900, y: -1400, links: 12 }, b: { x: 1400, y: -900, links: 12 } };
+    const upright = sides(star(around, { name: 'uplink' }).slim(false).scene);
+    expect(upright.E).toBeGreaterThan(20);
+    // With a high title there is much free room on the sides, and turned names stand on top.
+    expect(sides(star(around, { name: 'uplink', label: 'A long name of a router' }).slim(true).scene).N).toBeGreaterThan(20);
+  });
+
+  it('orders the ports on the new side by the place of the other ends there', () => {
+    // From top to bottom `far` comes first, from left to right it comes last.
+    const { slim } = star({ up: { x: 0, y: -900, links: 12 }, near: { x: 1400, y: -900, links: 7 }, far: { x: 3200, y: -1900, links: 7 } });
+    const top = names(slim(true).scene, 'N');
+    expect(top).toEqual([...top].sort((a, b) => ['up', 'near', 'far'].indexOf(a) - ['up', 'near', 'far'].indexOf(b)));
+    expect(new Set(top).size).toBe(3);
+  });
+
+  it('leaves those ports on the short sides that point there most', () => {
+    const classes = 'classes: {big: {title: {fontSize: 72}}}\n';
+    const { slim } = star({ up: { x: 0, y: -900, links: 14 }, steep: { x: 1500, y: -1300, links: 8 }, level: { x: 1500, y: -300, links: 8 } }, { classes, label: 'Core' });
+    expect(new Set(names(slim(true).scene, 'E'))).toEqual(new Set(['level']));
+  });
+
+  it('keeps a port with one end beside the node', () => {
+    // Every port of the right bundle has a second link to a node on the level of the hub.
+    const more = Array.from({ length: 14 }, (_, i) => `, [hub.pside${i}, level]`).join('');
+    const around = { ...both, level: { x: 1400, y: 0, links: 1 } }, { plain, slim } = star(around, { more });
+    expect(sides(plain(true)).E).toBeGreaterThanOrEqual(14);
+    expect(shape(slim(true).scene)).toEqual(shape(plain(true)));
+  });
+
+  it('gives idle ports the room that the rule makes free', () => {
+    const { scene } = star(both, { idle: 20 }).slim(true), at = (side: Face) => names(scene, side).filter(n => /idle/.test(n)).length;
+    // The top is full now, so all of them go to the free bottom and to the left.
+    expect([at('N'), at('S') + at('W')]).toEqual([0, 20]);
   });
 
   it('keeps the ports that fit beside a large title', () => {
@@ -102,6 +153,10 @@ describe('the measured turn of port names', () => {
     expect(slim('measured').outward).toBe(true);
     expect(slim('measured').scene).toEqual(slim(true).scene);
     expect(box(slim('measured').scene).w).toBeLessThan(box(slim(false).scene).w / 2);
+  });
+  it('does not count a frame', () => {
+    const groups = `groups: {g: {label: ${'a frame with a very long name '.repeat(80)}}}\n`;
+    expect(star({ ...above, down: { ...above.down, group: 'g' } }, { name: 'uplink', groups }).slim('measured').outward).toBe(true);
   });
   it('leaves them upright on the left and the right, and where the title sets the width', () => {
     const across = { left: { x: -900, y: 0, links: 3 }, right: { x: 900, y: 0, links: 3 } };
