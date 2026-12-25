@@ -1,4 +1,5 @@
 import { customPaint } from './custom.js';
+import { OVERLAY_CLASSES } from '../render/network-theme.js';
 import { authorClass, classes, type Attributes } from '../render/xml.js';
 import type { Body, Terminal, Wire } from './types.js';
 import type { AutoTheme } from './snack.js';
@@ -13,7 +14,7 @@ export function pinPath(t:Terminal,owner:Body,label=false) {
   return ['nodes',part('node',owner.class),'ports',part('port',t.class),part(label?'pill-label':'pill',t.class)];
 }
 export function wirePath(w:Wire,label=false) {
-  const overlay=w.class?.split(/\s+/).some(t=>['flow','sync','signal'].includes(t));
+  const overlay=w.class?.split(/\s+/).some(t=>OVERLAY_CLASSES.includes(t));
   return ['links',part('link',w.class),part(label?'link-label':overlay?'link-line overlay-line':'link-line',w.class)];
 }
 

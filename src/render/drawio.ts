@@ -12,6 +12,7 @@ import {
   BINDING_SCHEMA, authoredLinks, groupBinding, iconBinding, linkBinding, linkLabelBinding, nodeBinding, nodeSymbols,
   portBinding, rootBinding, type Binding,
 } from '../drawio-binding.js';
+import { legendClasses } from '../class-style.js';
 import type { Point, RenderOptions, RenderRoutes } from './types.js';
 
 const ROOT = 'pg:root', LAYER = 'pg:sheet';
@@ -35,7 +36,8 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   // The root always carries the binding schema and the root `meta:`; the `pg-` keys come first, then the meta keys.
   const carried = options.layout === undefined ? {} : { 'pg-layout': options.layout, 'pg-node-whitespace': NODE_WHITE_SPACE, 'pg-legend': options.legend === false ? 0 : 1 };
   const root = element('UserObject', { id: ROOT, label: '', 'pg-schema': BINDING_SCHEMA, ...carried, ...rootBinding(input) }, element('mxCell', {}));
-  const links = authoredLinks(input), symbols = nodeSymbols(geometry.nodes.map(node => ({ id: node.id, class: input.nodes[node.id]!.class, icon: input.nodes[node.id]!.icon })));
+  const shown = legendClasses(input);
+  const links = authoredLinks(input), symbols = nodeSymbols(geometry.nodes.map(node => ({ id: node.id, class: shown(input.nodes[node.id]!.class), icon: input.nodes[node.id]!.icon })));
   const cells = [root, element('mxCell', { id: LAYER, parent: ROOT })];
   const origin = (parent?: string): Point => parent ? [scene.boxes.get(parent)!.x, scene.boxes.get(parent)!.y] : [-scene.offset[0], -scene.offset[1]];
   for (const group of [...geometry.groups].sort((a, b) => a.depth - b.depth)) {

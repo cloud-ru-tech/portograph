@@ -5,6 +5,7 @@
  * a complete binding. The topology adds what a drawing does not hold: `meta:`, the exact port ordinals, the authored
  * link ids and the node names.
  */
+import { legendClasses } from '../class-style.js';
 import { own } from '../validation.js';
 import {
   authoredLinks, authoredPorts, bindingLinkIds, cellId, duoBinding, engineLinkIds, groupBinding, iconBinding,
@@ -96,7 +97,8 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
   };
   const isTap = (wire: Cable): boolean => isMeshTap(wire, pins, items);
 
-  const symbolOf = nodeSymbols(d.items.filter(item => item.kind === 'node'));
+  const shown = legendClasses(doc ?? {});
+  const symbolOf = nodeSymbols(d.items.filter(item => item.kind === 'node').map(item => ({ id: item.id, class: shown(item.class), icon: item.icon })));
   return {
     root: rootBinding(doc),
     node: item => ({

@@ -1,4 +1,4 @@
-import { mixHex, washToken } from '../render/network-theme.js';
+import { mixHex, OVERLAY_CLASSES, washToken } from '../render/network-theme.js';
 import { compactLabel } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { drawioColour } from '../render/drawio-colour.js';
@@ -108,7 +108,7 @@ export function paint(theme:AutoTheme, target:'svg'|'drawio'|'png') {
     },
     cable(w:Wire){
       const trace=traces[w.trace??-1];
-      const logical=w.class?.split(/\s+/).some(t=>['flow','sync','signal'].includes(t));
+      const logical=w.class?.split(/\s+/).some(t=>OVERLAY_CLASSES.includes(t));
       const primary=primaryTraces[w.trace??0]??text;
       const stroke=w.primary?(classic && primary===text?fixed('#22384a'):colour(primary)):trace?colour(trace):
         classic?fixed('#7f939e'):logical?mesh:border;
@@ -129,7 +129,7 @@ export function mediaStyles(compact = false) {
     '.pg-snack [fill="'+c[0]+'"]{fill:'+c[mode]+'}.pg-snack [stroke="'+c[0]+'"]{stroke:'+c[mode]+'}').join('');
   const port='.pg-snack .pg-port'+(compact?'':'[data-active="true"]')+':not([data-class~="admin-down"]):not([data-class~="loopback"])';
   const printRoles=Array.from(roles,([role,h])=>port+'[data-class~="'+role+'"] rect{fill:'+h[2]+'}').join('');
-  const printOverlays=['flow','sync','signal'].map(name=>
+  const printOverlays=OVERLAY_CLASSES.map(name=>
     '.pg-snack .pg-cable[data-class~="'+name+'"]:not([stroke-dasharray]){stroke-dasharray:8 2 2 2}').join('');
   // The provider tile and logical overlays share light blue but print
   // in different greys. Scope the override to connectors and bus glyphs.

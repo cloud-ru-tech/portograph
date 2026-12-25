@@ -276,7 +276,8 @@ nodes:
 | `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
 | `portLabel.turn` | The turn of the same labels: `auto` or `always` | `auto` |
 
-`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its two fields.
+`fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its three
+fields, and each one is enough alone: `fontSize`, `turn`, or `minScreenPx` (see [Screen size](#screen-size)).
 
 `turn: always` turns the label of a named port on a top or bottom side by 90 degrees, so it reads from the bottom
 up and takes less width. On a left or right side the label stays upright. With `auto` the layout compares drawings
@@ -289,9 +290,13 @@ side of a port.
 - The class of a port wins over the class of its node.
 - The boxes grow with the text before placement. They never become smaller than for the default size.
 - A size or a turn in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
-- An added class is a normal class for the paint and the legend too. A node with a profile class (`provider`,
-  `router`, `tbr`, `rr`) keeps its legend row. For another class, the legend names the class text as written, so
-  `dc` and `dc big` are two rows.
+- A declared class that sets only text (`title`, `portLabel`, no `line`) does not show in a legend: `dc` and
+  `dc big` are one row `dc`, and a node with only `big` is in the row of a node without a class. In draw.io,
+  `pg-symbol` follows the row. Its `pg-class` and the CSS classes stay as written. Such a class
+  never changes the paint, and a bus label and its legend line do not name it.
+- A class stays in the legend as written when it is not declared, sets `line`, is a built-in class (for example
+  `router` or `uplink`), or has a CSS rule. A node with a profile class (`provider`, `router`, `tbr`, `rr`)
+  keeps its profile row.
 - Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
   `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
 - A changed `fontSize` or `turn` changes the topology: lay the sheet out again, if necessary with `--previous`.

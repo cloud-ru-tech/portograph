@@ -1,3 +1,6 @@
+import { cssClassNames } from './auto/custom.js';
+import { CLASS_ICONS } from './node-style.js';
+import { NETWORK_LINK_CLASSES, NETWORK_NODE_CLASSES, NETWORK_PORT_ROLES, NETWORK_PORT_STATUS, OVERLAY_CLASSES } from './render/network-theme.js';
 import { LABEL_TURNS, LINE_STYLES } from './schema.js';
 import type { ClassFields, ClassStyle, InputDocument, Node, Port, PortLabelFields, PortLabelStyle, TextStyle } from './schema.js';
 import { fail, identifier, keys, map, own, put } from './validation.js';
@@ -109,6 +112,26 @@ export function screenSizes(doc: Classes) {
   return {
     title: (node: Pick<Node, 'class'>) => pick('title', node.class),
     port: (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => pick('portLabel', port.class) ?? pick('portLabel', node.class),
+  };
+}
+
+/** The class names that have a look or a meaning of their own, whatever an input declares for them. */
+const BUILT_IN = new Set([
+  ...[NETWORK_NODE_CLASSES, NETWORK_LINK_CLASSES, NETWORK_PORT_ROLES, NETWORK_PORT_STATUS].flatMap(table => table.map(([name]) => name as string)),
+  ...Object.keys(CLASS_ICONS), ...OVERLAY_CLASSES,
+]);
+
+/** A class text as the legends, `pg-symbol` and the hand layout paint read it. A declared class that sets only
+ * text changes no symbol, so its token drops out; built-in classes and classes that `css` names stay. An input
+ * with such a class gets the tokens joined by one space, so that two spellings are one row; any other input gets
+ * the text as written. `undefined` when no token stays. */
+export function legendClasses(doc: Classes & Pick<InputDocument, 'css'>) {
+  const declared = Object.entries(doc.classes ?? {}).flatMap(([name, style]) => style && style.line === undefined && !BUILT_IN.has(name) ? [name] : []);
+  const painted = declared.length ? cssClassNames(doc.css) : new Set<string>();
+  const textOnly = new Set(declared.filter(name => !painted.has(name)));
+  return (text: string | undefined): string | undefined => {
+    if (text === undefined || !textOnly.size) return text;
+    return text.split(/\s+/).filter(name => name && !textOnly.has(name)).join(' ') || undefined;
   };
 }
 
