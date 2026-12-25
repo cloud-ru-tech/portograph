@@ -318,6 +318,12 @@ cost 1.8 more than the best known start, now 0.6. The rules:
   column while that shortens the links by more than `LEAST_GAIN`; an equal length changes
   nothing. The ordinary ordering does not read links
   between members of one row, and the nodes of an authored row often have them.
+- **Links that leave a frame.** The seed of a container knows only the links inside it. When all
+  containers have their rows, lay them out once and order the members of each frame again
+  (`orderByOutside`), with the same two steps. Now each link out of the frame counts too: it pulls its member
+  toward the centre of the body at its other end, with the weight of the links inside. One pass, outer frames
+  first, because the place of a frame gives the places of its members. A frame without such a link keeps its
+  order. Peers stay together, and a column keeps the order of `above`. The root has no links out.
 
 ### Count attempts independently of the ordinary shortlist
 

@@ -72,6 +72,9 @@ export interface Model {
   peerPairs: [number, number][];
 }
 
+/** How strongly the links of a pair pull its two ends toward each other. */
+export const pull = (e: Pick<Edge, 'm' | 'prim'>) => e.m + 3 * e.prim;
+
 const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 export function buildModel(net: Network): Model {
@@ -187,7 +190,7 @@ export function buildModel(net: Network): Model {
   }
   for (const c of containers) {
     for (const t of c.intra) {
-      const wgt = t.m + 3 * t.prim;
+      const wgt = pull(t);
       c.adj[t.a]!.push({ o: t.b, w: wgt });
       c.adj[t.b]!.push({ o: t.a, w: wgt });
     }

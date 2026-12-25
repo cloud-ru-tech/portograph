@@ -95,7 +95,8 @@ scenes. The landscape pass and the outward pass do not repeat them.
   relations and the links: `above` gives the order of two layers, members that a row crosses share a layer, and a row gets
   shorter links by exchanges. An authored flow gives the axis. Without one the slots cover rows, columns, and columns only
   in the containers that a row crosses. In such a container the members of the row stand side by side, and a member with
-  links to more than one of them stands between them. The world y of a relation never turns.
+  links to more than one of them stands between them. Last, the members of each frame follow the links that leave it.
+  The world y of a relation never turns.
 - The room round a body is the overhang of the terminals that stand on that side (`Depths`), not the grid margin.
 - `Bounds` (`src/placement/bounds.ts`) holds lower bounds between the centres of nodes and the edges of frames: containment
   with title ledge, padding and terminal depth, then the statements. Those always hold after the proof. Each cut between two
