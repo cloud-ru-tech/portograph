@@ -10,7 +10,7 @@ import { sharedHubTrials } from '../src/auto/shared-hubs.js';
 import type { Drawing, Face, Network, Pin, Point, Rect, Scene, Wire } from '../src/auto/types.js';
 import { autoLayout, evaluate, makeNetwork, parse, restoreAutoLayout, saveAutoLayout } from '../src/index.js';
 
-/** The input still refuses group ports in a layout, so the test turns the unnamed group ends of a
+/** To exercise the network directly, turn the unnamed group ends of a
  * network into one named port of each group (`<group>.door`), with the fan of all its links. */
 function nameEnds(net: Network): Network {
   const ends = new Map(net.pins.filter(p => p.kind === 'frame').map(p => [p.id, p.owner + '.door']));

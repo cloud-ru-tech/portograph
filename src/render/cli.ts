@@ -2,7 +2,6 @@ import { placeLabels } from '../geometry/place-labels.js';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { parseInput } from '../parse.js';
-import { handGroupPortDiagnostic } from '../group-port-guard.js';
 import { checkLayoutText } from '../layout-file/check.js';
 import { routeLayout } from '../route/index.js';
 import { renderSvg, renderDrawio, renderPng } from './index.js';
@@ -96,7 +95,7 @@ export async function renderMain(args: string[]): Promise<number> {
     return failed ? 1 : 0;
   } catch (error) {
     const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-    process.stderr.write(`${handGroupPortDiagnostic(error) ?? (missing ? `File not found: ${(error as NodeJS.ErrnoException).path}` : error instanceof Error ? error.message : 'Render failed')}\n`);
+    process.stderr.write(`${missing ? `File not found: ${(error as NodeJS.ErrnoException).path}` : error instanceof Error ? error.message : 'Render failed'}\n`);
     return 1;
   }
 }
