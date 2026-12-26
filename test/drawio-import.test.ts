@@ -219,7 +219,33 @@ describe('import-drawio group ports', () => {
     const r = await importDrawio(doc, edit.text());
     expect(line(r.layout, 'n')).toBe('4 2');
     expect(r.reports).toEqual([expect.stringMatching(new RegExp('^place ' + id + ': .*outside frame outer'))]);
-    if (id === 'n') expect(r.reports[0]).toContain('inner');
+    if (id === 'n') expect(r.reports[0]).toContain('outside frame inner only in drawio');
+  });
+
+  it.each(['inner', 'n'])('names the crossing and the lost width of %s on the same line', async id => {
+    const doc = sheet('outer: {ports: [up]}, inner: {parent: outer}',
+      '  k: {group: outer}\n  n: {group: inner}', '');
+    const text = 'layout: 1\nnodes: {k: 1 1, n: 2 1}\nports: {outer: W up}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text)).move(id, 0, 200);
+    edit.geometry(id).setAttribute('width', String(edit.box(id).w + (id === 'inner' ? 200 : 10)));
+    const r = await importDrawio(doc, edit.text());
+    const size = id === 'inner' ? 'right edge snapped back' : 'px in drawio, but .* px in the layout';
+    expect(r.reports).toEqual([expect.stringMatching(new RegExp('^place ' + id + ': .*outside frame outer.*' + size))]);
+    expect(r.reports[0]).not.toContain('vertical move');
+  });
+
+  it('compares the absolute column after separate drags of a frame and its child', async () => {
+    const doc = sheet('w: {}, outer: {parent: w, ports: [up]}, inner: {parent: outer, ports: [ip]}',
+      '  a: {group: w}\n  b: {group: w}\n  c: {group: w}\n  d: {group: w}\n  e: {group: w}\n  k: {group: outer}\n  n: {group: inner}', '');
+    const text = 'layout: 1\nnodes: {a: 1 1, b: 1 2, c: 1 3, d: 1 4, e: 1 5, k: 3 2, n: 2 2}\ngroups: {outer: 2-3 2-4, inner: 2 2}\nports: {outer: W up, inner: S ip}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text));
+    const x = (id: string) => centre(edit.box(id))[0];
+    edit.move('outer', x('c') - x('b'), 0).move('inner', x('d') - x('c'), 0);
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'n')).toBe('2 4');
+    expect(r.reports).toEqual([]);
+    edit.move('inner', x('c') - x('d') + 20, 0);
+    expect((await importDrawio(doc, edit.text())).reports).toEqual([expect.stringMatching(/^frame inner: the horizontal move snapped back/)]);
   });
 
   it('checks a local child drag even when the parent moves the other way', async () => {

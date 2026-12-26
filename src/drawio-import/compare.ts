@@ -156,7 +156,7 @@ function vertexEdits(c: CompareInput, nodes: Set<string>, groups: Set<string>) {
       if (inside === within(c.input, group, id)) continue;
       // Count a carried frame and its members only once per crossing.
       const subject = owner ? (nodes.has(owner) ? 'the node' : 'part of the frame') : `the centre of ${id}`;
-      note(by, `${subject} is ${inside ? 'inside' : 'outside'} frame ${group}, but the input keeps it ${inside ? 'outside' : 'inside'} that group`);
+      note(by, `${subject} is ${inside ? 'inside' : 'outside'} frame ${group} only in drawio`);
     }
     if (!owner || owner === id || !nodes.has(id)) continue;
     for (const other of nodes) {
@@ -243,16 +243,23 @@ export function compareRenders(c: CompareInput) {
       const ob = edits?.local.get(id) ?? absoluteBox(c.O, id)!, rb = absoluteBox(c.R, id)!;
       const crossed = edits?.crossings.has(id) ?? false;
       if (nodes.has(id)) node(id, eb, ob, rb, crossed);
-      else if (!crossed) frame(id, eb, ob, rb);
+      else frame(id, eb, ob, rb, crossed);
     } else if (pills.has(id)) pill(id);
     else if (links.has(id)) link(id, e, o, r);
     else raw(id, e, o, r);
   }
   return { reports: out, crossings: edits?.crossings };
 
+  // A crossing already explains the move. Keep any independent size loss on that same line.
+  function sizeReport(kind: 'size' | 'frame', id: string, text: string) {
+    const reasons = edits?.crossings.get(id);
+    if (reasons) reasons.add(text);
+    else say(kind, id, text);
+  }
+
   function node(id: string, eb: Box, ob: Box, rb: Box, crossed: boolean) {
     if ((!near(eb.w, ob.w, 0.5) || !near(eb.h, ob.h, 0.5)) && (!near(eb.w, rb.w) || !near(eb.h, rb.h))) {
-      say('size', id, `the box is ${round(eb.w)} × ${round(eb.h)} px in drawio, but ${round(rb.w)} × ${round(rb.h)} px in the layout`);
+      sizeReport('size', id, `the box is ${round(eb.w)} × ${round(eb.h)} px in drawio, but ${round(rb.w)} × ${round(rb.h)} px in the layout`);
     }
     const n = c.result.nodes.find(x => x.id === id)!;
     const [x, y] = centre(eb), row = c.edited.rows.at(y), col = c.edited.cols.at(x);
@@ -272,7 +279,7 @@ export function compareRenders(c: CompareInput) {
     if (hits.length) say('place', id, `the box overlaps ${hits.join(', ')} in drawio, but not in the layout: the import puts each node in its own cell`);
   }
 
-  function frame(id: string, eb: Box, ob: Box, rb: Box) {
+  function frame(id: string, eb: Box, ob: Box, rb: Box, crossed: boolean) {
     const before = c.original.groups.find(g => g.id === id)!.rect;
     const after = c.result.groups.find(g => g.id === id)!.rect;
     // Older sheets compare the channels after a resize. A whole-frame
@@ -296,14 +303,16 @@ export function compareRenders(c: CompareInput) {
     function axis(key: 'rows' | 'cols', old: number, draw: number, result: number, oldSize: number, size: number, finalSize: number) {
       const vertical = key === 'rows';
       if (portFrames.size && near(size, oldSize, 0.5)) {
-        const delta = draw - old;
-        if (near(delta, 0, 0.5)) return;
+        if (crossed || near(draw, old, 0.5)) return;
+        // The child's own drag starts at the carried position, but the grid is absolute.
+        const original = absoluteBox(c.O, id)!, origin = vertical ? original.y : original.x;
         const first = c.originalTrack(key, before[key].start), last = c.originalTrack(key, before[key].end);
         const length = before[key].end - before[key].start + 1;
-        const target = c.edited[key].nearestSpan(first, last, length, delta);
+        const startAt = (position: number) => c.edited[key].nearestSpan(first, last, length, position - origin);
+        const carried = near(old, origin, 0.5) ? first : startAt(old), target = startAt(draw);
         const span = after[key], move = vertical ? 'vertical move' : 'horizontal move';
         if (span.end - span.start + 1 !== length) far.push(`the ${move} changed the number of ${key}`);
-        else if (span.start === first && span.end === last) far.push(`the ${move} snapped back`);
+        else if (span.start === carried && span.end === carried + last - first) far.push(`the ${move} snapped back`);
         else if (span.start !== target) far.push(`the ${move} missed the nearest ${vertical ? 'row' : 'column'} span starting at ${target}`);
         return;
       }
@@ -312,7 +321,7 @@ export function compareRenders(c: CompareInput) {
     }
     axis('rows', ob.y, eb.y, rb.y, ob.h, eb.h, rb.h);
     axis('cols', ob.x, eb.x, rb.x, ob.w, eb.w, rb.w);
-    if (far.length) say('frame', id, portFrames.size ? `${far.join(', ')}. The layout gives rectangle ${cellText(after)}`
+    if (far.length) sizeReport('frame', id, portFrames.size ? `${far.join(', ')}. The layout gives rectangle ${cellText(after)}`
       : `${far.join(', ')} in drawio, but a frame line of the layout is in a channel at the edge of its rectangle`);
   }
 
