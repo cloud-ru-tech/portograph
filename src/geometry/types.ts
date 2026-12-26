@@ -1,3 +1,4 @@
+import type { LabelTurn } from '../schema.js';
 import type { GeometryStyle } from './style.js';
 import type { CellRect, PortOwner, Side, TitleAnchor } from '../layout-file/types.js';
 
@@ -68,7 +69,7 @@ export type PortGeometry = PortOwner & { id: string; side: Side; at: [number, nu
 
 export interface GroupGeometry {
   /** Measured before channel sizing. Width is across the frame, height along it. */
-  portPills?: NodeGeometry['portPills'];
+  portPills?: Record<string, { width: number; height: number; fontSize?: number; turn?: LabelTurn }>;
   titleAnchor?: TitleAnchor;
   id: string;
   cell: CellRect;

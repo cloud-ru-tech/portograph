@@ -1,18 +1,20 @@
 import type { Box, Geometry } from './types.js';
 import type { InputDocument, Link } from '../schema.js';
+import type { Side } from '../layout-file/types.js';
 import type { RoutePoint } from '../route/types.js';
 import { overlaps, segmentHitsBox } from './label-check.js';
-import { labelHitPoint, overlapPoint } from './segments.js';
+import { endpointPort } from '../layout-file/ends.js';
+import { pillExit } from './port-box.js';
+import { inBox, labelHitPoint, overlapPoint, sides } from './segments.js';
 import { turnPoint, COLLISION_EPSILON } from './rotated-box.js';
 
-interface Label { id: string; kind: 'node' | 'group title' | 'port' | 'link label'; box: Box; fields: string[]; owner?: string; ends?: string[] }
+interface Label { id: string; kind: 'node' | 'group title' | 'port' | 'link label'; box: Box; fields: string[]; owner?: string; side?: Side }
 interface Picture {
   /** A bus gives one entry for each trunk piece and tap, all with its id and `bus: true`. */
   links: {id:string;link:Link;points:RoutePoint[];labelBox?:Box;fallback:boolean;direct:boolean;bus?:boolean;
     /** The trunk piece that holds the bus caption; `tap`: the node of a tap piece. */
-    host?:boolean;tap?:string}[];
-  /** `ends`: the links and buses that end on the pill; they meet it on purpose. */
-  ports: {id:string;owner:string;box:Box;ends?:string[]}[];
+    host?:boolean;tap?:string;tapPort?:string | undefined}[];
+  ports: {id:string;owner:string;box:Box;side:Side}[];
   dots: {id:string;link:string;owner:string;point:RoutePoint;radius:number;box:Box}[];
 }
 export interface PictureLabelCollision {
@@ -27,9 +29,10 @@ export function pictureLabelCollisions(input: InputDocument, geometry: Geometry,
     ...geometry.nodes.map(n=>({kind:'node' as const,id:n.id,owner:n.id,box:n.label.box,fields:[`nodes.${n.id}`]})),
     ...geometry.nodes.flatMap(n=>n.description?[{kind:'node' as const,id:n.id,owner:n.id,box:n.description.box,fields:[`nodes.${n.id}`]}]:[]),
     ...geometry.groups.map(g=>({kind:'group title' as const,id:g.id,box:g.label.box,fields:[`groups.${g.id} (title anchor)`]})),
-    ...picture.ports.map(p=>({kind:'port' as const,id:p.id,owner:p.owner,box:p.box,ends:p.ends??[],fields:[`ports.${p.owner} (order or side)`]})),
+    ...picture.ports.map(p=>({kind:'port' as const,id:p.id,owner:p.owner,box:p.box,side:p.side,fields:[`ports.${p.owner} (order or side)`]})),
     ...picture.links.flatMap(l=>l.labelBox?[{kind:'link label' as const,id:l.id,box:l.labelBox,fields:[linkField(l.id,true)]}]:[]),
   ];
+  const bodies = new Map(geometry.nodes.map(n => [n.id, n.box]));
   const through=new Set<string>();
   for(const route of picture.links)for(const node of geometry.nodes)if(route.points.slice(1).some((p,i)=>segmentHitsBox(route.points[i]!,p,node.box)))through.add(route.id+'\0'+node.id);
   const result:PictureLabelCollision[]=[],reported=new Set<string>();
@@ -38,6 +41,20 @@ export function pictureLabelCollisions(input: InputDocument, geometry: Geometry,
     const hint=`Edit ${[...new Set([...label.fields,...fields])].join(' or ')}.`;
     result.push({code:'label-collision',label:label.id,obstacle,ids:[label.id,id],at,hint,message:`label-collision: ${description}; ${hint}`});
   };
+  // The frame may pass beneath its own port. The other three sides
+  // and every foreign frame line must stay clear of the name.
+  for (const label of labels) if (label.kind === 'port' && input.groups[label.owner!]) {
+    for (const group of geometry.groups) {
+      for (const [index, side] of sides(group.box).entries()) {
+        const { a, b } = side;
+        if (group.id === label.owner && 'NESW'[index] === label.side) continue;
+        if (segmentHitsBox(a,b,label.box)) report(label, group.id, `frame ${group.id}`, labelHitPoint(side,label.box),
+          [`groups.${group.id}`], `port ${label.id} crosses frame ${group.id}`);
+      }
+    }
+    for (const node of geometry.nodes) if (overlaps(label.box, node.box))
+      report(label,node.id,`node ${node.id}`,overlapPoint(label.box,node.box),[`nodes.${node.id}`],`port ${label.id} overlaps node ${node.id}`);
+  }
   // Check a link caption against the full node body, not just its text.
   for(const label of labels.filter(l=>l.kind==='link label'))for(const node of geometry.nodes)if(overlaps(label.box,node.box))
     report(label,node.id,`node ${node.id}`,overlapPoint(label.box,node.box),[`nodes.${node.id}`],`link ${label.id} label overlaps node ${node.id}`);
@@ -47,9 +64,24 @@ export function pictureLabelCollisions(input: InputDocument, geometry: Geometry,
     // A caption may run along its own line; for a bus only along the trunk piece that holds it, so a hidden junction
     // or tap is reported.
     if(label.kind==='link label'&&label.id===route.id&&(!route.bus||route.host))continue;
-    if(label.ends?.includes(route.id))continue;
-    if(label.owner&&through.has(route.id+'\0'+label.owner))continue;
-    const i=route.points.findIndex((p,j)=>j>0&&segmentHitsBox(route.points[j-1]!,p,label.box));
+    if(label.kind === 'node' && through.has(route.id+'\0'+label.owner))continue;
+    // An offset endpoint inside its pill still hides the stub. Attachment
+    // checks report the offset. Another tap of this bus, or even
+    // the same wire returning through the name, is a collision.
+    let first = 0, last = route.points.length;
+    if (label.kind === 'port') {
+      const start = route.bus ? route.tapPort : endpointPort(route.link.from);
+      const end = route.bus ? undefined : endpointPort(route.link.to);
+      if (start === label.id && inBox(route.points[0]!, label.box))
+        first = pillExit(route.points, label.box, true)?.segment ?? first;
+      if (end === label.id && inBox(route.points.at(-1)!, label.box))
+        last = pillExit(route.points, label.box, false)?.segment ?? last;
+    }
+    // A foreign segment already reported through a node is one obstruction,
+    // even if it also cuts a pill. Never exempt another segment of the wire.
+    const body = label.kind === 'port' && !first && last === route.points.length ? bodies.get(label.owner!) : undefined;
+    const i=route.points.findIndex((p,j)=>j>first && j<last && segmentHitsBox(route.points[j-1]!,p,label.box)
+      && !(body && segmentHitsBox(route.points[j-1]!,p,body)));
     const what=route.tap?`The tap of bus ${route.id} at node ${route.tap}`:route.bus?`Bus ${route.id}`:`Link ${route.id}`;
     if(i>0)report(label,route.tap??route.id,route.tap?`tap ${route.id}:${route.tap}`:`link ${route.id}`,labelHitPoint({a:route.points[i-1]!,b:route.points[i]!},label.box),route.id===label.id?[]:[linkField(route.id)],`${what} crosses ${label.kind} ${label.id}`);
   }

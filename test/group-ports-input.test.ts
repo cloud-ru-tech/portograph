@@ -153,7 +153,7 @@ links: [[core, relay, {id: trunk}]]
       renderDrawio: () => pg.renderDrawio(document, geometry, routes),
       placeLabels: () => pg.placeLabels(document, geometry, routes),
     })) {
-      expect(run, name).toThrow(expect.objectContaining(handError));
+      expect(run, name).toThrow(expect.objectContaining(stale));
     }
     await expect(pg.routeLayout(document, resolved)).rejects.toMatchObject(stale);
     const auto = pg.checkLayoutText(old, hand.replace('S N', 'auto')).resolved!;
