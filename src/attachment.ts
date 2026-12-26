@@ -47,7 +47,9 @@ export function frameEnds(items: Iterable<{ id: string; kind: string; parent?: s
 }
 
 /** Whether a link of the scene ends on a frame. The extra tries of the search that only such ends need
- * read this, so that every other sheet keeps its drawing (ADR-0033). */
+ * read this, so a sheet with no link end on a frame gets none of them. A declared group port with no link is no
+ * such end, but it is new input: its box has room in its frame, so only a sheet with no unnamed end on a group and
+ * no declared group port keeps its drawing (ADR-0033). */
 export function hasFrameEnd({ items, pins }: { items: Iterable<{ id: string; kind: string }>; pins: readonly { owner: string; active: boolean }[] }) {
   const ends = frameEnds(items);
   return pins.some(p => p.active && ends.onFrame(p));

@@ -66,6 +66,8 @@ export interface Cable {
   /** Explicit class override. Earlier snapshots omitted this distinction. */
   solid?: boolean;
 }
+/** The inner room of frames, by group and by side, in px. */
+export type Rooms = Readonly<Record<string, Readonly<Record<Face, number>>>>;
 export interface Network {
   title?: Caption;
   items: Item[];
@@ -79,6 +81,10 @@ export interface Network {
   labelLoops?: true;
   /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
   relations?: CompiledPlacement;
+  /** The room inside a frame for the boxes of its own pins, on the sides that hold them (ADR-0033). A packer adds it
+   * to the pad of that side. Only `placeScene` writes it, on its private copy of the network, and only packers read
+   * it: no measured network and no drawing has it. Absent when no frame needs room. */
+  room?: Rooms;
 }
 export type Placement = Record<string, Rect>
 export interface Body extends Item, Rect {

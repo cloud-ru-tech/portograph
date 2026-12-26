@@ -94,6 +94,67 @@ A sheet that has a drawing never gets this search, so its drawing does not chang
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
 
+### Seats of the pins on a frame
+
+`orderPorts` and `assemble` (`place.ts`) seat a pin on a frame by these rules ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+They read the owner of a pin, never its kind: a dot and a name box of its size stand at one place.
+
+- **Side.** The pins on frames take their sides first. The outward links of a pin choose its side. With no outward link, the
+  inward links choose it: each member votes for the edge that it is near, by its offset from the centre in half extents of
+  the frame. Two pins on different frames that share a link are seated once from the centres and once more against
+  those frozen seats, so the order of the pins has no effect (R3).
+- **Aim.** The other end of a link to a pin on a frame aims at the seat of that pin, the point of its side at its order
+  coordinate, and not at the centre of the group. The search compares this rule and does not prefer it: each ordinary start
+  of `free`, `grid` and `general` has a twin without the rule, at variant + 300 (`TWIN`, `search.ts`). A twin is a proposal
+  of the same budget and comes after the ordinary starts. Only a sheet with a link end on a frame has twins.
+- **Line.** A pin on a frame lines up with its partners (`alignPassages`): the one far terminal on its inward side and the one on
+  its outward side, when the two ends face each other and the far end has one lane there. A port with a fan lines up its
+  side with one link. Partners form one unit: a passage of 1 + 1 is three terminals, a chain through nested frames is
+  longer. A unit takes one coordinate where all its slacks meet. Where they do not, its pairs line up one after the
+  other, outward pairs first, and a terminal that has lined up keeps its place. No body moves.
+- **Title.** On the side that holds the title of a group and a box of its own that meets the title band (`meetsTitle`: a
+  name box, not a dot), the title takes one end and the pins take the rest (`titleBeside`). The frame has the room of the
+  title at both ends, so the pins still reach the middle of the side, where a partner outside usually stands. `clearExits`
+  keeps the title on that side as it keeps an authored side.
+- **Authored side.** `clearExits` moves a title to the other side when the exits of the members close every place on
+  its side. For a frame that holds an end or a declared port (an idle port too), a drawing that keeps the authored side
+  (`titleSide`) wins over one that does not: `keepTitleSides` (`ranking.ts`) decides this for one set of drawings, before
+  they are ranked. When some drawing of the set keeps each side, each drawing that does not leaves with the refusal
+  `The title of group <id> is not on its authored side, and another drawing keeps it there`. When no drawing keeps the
+  sides, all stay, so the set is never empty. The ordinary and the landscape drawings of a search are one set: when a
+  landscape drawing is the first that keeps a side, the ordinary drawings leave too, and the rank, the landscape
+  preference and the winner come from the drawings that remain. A frame with no pin keeps the rule of `clearExits`
+  alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing.
+
+### Inner room of a frame
+
+The name box of a group port is centred on the frame line, so half of it stands inside the group. A frame gives room
+for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+
+- **Amount.** `roomOf` (`place.ts`): on each side the inner half of the deepest box, less the half of a dot (3 px), which
+  the pad of every frame already holds. A frame with dots alone needs no room, and its sheet packs as before. The box of
+  an idle port is drawn, so it gets its room like a port with a link: a declared group port is new input, and a sheet
+  with no unnamed end on a group and no declared group port keeps its drawing.
+- **Packers.** `placeScene` writes the room on its private copy of the network (`Network.room`); no drawing has it. The
+  grid frame (`frame`, `grid/layout.ts`: `grid`, `general`, the landscape pass, boundary order and reflections) and the free
+  frame (`computeGroupBoxes`, `free/overlap.ts`) add it to the pad of the side. The title strip holds the room of the top up
+  to its height, and the pad under the strip stays, because the pad holds the half of a dot that the amount leaves out.
+  With a title at the bottom the top gets all its room, and `bottomRoom` keeps it when it moves the
+  members up. The solved starts have the room through their depths (`grid/relations.ts`).
+- **Table.** The room table has an entry only for a frame that needs room. Each reader takes the entry of a frame
+  through `roomOfFrame` (`rooms.ts`), which reads own keys only: a group can have the ID `constructor` or `toString`.
+- **Starts without room.** Mesh rows, paired trials, fan, branches and dense cuts make their own frames. On a sheet whose
+  frames need room (`needsRoom`) they stay out, and each leaves a refusal `The <name> start has no inner room for the
+  ports of a group`. Such a refusal is no proposal: it uses nothing of the budget.
+- **Bound.** The room follows the seats from pass to pass, and a change of room is a new pack. Side and size can chase
+  each other: `grid` and `free` can mirror two frames after each change. `placeScene` runs its three passes with the exact
+  room of their seats. If the seats then ask for room that the last pack did not give, one more pack gives the union of
+  the room of the last and the new seats, and each item takes the newest seats that fit its box and its room. A scene has
+  at most 5 packs (`PACKS`), and its seats always have their room. The grid cache searches a network once for all its
+  rooms (`gridCache`): it keeps the slots of the first search, which has no room, and measures each room in them, so a
+  change of room alone moves no member to another row or place. `work.framePacks` counts the scenes with room, their packs, the union packs and the most packs of one scene.
+- **Check.** Stage 5 refuses a port that overlaps a child frame of its owner, as it refuses one over a sibling frame.
+
 ### Solved starts for placement relations
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
@@ -185,7 +246,7 @@ refusal keeps the errors. The checks:
 
 - counts and identities: every node, group, port and link once, the sheet title unchanged;
 - boxes: valid label boxes, bodies inside their parent frame, no overlap of siblings;
-- ports: attached to their owner face, inside the frame, clear of the owner's name and of
+- ports: attached to their owner face, inside the frame, clear of the child frames of a group that owns them, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
   strokes or segments, no self-crossing, no ambiguous junction, no label on a bend; an end on a frame leaves to its side, and its link does not

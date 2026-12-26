@@ -1,5 +1,6 @@
+import { hasFrameEnd } from '../attachment.js';
 import { fitFrames } from './frames.js';
-import { placeScene, policyMatters, seatedOutward } from './place.js';
+import { needsRoom, placeScene, policyMatters, seatedOutward, type PackWork } from './place.js';
 import { finishDrawing, compose, evaluate, scoreRoutes } from './evaluate.js';
 import { placeMeshRows } from './mesh-rows.js';
 import { pairedTrials } from './pairs.js';
@@ -39,6 +40,14 @@ export interface SearchJob {
 }
 
 const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b.metrics.refinementCost;
+
+/**
+ * The twin of an ordinary start: the same packer and variant without the aim rule of `orderPorts`, at variant + `TWIN`.
+ * Only a sheet with a link end on a frame has twins (ADR-0033): the rule moves nothing on another sheet. A twin takes
+ * a proposal of the same budget as every start and comes after the ordinary starts, so a small budget keeps both
+ * engines. The ranking compares the drawings; neither seat is preferred.
+ */
+const TWIN = 300;
 
 /** Partition the sheet budget before starting either family. Both get a
  * chance to place, route and refine, independent of completion order.
@@ -85,6 +94,7 @@ const at=(net:Network,stage:RefusalStage,strategy?:Refusal['strategy'])=>
 
 export function searchFamily({net,family,only,fast,previous,landscape,fallback}:SearchJob) {
   const budget=new Budget(fast,family,net), retriesBefore=frameRetryCount();
+  const packs:PackWork={scenes:0,packs:0,union:0,most:0};
   const grid=gridCache(fast?5_000_000:undefined);
   const candidates:Candidate[]=[], refused:Refusal[]=[];
   const mode:SearchMode=fast?'fast':fallback?'fallback':'full';
@@ -93,10 +103,10 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     // Give the optional pass its own refinement budget. Never displace an
     // ordinary proposal before it has finished routing and local revision.
     const engine=family==='general'?'general':'grid';
-    candidates.push(...searchGeneral(net,refused,budget,true,engine==='grid'?grid.place:undefined));
+    candidates.push(...searchGeneral(net,refused,budget,packs,true,engine==='grid'?grid.place:undefined));
     revise(net,candidates);
   } else if (family==='general') {
-    const general=searchGeneral(net,refused,budget);
+    const general=searchGeneral(net,refused,budget,packs);
     if (!fast) revise(net,general);
     candidates.push(...general);
     if (previous) {
@@ -124,7 +134,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     const seen=new Set<string>();
     for (const outward of [false,true]) {
       if (outward && (budget.exhausted || !policyMatters(net.pins))) break;
-      const batch=search(net,only,outward,seen,grid.place,budget);
+      const batch=search(net,only,outward,seen,grid.place,budget,packs);
       candidates.push(...batch.candidates);
       refused.push(...batch.refused);
     }
@@ -157,7 +167,7 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     if (fitted) Object.assign(c,fitted);
   }
   const frameRetries=frameRetryCount()-retriesBefore;
-  return {...(frameRetries ? {frameRetries} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
+  return {...(frameRetries ? {frameRetries} : {}),...(packs.scenes ? {framePacks:packs} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
     // The placement counts of a sheet with relations tell routed proposals from the others, so its routes do too.
     routes:budget.routes-(net.relations ? unrouted : 0)+(slots?.attempts.routed ?? 0),refinements:budget.refinements,...budget.tally.result(),
     ...(net.relations ? {family,batch:landscape ? 'landscape' as const : mode} : {}),...(slots ? {slots} : {})};
@@ -179,14 +189,24 @@ function revise(net:Network,candidates:Candidate[]) {
   candidates.unshift({...recommended,drawing,metrics,localMoves:actions});
 }
 
-function search(net: Network, only: Engine | undefined, outward: boolean, seen: Set<string>, placeGrid:ReturnType<typeof gridCache>['place'], budget:Budget) {
+/** The starts whose packers make their own frames, with no inner room (`Network.room`). On a sheet whose frames need
+ * room they stay out: a box of a group port would stand on a member. Each one leaves a refusal with this reason. */
+const noRoom=(start:string)=>'The '+start+' start has no inner room for the ports of a group';
+
+function search(net: Network, only: Engine | undefined, outward: boolean, seen: Set<string>, placeGrid:ReturnType<typeof gridCache>['place'], budget:Budget, work:PackWork) {
   const candidates: Candidate[] = [], refused: Refusal[] = [];
+  const roomy = needsRoom(net);
+  // A start that stays out is no proposal: it uses nothing of the budget and gives no placement to count.
+  const out = (variant:number, start:string, strategy?:Candidate['strategy']) => {
+    refused.push({engine:'grid',variant,...(strategy ? {strategy} : {}),errors:[noRoom(start)]});
+  };
   const channels = new Set<Drawing>();
   const groups = net.items.filter(b => b.kind === 'group').length;
   // Bound the extra placement probes by the work for the group reflections.
   const orientWork = groups * net.links.length * (net.links.length + net.items.length);
   const probe = groups > 0 && orientWork <= 5_000_000;
-  for (const engine of ['free', 'grid'] as const) {
+  const stages = [['free', false], ['grid', false], ...(hasFrameEnd(net) ? [['free', true], ['grid', true]] as const : [])] as const;
+  for (const [engine, twin] of stages) {
     if (budget.exhausted || (only && only !== engine)) continue;
     // Fabric trials assign every port and route as one operation. Keep
     // the common exit lines intact just as for openChannel candidates.
@@ -212,7 +232,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         refused.push({engine,variant,...at(net,stage),errors:[e instanceof Error ? e.message : String(e)]});
       }
     }
-    if (engine==='grid') {
+    if (engine==='grid' && !twin) {
       // Try a packed stack for every primary arrangement. Explore sideways
       // shifts from the strongest stack on each axis to bound route checks.
       const best=new Map<boolean,{trial:FabricTrial;cost:number}>();
@@ -234,25 +254,34 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       }
     }
     if (budget.exhausted) break;
-    const variants = engine === 'grid' && net.items.some(b => b.mesh) ? [0,1,2,3] : [0,1];
-    if (!budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
-    const extra: {variant:number; scene:()=>Scene; leading:boolean; paired?:true; strategy?:Candidate['strategy']}[] =
-      engine === 'grid' ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
-    if (engine==='grid') {
+    const meshRows = !twin && engine === 'grid' && net.items.some(b => b.mesh);
+    const variants = twin ? [TWIN,TWIN+1] : meshRows && !roomy ? [0,1,2,3] : [0,1];
+    if (meshRows && roomy) for (const i of [2,3]) out(i,'mesh rows');
+    if (!twin && !budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
+    const paired = engine === 'grid' && !twin ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
+    const extra: {variant:number; scene:()=>Scene; leading:boolean; paired?:true; strategy?:Candidate['strategy']}[] = roomy ? [] : paired;
+    if (roomy) for (const t of paired) out(t.variant,'paired');
+    if (engine==='grid' && !twin) {
       const fan=fanPlacement(net);
       const branches=branchPlacement(net);
       for (const i of [0,1]) {
-        if (fan) extra.push({variant:52+i,scene:()=>placeScene(net,fan,i,outward),leading:true,strategy:'fan'});
+        if (fan && roomy) out(52+i,'fan','fan');
+        else if (fan) extra.push({variant:52+i,scene:()=>placeScene(net,fan,i,outward),leading:true,strategy:'fan'});
+        // The boundary order moves whole children of a frame that the grid packed, so the room of the frame stays.
         if (probe && groups>=2 && !candidates.some(c=>c.fabric)) {
           extra.push({variant:50+i,leading:false,strategy:'boundary',
-            scene:()=>placeScene(net,n=>orderBoundaries(n,placeGrid(n,i)),i,outward)});
+            scene:()=>placeScene(net,n=>orderBoundaries(n,placeGrid(n,i)),i,outward,{work})});
         }
       }
-      if (branches) for (const i of [0,1])
-        extra.push({variant:54+i,scene:()=>placeScene(net,branches,i,outward),leading:false,strategy:'branches'});
+      if (branches) for (const i of [0,1]) {
+        if (roomy) out(54+i,'branches','branches');
+        else extra.push({variant:54+i,scene:()=>placeScene(net,branches,i,outward),leading:false,strategy:'branches'});
+      }
       const dense=groups>=2 && !candidates.some(c=>c.fabric) && densePlacement(net);
-      if (dense) for (const i of [0,1])
-        extra.push({variant:56+i,scene:()=>dense(i,outward),leading:false,strategy:'dense'});
+      if (dense) for (const i of [0,1]) {
+        if (roomy) out(56+i,'dense','dense');
+        else extra.push({variant:56+i,scene:()=>dense(i,outward),leading:false,strategy:'dense'});
+      }
     }
     variants.push(...extra.map(t=>t.variant));
     let skipReflections = false;
@@ -269,9 +298,11 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         refused.push({engine,variant:retry==='channel'?variant+10:variant,...at(net,failed,trial?.strategy),...(retry ? {retry} : {}),errors});
       try {
         const scene = trial ? trial.scene()
-          : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
+          : twin ? placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant-TWIN, outward, {aim:false,work})
+          // A reflection mirrors the members of a frame inside their own extent, so the room of each side stays.
+          : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward, {work})
           : variant >= 2 ? placeScene(net, placeMeshRows, variant-2, outward)
-          : placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant, outward);
+          : placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant, outward, {work});
         clearExits(scene,net);
         const key = digest(scene);
         if (seen.has(key)) continue;
@@ -331,7 +362,7 @@ const LANDSCAPE_WORK=20_000_000;
 
 /** Explore both port policies on the strongest diverse starts, then spend
  * the rotated-label budget on placements with good actual routes. */
-function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=false,
+function searchGeneral(net:Network, refused:Refusal[],budget:Budget,packs:PackWork,landscape=false,
   grid?:ReturnType<typeof gridCache>['place']):Candidate[] {
   const engine=grid?'grid':'general';
   const seen=new Set<string>(), channels=new Set<Drawing>();
@@ -350,17 +381,17 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
     refused.push({engine,variant:0,...at(net,'place'),errors:[e instanceof Error?e.message:String(e)]});
     return [];
   }
-  const probe=(index:number,outward:boolean)=>{
+  const probe=(index:number,outward:boolean,aim=true)=>{
     const target=outward?turned:upright;
     const portOrientation=outward?'outward' as const:undefined;
     for(const policy of [0,1]) {
       if (budget.exhausted) break;
-      const variant=(landscape?160:0)+index*2+policy;
+      const variant=(landscape?160:0)+index*2+policy+(aim?0:TWIN);
       let stage:RefusalStage='place';
       const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
         refused.push({engine,variant,portOrientation,...at(net,failed,landscape?'landscape':undefined),...(retry ? {retry} : {}),errors});
       try {
-        const scene=placeScene(net,starts[index]!,policy,outward);
+        const scene=placeScene(net,starts[index]!,policy,outward,{aim,work:packs});
         clearExits(scene,net);
         const key=digest(scene);
         if (seen.has(key)) continue;
@@ -384,16 +415,18 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
       }
     }
   };
-  const indices=starts.map((_,i)=>i);
+  const indices=starts.map((_,i)=>i), twins=hasFrameEnd(net);
   for (const i of indices) probe(i,false);
+  if (twins) for (const i of indices) probe(i,false,false);
   if (named) {
     const best=indices.map(()=>Infinity);
     for(const c of upright) {
-      const i=Math.floor((c.variant-(landscape?160:0))/2);
+      const i=Math.floor((c.variant%TWIN-(landscape?160:0))/2);
       best[i]=Math.min(best[i]!,c.metrics.refinementCost);
     }
     indices.sort((a,b)=>best[a]!-best[b]! || a-b);
     for (const i of indices.slice(0,4)) probe(i,true);
+    if (twins) for (const i of indices.slice(0,4)) probe(i,true,false);
   }
   for(const list of [upright,turned]) refineCandidates(net,list,channels,budget);
   return finishCandidates(net,upright.concat(turned),refused);

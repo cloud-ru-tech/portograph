@@ -1,5 +1,5 @@
 import { frameEnds } from '../attachment.js';
-import { center } from './place.js';
+import { center, innerRoom, meetsTitle, titleBeside } from './place.js';
 import type { Body, Drawing, Face, Network, Rect, Scene, Terminal, Wire } from './types.js';
 
 /** Only before routing, swap the unused upper and lower insets to make
@@ -15,7 +15,9 @@ function bottomRoom(frame: Body, scene: Scene, items: Map<string,Body>) {
   if (!boxes.length) return;
   const above=Math.min(...boxes.map(b=>b.y))-frame.y;
   const below=frame.y+frame.h-Math.max(...boxes.map(b=>b.y+b.h));
-  const move=Math.min(above-8,frame.title.h+14-below);
+  // The boxes of the frame itself on its top side keep their inner room, as in the packers (`innerRoom`).
+  const room=scene.pins.reduce((n,p)=>p.owner===frame.id && p.side==='N' ? Math.max(n,innerRoom(p.h)) : n,0);
+  const move=Math.min(above-8-room,frame.title.h+14-below);
   if (move<=0) return;
   for (const b of boxes) {
     b.y-=move;
@@ -61,7 +63,9 @@ export function clearExits(scene: Scene, net?:Network) {
     if(!body.title.text) continue;
     if (net && body.titleSide==='bottom') bottomRoom(body,scene,items);
     const x=body.x+(body.w-w)/2;
-    const preferBottom=body.titleSide ? body.titleSide==='bottom' : (feeds.get(id)??0)>0;
+    // A side with a box of the frame itself that meets the title holds it as an authored side does: `assemble` kept its room there.
+    const held=titleBeside(body,side=>scene.pins.some(p=>p.owner===id && p.side===side && meetsTitle(p)));
+    const preferBottom=held ? held==='S' : body.titleSide ? body.titleSide==='bottom' : (feeds.get(id)??0)>0;
     const edges=['N','S'] as const;
     let score=Infinity;
     for (const side of edges) {
@@ -73,9 +77,11 @@ export function clearExits(scene: Scene, net?:Network) {
         const at = center(p).x;
         blocked.push([at-w-4,at+4]);
       }
-      const best=nearestSlot(x,body.x+6,body.x+body.w-w-6,blocked);
-      const penalty=(side==='S')===preferBottom ? 0 : body.titleSide ? body.w+1 : 6;
-      const cost=Math.abs(best-x)+penalty;
+      // On the held side the title starts from the place that `assemble` gave it beside the boxes, not from the middle.
+      const place=side===held ? body.titleBox.x : x;
+      const best=nearestSlot(place,body.x+6,body.x+body.w-w-6,blocked);
+      const penalty=(side==='S')===preferBottom ? 0 : body.titleSide || held ? body.w+1 : 6;
+      const cost=Math.abs(best-place)+penalty;
       if (Number.isFinite(best) && cost<score) {
         body.titleBox={x:best,y:top,w,h};
         score=cost;

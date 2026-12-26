@@ -33,7 +33,7 @@ import { PlacementError } from '../placement/error.js';
 import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
 import type { PlacementWork } from './relation-slots.js';
-import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
+import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
 
 export { parseTopology } from '../parse.js';
@@ -109,7 +109,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   const batches=[...first,...retry,...last];
   const fast=jobs[0]!.fast;
   const fallback=retry.length>0;
-  const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
+  const refused=batches.flatMap(b=>b.refused), candidates=keepTitleSides(batches.flatMap(b=>b.candidates),refused);
   if (!candidates.length) {
     const {relations}=jobs[0]!.net;
     throw new NoValidLayout(refused,relations?.requirements.length
@@ -131,8 +131,14 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   function finish(trials:SearchBatch[]):LayoutSearch {
     if (trials.length) {
       batches.push(...trials);
-      const wide=trials.flatMap(t=>t.candidates);
       refused.push(...trials.flatMap(t=>t.refused));
+      // The ordinary and the landscape drawings are one set for the authored title sides. When no ordinary drawing
+      // kept a side and a landscape drawing does, the ordinary drawings leave too, in their rank order. The rank,
+      // the landscape preference and the winner then come from the drawings that remain.
+      const landscape=trials.flatMap(t=>t.candidates);
+      const kept=new Set(keepTitleSides([...candidates,...landscape],refused));
+      const ordinary=candidates.filter(c=>kept.has(c)), wide=landscape.filter(c=>kept.has(c));
+      if (ordinary.length<candidates.length) candidates.splice(0,candidates.length,...ordinary);
       rankCandidates(wide,previous);
       candidates.push(...wide);
       preferLandscape(candidates,previous);
@@ -173,12 +179,16 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     const placement=net.relations && placementOutcomes(net.relations,unique[0]!.drawing);
     // The aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements'|'frameRetries')=>batches.reduce((n,b)=>n+(b[key] ?? 0),0);
+    // The packs of the scenes with inner room in a frame (`PackWork`, place.ts). Absent on a sheet without such a scene.
+    const packed=batches.flatMap(b=>b.framePacks ?? []);
+    const framePacks=packed.length ? {scenes:packed.reduce((n,p)=>n+p.scenes,0),packs:packed.reduce((n,p)=>n+p.packs,0),
+      union:packed.reduce((n,p)=>n+p.union,0),most:Math.max(...packed.map(p=>p.most))} : undefined;
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',...(loops.length ? {labelLoops:true} : {}),
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
+      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};

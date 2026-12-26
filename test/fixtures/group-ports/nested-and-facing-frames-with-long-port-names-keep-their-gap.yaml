@@ -1,0 +1,24 @@
+# Rule (ADR-0033, room): the name box of a port stays clear of the child frames of its group and of the frame
+# that faces it. A frame in a frame and two frames side by side keep their gap with long names.
+portograph: 3
+title: Nested and facing frames with long port names keep their gap
+groups:
+  yard: {label: Yard, ports: [gate-of-the-long-road]}
+  hall: {label: Hall, parent: yard, ports: [door-to-the-inner-court]}
+  shed: {label: Shed, ports: [door-to-the-outer-field]}
+nodes:
+  lamp: {ports: [a]}
+  pine: {group: hall, ports: [a, b]}
+  oak: {group: hall, ports: [a]}
+  elm: {group: yard, ports: [a]}
+  moss: {group: shed, ports: [a, b]}
+  fern: {group: shed, ports: [a]}
+links:
+  - [lamp.a, yard.gate-of-the-long-road]
+  - [yard.gate-of-the-long-road, hall.door-to-the-inner-court]
+  - [hall.door-to-the-inner-court, pine.a]
+  - [pine.b, oak.a]
+  - [yard.gate-of-the-long-road, elm.a]
+  - [hall.door-to-the-inner-court, shed.door-to-the-outer-field]
+  - [shed.door-to-the-outer-field, moss.a]
+  - [moss.b, fern.a]

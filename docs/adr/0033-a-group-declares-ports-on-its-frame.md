@@ -55,6 +55,8 @@ A duo declares no ports. A declared port does not close the group: a link can st
 
 - A reader of the exports that takes the owner of a named port for a node can bind to a wrong object without an error. Both contracts and
   the changelog must say that the owner can be a group.
-- A sheet with no group end keeps its drawing, byte for byte. A sheet with unnamed group ends can change, because it had the same detours and the
-  same disagreement about the direction. An old saved layout with such ends still replays.
+- A sheet with no unnamed end on a group and no declared group port keeps its drawing, byte for byte. A sheet with unnamed group ends can
+  change, because it had the same detours and the same disagreement about the direction. An old saved layout with such ends still replays.
+- A declared group port is new input, so its sheet can change also when no link ends on the port. The box of an idle port is drawn: its
+  frame has the room for it, and the rule for the authored title side holds for a frame that holds an end or a declared port.
 - An older version refuses the `ports` key of a group by name.

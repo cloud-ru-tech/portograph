@@ -79,6 +79,9 @@ export interface SearchWork {
   /** Orthogonal routes tried on a spread scene with an end on a frame (`routeProposal`). Not in `routes`: they
    * take no proposal. Absent when there was none. */
   frameRetries?: number;
+  /** The packs of the scenes that asked for inner room in a frame: at most five a scene (`PackWork`, `place.ts`).
+   * Absent on a sheet without such a scene. */
+  framePacks?: import('./place.js').PackWork;
   refinements: number;
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */
@@ -104,6 +107,31 @@ export interface SearchWork {
 }
 
 const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;
+
+/** The first frame that holds an end or a declared port and has its title off the side that the input gives
+ * (`titleSide`). `clearExits` moves a title when the exits of the members close every place on its side. */
+const movedTitle = (d: Drawing) => d.items.find(b => b.kind === 'group' && !b.mesh && b.titleSide && b.title.text &&
+  d.pins.some(p => p.owner === b.id) && (b.titleBox.y + b.titleBox.h / 2 > b.y + b.h / 2) !== (b.titleSide === 'bottom'));
+
+/**
+ * A drawing that keeps the authored title side of each frame that holds an end or a declared port wins over a drawing
+ * that does not. This is decided for one set of drawings, before they are ranked: when some drawing of `candidates`
+ * keeps each side, the candidates that do not keep one leave with a named refusal. When no drawing keeps the sides,
+ * all stay: a title on the other side is better than no drawing. So the result is never empty. The ordinary and the
+ * landscape drawings of a search are one set (`select`, `index.ts`). A frame with no pin keeps the rule of
+ * `clearExits` alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing (ADR-0033).
+ */
+export function keepTitleSides(candidates: Candidate[], refused: Refusal[]): Candidate[] {
+  const moved = candidates.map(c => movedTitle(c.drawing));
+  if (!moved.some(Boolean) || moved.every(Boolean)) return candidates;
+  return candidates.filter((c, i) => {
+    const frame = moved[i];
+    if (!frame) return true;
+    refused.push({ engine: c.engine, variant: c.variant, ...(c.portOrientation ? { portOrientation: c.portOrientation } : {}), ...(c.strategy ? { strategy: c.strategy } : {}),
+      errors: [`The title of group ${frame.id} is not on its authored side, and another drawing keeps it there`] });
+    return false;
+  });
+}
 
 /** Compare against a fixed reference to keep the sort transitive. Clearing
  * a turn is worth up to a shallow crossing, but never trade more crossings

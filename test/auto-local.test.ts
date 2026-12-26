@@ -12,7 +12,7 @@ function setup(source:string, positions: [number,number][], sides: Face[]) {
   const scene=placeScene(net,n=>Object.fromEntries(n.items.map(({id,w,h},i)=>{
     const [x,y]=positions[i]!;
     return [id,{x:x-w/2,y:y-h/2,w,h}];
-  })),0,false,undefined,new Map(net.pins.map((p,i)=>[p.id,{side:sides[i]!,order:i}])));
+  })),0,false,{plan:new Map(net.pins.map((p,i)=>[p.id,{side:sides[i]!,order:i}]))});
   return {doc,net,scene};
 }
 

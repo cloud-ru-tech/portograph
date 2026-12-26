@@ -1,5 +1,6 @@
 /** Indexed view of a Network for grid search. Items are numbered in input order. */
-import type { Network } from '../types.js';
+import { roomOfFrame } from '../rooms.js';
+import type { Network, Rooms } from '../types.js';
 
 /** Aggregated connection between two distinct items (all parallel cables merged). */
 export interface Edge {
@@ -56,6 +57,8 @@ export interface Model {
   titleH: number[];
   /** The groups with their title at the bottom. */
   titleLow: boolean[];
+  /** The inner room of each group by side (`Network.room`). Absent for a node and for a frame that needs none. */
+  room: (Rooms[string] | undefined)[];
   containers: Container[];
   /** Container index per group item, -1 for nodes. */
   contOf: number[];
@@ -115,6 +118,7 @@ export function buildModel(net: Network): Model {
   const titleW = src.map((i) => Math.max(0, num(i.title?.w)));
   const titleH = src.map((i) => Math.max(0, num(i.title?.h)));
   const titleLow = src.map((i) => i.titleSide === 'bottom');
+  const room = src.map((i) => i.kind === 'group' ? roomOfFrame(net.room, i.id) : undefined);
 
   const containers: Container[] = [];
   const contOf = new Array<number>(n).fill(-1);
@@ -210,5 +214,5 @@ export function buildModel(net: Network): Model {
     for (const [ci, arr] of byCont) if (arr.length > 1) containers[ci]!.peers.push(arr);
   }
 
-  return { net, n, ids, isGroup, parent, chain, w, h, margin, titleW, titleH, titleLow, containers, contOf, memberOf, postOrder, edges, linked, degree, peerPairs };
+  return { net, n, ids, isGroup, parent, chain, w, h, margin, titleW, titleH, titleLow, room, containers, contOf, memberOf, postOrder, edges, linked, degree, peerPairs };
 }
