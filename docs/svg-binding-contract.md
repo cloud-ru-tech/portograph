@@ -131,7 +131,7 @@ that `data-id` and `data-pg-kind="node"` or `data-pg-kind="group"`. Readers that
 `named` port belongs to a node must add support for group owners in schema 1. A `frame` port
 belongs to a group. An `anonymous` port belongs to a node, or to a bus for the joint of a bus tap.
 
-A port element is not a child of the element of its owner. Do not use the element tree.
+The hand writer nests a node port inside its node. A group port stands outside the group element, and the automatic writer keeps all ports separate from their owners. Use `data-owner` for both writers.
 
 ### 4.2 The two ends of a link
 

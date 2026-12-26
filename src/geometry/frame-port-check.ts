@@ -10,7 +10,7 @@ import type { Geometry, PortGeometry } from './types.js';
 
 /** The export API has no resolved layout. Check both records independently:
  * a missing idle port must not be reconstructed from the other list. */
-export function checkFramePorts(input: InputDocument, geometry: Geometry, routes?: Routes) {
+export function checkFramePorts(input: InputDocument, geometry: Geometry, routes?: Routes, preview = false) {
   const stale = (id: string) => fail(`$.ports.${id}`, 'Group ports do not match this topology. Route the layout again.', 'layout-topology');
   const expected = new Map<string, string>();
   for (const p of authoredPorts({ nodes: {}, groups: input.groups }).values()) {
@@ -35,12 +35,13 @@ export function checkFramePorts(input: InputDocument, geometry: Geometry, routes
     }
     for (const id of missing.values()) stale(id);
   }
-  if (!expected.size) return;
+  if (!expected.size && !preview) return;
   const ids = linkIds(input), wires = new Map(routes?.links.map(r => [r.id, r]));
   for (const [i, link] of input.links.entries()) for (const which of ['from', 'to'] as const) {
     const end = link[which];
     if (!('group' in end) || end.port === undefined) continue;
     const port = places.get(endpointPort(end)!), route = wires.get(ids[i]!);
+    if (preview && port && !route) continue;
     const point = route?.points.at(which === 'from' ? 0 : -1);
     if (!port || !route || !point || !samePoint(port.at, point)
         || port.side !== (which === 'from' ? route.fromSide : route.toSide)) stale(end.group);

@@ -164,7 +164,9 @@ export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'> & Pa
     ...(minima.length ? [`minScreenPx of the input classes ${minima.join(', ')}`] : []),
   ];
   const parts = [
-    ...(sizes.length ? [`the text sizes of the input classes ${sizes.join(', ')} are not applied: ${groupStyles.size ? 'hand node fonts are fixed' : 'a hand layout has fixed fonts'}`] : []),
+    ...(sizes.length ? [groupStyles.size
+      ? `hand node and group title fonts stay fixed for ${sizes.join(', ')}. Class sizes apply only to group ports`
+      : `the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
     ...(turns.length ? [`turn: always of the input classes ${turns.join(', ')} has no effect: a hand layout already turns each port label on a top or bottom side`] : []),
     ...(screen.length ? [`a hand layout has no viewport check: ${screen.join(' and ')} ${screen.length > 1 || minima.length > 1 ? 'have' : 'has'} no effect`] : []),
   ];

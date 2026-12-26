@@ -28,3 +28,19 @@ export function pillExit(points: Point[], box: Box, from: boolean) {
   }
   return undefined;
 }
+
+/** The portion between the two painted edges. Legacy node sheets keep
+ * every waypoint, even a first turn inside a pill. */
+export function clipWire(points: Point[], source?: Box, target?: Box, firstSegmentOnly = false) {
+  const end = (from: boolean, box?: Box) => {
+    const at = points.at(from ? 0 : -1)!, next = from ? 1 : points.length - 2;
+    if (!box) return { edge: at, cut: 0, next };
+    if (!firstSegmentOnly) return pillExit(points, box, from);
+    const edge = pillExit([at, points[next]!], box, true)?.edge ?? points[next]!;
+    return { edge, next, cut: Math.hypot(edge[0] - at[0], edge[1] - at[1]) };
+  };
+  const first = end(true, source), last = end(false, target);
+  if (!first || !last) return;
+  const visible = [first.edge, ...points.slice(first.next, last.next + 1), last.edge];
+  return { visible, startCut: first.cut, endCut: last.cut };
+}

@@ -100,9 +100,18 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
     defects.push({ code, ids, location, message: issue.message, hint });
   }
   const labels = checkLabels(input, result.geometry, result.routes, layout);
-  defects.push(...labels.defects);
+  const attachments = checkAttachments(layout, result, labels.ports);
+  // A wrong departure or a displaced pill can put the same wire or its
+  // caption over that pill. Keep collisions with every other object.
+  const wrongEnds = new Set([...lineDefects, ...attachments]
+    .filter(d => d.code === 'route-attachment' && input.groups[d.ids[1]!])
+    .map(d => d.ids[0] + '\0' + d.ids.at(-1)));
+  for (const d of labels.defects) {
+    const [a, b] = d.ids;
+    if (!wrongEnds.has(a + '\0' + b) && !wrongEnds.has(b + '\0' + a)) defects.push(d);
+  }
   // One defect for one wrong end: the line check, or a router port-identity error, may already name it.
-  for (const d of checkAttachments(layout, result, labels.ports)) {
+  for (const d of attachments) {
     if (d.code === 'route-attachment' && (splitPins.has(d.ids[0] + '\0' + d.ids.at(-1))
       || defects.some(e => e.code === d.code && e.ids[0] === d.ids[0] && e.ids.includes(d.ids.at(-1)!)))) continue;
     defects.push(d);

@@ -102,7 +102,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     // measured again for the same checked label point.
     const total = link.points.slice(1).reduce((sum, p, i) => sum + distance(link.points[i]!, p), 0);
     const cut = link.startCut, drawn = total - cut - link.endCut;
-    const relative = link.link.label && drawn > 0 ? 2 * ((link.label.relative + 1) / 2 * total - cut) / drawn - 1 : link.label.relative;
+    const relative = !link.labelPath && link.link.label && drawn > 0 ? 2 * ((link.label.relative + 1) / 2 * total - cut) / drawn - 1 : link.label.relative;
     const pinned = (point: Point, box: Box, prefix: string) => ({ [`${prefix}X`]: (point[0] - box.x) / box.w, [`${prefix}Y`]: (point[1] - box.y) / box.h, [`${prefix}Perimeter`]: 0 });
     const square = !scene.groupPorts.length && link.points.length > 2 && link.points.slice(1).every((p, i) => p[0] === link.points[i]![0] || p[1] === link.points[i]![1]);
     const waypoints = element('Array', { as: 'points' }, link.visible.slice(1, -1).map(([x, y]) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1] })).join(''));

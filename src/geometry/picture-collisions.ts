@@ -5,16 +5,16 @@ import type { RoutePoint } from '../route/types.js';
 import { overlaps, segmentHitsBox } from './label-check.js';
 import { endpointPort } from '../layout-file/ends.js';
 import { pillExit } from './port-box.js';
-import { labelHitPoint, overlapPoint, samePoint, sides } from './segments.js';
+import { inBox, labelHitPoint, overlapPoint, sides } from './segments.js';
 import { turnPoint, COLLISION_EPSILON } from './rotated-box.js';
 
-interface Label { id: string; kind: 'node' | 'group title' | 'port' | 'link label'; box: Box; fields: string[]; owner?: string; point?: RoutePoint; side?: Side }
+interface Label { id: string; kind: 'node' | 'group title' | 'port' | 'link label'; box: Box; fields: string[]; owner?: string; side?: Side }
 interface Picture {
   /** A bus gives one entry for each trunk piece and tap, all with its id and `bus: true`. */
   links: {id:string;link:Link;points:RoutePoint[];labelBox?:Box;fallback:boolean;direct:boolean;bus?:boolean;
     /** The trunk piece that holds the bus caption; `tap`: the node of a tap piece. */
     host?:boolean;tap?:string;tapPort?:string | undefined}[];
-  ports: {id:string;owner:string;box:Box;point:RoutePoint;side:Side}[];
+  ports: {id:string;owner:string;box:Box;side:Side}[];
   dots: {id:string;link:string;owner:string;point:RoutePoint;radius:number;box:Box}[];
 }
 export interface PictureLabelCollision {
@@ -29,7 +29,7 @@ export function pictureLabelCollisions(input: InputDocument, geometry: Geometry,
     ...geometry.nodes.map(n=>({kind:'node' as const,id:n.id,owner:n.id,box:n.label.box,fields:[`nodes.${n.id}`]})),
     ...geometry.nodes.flatMap(n=>n.description?[{kind:'node' as const,id:n.id,owner:n.id,box:n.description.box,fields:[`nodes.${n.id}`]}]:[]),
     ...geometry.groups.map(g=>({kind:'group title' as const,id:g.id,box:g.label.box,fields:[`groups.${g.id} (title anchor)`]})),
-    ...picture.ports.map(p=>({kind:'port' as const,id:p.id,owner:p.owner,box:p.box,point:p.point,side:p.side,fields:[`ports.${p.owner} (order or side)`]})),
+    ...picture.ports.map(p=>({kind:'port' as const,id:p.id,owner:p.owner,box:p.box,side:p.side,fields:[`ports.${p.owner} (order or side)`]})),
     ...picture.links.flatMap(l=>l.labelBox?[{kind:'link label' as const,id:l.id,box:l.labelBox,fields:[linkField(l.id,true)]}]:[]),
   ];
   const bodies = new Map(geometry.nodes.map(n => [n.id, n.box]));
@@ -65,15 +65,16 @@ export function pictureLabelCollisions(input: InputDocument, geometry: Geometry,
     // or tap is reported.
     if(label.kind==='link label'&&label.id===route.id&&(!route.bus||route.host))continue;
     if(label.kind === 'node' && through.has(route.id+'\0'+label.owner))continue;
-    // Only the attached stub is hidden. Another tap of this bus, or even
+    // An offset endpoint inside its pill still hides the stub. Attachment
+    // checks report the offset. Another tap of this bus, or even
     // the same wire returning through the name, is a collision.
     let first = 0, last = route.points.length;
-    if (label.kind === 'port' && label.point) {
+    if (label.kind === 'port') {
       const start = route.bus ? route.tapPort : endpointPort(route.link.from);
       const end = route.bus ? undefined : endpointPort(route.link.to);
-      if (start === label.id && samePoint(route.points[0]!, label.point))
+      if (start === label.id && inBox(route.points[0]!, label.box))
         first = pillExit(route.points, label.box, true)?.segment ?? first;
-      if (end === label.id && samePoint(route.points.at(-1)!, label.point))
+      if (end === label.id && inBox(route.points.at(-1)!, label.box))
         last = pillExit(route.points, label.box, false)?.segment ?? last;
     }
     // A foreign segment already reported through a node is one obstruction,
