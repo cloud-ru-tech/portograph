@@ -1,8 +1,9 @@
 import { frameEnds } from '../attachment.js';
+import { checkFrameSides } from './frame-sides.js';
 import { haloParents } from './halo.js';
 import { checkPlacement } from '../placement/measure.js';
 import { eps, validBox as valid } from './box.js';
-import { awayFromFace, centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visiblePath, visibleTerminal, withoutMidpoints } from './terminal.js';
+import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -201,64 +202,25 @@ export function evaluateReplay(net: Network, drawing: Drawing): Evaluation {
  * file, and the versions before this check drew such an end on either side of its frame. */
 export type DotSides = 'checked' | 'replayed';
 
-/** Whether a run of a polyline has a point in the open box `r`. Exact: the caller applies its tolerance
- * to `r`, one time. */
-export function polylineMeets(points: readonly Point[], r: Rect) {
-  return points.some((v,i)=>{
-    const u=points[i-1];
-    if (!u) return false;
-    let from=0, to=1;
-    for (const [a,b,lo,hi] of [[u.x,v.x,r.x,right(r)],[u.y,v.y,r.y,bottom(r)]] as const) {
-      if (a===b) { if (a<=lo || a>=hi) return false; continue; }
-      const s=(lo-a)/(b-a), t=(hi-a)/(b-a);
-      from=Math.max(from,Math.min(s,t)); to=Math.min(to,Math.max(s,t));
-    }
-    return from<to;
-  });
-}
-
 /** An end on the frame of G leaves to its side (`attachment.ts`), and its link stays on that side of
  * G along the whole route: an inward link never leaves G, and an outward link never enters it. The
  * frame of an end is the only frame that this reads; a link may cross each other frame. So a link
  * between two ends on one frame stays inside, and a link from a nested frame to its parent runs
  * between the two frames.
  *
- * Departure. Take the visible path of the link, as the exports draw it (`visiblePath`), and walk it from
- * the end. Points in the middle of a straight run do not count; they go before the name box clips the path
- * (`withoutMidpoints`). Points within `eps` of the start of the path repeat it and do not count. The end
- * point of the first straight run must lie on the side of the end, more than `eps` from the frame line,
- * which is the side of the body that holds the port. The stored start point is not read: it can stand up
- * to `eps` off the line. A run that ends within `eps` of the line, or on the other side, is a wrong
- * departure. What the name box hides does not count, in either direction. A dot has no box, so its visible
- * path is the stored path.
- *
- * Crossing. The whole stored route, hidden parts too: at most `eps` over the line is a touch, and more is a
- * crossing.
- *
- * `replayed` excuses an unnamed end alone. A named group port is checked always: no version before this
- * check has one. */
-function checkFrameSides(wire: Wire, ends: readonly [Pin, Pin], sides: ReturnType<typeof frameEnds>,
+ * An old saved drawing may keep an unnamed end from before the direction check.
+ * A named group port always gets checked. */
+function checkWireFrames(wire: Wire, ends: readonly [Pin, Pin], sides: ReturnType<typeof frameEnds>,
   terminals: Map<string,Terminal>, bodies: Map<string,Body>, dots: DotSides, fail: (message: string) => void) {
   for (const end of [0,1] as const) {
     const pin=ends[end], other=ends[1-end]!;
     if (!sides.onFrame(pin) || (dots==='replayed' && pin.kind==='frame')) continue;
     const t=terminals.get(pin.id), frame=bodies.get(pin.owner);
     if (!t || !frame) continue; // Already refused by name as a missing port or body.
-    const inward=sides.inward(pin,other), points=wire.points;
-    const seen=visiblePath(withoutMidpoints(points),visibleTerminal(terminals.get(wire.from)!),visibleTerminal(terminals.get(wire.to)!),wire);
-    if (end) seen.reverse();
-    // Drop repeats of the start alone, so the end of the first run always stays.
-    const start=seen[0]!, next=seen.findIndex(p=>!same(p,start));
-    const reached=next<0 ? start : leadTurn([start,...seen.slice(next)])?.[1] ?? seen.at(-1)!;
-    // The far edge of the frame line. Compare places: the difference of two places near `eps` rounds.
-    const shift=inward ? -eps : eps;
-    const limit={x:t.side==='E' ? right(frame)+shift : frame.x-shift,y:t.side==='S' ? bottom(frame)+shift : frame.y-shift};
-    const away=awayFromFace(t,limit,reached);
-    if (!(inward ? away<0 : away>0)) {
-      fail('Link '+wire.id+' leaves '+pin.id+' to the wrong side of the frame of '+pin.owner);
-    } else if (inward ? !points.every(p=>contains(frame,{...p,w:0,h:0})) : polylineMeets(points,expand(frame,-eps))) {
-      fail('Link '+wire.id+' crosses the frame of its own end on '+pin.owner);
-    }
+    const fault=checkFrameSides(wire,[visibleTerminal(terminals.get(wire.from)!),visibleTerminal(terminals.get(wire.to)!)],
+      end,frame,t.side,sides.inward(pin,other));
+    if (fault==='departure') fail('Link '+wire.id+' leaves '+pin.id+' to the wrong side of the frame of '+pin.owner);
+    if (fault==='crossing') fail('Link '+wire.id+' crosses the frame of its own end on '+pin.owner);
   }
 }
 
@@ -442,7 +404,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         }
       }
     }
-    checkFrameSides(wire,[expectedPins.get(l.from)!,expectedPins.get(l.to)!],sides,terminals,bodies,dots,fail);
+    checkWireFrames(wire,[expectedPins.get(l.from)!,expectedPins.get(l.to)!],sides,terminals,bodies,dots,fail);
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);
       if (!area || !wire.labelBox || !valid(wire.labelBox) || !contains(canvas,wire.labelBox) || !validLabelRun(wire,area))

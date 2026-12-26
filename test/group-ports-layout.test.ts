@@ -143,7 +143,7 @@ describe('named group ports in a layout file', () => {
     expect(() => placeLabels(doc, routed.geometry, routed.routes, options)).toThrow(guarded);
   });
 
-  it('allows geometry and distinguishes the route auto and render guards', () => {
+  it('allows geometry and route auto while preserving the render guard', () => {
     const stem = 'test/fixtures/group-ports/layout-port-slots';
     const dir = mkdtempSync(join(tmpdir(), 'pg-group-port-cli-'));
     const output = join(dir, 'picture.svg');
@@ -156,9 +156,14 @@ describe('named group ports in a layout file', () => {
           expect(JSON.parse(run.stdout).ports).toContainEqual(expect.objectContaining({ group: 'hall' }));
           continue;
         }
-        expect(run.status, command).toBe(1);
-        expect(run.stdout, command).toBe('');
-        expect(run.stderr, command).toContain(command === 'route' ? 'auto does not support group port hall.east02' : 'group-ports-unsupported $.groups.1.ports');
+        if (command === 'route') {
+          expect(run.status).toBe(0);
+          expect(JSON.parse(run.stdout).links).toContainEqual(expect.objectContaining({ id: 'reserve', fallback: true, fromSide: 'E' }));
+          continue;
+        }
+        expect(run.status).toBe(1);
+        expect(run.stdout).toBe('');
+        expect(run.stderr).toContain('group-ports-unsupported $.groups.1.ports');
       }
       expect(existsSync(output)).toBe(false);
     } finally {
@@ -166,10 +171,12 @@ describe('named group ports in a layout file', () => {
     }
   });
 
-  it('places idle and auto slots but refuses fallback to a group port', async () => {
+  it('places idle slots and uses the authored slot for fallback', async () => {
     const resolved = check(canonical).resolved!;
     const result = await routeLayout(input, resolved);
     expect(result.routes.ports).toContainEqual(expect.objectContaining({ id: 'hall.east02#1', group: 'hall' }));
-    expect(result.errors).toContainEqual(expect.objectContaining({ code: 'fallback-end', link: 'reserve' }));
+    expect(result.errors).toEqual([]);
+    const port = result.routes.ports!.find(p => p.id === 'hall.east02#1')!;
+    expect(result.routes.links.find(l => l.id === 'reserve')!.points[0]).toEqual(port.at);
   });
 });

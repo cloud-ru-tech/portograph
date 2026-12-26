@@ -1,6 +1,8 @@
 import type { Box, Geometry } from '../geometry/types.js';
 import { groupAncestors } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
+import { framePortBoxes } from '../geometry/port-box.js';
+import { autoFrameFaults } from '../route/check-frame.js';
 import { leavesSide, onSide } from '../route/index.js';
 import { endpointKey, exitSide } from '../layout-file/ends.js';
 import type { RoutePoint, RouteResult, RoutedLink } from '../route/types.js';
@@ -64,6 +66,7 @@ function routeHint(route: RoutedLink, bus = false): string {
 export function checkLines(input: InputDocument, layout: ResolvedLayout, result: RouteResult, boxes: PictureObjects) {
   const defects: Defect[] = [];
   const { geometry } = result;
+  const framePorts = framePortBoxes(geometry);
   const failed = new Set(result.errors.filter(e =>
     e.code === 'fallback-end' || e.code === 'fallback-failed' || e.code === 'fallback-timeout').flatMap(e => e.links));
   const routes = new Map(result.routes.links.map(r => [r.id, r]));
@@ -84,12 +87,16 @@ export function checkLines(input: InputDocument, layout: ResolvedLayout, result:
       defects.push({ code: 'link-missing', ids: [link.id, ...ends], location, message: 'Link has no drawn route.', hint });
       continue;
     }
+    if (!link.route) for (const fault of autoFrameFaults(input, framePorts, io, route)) {
+      defects.push({ code: 'route-attachment', ids: [link.id, fault.group, fault.port], location,
+        message: fault.message, hint: routeHint(route) });
+    }
     const keys = [endpointKey(io.from, link.id, 'from'), endpointKey(io.to, link.id, 'to')];
     for (const [i, which] of (['from', 'to'] as const).entries()) {
       const side = which === 'from' ? route.fromSide : route.toSide;
       const at = which === 'from' ? route.points[0] : route.points.at(-1);
       const key = keys[i]!, box = boxes.get(ends[i]!);
-      const expected = link.route?.[which].side ?? side;
+      const expected = link.route?.[which].side ?? framePorts.get(key)?.side ?? side;
       const end = io[which];
       const named = end.port !== undefined;
       // libavoid nudges bare ends along their side. Named pins keep their identity, allowing the

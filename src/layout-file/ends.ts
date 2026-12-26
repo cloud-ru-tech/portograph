@@ -19,7 +19,7 @@ export function within(input: InputDocument, frame: string, id: string): boolean
 }
 
 /** The physical side locates the port. The exit tells which way a particular link leaves it. */
-export function exitSide(input: InputDocument, end: AttachEnd, other: AttachEnd): Side {
+export function exitSide(input: InputDocument, end: Pick<AttachEnd, 'owner' | 'side'>, other: Pick<AttachEnd, 'owner'>): Side {
   return onFrame(end.owner) && within(input, end.owner.id, other.owner.id)
     ? opposite[end.side] : end.side;
 }

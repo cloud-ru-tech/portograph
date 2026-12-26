@@ -186,14 +186,16 @@ export function exitBox(points: readonly Point[], box: Rect): { point: Point; ne
 }
 
 /** A dot: an unnamed port or a group end. The connector paints it; it has no box. */
-export const isDot = (t: Terminal) => t.kind !== 'named';
+export const isDot = (t: Pick<Terminal, 'kind'>) => t.kind !== 'named';
+
+export type ClippingTerminal = Pick<Terminal, 'kind' | 'x' | 'y' | 'w' | 'h'>;
 
 /** The drawn part of wire `w` (or of `points`, its smoothed path) between its painted
  * terminals `from` and `to` (`visibleTerminal`). At a port box it starts where the path
  * leaves the box. At a dot, and at an outer end (`Wire.outerEnds`, the stored decision),
  * it starts at the stored end point. */
-export function visiblePath(points: readonly Point[], from: Terminal, to: Terminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
-  const leave = (p: readonly Point[], pin: Terminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
+export function visiblePath(points: readonly Point[], from: ClippingTerminal, to: ClippingTerminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
+  const leave = (p: readonly Point[], pin: ClippingTerminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
   const start = leave(points, from, 0);
   const reversed = [...points].reverse();
   const end = leave(reversed, to, 1);

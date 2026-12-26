@@ -66,19 +66,13 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     if (p.owner.kind === 'node' && !p.name.includes(':')) fixed.set(p.name, { at, side: p.side });
   }
   const auto = layout.links.filter(l => !l.route && !l.bus).map(l => ({ id: l.id, from: input.links[l.index]!.from, to: input.links[l.index]!.to }));
-  const supported = auto.filter(l => {
-    const end = [l.from, l.to].find(e => 'group' in e && e.port !== undefined);
-    if (!end) return true;
-    error('fallback-end', [l.id], `link ${l.id}: auto does not support group port ${endpointKey(end, l.id, 'from')} yet; give the link a coarse route`);
-    return false;
-  });
-  const fallback = await routeFallback(geo, supported, used, fixed, options.fallbackTimeoutMs);
+  const fallback = await routeFallback(input, geo, auto, used, fixed, pass.autoPins, paths, options.fallbackTimeoutMs);
   const timedOut = fallback.failed.filter(f => f.code === 'fallback-timeout');
   if (timedOut.length) {
     const ids = timedOut.map(f => f.id);
     error('fallback-timeout', ids, `${timedOut[0]!.reason}; links ${ids.join(', ')}; give these links a coarse route (sides and channels) in place of auto, or give more time (option fallbackTimeoutMs, CLI --fallback-timeout <ms>)`);
   }
-  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`, f.owner ? { ids: [f.id, f.owner] } : undefined);
+  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`, f.ids ? { ids: [f.id, ...f.ids] } : undefined);
   const fallbackIds = new Set<string>();
   for (const r of fallback.routes) {
     byId.set(r.id, { id: r.id, points: r.points, fromSide: r.fromSide, toSide: r.toSide, fallback: true, direct: false });

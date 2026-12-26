@@ -1,4 +1,5 @@
 import type { Box, Geometry } from './types.js';
+import { portBox } from './port-box.js';
 import { DEFAULT_STYLE } from './style.js';
 import { pictureLabelCollisions } from './picture-collisions.js';
 import type { Endpoint, InputDocument, Port } from '../schema.js';
@@ -40,9 +41,9 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
     if (!port) return false;
     const old = ports.get(pid);
     if (old) { if (end && !old.ends.includes(end)) old.ends.push(end); return true; }
-    const { width: w, height: h } = owners.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
+    const size = owners.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
     const turned = side === 'N' || side === 'S';
-    const box: Box = turned ? { x: point[0] - h / 2, y: point[1] - w / 2, w: h, h: w } : { x: point[0] - w / 2, y: point[1] - h / 2, w, h };
+    const box = portBox(size, side, point);
     ports.set(pid, { id: pid, owner: node, port, point, side, box, turned, ends: end ? [end] : [] });
     return true;
   };
