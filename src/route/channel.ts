@@ -69,6 +69,8 @@ export interface ChannelPass {
   fits: boolean;
   points: Map<string, RoutePoint>;
   polylines: Map<string, RoutePoint[]>;
+  /** The two measured legs of each corner, before adding any hidden fan lead. */
+  corners: Map<string, RoutePoint[]>;
   autoPins: Map<string, FramePin>;
   /** Sides that have no room for their points. */
   problems: PointProblem[];
@@ -663,13 +665,16 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
 
   // Polylines.
   const polylines = new Map<string, RoutePoint[]>();
+  const corners = new Map<string, RoutePoint[]>();
   for (const link of links) {
     const P = lead(link, 'from'), Q = lead(link, 'to');
     if (isDirect(link.route)) { polylines.set(link.id, [P, Q]); continue; }
     // A corner link: one corner where the line out of the from side meets the line into the to side.
     if (link.route.corner) {
       const fromHorizontal = link.route.from.side === 'E' || link.route.from.side === 'W';
-      polylines.set(link.id, simplify([at.get(link.from.key)!, P, fromHorizontal ? [Q[0], P[1]] : [P[0], Q[1]], Q, at.get(link.to.key)!]));
+      const legs: RoutePoint[] = [P, fromHorizontal ? [Q[0], P[1]] : [P[0], Q[1]], Q];
+      corners.set(link.id, legs);
+      polylines.set(link.id, simplify([at.get(link.from.key)!, ...legs, at.get(link.to.key)!]));
       continue;
     }
     const coord = link.segs.map(s => {
@@ -711,7 +716,7 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
     });
     busLines.set(bus.id, { trunk, taps });
   }
-  return { geometry: geo, needs, fits, points: at, polylines, autoPins, problems, buses: busLines };
+  return { geometry: geo, needs, fits, points: at, polylines, corners, autoPins, problems, buses: busLines };
 }
 
 /** Remove repeated points and the middle point of three points on one line. */

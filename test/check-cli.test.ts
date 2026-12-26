@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
@@ -70,17 +70,54 @@ it('reports a missed node port as an attachment error without a second label col
   ]);
 });
 
-it('refuses an inward corner that runs along its own node border', () => {
+it.each([
+  ['N E corner', /no corner/],
+  ['N W corner', /border of node n/],
+])('refuses the inward %s route and writes no file', (route, reason) => {
   const fixture = 'test/fixtures/check/an-inward-corner-runs-along-its-node';
-  const source = `${fixture}.input.yaml`, hand = `${fixture}.layout.yaml`;
+  const source = `${fixture}.input.yaml`, hand = join(dir, `${route}.layout.yaml`);
+  writeFileSync(hand, readFileSync(`${fixture}.layout.yaml`, 'utf8').replace('N E corner', route));
   const checked = run(source, hand, '--json');
   const out = join(dir, 'collapsed-corner.svg');
   const rendered = cli(['render', source, '--layout', hand, '-o', out]);
   expect(checked.status).toBe(1);
   expect(JSON.parse(checked.stdout)).toEqual([
-    expect.objectContaining({ code: 'corner-sides', ids: ['L'], message: expect.stringMatching(/^link L: /) }),
+    expect.objectContaining({ code: 'corner-sides', ids: ['L'], message: expect.stringMatching(reason) }),
   ]);
   expect(rendered.status).toBe(1);
   expect(rendered.stderr).toMatch(/corner-sides L: link L: /);
+  expect(existsSync(out)).toBe(false);
+});
+
+it.each([
+  ['unnamed', 'groups: {g: {}}', 'g', 'g', '', 'E S corner', [[234, 126], [174, 126], [174, 90]]],
+  ['named', 'groups: {g: {ports: [p]}, k: {parent: g}}', 'g.p', 'k', 'ports: {g: E p}\n', 'P S corner', [[272, 192], [180, 192], [180, 130]]],
+])('keeps a correct inward corner with an %s group end', (name, groups, from, member, ports, route, points) => {
+  const source = join(dir, `correct-${name}.input.yaml`), hand = join(dir, `correct-${name}.layout.yaml`);
+  writeFileSync(source, `portograph: 3\n${groups}\nnodes: {n: {group: ${member}}, m: {group: g}}\nlinks: [[${from}, n, {id: L}]]\n`);
+  writeFileSync(hand, `layout: 1\nnodes: {n: 1 2, m: 1 1}\ngroups: {g: 1-2 1-2}\n${ports}links: {L: ${route}}\n`);
+  const checked = run(source, hand, '--json');
+  expect(checked.status).toBe(0);
+  expect(JSON.parse(checked.stdout)).toEqual([]);
+  const routed = cli(['route', source, '--layout', hand]);
+  expect(routed.status).toBe(0);
+  expect(JSON.parse(routed.stdout).links).toEqual([expect.objectContaining({ id: 'L', points })]);
+});
+
+it.each([
+  ['near-corner', 'L5'],
+  ['named-corner', 'L0'],
+])('refuses the %s fixture before it writes a render', (name, id) => {
+  const fixture = `test/fixtures/check/${name}`;
+  const source = `${fixture}.input.yaml`, hand = `${fixture}.layout.yaml`;
+  const checked = run(source, hand, '--json');
+  const out = join(dir, `${name}.svg`);
+  const rendered = cli(['render', source, '--layout', hand, '-o', out]);
+  expect(checked.status).toBe(1);
+  expect(JSON.parse(checked.stdout)).toEqual([
+    expect.objectContaining({ code: 'corner-sides', ids: [id], message: expect.stringMatching(/border/) }),
+  ]);
+  expect(rendered.status).toBe(1);
+  expect(rendered.stderr).toContain(`corner-sides ${id}: link ${id}:`);
   expect(existsSync(out)).toBe(false);
 });

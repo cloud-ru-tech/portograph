@@ -29,7 +29,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - Drawings with an unnamed link end on a group can change, including links between ends on the same frame that now run inside it. Earlier saved layouts still replay.
 - `--previous` favors the old side and order of each group port. The search can still change either.
 - In TypeScript, `node` can be `undefined` on `ResolvedPortSlot` and on entries in `Geometry.ports` and `Routes.ports`, and `link` on `RouteIssue`. Group-owned ports use `group`.
-- Hand layouts can route `corner` links between unnamed group ends and their members. A collapsed corner or a leg along the member's border gives `corner-sides`.
+- Hand layouts can route `corner` links between group frames and their members. A collapsed corner or a parallel leg whose stroke touches the member's border gives `corner-sides`.
 
 ### Fixed
 

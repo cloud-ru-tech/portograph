@@ -7,7 +7,7 @@ import type { InputDocument } from '../schema.js';
 import { FONT_FAMILY, RENDER_FONTS } from '../text/index.js';
 import { element, escapeText } from './xml.js';
 import { makeScene, ownerId } from './scene.js';
-import { PAINT, sheetPaint } from './paint.js';
+import { HAND_STROKE_WIDTH, PAINT, sheetPaint } from './paint.js';
 import { drawioColour } from './drawio-colour.js';
 import { iconPath } from './icons.js';
 import {
@@ -60,7 +60,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     // The node owns the editable name. Explicit spacing places it in the same band as the SVG name.
     const middle = placed.label.y + placed.label.h / 2 - (node.box.y + node.box.h / 2);
     cells.push(bound(node.id, node.label.text, nodeBinding(input, { id: node.id, class: content.class, symbol: symbols.get(node.id) }), { vertex: 1, parent: content.group,
-      style: style({ ...font, whiteSpace: NODE_WHITE_SPACE, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: 1.5,
+      style: style({ ...font, whiteSpace: NODE_WHITE_SPACE, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: HAND_STROKE_WIDTH.node,
         fontColor: np.text, align: node.textAlign === 'start' ? 'left' : 'center', verticalAlign: 'middle', spacingTop: 2 * middle,
         spacingLeft: node.textAlign === 'start' ? placed.label.x - node.box.x : 2 * (placed.label.x + placed.label.w / 2 - node.box.x - node.box.w / 2) }) }, boxGeometry(node.box, origin(content.group))));
     if (node.description) cells.push(element('mxCell', { id: `pg:description:${node.id}`, value: node.description.text, vertex: 1, parent: node.id, connectable: 0,
@@ -113,7 +113,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       source: source.id, target: target.id,
       // An edge label has no width in draw.io; with wrap it breaks after each word. Geometry measured one line.
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
-        rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: 1.5, opacity: lp.opacity * 100,
+        rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100,
         dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background,
         ...pinned(first, source.box, 'exit'), ...pinned(last, target.box, 'entry') }) },
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
@@ -133,7 +133,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   // taps are plain edges. A tap starts at its node, so it moves with the node.
   for (const bus of scene.buses) {
     const lp = paint.link(bus.link.class);
-    const line = { ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: 'none', rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: 1.5,
+    const line = { ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: 'none', rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link,
       opacity: lp.opacity * 100, dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background };
     const at = ([x, y]: Point, as: string) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1], as });
     const ends = (a: Point, b: Point, relative = 0) => element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, at(a, 'sourcePoint') + at(b, 'targetPoint'));
@@ -172,7 +172,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       cells.push(element('mxCell',{id:`${key}:swatch`,vertex:1,parent:LAYER,style:style({rounded:1,absoluteArcSize:1,arcSize:4,fillColor:pp.fill,strokeColor:pp.stroke,opacity:pp.opacity*100,dashed:pp.dash==='none'?0:1,dashPattern:pp.dash})},boxGeometry({x:box.x,y:box.y+LS.swatch/2-5,w:LS.swatch,h:10})));
     } else {
       const lp=paint.link(entry.value);
-      cells.push(element('mxCell',{id:`${key}:swatch`,vertex:1,parent:LAYER,style:style({shape:'line',strokeColor:lp.stroke,opacity:lp.opacity*100,dashed:lp.dash?1:0,dashPattern:lp.dash,fixDash:1,strokeWidth:1.5})},boxGeometry(box)));
+      cells.push(element('mxCell',{id:`${key}:swatch`,vertex:1,parent:LAYER,style:style({shape:'line',strokeColor:lp.stroke,opacity:lp.opacity*100,dashed:lp.dash?1:0,dashPattern:lp.dash,fixDash:1,strokeWidth:HAND_STROKE_WIDTH.link})},boxGeometry(box)));
     }
     cells.push(element('mxCell',{id:`${key}:label`,value:entry.label,vertex:1,parent:LAYER,
       style:style({...font,fontSize:LS.fontSize,fillColor:'none',strokeColor:'none',align:'left',fontColor:PAINT.legend.text})},

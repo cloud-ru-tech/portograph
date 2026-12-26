@@ -7,7 +7,7 @@ import type { InputDocument } from '../schema.js';
 import { FONT_FAMILY, measureText, RENDER_FONTS } from '../text/index.js';
 import { authorClass, classes, element, escapeText, num } from './xml.js';
 import { iconPath } from './icons.js';
-import { PAINT, RADII, sheetPaint } from './paint.js';
+import { HAND_STROKE_WIDTH, PAINT, RADII, sheetPaint } from './paint.js';
 import { backdropColour } from './network-theme.js';
 import { makeScene } from './scene.js';
 import type { DrawnPort, Scene } from './scene.js';
@@ -66,11 +66,11 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
     return element('g', { id: link.id, class: classes('link', authorClass(link.link.class)), 'data-kind': 'link', 'data-fallback': String(link.fallback),
       ...(bind ? { 'data-pg-kind': 'link', 'data-id': link.id, 'data-from': pin('from'), 'data-to': pin('to'), 'data-class': link.link.class } : {}) },
       element('path', { class: 'link-line', d: (bind ? link.visible : link.points).map(([x, y], i) => `${i ? 'L' : 'M'}${num(x)} ${num(y)}`).join(' '),
-        fill: 'none', stroke: style.stroke, 'stroke-width': 1.5, 'stroke-dasharray': style.dash, 'stroke-linecap': style.cap, opacity: style.opacity }));
+        fill: 'none', stroke: style.stroke, 'stroke-width': HAND_STROKE_WIDTH.link, 'stroke-dasharray': style.dash, 'stroke-linecap': style.cap, opacity: style.opacity }));
   }).join('');
   const nodes = geometry.nodes.map(node => {
     const content = input.nodes[node.id]!, style = paint.node(content.class), placed = { label: node.label.box, icon: node.icon };
-    let children = rect(node.box, { class: 'node-body', rx: RADII.node, fill: style.fill, stroke: style.stroke, 'stroke-width': 1.5 });
+    let children = rect(node.box, { class: 'node-body', rx: RADII.node, fill: style.fill, stroke: style.stroke, 'stroke-width': HAND_STROKE_WIDTH.node });
     if (placed.icon) {
       children += rect(placed.icon, { class: 'icon-tile', rx: RADII.tile, fill: style.tile.fill, stroke: style.tile.stroke });
       children += element('path', { class: 'node-icon', d: iconPath(node.iconName ?? content.icon!), transform: `translate(${num(placed.icon.x + 2)} ${num(placed.icon.y + 2)}) scale(${(placed.icon.w - 4) / 24})`, fill: 'none', stroke: style.glyph, 'stroke-width': 1.5 });
@@ -90,7 +90,7 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
     const style = paint.link(bus.link.class);
     return element('g', { id: bus.id, class: classes('bus', authorClass(bus.link.class)), 'data-kind': 'bus', 'data-links': bus.links.join(' ') },
       element('title', {}, escapeText(bus.full)) + element('path', { class: 'bus-line', d: bus.pieces.map(([[x1, y1], [x2, y2]]) => `M${num(x1)} ${num(y1)} L${num(x2)} ${num(y2)}`).join(' '),
-        fill: 'none', stroke: style.stroke, 'stroke-width': 1.5, 'stroke-dasharray': style.dash, 'stroke-linecap': style.cap, opacity: style.opacity }));
+        fill: 'none', stroke: style.stroke, 'stroke-width': HAND_STROKE_WIDTH.link, 'stroke-dasharray': style.dash, 'stroke-linecap': style.cap, opacity: style.opacity }));
   }).join('');
   const busTop = scene.buses.map(bus => {
     const style = paint.link(bus.link.class);
@@ -113,7 +113,7 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
         + element('path',{class:'legend-icon',d:iconPath(entry.icon!),transform:`translate(${entry.x+5} ${entry.y+5}) scale(${(LS.swatch-10)/24})`,fill:'none',stroke:np.glyph,'stroke-width':1.5}) : '')
       : entry.kind==='port'
       ? (pp=>rect({x:entry.x,y:entry.y+LS.swatch/2-5,w:LS.swatch,h:10},{class:'pill',rx:RADII.pill,fill:pp.fill,stroke:pp.stroke,'stroke-width':1,'stroke-dasharray':pp.dash,opacity:pp.opacity}))(paint.port(undefined,entry.value))
-      : element('line',{x1:entry.x,y1:entry.y+LS.swatch/2,x2:entry.x+LS.swatch,y2:entry.y+LS.swatch/2,stroke:lp.stroke,'stroke-width':1.5,'stroke-dasharray':lp.dash,'stroke-linecap':lp.cap,opacity:lp.opacity});
+      : element('line',{x1:entry.x,y1:entry.y+LS.swatch/2,x2:entry.x+LS.swatch,y2:entry.y+LS.swatch/2,stroke:lp.stroke,'stroke-width':HAND_STROKE_WIDTH.link,'stroke-dasharray':lp.dash,'stroke-linecap':lp.cap,opacity:lp.opacity});
     return element('g',{'data-kind':entry.kind,'data-class':entry.value??'default'},swatch+text(entry.label,{x:entry.x+LS.swatch+LS.labelGap,y:entry.y,w:entry.w-LS.swatch-LS.labelGap,h:LS.swatch},LS.fontSize,PAINT.legend.text,'start'));
   }).join('')) : '';
   const title = input.title && scene.title ? text(input.title, { x: 12, y: 12, w: scene.width - 24, h: scene.title.height }, RENDER_FONTS.title.fontSize, PAINT.node.text, 'start', 700, 'sheet-title') : '';

@@ -4,11 +4,12 @@ import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { framePortBoxes } from '../geometry/port-box.js';
 import { frameFaults } from './check-frame.js';
 import type { Box } from '../geometry/types.js';
-import { isDirect, routeChannels } from './channel.js';
+import { isDirect, routeChannels, simplify } from './channel.js';
 import { endKey, linkEnds } from './frame-pins.js';
 import { routeFallback } from './fallback.js';
 import type { FixedPoint } from './fallback.js';
-import { overlaps, throughNodes } from './validate.js';
+import { followsNodeBorder, overlaps, throughNodes } from './validate.js';
+import { HAND_STROKE_WIDTH } from '../render/paint.js';
 import { intersection, sides } from '../geometry/segments.js';
 import type { PathInfo } from './validate.js';
 import type { RouteIssue, RouteIssueCode, RouteOptions, RoutePoint, RouteResult, RoutedBus, RoutedLink } from './types.js';
@@ -19,6 +20,8 @@ export type { LaneEnd, LaneItem } from './lanes.js';
 export { FALLBACK_TIMEOUT_MS } from './fallback.js';
 
 const fmt = (p: RoutePoint) => `(${Math.round(p[0] * 10) / 10}, ${Math.round(p[1] * 10) / 10})`;
+/** Centreline distance in px at which the painted link and node border touch. */
+const NODE_BORDER_CLEARANCE = (HAND_STROKE_WIDTH.link + HAND_STROKE_WIDTH.node) / 2;
 
 /**
  * Route all links of a resolved layout (a layout file without errors).
@@ -41,17 +44,16 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
   for (const plan of plans) {
     const pts = pass.polylines.get(plan.id)!;
-    if (plan.route.corner) {
+    const corner = pass.corners.get(plan.id);
+    if (corner) {
       const { from, to } = plan.route;
       const [frame, member] = from.owner.kind === 'group' ? [from, to] : [to, from];
-      // The frame surrounds its member, so cell spans cannot decide this corner.
-      if (frame.owner.kind === 'group' && !frame.placed && member.owner.kind === 'node' &&
+      // The measured legs apply to both a frame attachment point and a named port.
+      if (frame.owner.kind === 'group' && member.owner.kind === 'node' &&
           within(input, frame.owner.id, member.owner.id)) {
-        const border = sides(nodeBox.get(member.owner.id)!);
-        const alongBorder = pts.slice(1).some((b, i) =>
-          border.some(side => intersection({ a: pts[i]!, b }, side)?.kind === 'overlap'));
-        const why = pts.length < 3 ? 'the port lines meet at a port point, so the route has no corner'
-          : alongBorder ? `a leg of the corner runs along the border of node ${member.owner.id}` : undefined;
+        const why = simplify(corner).length < 3 ? 'the port lines meet at a port point, so the route has no corner'
+          : followsNodeBorder(corner, nodeBox.get(member.owner.id)!, NODE_BORDER_CLEARANCE)
+            ? `a leg of the corner runs along or too close to the border of node ${member.owner.id}` : undefined;
         if (why) {
           error('corner-sides', [plan.id], `link ${plan.id}: ${why}; give it other sides or a coarse route`);
           continue;

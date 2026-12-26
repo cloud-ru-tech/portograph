@@ -1,0 +1,20 @@
+{
+ "layout": 1,
+ "nodes": {
+  "n11": "1 1",
+  "n12": "1 2",
+  "n44": "4 4"
+ },
+ "groups": {
+  "g2": "4 3-4 top left",
+  "c2": "4 4 bottom left"
+ },
+ "ports": {
+  "n12": "N gate",
+  "n44": "N align very-long-port-name-here",
+  "g2": "W backbone-east E p2 wan"
+ },
+ "links": {
+  "L0": "N P corner"
+ }
+}
