@@ -175,6 +175,144 @@ describe('import-drawio round trip', () => {
   }
 });
 
+describe('import-drawio group ports', () => {
+  const file = 'test/fixtures/group-ports/import-keeps-frame-slots';
+  const input = parseInput(readFileSync(file + '.yaml', 'utf8'));
+  const layout = readFileSync(file + '.layout.yaml', 'utf8');
+  const editor = async () => new Edit(await exportDrawio(input, layout));
+  const a = 'pg:port:rack.jack#1', b = 'pg:port:rack.jack#2', spare = 'pg:port:rack.spare#1';
+  const read = async (edit: Edit) => {
+    const r = await importDrawio(input, edit.text());
+    valid(input, r.layout);
+    return r;
+  };
+
+  it('keeps the canonical bytes of a passage through a frame with aligned and idle ports', async () => {
+    expect(await read(await editor())).toEqual({ layout, reports: [], errors: [] });
+  });
+
+  it('keeps the carried text with comments and flow mappings, also with no member nodes', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {rack: {ports: [p, q]}}\nnodes: {}\nlinks: []\n');
+    const text = '# empty frame\nlayout: 1\nnodes: {}\ngroups: {rack: 1-3 1-2}\nports: {rack: S p - q}\nlinks: {}\n';
+    const xml = await exportDrawio(doc, text, false);
+    expect(await importDrawio(doc, xml)).toEqual({ layout: text, reports: [], errors: [] });
+  });
+
+  it.each(['P P h1', 'P P h2'])('keeps a loop and a link inside one frame (%s)', async route => {
+    const doc = sheet('rack: {ports: [p, q, r]}', '  a: {group: rack}', '  - [rack.p, rack.p, {id: loop}]\n  - [rack.q, rack.r, {id: cross}]');
+    const text = 'layout: 1\nnodes: {a: 2 2}\ngroups: {rack: 1-3 1-3}\nports: {rack: W p N q S r}\nlinks: {loop: ' + route + ', cross: P P v2}\n';
+    const xml = await exportDrawio(doc, text);
+    expect(await importDrawio(doc, xml)).toEqual({ layout: text, reports: [], errors: [] });
+  });
+
+  it('swaps repeated occurrences, keeping the gap, and reads a drop into the gap', async () => {
+    const edit = await editor(), p = centre(edit.box(a)), q = centre(edit.box(b));
+    edit.centreAt(a, ...q).centreAt(b, ...p);
+    expect(await read(edit)).toEqual({ layout: layout.replace('jack - jack#2', 'jack#2 - jack'), reports: [], errors: [] });
+    edit.centreAt(a, ...p).centreAt(b, p[0], (p[1] + q[1]) / 2);
+    expect(await read(edit)).toEqual({ layout: layout.replace('jack - jack#2 spare', 'jack jack#2 - spare'), reports: [], errors: [] });
+  });
+
+  it('uses the bound frame after a reparent and reads a relative child with an offset', async () => {
+    const edit = await editor(), box = edit.box('rack'), s = edit.box(spare);
+    edit.cell(spare).setAttribute('parent', 'pg:sheet');
+    edit.centreAt(spare, box.x + box.w / 2, box.y + box.h);
+    const r = await read(edit);
+    expect(line(r.layout, 'rack', 'ports')).toBe('E jack - jack#2 S spare W align feed');
+    expect(r.reports).toContainEqual(expect.stringContaining('parent ' + spare));
+    edit.cell(spare).setAttribute('parent', 'rack');
+    const g = edit.geometry(spare), offset = edit.doc.createElement('mxPoint');
+    g.setAttribute('relative', '1'); g.setAttribute('x', '0.5'); g.setAttribute('y', '1');
+    offset.setAttribute('as', 'offset'); offset.setAttribute('x', String(-s.w / 2)); offset.setAttribute('y', String(-s.h / 2)); g.appendChild(offset);
+    expect((await read(edit)).layout).toBe(r.layout);
+  });
+
+  it.each(['off', 'corner', 'overlap', 'along'])('reports a drop the slots cannot reproduce (%s)', async kind => {
+    const edit = await editor(), frame = edit.box('rack');
+    if (kind === 'off') edit.move(a, -10, 0);
+    if (kind === 'corner') edit.centreAt(a, frame.x + frame.w, frame.y);
+    if (kind === 'overlap') edit.centreAt(a, ...centre(edit.box(b)));
+    if (kind === 'along') edit.move(a, 0, 4);
+    expect((await read(edit)).reports).toContainEqual(expect.stringContaining('port ' + a + ':'));
+  });
+
+  it.each(['remove', 'replace', 'ambiguous'])('ignores a drag with an invalid owner (%s)', async kind => {
+    const edit = await editor(), frame = edit.box('rack'), wrapper = edit.cell(spare).parentNode as Element;
+    if (kind === 'remove') wrapper.removeAttribute('pg-group');
+    if (kind === 'replace') wrapper.setAttribute('pg-group', 'tray');
+    if (kind === 'ambiguous') wrapper.setAttribute('pg-node', 'fan');
+    edit.centreAt(spare, frame.x + frame.w / 2, frame.y);
+    const r = await read(edit);
+    expect(r.layout).toBe(layout);
+    expect(r.reports).toContainEqual(expect.stringContaining('data ' + spare + ': pg-'));
+  });
+
+  it('reports a deletion, a copy and a renamed port independently', async () => {
+    const edit = await editor(), first = edit.cell(a).parentNode!, copy = first.cloneNode(true) as Element;
+    copy.setAttribute('id', 'copy');
+    first.parentNode!.replaceChild(copy, first);
+    edit.setText(b, 'other');
+    const r = await read(edit);
+    expect(r.layout).toBe(layout);
+    for (const what of ['added copy', 'missing ' + a, 'text ' + b]) expect(r.reports).toContainEqual(expect.stringContaining(what + ':'));
+  });
+
+  it.each([a, 'fan', 'rack', ''])('reports a reconnection to "%s" and writes auto', async target => {
+    const edit = await editor(), cell = edit.cell('supply');
+    if (target) cell.setAttribute('target', target);
+    else cell.removeAttribute('target');
+    const r = await read(edit);
+    expect(line(r.layout, 'supply')).toBe('auto');
+    expect(r.reports).toContainEqual(expect.stringContaining('auto supply: the edge has other ends'));
+  });
+
+  it('reads a waypoint against the port box and keeps the inward P end', async () => {
+    const edit = await editor(), p = centre(edit.box('pg:port:rack.feed#1')), q = centre(edit.box('pg:port:fan.feed#1'));
+    edit.waypoints('branch', [[(p[0] + q[0]) / 2, p[1]]]);
+    expect(await read(edit)).toEqual({ layout, reports: [], errors: [] });
+  });
+
+  it('reports a pin on the wrong face and a floating end by port name', async () => {
+    const edit = (await editor()).style('branch', { exitX: 0 });
+    const cell = edit.cell('supply');
+    cell.setAttribute('style', cell.getAttribute('style')!.replace(/entry[XY]=[^;]+;/g, ''));
+    const r = await read(edit);
+    expect(r.reports).toContainEqual(expect.stringMatching(/^end supply: .*floating end.*rack\.feed#1/));
+    expect(r.reports).toContainEqual(expect.stringMatching(/^end branch: .*inward end on rack\.feed#1/));
+  });
+
+  it.each([['fan', 'yard'], ['relay', 'tray']])('reports a move of %s into %s without changing membership', async (id, parent) => {
+    const edit = await editor();
+    edit.cell(id).setAttribute('parent', parent);
+    expect((await read(edit)).reports).toContainEqual(expect.stringContaining('parent ' + id + ':'));
+  });
+
+  it('moves a frame with its ports and reads the new edge of a resized frame', async () => {
+    const edit = (await editor()).move('rack', 180, 0);
+    const moved = await read(edit);
+    expect(line(moved.layout, 'fan')).not.toBe('1 3');
+    expect(line(moved.layout, 'rack', 'ports')).toBe('E jack - jack#2 spare W align feed');
+    const wider = (await editor()).move('rack', -130, 0);
+    wider.geometry('rack').setAttribute('width', String(wider.box('rack').w + 130));
+    for (const id of [a, b, spare]) wider.move(id, 130, 0);
+    const resized = await read(wider);
+    expect(line(resized.layout, 'rack', 'groups')).toBe('1 2-3');
+    expect(line(resized.layout, 'rack', 'ports')).toBe('E jack - jack#2 spare W align feed');
+  });
+
+  it('reports a frame resize beyond the last track that snaps back to the same rectangle', async () => {
+    const edit = await editor();
+    edit.geometry('rack').setAttribute('width', String(edit.box('rack').w + 180));
+    for (const id of [a, b, spare]) edit.move(id, 180, 0);
+    expect((await read(edit)).reports).toContainEqual(expect.stringContaining('frame rack:'));
+  });
+
+  it('reports a node dragged through the frame even if drawio left the parent alone', async () => {
+    const edit = (await editor()).move('fan', 250, 0);
+    expect((await read(edit)).reports).toContainEqual(expect.stringMatching(/^place fan: .*rack/));
+  });
+});
+
 describe('import-drawio edits', () => {
   it('snaps a moved node to the grid', async () => {
     const input = fixtureInput(), edit = new Edit(await exportDrawio(input, fixtureLayout()));

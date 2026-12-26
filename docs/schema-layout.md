@@ -330,7 +330,9 @@ links:
 
 The input declares ports. The layout file gives each port a side and slot on its node or group, including idle ports.
 
-SVG, PNG and draw.io show each declared group port, including idle ports and ports with only inward links. For now, give each link on a group port an explicit route. `auto` on such a link reports `fallback-end`. Draw.io import still reports `group-ports-unsupported`.
+SVG, PNG and draw.io show each declared group port, including idle ports and ports with only inward links. For now, give each link on a group port an explicit route. `auto` on such a link reports `fallback-end`.
+
+[Draw.io import](drawio-import.md) reads the side and order of group ports from their centres. On a side where every port occupies a distinct slot of the exported layout, the empty slots between ports become `-`. A gap has no cell of its own. Else the original gaps stay at their indices if the port count on the side stays the same. The side keeps `align` while it has ports. A reconnect gives a report and writes `auto` for the original link. Its direction still follows the input group tree.
 
 - **Spelling.** One string for each node or group that declares ports: groups of `<side> <slot> <slot> ...`. A side letter starts a group; the slots that follow are on that side, in order: from the left on `N` and `S`, from the top on `E` and `W`. A side can have one group only.
 - **A slot** is a port name, a range, or a gap:
