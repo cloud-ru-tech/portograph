@@ -2,7 +2,7 @@ import { frameEnds } from '../attachment.js';
 import { haloParents } from './halo.js';
 import { checkPlacement } from '../placement/measure.js';
 import { eps, validBox as valid } from './box.js';
-import { awayFromFace, centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visiblePath, visibleTerminal } from './terminal.js';
+import { awayFromFace, centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visiblePath, visibleTerminal, withoutMidpoints } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -224,7 +224,8 @@ export function polylineMeets(points: readonly Point[], r: Rect) {
  * between the two frames.
  *
  * Departure. Take the visible path of the link, as the exports draw it (`visiblePath`), and walk it from
- * the end. Repeated points (within `eps`) and points in the middle of a straight run do not count. The end
+ * the end. Points in the middle of a straight run do not count; they go before the name box clips the path
+ * (`withoutMidpoints`). Points within `eps` of the start of the path repeat it and do not count. The end
  * point of the first straight run must lie on the side of the end, more than `eps` from the frame line,
  * which is the side of the body that holds the port. The stored start point is not read: it can stand up
  * to `eps` off the line. A run that ends within `eps` of the line, or on the other side, is a wrong
@@ -244,10 +245,11 @@ function checkFrameSides(wire: Wire, ends: readonly [Pin, Pin], sides: ReturnTyp
     const t=terminals.get(pin.id), frame=bodies.get(pin.owner);
     if (!t || !frame) continue; // Already refused by name as a missing port or body.
     const inward=sides.inward(pin,other), points=wire.points;
-    const seen=visiblePath(points,visibleTerminal(terminals.get(wire.from)!),visibleTerminal(terminals.get(wire.to)!),wire);
-    const path: Point[]=[];
-    for (const p of end ? seen.reverse() : seen) if (!path.length || !same(p,path.at(-1)!)) path.push(p);
-    const reached=leadTurn(path)?.[1] ?? path.at(-1)!;
+    const seen=visiblePath(withoutMidpoints(points),visibleTerminal(terminals.get(wire.from)!),visibleTerminal(terminals.get(wire.to)!),wire);
+    if (end) seen.reverse();
+    // Drop repeats of the start alone, so the end of the first run always stays.
+    const start=seen[0]!, next=seen.findIndex(p=>!same(p,start));
+    const reached=next<0 ? start : leadTurn([start,...seen.slice(next)])?.[1] ?? seen.at(-1)!;
     // The far edge of the frame line. Compare places: the difference of two places near `eps` rounds.
     const shift=inward ? -eps : eps;
     const limit={x:t.side==='E' ? right(frame)+shift : frame.x-shift,y:t.side==='S' ? bottom(frame)+shift : frame.y-shift};
