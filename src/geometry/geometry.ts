@@ -2,6 +2,7 @@ import { measureNodeContent, placeNodeContent } from './node-content.js';
 import { alignPorts } from './align.js';
 import { portPill } from '../text/index.js';
 import type { InputDocument } from '../schema.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import type { CellRect, ResolvedGroup, ResolvedLayout, Side, TrackRange } from '../layout-file/types.js';
 import { channelName } from '../layout-file/route.js';
 import { edgeSlots } from '../layout-file/edges.js';
@@ -75,6 +76,7 @@ function trackSizes(count: number, needs: Need[], inner: (n: number) => number, 
 
 /** The geometry step: it measures the content and gives boxes and channel bands. It moves nothing. */
 export function computeGeometry(input: InputDocument, layout: ResolvedLayout, options: GeometryOptions = {}): Geometry {
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
   const style: GeometryStyle = { ...DEFAULT_STYLE, ...options.style };
   const measure = options.measure ?? estimateText;
   const lanes = options.lanes ?? estimateLanes(layout);

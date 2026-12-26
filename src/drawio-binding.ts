@@ -5,14 +5,13 @@
  * writer of a hand layout (`src/render/drawio.ts`). So one object gets the same `pg-kind`, `pg-id` and meta in
  * both files.
  */
-import type { InputDocument } from './schema.js';
+import type { Endpoint, InputDocument, Port } from './schema.js';
 import { metaKeyFault, metaValueFault, own, put } from './validation.js';
 import { escapeText } from './render/xml.js';
 import { endpointText, linkIds } from './link-id.js';
 import { resolveNodeIcon } from './node-style.js';
 import { authorClass } from './render/classes.js';
 import { nodeClassStyle, washToken } from './render/network-theme.js';
-import type { Endpoint } from './schema.js';
 
 /** The version of the binding contract the export writes. */
 export const BINDING_SCHEMA = '1';
@@ -30,7 +29,7 @@ export interface BindingDocument {
   css?: string;
   /** The declared classes: the legend and `pg-symbol` leave out those that set only text. */
   classes?: InputDocument['classes'];
-  groups: Readonly<Record<string, { meta?: Meta }>>;
+  groups: Readonly<Record<string, { meta?: Meta; ports?: readonly Pick<Port, 'name'>[] }>>;
   nodes: Readonly<Record<string, { label?: string; meta?: Meta; ports: readonly { name: string; meta?: Meta }[] }>>;
   links: readonly { id?: string; from: Endpoint; to: Endpoint; meta?: Meta }[];
   duos?: Readonly<Record<string, { nodes: readonly [string, string]; label?: string; meta?: Meta }>>;

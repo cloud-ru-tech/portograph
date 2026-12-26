@@ -2,6 +2,7 @@ import { LEGEND_STYLE as LS } from '../geometry/style.js';
 /** Adapted from portograph render/index.ts: network paint over Geometry and Routes. */
 import type { Geometry, Box } from '../geometry/types.js';
 import type { InputDocument } from '../schema.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import { FONT_FAMILY, measureText, RENDER_FONTS } from '../text/index.js';
 import { authorClass, classes, element, escapeText, num } from './xml.js';
 import { iconPath } from './icons.js';
@@ -28,6 +29,7 @@ function portText(p: DrawnPort, size: number, fill: string): string {
   return element('g', { transform: `rotate(-90 ${num(cx)} ${num(cy)})` }, text(value, flat, size, fill, 'middle', 400, 'port-label'));
 }
 export function renderSvg(input: InputDocument, geometry: Geometry, routes?: RenderRoutes, options: RenderOptions = {}): string {
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
   return renderSvgScene(input, geometry, makeScene(input, geometry, routes, options));
 }
 

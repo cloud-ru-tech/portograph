@@ -1,6 +1,6 @@
 import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointText, linkIds } from '../link-id.js';
-import { groupPortsUnsupported, unsupportedGroupPortPath } from '../group-port-guard.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, groupPortsUnsupported, unsupportedGroupPortPath } from '../group-port-guard.js';
 import { sizesNotApplied } from '../class-style.js';
 import { parseLayout } from './parse.js';
 import { busMembers, resolveBuses } from './bus.js';
@@ -62,7 +62,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   };
   const unsupported = unsupportedGroupPortPath(input);
   if (unsupported !== undefined) {
-    error('group-ports-unsupported', unsupported, groupPortsUnsupported);
+    error(HAND_GROUP_PORTS_UNSUPPORTED, unsupported, groupPortsUnsupported, []);
     return done();
   }
   const sizes = sizesNotApplied(input);

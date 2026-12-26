@@ -5,8 +5,7 @@ import { hasNameStyles, textSizes } from '../class-style.js';
 import { compilePlacement } from '../placement/compile.js';
 import type { Endpoint, InputDocument } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
-import { GROUP_PORTS_UNSUPPORTED, groupPortsUnsupported, unsupportedGroupPortPath } from '../group-port-guard.js';
-import { fail } from '../validation.js';
+import { requireSupportedGroupPorts } from '../group-port-guard.js';
 import { sheetPaint } from '../render/paint.js';
 import { resolveNodeIcon } from '../node-style.js';
 import { displayText, measureText, PORT_FONT, portPill } from '../text/index.js';
@@ -103,8 +102,7 @@ function sheetNames(doc:InputDocument,peers:string[][],legacy=false) {
 }
 
 function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; legacyPills?: boolean; legacy?: boolean; savedNames?: Map<string,string> }): Network {
-  const unsupported = unsupportedGroupPortPath(doc);
-  if (unsupported !== undefined) fail(unsupported, groupPortsUnsupported, GROUP_PORTS_UNSUPPORTED);
+  requireSupportedGroupPorts(doc);
   let pins: Pin[] = [];
   const items: Item[] = [];
   const peers = effectivePeers(doc);

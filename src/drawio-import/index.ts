@@ -10,6 +10,7 @@
  * result always passes the layout check: where an edit breaks it, the import steps back (and reports it).
  */
 import type { Endpoint, InputDocument } from '../schema.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import { checkLayoutText, isNotApplied } from '../layout-file/check.js';
 import type { LayoutCheck } from '../layout-file/check.js';
 import { stringifyLayout, cellText } from '../layout-file/serialize.js';
@@ -61,6 +62,7 @@ interface LinkPlan { id: string; values: { value: Value; why?: string }[]; step:
 interface Placed { id: string; rows: Track[]; cols: Track[]; fill?: true; box: Box; moved: boolean; resized: boolean }
 
 export async function importDrawio(authored: InputDocument, drawio: string, options: RouteOptions = {}): Promise<ImportResult> {
+  requireSupportedGroupPorts(authored, HAND_GROUP_PORTS_UNSUPPORTED);
   const edited = readDrawio(drawio);
   const root = edited.get('pg:root')?.attrs;
   const carried = root?.['pg-layout'];

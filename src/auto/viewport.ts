@@ -1,6 +1,7 @@
 import { hasScreenSizes, screenSizes } from '../class-style.js';
 import { endpointText } from '../link-id.js';
 import type { InputDocument } from '../schema.js';
+import { requireSupportedGroupPorts } from '../group-port-guard.js';
 import { svgCanvas, type ExportOptions } from './render.js';
 import type { AutoTheme } from './snack.js';
 import type { Drawing } from './types.js';
@@ -58,6 +59,7 @@ const shownSide = (px: number, fit: boolean) => (fit ? Math.round(px * 10) : Mat
  */
 export function viewportWarnings(drawing: Drawing, doc: InputDocument,
   options: ExportOptions & { theme?: AutoTheme } = {}): ViewportWarning[] {
+  requireSupportedGroupPorts(doc);
   const viewport = doc.sheet?.viewport;
   if (!viewport) return !hasScreenSizes(doc) ? [] : [{ severity: 'warning', code: 'VIEWPORT_MISSING', path: '$.sheet.viewport',
     message: 'minScreenPx is not checked: the sheet has no sheet.viewport. Add sheet.viewport: {width, height} in CSS px.' }];

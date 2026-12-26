@@ -6,7 +6,7 @@ import { parseWithDiagnostics, migrateWithDiagnostics, warningToDiagnostic } fro
 import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
 import { InputError, readYamlWithSource } from '../validation.js';
-import { GROUP_PORTS_UNSUPPORTED, groupPortsUnsupported } from '../group-port-guard.js';
+import { GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
@@ -35,6 +35,7 @@ export const autoUsage = [
 ].join('\n');
 
 export function exportDrawing(drawing: Drawing, extension: string, scale?: number, theme?: AutoTheme, options:ExportOptions={}, doc?: BindingDocument): string | Buffer {
+  requireSupportedGroupPorts(doc);
   if (extension === '.png') return renderAutoPng(drawing, scale, theme, options);
   if (extension === '.drawio') return renderAutoDrawio(drawing, theme, undefined, options);
   if (extension === '.svg') return renderAutoSvg(drawing, theme, options, doc);
@@ -250,8 +251,8 @@ export async function autoMain(args:string[]):Promise<number> {
     if(output==='-') process.stdout.write(data);
     return 0;
   } catch(e) {
-    if (e instanceof InputError && e.code === GROUP_PORTS_UNSUPPORTED) {
-      report(json, source, { severity: 'error', code: e.code, path: e.path, message: groupPortsUnsupported });
+    if (e instanceof InputError && (e.code === GROUP_PORTS_UNSUPPORTED || e.code === 'INVALID_TYPE')) {
+      report(json, source, { severity: 'error', code: e.code, path: e.path, message: e.message.slice(e.path.length + 2) });
       return 2;
     }
     const placed=placementFailure(e);

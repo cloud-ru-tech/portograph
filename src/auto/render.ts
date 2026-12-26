@@ -3,6 +3,7 @@ import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 import {drawingSource} from './bind.js';
+import { requireSupportedGroupPorts } from '../group-port-guard.js';
 /**
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
@@ -283,6 +284,7 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
  * the drawing. The `meta` option and the legend read it, and without it the record of `bindDrawing` is used.
  */
 export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, doc?: BindingDocument): string {
+  requireSupportedGroupPorts(doc ?? drawingSource(d));
   const palette=paint(theme,'svg');
   const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
   const css=svgAppearance(drawingSource(d)?.css,theme);
@@ -320,6 +322,7 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 // ---------------------------------------------------------------- PNG
 
 export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}): Buffer {
+  requireSupportedGroupPorts(drawingSource(d));
   refuseMetaSelection(options.meta,'PNG');
   const {canvas}=footer(d,paint(theme,'png'),options);
   checkRasterSize(canvas.w,canvas.h,scale);
@@ -438,6 +441,7 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
  * record of `bindDrawing` is used, and without that the binding comes from the drawing alone.
  */
 export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: BindingDocument, options:ExportOptions={}): string {
+  requireSupportedGroupPorts(doc ?? drawingSource(d));
   refuseMetaSelection(options.meta,'draw.io');
   const palette=paint(theme,'drawio');
   const ix = index(d);

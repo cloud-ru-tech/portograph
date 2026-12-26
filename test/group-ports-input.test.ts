@@ -1,8 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { autoLayout, autoLayoutParallel, checkLayoutText, convertV2, linkIds, parseInput, parseWithDiagnostics, stringifyInput } from '../src/index.js';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as pg from '../src/index.js';
 import { topologyDigest, topologyMismatch } from '../src/auto/topology.js';
 
+const { autoLayout, autoLayoutParallel, checkLayoutText, convertV2, linkIds, parseInput, parseWithDiagnostics, stringifyInput } = pg;
 const source = readFileSync(new URL('./fixtures/group-ports/named-frame-ends.yaml', import.meta.url), 'utf8');
 const header = `portograph: 3
 groups: {core: {ports: [uplink]}}
@@ -60,9 +65,24 @@ describe('named group ports in the input', () => {
     ['duo as a named end', 'pair.uplink', 'UNKNOWN_REFERENCE', '$.links[0].from'],
     ['duo as a group', '{group: pair, port: uplink}', 'UNKNOWN_REFERENCE', '$.links[0].from.group'],
     ['ordinal without port', '{group: core, ordinal: 2}', 'BAD_ENDPOINT', '$.links[0].from.ordinal'],
+    ['zero ordinal', '{group: core, port: uplink, ordinal: 0}', 'BAD_ENDPOINT', '$.links[0].from.ordinal'],
   ])('reports the code and path for %s', (_name, from, code, path) => {
     expect(parseWithDiagnostics(header + `links: [[${from}, leaf]]\n`)).toMatchObject({
       ok: false, diagnostics: [{ code, path }],
+    });
+  });
+
+  it('refuses a named end on a group without any declared ports', () => {
+    const yaml = 'groups: {core: {}}\nnodes: {}\nlinks: [[core.uplink, core]]\n';
+    expect(parseWithDiagnostics(yaml)).toMatchObject({
+      ok: false, diagnostics: [{ code: 'UNKNOWN_REFERENCE', path: '$.links[0].from' }],
+    });
+  });
+
+  it.each(['portograf: 1', 'portograph: 2', 'portograph: 3'])('keeps the bare group error location in %s', version => {
+    const yaml = `${version}\ngroups: {core: {}}\nnodes: {leaf: {group: core}}\nlinks: [{from: {group: absent}, to: leaf}]\n`;
+    expect(parseWithDiagnostics(yaml)).toMatchObject({
+      ok: false, diagnostics: [{ code: 'UNKNOWN_REFERENCE', path: '$.links[0].from', line: 4, column: 10 }],
     });
   });
 
@@ -90,7 +110,7 @@ describe('named group ports in the input', () => {
     expect(() => autoLayout(doc)).toThrow(autoError);
     await expect(autoLayoutParallel(doc)).rejects.toMatchObject(autoError);
     const hand = checkLayoutText(doc, handLayout);
-    expect(hand.errors).toEqual([{ code: 'group-ports-unsupported', path, message, severity: 'error' }]);
+    expect(hand.errors).toEqual([{ code: 'group-ports-unsupported', path, message, severity: 'error', ids: [] }]);
     expect(hand.resolved).toBeUndefined();
   });
 
@@ -103,5 +123,121 @@ describe('named group ports in the input', () => {
     expect(checkLayoutText(doc, handLayout).errors[0]).toMatchObject({
       code: 'group-ports-unsupported', path: '$.links[0].to',
     });
+    const from = { ...doc, links: [{ from: doc.links[0]!.to, to: doc.links[0]!.from }] };
+    expect(() => autoLayout(from)).toThrow(expect.objectContaining({
+      code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].from',
+    }));
+  });
+});
+
+describe('group ports and previously built layouts', () => {
+  const oldSource = `portograph: 3
+groups: {core: {}, edge: {}}
+nodes: {leaf: {group: core}, relay: {group: edge}}
+links: [[core, relay, {id: trunk}]]
+`;
+  const newSource = oldSource.replace('core: {}', 'core: {ports: [uplink]}').replace('[[core,', '[[core.uplink,');
+  const old = parseInput(oldSource), document = parseInput(newSource);
+  const hand = 'layout: 1\nnodes: {leaf: "1 1", relay: "3 1"}\nlinks: {trunk: S N}\n';
+  const path = '$.groups.core.ports';
+  const autoError = { code: 'GROUP_PORTS_UNSUPPORTED', path };
+  const handError = { code: 'group-ports-unsupported', path };
+  let drawing: pg.Drawing;
+  let saved: string;
+  let resolved: pg.ResolvedLayout;
+  let result: pg.RouteResult;
+
+  beforeAll(async () => {
+    drawing = pg.layout(old, { fast: true }).drawing;
+    saved = pg.saveAutoLayout(old, drawing);
+    resolved = pg.checkLayoutText(old, hand).resolved!;
+    result = await pg.routeLayout(old, resolved);
+  });
+
+  it('refuses stale hand geometry, routes, picture checks and exports', async () => {
+    const { geometry, routes } = result;
+    for (const [name, run] of Object.entries({
+      computeGeometry: () => pg.computeGeometry(document, resolved),
+      checkPicture: () => pg.checkPicture(document, resolved, result),
+      renderSvg: () => pg.renderSvg(document, geometry, routes),
+      renderPng: () => pg.renderPng(document, geometry, routes),
+      renderDrawio: () => pg.renderDrawio(document, geometry, routes),
+      placeLabels: () => pg.placeLabels(document, geometry, routes),
+    })) {
+      expect(run, name).toThrow(expect.objectContaining(handError));
+    }
+    await expect(pg.routeLayout(document, resolved)).rejects.toMatchObject(handError);
+    const auto = pg.checkLayoutText(old, hand.replace('S N', 'auto')).resolved!;
+    await expect(pg.routeLayout(document, auto)).rejects.toMatchObject(handError);
+  });
+
+  it('refuses an older automatic drawing with the supplied or bound topology in Node and browser exports', async () => {
+    const node = await import(pathToFileURL('dist/index.js').href) as typeof pg;
+    const browser = await import(pathToFileURL('dist/browser.js').href) as typeof pg;
+    for (const lib of [node, browser]) {
+      const current = lib.parseInput(oldSource);
+      const older = lib.layout(current, { fast: true }).drawing;
+      const model = { document, drawing: older };
+      for (const render of [
+        () => lib.render(model), () => lib.drawio(model),
+        () => lib.renderAutoSvg(older, undefined, {}, document),
+        () => lib.renderAutoDrawio(older, undefined, document),
+        () => lib.autoSvgDiagnostics(older, [], document), () => lib.autoDrawioDiagnostics(older, document),
+        () => lib.viewportWarnings(older, document),
+      ]) expect(render).toThrow(expect.objectContaining(autoError));
+      // The drawing keeps the original topology as its binding source.
+      current.groups.core!.ports = document.groups.core!.ports!;
+      expect(() => lib.renderAutoSvg(older)).toThrow(expect.objectContaining(autoError));
+      expect(() => lib.renderAutoDrawio(older)).toThrow(expect.objectContaining(autoError));
+      if (lib === node) expect(() => lib.renderAutoPng(older)).toThrow(expect.objectContaining(autoError));
+    }
+  });
+
+  it.each([null, { name: 'uplink' }, { length: 0 }, ''])('rejects malformed saved group ports %j before compacting', ports => {
+    const tampered = JSON.parse(saved);
+    tampered.document.groups.core.ports = ports;
+    const error = expect.objectContaining({ code: 'INVALID_TYPE', path });
+    expect(() => stringifyInput(tampered.document)).toThrow(error);
+    expect(() => pg.restoreFinalLayout(JSON.stringify(tampered))).toThrow(error);
+  });
+
+  it('omits empty group port lists from the saved document itself', () => {
+    const withEmpty = { ...old, groups: { ...old.groups, core: { ports: [] } } };
+    expect(pg.saveAutoLayout(withEmpty, drawing)).toBe(saved);
+  });
+
+  it('reports the supported code and path before a stale topology digest mismatch', () => {
+    expect(() => pg.restoreAutoLayout(document, saved)).toThrow(expect.objectContaining(autoError));
+  });
+
+  it('does not turn a group field path into a diagram ID', async () => {
+    const { defects } = await pg.checkSheet(document, hand);
+    expect(defects).toMatchObject([{ code: handError.code, location: path, ids: [] }]);
+  });
+
+  it('reports the code and path through the automatic and import CLIs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pg-group-ports-'));
+    try {
+      const input = join(dir, 'input.yaml'), previous = join(dir, 'old.json'), drawio = join(dir, 'old.drawio');
+      const output = join(dir, 'new.layout.yaml');
+      const xml = pg.renderDrawio(old, result.geometry, result.routes, { layout: hand });
+      writeFileSync(input, newSource);
+      writeFileSync(previous, saved);
+      writeFileSync(drawio, xml);
+      const cli = (...args: string[]) => spawnSync(process.execPath, ['bin/portograph.mjs', ...args], { encoding: 'utf8' });
+      for (const args of [['layout', input], ['render', input, '--layout', previous, '--format', 'svg']]) {
+        const run = cli(...args, '-o', '-', '--diagnostics', 'json');
+        expect(run.status).toBe(2);
+        expect(run.stderr.trim().split('\n').map(line => JSON.parse(line))).toContainEqual(expect.objectContaining(autoError));
+        expect(run.stdout).toBe('');
+      }
+      await expect(pg.importDrawio(document, xml)).rejects.toMatchObject(handError);
+      const imported = cli('import-drawio', input, drawio, '-o', output);
+      expect(imported.status).toBe(1);
+      expect(imported.stderr).toContain(`${handError.code} ${path}`);
+      expect(existsSync(output)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

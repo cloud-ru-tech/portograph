@@ -2,6 +2,7 @@ import { LEGEND_STYLE as LS } from '../geometry/style.js';
 /** Adapted from portograph drawio.ts: editable cells, relative children and pinned link ends. */
 import type { Box, Geometry } from '../geometry/types.js';
 import type { InputDocument } from '../schema.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import { FONT_FAMILY, RENDER_FONTS } from '../text/index.js';
 import { element, escapeText } from './xml.js';
 import { makeScene, ownerId } from './scene.js';
@@ -29,6 +30,7 @@ const boxGeometry = (box: Box, origin: Point = [0, 0]) => element('mxGeometry', 
 const bound = (id: string, label: string | undefined, attributes: Binding, cell: Record<string, string | number | undefined>, geometry: string) =>
   element('object', { id, label: label ?? '', ...attributes }, element('mxCell', cell, geometry));
 export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: RenderRoutes, options: RenderOptions = {}): string {
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
   const scene = makeScene(input, geometry, routes, options), paint = sheetPaint(input);
   // The root cell carries the layout file text, so that `import-drawio` can match the cells by id and keep what
   // the owner did not change, and the export options (`pg-legend`). drawio keeps the attributes of a UserObject when it

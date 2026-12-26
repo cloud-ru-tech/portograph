@@ -2,6 +2,8 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseInput } from '../parse.js';
 import { importDrawio } from './index.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED } from '../group-port-guard.js';
+import { InputError } from '../validation.js';
 
 export const importDrawioUsage = '       portograph import-drawio <input.yaml> <edited.drawio> -o <layout.yaml> [--accept-reports]';
 
@@ -34,6 +36,10 @@ export async function importDrawioMain(args: string[]): Promise<number> {
     if (result.reports.length && !accept) process.stderr.write(`${result.reports.length} edit(s) are not in the layout file as drawn; read the reports, or run again with --accept-reports\n`);
     return result.errors.length || (result.reports.length && !accept) ? 1 : 0;
   } catch (error) {
+    if (error instanceof InputError && error.code === HAND_GROUP_PORTS_UNSUPPORTED) {
+      process.stderr.write(`${error.code} ${error.message}\n`);
+      return 1;
+    }
     const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
     process.stderr.write(`${missing ? `File not found: ${(error as NodeJS.ErrnoException).path}` : error instanceof Error ? error.message : 'Import failed'}\n`);
     return 1;

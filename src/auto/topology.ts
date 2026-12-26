@@ -2,6 +2,7 @@ import { differenceText, firstDifference, type Difference } from '../input-diffe
 import type { InputDocument } from '../schema.js';
 import { PlacementError } from '../placement/error.js';
 import { canonicalStatements } from '../placement/statements.js';
+import { list } from '../validation.js';
 import { digest } from './digest.js';
 
 /** The part of a document that a saved layout depends on: its digest, and where two of them differ. */
@@ -9,14 +10,19 @@ import { digest } from './digest.js';
 type Fields = Record<string, unknown>;
 const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** An empty list has no group port content. Preserve the group and its other fields. */
+export function omitEmptyGroupPorts(groups: InputDocument['groups']): InputDocument['groups'] {
+  return Object.fromEntries(Object.entries(groups).map(([id, group]) => {
+    const { ports, ...content } = group;
+    return [id, ports !== undefined && !list(ports, `$.groups.${id}.ports`).length ? content : group];
+  }));
+}
+
 /** `doc` as JSON holds it, without warning-only fields or empty group port lists.
  * The key order and the maps stay. */
 function withoutIgnoredFields(doc: InputDocument): InputDocument {
-  const plain = JSON.parse(JSON.stringify(doc)) as InputDocument;
+  const plain = JSON.parse(JSON.stringify({ ...doc, groups: omitEmptyGroupPorts(doc.groups) })) as InputDocument;
   delete plain.sheet?.viewport;
-  for (const group of Object.values(plain.groups)) {
-    if (Array.isArray(group.ports) && group.ports.length === 0) delete group.ports;
-  }
   for (const style of Object.values(plain.classes ?? {})) {
     delete style.title?.minScreenPx;
     delete style.portLabel?.minScreenPx;

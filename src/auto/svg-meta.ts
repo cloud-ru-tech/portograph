@@ -5,6 +5,7 @@
  */
 import { xmlSafe } from '../render/xml.js';
 import { isMetaScalar, META_SCALAR, metaKeyFault, own } from '../validation.js';
+import { requireSupportedGroupPorts } from '../group-port-guard.js';
 import { authoredPorts, drawingSource, engineLinkIds, type BindingDocument, type Meta } from './bind.js';
 import { isMeshTap } from './mesh.js';
 import type { Body, Drawing, Terminal, Wire } from './types.js';
@@ -111,6 +112,7 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
  */
 export function autoSvgDiagnostics(d: Drawing, keys: readonly string[] | undefined, source?: BindingDocument): SvgDiagnostic[] {
   const wanted = metaSelection(keys), doc = source ?? drawingSource(d);
+  requireSupportedGroupPorts(doc);
   if (!wanted.length || !doc) return [];
   const found: SvgDiagnostic[] = [];
   const drawn = new Set(d.items.map(item => item.duoId));

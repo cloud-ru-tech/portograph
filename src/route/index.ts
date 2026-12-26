@@ -1,4 +1,5 @@
 import type { InputDocument } from '../schema.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import type { Box } from '../geometry/types.js';
 import { isDirect, routeChannels } from './channel.js';
@@ -23,6 +24,7 @@ const fmt = (p: RoutePoint) => `(${Math.round(p[0] * 10) / 10}, ${Math.round(p[1
  * not possible is an error with the link ids and the reason. The router does not repair it.
  */
 export async function routeLayout(input: InputDocument, layout: ResolvedLayout, options: RouteOptions = {}): Promise<RouteResult> {
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
   const errors: RouteIssue[] = [], warnings: RouteIssue[] = [];
   const error = (code: RouteIssueCode, links: string[], message: string, details?: Pick<RouteIssue, 'ids' | 'where' | 'end'>) =>
     errors.push({ severity: 'error', code, link: links[0]!, links, message, ...details });

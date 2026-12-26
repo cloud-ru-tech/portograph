@@ -7,6 +7,7 @@ import { ownerId } from '../geometry/place-labels.js';
 import { endpointKey } from '../route/fallback.js';
 import type { RouteOptions, RouteResult } from '../route/types.js';
 import type { InputDocument } from '../schema.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import { checkBoxes, checkLines } from './picture.js';
 import { checkLabels } from './labels.js';
 import { cell, layoutDefect, locationAt, sortDefects } from './diagnostics.js';
@@ -18,6 +19,7 @@ export type { CheckResult, CheckInfo, Defect, DefectCode } from './diagnostics.j
 
 /** Check the final geometry, even when the router reported errors or drew only some links. */
 export function checkPicture(input: InputDocument, layout: ResolvedLayout, result: RouteResult): CheckResult {
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
   const boxes = new Map([...result.geometry.nodes, ...result.geometry.groups].map(b => [b.id, b]));
   const lines = checkLines(input, layout, result, boxes);
   // A split named port already explains a pin mismatch on that same link end.

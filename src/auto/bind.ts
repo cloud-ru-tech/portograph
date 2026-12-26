@@ -6,6 +6,7 @@
  * link ids and the node names.
  */
 import { legendClasses } from '../class-style.js';
+import { requireSupportedGroupPorts } from '../group-port-guard.js';
 import { own } from '../validation.js';
 import {
   authoredLinks, authoredPorts, bindingLinkIds, cellId, duoBinding, engineLinkIds, groupBinding, iconBinding,
@@ -134,6 +135,7 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
  */
 export function autoDrawioDiagnostics(d: Drawing, source?: BindingDocument): BindingDiagnostic[] {
   const doc = source ?? attached.get(d);
+  requireSupportedGroupPorts(doc);
   if (!doc) return [];
   const found: BindingDiagnostic[] = [];
   const engine = engineLinkIds(doc), stable = bindingLinkIds(doc);

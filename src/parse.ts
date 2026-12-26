@@ -52,7 +52,9 @@ export function readEndpoint(value: unknown, path: string, groups: Record<string
   if (kind === 'group' && version === 2 && fields.size !== 1) fail(path, 'A group endpoint has only group', 'BAD_ENDPOINT');
   if (kind === 'group' && fields.has('node')) fail(path, 'An endpoint cannot name both a group and a node', 'BAD_ENDPOINT');
   const id = identifier(fields.get(kind), `${path}.${kind}`);
-  if (kind === 'group' && !own(groups, id)) fail(`${path}.group`, `Unknown group ${id}`, 'UNKNOWN_REFERENCE');
+  if (kind === 'group' && !own(groups, id)) {
+    fail(fields.size === 1 ? path : `${path}.group`, `Unknown group ${id}`, 'UNKNOWN_REFERENCE');
+  }
   const owner = kind === 'group' ? { group: id } : { node: id };
   if (!fields.has('port')) {
     if (fields.has('ordinal')) fail(`${path}.ordinal`, 'ordinal requires a named port', 'BAD_ENDPOINT');
