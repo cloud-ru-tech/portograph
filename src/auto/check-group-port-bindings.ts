@@ -5,7 +5,7 @@ import type { Endpoint, InputDocument } from '../schema.js';
 import { displayText } from '../text/index.js';
 import { fail } from '../validation.js';
 import { makeNetwork, portNames } from './network.js';
-import { captionField, pinField } from './network-match.js';
+import { cableField, pinField } from './network-match.js';
 import type { Drawing, Terminal } from './types.js';
 
 export const GROUP_PORT_DRAWING_MISMATCH = 'GROUP_PORT_DRAWING_MISMATCH';
@@ -20,30 +20,36 @@ function mismatch(path: string, reason: string): never {
 const measurable = (doc: BindingDocument): doc is InputDocument =>
   doc.portograf === 1 && Object.values(doc.nodes).every(node => 'group' in node && typeof node.group === 'string');
 
-function matchesCaption(text: string | undefined, names: ReturnType<typeof portNames>[number], partial: boolean): boolean {
+function matchesCaption(text: string | undefined, names: ReturnType<typeof portNames>[number], partial: boolean,
+  earlier: ReadonlySet<string>): boolean {
   if (text === undefined) return false;
   let actual = displayText(text);
-  if (actual === displayText(names.text)) return true;
-  if (!partial) return false;
-  // An unspecified label can disambiguate another port's caption. In that case the
-  // exact qualifier is unknown, but the stated label still has to read correctly.
-  const suffix = ` [${names.reference}]`;
+  if (!partial) return actual === displayText(names.text);
+  // An omitted label may affect qualification. Each bracket suffix, however, requires
+  // a collision with the displayed caption of an earlier port of this same owner.
+  const suffix = `[${names.reference}]`;
   const stated = new Set([displayText(names.simple), displayText(names.qualified)]);
-  while (!stated.has(actual) && actual.endsWith(suffix)) actual = actual.slice(0, -suffix.length);
-  return stated.has(actual);
+  while (!stated.has(actual)) {
+    if (!actual.endsWith(` ${suffix}`) && !actual.endsWith(`\n${suffix}`)) return false;
+    actual = displayText(actual.slice(0, -suffix.length));
+    if (!earlier.has(actual)) return false;
+  }
+  return true;
 }
 
 function checkStatedPorts(doc: BindingDocument, drawn: ReadonlyMap<string, Terminal>): void {
   for (const [group, entry] of Object.entries(doc.groups)) {
     const ports = entry.ports ?? [];
     const partial = ports.some(port => port.label === undefined);
+    const earlier = new Set<string>();
     for (const [i, names] of portNames(ports).entries()) {
       const { name, class: portClass, label } = ports[i]!;
       const id = endpointText({ group, port: name, ordinal: names.ordinal }), pin = drawn.get(id)!;
       const path = `$.groups.${group}.ports[${i}]`;
       if (portClass !== undefined && portClass !== pin.class) mismatch(`${path}.class`, `Group port ${id} has a different class`);
-      if (label !== undefined && !matchesCaption(pin.label?.text, names, partial))
+      if (label !== undefined && !matchesCaption(pin.label?.text, names, partial, earlier))
         mismatch(`${path}.label`, `Group port ${id} has a different label`);
+      if (partial && pin.label) earlier.add(displayText(pin.label.text));
     }
   }
 }
@@ -118,7 +124,7 @@ export function checkGroupPortBindings(doc: BindingDocument, drawing: Drawing): 
       if (authoredEnds.inward(expected, expectedOther) !== drawnEnds.inward(pin, other))
         mismatch(`${path}.${side}`, `Link ${id} has a different direction at frame ${pin.owner}`);
     }
-    const field = link.class !== wire.class ? 'class' : captionField(link.label, wire.label, 'label');
+    const field = cableField(link, wire);
     if (field) mismatch(`${path}.${field}`, `Link ${id} has a different ${field}`);
   }
   for (const [id, terminal] of drawn) {

@@ -10,7 +10,7 @@ import type { Box } from '../geometry/types.js';
 import { center, onFace } from './place.js';
 import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
-import { bodyField, captionField, pinField } from './network-match.js';
+import { bodyField, cableField, captionField, pinField } from './network-match.js';
 import { nodeNameFits, portLinesFit, portNameFits } from './name-box.js';
 import type { Body, Caption, Drawing, Network, Pin, Point, Rect, Scene, Terminal, Wire } from './types.js';
 
@@ -414,9 +414,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   };
   for (const l of net.links) {
     const wire = cables.get(l.id), a = terminals.get(l.from), b = terminals.get(l.to);
-    if (!a || !b || !wire || wire.from !== l.from || wire.to !== l.to || wire.primary !== l.primary ||
-        !equalLabel(l.label,wire.label) || wire.class !== l.class || wire.dash !== l.dash ||
-        (wire.solid!==l.solid && (mode!=='snapshot' || wire.solid!==undefined)) || wire.points.length<2 ||
+    if (!a || !b || !wire || wire.from !== l.from || wire.to !== l.to ||
+        cableField(l, wire, mode === 'snapshot') || wire.points.length<2 ||
         !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) || !knownOuterEnds(wire.outerEnds) ||
         // An outer end needs a named port of a node with one link in the topology itself (R5): a
         // drawing that drops the fan of a shared port does not make it single.

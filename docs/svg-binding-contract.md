@@ -324,8 +324,8 @@ To read the metadata of a link, find the link (section 4.3). On a `link` element
   `autoSvgDiagnostics(model.drawing, keys, model.document)`.
 
 With a normalized `InputDocument`, the automatic exporter measures group ports again and checks
-the content, ends and frame directions of their links. With a binding-only `BindingDocument`, it
-checks identities and any labels or classes that the document states. Both forms allow updates to
+the content, ends, frame directions and measured line flags of their links. With a binding-only
+`BindingDocument`, it checks identities and any labels or classes that the document states. Both forms allow updates to
 metadata and CSS. A mismatch concerning a group port raises `GROUP_PORT_DRAWING_MISMATCH`.
 
 `autoSvgDiagnostics` returns an empty list when no metadata keys are selected. This diagnostics

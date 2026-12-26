@@ -364,8 +364,9 @@ The library call `renderAutoDrawio(drawing, theme, document)` gets the topology 
 (`bindDrawing`), so the call with two arguments writes the same file. The CLI uses the first form.
 
 With a normalized `InputDocument`, the exporter measures group ports again and checks the content,
-ends and frame directions of their links. With a binding-only `BindingDocument`, it checks identities
-and any labels or classes that the document states. Both forms allow updates to metadata and CSS.
+ends, frame directions and measured line flags of their links. With a binding-only `BindingDocument`,
+it checks identities and any labels or classes that the document states. Both forms allow updates to
+metadata and CSS.
 A mismatch concerning a group port raises `GROUP_PORT_DRAWING_MISMATCH`.
 
 A drawing with no topology (for example a copy from JSON, with no third argument) still gives a

@@ -7,7 +7,7 @@ const passage = `
 groups: {grove: {ports: [{name: gate, label: Approach, class: uplink}, {name: gate, label: Spare}]}}
 nodes: {ash: {}, fern: {}}
 duos: {pair: {nodes: [ash, fern]}}
-links: [[grove.gate, ash, {id: approach, label: copper}]]
+links: [[grove.gate, ash, {id: approach, label: copper, class: custom}]]
 `;
 const edits = [
   ['repeated names', (doc: pg.InputDocument) => { doc.groups.grove!.ports!.reverse(); }],
@@ -17,6 +17,9 @@ const edits = [
   ['port turn', (doc: pg.InputDocument) => { doc.classes = { uplink: { portLabel: { turn: 'always' } } }; }],
   ['link class', (doc: pg.InputDocument) => { doc.links[0]!.class = 'backup'; }],
   ['link label', (doc: pg.InputDocument) => { doc.links[0]!.label = 'fibre'; }],
+  ['link dash', (doc: pg.InputDocument) => { doc.classes = { custom: { line: 'dashed' } }; }],
+  ['link solid override', (doc: pg.InputDocument) => { doc.classes = { custom: { line: 'solid' } }; }],
+  ['link primary flag', (doc: pg.InputDocument) => { doc.primaryPath = ['approach']; }],
   ['direction through a duo', (doc: pg.InputDocument) => { doc.nodes.ash!.group = doc.nodes.fern!.group = 'grove'; }],
 ] as const;
 
@@ -76,15 +79,56 @@ describe.each(['index', 'browser'])('group port binding on %s', file => {
     expect(api.renderAutoDrawio(drawing, 'light', binding)).toContain('label="Approach (gate#1)"');
   });
 
+  it.each([
+    ['first port', [], 'Approach [gate]'],
+    ['later port without a collision', [{ name: 'lead', label: 'Different' }], 'Approach [gate]'],
+    ['later port without an intermediate collision', [{ name: 'lead', label: 'Approach' }], 'Approach [gate] [gate]'],
+  ] as const)('rejects a literal collision suffix on a %s', async (_name, earlier, label) => {
+    const api = await load();
+    const doc = api.parse('groups: {grove: {ports: [gate, spare]}}\nnodes: {ash: {}}\nlinks: [[grove.gate, ash]]');
+    doc.groups.grove!.ports = [...earlier, { name: 'gate', label }, { name: 'spare' }];
+    const drawing = structuredClone(api.layout(doc, { fast: true }).drawing);
+    const ports = [...earlier.map(port => ({ name: port.name })), { name: 'gate', label: 'Approach' }, { name: 'spare' }];
+    const binding = { groups: { grove: { ports } }, nodes: doc.nodes, links: doc.links };
+    expect(() => api.renderAutoSvg(drawing, 'light', {}, binding)).toThrow(mismatch);
+    expect(() => api.renderAutoDrawio(drawing, 'light', binding)).toThrow(mismatch);
+  });
+
+  it('accepts each suffix supported by the drawn caption of an earlier port with an omitted label', async () => {
+    const api = await load();
+    const doc = api.parse('groups: {grove: {ports: [lead, second, gate]}}\nnodes: {ash: {}}\nlinks: [[grove.gate, ash]]');
+    doc.groups.grove!.ports = [
+      { name: 'lead', label: 'Approach ' }, { name: 'second', label: 'Approach [gate]' }, { name: 'gate', label: 'Approach' },
+    ];
+    const drawing = structuredClone(api.layout(doc, { fast: true }).drawing);
+    const expected = api.renderAutoDrawio(drawing, 'light', doc);
+    expect(expected).toContain('label="Approach [gate] [gate]"');
+    const ports = [{ name: 'lead' }, { name: 'second' }, { name: 'gate', label: 'Approach' }];
+    const binding = { groups: { grove: { ports } }, nodes: doc.nodes, links: doc.links };
+    expect(api.renderAutoDrawio(drawing, 'light', binding)).toBe(expected);
+    expect(api.renderAutoSvg(drawing, 'light', {}, binding)).toBe(api.renderAutoSvg(drawing, 'light', {}, doc));
+  });
+
+  it('keeps the existing line flag binding for a link with no group port', async () => {
+    const api = await load();
+    const doc = api.parse('groups: {grove: {ports: [gate]}}\nnodes: {ash: {}, fern: {}}\nlinks: [[grove.gate, ash], [ash, fern, {id: local, class: custom}]]');
+    const { drawing } = api.layout(doc, { fast: true });
+    const svg = api.renderAutoSvg(drawing), xml = api.renderAutoDrawio(drawing);
+    const document = { ...doc, classes: { custom: { line: 'dashed' } } as const, primaryPath: ['local'] };
+    expect(api.render({ document, drawing })).toBe(svg);
+    expect(api.drawio({ document, drawing })).toBe(xml);
+  });
+
   it('allows metadata and CSS rebinding on a supplied copy', async () => {
     const api = await load();
     const document = api.parse(passage);
     const drawing = structuredClone(api.layout(document, { fast: true }).drawing);
     document.groups.grove!.ports![0]!.meta = { zone: 'edge', tooltip_alt: 'a & b' };
-    document.css = '.group .pill { fill: #123456 }';
+    document.css = '.group .pill { fill: #123456 }\n.link .link-line { stroke-dasharray: 6 2 }';
     const svg = api.render({ document, drawing }, { theme: 'light', meta: ['zone'] });
     expect(svg).toContain('data-meta-zone="edge"');
     expect(svg).toContain('fill="#123456"');
+    expect(svg).toContain('stroke-dasharray="6 2"');
     const xml = api.drawio({ document, drawing }, { theme: 'light' });
     expect(xml).toContain('zone="edge"');
     expect(xml).toContain('tooltip_alt="a &amp;amp; b"');
