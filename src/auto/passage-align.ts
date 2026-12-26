@@ -5,7 +5,7 @@ import { separation } from './frames.js';
 import { GAP, PAD } from './grid/layout.js';
 import { nearestSlot } from './direct.js';
 import { alignmentRound, alignmentWinner, checkPassage, compareKeys, onLine, slid, type FreeAlignRefusal } from './free-align.js';
-import { center, pitch, seatRange, sizeOnFace } from './place.js';
+import { center, pitch, seatedName, seatRange, sizeOnFace } from './place.js';
 import { heldPlaces } from './stability.js';
 import type { Candidate } from './ranking.js';
 import type { Body, Drawing, Face, Network, Terminal, Wire } from './types.js';
@@ -140,7 +140,6 @@ function moves(net: Network, base: Candidate, chain: Chain) {
 function build(d: Drawing, { axis, links, frames }: Chain, { block, delta, target, seats }: Move) {
   const ends = frameEnds(d.items);
   const moved = new Set(d.items.filter(b => block && ends.within(b.id, block.id)).map(b => b.id));
-  const items = d.items.map(b => moved.has(b.id) ? { ...slid(b, axis, delta), titleBox: slid(b.titleBox, axis, delta) } : b);
   const pins = d.pins.map(p => {
     const seat = seats.get(p.id) ?? p;
     if (frames.has(p.id)) return { ...p, [axis]: target - (axis === 'x' ? p.w : p.h) / 2 };
@@ -174,6 +173,11 @@ function build(d: Drawing, { axis, links, frames }: Chain, { block, delta, targe
     } else if (moved.has(a.owner)) wires.push({ ...w, points: w.points.map(p => slid(p, axis, delta)) });
     else wires.push(w);
   }
+  const turned = new Set(pins.filter(p => p.side !== was.get(p.id)!.side).map(p => p.owner));
+  const items = d.items.map(b => {
+    const next = moved.has(b.id) ? { ...slid(b, axis, delta), titleBox: slid(b.titleBox, axis, delta) } : b;
+    return b.kind === 'node' && turned.has(b.id) ? { ...next, titleBox: seatedName(next, pins) } : next;
+  });
   return { ...d, items, pins, links: wires };
 }
 

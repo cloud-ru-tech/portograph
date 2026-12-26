@@ -142,7 +142,7 @@ groups:
     ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
 ```
 
-The v3 and v1 readers accept group ports. Automatic and [hand layouts](schema-layout.md#ports) draw them in SVG, PNG and draw.io. Automatic layout also saves and replays the drawing. The [draw.io importer](drawio-import.md) reads group port positions from hand exports.
+The v3 and v1 readers accept group ports. Automatic and [hand layouts](schema-layout.md#ports) draw them in SVG, PNG and draw.io. Automatic layout also saves and replays the drawing, and `--previous` favors the old side and order of a group port as it does for a node port. The [draw.io importer](drawio-import.md) reads group port positions from hand exports.
 
 The port is a name box in the middle of the frame line. A link from outside the group ends on its outer side, and a link from a
 member ends on its inner side. A port without a link is drawn too. An end on the group without a port stays a dot.

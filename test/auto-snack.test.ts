@@ -96,6 +96,6 @@ describe('compact port labels', () => {
     expect(score(replay).errors).toEqual([]);
     expect(serializeLayoutModel(replay)).toBe(saved);
     p.w++;
-    expect(() => serializeLayoutModel(model)).toThrow('invalid port');
+    expect(() => serializeLayoutModel(model)).toThrow(/^Cannot save invalid drawing: port router\.eth0 w is \d+ in the drawing and must be \d+$/);
   });
 });

@@ -69,7 +69,7 @@ describe('the marker of a compact port label', () => {
     };
     expect(evaluate(net, forged('compact')).errors).toContain('Missing or invalid port ' + id);
     expect(evaluate(net, forged('wide')).errors).toContain('Missing or invalid port ' + id);
-    expect(() => renderAutoSvg(forged('wide'))).toThrow('unknown label style for terminal ' + id);
+    expect(() => renderAutoSvg(forged('wide'))).toThrow(`port ${id} labelStyle must be compact or absent`);
     expect(() => assertPreviousGeometry(forged('wide'))).toThrow('labelStyle must be compact');
     expect(() => assertPreviousGeometry(forged('compact'))).not.toThrow();
   });

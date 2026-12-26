@@ -118,6 +118,10 @@ export interface Metrics {
 
 export interface Evaluation { errors: string[]; metrics: Metrics }
 
+/** The metrics of a drawing that nothing can measure. */
+export const unmeasured = (): Metrics => ({ crossings:NaN, maxCrossingsPerLink:NaN, shallowCrossings:NaN, crowdedBends:NaN, traceTurns:NaN,
+  bends:NaN, length:NaN, area:NaN, aspect:NaN, againstFlow:NaN, peerDistance:NaN, refinementCost:NaN, cost:NaN });
+
 /**
  * The measures of a drawing that the ranking reads, each a count or a size
  * where lower is better: every input of `cost` (stage 5), and the crowded

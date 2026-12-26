@@ -13,6 +13,7 @@ import {
   linkBinding, nodeBinding, nodeSymbols, portBinding, portId, rootBinding,
   type Binding, type BindingDocument, type LinkIdentity, type PortIdentity,
 } from '../drawio-binding.js';
+import { structureFault } from './drawing-structure.js';
 import { isMeshTap } from './mesh.js';
 import { checkGroupPortBindings } from './check-group-port-bindings.js';
 import type { Cable, Drawing, Item, Pin, Terminal } from './types.js';
@@ -58,8 +59,11 @@ export function bindDrawing<T extends Drawing>(drawing: T, doc: BindingDocument)
 
 export function drawingSource(d: Drawing) { return attached.get(d); }
 
-/** An explicit source takes precedence over the topology attached to the drawing. */
+/** The start of each export: refuse a drawing whose structure is damaged. An explicit source takes precedence over the
+ * topology attached to the drawing. */
 export function exportSource(d: Drawing, source?: BindingDocument): BindingDocument | undefined {
+  const damaged = structureFault(d);
+  if (damaged) throw new Error('Cannot render drawing: ' + damaged);
   const doc = source ?? drawingSource(d);
   if (doc) checkGroupPortBindings(doc, d);
   return doc;

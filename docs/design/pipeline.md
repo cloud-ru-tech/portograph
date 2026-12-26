@@ -873,7 +873,9 @@ search.
 2. Where the leader has crossings, a candidate with fewer crossings gains, discounted when the
    crossing is avoided by a detour outside a shared frame.
 3. With a previous drawing, the candidates within 0.10 of the winner sort by stability cost
-   (`stability.ts`). If one has no comparable arrangement, the order stays.
+   (`stability.ts`). If one has no comparable arrangement, the order stays. The cost reads the side and the order of the
+   named ports of nodes and of groups alike. It does not read an unnamed end or a repeated name, and it does not take a
+   node for a group of the same name.
 
 The cost of a missed preferred relation is part of the cost, so these steps and the landscape comparison below can outweigh it.
 
@@ -909,7 +911,8 @@ records a refusal that starts with `Surviving routes:`. It uses no proposal of t
 search counts it as placed with routes.
 
 On a sheet with placement relations, a previous drawing can also give a relation slot a second scene, in which nodes
-keep their old form (`runRelationSlots`). It is one more candidate for the ordinary ranking, so the result can differ from
+keep their old form (`runRelationSlots`). When the old or the new sheet has a pin on a frame, the frame of a group is no old form
+for a node of the same name. Without such a pin the earlier behaviour stays (ADR-0033). It is one more candidate for the ordinary ranking, so the result can differ from
 a search without the previous drawing by more than the stability band.
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
@@ -1120,17 +1123,41 @@ and the whole drawing, then returns it; it never routes or searches. A different
 geometry or an old format gives an actionable error. For a different topology it names the first input path that
 differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
 `PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
-the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
-message shows a value only when it is a number or a fixed word of the schema. 
+the field (`inputDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
+message shows a value only when it is a number or a fixed word of the schema.
+
+Restore and save look in this order. Steps 1 to 4 stop at the first fault and give one message for it, whatever the order of the
+records in the file. Step 5 lists each rule that fails, so one cause can have several messages there: a port with a wrong side is
+detached, and its link also leaves to the wrong side.
+1. The shape (`shapeFault`, `drawing-structure.ts`): the type and the value of each field, an ID that is no text, and an ID that is there twice.
+2. The records: an item, a port or a link of the input that is absent, then one that is not in the input.
+3. The references (`referenceFault`): owners, parents, link ends and outer ends.
+4. The first measured field that differs.
+5. The rules of stage 5 for the whole drawing.
+
+The shape and the references are the structure of a drawing (`structureFault`). `score`, each export and `--previous` check it too before they
+read a field, so a lookup by a side or by a trace colour never gets a value of another type. `score` gives a damaged structure as its one
+error, with NaN for each metric.
+
+A file that is older than the first release can have no `solid` mark on a line. `restoreAutoLayout` and save permit that. `score` and
+`restoreFinalLayout`, and so each replay of the command line, refuse it. A direct export compares the mark only on a link that ends on a group port
+(`check-group-port-bindings.ts`); each other line is drawn as the drawing records it.
+
+A port of a group is saved as a port of a node is: its owner, side, box, label, class, active flag and `fan`, the room for
+its links. Restore measures all of them again except the side, for which the box must stand on that side of the frame.
+The file does not say whether a link leaves inward: the group tree decides it. The measures of old styles (bold port labels, no content
+style) do not apply to an input with group ports, because no version that drew those styles read group ports.
+
 Earlier versions drew an unnamed group end on either side of its frame, so a restore does not check that side. A new save
 does. `restoreAutoLayout` remembers the digests of the file for the drawing object that it returns (`replayed.ts`). While the
 geometry and the topology of that object still have these digests, `score` and `saveAutoLayout` excuse its unnamed ends too, so
 an old layout saves to the same bytes. There is no option for it. A new, edited or copied drawing gets the full check of the side,
 and a named group port gets it always.
 
-A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`assertPreviousGeometry`:
-valid boxes, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
-its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full.
+A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`structureFault`:
+fields of the right type, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
+its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full. It does not fix a
+seat: a port of a node or a group can change its side when no close candidate keeps it.
 
 ## Stage 9 — export
 

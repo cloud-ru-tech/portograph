@@ -127,7 +127,7 @@ it('accepts a title halo only as true on a group, in a previous drawing and in a
   const node=structuredClone(d),item=node.items.find(b=>b.kind==='node')!;
   item.titleHalo=true;
   expect(evaluate(net,node).errors).toContainEqual(expect.stringContaining('Missing or invalid body'));
-  expect(()=>renderAutoSvg(node)).toThrow(/title halo/);
+  expect(()=>renderAutoSvg(node)).toThrow(/titleHalo/);
   const saved=JSON.parse(saveAutoLayout(doc,d));
   const halo=(value:unknown,kind:'node'|'group')=>{
     const copy=structuredClone(saved);

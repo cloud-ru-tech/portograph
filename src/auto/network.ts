@@ -81,13 +81,13 @@ export function portNames(ports: readonly Port[]) {
 // geometry when reopened, including when re-saving an old snapshot.
 export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   // Snapshots predating tile measurement have text-only title boxes.
-  // A topology with text sizes or label turns is newer than both old styles.
-  const sized = hasNameStyles(doc);
-  const legacy = !sized && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
+  // A topology with text sizes, label turns or group ports is newer than both old styles.
+  const newer = hasNameStyles(doc) || Object.values(doc.groups).some(g => g.ports?.length);
+  const legacy = !newer && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
   const source = legacy && doc.sheet?.nodeContent==='card' && !drawing.items.some(b=>b.cardIcon)
     ? {...doc,sheet:{...doc.sheet,nodeContent:undefined}} : doc;
   // Re-measure earlier 10 px bold pills for validation. Never change a saved box.
-  const legacyPills = !sized && boldLabels(drawing);
+  const legacyPills = !newer && boldLabels(drawing);
   const savedNames = new Map(drawing.items.map(b => [b.id, b.title?.text]));
   return buildNetwork(source, { savedNames, legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
 }

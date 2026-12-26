@@ -56,6 +56,9 @@ export function pinField(expected: Pin, p: Terminal): string | undefined {
   if (caption) return caption;
   if (!knownLabelStyle(p.labelStyle) || p.labelStyle !== expected.labelStyle) return 'labelStyle';
   if (p.turn !== expected.turn) return 'turn';
+  // The fan is no part of the box in every case, but a port with a fan is painted in its whole reservation. Every
+  // released version stored the number that `makeNetwork` measures.
+  if (p.fan !== expected.fan) return 'fan';
   const size = placedSize(expected, p);
   if (p.textRotation !== size.textRotation) return 'textRotation';
   if (p.w !== size.w) return 'w';
