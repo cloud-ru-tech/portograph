@@ -100,7 +100,7 @@ export function compareRenders(c: CompareInput): string[] {
   const say = (kind: string, id: string, text: string) => { if (!c.reported.has(`${kind} ${id}`)) out.push(`${kind} ${id}: ${text}`); };
   const nodes = new Set(c.original.nodes.map(n => n.id)), groups = new Set(c.original.groups.map(g => g.id));
   const links = new Map(c.original.links.filter(l => !l.bus).map(l => [l.id, l]));
-  const pillNode = new Map<string, string>((c.original.ports ?? []).filter(s => s.port).map(s => [`pg:port:${s.point}`, s.node]));
+  const pillNode = new Map<string, string>((c.original.ports ?? []).flatMap(s => s.port && s.node !== undefined ? [[`pg:port:${s.point}`, s.node]] : []));
   const pills = new Set(pillNode.keys());
   const overlapPairs = new Set<string>();
   const placedPorts = new Set((c.original.ports ?? []).filter(s => s.port).map(s => s.point));
