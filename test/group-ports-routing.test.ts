@@ -286,6 +286,33 @@ describe('hand routes on a group frame', () => {
     }));
   });
 
+  it.each([
+    { frame: 'g2', edge: 'top',
+      input: 'groups: {world: {}, g1: {parent: world, ports: [backbone-east, uplink]}, g2: {parent: world, ports: [gate, wan]}}\nnodes: {n31: {group: world}}\nlinks: [[n31, g1.uplink, {id: L2}]]',
+      layout: 'nodes: {n31: 3 1}\ngroups: {g1: 2 3 top left, g2: 3 2-3}\nports: {g1: E backbone-east uplink, g2: W gate S wan}' },
+    { frame: 'c0', edge: 'bottom',
+      input: 'groups: {world: {}, c0: {parent: world}, g1: {parent: world, ports: [a, gate, very-long-port-name-here]}}\nnodes: {n41: {group: world}}\nlinks: [[g1.gate, n41, {id: L2}]]',
+      layout: 'nodes: {n41: 4 1}\ngroups: {c0: 3 1, g1: 4 2 top right}\nports: {g1: S a very-long-port-name-here E gate}' },
+  ])('clears the $edge line of $frame on an automatic detour', async ({ frame, edge, input, layout }) => {
+    const { geometry, routes } = await draw(parseInput('portograph: 3\n' + input), 'layout: 1\n' + layout + '\nlinks: {L2: auto}');
+    const box = geometry.groups.find(g => g.id === frame)!.box;
+    const line = edge === 'top' ? box.y : box.y + box.h;
+    const path = routes.links[0]!.points;
+    for (const [i, [x, y]] of path.entries()) {
+      const next = path[i + 1];
+      if (!next || y !== next[1] || Math.max(x, next[0]) <= box.x || Math.min(x, next[0]) >= box.x + box.w) continue;
+      expect(Math.abs(y - line)).toBeGreaterThanOrEqual(1.5);
+    }
+  });
+
+  it('shifts a bare frame point clear of a parallel frame on the way to a named port', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {a: {ports: [garden-router]}, b: {}, c: {}}\nnodes: {}\nlinks: [[a.garden-router, b, {id: wire}]]');
+    const { geometry, routes } = await draw(doc,
+      'layout: 1\ngroups: {a: 2 1, b: 1 1-3, c: 2 2-3}\nnodes: {}\nports: {a: E garden-router}\nlinks: {wire: auto}');
+    const line = geometry.groups.find(g => g.id === 'c')!.box.x;
+    expect(Math.abs(routes.links[0]!.points.at(-1)![0] - line)).toBeGreaterThanOrEqual(1.5);
+  });
+
   it('routes around the group title backdrop', async () => {
     const { routes } = await draw(parseInput(fixture('auto-title')), fixture('auto-title.layout'));
     expect(routes.links[0]!.points.length).toBeGreaterThan(2);

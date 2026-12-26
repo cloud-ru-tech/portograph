@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { checkLayoutText, checkPicture, computeGeometry, parseInput, routeLayout } from '../src/index.js';
 import type { RoutePoint } from '../src/index.js';
 
-type SentBatch = { shapes: { id: string; x: number }[] };
+type SentBatch = { shapes: { id: string; x: number; y: number; w: number; h: number }[] };
 const worker = vi.hoisted(() => ({
   answers: [] as { id: string; points: RoutePoint[] }[][], posted: [] as SentBatch[][],
 }));
@@ -29,6 +29,44 @@ function resolved(input: string, text: string) {
   expect(check.errors).toEqual([]);
   return { doc, layout: check.resolved! };
 }
+
+it('orders obstacles, protects the active name and rejects a shortcut through a node', async () => {
+  const { doc, layout } = resolved('portograph: 3\ngroups: {core: {ports: [send]}, yard: {}, pier: {}}\nnodes: {z: {group: yard}, a: {group: yard}}\nlinks: [[core.send, a, {id: wire}]]',
+    'layout: 1\ngroups: {core: 1 1, pier: 2 1}\nnodes: {z: 1 2, a: 1 3}\nports: {core: E send}\nlinks: {wire: auto}');
+  const geo = computeGeometry(doc, layout), [port] = geo.ports!, frame = geo.groups.find(g => g.id === 'core')!;
+  const pill = frame.portPills![port!.id]!, [x, y] = port!.at, target = geo.nodes.find(n => n.id === 'a')!.box;
+  worker.posted = [];
+  worker.answers = [[{ id: 'wire', points: [[x + pill.width / 2, y], [target.x, y]] }]];
+  const result = await routeLayout(doc, layout);
+  const shapes = worker.posted[0]![0]!.shapes;
+  const ids = shapes.map(s => s.id).filter(id => !id.startsWith('wall:') && !id.startsWith('title:'));
+  expect(ids).toEqual([...ids].sort());
+  const name = shapes.find(s => s.id.startsWith('port:core.send'))!;
+  expect(name.y).toBeLessThan(y - pill.height / 2);
+  expect(name.y + name.h).toBeGreaterThan(y + pill.height / 2);
+  const wall = shapes.find(s => s.id === 'wall:core:0')!;
+  expect(wall.x).toBe(frame.box.x - 10);
+  // The opposite detour has the whole lane. Below the frame, share the gap with the next frame.
+  const below = geo.groups.find(g => g.id === 'pier')!.box.y;
+  expect(wall.y + wall.h).toBe((frame.box.y + frame.box.h + below) / 2);
+  expect(result.errors).toMatchObject([{ code: 'fallback-failed', message: expect.stringContaining('enters node z') }]);
+});
+
+it('retries overlapping runs between different ports in the same frame set', async () => {
+  const { doc, layout } = resolved('portograph: 3\ngroups: {core: {ports: [p, q, r, s]}}\nnodes: {}\nlinks: [[core.p, core.r, {id: x}], [core.q, core.s, {id: y}]]',
+    'layout: 1\nnodes: {}\ngroups: {core: 1 1}\nports: {core: W p q r s}\nlinks: {x: auto, y: auto}');
+  const geo = computeGeometry(doc, layout);
+  const pins = geo.ports!.map(p => [p.at[0] + geo.groups[0]!.portPills![p.id]!.width / 2, p.at[1]] as RoutePoint);
+  const bend = (p: RoutePoint): RoutePoint => [p[0] + 8, p[1]];
+  worker.answers = [['x', 'y'].map((id, i) => {
+    const a = pins[i]!, b = pins[i + 2]!;
+    return { id, points: [a, bend(a), bend(b), b] };
+  }), []];
+  const result = await routeLayout(doc, layout);
+  expect(worker.answers).toEqual([]);
+  expect(result.errors).toEqual([]);
+  expect(result.routes.links).toHaveLength(2);
+});
 
 it('limits the loop lead before it reaches the inner frame in the worker batch', async () => {
   const { doc, layout } = resolved('portograph: 3\ngroups: {a: {ports: [p]}, b: {parent: a}}\nnodes: {n1: {group: b}, n3: {group: b}}\nlinks: [[a.p, a.p, {id: x}]]',

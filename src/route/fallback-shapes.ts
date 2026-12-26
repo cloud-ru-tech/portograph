@@ -3,8 +3,8 @@ import type { Side } from '../layout-file/types.js';
 import type { Line } from '../geometry/segments.js';
 import type { RoutePoint } from './types.js';
 
-/** Below this separation a visible run reads as part of a frame, in px. */
-export const FRAME_LINE_CLEARANCE = 0.5;
+/** Centreline clearance in px. A 1.5 px wire and a 1 px frame touch at 1.25 px. */
+export const FRAME_LINE_CLEARANCE = 1.5;
 
 /** Bound the requested pad by the room in the edge's projection. Facing boxes share
  * the gap in thirds. If a parallel frame line would touch the resulting run, use
