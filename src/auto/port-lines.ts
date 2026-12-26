@@ -17,7 +17,7 @@ import { keepsPreferences } from './preferences.js';
 import type { Candidate } from './ranking.js';
 import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
-import { exitBox, isDot, outerEdge, outerMidpoint, visiblePath, visibleTerminal } from './terminal.js';
+import { exitBox, isDot, leadTurn, outerEdge, outerMidpoint, visiblePath, visibleTerminal } from './terminal.js';
 import type { Body, Drawing, Face, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 /** Straight lines at the ends on a frame (ADR-0033): the `port-lines` revision.
@@ -69,12 +69,14 @@ export interface PortLineWork {
   /** Runs that stopped at their limit of edges (`probeLimit`) or of scans, so a shorter route can exist. */
   probeStops: number;
   scanStops: number;
+  /** Passes that reached their limit of exchanges with a pair of links left that crosses. */
+  exchangeStops: number;
 }
-export const portLineWork = (): PortLineWork => ({ drawings: 0, checked: 0, changed: 0, searches: 0, probes: 0, probeStops: 0, scanStops: 0 });
+export const portLineWork = (): PortLineWork => ({ drawings: 0, checked: 0, changed: 0, searches: 0, probes: 0, probeStops: 0, scanStops: 0, exchangeStops: 0 });
 
 /** The most whole-drawing checks of one pass with `links` links at `ports` ports (R4): the joint attempt and one attempt for
  * each port try four seats, a link alone tries six, each with `ways` ways, each port tries one other order of its lanes, and
- * at most `links` pairs exchange their lanes. */
+ * at most `links` exchanges of two lanes run. */
 export const portLineBound = (links: number, ports: number, mode: 'ports' | 'bent') =>
   ((1 + ports) * facing.length + links * anySide.length) * waysOf[mode].length + (mode === 'bent' ? ports : 0) + links;
 
@@ -126,6 +128,31 @@ function keepsApart(before: Drawing, after: Drawing, moved: ReadonlySet<string>)
   return true;
 }
 
+/** How a link leaves the painted name of one of its ends, read as the exports paint it (`visiblePath`): how far its line runs
+ * `along` the outline of the name, where nobody can tell it from the box, and the length of its `lead`, from the name to
+ * the first turn. */
+function leaves(w: Wire, pins: ReadonlyMap<string, Terminal>, end: 'from' | 'to') {
+  const box = visibleTerminal(pins.get(w[end])!), path = visiblePath(w.points, visibleTerminal(pins.get(w.from)!), visibleTerminal(pins.get(w.to)!), w);
+  if (isDot(box)) return { along: 0, lead: Infinity };
+  let along = 0;
+  for (const [i, b] of path.entries()) if (i) for (const [x, y, w, h] of [['x', 'y', 'w', 'h'], ['y', 'x', 'h', 'w']] as const) {
+    const a = path[i - 1]!;
+    if (![box[x], box[x] + box[w]].some(edge => Math.abs(a[x] - edge) <= pointTolerance && Math.abs(b[x] - edge) <= pointTolerance)) continue;
+    along += Math.max(0, Math.min(Math.max(a[y], b[y]), box[y] + box[h]) - Math.max(Math.min(a[y], b[y]), box[y]));
+  }
+  const turn = leadTurn(end === 'from' ? path : path.reverse());
+  return { along, lead: turn ? Math.hypot(turn[1].x - turn[0].x, turn[1].y - turn[0].y) : Infinity };
+}
+const repeats = (w: Wire) => w.points.filter((p, i) => i > 0 && shortEdge(p, w.points[i - 1]!)).length;
+/** Whether the new route of a link leaves both ends clear: no longer run along the outline of a name, no lead shorter than a
+ * lane pitch, and no repeated point, which the count of bends would misread. What the old route had can stay. */
+function leavesClear(old: Wire, was: ReadonlyMap<string, Terminal>, now: Wire, pins: ReadonlyMap<string, Terminal>) {
+  return repeats(now) <= repeats(old) && (['from', 'to'] as const).every(end => {
+    const a = leaves(old, was, end), b = leaves(now, pins, end);
+    return b.along <= a.along + pointTolerance && b.lead >= Math.min(a.lead, lanePitch) - pointTolerance;
+  });
+}
+
 /** One end of a link in a copy: where the visible line starts, and the side to which it leaves. `lane`: the start is a
  * lane on the edge of a shared port, not the centre of the pin. */
 interface Exit { pin: Terminal; side: Face; at: Point; lane: boolean }
@@ -139,14 +166,14 @@ function settled(e: Exit, next: Point, framed: boolean): Exit {
   return Math.abs(point[edge.normal] - edge.depth) <= pointTolerance ? e : { ...e, at: outerMidpoint(pin), lane: true };
 }
 /** The order of the lanes of one side: by the directions to the partners (`bearing`), by the directions in which the links
- * leave now (`departure`), or the present lanes with an `exchange` between the two links that move. */
-type Lanes = 'bearing' | 'departure' | 'exchange';
+ * leave now (`departure`), or the present lanes with an exchange at the port `swap` between the two links that move. */
+type Lanes = 'bearing' | 'departure' | { swap: string };
 const from = (w: Pick<Wire, 'from' | 'points'>, pin: string) => w.from === pin ? w.points : [...w.points].reverse();
 
 /** Where each end on a frame leaves its port in a copy. The links of one side of a port stand in the order of their
  * directions from its centre: to the partner, or, with `departure`, to the first point of the present route, for a link
  * that goes round something. Last tie-break: network order. When a link of the side is not in `moved`, all keep their lanes,
- * and an `exchange` gives each of the two moved links the lane of the other. */
+ * and `swap` gives each of the two moved links the lane of the other at that port. */
 function exits(net: Network, seats: ReadonlyMap<string, Terminal>, old: ReadonlyMap<string, Wire>, ends: ReturnType<typeof frameEnds>,
   moved: ReadonlySet<string>, lanes: Lanes) {
   const banks = new Map<string, { pin: Terminal; side: Face; links: { id: string; far: Terminal }[] }>(), found = new Map<string, Exit>();
@@ -163,9 +190,9 @@ function exits(net: Network, seats: ReadonlyMap<string, Terminal>, old: Readonly
       const route = from(old.get(id)!, pin.id), p = lanes === 'departure' ? route[2] ?? route[1]! : center(far);
       return Math.atan2(row ? p.x - c.x : p.y - c.y, (p.x - c.x) * n.x + (p.y - c.y) * n.y);
     };
-    const whole = lanes !== 'exchange' && links.every(l => moved.has(l.id)), step = laneStep(row ? pin.w : pin.h, links.length);
+    const whole = typeof lanes === 'string' && links.every(l => moved.has(l.id)), step = laneStep(row ? pin.w : pin.h, links.length);
     const order = whole ? links.map((l, i) => ({ l, i, a: angle(l) })).sort((p, q) => p.a - q.a || p.i - q.i).map(({ l }) => l) : links;
-    const pair = lanes === 'exchange' ? links.map(l => l.id).filter(id => moved.has(id)) : [];
+    const pair = typeof lanes === 'object' && lanes.swap === pin.id ? links.map(l => l.id).filter(id => moved.has(id)) : [];
     const laneOf = (id: string) => pair.length === 2 && pair.includes(id) ? pair.find(other => other !== id)! : id;
     order.forEach(({ id }, m) => {
       const along = (m - (links.length - 1) / 2) * step;
@@ -196,8 +223,9 @@ function slide(points: Point[], e: Exit): Point[] | undefined {
 /** `points` without its small steps: of the two parallel runs beside a step, the shorter one that can move takes the line of
  * the other. The run outside it takes up the step: it keeps its direction and stays at least a lane pitch long, or gets
  * longer. If not, a link would turn at its lane and run along its own box. A run at an end stays (`first` and `last` are
- * the indexes of the two exits). Each round removes two points. */
-export function level(points: readonly Point[], first: number, last: number): Point[] {
+ * the indexes of the two exits). `hidden`: how much of the run at each exit stands under the painted name. Each round
+ * removes two points. */
+export function level(points: readonly Point[], first: number, last: number, hidden: readonly [number, number] = [0, 0]): Point[] {
   const p = [...points];
   const run = (i: number) => ({ x: p[i + 1]!.x - p[i]!.x, y: p[i + 1]!.y - p[i]!.y });
   const size = (i: number) => { const { x, y } = run(i); return Math.hypot(x, y); };
@@ -209,8 +237,9 @@ export function level(points: readonly Point[], first: number, last: number): Po
     if (a.x * c.x + a.y * c.y <= 0) continue;
     const takes = (j: number) => {
       if (!straight(j, i)) return false;
-      const { x, y } = run(j), length = Math.hypot(x + step.x, y + step.y);
-      return x * (x + step.x) + y * (y + step.y) > 0 && length >= Math.min(size(j), lanePitch);
+      const { x, y } = run(j), under = (j === first ? hidden[0] : 0) + (j === last - 1 ? hidden[1] : 0);
+      const length = Math.hypot(x + step.x, y + step.y) - under;
+      return x * (x + step.x) + y * (y + step.y) > 0 && length >= Math.min(size(j) - under, lanePitch);
     };
     const before = i - 1 > first && takes(i - 2), after = i + 2 < last && takes(i + 2);
     if (!before && !after) continue;
@@ -290,10 +319,10 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
     const [p, q] = [a, b].map(id => best.drawing.links.find(w => w.id === id)!.points);
     return p!.some((v, i) => i > 0 && q!.some((t, j) => j > 0 && !!crossingSine(p![i - 1]!, v, q![j - 1]!, t)));
   };
-  /** The pairs of links of one port, in network order (R3). */
-  const pairs = mode === 'joint' ? [] : [...ports.values()].flatMap(ids => ids.flatMap((b, i) => ids.slice(0, i).map(a => [a, b] as const)));
+  /** The pairs of links of each port, in network order (R3). */
+  const pairs = mode === 'joint' ? [] : [...ports].flatMap(([port, ids]) => ids.flatMap((b, i) => ids.slice(0, i).map(a => [port, a, b] as const)));
   const turns = turning(all);
-  if (!turns && !pairs.some(([a, b]) => cross(a, b))) return;
+  if (!turns && !pairs.some(([, a, b]) => cross(a, b))) return;
   work.drawings++;
 
   /** A copy of the leader with new seats, lanes and routes for `ids`. Undefined when it cannot be drawn, or when `seen`
@@ -337,7 +366,15 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
         const same = [w.from, w.to].every(p => pins.get(p)!.side === was.get(p)!.side);
         const half = same ? slide(w.points, a) : undefined;
         points = half && slide([...half].reverse(), b)?.reverse();
-        if (points && way === 'level') points = level(points, a.lane ? 1 : 0, points.length - (b.lane ? 2 : 1));
+        if (points && way === 'level') {
+          // A lane stands on the edge of its box, so nothing of its run is hidden.
+          const under = (e: Exit, path: readonly Point[]) => {
+            if (e.lane || isDot(e.pin)) return 0;
+            const { point } = exitBox(path, visibleTerminal(e.pin));
+            return Math.hypot(point.x - path[0]!.x, point.y - path[0]!.y);
+          };
+          points = level(points, a.lane ? 1 : 0, points.length - (b.lane ? 2 : 1), [under(a, points), under(b, [...points].reverse())]);
+        }
       } else {
         // The links that still wait for a route do not close the way.
         const waits = new Set(left.filter(l => l.w !== w && !done.has(l.w.id)).map(l => l.w.id));
@@ -376,6 +413,7 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
       const count = straight(now, pins);
       if (count < set.length && count > straight(new Map(d.links.map(w => [w.id, w])), was)) return;
     }
+    if (moved.some(w => !leavesClear(w, was, now.get(w.id)!, pins))) return;
     const hooks = (at: typeof pins, w: Wire) => { const shape = endShapes(w, at.get(w.from)!, at.get(w.to)!); return shape ? defects(shape) : 0; };
     if (moved.some(w => hooks(pins, now.get(w.id)!) > hooks(was, w)) || !keepsApart(d, drawing, ids)) return;
     if (!keepsClearance(d, drawing, moved, undefined, w => visibleBends(pins, w) > 0)) return;
@@ -410,9 +448,12 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
     if (bent) for (const ids of ports.values()) if (ids.length > 1) attempt(ids, ['fixed'], 'departure');
     // A side with a link that does not move keeps its lanes, so two links that move can cross in front of the port.
     let left = all.length;
-    for (const [a, b] of pairs) if (left > 0 && cross(a, b)) {
-      left--;
-      attempt([a, b], ['fixed'], 'exchange');
+    for (const [port, a, b] of pairs) if (cross(a, b)) {
+      if (!left--) {
+        work.exchangeStops++;
+        break;
+      }
+      attempt([a, b], ['fixed'], { swap: port });
     }
   }
   if (best === base) return;

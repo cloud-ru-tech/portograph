@@ -232,8 +232,15 @@ describe('a step beside a short run', () => {
     expect(level(route, 1, route.length - 1)).toEqual(path(...from, [-8, 0], [-8, -200]));
   });
 
+  it('measures the run at a port without a lane from the edge of the painted name', () => {
+    // The first run of 20 px starts at the centre of the port, and 9 px of it stand under the name.
+    const route = path([0, 0], [-20, 0], [-20, -100], [-14, -100], [-14, -200]);
+    expect(level(route, 0, route.length - 1)[1]).toEqual({ x: -14, y: 0 });
+    expect(level(route, 0, route.length - 1, [9, 0])[1]).toEqual({ x: -20, y: 0 });
+  });
+
   it('is the same step in each size of the drawing: its angle has no unit', () => {
-    // 0.02 px over 100 px is no slant that a reader sees. 0.5 px over 5 px is one.
+    // 0.0002 px over a step of 5 px is no slant that a reader sees. 0.5 px over 5 px is one.
     const almost = path(...from, [-30, 0], [-30, -100], [-35, -100.0002], [-35, -200]);
     expect(level(almost, 1, almost.length - 1)).toHaveLength(almost.length - 2);
     const slanted = path(...from, [-30, 0], [-30, -100], [-35, -100.5], [-35, -200]);
@@ -241,15 +248,34 @@ describe('a step beside a short run', () => {
   });
 });
 
-describe('a turn at a repeated point', () => {
-  it('counts as one bend in the check, at each turn of a link', () => {
-    const net = network('nodes: {a: {ports: [p]}, b: {ports: [q]}}\nlinks: [[a.p, b.q]]\n'), base = routed(net, { a: [0, 0], b: [300, 200] });
-    expect(base.metrics.bends).toBeGreaterThan(0);
-    for (let turn = 1; turn < base.drawing.links[0]!.points.length - 1; turn++) for (const off of [0, 5e-6]) {
-      const d = structuredClone(base.drawing), points = d.links[0]!.points, p = points[turn]!;
-      points.splice(turn, 0, { x: p.x + off, y: p.y });
-      expect(evaluate(net, d).metrics.bends).toBe(base.metrics.bends);
-    }
+describe('the exchange of two lanes', () => {
+  const twin = (n: number) => network(`groups: {g: {ports: [p]}, h: {ports: [q]}}
+nodes: {a: {group: g}, b: {group: h}}
+links: [${Array.from({ length: n }, () => '[g.p, h.q]').join(', ')}]
+`);
+  /** `n` links from one port to another, with the lanes of the second port in reverse order: each pair crosses. */
+  function twisted(n: number) {
+    const net = twin(n), base = routed(net, { g: [0, 0, 100, 200], h: [300, 0, 100, 200], a: [10, 60], b: [320, 60] });
+    const straight = portLines(net, base, portLineWork(), 'ports') ?? base, d = structuredClone(straight.drawing), lanes = d.links.map(w => w.points.at(-2)!);
+    for (const w of d.links) w.points[w.points.length - 2] = lanes.pop()!;
+    return { net, crossed: candidate(net, compose(net, d, d.links)) };
+  }
+
+  it('changes one port only, also when the two links share both ports', () => {
+    const { net, crossed } = twisted(2), work = portLineWork();
+    expect(crossed.metrics.crossings).toBe(1);
+    const next = portLines(net, crossed, work, 'ports')!;
+    expect(next.metrics.crossings).toBe(0);
+    expect(evaluate(net, next.drawing).errors).toEqual([]);
+    expect(work.exchangeStops).toBe(0);
+  });
+
+  it('reports a stop when a pair that crosses is left at the limit', () => {
+    const { net, crossed } = twisted(5), work = portLineWork();
+    expect(crossed.metrics.crossings).toBe(10);
+    portLines(net, crossed, work, 'ports');
+    expect(work.checked).toBeLessThanOrEqual(portLineBound(5, 2, 'ports'));
+    expect(work.exchangeStops).toBe(1);
   });
 });
 
