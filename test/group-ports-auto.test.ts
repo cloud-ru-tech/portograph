@@ -122,7 +122,8 @@ describe('a sheet with ports on a frame, laid out', () => {
 
   it('widens the loop of a labelled self-link only when no search gives a drawing', () => {
     const wide = pg.autoLayout(read('a labelled self-link alone'));
-    expect(wide.work).toMatchObject({ budget: 'fallback', labelLoops: true });
+    expect(wide.work).toMatchObject({ budget: 'full', labelLoops: true });
+    expect(pg.autoLayout(read('a labelled self-link alone'), { fast: true }).work).toMatchObject({ budget: 'fallback', labelLoops: true });
     expect(wide.recommended.drawing.links[0]!.labelBox).toBeDefined();
     // One label fits beside the short loop on the port of a node, so that sheet keeps its drawing.
     const short = pg.autoLayout(pg.parse('nodes: {pine: {ports: [p]}}\nlinks: [[pine.p, pine.p, {label: one}]]\n'));
@@ -228,6 +229,31 @@ describe('the exports of a sheet with ports on a frame', () => {
       expect(cli('render', join(dir, 'a.layout.json'), '-o', again).status).toBe(0);
       expect(cli('render', join(dir, 'a.layout.json'), '-o', join(dir, 'c.png')).status).toBe(0);
       expect(cli('score', join(dir, 'a.layout.json')).status).toBe(0);
+    });
+
+    it.each([
+      ['full', 'the full search and ', 2, 6], ['fast', 'the fast search, the full search after it and ', 3, 7],
+    ] as const)('names every search that failed, and the cause of the last one: %s, serial and parallel', (mode, searches, tried, placements) => {
+      const sheet = join(dir, 'five-loops.yaml'), out = join(dir, 'five-loops.svg');
+      writeFileSync(sheet, `portograph: 3
+nodes: {lamp: {}}
+groups: {hall: {ports: [p]}}
+links: [${[0, 1, 2, 3, 4].map(i => `[hall.p, hall.p, {label: x, id: l${i}}]`).join(', ')}]
+placement: [{above: [lamp, hall]}]
+`);
+      for (const parallel of [[], ['--parallel']]) {
+        const run = cli('render', sheet, '--engine', 'grid', ...mode === 'fast' ? ['--fast'] : [], ...parallel, '-o', out);
+        expect(run.status).toBe(3);
+        expect(codes(run.stderr)).toEqual(['PLACEMENT_EXHAUSTED']);
+        expect(JSON.parse(run.stderr).message.split('\n')).toEqual([
+          `No valid drawing found. Relation scenes tried: 8, routed: 4. Other proposals tried: ${tried}. Refused before routing: ${tried}. Without a placement: 0. Routed, or placed with routes: 0. The counts add ${searches}a last full search with deeper loops for the labelled self-links, which can repeat a proposal.`,
+          'Placement failed on grid/0: PLACEMENT_VIOLATION: $.placement[0] above [lamp, hall] failed. Gap −50 px.',
+          expect.stringMatching(/^Routing failed on grid\/200: (?!.*l3)/),
+          expect.stringMatching(/^Routing failed in the last search on grid\/200: .*Cable l3: No clear label position/),
+          `Required above [lamp, hall] held in 4 of ${placements} placements.`,
+        ]);
+        expect(existsSync(out)).toBe(false);
+      }
     });
 
     it.each([['draw.io', ['--format', 'drawio']], ['metadata', ['--format', 'svg', '--meta', 'zone']]])('refuses %s before it searches, and writes no file', (_name, flags) => {
