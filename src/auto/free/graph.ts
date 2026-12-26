@@ -1,4 +1,4 @@
-import type { Cable, Item, Network } from '../types.js';
+import type { Cable, Item, Network, Rooms } from '../types.js';
 
 export const SIBLING_BASE_GAP = 36;
 export const GROUP_SIDE_PAD = 16;
@@ -15,6 +15,8 @@ export interface InternalItem {
   readonly minW: number;
   readonly minH: number;
   readonly titleStripH: number;
+  /** The inner room of a group by side (`Network.room`). Absent for a node and for a frame that needs none. */
+  readonly room: Rooms[string] | undefined;
   readonly margin: number;
   readonly childIds: string[];
   readonly descendants: string[]; // all descendant item IDs (excluding self)
@@ -122,6 +124,7 @@ export function buildFreeGraph(net: Network): FreeGraph {
       minW,
       minH,
       titleStripH,
+      room: isGroup ? net.room?.[item.id] : undefined,
       margin: Math.max(0, item.margin),
       childIds: [],
       descendants: [],

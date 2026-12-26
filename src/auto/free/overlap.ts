@@ -65,10 +65,14 @@ export function computeGroupBoxes(g: FreeGraph, rootSubset?: string[]): void {
     }
 
     const topNeed = it.titleStripH + GROUP_TOP_CONTENT_PAD;
-    const rawMinX = minX - GROUP_SIDE_PAD;
-    const rawMaxX = maxX + GROUP_SIDE_PAD;
-    const rawMinY = minY - topNeed;
-    const rawMaxY = maxY + GROUP_SIDE_PAD;
+    // The inner room of a side adds to its pad (`Network.room`). The title strip holds the room of the top up to its
+    // height; a title at the bottom leaves the top, which then gets all its room.
+    const room = it.room;
+    const roomTop = room ? (it.item.titleSide === 'bottom' ? room.N : Math.max(0, room.N - topNeed)) : 0;
+    const rawMinX = room ? minX - GROUP_SIDE_PAD - room.W : minX - GROUP_SIDE_PAD;
+    const rawMaxX = room ? maxX + GROUP_SIDE_PAD + room.E : maxX + GROUP_SIDE_PAD;
+    const rawMinY = room ? minY - topNeed - roomTop : minY - topNeed;
+    const rawMaxY = room ? maxY + GROUP_SIDE_PAD + room.S : maxY + GROUP_SIDE_PAD;
 
     const rawW = rawMaxX - rawMinX;
     const rawH = rawMaxY - rawMinY;

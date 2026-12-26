@@ -173,12 +173,16 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     const placement=net.relations && placementOutcomes(net.relations,unique[0]!.drawing);
     // The aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements'|'frameRetries')=>batches.reduce((n,b)=>n+(b[key] ?? 0),0);
+    // The packs of the scenes with inner room in a frame (`PackWork`, place.ts). Absent on a sheet without such a scene.
+    const packed=batches.flatMap(b=>b.framePacks ?? []);
+    const framePacks=packed.length ? {scenes:packed.reduce((n,p)=>n+p.scenes,0),packs:packed.reduce((n,p)=>n+p.packs,0),
+      union:packed.reduce((n,p)=>n+p.union,0),most:Math.max(...packed.map(p=>p.most))} : undefined;
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',...(loops.length ? {labelLoops:true} : {}),
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
+      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};

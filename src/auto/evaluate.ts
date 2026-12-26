@@ -364,6 +364,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     // Ancestors contain the parent and disjoint subtrees cannot reach it.
     for (const f of frames) if (f!==b && f.parent===b.parent && overlaps(p,f))
       fail('Port ' + p.id + ' overlaps unrelated frame ' + f.id);
+    // The inner half of a box on a frame stands inside its group, where a child frame can be (ADR-0033). An old
+    // drawing with a dot replays as it is, like its direction.
+    if (b.kind==='group' && !(dots==='replayed' && expected.kind==='frame')) for (const f of frames) if (f.parent===b.id && overlaps(p,f))
+      fail('Port ' + p.id + ' overlaps the frame of ' + f.id + ' in its own group');
     blocks.push({r:p,id:p.id,kind:'port'});
   }
   // Bodies and terminals are known here. Each preference that the requirements permit and the drawing misses costs the same,

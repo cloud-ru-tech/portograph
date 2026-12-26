@@ -117,6 +117,29 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
   title at both ends, so the pins still reach the middle of the side, where a partner outside usually stands. `clearExits`
   keeps the title on that side as it keeps an authored side.
 
+### Inner room of a frame
+
+The name box of a group port is centred on the frame line, so half of it stands inside the group. A frame gives room
+for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+
+- **Amount.** `roomOf` (`place.ts`): on each side the inner half of the deepest box, less the half of a dot (3 px), which
+  the pad of every frame already holds. A frame with dots alone needs no room, and its sheet packs as before.
+- **Packers.** `placeScene` writes the room on its private copy of the network (`Network.room`); no drawing has it. The
+  grid frame (`frame`, `grid/layout.ts`: `grid`, `general`, the landscape pass, boundary order and reflections) and the free
+  frame (`computeGroupBoxes`, `free/overlap.ts`) add it to the pad of the side. The title strip holds the room of the top up
+  to its height. With a title at the bottom the top gets all its room, and `bottomRoom` keeps it when it moves the
+  members up. The solved starts have the room through their depths (`grid/relations.ts`).
+- **Starts without room.** Mesh rows, paired trials, fan, branches and dense cuts make their own frames. On a sheet whose
+  frames need room (`needsRoom`) they stay out, and each leaves a refusal `The <name> start has no inner room for the
+  ports of a group`. Such a refusal is no proposal: it uses nothing of the budget.
+- **Bound.** The room follows the seats from pass to pass, and a change of room is a new pack. Side and size can chase
+  each other: `grid` and `free` can mirror two frames after each change. `placeScene` runs its three passes with the exact
+  room of their seats. If the seats then ask for room that the last pack did not give, one more pack gives the union of
+  the room of the last and the new seats, and each item takes the newest seats that fit its box and its room. A scene has
+  at most 5 packs (`PACKS`), and its seats always have their room. The grid cache keeps its slots when only the room
+  changes (`gridCache`). `work.framePacks` counts the scenes with room, their packs, the union packs and the most packs of one scene.
+- **Check.** Stage 5 refuses a port that overlaps a child frame of its owner, as it refuses one over a sibling frame.
+
 ### Solved starts for placement relations
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
@@ -208,7 +231,7 @@ refusal keeps the errors. The checks:
 
 - counts and identities: every node, group, port and link once, the sheet title unchanged;
 - boxes: valid label boxes, bodies inside their parent frame, no overlap of siblings;
-- ports: attached to their owner face, inside the frame, clear of the owner's name and of
+- ports: attached to their owner face, inside the frame, clear of the child frames of a group that owns them, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
   strokes or segments, no self-crossing, no ambiguous junction, no label on a bend; an end on a frame leaves to its side, and its link does not

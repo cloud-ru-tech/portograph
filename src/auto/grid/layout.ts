@@ -197,9 +197,18 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
   return { cx, cy, cw: rowsAlongX ? la : b, ch: rowsAlongX ? b : la, gutters: jogs.map((jog, ri) => labelGap[ri]! + jog) };
 }
 
-/** Group frame size and content offset for an arranged content box. */
+/** Group frame size and content offset for an arranged content box. The inner room of a side (`Network.room`) adds to
+ * the pad of that side. The title strip holds the room of the top up to its height; a title at the bottom leaves the
+ * top (`bottomRoom`, `direct.ts`), so the top then gets all its room. */
 export function frame(m: Model, gi: number, cw: number, ch: number): { w: number; h: number; ox: number; oy: number } {
   const top = m.titleH[gi]! + 16;
+  const room = m.room[gi];
+  if (room) {
+    const n = m.titleLow[gi] ? room.N : Math.max(0, room.N - top), s = room.S, l = room.W, r = room.E;
+    const w = Math.max(m.w[gi]!, cw + 2 * PAD + l + r, m.titleW[gi]! + 2 * PAD);
+    const h = Math.max(m.h[gi]!, top + ch + 2 * PAD + n + s);
+    return { w, h, ox: l + (w - l - r - cw) / 2, oy: top + n + PAD + (h - top - n - s - 2 * PAD - ch) / 2 };
+  }
   const w = Math.max(m.w[gi]!, cw + 2 * PAD, m.titleW[gi]! + 2 * PAD);
   const h = Math.max(m.h[gi]!, top + ch + 2 * PAD);
   return { w, h, ox: (w - cw) / 2, oy: top + PAD + (h - top - 2 * PAD - ch) / 2 };

@@ -30,6 +30,8 @@ function rankOf(m: Model, g: Geometry): number {
 
 interface Start { strategy: Strategy; rowsAlongX: boolean; reverse: boolean }
 interface Found { slots: Slots; rowsAlongX: boolean; cost: number; geometry: Geometry }
+/** The slots of a finished search: enough to measure the same arrangement again with another inner room. */
+interface Kept { slots: Slots; rowsAlongX: boolean }
 
 function starts(m: Model): Start[] {
   const f = m.net.flow;
@@ -74,10 +76,13 @@ export function placeGrid(net: Network, variant: number): Placement {
 }
 
 /** Variants zero and one search exactly the same starts. Keep both
- * finalists together so measuring an alternate doesn't repeat the work. */
-function gridChoices(net:Network,variant:number, budget=WORK_BUDGET):Placement[] {
+ * finalists together so measuring an alternate doesn't repeat the work.
+ * `kept` holds the slots of an earlier search of this network with another inner room: with them the arrangement is
+ * measured again and nothing is searched. An empty `kept` takes the slots of this search. */
+function gridChoices(net:Network,variant:number, budget=WORK_BUDGET, kept?:Kept[]):Placement[] {
   const m = buildModel(net);
   if (!m.n) return [{},{}];
+  if (kept?.length) return kept.map(({slots,rowsAlongX}) => { const g = newGeometry(m); layout(m, slots, rowsAlongX, g); return placementOf(m, g); });
   const v = Number.isFinite(variant) && variant > 0 ? Math.floor(variant) : 0;
   const g0 = newGeometry(m);
   const inits = starts(m).map((s) => {
@@ -95,6 +100,7 @@ function gridChoices(net:Network,variant:number, budget=WORK_BUDGET):Placement[]
     const base = ranked[v % ranked.length]!;
     const slots = perturb(m, base.slots, rng(v * 2654435761), Math.max(2, Math.ceil(m.n / 4)));
     const r = search(m, slots, base.s.rowsAlongX, budget / 2);
+    kept?.push({ slots: r.slots, rowsAlongX: base.s.rowsAlongX });
     return [placementOf(m, r.geometry)];
   }
 
@@ -115,19 +121,32 @@ function gridChoices(net:Network,variant:number, budget=WORK_BUDGET):Placement[]
   }
   found.sort((a, b) => a.cost - b.cost);
   const first=placementOf(m,found[0]!.geometry);
+  kept?.push(found[0]!,found[1] ?? found[0]!);
   return [first,found[1] ? placementOf(m,found[1].geometry) : first];
 }
 
 /** One cache per layout request. Include projected topology (paired
  * containers remap pin owners) and the dimensions of each sizing pass.
- * Callers extend bus frames and can move boxes, so never expose a cached box. */
+ * Callers extend bus frames and can move boxes, so never expose a cached box.
+ * A network with inner room (`Network.room`) is searched once for all its rooms: a change of room alone moves no
+ * member to another slot, so the seats of the ports and the size of a frame cannot chase each other through a new
+ * search (ADR-0033). The slots are kept by the network without its room. */
 export function gridCache(budget=WORK_BUDGET) {
   const cache=new Map<string,Placement[]>();
+  const slots=new Map<string,Kept[]>();
   const stats={searches:0,hits:0};
   function place(net:Network,variant:number):Placement {
     const key=JSON.stringify([variant<2 ? 0 : variant,net]);
     let results=cache.get(key);
-    if (!results) {
+    if (!results && net.room) {
+      const bare=JSON.stringify([variant<2 ? 0 : variant,{...net,room:undefined}]);
+      let kept=slots.get(bare);
+      if (!kept) slots.set(bare,kept=[]);
+      const again=kept.length>0;
+      results=gridChoices(net,variant,budget,kept);
+      cache.set(key,results);
+      if (again) stats.hits++; else stats.searches++;
+    } else if (!results) {
       results=gridChoices(net,variant,budget);
       cache.set(key,results);
       stats.searches++;

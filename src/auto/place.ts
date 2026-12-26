@@ -1,6 +1,6 @@
 import { frameEnds } from '../attachment.js';
 import { GAP } from './grid/layout.js';
-import type { Body, Cable, Face, Item, Network, Pin, Placement, Point, Rect, Scene, Size, Terminal } from './types.js';
+import type { Body, Cable, Face, Item, Network, Pin, Placement, Point, Rect, Rooms, Scene, Size, Terminal } from './types.js';
 
 export const center = (b: Rect): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 const faces: Face[] = ['N', 'E', 'S', 'W'];
@@ -467,6 +467,49 @@ function extendBars(net: Network, boxes: Placement) {
 
 export type Placer = (net: Network, variant: number) => Placement;
 
+/** The inner half of a dot, px. The pad of every frame holds it, so a frame needs room only for a deeper box. */
+const DOT_HALF = 3;
+/** The room that a box needs inside its frame: its inner half beyond the half of a dot. `depth` is its size across the side. */
+export const innerRoom = (depth: number) => Math.max(0, depth / 2 - DOT_HALF);
+const across = (p: Size, side: Face) => horizontal(side) ? p.h : p.w;
+
+/** Whether a frame of the network can need inner room: a pin on a frame is deeper than a dot on some side. A start
+ * whose packer has no room stays out of the search of such a sheet (`search.ts`). */
+export function needsRoom(net: Pick<Network, 'items' | 'pins'>): boolean {
+  const { onFrame } = frameEnds(net.items);
+  return net.pins.some(p => onFrame(p) && innerRoom(Math.max(p.w, p.h)) > 0);
+}
+
+/** The inner room of each frame for these seats: on each side the room of its deepest box (D11). No entry for a
+ * frame that needs none, and `undefined` when no frame does, so a sheet without such a box packs as it did. */
+function roomOf(net: Network, orders: ReadonlyMap<string, Sides>): Rooms | undefined {
+  const rooms: Record<string, Record<Face, number>> = {};
+  for (const item of net.items) if (item.kind === 'group') {
+    const sides = orders.get(item.id)!, deepest = (side: Face) => sides[side].reduce((n, { pin }) => Math.max(n, innerRoom(across(pin, side))), 0);
+    const room = { N: deepest('N'), E: deepest('E'), S: deepest('S'), W: deepest('W') };
+    if (room.N || room.E || room.S || room.W) rooms[item.id] = room;
+  }
+  return Object.keys(rooms).length ? rooms : undefined;
+}
+const sameRooms = (a: Rooms | undefined, b: Rooms | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+/** Whether the seats `sides` of an item fit the room that the last pack gave it. Only a frame needs room. */
+const roomFits = (item: Item, sides: Sides, given: Rooms | undefined) => item.kind !== 'group' ||
+  faces.every(side => sides[side].every(({ pin }) => innerRoom(across(pin, side)) <= (given?.[item.id]?.[side] ?? 0)));
+
+/** The packs of the scenes that asked for inner room, counted where they happen. */
+export interface PackWork {
+  /** Scenes with room in some pack. */
+  scenes: number;
+  /** Their packs. */
+  packs: number;
+  /** Scenes that reached the bound with seats that still moved, and got the pack with the union of the room. */
+  union: number;
+  /** The most packs of one scene: at most `PACKS`. */
+  most: number;
+}
+/** The packs of one ordinary scene: the first, one for each of the three passes, and one with the union of the room. */
+export const PACKS = 5;
+
 /** What a start can ask of `placeScene` beyond its packer. */
 export interface SceneOptions {
   /** The axis of the paired containers of a paired start. */
@@ -475,34 +518,78 @@ export interface SceneOptions {
   plan?: PortPlan;
   /** The aim rule of `orderPorts`: on unless `false`. The search compares a start with it and without it. */
   aim?: boolean;
+  /** Counts the packs of a scene with inner room. */
+  work?: PackWork;
 }
 
-/** Alternate positions and side assignments. The last pass freezes the measured
- * order before repacking so a change of side cannot overflow a body. */
-export function placeScene(network: Network, place: Placer, variant: number, outward = false, { paired, plan, aim = true }: SceneOptions = {}): Scene {
-  const net = { ...network, items: network.items.map(item => ({ ...item })) };
-  const pack = () => extendBars(net, place(net, variant));
+/**
+ * Alternate positions and side assignments. The last pass freezes the measured
+ * order before repacking so a change of side cannot overflow a body.
+ *
+ * A frame gets inner room for the boxes of its own pins, only on the sides that hold them (`roomOf`). The room follows
+ * the seats from pass to pass, so a change of room is a new pack like a change of size. Side and size can chase each
+ * other: a packer can mirror two frames after each change. The bound: the three passes with the exact room of their
+ * seats. If the seats then ask for room that the last pack did not give, one more pack gives the union of the room of
+ * the last and the new seats, and each item takes the newest seats that fit its box and its room. A scene has at most
+ * `PACKS` packs, and its seats always have their room.
+ */
+export function placeScene(network: Network, place: Placer, variant: number, outward = false, { paired, plan, aim = true, work }: SceneOptions = {}): Scene {
+  const net: Network = { ...network, items: network.items.map(item => ({ ...item })) };
+  let packs = 0, roomy = false, union = false;
+  const pack = () => { packs++; roomy ||= !!net.room; return extendBars(net, place(net, variant)); };
+  const give = (room: Rooms | undefined) => { if (room) net.room = room; else delete net.room; };
+  const done = (boxes: Placement, orders: Map<string, Sides>) => {
+    if (work && roomy) { work.scenes++; work.packs += packs; work.most = Math.max(work.most, packs); if (union) work.union++; }
+    return assemble(net, boxes, orders);
+  };
+  const order = (boxes: Placement) => orderPorts(net, boxes, variant, outward, paired, plan, undefined, aim);
   let boxes = pack();
   for (let pass = 0; ; pass++) {
-    const orders = orderPorts(net, boxes, variant, outward, paired, plan, undefined, aim);
+    const orders = order(boxes);
     let grew = false;
     for (const item of net.items) {
       const { w, h } = required(item, orders.get(item.id)!);
       if (item.w < w || item.h < h) grew = true;
       item.w = w; item.h = h;
     }
+    const room = roomOf(net, orders);
+    if (!sameRooms(room, net.room)) grew = true;
+    give(room);
     if (grew) boxes = pack();
-    if (!grew) return assemble(net, boxes, orders);
+    if (!grew) return done(boxes, orders);
     if (pass === 2) {
       // Repacking can reverse neighbours. Reconsider faces only where
       // the new order fits the final body without another size change.
-      const final = orderPorts(net, boxes, variant, outward, paired, plan, undefined, aim);
+      const final = order(boxes);
+      const fits = (item: Item, sides: Sides) => {
+        const size = required(item, sides), box = boxes[item.id]!;
+        return size.w <= box.w && size.h <= box.h && roomFits(item, sides, net.room);
+      };
+      if (net.items.some(item => !roomFits(item, final.get(item.id)!, net.room))) {
+        // The new seats ask for room that the last pack did not give. One pack with the room and the sizes of both.
+        const wanted = roomOf(net, final), given = net.room;
+        const rooms: Record<string, Record<Face, number>> = {};
+        for (const id of new Set([...Object.keys(given ?? {}), ...Object.keys(wanted ?? {})])) {
+          const a = given?.[id], b = wanted?.[id], most = (side: Face) => Math.max(a?.[side] ?? 0, b?.[side] ?? 0);
+          rooms[id] = { N: most('N'), E: most('E'), S: most('S'), W: most('W') };
+        }
+        for (const item of net.items) {
+          const size = required(item, final.get(item.id)!);
+          item.w = Math.max(item.w, size.w); item.h = Math.max(item.h, size.h);
+        }
+        give(rooms);
+        union = true;
+        boxes = pack();
+        const last = order(boxes);
+        // The seats of the last pass still fit: no box and no room became smaller.
+        for (const item of net.items) for (const sides of [last.get(item.id)!, final.get(item.id)!]) if (fits(item, sides)) { orders.set(item.id, sides); break; }
+        return done(boxes, orders);
+      }
       for (const item of net.items) {
         const sides=final.get(item.id)!;
-        const size=required(item,sides);
-        if (size.w<=boxes[item.id]!.w && size.h<=boxes[item.id]!.h) orders.set(item.id,sides);
+        if (fits(item, sides)) orders.set(item.id,sides);
       }
-      return assemble(net, boxes, orders);
+      return done(boxes, orders);
     }
   }
 }

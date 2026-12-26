@@ -79,6 +79,9 @@ export interface SearchWork {
   /** Orthogonal routes tried on a spread scene with an end on a frame (`routeProposal`). Not in `routes`: they
    * take no proposal. Absent when there was none. */
   frameRetries?: number;
+  /** The packs of the scenes that asked for inner room in a frame: at most five a scene (`PackWork`, `place.ts`).
+   * Absent on a sheet without such a scene. */
+  framePacks?: import('./place.js').PackWork;
   refinements: number;
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */

@@ -1,5 +1,5 @@
 import { frameEnds } from '../attachment.js';
-import { center, meetsTitle, titleBeside } from './place.js';
+import { center, innerRoom, meetsTitle, titleBeside } from './place.js';
 import type { Body, Drawing, Face, Network, Rect, Scene, Terminal, Wire } from './types.js';
 
 /** Only before routing, swap the unused upper and lower insets to make
@@ -15,7 +15,9 @@ function bottomRoom(frame: Body, scene: Scene, items: Map<string,Body>) {
   if (!boxes.length) return;
   const above=Math.min(...boxes.map(b=>b.y))-frame.y;
   const below=frame.y+frame.h-Math.max(...boxes.map(b=>b.y+b.h));
-  const move=Math.min(above-8,frame.title.h+14-below);
+  // The boxes of the frame itself on its top side keep their inner room, as in the packers (`innerRoom`).
+  const room=scene.pins.reduce((n,p)=>p.owner===frame.id && p.side==='N' ? Math.max(n,innerRoom(p.h)) : n,0);
+  const move=Math.min(above-8-room,frame.title.h+14-below);
   if (move<=0) return;
   for (const b of boxes) {
     b.y-=move;
