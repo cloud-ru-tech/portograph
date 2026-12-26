@@ -145,7 +145,7 @@ export function alignPorts(input: InputDocument, layout: ResolvedLayout, box: (n
     // The other points after the slots.
     const last = at.at(-1)!, step = (hi - last) / (rest.length + 1);
     const tail = tracks?.after(last, rest.length);
-    if (rest.length && (tracks ? !tail : step < p / 2)) fail(target.get(anchors.at(-1)!)!.link, rest.map(x => x.point), `side ${side} of ${node} (align) has ${rest.length} more point${rest.length === 1 ? '' : 's'} after its slots, but only ${px(hi - last)} px after the last slot; put ${rest.length === 1 ? 'that link end' : 'those link ends'} on another side, or remove align`);
+    if (rest.length && (tracks ? !tail : step < p / 2)) fail(target.get(anchors.at(-1)!)!.link, rest.map(x => x.point), `side ${side} of ${node} (align) has ${rest.length} more point${rest.length === 1 ? '' : 's'} after its slots, but only ${px(tracks?.remaining(last) ?? hi - last)} px after the last slot; put ${rest.length === 1 ? 'that link end' : 'those link ends'} on another side, or remove align`);
     problems.push(...local);
     if (local.length) { done.set(sideKey, evenPlaces(node, side, own, rest)); return true; }
     const result = new Map<string, number>();

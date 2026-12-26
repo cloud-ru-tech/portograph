@@ -1,3 +1,4 @@
+import { pillExit, portBox } from '../geometry/port-box.js';
 import type { Box, Geometry } from '../geometry/types.js';
 import { groupAncestors } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
@@ -96,10 +97,17 @@ export function checkLines(input: InputDocument, layout: ResolvedLayout, result:
       // same half pixel of numeric error as the router's box-side test (e.g. 167.99 for 168).
       const checkPin = named || !route.fallback;
       const next = which === 'from' ? route.points[1] : route.points.at(-2);
-      if ('group' in end && named && link.route && at && (!next || !leavesSide(at, next, exitSide(input, link.route[which], link.route[which === 'from' ? 'to' : 'from'])))) {
-        defects.push({ code: 'route-attachment', ids: [link.id, end.group, key], location,
-          message: `The ${which} end leaves side ${side} of ${end.group} in the wrong direction.`, hint: routeHint(route) });
-        continue;
+      if ('group' in end && named && link.route && at) {
+        const exit = exitSide(input, link.route[which], link.route[which === 'from' ? 'to' : 'from']);
+        const size = box?.portPills?.[key];
+        const visible = size && pillExit(route.points, portBox(at, expected, size).box, which === 'from');
+        const beyond = visible && route.points[visible.next];
+        if (!next || !leavesSide(at, next, exit) || !visible || !leavesSide(at, visible.edge, exit)
+            || !beyond || !leavesSide(visible.edge, beyond, exit)) {
+          defects.push({ code: 'route-attachment', ids: [link.id, end.group, key], location,
+            message: `The ${which} end leaves side ${side} of ${end.group} in the wrong direction.`, hint: routeHint(route) });
+          continue;
+        }
       }
       if (at && box && side === expected && onSide(box.box, expected, at) && (!checkPin ||
           result.portPoints[key]?.some(p => p.side === side && Math.hypot(p.at[0] - at[0], p.at[1] - at[1]) <= 0.5))) continue;

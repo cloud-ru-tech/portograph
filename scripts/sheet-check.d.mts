@@ -24,3 +24,4 @@ export function row(file: string, cells: Record<string, string>): string;
 export interface FileResult { file: string; status: string; line?: string; problems?: Record<string, string[]>; error?: string; detail?: string; ms: number }
 export function diagnosticLines(file: string, result: FileResult): string[];
 export function measureFile(api: object, file: string, root?: string, cache?: { write(file: string, source: string, entry: { saved: string }): void }): FileResult;
+export function handExportProblems(doc: Doc, geometry: object, routes: object, svg: string, xml: string): string[];

@@ -148,18 +148,25 @@ export const hasScreenSizes = (doc: Classes) => setBy(doc, minimum).length > 0;
 /** Whether any declared class sets a text size or a label turn. `minScreenPx` is neither: it never changes a drawing. */
 export const hasNameStyles = (doc: Classes) => setBy(doc, style => size(style) ?? turn(style)).length > 0;
 
-/** The one warning of the hand layout commands: their fonts are fixed, they already turn each label on a top or
- * bottom side, and they make no viewport check. Absent when the input asks for none of these; `turn: auto` asks
- * for nothing. */
-export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'>) {
-  const sizes = setBy(doc, size), turns = setBy(doc, style => turn(style) === 'always' ? true : undefined);
+/** Hand node fonts stay fixed. Group ports apply their own class fields.
+ * A class shared with a node must still warn for that node. */
+export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'> & Partial<Pick<InputDocument, 'groups' | 'nodes'>>) {
+  const tokens = (item: { class?: string }) => item.class?.split(/\s+/) ?? [];
+  const groupStyles = new Set(Object.values(doc.groups ?? {}).flatMap(g =>
+    g.ports?.length ? [...tokens(g), ...g.ports.flatMap(tokens)] : []));
+  const nodeStyles = new Set(Object.values(doc.nodes ?? {}).flatMap(n => [...tokens(n), ...(n.ports ?? []).flatMap(tokens)]));
+  const fixed = (name: string) => !groupStyles.has(name) || nodeStyles.has(name);
+  const sizes = setBy(doc, size).filter(name => fixed(name) || doc.classes?.[name]?.title?.fontSize !== undefined);
+  const turns = setBy(doc, style => turn(style) === 'always' ? true : undefined).filter(fixed);
   const minima = setBy(doc, minimum);
   const screen = [
     ...(doc.sheet?.viewport ? ['sheet.viewport'] : []),
     ...(minima.length ? [`minScreenPx of the input classes ${minima.join(', ')}`] : []),
   ];
   const parts = [
-    ...(sizes.length ? [`the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
+    ...(sizes.length ? [groupStyles.size
+      ? `hand node and group title fonts stay fixed for ${sizes.join(', ')}. Class sizes apply only to group ports`
+      : `the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
     ...(turns.length ? [`turn: always of the input classes ${turns.join(', ')} has no effect: a hand layout already turns each port label on a top or bottom side`] : []),
     ...(screen.length ? [`a hand layout has no viewport check: ${screen.join(' and ')} ${screen.length > 1 || minima.length > 1 ? 'have' : 'has'} no effect`] : []),
   ];

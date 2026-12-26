@@ -2,7 +2,7 @@ import { placeLabels } from '../geometry/place-labels.js';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { parseInput } from '../parse.js';
-import { HAND_GROUP_PORTS_UNSUPPORTED, handGroupPortDiagnostic, requireSupportedGroupPorts } from '../group-port-guard.js';
+import { handGroupPortDiagnostic } from '../group-port-guard.js';
 import { checkLayoutText } from '../layout-file/check.js';
 import { routeLayout } from '../route/index.js';
 import { renderSvg, renderDrawio, renderPng } from './index.js';
@@ -68,7 +68,6 @@ export async function renderMain(args: string[]): Promise<number> {
     }
     if (theme) throw Error('--theme applies to automatic layouts and saved JSON layouts');
     const input = parseInput(text);
-    requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
     const check = checkLayoutText(input, layoutText);
     for (const issue of [...check.errors, ...check.warnings]) process.stderr.write(`${issue.severity} ${issue.code} ${issue.path}: ${issue.message}\n`);
     // --preview: write the picture also when the layout has errors (the exit code stays 1). A port-align error of the
@@ -80,13 +79,19 @@ export async function renderMain(args: string[]): Promise<number> {
     const failed = !check.resolved || routed.errors.length > 0;
     if (failed && !preview) return 1;
     if (failed) process.stderr.write('preview: the layout has errors; the picture shows the even places of the sides with a port-align error, and exit code 1 stays\n');
-    const placed = placeLabels(input, routed.geometry, routed.routes, { layout });
+    const partial = failed && Object.values(input.groups).some(g => g.ports?.length);
+    const placed = placeLabels(input, routed.geometry, routed.routes, { layout, preview: partial });
+    if (partial) {
+      const drawn = new Set(placed.links.map(link => link.id));
+      for (const link of layout.links) if (!link.bus && !drawn.has(link.id))
+        process.stderr.write(`preview: link ${link.id} has no drawable route and was omitted\n`);
+    }
     for (const collision of placed.collisions) process.stderr.write(`warning ${collision.message}\n`);
     const render = extension === '.svg' ? renderSvg : extension === '.drawio' ? renderDrawio : renderPng;
     // A drawio file carries the layout file text only when the layout check and the router give no errors:
     // import-drawio starts from it. The text as given keeps the order of the buses, so the legend is the same.
     const carried = extension === '.drawio' && !failed ? layoutText : undefined;
-    const result = render(input, routed.geometry, routed.routes, { scale, legend, placed, ...(carried === undefined ? {} : { layout: carried }) });
+    const result = render(input, routed.geometry, routed.routes, { scale, legend, placed, preview: partial, ...(carried === undefined ? {} : { layout: carried }) });
     await writeFile(outputPath!, result);
     return failed ? 1 : 0;
   } catch (error) {

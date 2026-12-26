@@ -2,7 +2,8 @@ import type { Box, Geometry } from './types.js';
 import { DEFAULT_STYLE } from './style.js';
 import { pictureLabelCollisions } from './picture-collisions.js';
 import type { Endpoint, InputDocument, Port } from '../schema.js';
-import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
+import { checkFramePorts } from './frame-port-check.js';
+import { clipWire, portBox } from './port-box.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { checkTopology, endpointPort } from '../layout-file/ends.js';
 import { linkIds } from '../link-id.js';
@@ -19,10 +20,11 @@ export const longestSegment = labelPosition;
  * A port pill, centred on the box side at its point. `box` is the drawn extent: on N and S the pill is turned
  * (`turned`), so `box.w` is the pill height and `box.h` its length. `ends` are the links and buses that end on it.
  */
-export interface DrawnPort { id: string; owner: string; port: Port; point: Point; side: Side; box: Box; turned: boolean; ends: string[] }
-export function placeLabels(input: InputDocument, geometry: Geometry, routes: RenderRoutes = { links: [] }, options: { partial?: boolean; layout?: ResolvedLayout | Pick<ResolvedLayout, 'ports'> } = {}) {
+export interface DrawnPort { id: string; owner: string; port: Port; point: Point; side: Side; box: Box; turned: boolean; fontSize?: number; ends: string[] }
+export function placeLabels(input: InputDocument, geometry: Geometry, supplied?: RenderRoutes, options: { preview?: boolean | undefined; partial?: boolean; layout?: ResolvedLayout | Pick<ResolvedLayout, 'ports'> } = {}) {
   if (options.layout && 'links' in options.layout) checkTopology(input, options.layout);
-  else requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, options.layout);
+  if (!options.partial) checkFramePorts(input, geometry, supplied, options.preview);
+  const routes = supplied ?? { links: [] };
   const ids = linkIds(input);
   const contentIds = [...geometry.groups.map(g => g.id), ...geometry.nodes.map(n => n.id), ...ids];
   if (new Set(contentIds).size !== contentIds.length) throw new Error('Render requires distinct node, group and link ids for editable cells');
@@ -40,10 +42,11 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
     if (!port) return false;
     const old = ports.get(pid);
     if (old) { if (end && !old.ends.includes(end)) old.ends.push(end); return true; }
-    const { width: w, height: h } = owners.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
-    const turned = side === 'N' || side === 'S';
-    const box: Box = turned ? { x: point[0] - h / 2, y: point[1] - w / 2, w: h, h: w } : { x: point[0] - w / 2, y: point[1] - h / 2, w, h };
-    ports.set(pid, { id: pid, owner: node, port, point, side, box, turned, ends: end ? [end] : [] });
+    const size: { width: number; height: number; fontSize?: number } =
+      owners.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
+    const { fontSize } = size;
+    ports.set(pid, { id: pid, owner: node, port, point, side, ...portBox(point, side, size),
+      ...(fontSize === undefined ? {} : { fontSize }), ends: end ? [end] : [] });
     return true;
   };
   // Each declared port of a port list is drawn, with or without a link.
@@ -54,12 +57,13 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
   const links = input.links.flatMap((link, index) => {
     const id = ids[index]!, route = byRoute.get(id);
     if (busOf.has(id)) return [];
-    if (!route && options.partial) return [];
+    if (!route && (options.partial || options.preview)) return [];
     if (!route) throw new Error(`Link ${id} has no route`);
     const from = boxes.get(ownerId(link.from)), to = boxes.get(ownerId(link.to));
     if ((!from || !to) && options.partial) return [];
     if (!from || !to) throw new Error(`Link ${id} has an endpoint without geometry`);
     const { points, fromSide, toSide, fallback } = route;
+    if (options.preview && !points.some(p => p[0] !== points[0]![0] || p[1] !== points[0]![1])) return [];
     if (options.partial && (points.length < 2 || points.some(p => p.length !== 2 || !p.every(Number.isFinite)))) return [];
     if (points.length < 2 || points.some(p => p.length !== 2 || !p.every(Number.isFinite))) throw new Error(`Link ${id} has invalid route points`);
     for (const [which, side, point] of [['from', fromSide, points[0]!], ['to', toSide, points.at(-1)!]] as const) {
@@ -68,9 +72,16 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
       if (!pid) continue;
       if (!addPort(ownerId(end), pid, side, point, id)) throw new Error(`Link ${id} has an unknown port`);
     }
-    const label = labelPosition(points, geometry.linkLabels?.[id]?.position ?? 0.5);
+    const position = geometry.linkLabels?.[id]?.position ?? 0.5;
+    const frame = (end: Endpoint) => 'group' in end && end.port !== undefined;
+    const box = (end: Endpoint) => ports.get(endpointPort(end) ?? '')?.box;
+    // The longest visible run can differ from the longest stored segment.
+    // Keep an explicit fraction on its authored segment.
+    const clipped = link.label && position === 0.5 && (frame(link.from) || frame(link.to))
+      ? clipWire(points, box(link.from), box(link.to)) : undefined;
+    const label = labelPosition(clipped?.visible ?? points, position);
     const direct = route.direct ?? geometry.linkLabels?.[id]?.direct ?? false;
-    return { id, link, from, to, fromSide, toSide, points, label, fallback, direct,
+    return { id, link, from, to, fromSide, toSide, points, label, fallback, direct, ...(clipped ? { labelPath: clipped } : {}),
       labelBox: link.label ? linkLabelBox(link.label, label.middle, label.angle) : undefined };
   });
   const labelBoxes = links.flatMap(link => link.labelBox ? [{ id: link.id, box: link.labelBox }] : []);
@@ -100,7 +111,7 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
     const host = b.host;
     return b.pieces.map((points, i) => ({ id: b.id, link: b.link, points: [...points], fallback: false, direct: false, bus: true,
       ...(i === 0 ? { labelBox: b.labelBox } : {}), ...(i === host ? { host: true } : {}),
-      ...(i >= b.trunk.length ? { tap: b.taps[i - b.trunk.length]!.node } : {}) }));
+      ...(i >= b.trunk.length ? { tap: b.taps[i - b.trunk.length]!.node, tapPort: b.taps[i - b.trunk.length]!.port } : {}) }));
   });
   const defects = pictureLabelCollisions(input, geometry, {links: [...links, ...busEntries],ports:[...ports.values()],dots: [...dots, ...buses.flatMap(b => b.dots)]});
   const title = input.title ? measureText(input.title, { ...RENDER_FONTS.title, weight: 700 }) : undefined;

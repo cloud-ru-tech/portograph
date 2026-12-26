@@ -143,24 +143,30 @@ describe('named group ports in a layout file', () => {
     expect(() => placeLabels(doc, routed.geometry, routed.routes, options)).toThrow(guarded);
   });
 
-  it('allows geometry and distinguishes the route auto and render guards', () => {
+  it('renders an explicit hand layout and keeps the separate fallback error', () => {
     const stem = 'test/fixtures/group-ports/layout-port-slots';
     const dir = mkdtempSync(join(tmpdir(), 'pg-group-port-cli-'));
     const output = join(dir, 'picture.svg');
     try {
       for (const command of ['geometry', 'route', 'render']) {
         const extra = command === 'render' ? ['--output', output] : [];
-        const run = spawnSync(process.execPath, ['bin/portograph.mjs', command, stem + '.input.yaml', '--layout', stem + '.layout.yaml', ...extra], { encoding: 'utf8' });
+        const source = command === 'render' ? 'test/fixtures/group-ports/frame-port-label-room' : stem;
+        const run = spawnSync(process.execPath, ['bin/portograph.mjs', command, source + (command === 'render' ? '.yaml' : '.input.yaml'), '--layout', source + '.layout.yaml', ...extra], { encoding: 'utf8' });
         if (command === 'geometry') {
           expect(run.status).toBe(0);
           expect(JSON.parse(run.stdout).ports).toContainEqual(expect.objectContaining({ group: 'hall' }));
           continue;
         }
+        if (command === 'render') {
+          expect(run.status, run.stderr).toBe(0);
+          expect(run.stderr).toBe('');
+          expect(existsSync(output)).toBe(true);
+          continue;
+        }
         expect(run.status, command).toBe(1);
         expect(run.stdout, command).toBe('');
-        expect(run.stderr, command).toContain(command === 'route' ? 'auto does not support group port hall.east02' : 'group-ports-unsupported $.groups.1.ports');
+        expect(run.stderr, command).toContain('auto does not support group port hall.east02');
       }
-      expect(existsSync(output)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

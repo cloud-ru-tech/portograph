@@ -9,8 +9,7 @@ rule in this document. A change to a rule increments the schema version.
 The contract applies to the SVG of the automatic layout engine: `portograph render` with no hand
 layout, `render(model)` and `renderAutoSvg(drawing)`. The replay of a saved layout
 (`portograph render saved.layout.json`, or `--layout saved.layout.json` with the YAML) is in the
-contract also: the same writer draws it. Only the SVG of a [hand layout](hand-layout.md)
-(`--layout sheet.layout.yaml`) comes from a different writer and is not in this contract. For the draw.io export, see the
+contract also: the same writer draws it. The [hand layout](hand-layout.md) writer uses the schema 1 attributes for groups, nodes, ports, ordinary links and their labels on sheets with group ports. A bare end has an empty port element, and a bare group end has no dot. Hand buses and metadata selection are outside this SVG contract. Hand sheets without group ports keep their earlier markup. For the draw.io export, see the
 [draw.io binding contract](drawio-binding-contract.md).
 
 ## 1. File format
@@ -132,7 +131,7 @@ that `data-id` and `data-pg-kind="node"` or `data-pg-kind="group"`. Readers that
 `named` port belongs to a node must add support for group owners in schema 1. A `frame` port
 belongs to a group. An `anonymous` port belongs to a node, or to a bus for the joint of a bus tap.
 
-A port element is not a child of the element of its owner. Do not use the element tree.
+The hand writer nests a node port inside its node. A group port stands outside the group element, and the automatic writer keeps all ports separate from their owners. Use `data-owner` for both writers.
 
 ### 4.2 The two ends of a link
 
