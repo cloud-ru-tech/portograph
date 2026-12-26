@@ -68,7 +68,7 @@ export type IssueCode =
   | 'yaml' | 'root-field' | 'version' | 'section'
   | 'node-missing' | 'node-unknown' | 'node-duplicate' | 'cell-syntax' | 'cell-overlap'
   | 'group-title' | 'group-unknown' | 'group-duplicate' | 'group-members' | 'group-foreign-node' | 'group-overlap' | 'group-empty'
-  | 'group-ports-unsupported' | 'group-port-align-unsupported'
+  | 'group-ports-unsupported'
   | 'link-missing' | 'link-unknown' | 'link-duplicate' | 'link-syntax'
   | 'channel-range' | 'channel-repeat' | 'route-turn' | 'jump-blocked' | 'channel-blocked'
   | 'port-side' | 'port-position' | 'link-auto'
@@ -112,11 +112,13 @@ export interface AttachEnd {
   placed?: true;
 }
 
-/** One slot of a port list after the check: a declared port, or a gap. `point` is the port key `owner.port#n` or a gap key. */
-export type ResolvedPortSlot = (
+/** One owner, shared by resolved slots, geometry and routes. */
+export type PortOwner =
   | { node: string; group?: never }
-  | { group: string; node?: never }
-) & {
+  | { group: string; node?: never };
+
+/** One slot after the check. `point` is the port key `owner.port#n` or a gap key. */
+export type ResolvedPortSlot = PortOwner & {
   side: Side;
   /** Position on the side, from 1, counting the gaps. */
   order: number;
@@ -127,11 +129,13 @@ export type ResolvedPortSlot = (
   align?: true;
 };
 
-export function portSlotOwner(slot: ResolvedPortSlot): AttachEnd['owner'] {
+export function portSlotOwner(slot: PortOwner): AttachEnd['owner'] {
   return slot.group === undefined ? { kind: 'node', id: slot.node } : { kind: 'group', id: slot.group };
 }
 
 export interface ResolvedLink {
+  /** End identities for auto and bus links, which have no AttachEnd records. */
+  ends?: { from: string; to: string };
   /** The id of the bus that draws this link. The link then has no `route`. */
   bus?: string;
   /** Label fraction on the longest segment, from its source end. Default 0.5. */
@@ -193,7 +197,7 @@ export interface ResolvedBus {
  */
 export interface ResolvedGroup { titleAnchor?: TitleAnchor; id: string; rect: CellRect; explicit: boolean; parent?: string; depth: number; edges?: EdgeWords }
 
-export interface ResolvedNode { id: string; rect: CellRect; fill?: true; height?: string; width?: string }
+export interface ResolvedNode { id: string; group?: string; rect: CellRect; fill?: true; height?: string; width?: string }
 
 /** A layout file that has no errors, joined with its input file. Lists are in input order. */
 export interface ResolvedLayout {

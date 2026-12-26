@@ -24,7 +24,7 @@ export async function routeMain(args: string[]): Promise<number> {
     for (const i of [...check.errors, ...check.warnings]) process.stderr.write(`${i.severity} ${i.code} ${i.path}: ${i.message}\n`);
     if (!check.resolved) return 1;
     const result = await routeLayout(input, check.resolved, timeout === undefined ? {} : { fallbackTimeoutMs: timeout });
-    for (const i of [...result.errors, ...result.warnings]) process.stderr.write(`${i.severity} ${i.code} $.links.${i.link}: ${i.message}\n`);
+    for (const i of [...result.errors, ...result.warnings]) process.stderr.write(`${i.severity} ${i.code} ${i.group === undefined ? '$.links.' + i.link : '$.ports.' + i.group}: ${i.message}\n`);
     if (result.errors.length) return 1;
     process.stdout.write(`${JSON.stringify(result.routes, null, 2)}\n`);
     return 0;

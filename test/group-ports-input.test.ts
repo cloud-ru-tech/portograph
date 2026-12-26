@@ -103,15 +103,13 @@ describe('named group ports in the input', () => {
   it.each([
     ['an idle group port', header, '$.groups.core.ports'],
     ['an attached group port', source, '$.groups.core.ports'],
-  ])('stops automatic layout and picture checks with %s', async (_name, text, path) => {
+  ])('stops automatic layout and reports missing hand slots with %s', async (_name, text, path) => {
     const doc = parseInput(text);
     const message = 'Layout does not support group ports yet';
     const autoError = expect.objectContaining({ code: 'GROUP_PORTS_UNSUPPORTED', path, message: expect.stringContaining(message) });
     expect(() => autoLayout(doc)).toThrow(autoError);
     await expect(autoLayoutParallel(doc)).rejects.toMatchObject(autoError);
-    expect((await pg.checkSheet(doc, handLayout)).defects).toMatchObject([
-      { code: 'group-ports-unsupported', location: path, message, ids: [] },
-    ]);
+    expect((await pg.checkSheet(doc, handLayout)).defects).toContainEqual(expect.objectContaining({ code: 'port-unplaced', location: '$.ports.core' }));
   });
 
   it('refuses a programmatic group port end even when its declaration is missing', async () => {
@@ -120,9 +118,7 @@ describe('named group ports in the input', () => {
     expect(() => autoLayout(doc)).toThrow(expect.objectContaining({
       code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].to',
     }));
-    expect((await pg.checkSheet(doc, handLayout)).defects).toMatchObject([
-      { code: 'group-ports-unsupported', location: '$.links[0].to' },
-    ]);
+    expect((await pg.checkSheet(doc, handLayout.replace('links: {}', 'links: {outside: auto}'))).defects).toContainEqual(expect.objectContaining({ code: 'port-unknown', location: '$.links[0].to' }));
     const from = { ...doc, links: [{ from: doc.links[0]!.to, to: doc.links[0]!.from }] };
     expect(() => autoLayout(from)).toThrow(expect.objectContaining({
       code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].from',
@@ -156,9 +152,10 @@ links: [[core, relay, {id: trunk}]]
 
   it('refuses stale hand geometry, routes, picture checks and exports', async () => {
     const { geometry, routes } = result;
+    const stale = { code: 'layout-topology', path: '$.ports.core' };
+    expect(() => pg.computeGeometry(document, resolved)).toThrow(expect.objectContaining(stale));
+    expect(() => pg.checkPicture(document, resolved, result)).toThrow(expect.objectContaining(stale));
     for (const [name, run] of Object.entries({
-      computeGeometry: () => pg.computeGeometry(document, resolved),
-      checkPicture: () => pg.checkPicture(document, resolved, result),
       renderSvg: () => pg.renderSvg(document, geometry, routes),
       renderPng: () => pg.renderPng(document, geometry, routes),
       renderDrawio: () => pg.renderDrawio(document, geometry, routes),
@@ -166,9 +163,9 @@ links: [[core, relay, {id: trunk}]]
     })) {
       expect(run, name).toThrow(expect.objectContaining(handError));
     }
-    await expect(pg.routeLayout(document, resolved)).rejects.toMatchObject(handError);
+    await expect(pg.routeLayout(document, resolved)).rejects.toMatchObject(stale);
     const auto = pg.checkLayoutText(old, hand.replace('S N', 'auto')).resolved!;
-    await expect(pg.routeLayout(document, auto)).rejects.toMatchObject(handError);
+    await expect(pg.routeLayout(document, auto)).rejects.toMatchObject(stale);
   });
 
   it('refuses an older automatic drawing with the supplied or bound topology in Node and browser exports', async () => {
@@ -210,9 +207,9 @@ links: [[core, relay, {id: trunk}]]
     expect(() => pg.restoreAutoLayout(document, saved)).toThrow(expect.objectContaining(autoError));
   });
 
-  it('does not turn a group field path into a diagram ID', async () => {
+  it('names the missing port list on the stale layout file', async () => {
     const { defects } = await pg.checkSheet(document, hand);
-    expect(defects).toMatchObject([{ code: handError.code, location: path, ids: [] }]);
+    expect(defects).toMatchObject([{ code: 'port-unplaced', location: '$.ports.core', ids: ['core'] }]);
   });
 
   it('reports the code and path through the automatic and import CLIs', async () => {

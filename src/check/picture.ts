@@ -1,8 +1,8 @@
 import type { Box, Geometry } from '../geometry/types.js';
 import { groupAncestors } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
-import { onSide } from '../route/index.js';
-import { endpointKey } from '../route/fallback.js';
+import { leavesSide, onSide } from '../route/index.js';
+import { endpointKey, exitSide } from '../layout-file/ends.js';
 import type { RoutePoint, RouteResult, RoutedLink } from '../route/types.js';
 import { ownerId } from '../geometry/place-labels.js';
 import type { InputDocument } from '../schema.js';
@@ -91,10 +91,16 @@ export function checkLines(input: InputDocument, layout: ResolvedLayout, result:
       const key = keys[i]!, box = boxes.get(ends[i]!);
       const expected = link.route?.[which].side ?? side;
       const end = io[which];
-      const named = 'node' in end && end.port !== undefined;
+      const named = end.port !== undefined;
       // libavoid nudges bare ends along their side. Named pins keep their identity, allowing the
       // same half pixel of numeric error as the router's box-side test (e.g. 167.99 for 168).
       const checkPin = named || !route.fallback;
+      const next = which === 'from' ? route.points[1] : route.points.at(-2);
+      if ('group' in end && named && link.route && at && (!next || !leavesSide(at, next, exitSide(input, link.route[which], link.route[which === 'from' ? 'to' : 'from'])))) {
+        defects.push({ code: 'route-attachment', ids: [link.id, end.group, key], location,
+          message: `The ${which} end leaves side ${side} of ${end.group} in the wrong direction.`, hint: routeHint(route) });
+        continue;
+      }
       if (at && box && side === expected && onSide(box.box, expected, at) && (!checkPin ||
           result.portPoints[key]?.some(p => p.side === side && Math.hypot(p.at[0] - at[0], p.at[1] - at[1]) <= 0.5))) continue;
       defects.push({ code: 'route-attachment', ids: [...new Set([link.id, ends[i]!, key])], location: box ? cell(box.cell) : location,

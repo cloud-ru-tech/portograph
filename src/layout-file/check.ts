@@ -2,6 +2,7 @@ import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointText, linkIds } from '../link-id.js';
 import { sizesNotApplied } from '../class-style.js';
 import { declaredEntries } from '../validation.js';
+import { endIdentity, endpointKey, endpointPort, exitSide, opposite, portPoint } from './ends.js';
 import { portSlotOwner } from './types.js';
 import { parseLayout } from './parse.js';
 import { busMembers, resolveBuses } from './bus.js';
@@ -71,7 +72,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   const nodeIds = Object.keys(input.nodes);
   if (parsed.keys.nodes) for (const id of nodeIds) if (!parsed.keys.nodes.has(id)) error('node-missing', `$.nodes.${id}`, `node ${id} has no cell; add "${id}: <rows> <cols>"`);
   for (const id of file.nodes.keys()) if (!Object.hasOwn(input.nodes, id)) error('node-unknown', `$.nodes.${id}`, `${id} is not a node of the input file${Object.hasOwn(input.groups, id) ? `; ${id} is a group, put it under groups` : ''}`);
-  const nodes: ResolvedNode[] = nodeIds.filter(id => file.nodes.has(id)).map(id => ({ id, rect: file.nodes.get(id)!, ...(file.nodeFill?.has(id) ? { fill: true as const } : {}) }));
+  const nodes: ResolvedNode[] = nodeIds.filter(id => file.nodes.has(id)).map(id => ({ id, group: input.nodes[id]!.group, rect: file.nodes.get(id)!, ...(file.nodeFill?.has(id) ? { fill: true as const } : {}) }));
   sizeSets(nodes, file, error);
   // Rectangle intersection, not a loop over cells: the work does not grow with the span size.
   for (let j = 1; j < nodes.length; j++) for (let i = 0; i < j; i++) {
@@ -180,7 +181,8 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   for (const [i, id] of ids.entries()) {
     let value = file.links.get(id);
     const path = `$.links.${id}`;
-    if (busOf.has(id)) { if (value === undefined) links.push({ id, index: i, bus: busOf.get(id)! }); continue; }
+    const endsOfLink = { from: endIdentity(input.links[i]!.from), to: endIdentity(input.links[i]!.to) };
+    if (busOf.has(id)) { if (value === undefined) links.push({ id, index: i, ends: endsOfLink, bus: busOf.get(id)! }); continue; }
     if (value === undefined) continue;
     const link = input.links[i]!;
     const invalidPorts = (['from', 'to'] as const).filter(which => {
@@ -196,7 +198,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     if (undrawn.length) continue;
     if (value === 'auto' || 'auto' in value) {
       warning('link-auto', path, `link ${id} has no coarse route; the fallback router places it`);
-      links.push({ id, index: i, ...(value === 'auto' ? {} : { labelPosition: value.labelPosition }) });
+      links.push({ id, index: i, ends: endsOfLink, ...(value === 'auto' ? {} : { labelPosition: value.labelPosition }) });
       continue;
     }
     const fromRect = endRect(link.from, nodeRect, groupRect), toRect = endRect(link.to, nodeRect, groupRect);
@@ -222,9 +224,19 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
       const max = c.axis === 'h' ? rows : cols;
       if (c.index > max) { bad = true; error('channel-range', path, `channel ${channelName(c)} is out of range; the last ${c.axis === 'h' ? 'row' : 'column'} is ${max}, so use ${c.axis}0 to ${c.axis}${max}`, undefined, channelName(c)); }
     }
+    const from = attach(link.from, value.from, id, 'from'), to = attach(link.to, value.to, id, 'to');
+    const self = from.owner.kind === 'group' && from.placed && from.point === to.point;
+    if (self && !value.via.some(c => c.axis !== adjacentChannel(fromRect, from.side).axis)) {
+      error('route-turn', path, `self-link ${id} on ${from.point} needs a perpendicular via channel to return to the same port`, [id, from.point]);
+      continue;
+    }
     // A direct link has no channels: no route shape, no segment, no jump to check in cell space.
     if (value.corner) {
-      const legs = cornerCells(fromRect, toRect, value.from.side, value.to.side);
+      // An inward leg starts on the frame itself. Its corner can fall anywhere in the
+      // member span, so only the measured route can decide facing and obstruction.
+      const inner = exitSide(input, from, to) !== from.side || exitSide(input, to, from) !== to.side;
+      const legs = inner && adjacentChannel(fromRect, from.side).axis !== adjacentChannel(toRect, to.side).axis
+        ? [] : cornerCells(fromRect, toRect, from.side, to.side);
       if (typeof legs === 'string') { error('corner-sides', path, `link ${id}: ${legs}`, [id]); continue; }
       const own = [link.from, link.to].flatMap(e => 'node' in e ? [e.node] : []);
       // A leg runs at its port line, somewhere in the span of its end. Here a node is an error only when it covers that
@@ -240,6 +252,8 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     }
     const channels = value.direct || value.corner ? [] : fullRoute(adjacentChannel(fromRect, value.from.side), value.via, adjacentChannel(toRect, value.to.side));
     for (const e of routeShapeErrors(channels)) {
+      // A self-link returns along its first channel. No other repeat is allowed.
+      if (self && e.kind === 'repeat' && e.channel === channels.at(-1)) continue;
       bad = true;
       if (e.kind === 'repeat') error('channel-repeat', path, `channel ${channelName(e.channel)} is two times in the full route ${channels.map(channelName).join(' ')}; a route uses each channel one time (the first and the last channel come from the sides)`, undefined, channelName(e.channel));
       else error('route-turn', path, `${channelName(e.a)} and ${channelName(e.b)} are next to each other in the full route ${channels.map(channelName).join(' ')}; channels of the same letter can follow only at the start or the end (a jump); put a ${e.a.axis === 'h' ? 'v' : 'h'} channel between them`, undefined, `${channelName(e.a)} ${channelName(e.b)}`);
@@ -256,7 +270,6 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     for (const s of segments) for (const n of nodes) {
       if (blocks(n.rect, s)) error('channel-blocked', path, `the route goes along ${channelName(s.channel)} through node ${n.id} at ${cellText(n.rect)}, which spans across that channel; use another channel, or give ${n.id} a smaller span`, [id, n.id], channelName(s.channel));
     }
-    const from = attach(link.from, value.from, id, 'from'), to = attach(link.to, value.to, id, 'to');
     const sideAxis = (side: Side) => side === 'N' || side === 'S' ? 'h' as const : 'v' as const;
     const centre = (r: CellRect, side: Side) => { const t = along(r, sideAxis(side)); return t.start + t.end - 1; };
     const next = (k: number) => segments.length === 1 ? undefined : 2 * segments[k]!.channel.index;
@@ -294,7 +307,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   const alignSide = new Set(slots.filter(x => x.align).map(x => `${portSlotOwner(x).id} ${x.side}`));
   for (const l of links) {
     const r = l.route;
-    if (!r || !r.from.placed || !r.to.placed || !alignableRoute(r)) continue;
+    if (!r || !r.from.placed || !r.to.placed || !alignableRoute(input, r)) continue;
     if (alignSide.has(`${r.from.owner.id} ${r.from.side}`) && alignSide.has(`${r.to.owner.id} ${r.to.side}`)) {
       alignOff.add(`${r.from.owner.id} ${r.from.side}`).add(`${r.to.owner.id} ${r.to.side}`);
       error('port-align', `$.links.${l.id}`, `link ${l.id} joins ${r.from.point.replace(/#1$/, '')} and ${r.to.point.replace(/#1$/, '')}, which are both on sides with align; each end would follow the other, so remove align from ports.${r.from.owner.id} ${r.from.side} or from ports.${r.to.owner.id} ${r.to.side}`, [l.id, r.from.point, r.to.point]);
@@ -422,13 +435,9 @@ function endRect(end: Endpoint, nodes: Map<string, CellRect>, groups: Map<string
   return 'group' in end ? groups.get(end.group) : nodes.get(end.node);
 }
 
-const portPoint = (id: string, name: string, ordinal: number) => `${id}.${name}#${ordinal}`;
-const endpointPort = (end: Endpoint) => end.port === undefined ? undefined
-  : portPoint('group' in end ? end.group : end.node, end.port, end.ordinal ?? 1);
-
 function attach(end: Endpoint, value: LinkEnd, linkId: string, which: 'from' | 'to'): AttachEnd {
   const owner = 'group' in end ? { kind: 'group' as const, id: end.group } : { kind: 'node' as const, id: end.node };
-  const point = endpointPort(end) ?? `${linkId}:${which}`;
+  const point = endpointKey(end, linkId, which);
   return { owner, point, side: value.side, ...(value.position === undefined ? {} : { position: value.position }), ...(value.port ? { placed: true as const } : {}), order: 0 };
 }
 
@@ -444,7 +453,9 @@ function resolvePorts(input: InputDocument, file: LayoutFile, parsed: ParseResul
     .filter(issue => issue.code === 'port-syntax' && issue.severity === 'error' && issue.path.startsWith(portPath))
     .map(issue => issue.path));
   // Invalid entries have a syntax issue but no map value. The map is authoritative for entries with values.
-  const authoredIds = new Set([...(file.ports?.keys() ?? []), ...[...syntaxPaths].map(path => path.slice(portPath.length))]);
+  const authoredIds = new Set([...(parsed.keys.ports ?? [])].filter(id => file.ports?.has(id) || syntaxPaths.has(portPath + id)));
+  for (const id of file.ports?.keys() ?? []) authoredIds.add(id);
+  for (const path of syntaxPaths) authoredIds.add(path.slice(portPath.length));
   for (const id of authoredIds) {
     if (!Object.hasOwn(input.nodes, id) && !Object.hasOwn(input.groups, id)) {
       error('port-unknown', `$.ports.${id}`, `${id} is not a node or group of the input file; remove ports.${id}`, [id]);
@@ -467,9 +478,6 @@ function resolvePorts(input: InputDocument, file: LayoutFile, parsed: ParseResul
     }
     const seen = new Set<string>();
     for (const g of list) {
-      if (kind === 'group' && g.align) {
-        error('group-port-align-unsupported', path, `align on side ${g.side} of ${name} is not supported yet; remove align from ports.${id} ${g.side}`, [id]);
-      }
       const align = g.align ? { align: true as const } : {};
       for (const [i, slot] of g.slots.entries()) {
         const order = i + 1;
@@ -509,21 +517,15 @@ export function straightRoute(r: { direct?: true; corner?: true; segments: unkno
   return r.direct === true || (!r.corner && r.segments.length === 1 && r.jumps.length === 0);
 }
 
-const OPPOSITE: Record<Side, Side> = { N: 'S', S: 'N', E: 'W', W: 'E' };
-/**
- * A link that `align` can line up: a straight route (see `straightRoute`) between two node ends on opposite sides
- * (E to W, or N to S). The align resolver and the layout check use this one test.
- */
-export function alignableRoute(r: Parameters<typeof straightRoute>[0] & { from: AttachEnd; to: AttachEnd }): boolean {
-  return straightRoute(r) && r.from.owner.kind === 'node' && r.to.owner.kind === 'node' && r.to.side === OPPOSITE[r.from.side];
+/** A target for align has facing exits. Inward ends reverse the physical side. */
+export function alignableRoute(input: InputDocument, r: Parameters<typeof straightRoute>[0] & { from: AttachEnd; to: AttachEnd }): boolean {
+  return straightRoute(r) && exitSide(input, r.from, r.to) === opposite[exitSide(input, r.to, r.from)];
 }
-
-const OPPOSITE_SIDE: Record<Side, Side> = { N: 'S', S: 'N', E: 'W', W: 'E' };
 
 /** Why an inline link cannot be one straight line between its two sides (see "Inline link"), or undefined. */
 function inlineProblem(from: Endpoint, to: Endpoint, a: CellRect, b: CellRect, fs: Side, ts: Side): string | undefined {
   if (!('node' in from) || !('node' in to)) return 'an inline link joins two node ends; use direct or a coarse route for a group end';
-  if (ts !== OPPOSITE_SIDE[fs]) return `inline needs opposite sides (S N, N S, E W or W E); ${fs} ${ts} are not opposite, so use direct, corner or a coarse route`;
+  if (ts !== opposite[fs]) return `inline needs opposite sides (S N, N S, E W or W E); ${fs} ${ts} are not opposite, so use direct, corner or a coarse route`;
   const faces = fs === 'S' ? a.rows.end < b.rows.start : fs === 'N' ? a.rows.start > b.rows.end : fs === 'E' ? a.cols.end < b.cols.start : a.cols.start > b.cols.end;
   if (!faces) return `side ${fs} of the from end does not face the to end; the to end must be ${{ S: 'below', N: 'above', E: 'right of', W: 'left of' }[fs]} it`;
   const axis = fs === 'N' || fs === 'S' ? 'cols' : 'rows';

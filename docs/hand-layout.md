@@ -89,7 +89,7 @@ links:
 - **Title anchor.** `top|bottom` then `left|centre|right` (spell `centre`). The anchor moves only the title. Code reserves room for it inside the frame, above the top row or below the bottom row. It does not move a link. A link through a title is a defect (`label-collision`).
 - **Channels.** `h<n>` is below row n, `v<n>` is right of column n. `h0` and `v0` are the outer channels at the top and the left.
 - **Link key.** The input `id`, or `<from>~<to>` in input order, with the port (`r1.eth`, `r1.eth#2`). A repeated pair gets `@2`, `@3`. A reversed key is an error. The error names the correct key.
-- **Ports.** Each node that declares ports in the input has a port list: `<side> <slot> ...` groups. A slot is a name, `name#n` for a repeated name, a range `p1..p8` or `100G#5..8`, or a gap `-` between ports. Each declared port is in the list one time (`port-unplaced`, `port-unknown`, `port-repeat`). Every declared port is drawn, also without a link. An end on a declared port is `P` in the link value, with no number; any other end keeps its side. Other points of a side come after its slots. **Port slots are fixed:** without `align`, a slot is at its even place on the side and never moves to line up with a link (no fill projection, no jog removal for a port). With `align` after the side letter, each slot with a straight link is in line with the other end: `sw: E align p1..p8` gives eight straight drops to nodes in the next column (see "Ports" in section 4).
+- **Ports.** Each node or group that declares ports in the input has a port list: `<side> <slot> ...` groups. A slot is a name, `name#n` for a repeated name, a range `p1..p8` or `100G#5..8`, or a gap `-` between ports. Each declared port is in the list one time (`port-unplaced`, `port-unknown`, `port-repeat`). Every declared port is drawn, also without a link. An end on a declared port is `P` in the link value, with no number; any other end keeps its side. Other points of a side come after its slots. **Port slots are fixed:** without `align`, a slot is at its even place on the side and never moves to line up with a link (no fill projection, no jog removal for a port). With `align` after the side letter, each slot with a straight link is in line with the other end: `sw: E align p1..p8` gives eight straight drops to nodes in the next column (see "Ports" in section 4).
 - **Link value.** `<from side> <to side> [via ...]`, `<from side> <to side> direct`, `<from side> <to side> corner`, or `auto`. Sides: `N E S W`. A number fixes the position on a side: `N2`. A last word `@fraction` (0 to 1, from the source) moves the label: `S N direct @0.3`. The default is `@0.5`.
 - **Default route** (no via). The two adjacent channels: one channel (a straight line or one jog), an L, or a jump across empty cells.
 - **Via.** The channels between the two adjacent channels. The letters alternate (`h`, `v`, `h`). A corner of a channel route is always at the crossing of two channels.
@@ -105,7 +105,7 @@ links:
 - **A link into the top of a node crosses the title of its group.** The default title is at the top left. Move the anchor, or make the frame wider than its nodes, before you render.
 - **A wide span blocks routes.** A node at `7 1-6` blocks `v1`–`v5` in row 7. Use the smallest span that gives the centre you want.
 - **The adjacent channel comes from the side.** Do not write it in the via. `W` of a node in column 3 is `v2`, `E` is `v3`, `N` of row 4 is `h3`, `S` is `h4`.
-- **A channel can appear one time only in a route.** A route that goes out and comes back through the same channel is an error.
+- **Use each channel once.** A self-link on one group port returns through its starting channel. Give it a turn, for example `P P h1` at a `W` port in row 1.
 - **A jump must cross empty cells only,** over the full span of the end node.
 - **A declared port is `P`.** Its side is in the port list, not in the link value. To move the port, edit the port list; all its links follow.
 - **A pill at a corner or a busy side makes the node larger.** Put many ports on the long side of a node; spread a 48-port switch over `N` and `S`.
@@ -142,6 +142,8 @@ This is advice from the proof runs, not rules. Your eye decides.
 - Put the label with `@fraction` in a part of the trunk without taps.
 
 ### Ports
+
+- **Group ports.** Write `site: W align uplink - spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. For now use explicit routes and inspect with `geometry`, `route` and `check`. Hand render and draw.io import still refuse group ports.
 
 - Copy the physical order of the device: uplinks on one side, access ports in order on the opposite side, a gap (`-`) between port groups.
 - Put the side of a port towards the node at the other end of its link. Order the ports on a side in the order of their far ends, so that the links do not cross near the node.

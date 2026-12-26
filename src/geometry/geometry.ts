@@ -2,7 +2,9 @@ import { measureNodeContent, placeNodeContent } from './node-content.js';
 import { alignPorts } from './align.js';
 import { portPill } from '../text/index.js';
 import type { InputDocument } from '../schema.js';
-import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
+import { checkTopology, endpointPort, within, portPoint } from '../layout-file/ends.js';
+import { portSlotOwner, SIDES } from '../layout-file/types.js';
+import { framePlaces, growFrameTracks, type FrameRun, type FramePlaces } from './frame-slots.js';
 import type { CellRect, ResolvedGroup, ResolvedLayout, Side, TrackRange } from '../layout-file/types.js';
 import { channelName } from '../layout-file/route.js';
 import { edgeSlots } from '../layout-file/edges.js';
@@ -11,7 +13,7 @@ import type { TextMeasure } from './measure.js';
 import { straightLabelSpace } from './label-space.js';
 import { DEFAULT_STYLE } from './style.js';
 import type { GeometryStyle } from './style.js';
-import type { Box, ChannelGeometry, ChannelLanes, Geometry, GroupGeometry, LaneLevel, NodeGeometry, TrackGeometry } from './types.js';
+import type { Box, ChannelGeometry, ChannelLanes, Geometry, GroupGeometry, LaneLevel, NodeGeometry, PortGeometry, TrackGeometry } from './types.js';
 
 export interface GeometryOptions {
   /** Lanes for each channel name (`h3`, `v0`). A channel that is not in the map has 0 lanes. Default: `estimateLanes`. */
@@ -76,38 +78,44 @@ function trackSizes(count: number, needs: Need[], inner: (n: number) => number, 
 
 /** The geometry step: it measures the content and gives boxes and channel bands. It moves nothing. */
 export function computeGeometry(input: InputDocument, layout: ResolvedLayout, options: GeometryOptions = {}): Geometry {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, layout);
+  checkTopology(input, layout);
   const style: GeometryStyle = { ...DEFAULT_STYLE, ...options.style };
   const measure = options.measure ?? estimateText;
   const lanes = options.lanes ?? estimateLanes(layout);
   const { rows, cols } = layout;
 
-  // Attachment points on each side of each node.
-  const points = new Map<string, Record<Side, Map<string, string | undefined>>>();
-  for (const n of layout.nodes) points.set(n.id, { N: new Map(), E: new Map(), S: new Map(), W: new Map() });
+  // One entry per point, including gaps and idle ports. Each face has its own fan.
+  const points = new Map<string, Record<Side, Set<string>>>();
+  for (const { id } of [...layout.nodes, ...layout.groups]) points.set(id, { N: new Set(), E: new Set(), S: new Set(), W: new Set() });
   for (const link of layout.links) for (const end of link.route ? [link.route.from, link.route.to] : []) {
-    if (end.owner.kind !== 'node') continue;
-    const m = /^[^.]+\.([^#]+)#(\d+)$/.exec(end.point);
-    let label: string | undefined;
-    if (m) {
-      const port = input.nodes[end.owner.id]!.ports.filter(p => p.name === m[1])[Number(m[2]) - 1];
-      label = port?.label ?? port?.name;
-    }
-    points.get(end.owner.id)![end.side].set(end.point, label);
+    points.get(end.owner.id)![end.side].add(end.point);
   }
-  // A bus has one tap point on a side of a node, for all its member links there.
-  for (const bus of layout.buses ?? []) for (const tap of bus.taps) points.get(tap.owner.id)![tap.side].set(tap.point, undefined);
-  // Each slot of a port list is a point: a port with or without a link, or a gap (see "Ports" in the format).
-  for (const slot of layout.ports ?? []) points.get(slot.node!)![slot.side].set(slot.point, undefined);
+  for (const bus of layout.buses ?? []) for (const tap of bus.taps) points.get(tap.owner.id)![tap.side].add(tap.point);
+  for (const slot of layout.ports ?? []) points.get(portSlotOwner(slot).id)![slot.side].add(slot.point);
+
+  // Count both ends of a self-link and include ends without a coarse route.
+  const fans = new Map<string, { inward: number; outward: number }>();
+  for (const { from, to } of input.links) for (const [end, other] of [[from, to], [to, from]] as const) {
+    if (!('group' in end) || end.port === undefined) continue;
+    const key = endpointPort(end)!;
+    const fan = fans.get(key) ?? { inward: 0, outward: 0 };
+    if (within(input, end.group, 'group' in other ? other.group : other.node)) fan.inward++;
+    else fan.outward++;
+    fans.set(key, fan);
+  }
 
   // The measured pill is shared with the renderer, including its minimum size.
   const pillSizes = new Map<string, Record<string, { width: number; height: number }>>();
-  for (const { id } of layout.nodes) {
+  for (const { id } of [...layout.nodes, ...layout.groups]) {
     const ordinals = new Map<string, number>();
-    pillSizes.set(id, Object.fromEntries(input.nodes[id]!.ports.map(port => {
+    const ports = input.nodes[id]?.ports ?? input.groups[id]?.ports ?? [];
+    pillSizes.set(id, Object.fromEntries(ports.map(port => {
       const ordinal = (ordinals.get(port.name) ?? 0) + 1;
       ordinals.set(port.name, ordinal);
-      return [`${id}.${port.name}#${ordinal}`, portPill(port.label ?? port.name, style.portFont, measure)];
+      const key = portPoint(id, port.name, ordinal);
+      const pill = portPill(port.label ?? port.name, style.portFont, measure);
+      const fan = fans.get(key), k = fan ? Math.max(fan.inward, fan.outward) : 0;
+      return [key, k > 1 ? { ...pill, height: Math.max(pill.height, k * style.laneGap) } : pill];
     })));
   }
   const sidePills = (id: string, side: Side) => [...points.get(id)![side].keys()].map(key => pillSizes.get(id)![key]).filter(p => p !== undefined);
@@ -160,10 +168,11 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     left: edgeSlots(layout.groups, g => g.rect.cols.start - 1, isAncestor, g => g.edges?.W).slots,
     right: edgeSlots(layout.groups, g => g.rect.cols.end, isAncestor, g => g.edges?.E).slots,
   };
+  interface LineRoom { depth: number; title: number; size: number }
   interface Band {
     near: ResolvedGroup[]; far: ResolvedGroup[]; nearCount: number; farCount: number;
     /** Size of each near level and each far level, by slot. An `h` level reserves top titles on its far side and bottom titles on its near side. */
-    nearSizes: number[]; farSizes: number[]; nearLabel: number; farLabel: number; middle: number;
+    nearRoom: LineRoom[]; farRoom: LineRoom[];
     counts: ChannelLanes; size: number; lanes: number;
   }
   const band = (axis: 'h' | 'v', n: number): Band => {
@@ -172,18 +181,35 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     const nearMap = axis === 'h' ? slot.bottom : slot.right, farMap = axis === 'h' ? slot.top : slot.left;
     const nearCount = near.length ? Math.max(...near.map(g => nearMap.get(g.id)!)) + 1 : 0;
     const farCount = far.length ? Math.max(...far.map(g => farMap.get(g.id)!)) + 1 : 0;
-    const nearLabel = axis === 'h' ? Math.max(0, ...near.filter(g => g.titleAnchor?.vertical === 'bottom').map(g => groupLabel.get(g.id)!.height)) : 0;
-    const farLabel = axis === 'h' ? Math.max(0, ...far.filter(g => g.titleAnchor?.vertical !== 'bottom').map(g => groupLabel.get(g.id)!.height)) : 0;
     const name = `${axis}${n}`;
     const counts = options.channelLanes?.[name] ?? { near: [], middle: lanes[name] ?? 0, far: [] };
     const levelSize = (l: number) => l > 0 ? Math.max(style.framePad, style.laneGap * (l + 1)) : style.framePad;
-    const nearSizes = Array.from({ length: nearCount }, (_, k) => nearLabel + levelSize(counts.near[k] ?? 0));
-    const farSizes = Array.from({ length: farCount }, (_, k) => farLabel + levelSize(counts.far[k] ?? 0));
+    // Each line separates two levels. Reserve the largest half-depth at its slot
+    // in both of them, including the outermost halves in the middle level.
+    const room = (groups: ResolvedGroup[], slots: Map<string, number>, side: Side, length: number, lanes: number[]) => {
+      const lines = Array.from({ length }, () => ({ depth: 0, title: 0, size: 0 }));
+      for (const g of groups) {
+        const line = lines[slots.get(g.id)!]!;
+        line.depth = Math.max(line.depth, half(g.id, side));
+        if (side === 'N' && g.titleAnchor?.vertical !== 'bottom' || side === 'S' && g.titleAnchor?.vertical === 'bottom') {
+          line.title = Math.max(line.title, groupLabel.get(g.id)!.height);
+        }
+      }
+      // Preserve the established shared title allowance on sides without ports.
+      const shared = lines.some(l => l.depth) ? undefined : Math.max(0, ...lines.map(l => l.title));
+      for (const [k, line] of lines.entries()) {
+        line.title = shared ?? (line.title ? line.title + style.framePad / 2 : 0);
+        line.size = (lines[k - 1]?.depth ?? 0) + levelSize(lanes[k] ?? 0) + line.title + line.depth;
+      }
+      return lines;
+    };
+    const nearRoom = room(near, nearMap, axis === 'h' ? 'S' : 'E', nearCount, counts.near);
+    const farRoom = room(far, farMap, axis === 'h' ? 'N' : 'W', farCount, counts.far);
+    const extent = (lines: LineRoom[]) => lines.reduce((n, l) => n + l.size, 0) + (lines.at(-1)?.depth ?? 0);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
     const total = counts.middle + sum(counts.near.slice(0, nearCount)) + sum(counts.far.slice(0, farCount));
-    const size = Math.max(style.minChannel, labelSpace.get(name) ?? 0, sum(nearSizes) + sum(farSizes) + style.laneGap * (counts.middle + 1));
-    const middle = size - sum(nearSizes) - sum(farSizes);
-    return { near, far, nearCount, farCount, nearSizes, farSizes, nearLabel, farLabel, middle, counts, lanes: total, size };
+    const size = Math.max(style.minChannel, labelSpace.get(name) ?? 0, extent(nearRoom) + extent(farRoom) + style.laneGap * (counts.middle + 1));
+    return { near, far, nearCount, farCount, nearRoom, farRoom, counts, lanes: total, size };
   };
   const hBands = Array.from({ length: rows + 1 }, (_, n) => band('h', n));
   const vBands = Array.from({ length: cols + 1 }, (_, n) => band('v', n));
@@ -196,15 +222,18 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     rowNeeds.push({ range: rect.rows, size: s.h + 2 * s.outer.y, order: i });
   });
   layout.groups.forEach((g, i) => colNeeds.push({ range: g.rect.cols, size: groupLabel.get(g.id)!.width + 2 * style.framePad, order: layout.nodes.length + i }));
-  // Attachment points on a group side need room on the tracks of the group, one port pitch each (router: src/route).
-  const groupPoints = new Map<string, Set<string>>();
-  for (const link of layout.links) for (const end of link.route ? [link.route.from, link.route.to] : []) {
-    if (end.owner.kind !== 'group') continue;
-    const key = `${end.owner.id} ${end.side}`;
-    groupPoints.set(key, (groupPoints.get(key) ?? new Set()).add(end.point));
-  }
+  const sidePitch = (id: string, s: Side) => Math.max(style.portPitch, tallest(id, s) + style.portLabelGap);
+  const runs: FrameRun[] = [];
   layout.groups.forEach((g, i) => {
-    const count = (sides: Side[]) => Math.max(0, ...sides.map(s => groupPoints.get(`${g.id} ${s}`)?.size ?? 0));
+    const side = points.get(g.id)!;
+    for (const s of SIDES) {
+      if (!widest(g.id, s)) continue;
+      const horizontal = s === 'N' || s === 'S';
+      const titleSide = g.titleAnchor?.vertical === 'bottom' ? 'S' : 'N';
+      runs.push({ id: g.id, side: s, range: horizontal ? g.rect.cols : g.rect.rows,
+        count: side[s].size, pitch: sidePitch(g.id, s), title: s === titleSide ? groupLabel.get(g.id)!.width + 2 * style.portLabelGap : 0 });
+    }
+    const count = (sides: Side[]) => Math.max(...sides.map(s => side[s].size));
     const ns = count(['N', 'S']), ew = count(['E', 'W']);
     if (ns) colNeeds.push({ range: g.rect.cols, size: (ns + 1) * style.portPitch, order: layout.nodes.length + i });
     if (ew) rowNeeds.push({ range: g.rect.rows, size: (ew + 1) * style.portPitch, order: layout.nodes.length + i });
@@ -213,6 +242,9 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
   const used = (axis: 'rows' | 'cols', t: number) => layout.nodes.some(n => n.rect[axis].start <= t && t <= n.rect[axis].end);
   const colSize = trackSizes(cols, colNeeds, c => vBands[c]!.size, t => used('cols', t) ? 0 : style.emptyTrack);
   const rowSize = trackSizes(rows, rowNeeds, r => hBands[r]!.size, t => used('rows', t) ? 0 : style.emptyTrack);
+
+  growFrameTracks(colSize, runs.filter(r => r.side === 'N' || r.side === 'S'));
+  growFrameTracks(rowSize, runs.filter(r => r.side === 'E' || r.side === 'W'));
 
   // Positions: channel 0, track 1, channel 1, ... along each axis.
   const place = (count: number, bands: Band[], sizes: number[]) => {
@@ -233,12 +265,20 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
   };
 
   // Channels and frame lines.
-  const nearLine = (start: number, b: Band, s: number) => start + b.nearSizes.slice(0, s + 1).reduce((a, x) => a + x, 0);
-  const farLine = (start: number, b: Band, s: number) => start + b.size - b.farSizes.slice(0, s + 1).reduce((a, x) => a + x, 0);
+  const nearLine = (start: number, b: Band, s: number) => start + b.nearRoom.slice(0, s + 1).reduce((a, x) => a + x.size, 0);
+  const farLine = (start: number, b: Band, s: number) => start + b.size - b.farRoom.slice(0, s + 1).reduce((a, x) => a + x.size, 0);
+  const middle = (start: number, b: Band) => ({
+    start: nearLine(start, b, b.nearCount - 1) + (b.nearRoom.at(-1)?.depth ?? 0),
+    end: farLine(start, b, b.farCount - 1) - (b.farRoom.at(-1)?.depth ?? 0),
+  });
   const levels = (start: number, b: Band): LaneLevel[] => [
-    ...b.nearSizes.map((_, k) => ({ side: 'near' as const, slot: k, start: nearLine(start, b, k - 1), end: nearLine(start, b, k) - b.nearLabel, lanes: b.counts.near[k] ?? 0 })),
-    { side: 'middle', slot: 0, start: nearLine(start, b, b.nearCount - 1), end: farLine(start, b, b.farCount - 1), lanes: b.counts.middle },
-    ...b.farSizes.map((_, k) => ({ side: 'far' as const, slot: k, start: farLine(start, b, k) + b.farLabel, end: farLine(start, b, k - 1), lanes: b.counts.far[k] ?? 0 })),
+    ...b.nearRoom.map((line, k) => ({ side: 'near' as const, slot: k,
+      start: nearLine(start, b, k - 1) + (b.nearRoom[k - 1]?.depth ?? 0),
+      end: nearLine(start, b, k) - line.depth - line.title, lanes: b.counts.near[k] ?? 0 })),
+    { side: 'middle', slot: 0, ...middle(start, b), lanes: b.counts.middle },
+    ...b.farRoom.map((line, k) => ({ side: 'far' as const, slot: k,
+      start: farLine(start, b, k) + line.depth + line.title,
+      end: farLine(start, b, k - 1) - (b.farRoom[k - 1]?.depth ?? 0), lanes: b.counts.far[k] ?? 0 })),
   ];
   const channels: ChannelGeometry[] = [];
   const addChannels = (axis: 'h' | 'v', bands: Band[], starts: number[]) => bands.forEach((b, n) => {
@@ -247,7 +287,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     const nearMap = axis === 'h' ? slot.bottom : slot.right, farMap = axis === 'h' ? slot.top : slot.left;
     channels.push({
       name: `${axis}${n}`, axis, index: n, start, size: b.size, box, lanes: b.lanes,
-      laneRegion: { start: nearLine(start, b, b.nearCount - 1), end: farLine(start, b, b.farCount - 1) },
+      laneRegion: middle(start, b),
       frames: [
         ...b.near.map(g => ({ group: g.id, at: nearLine(start, b, nearMap.get(g.id)!), side: 'near' as const, slot: nearMap.get(g.id)! })),
         ...b.far.map(g => ({ group: g.id, at: farLine(start, b, farMap.get(g.id)!), side: 'far' as const, slot: farMap.get(g.id)! })),
@@ -291,35 +331,51 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     const box = { x: left, y: top, w: right - left, h: bottom - top };
     const titleAnchor = g.titleAnchor ?? { vertical: 'top', horizontal: 'left' };
     const labelWidth = Math.min(label.width, box.w - 2 * style.framePad);
+    const inset = style.framePad / 2 + (titleAnchor.vertical === 'top'
+      ? hBands[r.start - 1]!.farRoom[slot.top.get(g.id)!]!.depth
+      : hBands[r.end]!.nearRoom[slot.bottom.get(g.id)!]!.depth);
     const labelBox = {
       x: titleAnchor.horizontal === 'left' ? left + style.framePad : titleAnchor.horizontal === 'right' ? right - style.framePad - labelWidth : left + (box.w - labelWidth) / 2,
-      y: titleAnchor.vertical === 'top' ? top + style.framePad / 2 : bottom - style.framePad / 2 - label.height,
+      y: titleAnchor.vertical === 'top' ? top + inset : bottom - inset - label.height,
       w: labelWidth, h: label.height,
     };
     return {
       id: g.id, cell: copyRect(g.rect), explicit: g.explicit, ...(g.parent !== undefined && drawn.has(g.parent) ? { parent: g.parent } : {}),
+      ...(input.groups[g.id]!.ports?.length ? { portPills: pillSizes.get(g.id) } : {}),
       depth: g.depth, titleAnchor, box, label: { text: input.groups[g.id]!.label ?? g.id, box: labelBox },
     };
   });
 
   // Declared ports: the even place of the slot order among all points of the side, or the aligned place on a side
   // with align (the router keeps both).
-  const boxOf = new Map(nodes.map(n => [n.id, n.box]));
-  const sidePitch = (id: string, s: Side) => Math.max(style.portPitch, tallest(id, s) + style.portLabelGap);
+  const boxOf = new Map([...nodes, ...groups].map(n => [n.id, n.box]));
+  const frame = new Map<string, FramePlaces>();
+  const portCapacity: NonNullable<Geometry['portCapacity']> = [];
+  for (const run of runs) {
+    const { id, side, count } = run;
+    const group = groups.find(g => g.id === id)!;
+    const tracks = side === 'N' || side === 'S' ? xs.tracks : ys.tracks;
+    const places = framePlaces(run, group, tracks, style.portLabelGap);
+    if (!places.even.length) {
+      portCapacity.push({ group: id, side, message: `side ${side} of group ${id} has no room for ${count} places on its tracks clear of the title; move the title or give the group more tracks` });
+    }
+    frame.set(`${id} ${side}`, places);
+  }
   const sideRoom = (id: string, s: Side) => {
     const across = s === 'N' || s === 'S' ? Math.max(half(id, 'W'), half(id, 'E')) : Math.max(half(id, 'N'), half(id, 'S'));
     return Math.max(sidePitch(id, s) / 2, across > 0 && widest(id, s) > 0 ? across + tallest(id, s) / 2 + style.portLabelGap / 2 : 0);
   };
-  const aligned = alignPorts(layout, id => boxOf.get(id)!, (id, s) => points.get(id)![s].size, sidePitch, sideRoom);
-  const ports = (layout.ports ?? []).flatMap(slot => {
-    if (!slot.port) return [];
-    const node = slot.node!;
-    const b = boxOf.get(node)!, k = points.get(node)![slot.side].size, horizontal = slot.side === 'N' || slot.side === 'S';
-    const along = aligned.places.get(`node:${node}:${slot.side}:${slot.point}`) ?? (horizontal ? b.x + slot.order * b.w / (k + 1) : b.y + slot.order * b.h / (k + 1));
-    const across = slot.side === 'N' ? b.y : slot.side === 'S' ? b.y + b.h : slot.side === 'W' ? b.x : b.x + b.w;
-    return [{ id: slot.point, node, side: slot.side, at: (horizontal ? [along, across] : [across, along]) as [number, number] }];
-  });
-  return { ...(ports.length ? { ports } : {}), ...(aligned.places.size ? { fixedPoints: Object.fromEntries(aligned.places) } : {}),
+  const aligned = alignPorts(input, layout, id => boxOf.get(id)!, (id, s) => points.get(id)![s].size, sidePitch, sideRoom, frame);
+  const ports: PortGeometry[] = [];
+  for (const slot of layout.ports ?? []) {
+    if (!slot.port) continue;
+    const { kind, id } = portSlotOwner(slot), side = slot.side;
+    const b = boxOf.get(id)!, k = points.get(id)![side].size, horizontal = side === 'N' || side === 'S';
+    const along = aligned.places.get(`${kind}:${id}:${side}:${slot.point}`) ?? (horizontal ? b.x + slot.order * b.w / (k + 1) : b.y + slot.order * b.h / (k + 1));
+    const across = side === 'N' ? b.y : side === 'S' ? b.y + b.h : side === 'W' ? b.x : b.x + b.w;
+    ports.push({ id: slot.point, ...(kind === 'node' ? { node: id } : { group: id }), side, at: horizontal ? [along, across] : [across, along] });
+  }
+  return { ...(portCapacity.length ? { portCapacity } : {}), ...(ports.length ? { ports } : {}), ...(aligned.places.size ? { fixedPoints: Object.fromEntries(aligned.places) } : {}),
     ...(aligned.problems.length ? { portAlign: aligned.problems } : {}), version: 1, linkLabels: Object.fromEntries(layout.links.map(l => [l.id, { position: l.labelPosition ?? 0.5, direct: l.route?.direct === true }])), style: { ...style, nodeFont: { ...style.nodeFont }, portFont: { ...style.portFont }, groupFont: { ...style.groupFont } }, width, height, rows: ys.tracks, cols: xs.tracks, channels, nodes, groups };
 }
 

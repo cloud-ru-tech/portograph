@@ -2,7 +2,7 @@ import { placeLabels } from '../geometry/place-labels.js';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { parseInput } from '../parse.js';
-import { handGroupPortDiagnostic } from '../group-port-guard.js';
+import { HAND_GROUP_PORTS_UNSUPPORTED, handGroupPortDiagnostic, requireSupportedGroupPorts } from '../group-port-guard.js';
 import { checkLayoutText } from '../layout-file/check.js';
 import { routeLayout } from '../route/index.js';
 import { renderSvg, renderDrawio, renderPng } from './index.js';
@@ -68,6 +68,7 @@ export async function renderMain(args: string[]): Promise<number> {
     }
     if (theme) throw Error('--theme applies to automatic layouts and saved JSON layouts');
     const input = parseInput(text);
+    requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
     const check = checkLayoutText(input, layoutText);
     for (const issue of [...check.errors, ...check.warnings]) process.stderr.write(`${issue.severity} ${issue.code} ${issue.path}: ${issue.message}\n`);
     // --preview: write the picture also when the layout has errors (the exit code stays 1). A port-align error of the
