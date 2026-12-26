@@ -205,6 +205,118 @@ describe('import-drawio group ports', () => {
     expect(await importDrawio(doc, xml)).toEqual({ layout: text, reports: [], errors: [] });
   });
 
+  it.each(['inner', 'n'])('names only the dragged item %s and every parent it left', async id => {
+    const doc = sheet('w: {}, outer: {parent: w, ports: [up]}, inner: {parent: outer}',
+      '  a: {group: w}\n  k: {group: outer}\n  n: {group: inner}\n  z: {group: w}', '  - [a, k, {id: l}]');
+    const text = 'layout: 1\nnodes: {a: 1 1, k: 1 2, n: 2 2, z: 5 4}\nports: {outer: W up}\nlinks: {l: E W}\n';
+    const xml = await exportDrawio(doc, text);
+    if (id === 'inner') {
+      // Only the carried member's centre is outside the parent at this distance.
+      const partial = await importDrawio(doc, new Edit(xml).move(id, 0, 60).text());
+      expect(partial.reports).toEqual([expect.stringMatching(/^place inner: .*outside frame outer/)]);
+    }
+    const edit = new Edit(xml).move(id, 0, 200);
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'n')).toBe('4 2');
+    expect(r.reports).toEqual([expect.stringMatching(new RegExp('^place ' + id + ': .*outside frame outer'))]);
+    if (id === 'n') expect(r.reports[0]).toContain('inner');
+  });
+
+  it('checks a local child drag even when the parent moves the other way', async () => {
+    const edit = (await editor()).move('rack', 260, 0).move('tray', -260, 0);
+    const r = await read(edit);
+    expect(r.reports).toContainEqual(expect.stringMatching(/^place tray: .*outside frame rack/));
+    expect(r.reports.join()).not.toContain('place fan:');
+  });
+
+  it('compares a node move inside a plain frame and a drag through its edge on a sheet with an idle port', async () => {
+    const doc = sheet('w: {}, idle: {parent: w, ports: [up]}, plain: {parent: w}',
+      '  a: {group: w}\n  i: {group: idle}\n  m: {group: plain}\n  n: {group: plain}\n  z: {group: w}', '');
+    const text = 'layout: 1\nnodes: {a: 1 1, i: 3 1, m: 1 2, n: 2 2, z: 3 4}\nports: {idle: W up}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text));
+    expect((await importDrawio(doc, edit.move('m', 5, 3).text())).reports).toEqual([]);
+    const r = await importDrawio(doc, edit.move('m', 145, -3).text());
+    expect(r.reports).toEqual([expect.stringMatching(/^place m: .*outside frame plain/)]);
+  });
+
+  it('reports the frame carrying a member onto another node', async () => {
+    const doc = sheet('w: {}, site: {parent: w, ports: [up]}',
+      '  a: {group: w}\n  m: {group: site}\n  n: {group: site}\n  z: {group: w}', '');
+    const text = 'layout: 1\nnodes: {a: 1 3, m: 1 1, n: 2 1, z: 3 4}\nports: {site: N up}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text));
+    edit.move('site', centre(edit.box('a'))[0] - centre(edit.box('m'))[0], 0);
+    const r = await importDrawio(doc, edit.text());
+    expect(r.reports.join()).toMatch(/(?:place|revert) site: .*a .*inside frame site/);
+    expect(r.reports.join()).not.toContain('place m:');
+  });
+
+  it('names the cell of a reverted node after another move renumbers the columns', async () => {
+    const doc = sheet('w: {}, site: {parent: w, ports: [up]}',
+      '  a: {group: w}\n  m: {group: site}\n  n: {group: site}\n  z: {group: w}', '');
+    const text = 'layout: 1\nnodes: {a: 1 1, m: 1 2, n: 3 2, z: 4 4}\nports: {site: N up}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text)), [x, y] = centre(edit.box('m'));
+    edit.centreAt('a', x, (y + centre(edit.box('n'))[1]) / 2).move('z', -500, 0);
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'a')).toBe('1 3');
+    expect(r.reports).toContainEqual(expect.stringMatching(/^revert a: .*cell 1 3/));
+  });
+
+  it.each([0, 5, 15])('accepts a whole frame moved one column plus %i px without testing the margins', async extra => {
+    const doc = sheet('w: {}, site: {parent: w, ports: [up]}',
+      '  a: {group: w}\n  b: {group: w}\n  c: {group: w}\n  d: {group: w}\n  m: {group: site}', '  - [a, site.up, {id: l}]');
+    const text = 'layout: 1\nnodes: {a: 1 1, b: 1 2, c: 1 3, d: 5 4, m: 3 2}\nports: {site: W up}\nlinks: {l: S P}\n';
+    const edit = new Edit(await exportDrawio(doc, text));
+    edit.move('site', centre(edit.box('c'))[0] - centre(edit.box('b'))[0] + extra, 0);
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'm')).toBe('3 3');
+    expect(r.reports).toEqual([]);
+    // A height change still tests the bottom edge, never the translated left and right edges.
+    edit.geometry('site').setAttribute('height', String(edit.box('site').h + 6));
+    expect((await importDrawio(doc, edit.text())).reports).toEqual([expect.stringMatching(/^frame site: the bottom edge snapped back\./)]);
+  });
+
+  it('keeps the original row while moving a frame sideways and resizing its top', async () => {
+    const doc = sheet('w: {}, site: {parent: w, ports: [up]}',
+      '  a: {group: w}\n  b: {group: w}\n  c: {group: w}\n  d: {group: w}\n  m: {group: site}', '  - [a, site.up, {id: l}]');
+    const text = 'layout: 1\nnodes: {a: 1 1, b: 1 2, c: 1 3, d: 5 4, m: 3 2}\nports: {site: W up}\nlinks: {l: S P}\n';
+    const edit = new Edit(await exportDrawio(doc, text));
+    edit.move('site', centre(edit.box('c'))[0] - centre(edit.box('b'))[0], -102);
+    edit.geometry('site').setAttribute('height', String(edit.box('site').h + 102));
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'm')).toBe('3 3');
+    expect(line(r.layout, 'site', 'groups')).toBe('2-3 3');
+  });
+
+  it('reports an interior edge snapped back onto its renumbered track', async () => {
+    const doc = sheet('w: {}, site: {parent: w, ports: [up]}',
+      '  a: {group: w}\n  m: {group: site}\n  z: {group: w}', '');
+    const text = 'layout: 1\nnodes: {a: 1 1, m: 2 2, z: 3 4}\nports: {site: N up}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text)).move('a', -250, 0);
+    edit.geometry('site').setAttribute('width', String(edit.box('site').w + 4));
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'm')).not.toBe('2 2');
+    expect(r.reports).toContainEqual(expect.stringMatching(/^frame site: the right edge snapped back/));
+  });
+
+  it('excludes a refused predecessor from the order on the result side', async () => {
+    const edit = (await editor()).move(a, -15, 0).move(b, 0, 4);
+    expect((await read(edit)).reports).toEqual([
+      expect.stringMatching(/^port .*jack#1: .*off the frame/),
+      expect.stringMatching(/^port .*jack#2: .*moved along/),
+    ]);
+  });
+
+  it('checks overlap only between accepted ports on the same frame', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {one: {ports: [p]}, two: {ports: [q]}}\nnodes: {}\nlinks: []\n');
+    const text = 'layout: 1\nnodes: {}\ngroups: {one: 1 1, two: 1 3}\nports: {one: W p, two: N q}\nlinks: {}\n';
+    const edit = new Edit(await exportDrawio(doc, text)), f = edit.box('one');
+    const [x, y] = centre(edit.box('pg:port:two.q#1'));
+    edit.move('two', f.x + f.w / 2 - x, f.y - y).centreAt('pg:port:one.p#1', f.x + f.w / 2, f.y);
+    const r = await importDrawio(doc, edit.text());
+    expect(line(r.layout, 'one', 'ports')).toBe('N p');
+    expect(r.reports.join()).not.toContain('overlaps');
+  });
+
   it('uses the frame as the grid origin with a sheet title and no nodes', async () => {
     const doc = parseInput('portograph: 3\ntitle: Empty frames\ngroups: {rack: {ports: [p]}, yard: {}}\nnodes: {}\nlinks: []\n');
     const text = 'layout: 1\nnodes: {}\ngroups: {rack: 1 1, yard: 4 2}\nports: {rack: S p}\nlinks: {}\n';
@@ -219,7 +331,7 @@ describe('import-drawio group ports', () => {
     edit.geometry('rack').setAttribute('height', String(bottom + 600));
     const past = await importDrawio(doc, edit.text());
     expect(line(past.layout, 'rack', 'groups')).toBe('1-4 1');
-    expect(past.reports).toEqual([expect.stringMatching(/^frame rack: .*bottom/)]);
+    expect(past.reports).toEqual([]);
   });
 
   it('tries the sides before auto when only a port moved and the corner no longer fits', async () => {
@@ -239,7 +351,7 @@ describe('import-drawio group ports', () => {
     const edit = new Edit(await exportDrawio(doc, text)), f = edit.box('site');
     edit.centreAt('pg:port:site.up#1', f.x, f.y + f.h / 2).move('n', 350, 0);
     const r = await importDrawio(doc, edit.text());
-    expect(r.reports).toContainEqual(expect.stringMatching(/^revert n:/));
+    expect(r.reports).toContainEqual(expect.stringMatching(/^revert n: .*outside frame site/));
     expect(r.reports.join()).not.toContain('new port list');
     expect(line(r.layout, 'site', 'ports')).toBe('W up');
   });
@@ -257,7 +369,8 @@ describe('import-drawio group ports', () => {
     const r = await importDrawio(doc, edit.text());
     valid(doc, r.layout);
     if (kind === 'height') expect(line(r.layout, 'site', 'groups')).toBe('2-3 2');
-    expect(r.reports).toContainEqual(expect.stringMatching(kind === 'vertical' ? /^frame site: .*top.*bottom/ : /^frame site: .*right/));
+    const lost = kind === 'vertical' ? 'vertical move' : kind === 'move' ? 'horizontal move' : 'right edge';
+    expect(r.reports).toContainEqual(expect.stringMatching(new RegExp('^frame site: .*' + lost)));
     if (kind === 'height') expect(r.reports.join()).not.toContain('bottom');
   });
 
@@ -267,11 +380,11 @@ describe('import-drawio group ports', () => {
     const text = 'layout: 1\nnodes: {a: 1 1, b: 1 4, c: 4 1, d: 4 4, e: 2 4}\ngroups: {site: 2-4 2-3}\nports: {site: N up}\nlinks: {l: E P}\n';
     const edit = new Edit(await exportDrawio(doc, text)), f = edit.box('site');
     const moved = await importDrawio(doc, edit.move('site', 45, 90).text());
-    expect(moved.reports).toContainEqual(expect.stringMatching(/^frame site: .*bottom.*left/));
+    expect(moved.reports).toContainEqual(expect.stringMatching(/^frame site: .*vertical move.*horizontal move/));
     edit.move('site', -45, -90).centreAt('pg:port:site.up#1', f.x + f.w, f.y + 40).move('site', 500, 0);
     const r = await importDrawio(doc, edit.text());
     valid(doc, r.layout);
-    expect(r.reports).toEqual([expect.stringMatching(/^revert site: the new frame/)]);
+    expect(r.reports).toEqual([expect.stringMatching(/^revert site: the new frame.*outside frame w/)]);
     expect(line(r.layout, 'site', 'ports')).toBe('E up');
   });
 
@@ -293,7 +406,9 @@ describe('import-drawio group ports', () => {
     const text = 'layout: 1\nnodes: {a: 1 1, m: 1 2, n: 2 2}\nports: {site: S up}\nlinks: {l: N N, k: S S h1}\n';
     const edit = new Edit(await exportDrawio(doc, text));
     edit.geometry(id).setAttribute('width', String(edit.box(id).w + 20));
-    expect((await importDrawio(doc, edit.text())).reports.join()).not.toMatch(/path |end /);
+    const r = await importDrawio(doc, edit.text());
+    expect(r.reports.join()).not.toMatch(/path |end /);
+    if (id === 'm') expect(r.reports).toEqual([expect.stringMatching(/^size m:/)]);
   });
 
   it('measures a drag by the centre, also when a pill changes size', async () => {
@@ -458,7 +573,7 @@ describe('import-drawio group ports', () => {
     edit.cell(id).setAttribute('parent', parent);
     const r = await read(edit);
     expect(r.reports).toContainEqual(expect.stringContaining('parent ' + id + ':'));
-    expect(r.reports.join()).not.toMatch(/place .*centre is .*frame/);
+    expect(r.reports.join()).not.toMatch(/place .* (inside|outside) frame/);
   });
 
   it('moves a frame with its ports and reads the new edge of a resized frame', async () => {

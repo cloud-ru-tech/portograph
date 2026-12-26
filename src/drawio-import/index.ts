@@ -113,6 +113,8 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   const offset: Point = first && firstBox ? [firstBox.x - first.box.x, firstBox.y - first.box.y] : [0, 0];
 
   const groupIds = new Set(original.groups.map(g => g.id));
+  const placements = new Map([...original.nodes, ...original.groups].map(({ id }) => [id, placement(id)]));
+  const changed = (id: string) => placements.get(id)!.changed;
   const titles = groupTitles(input, original, geometry, reference, edited);
   const { ports: readPortsResult, changed: portsChanged, reports: portReports, framePlaces } = readPorts(original, geometry, reference, edited);
 
@@ -146,10 +148,15 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
 
   const reports = [...missingGeometry, ...portReports, ...state.reports];
   if ((drawio.match(/<diagram\b/g) ?? []).length > 1) reports.push('pages pg:diagram: the import reads only the first page of the drawio file; the other pages are not read');
+  const reverts = new Map<string, number>();
   const restored = hasFramePorts ? state.check.resolved ?? original : original;
-  for (const id of reverted) reports.push(`revert ${id}: the new cell does not pass the layout check, so the node keeps its cell ${cellText(restored.nodes.find(n => n.id === id)!.rect)}`);
+  for (const id of reverted) {
+    reverts.set(id, reports.length);
+    reports.push(`revert ${id}: the new cell does not pass the layout check, so the node keeps its cell ${cellText(restored.nodes.find(n => n.id === id)!.rect)}`);
+  }
   for (const id of keptPorts) reports.push(`revert ${id}: the new port list does not pass the layout check, so the ${groupIds.has(id) ? 'group' : 'node'} keeps its port list`);
   for (const id of keptFrames) {
+    reverts.set(id, reports.length);
     const fromMembers = hasFramePorts && restored.groups.find(g => g.id === id)?.explicit === false;
     reports.push(`revert ${id}: the new frame does not pass the layout check, so ${fromMembers ? 'the frame comes from the members' : 'the group keeps its carried frame'}`);
   }
@@ -175,32 +182,41 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   for (const id of reverted) reported.add(`place ${id}`);
   for (const id of keptFrames) reported.add(`frame ${id}`);
   const exact = resolved === original;
-  reports.push(...compareRenders({
+  const comparison = compareRenders({
     input, original, result: resolved, O: reference, E: edited, R: final, reported, changed, legendUnknown, framePlaces,
     originalTrack: (axis, n) => exact ? n : state[axis].number(state[axis].oldTrack(n)),
     edited: exact ? { rows: new Locator(bands(geometry.rows, offset[1])), cols: new Locator(bands(geometry.cols, offset[0])) }
       : { rows: new Locator(state.rows.bands()), cols: new Locator(state.cols.bands()) },
     rendered: { rows: new Locator(bands(result.geometry.rows, rOffset[1])), cols: new Locator(bands(result.geometry.cols, rOffset[0])) },
-  }));
+  });
+  for (const [id, reasons] of comparison.crossings ?? []) {
+    const line = reverts.get(id), why = [...reasons].join('; ');
+    if (line === undefined) reports.push(`place ${id}: ${why}`);
+    else reports[line] += `. In the edited drawing, ${why}`;
+  }
+  reports.push(...comparison.reports);
   const warnings = check.warnings.filter(isNotApplied).map(issueText);
   return { layout: text, reports, errors, ...(warnings.length ? { warnings } : {}) };
 
-  /**
-   * A cell changed when its box differs from the reference in absolute pixels, and also relative to the reference
-   * place of its nearest ancestor group whose frame the owner resized. drawio keeps the relative place of a child when
-   * the owner drags the left or top edge of its frame, so the child moves with that edge on the page; the owner did not
-   * move it, and the import does not move it.
-   */
-  function changed(id: string): boolean {
-    const ref = absoluteBox(reference, id), cur = absoluteBox(edited, id);
-    if (!ref || !cur) return true;
-    if (!boxMoved(ref, cur)) return false;
+  /** A left or top resize carries the child in draw.io without moving
+   * its cell. Remove that displacement on the resized axis only. The
+   * other axis can still carry a whole-frame move into the snap. */
+  function placement(id: string) {
+    const ref = absoluteBox(reference, id), box = absoluteBox(edited, id);
+    if (!ref || !box) return { box, changed: true };
+    if (!boxMoved(ref, box)) return { box, changed: false };
     for (let p = edited.get(id)?.parent; p !== undefined; p = edited.get(p)?.parent) {
       const a = absoluteBox(reference, p), b = absoluteBox(edited, p);
       if (!a || !b || !groupIds.has(p)) continue;
-      if (Math.abs(a.w - b.w) > SAME || Math.abs(a.h - b.h) > SAME) return boxMoved(ref, { ...cur, x: cur.x - b.x + a.x, y: cur.y - b.y + a.y });
+      const width = Math.abs(a.w - b.w) > SAME, height = Math.abs(a.h - b.h) > SAME;
+      if (!width && !height) continue;
+      const local = { ...box, x: box.x - b.x + a.x, y: box.y - b.y + a.y };
+      if (!hasFramePorts) return { box, changed: boxMoved(ref, local) };
+      if (width) box.x = local.x;
+      if (height) box.y = local.y;
+      return { box, changed: boxMoved(ref, box) };
     }
-    return true;
+    return { box, changed: true };
   }
 
   /** One import with the current steps back: place the nodes, read the groups, links and ports, check and correct. */
@@ -221,7 +237,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     const placed = new Map<string, Placed>();
     const moved: Placed[] = [];
     for (const n of original.nodes) {
-      const ref = absoluteBox(reference, n.id)!, cur = absoluteBox(edited, n.id);
+      const ref = absoluteBox(reference, n.id)!, cur = placements.get(n.id)!.box;
       const p: Placed = { id: n.id, rows: [rows.oldTrack(n.rect.rows.start), rows.oldTrack(n.rect.rows.end)], cols: [cols.oldTrack(n.rect.cols.start), cols.oldTrack(n.rect.cols.end)],
         ...(n.fill ? { fill: true as const } : {}), box: cur ?? ref, moved: false, resized: false };
       placed.set(n.id, p);
@@ -284,7 +300,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     // to the tracks and gets an explicit rectangle. The final comparison reports an edge that is not where it is drawn.
     const groupChanged = new Set<string>();
     const groups = original.groups.map(g => {
-      const cur = absoluteBox(edited, g.id);
+      const cur = placements.get(g.id)!.box;
       if (!changed(g.id) || !cur || keptFrames.has(g.id)) {
         return { g, explicit: g.explicit, rows: g.explicit ? [rows.oldTrack(g.rect.rows.start), rows.oldTrack(g.rect.rows.end)] : undefined, cols: g.explicit ? [cols.oldTrack(g.rect.cols.start), cols.oldTrack(g.rect.cols.end)] : undefined };
       }
