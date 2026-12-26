@@ -111,7 +111,7 @@ export function placeLabels(input: InputDocument, geometry: Geometry, supplied?:
     const host = b.host;
     return b.pieces.map((points, i) => ({ id: b.id, link: b.link, points: [...points], fallback: false, direct: false, bus: true,
       ...(i === 0 ? { labelBox: b.labelBox } : {}), ...(i === host ? { host: true } : {}),
-      ...(i >= b.trunk.length ? { tap: b.taps[i - b.trunk.length]!.node } : {}) }));
+      ...(i >= b.trunk.length ? { tap: b.taps[i - b.trunk.length]!.node, tapPort: b.taps[i - b.trunk.length]!.port } : {}) }));
   });
   const defects = pictureLabelCollisions(input, geometry, {links: [...links, ...busEntries],ports:[...ports.values()],dots: [...dots, ...buses.flatMap(b => b.dots)]});
   const title = input.title ? measureText(input.title, { ...RENDER_FONTS.title, weight: 700 }) : undefined;
