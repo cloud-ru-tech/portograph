@@ -71,7 +71,9 @@ describe('wiringProblems', () => {
     const xml = api.drawio(model);
     expect(wiringProblems(doc, model.drawing)).toEqual([]);
     expect(drawioProblems(doc, xml, model.drawing)).toEqual([]);
-    expect(drawioProblems(doc, xml.replace('pg-group="grove"', 'pg-node="grove"'), model.drawing))
+    // The cell of the first port by its own ID: the order of the cells follows the seats of the ports.
+    expect(xml).toContain('pg-id="grove:gate" pg-group="grove"');
+    expect(drawioProblems(doc, xml.replace('pg-id="grove:gate" pg-group="grove"', 'pg-id="grove:gate" pg-node="grove"'), model.drawing))
       .toContain('port grove:gate must have pg-group=grove and no pg-node');
     expect(drawioProblems(doc, xml.replace('target="pg-port~grove~gate~1"', 'target="pg-group~grove"'), model.drawing))
       .toContain('link approach target binds to group grove, not to grove:gate');

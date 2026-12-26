@@ -1,3 +1,4 @@
+import { roomOfFrame } from '../rooms.js';
 import type { Cable, Item, Network, Rooms } from '../types.js';
 
 export const SIBLING_BASE_GAP = 36;
@@ -124,7 +125,7 @@ export function buildFreeGraph(net: Network): FreeGraph {
       minW,
       minH,
       titleStripH,
-      room: isGroup ? net.room?.[item.id] : undefined,
+      room: isGroup ? roomOfFrame(net.room, item.id) : undefined,
       margin: Math.max(0, item.margin),
       childIds: [],
       descendants: [],

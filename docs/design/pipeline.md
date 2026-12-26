@@ -116,6 +116,12 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
   name box, not a dot), the title takes one end and the pins take the rest (`titleBeside`). The frame has the room of the
   title at both ends, so the pins still reach the middle of the side, where a partner outside usually stands. `clearExits`
   keeps the title on that side as it keeps an authored side.
+- **Authored side.** `clearExits` moves a title to the other side when the exits of the members close every place on
+  its side. For a frame that holds an end, a drawing that keeps the authored side (`titleSide`) wins over one that does
+  not: `keepTitleSides` (`ranking.ts`) decides this once, before any ranking. When some drawing of the search keeps
+  each side, each drawing that does not leaves with the refusal `The title of group <id> is not on its authored side,
+  and another drawing keeps it there`. When no drawing keeps the sides, all stay. A frame without an end keeps the rule
+  of `clearExits` alone, so a sheet with no end on a frame keeps its drawing.
 
 ### Inner room of a frame
 
@@ -127,8 +133,11 @@ for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a
 - **Packers.** `placeScene` writes the room on its private copy of the network (`Network.room`); no drawing has it. The
   grid frame (`frame`, `grid/layout.ts`: `grid`, `general`, the landscape pass, boundary order and reflections) and the free
   frame (`computeGroupBoxes`, `free/overlap.ts`) add it to the pad of the side. The title strip holds the room of the top up
-  to its height. With a title at the bottom the top gets all its room, and `bottomRoom` keeps it when it moves the
+  to its height, and the pad under the strip stays, because the pad holds the half of a dot that the amount leaves out.
+  With a title at the bottom the top gets all its room, and `bottomRoom` keeps it when it moves the
   members up. The solved starts have the room through their depths (`grid/relations.ts`).
+- **Table.** The room table has an entry only for a frame that needs room. Each reader takes the entry of a frame
+  through `roomOfFrame` (`rooms.ts`), which reads own keys only: a group can have the ID `constructor` or `toString`.
 - **Starts without room.** Mesh rows, paired trials, fan, branches and dense cuts make their own frames. On a sheet whose
   frames need room (`needsRoom`) they stay out, and each leaves a refusal `The <name> start has no inner room for the
   ports of a group`. Such a refusal is no proposal: it uses nothing of the budget.
@@ -136,8 +145,9 @@ for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a
   each other: `grid` and `free` can mirror two frames after each change. `placeScene` runs its three passes with the exact
   room of their seats. If the seats then ask for room that the last pack did not give, one more pack gives the union of
   the room of the last and the new seats, and each item takes the newest seats that fit its box and its room. A scene has
-  at most 5 packs (`PACKS`), and its seats always have their room. The grid cache keeps its slots when only the room
-  changes (`gridCache`). `work.framePacks` counts the scenes with room, their packs, the union packs and the most packs of one scene.
+  at most 5 packs (`PACKS`), and its seats always have their room. The grid cache searches a network once for all its
+  rooms (`gridCache`): it keeps the slots of the first search, which has no room, and measures each room in them, so a
+  change of room alone moves no member to another row or place. `work.framePacks` counts the scenes with room, their packs, the union packs and the most packs of one scene.
 - **Check.** Stage 5 refuses a port that overlaps a child frame of its owner, as it refuses one over a sibling frame.
 
 ### Solved starts for placement relations

@@ -22,6 +22,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Changed
 
 - On a sheet with `placement`, the members of a group also follow their links to nodes outside the group. Many of these drawings have fewer crossings.
+- A group with a port keeps its title on the side that `titleSide` gives when a valid drawing has it there. The other drawings are refused by name.
 - A group frame grows on the sides that hold a port, so the name of a port stands clear of the members and child groups. `evaluate` refuses a port over a child group.
 - A group port takes the side of its outside links, and a link through it runs straight where the ends face each other. A drawing with a link end on a group can change.
 - A link between two ends of one group now runs inside the group, and a link that ends on a group no longer crosses its frame a second time. Saved layouts from earlier versions still open unchanged.

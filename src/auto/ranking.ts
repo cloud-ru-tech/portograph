@@ -108,6 +108,30 @@ export interface SearchWork {
 
 const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;
 
+/** The first frame that holds an end and has its title off the side that the input gives (`titleSide`). `clearExits`
+ * moves a title when the exits of the members close every place on its side. */
+const movedTitle = (d: Drawing) => d.items.find(b => b.kind === 'group' && !b.mesh && b.titleSide && b.title.text &&
+  d.pins.some(p => p.owner === b.id) && (b.titleBox.y + b.titleBox.h / 2 > b.y + b.h / 2) !== (b.titleSide === 'bottom'));
+
+/**
+ * A drawing that keeps the authored title side of each frame with an end wins over a drawing that does not. This is
+ * decided once, before any ranking: when some drawing of `candidates` or of `others` keeps each side, the candidates
+ * that do not keep one leave with a named refusal. When no drawing keeps the sides, all stay: a title on the other
+ * side is better than no drawing. A frame without an end keeps the rule of `clearExits` alone, so a sheet with no end
+ * on a frame keeps its drawing (ADR-0033).
+ */
+export function keepTitleSides(candidates: Candidate[], refused: Refusal[], others: readonly Candidate[] = []): Candidate[] {
+  const moved = candidates.map(c => movedTitle(c.drawing));
+  if (!moved.some(Boolean) || (moved.every(Boolean) && others.every(c => movedTitle(c.drawing)))) return candidates;
+  return candidates.filter((c, i) => {
+    const frame = moved[i];
+    if (!frame) return true;
+    refused.push({ engine: c.engine, variant: c.variant, ...(c.portOrientation ? { portOrientation: c.portOrientation } : {}), ...(c.strategy ? { strategy: c.strategy } : {}),
+      errors: [`The title of group ${frame.id} is not on its authored side, and another drawing keeps it there`] });
+    return false;
+  });
+}
+
 /** Compare against a fixed reference to keep the sort transitive. Clearing
  * a turn is worth up to a shallow crossing, but never trade more crossings
  * or bends for better clearance. Keep standalone evaluation independent. */

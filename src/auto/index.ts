@@ -33,7 +33,7 @@ import { PlacementError } from '../placement/error.js';
 import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
 import type { PlacementWork } from './relation-slots.js';
-import { distinctDrawings, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
+import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
 
 export { parseTopology } from '../parse.js';
@@ -109,7 +109,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   const batches=[...first,...retry,...last];
   const fast=jobs[0]!.fast;
   const fallback=retry.length>0;
-  const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
+  const refused=batches.flatMap(b=>b.refused), candidates=keepTitleSides(batches.flatMap(b=>b.candidates),refused);
   if (!candidates.length) {
     const {relations}=jobs[0]!.net;
     throw new NoValidLayout(refused,relations?.requirements.length
@@ -131,8 +131,8 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   function finish(trials:SearchBatch[]):LayoutSearch {
     if (trials.length) {
       batches.push(...trials);
-      const wide=trials.flatMap(t=>t.candidates);
       refused.push(...trials.flatMap(t=>t.refused));
+      const wide=keepTitleSides(trials.flatMap(t=>t.candidates),refused,candidates);
       rankCandidates(wide,previous);
       candidates.push(...wide);
       preferLandscape(candidates,previous);

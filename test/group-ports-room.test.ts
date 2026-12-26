@@ -58,6 +58,28 @@ describe('a packer and the inner room of a frame', () => {
     expect(deep.S).toBeCloseTo(plain.S, 6);
   });
 
+  // The strip of the title above the members: the pad under it is not part of it (grid/layout.ts, free/graph.ts).
+  const strip = net.items.find(b => b.id === 'hall')!.title.h + 16;
+  it.each(packers)('%s keeps the pad of the top under the room that the title strip does not hold', (_, pack) => {
+    const plain = insets(pack(net), 'hall', members);
+    const deep = insets(pack({ ...net, room: { hall: { ...none, N: strip + 20 } } }), 'hall', members);
+    // The room is the inner half of a box less the half of a dot, which the pad holds. So the pad stays.
+    expect(deep.N).toBeGreaterThanOrEqual(plain.N + 20 - 1);
+    expect(deep.N).toBeLessThanOrEqual(plain.N + 20 + 1);
+  });
+
+  it.each(packers)('%s reads the room of a frame only from its own entry', (_, pack) => {
+    // A group with the name of a key that every object inherits, and no entry in the table.
+    for (const id of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+      const odd = network(sheet.replace('groups: {', `groups: {${id}: {}, `).replace('lamp: {ports: [a]}', `lamp: {group: ${id}, ports: [a]}`));
+      const place = pack === packers[2]![1] ? (n: Network) => generalPlacements(odd)[0]!(n) : pack;
+      const plain = place(odd), roomy = place({ ...odd, room: { hall: { ...none, E: 20 } } });
+      for (const box of Object.values(roomy)) for (const v of [box.x, box.y, box.w, box.h]) expect(Number.isFinite(v), id).toBe(true);
+      expect(roomy[id]!.w, id).toBeCloseTo(plain[id]!.w, 6);
+      expect(roomy[id]!.h, id).toBeCloseTo(plain[id]!.h, 6);
+    }
+  });
+
   it('a reflection leaves a frame inside with unequal room as the packer made it', () => {
     const nested = network(`
 groups: {yard: {}, hall: {parent: yard, ports: [gate-of-the-long-road]}}
@@ -90,6 +112,30 @@ links: [[lamp.a, hall.gate-of-the-long-road], [hall.gate-of-the-long-road, pine.
     // Another size is another search.
     grid.place({ ...net, items: net.items.map(b => b.id === 'pine' ? { ...b, w: b.w + 40 } : b), room: { hall: { ...none, E: 30 } } }, 0);
     expect(grid.stats.searches).toBe(2);
+  });
+
+  it('the grid search keeps its slots at the first change from no room to room', () => {
+    // The first pack of each scene has no room. Three members in a chain: a search with room found another arrangement.
+    const chain = network(`
+groups: {wood: {label: Tall tree in the forest, ports: [p]}}
+nodes: {lamp: {}, ash: {group: wood}, elm: {group: wood}, fir: {group: wood}}
+links: [[lamp, wood.p], [ash, elm], [elm, fir]]`);
+    // The same slots can round to another pixel, so two members in one column or row count as level within 1 px.
+    const way = (d: number) => Math.abs(d) <= 1 ? 0 : Math.sign(d);
+    const ids = ['ash', 'elm', 'fir'], order = (at: Placement) => ids.flatMap(a => ids.map(b => [way(at[a]!.x + at[a]!.w / 2 - at[b]!.x - at[b]!.w / 2), way(at[a]!.y - at[b]!.y)]));
+    for (const variant of [0, 1, 2]) {
+      const grid = gridCache(), bare = grid.place(chain, variant);
+      expect(grid.stats.searches).toBe(1);
+      for (const side of ['N', 'E', 'S', 'W'] as const) {
+        const roomy = grid.place({ ...chain, room: { wood: { ...none, [side]: 6.5 } } }, variant);
+        expect(grid.stats.searches, `${variant} ${side}`).toBe(1);
+        expect(order(roomy), `${variant} ${side}`).toEqual(order(bare));
+      }
+      // The network without room is still the same placement, and a caller cannot change it.
+      bare.wood!.x = 1e6;
+      expect(grid.place(chain, variant).wood!.x).not.toBe(1e6);
+      expect(grid.stats.searches).toBe(1);
+    }
   });
 });
 
@@ -160,6 +206,40 @@ links: [[lamp.a, hall.gate-of-the-long-road], [hall.gate-of-the-long-road, pine.
       expect(port.h).toBeGreaterThan(60);
       expect(frame.titleBox.y + frame.titleBox.h / 2).toBeGreaterThan(frame.y + frame.h / 2);
       for (const p of scene.pins.filter(p => p.owner === 'pine' || p.owner === 'oak')) expect(p.y - (port.y + port.h)).toBeGreaterThanOrEqual(8);
+    }
+  });
+});
+
+describe('the room of a scene and the names of its groups', () => {
+  const engines = [undefined, 'free', 'grid', 'general'] as const;
+  // A group with the name of a key that every object inherits has no entry in the room table.
+  it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty'])('a group with the ID %s and no port gets a drawing in each engine', id => {
+    const doc = read(`groups: {${id}: {}, hall: {ports: [gate]}}\nnodes: {lamp: {group: ${id}}}\nlinks: [[lamp, hall.gate]]`);
+    for (const engine of engines) {
+      const { recommended } = pg.autoLayout(doc, { engine, fast: true });
+      expect(pg.evaluate(makeNetwork(doc), recommended.drawing).errors, `${engine}`).toEqual([]);
+    }
+  });
+
+  it.each(['constructor', 'toString', 'valueOf'])('a passage through two frames, one with the ID %s, gets a drawing in each engine', id => {
+    const doc = read(`groups: {${id}: {ports: [gate-of-the-long-road]}, hall: {ports: [gate]}}\nnodes: {lamp: {group: ${id}}, pine: {group: hall}}\n` +
+      `links: [[lamp, ${id}.gate-of-the-long-road], [${id}.gate-of-the-long-road, hall.gate], [hall.gate, pine]]`);
+    for (const engine of engines) expect(() => pg.autoLayout(doc, { engine, fast: true }), `${engine}`).not.toThrow();
+  });
+
+  it('keeps a child frame clear of a deep box on the top of its owner before routing, in each packer', () => {
+    const net = network(`
+classes: {tall: {portLabel: {turn: always, fontSize: 36}}}
+sheet: {flow: TB}
+groups: {hall: {class: tall, ports: [uplink]}, nook: {parent: hall}}
+nodes: {lamp: {}}
+links: [[lamp, hall.uplink]]`);
+    for (const pack of [placeFree, placeGrid, generalPlacements(net)[0]!]) for (const variant of [0, 1]) {
+      const scene = placeScene(net, pack, variant), port = pin(scene, 'hall.uplink'), child = body(scene, 'nook');
+      expect(port.side).toBe('N');
+      expect(port.h).toBeGreaterThan(100);
+      // The inner half of the box, and the pad of a frame under it.
+      expect(child.y - (port.y + port.h)).toBeGreaterThanOrEqual(8);
     }
   });
 });

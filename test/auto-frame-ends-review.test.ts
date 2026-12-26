@@ -206,6 +206,21 @@ primaryPath: [l0, l1]
   expect(work!.adaptive!.crossing ?? 0).toBeLessThanOrEqual(48); // two runs of at most 24 probes
 });
 
+it('bounds the crossing revision of a sheet with ports on a frame, and accepts a revision of its drawing', () => {
+  // The primary path above needs no revision now. Here the free search still crosses once, so the crossing
+  // revision runs, and the drawing that wins has a revision.
+  const doc = parse(`portograph: 3
+groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
+nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, lamp: {ports: [a, b]}, pole: {ports: [a, b]}}
+links: [[yard.gate, ash], [yard.gate, elm.a], [lamp.a, yard.gate], [yard.door-to-the-yard, elm], [lamp.b, yard.door-to-the-yard], [pole, lamp], [elm, ash]]
+`);
+  const { recommended, work } = autoLayout(doc, { engine: 'free' });
+  expect(work!.adaptive!.crossing).toBeGreaterThan(0);
+  expect(work!.adaptive!.crossing).toBeLessThanOrEqual(48); // two runs of at most 24 probes
+  expect(recommended.revisions).toContain('clearance');
+  expect(evaluate(makeNetwork(doc), recommended.drawing).errors).toEqual([]);
+});
+
 describe('the late passes and a named port on a frame', () => {
   // Two facing banks with one offset: `bankMoves` slides such a run of node ports together.
   function bank(kind: 'node' | 'group') {
@@ -300,5 +315,26 @@ describe('the late passes and a named port on a frame', () => {
       for (const { drawing } of candidates) expect(evaluate(net, drawing).errors).toEqual([]);
       expect(refused.flatMap(r => r.errors).filter(e => /undefined|not a function|not iterable/.test(e))).toEqual([]);
     }
+  });
+
+  it('accepts a revision in a full search with named ports on a frame', () => {
+    // The sheets above need no revision. On this one the joint revision of a start is accepted.
+    const net = orderForSearch(makeNetwork(parse(`portograph: 3
+groups: {yard: {label: A, titleSide: bottom, ports: [gate, spare]}}
+nodes: {ash: {group: yard, ports: [a, b]}, lamp: {ports: [a, b]}, pole: {ports: [a, b]}}
+links: [[yard.gate, ash.a], [pole, yard.gate], [pole, lamp], [yard.gate, yard.gate]]
+`)));
+    const candidates: Candidate[] = [], refused: Refusal[] = [];
+    for (const family of ['established', 'general'] as const) {
+      const batch = searchFamily({ net, only: undefined, fast: false, family });
+      candidates.push(...batch.candidates); refused.push(...batch.refused);
+    }
+    rankCandidates(candidates);
+    adapt(net, candidates, undefined, refused);
+    retryForeignTurn(net, candidates, refused);
+    const revised = candidates.filter(c => c.revisions?.length);
+    expect(revised.length).toBeGreaterThan(0);
+    expect(revised.flatMap(c => c.revisions)).toContain('joint');
+    for (const { drawing } of candidates) expect(evaluate(net, drawing).errors).toEqual([]);
   });
 });

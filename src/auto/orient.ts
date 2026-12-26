@@ -1,4 +1,5 @@
 import { center } from './place.js';
+import { roomOfFrame } from './rooms.js';
 import { hits } from './routing/visibility.js';
 import type { Network, Placement, Point } from './types.js';
 
@@ -53,7 +54,7 @@ export function orientAndScore(net: Network, boxes: Placement, fixed?: ReadonlyS
     for (const [axis,size] of [['x','w'],['y','h']] as const) {
       // A reflection mirrors each descendant in the extent of the members. The inner room of a frame inside
       // (`Network.room`) would change sides with them and leave its ports, so that axis is not tried.
-      if (inside.some(b=>{ const room=net.room?.[b.id]; return room && (axis==='x' ? room.W!==room.E : room.N!==room.S); })) continue;
+      if (inside.some(b=>{ const room=roomOfFrame(net.room,b.id); return room && (axis==='x' ? room.W!==room.E : room.N!==room.S); })) continue;
       const sum=Math.min(...rects.map(r=>r[axis])) + Math.max(...rects.map(r=>r[axis]+r[size]));
       const before=rects.map(r=>r[axis]);
       for (const r of rects) r[axis]=sum-r[axis]-r[size];

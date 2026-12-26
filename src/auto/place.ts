@@ -1,5 +1,6 @@
 import { frameEnds } from '../attachment.js';
 import { GAP } from './grid/layout.js';
+import { roomOfFrame } from './rooms.js';
 import type { Body, Cable, Face, Item, Network, Pin, Placement, Point, Rect, Rooms, Scene, Size, Terminal } from './types.js';
 
 export const center = (b: Rect): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -494,7 +495,7 @@ function roomOf(net: Network, orders: ReadonlyMap<string, Sides>): Rooms | undef
 const sameRooms = (a: Rooms | undefined, b: Rooms | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 /** Whether the seats `sides` of an item fit the room that the last pack gave it. Only a frame needs room. */
 const roomFits = (item: Item, sides: Sides, given: Rooms | undefined) => item.kind !== 'group' ||
-  faces.every(side => sides[side].every(({ pin }) => innerRoom(across(pin, side)) <= (given?.[item.id]?.[side] ?? 0)));
+  faces.every(side => sides[side].every(({ pin }) => innerRoom(across(pin, side)) <= (roomOfFrame(given, item.id)?.[side] ?? 0)));
 
 /** The packs of the scenes that asked for inner room, counted where they happen. */
 export interface PackWork {
@@ -570,7 +571,7 @@ export function placeScene(network: Network, place: Placer, variant: number, out
         const wanted = roomOf(net, final), given = net.room;
         const rooms: Record<string, Record<Face, number>> = {};
         for (const id of new Set([...Object.keys(given ?? {}), ...Object.keys(wanted ?? {})])) {
-          const a = given?.[id], b = wanted?.[id], most = (side: Face) => Math.max(a?.[side] ?? 0, b?.[side] ?? 0);
+          const a = roomOfFrame(given, id), b = roomOfFrame(wanted, id), most = (side: Face) => Math.max(a?.[side] ?? 0, b?.[side] ?? 0);
           rooms[id] = { N: most('N'), E: most('E'), S: most('S'), W: most('W') };
         }
         for (const item of net.items) {

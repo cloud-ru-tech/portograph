@@ -121,36 +121,35 @@ function gridChoices(net:Network,variant:number, budget=WORK_BUDGET, kept?:Kept[
   }
   found.sort((a, b) => a.cost - b.cost);
   const first=placementOf(m,found[0]!.geometry);
-  kept?.push(found[0]!,found[1] ?? found[0]!);
+  kept?.push(...[found[0]!,found[1] ?? found[0]!].map(({slots,rowsAlongX})=>({slots,rowsAlongX})));
   return [first,found[1] ? placementOf(m,found[1].geometry) : first];
 }
 
 /** One cache per layout request. Include projected topology (paired
  * containers remap pin owners) and the dimensions of each sizing pass.
  * Callers extend bus frames and can move boxes, so never expose a cached box.
- * A network with inner room (`Network.room`) is searched once for all its rooms: a change of room alone moves no
- * member to another slot, so the seats of the ports and the size of a frame cannot chase each other through a new
- * search (ADR-0033). The slots are kept by the network without its room. */
+ * A network is searched once for all its inner rooms (`Network.room`): a change of room alone moves no member to
+ * another slot, so the seats of the ports and the size of a frame cannot chase each other through a new search
+ * (ADR-0033). The slots are kept by the network without its room. The first pack of a scene has no room, so the
+ * search of the network without room keeps its slots too, and the first room is measured in them. */
 export function gridCache(budget=WORK_BUDGET) {
   const cache=new Map<string,Placement[]>();
   const slots=new Map<string,Kept[]>();
   const stats={searches:0,hits:0};
   function place(net:Network,variant:number):Placement {
-    const key=JSON.stringify([variant<2 ? 0 : variant,net]);
+    const start=variant<2 ? 0 : variant;
+    const key=JSON.stringify([start,net]);
     let results=cache.get(key);
-    if (!results && net.room) {
-      const bare=JSON.stringify([variant<2 ? 0 : variant,{...net,room:undefined}]);
+    if (results) stats.hits++;
+    else {
+      const bare=net.room ? JSON.stringify([start,{...net,room:undefined}]) : key;
       let kept=slots.get(bare);
       if (!kept) slots.set(bare,kept=[]);
       const again=kept.length>0;
       results=gridChoices(net,variant,budget,kept);
       cache.set(key,results);
       if (again) stats.hits++; else stats.searches++;
-    } else if (!results) {
-      results=gridChoices(net,variant,budget);
-      cache.set(key,results);
-      stats.searches++;
-    } else stats.hits++;
+    }
     return structuredClone(results[Math.floor(variant)===1 ? 1 : 0]!);
   }
   return {place,stats};

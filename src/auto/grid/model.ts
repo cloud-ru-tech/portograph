@@ -1,4 +1,5 @@
 /** Indexed view of a Network for grid search. Items are numbered in input order. */
+import { roomOfFrame } from '../rooms.js';
 import type { Network, Rooms } from '../types.js';
 
 /** Aggregated connection between two distinct items (all parallel cables merged). */
@@ -117,7 +118,7 @@ export function buildModel(net: Network): Model {
   const titleW = src.map((i) => Math.max(0, num(i.title?.w)));
   const titleH = src.map((i) => Math.max(0, num(i.title?.h)));
   const titleLow = src.map((i) => i.titleSide === 'bottom');
-  const room = src.map((i) => net.room?.[i.id]);
+  const room = src.map((i) => i.kind === 'group' ? roomOfFrame(net.room, i.id) : undefined);
 
   const containers: Container[] = [];
   const contOf = new Array<number>(n).fill(-1);

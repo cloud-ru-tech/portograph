@@ -5,7 +5,8 @@ import { clearExits } from '../src/auto/direct.js';
 import { placeGrid } from '../src/auto/grid.js';
 import { makeNetwork } from '../src/auto/network.js';
 import { center, placeScene, type Placer } from '../src/auto/place.js';
-import type { Face, Network, Rect, Scene, Terminal } from '../src/auto/types.js';
+import { keepTitleSides, type Candidate, type Refusal } from '../src/auto/ranking.js';
+import type { Drawing, Face, Network, Rect, Scene, Terminal } from '../src/auto/types.js';
 
 /** The seats of the pins on a frame (ADR-0033, ticket 06): the side, the aim of the other ends, the line of a
  * passage and the place of the title beside a name box. */
@@ -211,6 +212,40 @@ links: [[lamp.a, hall.uplink-to-the-provider], [hall.uplink-to-the-provider, pin
       expect(pin(drawing, 'hall.uplink-to-the-provider').side).toBe('N');
       expect(apart(frame.titleBox, pin(drawing, 'hall.uplink-to-the-provider'))).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe('the authored title side of a frame with a port', () => {
+  // The three members leave through the bottom to the port, and their exits close every place of the title there.
+  const doc = read(`
+groups: {yard: {label: Yard of the old mill, titleSide: bottom, ports: [p]}}
+nodes: {ash: {group: yard, ports: [a]}, elm: {group: yard, ports: [a]}, fir: {group: yard, ports: [a]}}
+links: [[yard.p, ash.a], [yard.p, elm.a], [yard.p, fir.a]]`);
+  const low = (drawing: Drawing) => { const frame = drawing.items.find(b => b.id === 'yard')!; return center(frame.titleBox).y > center(frame).y; };
+  const reason = 'The title of group yard is not on its authored side, and another drawing keeps it there';
+
+  it.each([['fast', true], ['full', false]] as const)('stays in each drawing of the %s search when a drawing keeps it', (_, fast) => {
+    const { recommended, alternatives, refused } = pg.autoLayout(doc, { fast });
+    expect(low(recommended.drawing)).toBe(true);
+    for (const { drawing } of alternatives) expect(low(drawing)).toBe(true);
+    // The drawings with the title at the top are refused by name.
+    expect(refused.filter(r => r.errors.includes(reason)).length).toBeGreaterThan(0);
+  });
+
+  it('gives way only when no drawing keeps it, and only on a frame that holds an end', () => {
+    const { recommended } = pg.autoLayout(doc, { fast: true });
+    const moved = (c: Candidate): Candidate => ({ ...c, variant: c.variant + 1, drawing: { ...c.drawing,
+      items: c.drawing.items.map(b => b.id === 'yard' ? { ...b, titleBox: { ...b.titleBox, y: b.y + 6 } } : b) } });
+    const top = moved(recommended), refused: Refusal[] = [];
+    expect(keepTitleSides([top, recommended], refused)).toEqual([recommended]);
+    expect(refused).toMatchObject([{ engine: top.engine, variant: top.variant, errors: [reason] }]);
+    // No drawing keeps the side: the title at the top is better than no drawing.
+    expect(keepTitleSides([top, moved(top)], refused)).toHaveLength(2);
+    expect(refused).toHaveLength(1);
+    // A frame without an end keeps the rule that it had.
+    const bare = (c: Candidate): Candidate => ({ ...c, drawing: { ...c.drawing, pins: c.drawing.pins.filter(p => p.owner !== 'yard') } });
+    expect(keepTitleSides([bare(top), bare(recommended)], refused)).toHaveLength(2);
+    expect(refused).toHaveLength(1);
   });
 });
 
