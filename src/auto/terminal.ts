@@ -1,3 +1,4 @@
+import { enters } from './box.js';
 import { center } from './place.js';
 import { compactLabel } from './port-label.js';
 import type { Point, Rect, Terminal, Wire } from './types.js';
@@ -62,10 +63,10 @@ export function withOuterEnd(value: Wire['outerEnds'], end: End): OuterEnds {
 }
 
 /** Whether a terminal can take an outer end: a named port without a fan. Such a port has one link, or on a frame at
- * most one link on each side. A reader that has no topology cannot trust the stored `fan` and also counts the lanes
+ * most one link on each side. No fan means an absent one: no version stores a zero. A reader that has no topology cannot trust the stored `fan` and also counts the lanes
  * from the links (`laneCounts`, R5). */
 export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'>) {
-  return t.kind === 'named' && !t.fan;
+  return t.kind === 'named' && t.fan === undefined;
 }
 
 const opposite = { N: 'S', S: 'N', E: 'W', W: 'E' } as const;
@@ -151,6 +152,22 @@ export function leadTurn(z: readonly Point[]): [Point, Point, Point] | undefined
     const a = p[k - 1]!, b = p[k]!, c = p[k + 1]!;
     if (turnsAt(a, b, c)) return [p[0]!, b, c];
   }
+}
+
+/** What is wrong with the line `z` from an outer end on `t` (from `onLinkSide`), in the order of the checks: its first run
+ * does not leave the outer edge, it turns back within a short lead, or it enters the painted name. The lead runs to the
+ * first turn that the ink shows. The one check of stage 5 and of the exports. */
+export function outerEndFaults(t: Terminal, z: readonly Point[]): ('departure' | 'reversal' | 'name')[] {
+  const lead = leadTurn(z), box = visibleTerminal(t);
+  const inside = z.some((v, i) => {
+    const u = z[i - 1];
+    return !!u && enters({ a: u, b: v, minX: Math.min(u.x, v.x), maxX: Math.max(u.x, v.x), minY: Math.min(u.y, v.y), maxY: Math.max(u.y, v.y) }, box);
+  });
+  return [
+    ...(leavesFace(t, z[0]!, z[1]!) ? [] : ['departure' as const]),
+    ...(lead && reverses(...lead) ? ['reversal' as const] : []),
+    ...(inside ? ['name' as const] : []),
+  ];
 }
 
 /** A path without exact repeats and without the points in the middle of a straight run. Each turn (`turnsAt`)

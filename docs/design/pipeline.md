@@ -783,7 +783,11 @@ width on each side) may meet no label chip (`labelArea`), title box or halo (the
 by the widest cable stroke) that the stroke before the move did not meet (`meetsNewText`, with
 the one segment-to-box distance `segmentBoxGap` of `src/geometry/segment-box.ts`,
 refusal `text`). When an end on a frame moves, the stroke may also meet no side of a group frame that it did not
-meet before (`meetsNewFrame`, refusal `frame`). And each caption that held the place rule of the label stage before the move
+meet before (`meetsNewFrame`, refusal `frame`). The two links of a group port that look like one line through it keep
+that (`breaksPassage`, refusal `passage`): their first visible runs point in opposite directions, and the centre line of
+each, made longer, passes the exit of the other within the sum of the two half strokes. The rule holds at any angle and
+reads both ports of the moved link, since the far end turns with it or is carried. A passage that turns at the port can
+still get both of its edges. And each caption that held the place rule of the label stage before the move
 holds it after (`labelHolds`: `labelClear` with the caption padding on its run, and no bend
 inside it; the label stage places by the same `labelClear`; refusal `label`). The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
 the copy only when stage 5 passes the whole drawing (an outer end leaves its face outward, does
@@ -811,7 +815,9 @@ at most two drawings for each link of the sheet. The wire stores the decision (`
 that, and nothing else can disagree with it. Stage 5, the saved layout, replay,
 smoothing and every export read that record. Every reader refuses an outer end on a dot, on a
 port with a fan, on a port with more than one link on a side (`laneCounts`), or on the edge of the other side of the
-frame (R5). The draw.io export pins an outer
+frame (R5). A port without a fan has no `fan` field; a zero is refused too. Stage 5 and the check before an export read the first
+run of an outer end with one function (`outerEndFaults`, `terminal.ts`), so no export paints a run that goes back through
+the name. The draw.io export pins an outer
 end at the middle of the outer edge from its face and its direction, not from its coordinates. The length of a link still runs between
 terminal centres. A shared name (a port with several links) keeps its ends: moving one of its
 lanes would move the whole bank. A group port with one link on each side has no fan, so each of its two ends can move to its

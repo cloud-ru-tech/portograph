@@ -8,13 +8,13 @@ import { labelArea, labelHolds, labelScene, type LabelScene } from './link-label
 import type { Box } from '../geometry/types.js';
 import { segmentBoxGap } from '../geometry/segment-box.js';
 import { smoothCables } from './smooth.js';
-import { cableWidth } from './strokes.js';
-import { exitBox, isOuterEnd, nameOutline, onLinkSide, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
+import { cableWidth, combinedRadius } from './strokes.js';
+import { exitBox, isOuterEnd, leadTurn, nameOutline, onLinkSide, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, withoutMidpoints, type End } from './terminal.js';
 import type { Candidate } from './ranking.js';
 import type { Body, Drawing, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 /** Why the end correction kept a wrong-edge end at its terminal centre. */
-export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'text' | 'frame' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
+export type EndExitRefusal = 'otherEnd' | 'check' | 'passage' | 'halo' | 'text' | 'frame' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
 
 /** The counted work of the end correction on one drawing. Each wrong-edge end is
  * tried once, so `trials` is at most the number of named port ends of the sheet. */
@@ -152,6 +152,37 @@ export function meetsNewText(d: Drawing, wire: Wire, moved: Wire, a: Terminal, b
   return textRegions(d).some(r => strokeMeets(after, reach, r) && !strokeMeets(before, reach, r));
 }
 
+/** The first visible run of `w` at the port `id`, from the painted name to its first turn; undefined without ink. */
+function firstRun(w: Wire, id: string, pins: ReadonlyMap<string, Terminal>): readonly [Point, Point] | undefined {
+  const seen = visiblePath(withoutMidpoints(w.points), visibleTerminal(pins.get(w.from)!), visibleTerminal(pins.get(w.to)!), w);
+  if (w.to === id) seen.reverse();
+  const start = seen[0]!, next = seen.findIndex(p => Math.hypot(p.x - start.x, p.y - start.y) > eps);
+  return next < 0 ? undefined : [start, leadTurn([start, ...seen.slice(next)])?.[1] ?? seen.at(-1)!];
+}
+
+/** Whether the two links of the port `id` look like one line through its painted name: their first visible runs point in
+ * opposite directions, and the centre line of each, made longer, passes the exit of the other within the sum of the two
+ * half strokes (`combinedRadius`, px). At any angle; `onLine` of passage-align.ts knows only level and vertical chains. */
+function straightThrough(a: Wire, b: Wire, id: string, pins: ReadonlyMap<string, Terminal>) {
+  const p = firstRun(a, id, pins), q = firstRun(b, id, pins);
+  if (!p || !q) return false;
+  const ways = [p, q].map(([s, e]) => { const x = e.x - s.x, y = e.y - s.y, n = Math.hypot(x, y); return { x: x / n, y: y / n }; }) as [Point, Point];
+  const x = q[0].x - p[0].x, y = q[0].y - p[0].y;
+  return ways[0].x * ways[1].x + ways[0].y * ways[1].y < 0 &&
+    ways.every(way => Math.abs(x * way.y - y * way.x) <= combinedRadius(a, b));
+}
+
+/** Whether the move of `wire` breaks a passage of `d` that looks like one line, at either of its ports: also at the far
+ * one, where the whole run turns or where a carried end moves. */
+function breaksPassage(d: Drawing, wire: Wire, moved: Wire, pins: ReadonlyMap<string, Terminal>, framed: (t: Terminal) => boolean) {
+  return [wire.from, wire.to].some(id => {
+    const t = pins.get(id)!;
+    if (!framed(t) || !takesOuterEnd(t)) return false;
+    const other = d.links.find(w => w !== wire && (w.from === id || w.to === id));
+    return !!other && straightThrough(wire, other, id, pins) && !straightThrough(moved, other, id, pins);
+  });
+}
+
 /** Half the stroke of the line of a group frame, in px (`Paint.box`, snack.ts: a stroke of 1). */
 const frameLine = 0.5;
 /** Whether the painted stroke of `moved` meets a side of a group frame that the painted stroke of `wire` did not
@@ -195,7 +226,8 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
  * label chip, title box or halo that the stroke before the move did not meet
  * (`meetsNewText`), and each caption that held the place rule of the label stage
  * (`labelHolds`) holds it after the move. When an end on a frame moves, the stroke also meets no side of a frame that
- * it did not meet before (`meetsNewFrame`). Keep the copy only when, in addition, stage 5
+ * it did not meet before (`meetsNewFrame`). The two links of a group port that look like one line through it still do
+ * so (`breaksPassage`). Keep the copy only when, in addition, stage 5
  * passes the whole drawing, the ink of the wire grows by at most half the short side of
  * each moved name (`inkAllowance`), its stroke does not graze a moved name (`grazesName`),
  * it gets no new hairpin, hook or longer close run (both wires clipped at their painted
@@ -224,7 +256,7 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       // Each terminal with the face through which this link leaves it.
       const pair = [onLinkSide(start, sides.inward(start, stop)), onLinkSide(stop, sides.inward(stop, start))] as const, t = pair[end];
       if (!leavesWrongEdge(t, wire, end)) continue;
-      if (t.fan) { work.shared++; continue; }
+      if (t.fan !== undefined) { work.shared++; continue; }
       work.wrongEdge++;
       const points = wire.points.slice();
       points[end ? points.length - 1 : 0] = outerMidpoint(t);
@@ -246,6 +278,7 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       work.trials++;
       const checked = evaluate(net, trial);
       if (checked.errors.length) { refuse('check'); continue; }
+      if (breaksPassage(drawing, wire, moved, pins, sides.onFrame)) { refuse('passage'); continue; }
       // What other stages derive from the wires stays as it is (R1): the pass never writes
       // it and asks no placer. The halo rule (`chordHalos`) is a pure function of the
       // chords; a move that would change a halo is refused.

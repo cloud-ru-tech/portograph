@@ -71,9 +71,10 @@ classes: {tall: {portLabel: {turn: always}}}
 groups: {hall: {class: tall, ports: [${LONG}]}}
 `;
 /** One port of a frame, on `side`, with an outside node and an inside one, or one of them. The names on the top and
- * the bottom are turned, so on each side the long axis of the name crosses the frame line. */
-function passage(side: Face, links: 'out' | 'in' | 'both') {
-  const out = at(side, 330, -170), inn = at(side, -330, 170), yaml = head + `nodes: {lamp: {}, pine: {group: hall}}
+ * the bottom are turned, so on each side the long axis of the name crosses the frame line. The two lines make a V; with
+ * `slide` 170 they are one straight line through the port. */
+function passage(side: Face, links: 'out' | 'in' | 'both', slide = -170) {
+  const out = at(side, 330, -170), inn = at(side, -330, slide), yaml = head + `nodes: {lamp: {}, pine: {group: hall}}
 links:
 ${links === 'in' ? '' : `  - {id: out, from: lamp, to: ${gate}}\n`}${links === 'out' ? '' : `  - {id: in, from: ${gate}, to: pine}\n`}`;
   return scene(yaml, { hall: FRAME, lamp: node(out), pine: node(inn) },
@@ -102,6 +103,30 @@ describe.each(sides)('a slanted end on side %s of a frame', side => {
       expect(candidate.drawing.items).toEqual(s.d.items);
       expect(candidate.drawing.pins).toEqual(s.d.pins);
       if (links !== 'in') expect(moved('out').points[0]).toEqual(s.wire('out').points[0]);
+    }
+  });
+
+  it('keeps a slanted passage that is one straight line, and one that looks like it', () => {
+    // One line; then the inside node 1 px further: the lines miss each other's exits by less than one stroke (1.25 px).
+    for (const slide of [170, 171]) {
+      const s = passage(side, 'both', slide), { candidate, work } = s.run();
+      expect(work).toEqual({ wrongEdge: 2, shared: 0, trials: 2, corrected: 0, carried: 0, refused: { passage: 2 } });
+      expect(candidate.drawing).toBe(s.d);
+    }
+    // A clear turn at the port: both ends move.
+    expect(passage(side, 'both', 100).run().work).toMatchObject({ corrected: 2, refused: {} });
+  });
+
+  it('refuses a first run that goes back through the name, in the check and in every export', () => {
+    const s = passage(side, 'both'), d = s.run().candidate.drawing, depth = halfDepth(s.pin(gate));
+    // Out through the other side of the frame, and one pixel back.
+    for (const [id, back] of [['in', 85], ['in', -depth + 1], ['out', -85], ['out', depth - 1]] as const) {
+      const copy = structuredClone(d), w = copy.links.find(l => l.id === id)!;
+      w.points.splice(1, 0, at(side, back, 0));
+      expect(evaluate(s.net, copy).errors).toContain(`Link ${id} must leave the outer edge of port ${gate}`);
+      const message = `cable ${id} does not leave the outer edge of terminal ${gate}`;
+      expect(drawingProblems(copy).join()).toContain(message);
+      for (const paint of [renderAutoSvg, renderAutoDrawio]) expect(() => paint(copy)).toThrow(message);
     }
   });
 
@@ -166,6 +191,17 @@ links:
     }
   });
 
+  it('refuses an outer end on a port with a fan of zero, in every reader', () => {
+    const s = passage('E', 'both'), d = s.run().candidate.drawing, copy = structuredClone(d);
+    copy.pins.find(p => p.id === gate)!.fan = 0;
+    expect(evaluate(s.net, copy).errors).not.toEqual([]);
+    expect(drawingProblems(copy).join()).toContain(`cable in has an outer end on terminal ${gate}`);
+    for (const paint of [renderAutoSvg, renderAutoDrawio]) expect(() => paint(copy)).toThrow(`outerEnds names port ${gate}`);
+    expect(geometryProblems(copy).join()).toContain(`cable in has an outer end on port ${gate}`);
+    expect(() => autoLayout(s.doc, { previous: resign(s.doc, d, copy) })).toThrow(`outerEnds names port ${gate}`);
+    expect(() => restoreAutoLayout(s.doc, resign(s.doc, d, copy))).toThrow('Invalid saved geometry');
+  });
+
   it('refuses an outer end on an unnamed end of a group', () => {
     const out = at('E', 330, -170);
     const s = scene(`portograph: 3
@@ -201,6 +237,28 @@ function resign(doc: ReturnType<typeof parse>, d: Drawing, forged: Drawing) {
   return JSON.stringify({ ...JSON.parse(saveAutoLayout(doc, d)), drawing: forged, geometry: digest(forged) });
 }
 
+describe('a passage at the far end of the link', () => {
+  // A straight line from `hall` through `shed.q` to a node. The long name of `hall` is left through a wrong edge, `q` is not.
+  const through = (turn: number) => {
+    const p = at('E', 0, 0), q = { x: p.x + 180, y: p.y + 72 }, inn = { x: q.x + 200, y: q.y + 80 + turn };
+    return scene(`portograph: 3
+groups: {hall: {ports: [${LONG}]}, shed: {ports: [q]}}
+nodes: {pine: {group: hall}, oak: {group: shed}}
+links:
+  - {id: run, from: ${gate}, to: shed.q}
+  - {id: in, from: shed.q, to: oak}
+`, { hall: FRAME, shed: { x: q.x, y: 700, w: 300, h: 400 }, pine: node({ x: 700, y: 1000 }), oak: node({ x: inn.x + 30, y: inn.y }) },
+    [[gate, 'E', p], ['shed.q', 'W', q], ['oak', 'W', inn]]);
+  };
+  it('keeps the first end when the end that it carries would break the passage', () => {
+    const { work } = through(0).run();
+    expect(work).toEqual({ wrongEdge: 1, shared: 0, trials: 1, corrected: 0, carried: 0, refused: { passage: 1 } });
+  });
+  it('moves both ends when the link through the far port turns there', () => {
+    expect(through(-120).run().work).toMatchObject({ wrongEdge: 1, corrected: 1, carried: 1, refused: {} });
+  });
+});
+
 describe('links between frames', () => {
   it('moves both inward ends of a link between two ports of one group', () => {
     const s = scene(`portograph: 3
@@ -232,7 +290,7 @@ links: [{id: step, from: ${gate}, to: yard.${LONG}}]
 
 describe('the guards of a corrected end on a frame', () => {
   it('keeps the end when the stroke would newly meet the title of the group', () => {
-    const s = passage('E', 'in'), hall = s.d.items.find(b => b.id === 'hall')!, from = at('E', -halfDepth(s.pin(gate)), 0), to = s.wire('in').points[1]!;
+    const s = passage('E', 'in', 170), hall = s.d.items.find(b => b.id === 'hall')!, from = at('E', -halfDepth(s.pin(gate)), 0), to = s.wire('in').points[1]!;
     // The title stands on the line from the inner edge, clear of the line from the centre.
     const k = 0.5, p = { x: from.x + k * (to.x - from.x), y: from.y + k * (to.y - from.y) };
     hall.titleBox = { ...hall.titleBox, x: p.x - hall.titleBox.w, y: p.y - 0.3 - hall.titleBox.h };
@@ -285,7 +343,7 @@ links:
   });
 
   it('measures the lead of a rounded turn from the corrected end', () => {
-    const s = passage('E', 'in'), depth = halfDepth(s.pin(gate)), end = s.wire('in').points[1]!;
+    const s = passage('E', 'in', 170), depth = halfDepth(s.pin(gate)), end = s.wire('in').points[1]!;
     // The route turns once, 60 px inside the inner edge.
     s.wire('in').points = [at('E', 0, 0), at('E', -depth - 60, 100), end];
     const { candidate } = s.run(), w = candidate.drawing.links[0]!;
@@ -296,6 +354,22 @@ links:
 });
 
 const sheet = 'goldens/synthetic/a-link-leaves-the-name-of-a-group-port-through-the-edge-on-its-side.yaml';
+describe('the passages of a whole layout', () => {
+  const ends = (name: string, port: string, fast: boolean) => {
+    const text = readFileSync(`test/fixtures/group-ports/${name}.yaml`, 'utf8');
+    const { recommended, work } = autoLayout(parse(text), { fast });
+    return { work: work!.endExit!, ends: recommended.drawing.links.flatMap(w => [w.from === port && w.outerEnds !== 'to' ? w.outerEnds : undefined, w.to === port && w.outerEnds !== 'from' ? w.outerEnds : undefined]).filter(Boolean) };
+  };
+  it('keeps a passage that looks like one line', () => {
+    const { work, ends: moved } = ends('a-passage-that-looks-straight-keeps-its-ends', 'barn.north-door', true);
+    expect(work.refused.passage).toBe(1);
+    expect(moved).toEqual([]);
+  });
+  it('corrects both ends of a passage that turns', () => {
+    for (const fast of [true, false]) expect(ends('a-passage-that-turns-gets-both-of-its-edges', 'barn.x', fast).ends).toHaveLength(2);
+  });
+});
+
 describe('the end correction of a whole layout', () => {
   const doc = parse(readFileSync(sheet, 'utf8')), net = makeNetwork(doc);
   const result = autoLayout(doc), d = result.recommended.drawing, saved = saveAutoLayout(doc, d);

@@ -333,7 +333,7 @@ export function geometryProblems(drawing) {
       const pin = pins.get(end);
       if (pin === undefined || !finiteRect(pin)) continue;
       if (wire.outerEnds === k || wire.outerEnds === 'both') {
-        if (Math.max(uses.get(`in ${end}`) ?? 0, uses.get(`out ${end}`) ?? 0) !== 1) found.add(`cable ${wire.id} has an outer end on port ${end}, which more than one link uses on one side`);
+        if (pin.fan !== undefined || Math.max(uses.get(`in ${end}`) ?? 0, uses.get(`out ${end}`) ?? 0) !== 1) found.add(`cable ${wire.id} has an outer end on port ${end}, which has a fan or more than one link on one side`);
         if (!outerEnd(pin, point, inward(end, other))) found.add(`cable ${wire.id} does not end on its side of the centre line of named port ${end}`);
       } else if (!near(point, centre(pin))) found.add(`cable ${wire.id} does not end on the centre of ${end}`);
     }

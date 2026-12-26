@@ -1,7 +1,7 @@
 import { svgPort, SVG_BINDING_SCHEMA } from '../render/svg-port.js';
 import { frameEnds, laneCounts, onFrame } from '../attachment.js';
 import { labelArea, validLabelRun } from './link-labels.js';
-import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, onLinkSide, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
+import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, onLinkSide, outerEndFaults, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 /**
@@ -120,9 +120,11 @@ export function drawingProblems(d: Drawing): string[] {
       const pin = pins.get(id);
       if (!pin) { problems.push(`cable ${wire.id} has unknown terminal ${id}`); continue; }
       const other = pins.get(far);
-      const outer = isOuterEnd(wire, k), c = endPoint(onLinkSide(pin, !!other && ends.inward(pin, other)), wire, k);
+      const t = onLinkSide(pin, !!other && ends.inward(pin, other)), outer = isOuterEnd(wire, k), c = endPoint(t, wire, k);
       if (outer && !(takesOuterEnd(pin) && lanes.get(id) === 1)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with at most one link on each side`);
       if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the ${outer ? 'outer midpoint' : 'centre'} of terminal ${id}`);
+      else if (outer) for (const fault of outerEndFaults(t, k ? [...wire.points].reverse() : wire.points))
+        problems.push(`cable ${wire.id} ${{ departure: 'does not leave the outer edge of', reversal: 'reverses within its lead from', name: 'enters the name of' }[fault]} terminal ${id}`);
     }
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);

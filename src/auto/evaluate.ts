@@ -2,8 +2,8 @@ import { frameEnds } from '../attachment.js';
 import { checkFrameSides } from './frame-sides.js';
 import { haloParents } from './halo.js';
 import { checkPlacement } from '../placement/measure.js';
-import { eps, validBox as valid } from './box.js';
-import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, onLinkSide, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
+import { enters, eps, validBox as valid } from './box.js';
+import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, onLinkSide, outerEndFaults, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -15,7 +15,7 @@ import { bodyField, cableField, captionField, pinField } from './network-match.j
 import { nodeNameFits, portLinesFit, portNameFits } from './name-box.js';
 import type { Body, Caption, Drawing, Network, Pin, Point, Rect, Scene, Terminal, Wire } from './types.js';
 
-export { eps, shallowSine };
+export { enters, eps, shallowSine };
 export const REFERENCE_ASPECT = 1.5;
 export const OPEN_ASPECT_WEIGHT = 0.35;
 const right = (a: Rect) => a.x + a.w;
@@ -58,16 +58,6 @@ function nearBend(s:Segment,t:Segment) {
   if(p.x<t.minX-clearance || p.x>t.maxX+clearance ||
      p.y<t.minY-clearance || p.y>t.maxY+clearance)return false;
   return nearSegment(p,t.a,t.b);
-}
-
-// Clip against the open interior. Touching a corner is different from entering a body.
-export function enters(s: Pick<Segment,'a'|'b'|'minX'|'maxX'|'minY'|'maxY'>, r: Rect): boolean {
-  if (s.maxX <= r.x + eps || s.minX >= right(r) - eps || s.maxY <= r.y + eps || s.minY >= bottom(r) - eps) return false;
-  const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
-  if (!dx || !dy) return true;
-  const l = (r.x - s.a.x) / dx, h = (right(r) - s.a.x) / dx;
-  const t = (r.y - s.a.y) / dy, b = (bottom(r) - s.a.y) / dy;
-  return Math.max(0, Math.min(l,h), Math.min(t,b)) < Math.min(1, Math.max(l,h), Math.max(t,b)) - 1e-10;
 }
 
 function turn(a: Point, b: Point, c: Point) {
@@ -396,23 +386,11 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         !same(wire.points[0]!,endPoint(a,wire,0)) || !same(wire.points.at(-1)!,endPoint(b,wire,1))) {
       fail('Missing or misattached link ' + l.id); continue;
     }
-    // An outer end (terminal.ts) is ink from the edge of the name: its first run
-    // leaves the face outward and does not turn back within a short lead.
+    // An outer end (terminal.ts) is ink from the edge of the name.
     if (wire.outerEnds) for (const [end,t,z] of [[0,a,wire.points],[1,b,[...wire.points].reverse()]] as const) {
       if (!isOuterEnd(wire,end)) continue;
-      if (!leavesFace(t,z[0]!,z[1]!)) fail('Link '+l.id+' must leave the outer edge of port '+t.id);
-      // The lead runs to the first turn that the ink shows: a point in the middle of a
-      // straight run does not shorten it.
-      const lead=leadTurn(z);
-      if (lead && reverses(...lead)) fail('Link '+l.id+' reverses within its lead from port '+t.id);
-      // The ink starts on the edge of the name and never runs inside it.
-      const box=visibleTerminal(t);
-      for (let i=1;i<z.length;i++) {
-        const u=z[i-1]!, v=z[i]!;
-        if (enters({a:u,b:v,minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)},box)) {
-          fail('Link '+l.id+' enters the name of port '+t.id); break;
-        }
-      }
+      for (const fault of outerEndFaults(t,z)) fail('Link '+l.id+' '+({departure:'must leave the outer edge of',
+        reversal:'reverses within its lead from',name:'enters the name of'})[fault]+' port '+t.id);
     }
     checkWireFrames(wire,[p,q],sides,terminals,bodies,dots,fail);
     if (wire.labelSegment!==undefined) {
