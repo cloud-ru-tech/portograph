@@ -17,7 +17,7 @@ function runs(points: RoutePoint[]): Run[] {
   });
 }
 
-export function authoredLanes(paths: readonly { id: string; points: RoutePoint[] }[]) {
+export function authoredLanes(paths: readonly { id: string; points: RoutePoint[] }[], protectTurns = false) {
   const lanes = paths.flatMap(p => runs(p.points).map(r => ({ ...r, link: p.id })));
   // A retry inserts the same shapes regardless of link declaration order.
   lanes.sort((a, b) => a.axis - b.axis || a.at - b.at || a.lo - b.lo || a.hi - b.hi ||
@@ -27,8 +27,12 @@ export function authoredLanes(paths: readonly { id: string; points: RoutePoint[]
     return lanes.filter(lane => pieces.some(piece => piece.axis === lane.axis &&
       Math.abs(piece.at - lane.at) < d - COLLISION_EPSILON &&
       Math.min(piece.hi, lane.hi) - Math.max(piece.lo, lane.lo) > COLLISION_EPSILON))
-      .map(({ axis, at, lo, hi, link }) => ({ link, box: axis === 0
-        ? { x: lo, y: at - d, w: hi - lo, h: 2 * d }
-        : { x: at - d, y: lo, w: 2 * d, h: hi - lo } }));
+      .map(({ axis, at, lo, hi, link }) => {
+        // At the turn of an earlier auto route, two almost coincident bends read as a junction.
+        const endRoom = protectTurns ? d : 0;
+        return { link, box: axis === 0
+          ? { x: lo - endRoom, y: at - d, w: hi - lo + 2 * endRoom, h: 2 * d }
+          : { x: at - d, y: lo - endRoom, w: 2 * d, h: hi - lo + 2 * endRoom } };
+      });
   };
 }
