@@ -4,6 +4,7 @@ import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { ALIGN_TOLERANCE } from '../geometry/align.js';
 import type { Box } from '../geometry/types.js';
 import { isDirect, routeChannels } from './channel.js';
+import { endKey, linkEnds } from './frame-pins.js';
 import { routeFallback } from './fallback.js';
 import type { FixedPoint } from './fallback.js';
 import { overlaps, throughNodes } from './validate.js';
@@ -66,19 +67,13 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     if (p.owner.kind === 'node' && !p.name.includes(':')) fixed.set(p.name, { at, side: p.side });
   }
   const auto = layout.links.filter(l => !l.route && !l.bus).map(l => ({ id: l.id, from: input.links[l.index]!.from, to: input.links[l.index]!.to }));
-  const supported = auto.filter(l => {
-    const end = [l.from, l.to].find(e => 'group' in e && e.port !== undefined);
-    if (!end) return true;
-    error('fallback-end', [l.id], `link ${l.id}: auto does not support group port ${endpointKey(end, l.id, 'from')} yet; give the link a coarse route`);
-    return false;
-  });
-  const fallback = await routeFallback(geo, supported, used, fixed, options.fallbackTimeoutMs);
+  const fallback = await routeFallback(input, geo, auto, used, fixed, pass.autoPins, paths, options.fallbackTimeoutMs);
   const timedOut = fallback.failed.filter(f => f.code === 'fallback-timeout');
   if (timedOut.length) {
     const ids = timedOut.map(f => f.id);
     error('fallback-timeout', ids, `${timedOut[0]!.reason}; links ${ids.join(', ')}; give these links a coarse route (sides and channels) in place of auto, or give more time (option fallbackTimeoutMs, CLI --fallback-timeout <ms>)`);
   }
-  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`, f.owner ? { ids: [f.id, f.owner] } : undefined);
+  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`, f.ids ? { ids: [f.id, ...f.ids] } : undefined);
   const fallbackIds = new Set<string>();
   for (const r of fallback.routes) {
     byId.set(r.id, { id: r.id, points: r.points, fromSide: r.fromSide, toSide: r.toSide, fallback: true, direct: false });
@@ -95,7 +90,9 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     const box = nodeBox.get(t.node);
     if (!box || !onSide(box, t.side, t.from)) error('route-attachment', [bus.id], `bus ${bus.id}: the tap ${fmt(t.from)} is not on side ${t.side} of node ${t.node}`, { ids: [bus.id, t.node], where: t.from });
   }
-  for (const l of layout.links) {
+  // Use the same reference link for a split port even when its declarations are shuffled.
+  const attachmentOrder = pass.autoPins.size ? [...layout.links].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : layout.links;
+  for (const l of attachmentOrder) {
     const r = byId.get(l.id);
     if (!r) continue;
     const io = input.links[l.index]!;
@@ -131,8 +128,10 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     const auto = [o.a, o.b].filter(id => fallbackIds.has(id));
     const where = `from ${fmt(o.from)} to ${fmt(o.to)}`;
     const ends = (id: string) => { if (busIds.has(id)) return `bus ${id}`; const r = byId.get(id)!; return `${id} ${fmt(r.points[0]!)} to ${fmt(r.points[r.points.length - 1]!)}`; };
-    if (auto.length) error('fallback-overlap', [auto[0]!, auto[0] === o.a ? o.b : o.a], `links ${o.a} and ${o.b} share a line ${where} (${ends(o.a)}; ${ends(o.b)}); the fallback route of ${auto.join(' and ')} does not see other routes, so replace auto with a coarse route (sides and channels)`, { where: o.from });
-    else {
+    if (auto.length) {
+      const cause = auto.some(id => linkEnds.some(which => pass.autoPins.has(endKey(id, which)))) ? 'could not get clear of the other line' : 'does not see other routes';
+      error('fallback-overlap', [auto[0]!, auto[0] === o.a ? o.b : o.a], `links ${o.a} and ${o.b} share a line ${where} (${ends(o.a)}; ${ends(o.b)}); the fallback route of ${auto.join(' and ')} ${cause}, so replace auto with a coarse route (sides and channels)`, { where: o.from });
+    } else {
       // Declared ports have fixed places (the port list), so the repair is in the port list or in the route.
       const fixed = [o.a, o.b].flatMap(id => { const r = layout.links.find(l => l.id === id)?.route; return r ? [r.from, r.to].filter(e => e.placed).map(e => e.point.replace(/#1$/, '')) : []; });
       const nodes = [...new Set(fixed.map(p => p.split('.')[0]!))];

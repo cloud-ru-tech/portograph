@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -143,15 +143,14 @@ describe('named group ports in a layout file', () => {
     expect(() => placeLabels(doc, routed.geometry, routed.routes, options)).toThrow(guarded);
   });
 
-  it('renders an explicit hand layout and keeps the separate fallback error', () => {
+  it('routes and renders an auto link at a named group port', () => {
     const stem = 'test/fixtures/group-ports/layout-port-slots';
     const dir = mkdtempSync(join(tmpdir(), 'pg-group-port-cli-'));
     const output = join(dir, 'picture.svg');
     try {
       for (const command of ['geometry', 'route', 'render']) {
         const extra = command === 'render' ? ['--output', output] : [];
-        const source = command === 'render' ? 'test/fixtures/group-ports/frame-port-label-room' : stem;
-        const run = spawnSync(process.execPath, ['bin/portograph.mjs', command, source + (command === 'render' ? '.yaml' : '.input.yaml'), '--layout', source + '.layout.yaml', ...extra], { encoding: 'utf8' });
+        const run = spawnSync(process.execPath, ['bin/portograph.mjs', command, stem + '.input.yaml', '--layout', stem + '.layout.yaml', ...extra], { encoding: 'utf8' });
         if (command === 'geometry') {
           expect(run.status).toBe(0);
           expect(JSON.parse(run.stdout).ports).toContainEqual(expect.objectContaining({ group: 'hall' }));
@@ -159,23 +158,23 @@ describe('named group ports in a layout file', () => {
         }
         if (command === 'render') {
           expect(run.status, run.stderr).toBe(0);
-          expect(run.stderr).toBe('');
-          expect(existsSync(output)).toBe(true);
+          expect(readFileSync(output, 'utf8')).toContain('id="reserve"');
           continue;
         }
-        expect(run.status, command).toBe(1);
-        expect(run.stdout, command).toBe('');
-        expect(run.stderr, command).toContain('auto does not support group port hall.east02');
+        expect(run.status, run.stderr).toBe(0);
+        expect(JSON.parse(run.stdout).links).toContainEqual(expect.objectContaining({ id: 'reserve', fallback: true, fromSide: 'E' }));
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('places idle and auto slots but refuses fallback to a group port', async () => {
+  it('places idle slots and uses the authored slot for fallback', async () => {
     const resolved = check(canonical).resolved!;
     const result = await routeLayout(input, resolved);
     expect(result.routes.ports).toContainEqual(expect.objectContaining({ id: 'hall.east02#1', group: 'hall' }));
-    expect(result.errors).toContainEqual(expect.objectContaining({ code: 'fallback-end', link: 'reserve' }));
+    expect(result.errors).toEqual([]);
+    const port = result.routes.ports!.find(p => p.id === 'hall.east02#1')!;
+    expect(result.routes.links.find(l => l.id === 'reserve')!.points[0]).toEqual(port.at);
   });
 });

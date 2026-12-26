@@ -15,7 +15,7 @@ async function draw(source = input, text = layout) {
 }
 
 it.each([
-  ['reserve', fixture('layout-port-slots.input'), fixture('layout-port-slots.layout'), 'branch'],
+  ['L2', fixture('frame-fallback-diagnostics'), fixture('frame-fallback-diagnostics.layout'), 'L1'],
   ['a~a.p', 'portograph: 3\ngroups: {g: {ports: [q]}}\nnodes: {a: {group: g, ports: [p]}, b: {group: g}}\nlinks: [[a, a.p], [a.p, b]]',
     'layout: 1\nnodes: {a: 1 1, b: 1 2}\nports: {a: E p, g: S q}\nlinks: {a~a.p: auto, a.p~b: P W}', 'a.p~b'],
 ])('preview names and omits the undrawn link %s', (missing, source, text, kept) => {
