@@ -1,0 +1,15 @@
+portograph: 3
+groups:
+  world: {label: World}
+nodes:
+  n11: {group: world, ports: [very-long-port-name-here, backbone-east, p1]}
+  n12: {group: world}
+  n13: {group: world}
+  n14: {group: world}
+  n21: {group: world}
+  n23: {group: world}
+  n24: {group: world, ports: [a, up]}
+links:
+  - [n23, n13, {id: L0}]
+  - [n24.a, n23, {id: L2}]
+  - [n24.a, n24.up, {id: L3}]

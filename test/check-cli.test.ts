@@ -59,3 +59,13 @@ it.each(cases)('lists the title collisions in $file', ({ file, hits, direct, cha
   expect(defects.every(d => d.hint.includes('groups.') && d.hint.includes('links.'))).toBe(true);
   expect(r.stderr).toContain(`direct ${direct} | channel ${channel} | auto 0`);
 });
+
+it('reports a missed node port as an attachment error without a second label collision', () => {
+  const fixture = 'test/fixtures/check/an-auto-link-misses-its-node-port';
+  const r = run(`${fixture}.input.yaml`, `${fixture}.layout.yaml`, '--json');
+  expect(r.status).toBe(1);
+  const defects = JSON.parse(r.stdout) as Defect[];
+  expect(defects.filter(d => d.ids.includes('L2'))).toEqual([
+    expect.objectContaining({ code: 'route-attachment', message: 'The from end misses its port point on side S.' }),
+  ]);
+});
