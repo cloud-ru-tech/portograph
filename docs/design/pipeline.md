@@ -152,8 +152,9 @@ A node link gets a chord from `direct-lines`; that pass has no lane for a shared
   small node with the link at its lane.
 - **Parallel links** at the same group ports become chords together or not at all, as in direct lines. The links of two
   owners at different group ports are sets of their own (`parallelSets`): each port can get its line without the other.
-  Two links between the same two ports of one group are a set too; direct lines has no set for one owner, and a link
-  from a port to itself is no link of this pass. When one link of a set has a label, the set waits for the leader.
+  When one link of a set has a label, the set waits for the leader.
+  Known limit: two links between the same two ports of one group are no set, so one can be straight and the other
+  bent. Such a set would wait for the leader and lose drawings with fewer crossings.
 
 Each copy is a whole drawing. It must pass every check, cost less, and add no shallow crossing, crowded bend, foreign frame
 pass, hairpin, hook or long run along a frame. No run may come closer beside another one (`approach`), also between two links of one port. The
