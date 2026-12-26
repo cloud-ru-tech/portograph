@@ -136,6 +136,8 @@ A node link gets a chord from `direct-lines`; that pass has no lane for a shared
 - **Lanes.** Each link of a shared port keeps its own lane on the edge of the box, at the pitch of the orthogonal router
   (`laneStep`, `lanes.ts`). The lanes of one side stand in the order of the directions from the port to the partners. A link that goes
   round something can leave on the other side of its neighbour, so each port also tries the order in which its links leave now.
+  The one link of a side starts at the centre. It starts at the middle of the outer edge of the name box when the line from the centre would leave
+  the box through another edge (`settled`).
 - **Line.** From its lane the link runs straight to the other end, or with one square turn, when the line keeps the
   clearance of a new chord from each body, name, label and foreign port and leaves both faces outward.
 - **Other end.** Its side comes from the seat rule of direct lines (`seatLinks`): the present seat, the side of the nearer axis, and

@@ -9,6 +9,7 @@ import { center, placeScene, type Placer } from '../src/auto/place.js';
 import { portLineBound, portLines, portLineWork, portLinks, portShortlist, straightenPorts, visibleBends } from '../src/auto/port-lines.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import { routeCables } from '../src/auto/route.js';
+import { visibleTerminal } from '../src/auto/terminal.js';
 import type { Drawing, Network, Point } from '../src/auto/types.js';
 
 /** The pass `port-lines` on drawings with a fixed placement and the routes of the orthogonal router. */
@@ -115,6 +116,33 @@ describe('one pass on one drawing', () => {
     expect(pin(next.drawing, 'h1.in').side).toBe('W');
     expect(bends(next.drawing).get('farm.trunk~h1.in')).toBe(0);
     expect(evaluate(net, next.drawing).errors).toEqual([]);
+  });
+});
+
+describe('the one link of a side', () => {
+  const door = (name: string) => network(`groups: {hall: {label: Hall, ports: [${name}]}}
+nodes: {a: {ports: [p]}, n: {group: hall, ports: [q]}}
+links: [[a.p, hall.${name}], [hall.${name}, n.q]]
+`);
+  /** `a` stands left of the hall at the height 18. The port of the hall is on its left side at the height `y`. */
+  const drawn = (name: string, y: number) => {
+    const net = door(name), placed = placeScene(net, fixed({ hall: [300, 0, 300, 300], a: [100, 0], n: [500, 200] }), 0);
+    const scene = { ...placed, pins: placed.pins.map(p => p.owner === 'hall' ? { ...p, y: y - p.h / 2 } : p) };
+    const next = portLines(net, candidate(net, compose(net, scene, routeCables(net, scene))), portLineWork(), 'bent')!;
+    expect(evaluate(net, next.drawing).errors).toEqual([]);
+    expect([...bends(next.drawing).values()]).toEqual([0, 0]);
+    return { box: visibleTerminal(pin(next.drawing, `hall.${name}`)), points: wire(next.drawing, `a.p~hall.${name}`).points };
+  };
+
+  it('leaves a long box through its outer edge, not through the top', () => {
+    const { box, points } = drawn('gate-of-the-long-road', 150);
+    expect(box.side).toBe('W');
+    expect(points).toHaveLength(3);
+    expect(points[1]).toEqual({ x: expect.closeTo(box.x, 6), y: expect.closeTo(box.y + box.h / 2, 6) });
+  });
+
+  it('is a plain chord when the line leaves through that edge anyway', () => {
+    expect(drawn('g', 120).points).toHaveLength(2);
   });
 });
 

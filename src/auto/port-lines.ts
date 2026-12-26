@@ -17,7 +17,7 @@ import { keepsPreferences } from './preferences.js';
 import type { Candidate } from './ranking.js';
 import { expand } from './routing/labels.js';
 import { clearance } from './strokes.js';
-import { exitBox, visiblePath, visibleTerminal } from './terminal.js';
+import { exitBox, isDot, outerEdge, outerMidpoint, visiblePath, visibleTerminal } from './terminal.js';
 import type { Body, Drawing, Face, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 /** Straight lines at the ends on a frame (ADR-0033): the `port-lines` revision.
@@ -113,7 +113,14 @@ function keepsApart(before: Drawing, after: Drawing, moved: ReadonlySet<string>)
  * lane on the edge of a shared port, not the centre of the pin. */
 interface Exit { pin: Terminal; side: Face; at: Point; lane: boolean }
 const start = (e: Exit) => e.lane ? [center(e.pin), e.at] : [e.at];
-const join = (a: Exit, middle: readonly Point[], b: Exit) => [...start(a), ...middle, ...start(b).reverse()];
+/** The exit of a link that runs from it to `next`. A shared port gives each link a lane. The one link of a side starts at the
+ * centre, but when that line would leave the painted name through another edge, it starts at the middle of the edge that it
+ * leaves to, as a lane does. The end correction gives the same place to a port of a node (`outerMidpoint`). */
+function settled(e: Exit, next: Point, framed: boolean): Exit {
+  if (e.lane || !framed || isDot(e.pin)) return e;
+  const pin = { ...e.pin, side: e.side }, { point } = exitBox([e.at, next], visibleTerminal(pin)), edge = outerEdge(pin);
+  return Math.abs(point[edge.normal] - edge.depth) <= pointTolerance ? e : { ...e, at: outerMidpoint(pin), lane: true };
+}
 const from = (w: Pick<Wire, 'from' | 'points'>, pin: string) => w.from === pin ? w.points : [...w.points].reverse();
 
 /** Where each end on a frame leaves its port in a copy. The links of one side of a port stand in the order of their
@@ -260,9 +267,12 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
     const items = result.drawing.items.map(b => b.kind === 'node' && turned.has(b.id) ? { ...b, titleBox: seatedName(b, result.drawing.pins) } : b);
     const seated = { ...result.drawing, items }, clear = screen(seated, moved), exit = exits(net, pins, old, ends, moved, departure);
     const done = new Map<string, Point[]>(), left: { w: Wire; a: Exit; b: Exit }[] = [];
+    const framed = (e: Exit) => ends.onFrame(e.pin);
+    const join = (a: Exit, middle: readonly Point[], b: Exit) =>
+      [...start(settled(a, middle[0] ?? b.at, framed(a))), ...middle, ...start(settled(b, middle.at(-1) ?? a.at, framed(b))).reverse()];
     const open = (a: Exit, b: Exit, middle: readonly Point[]) => {
-      const points = [a.at, ...middle, b.at];
-      return outward({ ...a.pin, side: a.side }, a.at, points[1]!) && outward({ ...b.pin, side: b.side }, b.at, points.at(-2)!) && clear(a, b, points);
+      const from = settled(a, middle[0] ?? b.at, framed(a)).at, to = settled(b, middle.at(-1) ?? a.at, framed(b)).at, points = [from, ...middle, to];
+      return outward({ ...a.pin, side: a.side }, from, points[1]!) && outward({ ...b.pin, side: b.side }, to, points.at(-2)!) && clear(a, b, points);
     };
     const all = ids.map(id => { const w = old.get(id)!; return { w, a: exit(pins.get(w.from)!, id), b: exit(pins.get(w.to)!, id) }; });
     const straight = new Set(all.filter(({ a, b }) => open(a, b, [])).map(({ w }) => w.id));
