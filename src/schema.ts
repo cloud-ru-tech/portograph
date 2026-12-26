@@ -47,7 +47,7 @@ export interface ClassFields {
   line?: LineStyle;
   /** The name of a node. */
   title?: TextStyle;
-  /** The label of a port, from its own class or from the class of its node. */
+  /** The label of a port, from its own class or from the class of its node or group. */
   portLabel?: PortLabelStyle;
 }
 export interface Sheet { flow?: 'TB' | 'BT' | 'LR' | 'RL'; aspect?: string; nodeContent?: NodeContentStyle; nodeLabelWrap?: number; viewport?: Viewport }

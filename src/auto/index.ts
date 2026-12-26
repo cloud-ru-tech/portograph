@@ -26,7 +26,6 @@ import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
 import { measuredDifference } from './saved-difference.js';
 import { omitEmptyGroupPorts, sameTopology, topologyDigest, topologyMismatch } from './topology.js';
-import { requireSupportedGroupPorts } from '../group-port-guard.js';
 import { requirePossible } from '../placement/compile.js';
 import { engineAllowed } from '../placement/engine.js';
 import { isViolation, VIOLATION } from '../placement/measure.js';
@@ -238,7 +237,6 @@ function previousDrawing(source: string): Drawing {
 
 /** Reuse the exact scene, never route or search while restoring. */
 export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
-  requireSupportedGroupPorts(doc);
   const saved = JSON.parse(source);
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
   if (!sameTopology(saved.topology, doc)) throw topologyMismatch(saved.document,doc);

@@ -41,7 +41,13 @@ title strip, icon tile, name, description and link label has its size here, befo
   ([ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)). The boxes grow with the text, so every
   later stage reads only boxes. It also resolves `portLabel.turn`: `always` is the field `turn` of the pin, `auto` is
   its absence.
-- A bare node end gets its own `anonymous` pin; a group end gets a `frame` pin.
+- A bare node end gets its own `anonymous` pin; a bare group end gets a `frame` pin.
+- Each declared port of a node or of a group gets one `named` pin, with links or without, and one code measures both
+  ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)). All links on the port share the pin. A port of a
+  group takes the text size and the turn from its own class, else from the class of the group.
+- A pin with more than one link on a side reserves a fan (`fan`): 4 px, and 5 px for each step between two lanes. On a
+  node all links are on one side. On a frame the larger set of links, inward or outward, sets the length, so a
+  port with one link on each side keeps the compact box of its name.
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
   item (`mesh.ts`). An incomplete graph never collapses.
@@ -638,10 +644,11 @@ the incumbent of the next trial. Each wrong-edge end costs one checked drawing, 
 at most two drawings for each link of the sheet. The wire stores the decision (`outerEnds`:
 `from`, `to` or `both`; absent means no outer end). Stage 5, the saved layout, replay,
 smoothing and every export read that record. Every reader refuses an outer end on a dot, on a
-port with a fan or on a port that more than one link uses (R5). The draw.io export pins an outer
+port of a group, on a port with a fan or on a port that more than one link uses (R5). The draw.io export pins an outer
 end at the middle of the outer edge from its face, not from its coordinates. The length of a link still runs between
 terminal centres. A shared name (a port with several links) keeps its ends: moving one of its
-lanes would move the whole bank. `work.endExit` counts wrong-edge ends, shared ends, trials,
+lanes would move the whole bank. A port of a group keeps its ends too: a link can leave it on both sides of
+the frame. `work.endExit` counts wrong-edge ends, shared ends, ends on a frame (`onFrame`), trials,
 corrections, carried ends and the refusals by their first reason. The alternatives keep the ends of the
 search.
 

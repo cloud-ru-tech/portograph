@@ -1,3 +1,4 @@
+import { onFrame } from '../attachment.js';
 import { evaluate, eps, traceColours, type Metrics } from './evaluate.js';
 import { ends, closeRuns, preservesGaps } from './end-shape.js';
 import { detourScene } from './detour-scene.js';
@@ -18,10 +19,13 @@ export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'text' | 'label' | 
 /** The counted work of the end correction on one drawing. Each wrong-edge end is
  * tried once, so `trials` is at most the number of named port ends of the sheet. */
 export interface EndExitWork {
-  /** Ends on a named port with one link whose ink leaves the name through another edge. */
+  /** Ends on a named port of a node with one link whose ink leaves the name through another edge. */
   wrongEdge: number;
-  /** Ends on a shared named port that leave through another edge. The pass does not move them. */
+  /** Ends on a shared named port of a node that leave through another edge. The pass does not move them. */
   shared: number;
+  /** Ends on a named port of a group that leave through another edge than the outer one. The pass does not move
+   * them. Absent when the sheet has none. */
+  onFrame?: number;
   /** Wrong-edge ends tried: one complete drawing for each, except an `otherEnd` refusal. */
   trials: number;
   /** Wrong-edge ends moved to the outer midpoint. */
@@ -170,7 +174,7 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
 
 /** The end correction of a finished drawing (stage 6, after the final labels).
  *
- * A named port with one link draws its name over the first part of the wire. When the
+ * A named port of a node with one link draws its name over the first part of the wire. When the
  * ink leaves the name through another edge than its outer edge, try the middle of the
  * outer edge as the end, on a copy. Bodies, faces, port order, seats, the other points,
  * labels, title halos, trace colours and the canvas stay, and the pass never writes them
@@ -191,7 +195,7 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
  * stored on the wire (`Wire.outerEnds`), and replay and exports read it (R1). */
 export function correctEndExits(net: Network, base: Candidate): { candidate: Candidate; work: EndExitWork } {
   const work: EndExitWork = { wrongEdge: 0, shared: 0, trials: 0, corrected: 0, carried: 0, refused: {} };
-  const pins = new Map(base.drawing.pins.map(p => [p.id, p]));
+  const pins = new Map(base.drawing.pins.map(p => [p.id, p])), items = new Map(base.drawing.items.map(b => [b.id, b]));
   let drawing: Drawing = base.drawing, metrics = base.metrics;
   let scene: ReturnType<typeof detourScene> | undefined, curves: ReturnType<typeof smoothCables> | undefined;
   // What the stages derive from the incumbent: computed once for each incumbent.
@@ -205,6 +209,8 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       const wire = index === undefined ? undefined : drawing.links[index];
       const t = wire && pins.get(end ? wire.to : wire.from);
       if (!wire || !t || !leavesWrongEdge(t, wire, end)) continue;
+      // The outer edge says nothing about a link on the inner side of a frame, so no end on a frame moves.
+      if (onFrame(items.get(t.owner))) { work.onFrame = (work.onFrame ?? 0) + 1; continue; }
       if (t.fan) { work.shared++; continue; }
       work.wrongEdge++;
       const points = wire.points.slice();
@@ -216,7 +222,7 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       const other = (1 - end) as End, u = pins.get(other ? wire.to : wire.from);
       let carried = 0;
       if (u && !leavesWrongEdge(u, wire, other) && leavesWrongEdge(u, moved, other)) {
-        if (!takesOuterEnd(u)) { work.trials++; refuse('otherEnd'); continue; }
+        if (!takesOuterEnd(u, items.get(u.owner))) { work.trials++; refuse('otherEnd'); continue; }
         points[other ? points.length - 1 : 0] = outerMidpoint(u);
         moved = { ...moved, outerEnds: withOuterEnd(moved.outerEnds, other) };
         carried = 1;

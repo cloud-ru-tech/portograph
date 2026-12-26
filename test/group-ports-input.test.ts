@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as pg from '../src/index.js';
 import { topologyDigest, topologyMismatch } from '../src/auto/topology.js';
 
-const { autoLayout, autoLayoutParallel, convertV2, linkIds, parseInput, parseWithDiagnostics, stringifyInput } = pg;
+const { autoLayout, convertV2, linkIds, parseInput, parseWithDiagnostics, stringifyInput } = pg;
 const source = readFileSync(new URL('./fixtures/group-ports/named-frame-ends.yaml', import.meta.url), 'utf8');
 const header = `portograph: 3
 groups: {core: {ports: [uplink]}}
@@ -103,12 +103,9 @@ describe('named group ports in the input', () => {
   it.each([
     ['an idle group port', header, '$.groups.core.ports'],
     ['an attached group port', source, '$.groups.core.ports'],
-  ])('stops automatic layout and picture checks with %s', async (_name, text, path) => {
+  ])('stops picture checks of a hand layout with %s', async (_name, text, path) => {
     const doc = parseInput(text);
     const message = 'Layout does not support group ports yet';
-    const autoError = expect.objectContaining({ code: 'GROUP_PORTS_UNSUPPORTED', path, message: expect.stringContaining(message) });
-    expect(() => autoLayout(doc)).toThrow(autoError);
-    await expect(autoLayoutParallel(doc)).rejects.toMatchObject(autoError);
     expect((await pg.checkSheet(doc, handLayout)).defects).toMatchObject([
       { code: 'group-ports-unsupported', location: path, message, ids: [] },
     ]);
@@ -117,16 +114,12 @@ describe('named group ports in the input', () => {
   it('refuses a programmatic group port end even when its declaration is missing', async () => {
     const doc = parseInput(source);
     delete doc.groups.core!.ports;
-    expect(() => autoLayout(doc)).toThrow(expect.objectContaining({
-      code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].to',
-    }));
+    expect(() => autoLayout(doc)).toThrow('Unknown terminal core.uplink');
     expect((await pg.checkSheet(doc, handLayout)).defects).toMatchObject([
       { code: 'group-ports-unsupported', location: '$.links[0].to' },
     ]);
     const from = { ...doc, links: [{ from: doc.links[0]!.to, to: doc.links[0]!.from }] };
-    expect(() => autoLayout(from)).toThrow(expect.objectContaining({
-      code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].from',
-    }));
+    expect(() => autoLayout(from)).toThrow('Unknown terminal core.uplink');
   });
 });
 
@@ -171,7 +164,7 @@ links: [[core, relay, {id: trunk}]]
     await expect(pg.routeLayout(document, auto)).rejects.toMatchObject(handError);
   });
 
-  it('refuses an older automatic drawing with the supplied or bound topology in Node and browser exports', async () => {
+  it('refuses draw.io and metadata of an older automatic drawing with the supplied or bound topology in Node and browser exports', async () => {
     const node = await import(pathToFileURL('dist/index.js').href) as typeof pg;
     const browser = await import(pathToFileURL('dist/browser.js').href) as typeof pg;
     for (const lib of [node, browser]) {
@@ -179,17 +172,15 @@ links: [[core, relay, {id: trunk}]]
       const older = lib.layout(current, { fast: true }).drawing;
       const model = { document, drawing: older };
       for (const render of [
-        () => lib.render(model), () => lib.drawio(model),
-        () => lib.renderAutoSvg(older, undefined, {}, document),
+        () => lib.render(model, { meta: ['zone'] }), () => lib.drawio(model),
+        () => lib.renderAutoSvg(older, undefined, { meta: ['zone'] }, document),
         () => lib.renderAutoDrawio(older, undefined, document),
-        () => lib.autoSvgDiagnostics(older, [], document), () => lib.autoDrawioDiagnostics(older, document),
-        () => lib.viewportWarnings(older, document),
+        () => lib.autoSvgDiagnostics(older, ['zone'], document), () => lib.autoDrawioDiagnostics(older, document),
       ]) expect(render).toThrow(expect.objectContaining(autoError));
       // The drawing keeps the original topology as its binding source.
       current.groups.core!.ports = document.groups.core!.ports!;
-      expect(() => lib.renderAutoSvg(older)).toThrow(expect.objectContaining(autoError));
+      expect(() => lib.renderAutoSvg(older, undefined, { meta: ['zone'] })).toThrow(expect.objectContaining(autoError));
       expect(() => lib.renderAutoDrawio(older)).toThrow(expect.objectContaining(autoError));
-      if (lib === node) expect(() => lib.renderAutoPng(older)).toThrow(expect.objectContaining(autoError));
     }
   });
 
@@ -206,8 +197,8 @@ links: [[core, relay, {id: trunk}]]
     expect(pg.saveAutoLayout(withEmpty, drawing)).toBe(saved);
   });
 
-  it('reports the supported code and path before a stale topology digest mismatch', () => {
-    expect(() => pg.restoreAutoLayout(document, saved)).toThrow(expect.objectContaining(autoError));
+  it('names the group ports when a saved layout is older than they are', () => {
+    expect(() => pg.restoreAutoLayout(document, saved)).toThrow('$.groups.core.ports');
   });
 
   it('does not turn a group field path into a diagram ID', async () => {
@@ -225,10 +216,13 @@ links: [[core, relay, {id: trunk}]]
       writeFileSync(previous, saved);
       writeFileSync(drawio, xml);
       const cli = (...args: string[]) => spawnSync(process.execPath, ['bin/portograph.mjs', ...args], { encoding: 'utf8' });
-      for (const args of [['layout', input], ['render', input, '--layout', previous, '--format', 'svg']]) {
+      for (const [args, error] of [
+        [['render', input, '--format', 'drawio'], autoError],
+        [['render', input, '--layout', previous, '--format', 'svg'], { message: expect.stringContaining(path) }],
+      ] as const) {
         const run = cli(...args, '-o', '-', '--diagnostics', 'json');
-        expect(run.status).toBe(2);
-        expect(run.stderr.trim().split('\n').map(line => JSON.parse(line))).toContainEqual(expect.objectContaining(autoError));
+        expect(run.status).not.toBe(0);
+        expect(run.stderr.trim().split('\n').map(line => JSON.parse(line))).toContainEqual(expect.objectContaining(error));
         expect(run.stdout).toBe('');
       }
       await expect(pg.importDrawio(document, xml)).rejects.toMatchObject(handError);
