@@ -15,6 +15,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Added
+
+- Groups accept `ports`, and links end on them with `<group>.<port>`, from outside and from inside the group. A named port in an export can now belong to a group: draw.io writes `pg-group` in place of `pg-node`.
+
 ### Changed
 
 - On a sheet with `placement`, the members of a group also follow their links to nodes outside the group. Many of these drawings have fewer crossings.
