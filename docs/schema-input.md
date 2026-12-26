@@ -137,15 +137,29 @@ Omitting `ports` and writing `ports: []` both give a group with no named attachm
 The readers and writer omit the empty list.
 
 ```yaml
+portograph: 3
 groups:
   core:
     ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
+nodes:
+  street: [out]
+  relay: {group: core, ports: [in]}
+links:
+  - [street.out, core.uplink]
+  - [core.uplink, relay.in]
 ```
 
-The v3 and v1 readers accept group ports. Automatic and [hand layouts](schema-layout.md#ports) draw them in SVG, PNG and draw.io. Automatic layout also saves and replays the drawing, and `--previous` favors the old side and order of a group port as it does for a node port. The [draw.io importer](drawio-import.md) reads group port positions from hand exports.
+Both links use the first `uplink`. The idle second occurrence can be addressed as `core.uplink#2`.
+Automatic layout chooses the side and order. When you edit the topology, `--previous` favors the old side
+and order and can change either.
 
-The port is a name box in the middle of the frame line. A link from outside the group ends on its outer side, and a link from a
-member ends on its inner side. A port without a link is drawn too. An end on the group without a port stays a dot.
+The v3 and v1 readers accept group ports. Automatic and hand layouts draw them in SVG, PNG and draw.io.
+Automatic layout saves and replays the drawing. [Place a group port by hand](hand-layout.md#group-port-example)
+or [read its position from a hand export](drawio-import.md#group-ports).
+
+The port is a name box centred on the frame line. A link from outside the group meets its outer edge.
+A link to the same group or to a member at any depth meets its inner edge. A port without a link is drawn too.
+Automatic layout draws an unnamed group end as a dot.
 
 Roles form a closed list. Both nodes and groups accept only these values:
 

@@ -46,6 +46,14 @@ Each other edit stays out of the layout file. The final comparison names these e
 
 ### Group ports
 
+Export the [hand example](hand-layout.md#group-port-example) as `core.drawio`. After saving it in draw.io,
+run this from the repository root to read the port positions into a layout file.
+
+```sh
+node bin/portograph.mjs import-drawio test/fixtures/group-ports/frame-port-label-room.yaml \
+  core.drawio -o core.layout.yaml
+```
+
 A group port must keep its `pg-group` and have no `pg-node`. If that changes, a `data` report identifies the edit and the port keeps its carried side. A new parent changes where draw.io draws the box. It cannot change the declared owner.
 
 - Resizing a frame in draw.io leaves its children at the same local coordinates. You can leave the ports there. The importer keeps their sides and order and the next render places them on the new frame. A port whose centre moves relative to its frame is a separate edit.

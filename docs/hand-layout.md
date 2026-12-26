@@ -27,6 +27,20 @@ node bin/portograph.mjs render <input.yaml> --layout <layout.yaml> -o <out.png> 
 - The renderer draws a legend of the node, link and port classes below the sheet (`--no-legend` hides it), and a small dot at each bare node end. A bare group end has no dot. Nothing in the layout file controls them. Keep this in mind for the canvas size and the aspect.
 - To look at the PNG, open it with your image tool. The PNG is 2 px for each canvas px. For a big sheet, use `--scale 1`.
 
+### Group port example
+
+Under `ports:` in the layout file, `core: W a-long-uplink-name S spare` places the active port on the
+west side and the idle port on the south. The outside link uses `E P` and the inside link uses `P W`.
+The `P` in each route takes its side from the group's port list.
+
+```sh
+node bin/portograph.mjs render test/fixtures/group-ports/frame-port-label-room.yaml \
+  --layout test/fixtures/group-ports/frame-port-label-room.layout.yaml -o core.drawio
+```
+
+The port list also accepts `align`. For `auto` links, the router uses the side and slot from the list.
+To bring edits back to the hand layout, follow the [group port import example](drawio-import.md#group-ports).
+
 ## 2. The loop
 
 Do these steps for each variant. One render is one round. Stop when you are satisfied, or after 6 rounds.

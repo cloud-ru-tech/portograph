@@ -17,16 +17,23 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
-- Links can end on named group ports from either side of the frame. Binding schema 1 readers must handle group owners through SVG `data-owner` and draw.io `pg-group`, which replaces `pg-node` on group ports.
+- Declare named group ports for links from inside and outside the frame in automatic and hand layouts. SVG, PNG and draw.io draw them, and `import-drawio` reads their positions from hand exports.
+- Both binding contracts stay at version 1. Read the group owner from SVG `data-owner` or draw.io `pg-group`, which replaces `pg-node` on group ports.
 
 ### Changed
 
 - On a sheet with `placement`, the members of a group also follow their links to nodes outside the group. Many of these drawings have fewer crossings.
-- A group with a port keeps its title on the side that `titleSide` gives when a valid drawing has it there. The other drawings are refused by name.
-- A group frame grows on the sides that hold a port, so the name of a port stands clear of the members and child groups. `evaluate` refuses a port over a child group.
-- The links of a shared group port leave it from separate points and run straight where the way is free. A member port can take another side of its node for this.
-- A group port takes the side of its outside links, and a link through it runs straight where the ends face each other. A drawing with a link end on a group can change.
-- A link between two ends of one group now runs inside the group, and a link that ends on a group no longer crosses its frame a second time. Saved layouts from earlier versions still open unchanged.
+- A group class sets the text size and turn of its ports, with overrides from the port class. Hand layouts apply these settings to group ports and turn top and bottom labels.
+- Frames make room on the sides that carry group ports. Automatic layout can bring members closer to the group ports they use.
+- Automatic layout can straighten passages and give shared links separate lanes. A slanted lead can move to the midpoint of its edge on the group port's name box.
+- Drawings with an unnamed link end on a group can change, including links between ends on the same frame that now run inside it. Earlier saved layouts still replay.
+- `--previous` favors the old side and order of each group port. The search can still change either.
+- In TypeScript, check `slot.node`, `node` on entries in `Geometry.ports` and `Routes.ports`, and `RouteIssue.link` for `undefined`.
+
+### Fixed
+
+- When a saved layout passes its digest checks but contains an invalid field, replay refuses it and names the field.
+- When a hand-routed `auto` link misses its node port, the attachment error identifies the fault once.
 
 ## [0.8.0] - 2026-12-25
 
