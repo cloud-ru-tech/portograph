@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -15,7 +15,7 @@ async function draw(source = input, text = layout) {
 }
 
 it.each([
-  ['reserve', fixture('layout-port-slots.input'), fixture('layout-port-slots.layout'), 'branch'],
+  ['L2', fixture('frame-fallback-diagnostics'), fixture('frame-fallback-diagnostics.layout'), 'L1'],
   ['a~a.p', 'portograph: 3\ngroups: {g: {ports: [q]}}\nnodes: {a: {group: g, ports: [p]}, b: {group: g}}\nlinks: [[a, a.p], [a.p, b]]',
     'layout: 1\nnodes: {a: 1 1, b: 1 2}\nports: {a: E p, g: S q}\nlinks: {a~a.p: auto, a.p~b: P W}', 'a.p~b'],
 ])('preview names and omits the undrawn link %s', (missing, source, text, kept) => {
@@ -32,6 +32,18 @@ it.each([
     expect(svg).toContain('id="' + kept + '"');
     expect(svg).not.toContain('id="' + missing + '"');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('never invents a visible lead for a zero-length route displaced from its port', async () => {
+  const { doc, geometry, routes } = await draw(
+    'portograph: 3\ngroups: {g: {ports: [q]}}\nnodes: {a: {group: g, ports: [p]}, b: {group: g}}\nlinks: [[a.p, b]]',
+    'layout: 1\nnodes: {a: 1 1, b: 1 2}\nports: {a: E p, g: S q}\nlinks: {a.p~b: P W}');
+  const wire = routes.links[0]!, far = wire.points.at(-1)!;
+  wire.points = [far, far];
+  for (const render of [renderSvg, renderDrawio]) {
+    expect(() => render(doc, geometry, routes)).toThrow('Link a.p~b has no visible route');
+    expect(render(doc, geometry, routes, { preview: true })).not.toContain('id="a.p~b"');
+  }
 });
 
 it('centres the default label on the visible run beside a turned name', async () => {
@@ -66,10 +78,40 @@ it('ignores a cached picture with the idle port on a different side', async () =
   expect(renderSvg(b.doc, b.geometry, b.routes, { placed })).toEqual(renderSvg(b.doc, b.geometry, b.routes));
 });
 
-it('counts one wrong visible departure per fan end and no collision with its own box', async () => {
-  const a = await draw('portograph: 3\ngroups: {west: {}, east: {ports: [out]}}\nnodes: {a: {group: west}, b: {group: west}}\nlinks: [[east.out, a], [east.out, b]]',
-    'layout: 1\nnodes: {a: 1 1, b: 2 1}\ngroups: {east: 1-2 2}\nports: {east: E out}\nlinks: {east.out~a: P E, east.out~b: P E}');
-  expect(checkPicture(a.doc, a.resolved, a.result).defects.map(d => d.code)).toEqual(['route-attachment', 'route-attachment']);
+const fan = 'portograph: 3\ngroups: {west: {}, east: {ports: [out]}}\nnodes: {a: {group: west}, b: {group: west}}\n';
+const fanLayout = 'layout: 1\nnodes: {a: 1 1, b: 2 1}\ngroups: {east: 1-2 2}\nports: {east: E out}\n';
+it.each(['from', 'to'] as const)('rejects a fan that turns back at the %s edge once per link', async end => {
+  const links = end === 'from' ? '[[east.out, a, {id: l1}], [east.out, b, {id: l2}]]'
+    : '[[a, east.out, {id: l1}], [b, east.out, {id: l2}]]';
+  const route = end === 'from' ? 'P E' : 'S P v1';
+  const a = await draw(fan + 'links: ' + links, fanLayout + `links: {l1: ${route}, l2: ${route}}`);
+  const issues = ['l1', 'l2'].map(id => ({ code: 'route-attachment', ids: [id, 'east', 'east.out#1'] }));
+  expect(a.result.errors).toMatchObject(issues.map(issue => ({ ...issue, end, message: expect.stringContaining('must leave outward') })));
+  expect(checkPicture(a.doc, a.resolved, a.result).defects).toMatchObject(issues);
+  // A separately supplied picture must catch both ends without relying on the router's errors.
+  expect(checkPicture(a.doc, a.resolved, { ...a.result, errors: [] }).defects).toMatchObject(issues);
+});
+
+it('accepts a bare group end leaving through the frame without a direction warning', async () => {
+  const a = await draw(fan + 'links: [[east, a]]', fanLayout + 'links: {east~a: E E direct}');
+  const [at, next] = a.routes.links[0]!.points;
+  expect(next![0]).toBeLessThan(at![0]);
+  expect(a.result.errors).toEqual([]);
+  expect(a.result.warnings).toEqual([]);
+  expect(checkPicture(a.doc, a.resolved, a.result).defects.map(d => d.code)).not.toContain('route-attachment');
+});
+
+it('stops render at a reversed fan before writing the picture', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pg-frame-fan-'));
+  try {
+    const file = join(dir, 'input.yaml'), sheet = join(dir, 'layout.yaml'), out = join(dir, 'sheet.svg');
+    writeFileSync(file, fan + 'links: [[east.out, a, {id: l1}], [east.out, b, {id: l2}]]');
+    writeFileSync(sheet, fanLayout + 'links: {l1: P E, l2: P E}');
+    const run = spawnSync(process.execPath, ['bin/portograph.mjs', 'render', file, '--layout', sheet, '-o', out], { encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(1);
+    expect(run.stderr.match(/error route-attachment l[12]/g)).toEqual(['error route-attachment l1', 'error route-attachment l2']);
+    expect(existsSync(out)).toBe(false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 it('checks the face where a hidden turn emerges even if its visible run points the right way', async () => {
