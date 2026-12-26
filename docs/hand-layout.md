@@ -144,7 +144,7 @@ This is advice from the proof runs, not rules. Your eye decides.
 ### Ports
 
 - **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. Use explicit routes or `auto` and inspect with `check` and `render`. SVG, PNG and draw.io show even an idle port or one with only inward links.
-- **Editing in draw.io.** Drag the centre of a group port onto the frame line, clear of the corners and other ports. To swap ports, exchange their places. To move a gap, drag a port into the empty slot. Keep the `pg-group` attribute. Run [`import-drawio`](drawio-import.md) and check the reports. Change membership, names and link ends in the input file.
+- **Editing in draw.io.** Drag the centre of a group port onto the frame line, clear of the corners and other ports. To swap ports, exchange their places. To move a gap, drag a port into the empty slot. Keep the `pg-group` attribute. You can resize a frame without dragging its ports. A reconnect gives the original link an `auto` route and a report. Run [`import-drawio`](drawio-import.md) and check the reports. Change membership, names and link ends in the input file.
 
 - Copy the physical order of the device: uplinks on one side, access ports in order on the opposite side, a gap (`-`) between port groups.
 - Put the side of a port towards the node at the other end of its link. Order the ports on a side in the order of their far ends, so that the links do not cross near the node.

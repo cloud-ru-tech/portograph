@@ -13,7 +13,8 @@
 import { endpointPort, within } from '../layout-file/ends.js';
 import { cellText } from '../layout-file/serialize.js';
 import { portSlotOwner } from '../layout-file/types.js';
-import { sideOf } from './ports.js';
+import type { PillPlace } from './ports.js';
+import { pillPlace, sideOf } from './ports.js';
 import { iconPath } from '../render/icons.js';
 import { sameDrawioValue } from '../render/drawio-colour.js';
 import type { InputDocument } from '../schema.js';
@@ -36,6 +37,8 @@ export class Locator {
   constructor(private readonly bands: { start: number; end: number }[]) {}
   /** The starts and ends of the tracks, in order. */
   knots(): number[] { return this.bands.flatMap(b => [b.start, b.end]); }
+  /** The channels outside the grid extend indefinitely in at(). */
+  outer(channel: number): boolean { return channel === 0 || channel === this.bands.length; }
   /** A quarter of the middle track size (at least the pixel tolerance). */
   quarter(): number {
     const sizes = this.bands.map(b => b.end - b.start).sort((a, b) => a - b);
@@ -67,6 +70,10 @@ export interface CompareInput {
   rendered: Space;
   /** True when the owner moved or resized the vertex (a child of a frame that was resized at its left or top is not). */
   changed: (id: string) => boolean;
+  /** The number of an original track after insertions during the snap. */
+  originalTrack: (axis: 'rows' | 'cols', n: number) => number;
+  /** Only accepted centres participate in the edited order on a frame. */
+  framePlaces: ReadonlyMap<string, PillPlace>;
   /** Property and cell pairs already reported while reading the layout. */
   reported: ReadonlySet<string>;
   /** The file has no `pg-legend` (an older export): a missing legend cell is not a report. */
@@ -159,29 +166,43 @@ export function compareRenders(c: CompareInput): string[] {
       continue;
     }
 
-    if (nodes.has(id)) node(id, e, o);
-    else if (groups.has(id)) frame(id);
-    else if (pills.has(id)) pill(id);
+    if (nodes.has(id) || groups.has(id)) {
+      const eb = absoluteBox(c.E, id);
+      if (!eb) { say('missing', id, 'missing geometry for this cell'); continue; }
+      if (!c.changed(id)) continue;
+      const ob = absoluteBox(c.O, id)!, rb = absoluteBox(c.R, id)!;
+      // A child carried along by a parent drag has no edit of its own.
+      if (portFrames.size && e.parent && e.parent === o.parent) {
+        const a = absoluteBox(c.O, e.parent), b = absoluteBox(c.E, e.parent);
+        if (a && b) {
+          ob.x += b.x - a.x;
+          ob.y += b.y - a.y;
+          if (near(eb.x, ob.x, 0.5) && near(eb.y, ob.y, 0.5) && near(eb.w, ob.w, 0.5) && near(eb.h, ob.h, 0.5)) continue;
+        }
+      }
+      if (nodes.has(id)) node(id, e, o, eb, ob, rb);
+      else frame(id, eb, ob, rb);
+    } else if (pills.has(id)) pill(id);
     else if (links.has(id)) link(id, e, o, r);
     else raw(id, e, o, r);
   }
   return out;
 
-  function node(id: string, e: DrawioCell, o: DrawioCell) {
-    const eb = absoluteBox(c.E, id)!, ob = absoluteBox(c.O, id)!, rb = absoluteBox(c.R, id)!;
-    if (!c.changed(id)) return;
+  function node(id: string, e: DrawioCell, o: DrawioCell, eb: Box, ob: Box, rb: Box) {
     if ((!near(eb.w, ob.w, 0.5) || !near(eb.h, ob.h, 0.5)) && (!near(eb.w, rb.w) || !near(eb.h, rb.h))) {
       say('size', id, `the box is ${round(eb.w)} × ${round(eb.h)} px in drawio, but ${round(rb.w)} × ${round(rb.h)} px in the layout`);
     }
     const n = c.result.nodes.find(x => x.id === id)!;
     const [x, y] = centre(eb), row = c.edited.rows.at(y), col = c.edited.cols.at(x);
+    const crossings: string[] = [];
     if (e.parent === o.parent) for (const group of portFrames) {
       const box = absoluteBox(c.E, group);
       if (!box) continue;
       const inside = x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
       const member = within(c.input, group, id);
-      if (inside !== member) say('place', id, `the centre is ${inside ? 'inside' : 'outside'} frame ${group} in drawio, but the input keeps the node ${member ? 'inside' : 'outside'} that group`);
+      if (inside !== member) crossings.push(`the centre is ${inside ? 'inside' : 'outside'} frame ${group} in drawio, but the input keeps the node ${member ? 'inside' : 'outside'} that group`);
     }
+    if (crossings.length) { say('place', id, crossings.join('; ')); return; }
     const inside = (l: { kind: 'T' | 'C'; n: number }, r0: number, r1: number) => l.kind === 'T' ? l.n >= r0 && l.n <= r1 : l.n >= r0 && l.n < r1;
     if (!inside(row, n.rect.rows.start, n.rect.rows.end) || !inside(col, n.rect.cols.start, n.rect.cols.end)) {
       say('place', id, `the centre is in ${label(row, 'h')}, ${label(col, 'v')} in drawio, but the layout cell is ${n.rect.rows.start}${n.rect.rows.end > n.rect.rows.start ? `-${n.rect.rows.end}` : ''} ${n.rect.cols.start}${n.rect.cols.end > n.rect.cols.start ? `-${n.rect.cols.end}` : ''}`);
@@ -197,26 +218,34 @@ export function compareRenders(c: CompareInput): string[] {
     if (hits.length) say('place', id, `the box overlaps ${hits.join(', ')} in drawio, but not in the layout: the import puts each node in its own cell`);
   }
 
-  function frame(id: string) {
-    if (!c.changed(id)) return;
-    const eb = absoluteBox(c.E, id)!, ob = absoluteBox(c.O, id)!, rb = absoluteBox(c.R, id)!;
-    // The locator treats all space beyond the last track as one channel.
-    // A drag beyond that track can snap back without moving a single slot.
-    if (portFrames.has(id)) {
-      const before = c.original.groups.find(g => g.id === id)!, after = c.result.groups.find(g => g.id === id)!;
-      if (cellText(before.rect) === cellText(after.rect) && (!near(eb.x, rb.x) || !near(eb.y, rb.y) || !near(eb.w, rb.w) || !near(eb.h, rb.h))) {
-        say('frame', id, `the frame moved or changed size in drawio, but it snapped back to rectangle ${cellText(after.rect)}`);
-        return;
+  function frame(id: string, eb: Box, ob: Box, rb: Box) {
+    const before = c.original.groups.find(g => g.id === id)!.rect;
+    const after = c.result.groups.find(g => g.id === id)!.rect;
+    // Older sheets compare the channels after a resize. A whole-frame
+    // move there is compared through the places of the members.
+    if (!portFrames.size && near(eb.w, ob.w, 0.5) && near(eb.h, ob.h, 0.5)) return;
+    const far: string[] = [];
+    function edge(name: string, axis: 'rows' | 'cols', end: 'start' | 'end', old: number, draw: number, result: number) {
+      const from = c.edited[axis], to = c.rendered[axis];
+      const p = from.at(draw), q = to.at(result);
+      if (portFrames.size) {
+        if (near(old, draw, 0.5)) return;
+        // A renumbered old boundary is still the same boundary. Also
+        // compare distances in outer channels, which have no far limit.
+        const sameTrack = c.originalTrack(axis, before[axis][end]) === after[axis][end];
+        if ((sameTrack || (p.kind === 'C' && from.outer(p.n))) && !near(toResult(draw, from, to), result)) {
+          far.push(`the ${name} edge ${sameTrack ? 'snapped back' : 'falls outside the result frame boundary'}`);
+          return;
+        }
       }
+      if (p.kind !== q.kind || p.n !== q.n) far.push(`the ${name} edge is in ${label(p, axis === 'rows' ? 'h' : 'v')}`);
     }
-    // A frame moved as a whole: its members carry the move, and their places are compared.
-    if (near(eb.w, ob.w, 0.5) && near(eb.h, ob.h, 0.5)) return;
-    const edges: [string, number, number, Locator, Locator][] = [
-      ['top', eb.y, rb.y, c.edited.rows, c.rendered.rows], ['bottom', eb.y + eb.h, rb.y + rb.h, c.edited.rows, c.rendered.rows],
-      ['left', eb.x, rb.x, c.edited.cols, c.rendered.cols], ['right', eb.x + eb.w, rb.x + rb.w, c.edited.cols, c.rendered.cols]];
-    const far = edges.filter(([, a, b, le, lr]) => { const p = le.at(a), q = lr.at(b); return p.kind !== q.kind || p.n !== q.n; })
-      .map(([name, a, , le]) => `the ${name} edge is in ${label(le.at(a), name === 'top' || name === 'bottom' ? 'h' : 'v')}`);
-    if (far.length) say('frame', id, `${far.join(', ')} in drawio, but a frame line of the layout is in a channel at the edge of its rectangle`);
+    edge('top', 'rows', 'start', ob.y, eb.y, rb.y);
+    edge('bottom', 'rows', 'end', ob.y + ob.h, eb.y + eb.h, rb.y + rb.h);
+    edge('left', 'cols', 'start', ob.x, eb.x, rb.x);
+    edge('right', 'cols', 'end', ob.x + ob.w, eb.x + eb.w, rb.x + rb.w);
+    if (far.length) say('frame', id, portFrames.size ? `${far.join(', ')}. The layout gives rectangle ${cellText(after)}`
+      : `${far.join(', ')} in drawio, but a frame line of the layout is in a channel at the edge of its rectangle`);
   }
 
   /**
@@ -225,30 +254,33 @@ export function compareRenders(c: CompareInput): string[] {
    */
   function pill(id: string) {
     const owner = pillOwner.get(id)!;
-    if (groups.has(owner) && (c.E.get(id)!.attrs['pg-group'] !== owner || c.E.get(id)!.attrs['pg-node'] !== undefined)) return; // data report
+    const frame = groups.has(owner);
     const place = (cells: Map<string, DrawioCell>) => {
-      const nb = absoluteBox(cells, owner), pb = absoluteBox(cells, id);
-      if (!nb || !pb) return undefined;
-      const own = [...cells.keys()].filter(k => pillOwner.get(k) === owner && absoluteBox(cells, k));
-      const at = (k: string) => { const b = absoluteBox(cells, k)!, [x, y] = centre(b), s = sideOf(nb, [x, y]).side; return { s, along: s === 'N' || s === 'S' ? x : y }; };
+      const at = (k: string) => frame && cells === c.E ? c.framePlaces.get(k) : pillPlace(cells, owner, k, frame);
       const me = at(id);
-      return { rel: [pb.x - nb.x, pb.y - nb.y], side: me.s, rank: own.filter(k => { const p = at(k); return p.s === me.s && p.along < me.along; }).length };
+      if (!me) return undefined;
+      const rank = [...pills].filter(k => {
+        if (pillOwner.get(k) !== owner || (frame && !c.framePlaces.has(k))) return false;
+        const p = at(k);
+        return p && p.side === me.side && p.along < me.along;
+      }).length;
+      return { ...me, rank };
     };
     const o = place(c.O), e = place(c.E), r = place(c.R);
-    if (!o || !e || !r || (near(o.rel[0]!, e.rel[0]!, 0.5) && near(o.rel[1]!, e.rel[1]!, 0.5))) return;
-    if (groups.has(owner)) {
+    if (!o || !e || !r || (near(o.rel[0], e.rel[0], 0.5) && near(o.rel[1], e.rel[1], 0.5))) return;
+    if (frame) {
       const box = absoluteBox(c.E, id)!;
       const hit = [...pills].find(k => {
         if (k === id || pillOwner.get(k) !== owner) return false;
+        if (!c.framePlaces.has(k)) return false;
         const other = absoluteBox(c.E, k);
         return other && overlap(box, other);
       });
       if (hit) { say('port', id, `the pill overlaps ${hit} in drawio, but each port has its own slot`); return; }
       // A drag within one rank can exchange a port with a gap. If the
       // slot did not follow it, the layout cannot express that distance.
-      const k = e.side === 'N' || e.side === 'S' ? 0 : 1;
       if (e.side === o.side && e.rank === o.rank && e.side === r.side && e.rank === r.rank &&
-          !near(e.rel[k]!, o.rel[k]!, 0.5) && !near(e.rel[k]!, r.rel[k]!)) {
+          !near(e.along, o.along, 0.5) && !near(e.along, r.along)) {
         say('port', id, `the pill moved along side ${e.side} in drawio, but the layout places it at its slot`);
         return;
       }
@@ -286,7 +318,9 @@ export function compareRenders(c: CompareInput): string[] {
     };
     let ends_changed = false, floating = false;
     for (const k of [0, 1] as const) {
-      const te = terminal(c.E, e, k), to = terminal(c.O, o, k), tr = r && terminal(c.R, r, k);
+      // Compare both pin styles on the same box. A resize changes the
+      // absolute pin and can tilt the line to its unchanged waypoints.
+      const te = terminal(c.E, e, k), to = terminal(portFrames.size ? c.E : c.O, o, k), tr = r && terminal(c.R, r, k);
       if (!te && to && absoluteBox(c.E, anchors[k]!)) {
         ends_changed = floating = true;
         const reason = ports[k] ? `the layout keeps the declared port ${ports[k]}`

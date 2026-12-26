@@ -15,6 +15,20 @@ export function sideOf(box: Box, p: Point): { side: Side; off: number } {
   return { side, off };
 }
 
+/** Measure a pill in its owner's coordinates, independently of the XML parent. */
+export function pillPlace(cells: Map<string, DrawioCell>, owner: string, key: string, frame: boolean) {
+  const box = absoluteBox(cells, owner), pill = absoluteBox(cells, key);
+  if (!box || !pill) return undefined;
+  const x = pill.x + pill.w / 2, y = pill.y + pill.h / 2;
+  const { side, off } = sideOf(box, [x, y]);
+  const along = horizontal(side) ? x - box.x : y - box.y;
+  const length = horizontal(side) ? box.w : box.h;
+  const rel: Point = frame ? [x - box.x, y - box.y] : [pill.x - box.x, pill.y - box.y];
+  return { side, off, along, length, rel };
+}
+
+export type PillPlace = NonNullable<ReturnType<typeof pillPlace>>;
+
 interface Place { slot: ResolvedPortSlot; side: Side; along: number }
 
 /** A gap has no cell. On a frame the geometry records all slot positions,
@@ -43,9 +57,10 @@ function frameSlots(template: ResolvedPortSlot[], places: Place[], geometry: Geo
 /** Read the port list of each declared owner. A missing pill keeps its
  * place after its last surviving predecessor. The comparison reports changes
  * of parent, binding data, text and missing or extra cells independently. */
-export function readPorts(original: ResolvedLayout, geometry: Geometry, edited: Map<string, DrawioCell>) {
-  const changed = new Set<string>(), reports = new Map<string, string>();
-  if (!original.ports) return { ports: undefined, changed, reports };
+export function readPorts(original: ResolvedLayout, geometry: Geometry, reference: Map<string, DrawioCell>, edited: Map<string, DrawioCell>) {
+  const changed = new Set<string>(), reports: string[] = [];
+  const framePlaces = new Map<string, PillPlace>();
+  if (!original.ports) return { ports: undefined, changed, reports, framePlaces };
   const out: ResolvedPortSlot[] = [];
   for (const { id } of [...original.nodes, ...original.groups]) {
     const own = original.ports.filter(s => portSlotOwner(s).id === id);
@@ -60,23 +75,29 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, edited: 
       // to another owner based on a drag, an edited binding or a copy.
       const group = frame ? cell?.attrs['pg-group'] : undefined;
       if (frame && (group !== id || cell?.attrs['pg-node'] !== undefined)) { missing.push(slot); continue; }
-      const box = absoluteBox(edited, group ?? id), pill = absoluteBox(edited, key);
-      if (!box || !pill) {
-        if (frame && cell) reports.set(key, `port ${key}: missing geometry for the port or its frame ${id}`);
+      const place = pillPlace(edited, group ?? id, key, frame);
+      if (!place) {
+        if (frame && cell) reports.push(`port ${key}: missing geometry for the port or its frame ${id}`);
         missing.push(slot);
         continue;
       }
-      const x = pill.x + pill.w / 2, y = pill.y + pill.h / 2;
-      const { side, off } = sideOf(box, [x, y]);
-      const along = horizontal(side) ? x - box.x : y - box.y;
+      const { side, off, along, length } = place;
       if (frame) {
-        const length = horizontal(side) ? box.w : box.h;
+        // recursiveResize=0 leaves children at their old coordinates. Only
+        // a drag of the centre relative to the frame edits the port.
+        const before = pillPlace(reference, id, key, true)!;
+        if (before.rel.every((v, i) => Math.abs(v - place.rel[i]!) <= SAME)) {
+          framePlaces.set(key, before);
+          seen.push({ slot, side: slot.side, along: before.along });
+          continue;
+        }
         if (!Number.isFinite(along + off) || off > SAME || along <= SAME || along >= length - SAME) {
           const reason = off > SAME ? 'off the frame line' : 'at or beyond a frame corner';
-          reports.set(key, `port ${key}: the centre is ${reason} in drawio, so the port keeps its carried side ${slot.side}`);
+          reports.push(`port ${key}: the centre is ${reason} in drawio, so the port keeps its carried side ${slot.side}`);
           missing.push(slot);
           continue;
         }
+        framePlaces.set(key, place);
       }
       seen.push({ slot, side, along });
     }
@@ -105,5 +126,5 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, edited: 
     if (!same) changed.add(id);
     out.push(...(same ? own : result));
   }
-  return { ports: out, changed, reports };
+  return { ports: out, changed, reports, framePlaces };
 }

@@ -48,10 +48,11 @@ Each other edit stays out of the layout file. The final comparison names these e
 
 A group port must keep its `pg-group` and have no `pg-node`. If that changes, a `data` report identifies the edit and the port keeps its carried side. A new parent changes where draw.io draws the box. It cannot change the declared owner.
 
+- Resizing a frame in draw.io leaves its children at the same local coordinates. You can leave the ports there. The importer keeps their sides and order and the next render places them on the new frame. A port whose centre moves relative to its frame is a separate edit.
 - Place the centre on the frame line within half a pixel. A drop off the line or within half a pixel of a corner keeps the carried side and gives a `port` report. An overlap or a drag along a side that stays at the same rank but misses its resulting slot also gives a `port` report.
 - The importer reads the centres in order along the side. If each one matches a different original slot within half a pixel, the empty slots between them become gaps. This lets you move a port into a gap. Otherwise gaps stay in place when the number of ports on the side is unchanged, and disappear when the count changes. A side that still has ports keeps its `align`.
-- A group port is the terminal cell of its links. A reconnect changes `source` or `target`. The importer reports it and writes `auto` for the original link. A moved or missing pin cannot change which way the end leaves the frame. The input group tree determines that direction, even after a member moves.
-- A frame with ports that snaps back to its original rectangle after a move or resize gives a `frame` report if the drawn box differs by more than a pixel. A node moved across the frame keeps its membership and gives a `parent` or `place` report.
+- A group port is the terminal cell of its links. A reconnect changes `source` or `target`. The importer reports it and writes `auto` for the original link. The router uses the original endpoints and the updated port lists. If it cannot route the link, the import gives the router error by name. A moved or missing pin cannot change which way the end leaves the frame. The input group tree determines that direction, even after a member moves.
+- On sheets with group ports the final comparison checks each dragged frame edge separately, including after a move. A `frame` report names any edge that snapped back by more than a pixel in the result grid, even when other edges moved or tracks changed numbers. A node moved across the frame keeps its membership and gives a `parent` or `place` report.
 - On a sheet with group ports, when no layout value changes the importer returns the carried layout text byte for byte, including comments. An edited layout uses the canonical form.
 
 ## How the import works
@@ -79,9 +80,9 @@ After the import builds the result layout, it exports the result with the same o
 |---|---|
 | Node place | The centre of the drawn box must be in the cell (or span) of the result: track and channel bands, not pixels. A drag in the cell is quiet, but when the drawn box overlaps another node and the result boxes do not, it is a `place` report. |
 | Node size | The drawn size against the size in R, 1 px. |
-| Frame edges (after a resize) | Each drawn edge must be in the channel where R draws that frame line. |
+| Frame edges | After a resize each drawn edge must be in the channel where R draws that frame line. On sheets with [group ports](#group-ports) the comparison checks only the edges you dragged and also checks whole-frame moves. |
 | Pill | Its side and its order among the pills of the side, on the box of its declared node or frame. See [Group ports](#group-ports) for gaps and drag reports. drawio can put a dragged pill in the group of the node: that is a `parent` report, and the pill compares against the declared node. |
-| Link ends | The effective pinned point in pixels (`exitX`, `exitY`, `exitDx`, `exitDy`): it must be on a side of the node, and on the side of R. An end without a pin (a floating end, as drawio makes it when you drop a link end on the node body) gets the side that faces the other end or the next waypoint, and an `end` report: the layout does not keep the exact point. |
+| Link ends | On sheets with group ports the comparison measures changes to the pin on the same terminal box, so resizing the box alone does not count as a link edit. The effective pinned point in pixels (`exitX`, `exitY`, `exitDx`, `exitDy`): it must be on a side of the node, and on the side of R. An end without a pin (a floating end, as drawio makes it when you drop a link end on the node body) gets the side that faces the other end or the next waypoint, and an `end` report: the layout does not keep the exact point. |
 | Link line | Its sides and the channels it goes along, in order (a sample every 2 px; a lane in a channel does not count). A straight line of a `direct` link compares by its sides. When these are the same, the drawn line also compares in pixels with the line of R: the line as drawio draws it (with the corners of a square edge style), moved into the grid of R by the same fraction of each track and channel, must stay within a quarter of the middle track size on each axis (or in the same channel) along the line of R, in order. A part that goes back is a report. A line with corners against a line with a slanted part is a report. This compare runs when the edge style, the waypoints or the ends differ from the export. The comparison draws only `edgeStyle=none`, `orthogonalEdgeStyle` and `elbowEdgeStyle`: another changed connector style (for example `sideToSideEdgeStyle`, `isometricEdgeStyle`) is a `path` report "connector style <name> is not read". |
 | Link label | Its place on the line: a moved label is a report. |
 | Text, style keys, data attributes | Each changed key against R. On a link the end and form keys, and on a group the title keys, are compared by what they draw (above). |
@@ -117,7 +118,7 @@ A link whose edge did not change, but whose end node, group or port list changed
 
 ### Checks
 
-The import checks the result with the layout check. In each pass, each rejected link takes its next value (see above), up to `auto`, and each carried rectangle that the moved nodes break becomes the default rectangle; the passes go on while a step is left. When the check still rejects the result, the nodes, port lists and frames that the errors name keep their carried values (a `revert` report), and the import runs again; then all changed frames, and then all moved nodes and changed port lists, step back. When no step gives a valid layout, the layout file is the carried layout (`revert pg:root`). So the import always writes a file, and it always passes `check-layout`. Then the import runs the router and gives its errors.
+The import checks the result with the layout check. In each pass, each rejected link takes its next value (see above), up to `auto`, and each carried rectangle that the moved nodes break becomes the default rectangle; the passes go on while a step is left. On sheets with group ports the importer retries a rejected frame before giving up a port edit. When the check still rejects the result, the nodes, port lists and frames that the errors name keep their carried values (a `revert` report), and the import runs again; then all changed frames, and then all moved nodes and changed port lists, step back. When no step gives a valid layout, the layout file is the carried layout (`revert pg:root`). So the import always writes a file, and it always passes `check-layout`. Then the import runs the router and gives its errors.
 
 ## Not checked
 
@@ -127,7 +128,7 @@ These properties are outside the comparison. An edit to them is not read and not
 - Page properties: the background, the grid, the page size.
 - Colours that draw the same: `#c` and `light-dark(#c,#c)` are one value, with any spacing in the pair and in either hex case, so a file exported before fixed colours were pairs imports with no style report.
 - Text offsets: the label offset of a vertex, and the title spacing of a group (`spacingLeft` and the other `spacing` keys).
-- Pill sizes: a resized port pill.
+- The size of a port pill. On a group frame, resizing a pill from one edge also moves its centre. That movement counts as a port edit.
 - Decoration geometry that drawio draws other than written: for example `relative="1"` on a decoration with the same numbers.
 
 ## Reports

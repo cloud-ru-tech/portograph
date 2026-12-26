@@ -95,6 +95,15 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     return cells;
   }
   const reference = renderCells(routed);
+  // A vertex without geometry has lost its coordinate system. Report
+  // that cell and keep the original origin for the children and pins.
+  const missingGeometry: string[] = [];
+  for (const { id } of [...original.groups, ...original.nodes]) {
+    const cell = edited.get(id);
+    if (!cell?.vertex || cell.geometry) continue;
+    missingGeometry.push(`missing ${id}: missing geometry for this cell`);
+    cell.geometry = reference.get(id)!.geometry;
+  }
   // The content size of each node: its box without `fill`.
   const content = new Map(computeGeometry(input, { ...original, nodes: original.nodes.map(({ fill: _fill, ...n }) => n) }).nodes.map(n => [n.id, n.box]));
 
@@ -105,7 +114,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
 
   const groupIds = new Set(original.groups.map(g => g.id));
   const titles = groupTitles(input, original, geometry, reference, edited);
-  const { ports: readPortsResult, changed: portsChanged, reports: portReports } = readPorts(original, geometry, edited);
+  const { ports: readPortsResult, changed: portsChanged, reports: portReports, framePlaces } = readPorts(original, geometry, reference, edited);
 
   // Where an edit of a node or of a port list breaks the layout check, and no link or group step corrects it, that
   // node keeps its carried cell (or port list). Each step back is a report.
@@ -113,26 +122,37 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   let state = attempt();
   for (let guard = 0; state.check.errors.length && guard <= (original.nodes.length + original.groups.length) * 2 + 2; guard++) {
     const ids = new Set(state.check.errors.flatMap(e => [...(e.ids ?? []), ...[/^\$\.(?:nodes|ports|groups)\.(.+)$/.exec(e.path)?.[1]].filter((x): x is string => !!x)]));
-    let changed = false;
-    for (const p of state.moved) if (ids.has(p.id) && !reverted.has(p.id)) { reverted.add(p.id); changed = true; }
-    for (const n of portsChanged) if (ids.has(n) && !keptPorts.has(n)) { keptPorts.add(n); changed = true; }
-    for (const g of state.frames) if (ids.has(g) && !keptFrames.has(g)) { keptFrames.add(g); changed = true; }
-    if (!changed) {
-      for (const g of state.frames) if (!keptFrames.has(g)) { keptFrames.add(g); changed = true; }
-    }
-    if (!changed) {
-      for (const p of state.moved) if (!reverted.has(p.id)) { reverted.add(p.id); changed = true; }
-      for (const n of portsChanged) if (!keptPorts.has(n)) { keptPorts.add(n); changed = true; }
-    }
-    if (!changed) break;
+    // The same id can identify a rectangle and a port list. On sheets
+    // with frame ports retry the geometry first. A rejected rectangle or
+    // foreign member tells us nothing about the order of the ports.
+    const moved = state.moved.map(p => p.id);
+    const lists = [...portsChanged].filter(id => !keptPorts.has(id));
+    const named = (id: string) => ids.has(id);
+    const frames = state.frames.filter(named), nodes = moved.filter(named), ports = lists.filter(named);
+    if (!hasFramePorts && (frames.length || nodes.length || ports.length)) {
+      // Preserve the combined step of a sheet with node ports only.
+      frames.forEach(id => keptFrames.add(id));
+      nodes.forEach(id => reverted.add(id));
+      ports.forEach(id => keptPorts.add(id));
+    } else if (frames.length) frames.forEach(id => keptFrames.add(id));
+    else if (nodes.length) nodes.forEach(id => reverted.add(id));
+    else if (state.frames.length) state.frames.forEach(id => keptFrames.add(id));
+    else if (moved.length || lists.length) {
+      moved.forEach(id => reverted.add(id));
+      if (!hasFramePorts || !moved.length) lists.forEach(id => keptPorts.add(id));
+    } else break;
     state = attempt();
   }
 
-  const reports = [...portReports.values(), ...state.reports];
+  const reports = [...missingGeometry, ...portReports, ...state.reports];
   if ((drawio.match(/<diagram\b/g) ?? []).length > 1) reports.push('pages pg:diagram: the import reads only the first page of the drawio file; the other pages are not read');
-  for (const id of reverted) reports.push(`revert ${id}: the new cell does not pass the layout check, so the node keeps its cell ${cellText(original.nodes.find(n => n.id === id)!.rect)}`);
+  const restored = hasFramePorts ? state.check.resolved ?? original : original;
+  for (const id of reverted) reports.push(`revert ${id}: the new cell does not pass the layout check, so the node keeps its cell ${cellText(restored.nodes.find(n => n.id === id)!.rect)}`);
   for (const id of keptPorts) reports.push(`revert ${id}: the new port list does not pass the layout check, so the ${groupIds.has(id) ? 'group' : 'node'} keeps its port list`);
-  for (const id of keptFrames) reports.push(`revert ${id}: the new frame does not pass the layout check, so the group keeps its carried frame`);
+  for (const id of keptFrames) {
+    const fromMembers = hasFramePorts && restored.groups.find(g => g.id === id)?.explicit === false;
+    reports.push(`revert ${id}: the new frame does not pass the layout check, so ${fromMembers ? 'the frame comes from the members' : 'the group keeps its carried frame'}`);
+  }
   // The import always writes a layout file: when no step back gives a valid layout, it is the carried layout.
   let resolved = state.check.resolved;
   if (!resolved) {
@@ -152,12 +172,12 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   const rOffset: Point = rFirst && rBox ? [rBox.x - rFirst.box.x, rBox.y - rFirst.box.y] : [0, 0];
   const bands = (tracks: { start: number; size: number }[], off: number) => tracks.map(t => ({ start: t.start + off, end: t.start + t.size + off }));
   const reported = state.reported;
-  for (const id of portReports.keys()) reported.add(`port ${id}`);
   for (const id of reverted) reported.add(`place ${id}`);
   for (const id of keptFrames) reported.add(`frame ${id}`);
   const exact = resolved === original;
   reports.push(...compareRenders({
-    input, original, result: resolved, O: reference, E: edited, R: final, reported, changed, legendUnknown,
+    input, original, result: resolved, O: reference, E: edited, R: final, reported, changed, legendUnknown, framePlaces,
+    originalTrack: (axis, n) => exact ? n : state[axis].number(state[axis].oldTrack(n)),
     edited: exact ? { rows: new Locator(bands(geometry.rows, offset[1])), cols: new Locator(bands(geometry.cols, offset[0])) }
       : { rows: new Locator(state.rows.bands()), cols: new Locator(state.cols.bands()) },
     rendered: { rows: new Locator(bands(result.geometry.rows, rOffset[1])), cols: new Locator(bands(result.geometry.cols, rOffset[0])) },
@@ -298,7 +318,9 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
       const ends = [input.links[link.index]!.from, input.links[link.index]!.to].map(owner);
       const endsChanged = ends.some(id => placed.get(id)?.moved || groupChanged.has(id) || portOwners.has(id));
       // What the step to the sides alone takes away: via channels, positions, `direct` or `corner`.
-      const stripped = (v: Route) => [v.via.length ? 'its via channels' : '', v.from.position !== undefined || v.to.position !== undefined ? 'its end positions' : '', v.inline ? 'inline' : v.direct ? 'direct' : v.corner ? 'corner' : ''].filter(Boolean).join(', ');
+      const side = (end: AttachEnd) => hasFramePorts && end.placed ? 'P' : end.side;
+      const positioned = (end: AttachEnd) => end.position !== undefined && side(end) !== 'P';
+      const stripped = (v: Route) => [v.via.length ? 'its via channels' : '', positioned(v.from) || positioned(v.to) ? 'its end positions' : '', v.inline ? 'inline' : v.direct ? 'direct' : v.corner ? 'corner' : ''].filter(Boolean).join(', ');
       const plain = (v: Value): Value => v === 'auto' ? v : { from: { ...v.from, position: undefined }, to: { ...v.to, position: undefined }, via: [] };
       if (!cur || !ref) {
         if (!cur && ref) report('missing', link.id, `the drawio file has no edge for this link; it keeps its route`);
@@ -307,7 +329,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
       }
       if (!edgeChanged(reference, ref, edited, cur)) {
         plans.push({ id: link.id, values: before === 'auto' ? [{ value: before }]
-          : [{ value: before }, ...(endsChanged ? [{ value: plain(before), ...(stripped(before) ? { why: `a node or a port at its end changed, and its route does not fit; it keeps only its sides ${before.from.side} ${before.to.side}, without ${stripped(before)}` } : {}) }] : []), auto(endsChanged ? 'a node or a port at its end moved, and its route and its sides do not fit the new cells' : 'its carried route does not pass the layout check')], step: 0 });
+          : [{ value: before }, ...(endsChanged ? [{ value: plain(before), ...(stripped(before) ? { why: `a node or a port at its end changed, and its route does not fit; it keeps only its sides ${side(before.from)} ${side(before.to)}, without ${stripped(before)}` } : {}) }] : []), auto(endsChanged ? 'a node or a port at its end moved, and its route and its sides do not fit the new cells' : 'its carried route does not pass the layout check')], step: 0 });
         continue;
       }
       const reconnected = cur.source !== ref.source || cur.target !== ref.target;
