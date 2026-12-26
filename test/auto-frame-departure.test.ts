@@ -83,6 +83,29 @@ describe.each(setups)('the departure on $side, inward $inside, at the $end end, 
     expect(check([[0, 100], [0, 100], [0.45 * eps, 117.5], [0.9 * eps, 135], [1.8 * eps, 170], ...tail])).toEqual([]);
   });
 
+  it('reads the same run with a point added on it', () => {
+    const end = (into: number, along: number): At[] => [[into, along], [60, along], [60, 100], [120, 100]];
+    // The middle point lies just outside the name, whose edge is at 106.5. The clip rounds the visible start.
+    const d = 2 ** -16, y = 113.0078125, middle: At = [d / 2, (100 + y) / 2];
+    expect(check([[0, 100], ...end(d, y)])).toEqual([]);
+    expect(check([[0, 100], middle, ...end(d, y)])).toEqual([]);
+    expect(check([[0, 100], middle, middle, ...end(d, y)])).toEqual([]);
+    // The same with a middle point that rounds.
+    for (const past of [1e-5, 1e-4, 1e-3])
+      expect(check([[0, 100], [2 * eps * (6.5 + past) / 20, 106.5 + past], ...end(2 * eps, 120)])).toEqual([]);
+    // The added point is within eps of the end of the run, and only the end is more than eps from the line.
+    const n = Math.ceil(eps * 2 ** 39), at = (k: number): At => [k * 2 ** -39, 100 + k * 2 ** -17];
+    expect(check([at(0), ...end(...at(n))])).toEqual([]);
+    expect(check([at(0), at(n - 1), ...end(...at(n))])).toEqual([]);
+  });
+
+  it('keeps a real turn within eps of the line', () => {
+    expect(check([[0, 100], [0.5 * eps, 135], [60, 170], [60, 100], [120, 100]])).toEqual([wrong]);
+    // A run that turns back on itself ends at the far point. The overlap of its two parts is a different error.
+    const d = 2 ** -16, { net, drawing } = draw(setup, [[[0, 100], [d, 126], [d / 2, 113], [60, 113], [60, 100], [120, 100]]]);
+    expect(evaluate(net, drawing).errors).toEqual([expect.stringContaining('Overlapping cable segments')]);
+  });
+
   it('does not count a bend that the name hides', () => {
     // Under the name the wire steps to its side and back. The visible run follows the frame line. A dot hides nothing.
     const along: At[] = [[0, 100], [1, 100], [0, 105], [0, 170], ...tail];

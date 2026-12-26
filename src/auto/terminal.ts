@@ -129,17 +129,35 @@ export function reverses(a: Point, b: Point, c: Point) {
   return Math.hypot(x, y) < shortLead && turn > reversal + angleDrift;
 }
 
+/** Whether a path turns at `b`. A turn of at most `angleDrift` is roundoff: `b` is in the middle of a straight run. */
+function turnsAt(a: Point, b: Point, c: Point) {
+  const x = b.x - a.x, y = b.y - a.y, u = c.x - b.x, v = c.y - b.y;
+  return Math.atan2(Math.abs(x * v - y * u), x * u + y * v) * 180 / Math.PI > angleDrift;
+}
+
 /** The lead of a path from `z[0]`: its start, the point where it first turns and the
  * next point after the turn (undefined when the path never turns). A repeated point or a
- * point in the middle of a straight run (a turn of at most `angleDrift`) does not end
- * the lead, so stage 5 judges the turn that the ink shows. */
+ * point in the middle of a straight run (`turnsAt`) does not end the lead, so stage 5 judges the turn that the ink shows. */
 export function leadTurn(z: readonly Point[]): [Point, Point, Point] | undefined {
   const p = z.filter((q, i) => i === 0 || q.x !== z[i - 1]!.x || q.y !== z[i - 1]!.y);
   for (let k = 1; k + 1 < p.length; k++) {
     const a = p[k - 1]!, b = p[k]!, c = p[k + 1]!;
-    const x = b.x - a.x, y = b.y - a.y, u = c.x - b.x, v = c.y - b.y;
-    if (Math.atan2(Math.abs(x * v - y * u), x * u + y * v) * 180 / Math.PI > angleDrift) return [p[0]!, b, c];
+    if (turnsAt(a, b, c)) return [p[0]!, b, c];
   }
+}
+
+/** A path without exact repeats and without the points in the middle of a straight run. Each turn (`turnsAt`)
+ * stays, also a reversal. Do this before a clip: the clip rounds the start, and a run can then seem to turn at
+ * such a point. */
+export function withoutMidpoints(points: readonly Point[]): Point[] {
+  const path: Point[] = [];
+  for (const c of points) {
+    const b = path.at(-1), a = path.at(-2);
+    if (b && b.x === c.x && b.y === c.y) continue;
+    if (a && b && !turnsAt(a, b, c)) path.pop();
+    path.push(c);
+  }
+  return path;
 }
 
 /** Where a polyline leaves a box, walking from one end: the exit point and the index
