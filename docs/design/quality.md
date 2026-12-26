@@ -133,6 +133,9 @@ only its place shows its owner. A turn, a sheet title, a link label, a port
 or a node remains an obstacle. Check that the wire can be followed across the text
 and through any new crossings, especially on ordered runs and dense sheets.
 
+A link with an end on a frame gets its line from the [port lines revision](pipeline.md#straight-lines-at-the-ends-on-a-frame)
+and not from this pass. There the cost of the whole drawing decides, so a crossing is not free, and a line of a shared port never passes a title.
+
 ## Severe detours
 
 The [detour revision](pipeline.md#stage-6--revise) checks each shorter route

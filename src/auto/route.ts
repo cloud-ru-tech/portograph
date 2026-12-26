@@ -14,6 +14,7 @@
  */
 import { frameEnds } from '../attachment.js';
 import { eps } from './box.js';
+import { lanePitch, laneStep } from './lanes.js';
 import type { Body, Cable, Face, Network, Point, Rect, Scene, Terminal, Wire } from './types.js';
 import { EAST, Grid, NORTH, SOUTH, WEST, axis, lowerBound, upperBound } from './routing/grid.js';
 import { type LabelContext, RectIndex, expand, placeLabel } from './routing/labels.js';
@@ -107,7 +108,7 @@ function describeEnd(e: End): string { return `pin ${e.pin.id} (${e.pin.owner}, 
  * the scene leaves no valid route or label spot.
  */
 export function routeCables(net: Network, scene: Scene, options: RouteOptions = {}): Wire[] {
-  const pitch = options.pitch ?? 8;
+  const pitch = options.pitch ?? lanePitch;
   const clear = options.clearance ?? 6;
   const sep = options.separation ?? Math.max(1, pitch * 0.6);
   const labelGap = options.labelGap ?? 3;
@@ -185,8 +186,7 @@ export function routeCables(net: Network, scene: Scene, options: RouteOptions = 
     list.sort((p, q) => across(p.other) - across(q.other) || p.end.id - q.end.id);
     const k = list.length;
     const face = vertical ? pin.w : pin.h;
-    const usable = Math.max(0, face - Math.min(4, face / 2));
-    const step = k > 1 ? Math.min(pitch, usable / (k - 1)) : 0;
+    const step = laneStep(face, k, pitch);
     const c = centerOf(pin);
     const ext = exitDistance(pin, c, dir);
     list.forEach(({ end }, m) => {

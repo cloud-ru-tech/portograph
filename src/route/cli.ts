@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { parseInput } from '../parse.js';
-import { handGroupPortDiagnostic } from '../group-port-guard.js';
 import { checkLayoutText } from '../layout-file/check.js';
 import { routeLayout } from './index.js';
 
@@ -29,7 +28,7 @@ export async function routeMain(args: string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(result.routes, null, 2)}\n`);
     return 0;
   } catch (error) {
-    process.stderr.write(`${handGroupPortDiagnostic(error) ?? (error instanceof Error ? error.message : 'Failed')}\n`);
+    process.stderr.write(`${error instanceof Error ? error.message : 'Failed'}\n`);
     return 1;
   }
 }

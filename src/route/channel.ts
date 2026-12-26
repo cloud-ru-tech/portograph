@@ -7,8 +7,8 @@
  * - the lane of each segment in its level,
  * - the lane counts, which go back into the geometry step until the channels fit their lanes.
  */
-import type { InputDocument } from '../schema.js';
-import { exitSide, within } from '../layout-file/ends.js';
+import type { Endpoint, InputDocument } from '../schema.js';
+import { endpointPort, exitSide, within } from '../layout-file/ends.js';
 import { portSlotOwner } from '../layout-file/types.js';
 import type { AttachEnd, Channel, ResolvedBus, ResolvedLayout, ResolvedLink, Segment, Side } from '../layout-file/types.js';
 import { adjacentChannel, channelName } from '../layout-file/route.js';
@@ -20,6 +20,8 @@ import { assignLanes } from './lanes.js';
 import { ALIGN_TOLERANCE } from '../geometry/align.js';
 import type { LaneEnd, LaneItem } from './lanes.js';
 import type { RouteOptions, RoutePoint } from './types.js';
+import { endKey, frameExit, linkEnds, otherEnd } from './frame-pins.js';
+import type { FramePin, LinkEnd } from './frame-pins.js';
 
 type Route = NonNullable<ResolvedLink['route']>;
 /** A direct link (`S N direct`): one straight line, no channels. */
@@ -67,6 +69,7 @@ export interface ChannelPass {
   fits: boolean;
   points: Map<string, RoutePoint>;
   polylines: Map<string, RoutePoint[]>;
+  autoPins: Map<string, FramePin>;
   /** Sides that have no room for their points. */
   problems: PointProblem[];
   /** The lines of each bus, by bus id. */
@@ -478,30 +481,70 @@ function groupCoords(geo: Geometry, id: string, horizontal: boolean, k: number, 
   return Array.from({ length: k }, (_, i) => at((i + 1) * total / (k + 1)));
 }
 
-/** Split the channel stubs on each face independently. The short diagonal from
+interface AutoEnd { id: string; which: LinkEnd; exit: Side; peer: Endpoint }
+
+function planAutoEnds(input: InputDocument, layout: ResolvedLayout, points: Map<string, PointPlan>) {
+  const ports = new Map([...points.values()].filter(p => p.slot && p.owner.kind === 'group').map(p => [p.name, p]));
+  const auto = new Map<string, AutoEnd[]>();
+  for (const link of layout.links) {
+    if (link.route || link.bus) continue;
+    const io = input.links[link.index]!;
+    for (const which of linkEnds) {
+      const end = io[which];
+      if (!('group' in end) || end.port === undefined) continue;
+      const port = endpointPort(end)!, p = ports.get(port);
+      // A stale or missing slot is refused by computeGeometry before this stage.
+      if (!p) continue;
+      const peer = io[otherEnd[which]];
+      const entry = { id: link.id, which, exit: frameExit(input, end, peer, p.side), peer };
+      auto.set(port, [...auto.get(port) ?? [], entry]);
+    }
+  }
+  return auto;
+}
+
+/** One set of places per face for channel and auto leads. The short diagonal from
  * the common centre to a lead is hidden inside the measured name box. */
-function fanLeads(geo: Geometry, points: Map<string, PointPlan>, at: Map<string, RoutePoint>, gap: number) {
-  const leads = new Map<AttachEnd, RoutePoint>();
+function fanLeads(geo: Geometry, points: Map<string, PointPlan>, at: Map<string, RoutePoint>, gap: number, auto: Map<string, AutoEnd[]>) {
+  const leads = new Map<AttachEnd, RoutePoint>(), autoPins = new Map<string, FramePin>();
   const frames = new Map(geo.groups.map(g => [g.id, g]));
+  const boxes = new Map([...geo.nodes, ...geo.groups].map(o => [o.id, o.box]));
+  const known = new Map([...points.values()].filter(p => p.slot).map(p => [p.name, at.get(p.key)!]));
+  const autoPeer = (peer: Endpoint): RoutePoint => {
+    const fixed = known.get(endpointPort(peer) ?? '');
+    if (fixed) return fixed;
+    const box = boxes.get('group' in peer ? peer.group : peer.node);
+    // Fallback reports the missing box. Until then its end cannot influence the order by geometry.
+    return box ? [box.x + box.w / 2, box.y + box.h / 2] : [0, 0];
+  };
   for (const p of points.values()) {
-    if (!p.slot || p.owner.kind !== 'group' || p.ends.length < 2) continue;
+    if (!p.slot || p.owner.kind !== 'group') continue;
+    const pending = auto.get(p.name) ?? [];
+    if (!pending.length && p.ends.length < 2) continue;
     const depth = frames.get(p.owner.id)!.portPills![p.name]!.width / 2;
-    const [x, y] = at.get(p.key)!;
-    for (const face of new Set(p.ends.map(e => e.exit))) {
-      const ends = p.ends.filter(e => e.exit === face);
-      if (ends.length < 2) continue;
-      const peer = (e: typeof ends[number]) => at.get(e.link[e.which === 'from' ? 'to' : 'from'].key)![horizontalSide(face) ? 0 : 1];
+    const centre = at.get(p.key)!;
+    const [x, y] = centre;
+    const ends = [
+      ...p.ends.map(({ link, which, exit }) => ({ id: link.id, which, exit, peer: at.get(link[otherEnd[which]].key)!,
+        channel: link.route[which], direct: isDirect(link.route) })),
+      ...pending.map(e => ({ ...e, peer: autoPeer(e.peer), channel: undefined, direct: false })),
+    ];
+    for (const face of new Set(ends.map(e => e.exit))) {
+      const sameFace = ends.filter(e => e.exit === face);
+      const axis = horizontalSide(face) ? 0 : 1;
       // Peer coordinate, then link id, then the end of a self-link.
-      ends.sort((a, b) => peer(a) - peer(b) || (a.link.id < b.link.id ? -1 : a.link.id > b.link.id ? 1
+      sameFace.sort((a, b) => a.peer[axis] - b.peer[axis] || (a.id < b.id ? -1 : a.id > b.id ? 1
         : a.which === b.which ? 0 : a.which === 'from' ? -1 : 1));
-      ends.forEach(({ link, which }, i) => {
-        if (isDirect(link.route)) return;
-        const d = NEAR_SIDES.has(face) ? depth : -depth, offset = (i - (ends.length - 1) / 2) * gap;
-        leads.set(link.route[which], horizontalSide(face) ? [x + offset, y + d] : [x + d, y + offset]);
+      sameFace.forEach(({ id, which, channel, direct }, i) => {
+        if (direct || (channel && sameFace.length < 2)) return;
+        const d = NEAR_SIDES.has(face) ? depth : -depth, offset = (i - (sameFace.length - 1) / 2) * gap;
+        const anchor: RoutePoint = axis === 0 ? [x + offset, y + d] : [x + d, y + offset];
+        if (channel) leads.set(channel, anchor);
+        else autoPins.set(endKey(id, which), { port: p.name, at: centre, anchor, side: p.side, exit: face });
       });
     }
   }
-  return leads;
+  return { leads, autoPins };
 }
 
 interface SegGeo {
@@ -513,7 +556,7 @@ interface SegGeo {
 }
 
 /** One pass: points, segment intervals, levels, lanes and polylines on one geometry. */
-export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string, PointPlan>, style: GeometryStyle, buses: BusPlan[] = []): ChannelPass {
+export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string, PointPlan>, style: GeometryStyle, buses: BusPlan[] = [], auto = new Map<string, AutoEnd[]>()): ChannelPass {
   const problems: PointProblem[] = [];
   const at = placePoints(geo, points, style, problems);
   const channel = new Map(geo.channels.map(c => [c.name, c]));
@@ -521,7 +564,7 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
   const mid = (c: Channel) => { const [a, b] = band(c); return (a + b) / 2; };
   const levelGeo = (name: string, l: Level) => channel.get(name)!.levels.find(x => x.side === l.side && x.slot === l.slot)!;
 
-  const leads = fanLeads(geo, points, at, style.laneGap);
+  const { leads, autoPins } = fanLeads(geo, points, at, style.laneGap, auto);
   const lead = (link: LinkPlan, which: 'from' | 'to') => leads.get(link.route[which]) ?? at.get(link[which].key)!;
   const segGeo: SegGeo[] = [];
   const bySeg = new Map<SegPlan, SegGeo>();
@@ -668,7 +711,7 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
     });
     busLines.set(bus.id, { trunk, taps });
   }
-  return { geometry: geo, needs, fits, points: at, polylines, problems, buses: busLines };
+  return { geometry: geo, needs, fits, points: at, polylines, autoPins, problems, buses: busLines };
 }
 
 /** Remove repeated points and the middle point of three points on one line. */
@@ -701,6 +744,8 @@ export function routeChannels(input: InputDocument, layout: ResolvedLayout, opti
   const first = computeGeometry(input, layout, { ...geoOptions, lanes: {} });
   const { links, points, buses } = planLinks(input, layout, new Map(first.channels.map(c => [c.name, c.frames])));
 
+  const auto = planAutoEnds(input, layout, points);
+
   // Start with one lane for each segment: always enough.
   let counts: Record<string, ChannelLanes> = {};
   for (const c of first.channels) {
@@ -719,7 +764,7 @@ export function routeChannels(input: InputDocument, layout: ResolvedLayout, opti
   let pass!: ChannelPass;
   for (let i = 0; i < MAX_PASSES; i++) {
     const geo = computeGeometry(input, layout, { ...geoOptions, channelLanes: counts });
-    pass = channelPass(geo, links, points, style, buses);
+    pass = channelPass(geo, links, points, style, buses, auto);
     if (sameCounts(pass.needs, counts)) break;
     const next = pass.fits && i < SHRINK_PASSES ? pass.needs : maxCounts(counts, pass.needs);
     if (pass.fits && i >= SHRINK_PASSES) break;
@@ -728,7 +773,7 @@ export function routeChannels(input: InputDocument, layout: ResolvedLayout, opti
   if (!pass.fits) {
     // The last pass grew the counts; one more pass on the grown geometry with the same order always fits.
     const geo = computeGeometry(input, layout, { ...geoOptions, channelLanes: counts });
-    pass = channelPass(geo, links, points, style, buses);
+    pass = channelPass(geo, links, points, style, buses, auto);
     if (!pass.fits) throw new Error('channel router: lane counts do not converge');
   }
   return { pass, channelLanes: counts, plans: links, points, buses };

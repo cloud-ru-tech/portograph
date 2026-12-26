@@ -201,19 +201,18 @@ primaryPath: [l0, l1]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(recommended.metrics.crossings).toBe(0);
-  // Since the pins on frames take their seats first, a start reaches the clear path with no revision.
-  expect(recommended.revisions).toBeUndefined();
+  // Since the pins on frames take their seats first, a start reaches the clear path. Only the straight lines come after it.
+  expect(recommended.revisions).toEqual(['port-lines']);
   expect(work!.adaptive!.crossing ?? 0).toBeLessThanOrEqual(48); // two runs of at most 24 probes
 });
 
 it('bounds the crossing revision of a sheet with ports on a frame, and accepts a revision of its drawing', () => {
-  // The primary path above needs no revision now. Here the free search still crosses once, so the crossing
-  // revision runs, and the drawing that wins has a revision. Both ports have links on their inward side only: a
-  // port with links on both sides gives a start with the pull (`pull.ts`), and that start has no crossing.
+  // The primary path above needs no crossing revision now. Here the free search still crosses once with its straight lines,
+  // so the crossing revision runs, and the drawing that wins has a revision of the adaptive search.
   const doc = parse(`portograph: 3
 groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
-nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, oak: {group: yard, ports: [a, b]}, mast: {ports: [a, b]}}
-links: [[elm.b, mast.a], [oak.a, ash.b], [elm.b, yard.gate], [ash, yard.door-to-the-yard], [mast.a, elm.b], [yard.gate, oak]]
+nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, lamp: {group: yard, ports: [a, b]}, pole: {ports: [a, b]}}
+links: [[lamp, elm.a], [ash.b, lamp.a], [ash, yard.door-to-the-yard], [lamp, yard.door-to-the-yard], [pole, yard.door-to-the-yard], [elm, yard.gate]]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(work!.adaptive!.crossing).toBeGreaterThan(0);

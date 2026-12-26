@@ -1,4 +1,5 @@
 import { hasFrameEnd } from '../attachment.js';
+import { portLineWork, straightenPorts } from './port-lines.js';
 import { fitFrames } from './frames.js';
 import { needsRoom, placeScene, policyMatters, seatedOutward, type PackWork } from './place.js';
 import type { Pull } from './pull.js';
@@ -215,8 +216,10 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback,p
     const fitted=fitFrames(net,c.drawing);
     if (fitted) Object.assign(c,fitted);
   }
+  const lines=portLineWork();
+  straightenPorts(net,candidates,lines);
   const frameRetries=frameRetryCount()-retriesBefore;
-  return {...(frameRetries ? {frameRetries} : {}),...(packs.scenes ? {framePacks:packs} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
+  return {...(frameRetries ? {frameRetries} : {}),...(packs.scenes ? {framePacks:packs} : {}),...(lines.drawings ? {portLines:lines} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
     // The placement counts of a sheet with relations tell routed proposals from the others, so its routes do too.
     routes:budget.routes+budget.copies.routes-(net.relations ? unrouted : 0)+(slots?.attempts.routed ?? 0),
     refinements:budget.refinements+budget.copies.refinements,...budget.tally.result(),
