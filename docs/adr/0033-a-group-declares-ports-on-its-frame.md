@@ -28,6 +28,9 @@ links:
 - **Seat.** The engine chooses the side and the order; the automatic input has no side field. Outward links choose the
   side, and inward links choose it only when there is no outward link. The other end of a link aims at the seat of the port,
   not at the centre of the group.
+- **Neighbours.** The item beyond an outward end and the item beyond an inward end of one group port are placement
+  neighbours, also through nested frames, so a member can stand at the side of its port. This is a compared variant, not
+  a preference: the search keeps its starts without it, and the ranking of the whole drawings selects.
 - **Room.** A frame grows only on the sides that hold a port, by the inner half of the name box.
 - **Class.** The class of a group sets the text size and the turn of its own ports, as the class of a node does. The class of
   the port wins. Ports of the members do not change. This replaces the sentence of

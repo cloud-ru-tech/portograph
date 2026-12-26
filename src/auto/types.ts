@@ -85,6 +85,11 @@ export interface Network {
    * to the pad of that side. Only `placeScene` writes it, on its private copy of the network, and only packers read
    * it: no measured network and no drawing has it. Absent when no frame needs room. */
   room?: Rooms;
+  /** The pairs of items that a pin on a frame joins as placement neighbours (`pullPairs`, `pull.ts`). The edge model of
+   * each packer reads a pair as one more link between the two items. Only a start with the pull writes it, on its
+   * private copy of the network (`placeScene`, `searchGeneral`): no measured network and no drawing has it. Absent
+   * when the start has no pull or the sheet has no such pair. */
+  pull?: readonly import('./pull.js').Pull[];
 }
 export type Placement = Record<string, Rect>
 export interface Body extends Item, Rect {

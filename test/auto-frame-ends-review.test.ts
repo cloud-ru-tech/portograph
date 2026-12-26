@@ -208,11 +208,12 @@ primaryPath: [l0, l1]
 
 it('bounds the crossing revision of a sheet with ports on a frame, and accepts a revision of its drawing', () => {
   // The primary path above needs no revision now. Here the free search still crosses once, so the crossing
-  // revision runs, and the drawing that wins has a revision.
+  // revision runs, and the drawing that wins has a revision. Both ports have links on their inward side only: a
+  // port with links on both sides gives a start with the pull (`pull.ts`), and that start has no crossing.
   const doc = parse(`portograph: 3
 groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
-nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, lamp: {ports: [a, b]}, pole: {ports: [a, b]}}
-links: [[yard.gate, ash], [yard.gate, elm.a], [lamp.a, yard.gate], [yard.door-to-the-yard, elm], [lamp.b, yard.door-to-the-yard], [pole, lamp], [elm, ash]]
+nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, oak: {group: yard, ports: [a, b]}, mast: {ports: [a, b]}}
+links: [[elm.b, mast.a], [oak.a, ash.b], [elm.b, yard.gate], [ash, yard.door-to-the-yard], [mast.a, elm.b], [yard.gate, oak]]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(work!.adaptive!.crossing).toBeGreaterThan(0);

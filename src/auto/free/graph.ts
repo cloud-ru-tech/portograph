@@ -37,6 +37,8 @@ export interface InternalEdge {
   readonly primary: boolean;
   readonly labelW: number;
   readonly labelH: number;
+  /** A pair of neighbours through a port (`Network.pull`), not a cable: it pulls like one, and needs no room for a line. */
+  readonly pull?: true;
 }
 
 export interface PairStats {
@@ -219,6 +221,11 @@ export function buildFreeGraph(net: Network): FreeGraph {
     if (!a || !b) continue;
     recordEdge(link, a, b);
   }
+  // The neighbours through a port pull like a cable between the two items. They are no cables: no pair count and no
+  // sibling clearance reads them (`computeSiblingLinkStats`).
+  for (const [a, b] of net.pull ?? []) {
+    if (a !== b && items.has(a) && items.has(b)) edges.push({ id: 'pull ' + a + ' ' + b, fromItem: a, toItem: b, primary: false, labelW: 0, labelH: 0, pull: true });
+  }
 
   // Normalize peer groups into unique unordered item pairs
   const peerPairs: Array<[string, string]> = [];
@@ -310,7 +317,7 @@ export function lcaSiblingPair(g: FreeGraph, u: string, v: string): [string, str
 export function computeSiblingLinkStats(g: FreeGraph): Map<string, PairStats> {
   const stats = new Map<string, PairStats>();
   for (const e of g.edges) {
-    const pair = lcaSiblingPair(g, e.fromItem, e.toItem);
+    const pair = e.pull ? undefined : lcaSiblingPair(g, e.fromItem, e.toItem);
     if (!pair) continue;
     const key = pairKey(pair[0], pair[1]);
     let st = stats.get(key);

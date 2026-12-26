@@ -155,6 +155,33 @@ for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a
   change of room alone moves no member to another row or place. `work.framePacks` counts the scenes with room, their packs, the union packs and the most packs of one scene.
 - **Check.** Stage 5 refuses a port that overlaps a child frame of its owner, as it refuses one over a sibling frame.
 
+### Neighbours through a port
+
+A packer sees a link from a node outside to a frame, and a link from the frame to a member. Neither says where in the
+frame the member stands. `pullPairs` (`pull.ts`) gives the missing relation ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)):
+the item beyond an outward end and the item beyond an inward end of one pin on a frame are placement neighbours.
+
+- **Pairs.** A far end on another frame passes the pull on to the items beyond that pin, so a chain through nested frames
+  and a link between two frames side by side reach the members. A far pin with nothing beyond it gives its own frame. A
+  link between two pins of one frame passes nothing on, and an item is never a neighbour of a frame that holds it. The
+  group tree and the links decide the pairs (`frameEnds`), each pair comes once, and the list is in the order of the ids
+  (R3). A dot holds one link, so only a port with links on both sides gives pairs.
+- **Edge models.** A start with the pull writes the pairs on its private copy of the network (`Network.pull`). The grid
+  model (`grid/model.ts`: `grid`, `general`) counts a pair as one more cable between the two items, with no direction and
+  no label, and the cable counts of the items stay. The free graph (`free/graph.ts`) adds an edge that pulls like a cable
+  and takes no sibling clearance. Port sides, sizes, routes and checks never read the pairs.
+- **Compared, not preferred.** The ordinary starts and the twins stay, and the ranking of the whole drawings selects. The
+  copies with the pull are at variant + 600 (`PULL`, `search.ts`): `free` and `grid` variants 0 and 1, after the twins and
+  in the same budget, and the starts of one more slot search of `general` on the network with the pairs, within 5 000 000
+  work units (`PULL_WORK`), each with both port policies. A copy has the aim rule and upright names. The outward pass, the
+  twins and the landscape pass have no copy. A sheet with no pair has no copy and keeps its search.
+- **Why this set.** A copy of every start (twins, outward names and landscape too) doubles the routes. On the seven sheets
+  of the ticket this set keeps the whole gain; on 60 random sheets with group ports it keeps 8.4 of 10.4 of cost in a full
+  search for 37 % more routes in place of 98 %, and all of it in a fast search, where `general` has no proposal left for a
+  copy. One `grid` search for all sizes of a scene, a smaller slot search and fewer `general` starts each lose more.
+- **Canvas.** Neighbours in front of their ports make a drawing with arms, and the corners between the arms are empty. The
+  area term of the ranking pays for them; the weight of a pair (one cable) is not tuned.
+
 ### Solved starts for placement relations
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the

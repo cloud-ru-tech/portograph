@@ -147,12 +147,7 @@ export function buildModel(net: Network): Model {
   const degree = new Array<number>(n).fill(0);
   const byKey = new Map<number, Edge>();
   const edges: Edge[] = [];
-  for (const l of net.links) {
-    const a = pinOwner.get(l.from);
-    const b = pinOwner.get(l.to);
-    if (a === undefined || b === undefined) continue;
-    for (const x of new Set([...chain[a]!, ...chain[b]!])) { linked[x] = true; degree[x]! += 1; }
-    if (a === b) continue; // loop: stays on one item
+  const edgeOf = (a: number, b: number): Edge => {
     const u = Math.min(a, b);
     const v = Math.max(a, b);
     const key = u * n + v;
@@ -163,10 +158,26 @@ export function buildModel(net: Network): Model {
       byKey.set(key, e);
       edges.push(e);
     }
+    return e;
+  };
+  for (const l of net.links) {
+    const a = pinOwner.get(l.from);
+    const b = pinOwner.get(l.to);
+    if (a === undefined || b === undefined) continue;
+    for (const x of new Set([...chain[a]!, ...chain[b]!])) { linked[x] = true; degree[x]! += 1; }
+    if (a === b) continue; // loop: stays on one item
+    const e = edgeOf(a, b);
+    const u = e.u;
     e.m += 1;
     if (l.primary) e.prim += 1;
     e.dir += a === u ? 1 : -1;
     if (l.label) { e.labelW = Math.max(e.labelW, num(l.label.w)); e.labelH = Math.max(e.labelH, num(l.label.h)); }
+  }
+  // The neighbours through a port (`Network.pull`): each pair pulls like one more cable between the two items. It is
+  // no cable, so it has no direction and no label, and the cable counts of the items stay.
+  for (const [p, q] of net.pull ?? []) {
+    const a = index.get(p), b = index.get(q);
+    if (a !== undefined && b !== undefined && a !== b) edgeOf(a, b).m += 1;
   }
 
   // Project unrelated edges into the lowest common container.
