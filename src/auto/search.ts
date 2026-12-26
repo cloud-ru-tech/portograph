@@ -57,7 +57,7 @@ const TWIN = 300;
  * drawings selects. Only a sheet with a pin on a frame that has links on both sides has these copies.
  *
  * Not every start has one. Measured on the seven sheets and the 60 random sheets of the ticket, this set keeps the
- * whole gain of a copy of every start on the first and four fifths on the second, for a third of the added routes:
+ * whole gain of a copy of every start on the first and four fifths on the second, for 37 % of the added routes:
  * - `free` and `grid`, variants 0 and 1, after the twins and in the same budget (600 and 601, and 610 and 611 with a
  *   wider channel);
  * - `general`: one more slot search, of the network with the neighbours, within `PULL_WORK`, and each of its starts
