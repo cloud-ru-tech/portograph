@@ -77,7 +77,8 @@ other:
 If the ordinary full search recommends a drawing taller than wide and the sheet specifies
 neither flow nor aspect, the engine can try a second set of grid or general placements with
 a 16:9 target. The original network supplies the measurements and scoring preferences for
-every routed candidate. Fast mode and free-only searches skip this pass.
+every routed candidate. Fast mode and free-only searches skip this pass. A [start with the pull](#neighbours-through-a-port)
+does not start it: with such starts among the candidates, the best drawing of the other starts decides (`tallJudge`).
 
 Each placement becomes a scene. A scene whose digest the search has already seen is skipped.
 A new scene that misses a required placement relation is refused before the router (`Budget.admit`), once for each
@@ -149,7 +150,9 @@ A node link gets a chord from `direct-lines`; that pass has no lane for a shared
   A step goes only when the run that takes it up keeps its direction, and stays at least a lane pitch long (8 px, measured from the edge of the painted name) or gets longer. On the leader
   it can also take the shortest route or a route in the lanes of the detour search (`short`, `lanes`), which reads the port as a
   small node with the link at its lane.
-- **Parallel links** become chords together or not at all, as in direct lines. When one of them has a label, the whole set waits for the leader.
+- **Parallel links** at the same group ports become chords together or not at all, as in direct lines. The links of two
+  owners at different group ports are sets of their own (`parallelSets`): each port can get its line without the other.
+  When one link of a set has a label, the set waits for the leader.
 
 Each copy is a whole drawing. It must pass every check, cost less, and add no shallow crossing, crowded bend, foreign frame
 pass, hairpin, hook or long run along a frame. No run may come closer beside another one (`approach`), also between two links of one port. The
@@ -158,7 +161,8 @@ the outline of the name, no lead shorter than a lane pitch and no repeated point
 
 The pass runs before the ranking, so the ranking compares placements with their straight lines (`straightenPorts`, `search.ts`). Each
 candidate of a family gets one attempt with all its links. The best six after it (`portShortlist`) also get one attempt for each
-port and each link that still turns. The leader gets the pass once more before `direct-lines`, with the detour search and
+port and each link that still turns. The [starts with the pull](#neighbours-through-a-port) are a list of their own with a shortlist of the same size,
+so no copy takes a place among the six. The leader gets the pass once more before `direct-lines`, with the detour search and
 the labelled links. All modes run it. `portLineBound` bounds the checks of one pass, and `probeLimit` the edges of one route. `work.portLines` counts drawings, checks,
 changes, searches and probes, the searches that stopped at a limit (`probeStops`, `scanStops`), and the passes that reached their limit of exchanges, one for each link of the pass, with a crossing pair left (`exchangeStops`).
 
@@ -227,19 +231,36 @@ the item beyond an outward end and the item beyond an inward end of one pin on a
   with it, the same. In a fast search the copies of `free` and `grid` get a quarter of the ordinary proposals and one
   refinement pass, and `general` gets none. In a full search their count bounds them: four of `free` and `grid`, two for
   each slot of `general`. The revision of the family leader stays with the ordinary leader; the copies get a second one
-  only when their leader comes first (`reviseCopies`).
+  only when their leader comes first (`reviseCopies`). The frames and the [straight lines](#straight-lines-at-the-ends-on-a-frame)
+  are made for the copies as a list of their own, with their own shortlist (`portShortlist`); one list for all would
+  give a place of an ordinary candidate to a copy.
+- **Landscape pass.** A copy that is taller than wide does not start the landscape pass, and a copy that is wider does
+  not stop it. The pass starts when the best drawing of the other starts, ranked alone, is taller than wide
+  (`tallJudge`, `index.ts`), as in the search without the pull. The ranking then compares each landscape drawing with
+  the leader, also when the leader is a copy.
 - **Slot search with the pull.** Its work bound is 5 000 000 units (`PULL_WORK`), 5 of the 160 parts of the whole bound
   (`TOTAL_WORK`). Its slots are that share of the ordinary slots: `floor(3750 / work)` in place of
   `floor(120000 / work)`, one at least. A work bound of a slot search is a stop, not a ceiling: no step starts at or
   after it, and the step that reaches it ends with its last evaluation (5 003 370 counted units on the dense sheet).
 - **Why this set.** A copy of every start (twins, outward names and landscape too) doubles the routes. On 60 random sheets
-  with group ports this set gives 8.7 of cost in a full search for 35 % more routes (28 sheets better, one worse by cost
-  and chosen for its lower count of crossings), and 9.5 in a fast search for 16 % more routes. One `grid` search for all
-  sizes of a scene, a smaller slot search and fewer `general` starts each lose more.
+  with group ports this set gives 5.9 of cost (2.2 %) in a full search for 27 % more routes: 30 sheets better and three
+  worse, 40 crossings to 33 and 461 visible bends to 397. In a fast search it gives 7.6 (2.7 %) for 16 % more routes: 21
+  better, one worse, 51 crossings to 38. Without the slot search of `general` the full search keeps 1.8 of 7.2 (measured
+  before the parallel sets of the group ports). The CPU time of a full search is 1.07 times that without the pull on the
+  seven sheets of the ticket and 1.20 to 1.25 times on ten random sheets. The gain is of the random sheets: the seven sheets
+  get 0.66 better in a fast search and 0.09 worse in a full one.
 - **Canvas.** Neighbours in front of their ports make a drawing with arms, and the corners between the arms are empty. The
   area term of the ranking pays for them; the weight of a pair (one cable) is not tuned.
 - **Late revisions.** The revisions after the ranking (`adapt`) belong to the leader of the whole layout. When a copy
-  leads, the ordinary leader keeps its drawing and gets no late revision.
+  leads, the ordinary leader keeps its drawing and gets no late revision. So the drawing that the search without the
+  pull recommends is often not among the candidates (28 of 60 random sheets, full); its start is, without those
+  revisions.
+- **Known limit.** A copy can lead with a higher cost than the drawing without the pull: its late revisions do less
+  (three random sheets and two of the seven, full), or a landscape drawing with more bends than the copy cannot pass it
+  (`preferLandscape`; one random sheet, which gets a crossing). A copy also gives the leader one more close rival: after a
+  late revision moved the leader, the layout with that drawing as `--previous` can take the rival, which is nearer in
+  the stability band of the ranking (one random sheet with the pull; two sheets have this without it). The second
+  layout is then a fixed point.
 
 ### Solved starts for placement relations
 

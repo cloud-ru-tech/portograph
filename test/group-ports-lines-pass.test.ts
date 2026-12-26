@@ -172,6 +172,22 @@ links: [[a.p, hall.west], [b.p, hall.east], [hall.west, hall.east]]
   });
 });
 
+describe('the links of one node to two ports of one group', () => {
+  it('are a parallel set for each port: a label holds back only the links at its own port', () => {
+    const net = network(`groups: {hall: {label: Hall, ports: [gate, door]}}
+nodes:
+  lamp: {ports: [a, b, c]}
+  pine: {group: hall}
+links: [[lamp.a, hall.gate, {label: ten}], [lamp.b, hall.gate], [lamp.c, hall.door]]
+`);
+    const base = routed(net, { hall: [300, 0, 240, 300], lamp: [0, 100], pine: [390, 120] });
+    // The two links at the gate change as one, so the link without a label waits with the labelled one for the leader.
+    // The link at the door is another kind of link and does not wait.
+    expect(portLinks(net, base.drawing).sort()).toEqual(['lamp.a~hall.gate', 'lamp.b~hall.gate', 'lamp.c~hall.door']);
+    expect(portLinks(net, base.drawing, false)).toEqual(['lamp.c~hall.door']);
+  });
+});
+
 describe('the small steps of a square route', () => {
   it('go when the run beside them can move', () => {
     const net = network(`groups: {hall: {label: Hall, ports: [door]}}

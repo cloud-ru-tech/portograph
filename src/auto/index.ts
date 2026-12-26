@@ -34,10 +34,10 @@ import { engineAllowed } from '../placement/engine.js';
 import { isViolation, VIOLATION } from '../placement/measure.js';
 import { PlacementError } from '../placement/error.js';
 import { placementOutcomes } from '../placement/report.js';
-import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
+import { searchFamily, withPull, type SearchJob, type SearchBatch } from './search.js';
 import { pullPairs } from './pull.js';
 import type { PlacementWork } from './relation-slots.js';
-import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
+import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type Candidate, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
 
 export { parseTopology } from '../parse.js';
@@ -111,6 +111,16 @@ function placementWork(batches:SearchBatch[]):PlacementWork {
 /** Both runners merge in proposal order. A tie can never depend on which
  * worker returned first. Keep unsuccessful attempts for diagnostics.
  * `retry` is the full search after a fast one, `last` the search of `loops`. Each is empty when it did not run. */
+/** The drawing that decides the landscape pass: the leader, or with starts with the pull among the candidates the
+ * leader of the others, ranked alone on copies so that the ranks of `candidates` stay. */
+function tallJudge(candidates:readonly Candidate[],previous?:Drawing) {
+  const ordinary=candidates.filter(c=>!withPull(c));
+  if (!ordinary.length || ordinary.length===candidates.length) return candidates[0]!;
+  const alone=ordinary.map(c=>({...c}));
+  rankCandidates(alone,previous);
+  return alone[0]!;
+}
+
 function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch[],retry:SearchBatch[],loops:SearchJob[],last:SearchBatch[]) {
   const batches=[...first,...retry,...last];
   const fast=jobs[0]!.fast;
@@ -131,8 +141,12 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   const {net,only}=jobs[0]!;
   // A second pass is worthwhile only after a tall drawing actually wins.
   // Leave authored intent, the fast budget and an explicit free search alone.
+  // A start with the pull never starts the pass, and never stops it: the best drawing without the pull decides, in a
+  // ranking of those drawings alone. So a tall copy adds no pass, and the landscape drawings of the search without the
+  // pull stay. A sheet with no copy keeps its leader as the judge.
+  const tall=tallJudge(candidates,previous);
   const compare=!fast && !net.flow && !net.aspect && only!=='free' &&
-    net.items.length>1 && candidates[0]!.metrics.aspect<1;
+    net.items.length>1 && tall.metrics.aspect<1;
   const extra=compare?(loops.length?loops:jobs).map(job=>({...job,landscape:true,previous:undefined})):[];
   function finish(trials:SearchBatch[]):LayoutSearch {
     if (trials.length) {

@@ -60,8 +60,9 @@ const TWIN = 300;
  * search compares the pull and does not prefer it (ADR-0033): the ordinary starts stay, and the ranking of the whole
  * drawings selects. Only a sheet with a pin on a frame that has links on both sides has these copies.
  *
- * Not every start has one. Measured on the seven sheets and the 60 random sheets of the ticket, this set keeps the
- * most of the gain of a copy of every start for about a third of the added routes (`docs/design/pipeline.md`):
+ * Not every start has one. Measured on the seven sheets and the 60 random sheets of the ticket, this is the smallest
+ * set that keeps three quarters of the cost gain of a full search, for about a quarter more routes
+ * (`docs/design/pipeline.md`):
  * - `free` and `grid`, variants 0 and 1 (600 and 601, and 610 and 611 with a wider channel);
  * - `general`, full search only: one more slot search, of the network with the neighbours, within `PULL_WORK`, and
  *   each of its starts with both port policies (600 to 619).
@@ -69,10 +70,12 @@ const TWIN = 300;
  * copy with the pull.
  *
  * The copies take nothing from the ordinary starts: they have an allowance of their own (`Budget.copies`), their own
- * refinement and their own set of seen scenes. So each candidate and each refusal of a search without the pull is in
- * the search with it, the same.
+ * refinement, their own set of seen scenes and their own list for the straight lines at the ports. So each candidate
+ * and each refusal of a search without the pull is in the search with it, the same.
  */
 const PULL = 600;
+/** Whether a candidate or a refusal is of a start with the pull: the variants `PULL` to `PULL` + 19. */
+export const withPull = (c: { variant: number }) => c.variant >= PULL && c.variant < PULL + 20;
 /** The work bound of the slot search of `general` with the pull, in the work units of `generalPlacements`. A quarter
  * of the bound of a fast search (`LANDSCAPE_WORK`): the search of a small sheet ends before it, and a dense sheet
  * gets its best drawing with the pull from `grid`. The slots of this search are the same share of the ordinary slots
@@ -208,16 +211,18 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback,p
     }
     if (!fast) revise(net,candidates);
   }
-  if (copies.length) {
-    if (!fast) reviseCopies(net,candidates,copies);
-    candidates.push(...copies);
-  }
-  for (const c of candidates) {
-    const fitted=fitFrames(net,c.drawing);
-    if (fitted) Object.assign(c,fitted);
-  }
+  if (copies.length && !fast) reviseCopies(net,candidates,copies);
   const lines=portLineWork();
-  straightenPorts(net,candidates,lines);
+  // The copies get their frames and their straight lines as a list of their own, with a shortlist of the same size:
+  // no copy takes a place in the shortlist of the ordinary candidates.
+  for (const list of [candidates,copies]) {
+    for (const c of list) {
+      const fitted=fitFrames(net,c.drawing);
+      if (fitted) Object.assign(c,fitted);
+    }
+    straightenPorts(net,list,lines);
+  }
+  candidates.push(...copies);
   const frameRetries=frameRetryCount()-retriesBefore;
   return {...(frameRetries ? {frameRetries} : {}),...(packs.scenes ? {framePacks:packs} : {}),...(lines.drawings ? {portLines:lines} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
     // The placement counts of a sheet with relations tell routed proposals from the others, so its routes do too.

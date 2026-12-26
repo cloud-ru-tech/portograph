@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as pg from '../src/index.js';
 import { straightenPassages } from '../src/auto/passage-align.js';
 import { rankedTerms } from '../src/auto/evaluate.js';
@@ -11,6 +11,11 @@ import { followingChord } from '../src/auto/port-lines.js';
 import { heldPlaces } from '../src/auto/stability.js';
 import { center, seatedName } from '../src/auto/place.js';
 import { visiblePath, visibleTerminal } from '../src/auto/terminal.js';
+
+// The tests of this file read the passage pass on the drawings of the search without the neighbours through a port
+// (`pull.ts`). With them a start with the pull often has the straight passage already, and the pass has nothing to do:
+// `group-ports-pull.test.ts` holds the two together. Only the built library below searches with the neighbours.
+vi.mock('../src/auto/pull.js', () => ({ pullPairs: () => [] }));
 
 const nested = readFileSync('goldens/synthetic/a-small-slide-lines-up-a-passage-through-two-frames.yaml', 'utf8');
 
@@ -30,7 +35,8 @@ it.each([true, false])('slides the outside node to line up two nested passages (
   const saved = pg.saveAutoLayout(doc, drawing);
   expect(pg.saveAutoLayout(doc, pg.restoreAutoLayout(doc, saved))).toBe(saved);
   const built = await import(pathToFileURL('dist/index.js').href) as typeof pg;
-  expect(JSON.stringify(await built.autoLayoutParallel(doc, { fast }))).toEqual(JSON.stringify(result));
+  // The built library has the starts with the pull, so its two searches are compared with each other.
+  expect(JSON.stringify(await built.autoLayoutParallel(doc, { fast }))).toEqual(JSON.stringify(built.autoLayout(doc, { fast })));
 });
 
 it('faces the member port toward the passage without tilting a link between nodes', () => {

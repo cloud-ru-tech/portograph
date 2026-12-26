@@ -94,11 +94,20 @@ export function portLinks(net: Network, d: Drawing, labels = true): string[] {
   if (waits.size) for (const set of parallelSets(d, all.map(w => w.id))) if (set.some(id => waits.has(id))) for (const id of set) waits.add(id);
   return all.filter(w => !waits.has(w.id)).map(w => w.id);
 }
-/** The sets of two or more of the links `ids` between the same two owners. They change as one, as in direct lines: a half
- * straight set reads as two kinds of link. */
+/** The sets of two or more of the links `ids` between the same two owners and through the same ports on frames. They
+ * change as one, as in direct lines: a half straight set reads as two kinds of link. Links from one node to two ports of
+ * one group are two kinds of link already, so each port has its own set. */
 const parallelSets = (d: Drawing, ids: readonly string[]) => {
-  const own = new Set(ids);
-  return [...parallels(d).values()].map(set => set.filter(id => own.has(id))).filter(set => set.length > 1);
+  const own = new Set(ids), ends = frameEnds(d.items), pins = pinsOf(d), links = new Map(d.links.map(w => [w.id, w]));
+  return [...parallels(d).values()].flatMap(set => {
+    const ports = new Map<string, string[]>();
+    for (const id of set) if (own.has(id)) {
+      const w = links.get(id)!, key = JSON.stringify([w.from, w.to].filter(p => ends.onFrame(pins.get(p)!)).sort());
+      if (!ports.has(key)) ports.set(key, []);
+      ports.get(key)!.push(id);
+    }
+    return [...ports.values()];
+  }).filter(set => set.length > 1);
 };
 
 /** The turns of a wire that a reader sees: the turn from the centre of a port to a lane stands inside its box. */
@@ -485,7 +494,8 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
 
 /** The pass on the drawings of one search family, before any ranking, so that the ranking compares placements with their
  * straight lines. Each drawing gets the joint attempt, and the best `portShortlist` ones after it the pass port by port.
- * The order of equal costs is the order of the proposals. */
+ * The order of equal costs is the order of the proposals. A list of its own (the starts with the pull, `search.ts`) gets
+ * the pass apart, with its own shortlist, so that it takes no place of another list. */
 export function straightenPorts(net: Network, candidates: readonly Candidate[], work: PortLineWork) {
   const apply = (list: readonly Candidate[], mode: 'joint' | 'ports') => {
     for (const c of list) {

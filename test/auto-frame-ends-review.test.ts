@@ -208,13 +208,15 @@ primaryPath: [l0, l1]
 
 it('bounds the crossing revision of a sheet with ports on a frame, and accepts a revision of its drawing', () => {
   // The primary path above needs no crossing revision now. Here the free search still crosses once with its straight lines,
-  // so the crossing revision runs, and the drawing that wins has a revision of the adaptive search.
+  // so the crossing revision runs, and the drawing that wins has a revision of the adaptive search. The gate has links
+  // on its outward side only: a port with links on both sides gives a start with the pull (`pull.ts`), the test below.
   const doc = parse(`portograph: 3
 groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
-nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, lamp: {group: yard, ports: [a, b]}, pole: {ports: [a, b]}}
-links: [[lamp, elm.a], [ash.b, lamp.a], [ash, yard.door-to-the-yard], [lamp, yard.door-to-the-yard], [pole, yard.door-to-the-yard], [elm, yard.gate]]
+nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, oak: {group: yard, ports: [a, b]}, mast: {ports: [a, b]}, lamp: {ports: [a, b]}}
+links: [[elm.b, mast.a], [yard.gate, mast.a], [yard.gate, mast.a], [elm, mast], [elm.b, oak], [ash, oak], [ash, oak.b], [oak, elm.b]]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
+  expect(recommended.variant).toBeLessThan(600);
   expect(work!.adaptive!.crossing).toBeGreaterThan(0);
   expect(work!.adaptive!.crossing).toBeLessThanOrEqual(48); // two runs of at most 24 probes
   expect(recommended.revisions).toContain('clearance');
@@ -222,13 +224,13 @@ links: [[lamp, elm.a], [ash.b, lamp.a], [ash, yard.door-to-the-yard], [lamp, yar
 });
 
 it('bounds the crossing revision of a sheet with a passage too, where a start with the pull wins', () => {
-  // The control of the test above for a port with links on both sides. The node outside and the member beyond the
+  // The control of the test above for a port with links on both sides. The node outside and the members beyond the
   // port are neighbours (`pull.ts`), and a start with the pull (variants 600 to 619) gives the drawing. The free
   // search still crosses once, so the crossing revision runs on that drawing, within its bound.
   const doc = parse(`portograph: 3
 groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
 nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, oak: {group: yard, ports: [a, b]}, mast: {ports: [a, b]}, lamp: {ports: [a, b]}}
-links: [[elm.a, oak.b], [elm.b, yard.door-to-the-yard], [lamp.b, oak.b], [lamp.a, yard.door-to-the-yard], [yard.door-to-the-yard, yard.door-to-the-yard]]
+links: [[oak.a, mast.b], [ash.b, mast.a], [yard.door-to-the-yard, elm], [mast.b, yard.door-to-the-yard], [ash.b, yard.door-to-the-yard], [elm.b, yard.door-to-the-yard]]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(recommended.variant).toBeGreaterThanOrEqual(600);
