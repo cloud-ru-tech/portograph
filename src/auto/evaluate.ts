@@ -469,10 +469,13 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     // terminal centre, so the end correction does not change the length.
     const centred=centredPoints(wire,a,b);
     for (let i=1;i<centred.length;i++) length+=distance(centred[i-1]!,centred[i]!)*(l.primary ? 1.5 : 1);
+    // The last point before `u` that differs from it. With `points[i-2]`, a turn at a repeated point would be no bend.
+    let prior: Point|undefined;
     for (let i=1;i<points.length;i++){
       const u=points[i-1]!, v=points[i]!;
       if (same(u,v)) continue;
-      const bend=i>1 && isBend(points[i-2]!,u,v);
+      const bend=prior!==undefined && isBend(prior,u,v);
+      prior=u;
       if (bend) {
         bends++;
         if (i>2 && i<points.length-1) turns.set(l.id,(turns.get(l.id)??0)+1);

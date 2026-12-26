@@ -3,7 +3,9 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { frameEnds } from '../src/attachment.js';
 import * as pg from '../src/index.js';
+import { shortEdge } from '../src/auto/detour-graph.js';
 import { crossingSine } from '../src/auto/evaluate.js';
+import { bendCount } from '../scripts/sheet-check.mjs';
 import { visiblePath, visibleTerminal, withoutMidpoints } from '../src/auto/terminal.js';
 import type { Drawing, Point, Wire } from '../src/auto/types.js';
 
@@ -13,6 +15,8 @@ const sheets = {
   fan: 'goldens/synthetic/the-links-of-a-shared-group-port-run-straight-in-the-order-of-their-partners.yaml',
   round: 'goldens/synthetic/a-link-at-a-group-port-does-not-go-round-its-own-node.yaml',
   pair: 'test/fixtures/group-ports/parallel-links-at-a-port-become-straight-together.yaml',
+  labelled: 'test/fixtures/group-ports/parallel-links-with-one-label-stay-together.yaml',
+  lane: 'test/fixtures/group-ports/a-lane-keeps-its-run-when-a-step-goes.yaml',
   comb: 'test/fixtures/group-ports/a-shared-node-port-keeps-its-comb.yaml',
 };
 const load = (file: string) => pg.parse(readFileSync(file, 'utf8'));
@@ -72,6 +76,22 @@ describe.each(modes)('the links of a shared group port, fast: $fast', ({ fast })
       const pair = atPort(d, 'core.down').filter(w => w.from.startsWith(node + '.'));
       expect(pair).toHaveLength(2);
       expect(new Set(pair.map(w => turns(d, w) === 0)).size, node).toBe(1);
+    }
+  });
+
+  it('become straight together when only one of them has a label', () => {
+    const { recommended: { drawing: d } } = pg.autoLayout(load(sheets.labelled), { fast });
+    expect(atPort(d, 'core.down').map(w => turns(d, w))).toEqual([0, 0]);
+    expect(d.links.filter(w => w.labelBox)).toHaveLength(1);
+  });
+
+  it('have no repeated point, and the bends that the polylines have', () => {
+    for (const file of Object.values(sheets)) {
+      const { recommended, alternatives } = pg.autoLayout(load(file), { fast });
+      for (const { drawing: d, metrics } of [recommended, ...alternatives]) {
+        for (const w of d.links) expect(w.points.some((p, i) => i > 0 && shortEdge(p, w.points[i - 1]!)), `${file} ${w.id}`).toBe(false);
+        expect(d.links.reduce((n, w) => n + bendCount(w.points), 0), file).toBe(metrics.bends);
+      }
     }
   });
 

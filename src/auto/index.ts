@@ -189,14 +189,14 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
       union:packed.reduce((n,p)=>n+p.union,0),most:Math.max(...packed.map(p=>p.most))} : undefined;
     // The straight lines at the ends on a frame, in the searches and on the leader (`portLines`). Absent on a sheet without such an end.
     const straightened=[lines,...batches.flatMap(b=>b.portLines ?? [])];
-    const total=(key:keyof PortLineWork)=>straightened.reduce((n,w)=>n+w[key],0);
-    const portWork=total('drawings') ? {drawings:total('drawings'),checked:total('checked'),changed:total('changed'),probes:total('probes')} : undefined;
+    const portWork=portLineWork();
+    for(const w of straightened) for(const key of Object.keys(portWork) as (keyof PortLineWork)[]) portWork[key]+=w[key];
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',...(loops.length ? {labelLoops:true} : {}),
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),...(portWork ? {portLines:portWork} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
+      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),...(portWork.drawings ? {portLines:portWork} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};

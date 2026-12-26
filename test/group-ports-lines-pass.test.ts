@@ -6,7 +6,7 @@ import { compose, evaluate } from '../src/auto/evaluate.js';
 import { laneStep } from '../src/auto/lanes.js';
 import { makeNetwork } from '../src/auto/network.js';
 import { center, placeScene, type Placer } from '../src/auto/place.js';
-import { portLineBound, portLines, portLineWork, portLinks, portShortlist, straightenPorts, visibleBends } from '../src/auto/port-lines.js';
+import { level, portLineBound, portLines, portLineWork, portLinks, portShortlist, straightenPorts, visibleBends } from '../src/auto/port-lines.js';
 import type { Candidate } from '../src/auto/ranking.js';
 import { routeCables } from '../src/auto/route.js';
 import { visibleTerminal } from '../src/auto/terminal.js';
@@ -89,6 +89,8 @@ describe('one pass on one drawing', () => {
       expect(work.checked).toBeGreaterThan(0);
       expect(work.checked).toBeLessThanOrEqual(portLineBound(4, 1, mode));
       expect(work.probes > 0).toBe(mode === 'bent');
+      expect(work.searches > 0).toBe(mode === 'bent');
+      expect([work.probeStops, work.scanStops]).toEqual([0, 0]);
     }
   });
 
@@ -188,6 +190,66 @@ links: [[a.p, hall.door], [hall.door, b.q]]
     expect(bends(stepped.drawing).get(id)).toBe(6);
     expect(bends(next.drawing).get(id)).toBeLessThanOrEqual(4);
     expect(next.metrics.length).toBeLessThanOrEqual(stepped.metrics.length + 1e-6);
+  });
+});
+
+describe('two links that cross in front of their port', () => {
+  it('exchange their lanes when another link of the side keeps its lane', () => {
+    // h3 has a label, so it waits for the leader, and the other two cannot take the order of their partners.
+    const net = network(farm.replace('[farm.trunk, h3.in]', '[farm.trunk, h3.in, {label: ten}]')), base = routed(net, column);
+    const straight = portLines(net, base, portLineWork(), 'bent')!, d = structuredClone(straight.drawing);
+    const [a, b] = ['farm.trunk~h1.in', 'farm.trunk~h2.in'].map(id => wire(d, id).points);
+    [a![1], b![1]] = [b![1]!, a![1]!];
+    const crossed = candidate(net, compose(net, d, d.links)), work = portLineWork();
+    expect(crossed.metrics.crossings).toBe(1);
+    const next = portLines(net, crossed, work, 'ports')!;
+    expect(next.metrics.crossings).toBe(0);
+    expect(evaluate(net, next.drawing).errors).toEqual([]);
+    expect(wire(next.drawing, 'farm.trunk~h3.in').points).toEqual(wire(d, 'farm.trunk~h3.in').points);
+    expect(work.checked).toBe(1);
+  });
+});
+
+describe('a step beside a short run', () => {
+  const path = (...points: [number, number][]) => points.map(([x, y]) => ({ x, y }));
+  // The link leaves its lane at (0,0) to the left. Its centre is the point before it.
+  const from = [[40, 0], [0, 0]] as [number, number][];
+
+  it('does not use up the first run from the lane: the run on its other side moves', () => {
+    const route = path(...from, [-6, 0], [-6, -12], [0, -12], [0, -200], [-300, -200]);
+    expect(level(route, 1, route.length - 1)).toEqual(path(...from, [-6, 0], [-6, -200], [-300, -200]));
+  });
+
+  it('stays when each run beside it would vanish, turn round or become shorter than a lane pitch', () => {
+    for (const run of [6, 4, 9]) {
+      const route = path(...from, [-run, 0], [-run, -12], [6 - run, -12], [6 - run, -200], [6 - run - run, -200], [6 - run - run, -300]);
+      expect(level(route, 1, route.length - 1), `${run}`).toEqual(route);
+    }
+  });
+
+  it('goes when the run beside it becomes longer', () => {
+    const route = path(...from, [-3, 0], [-3, -100], [-8, -100], [-8, -200]);
+    expect(level(route, 1, route.length - 1)).toEqual(path(...from, [-8, 0], [-8, -200]));
+  });
+
+  it('is the same step in each size of the drawing: its angle has no unit', () => {
+    // 0.02 px over 100 px is no slant that a reader sees. 0.5 px over 5 px is one.
+    const almost = path(...from, [-30, 0], [-30, -100], [-35, -100.0002], [-35, -200]);
+    expect(level(almost, 1, almost.length - 1)).toHaveLength(almost.length - 2);
+    const slanted = path(...from, [-30, 0], [-30, -100], [-35, -100.5], [-35, -200]);
+    expect(level(slanted, 1, slanted.length - 1)).toEqual(slanted);
+  });
+});
+
+describe('a turn at a repeated point', () => {
+  it('counts as one bend in the check, at each turn of a link', () => {
+    const net = network('nodes: {a: {ports: [p]}, b: {ports: [q]}}\nlinks: [[a.p, b.q]]\n'), base = routed(net, { a: [0, 0], b: [300, 200] });
+    expect(base.metrics.bends).toBeGreaterThan(0);
+    for (let turn = 1; turn < base.drawing.links[0]!.points.length - 1; turn++) for (const off of [0, 5e-6]) {
+      const d = structuredClone(base.drawing), points = d.links[0]!.points, p = points[turn]!;
+      points.splice(turn, 0, { x: p.x + off, y: p.y });
+      expect(evaluate(net, d).metrics.bends).toBe(base.metrics.bends);
+    }
   });
 });
 

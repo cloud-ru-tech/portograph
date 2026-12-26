@@ -131,11 +131,13 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
 The `port-lines` revision (`port-lines.ts`) draws the links at the ends on a frame ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
 A node link gets a chord from `direct-lines`; that pass has no lane for a shared port and no direction for an inward end.
 
-- **Links.** Each link with an end on a frame and two different ports, also between two ports of one group. A link at a shared port of a node keeps its route.
+- **Links.** Each link with an end on a frame and two different ports, also between two ports of one group. The pass does not move a link at a shared port of a node.
+  The drawing of that port can still change, because another candidate can win with its straight lines.
   A sheet with no end on a frame has no such link, so its drawing does not change.
 - **Lanes.** Each link of a shared port keeps its own lane on the edge of the box, at the pitch of the orthogonal router
   (`laneStep`, `lanes.ts`). The lanes of one side stand in the order of the directions from the port to the partners. A link that goes
   round something can leave on the other side of its neighbour, so each port also tries the order in which its links leave now.
+  When a link of the side does not move, the side keeps its lanes. Two moving links of a port that cross then try an exchange of their lanes.
   The one link of a side starts at the centre. It starts at the middle of the outer edge of the name box when the line from the centre would leave
   the box through another edge (`settled`).
 - **Line.** From its lane the link runs straight to the other end, or with one square turn, when the line keeps the
@@ -143,10 +145,11 @@ A node link gets a chord from `direct-lines`; that pass has no lane for a shared
 - **Other end.** Its side comes from the seat rule of direct lines (`seatLinks`): the present seat, the side of the nearer axis, and
   the facing side on each axis. A link alone also tries the two opposite sides, so it need not go round its own node. The
   name of a node takes its place for the new sides (`seatedName`).
-- **No free line.** The link keeps its present route (`keep`), or that route without steps shorter than two lanes (`level`). On the leader
+- **No free line.** The link keeps its present route (`keep`), or that route without steps shorter than two lanes (`level`).
+  A step goes only when the run that takes it up keeps its direction and a lane pitch of length: a link must not turn at its lane and run along its own box. On the leader
   it can also take the shortest route or a route in the lanes of the detour search (`short`, `lanes`), which reads the port as a
   small node with the link at its lane.
-- **Parallel links** become chords together or not at all, as in direct lines.
+- **Parallel links** become chords together or not at all, as in direct lines. When one of them has a label, the whole set waits for the leader.
 
 Each copy is a whole drawing. It must pass every check, cost less, and add no shallow crossing, crowded bend, foreign frame
 pass, hairpin, hook or long run along a frame. No run may come closer beside another one (`approach`), also between two links of one port. The
@@ -156,7 +159,7 @@ The pass runs before the ranking, so the ranking compares placements with their 
 candidate of a family gets one attempt with all its links. The best six after it (`portShortlist`) also get one attempt for each
 port and each link that still turns. The leader gets the pass once more before `direct-lines`, with the detour search and
 the labelled links. All modes run it. `portLineBound` bounds the checks of one pass, and `probeLimit` the edges of one route. `work.portLines` counts drawings, checks,
-changes and probes.
+changes, searches and probes, and the searches that stopped at a limit (`probeStops`, `scanStops`).
 
 ### Inner room of a frame
 

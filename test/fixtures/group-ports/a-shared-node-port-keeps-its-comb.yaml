@@ -1,4 +1,4 @@
-# Expected: the links of the shared node port `hub.lan` keep the drawing of the router, also the one that ends on the port of the group.
+# Expected: the pass `port-lines` moves no link of the shared node port `hub.lan`, also not the one that ends on the port of the group.
 portograph: 3
 title: A shared port of a node
 groups:
