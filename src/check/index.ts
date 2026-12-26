@@ -1,13 +1,13 @@
 import { checkAttachments } from './attachments.js';
 import { parseLayout } from '../layout-file/parse.js';
-import { checkLayout, isNotApplied, type LayoutCheck } from '../layout-file/check.js';
+import { checkLayout, isNotApplied } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
 import { routeLayout } from '../route/index.js';
 import { ownerId } from '../geometry/place-labels.js';
-import { endpointKey } from '../route/fallback.js';
+import { endpointKey } from '../layout-file/ends.js';
 import type { RouteOptions, RouteResult } from '../route/types.js';
 import type { InputDocument } from '../schema.js';
-import { HAND_GROUP_PORTS_UNSUPPORTED, groupPortsUnsupported, requireSupportedGroupPorts, unsupportedGroupPortPath } from '../group-port-guard.js';
+import { checkTopology } from '../layout-file/ends.js';
 import { checkBoxes, checkLines } from './picture.js';
 import { checkLabels } from './labels.js';
 import { cell, layoutDefect, locationAt, sortDefects } from './diagnostics.js';
@@ -19,7 +19,7 @@ export type { CheckResult, CheckInfo, Defect, DefectCode } from './diagnostics.j
 
 /** Check the final geometry, even when the router reported errors or drew only some links. */
 export function checkPicture(input: InputDocument, layout: ResolvedLayout, result: RouteResult): CheckResult {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, layout);
+  checkTopology(input, layout);
   const boxes = new Map([...result.geometry.nodes, ...result.geometry.groups].map(b => [b.id, b]));
   const lines = checkLines(input, layout, result, boxes);
   // A split named port already explains a pin mismatch on that same link end.
@@ -44,6 +44,11 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
   const layouts = new Map(layout.links.map(l => [l.id, l]));
   const busIds = new Set((layout.buses ?? []).map(b => b.id));
   for (const issue of result.errors) {
+    if (issue.group !== undefined) {
+      defects.push({ code: issue.code, ids: [issue.group], location: `$.ports.${issue.group}`, message: issue.message,
+        hint: `Change the title or rectangle of ${issue.group}, or move ports from side ${issue.side}.` });
+      continue;
+    }
     const { code, link, links } = issue;
     const ids = issue.ids ?? links;
     if (links.some(id => busIds.has(id))) {
@@ -112,12 +117,7 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
 /** Validate the layout file, then inspect the picture made by both routers. */
 export async function checkSheet(input: InputDocument, layoutText: string, options: RouteOptions = {}): Promise<CheckResult> {
   const parsed = parseLayout(layoutText);
-  const path = unsupportedGroupPortPath(input);
-  const checked: LayoutCheck = path === undefined ? checkLayout(input, parsed) : {
-    errors: [...parsed.issues.filter(i => i.severity === 'error'),
-      { severity: 'error', code: HAND_GROUP_PORTS_UNSUPPORTED, path, message: groupPortsUnsupported, ids: [] }],
-    warnings: [],
-  };
+  const checked = checkLayout(input, parsed);
   const ignored = checked.warnings.filter(isNotApplied);
   const warnings = ignored.length ? { warnings: ignored } : {};
   if (!checked.resolved) {

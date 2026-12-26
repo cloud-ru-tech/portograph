@@ -8,6 +8,7 @@
  * - the lane counts, which go back into the geometry step until the channels fit their lanes.
  */
 import type { InputDocument } from '../schema.js';
+import { exitSide, within } from '../layout-file/ends.js';
 import { portSlotOwner } from '../layout-file/types.js';
 import type { AttachEnd, Channel, ResolvedBus, ResolvedLayout, ResolvedLink, Segment, Side } from '../layout-file/types.js';
 import { adjacentChannel, channelName } from '../layout-file/route.js';
@@ -45,7 +46,7 @@ export interface PointPlan {
   pinned?: true;
   /** The length of its port pill along the side (pixels), for a declared port; set when the points are placed. */
   pill?: number;
-  ends: { link: LinkPlan; which: 'from' | 'to' }[];
+  ends: { link: LinkPlan; which: 'from' | 'to'; exit: Side }[];
 }
 export interface SegPlan { link: LinkPlan; index: number; channel: Channel; name: string; range: Segment['range']; level: Level }
 export interface LinkPlan { id: string; index: number; route: Route; inside: Set<string>; from: PointPlan; to: PointPlan; segs: SegPlan[] }
@@ -80,14 +81,12 @@ const along = (c: Channel, p: RoutePoint) => c.axis === 'h' ? p[0] : p[1];
 /** Plans in cell space: attachment points, segments, the groups that hold both ends of each link. */
 export function planLinks(input: InputDocument, layout: ResolvedLayout, frames: Map<string, ChannelGeometry['frames']>): { links: LinkPlan[]; points: Map<string, PointPlan>; buses: BusPlan[] } {
   const drawn = new Map(layout.groups.map(g => [g.id, g]));
-  const chain = (group: string | undefined): string[] => {
-    const result: string[] = [];
-    for (let g = group; g !== undefined; g = input.groups[g]!.parent) if (drawn.has(g)) result.push(g);
-    return result;
+  const groupsOf = new Map<string, Set<string>>();
+  const holders = (end: AttachEnd) => {
+    const owner = end.owner.id;
+    if (!groupsOf.has(owner)) groupsOf.set(owner, new Set([...drawn.keys()].filter(id => within(input, id, owner))));
+    return groupsOf.get(owner)!;
   };
-  const holders = (end: AttachEnd): Set<string> => new Set(end.owner.kind === 'node'
-    ? chain(input.nodes[end.owner.id]!.group)
-    : chain(end.owner.id));
   const points = new Map<string, PointPlan>();
   const links: LinkPlan[] = [];
   const rects = new Map(layout.nodes.map(n => [n.id, n.rect]));
@@ -114,8 +113,8 @@ export function planLinks(input: InputDocument, layout: ResolvedLayout, frames: 
       id: link.id, index: link.index, route, inside: new Set([...a].filter(g => b.has(g))),
       from: point(route.from, route.channels[0]), to: point(route.to, route.channels[route.channels.length - 1]), segs: [],
     };
-    plan.from.ends.push({ link: plan, which: 'from' });
-    plan.to.ends.push({ link: plan, which: 'to' });
+    plan.from.ends.push({ link: plan, which: 'from', exit: exitSide(input, route.from, route.to) });
+    plan.to.ends.push({ link: plan, which: 'to', exit: exitSide(input, route.to, route.from) });
     plan.segs = route.segments.map((s, index) => {
       const name = channelName(s.channel);
       return { link: plan, index, channel: s.channel, name, range: s.range, level: levelOf(plan, s, frames.get(name) ?? [], drawn) };
@@ -186,8 +185,8 @@ function placePoints(geo: Geometry, points: Map<string, PointPlan>, style: Geome
     const k = `${p.owner.kind}:${p.owner.id}:${p.side}`;
     bySide.set(k, [...(bySide.get(k) ?? []), p]);
   }
-  const pills = new Map(geo.nodes.map(n => [n.id, n.portPills ?? {}]));
-  for (const p of points.values()) if (p.slot && p.owner.kind === 'node') { const pill = pills.get(p.owner.id)?.[p.name]; if (pill) p.pill = pill.height; }
+  const pills = new Map([...geo.nodes, ...geo.groups].map(n => [n.id, n.portPills ?? {}]));
+  for (const p of points.values()) if (p.slot) { const pill = pills.get(p.owner.id)?.[p.name]; if (pill) p.pill = pill.height; }
   const result = new Map<string, RoutePoint>();
   const taken = new Map<string, number[]>(); // `<channel>:<side>` -> coordinates of the points placed so far
   const place = (owner: AttachEnd['owner'], side: Side, list: PointPlan[]) => {
@@ -204,7 +203,9 @@ function placePoints(geo: Geometry, points: Map<string, PointPlan>, style: Geome
     const used = taken.get(sideKey) ?? [];
     taken.set(sideKey, used);
     let coords: number[];
-    if (owner.kind === 'node') {
+    if (order.every(p => geo.fixedPoints?.[p.key] !== undefined) && owner.kind === 'group') {
+      coords = order.map(p => geo.fixedPoints![p.key]!);
+    } else if (owner.kind === 'node') {
       const start = horizontal ? box.x : box.y, len = horizontal ? box.w : box.h;
       coords = order.map((_, i) => start + (i + 1) * len / (k + 1));
     } else {
@@ -222,7 +223,9 @@ function placePoints(geo: Geometry, points: Map<string, PointPlan>, style: Geome
     });
   };
   // Nodes first, so that group points can keep clear of node points on the same line.
-  const entries = [...bySide.entries()].sort(([a], [b]) => (a.startsWith('node') ? 0 : 1) - (b.startsWith('node') ? 0 : 1));
+  const namedFrames = geo.groups.some(g => g.portPills);
+  const entries = [...bySide.entries()].sort(([a], [b]) => (a.startsWith('node') ? 0 : 1) - (b.startsWith('node') ? 0 : 1)
+    || (namedFrames ? (a < b ? -1 : a > b ? 1 : 0) : 0));
   for (const [, list] of entries) place(list[0]!.owner, list[0]!.side, list);
   // Authored places (align) replace the even places; these points do not move after this.
   for (const p of points.values()) {
@@ -235,7 +238,7 @@ function placePoints(geo: Geometry, points: Map<string, PointPlan>, style: Geome
   const moved = placeInline(points, result, nodeBox, new Set(Object.keys(geo.fixedPoints ?? {})), style, problems);
   alignFill(points, result, nodeBox, style);
   align(points, result, nodeBox, groupBox, style);
-  separate(points, result, towardPx, boxOf, style);
+  separate(points, result, towardPx, boxOf, style, namedFrames);
   checkInline(moved, points, result, style, problems);
   return result;
 }
@@ -404,7 +407,7 @@ function align(points: Map<string, PointPlan>, at: Map<string, RoutePoint>, node
 /** A point with a stub into its channel: it has a link that is not direct. */
 const hasStub = (p: PointPlan) => p.tap === true || p.ends.some(e => !isDirect(e.link.route) && !e.link.route.corner) || (!p.ends.length && !p.slot);
 
-function separate(points: Map<string, PointPlan>, at: Map<string, RoutePoint>, towardPx: (p: PointPlan) => number, boxOf: (o: AttachEnd['owner']) => Box, style: GeometryStyle): void {
+function separate(points: Map<string, PointPlan>, at: Map<string, RoutePoint>, towardPx: (p: PointPlan) => number, boxOf: (o: AttachEnd['owner']) => Box, style: GeometryStyle, namedFrames: boolean): void {
   const sep = samePlace(style);
   const near = new Map<string, PointPlan[]>();
   const siblings = new Map<string, PointPlan[]>();
@@ -418,7 +421,14 @@ function separate(points: Map<string, PointPlan>, at: Map<string, RoutePoint>, t
     // A bus tap (no ends) and a slot of a port list stay.
     if (NEAR_SIDES.has(q.side) || q.slot || q.pinned || !hasStub(q) || !q.ends.length) continue;
     const c = coordOf(q);
-    const clash = (near.get(q.channel) ?? []).filter(p => hasStub(p) && Math.abs(coordOf(p) - c) < sep);
+    // On the two faces of a passage, unrelated stubs can line up without
+    // sharing a lane level. Moving the member would introduce a needless jog.
+    const levels = (p: PointPlan) => p.ends.flatMap(({ link, which }) => {
+      const seg = which === 'from' ? link.segs[0] : link.segs.at(-1);
+      return seg ? [levelKey(seg.name, seg.level)] : [];
+    });
+    const clash = (near.get(q.channel) ?? []).filter(p => hasStub(p) && Math.abs(coordOf(p) - c) < sep
+      && (!namedFrames || p.tap || levels(p).some(l => levels(q).includes(l))));
     if (!clash.length) continue;
     const straight = clash.some(p => q.ends.some(e => e.link.segs.length === 1 && (e.link.from === p || e.link.to === p)));
     if (straight) continue;
@@ -468,6 +478,32 @@ function groupCoords(geo: Geometry, id: string, horizontal: boolean, k: number, 
   return Array.from({ length: k }, (_, i) => at((i + 1) * total / (k + 1)));
 }
 
+/** Split the channel stubs on each face independently. The short diagonal from
+ * the common centre to a lead is hidden inside the measured name box. */
+function fanLeads(geo: Geometry, points: Map<string, PointPlan>, at: Map<string, RoutePoint>, gap: number) {
+  const leads = new Map<AttachEnd, RoutePoint>();
+  const frames = new Map(geo.groups.map(g => [g.id, g]));
+  for (const p of points.values()) {
+    if (!p.slot || p.owner.kind !== 'group' || p.ends.length < 2) continue;
+    const depth = frames.get(p.owner.id)!.portPills![p.name]!.width / 2;
+    const [x, y] = at.get(p.key)!;
+    for (const face of new Set(p.ends.map(e => e.exit))) {
+      const ends = p.ends.filter(e => e.exit === face);
+      if (ends.length < 2) continue;
+      const peer = (e: typeof ends[number]) => at.get(e.link[e.which === 'from' ? 'to' : 'from'].key)![horizontalSide(face) ? 0 : 1];
+      // Peer coordinate, then link id, then the end of a self-link.
+      ends.sort((a, b) => peer(a) - peer(b) || (a.link.id < b.link.id ? -1 : a.link.id > b.link.id ? 1
+        : a.which === b.which ? 0 : a.which === 'from' ? -1 : 1));
+      ends.forEach(({ link, which }, i) => {
+        if (isDirect(link.route)) return;
+        const d = NEAR_SIDES.has(face) ? depth : -depth, offset = (i - (ends.length - 1) / 2) * gap;
+        leads.set(link.route[which], horizontalSide(face) ? [x + offset, y + d] : [x + d, y + offset]);
+      });
+    }
+  }
+  return leads;
+}
+
 interface SegGeo {
   seg: SegPlan;
   lo: number; hi: number;
@@ -485,10 +521,12 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
   const mid = (c: Channel) => { const [a, b] = band(c); return (a + b) / 2; };
   const levelGeo = (name: string, l: Level) => channel.get(name)!.levels.find(x => x.side === l.side && x.slot === l.slot)!;
 
+  const leads = fanLeads(geo, points, at, style.laneGap);
+  const lead = (link: LinkPlan, which: 'from' | 'to') => leads.get(link.route[which]) ?? at.get(link[which].key)!;
   const segGeo: SegGeo[] = [];
   const bySeg = new Map<SegPlan, SegGeo>();
   for (const link of links) {
-    const P = at.get(link.from.key)!, Q = at.get(link.to.key)!;
+    const P = lead(link, 'from'), Q = lead(link, 'to');
     const segs = link.segs, m = segs.length;
     // The far end of segment j along its own channel, seen from segment `from` (a neighbour).
     const farEnd = (j: number, towards: 'in' | 'out'): number => {
@@ -562,8 +600,16 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
   const needs: Record<string, ChannelLanes> = {};
   for (const c of geo.channels) needs[c.name] = { near: c.frames.some(f => f.side === 'near') ? new Array(1 + Math.max(...c.frames.filter(f => f.side === 'near').map(f => f.slot))).fill(0) : [], middle: 0, far: c.frames.some(f => f.side === 'far') ? new Array(1 + Math.max(...c.frames.filter(f => f.side === 'far').map(f => f.slot))).fill(0) : [] };
   let fits = true;
+  const namedFrames = geo.groups.some(g => g.portPills);
   for (const list of groupsOf.values()) {
-    const items: LaneItem[] = list.map(g => ({ lo: g.lo, hi: g.hi, ends: g.ends, tie: g.seg.link.id }));
+    // Equal-cost lane orders inherit the subset indices in assignLanes. Give
+    // sheets with frame ports stable indices, including the return of a loop.
+    if (namedFrames) list.sort((a, b) => a.lo - b.lo || (a.seg.link.id < b.seg.link.id ? -1
+      : a.seg.link.id > b.seg.link.id ? 1 : a.seg.index - b.seg.index));
+    const items: LaneItem[] = list.map(({ lo, hi, ends, seg: { link } }) => {
+      const loop = link.from === link.to && link.from.owner.kind === 'group' && link.from.slot;
+      return { lo, hi, ends, tie: link.id, ...(loop ? { loop: link.id } : {}) };
+    });
     const { lanes, count } = assignLanes(items, style.laneGap, samePlace(style));
     list.forEach((g, i) => { g.lane = lanes[i]!; });
     const { name, level } = list[0]!.seg;
@@ -575,12 +621,12 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
   // Polylines.
   const polylines = new Map<string, RoutePoint[]>();
   for (const link of links) {
-    const P = at.get(link.from.key)!, Q = at.get(link.to.key)!;
+    const P = lead(link, 'from'), Q = lead(link, 'to');
     if (isDirect(link.route)) { polylines.set(link.id, [P, Q]); continue; }
     // A corner link: one corner where the line out of the from side meets the line into the to side.
     if (link.route.corner) {
       const fromHorizontal = link.route.from.side === 'E' || link.route.from.side === 'W';
-      polylines.set(link.id, simplify([P, fromHorizontal ? [Q[0], P[1]] : [P[0], Q[1]], Q]));
+      polylines.set(link.id, simplify([at.get(link.from.key)!, P, fromHorizontal ? [Q[0], P[1]] : [P[0], Q[1]], Q, at.get(link.to.key)!]));
       continue;
     }
     const coord = link.segs.map(s => {
@@ -590,7 +636,7 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
       const lanes = Math.max(l.lanes, g.lane);
       return l.start + g.lane * (l.end - l.start) / (lanes + 1);
     });
-    const pts: RoutePoint[] = [P];
+    const pts: RoutePoint[] = [at.get(link.from.key)!, P];
     link.segs.forEach((s, i) => {
       const c = coord[i]!;
       if (i === 0) pts.push(s.channel.axis === 'h' ? [P[0], c] : [c, P[1]]);
@@ -601,7 +647,7 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
     });
     const last = link.segs[link.segs.length - 1]!, c = coord[coord.length - 1]!;
     pts.push(last.channel.axis === 'h' ? [Q[0], c] : [c, Q[1]]);
-    pts.push(Q);
+    pts.push(Q, at.get(link.to.key)!);
     polylines.set(link.id, simplify(pts));
   }
   const busLines = new Map<string, BusLines>();

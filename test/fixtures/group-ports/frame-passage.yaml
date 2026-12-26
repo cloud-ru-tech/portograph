@@ -1,0 +1,22 @@
+portograph: 3
+groups:
+  field:
+    label: Field
+  core:
+    label: Core
+    ports:
+      - uplink
+nodes:
+  source:
+    group: field
+    ports:
+      - out
+  sink:
+    group: core
+    ports:
+      - in
+links:
+  - - source.out
+    - core.uplink
+  - - core.uplink
+    - sink.in

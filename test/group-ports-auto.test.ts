@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as pg from '../src/index.js';
+import { DOMParser } from '@xmldom/xmldom';
+import { exportDrawing } from '../src/auto/cli.js';
 import { digest } from '../src/auto/digest.js';
 import { makeNetwork } from '../src/auto/network.js';
 
@@ -185,35 +187,91 @@ describe('a sheet with ports on a frame, laid out', () => {
 
 describe('the exports of a sheet with ports on a frame', () => {
   const doc = read('passage');
-  doc.groups.hall!.ports![0]!.meta = { zone: 'edge' };
-  const refusal = { code: 'GROUP_PORTS_UNSUPPORTED', path: '$.groups.hall.ports' };
-  const refused = (what: string) => expect.objectContaining({ ...refusal, message: expect.stringContaining(what) });
+  doc.groups.hall!.ports = [
+    { name: 'p', class: 'boundary', meta: { zone: 'edge' } },
+    { name: 'p', meta: { zone: 'spare' } },
+  ];
+  doc.css = '.group .port.boundary .pill { fill: #123456 }';
   let model: pg.LayoutModel;
   beforeAll(() => { model = pg.layout(doc, { fast: true }); });
 
-  it('writes the port to SVG and PNG with the group as its owner', () => {
-    const svg = pg.render(model);
-    expect(svg).toMatch(/data-pg-kind="port" data-id="hall\.p" data-owner="hall" data-side="[NESW]" data-kind="named"/);
-    expect(pg.render(model, { meta: [] })).toBe(svg);
-    expect(pg.renderAutoPng(model.drawing).length).toBeGreaterThan(0);
-    expect(pg.autoSvgDiagnostics(model.drawing, undefined, doc)).toEqual([]);
+  it('writes named ports, class and selected metadata in SVG, and uses the supplied CSS for detached SVG and PNG', () => {
+    const drawing = structuredClone(model.drawing);
+    const options = { theme: 'light', meta: ['zone'] } as const;
+    const svg = pg.render({ document: doc, drawing }, options);
+    expect(svg).toBe(pg.render(model, options));
+    expect(svg).toMatch(/data-pg-kind="port" data-id="hall\.p" data-owner="hall" data-side="[NESW]" data-kind="named" data-active="true" data-meta-zone="edge"/);
+    expect(svg).toMatch(/data-pg-kind="port" data-id="hall\.p#2" data-owner="hall" data-side="[NESW]" data-kind="named" data-active="false" data-meta-zone="spare"/);
+    expect(pg.render(model, { theme: 'light', meta: [] })).toContain('fill="#123456"');
+    expect(pg.render({ document: doc, drawing }, { theme: 'light' })).toContain('fill="#123456"');
+    expect(exportDrawing(drawing, '.png', 1, 'light', {}, doc)).toEqual(pg.renderAutoPng(model.drawing, 1, 'light'));
+    expect(pg.autoSvgDiagnostics(drawing, ['zone', 'missing'], doc)).toMatchObject([
+      { code: 'SVG_META_KEY_UNUSED', message: expect.stringMatching(/Keys: missing$/) },
+    ]);
   });
 
-  it('refuses draw.io, with the document, with the bound topology and with the drawing alone', () => {
-    const copy = structuredClone(model.drawing);
-    for (const run of [
-      () => pg.drawio(model), () => pg.renderAutoDrawio(model.drawing), () => pg.renderAutoDrawio(copy),
-      () => pg.autoDrawioDiagnostics(model.drawing, doc), () => pg.autoDrawioDiagnostics(copy),
-    ]) expect(run).toThrow(refused('draw.io'));
+  it('binds both sides of the passage and the repeated idle port to the group in draw.io', () => {
+    const drawing = structuredClone(model.drawing);
+    const inspect = (xml: string, meta: boolean) => {
+      const file = new DOMParser().parseFromString(xml, 'text/xml');
+      const objects = Array.from(file.getElementsByTagName('object'));
+      const byId = (id: string) => objects.find(object => object.getAttribute('pg-id') === id)!;
+      const root = objects.find(object => object.getAttribute('id') === '0')!;
+      expect(root.getAttribute('pg-schema')).toBe('1');
+      for (const [id, zone] of [['hall:p', 'edge'], ['hall:p#2', 'spare']]) {
+        const port = byId(id!);
+        expect(port.getAttribute('pg-kind')).toBe('port');
+        expect(port.getAttribute('pg-group')).toBe('hall');
+        expect(port.hasAttribute('pg-node')).toBe(false);
+        expect(port.getAttribute('pg-port')).toBe('p');
+        if (meta) expect(port.getAttribute('zone')).toBe(zone);
+        else expect(port.hasAttribute('zone')).toBe(false);
+        expect(port.getElementsByTagName('mxCell')[0]!.getAttribute('parent')).toBe(byId('hall').getAttribute('id'));
+      }
+      const port = byId('hall:p');
+      expect(port.getAttribute('pg-class')).toBe('boundary');
+      for (const [id, end, terminal] of [['lamp:a->hall:p', 'pg-to', 'target'], ['hall:p->pine:a', 'pg-from', 'source']]) {
+        const link = byId(id!);
+        expect(link.getAttribute(end!)).toBe('hall:p');
+        expect(link.getElementsByTagName('mxCell')[0]!.getAttribute(terminal!)).toBe(port.getAttribute('id'));
+      }
+    };
+    inspect(pg.drawio(model), true);
+    inspect(pg.renderAutoDrawio(drawing), false);
+    expect(exportDrawing(drawing, '.drawio', undefined, 'auto', {}, doc)).toBe(pg.drawio(model));
+    expect(pg.autoDrawioDiagnostics(drawing, doc)).toEqual([]);
   });
 
-  it('refuses selected SVG metadata, which has no place for a group port yet', () => {
-    const copy = structuredClone(model.drawing), bare = pg.parse('nodes: {lamp: {}}');
-    for (const run of [
-      () => pg.render(model, { meta: ['zone'] }), () => pg.autoSvgDiagnostics(model.drawing, ['zone'], doc),
-      // The drawing holds the port also when the topology does not.
-      () => pg.renderAutoSvg(copy, 'light', { meta: ['zone'] }, bare),
-    ]) expect(run).toThrow(refused('metadata'));
+  it('refuses removed or added group ports and changes to either end of a link on a group port', () => {
+    const drawing = structuredClone(model.drawing);
+    const older = pg.parse('groups: {hall: {}}\nnodes: {}');
+    const edits = [
+      { document: older, drawing },
+      { document: doc, drawing: pg.layout(older, { fast: true }).drawing },
+      { document: { ...doc, links: doc.links.slice(1) }, drawing },
+      { document: { ...doc, links: [...doc.links, doc.links[0]!] }, drawing },
+    ];
+    const linked = structuredClone(doc);
+    linked.links[0]!.id = 'entry';
+    const moved = structuredClone(linked);
+    moved.links[0]!.from = { node: 'lamp' };
+    edits.push({ document: moved, drawing: pg.layout(linked, { fast: true }).drawing });
+    for (const { document, drawing } of edits) for (const run of [
+      () => pg.render({ document, drawing }), () => pg.drawio({ document, drawing }),
+      () => pg.autoSvgDiagnostics(drawing, ['zone'], document), () => pg.autoDrawioDiagnostics(drawing, document),
+      () => exportDrawing(drawing, '.png', 1, 'light', {}, document),
+    ]) expect(run).toThrow(expect.objectContaining({ code: 'GROUP_PORT_DRAWING_MISMATCH' }));
+  });
+
+  it('preserves the existing behavior for a stale binding unrelated to a group port', () => {
+    const source = 'nodes: {lamp: [a], pine: {}}\nlinks: [[lamp.a, pine, {id: entry}]]';
+    for (const groups of ['', '\ngroups: {hall: {ports: [idle]}}']) {
+      const drawing = pg.layout(pg.parse(source + groups), { fast: true }).drawing;
+      const document = pg.parse(source.replace('[a]', '[b]').replace('lamp.a', 'lamp.b') + groups);
+      expect(pg.render({ document, drawing })).toContain('data-id="lamp.a"');
+      expect(pg.drawio({ document, drawing })).toContain('pg-from="lamp:b"');
+      expect(exportDrawing(drawing, '.png', 1, 'light', {}, document)).toEqual(pg.renderAutoPng(drawing, 1, 'light'));
+    }
   });
 
   describe('in the command line', () => {
@@ -221,6 +279,7 @@ describe('the exports of a sheet with ports on a frame', () => {
     writeFileSync(input, 'portograph: 3' + sheets.passage + '\n');
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
     const cli = (...args: string[]) => spawnSync(process.execPath, ['bin/portograph.mjs', ...args, '--diagnostics', 'json'], { encoding: 'utf8' });
+
     const codes = (stderr: string) => stderr.trim().split('\n').map(line => JSON.parse(line).code);
 
     it('renders SVG and PNG and replays the saved layout', () => {
@@ -256,13 +315,11 @@ placement: [{above: [lamp, hall]}]
       }
     });
 
-    it.each([['draw.io', ['--format', 'drawio']], ['metadata', ['--format', 'svg', '--meta', 'zone']]])('refuses %s before it searches, and writes no file', (_name, flags) => {
-      const out = join(dir, 'refused');
-      const run = cli('render', input, ...flags, '-o', out);
-      expect(run.status).toBe(2);
-      expect(codes(run.stderr)).toEqual(['GROUP_PORTS_UNSUPPORTED']);
-      expect(run.stdout).toBe('');
-      expect(existsSync(out)).toBe(false);
+    it.each([['drawio', []], ['svg', ['--meta', 'zone']]])('writes and replays %s', (format, flags) => {
+      const out = join(dir, `binding-${format}.${format}`), again = join(dir, `replay.${format}`);
+      expect(cli('render', input, '--fast', '--format', format, ...flags, '-o', out).status).toBe(0);
+      expect(cli('render', join(dir, `binding-${format}.layout.json`), '--format', format, ...flags, '-o', again).status).toBe(0);
+      expect(readFileSync(again)).toEqual(readFileSync(out));
     });
   });
 });

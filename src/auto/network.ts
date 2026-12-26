@@ -59,6 +59,24 @@ function uniqueNames() {
   };
 }
 
+/** Display names for one owner's port list. Occurrences and disambiguators follow declaration order. */
+export function portNames(ports: readonly Port[]) {
+  const names = counts(ports.map(p => p.name));
+  const display = counts(ports.map(p => visible(p.label) ?? p.name));
+  const seen = new Map<string, number>();
+  const distinct = uniqueNames();
+  return ports.map(port => {
+    const ordinal = (seen.get(port.name) ?? 0) + 1;
+    seen.set(port.name, ordinal);
+    const base = visible(port.label) ?? port.name;
+    const suffix = names.get(port.name)! > 1 ? '#' + ordinal : '';
+    const reference = port.name + suffix;
+    const simple = base + suffix, qualified = base === port.name ? simple : base + ' (' + reference + ')';
+    const text = distinct(display.get(base)! > 1 ? qualified : simple, reference);
+    return { ordinal, text, simple, qualified, reference };
+  });
+}
+
 // Earlier snapshots draw each overlay independently. Preserve their exact
 // geometry when reopened, including when re-saving an old snapshot.
 export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
@@ -125,19 +143,9 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
    * longer than the arguments of one call. */
   const namedPins = (owner: { node: string } | { group: string }, ports: readonly Port[], holder: { class?: string }): Pin[] => {
     const id = 'group' in owner ? owner.group : owner.node, found: Pin[] = [];
-    const names = counts(ports.map(p => p.name));
-    const display = counts(ports.map(p => visible(p.label) ?? p.name));
-    const seen = new Map<string, number>();
-    const distinctPort = uniqueNames();
-    for (const port of ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
+    for (const [i, { ordinal, text: name }] of portNames(ports).entries()) {
+      const port = ports[i]!;
       const key = endpointText({ ...owner, port: port.name, ordinal });
-      const base = visible(port.label) ?? port.name;
-      const suffix = names.get(port.name)! > 1 ? '#' + ordinal : '';
-      const text = display.get(base)! > 1 && base !== port.name
-        ? base + ' (' + port.name + suffix + ')' : base + suffix;
-      const name = distinctPort(text, port.name + suffix);
       // Keep the 0.6 routing clearance even for lighter labels. Shrinking
       // the obstacle here also changes the face pitch and can add crossings.
       const reserve = caption(name, 10);

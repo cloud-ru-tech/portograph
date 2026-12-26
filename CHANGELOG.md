@@ -17,7 +17,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
-- Groups accept `ports`, and links end on them with `<group>.<port>`, from outside and from inside the group. A named port in an export can now belong to a group: draw.io writes `pg-group` in place of `pg-node`.
+- Links can end on named group ports from either side of the frame. Binding schema 1 readers must handle group owners through SVG `data-owner` and draw.io `pg-group`, which replaces `pg-node` on group ports.
 
 ### Changed
 

@@ -1,5 +1,5 @@
 import type { Side } from '../layout-file/types.js';
-import type { ChannelLanes, Geometry, GeometryStyle, TextMeasure } from '../geometry/index.js';
+import type { ChannelLanes, Geometry, PortGeometry, GeometryStyle, TextMeasure } from '../geometry/index.js';
 
 /** A point in the pixel space of `Geometry`: `[x, y]`. */
 export type RoutePoint = [number, number];
@@ -40,8 +40,8 @@ export interface RoutedBus {
   taps: { node: string; side: Side; from: RoutePoint; to: RoutePoint; /** The declared port of the tap (`node.port#n`), when the member links name one. */ port?: string }[];
 }
 
-/** The place of a declared port: a point on its box side (`id` is `node.port#n`). Each declared port has one. */
-export interface RoutedPort { id: string; node: string; side: Side; at: RoutePoint }
+/** The place of a declared port: a point on its box side (`id` is `owner.port#n`). Each declared port has one. */
+export type RoutedPort = PortGeometry;
 
 /** The router output. Links are in input order. `ports` holds the declared ports of the port lists, in list order. */
 export interface Routes { links: RoutedLink[]; buses?: RoutedBus[]; ports?: RoutedPort[] }
@@ -74,19 +74,23 @@ export type RouteIssueCode =
   /** The links at one named port do not start at one point on one side. */
   | 'port-identity';
 
-export interface RouteIssue {
+interface RouteIssueDetails {
   /** All affected objects when links alone do not identify the cause. */
   ids?: string[];
   where?: RoutePoint;
   end?: 'from' | 'to';
   severity: 'error' | 'warning';
   code: RouteIssueCode;
-  /** The link that has the problem. */
-  link: string;
   /** All links that the problem names (for example both links of an overlap). The first is `link`. */
   links: string[];
   message: string;
 }
+
+/** A frame capacity issue belongs to the group side itself. Its links list is empty. */
+export type RouteIssue = RouteIssueDetails & (
+  | { link: string; group?: never }
+  | { code: 'point-capacity'; group: string; side: Side; link?: never }
+);
 
 export interface RouteOptions {
   /** Text measurement for the geometry step. Default: `estimateText`. */

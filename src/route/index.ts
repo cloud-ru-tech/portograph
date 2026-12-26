@@ -1,9 +1,10 @@
 import type { InputDocument } from '../schema.js';
-import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
+import { endpointKey, exitSide } from '../layout-file/ends.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import { ALIGN_TOLERANCE } from '../geometry/align.js';
 import type { Box } from '../geometry/types.js';
 import { isDirect, routeChannels } from './channel.js';
-import { endpointKey, routeFallback } from './fallback.js';
+import { routeFallback } from './fallback.js';
 import type { FixedPoint } from './fallback.js';
 import { overlaps, throughNodes } from './validate.js';
 import { intersection, sides } from '../geometry/segments.js';
@@ -24,12 +25,12 @@ const fmt = (p: RoutePoint) => `(${Math.round(p[0] * 10) / 10}, ${Math.round(p[1
  * not possible is an error with the link ids and the reason. The router does not repair it.
  */
 export async function routeLayout(input: InputDocument, layout: ResolvedLayout, options: RouteOptions = {}): Promise<RouteResult> {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, layout);
   const errors: RouteIssue[] = [], warnings: RouteIssue[] = [];
   const error = (code: RouteIssueCode, links: string[], message: string, details?: Pick<RouteIssue, 'ids' | 'where' | 'end'>) =>
     errors.push({ severity: 'error', code, link: links[0]!, links, message, ...details });
   const { pass, channelLanes, plans, points, buses: busPlans } = routeChannels(input, layout, options);
   const geo = pass.geometry;
+  for (const p of geo.portCapacity ?? []) errors.push({ severity: 'error', code: 'point-capacity', ...p, ids: [p.group], links: [] });
   for (const p of pass.problems) error(p.code ?? 'point-capacity', [p.link], p.message, { ids: [p.link, p.owner] });
   for (const p of geo.portAlign ?? []) error('port-align', [p.link], p.message, { ids: p.ids });
 
@@ -65,7 +66,13 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     if (p.owner.kind === 'node' && !p.name.includes(':')) fixed.set(p.name, { at, side: p.side });
   }
   const auto = layout.links.filter(l => !l.route && !l.bus).map(l => ({ id: l.id, from: input.links[l.index]!.from, to: input.links[l.index]!.to }));
-  const fallback = await routeFallback(geo, auto, used, fixed, options.fallbackTimeoutMs);
+  const supported = auto.filter(l => {
+    const end = [l.from, l.to].find(e => 'group' in e && e.port !== undefined);
+    if (!end) return true;
+    error('fallback-end', [l.id], `link ${l.id}: auto does not support group port ${endpointKey(end, l.id, 'from')} yet; give the link a coarse route`);
+    return false;
+  });
+  const fallback = await routeFallback(geo, supported, used, fixed, options.fallbackTimeoutMs);
   const timedOut = fallback.failed.filter(f => f.code === 'fallback-timeout');
   if (timedOut.length) {
     const ids = timedOut.map(f => f.id);
@@ -102,6 +109,13 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
         continue;
       }
       const key = endpointKey(e, l.id, which);
+      if ('group' in e && e.port !== undefined && l.route) {
+        const exit = exitSide(input, l.route[which], l.route[which === 'from' ? 'to' : 'from']);
+        const next = which === 'from' ? pts[1] : pts.at(-2);
+        if (!next || !leavesSide(at, next, exit)) {
+          error('route-attachment', [l.id], `link ${l.id}: the ${which} end on side ${side} of ${owner} must leave ${exit === side ? 'outward' : 'inward'}; change the side or channels`, { ids: [l.id, e.group, key], end: which, where: at });
+        }
+      }
       if (key.includes(':')) continue;
       const prev = identity.get(key);
       if (!prev) identity.set(key, { at, side, link: l.id });
@@ -153,13 +167,19 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   const links = layout.links.filter(l => byId.has(l.id)).map(l => byId.get(l.id)!);
   const portPoints = fallback.portPoints;
   for (const p of points.values()) if (p.ends.length) portPoints.set(p.name, [{ side: p.side, at: [...pass.points.get(p.key)!] }]);
-  const ports = (layout.ports ?? []).flatMap(slot => {
-    if (!slot.port) return [];
-    const node = slot.node!;
-    const at = pass.points.get(`node:${node}:${slot.side}:${slot.point}`)!;
-    return [{ id: slot.point, node, side: slot.side, at: [...at] as RoutePoint }];
-  });
+  const ports = geo.ports?.map(p => {
+    const owner = p.group === undefined ? 'node:' + p.node : 'group:' + p.group;
+    const at = pass.points.get(`${owner}:${p.side}:${p.id}`)!;
+    return { ...p, at: [...at] as RoutePoint };
+  }) ?? [];
   return { portPoints: Object.fromEntries(portPoints), routes: { links, ...(buses.length ? { buses } : {}), ...(ports.length ? { ports } : {}) }, geometry: geo, channelLanes, errors, warnings };
+}
+
+/** A departure beyond rounding error in the requested direction, also for diagonal direct links. */
+export function leavesSide(at: RoutePoint, next: RoutePoint, exit: Side): boolean {
+  const dx = next[0] - at[0], dy = next[1] - at[1];
+  const distance = exit === 'N' ? -dy : exit === 'S' ? dy : exit === 'E' ? dx : -dx;
+  return distance > ALIGN_TOLERANCE;
 }
 
 export function onSide(box: Box, side: Side, p: RoutePoint): boolean {

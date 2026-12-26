@@ -43,24 +43,23 @@ const holds = (outer, inner) => inner.x >= outer.x - EPS && inner.y >= outer.y -
 const holdsPoint = (outer, p) => holds(outer, { x: p.x, y: p.y, w: 0, h: 0 });
 const visible = (text) => typeof text === 'string' && text.trim() !== '';
 
-/** The end text of a link end in the drawing's link ids (src/link-id.ts): `r1`, `r1.eth`, `r1.eth#2` or a group id. */
-export function endText(end) {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return (end.ordinal ?? 1) === 1 ? `${end.node}.${end.port}` : `${end.node}.${end.port}#${end.ordinal}`;
+function portText(end, separator) {
+  const owner = 'group' in end ? end.group : end.node;
+  if (end.port === undefined) return owner;
+  const name = `${owner}${separator}${end.port}`;
+  return (end.ordinal ?? 1) === 1 ? name : `${name}#${end.ordinal}`;
 }
+
+/** The end text in a drawing's link id: an owner id, or `owner.port` with `#n` for repeated names. */
+export const endText = (end) => portText(end, '.');
 
 /** The link ids of the drawing, in input order: the authored `id`, else `<from>~<to>`, then `@2`, `@3` for a repeat (src/link-id.ts). */
 export function drawingLinkIds(doc) {
   return derivedIds(doc, endText, '~');
 }
 
-/** The end of a link in the draw.io binding contract (section 2.1): `<node>:<port>`, `<node>:<port>#<n>` when n > 1, `<node>` or `<group>`. */
-export function contractEnd(end) {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return (end.ordinal ?? 1) === 1 ? `${end.node}:${end.port}` : `${end.node}:${end.port}#${end.ordinal}`;
-}
+/** The end of a link in the draw.io contract: an owner id, or `owner:port` with `#n` for repeated names. */
+export const contractEnd = (end) => portText(end, ':');
 
 /** The `pg-id` of each link in the draw.io binding contract (section 2.1), in input order: rule 1, else rule 2 and rule 3. */
 export function contractLinkIds(doc) {
@@ -78,16 +77,17 @@ function derivedIds(doc, text, separator) {
   });
 }
 
-/** Every declared port of the input, as `{ node, port, ordinal, class }`, with the ordinal of its name on its node. */
+/** Every declared port of a node or group, with the ordinal of its name on that owner. */
 export function declaredPorts(doc) {
-  return Object.entries(doc.nodes).flatMap(([node, value]) => {
+  const portsOf = (kind, owners) => Object.entries(owners).flatMap(([id, value]) => {
     const seen = new Map();
     return (value.ports ?? []).map((port) => {
       const ordinal = (seen.get(port.name) ?? 0) + 1;
       seen.set(port.name, ordinal);
-      return { node, port: port.name, ordinal, class: port.class };
+      return { [kind]: id, port: port.name, ordinal, class: port.class, meta: port.meta };
     });
   });
+  return [...portsOf('node', doc.nodes), ...portsOf('group', doc.groups)];
 }
 
 /**
@@ -153,7 +153,7 @@ function unique(list, key, name, found) {
 }
 
 /**
- * Whether the drawing carries the input: every node and group once with its parent, every declared port once on its node, every link once
+ * Whether the drawing carries the input: every node and group once with its parent, every declared port once on its owner, every link once
  * with its two ends, or once as a member of a complete mesh bus with one tap per member node. A framed duo (`framedDuos`) is one internal
  * group with `duoId`, in the former parent of its members, around exactly its two members. Nothing else is drawn.
  */
@@ -203,10 +203,11 @@ export function wiringProblems(doc, drawing) {
   const declared = new Set();
   for (const port of declaredPorts(doc)) {
     const id = endText(port);
+    const owner = 'group' in port ? port.group : port.node;
     declared.add(id);
     const pin = pins.get(id);
     if (pin === undefined) found.add(`port ${id} is not drawn`);
-    else if (pin.kind !== 'named' || pin.owner !== port.node) found.add(`port ${id} is drawn as a ${pin.kind} terminal of ${pin.owner}`);
+    else if (pin.kind !== 'named' || pin.owner !== owner) found.add(`port ${id} is drawn as a ${pin.kind} terminal of ${pin.owner}`);
   }
   for (const pin of drawing.pins) {
     if (!bodies.has(pin.owner)) found.add(`terminal ${pin.id} belongs to ${pin.owner}, which is not drawn`);
@@ -247,9 +248,13 @@ export function wiringProblems(doc, drawing) {
 /** Why a drawn terminal is not the authored end, or `undefined`. */
 function endProblem(end, pin, pinId) {
   if (pin === undefined) return `terminal ${pinId} is not drawn`;
+  if (end.port !== undefined) {
+    const owner = 'group' in end ? end.group : end.node;
+    return pin.kind === 'named' && pin.id === endText(end) && pin.owner === owner
+      ? undefined : `end ${endText(end)} is drawn on ${pin.kind} ${pin.id}`;
+  }
   if ('group' in end) return pin.kind === 'frame' && pin.owner === end.group ? undefined : `end ${end.group} is a frame, drawn on ${pin.kind} ${pin.id}`;
-  if (end.port === undefined) return pin.kind === 'anonymous' && pin.owner === end.node ? undefined : `end ${end.node} is unnamed, drawn on ${pin.kind} ${pin.id}`;
-  return pin.kind === 'named' && pin.id === endText(end) ? undefined : `end ${endText(end)} is drawn on ${pin.kind} ${pin.id}`;
+  return pin.kind === 'anonymous' && pin.owner === end.node ? undefined : `end ${end.node} is unnamed, drawn on ${pin.kind} ${pin.id}`;
 }
 
 /** A mesh bus is a complete graph of one overlay class on three or more nodes, with one tap from each member node to the bus. */
@@ -480,8 +485,8 @@ function parseXml(text, type) {
   }
 }
 
-/** Whether `svg` is one well-formed SVG document with a finite, positive `viewBox`. */
-export function svgProblems(svg) {
+/** Check the native SVG file and, given the drawing, its port and cable bindings. */
+export function svgProblems(svg, drawing) {
   if (typeof svg !== 'string' || svg === '') return ['the SVG export is empty'];
   const { document, error } = parseXml(svg, 'image/svg+xml');
   if (error !== undefined) return [`the SVG is not well formed: ${error}`];
@@ -489,7 +494,34 @@ export function svgProblems(svg) {
   if (root?.localName !== 'svg') return [`the SVG root is <${root?.localName}>, not <svg>`];
   const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
   if (box.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) return [`the SVG viewBox is not a finite box: ${root.getAttribute('viewBox')}`];
-  return [];
+  if (drawing === undefined) return [];
+  const found = problems();
+  if (root.getAttribute('data-pg-schema') !== '1') found.add('the SVG root does not carry data-pg-schema="1"');
+  const elements = [...root.getElementsByTagName('*')];
+  const kind = element => element.getAttribute('data-pg-kind');
+  const id = element => element.getAttribute('data-id');
+  const ports = unique(elements.filter(element => kind(element) === 'port'), id, 'SVG port', found);
+  const cables = unique(elements.filter(element => ['link', 'bus-tap'].includes(kind(element))), id, 'SVG cable', found);
+  const owners = new Map(drawing.pins.map(pin => [pin.id, pin.owner]));
+  const buses = new Set(drawing.items.filter(item => item.kind === 'mesh').map(item => item.id));
+  const compare = (cells, key, name, attributes) => {
+    const element = cells.get(key);
+    if (!element) { found.add(`SVG ${name} ${key} is missing`); return; }
+    cells.delete(key);
+    for (const [attribute, value] of Object.entries(attributes)) {
+      if (element.getAttribute(attribute) !== value) found.add(`SVG ${name} ${key} has wrong ${attribute}, expected ${value}`);
+    }
+  };
+  for (const pin of drawing.pins) compare(ports, pin.id, 'port', {
+    'data-owner': pin.owner, 'data-kind': pin.kind, 'data-side': pin.side, 'data-active': String(pin.active),
+  });
+  for (const wire of drawing.links) compare(cables, wire.id, 'cable', {
+    'data-pg-kind': buses.has(owners.get(wire.from)) || buses.has(owners.get(wire.to)) ? 'bus-tap' : 'link',
+    'data-from': wire.from, 'data-to': wire.to,
+  });
+  for (const key of ports.keys()) found.add(`SVG port ${key} is absent from the drawing`);
+  for (const key of cables.keys()) found.add(`SVG cable ${key} is absent from the drawing`);
+  return found.list();
 }
 
 const SIDES = { N: 'top', S: 'bottom', W: 'left', E: 'right' };
@@ -500,6 +532,31 @@ export function classTokens(text) {
   const tokens = [...new Set(text.split(/\s+/).filter((token) => token !== '' && !token.startsWith('pg-')))];
   return tokens.length > 0 ? tokens.join(' ') : undefined;
 }
+
+/** A legacy split connector is indexed from zero. Its interior ends are free points at the breaks. */
+function connectorRuns(runs) {
+  const ordinary = runs.length === 1 && runs[0].attr('pg-run') === undefined && runs[0].attr('pg-runs') === undefined;
+  if (ordinary) return runs;
+  if (runs.length < 2) return undefined;
+  const ordered = [...runs].sort((a, b) => Number(a.attr('pg-run')) - Number(b.attr('pg-run')));
+  const free = (cell, which) => !cell.inner.hasAttribute(which) && [...cell.inner.getElementsByTagName('mxPoint')].some(point =>
+    point.getAttribute('as') === `${which}Point` && ['x', 'y'].every(axis => {
+      const coordinate = point.getAttribute(axis);
+      return visible(coordinate) && finite(Number(coordinate));
+    }));
+  return ordered.every((cell, index) => cell.attr('pg-runs') === String(runs.length) &&
+    cell.attr('pg-run') === String(index) &&
+    (index === 0 || free(cell, 'source')) && (index === runs.length - 1 || free(cell, 'target')))
+    ? ordered : undefined;
+}
+
+/** XML 1.0 allowed code points. A plain scalar uses U+FFFD for characters it cannot carry. */
+const xmlScalar = value => Array.from(String(value), character => {
+  const code = character.codePointAt(0);
+  const allowed = '\t\n\r'.includes(character) || code >= 0x20 && code <= 0xd7ff ||
+    code >= 0xe000 && code <= 0xfffd || code >= 0x10000;
+  return allowed ? character : '\uFFFD';
+}).join('');
 
 /**
  * Whether a draw.io export keeps the binding contract, schema 1 (docs/drawio-binding-contract.md): the root cell, one bound cell per node,
@@ -553,7 +610,7 @@ export function drawioProblems(doc, xml, drawing) {
     const want = classTokens(authored), have = cell.attr('pg-class');
     if (want !== have) found.add(`${what} has pg-class ${have ?? '(none)'}, the input gives ${want ?? '(none)'}`);
   };
-  for (const [id, group] of Object.entries(doc.groups)) { const cell = one(groups, 'group', id); if (cell) classProblem(`group ${id}`, cell, group.class); }
+  for (const id of Object.keys(doc.groups)) one(groups, 'group', id);
   for (const [id, node] of Object.entries(doc.nodes)) { const cell = one(nodes, 'node', id); if (cell) classProblem(`node ${id}`, cell, node.class); }
   for (const [map, kind, input] of [[nodes, 'node', doc.nodes], [groups, 'group', doc.groups]]) {
     for (const id of map.keys()) if (!(id in input)) found.add(`${kind} cell ${id} is no input ${kind}`);
@@ -565,10 +622,20 @@ export function drawioProblems(doc, xml, drawing) {
     declared.add(id);
     const cell = one(ports, 'port', id);
     if (cell === undefined) continue;
-    if (cell.attr('pg-node') !== port.node || cell.attr('pg-port') !== port.port) found.add(`port ${id} has pg-node ${cell.attr('pg-node')} and pg-port ${cell.attr('pg-port')}`);
-    const owner = nodes.get(port.node)?.[0];
-    if (owner !== undefined && cell.parent !== owner.id) found.add(`port ${id} is a child of ${cell.parent}, not of its node cell ${owner.id}`);
+    const group = 'group' in port;
+    const kind = group ? 'group' : 'node', ownerId = group ? port.group : port.node;
+    const ownerKey = `pg-${kind}`, otherKey = group ? 'pg-node' : 'pg-group';
+    if (cell.attr(ownerKey) !== ownerId || cell.attr(otherKey) !== undefined)
+      found.add(`port ${id} must have ${ownerKey}=${ownerId} and no ${otherKey}`);
+    if (cell.attr('pg-port') !== port.port) found.add(`port ${id} has pg-port ${cell.attr('pg-port')}, expected ${port.port}`);
+    const owner = (group ? groups : nodes).get(ownerId)?.[0];
+    if (owner !== undefined && cell.parent !== owner.id) found.add(`port ${id} is a child of ${cell.parent}, not of its ${kind} cell ${owner.id}`);
     classProblem(`port ${id}`, cell, port.class);
+    if (group) for (const [key, value] of Object.entries(port.meta ?? {})) {
+      // Tooltip values are HTML and have their own escaping. Plain metadata is a scalar.
+      if (!/^tooltip(?:_|$)/i.test(key) && cell.attr(key) !== xmlScalar(value))
+        found.add(`port ${id} has wrong metadata attribute ${key}`);
+    }
     const face = pinSide.get(endText(port));
     if (cell.attr('pg-side') !== face) found.add(`port ${id} has pg-side ${cell.attr('pg-side') ?? '(none)'}, the drawing puts it on ${face ?? '(no face)'}`);
   }
@@ -593,11 +660,13 @@ export function drawioProblems(doc, xml, drawing) {
       if (run.inner.getAttribute('edge') !== '1') found.add(`link ${id} cell ${run.id} is not an edge`);
       classProblem(`link ${id} cell ${run.id}`, run, link.class);
     }
-    const ordered = [...runs].sort((a, b) => Number(a.attr('pg-run') ?? 0) - Number(b.attr('pg-run') ?? 0));
-    for (const [end, cell, which] of [[from, ordered[0], 'source'], [to, ordered.at(-1), 'target']]) {
+    const ordered = connectorRuns(runs);
+    if (ordered === undefined) { found.add(`link ${id} must have one connector or a valid set of split runs`); continue; }
+    for (const [end, authored, cell, which] of [[from, link.from, ordered[0], 'source'], [to, link.to, ordered.at(-1), 'target']]) {
+      const kind = authored.port !== undefined ? 'port' : 'group' in authored ? 'group' : 'node';
       const owner = boundOwner(cells, cell.inner.getAttribute(which) ?? undefined);
       if (owner === undefined) found.add(`link ${id} has no ${which} cell`);
-      else if (owner.attr('pg-id') !== end || !['port', 'node', 'group'].includes(owner.attr('pg-kind'))) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${end}`);
+      else if (owner.attr('pg-id') !== end || owner.attr('pg-kind') !== kind) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${end}`);
     }
     if (visible(link.label) && !runs.some((run) => visible(run.attr('label'))) && !bound('link-label').some((cell) => cell.attr('pg-of') === id)) found.add(`link ${id} lost its label`);
   }
@@ -762,7 +831,7 @@ export function measureSheet(api, text) {
   }
   const svg = attempt(() => api.renderAutoSvg(drawing));
   if (svg.error !== undefined) found.svg.push(`the SVG export fails: ${svg.error}`);
-  else { exports.svg = svg.value; found.svg.push(...svgProblems(svg.value)); }
+  else { exports.svg = svg.value; found.svg.push(...svgProblems(svg.value, drawing)); }
   const drawio = attempt(() => api.renderAutoDrawio(drawing, 'auto', doc));
   if (drawio.error !== undefined) found.drawio.push(`the draw.io export fails: ${drawio.error}`);
   else { exports.drawio = drawio.value; found.drawio.push(...drawioProblems(doc, drawio.value, drawing)); }

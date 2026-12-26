@@ -6,7 +6,7 @@ import { parseWithDiagnostics, migrateWithDiagnostics, warningToDiagnostic } fro
 import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
 import { InputError, readYamlWithSource } from '../validation.js';
-import { GROUP_PORTS_UNSUPPORTED, refuseGroupPortExport } from '../group-port-guard.js';
+import { GROUP_PORT_DRAWING_MISMATCH } from './check-group-port-bindings.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
@@ -35,9 +35,8 @@ export const autoUsage = [
 ].join('\n');
 
 export function exportDrawing(drawing: Drawing, extension: string, scale?: number, theme?: AutoTheme, options:ExportOptions={}, doc?: BindingDocument): string | Buffer {
-  if (extension === '.png') return renderAutoPng(drawing, scale, theme, options);
-  if (extension === '.drawio') refuseGroupPortExport('draw.io export', doc);
-  if (extension === '.drawio') return renderAutoDrawio(drawing, theme, undefined, options);
+  if (extension === '.png') return renderAutoPng(drawing, scale, theme, options, doc);
+  if (extension === '.drawio') return renderAutoDrawio(drawing, theme, doc, options);
   if (extension === '.svg') return renderAutoSvg(drawing, theme, options, doc);
   throw new Error('Output extension must be .svg, .drawio or .png');
 }
@@ -195,9 +194,6 @@ export async function autoMain(args:string[]):Promise<number> {
         parsed.diagnostics.forEach(emit);
         if(!parsed.ok)return 2;
         const document=parsed.document;
-        // The exports refuse these sheets too. Say it here, before the search starts.
-        if(verb==='render' && ext==='.drawio') refuseGroupPortExport('draw.io export',document);
-        if(verb==='render' && appearance.meta?.length) refuseGroupPortExport('metadata selection of the SVG export',document);
         if(!flags.has('--force')&&Object.keys(document.nodes).length>1000)throw Error('Over 1000 nodes. Use --force to continue.');
         if(replay){
           model={document,drawing:restoreAutoLayout(document,await readFile(replay,'utf8'))};
@@ -237,8 +233,7 @@ export async function autoMain(args:string[]):Promise<number> {
       }
       if(verb==='render' && ext==='.drawio') autoDrawioDiagnostics(model.drawing,model.document).forEach(emit);
       if(verb==='render' && ext==='.svg') autoSvgDiagnostics(model.drawing,appearance.meta,model.document).forEach(emit);
-      data=verb==='score'?summary:verb==='layout'?snapshot:ext==='.drawio'?
-        renderAutoDrawio(model.drawing,theme,model.document,appearance):exportDrawing(model.drawing,ext,scale,theme,appearance,model.document);
+      data=verb==='score'?summary:verb==='layout'?snapshot:exportDrawing(model.drawing,ext,scale,theme,appearance,model.document);
     }
     if(output!=='-')entries.push([output,data]);
     // Once computation is complete the supervisor lets the atomic output
@@ -254,7 +249,7 @@ export async function autoMain(args:string[]):Promise<number> {
     if(output==='-') process.stdout.write(data);
     return 0;
   } catch(e) {
-    if (e instanceof InputError && (e.code === GROUP_PORTS_UNSUPPORTED || e.code === 'INVALID_TYPE')) {
+    if (e instanceof InputError && (e.code === GROUP_PORT_DRAWING_MISMATCH || e.code === 'INVALID_TYPE')) {
       report(json, source, { severity: 'error', code: e.code, path: e.path, message: e.message.slice(e.path.length + 2) });
       return 2;
     }

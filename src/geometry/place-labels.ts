@@ -4,6 +4,7 @@ import { pictureLabelCollisions } from './picture-collisions.js';
 import type { Endpoint, InputDocument, Port } from '../schema.js';
 import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import { checkTopology, endpointPort } from '../layout-file/ends.js';
 import { linkIds } from '../link-id.js';
 import { measureText, portPill, RENDER_FONTS } from '../text/index.js';
 import { linkLabelBox, labelPosition } from './link-label.js';
@@ -19,26 +20,27 @@ export const longestSegment = labelPosition;
  * (`turned`), so `box.w` is the pill height and `box.h` its length. `ends` are the links and buses that end on it.
  */
 export interface DrawnPort { id: string; owner: string; port: Port; point: Point; side: Side; box: Box; turned: boolean; ends: string[] }
-export function placeLabels(input: InputDocument, geometry: Geometry, routes: RenderRoutes = { links: [] }, options: { partial?: boolean; layout?: Pick<ResolvedLayout, 'ports'> } = {}) {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, options.layout);
+export function placeLabels(input: InputDocument, geometry: Geometry, routes: RenderRoutes = { links: [] }, options: { partial?: boolean; layout?: ResolvedLayout | Pick<ResolvedLayout, 'ports'> } = {}) {
+  if (options.layout && 'links' in options.layout) checkTopology(input, options.layout);
+  else requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, options.layout);
   const ids = linkIds(input);
   const contentIds = [...geometry.groups.map(g => g.id), ...geometry.nodes.map(n => n.id), ...ids];
   if (new Set(contentIds).size !== contentIds.length) throw new Error('Render requires distinct node, group and link ids for editable cells');
   const boxes = new Map([...geometry.groups, ...geometry.nodes].map(item => [item.id, item.box]));
-  const nodes = new Map(geometry.nodes.map(n => [n.id, n]));
+  const owners = new Map([...geometry.nodes, ...geometry.groups].map(n => [n.id, n]));
   const style = geometry.style ?? DEFAULT_STYLE;
   const byRoute = new Map(routes.links.map(r => [r.id, r]));
   const ports = new Map<string, DrawnPort>();
   const declared = (node: string, pid: string): Port | undefined => {
     const m = /^[^.]+\.([^#]+)#(\d+)$/.exec(pid);
-    return m ? input.nodes[node]?.ports.filter(p => p.name === m[1])[Number(m[2]) - 1] : undefined;
+    return m ? (input.nodes[node]?.ports ?? input.groups[node]?.ports)?.filter(p => p.name === m[1])[Number(m[2]) - 1] : undefined;
   };
   const addPort = (node: string, pid: string, side: Side, point: Point, end?: string) => {
     const port = declared(node, pid);
     if (!port) return false;
     const old = ports.get(pid);
     if (old) { if (end && !old.ends.includes(end)) old.ends.push(end); return true; }
-    const { width: w, height: h } = nodes.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
+    const { width: w, height: h } = owners.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
     const turned = side === 'N' || side === 'S';
     const box: Box = turned ? { x: point[0] - h / 2, y: point[1] - w / 2, w: h, h: w } : { x: point[0] - w / 2, y: point[1] - h / 2, w, h };
     ports.set(pid, { id: pid, owner: node, port, point, side, box, turned, ends: end ? [end] : [] });
@@ -46,7 +48,7 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
   };
   // Each declared port of a port list is drawn, with or without a link.
   // The geometry holds the places of the declared ports, so a render without routes still draws them all.
-  for (const p of geometry.ports ?? routes.ports ?? []) addPort(p.node, p.id, p.side, p.at);
+  for (const p of geometry.ports ?? routes.ports ?? []) addPort(p.node ?? p.group, p.id, p.side, p.at);
   // A member link of a routed bus is drawn by its bus, not on its own.
   const busOf = new Map((routes.buses ?? []).flatMap(b => b.links.map(id => [id, b] as const)));
   const links = input.links.flatMap((link, index) => {
@@ -62,9 +64,9 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
     if (points.length < 2 || points.some(p => p.length !== 2 || !p.every(Number.isFinite))) throw new Error(`Link ${id} has invalid route points`);
     for (const [which, side, point] of [['from', fromSide, points[0]!], ['to', toSide, points.at(-1)!]] as const) {
       const end = link[which];
-      if (!('node' in end) || end.port === undefined) continue;
-      const pid = `${end.node}.${end.port}#${end.ordinal ?? 1}`;
-      if (!addPort(end.node, pid, side, point, id)) throw new Error(`Link ${id} has an unknown port`);
+      const pid = endpointPort(end);
+      if (!pid) continue;
+      if (!addPort(ownerId(end), pid, side, point, id)) throw new Error(`Link ${id} has an unknown port`);
     }
     const label = labelPosition(points, geometry.linkLabels?.[id]?.position ?? 0.5);
     const direct = route.direct ?? geometry.linkLabels?.[id]?.direct ?? false;

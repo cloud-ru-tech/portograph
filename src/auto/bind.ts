@@ -6,7 +6,7 @@
  * link ids and the node names.
  */
 import { legendClasses } from '../class-style.js';
-import { refuseGroupPortExport } from '../group-port-guard.js';
+import { onFrame } from '../attachment.js';
 import { own } from '../validation.js';
 import {
   authoredLinks, authoredPorts, bindingLinkIds, cellId, duoBinding, engineLinkIds, groupBinding, iconBinding,
@@ -14,6 +14,7 @@ import {
   type Binding, type BindingDocument, type LinkIdentity, type PortIdentity,
 } from '../drawio-binding.js';
 import { isMeshTap } from './mesh.js';
+import { checkGroupPortBindings } from './check-group-port-bindings.js';
 import type { Cable, Drawing, Item, Pin, Terminal } from './types.js';
 
 export {
@@ -57,6 +58,13 @@ export function bindDrawing<T extends Drawing>(drawing: T, doc: BindingDocument)
 
 export function drawingSource(d: Drawing) { return attached.get(d); }
 
+/** An explicit source takes precedence over the topology attached to the drawing. */
+export function exportSource(d: Drawing, source?: BindingDocument): BindingDocument | undefined {
+  const doc = source ?? drawingSource(d);
+  if (doc) checkGroupPortBindings(doc, d);
+  return doc;
+}
+
 export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings {
   const doc = source ?? attached.get(d);
   const duoOf=(item?:Item)=>item?.parent ? items.get(item.parent)?.duoId : undefined;
@@ -69,14 +77,15 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
   const pins = new Map(d.pins.map(pin => [pin.id, pin]));
 
   const declared = authoredPorts(doc);
-  /** A drawing without a topology: the engine names a port `<node>.<port>` or `<node>.<port>#<n>`. */
+  /** A drawing without a topology: the engine names a port `<owner>.<port>` or `<owner>.<port>#<n>`. */
   const portOf = (pin: Pin): PortIdentity => {
+    const ownerKind = onFrame(items.get(pin.owner)) ? 'group' : 'node';
     const authored = declared.get(pin.id);
-    if (authored?.node === pin.owner) return authored;
+    if (authored?.owner === pin.owner && authored.ownerKind === ownerKind) return authored;
     const text = pin.id.startsWith(`${pin.owner}.`) ? pin.id.slice(pin.owner.length + 1) : pin.id;
     const counted = /^(.+)#([1-9]\d*)$/.exec(text);
-    return counted && Number(counted[2]) > 1 ? { node: pin.owner, port: counted[1]!, ordinal: Number(counted[2]) }
-      : { node: pin.owner, port: text, ordinal: 1 };
+    return counted && Number(counted[2]) > 1 ? { owner: pin.owner, ownerKind, port: counted[1]!, ordinal: Number(counted[2]) }
+      : { owner: pin.owner, ownerKind, port: text, ordinal: 1 };
   };
   const endOf = (pin: Pin): string => pin.kind === 'named' ? portId(portOf(pin)) : pin.owner;
 
@@ -112,7 +121,7 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
     icon: item => ({ cell: cellId('icon', item.id), attributes: iconBinding(item.id) }),
     port: pin => {
       const identity = portOf(pin);
-      return { cell: cellId('port', identity.node, identity.port, String(identity.ordinal)), attributes: portBinding(identity, pin.class, pin.side) };
+      return { cell: cellId('port', identity.owner, identity.port, String(identity.ordinal)), attributes: portBinding(identity, pin.class, pin.side) };
     },
     link: wire => {
       if (isTap(wire)) return undefined;
@@ -134,8 +143,7 @@ export function drawingBindings(d: Drawing, source?: BindingDocument): Bindings 
  * reaches no cell. An automatic drawing has no duo frame, so a duo has no cell for its label and its `meta:`.
  */
 export function autoDrawioDiagnostics(d: Drawing, source?: BindingDocument): BindingDiagnostic[] {
-  const doc = source ?? attached.get(d);
-  refuseGroupPortExport('draw.io export', doc, d);
+  const doc = exportSource(d, source);
   if (!doc) return [];
   const found: BindingDiagnostic[] = [];
   const engine = engineLinkIds(doc), stable = bindingLinkIds(doc);

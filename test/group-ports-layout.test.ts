@@ -90,7 +90,6 @@ describe('named group ports in a layout file', () => {
     ['bare: E W6', 'bare: E P', 'port-side', '$.links.bare'],
     ['bare: E W6', 'bare: E W2', 'port-position', '$.links.bare'],
     ['supply: E P', 'supply: E P inline', 'link-inline', '$.links.supply'],
-    ['E east01..east03', 'E align east01..east03', 'group-port-align-unsupported', '$.ports.hall'],
   ])('reports %s → %s', (before, after, code, path) => {
     const result = check(canonical.replace(before, after));
     expect(result.errors).toContainEqual(expect.objectContaining({ code, path }));
@@ -136,7 +135,7 @@ describe('named group ports in a layout file', () => {
     delete doc.groups.alcove!.ports;
     const portless = checkLayoutText(doc, text).resolved!;
     const routed = await routeLayout(doc, portless);
-    const guarded = expect.objectContaining({ code: 'group-ports-unsupported', path: '$.ports.alcove' });
+    const guarded = expect.objectContaining({ code: 'layout-topology', path: '$.ports.alcove' });
     expect(() => computeGeometry(doc, layout)).toThrow(guarded);
     await expect(routeLayout(doc, layout)).rejects.toMatchObject(guarded);
     expect(() => checkPicture(doc, layout, routed)).toThrow(guarded);
@@ -144,7 +143,7 @@ describe('named group ports in a layout file', () => {
     expect(() => placeLabels(doc, routed.geometry, routed.routes, options)).toThrow(guarded);
   });
 
-  it('keeps the group-port code and path in geometry, route and render CLI refusals', () => {
+  it('allows geometry and distinguishes the route auto and render guards', () => {
     const stem = 'test/fixtures/group-ports/layout-port-slots';
     const dir = mkdtempSync(join(tmpdir(), 'pg-group-port-cli-'));
     const output = join(dir, 'picture.svg');
@@ -152,9 +151,14 @@ describe('named group ports in a layout file', () => {
       for (const command of ['geometry', 'route', 'render']) {
         const extra = command === 'render' ? ['--output', output] : [];
         const run = spawnSync(process.execPath, ['bin/portograph.mjs', command, stem + '.input.yaml', '--layout', stem + '.layout.yaml', ...extra], { encoding: 'utf8' });
+        if (command === 'geometry') {
+          expect(run.status).toBe(0);
+          expect(JSON.parse(run.stdout).ports).toContainEqual(expect.objectContaining({ group: 'hall' }));
+          continue;
+        }
         expect(run.status, command).toBe(1);
         expect(run.stdout, command).toBe('');
-        expect(run.stderr, command).toContain('group-ports-unsupported $.groups.1.ports');
+        expect(run.stderr, command).toContain(command === 'route' ? 'auto does not support group port hall.east02' : 'group-ports-unsupported $.groups.1.ports');
       }
       expect(existsSync(output)).toBe(false);
     } finally {
@@ -162,11 +166,10 @@ describe('named group ports in a layout file', () => {
     }
   });
 
-  it('leaves the geometry and routing guard in place after resolution', async () => {
+  it('places idle and auto slots but refuses fallback to a group port', async () => {
     const resolved = check(canonical).resolved!;
-    expect(resolved).toBeDefined();
-    const error = expect.objectContaining({ code: 'group-ports-unsupported', path: '$.groups.1.ports' });
-    expect(() => computeGeometry(input, resolved)).toThrow(error);
-    await expect(routeLayout(input, resolved)).rejects.toMatchObject(error);
+    const result = await routeLayout(input, resolved);
+    expect(result.routes.ports).toContainEqual(expect.objectContaining({ id: 'hall.east02#1', group: 'hall' }));
+    expect(result.errors).toContainEqual(expect.objectContaining({ code: 'fallback-end', link: 'reserve' }));
   });
 });

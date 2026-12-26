@@ -1,4 +1,7 @@
 import type { AttachEnd, ResolvedLayout, Side } from '../layout-file/types.js';
+import type { InputDocument } from '../schema.js';
+import type { FramePlaces } from './frame-slots.js';
+import { portSlotOwner } from '../layout-file/types.js';
 import { alignableRoute } from '../layout-file/check.js';
 import type { Box } from './types.js';
 
@@ -11,7 +14,6 @@ export interface AlignProblem { link: string; ids: string[]; message: string }
  */
 export const ALIGN_TOLERANCE = 0.01;
 
-const key = (node: string, side: Side, point: string) => `node:${node}:${side}:${point}`;
 const px = (v: number) => Number(v.toFixed(1));
 
 interface Want { at: number; link: string; other: string; end: string; pin: boolean }
@@ -19,9 +21,9 @@ interface Want { at: number; link: string; other: string; end: string; pin: bool
 /**
  * The places of all points on the sides with `align` (see "Ports" in the format). It is not a search:
  *
- * - A slot has a target when it has a straight link (`alignableRoute`) to a node end on the opposite side of the other
- *   node. The target is the place of that end. On a side without align, that is its even place, which does not move
- *   then (pinned). On another side with align (a bare end; two slots are an error of the layout check), it is the
+ * - A slot has a target when it has a straight link (`alignableRoute`) to a node end or frame port whose exit
+ *   faces the slot. The target is the place of that end. On a side without align, that is its even place (pinned).
+ *   On another side with align (a bare node end; two slots are an error of the layout check), it is the
  *   place that this function gives that side first. Sides that wait for each other are a problem.
  * - All the targets of one slot must be the same place (within `ALIGN_TOLERANCE`), else it is a problem; the slot
  *   takes the lowest of them, and each of their ends gets that place. The result does not depend on the link order.
@@ -33,22 +35,24 @@ interface Want { at: number; link: string; other: string; end: string; pin: bool
  *
  * Each point of an align side gets its place here, so no later step moves it.
  */
-export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, count: (node: string, side: Side) => number,
-  pitch: (node: string, side: Side) => number, room: (node: string, side: Side) => number) {
+export function alignPorts(input: InputDocument, layout: ResolvedLayout, box: (node: string) => Box, count: (node: string, side: Side) => number,
+  pitch: (node: string, side: Side) => number, room: (node: string, side: Side) => number, frame: Map<string, FramePlaces>) {
   const places = new Map<string, number>(), pinned = new Set<string>(), problems: AlignProblem[] = [];
   const slots = layout.ports ?? [];
-  const sides = [...new Set(slots.filter(s => s.align).map(s => `${s.node} ${s.side}`))];
+  const groupIds = new Set(layout.groups.map(g => g.id));
+  const key = (id: string, side: Side, point: string) => `${groupIds.has(id) ? 'group' : 'node'}:${id}:${side}:${point}`;
+  const alignSides = new Set(slots.filter(s => s.align).map(s => `${portSlotOwner(s).id} ${s.side}`));
+  const sides = [...new Set([...alignSides, ...frame.keys()])];
   if (!sides.length) return { places, pinned, problems };
   const horizontal = (s: Side) => s === 'N' || s === 'S';
   const range = (node: string, side: Side): [number, number] => { const b = box(node); return horizontal(side) ? [b.x, b.x + b.w] : [b.y, b.y + b.h]; };
-  const even = (node: string, side: Side, order: number) => { const [lo, hi] = range(node, side); return lo + order * (hi - lo) / (count(node, side) + 1); };
-  const alignSides = new Set(sides);
+  const even = (node: string, side: Side, order: number) => { const [lo, hi] = range(node, side); return frame.get(`${node} ${side}`)?.even[order - 1] ?? lo + order * (hi - lo) / (count(node, side) + 1); };
   const sideOf = (end: AttachEnd) => `${end.owner.id} ${end.side}`;
   // Other points of each side: link ends and bus taps that are not slots, with their order.
   const others = new Map<string, { point: string; order: number }[]>();
   const slotPoints = new Set(slots.map(s => s.point));
   for (const end of [...layout.links.flatMap(l => l.route ? [l.route.from, l.route.to] : []), ...(layout.buses ?? []).flatMap(b => b.taps)]) {
-    if (end.owner.kind !== 'node' || slotPoints.has(end.point)) continue;
+    if (slotPoints.has(end.point)) continue;
     const k = sideOf(end), list = others.get(k) ?? [];
     if (!list.some(x => x.point === end.point)) list.push({ point: end.point, order: end.order });
     others.set(k, list);
@@ -64,8 +68,13 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
   /** Resolves one side; false when a target is on an align side that is not finished yet. */
   const resolve = (sideKey: string): boolean => {
     const [node, side] = sideKey.split(' ') as [string, Side];
-    const own = slots.filter(s => s.node === node && s.side === side).sort((a, b) => a.order - b.order);
+    const own = slots.filter(s => portSlotOwner(s).id === node && s.side === side).sort((a, b) => a.order - b.order);
     const rest = (others.get(sideKey) ?? []).sort((a, b) => a.order - b.order);
+    const tracks = frame.get(sideKey);
+    if (!alignSides.has(sideKey)) {
+      done.set(sideKey, evenPlaces(node, side, own, rest));
+      return true;
+    }
     const p = pitch(node, side), r = room(node, side), [lo, hi] = range(node, side);
     const local: AlignProblem[] = [];
     const fail = (link: string, ids: string[], message: string) => { local.push({ link, ids: [...ids, node], message }); };
@@ -76,7 +85,7 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
       const wants: Want[] = [];
       for (const l of layout.links) {
         const route = l.route;
-        if (!route || !alignableRoute(route)) continue;
+        if (!route || !alignableRoute(input, route)) continue;
         const [here, there] = route.from.point === slot.point && route.from.owner.id === node ? [route.from, route.to] : route.to.point === slot.point && route.to.owner.id === node ? [route.to, route.from] : [];
         if (!here || !there || here.side !== side) continue;
         const thereSide = sideOf(there);
@@ -121,20 +130,27 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
       if (before !== undefined && after !== undefined) return target.get(before)!.at + (i - before) * (target.get(after)!.at - target.get(before)!.at) / (after - before);
       return before !== undefined ? target.get(before)!.at + (i - before) * p : target.get(after!)!.at - (after! - i) * p;
     });
-    const off = own.flatMap((s, i) => at[i]! < lo + r - ALIGN_TOLERANCE || at[i]! > hi - r + ALIGN_TOLERANCE ? [i] : []);
+    const off = own.flatMap((slot, i) => {
+      // A frame gap counts for order and pitch, but has no box to keep off a channel.
+      const place = at[i]!;
+      const outside = tracks ? slot.port && !tracks.fits(place) : place < lo + r - ALIGN_TOLERANCE || place > hi - r + ALIGN_TOLERANCE;
+      return outside ? [i] : [];
+    });
     if (off.length) {
       const nearest = (i: number) => target.get(anchors.reduce((m, a) => Math.abs(a - i) < Math.abs(m - i) ? a : m))!;
       const first = off[0]!, t = nearest(first);
-      fail(t.link, [...off.map(i => own[i]!.point), t.link], `${off.length === 1 ? 'slot' : 'slots'} ${off.map(i => own[i]!.port ? name(own[i]!.point) : `gap ${i + 1}`).join(', ')} on side ${side} of ${node} (align) would be at ${off.map(i => px(at[i]!)).join(', ')}, off the box side (${px(lo + r)} to ${px(hi - r)}); give ${node} a longer side (a span, fill), move ${t.other}, or remove align from ports.${node} ${side}`);
+      const reason = tracks ? 'outside the usable tracks or under the title' : `off the box side (${px(lo + r)} to ${px(hi - r)})`;
+      fail(t.link, [...off.map(i => own[i]!.point), t.link], `${off.length === 1 ? 'slot' : 'slots'} ${off.map(i => own[i]!.port ? name(own[i]!.point) : `gap ${i + 1}`).join(', ')} on side ${side} of ${node} (align) would be at ${off.map(i => px(at[i]!)).join(', ')}, ${reason}; give ${node} a longer side${tracks ? '' : ' (a span, fill)'}, move ${t.other}, or remove align from ports.${node} ${side}`);
     }
     // The other points after the slots.
     const last = at.at(-1)!, step = (hi - last) / (rest.length + 1);
-    if (rest.length && step < p / 2) fail(target.get(anchors.at(-1)!)!.link, rest.map(x => x.point), `side ${side} of ${node} (align) has ${rest.length} more point${rest.length === 1 ? '' : 's'} after its slots, but only ${px(hi - last)} px after the last slot; put ${rest.length === 1 ? 'that link end' : 'those link ends'} on another side, or remove align`);
+    const tail = tracks?.after(last, rest.length);
+    if (rest.length && (tracks ? !tail : step < p / 2)) fail(target.get(anchors.at(-1)!)!.link, rest.map(x => x.point), `side ${side} of ${node} (align) has ${rest.length} more point${rest.length === 1 ? '' : 's'} after its slots, but only ${px(hi - last)} px after the last slot; put ${rest.length === 1 ? 'that link end' : 'those link ends'} on another side, or remove align`);
     problems.push(...local);
     if (local.length) { done.set(sideKey, evenPlaces(node, side, own, rest)); return true; }
     const result = new Map<string, number>();
     own.forEach((s, i) => result.set(s.point, at[i]!));
-    rest.forEach((x, m) => result.set(x.point, last + (m + 1) * step));
+    rest.forEach((x, m) => result.set(x.point, tail?.[m] ?? last + (m + 1) * step));
     done.set(sideKey, result);
     peers.set(sideKey, [...target.values()].flatMap(t => t.all.map(w => ({ ...w, at: t.at }))));
     return true;
@@ -148,7 +164,7 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
       for (const sideKey of next) {
         const [node, side] = sideKey.split(' ') as [string, Side], w = waits.get(sideKey)!, [on, os] = w.side.split(' ');
         problems.push({ link: w.link, ids: [w.link, node], message: `side ${side} of ${node} has align, and its link ${w.link} is straight to a link end on side ${os} of ${on}, which has align too and waits in turn for side ${side} of ${node}; no side can come first, so remove align from ports.${node} ${side} or from ports.${on} ${os}, or give ${w.link} another route` });
-        const own = slots.filter(s => s.node === node && s.side === side);
+        const own = slots.filter(s => portSlotOwner(s).id === node && s.side === side);
         done.set(sideKey, evenPlaces(node, side, own, others.get(sideKey) ?? []));
       }
       break;

@@ -1,0 +1,20 @@
+portograph: 3
+groups:
+  campus:
+    label: Campus
+    ports:
+      - backbone
+  zone:
+    parent: campus
+    label: Zone
+    ports:
+      - ingress
+      - idle
+nodes:
+  unit:
+    group: zone
+links:
+  - - campus.backbone
+    - zone.ingress
+  - - zone.ingress
+    - unit
