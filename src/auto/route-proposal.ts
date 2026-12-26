@@ -85,7 +85,8 @@ export function routeProposal(net: Network, scene: Scene, mode: {
     // slanted runs. Then try the tracks on the spread scene too: at most once a scale, and not on a
     // sheet for which the track grid is expensive.
     const retryTracks = !busy && hasFrameEnd(scene);
-    for (const scale of [1.5, 2.5, 4]) {
+    // The loop of a labelled self-link can need more room inside a small frame than any plain route.
+    for (const scale of net.labelLoops ? [1.5, 2.5, 4, 6, 9] : [1.5, 2.5, 4]) {
       const larger = spread(scene, scale);
       clearExits(larger);
       if (!admits(larger,'spread')) continue;

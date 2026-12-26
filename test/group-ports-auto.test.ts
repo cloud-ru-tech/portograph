@@ -34,6 +34,26 @@ links: [[hall.p, hall.p], [lamp, hall.p], [hall.p, pine]]`,
 groups: {hall: {ports: [p]}}
 nodes: {pine: {group: hall}}
 links: [[hall.p, hall.p]]`,
+  'a labelled self-link alone': `
+groups: {hall: {ports: [p]}}
+links: [[hall.p, hall.p, {label: x}]]
+nodes: {}`,
+  'a labelled self-link beside a member': `
+groups: {hall: {ports: [p]}}
+nodes: {lamp: {}, pine: {group: hall}}
+links: [[hall.p, hall.p, {label: x}], [lamp, hall.p], [hall.p, pine]]`,
+  'a long label on a self-link': `
+groups: {hall: {ports: [p]}}
+nodes: {pine: {group: hall}}
+links: [[hall.p, hall.p, {label: a long label on the loop inside the hall}]]`,
+  'three labelled self-links on one port': `
+groups: {hall: {ports: [p]}}
+nodes: {pine: {group: hall}}
+links: [[hall.p, hall.p, {label: one}], [hall.p, hall.p, {label: two}], [hall.p, hall.p, {label: three}]]`,
+  'labelled self-links on the port of a node': `
+groups: {}
+nodes: {pine: {ports: [p]}, oak: {}}
+links: [[pine.p, pine.p, {label: one}], [pine.p, pine.p, {label: two}], [pine.p, oak]]`,
   'two ports of one group': `
 groups: {hall: {ports: [p, q]}}
 nodes: {lamp: {}, mast: {}, pine: {group: hall}}
@@ -100,8 +120,32 @@ describe('a sheet with ports on a frame, laid out', () => {
     });
   });
 
+  it('widens the loop of a labelled self-link only when no search gives a drawing', () => {
+    const wide = pg.autoLayout(read('a labelled self-link alone'));
+    expect(wide.work).toMatchObject({ budget: 'fallback', labelLoops: true });
+    expect(wide.recommended.drawing.links[0]!.labelBox).toBeDefined();
+    // One label fits beside the short loop on the port of a node, so that sheet keeps its drawing.
+    const short = pg.autoLayout(pg.parse('nodes: {pine: {ports: [p]}}\nlinks: [[pine.p, pine.p, {label: one}]]\n'));
+    expect(short.work!.budget).toBe('full');
+    expect(short.work).not.toHaveProperty('labelLoops');
+    // No other sheet pays for the last search.
+    expect(pg.autoLayout(read('a self-link')).work).not.toHaveProperty('labelLoops');
+  });
+
+  it('keeps the label of a deep loop off the lane of another link', () => {
+    const { drawing } = pg.autoLayout(read('labelled self-links on the port of a node')).recommended;
+    const pin = drawing.pins.find(p => p.id === 'pine.p')!, row = pin.side === 'W' || pin.side === 'E';
+    const across = (p: { x: number; y: number }) => row ? p.y : p.x;
+    const other = across(drawing.links.find(w => w.id === 'pine.p~oak')!.points[1]!);
+    for (const w of drawing.links.filter(l => l.label)) {
+      const box = w.labelBox!, start = across(box), end = start + (row ? box.h : box.w), leg = across(w.points[1]!);
+      // The label and its loop are on one side of the lane.
+      expect(leg < other ? end < other : start > other).toBe(true);
+    }
+  });
+
   it('is the same drawing for each order of the records, and in workers', async () => {
-    for (const name of ['nested groups', 'two ports of one group']) {
+    for (const name of ['nested groups', 'two ports of one group', 'a labelled self-link beside a member']) {
       const doc = read(name), reversed = <T>(v: Record<string, T>) => Object.fromEntries(Object.entries(v).reverse());
       const { drawing } = pg.autoLayout(doc, { fast: true }).recommended;
       const other = { ...doc, groups: reversed(doc.groups), nodes: reversed(doc.nodes), links: [...doc.links].reverse() };

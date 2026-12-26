@@ -121,7 +121,8 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   const captions = sheetNames(doc,peers,options.legacy);
   const sizes = textSizes(doc);
   /** The pins of one port list. A node and a group declare ports in the same way (ADR-0033): one pin for each
-   * port, with links or without, that every link on the port shares. */
+   * port, with links or without, that every link on the port shares. Append them one at a time: a list can be
+   * longer than the arguments of one call. */
   const namedPins = (owner: { node: string } | { group: string }, ports: readonly Port[], holder: { class?: string }): Pin[] => {
     const id = 'group' in owner ? owner.group : owner.node, found: Pin[] = [];
     const names = counts(ports.map(p => p.name));
@@ -161,7 +162,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
     const title = caption(captions.get(id)!);
     items.push({ id, kind: 'group', parent: g.parent, title, titleSide: g.titleSide, contentStyle: framesOnly ? 'stacked' : undefined, role: g.role, class: g.class,
       w: title.w + 28, h: title.h + 32, margin: 0 });
-    pins.push(...namedPins({ group: id }, g.ports ?? [], g));
+    for (const pin of namedPins({ group: id }, g.ports ?? [], g)) pins.push(pin);
   }
   for (const [id, n] of Object.entries(doc.nodes)) {
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
@@ -189,7 +190,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       title.w+=card.tile+card.gap;
       title.h=Math.max(title.h,card.tile);
     }
-    pins.push(...namedPins({ node: id }, n.ports, n));
+    for (const pin of namedPins({ node: id }, n.ports, n)) pins.push(pin);
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });
   }

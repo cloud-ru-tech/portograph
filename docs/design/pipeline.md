@@ -86,6 +86,9 @@ would hold the relation. A preference never refuses a scene. Fabric and
 shared-hub trials assign their routes with the placement, so stage 5 refuses their finished drawing.
 `Budget` counts complete proposals and refinements, never time (R4). `--fast` uses a smaller
 budget and retries the full budget only when every short-listed proposal fails.
+A sheet with a labelled self-link that still has no drawing gets one last full search (`loopJobs`, `work.labelLoops`). In it the
+slanted router makes such a loop as deep as its label needs, with a fixed number of depths, and the spread retry has two larger scales.
+A sheet that has a drawing never gets this search, so its drawing does not change. The whole-drawing check is the same.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
 

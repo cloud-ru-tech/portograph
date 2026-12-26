@@ -99,6 +99,8 @@ export interface SearchWork {
   /** Slots and ordinary proposals. Only on a sheet with placement relations. */
   placement?: import('./relation-slots.js').PlacementWork;
   budget: 'fast' | 'full' | 'fallback';
+  /** Present when only a search with deeper loops for labelled self-links gave a drawing. */
+  labelLoops?: true;
 }
 
 const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;

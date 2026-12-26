@@ -74,6 +74,9 @@ export interface Network {
   peers: string[][];
   flow?: 'TB' | 'BT' | 'LR' | 'RL';
   aspect?: number;
+  /** Route a labelled self-link as a loop as deep as its label needs (`angular.ts`). Only the last search of a sheet
+   * without a drawing sets it, so that no other sheet changes. `makeNetwork` never does. */
+  labelLoops?: true;
   /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
   relations?: CompiledPlacement;
 }
