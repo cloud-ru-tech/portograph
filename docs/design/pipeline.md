@@ -152,7 +152,8 @@ A node link gets a chord from `direct-lines`; that pass has no lane for a shared
   small node with the link at its lane.
 - **Parallel links** at the same group ports become chords together or not at all, as in direct lines. The links of two
   owners at different group ports are sets of their own (`parallelSets`): each port can get its line without the other.
-  When one link of a set has a label, the set waits for the leader.
+  Two links between the same two ports of one group are a set too; direct lines has no set for one owner, and a link
+  from a port to itself is no link of this pass. When one link of a set has a label, the set waits for the leader.
 
 Each copy is a whole drawing. It must pass every check, cost less, and add no shallow crossing, crowded bend, foreign frame
 pass, hairpin, hook or long run along a frame. No run may come closer beside another one (`approach`), also between two links of one port. The
@@ -236,8 +237,10 @@ the item beyond an outward end and the item beyond an inward end of one pin on a
   give a place of an ordinary candidate to a copy.
 - **Landscape pass.** A copy that is taller than wide does not start the landscape pass, and a copy that is wider does
   not stop it. The pass starts when the best drawing of the other starts, ranked alone, is taller than wide
-  (`tallJudge`, `index.ts`), as in the search without the pull. The ranking then compares each landscape drawing with
-  the leader, also when the leader is a copy.
+  (`tallJudge`, `index.ts`), as in the search without the pull. The judge reads those drawings as the searches gave
+  them, with the filter of the authored title sides for their own set: when only a copy keeps a title on its authored
+  side, every ordinary drawing leaves the candidates, and they still decide the pass. The ranking then compares each
+  landscape drawing with the leader, also when the leader is a copy.
 - **Slot search with the pull.** Its work bound is 5 000 000 units (`PULL_WORK`), 5 of the 160 parts of the whole bound
   (`TOTAL_WORK`). Its slots are that share of the ordinary slots: `floor(3750 / work)` in place of
   `floor(120000 / work)`, one at least. A work bound of a slot search is a stop, not a ceiling: no step starts at or

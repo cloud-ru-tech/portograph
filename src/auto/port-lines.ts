@@ -96,13 +96,17 @@ export function portLinks(net: Network, d: Drawing, labels = true): string[] {
 }
 /** The sets of two or more of the links `ids` between the same two owners and through the same ports on frames. They
  * change as one, as in direct lines: a half straight set reads as two kinds of link. Links from one node to two ports of
- * one group are two kinds of link already, so each port has its own set. */
+ * one group are two kinds of link already, so each port has its own set. The links between two ports of one group are
+ * a set too. Direct lines has no set for one owner (`parallels`), because it has no chord from a node to itself; the
+ * links of this pass have two different ports (`portLinks`), so a link from a port to itself is in no set. */
 const parallelSets = (d: Drawing, ids: readonly string[]) => {
   const own = new Set(ids), ends = frameEnds(d.items), pins = pinsOf(d), links = new Map(d.links.map(w => [w.id, w]));
-  return [...parallels(d).values()].flatMap(set => {
+  const framed = (w: Wire) => [w.from, w.to].filter(p => ends.onFrame(pins.get(p)!)).sort();
+  const within = d.links.filter(w => own.has(w.id) && pins.get(w.from)!.owner === pins.get(w.to)!.owner && framed(w).length === 2).map(w => w.id);
+  return [...parallels(d).values(), within].flatMap(set => {
     const ports = new Map<string, string[]>();
     for (const id of set) if (own.has(id)) {
-      const w = links.get(id)!, key = JSON.stringify([w.from, w.to].filter(p => ends.onFrame(pins.get(p)!)).sort());
+      const key = JSON.stringify(framed(links.get(id)!));
       if (!ports.has(key)) ports.set(key, []);
       ports.get(key)!.push(id);
     }

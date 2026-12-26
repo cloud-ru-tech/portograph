@@ -112,11 +112,14 @@ function placementWork(batches:SearchBatch[]):PlacementWork {
  * worker returned first. Keep unsuccessful attempts for diagnostics.
  * `retry` is the full search after a fast one, `last` the search of `loops`. Each is empty when it did not run. */
 /** The drawing that decides the landscape pass: the leader, or with starts with the pull among the candidates the
- * leader of the others, ranked alone on copies so that the ranks of `candidates` stay. */
-function tallJudge(candidates:readonly Candidate[],previous?:Drawing) {
-  const ordinary=candidates.filter(c=>!withPull(c));
-  if (!ordinary.length || ordinary.length===candidates.length) return candidates[0]!;
-  const alone=ordinary.map(c=>({...c}));
+ * leader of the others. `found` is every candidate of the searches, before the joint filter of the title sides: a
+ * start with the pull that alone keeps an authored side makes every ordinary drawing leave `candidates`, and they
+ * still decide. They get the title filter of their own set, as in a search without the pull, and are ranked alone on
+ * copies so that the ranks of `candidates` and the refusals stay. */
+function tallJudge(candidates:readonly Candidate[],found:readonly Candidate[],previous?:Drawing) {
+  if (!candidates.some(withPull)) return candidates[0]!;
+  const alone=keepTitleSides(found.filter(c=>!withPull(c)).map(c=>({...c})),[]);
+  if (!alone.length) return candidates[0]!;
   rankCandidates(alone,previous);
   return alone[0]!;
 }
@@ -125,7 +128,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   const batches=[...first,...retry,...last];
   const fast=jobs[0]!.fast;
   const fallback=retry.length>0;
-  const refused=batches.flatMap(b=>b.refused), candidates=keepTitleSides(batches.flatMap(b=>b.candidates),refused);
+  const refused=batches.flatMap(b=>b.refused), found=batches.flatMap(b=>b.candidates), candidates=keepTitleSides(found,refused);
   if (!candidates.length) {
     const {relations}=jobs[0]!.net;
     throw new NoValidLayout(refused,relations?.requirements.length
@@ -143,8 +146,9 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   // Leave authored intent, the fast budget and an explicit free search alone.
   // A start with the pull never starts the pass, and never stops it: the best drawing without the pull decides, in a
   // ranking of those drawings alone. So a tall copy adds no pass, and the landscape drawings of the search without the
-  // pull stay. A sheet with no copy keeps its leader as the judge.
-  const tall=tallJudge(candidates,previous);
+  // pull stay, also when the authored title side made every one of them leave. A sheet with no copy keeps its leader
+  // as the judge.
+  const tall=tallJudge(candidates,found,previous);
   const compare=!fast && !net.flow && !net.aspect && only!=='free' &&
     net.items.length>1 && tall.metrics.aspect<1;
   const extra=compare?(loops.length?loops:jobs).map(job=>({...job,landscape:true,previous:undefined})):[];

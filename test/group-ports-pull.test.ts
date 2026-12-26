@@ -417,3 +417,24 @@ describe('the fixture sheet of the neighbours through a port', () => {
     expect(withPull(recommended.variant)).toBe(false);
   });
 });
+
+describe('the passage slide on a start with the pull', () => {
+  // The tests of the passage pass run without the neighbours (group-ports-passage.test.ts). This one runs with them:
+  // a start with the pull that leads gets the slide of the leader as an ordinary start does.
+  it('levels the member with the node outside through the gate, and the drawing replays', () => {
+    const doc = read(`
+groups: {hall: {label: Office, ports: [gate, roof]}}
+nodes: {i0: {group: hall, ports: [a, b]}, i1: {group: hall, ports: [a, b]}, i2: {group: hall, ports: [a, b]}, o0: {ports: [a, b]}}
+links: [[i0, hall.gate], [i1, hall.roof], [i2.a, hall.roof], [o0, hall.gate]]`);
+    const { recommended } = pg.autoLayout(doc), d = recommended.drawing;
+    expect([recommended.engine, recommended.variant]).toEqual(['grid', 601]);
+    expect(recommended.revisions).toContain('passage-align');
+    const inner = d.links.find(w => w.id === 'i0~hall.gate')!.points, outer = d.links.find(w => w.id === 'o0~hall.gate')!.points;
+    // Both wires at the gate are level and on one line: two points each, one height for all four.
+    expect([inner.length, outer.length]).toEqual([2, 2]);
+    expect(new Set([...inner, ...outer].map(p => p.y)).size).toBe(1);
+    const saved = pg.saveAutoLayout(doc, d), back = pg.restoreAutoLayout(doc, saved);
+    expect(back).toEqual(d);
+    expect(pg.saveAutoLayout(doc, back)).toBe(saved);
+  });
+});

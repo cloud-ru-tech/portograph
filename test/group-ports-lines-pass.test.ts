@@ -188,6 +188,38 @@ links: [[lamp.a, hall.gate, {label: ten}], [lamp.b, hall.gate], [lamp.c, hall.do
   });
 });
 
+describe('two links between the same two ports of one group', () => {
+  const sheet = `groups: {hall: {ports: [gate, roof]}}
+nodes: {ash: {group: hall, ports: [a, b]}, elm: {group: hall}, fir: {group: hall, ports: [a, b]}, oak: {}}
+links: [[hall.gate, hall.roof, {label: ten}], [hall.roof, hall.gate], [ash, hall.gate], [elm, ash.b], [fir, hall.gate], [oak, hall.gate]]
+`;
+
+  it('are one parallel set: the label of one holds back both', () => {
+    const net = network(sheet), { drawing } = pg.autoLayout(pg.parse('portograph: 3\n' + sheet), { fast: true }).recommended;
+    expect(portLinks(net, drawing)).toEqual(expect.arrayContaining(['hall.gate~hall.roof', 'hall.roof~hall.gate']));
+    const early = portLinks(net, drawing, false);
+    expect(early).not.toContain('hall.gate~hall.roof');
+    expect(early).not.toContain('hall.roof~hall.gate');
+    // The links of the members and of the node outside do not wait.
+    expect(early).toEqual(expect.arrayContaining(['ash~hall.gate', 'fir~hall.gate', 'oak~hall.gate']));
+  });
+
+  it.each([true, false])('are straight together or bent together in the drawing (fast: %s)', fast => {
+    const { drawing } = pg.autoLayout(pg.parse('portograph: 3\n' + sheet), { fast }).recommended, seen = bends(drawing);
+    expect(seen.get('hall.roof~hall.gate')! > 0).toBe(seen.get('hall.gate~hall.roof')! > 0);
+  });
+
+  it('do not take in a link from a port to itself', () => {
+    const own = `groups: {hall: {ports: [gate, roof]}}
+nodes: {ash: {group: hall}}
+links: [[hall.gate, hall.roof], [hall.gate, hall.gate, {label: ten}], [ash, hall.gate]]
+`;
+    const net = network(own), { drawing } = pg.autoLayout(pg.parse('portograph: 3\n' + own), { fast: true }).recommended;
+    // The link of the port to itself is no link of this pass, so its label holds back no other link.
+    expect(portLinks(net, drawing, false).sort()).toEqual(['ash~hall.gate', 'hall.gate~hall.roof']);
+  });
+});
+
 describe('the small steps of a square route', () => {
   it('go when the run beside them can move', () => {
     const net = network(`groups: {hall: {label: Hall, ports: [door]}}
