@@ -20,6 +20,10 @@ export interface Endpoints {
   exitDir: number;
   /** Last move direction into the goal. */
   enterDir: number;
+  /** Boxes that the wire may not enter, in tracks: the frames of its own outward ends. A move is
+   * refused when it lies between the outer tracks of a box on both axes; a move on an outer track
+   * runs beside the frame. Absent on a wire with no such end. */
+  holes?: readonly Window[];
 }
 
 export interface Window { i0: number; i1: number; j0: number; j1: number }
@@ -173,6 +177,11 @@ export class Searcher {
         const vi = v % grid.nx;
         const vj = (v - vi) / grid.nx;
         if (vi < win.i0 || vi > win.i1 || vj < win.j0 || vj > win.j1) continue;
+        if (ep.holes) {
+          const ui = n % grid.nx, uj = (n - ui) / grid.nx;
+          if (ep.holes.some(r => d2 < 2 ? vj > r.j0 && vj < r.j1 && Math.min(ui, vi) >= r.i0 && Math.max(ui, vi) <= r.i1
+            : vi > r.i0 && vi < r.i1 && Math.min(uj, vj) >= r.j0 && Math.max(uj, vj) <= r.j1)) continue;
+        }
         const s2 = v * 4 + d2;
         const st = stamp[s2];
         // A closed state never reopens (the old test at the end skipped it too,

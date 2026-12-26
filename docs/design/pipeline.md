@@ -128,11 +128,16 @@ family and batch.
   enter bodies, ports, titles or link labels.
 - When no free route exists, the router moves the wires in the way and queues them again, with a
   fixed limit a wire and a fixed expansion budget.
+- An end on a frame leaves to its side (`leavesInward`, `src/attachment.ts`), and the links of a shared port have
+  their own lanes on each side. The search of a wire is limited to that side of the frame: an inward wire stays in it,
+  and an outward wire does not enter it. The router for slanted runs (`angular.ts`) has the same two limits.
 - Each labelled cable then gets a label box beside its own wire (`routing/labels.ts`).
 
 A proposal can give two drafts (the normal route and a channel route); both stay candidates.
 The channel route and the spread retries move boxes. Each changed scene is checked for the required placement relations
 before the router. A refused one keeps its reason beside a good draft (the refusal names the `retry`), and uses no extra proposal.
+On a scene with an end on a frame, a spread retry whose angular route fails tries the orthogonal router too: at most once for each
+of the three scales, and not when the track grid is expensive. `work.frameRetries` counts these routes. They use no proposal.
 
 ## Stage 4 — refine
 
@@ -165,7 +170,8 @@ refusal keeps the errors. The checks:
 - ports: attached to their owner face, inside the frame, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
-  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend;
+  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend; an end on a frame leaves to its side, and its link does not
+  cross that frame elsewhere ([`quality.md`](quality.md));
 - placement relations: each required one holds on the actual boxes and terminals (`placementErrors`,
   `src/placement/measure.ts`). The error `PLACEMENT_VIOLATION` names the statement, the items and the
   measured range or gap. The check needs no routes, so it comes before the links, and a route draft is
@@ -187,6 +193,8 @@ that holds (`keepsPreferences`, `preferences.ts`): frame fitting, block chords, 
 placement trial, free alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
 equal cost can hide that one relation went for another. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
+On a sheet with an end on a frame, `crossing` starts a second time from the original leader when `regional` or `joint` replaced it:
+an early win can hide a clearer drawing that only this start reaches. It is one more run, and `work.adaptive.crossing` counts its probes.
 
 The port order pass uses actual cable crossings to try moving one port past up to 24
 neighbours on the same face. It keeps measured gaps and port identities, skips fixed
@@ -894,8 +902,16 @@ geometry or an old format gives an actionable error. For a different topology it
 differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
 `PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
 the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
-message shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
-the same way, but its topology may differ.
+message shows a value only when it is a number or a fixed word of the schema. 
+Earlier versions drew an unnamed group end on either side of its frame, so a restore does not check that side. A new save
+does. `restoreAutoLayout` remembers the digests of the file for the drawing object that it returns (`replayed.ts`). While the
+geometry and the topology of that object still have these digests, `score` and `saveAutoLayout` excuse its unnamed ends too, so
+an old layout saves to the same bytes. There is no option for it. A new, edited or copied drawing gets the full check of the side,
+and a named group port gets it always.
+
+A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`assertPreviousGeometry`:
+valid boxes, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
+its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full.
 
 ## Stage 9 — export
 

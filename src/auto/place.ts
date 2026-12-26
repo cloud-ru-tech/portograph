@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { GAP } from './grid/layout.js';
 import type { Body, Face, Item, Network, Pin, Placement, Point, Rect, Scene, Terminal } from './types.js';
 
@@ -67,6 +68,7 @@ function orderPorts(net: Network, boxes: Placement, variant: number, outward: bo
   const pins = new Map(net.pins.map(p => [p.id, p]));
   const buses = new Set(net.items.filter(b => b.mesh).map(b => b.id));
   const parents = new Map(net.items.map(b => [b.id,b.parent]));
+  const { onFrame } = frameEnds(net.items);
   net.links.forEach((c, i) => {
     targets.get(c.from)!.push({ end: pins.get(c.to)!, index: i });
     targets.get(c.to)!.push({ end: pins.get(c.from)!, index: i });
@@ -110,7 +112,7 @@ function orderPorts(net: Network, boxes: Placement, variant: number, outward: bo
     }
     const preference = { N: -dy, E: dx, S: dy, W: -dx };
     const priority = (s: Face) => preference[s] - (variant % 2 ? 0.18 : 0.035) * load[s] /
-      (horizontal(s) ? near.w : near.h) - (pin.kind === 'frame' && s === 'N' ? 0.3 : 0);
+      (horizontal(s) ? near.w : near.h) - (onFrame(pin) && s === 'N' ? 0.3 : 0);
     const fixed=plan?.get(pin.id);
     const side = fixed?.side ?? (buses.has(pin.owner) ? (y / far.length < origin.y ? 'N' : 'S')
       : faces.reduce((a, b) => priority(b) > priority(a) ? b : a));
@@ -273,9 +275,10 @@ function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): S
   // line up without squeezing the next port or changing the measured order.
   const byId = new Map(pins.map(p => [p.id,p]));
   const opposite = { N:'S', S:'N', E:'W', W:'E' };
+  const { onFrame } = frameEnds(net.items);
   for (const link of net.links) {
     const a=byId.get(link.from)!, b=byId.get(link.to)!;
-    if (a.fan || b.fan || a.kind==='frame' || b.kind==='frame' || opposite[a.side]!==b.side) continue;
+    if (a.fan || b.fan || onFrame(a) || onFrame(b) || opposite[a.side]!==b.side) continue;
     const axis=horizontal(a.side)?'x':'y';
     const x=center(a)[axis], y=center(b)[axis], u=slack.get(a.id)!, v=slack.get(b.id)!;
     const lo=Math.max(x-u,y-v), hi=Math.min(x+u,y+v);

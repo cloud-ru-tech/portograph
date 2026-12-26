@@ -76,6 +76,9 @@ export interface SearchWork {
   gridSearches: number;
   gridCacheHits: number;
   routes: number;
+  /** Orthogonal routes tried on a spread scene with an end on a frame (`routeProposal`). Not in `routes`: they
+   * take no proposal. Absent when there was none. */
+  frameRetries?: number;
   refinements: number;
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */

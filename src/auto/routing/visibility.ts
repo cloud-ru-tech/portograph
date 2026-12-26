@@ -22,16 +22,22 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
   const parent = new Int32Array(w*h), seen = new Int32Array(w*h);
   const costs = new Float64Array(w*h), heap = new Heap();
   let stamp = 0;
-  function avoid(rect: Rect) {
+  function cells(rect: Rect) {
     // Each navigable cell has room for a different bend on each use.
     const r = expand(rect, size*0.52);
-    const x = Math.max(0, Math.ceil((r.x-bounds.x)/size)), end = Math.min(w, Math.floor((r.x+r.w-bounds.x)/size)+1);
-    const top = Math.max(0, Math.ceil((r.y-bounds.y)/size)), bottom = Math.min(h, Math.floor((r.y+r.h-bounds.y)/size)+1);
+    return { x: Math.max(0, Math.ceil((r.x-bounds.x)/size)), end: Math.min(w, Math.floor((r.x+r.w-bounds.x)/size)+1),
+      top: Math.max(0, Math.ceil((r.y-bounds.y)/size)), bottom: Math.min(h, Math.floor((r.y+r.h-bounds.y)/size)+1) };
+  }
+  function avoid(rect: Rect) {
+    const {x,end,top,bottom} = cells(rect);
     for(let i=top;i<bottom;i++) blocked.fill(1,i*w+x,i*w+end);
   }
+  /** The boxes that only the present route avoids (`route`). */
+  let own: Rect[] = [], closed: Uint8Array | undefined;
   blocks.forEach(avoid);
   function visible(a: Point,b: Point) {
     for(const block of blocks) if(hits(a,b,block)) return false;
+    for(const block of own) if(hits(a,b,block)) return false;
     return true;
   }
   function point(index:number):Point {
@@ -46,7 +52,7 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
     for(let r=0;r<=6;r++){
       for(let j=y-r;j<=y+r;j++) for(let i=x-r;i<=x+r;i++) {
         const k=j*w+i;
-        if(i<0||j<0||i>=w||j>=h||blocked[k]||(r && Math.abs(i-x)!==r && Math.abs(j-y)!==r)) continue;
+        if(i<0||j<0||i>=w||j>=h||blocked[k]||closed?.[k]||(r && Math.abs(i-x)!==r && Math.abs(j-y)!==r)) continue;
         const q=point(k), d=Math.hypot(p.x-q.x,p.y-q.y);
         if(d<distance && visible(p,q)){best=k;distance=d}
       }
@@ -54,8 +60,18 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
     }
     throw Error('No clear exit to the routing mesh');
   }
-  function route(a:Point,b:Point) {
+  /** `keep` are boxes that this route alone avoids: the other side of the frame of its own ends. */
+  function route(a:Point,b:Point,keep:Rect[]=[]) {
+    own=keep;
+    closed=undefined;
     if(visible(a,b)) return [a,b];
+    if(keep.length) {
+      closed=new Uint8Array(w*h);
+      for(const r of keep) {
+        const {x,end,top,bottom}=cells(r);
+        for(let i=top;i<bottom;i++) closed.fill(1,i*w+x,i*w+end);
+      }
+    }
     const start=nearest(a), goal=nearest(b);
     stamp++;
     heap.clear(); heap.push(0,start);
@@ -68,7 +84,7 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
       seen[k]=-stamp;
       const x=k%w;
       for(const to of [x?k-1:-1,x<w-1?k+1:-1,k-w,k+w]){
-        if(to<0||to>=w*h||blocked[to]||seen[to]===-stamp) continue;
+        if(to<0||to>=w*h||blocked[to]||closed?.[to]||seen[to]===-stamp) continue;
         const cost=costs[k]!+1+Math.min(3,load[to]!*0.45);
         if(seen[to]===stamp && costs[to]!<=cost) continue;
         costs[to]=cost;parent[to]=k;seen[to]=stamp;
