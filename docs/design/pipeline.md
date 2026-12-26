@@ -940,14 +940,15 @@ quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never
 A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one primary cable width (2.5 px) on each side. Draw.io gives it a filled text cell.
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
-same visible pill bounds and keep its centre on the device edge. An outer end starts its wire
+same visible pill bounds and keep its centre on the node edge or group frame. An outer end starts its wire
 on the edge of the pill; smoothing measures its lead from there, and draw.io pins it at the
 middle of the edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
-The exports read the drawing and not the topology: they refuse a port that does not stand as its own `turn` says, but
-they cannot find a `turn` that is missing. Save and replay compare it with the input.
+With a supplied or attached topology, export measures group ports again and checks the content, ends and
+frame directions of their links. A binding-only source gives the identities and any stated labels and classes.
+A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and replay check the full topology and measured geometry.
 
 ## Hand layout
 
