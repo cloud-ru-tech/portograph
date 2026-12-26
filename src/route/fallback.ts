@@ -16,8 +16,11 @@ import { COLLISION_EPSILON } from '../geometry/rotated-box.js';
 import { endKey, linkEnds, otherEnd } from './frame-pins.js';
 import type { FramePin, LinkEnd } from './frame-pins.js';
 import { autoFrameFaults } from './check-frame.js';
-import { edgePoint, edgeRoom, padBox } from './fallback-shapes.js';
-import { authoredLanes } from './fallback-lanes.js';
+import { sides } from '../geometry/segments.js';
+import type { Line } from '../geometry/segments.js';
+import { edgePoint, edgeRoom, FRAME_LINE_CLEARANCE, padBox } from './fallback-shapes.js';
+import { NUDGE_GAP, parallelLanes, parallelNudges } from './fallback-lanes.js';
+import { overlaps, throughNodes } from './validate.js';
 import type { PathInfo } from './validate.js';
 import { withoutMidpoints } from '../auto/terminal.js';
 
@@ -39,7 +42,7 @@ const FRAME_LANE = 10;
 const TITLE_BACKDROP = 2;
 /** Pixel allowance for rounding the returned coordinates of a directed pin. */
 const PIN_TOLERANCE = 1e-6;
-const PARAMETERS: Record<string, number> = { segmentPenalty: 50, idealNudgingDistance: 10, shapeBufferDistance: 0 };
+const PARAMETERS: Record<string, number> = { segmentPenalty: 50, idealNudgingDistance: NUDGE_GAP, shapeBufferDistance: 0 };
 /** Nudge the last parts of routes apart, but keep the routes of one named port on its one point. */
 const OPTIONS: Record<string, boolean> = { nudgeOrthogonalSegmentsConnectedToShapes: true, nudgeSharedPathsWithCommonEndPoint: false };
 /** Default deadline for one fallback batch. */
@@ -74,7 +77,7 @@ function frameWalls({ x, y, w, h }: Box, inward: boolean, outside: Box): Box[] {
 }
 
 function addPortShapes(shapes: Map<string, Shape>, ports: ReturnType<typeof framePortBoxes>, pins: Map<string, FramePin>,
-  obstacles: Map<string, Box>, loops: Set<string>) {
+  obstacles: Map<string, Box>, lines: readonly Line[], loops: Set<string>) {
   const shapeOf = new Map<string, string>();
   const byPort = new Map<string, [string, FramePin][]>();
   for (const [key, pin] of pins) byPort.set(pin.port, [...byPort.get(pin.port) ?? [], [key, pin]]);
@@ -96,7 +99,7 @@ function addPortShapes(shapes: Map<string, Shape>, ports: ReturnType<typeof fram
       const room = (face: Side) => {
         const onFace = ends.filter(([, end]) => end.anchor[along] === position && end.exit === face);
         const lead = onFace.some(([key]) => loops.has(key)) ? LOOP_LEAD : onFace.length ? PIN_LEAD : NAME_CLEARANCE;
-        return Math.min(lead, edgeRoom(strip, face, others) / 3);
+        return edgeRoom(strip, face, lead, others, lines);
       };
       const b = !ends.length ? padBox(box, NAME_CLEARANCE) : horizontal
         ? padBox(strip, a, room('N'), z, room('S'))
@@ -121,6 +124,9 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
   if (!links.length) return result;
   const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
   const groupBox = new Map(geo.groups.map(g => [g.id, g.box]));
+  const frameLines = framePins.size ? [...geo.groups].sort(byId).flatMap(g => sides(g.box).map(line => ({ ...line, id: g.id }))) : [];
+  const nearFrames = parallelLanes(frameLines.map(({ id, a, b }) => ({ id, points: [a, b] })),
+    { clearance: FRAME_LINE_CLEARANCE + 2 * COLLISION_EPSILON, clip: true });
   const ownerOf = (e: Endpoint) => 'group' in e ? { kind: 'group' as const, id: e.group, box: groupBox.get(e.group) } : { kind: 'node' as const, id: e.node, box: nodeBox.get(e.node) };
   const portBoxes = framePortBoxes(geo);
   const titles = geo.groups.map(g => ({ id: g.id, box: {
@@ -178,14 +184,14 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
     const a = framePins.get(endKey(l.id, 'from')), b = framePins.get(endKey(l.id, 'to'));
     return a && b && a.port === b.port ? linkEnds.map(which => endKey(l.id, which)) : [];
   }));
-  const shapeOf = addPortShapes(shapes, portBoxes, framePins, obstacles, loops);
+  const shapeOf = addPortShapes(shapes, portBoxes, framePins, obstacles, frameLines, loops);
   const scopedNodes = new Map(geo.nodes.map(n => {
-    const room = (side: Side) => Math.min(CLEARANCE, edgeRoom(n.box, side, [...portBoxes.values()].map(p => p.box)) / 3);
+    const room = (side: Side) => edgeRoom(n.box, side, CLEARANCE, [...portBoxes.values()].map(p => p.box), []);
     return [n.id, padBox(n.box, room('W'), room('N'), room('E'), room('S'))];
   }));
   for (const p of nodeNames) {
     const others = [...obstacles].filter(([id]) => id !== p.node && id !== p.id).map(([, b]) => b);
-    const room = (side: Side) => Math.min(NAME_CLEARANCE, edgeRoom(p.box, side, others) / 3);
+    const room = (side: Side) => edgeRoom(p.box, side, NAME_CLEARANCE, others, []);
     const b = padBox(p.box, room('W'), room('N'), room('E'), room('S'));
     shapes.set('node-port:' + p.id, { id: 'node-port:' + p.id, ...b, pins: [] });
   }
@@ -219,7 +225,7 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
     portEnd.set(key, { end: { shape: node, classId: cls }, side, at });
   }
 
-  const scopedNodePins = new Map<string, FixedPoint & { anchor: RoutePoint }>();
+  const scopedNodePins = new Map<string, FixedPoint & { anchor: RoutePoint; end: BatchEnd }>();
   const endFor = (e: Endpoint, other: Endpoint, link: string, which: LinkEnd, scoped: boolean): BatchEnd => {
     const key = endpointKey(e, link, which);
     const frame = framePins.get(endKey(link, which));
@@ -232,18 +238,33 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
     const named = portEnd.get(key);
     const nodePort = scoped ? namedNode.get(key) : undefined;
     if (nodePort) {
+      const placed = scopedNodePins.get(key);
+      if (placed) return placed.end;
       const cls = classId++, shape = 'node-port:' + key;
-      const anchor = edgePoint(nodePort.box, nodePort.side, nodePort.at);
-      scopedNodePins.set(endKey(link, which), { at: nodePort.at, side: nodePort.side, anchor });
+      const anchor = edgePoint(nodePort.box, nodePort.side, nodePort.at), end = { shape, classId: cls };
+      scopedNodePins.set(key, { at: nodePort.at, side: nodePort.side, anchor, end });
       pin(shape, anchor, nodePort.side, cls, false);
-      return { shape, classId: cls };
+      return end;
     }
     if (named) return named.end;
     const o = ownerOf(e);
     if (o.kind === 'group') {
       const box = o.box!, side = facing(box, centre(ownerOf(other).box!));
-      const at = freeSpot(`group:${o.id}:${side}`, box, side);
-      take(`group:${o.id}:${side}`, side, at);
+      const key2 = `group:${o.id}:${side}`;
+      const point = freeSpot(key2, box, side), axis = side === 'N' || side === 'S' ? 0 : 1;
+      const parallel = frameLines.filter(({ a, b }) => a[axis] === b[axis]).map(({ a }) => a[axis]);
+      const near = (at: number) => parallel.some(x => Math.abs(x - at) <= FRAME_LINE_CLEARANCE);
+      let at = point;
+      if (near(point[axis])) {
+        const lo = axis === 0 ? box.x : box.y, hi = lo + (axis === 0 ? box.w : box.h);
+        const gap = FRAME_LINE_CLEARANCE + PIN_TOLERANCE;
+        const places = parallel.flatMap(x => [x - gap, x + gap]).filter(x =>
+          x > lo && x < hi && !near(x) && !(taken.get(key2) ?? []).some(y => Math.abs(x - y) <= FRAME_LINE_CLEARANCE));
+        // Nearest safe point, then the lower coordinate.
+        places.sort((a, b) => Math.abs(a - point[axis]) - Math.abs(b - point[axis]) || a - b);
+        if (places.length) at = axis === 0 ? [places[0]!, point[1]] : [point[0], places[0]!];
+      }
+      take(key2, side, at);
       result.portPoints.set(key, [{ side, at }]);
       return { x: at[0], y: at[1] };
     }
@@ -271,12 +292,12 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
   // connector must not block a different connector that is allowed to cross it.
   const frameObstacle = (id: string) => {
     const box = groupBox.get(id)!;
-    const foreign = [...nodeBox.values(), ...[...portBoxes.values()].filter(p => p.frame.id !== id).map(p => p.box)];
+    const foreign = [...obstacles].flatMap(([owner, obstacle]) => portBoxes.get(owner)?.frame.id === id ? [] : [obstacle]);
     const pins = [...framePins.values()].filter(p => portBoxes.get(p.port)?.frame.id === id && p.side === p.exit);
     const room = (side: Side) => {
       const axis = side === 'N' || side === 'S' ? 1 : 0;
       const limit = Math.min(...pins.filter(p => p.side === side).map(p => Math.abs(p.anchor[axis] - p.at[axis]) - NAME_CLEARANCE));
-      return Math.max(STROKE_CLEARANCE, Math.min(FRAME_LANE, limit, edgeRoom(box, side, foreign) / 3));
+      return edgeRoom(box, side, Math.max(0, Math.min(FRAME_LANE, limit)), foreign, frameLines);
     };
     return padBox(box, room('W'), room('N'), room('E'), room('S'));
   };
@@ -323,21 +344,34 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
       shapes: [...visible, ...walls], connectors };
   });
 
-  const nearAuthored = authoredLanes(framePins.size ? authored : []);
+  const nearAuthored = parallelLanes(framePins.size ? authored : []);
   const first = new Map<string, RoutePoint[]>();
-  const causes = new Map<string, { authored: string[]; earlier: string[] }>();
+  const causes = new Map<string, string[]>();
+  const byLink = new Map(routable.map(l => [l.id, l]));
   const retry = (routes: Answer[]): Batch[] => {
     for (const { id, points } of routes) first.set(id, points);
     const earlier: Answer[] = [];
     return batches.flatMap(batch => {
-      const shared = authoredLanes(earlier, true);
+      const shared = parallelLanes(earlier, { protectTurns: true });
+      const paths = batch.connectors.flatMap(({ id }) => {
+        const path = inspect(byLink.get(id)!, first.get(id) ?? []);
+        return 'points' in path ? [path] : [];
+      });
+      const sameSet = overlaps(paths);
       const changes = batch.connectors.flatMap(connector => {
-        if (!linkEnds.some(which => framePins.has(endKey(connector.id, which)))) return [];
         const points = first.get(connector.id) ?? [];
-        const lanes = nearAuthored(points), autos = shared(points);
-        if (!lanes.length && !autos.length) return [];
-        causes.set(connector.id, { authored: [...new Set(lanes.map(l => l.link))], earlier: [...new Set(autos.map(l => l.link))] });
-        const guards = [...lanes, ...autos].map(({ box }, i) => ({ id: 'lane:' + i, ...box, pins: [] }));
+        const frameGuard = nearFrames(points);
+        const scoped = linkEnds.some(which => framePins.has(endKey(connector.id, which)));
+        if (!scoped && !frameGuard.length) return [];
+        const lanes = scoped ? nearAuthored(points) : [], autos = scoped ? shared(points) : [];
+        const peers = new Set(sameSet.filter(p => p.b === connector.id).map(p => p.a));
+        const peersWithSharedRuns = parallelLanes(paths.filter(path => peers.has(path.id)), { protectTurns: true })(points);
+        const names = scoped ? portObstacles(byLink.get(connector.id)!).filter(o =>
+          points.slice(1).some((p, i) => segmentHitsBox(points[i]!, p, o.box))) : [];
+        if (!lanes.length && !autos.length && !frameGuard.length && !peersWithSharedRuns.length && !names.length) return [];
+        causes.set(connector.id, [...new Set(lanes.map(l => l.link))]);
+        const guards = [...lanes, ...autos, ...frameGuard, ...peersWithSharedRuns, ...names]
+          .map(({ box }, i) => ({ id: 'lane:' + i, ...box, pins: [] }));
         return [{ ...batch, shapes: [...batch.shapes, ...guards], connectors: [connector] }];
       });
       for (const { id } of batch.connectors) {
@@ -360,13 +394,20 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
     return result;
   }
   const answers = new Map(answer.map(a => [a.id, a.points]));
+  function portObstacles(l: FallbackLink) {
+    const ends = [endpointPort(l.from), endpointPort(l.to)];
+    return [...portBoxes].map(([id, p]) => ({
+      id, box: ends.includes(id) ? p.box : padBox(p.box, 1 + 2 * COLLISION_EPSILON),
+    })).concat(titles, nodeNames.filter(p => !ends.includes(p.id))).sort(byId);
+  }
   function inspect(l: FallbackLink, pts: RoutePoint[]): FallbackRoute | FallbackFailure {
     const from = framePins.get(endKey(l.id, 'from')), to = framePins.get(endKey(l.id, 'to'));
     const groupPin = from ?? to;
     const failed = (reason: string, ids?: string[]): FallbackFailure => ({ id: l.id, code: 'fallback-failed', reason, ...(ids ? { ids } : {}) });
     const closeToPin = (p: RoutePoint, q: RoutePoint) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= PIN_TOLERANCE;
     const a = ownerOf(l.from), b = ownerOf(l.to);
-    const start = from ?? scopedNodePins.get(endKey(l.id, 'from')), finish = to ?? scopedNodePins.get(endKey(l.id, 'to'));
+    const nodePin = (which: LinkEnd) => groupPin ? scopedNodePins.get(endpointPort(l[which]) ?? '') : undefined;
+    const start = from ?? nodePin('from'), finish = to ?? nodePin('to');
     const endSide = (frame: (FixedPoint & { anchor: RoutePoint }) | undefined, box: Box, at: RoutePoint) => frame
       ? closeToPin(at, frame.anchor) ? frame.side : undefined
       : sideAt(box, at);
@@ -381,45 +422,83 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
     if (groupPin) {
       const fault = autoFrameFaults(input, portBoxes, l, { points })[0];
       if (fault) return failed(fault.message, [fault.group, fault.port]);
-      const close = nearAuthored(pts)[0];
-      if (close) {
-        return failed(`the route at group port ${groupPin.port} runs too close to the authored lane of ${close.link}`,
-          [portBoxes.get(groupPin.port)!.frame.id, groupPin.port, close.link]);
-      }
       // libavoid can return an intersecting or diagonal straight line when it finds no path.
       // Test its visible pieces, so the two hidden centre-to-pin leads can meet their boxes.
-      const nodeEnds = [endpointPort(l.from), endpointPort(l.to)];
-      const obstacles = [...portBoxes].map(([id, p]) => ({
-        id, box: nodeEnds.includes(id) ? p.box : padBox(p.box, 1 + 2 * COLLISION_EPSILON),
-      })).concat(titles, nodeNames.filter(p => !nodeEnds.includes(p.id))).sort(byId);
-      // At a node port the pin stays on the body, under its own name. The group-port
-      // pins are already on their painted edges and can be checked for re-entry.
-      const hit = obstacles.find(o => pts.slice(1).some((p, i) => segmentHitsBox(pts[i]!, p, o.box)));
+      const hit = portObstacles(l).find(o => pts.slice(1).some((p, i) => segmentHitsBox(pts[i]!, p, o.box)));
       if (hit) return failed(`the route at group port ${groupPin.port} goes through the name box of ${hit.id}`, [portBoxes.get(groupPin.port)!.frame.id, groupPin.port, hit.id]);
+      const nodes = throughNodes({ id: l.id, points, from: '', to: '', owners: [a, b].filter(e => e.kind === 'node').map(e => e.id) }, geo.nodes);
+      if (nodes.length) return failed(`the route at group port ${groupPin.port} enters node ${nodes[0]}`, [groupPin.port, nodes[0]!]);
       if (pts.slice(1).some((p, i) => Math.abs(pts[i]![0] - p[0]) > COLLISION_EPSILON && Math.abs(pts[i]![1] - p[1]) > COLLISION_EPSILON)) {
         return failed(`libavoid gave no orthogonal route for group port ${groupPin.port}`, [groupPin.port]);
       }
     }
+    const nearFrame = nearFrames(pts)[0];
+    if (nearFrame) return failed(`the route runs along the frame line of ${nearFrame.link}`, [nearFrame.link]);
     const line = groupPin ? withoutMidpoints(points.map(([x, y]) => ({ x, y }))).map(({ x, y }): RoutePoint => [x, y]) : points;
     return { id: l.id, points: line, fromSide, toSide, from: endpointKey(l.from, l.id, 'from'), to: endpointKey(l.to, l.id, 'to') };
   }
-  for (const l of routable) {
-    let routed = inspect(l, answers.get(l.id) ?? []);
-    const cause = causes.get(l.id);
-    // Keep an otherwise drawable primary path if separating it from another auto fails.
-    // The usual overlap check still reports the two links by name.
-    if ('code' in routed && cause?.earlier.length && !cause.authored.length) {
-      routed = inspect(l, first.get(l.id) ?? []);
-    }
-    if ('code' in routed) {
-      if (cause?.authored.length) {
-        routed.ids = [...new Set([...(routed.ids ?? []), ...cause.authored])];
-        routed.reason = `too close to the authored lane of ${cause.authored.join(', ')} and no clear retry was found (${routed.reason})`;
+  const primary = new Map(routable.map(l => [l.id, inspect(l, first.get(l.id) ?? answers.get(l.id) ?? [])]));
+  const selected = new Map(primary);
+  const selectedRaw = new Map(routable.map(l => [l.id, first.get(l.id) ?? answers.get(l.id) ?? []]));
+  const earlier: string[] = [];
+  for (const batch of batches) {
+    const ids = batch.connectors.map(c => c.id);
+    for (const id of ids) {
+      if (!causes.has(id)) continue;
+      const l = byLink.get(id)!;
+      const scoped = linkEnds.some(which => framePins.has(endKey(id, which)));
+      const lanes = scoped ? nearAuthored : () => [];
+      const others = [...authored, ...[...earlier, ...ids].flatMap(other => {
+        const path = selected.get(other);
+        return other !== id && path && 'points' in path ? [path] : [];
+      })];
+      const tryRoute = (pts: RoutePoint[]) => {
+        const candidate = inspect(l, pts);
+        if (!preferRetry(selected.get(id)!, candidate, others, lanes(selectedRaw.get(id)!), lanes(pts))) return;
+        selected.set(id, candidate);
+        selectedRaw.set(id, pts);
+      };
+      tryRoute(answers.get(id) ?? []);
+      if (scoped) {
+        // A guard may close a crossing. Also try bounded shifts of an internal
+        // run or bend while the surrounding pieces and pins keep their directions.
+        for (const points of parallelNudges(selectedRaw.get(id)!)) tryRoute(points);
       }
-      result.failed.push(routed);
+    }
+    earlier.push(...ids);
+  }
+  for (const l of routable) {
+    const routed = selected.get(l.id)!;
+    const cause = causes.get(l.id);
+    const pin = framePins.get(endKey(l.id, 'from')) ?? framePins.get(endKey(l.id, 'to'));
+    const tooClose = pin && nearAuthored(selectedRaw.get(l.id)!)[0];
+    if ('code' in routed || tooClose) {
+      const failure: FallbackFailure = 'code' in routed ? routed : { id: l.id, code: 'fallback-failed',
+        reason: `the route at group port ${pin!.port} runs too close to the authored lane of ${tooClose!.link}`,
+        ids: [portBoxes.get(pin!.port)!.frame.id, pin!.port, tooClose!.link] };
+      if (cause?.length) {
+        failure.ids = [...new Set([...(failure.ids ?? []), ...cause])];
+        failure.reason = `too close to the authored lane of ${cause.join(', ')} and no clear retry was found (${failure.reason})`;
+      }
+      result.failed.push(failure);
     } else result.routes.push(routed);
   }
   return result;
+}
+
+/** Compare the retry and first route against authored paths, earlier sets' selected
+ * paths and the other paths of this set. Count each conflicting link once, including
+ * authored lane clearance. A valid retry replaces a valid first route only when it
+ * strictly reduces that count. A failed retry or a tie keeps the first result. */
+function preferRetry(first: FallbackRoute | FallbackFailure, retry: FallbackRoute | FallbackFailure,
+  others: PathInfo[], firstLanes: { link: string }[], retryLanes: { link: string }[]): boolean {
+  if ('code' in retry || (retryLanes.length && !firstLanes.length && 'points' in first)) return false;
+  if ('code' in first) return true;
+  const count = (path: PathInfo, lanes: { link: string }[]) => new Set([
+    ...lanes.map(l => l.link),
+    ...overlaps([path, ...others]).flatMap(pair => pair.a === path.id ? [pair.b] : pair.b === path.id ? [pair.a] : []),
+  ]).size;
+  return count(retry, retryLanes) < count(first, firstLanes);
 }
 
 class FallbackTimeout extends Error {}

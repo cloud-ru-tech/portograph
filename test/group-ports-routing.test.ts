@@ -552,7 +552,7 @@ links:
     expect(Math.abs(vertical(authored)[0]![0] - vertical(fallback)[0]![0])).toBeGreaterThanOrEqual(3);
   });
 
-  it('names the authored lanes from the first attempt when a retry fails', async () => {
+  it('clears both authored lanes beside a named group port', async () => {
     const doc = parseInput(`portograph: 3
 groups:
   g1:
@@ -603,10 +603,8 @@ links:
   L8: auto`;
     const resolved = checkLayoutText(doc, text).resolved!;
     const result = await routeLayout(doc, resolved);
-    expect(result.errors).toContainEqual(expect.objectContaining({
-      code: 'fallback-failed', link: 'L8', ids: expect.arrayContaining(['g1.x1#1', 'L3', 'L1']),
-      message: expect.stringContaining('authored lane of L3, L1'),
-    }));
+    expect(result.errors).toEqual([]);
+    expect(result.routes.links.some(l => l.id === 'L8')).toBe(true);
   });
 
   it('uses the same reference link in port identity errors after reversing declarations', async () => {
@@ -620,6 +618,44 @@ links:
         ['L6', 'L4', 'n21.gate#1'],
       ]);
     }
+  });
+
+  const recheck = JSON.parse(readFileSync('test/fixtures/group-ports/frame-fallback-recheck.json', 'utf8')) as
+    { name: string; input: unknown; layout: unknown }[];
+  it.each(recheck.filter(c => !c.name.startsWith('retry-')))('routes $name without a refusal', async ({ name, input, layout }) => {
+    const doc = parseInput(JSON.stringify(input));
+    const text = JSON.stringify(layout);
+    if (name === 'share2-N') {
+      // The old layout already had a shared line. Both connectors must still reach the shared node port.
+      const resolved = checkLayoutText(doc, text).resolved!;
+      const routed = await routeLayout(doc, resolved);
+      expect(routed.routes.links).toHaveLength(2);
+      expect(routed.errors.every(e => e.code === 'fallback-overlap')).toBe(true);
+      await checkOrder(doc, text, routed);
+      return;
+    }
+    const result = await draw(doc, text);
+    expect(result.routes.links).toHaveLength(doc.links.length);
+    if (name === 'foreign-frame-400319') {
+      const points = result.routes.links.find(l => l.id === 'L3')!.points;
+      const frame = result.geometry.groups.find(g => g.id === 'c0')!.box;
+      for (const [i, b] of points.slice(1).entries()) {
+        const a = points[i]!;
+        if (a[1] !== b[1] || Math.min(a[0], b[0]) >= frame.x + frame.w || Math.max(a[0], b[0]) <= frame.x) continue;
+        expect(Math.min(Math.abs(a[1] - frame.y), Math.abs(a[1] - frame.y - frame.h))).toBeGreaterThan(0.5);
+      }
+    }
+  });
+
+  it('reduces shared lines in the review retry fixture', async () => {
+    const repro = recheck.find(c => c.name === 'retry-500042')!;
+    const doc = parseInput(JSON.stringify(repro.input));
+    const text = JSON.stringify(repro.layout);
+    const resolved = checkLayoutText(doc, text).resolved!;
+    const result = await routeLayout(doc, resolved);
+    expect(result.routes.links).toHaveLength(doc.links.length);
+    expect(result.errors.filter(e => e.code === 'fallback-overlap').length).toBeLessThan(2);
+    await checkOrder(doc, text, result);
   });
 
   it('refuses an edited explicit-id auto link even if it still names a declared port', async () => {
