@@ -150,11 +150,9 @@ links: [[lamp.a, yard.p], [yard.p, hall.p], [hall.p, pine.a]]`;
     for (const x of line) expect(x).toBeCloseTo(line[0]!, 9);
   });
 
-  // On the left and the right side the title strip puts the member below the middle of its frame, where the node outside
-  // stands. No terminal has that slack; a move of the node owns that case.
   const flows = { N: 'TB', S: 'BT', W: 'LR', E: 'RL' } as const;
   it.each(sides.flatMap(side => (['free', 'grid', 'general'] as const).map(engine => [side, engine] as const)))(
-    'is on side %s in the %s search, and straight on top and bottom', (side, engine) => {
+    'is on side %s in the %s search, and straight through the frame', (side, engine) => {
       const doc = read(`
 sheet: {flow: ${flows[side]}}
 groups: {hall: {ports: [p]}}
@@ -163,8 +161,7 @@ links: [[lamp.a, hall.p], [hall.p, pine.a]]`);
       const { drawing } = pg.autoLayout(doc, { engine, fast: true }).recommended;
       expect(pg.evaluate(makeNetwork(doc), drawing).errors).toEqual([]);
       expect(pin(drawing, 'hall.p').side).toBe(side);
-      const outer = drawing.links.find(w => w.from === 'lamp.a')!.points;
-      const points = side === 'N' || side === 'S' ? drawing.links.flatMap(w => w.points) : outer, axis = side === 'N' || side === 'S' ? 'x' : 'y';
+      const points = drawing.links.flatMap(w => w.points), axis = side === 'N' || side === 'S' ? 'x' : 'y';
       for (const p of points) expect(p[axis]).toBeCloseTo(points[0]![axis], 6);
     });
 });

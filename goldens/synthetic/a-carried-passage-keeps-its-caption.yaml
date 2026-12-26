@@ -1,0 +1,7 @@
+# Expected: The outside node and the frame port move together. The caption follows their wire.
+portograph: 3
+groups: {hall: {label: A, ports: [lane]}}
+nodes: {h0: {group: hall, ports: [a, b]}, h1: {group: hall, ports: [a, b]}, o0: {ports: [a, b]}}
+links:
+  - [hall.lane, h0.a]
+  - [o0, hall.lane, {label: uplink}]
