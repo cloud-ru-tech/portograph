@@ -39,16 +39,17 @@ export function checkAttachments(layout: ResolvedLayout, result: RouteResult, dr
     const seen = new Map<string, number>();
     for (const p of list) seen.set(p.id, (seen.get(p.id) ?? 0) + 1);
     for (const [id, slot] of expected) {
-      const n = seen.get(id) ?? 0, node = nodes.get(slot.owner.id);
-      const location = node ? cell(node.cell) : `$.ports.${slot.owner.id}`;
-      if (n !== 1) { defects.push({ code: 'port-place', ids: [id, slot.owner.id], location, message: n ? `Port is drawn ${n} times in the ${name}.` : `Port is not drawn in the ${name}.`, hint: hint(slot.owner.id) }); continue; }
+      const owner = slot.node!;
+      const n = seen.get(id) ?? 0, node = nodes.get(owner);
+      const location = node ? cell(node.cell) : `$.ports.${owner}`;
+      if (n !== 1) { defects.push({ code: 'port-place', ids: [id, owner], location, message: n ? `Port is drawn ${n} times in the ${name}.` : `Port is not drawn in the ${name}.`, hint: hint(owner) }); continue; }
       const p = list.find(x => x.id === id)!;
-      if (p.node !== slot.owner.id || p.side !== slot.side || !node || !onSide(node.box, slot.side, p.at)) {
-        defects.push({ code: 'port-place', ids: [id, slot.owner.id], location, message: `Port is at ${fmt(p.at)} in the ${name}, not on side ${slot.side} of node ${slot.owner.id}.`, hint: hint(slot.owner.id) });
+      if (p.node !== owner || p.side !== slot.side || !node || !onSide(node.box, slot.side, p.at)) {
+        defects.push({ code: 'port-place', ids: [id, owner], location, message: `Port is at ${fmt(p.at)} in the ${name}, not on side ${slot.side} of node ${owner}.`, hint: hint(owner) });
         continue;
       }
       const other = placeOf.get(id);
-      if (other && !near(other, p.at)) defects.push({ code: 'port-place', ids: [id, slot.owner.id], location, message: `Port is at ${fmt(other)} in the geometry but at ${fmt(p.at)} in the routes.`, hint: hint(slot.owner.id) });
+      if (other && !near(other, p.at)) defects.push({ code: 'port-place', ids: [id, owner], location, message: `Port is at ${fmt(other)} in the geometry but at ${fmt(p.at)} in the routes.`, hint: hint(owner) });
       if (!other) placeOf.set(id, p.at);
     }
     for (const id of seen.keys()) if (!expected.has(id)) defects.push({ code: 'port-place', ids: [id], location: '$.ports', message: `A port ${id} is drawn in the ${name}, but no port list holds it.`, hint: 'Route the sheet again.' });

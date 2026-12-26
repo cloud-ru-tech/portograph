@@ -130,7 +130,7 @@ describe('S4: render --preview shows the even places of a failed alignment', () 
   it('the layout-check preview draws both sides of the cycle without align', () => {
     const c = checkLayoutText(parseInput(read('align-both.input.yaml')), read('align-both.layout.yaml'));
     expect(c.resolved).toBeUndefined();
-    expect(c.preview!.ports!.filter(s => s.align).map(s => `${s.owner.id} ${s.side}`)).toEqual([]);
+    expect(c.preview!.ports!.filter(s => s.align).map(s => `${s.node} ${s.side}`)).toEqual([]);
   });
 });
 

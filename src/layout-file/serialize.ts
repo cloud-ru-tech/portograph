@@ -1,6 +1,7 @@
 import { stringify } from 'yaml';
 import { channelName } from './route.js';
 import { parsePortsValue } from './parse.js';
+import { portSlotOwner } from './types.js';
 import type { AttachEnd, CellRect, ResolvedLayout, ResolvedPortSlot } from './types.js';
 
 export const cellText = (r: CellRect): string => {
@@ -22,7 +23,7 @@ export function stringifyLayout(layout: ResolvedLayout): string {
   const pointOf = (e: AttachEnd) => `${sideOf(e)} ${e.point}`;
   const pointsOnSide = new Map<string, Set<string>>();
   const fixed = new Map<string, number>();
-  const slotEnds: AttachEnd[] = (layout.ports ?? []).map(p => ({ owner: p.owner, point: p.point, side: p.side, position: p.order, order: 0 }));
+  const slotEnds: AttachEnd[] = (layout.ports ?? []).map(p => ({ owner: portSlotOwner(p), point: p.point, side: p.side, position: p.order, order: 0 }));
   for (const e of [...ends, ...slotEnds]) {
     pointsOnSide.set(sideOf(e), (pointsOnSide.get(sideOf(e)) ?? new Set()).add(e.point));
     if (e.position !== undefined) fixed.set(pointOf(e), e.position);
@@ -53,7 +54,7 @@ export function stringifyLayout(layout: ResolvedLayout): string {
     lines.push('ports:');
     for (const [kind, owners] of [['node', layout.nodes], ['group', layout.groups]] as const) {
       for (const { id } of owners) {
-        const own = layout.ports.filter(p => p.owner.kind === kind && p.owner.id === id);
+        const own = layout.ports.filter(p => p[kind] === id);
         if (!own.length) continue;
         const sides = (['N', 'E', 'S', 'W'] as const).map(side => own.filter(p => p.side === side).sort((a, b) => a.order - b.order)).filter(g => g.length);
         lines.push(`  ${key(id)}: ${sides.map(g => `${g[0]!.side}${g[0]!.align ? ' align' : ''} ${portRunsText(g)}`).join(' ')}`);

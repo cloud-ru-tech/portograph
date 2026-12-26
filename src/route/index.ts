@@ -24,7 +24,7 @@ const fmt = (p: RoutePoint) => `(${Math.round(p[0] * 10) / 10}, ${Math.round(p[1
  * not possible is an error with the link ids and the reason. The router does not repair it.
  */
 export async function routeLayout(input: InputDocument, layout: ResolvedLayout, options: RouteOptions = {}): Promise<RouteResult> {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, layout);
   const errors: RouteIssue[] = [], warnings: RouteIssue[] = [];
   const error = (code: RouteIssueCode, links: string[], message: string, details?: Pick<RouteIssue, 'ids' | 'where' | 'end'>) =>
     errors.push({ severity: 'error', code, link: links[0]!, links, message, ...details });
@@ -155,8 +155,9 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   for (const p of points.values()) if (p.ends.length) portPoints.set(p.name, [{ side: p.side, at: [...pass.points.get(p.key)!] }]);
   const ports = (layout.ports ?? []).flatMap(slot => {
     if (!slot.port) return [];
-    const at = pass.points.get(`${slot.owner.kind}:${slot.owner.id}:${slot.side}:${slot.point}`)!;
-    return [{ id: slot.point, node: slot.owner.id, side: slot.side, at: [...at] as RoutePoint }];
+    const node = slot.node!;
+    const at = pass.points.get(`node:${node}:${slot.side}:${slot.point}`)!;
+    return [{ id: slot.point, node, side: slot.side, at: [...at] as RoutePoint }];
   });
   return { portPoints: Object.fromEntries(portPoints), routes: { links, ...(buses.length ? { buses } : {}), ...(ports.length ? { ports } : {}) }, geometry: geo, channelLanes, errors, warnings };
 }

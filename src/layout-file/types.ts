@@ -113,8 +113,10 @@ export interface AttachEnd {
 }
 
 /** One slot of a port list after the check: a declared port, or a gap. `point` is the port key `owner.port#n` or a gap key. */
-export interface ResolvedPortSlot {
-  owner: AttachEnd['owner'];
+export type ResolvedPortSlot = (
+  | { node: string; group?: never }
+  | { group: string; node?: never }
+) & {
   side: Side;
   /** Position on the side, from 1, counting the gaps. */
   order: number;
@@ -123,6 +125,10 @@ export interface ResolvedPortSlot {
   port?: { name: string; ordinal: number };
   /** The side has `align`. */
   align?: true;
+};
+
+export function portSlotOwner(slot: ResolvedPortSlot): AttachEnd['owner'] {
+  return slot.group === undefined ? { kind: 'node', id: slot.node } : { kind: 'group', id: slot.group };
 }
 
 export interface ResolvedLink {

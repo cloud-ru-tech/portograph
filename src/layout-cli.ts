@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { parseInput } from './parse.js';
+import { handGroupPortDiagnostic } from './group-port-guard.js';
 import { checkLayoutText } from './layout-file/check.js';
 import type { LayoutIssue } from './layout-file/types.js';
 import { computeGeometry } from './geometry/geometry.js';
@@ -35,7 +36,7 @@ export async function layoutMain(args: string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(computeGeometry(input, check.resolved), null, 2)}\n`);
     return 0;
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : 'Failed'}\n`);
+    process.stderr.write(`${handGroupPortDiagnostic(error) ?? (error instanceof Error ? error.message : 'Failed')}\n`);
     return 1;
   }
 }

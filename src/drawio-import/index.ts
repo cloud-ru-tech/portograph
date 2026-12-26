@@ -273,7 +273,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
 
     // Ports.
     const ports = readPortsResult && original.ports
-      ? original.nodes.flatMap(n => keptPorts.has(n.id) ? original.ports!.filter(s => s.owner.kind === 'node' && s.owner.id === n.id) : readPortsResult.filter(s => s.owner.kind === 'node' && s.owner.id === n.id))
+      ? original.nodes.flatMap(n => keptPorts.has(n.id) ? original.ports!.filter(s => s.node === n.id) : readPortsResult.filter(s => s.node === n.id))
       : undefined;
     const portNodes = new Set([...portsChanged].filter(n => !keptPorts.has(n)));
 
@@ -434,7 +434,7 @@ function readPorts(original: ResolvedLayout, edited: Map<string, DrawioCell>) {
   const out: ResolvedPortSlot[] = [];
   const sides: Side[] = ['N', 'E', 'S', 'W'];
   for (const n of original.nodes) {
-    const own = original.ports.filter(s => s.owner.kind === 'node' && s.owner.id === n.id);
+    const own = original.ports.filter(s => s.node === n.id);
     if (!own.length) continue;
     const node = absoluteBox(edited, n.id);
     const seen: { slot: ResolvedPortSlot; side: Side; along: number }[] = [], missing: ResolvedPortSlot[] = [];
@@ -465,8 +465,8 @@ function readPorts(original: ResolvedLayout, edited: Map<string, DrawioCell>) {
       // The same number of ports on the side: the gaps keep their slots. Else the side has no gaps.
       const slots = template.filter(s => s.port).length === list.length ? template.map(s => s.port ? list.shift()! : s) : list;
       slots.forEach((s, i) => out.push(s.port
-        ? { owner: s.owner, side, order: i + 1, point: s.point, port: s.port, ...align }
-        : { owner: s.owner, side, order: i + 1, point: `${n.id}:gap:${side}:${i + 1}`, ...align }));
+        ? { node: n.id, side, order: i + 1, point: s.point, port: s.port, ...align }
+        : { node: n.id, side, order: i + 1, point: `${n.id}:gap:${side}:${i + 1}`, ...align }));
     }
   }
   return { ports: out, changed };

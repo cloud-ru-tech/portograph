@@ -37,7 +37,7 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
   pitch: (node: string, side: Side) => number, room: (node: string, side: Side) => number) {
   const places = new Map<string, number>(), pinned = new Set<string>(), problems: AlignProblem[] = [];
   const slots = layout.ports ?? [];
-  const sides = [...new Set(slots.filter(s => s.align).map(s => `${s.owner.id} ${s.side}`))];
+  const sides = [...new Set(slots.filter(s => s.align).map(s => `${s.node} ${s.side}`))];
   if (!sides.length) return { places, pinned, problems };
   const horizontal = (s: Side) => s === 'N' || s === 'S';
   const range = (node: string, side: Side): [number, number] => { const b = box(node); return horizontal(side) ? [b.x, b.x + b.w] : [b.y, b.y + b.h]; };
@@ -64,7 +64,7 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
   /** Resolves one side; false when a target is on an align side that is not finished yet. */
   const resolve = (sideKey: string): boolean => {
     const [node, side] = sideKey.split(' ') as [string, Side];
-    const own = slots.filter(s => s.owner.id === node && s.side === side).sort((a, b) => a.order - b.order);
+    const own = slots.filter(s => s.node === node && s.side === side).sort((a, b) => a.order - b.order);
     const rest = (others.get(sideKey) ?? []).sort((a, b) => a.order - b.order);
     const p = pitch(node, side), r = room(node, side), [lo, hi] = range(node, side);
     const local: AlignProblem[] = [];
@@ -148,7 +148,7 @@ export function alignPorts(layout: ResolvedLayout, box: (node: string) => Box, c
       for (const sideKey of next) {
         const [node, side] = sideKey.split(' ') as [string, Side], w = waits.get(sideKey)!, [on, os] = w.side.split(' ');
         problems.push({ link: w.link, ids: [w.link, node], message: `side ${side} of ${node} has align, and its link ${w.link} is straight to a link end on side ${os} of ${on}, which has align too and waits in turn for side ${side} of ${node}; no side can come first, so remove align from ports.${node} ${side} or from ports.${on} ${os}, or give ${w.link} another route` });
-        const own = slots.filter(s => s.owner.id === node && s.side === side);
+        const own = slots.filter(s => s.node === node && s.side === side);
         done.set(sideKey, evenPlaces(node, side, own, others.get(sideKey) ?? []));
       }
       break;

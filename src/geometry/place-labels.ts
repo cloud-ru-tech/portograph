@@ -3,7 +3,7 @@ import { DEFAULT_STYLE } from './style.js';
 import { pictureLabelCollisions } from './picture-collisions.js';
 import type { Endpoint, InputDocument, Port } from '../schema.js';
 import { HAND_GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
-import type { Side } from '../layout-file/types.js';
+import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { linkIds } from '../link-id.js';
 import { measureText, portPill, RENDER_FONTS } from '../text/index.js';
 import { linkLabelBox, labelPosition } from './link-label.js';
@@ -19,8 +19,8 @@ export const longestSegment = labelPosition;
  * (`turned`), so `box.w` is the pill height and `box.h` its length. `ends` are the links and buses that end on it.
  */
 export interface DrawnPort { id: string; owner: string; port: Port; point: Point; side: Side; box: Box; turned: boolean; ends: string[] }
-export function placeLabels(input: InputDocument, geometry: Geometry, routes: RenderRoutes = { links: [] }, options: { partial?: boolean } = {}) {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
+export function placeLabels(input: InputDocument, geometry: Geometry, routes: RenderRoutes = { links: [] }, options: { partial?: boolean; layout?: Pick<ResolvedLayout, 'ports'> } = {}) {
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, options.layout);
   const ids = linkIds(input);
   const contentIds = [...geometry.groups.map(g => g.id), ...geometry.nodes.map(n => n.id), ...ids];
   if (new Set(contentIds).size !== contentIds.length) throw new Error('Render requires distinct node, group and link ids for editable cells');

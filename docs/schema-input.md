@@ -142,8 +142,9 @@ groups:
     ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
 ```
 
-The v3 and v1 readers accept group ports. Automatic and hand layout currently refuse a topology
-that declares any group ports, with the message “Layout does not support group ports yet”.
+The v3 and v1 readers accept group ports. The [hand layout file](schema-layout.md#ports) can be checked and
+written with group ports. Automatic layout and the hand geometry, route, picture check and render steps
+report “Layout does not support group ports yet” for these sheets.
 
 Roles form a closed list. Both nodes and groups accept only these values:
 
@@ -432,7 +433,7 @@ Common diagnostic codes:
 - **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
-- Automatic layout reports `GROUP_PORTS_UNSUPPORTED` for a topology with group ports. Hand layout reports `group-ports-unsupported`.
+- Automatic layout reports `GROUP_PORTS_UNSUPPORTED` for a topology with group ports. Hand drawing commands report `group-ports-unsupported`. The `check-layout` command validates the layout file in cell space.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.
 

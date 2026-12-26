@@ -2,6 +2,7 @@ import { placeLabels } from '../geometry/place-labels.js';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { parseInput } from '../parse.js';
+import { handGroupPortDiagnostic } from '../group-port-guard.js';
 import { checkLayoutText } from '../layout-file/check.js';
 import { routeLayout } from '../route/index.js';
 import { renderSvg, renderDrawio, renderPng } from './index.js';
@@ -78,7 +79,7 @@ export async function renderMain(args: string[]): Promise<number> {
     const failed = !check.resolved || routed.errors.length > 0;
     if (failed && !preview) return 1;
     if (failed) process.stderr.write('preview: the layout has errors; the picture shows the even places of the sides with a port-align error, and exit code 1 stays\n');
-    const placed = placeLabels(input, routed.geometry, routed.routes);
+    const placed = placeLabels(input, routed.geometry, routed.routes, { layout });
     for (const collision of placed.collisions) process.stderr.write(`warning ${collision.message}\n`);
     const render = extension === '.svg' ? renderSvg : extension === '.drawio' ? renderDrawio : renderPng;
     // A drawio file carries the layout file text only when the layout check and the router give no errors:
@@ -89,7 +90,7 @@ export async function renderMain(args: string[]): Promise<number> {
     return failed ? 1 : 0;
   } catch (error) {
     const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-    process.stderr.write(`${missing ? `File not found: ${(error as NodeJS.ErrnoException).path}` : error instanceof Error ? error.message : 'Render failed'}\n`);
+    process.stderr.write(`${handGroupPortDiagnostic(error) ?? (missing ? `File not found: ${(error as NodeJS.ErrnoException).path}` : error instanceof Error ? error.message : 'Render failed')}\n`);
     return 1;
   }
 }

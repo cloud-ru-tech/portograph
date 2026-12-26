@@ -8,6 +8,7 @@
  * - the lane counts, which go back into the geometry step until the channels fit their lanes.
  */
 import type { InputDocument } from '../schema.js';
+import { portSlotOwner } from '../layout-file/types.js';
 import type { AttachEnd, Channel, ResolvedBus, ResolvedLayout, ResolvedLink, Segment, Side } from '../layout-file/types.js';
 import { adjacentChannel, channelName } from '../layout-file/route.js';
 import { computeGeometry } from '../geometry/geometry.js';
@@ -136,7 +137,7 @@ export function planLinks(input: InputDocument, layout: ResolvedLayout, frames: 
   });
   // Slots of the port lists: each declared port has its point, also without a link; a gap holds one place.
   for (const slot of layout.ports ?? []) {
-    const p = point({ owner: slot.owner, point: slot.point, side: slot.side, position: slot.order, order: slot.order }, undefined);
+    const p = point({ owner: portSlotOwner(slot), point: slot.point, side: slot.side, position: slot.order, order: slot.order }, undefined);
     p.slot = true;
   }
   return { links, points, buses };

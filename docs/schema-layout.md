@@ -663,14 +663,26 @@ The fonts of a hand layout are fixed, and each port label on `N` and `S` is turn
 `size-not-applied`, and draws the fixed form. It makes no viewport check.
 
 ```ts
-import { checkLayoutText, computeGeometry, stringifyLayout } from 'portograph';
+import { checkLayoutText, stringifyLayout } from 'portograph';
 
 const check = checkLayoutText(input, layoutText); // { errors, warnings, resolved? }
-const geometry = computeGeometry(input, check.resolved!, { lanes }); // lanes is optional
-const canonical = stringifyLayout(check.resolved!);
+if (check.resolved) {
+  const canonical = stringifyLayout(check.resolved);
+}
 ```
 
-`checkLayoutText` returns the port and gap slots in `resolved.ports`. Each slot has an `owner` record with a `kind` (`node` or `group`) and an `id`, plus its side and order.
+`resolved.ports` holds the port and gap slots. A slot identifies its owner with `node` or `group`, alongside its
+side and order. In TypeScript, check `slot.node !== undefined` when you need the ID of a node slot as a string.
+
+For sheets without group ports, the resolved layout can also be measured.
+
+```ts
+import { computeGeometry } from 'portograph';
+
+if (check.resolved) {
+  const geometry = computeGeometry(input, check.resolved, { lanes }); // lanes is optional
+}
+```
 
 The geometry step measures. It does not move a node and does not select a side or a route.
 - A node box gets its size from its label, icon, attachment points per side and port labels. It is centred in its cell or span.

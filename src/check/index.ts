@@ -19,7 +19,7 @@ export type { CheckResult, CheckInfo, Defect, DefectCode } from './diagnostics.j
 
 /** Check the final geometry, even when the router reported errors or drew only some links. */
 export function checkPicture(input: InputDocument, layout: ResolvedLayout, result: RouteResult): CheckResult {
-  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED);
+  requireSupportedGroupPorts(input, HAND_GROUP_PORTS_UNSUPPORTED, layout);
   const boxes = new Map([...result.geometry.nodes, ...result.geometry.groups].map(b => [b.id, b]));
   const lines = checkLines(input, layout, result, boxes);
   // A split named port already explains a pin mismatch on that same link end.
@@ -94,7 +94,7 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
     }
     defects.push({ code, ids, location, message: issue.message, hint });
   }
-  const labels = checkLabels(input, result.geometry, result.routes);
+  const labels = checkLabels(input, result.geometry, result.routes, layout);
   defects.push(...labels.defects);
   // One defect for one wrong end: the line check, or a router port-identity error, may already name it.
   for (const d of checkAttachments(layout, result, labels.ports)) {
