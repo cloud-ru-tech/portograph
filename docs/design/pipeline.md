@@ -128,6 +128,9 @@ family and batch.
   enter bodies, ports, titles or link labels.
 - When no free route exists, the router moves the wires in the way and queues them again, with a
   fixed limit a wire and a fixed expansion budget.
+- An end on a frame leaves to its side (`leavesInward`, `src/attachment.ts`), and the links of a shared port have
+  their own lanes on each side. The search of a wire is limited to that side of the frame: an inward wire stays in it,
+  and an outward wire does not enter it. The router for slanted runs (`angular.ts`) has the same two limits.
 - Each labelled cable then gets a label box beside its own wire (`routing/labels.ts`).
 
 A proposal can give two drafts (the normal route and a channel route); both stay candidates.
@@ -165,7 +168,8 @@ refusal keeps the errors. The checks:
 - ports: attached to their owner face, inside the frame, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
-  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend;
+  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend; an end on a frame leaves to its side, and its link does not
+  cross that frame elsewhere ([`quality.md`](quality.md));
 - placement relations: each required one holds on the actual boxes and terminals (`placementErrors`,
   `src/placement/measure.ts`). The error `PLACEMENT_VIOLATION` names the statement, the items and the
   measured range or gap. The check needs no routes, so it comes before the links, and a route draft is
@@ -890,7 +894,8 @@ relations in canonical order with the strength written out; every other list kee
 (`outerEnds` on the wire); a layout without it replays as before. The style of a port label is part of it
 too (`labelStyle` on the port, absent at the default; [text measurement](text-measurement.md)). `restoreAutoLayout` checks both digests
 and the whole drawing, then returns it; it never routes or searches. A different topology, damaged
-geometry or an old format gives an actionable error. For a different topology it names the first input path that
+geometry or an old format gives an actionable error. The side of an unnamed group end is not checked here (`evaluateSaved`,
+`evaluateSnapshot`), so a layout of an earlier version replays. For a different topology it names the first input path that
 differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
 `PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
 the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A

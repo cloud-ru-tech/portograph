@@ -1,3 +1,4 @@
+import { onFrame } from '../attachment.js';
 import { knownLabelStyle } from './port-label.js';
 import { knownOuterEnds, takesOuterEnd } from './terminal.js';
 import type { Body, Caption, Drawing, Face, Point, Rect, Terminal } from './types.js';
@@ -163,7 +164,7 @@ export function assertPreviousGeometry(value: unknown): asserts value is Drawing
     if (typeof raw.kind !== 'string' || !PIN_KINDS.has(raw.kind as Terminal['kind'])) {
       throw new Error(`Invalid previous geometry: ${at}.kind must be named, anonymous or frame`);
     }
-    if (raw.kind === 'frame' && owner.kind !== 'group') {
+    if (raw.kind === 'frame' && !onFrame(owner)) {
       throw new Error(`Invalid previous geometry: frame pin ${raw.id} must belong to a group`);
     }
     if (typeof raw.active !== 'boolean') {

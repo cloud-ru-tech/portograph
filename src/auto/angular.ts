@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { center } from './place.js';
 import { expand, overlaps } from './routing/labels.js';
 import { navigator, hits } from './routing/visibility.js';
@@ -72,19 +73,24 @@ export function angularCables(net: Network, scene: Scene): Wire[] {
   const minX=Math.min(...scene.items.map(b=>b.x)),minY=Math.min(...scene.items.map(b=>b.y));
   const width=Math.max(...scene.items.map(b=>b.x+b.w))-minX;
   const height=Math.max(...scene.items.map(b=>b.y+b.h))-minY;
-  const nav=navigator(expand({x:minX,y:minY,w:width,h:height},80),blocks);
+  const bounds=expand({x:minX,y:minY,w:width,h:height},80);
+  const nav=navigator(bounds,blocks);
+  const sides=frameEnds(scene.items);
   const uses=new Map<string,number>(), taken=new Map<string,number>();
-  for(const c of net.links) for(const id of [c.from,c.to]) uses.set(id,(uses.get(id)??0)+1);
+  // The links of a shared port on a frame leave it on two sides. Each side has its own lanes.
+  const lanes=(p:Terminal,other:Terminal)=>sides.inward(p,other)?'in '+p.id:'out '+p.id;
+  for(const c of net.links) {
+    const a=pins.get(c.from)!, b=pins.get(c.to)!;
+    for(const key of [lanes(a,b),lanes(b,a)]) uses.set(key,(uses.get(key)??0)+1);
+  }
   let sequence = 0;
   function exit(p:Terminal,other:Terminal) {
     const r=envelopes.get(p.owner)??p;
-    const count=uses.get(p.id)!, index=taken.get(p.id)??0;
-    taken.set(p.id,index+1);
+    const key=lanes(p,other), inside=sides.inward(p,other);
+    const count=uses.get(key)!, index=taken.get(key)??0;
+    taken.set(key,index+1);
     const vertical=p.side==='N'||p.side==='S';
     const offset=(index-(count-1)/2)*Math.min(7,((vertical?p.w:p.h)-3)/Math.max(1,count-1));
-    let inside=false;
-    if(p.kind==='frame') for(let b=bodies.get(other.owner);b;b=b.parent?bodies.get(b.parent):undefined)
-      if(b.id===p.owner) inside=true;
     const plus=(p.side==='S'||p.side==='E')!==inside;
     const c=center(p);
     const lead = 8 + (++sequence * 0.618034 % 1) * 5;
@@ -98,12 +104,21 @@ export function angularCables(net: Network, scene: Scene): Wire[] {
       : {x:plus?p.x+p.w:p.x,y:end.y};
     return {a:face,b:end,lead:count===1?[c]:[c,face]};
   }
+  /** What a route may not enter to stay on its side of the frame of each of its ends: the frame of an
+   * outward end, and all four sides round the frame of an inward end. */
+  function keep(p:Terminal,other:Terminal):Rect[] {
+    if(!sides.onFrame(p)) return [];
+    const {x,y,w,h}=bodies.get(p.owner)!;
+    if(!sides.inward(p,other)) return [{x,y,w,h}];
+    const r=expand(bounds,1), east=r.x+r.w, south=r.y+r.h;
+    return [{...r,h:y-r.y},{...r,y:y+h,h:south-y-h},{...r,w:x-r.x},{...r,x:x+w,w:east-x-w}];
+  }
   const lines:Segment[]=[];
   const jobs=net.links.map((link,index)=>{
     const from=pins.get(link.from)!, to=pins.get(link.to)!;
     const a=exit(from,to), b=exit(to,from);
     lines.push(a,b);
-    return {link,index,a,b};
+    return {link,index,a,b,keep:[...keep(from,to),...keep(to,from)]};
   });
   const free=(r:Rect)=>{
     const box=expand(r,4);
@@ -113,9 +128,9 @@ export function angularCables(net: Network, scene: Scene): Wire[] {
   };
   const out:Wire[]=[];
   jobs.sort((a,b)=>(b.link.label?.w??0)-(a.link.label?.w??0)||dist(a.a.b,a.b.b)-dist(b.a.b,b.b.b));
-  for(const {link,index,a,b} of jobs) {
+  for(const {link,index,a,b,keep} of jobs) {
     try {
-      const path=nav.route(a.b,b.b);
+      const path=nav.route(a.b,b.b,keep);
       const labelBox=link.label&&labelSpot(link.label,path,free);
       if(link.label&&!labelBox) throw Error('No clear label position');
       if(labelBox){

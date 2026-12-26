@@ -2,7 +2,7 @@ import type { ExportOptions } from './auto/render.js';
 import { snapshotNetwork } from './auto/network.js';
 import { autoLayout, evaluate, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from './auto/index.js';
 import type { AutoTheme, Drawing, LayoutOptions } from './auto/index.js';
-import type { Evaluation } from './auto/evaluate.js';
+import { evaluateSaved, type Evaluation } from './auto/evaluate.js';
 import { placementOutcomes } from './placement/report.js';
 import type { PlacementOutcome } from './placement/report.js';
 import type { InputDocument } from './schema.js';
@@ -18,9 +18,11 @@ export function layout(document: InputDocument, options: LayoutOptions = {}): La
   return { document, drawing: autoLayout(document, options).recommended.drawing };
 }
 
-/** The check and the metrics of a drawing, and the outcome of each placement relation when the document has some. */
-export function score({document,drawing}: LayoutModel): Evaluation & {placement?: PlacementOutcome[]} {
-  const net=snapshotNetwork(document,drawing), result=evaluate(net,drawing);
+/** The check and the metrics of a drawing, and the outcome of each placement relation when the document has some.
+ * `saved` is for a drawing that a file holds: an unnamed group end of an earlier version may leave to the other side of
+ * its frame. Without it, each rule of a new drawing applies. */
+export function score({document,drawing}: LayoutModel, options: {saved?: boolean} = {}): Evaluation & {placement?: PlacementOutcome[]} {
+  const net=snapshotNetwork(document,drawing), result=(options.saved ? evaluateSaved : evaluate)(net,drawing);
   return net.relations ? {...result,placement:placementOutcomes(net.relations,drawing)} : result;
 }
 
@@ -51,7 +53,7 @@ export function restoreFinalLayout(source: string): LayoutModel {
   const document=parseTopology(stringifyInput(saved.document));
   const drawing=restoreAutoLayout(document,source);
   const result={document,drawing};
-  const {errors}=score(result);
+  const {errors}=score(result,{saved:true});
   if (errors.length) throw new Error('Invalid saved layout: '+errors.join('; '));
   return result;
 }

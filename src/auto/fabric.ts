@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { clearExits } from './direct.js';
 import { compose } from './evaluate.js';
 import { center, sizeOnFace } from './place.js';
@@ -14,7 +15,9 @@ interface Fabric {
  * bipartition. Each cable needs its own slot at both ends. Leave other
  * topologies, labels and shared terminals to the general routing search. */
 function detect(net: Network): Fabric | undefined {
-  if (net.items.some(b=>b.mesh) || net.pins.some(p=>p.fan || p.kind==='frame')) return;
+  // A port on a frame belongs to no node: neither pattern has a place for it.
+  const {onFrame}=frameEnds(net.items);
+  if (net.items.some(b=>b.mesh) || net.pins.some(p=>p.fan || onFrame(p))) return;
   const nodes=net.items.filter(b=>b.kind==='node');
   const ports=new Map(nodes.map(b=>[b.id,new Map<string,Pin>()]));
   const pins=new Map(net.pins.map(p=>[p.id,p]));

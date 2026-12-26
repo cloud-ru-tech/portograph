@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { haloParents } from './halo.js';
 import { checkPlacement } from '../placement/measure.js';
 import { eps, validBox as valid } from './box.js';
@@ -11,7 +12,7 @@ import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
 import { bodyField, captionField, pinField } from './network-match.js';
 import { nodeNameFits, portLinesFit, portNameFits } from './name-box.js';
-import type { Caption, Drawing, Network, Point, Rect, Scene, Wire } from './types.js';
+import type { Body, Caption, Drawing, Network, Pin, Point, Rect, Scene, Terminal, Wire } from './types.js';
 
 export { eps, shallowSine };
 export const REFERENCE_ASPECT = 1.5;
@@ -176,8 +177,6 @@ export function evaluate(net: Network, drawing: Drawing): Evaluation {
   return inspect(net,drawing);
 }
 
-/** Earlier snapshots allowed labels over their own turns. Keep their geometry
- * intact on replay and re-save without relaxing checks for new candidates. */
 /** The crowded bends of a drawing (`Metrics.crowdedBends`): the link and
  * the point of each. The one definition of a crowded bend (`checkBend`). */
 export function crowdedBends(net: Network, drawing: Drawing): {id:string; at:Point}[] {
@@ -186,8 +185,50 @@ export function crowdedBends(net: Network, drawing: Drawing): {id:string; at:Poi
   return found;
 }
 
+/** Earlier snapshots allowed labels over their own turns. Keep their geometry
+ * intact on replay and re-save without relaxing checks for new candidates. */
 export function evaluateSnapshot(net: Network, drawing: Drawing): Evaluation {
   return inspect(net, drawing, undefined, undefined, undefined, 'snapshot');
+}
+
+/** The check of a drawing that a file holds, after `evaluateSnapshot` admitted it: each rule of a new
+ * drawing, except the side of an unnamed group end (`checkFrameSides`). */
+export function evaluateSaved(net: Network, drawing: Drawing): Evaluation {
+  return inspect(net, drawing, undefined, undefined, undefined, 'saved');
+}
+
+/** Whether a run of a polyline enters the open interior of `r`. */
+function polylineEnters(points: readonly Point[], r: Rect) {
+  return points.some((v,i)=>{
+    const u=points[i-1];
+    return u!==undefined && enters({a:u,b:v,minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)},r);
+  });
+}
+
+/** An end on the frame of G leaves to its side (`attachment.ts`), and its link stays on that side of
+ * G along the whole route: an inward link never leaves G, and an outward link never enters it. The
+ * frame of an end is the only frame that this reads; a link may cross each other frame. So a link
+ * between two ends on one frame stays inside, and a link from a nested frame to its parent runs
+ * between the two frames. A touch of the frame line, within `eps`, is not a crossing.
+ *
+ * A saved drawing (`saved`) is not refused for an unnamed end: the versions before this check drew
+ * such ends on either side. A named group port is checked always, because no such version has one. */
+function checkFrameSides(wire: Wire, ends: readonly [Pin, Pin], sides: ReturnType<typeof frameEnds>,
+  terminals: Map<string,Terminal>, bodies: Map<string,Body>, saved: boolean, fail: (message: string) => void) {
+  for (const end of [0,1] as const) {
+    const pin=ends[end], other=ends[1-end]!;
+    if (!sides.onFrame(pin) || (saved && pin.kind==='frame')) continue;
+    const t=terminals.get(pin.id), frame=bodies.get(pin.owner);
+    if (!t || !frame) continue; // Already refused by name as a missing port or body.
+    const inward=sides.inward(pin,other), points=end ? [...wire.points].reverse() : wire.points;
+    const at=points[0]!, next=points.find(p=>!same(p,at));
+    if (!next) continue; // Already refused as a zero-length link.
+    if (!(inward ? leavesFace(t,next,at) : leavesFace(t,at,next))) {
+      fail('Link '+wire.id+' leaves '+pin.id+' to the wrong side of the frame of '+pin.owner);
+    } else if (inward ? !points.every(p=>contains(frame,{...p,w:0,h:0})) : polylineEnters(points,expand(frame,-eps))) {
+      fail('Link '+wire.id+' crosses the frame of its own end on '+pin.owner);
+    }
+  }
 }
 
 /** Intermediate routing score only. Refinement can replace entire runs.
@@ -236,7 +277,7 @@ export function inspectionCount() {
   return inspections;
 }
 
-function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'snapshot' = 'strict', crowdedAt?: {id:string; at:Point}[]): Evaluation {
+function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflicts?: Conflict[]|'draft', close?: Conflict[], mode: 'strict'|'saved'|'snapshot' = 'strict', crowdedAt?: {id:string; at:Point}[]): Evaluation {
   inspections++;
   const { items, links, pins, canvas } = drawing;
   const errors = new Set<string>();
@@ -271,6 +312,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     if (a.parent === b.parent && overlaps(a,b)) fail('Overlapping bodies ' + a.id + ' and ' + b.id);
   }
   const frames=items.filter(b=>b.kind==='group');
+  const sides=frameEnds(net.items);
   const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
@@ -362,13 +404,9 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (lead && reverses(...lead)) fail('Link '+l.id+' reverses within its lead from port '+t.id);
       // The ink starts on the edge of the name and never runs inside it.
       const box=visibleTerminal(t);
-      for (let i=1;i<z.length;i++) {
-        const u=z[i-1]!, v=z[i]!;
-        if (enters({a:u,b:v,minX:Math.min(u.x,v.x),maxX:Math.max(u.x,v.x),minY:Math.min(u.y,v.y),maxY:Math.max(u.y,v.y)},box)) {
-          fail('Link '+l.id+' enters the name of port '+t.id); break;
-        }
-      }
+      if (polylineEnters(z,box)) fail('Link '+l.id+' enters the name of port '+t.id);
     }
+    checkFrameSides(wire,[expectedPins.get(l.from)!,expectedPins.get(l.to)!],sides,terminals,bodies,mode!=='strict',fail);
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);
       if (!area || !wire.labelBox || !valid(wire.labelBox) || !contains(canvas,wire.labelBox) || !validLabelRun(wire,area))

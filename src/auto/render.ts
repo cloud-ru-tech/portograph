@@ -1,3 +1,4 @@
+import { onFrame } from '../attachment.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
@@ -104,7 +105,7 @@ export function drawingProblems(d: Drawing): string[] {
       problems.push(`terminal ${pin.id} does not keep the turn of its class`);
     if (!knownLabelStyle(pin.labelStyle)) problems.push(`unknown label style for terminal ${pin.id}`);
     if (!owner) { problems.push(`terminal ${pin.id} has unknown owner ${pin.owner}`); continue; }
-    if (pin.kind === 'frame' && owner.kind !== 'group') problems.push(`frame terminal ${pin.id} is not on a group`);
+    if (pin.kind === 'frame' && !onFrame(owner)) problems.push(`frame terminal ${pin.id} is not on a group`);
     if (!onFace(pin, owner, EPSILON)) problems.push(`terminal ${pin.id} is not on the ${pin.side} edge of ${pin.owner}`);
   }
   // The link ends on each terminal, counted from the cables themselves: an outer end

@@ -12,8 +12,10 @@
  * again. A wire moved three times keeps its route, and a fixed expansion budget bounds
  * the total work. Each labelled cable then gets a label box beside its own wire.
  */
+import { frameEnds } from '../attachment.js';
+import { eps } from './box.js';
 import type { Body, Cable, Face, Network, Point, Rect, Scene, Terminal, Wire } from './types.js';
-import { EAST, Grid, NORTH, SOUTH, WEST, axis, lowerBound } from './routing/grid.js';
+import { EAST, Grid, NORTH, SOUTH, WEST, axis, lowerBound, upperBound } from './routing/grid.js';
 import { type LabelContext, RectIndex, expand, placeLabel } from './routing/labels.js';
 import { type Endpoints, type Path, Searcher, type Window } from './routing/search.js';
 
@@ -121,17 +123,7 @@ export function routeCables(net: Network, scene: Scene, options: RouteOptions = 
     if (!finiteRect(p)) throw new Error(`routeCables: pin ${p.id} has no finite position`);
     pins.set(p.id, p);
   }
-  const parentOf = new Map<string, string | undefined>();
-  for (const it of net.items) parentOf.set(it.id, it.parent);
-  for (const b of scene.items) if (!parentOf.has(b.id)) parentOf.set(b.id, b.parent);
-  const inside = (id: string, group: string): boolean => {
-    let cur = parentOf.get(id);
-    for (let guard = 0; cur !== undefined && guard < 1000; guard++) {
-      if (cur === group) return true;
-      cur = parentOf.get(cur);
-    }
-    return false;
-  };
+  const sides = frameEnds(scene.items);
 
   // Cable ends and their outward directions.
   const jobs: Job[] = [];
@@ -145,9 +137,7 @@ export function routeCables(net: Network, scene: Scene, options: RouteOptions = 
     const dirFor = (p: Terminal, other: Terminal): number => {
       const out = DIR_OF_FACE[p.side];
       if (out === undefined) throw new Error(`routeCables: pin ${p.id} has unknown side ${String(p.side)}`);
-      const owner = items.get(p.owner);
-      const frame = p.kind === 'frame' || owner?.kind === 'group';
-      return frame && other.owner !== p.owner && inside(other.owner, p.owner) ? out ^ 1 : out;
+      return sides.inward(p, other) ? out ^ 1 : out;
     };
     const mk = (p: Terminal, other: Terminal, side: number): End => ({
       pin: p, dir: dirFor(p, other), lane: centerOf(p), limit: 0, id: index * 2 + side, node: -1, laneEdges: [], laneNodes: [], used: -1,
@@ -353,17 +343,38 @@ export function routeCables(net: Network, scene: Scene, options: RouteOptions = 
   const labels = new RectIndex(96);
   const labelCtx: LabelContext = { grid, solids, labels, frames, bounds, pitch, gap: labelGap, clearance: clear };
 
-  const endpoints = (job: Job): Endpoints => ({
+  const full: Window = { i0: 0, i1: grid.nx - 1, j0: 0, j1: grid.ny - 1 };
+  // A wire stays on its side of the frame of each of its ends (attachment.ts): an inward wire in the
+  // frame, an outward wire out of it. The stage 5 check reads the same rule with the same tolerance.
+  const region = (job: Job): { within: Window; holes: Window[] } => {
+    const within = { ...full }, holes: Window[] = [];
+    for (const [end, other] of [[job.a, job.b], [job.b, job.a]] as const) {
+      if (!sides.onFrame(end.pin)) continue;
+      const f = items.get(end.pin.owner)!;
+      if (sides.inward(end.pin, other.pin)) {
+        within.i0 = Math.max(within.i0, lowerBound(grid.xs, f.x - eps));
+        within.i1 = Math.min(within.i1, upperBound(grid.xs, f.x + f.w + eps) - 1);
+        within.j0 = Math.max(within.j0, lowerBound(grid.ys, f.y - eps));
+        within.j1 = Math.min(within.j1, upperBound(grid.ys, f.y + f.h + eps) - 1);
+      } else {
+        // From the last track on or before one side of the frame to the first on or after the other.
+        holes.push({ i0: upperBound(grid.xs, f.x + eps) - 1, i1: lowerBound(grid.xs, f.x + f.w - eps),
+          j0: upperBound(grid.ys, f.y + eps) - 1, j1: lowerBound(grid.ys, f.y + f.h - eps) });
+      }
+    }
+    return { within, holes };
+  };
+  const endpoints = (job: Job, holes: Window[]): Endpoints => ({
     wire: job.index, pinA: job.a.id, pinB: job.b.id, start: job.a.node, goal: job.b.node, exitDir: job.a.dir, enterDir: job.b.dir ^ 1,
+    ...(holes.length ? { holes } : {}),
   });
-  const windowFor = (job: Job, pad: number): Window => {
+  const windowFor = (job: Job, pad: number, within: Window): Window => {
     const i0 = Math.min(grid.ix(job.a.node), grid.ix(job.b.node));
     const i1 = Math.max(grid.ix(job.a.node), grid.ix(job.b.node));
     const j0 = Math.min(grid.jy(job.a.node), grid.jy(job.b.node));
     const j1 = Math.max(grid.jy(job.a.node), grid.jy(job.b.node));
-    return { i0: Math.max(0, i0 - pad), i1: Math.min(grid.nx - 1, i1 + pad), j0: Math.max(0, j0 - pad), j1: Math.min(grid.ny - 1, j1 + pad) };
+    return { i0: Math.max(within.i0, i0 - pad), i1: Math.min(within.i1, i1 + pad), j0: Math.max(within.j0, j0 - pad), j1: Math.min(within.j1, j1 + pad) };
   };
-  const full: Window = { i0: 0, i1: grid.nx - 1, j0: 0, j1: grid.ny - 1 };
   let routed = 0;
   const exhausted = (job: Job): Error => new Error(
     `routeCables: search limit reached at cable ${job.cable.id} (${searcher.expansions} of ${maxExpansions} expansions, ` +
@@ -375,13 +386,14 @@ export function routeCables(net: Network, scene: Scene, options: RouteOptions = 
    * the fewest conflicts names the wires to move.
    */
   const route = (job: Job): Path | null => {
-    const ep = endpoints(job);
+    const { within, holes } = region(job);
+    const ep = endpoints(job, holes);
     let best: Path | null = null;
     let bestScore = Infinity;
     for (const pad of [8, 32, -1]) {
       const left = maxExpansions - searcher.expansions;
       if (left <= 0) throw exhausted(job);
-      const p = searcher.find(ep, pad < 0 ? full : windowFor(job, pad), true, Math.min(perSearch, left));
+      const p = searcher.find(ep, pad < 0 ? within : windowFor(job, pad, within), true, Math.min(perSearch, left));
       if (!p) continue;
       const score = p.conflictEdges.length + p.conflictNodes.length;
       if (score === 0) return p;

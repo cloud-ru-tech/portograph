@@ -72,7 +72,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
    never change.
 5. **A drawing is valid or it is not a candidate.** `evaluate` checks the whole drawing: counts and
    identities, containment, required placement relations, overlap, attachment, labels, names that fit
-   their boxes, cable overlap and junctions. One failed check refuses the drawing. A revision is checked
+   their boxes, cable overlap, junctions and the side of each end on a frame. One failed check refuses the drawing. A revision is checked
    again in full; a rejected revision leaves the candidate
    as it was.
 6. **Compare whole drawings.** The ranking reads the metrics of complete routed drawings. A partial
