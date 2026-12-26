@@ -766,8 +766,10 @@ that the trial may then put among the alternatives, and the trial would compare 
 leader with uncorrected challengers. The search is the
 same; a link still ends at the centre of its terminal there. The name of a port with one link is
 painted over the first part of its wire. When that wire leaves the painted name box through
-another edge than its outer edge (the edge that faces away from the node), the end correction
-tries the middle of the outer edge as the end of the link, on a copy: an *outer end*. The exports
+another edge than its outer edge, the end correction
+tries the middle of the outer edge as the end of the link, on a copy: an *outer end*.
+The outer edge is the edge through which the link leaves (`onLinkSide`, `terminal.ts`): the edge that faces away from
+the node or the group, and for an inward link of a group port the edge inside the frame. `frameEnds` (`attachment.ts`) gives the direction. The exports
 clip the path at the painted box with one routine (`exitBox` in `terminal.ts`); the pass reads
 the edge where that clip leaves the box. A corner of the outer edge is on the outer edge.
 
@@ -780,7 +782,8 @@ text stays where it is: the painted stroke of the moved wire (its visible path, 
 width on each side) may meet no label chip (`labelArea`), title box or halo (the title box grown
 by the widest cable stroke) that the stroke before the move did not meet (`meetsNewText`, with
 the one segment-to-box distance `segmentBoxGap` of `src/geometry/segment-box.ts`,
-refusal `text`); and each caption that held the place rule of the label stage before the move
+refusal `text`). When an end on a frame moves, the stroke may also meet no side of a group frame that it did not
+meet before (`meetsNewFrame`, refusal `frame`). And each caption that held the place rule of the label stage before the move
 holds it after (`labelHolds`: `labelClear` with the caption padding on its run, and no bend
 inside it; the label stage places by the same `labelClear`; refusal `label`). The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
 the copy only when stage 5 passes the whole drawing (an outer end leaves its face outward, does
@@ -804,13 +807,21 @@ shared name there refuses the copy (`otherEnd`).
 Visit the ends once in the order of the solver links, `from` before `to`; an accepted copy is
 the incumbent of the next trial. Each wrong-edge end costs one checked drawing, so the work is
 at most two drawings for each link of the sheet. The wire stores the decision (`outerEnds`:
-`from`, `to` or `both`; absent means no outer end). Stage 5, the saved layout, replay,
+`from`, `to` or `both`; absent means no outer end). It does not name the edge: the direction of the link decides
+that, and nothing else can disagree with it. Stage 5, the saved layout, replay,
 smoothing and every export read that record. Every reader refuses an outer end on a dot, on a
-port of a group, on a port with a fan or on a port that more than one link uses (R5). The draw.io export pins an outer
-end at the middle of the outer edge from its face, not from its coordinates. The length of a link still runs between
+port with a fan, on a port with more than one link on a side (`laneCounts`), or on the edge of the other side of the
+frame (R5). The draw.io export pins an outer
+end at the middle of the outer edge from its face and its direction, not from its coordinates. The length of a link still runs between
 terminal centres. A shared name (a port with several links) keeps its ends: moving one of its
-lanes would move the whole bank. A port of a group keeps its ends too: a link can leave it on both sides of
-the frame. `work.endExit` counts wrong-edge ends, shared ends, ends on a frame (`onFrame`), trials,
+lanes would move the whole bank. A group port with one link on each side has no fan, so each of its two ends can move to its
+own edge. With two links on one side it is a shared name, and the single link on the other side stays too.
+
+The straight lines at the ends on a frame already start at the middle of the right edge when the line *to the centre of
+the other port* would leave through another one. What stays for the end correction is mostly a link between two group ports: it
+ends at the edge of the other name, so its angle is another one.
+
+`work.endExit` counts wrong-edge ends, shared ends, trials,
 corrections, carried ends and the refusals by their first reason. The alternatives keep the ends of the
 search.
 
@@ -1118,8 +1129,8 @@ A group title flagged for a halo is drawn over the chords in SVG and PNG with a 
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
 same visible pill bounds and keep its centre on the node edge or group frame. An outer end starts its wire
-on the edge of the pill; smoothing measures its lead from there, and draw.io pins it at the
-middle of the edge (0.5).
+on the edge of the pill on the side of its link; smoothing measures its lead from there, and draw.io pins it at the
+middle of that edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.

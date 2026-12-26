@@ -1,4 +1,4 @@
-import { onFrame } from '../attachment.js';
+import { frameEnds } from '../attachment.js';
 import { evaluate, eps, traceColours, type Metrics } from './evaluate.js';
 import { ends, closeRuns, preservesGaps } from './end-shape.js';
 import { detourScene } from './detour-scene.js';
@@ -9,23 +9,21 @@ import type { Box } from '../geometry/types.js';
 import { segmentBoxGap } from '../geometry/segment-box.js';
 import { smoothCables } from './smooth.js';
 import { cableWidth } from './strokes.js';
-import { exitBox, isOuterEnd, nameOutline, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
+import { exitBox, isOuterEnd, nameOutline, onLinkSide, outerEdge, outerMidpoint, takesOuterEnd, visibleLength, visiblePath, visibleTerminal, withOuterEnd, type End } from './terminal.js';
 import type { Candidate } from './ranking.js';
 import type { Body, Drawing, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 /** Why the end correction kept a wrong-edge end at its terminal centre. */
-export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'text' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
+export type EndExitRefusal = 'otherEnd' | 'check' | 'halo' | 'text' | 'frame' | 'label' | 'ink' | 'graze' | 'shape' | 'closeRun' | 'clearance' | MetricKey | 'trace';
 
 /** The counted work of the end correction on one drawing. Each wrong-edge end is
  * tried once, so `trials` is at most the number of named port ends of the sheet. */
 export interface EndExitWork {
-  /** Ends on a named port of a node with one link whose ink leaves the name through another edge. */
+  /** Ends on a named port, with one link on each side at most, whose ink leaves the name through another edge than the
+   * one on the side of the link. */
   wrongEdge: number;
-  /** Ends on a shared named port of a node that leave through another edge. The pass does not move them. */
+  /** Ends on a shared named port that leave through another edge. The pass does not move them. */
   shared: number;
-  /** Ends on a named port of a group that leave through another edge than the outer one. The pass does not move
-   * them. Absent when the sheet has none. */
-  onFrame?: number;
   /** Wrong-edge ends tried: one complete drawing for each, except an `otherEnd` refusal. */
   trials: number;
   /** Wrong-edge ends moved to the outer midpoint. */
@@ -61,7 +59,7 @@ export function inkAllowance(t: Terminal) {
 }
 
 /** Whether `point`, where the ink of an end leaves the painted name of `t`, is on
- * the outer edge of that name (the corners included). */
+ * the outer edge of that name (the corners included). `t` comes from `onLinkSide`, here and in the functions below. */
 function onOuterEdge(t: Terminal, point: Point) {
   const edge = outerEdge(t);
   return Math.abs(point[edge.normal] - edge.depth) <= eps &&
@@ -154,6 +152,18 @@ export function meetsNewText(d: Drawing, wire: Wire, moved: Wire, a: Terminal, b
   return textRegions(d).some(r => strokeMeets(after, reach, r) && !strokeMeets(before, reach, r));
 }
 
+/** Half the stroke of the line of a group frame, in px (`Paint.box`, snack.ts: a stroke of 1). */
+const frameLine = 0.5;
+/** Whether the painted stroke of `moved` meets a side of a group frame that the painted stroke of `wire` did not
+ * meet: the move would lead it across the corner of a frame, or along its line. */
+function meetsNewFrame(d: Pick<Drawing, 'items'>, wire: Wire, moved: Wire, a: Terminal, b: Terminal) {
+  const reach = cableWidth(!!moved.primary) / 2 + frameLine;
+  const before = visiblePath(wire.points, a, b, wire), after = visiblePath(moved.points, a, b, moved);
+  return d.items.some(({ kind, x, y, w, h }) => kind === 'group' &&
+    [{ x, y, w, h: 0 }, { x, y: y + h, w, h: 0 }, { x, y, w: 0, h }, { x: x + w, y, w: 0, h }]
+      .some(line => strokeMeets(after, reach, line) && !strokeMeets(before, reach, line)));
+}
+
 /** Whether a caption that held its place before the move loses it after: the rule of the
  * label stage (`labelHolds`), judged on every caption near the moved wire and on its own. */
 function losesCaption(before: LabelScene, after: LabelScene, wire: Wire, moved: Wire, index: number) {
@@ -174,16 +184,18 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
 
 /** The end correction of a finished drawing (stage 6, after the final labels).
  *
- * A named port of a node with one link draws its name over the first part of the wire. When the
- * ink leaves the name through another edge than its outer edge, try the middle of the
- * outer edge as the end, on a copy. Bodies, faces, port order, seats, the other points,
+ * A named port draws its name over the first part of its one link; a port of a group has one link on each side of
+ * the frame at most, or a fan, and a port with a fan keeps all its ends. When the ink leaves the name through another
+ * edge than its outer edge (the edge to which the link leaves: the inner edge for an inward link, `onLinkSide`), try the
+ * middle of the outer edge as the end, on a copy. Bodies, faces, port order, seats, the other points,
  * labels, title halos, trace colours and the canvas stay, and the pass never writes them
  * and asks no placer. The halos (`chordHalos`) and the trace colours (`traceColours`) of
  * the copy must equal those of the incumbent. The text is judged by geometry: the painted
  * stroke of the moved wire (its visible path, half the cable width on each side) meets no
  * label chip, title box or halo that the stroke before the move did not meet
  * (`meetsNewText`), and each caption that held the place rule of the label stage
- * (`labelHolds`) holds it after the move. Keep the copy only when, in addition, stage 5
+ * (`labelHolds`) holds it after the move. When an end on a frame moves, the stroke also meets no side of a frame that
+ * it did not meet before (`meetsNewFrame`). Keep the copy only when, in addition, stage 5
  * passes the whole drawing, the ink of the wire grows by at most half the short side of
  * each moved name (`inkAllowance`), its stroke does not graze a moved name (`grazesName`),
  * it gets no new hairpin, hook or longer close run (both wires clipped at their painted
@@ -195,7 +207,7 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
  * stored on the wire (`Wire.outerEnds`), and replay and exports read it (R1). */
 export function correctEndExits(net: Network, base: Candidate): { candidate: Candidate; work: EndExitWork } {
   const work: EndExitWork = { wrongEdge: 0, shared: 0, trials: 0, corrected: 0, carried: 0, refused: {} };
-  const pins = new Map(base.drawing.pins.map(p => [p.id, p])), items = new Map(base.drawing.items.map(b => [b.id, b]));
+  const pins = new Map(base.drawing.pins.map(p => [p.id, p])), sides = frameEnds(base.drawing.items);
   let drawing: Drawing = base.drawing, metrics = base.metrics;
   let scene: ReturnType<typeof detourScene> | undefined, curves: ReturnType<typeof smoothCables> | undefined;
   // What the stages derive from the incumbent: computed once for each incumbent.
@@ -207,10 +219,11 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
     for (const end of [0, 1] as const) {
       const index = at.get(link.id);
       const wire = index === undefined ? undefined : drawing.links[index];
-      const t = wire && pins.get(end ? wire.to : wire.from);
-      if (!wire || !t || !leavesWrongEdge(t, wire, end)) continue;
-      // The outer edge says nothing about a link on the inner side of a frame, so no end on a frame moves.
-      if (onFrame(items.get(t.owner))) { work.onFrame = (work.onFrame ?? 0) + 1; continue; }
+      const start = wire && pins.get(wire.from), stop = wire && pins.get(wire.to);
+      if (!wire || !start || !stop) continue;
+      // Each terminal with the face through which this link leaves it.
+      const pair = [onLinkSide(start, sides.inward(start, stop)), onLinkSide(stop, sides.inward(stop, start))] as const, t = pair[end];
+      if (!leavesWrongEdge(t, wire, end)) continue;
       if (t.fan) { work.shared++; continue; }
       work.wrongEdge++;
       const points = wire.points.slice();
@@ -219,10 +232,10 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       // On a straight wire the move turns the run at the other end too. When that
       // end then leaves its name through another edge, it moves with this end, or,
       // on a name that cannot take an outer end, the copy is refused.
-      const other = (1 - end) as End, u = pins.get(other ? wire.to : wire.from);
+      const other = (1 - end) as End, u = pair[other];
       let carried = 0;
-      if (u && !leavesWrongEdge(u, wire, other) && leavesWrongEdge(u, moved, other)) {
-        if (!takesOuterEnd(u, items.get(u.owner))) { work.trials++; refuse('otherEnd'); continue; }
+      if (!leavesWrongEdge(u, wire, other) && leavesWrongEdge(u, moved, other)) {
+        if (!takesOuterEnd(u)) { work.trials++; refuse('otherEnd'); continue; }
         points[other ? points.length - 1 : 0] = outerMidpoint(u);
         moved = { ...moved, outerEnds: withOuterEnd(moved.outerEnds, other) };
         carried = 1;
@@ -238,16 +251,18 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
       // chords; a move that would change a halo is refused.
       if (!sameHalos(chordHalos(trial), derived.halos ??= chordHalos(drawing))) { refuse('halo'); continue; }
       // Judge the ink that the exports paint: the painted name boxes, not the reservations.
-      const a = visibleTerminal(pins.get(wire.from)!), b = visibleTerminal(pins.get(wire.to)!);
+      const a = visibleTerminal(pair[0]), b = visibleTerminal(pair[1]);
       // The text stays where it is: the painted stroke meets no label chip, title or halo
       // that it did not meet before, and every caption keeps the place rule of the label
       // stage (`labelHolds`) that it held.
       if (meetsNewText(drawing, wire, moved, a, b)) { refuse('text'); continue; }
+      // Only for an end on a frame: a node end keeps the guards that it had before group ports (ADR-0033).
+      if ((sides.onFrame(t) || (carried && sides.onFrame(u))) && meetsNewFrame(drawing, wire, moved, a, b)) { refuse('frame'); continue; }
       if (losesCaption(derived.captions ??= labelScene(drawing), labelScene(trial), wire, moved, index!)) { refuse('label'); continue; }
       // Each moved end brings its own allowance (a carried end too).
-      const allowance = inkAllowance(t) + (carried ? inkAllowance(u!) : 0);
+      const allowance = inkAllowance(t) + (carried ? inkAllowance(u) : 0);
       if (visibleLength(moved, a, b) > visibleLength(wire, a, b) + allowance + inkRoundoff) { refuse('ink'); continue; }
-      if (([0, 1] as const).some(e => isOuterEnd(moved, e) && grazesName(moved, e, pins.get(e ? moved.to : moved.from)!, a, b))) { refuse('graze'); continue; }
+      if (([0, 1] as const).some(e => isOuterEnd(moved, e) && grazesName(moved, e, pair[e], a, b))) { refuse('graze'); continue; }
       if (newEndDefect(ends(wire, a, b), ends(moved, a, b))) { refuse('shape'); continue; }
       // Both strokes clipped at their painted names: the measured wire and each neighbour.
       const gaps = closeRuns(wire, a, b, scene ??= detourScene(drawing, net), visibleTerminal);

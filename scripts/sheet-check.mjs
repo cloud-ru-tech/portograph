@@ -30,13 +30,14 @@ const bottom = (r) => r.y + r.h;
 const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const near = (a, b) => Math.abs(a.x - b.x) <= EPS && Math.abs(a.y - b.y) <= EPS;
 // An outer end (`outerEnds` of a cable) stands on a named port, on the line through its
-// centre along the face normal, outward of the centre and inside the port box. The
-// engine puts it on the edge of the painted name; this check needs no text measure.
-const outerEnd = (pin, p) => {
+// centre along the face normal, on the side of its link and inside the port box: outward of
+// the centre, or inward for a link that runs inside the frame of the port. The engine puts
+// it on the edge of the painted name; this check needs no text measure.
+const outerEnd = (pin, p, inward) => {
   if (pin.kind !== 'named') return false;
   const c = centre(pin), row = pin.side === 'N' || pin.side === 'S';
   const along = row ? p.x - c.x : p.y - c.y, across = row ? p.y - c.y : p.x - c.x;
-  const out = pin.side === 'N' || pin.side === 'W' ? -across : across, half = (row ? pin.h : pin.w) / 2;
+  const out = (pin.side === 'N' || pin.side === 'W' ? -across : across) * (inward ? -1 : 1), half = (row ? pin.h : pin.w) / 2;
   return Math.abs(along) <= EPS && out > EPS && out <= half + EPS;
 };
 const holds = (outer, inner) => inner.x >= outer.x - EPS && inner.y >= outer.y - EPS && right(inner) <= right(outer) + EPS && bottom(inner) <= bottom(outer) + EPS;
@@ -312,18 +313,28 @@ export function geometryProblems(drawing) {
     if (across === undefined) found.add(`terminal ${pin.id} has no face (side ${pin.side})`);
     else if (Math.abs(across) > EPS || Math.min(...along) < -EPS) found.add(`terminal ${pin.id} is off the ${pin.side} face of ${owner.id}`);
   }
-  const uses = new Map();
-  for (const wire of drawing.links) for (const id of [wire.from, wire.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
+  // The side of each end: inward when the port is on a group that is the owner of the other end or holds it at any depth.
+  const inward = (end, other) => {
+    const frame = pins.get(end)?.owner, seen = new Set();
+    if (bodies.get(frame)?.kind !== 'group') return false;
+    for (let id = pins.get(other)?.owner; id !== undefined && !seen.has(id); id = bodies.get(id)?.parent) {
+      if (id === frame) return true;
+      seen.add(id);
+    }
+    return false;
+  };
+  const uses = new Map(), sideOf = (end, other) => `${inward(end, other) ? 'in' : 'out'} ${end}`;
+  for (const wire of drawing.links) for (const key of [sideOf(wire.from, wire.to), sideOf(wire.to, wire.from)]) uses.set(key, (uses.get(key) ?? 0) + 1);
   for (const wire of drawing.links) {
     if (!Array.isArray(wire.points) || wire.points.length < 2 || !wire.points.every(finitePoint)) { found.add(`cable ${wire.id} has no finite polyline`); continue; }
     if (!wire.points.every((p) => holdsPoint(canvas, p))) found.add(`cable ${wire.id} leaves the canvas`);
     if (![undefined, 'from', 'to', 'both'].includes(wire.outerEnds)) found.add(`cable ${wire.id} has unknown outer ends ${wire.outerEnds}`);
-    for (const [end, point, k] of [[wire.from, wire.points[0], 'from'], [wire.to, wire.points.at(-1), 'to']]) {
+    for (const [end, other, point, k] of [[wire.from, wire.to, wire.points[0], 'from'], [wire.to, wire.from, wire.points.at(-1), 'to']]) {
       const pin = pins.get(end);
       if (pin === undefined || !finiteRect(pin)) continue;
       if (wire.outerEnds === k || wire.outerEnds === 'both') {
-        if (uses.get(end) !== 1) found.add(`cable ${wire.id} has an outer end on port ${end}, which more than one link uses`);
-        if (!outerEnd(pin, point)) found.add(`cable ${wire.id} does not end on the outer side of the centre line of named port ${end}`);
+        if (Math.max(uses.get(`in ${end}`) ?? 0, uses.get(`out ${end}`) ?? 0) !== 1) found.add(`cable ${wire.id} has an outer end on port ${end}, which more than one link uses on one side`);
+        if (!outerEnd(pin, point, inward(end, other))) found.add(`cable ${wire.id} does not end on its side of the centre line of named port ${end}`);
       } else if (!near(point, centre(pin))) found.add(`cable ${wire.id} does not end on the centre of ${end}`);
     }
     if (wire.labelBox !== undefined && (!finiteRect(wire.labelBox) || !holds(canvas, wire.labelBox))) found.add(`the label of cable ${wire.id} leaves the canvas`);

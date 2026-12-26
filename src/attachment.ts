@@ -46,6 +46,22 @@ export function frameEnds(items: Iterable<{ id: string; kind: string; parent?: s
   };
 }
 
+/** How many lanes each pin needs: its link ends, or on a frame the larger count of its inward and its outward ends,
+ * since the two sides of a frame use the same length of the box. More than one is a fan. Every end on a node leaves
+ * outward. A self-link has two ends on its pin. A link with an unknown pin counts nowhere: each reader refuses that
+ * link by name. */
+export function laneCounts(items: Parameters<typeof frameEnds>[0], pins: readonly { id: string; owner: string }[],
+  links: readonly { from: string; to: string }[]) {
+  const ends = frameEnds(items), uses = new Map(pins.map(pin => [pin.id, { pin, inward: 0, outward: 0 }]));
+  for (const link of links) {
+    const from = uses.get(link.from), to = uses.get(link.to);
+    if (!from || !to) continue;
+    from[ends.inward(from.pin, to.pin) ? 'inward' : 'outward']++;
+    to[ends.inward(to.pin, from.pin) ? 'inward' : 'outward']++;
+  }
+  return new Map([...uses].map(([id, { inward, outward }]) => [id, Math.max(inward, outward)]));
+}
+
 /** Whether a link of the scene ends on a frame. The extra tries of the search that only such ends need
  * read this, so a sheet with no link end on a frame gets none of them. A declared group port with no link is no
  * such end, but it is new input: its box has room in its frame, so only a sheet with no unnamed end on a group and

@@ -7,7 +7,7 @@ import { drawingProblems } from '../src/auto/render.js';
 import { digest } from '../src/auto/digest.js';
 import { outerMidpoint, takesOuterEnd } from '../src/auto/terminal.js';
 import type { Body, Network, Terminal } from '../src/auto/types.js';
-import { layout, parse, render, saveAutoLayout } from '../src/index.js';
+import { layout, parse, render, restoreAutoLayout, saveAutoLayout } from '../src/index.js';
 
 const pin = (net: Network, id: string) => net.pins.find(p => p.id === id)!;
 const item = (net: Network, id: string) => net.items.find(b => b.id === id)!;
@@ -206,45 +206,36 @@ links: [[lamp.a, hall.p], [hall.p, pine.a], [pine.b, oak.a]]
 `);
   const result = autoLayout(doc), { drawing } = result.recommended, net = makeNetwork(doc);
 
-  it('is a decision about the owner: a port on a frame takes none', () => {
-    const named = { kind: 'named' } as const;
-    expect(takesOuterEnd(named, { kind: 'node' })).toBe(true);
-    expect(takesOuterEnd(named, { kind: 'group' })).toBe(false);
-    expect(takesOuterEnd({ ...named, fan: 9 }, { kind: 'node' })).toBe(false);
-    expect(takesOuterEnd({ kind: 'anonymous' }, { kind: 'node' })).toBe(false);
-    // A reader that has no owner cannot decide, so it refuses (R6).
-    expect(takesOuterEnd(named, undefined)).toBe(false);
+  it('is a decision about the name and the fan, on a node and on a frame alike', () => {
+    expect(takesOuterEnd({ kind: 'named' })).toBe(true);
+    expect(takesOuterEnd({ kind: 'named', fan: 9 })).toBe(false);
+    expect(takesOuterEnd({ kind: 'anonymous' })).toBe(false);
+    expect(takesOuterEnd({ kind: 'frame' })).toBe(false);
   });
 
-  /** The drawing with a forged outer end of the outside link on the group port. */
+  /** The drawing with a forged outer end of the inside link on the outer edge of the group port. */
   const forged = () => {
-    const copy = structuredClone(drawing), wire = copy.links.find(w => w.from === 'lamp.a')!;
-    wire.points[wire.points.length - 1] = outerMidpoint(copy.pins.find(p => p.id === 'hall.p')!);
-    wire.outerEnds = 'to';
+    const copy = structuredClone(drawing), wire = copy.links.find(w => w.to === 'pine.a')!;
+    wire.points[0] = outerMidpoint(copy.pins.find(p => p.id === 'hall.p')!);
+    wire.outerEnds = 'from';
     return copy;
   };
 
-  it('is refused by the check, the renderer and a previous drawing', () => {
+  it('is refused by the check, the renderer and the replay on the edge of the other side', () => {
     expect(evaluate(net, drawing).errors).toEqual([]);
-    expect(evaluate(net, forged()).errors).toContain('Missing or misattached link lamp.a~hall.p');
-    expect(drawingProblems(forged()).join()).toContain('has an outer end on terminal hall.p');
-    const saved = JSON.parse(saveAutoLayout(doc, drawing));
-    const previous = JSON.stringify({ ...saved, drawing: forged(), geometry: digest(forged()) });
-    expect(() => autoLayout(doc, { previous })).toThrow(/outerEnds names port hall\.p/);
+    expect(evaluate(net, forged()).errors).toContain('Missing or misattached link hall.p~pine.a');
+    expect(drawingProblems(forged()).join()).toContain('cable hall.p~pine.a does not end at the outer midpoint of terminal hall.p');
+    const saved = JSON.stringify({ ...JSON.parse(saveAutoLayout(doc, drawing)), drawing: forged(), geometry: digest(forged()) });
+    expect(() => restoreAutoLayout(doc, saved)).toThrow(/misattached link hall\.p~pine\.a/);
   });
 
-  it('makes no trial for an end on a frame, and counts what it skipped', () => {
-    // Each candidate of the search, with every outer end taken back.
+  it('makes no trial for the lines that leave the name through the edge on their side', () => {
     for (const candidate of [result.recommended, ...result.alternatives]) {
       const { work, candidate: after } = correctEndExits(net, candidate);
-      const frames = new Set(net.pins.filter(p => p.owner === 'hall').map(p => p.id));
-      for (const wire of after.drawing.links) {
-        if (frames.has(wire.from)) expect(wire.outerEnds === 'from' || wire.outerEnds === 'both').toBe(false);
-        if (frames.has(wire.to)) expect(wire.outerEnds === 'to' || wire.outerEnds === 'both').toBe(false);
-      }
       expect(work.wrongEdge).toBe(work.corrected + Object.values(work.refused).reduce((a, b) => a + b, 0));
+      if (!work.corrected) expect(after).toBe(candidate);
     }
-    // The inward end leaves the name through its inner edge, which is never the outer edge.
-    expect(result.work!.endExit!.onFrame).toBeGreaterThan(0);
+    // The inward link leaves through the inner edge, which is its own edge and not a wrong one.
+    expect(result.work!.endExit).toMatchObject({ wrongEdge: 0, trials: 0 });
   });
 });

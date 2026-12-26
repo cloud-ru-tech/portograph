@@ -3,7 +3,7 @@ import { checkFrameSides } from './frame-sides.js';
 import { haloParents } from './halo.js';
 import { checkPlacement } from '../placement/measure.js';
 import { eps, validBox as valid } from './box.js';
-import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
+import { centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, onLinkSide, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -310,8 +310,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   }
   const frames=items.filter(b=>b.kind==='group');
   const sides=frameEnds(net.items);
-  const expectedPins=new Map(net.pins.map(p=>[p.id,p])), expectedItems=new Map(net.items.map(b=>[b.id,b]));
-  const expectedOwner=(t:Terminal)=>expectedItems.get(expectedPins.get(t.id)?.owner ?? '');
+  const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
     if (!p || !b || !valid(p) || pinField(expected,p) || !contains(canvas,p)) {
@@ -383,14 +382,17 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     if(close && close.length<64 && s.width && t.width) close.push([s,t]);
   };
   for (const l of net.links) {
-    const wire = cables.get(l.id), a = terminals.get(l.from), b = terminals.get(l.to);
-    if (!a || !b || !wire || wire.from !== l.from || wire.to !== l.to ||
+    const wire = cables.get(l.id), from = terminals.get(l.from), to = terminals.get(l.to);
+    const p = expectedPins.get(l.from), q = expectedPins.get(l.to);
+    // Each terminal with the face through which this link leaves: an inward end leaves to the inside of its frame.
+    const a = from && p && q && onLinkSide(from,sides.inward(p,q)), b = to && p && q && onLinkSide(to,sides.inward(q,p));
+    if (!a || !b || !p || !q || !wire || wire.from !== l.from || wire.to !== l.to ||
         cableField(l, wire, mode === 'snapshot') || wire.points.length<2 ||
         !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) || !knownOuterEnds(wire.outerEnds) ||
-        // An outer end needs a named port of a node with one link in the topology itself (R5): a
+        // An outer end needs a named port without a fan in the topology itself (R5): a
         // drawing that drops the fan of a shared port does not make it single.
-        (isOuterEnd(wire,0) && !(takesOuterEnd(a,expectedOwner(a)) && takesOuterEnd(expectedPins.get(a.id),expectedOwner(a)))) ||
-        (isOuterEnd(wire,1) && !(takesOuterEnd(b,expectedOwner(b)) && takesOuterEnd(expectedPins.get(b.id),expectedOwner(b)))) ||
+        (isOuterEnd(wire,0) && !(takesOuterEnd(a) && takesOuterEnd(p))) ||
+        (isOuterEnd(wire,1) && !(takesOuterEnd(b) && takesOuterEnd(q))) ||
         !same(wire.points[0]!,endPoint(a,wire,0)) || !same(wire.points.at(-1)!,endPoint(b,wire,1))) {
       fail('Missing or misattached link ' + l.id); continue;
     }
@@ -412,7 +414,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         }
       }
     }
-    checkWireFrames(wire,[expectedPins.get(l.from)!,expectedPins.get(l.to)!],sides,terminals,bodies,dots,fail);
+    checkWireFrames(wire,[p,q],sides,terminals,bodies,dots,fail);
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);
       if (!area || !wire.labelBox || !valid(wire.labelBox) || !contains(canvas,wire.labelBox) || !validLabelRun(wire,area))
@@ -426,8 +428,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       blocks.push({r:wire.labelBox,id:l.id,kind:'link'});
     }
     if (net.flow) {
-      const from=center(a), to=center(b);
-      const delta = { TB:to.y-from.y, BT:from.y-to.y, LR:to.x-from.x, RL:from.x-to.x };
+      const u=center(a), v=center(b);
+      const delta = { TB:v.y-u.y, BT:u.y-v.y, LR:v.x-u.x, RL:u.x-v.x };
       if (delta[net.flow] <= eps) againstFlow++;
     }
     const points=wire.points;
