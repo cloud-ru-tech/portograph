@@ -90,7 +90,7 @@ ${strength ? 'placement: [{sameRow: [lamp, mark], strength: ' + strength + '}]' 
   const { errors, metrics } = pg.evaluate(net, drawing);
   expect(errors).toEqual([]);
   const base: pg.Candidate = { drawing, metrics, engine: 'grid', variant: 0 };
-  return { net, base };
+  return { doc, net, base };
 }
 
 it('slides a frame with its internal wire and bottom title for a lone link to a group port', () => {
@@ -352,5 +352,110 @@ links:
   expect(result.recommended.revisions).toEqual(['orient', 'passage-align']);
   const previous = pg.saveAutoLayout(doc, result.recommended.drawing);
   const again = pg.autoLayout(doc, { fast: true, previous });
+  expect(again.work?.previousPassage).toBeDefined();
   expect(pg.saveAutoLayout(doc, again.recommended.drawing) === previous).toBe(true);
+  // An extra pixel of canvas is enough to rule out the ordinary search.
+  const larger = structuredClone(result.recommended.drawing);
+  larger.canvas.w++;
+  const near = pg.autoLayout(doc, { fast: true, previous: pg.saveAutoLayout(doc, larger) });
+  expect(near.work?.previousPassage).toBeDefined();
+  expect(near.recommended.revisions).not.toContain('passage-align');
+});
+
+it('holds the frame seat even when stability gives the same score to a slide', () => {
+  const { net, base } = oneSide();
+  base.drawing.pins.find(p => p.id === 'yard.idle')!.y -= 30;
+  const previous = structuredClone(base.drawing);
+  expect(straightenPassages(net, base, previous)!.candidate).toBeUndefined();
+  // Only the gate has moved since the previous drawing. It can still slide back.
+  previous.pins.find(p => p.id === 'yard.gate')!.y -= 25;
+  expect(straightenPassages(net, base, previous)!.candidate?.drawing.items).toEqual(base.drawing.items);
+});
+
+it('holds a surviving frame when its contents are new and lets a new frame slide', () => {
+  const { net, base } = oneSide();
+  const { canvas, items } = base.drawing;
+  const previous = (id: string) => ({ canvas, items: items.filter(b => b.id === id), pins: [], links: [] });
+  expect(straightenPassages(net, base, previous('hall'))!.candidate).toBeUndefined();
+  expect(straightenPassages(net, base, previous('yard'))!.candidate?.metrics.bends).toBe(0);
+});
+
+it('keeps the previous stepped passage even with a lone member and no sibling order to lose', () => {
+  const doc = pg.parse(nested);
+  const old = pg.autoLayout(doc, { fast: true }).alternatives[0]!.drawing;
+  const previous = pg.saveAutoLayout(doc, old);
+  const again = pg.autoLayout(doc, { fast: true, previous });
+  expect(again.work?.passageAlign?.straightened).toBe(0);
+  expect(pg.saveAutoLayout(doc, again.recommended.drawing) === previous).toBe(true);
+});
+
+it('skips the second search on a changed topology or without a straight passage end', () => {
+  const old = pg.parse(nested), edited = pg.parse(nested.replace('lamp: {', 'rock: {}\n  lamp: {'));
+  const previous = pg.saveAutoLayout(old, pg.autoLayout(old).recommended.drawing);
+  expect(pg.autoLayout(edited, { previous }).work?.previousPassage).toBeUndefined();
+  const { doc, base } = oneSide();
+  const stepped = pg.saveAutoLayout(doc, base.drawing);
+  const result = pg.autoLayout(doc, { previous: stepped });
+  expect(pg.saveAutoLayout(doc, result.recommended.drawing) === stepped).toBe(false);
+  expect(result.work?.previousPassage).toBeUndefined();
+});
+
+const twoRows = `portograph: 3
+title: Two rows
+sheet: {flow: RL}
+groups: {hall: {label: Yard of the old mill, ports: [north-road]}}
+nodes:
+  h0: {group: hall, ports: [a, b]}
+  h1: {group: hall, ports: [a, b]}
+  h2: {group: hall, ports: [a, b]}
+  o0: {ports: [a, b]}
+  o1: {ports: [a, b]}
+links: [[hall.north-road, h1.a], [o1, hall.north-road], [h0, o0]]`;
+
+it('breaks one level pair instead of two when the slides tie', () => {
+  const r = pg.autoLayout(pg.parse(twoRows), { fast: true });
+  expect(r.work?.passageAlign?.accepted).toBe(2);
+  const members = (d: pg.Drawing) => d.items.filter(b => b.parent === 'hall');
+  expect(members(r.recommended.drawing)).toEqual(members(r.alternatives[0]!.drawing));
+});
+
+it('refuses a facing seat when the only slot on that face is occupied', () => {
+  const doc = pg.parse(twoRows), net = pg.makeNetwork(doc);
+  const base = pg.autoLayout(doc, { fast: true }).alternatives[0]!;
+  const a = base.drawing.pins.find(p => p.id === 'h1.a')!, b = base.drawing.pins.find(p => p.id === 'h1.b')!;
+  [a.side, b.side] = [b.side, a.side];
+  [a.x, b.x] = [b.x, a.x];
+  [a.y, b.y] = [b.y, a.y];
+  const wire = base.drawing.links.find(w => w.to === a.id)!;
+  const from = wire.points[0]!, to = center(a), x = from.x - 30, y = to.y - 20;
+  wire.points = [from, { x, y: from.y }, { x, y }, { x: to.x, y }, to];
+  const { metrics, errors } = pg.evaluate(net, base.drawing);
+  expect(errors).toEqual([]);
+  expect(straightenPassages(net, { ...base, metrics })!.work.refused.seat).toBe(1);
+});
+
+it('keeps the normal sibling gap when sliding out of a row', () => {
+  const doc = pg.parse(twoRows), net = pg.makeNetwork(doc);
+  const base = pg.autoLayout(doc, { fast: true }).alternatives[0]!;
+  const outside = base.drawing.items.find(b => b.id === 'o1')!;
+  // A sibling 60 px below would be only 41 px away after the 19 px slide.
+  const dy = outside.h + 60;
+  const rock = { ...outside, id: 'rock', y: outside.y + dy, titleBox: { ...outside.titleBox, y: outside.titleBox.y + dy } };
+  net.items.push(rock);
+  base.drawing.items.push(rock);
+  base.drawing.canvas.h += dy;
+  const { metrics, errors } = pg.evaluate(net, base.drawing);
+  expect(errors).toEqual([]);
+  expect(straightenPassages(net, { ...base, metrics })!.work.refused.rowGap).toBe(1);
+});
+
+it('aims a one-ended nested passage at the closer frame seat, already level with the node', () => {
+  const doc = pg.parse(nested), net = pg.makeNetwork(doc), base = pg.autoLayout(doc).alternatives[0]!;
+  base.drawing.links = base.drawing.links.filter(w => w.to !== 'pine.a');
+  net.links = net.links.filter(w => w.to !== 'pine.a');
+  for (const scene of [base.drawing, net]) scene.pins.find(p => p.id === 'pine.a')!.active = false;
+  const { metrics, errors } = pg.evaluate(net, base.drawing);
+  expect(errors).toEqual([]);
+  // The near level needs no node slide, leaving just the frame-port plan.
+  expect(straightenPassages(net, { ...base, metrics })!.work.tried).toBe(1);
 });

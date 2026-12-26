@@ -5,6 +5,7 @@ import { GAP, PAD } from './grid/layout.js';
 import { nearestSlot } from './direct.js';
 import { alignmentRound, alignmentWinner, checkPassage, compareKeys, onLine, slid, type FreeAlignRefusal } from './free-align.js';
 import { center, pitch, seatRange, sizeOnFace } from './place.js';
+import { heldPlaces } from './stability.js';
 import type { Candidate } from './ranking.js';
 import type { Body, Drawing, Face, Network, Terminal, Wire } from './types.js';
 
@@ -166,13 +167,15 @@ function build(d: Drawing, { axis, links, frames }: Chain, { block, delta, targe
 
 /** Only a node moving relative to its siblings can break their row or column.
  * A frame carries all its members together. Use the level tolerance of direct lines. */
-function breaksLevel(d: Drawing, { block, delta }: Move, axis: Axis) {
-  if (block?.kind !== 'node') return false;
-  return d.items.some(b => {
-    if (b === block || b.kind !== 'node' || b.parent !== block.parent) return false;
+function brokenPairs(d: Drawing, { block, delta }: Move, axis: Axis) {
+  if (block?.kind !== 'node') return 0;
+  let pairs = 0;
+  for (const b of d.items) {
+    if (b === block || b.kind !== 'node' || b.parent !== block.parent) continue;
     const gap = center(block)[axis] - center(b)[axis];
-    return Math.abs(gap) < level && Math.abs(gap + delta) >= level;
-  });
+    if (Math.abs(gap) < level && Math.abs(gap + delta) >= level) pairs++;
+  }
+  return pairs;
 }
 
 /** Only the moved block changes the distances to its parent and siblings.
@@ -200,7 +203,8 @@ function key(d: Drawing, chain: Chain, { block, target, delta }: Move) {
 
 /** All unfinished chains compete together. Each winning copy straightens one and
  * carries every other chain rigidly, so there are at most as many rounds as chains.
- * Prefer intact rows and columns, then ordinary rank, then move geometry. */
+ * Prefer intact rows and columns, then ordinary rank. Break ties by fewer lost
+ * level pairs, then the shorter row-breaking slide, then move geometry. */
 export function straightenPassages(net: Network, base: Candidate, previous?: Drawing): { candidate?: Candidate; work: PassageWork } | undefined {
   const pending = chains(base.drawing);
   if (!pending.length) return;
@@ -214,7 +218,8 @@ export function straightenPassages(net: Network, base: Candidate, previous?: Dra
   let leader = base;
   while (pending.length) {
     const round = alignmentRound(net, leader, previous, work);
-    const accepted: { candidate: Candidate; breaks: boolean; key: number[] }[] = [];
+    const holds = round.previous && heldPlaces(round.previous, leader.drawing);
+    const accepted: { candidate: Candidate; breaks: number; key: number[] }[] = [];
     for (const chain of pending) {
       const plans = moves(net, leader, chain);
       if (!plans) { work.tried++; refuse('seat'); continue; }
@@ -223,12 +228,14 @@ export function straightenPassages(net: Network, base: Candidate, previous?: Dra
         if (Math.abs(move.delta) > move.limit) { refuse('distance'); continue; }
         const raw = build(leader.drawing, chain, move);
         if (typeof raw === 'string') { refuse(raw); continue; }
+        if (holds && !holds(raw)) { refuse('stability'); continue; }
         const checked = checkPassage(round, raw, chain);
         if (typeof checked === 'string') { refuse(checked); continue; }
-        const breaks = breaksLevel(leader.drawing, move, chain.axis);
+        const breaks = brokenPairs(leader.drawing, move, chain.axis);
         if (breaks && !normalRoom(leader.drawing, move.block!, chain.axis, move.delta)) { refuse('rowGap'); continue; }
         const { alsoFoundBy: _, ...kept } = base;
-        accepted.push({ breaks, key: key(leader.drawing, chain, move), candidate: { ...kept, ...checked, revisions: [...(base.revisions ?? []), 'passage-align'] } });
+        accepted.push({ breaks, key: [breaks, breaks ? Math.abs(move.delta) : 0, ...key(leader.drawing, chain, move)],
+          candidate: { ...kept, ...checked, revisions: [...(base.revisions ?? []), 'passage-align'] } });
         work.accepted++;
       }
     }

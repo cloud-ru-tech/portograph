@@ -692,11 +692,15 @@ Prefer a copy that keeps the level rows and columns of sibling nodes. A slide
 that breaks one may only narrow gaps down to the placer's normal frame padding
 and sibling gap outside the body margins. The ordinary ranking compares the
 remaining copies together, with the original selection adjustment carried forward.
+When breaking slides tie, prefer fewer lost pairs of level siblings, then a shorter slide.
 The last tie goes by geometry of the moving block and seats, axis, target and shift.
 The original drawing stays among the alternatives.
 
-A drawing held by `--previous` gets no new slide. Stability ranks proposals before
-the slide, so a change of leader can hide the source of a previous straight passage.
+With `--previous`, each slide holds every node, frame and pin still at its previous
+centre. Match bodies by identity, kind and ancestry as in the stability term. Match
+pins on surviving owners by identity, kind and face. New or displaced parts can
+still slide if all guards pass. Stability ranks proposals before the slide, so a
+change of leader can hide the source of a previous straight passage.
 On the same topology, if the reference has a straight link at a named frame port
 and the guided winner differs, try one search without the reference. It wins only
 if a checked passage slide and end correction reproduce the entire previous drawing.
