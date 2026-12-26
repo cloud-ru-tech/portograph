@@ -68,7 +68,6 @@ export type IssueCode =
   | 'yaml' | 'root-field' | 'version' | 'section'
   | 'node-missing' | 'node-unknown' | 'node-duplicate' | 'cell-syntax' | 'cell-overlap'
   | 'group-title' | 'group-unknown' | 'group-duplicate' | 'group-members' | 'group-foreign-node' | 'group-overlap' | 'group-empty'
-  | 'group-ports-unsupported'
   | 'link-missing' | 'link-unknown' | 'link-duplicate' | 'link-syntax'
   | 'channel-range' | 'channel-repeat' | 'route-turn' | 'jump-blocked' | 'channel-blocked'
   | 'port-side' | 'port-position' | 'link-auto'

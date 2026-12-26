@@ -129,7 +129,6 @@ links: [[core, relay, {id: trunk}]]
   const hand = 'layout: 1\nnodes: {leaf: "1 1", relay: "3 1"}\nlinks: {trunk: S N}\n';
   const path = '$.groups.core.ports';
   const autoError = { code: 'GROUP_PORT_DRAWING_MISMATCH', path };
-  const handError = { code: 'group-ports-unsupported', path };
   let drawing: pg.Drawing;
   let saved: string;
   let resolved: pg.ResolvedLayout;
@@ -221,10 +220,10 @@ links: [[core, relay, {id: trunk}]]
         expect(run.stderr.trim().split('\n').map(line => JSON.parse(line))).toContainEqual(expect.objectContaining(error));
         expect(run.stdout).toBe('');
       }
-      await expect(pg.importDrawio(document, xml)).rejects.toMatchObject(handError);
+      await expect(pg.importDrawio(document, xml)).rejects.toThrow('$.ports.core');
       const imported = cli('import-drawio', input, drawio, '-o', output);
       expect(imported.status).toBe(1);
-      expect(imported.stderr).toContain(`${handError.code} ${path}`);
+      expect(imported.stderr).toContain('$.ports.core');
       expect(existsSync(output)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
