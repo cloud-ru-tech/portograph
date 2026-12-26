@@ -5,7 +5,11 @@ import * as pg from '../src/index.js';
 import { straightenPassages } from '../src/auto/passage-align.js';
 import { rankedTerms } from '../src/auto/evaluate.js';
 import { correctEndExits } from '../src/auto/end-exit.js';
-import { center } from '../src/auto/place.js';
+import { frameEnds } from '../src/attachment.js';
+import { alignmentRound, checkPassage } from '../src/auto/free-align.js';
+import { followingChord } from '../src/auto/port-lines.js';
+import { heldPlaces } from '../src/auto/stability.js';
+import { center, seatedName } from '../src/auto/place.js';
 import { visiblePath, visibleTerminal } from '../src/auto/terminal.js';
 
 const nested = readFileSync('goldens/synthetic/a-small-slide-lines-up-a-passage-through-two-frames.yaml', 'utf8');
@@ -65,28 +69,30 @@ groups: {hall: {titleSide: bottom}, yard: {ports: [idle, gate]}}
 nodes: {lamp: {group: hall, ports: [a, b]}, bulb: {group: hall, ports: [b]}, mark: {}}
 links: [[bulb.b, lamp.b], [lamp.a, yard.gate]]
 ${strength ? 'placement: [{sameRow: [lamp, mark], strength: ' + strength + '}]' : ''}`);
-  const net = pg.makeNetwork(doc);
-  const boxes: Record<string, [number, number, number, number]> = {
+  return placed(doc, {
     hall: [40, 50, 300, 160], bulb: [65, 100, 90, 40], lamp: [210, 100, 90, 40],
     yard: [420, 50, 160, 160], mark: [660, 100, 90, 40],
-  };
-  const items = net.items.map(b => {
-    const [x, y, w, h] = boxes[b.id]!;
-    const titleBox = { x: x + (w - b.title.w) / 2, y: b.id === 'hall' ? y + h - b.title.h - 6 :
-      b.id === 'yard' ? y + 6 : y + (h - b.title.h) / 2, w: b.title.w, h: b.title.h };
-    return { ...b, x, y, w, h, titleBox };
-  });
-  const ends: Record<string, [number, number, 'E' | 'W']> = {
+  }, {
     'lamp.a': [300, 120, 'E'], 'lamp.b': [210, 120, 'W'], 'bulb.b': [155, 120, 'E'],
     'yard.idle': [420, 120, 'W'], 'yard.gate': [420, 145, 'W'],
-  };
+  }, { 'yard.gate': [{ x: 360, y: 120 }, { x: 360, y: 145 }] });
+}
+
+function placed(doc: ReturnType<typeof pg.parse>, boxes: Record<string, [number, number, number, number]>,
+  ends: Record<string, [number, number, 'E' | 'W']>, turns: Record<string, { x: number; y: number }[]> = {}) {
+  const net = pg.makeNetwork(doc);
+  const items = net.items.map(b => {
+    const [x, y, w, h] = boxes[b.id]!;
+    const titleBox = { x: x + (w - b.title.w) / 2, y: b.titleSide === 'bottom' ? y + h - b.title.h - 6 :
+      b.kind === 'group' ? y + 6 : y + (h - b.title.h) / 2, w: b.title.w, h: b.title.h };
+    return { ...b, x, y, w, h, titleBox };
+  });
   const pins = net.pins.map(p => {
     const [x, y, side] = ends[p.id]!;
     return { ...p, x: x - p.w / 2, y: y - p.h / 2, side };
   });
   const point = (id: string) => center(pins.find(p => p.id === id)!);
-  const links = net.links.map(w => ({ ...w, points: [point(w.from),
-    ...(w.to === 'yard.gate' ? [{ x: 360, y: 120 }, { x: 360, y: 145 }] : []), point(w.to)] }));
+  const links = net.links.map(w => ({ ...w, points: [point(w.from), ...(turns[w.to] ?? []), point(w.to)] }));
   const drawing = { items, pins, links, canvas: { x: 0, y: 0, w: 800, h: 350 } };
   const { errors, metrics } = pg.evaluate(net, drawing);
   expect(errors).toEqual([]);
@@ -483,17 +489,23 @@ it('aims a one-ended nested passage at the closer frame seat, already level with
   expect(straightenPassages(net, { ...base, metrics })!.work.tried).toBe(1);
 });
 
-it('lets a straight wire follow one end when the passage levels and its frame is held', () => {
+function follower(bent = false) {
   const { net, base } = oneSide();
   const { drawing } = base, bulb = drawing.items.find(b => b.id === 'bulb')!;
   bulb.y += 25;
   bulb.titleBox.y += 25;
   drawing.pins.find(p => p.id === 'bulb.b')!.y += 25;
-  drawing.links.find(w => w.from === 'bulb.b')!.points[0]!.y += 25;
+  const wire = drawing.links.find(w => w.from === 'bulb.b')!;
+  wire.points[0]!.y += 25;
+  if (bent) wire.points.splice(1, 0, { x: 180, y: 145 }, { x: 180, y: 120 });
   const { errors, metrics } = pg.evaluate(net, drawing);
   expect(errors).toEqual([]);
   const previous = { canvas: drawing.canvas, items: drawing.items.filter(b => b.id === 'hall'), pins: [], links: [] };
-  const { candidate, work } = straightenPassages(net, { ...base, metrics }, previous)!;
+  return straightenPassages(net, { ...base, metrics }, previous)!;
+}
+
+it('lets a straight wire follow one end when the passage levels and its frame is held', () => {
+  const { candidate, work } = follower();
   expect(candidate?.metrics.bends, JSON.stringify(work)).toBe(0);
   expect(candidate!.drawing.links.every(w => w.points.every(p => p.y === 145))).toBe(true);
 });
@@ -528,4 +540,98 @@ links: [[hall.hub, bulb.b], [hall.hub, lamp.b], [lamp.a, yard.gate]]`));
     expect(path).toHaveLength(2);
     expect(path[0]).toEqual(now.points[1]);
   }
+});
+
+it('refuses to replace a bent follower with a chord', () => {
+  const { candidate, work } = follower(true);
+  expect(candidate).toBeUndefined();
+  expect(work.refused.route).toBe(1);
+});
+
+it('refuses a follower that would leave through the back of its port', () => {
+  const { items, pins } = oneSide().base.drawing;
+  const a = pins.find(p => p.id === 'bulb.b')!, b = pins.find(p => p.id === 'lamp.b')!;
+  expect(followingChord(a, { ...b, side: 'E' }, frameEnds(items))).toBeUndefined();
+});
+
+// Offer a damaged copy of the same successful slide to each whole-drawing guard.
+function checkedSlide() {
+  const { net, base } = oneSide();
+  const copy = straightenPassages(net, base)!.candidate!.drawing;
+  const round = alignmentRound(net, base, undefined, { checks: 0 });
+  const lamp = copy.links.find(w => w.to === 'yard.gate')!;
+  const inner = copy.links.find(w => w.from === 'bulb.b')!;
+  return { copy, inner, lamp, check: () => checkPassage(round, copy, { links: new Set([lamp.id]), axis: 'y' }) };
+}
+
+it('rejects a new bend in a carried wire', () => {
+  const { inner, check } = checkedSlide();
+  inner.points.splice(1, 0, { x: 180, y: 140 });
+  expect(check()).toBe('route');
+});
+
+it('rejects a carried wire running beside the new passage', () => {
+  const { inner, check } = checkedSlide();
+  inner.points = [{ x: 340, y: 147 }, { x: 390, y: 147 }];
+  expect(check()).toBe('clearance');
+});
+
+it('ignores a text contact confined to the hidden part of the wire', () => {
+  const { copy, lamp, check } = checkedSlide();
+  const { x, y } = lamp.points[0]!;
+  const pin = visibleTerminal(copy.pins.find(p => p.id === lamp.from)!);
+  lamp.points.splice(1, 0, { x: pin.x + pin.w, y });
+  copy.titleBox = { x, y, w: 2, h: 2 };
+  expect(check()).not.toBe('text');
+  copy.titleBox.x += 20;
+  expect(check()).toBe('text');
+});
+
+it('holds the face as well as the centre of a previous pin', () => {
+  const { drawing } = oneSide().base, copy = structuredClone(drawing);
+  copy.pins.find(p => p.id === 'lamp.a')!.side = 'N';
+  expect(heldPlaces(drawing, drawing)(copy)).toBe(false);
+});
+
+// A node between two held frame ports, with a sibling on its row. The two
+// chords span equal widths, so aligning either leaves the same total length.
+function betweenGates(left: number) {
+  const { net, base } = placed(pg.parse(`portograph: 3
+groups: {west: {ports: [p]}, east: {ports: [p]}}
+nodes: {lamp: {ports: [a, b]}, mark: {}}
+links: [[west.p, lamp.a], [lamp.b, east.p]]`), {
+    west: [40, 50, 120, 160], lamp: [260, 100, 90, 40], east: [450, 50, 120, 160], mark: [660, 100, 90, 40],
+  }, {
+    'west.p': [160, left, 'E'], 'lamp.a': [260, 120, 'W'], 'lamp.b': [350, 120, 'E'], 'east.p': [450, 140, 'W'],
+  });
+  const { canvas, items, pins } = base.drawing;
+  return straightenPassages(net, base, {
+    canvas, items: items.filter(b => b.kind === 'group'), pins: pins.filter(p => p.owner !== 'lamp'), links: [],
+  })!;
+}
+
+it('retires both chains when one slide levels both wires', () => {
+  const { work } = betweenGates(140);
+  expect(work.straightened, JSON.stringify(work)).toBe(2);
+  expect(work.tried).toBe(4);
+});
+
+it('takes the shorter row-breaking slide on a tie', () => {
+  const { candidate, work } = betweenGates(150);
+  expect(work.accepted, JSON.stringify(work)).toBe(2);
+  expect(center(candidate!.drawing.items.find(b => b.id === 'lamp')!).y).toBe(140);
+});
+
+it('seats the node name again after a port takes another face', () => {
+  const { net, base } = oneSide(), { drawing } = base;
+  const lamp = drawing.items.find(b => b.id === 'lamp')!, a = drawing.pins.find(p => p.id === 'lamp.a')!;
+  Object.assign(a, { side: 'N', x: center(lamp).x - a.w / 2, y: lamp.y - a.h / 2 });
+  lamp.titleBox = seatedName(lamp, drawing.pins);
+  const wire = drawing.links.find(w => w.from === a.id)!;
+  wire.points = [center(a), { x: 255, y: 75 }, { x: 360, y: 75 }, ...wire.points.slice(2)];
+  const { metrics, errors } = pg.evaluate(net, drawing);
+  expect(errors).toEqual([]);
+  const next = straightenPassages(net, { ...base, metrics })!.candidate!.drawing;
+  const now = next.items.find(b => b.id === lamp.id)!;
+  expect(now.titleBox).toEqual(seatedName(now, next.pins));
 });
