@@ -234,6 +234,7 @@ interface IndexedDrawing {
   childrenByParent: Map<string | undefined, Map<string, number>>;
   ancestorKey: Map<string, string | null>;
   uniqueNamedPins: Map<string, Terminal>;
+  uniquePinById: Map<string, Terminal>;
   repeatedPortKeys: Set<string>;
   namedPortsByOwner: Map<string, Map<string, number>>;
   incidentLinksByOwner: Map<string, Map<string, number>>;
@@ -443,6 +444,7 @@ function indexDrawing(drawing: Drawing): IndexedDrawing {
     childrenByParent,
     ancestorKey,
     uniqueNamedPins,
+    uniquePinById,
     repeatedPortKeys,
     namedPortsByOwner,
     incidentLinksByOwner,
@@ -620,15 +622,7 @@ function clamp01(value: number): number {
   return value >= 1 ? 1 : value;
 }
 
-/**
- * Compares a candidate drawing against a previous drawing across a topology edit.
- * Returns a normalized stability cost in [0, 1] (lower is better), or `undefined`
- * when no comparable unaffected arrangements or unambiguous surviving ports exist.
- */
-export function stabilityCost(previous: Drawing, current: Drawing): number | undefined {
-  const prev = indexDrawing(previous);
-  const curr = indexDrawing(current);
-
+function survivingItems(prev: IndexedDrawing, curr: IndexedDrawing) {
   // Step 1: Identify surviving unambiguous authored items with unchanged kind and ownership.
   const surviving = new Map<string, { prev: Body; curr: Body }>();
   for (const [id, pItem] of prev.uniqueItems) {
@@ -641,6 +635,43 @@ export function stabilityCost(previous: Drawing, current: Drawing): number | und
     if (pAnc === undefined || pAnc === null || cAnc === undefined || cAnc === null || pAnc !== cAnc) continue;
     surviving.set(id, { prev: pItem, curr: cItem });
   }
+  return surviving;
+}
+
+/** Absolute places for a passage slide. Match owners as for the stability cost,
+ * but keep even a lone body and every pin, including dots and frame ports.
+ * A slide preserves array order and may move only places already changed or new. */
+export function heldPlaces(previous: Drawing, current: Drawing) {
+  const prev = indexDrawing(previous), curr = indexDrawing(current);
+  const surviving = survivingItems(prev, curr);
+  const sameCenter = (a: Rect, b: Rect) => {
+    const p = rectCenter(a), q = rectCenter(b);
+    return Math.abs(p.x - q.x) <= TIE_EPS && Math.abs(p.y - q.y) <= TIE_EPS;
+  };
+  const bodies = current.items.map(b => {
+    const pair = surviving.get(b.id);
+    return pair && sameCenter(pair.prev, b);
+  });
+  const pins = current.pins.map(p => {
+    const old = prev.uniquePinById.get(p.id);
+    return old && old.kind === p.kind && old.owner === p.owner && surviving.has(p.owner) &&
+      old.side === p.side && sameCenter(old, p);
+  });
+  return (copy: Drawing) =>
+    copy.items.every((b, i) => !bodies[i] || sameCenter(current.items[i]!, b)) &&
+    copy.pins.every((p, i) => !pins[i] || (p.side === current.pins[i]!.side && sameCenter(current.pins[i]!, p)));
+}
+
+/**
+ * Compares a candidate drawing against a previous drawing across a topology edit.
+ * Returns a normalized stability cost in [0, 1] (lower is better), or `undefined`
+ * when no comparable unaffected arrangements or unambiguous surviving ports exist.
+ */
+export function stabilityCost(previous: Drawing, current: Drawing): number | undefined {
+  const prev = indexDrawing(previous);
+  const curr = indexDrawing(current);
+
+  const surviving = survivingItems(prev, curr);
 
   // Step 2: Detect directly affected items and propagate upward through enclosing groups.
   const affected = new Set<string>();

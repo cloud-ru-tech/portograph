@@ -355,7 +355,7 @@ one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortc
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
 lost to a failed optional move. A replacement that no ranking decides also keeps every preferred placement relation
 that holds (`keepsPreferences`, `preferences.ts`): frame fitting, block chords, paid crossings, direct lines, the
-placement trial, free alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
+placement trial, free alignment, passage alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
 equal cost can hide that one relation went for another. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
 On a sheet with an end on a frame, `crossing` starts a second time from the original leader when `regional` or `joint` replaced it:
@@ -736,7 +736,7 @@ copies sorted by the geometry of the block (its box, the axis and the moves of i
 top to bottom), which breaks a last tie; no id decides (R3). The winner keeps the selection
 adjustment of the leader (selection cost less cost) on its own cost. The earlier drawing
 stays the first alternative; `work.duplicates` counts the aligned copy among the inputs of
-the last distinct set. The end correction then judges the aligned drawing; free alignment
+the last distinct set. Passage alignment and the end correction then judge the aligned drawing. Free alignment
 never sees an outer end (a drawing with one is refused, `outerEnds`).
 
 Work (`work.freeAlign`): `bound` bounds the copies, not the inspections: at most four rigid
@@ -754,11 +754,63 @@ gap between their peers, and the canvas does not grow. Two equal sibling frames 
 different heights after one of them slides: the links are what the input states, and the
 shared edge line of two frames is no relation of the input.
 
+### Passage alignment
+
+On the leader, port lines precede direct lines and free alignment. Both fast and
+full layouts then try passage alignment before end correction. Fast skips direct
+lines and free alignment. `passage-align.ts` tries a slide for each stepped passage
+with one link on each side.
+It follows a chain through nested or sibling frames as one unit. A group port with just
+one link can line up with its node too. A dot alone starts no slide. A chain touching
+a fan or changing axis between frames stays as it was.
+
+Keep the frame sides and the order and pitch of the ports. A node port that faces away takes
+the measured box for the facing side, clear of the node name and inside the placer's
+corner insets, or the slide is refused. Try each end in turn,
+sliding the node or an enclosing frame with its contents by at most the longer side
+of that node. Line up the frame ports with the fixed end. With just one node also
+try moving only the frame ports to its level. A single node aims at the nearest
+frame port level, then the smaller coordinate on a tie. Read straightness between
+the painted exits (`visiblePath`). A turn inside a name box is hidden.
+
+A straight link can follow one moving end if it stays straight and keeps any
+horizontal or vertical alignment. A shared port or a visible bend rules out that
+move. Every wire carried by both ends takes its lanes and caption along. Changed
+wires pass the port-line guards on painted exits, hooks and separation.
+
+The final copy passes the guards of free alignment (`accept`), including the full
+check, the old canvas, gaps, held preferences, stability and every ranked term.
+Here the whole chain must become straight in place of the test for fewer diagonals.
+Only turns replaced by those straight lines may go. No title changes sides.
+Prefer a copy that keeps the level rows and columns of sibling nodes. A slide
+that breaks one may only narrow gaps down to the placer's normal frame padding
+and sibling gap outside the body margins. The ordinary ranking compares the
+remaining copies together, with the original selection adjustment carried forward.
+When breaking slides tie, prefer fewer lost pairs of level siblings, then a shorter slide.
+The last tie goes by geometry of the moving block and seats, axis, target and shift.
+The original drawing stays among the alternatives.
+
+With `--previous`, each slide holds every node, frame and pin still at its previous
+centre. Match bodies by identity, kind and ancestry as in the stability term. Match
+pins on surviving owners by identity, kind and face. New or displaced parts can
+still slide if all guards pass. Stability ranks proposals before the slide, so a
+change of leader can hide the source of a previous straight passage.
+On the same topology, if the reference has a straight link at a named frame port
+and the guided winner differs, try one search without the reference. It wins only
+if a checked passage slide and end correction reproduce the entire previous drawing.
+`work.previousPassage` records the other search and its refusals.
+
+Each winning copy removes every chain it straightened from the next round. Stop when no copy wins or
+no chain remains. For C stepped chains and G groups, `work.passageAlign.tried` is at
+most `2 × (1 + G) × C²` copies, two ends and their ancestors per chain per round.
+`checks` counts at most one inspection per copy and one per round for the leader.
+Replay uses the saved drawing directly.
+
 ### End correction
 
 The last change of the recommended drawing, in every mode (full, `--fast`, `--previous`,
 `--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). It runs after the
-[placement trial](#placement-trial) and [free alignment](#free-alignment) too: the trial can replace the leader, and the correction
+[placement trial](#placement-trial), [free alignment](#free-alignment) and [passage alignment](#passage-alignment) too: the trial can replace the leader, and the correction
 must judge the drawing that is finally recommended. Before the trial it would correct a leader
 that the trial may then put among the alternatives, and the trial would compare a corrected
 leader with uncorrected challengers. The search is the

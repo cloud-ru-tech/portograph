@@ -9,7 +9,7 @@ import { exhaustedText, type PlacementAttempts, type RefusalStage, type SearchNa
 import type { CompiledPlacement } from '../placement/compile.js';
 import type { PlacementOutcome } from '../placement/report.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'port-lines' | 'free-align' | 'end-exit';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'port-lines' | 'direct-lines' | 'free-align' | 'passage-align' | 'end-exit';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -93,9 +93,13 @@ export interface SearchWork {
   direct?: ReturnType<typeof import('./direct-lines.js').directLines>;
   /** Direct lines on other placements when the leader keeps a severe tour on a parallel companion or a single link with a clear detour. */
   placementTrial?: import('./placement-trial.js').PlacementWork;
-  /** The end correction of the recommended drawing (`end-exit.ts`). */
   /** Free alignment of the recommended drawing on its final seats (full layouts). */
   freeAlign?: import('./free-align.js').FreeAlignWork;
+  /** Checked slides through unshared group ports (fast and full layouts). */
+  passageAlign?: import('./passage-align.js').PassageWork;
+  /** At most one other search to check a previous straight passage on an unchanged topology. */
+  previousPassage?: { work?: Omit<SearchWork, 'previousPassage'>; refused: Refusal[] };
+  /** The end correction of the recommended drawing (`end-exit.ts`). */
   endExit?: import('./end-exit.js').EndExitWork;
   foreignTurn?: import('./foreign-turn.js').ForeignWork;
   blockChords?: import('./blocks.js').BlockWork;

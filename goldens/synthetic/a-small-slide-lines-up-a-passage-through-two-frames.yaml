@@ -1,0 +1,13 @@
+# Expected: The outside node, both frame ports and the member stand on one horizontal line.
+portograph: 3
+sheet: {flow: RL}
+groups:
+  yard: {ports: [gate]}
+  hall: {parent: yard, ports: [door]}
+nodes:
+  lamp: {ports: [a]}
+  pine: {group: hall, ports: [a]}
+links:
+  - [lamp.a, yard.gate]
+  - [yard.gate, hall.door]
+  - [hall.door, pine.a]
