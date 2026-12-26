@@ -42,7 +42,7 @@ export interface Pin extends Size {
   class?: string;
   /** Placed boxes store the readable heading. Omitted on upright and legacy pins. */
   textRotation?: -90;
-  /** Minimum span along the face for separate cable attachments. */
+  /** Minimum span along the face for separate cable attachments, on the side of the frame with more of them. */
   fan?: number;
   label?: Caption;
   /** `compact`: the label is painted in a box of its own size inside this reservation.
@@ -74,6 +74,9 @@ export interface Network {
   peers: string[][];
   flow?: 'TB' | 'BT' | 'LR' | 'RL';
   aspect?: number;
+  /** Route a labelled self-link as a loop as deep as its label needs (`angular.ts`). Only the last search of a sheet
+   * without a drawing sets it, so that no other sheet changes. `makeNetwork` never does. */
+  labelLoops?: true;
   /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
   relations?: CompiledPlacement;
 }

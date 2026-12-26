@@ -143,8 +143,13 @@ groups:
 ```
 
 The v3 and v1 readers accept group ports. The [hand layout file](schema-layout.md#ports) can be checked and
-written with group ports. Automatic layout and the hand geometry, route, picture check and render steps
-report “Layout does not support group ports yet” for these sheets.
+written with group ports. Automatic layout draws them in SVG and PNG, and saves and replays the drawing.
+The draw.io export and the `--meta` selection of the SVG export refuse these sheets with `GROUP_PORTS_UNSUPPORTED`.
+The hand geometry, route, picture check and render steps
+report “Layout does not support group ports yet”.
+
+The port is a name box in the middle of the frame line. A link from outside the group ends on its outer side, and a link from a
+member ends on its inner side. A port without a link is drawn too. An end on the group without a port stays a dot.
 
 Roles form a closed list. Both nodes and groups accept only these values:
 
@@ -224,7 +229,7 @@ css: |
   .link-line.backup { stroke-dasharray: 6 3 }
 ```
 
-Other paint targets include `.group-box`, `.group-label`, `.duo-box`, `.node-label`, `.node-description`, `.pill-label` and `.link-label`. A legend appears for multiple symbol, line or port variants, or for a port role alongside a symbol or line. The legend occupies an extra strip below the drawing. `--no-legend` and `--no-title` suppress those elements on automatic export.
+The box of a group port is a `.pill` in `.group`, as the box of a node port is a `.pill` in `.node`. Other paint targets include `.group-box`, `.group-label`, `.duo-box`, `.node-label`, `.node-description`, `.pill-label` and `.link-label`. A legend appears for multiple symbol, line or port variants, or for a port role alongside a symbol or line. The sample of a port role is in `.node` when a node uses the role, else in `.group`. The legend occupies an extra strip below the drawing. `--no-legend` and `--no-title` suppress those elements on automatic export.
 
 ### Hand layout text
 
@@ -287,7 +292,7 @@ nodes:
 | Field | Applies to | Default |
 |---|---|---|
 | `title.fontSize` | The name of a node with this class | 11 px bold |
-| `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
+| `portLabel.fontSize` | The label of a port with this class, or of each port of a node or group with this class | 9 px regular |
 | `portLabel.turn` | The turn of the same labels: `auto` or `always` | `auto` |
 
 `fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its three
@@ -301,9 +306,10 @@ side of a port.
 - When several classes of one element set the same field, the last such token in its `class` text wins:
   with `class: provider big`, a size in `big` wins. The order in `classes` has no meaning here.
   A `turn: auto` in the last token or in the class of a port puts back the default.
-- The class of a port wins over the class of its node.
+- The class of a port wins over the class of its node or group. The class of a group applies to its own ports only,
+  not to the ports of its members.
 - The boxes grow with the text before placement. They never become smaller than for the default size.
-- A size or a turn in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
+- `title` in a class of a group, and each text field in a class of a link, has no effect. Group titles, descriptions and link labels keep their size.
 - A declared class that sets only text (`title`, `portLabel`, no `line`) does not show in a legend: `dc` and
   `dc big` are one row `dc`, and a node with only `big` is in the row of a node without a class. In draw.io,
   `pg-symbol` follows the row. Its `pg-class` and the CSS classes stay as written. Such a class
@@ -326,7 +332,7 @@ classes:
 
 `sheet.viewport` is the screen that shows the drawing, in CSS px: whole numbers from 100 to 16384.
 `title.minScreenPx` and `portLabel.minScreenPx` are the smallest size of the name on that screen, from 1 to 72, with at most three decimals.
-They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node.
+They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node or group.
 
 - The fields only give warnings. The drawing is the same with and without them, and adding, changing or removing one keeps a saved layout valid.
 - The scale is the smaller of viewport width / SVG width and viewport height / SVG height, with the legend. It is at most 1: the SVG has its own size, so a viewer need not enlarge it. A PNG `--scale` has no effect.
@@ -433,7 +439,7 @@ Common diagnostic codes:
 - **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
-- Automatic layout reports `GROUP_PORTS_UNSUPPORTED` for a topology with group ports. Hand drawing commands report `group-ports-unsupported`. The `check-layout` command validates the layout file in cell space.
+- The draw.io export and the `--meta` selection of the SVG export report `GROUP_PORTS_UNSUPPORTED` for a topology with group ports. Hand drawing commands report `group-ports-unsupported`. The `check-layout` command validates the layout file in cell space.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.
 

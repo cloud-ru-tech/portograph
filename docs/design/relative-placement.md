@@ -394,6 +394,7 @@ so a sheet without `placement` keeps its drawing.
 
 Add a **Relative placement attempts** row to the decisions table in `CONTEXT.md`
 (2 fast, 4 full or including fallback, 2 in every mode for preferences alone).
+The last search for labelled self-links repeats the full column ([pipeline](pipeline.md#solved-starts-for-placement-relations)).
 Pass the remaining slots and prior scene digests through `retryJobs`. Never
 repeat a slot for landscape or outward passes. Keep `strategy: relations` and
 the slot number even for channel drafts.

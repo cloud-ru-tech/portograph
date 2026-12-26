@@ -1,11 +1,11 @@
 import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
+import { frameEnds } from '../attachment.js';
 import { projectMeshes } from './mesh.js';
 import { hasNameStyles, textSizes } from '../class-style.js';
 import { compilePlacement } from '../placement/compile.js';
-import type { Endpoint, InputDocument } from '../schema.js';
+import type { Endpoint, InputDocument, Port } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
-import { requireSupportedGroupPorts } from '../group-port-guard.js';
 import { sheetPaint } from '../render/paint.js';
 import { resolveNodeIcon } from '../node-style.js';
 import { displayText, measureText, PORT_FONT, portPill } from '../text/index.js';
@@ -101,18 +101,68 @@ function sheetNames(doc:InputDocument,peers:string[][],legacy=false) {
   return captions;
 }
 
+/** The link ends on each pin, by the side on which they leave (`attachment.ts`). Every end on a node leaves
+ * outward. A self-link has two ends on its pin. */
+function usesBySide(items: readonly Item[], pins: readonly Pin[], links: Network['links']) {
+  const ends = frameEnds(items), byId = new Map(pins.map(p => [p.id, p]));
+  const uses = new Map(pins.map(p => [p.id, { inward: 0, outward: 0 }]));
+  for (const link of links) {
+    const from = byId.get(link.from)!, to = byId.get(link.to)!;
+    uses.get(from.id)![ends.inward(from, to) ? 'inward' : 'outward']++;
+    uses.get(to.id)![ends.inward(to, from) ? 'inward' : 'outward']++;
+  }
+  return uses;
+}
+
 function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; legacyPills?: boolean; legacy?: boolean; savedNames?: Map<string,string> }): Network {
-  requireSupportedGroupPorts(doc);
   let pins: Pin[] = [];
   const items: Item[] = [];
   const peers = effectivePeers(doc);
   const captions = sheetNames(doc,peers,options.legacy);
   const sizes = textSizes(doc);
+  /** The pins of one port list. A node and a group declare ports in the same way (ADR-0033): one pin for each
+   * port, with links or without, that every link on the port shares. Append them one at a time: a list can be
+   * longer than the arguments of one call. */
+  const namedPins = (owner: { node: string } | { group: string }, ports: readonly Port[], holder: { class?: string }): Pin[] => {
+    const id = 'group' in owner ? owner.group : owner.node, found: Pin[] = [];
+    const names = counts(ports.map(p => p.name));
+    const display = counts(ports.map(p => visible(p.label) ?? p.name));
+    const seen = new Map<string, number>();
+    const distinctPort = uniqueNames();
+    for (const port of ports) {
+      const ordinal = (seen.get(port.name) ?? 0) + 1;
+      seen.set(port.name, ordinal);
+      const key = endpointText({ ...owner, port: port.name, ordinal });
+      const base = visible(port.label) ?? port.name;
+      const suffix = names.get(port.name)! > 1 ? '#' + ordinal : '';
+      const text = display.get(base)! > 1 && base !== port.name
+        ? base + ' (' + port.name + suffix + ')' : base + suffix;
+      const name = distinctPort(text, port.name + suffix);
+      // Keep the 0.6 routing clearance even for lighter labels. Shrinking
+      // the obstacle here also changes the face pitch and can add crossings.
+      const reserve = caption(name, 10);
+      const label = options.legacyPills ? reserve : caption(name, sizes.port(holder, port) ?? PORT_FONT.fontSize, 400);
+      const mark = options.legacyPills ? {} : labelMark(label);
+      // A label of another size also reserves its own text, with the same clearance.
+      const room = mark.labelStyle ? { w: Math.max(reserve.w, label.w), h: Math.max(reserve.h, label.h) } : reserve;
+      const w = Math.max(19, room.w + 5), h = room.h + 3;
+      if (!options.legacyPills) {
+        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
+        // A very short name may have less than 24 px of reserved room.
+        label.w = Math.min(w, pill.width);
+        label.h = Math.min(h, pill.height);
+      }
+      found.push({ id: key, owner: id, active: false, kind: 'named', label,
+        ...mark, ...(sizes.turn(holder, port) === 'always' ? { turn: 'always' as const } : {}), class: port.class, w, h });
+    }
+    return found;
+  };
   const framesOnly=!options.legacy && !Object.keys(doc.nodes).length;
   for (const [id, g] of Object.entries(doc.groups)) {
     const title = caption(captions.get(id)!);
     items.push({ id, kind: 'group', parent: g.parent, title, titleSide: g.titleSide, contentStyle: framesOnly ? 'stacked' : undefined, role: g.role, class: g.class,
       w: title.w + 28, h: title.h + 32, margin: 0 });
+    for (const pin of namedPins({ group: id }, g.ports ?? [], g)) pins.push(pin);
   }
   for (const [id, n] of Object.entries(doc.nodes)) {
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
@@ -140,36 +190,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       title.w+=card.tile+card.gap;
       title.h=Math.max(title.h,card.tile);
     }
-    const names = counts(n.ports.map(p => p.name));
-    const display = counts(n.ports.map(p => visible(p.label) ?? p.name));
-    const seen = new Map<string, number>();
-    const distinctPort = uniqueNames();
-    for (const port of n.ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
-      const key = endpointText({ node: id, port: port.name, ordinal });
-      const base = visible(port.label) ?? port.name;
-      const suffix = names.get(port.name)! > 1 ? '#' + ordinal : '';
-      const text = display.get(base)! > 1 && base !== port.name
-        ? base + ' (' + port.name + suffix + ')' : base + suffix;
-      const name = distinctPort(text, port.name + suffix);
-      // Keep the 0.6 routing clearance even for lighter labels. Shrinking
-      // the obstacle here also changes the face pitch and can add crossings.
-      const reserve = caption(name, 10);
-      const label = options.legacyPills ? reserve : caption(name, sizes.port(n, port) ?? PORT_FONT.fontSize, 400);
-      const mark = options.legacyPills ? {} : labelMark(label);
-      // A label of another size also reserves its own text, with the same clearance.
-      const room = mark.labelStyle ? { w: Math.max(reserve.w, label.w), h: Math.max(reserve.h, label.h) } : reserve;
-      const w = Math.max(19, room.w + 5), h = room.h + 3;
-      if (!options.legacyPills) {
-        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
-        // A very short name may have less than 24 px of reserved room.
-        label.w = Math.min(w, pill.width);
-        label.h = Math.min(h, pill.height);
-      }
-      pins.push({ id: key, owner: id, active: false, kind: 'named', label,
-        ...mark, ...(sizes.turn(n, port) === 'always' ? { turn: 'always' as const } : {}), class: port.class, w, h });
-    }
+    for (const pin of namedPins({ node: id }, n.ports, n)) pins.push(pin);
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });
   }
@@ -191,7 +212,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   if (!items.length) throw new Error('The topology has no nodes or groups to draw');
   const named = new Map(pins.map(p => [p.id, p]));
   const attach = (end: Endpoint, i: number, part: string) => {
-    if ('node' in end && end.port !== undefined) {
+    if (end.port !== undefined) {
       const key = endpointText(end);
       const pin = named.get(key);
       if (!pin) throw new Error('Unknown terminal ' + key);
@@ -219,10 +240,12 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   links.sort((a,b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = new Map(items.map(item => [item.id, item]));
-  const degree = counts(links.flatMap(link => [link.from,link.to]));
+  const uses = usesBySide(items, pins, links);
   for (const pin of pins) {
-    const uses = degree.get(pin.id) ?? 0;
-    if (uses > 1) pin.fan = 4 + 5 * (uses - 1);
+    const { inward = 0, outward = 0 } = uses.get(pin.id) ?? {};
+    // The two sides of a frame use the same length of the box, so the larger side is enough.
+    const lanes = Math.max(inward, outward);
+    if (lanes > 1) pin.fan = 4 + 5 * (lanes - 1);
     const item = byId.get(pin.owner)!;
     item.margin = Math.max(item.margin, Math.ceil(Math.max(pin.w, pin.h) / 2));
   }

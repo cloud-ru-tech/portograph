@@ -51,6 +51,14 @@ export function labelSpot(label: {w:number;h:number}, path:Point[], free:(box:Re
   }
 }
 
+/** The room along a leg of a loop beyond its label, in px: 4 px clear on each side, as `free` asks, and 2 px more. */
+const loopRoom=10;
+/** The length in front of an end that a loop leaves free for the turn of another link, in px: about two cells of the
+ * navigation mesh. */
+const turnRoom=20;
+/** How many depths a loop of a labelled self-link tries at most. */
+const loopSteps=8;
+
 /** Navigation with slanted runs. This method complements the orthogonal
  * router when track congestion or the product of axis sizes is too high. */
 export function angularCables(net: Network, scene: Scene): Wire[] {
@@ -113,12 +121,15 @@ export function angularCables(net: Network, scene: Scene): Wire[] {
     const r=expand(bounds,1), east=r.x+r.w, south=r.y+r.h;
     return [{...r,h:y-r.y},{...r,y:y+h,h:south-y-h},{...r,w:x-r.x},{...r,x:x+w,w:east-x-w}];
   }
+  const deep=(l:Network['links'][number])=>!!net.labelLoops && !!l.label && l.from===l.to;
   const lines:Segment[]=[];
   const jobs=net.links.map((link,index)=>{
     const from=pins.get(link.from)!, to=pins.get(link.to)!;
     const a=exit(from,to), b=exit(to,from);
     lines.push(a,b);
-    return {link,index,a,b,keep:[...keep(from,to),...keep(to,from)]};
+    // How far a deep loop stands from the middle of its port, in px. Zero for every other link.
+    const c=center(from), rim=deep(link) ? Math.max(...[a.a,b.a].map(p=>from.side==='N'||from.side==='S'?Math.abs(p.x-c.x):Math.abs(p.y-c.y))) : 0;
+    return {link,index,a,b,rim,keep:[...keep(from,to),...keep(to,from)]};
   });
   const free=(r:Rect)=>{
     const box=expand(r,4);
@@ -126,12 +137,45 @@ export function angularCables(net: Network, scene: Scene): Wire[] {
     for(const f of frames) if(overlaps(box,f) && (f.x>box.x||f.y>box.y||f.x+f.w<box.x+box.w||f.y+f.h<box.y+box.h)) return false;
     return !lines.some(s=>hits(s.a,s.b,box));
   };
+  /** The way straight out of the ends of the other links, `room` px long: a loop puts no label there. */
+  const ahead=(room:number)=>!net.labelLoops ? [] : jobs.filter(j=>!deep(j.link)).flatMap(({a,b})=>[a,b].map(({a:face,b:end})=>
+    ({a:end,b:{x:end.x+Math.sign(end.x-face.x)*room,y:end.y+Math.sign(end.y-face.y)*room}})));
+  // A label over the lane of another link reads as the label of that link, so try the whole lane first.
+  const lanesAhead=[bounds.w+bounds.h,turnRoom].map(ahead);
+  /** A loop from `a` straight out, across and back to `b`, deep enough for the label beside one of its legs. Loops of
+   * one port stand beside each other. The outer ones come first (`rim`), and an inner one goes deeper, over them, in
+   * at most `loopSteps` steps (R4), tried two times: off the whole lanes of other links, then only off their turns. */
+  function labelLoop(label:{w:number;h:number},a:ReturnType<typeof exit>,b:ReturnType<typeof exit>,middle:Point,keep:Rect[]) {
+    const out={x:Math.sign(a.b.x-a.a.x),y:Math.sign(a.b.y-a.a.y)};
+    const depth=(p:Point)=>p.x*out.x+p.y*out.y, base=Math.max(depth(a.b),depth(b.b));
+    const at=(p:Point,d:number)=>({x:p.x+out.x*(d-depth(p)),y:p.y+out.y*(d-depth(p))});
+    const size=out.x ? label.w : label.h, off=(p:Point)=>Math.abs(out.x ? p.y-middle.y : p.x-middle.x);
+    for(const turns of lanesAhead) for(let step=1;step<=loopSteps;step++) {
+      const far=base+step*(size+loopRoom), path=[a.b,at(a.b,far),at(b.b,far),b.b];
+      const [away,across,back]=segments(path) as [Segment,Segment,Segment];
+      if(![away,across,back].every(s=>nav.clear(s.a,s.b,keep))) continue;
+      // Beside a leg, 4 px away: 3 px keep the label off the other parts of its own loop.
+      const beside=(box:Rect)=>free(box) && ![away,across,back].some(s=>hits(s.a,s.b,expand(box,3))) && !turns.some(s=>hits(s.a,s.b,box));
+      // The outer leg first: beside the inner one the label takes the place of the next loop.
+      const legs=[path.slice(0,2),path.slice(2)];
+      if(off(b.b)>off(a.b)) legs.reverse();
+      const labelBox=labelSpot(label,legs[0]!,beside) ?? labelSpot(label,legs[1]!,beside);
+      if(labelBox) return {path,labelBox};
+    }
+    return;
+  }
   const out:Wire[]=[];
-  jobs.sort((a,b)=>(b.link.label?.w??0)-(a.link.label?.w??0)||dist(a.a.b,a.b.b)-dist(b.a.b,b.b.b));
+  jobs.sort((a,b)=>b.rim-a.rim||(b.link.label?.w??0)-(a.link.label?.w??0)||dist(a.a.b,a.b.b)-dist(b.a.b,b.b.b));
   for(const {link,index,a,b,keep} of jobs) {
     try {
-      const path=nav.route(a.b,b.b,keep);
-      const labelBox=link.label&&labelSpot(link.label,path,free);
+      const loop=deep(link) ? labelLoop(link.label!,a,b,center(pins.get(link.from)!),keep) : undefined;
+      const path=loop?.path ?? nav.route(a.b,b.b,keep);
+      if(loop) {
+        // Later links go round the loop. The lane beside it stays free.
+        const [p,,q]=path as [Point,Point,Point], box={x:Math.min(p.x,q.x),y:Math.min(p.y,q.y),w:Math.abs(p.x-q.x),h:Math.abs(p.y-q.y)};
+        blocks.push(expand(box,2)); nav.avoid(expand(box,2));
+      }
+      const labelBox=loop?.labelBox ?? (link.label&&labelSpot(link.label,path,free));
       if(link.label&&!labelBox) throw Error('No clear label position');
       if(labelBox){
         const block=expand(labelBox,3);

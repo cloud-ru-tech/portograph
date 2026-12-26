@@ -1,3 +1,4 @@
+import { onFrame } from '../attachment.js';
 import { center } from './place.js';
 import { compactLabel } from './port-label.js';
 import type { Point, Rect, Terminal, Wire } from './types.js';
@@ -5,14 +6,14 @@ import type { Point, Rect, Terminal, Wire } from './types.js';
 /** Where a link end stands on its terminal, and where its ink starts (CODING_STANDARDS R1).
  *
  * A link ends at the centre of its terminal. The one exception is an *outer end*: the end
- * correction (`end-exit.ts`) can move a link end on a named port with one link to the middle
+ * correction (`end-exit.ts`) can move a link end on a named port of a node with one link to the middle
  * of the outer edge of the painted name box (`outerMidpoint`). The wire stores that decision
  * (`Wire.outerEnds`); stage 5, smoothing and every export read it from there. */
 
-/** The painted box of a terminal. A named port with one link sits inside a larger
+/** The painted box of a terminal. A named port without a fan sits inside a larger
  * routing reservation: keep the centre and use the box of the name (a compact label,
- * `port-label.ts`; an old 10 px bold label fills its reservation). A shared port
- * needs its whole reservation to hide its fan, and a dot or a frame end has no name. */
+ * `port-label.ts`; an old 10 px bold label fills its reservation). A port with a fan
+ * needs its whole reservation to hide its fan, and a dot has no name. */
 export function visibleTerminal(t: Terminal): Terminal {
   const label = t.label;
   if (t.fan || !label || !compactLabel(t)) return t;
@@ -59,9 +60,11 @@ export function withOuterEnd(value: Wire['outerEnds'], end: End): OuterEnds {
   return value === other || value === 'both' ? 'both' : end ? 'to' : 'from';
 }
 
-/** Whether a terminal can take an outer end: a named port with one link. */
-export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'> | undefined) {
-  if (!t) return false;
+/** Whether a terminal can take an outer end: a named port of a node, with one link. `owner` is the item that holds
+ * it. A port on a frame takes none: its links can leave on both sides of the frame (ADR-0033), and an inward link
+ * never leaves through the outer edge. Without the owner the answer is no. */
+export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'> | undefined, owner: { kind: string } | undefined) {
+  if (!t || !owner || onFrame(owner)) return false;
   return t.kind === 'named' && !t.fan;
 }
 

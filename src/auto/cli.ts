@@ -6,7 +6,7 @@ import { parseWithDiagnostics, migrateWithDiagnostics, warningToDiagnostic } fro
 import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
 import { InputError, readYamlWithSource } from '../validation.js';
-import { GROUP_PORTS_UNSUPPORTED, requireSupportedGroupPorts } from '../group-port-guard.js';
+import { GROUP_PORTS_UNSUPPORTED, refuseGroupPortExport } from '../group-port-guard.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
@@ -35,8 +35,8 @@ export const autoUsage = [
 ].join('\n');
 
 export function exportDrawing(drawing: Drawing, extension: string, scale?: number, theme?: AutoTheme, options:ExportOptions={}, doc?: BindingDocument): string | Buffer {
-  requireSupportedGroupPorts(doc);
   if (extension === '.png') return renderAutoPng(drawing, scale, theme, options);
+  if (extension === '.drawio') refuseGroupPortExport('draw.io export', doc);
   if (extension === '.drawio') return renderAutoDrawio(drawing, theme, undefined, options);
   if (extension === '.svg') return renderAutoSvg(drawing, theme, options, doc);
   throw new Error('Output extension must be .svg, .drawio or .png');
@@ -195,6 +195,9 @@ export async function autoMain(args:string[]):Promise<number> {
         parsed.diagnostics.forEach(emit);
         if(!parsed.ok)return 2;
         const document=parsed.document;
+        // The exports refuse these sheets too. Say it here, before the search starts.
+        if(verb==='render' && ext==='.drawio') refuseGroupPortExport('draw.io export',document);
+        if(verb==='render' && appearance.meta?.length) refuseGroupPortExport('metadata selection of the SVG export',document);
         if(!flags.has('--force')&&Object.keys(document.nodes).length>1000)throw Error('Over 1000 nodes. Use --force to continue.');
         if(replay){
           model={document,drawing:restoreAutoLayout(document,await readFile(replay,'utf8'))};

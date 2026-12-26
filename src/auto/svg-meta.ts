@@ -5,7 +5,7 @@
  */
 import { xmlSafe } from '../render/xml.js';
 import { isMetaScalar, META_SCALAR, metaKeyFault, own } from '../validation.js';
-import { requireSupportedGroupPorts } from '../group-port-guard.js';
+import { refuseGroupPortExport } from '../group-port-guard.js';
 import { authoredPorts, drawingSource, engineLinkIds, type BindingDocument, type Meta } from './bind.js';
 import { isMeshTap } from './mesh.js';
 import type { Body, Drawing, Terminal, Wire } from './types.js';
@@ -77,6 +77,7 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
   if (!wanted.length) return undefined;
   const doc = source ?? drawingSource(d);
   if (!doc) throw new Error('The SVG export needs the topology of the drawing to write meta. Use render(model, options), or give the document to renderAutoSvg');
+  refuseGroupPortExport('metadata selection of the SVG export', doc, d);
   const attributes = (meta: Meta | undefined, owner: string): MetaAttributes =>
     Object.fromEntries(Object.entries(selected(meta, wanted, owner)).map(([key, value]) => [META_ATTRIBUTE_PREFIX + key, value]));
   const ports = authoredPorts(doc);
@@ -112,8 +113,9 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
  */
 export function autoSvgDiagnostics(d: Drawing, keys: readonly string[] | undefined, source?: BindingDocument): SvgDiagnostic[] {
   const wanted = metaSelection(keys), doc = source ?? drawingSource(d);
-  requireSupportedGroupPorts(doc);
-  if (!wanted.length || !doc) return [];
+  if (!wanted.length) return [];
+  refuseGroupPortExport('metadata selection of the SVG export', doc, d);
+  if (!doc) return [];
   const found: SvgDiagnostic[] = [];
   const drawn = new Set(d.items.map(item => item.duoId));
   const has = (meta: Meta | undefined, key: string) => meta !== undefined && Object.hasOwn(meta, key);

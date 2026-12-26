@@ -6,7 +6,7 @@ import type { ClassFields, ClassStyle, InputDocument, Node, Port, PortLabelField
 import { fail, identifier, keys, map, own, put } from './validation.js';
 
 /** The declared `classes` of an input: how one entry is read, and which entry gives a text size or a
- * label turn to a node or a port (ADR-0032). Every reader asks `textSizes` (CODING_STANDARDS R1). */
+ * label turn to a node or a port, also a port of a group (ADR-0032, ADR-0033). Every reader asks `textSizes` (CODING_STANDARDS R1). */
 
 /** The limits of an authored text size, in whole px of the drawing. Below 6 px a lower-case letter
  * is about 3 px high and no reader can read it at native size. 72 px is eight times the default
@@ -89,11 +89,12 @@ export function classField<T>(doc: Classes, text: string | undefined, read: (sty
 }
 
 /** The authored text sizes in px, and the turn of a port label. `undefined` means that no class sets
- * one: the default applies. The class of a port wins over the class of its node, field by field. */
+ * one: the default applies. The class of a port wins over the class of its owner, a node or a group (ADR-0033),
+ * field by field. A title size is for nodes only: a group title keeps its size. */
 export function textSizes(doc: Classes) {
-  const ofPort = <K extends keyof PortLabelStyle>(field: K) => (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => {
+  const ofPort = <K extends keyof PortLabelStyle>(field: K) => (owner: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => {
     const read = (style: ClassStyle) => style.portLabel?.[field];
-    return classField(doc, port.class, read) ?? classField(doc, node.class, read);
+    return classField(doc, port.class, read) ?? classField(doc, owner.class, read);
   };
   return {
     title: (node: Pick<Node, 'class'>) => classField(doc, node.class, style => style.title?.fontSize),
@@ -103,7 +104,7 @@ export function textSizes(doc: Classes) {
 }
 
 /** The `minScreenPx` that holds for a node name or a port label, with the class that sets it. Resolved as
- * `textSizes` resolves `fontSize`: field by field, and the class of a port before the class of its node. */
+ * `textSizes` resolves `fontSize`: field by field, and the class of a port before the class of its owner. */
 export function screenSizes(doc: Classes) {
   const pick = (field: 'title' | 'portLabel', text: string | undefined) => classField(doc, text, (style, name) => {
     const min = style[field]?.minScreenPx;
@@ -111,7 +112,7 @@ export function screenSizes(doc: Classes) {
   });
   return {
     title: (node: Pick<Node, 'class'>) => pick('title', node.class),
-    port: (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => pick('portLabel', port.class) ?? pick('portLabel', node.class),
+    port: (owner: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => pick('portLabel', port.class) ?? pick('portLabel', owner.class),
   };
 }
 

@@ -4,7 +4,7 @@ import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 import {drawingSource} from './bind.js';
-import { requireSupportedGroupPorts } from '../group-port-guard.js';
+import { refuseGroupPortExport } from '../group-port-guard.js';
 /**
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
@@ -109,7 +109,7 @@ export function drawingProblems(d: Drawing): string[] {
     if (!onFace(pin, owner, EPSILON)) problems.push(`terminal ${pin.id} is not on the ${pin.side} edge of ${pin.owner}`);
   }
   // The link ends on each terminal, counted from the cables themselves: an outer end
-  // needs a named port with one link, whatever its `fan` says (R5).
+  // needs a named port of a node with one link, whatever its `fan` says (R5).
   const uses = new Map<string, number>();
   for (const wire of d.links) for (const id of [wire.from, wire.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
   for (const wire of d.links) {
@@ -119,7 +119,7 @@ export function drawingProblems(d: Drawing): string[] {
       const pin = pins.get(id);
       if (!pin) { problems.push(`cable ${wire.id} has unknown terminal ${id}`); continue; }
       const outer = isOuterEnd(wire, k), c = endPoint(pin, wire, k);
-      if (outer && (!takesOuterEnd(pin) || uses.get(id) !== 1)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with one link`);
+      if (outer && (!takesOuterEnd(pin, items.get(pin.owner)) || uses.get(id) !== 1)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port of a node with one link`);
       if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the ${outer ? 'outer midpoint' : 'centre'} of terminal ${id}`);
     }
     if (wire.labelSegment!==undefined) {
@@ -285,7 +285,6 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
  * the drawing. The `meta` option and the legend read it, and without it the record of `bindDrawing` is used.
  */
 export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, doc?: BindingDocument): string {
-  requireSupportedGroupPorts(doc ?? drawingSource(d));
   const palette=paint(theme,'svg');
   const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
   const css=svgAppearance(drawingSource(d)?.css,theme);
@@ -323,7 +322,6 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 // ---------------------------------------------------------------- PNG
 
 export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}): Buffer {
-  requireSupportedGroupPorts(drawingSource(d));
   refuseMetaSelection(options.meta,'PNG');
   const {canvas}=footer(d,paint(theme,'png'),options);
   checkRasterSize(canvas.w,canvas.h,scale);
@@ -442,7 +440,7 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
  * record of `bindDrawing` is used, and without that the binding comes from the drawing alone.
  */
 export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: BindingDocument, options:ExportOptions={}): string {
-  requireSupportedGroupPorts(doc ?? drawingSource(d));
+  refuseGroupPortExport('draw.io export', doc ?? drawingSource(d), d);
   refuseMetaSelection(options.meta,'draw.io');
   const palette=paint(theme,'drawio');
   const ix = index(d);

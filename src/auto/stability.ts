@@ -220,8 +220,8 @@ export function assertPreviousGeometry(value: unknown): asserts value is Drawing
       if (raw.outerEnds !== end && raw.outerEnds !== 'both') continue;
       const pin = pinsById.get(id)!;
       const uses = value.links.reduce((n: number, l) => n + (isRecord(l) ? Number(l.from === id) + Number(l.to === id) : 0), 0);
-      if (!takesOuterEnd(pin) || uses !== 1) {
-        throw new Error(`Invalid previous geometry: ${at}.outerEnds names port ${id}, which is not a named port with one link`);
+      if (!takesOuterEnd(pin, itemsById.get(pin.owner)) || uses !== 1) {
+        throw new Error(`Invalid previous geometry: ${at}.outerEnds names port ${id}, which is not a named port of a node with one link`);
       }
     }
     linkIds.add(raw.id);

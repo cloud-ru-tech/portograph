@@ -344,7 +344,8 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
   }
   const frames=items.filter(b=>b.kind==='group');
   const sides=frameEnds(net.items);
-  const expectedPins=new Map(net.pins.map(p=>[p.id,p]));
+  const expectedPins=new Map(net.pins.map(p=>[p.id,p])), expectedItems=new Map(net.items.map(b=>[b.id,b]));
+  const expectedOwner=(t:Terminal)=>expectedItems.get(expectedPins.get(t.id)?.owner ?? '');
   for (const expected of net.pins) {
     const p = terminals.get(expected.id), b = bodies.get(expected.owner);
     if (!p || !b || !valid(p) || pinField(expected,p) || !contains(canvas,p)) {
@@ -417,10 +418,10 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
         !equalLabel(l.label,wire.label) || wire.class !== l.class || wire.dash !== l.dash ||
         (wire.solid!==l.solid && (mode!=='snapshot' || wire.solid!==undefined)) || wire.points.length<2 ||
         !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) || !knownOuterEnds(wire.outerEnds) ||
-        // An outer end needs a named port with one link in the topology itself (R5): a
+        // An outer end needs a named port of a node with one link in the topology itself (R5): a
         // drawing that drops the fan of a shared port does not make it single.
-        (isOuterEnd(wire,0) && !(takesOuterEnd(a) && takesOuterEnd(expectedPins.get(a.id)))) ||
-        (isOuterEnd(wire,1) && !(takesOuterEnd(b) && takesOuterEnd(expectedPins.get(b.id)))) ||
+        (isOuterEnd(wire,0) && !(takesOuterEnd(a,expectedOwner(a)) && takesOuterEnd(expectedPins.get(a.id),expectedOwner(a)))) ||
+        (isOuterEnd(wire,1) && !(takesOuterEnd(b,expectedOwner(b)) && takesOuterEnd(expectedPins.get(b.id),expectedOwner(b)))) ||
         !same(wire.points[0]!,endPoint(a,wire,0)) || !same(wire.points.at(-1)!,endPoint(b,wire,1))) {
       fail('Missing or misattached link ' + l.id); continue;
     }

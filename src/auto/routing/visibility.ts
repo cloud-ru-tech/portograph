@@ -107,5 +107,10 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
     for(const k of trace) load[k]=load[k]!+1;
     return result;
   }
-  return {route, avoid};
+  /** Whether the straight run from `a` to `b` is clear of every box and of `keep`. */
+  function clear(a:Point,b:Point,keep:Rect[]=[]) {
+    own=keep;
+    return visible(a,b);
+  }
+  return {route, avoid, clear};
 }
