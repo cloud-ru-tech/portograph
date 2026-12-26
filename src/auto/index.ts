@@ -2,6 +2,7 @@ import { directLines } from './direct-lines.js';
 import { trialPlacements } from './placement-trial.js';
 import { correctEndExits } from './end-exit.js';
 import { freeAlign } from './free-align.js';
+import { straightenPassages } from './passage-align.js';
 import { retryNearSlot } from './near-slots.js';
 import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
@@ -170,6 +171,8 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     // judge the final geometry and owns `outerEnds`. Fast layouts keep their budget.
     const freeAlignment=limited ? undefined : freeAlign(net,unique[0]!,previous);
     if(freeAlignment?.candidate) unique=distinctDrawings([freeAlignment.candidate,...unique]);
+    const passages=straightenPassages(net,unique[0]!,previous);
+    if(passages?.candidate) unique=distinctDrawings([passages.candidate,...unique]);
     // The last change of the recommended drawing, in every mode: a named end
     // whose ink leaves its name through another edge takes the outer midpoint.
     const ends=correctEndExits(net,unique[0]!);
@@ -177,7 +180,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     for (const candidate of unique) bindDrawing(candidate.drawing,doc);
     // No later step changes the recommended drawing, so the report reads it here.
     const placement=net.relations && placementOutcomes(net.relations,unique[0]!.drawing);
-    // The aligned copy is one more input of the final `distinctDrawings`.
+    // Each aligned copy is one more input of the final `distinctDrawings`.
     const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements'|'frameRetries')=>batches.reduce((n,b)=>n+(b[key] ?? 0),0);
     // The packs of the scenes with inner room in a frame (`PackWork`, place.ts). Absent on a sheet without such a scene.
     const packed=batches.flatMap(b=>b.framePacks ?? []);
@@ -185,10 +188,12 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
       union:packed.reduce((n,p)=>n+p.union,0),most:Math.max(...packed.map(p=>p.most))} : undefined;
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
+      ...(passages ? {passageAlign:passages.work} : {}),
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',...(loops.length ? {labelLoops:true} : {}),
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
+      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),refinements:sum('refinements'),
+      duplicates:candidates.length+(freeAlignment?.candidate?1:0)+(passages?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};

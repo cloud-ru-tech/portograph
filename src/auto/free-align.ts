@@ -49,7 +49,7 @@ export interface Proposal { block:Body; members:Body[]; axis:Axis; moves:Map<str
 
 const opposite={N:'S',S:'N',W:'E',E:'W'} as const;
 const axisOf=(side:Face):Axis=>side==='N' || side==='S' ? 'x' : 'y';
-const slid=<T extends Point>(p:T,axis:Axis,delta:number):T=>({...p,[axis]:p[axis]+delta});
+export const slid=<T extends Point>(p:T,axis:Axis,delta:number):T=>({...p,[axis]:p[axis]+delta});
 // Coordinates that agree up to float noise (as `smooth.ts` reads a turn), px.
 const same=1e-5;
 
@@ -261,11 +261,46 @@ function derive(d:Drawing,raw:Drawing) {
 /** What one round shares: the recommended drawing, what the guards read from it (derived
  * once, on the first copy) and the whole-drawing check. */
 interface Round {
-  net:Network; d:Drawing; previous:Drawing|undefined; work:FreeAlignWork;
+  net:Network; d:Drawing; previous:Drawing|undefined;
   scene():Base;
   judge(drawing:Drawing):Evaluation & {drawing:Drawing};
   /** The ranked terms and the stability cost of `d`, from its own check. */
   leader():{was:ReturnType<typeof rankedTerms>;stable:number|undefined};
+}
+
+/** Both alignment passes check copies of a single leader and count inspections here. */
+export function alignmentRound(net:Network,base:Candidate,previous:Drawing|undefined,work:{checks:number}):Round {
+  const d=base.drawing;
+  // Shared hubs keep one trace per fan; other drawings trace the new crossings (as direct lines).
+  const keep=keepsFanTraces(base);
+  // `finishDrawing` assigns the traces on the copy that it checks; that copy is kept.
+  const judge=(drawing:Drawing)=>{
+    work.checks++;
+    if(keep) return {drawing,...evaluate(net,drawing)};
+    const traced={...drawing,links:drawing.links.map(w=>{ const copy={...w}; delete copy.trace; return copy; })};
+    return {drawing:traced,...finishDrawing(net,traced)};
+  };
+  let derived:Base|undefined, leader:ReturnType<Round['leader']>|undefined;
+  const round:Round={net,d,previous,judge,
+    scene:()=>derived??=baseScene(net,d),
+    leader:()=>leader??={was:rankedTerms(net,judge(d).metrics),stable:previous && stabilityCost(previous,d)},
+  };
+  return round;
+}
+
+/** The links of a single passage or chain, and the coordinate they have to share. */
+interface Line { links:ReadonlySet<string>; axis:Axis }
+
+/** The routers can leave several collinear points on an already straight wire.
+ * Removing those points alone would give a new copy with no straighter line. */
+export function onLine(w:Wire,axis:Axis) {
+  return w.points.length>=2 && w.points.every(p=>p[axis]===w.points[0]![axis]);
+}
+
+/** No title turn for a passage. Keep every other guard of free alignment. */
+export function checkPassage(round:Round,raw:Drawing,line:Line) {
+  const checked=accept(round,derive(round.d,raw),line);
+  return typeof checked==='string' ? checked : 'titles' in checked ? 'text' : checked;
 }
 
 /**
@@ -276,14 +311,19 @@ interface Round {
  * copy, the first failed guard, or the group titles that it newly meets when every other
  * geometric guard passes and each of them can turn (`text`, see `copy`).
  */
-function accept(r:Round,next:Drawing):{drawing:Drawing;metrics:Metrics}|FreeAlignRefusal|{titles:string[]} {
+function accept(r:Round,next:Drawing,line?:Line):{drawing:Drawing;metrics:Metrics}|FreeAlignRefusal|{titles:string[]} {
   const {net,d,previous}=r,base=r.scene();
   // A level or vertical chord stays level or vertical.
   if(next.links.some((w,i)=>!diagonal(d.links[i]!) && diagonal(w))) return 'tilt';
   // Not implied by the offsets of the proposals: in floating point a slide by the offset of
   // a chord can miss its peer (far from the origin, the sum rounds), and a title turn moves
   // the chords inside its frame. The pass promises strictly fewer diagonal chords.
-  if(next.links.filter(diagonal).length>=base.diagonals) return 'fewer';
+  // A passage instead removes a step: its entire chain is now straight, and at least one
+  // of its wires was bent or off axis. No unrelated wire is redrawn.
+  if(line) {
+    if(next.links.some(w=>line.links.has(w.id) && !onLine(w,line.axis)) ||
+      !d.links.some(w=>line.links.has(w.id) && !onLine(w,line.axis))) return 'fewer';
+  } else if(next.links.filter(diagonal).length>=base.diagonals) return 'fewer';
   // Keep the padding that stage 4 reserves: the padded extent of the copy, with its captions
   // placed, stays inside the old canvas, which the copy keeps. Containment alone would let a
   // body or a caption touch the edge of the exported drawing.
@@ -317,6 +357,8 @@ function accept(r:Round,next:Drawing):{drawing:Drawing;metrics:Metrics}|FreeAlig
   // Each rounded turn stays: its vertex, carried with its wire, is still a rounded turn.
   const turns=roundedTurns(next);
   for(const [id,vertices] of base.turns) {
+    // The turns of a wire replaced by a straight passage are gone by design.
+    if(line?.links.has(id)) continue;
     const v=carried.get(id)??{x:0,y:0},now=turns.get(id)??[];
     if(turned.has(id) || vertices.some(p=>!now.some(q=>Math.abs(q.x-p.x-v.x)<same && Math.abs(q.y-p.y-v.y)<same))) return 'turns';
   }
@@ -347,12 +389,12 @@ function accept(r:Round,next:Drawing):{drawing:Drawing;metrics:Metrics}|FreeAlig
  * owner's rule: move the title away from the links. One turn can change whether the next can
  * turn, so the turns go in the order of `turnable` (depth, then place), never in the order of
  * ids (R3). The variant is a copy of its own and passes every guard (`accept`) again. */
-function copy(r:Round,proposal:Proposal) {
+function copy(r:Round,proposal:Proposal,work:FreeAlignWork) {
   const raw=build(r.d,proposal);
   if(typeof raw==='string') return raw;
   const plain=accept(r,derive(r.d,raw));
   if(typeof plain==='string' || !('titles' in plain)) return plain;
-  r.work.variants++;
+  work.variants++;
   let turned:Drawing|undefined=raw;
   for(const id of r.scene().turnable) if(plain.titles.includes(id)) turned=turned && turnTitle(turned,id);
   if(!turned) return 'text';
@@ -385,24 +427,11 @@ export function freeAlign(net:Network,base:Candidate,previous?:Drawing):{candida
   // Work only: with no diagonal chord no proposal exists.
   if(!count) return {work};
   if(d.links.some(w=>w.outerEnds)) { refuse('outerEnds'); return {work}; }
-  // Shared hubs keep one trace per fan; other drawings trace the new crossings (as direct lines).
-  const keep=keepsFanTraces(base);
-  // `finishDrawing` assigns the traces on the copy that it checks; that copy is kept.
-  const judge=(drawing:Drawing)=>{
-    work.checks++;
-    if(keep) return {drawing,...evaluate(net,drawing)};
-    const traced={...drawing,links:drawing.links.map(w=>{ const copy={...w}; delete copy.trace; return copy; })};
-    return {drawing:traced,...finishDrawing(net,traced)};
-  };
-  let derived:Base|undefined, leader:ReturnType<Round['leader']>|undefined;
-  const round:Round={net,d,previous,work,judge,
-    scene:()=>derived??=baseScene(net,d),
-    leader:()=>leader??={was:rankedTerms(net,judge(d).metrics),stable:previous && stabilityCost(previous,d)},
-  };
+  const round=alignmentRound(net,base,previous,work);
   const accepted:{candidate:Candidate;count:number;key:number[]}[]=[];
   for(const proposal of proposals(d)) {
     work.tried++;
-    const checked=copy(round,proposal);
+    const checked=copy(round,proposal,work);
     if(typeof checked==='string') { refuse(checked); continue; }
     const {drawing}=checked;
     work.accepted++;
@@ -415,10 +444,15 @@ export function freeAlign(net:Network,base:Candidate,previous?:Drawing):{candida
   const fewest=Math.min(...accepted.map(a=>a.count));
   work.after=fewest;
   const ranked=accepted.filter(a=>a.count===fewest).sort((a,b)=>compareKeys(a.key,b.key)).map(a=>a.candidate);
+  return {candidate:alignmentWinner(ranked,base,previous),work};
+}
+
+/** Rank complete copies while retaining the landscape adjustment of the original leader. */
+export function alignmentWinner(ranked:Candidate[],base:Candidate,previous?:Drawing):Candidate {
   rankCandidates(ranked,previous);
   const winner=ranked[0]!;
   // The ranking of disposable copies rewrites their selection cost; the winner keeps the
   // adjustment that its leader carried (selection cost less cost), on its own cost.
   const {selectionCost:_,...rest}=winner;
-  return {candidate:{...rest,...(base.selectionCost===undefined ? {} : {selectionCost:base.selectionCost-base.metrics.cost+winner.metrics.cost})},work};
+  return {...rest,...(base.selectionCost===undefined ? {} : {selectionCost:base.selectionCost-base.metrics.cost+winner.metrics.cost})};
 }
