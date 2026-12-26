@@ -164,14 +164,22 @@ export function withoutMidpoints(points: readonly Point[]): Point[] {
  * of the next vertex. `left` is false when every later point is inside the box; then
  * the point is the first point. The one clip routine of the exports and the end
  * correction. */
-export function exitBox(points: readonly Point[], box: Rect): { point: Point; next: number; left: boolean } {
+export function exitBox(points: readonly Point[], box: Rect, coordinate: 'edge' | 'interpolated' = 'edge'): { point: Point; segment: number; next: number; left: boolean } {
   const inside = (p: Point) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    if (inside(b)) continue;
+    // A repeated point cannot cross a boundary, even on a displaced pin.
+    if ((coordinate === 'edge' && inside(b)) || (a.x === b.x && a.y === b.y)) continue;
     const dx = b.x - a.x, dy = b.y - a.y;
     const edgeX = dx > 0 ? box.x + box.w : box.x, edgeY = dy > 0 ? box.y + box.h : box.y;
     const tx = dx ? (edgeX - a.x) / dx : Infinity, ty = dy ? (edgeY - a.y) / dy : Infinity;
+    // Hand exports store interpolated coordinates (including the last bit of
+    // a draw.io pin). A displaced point may never reach the outgoing edge.
+    if (coordinate === 'interpolated') {
+      const t = Math.min(tx, ty);
+      if (t > 1) continue;
+      return { point: { x: a.x + t * dx, y: a.y + t * dy }, segment: i, next: t === 1 ? i + 1 : i, left: true };
+    }
     // The crossed edge coordinate is written exactly, so draw.io pins land on 0 or 1.
     const point = tx <= ty
       ? { x: edgeX, y: a.y + Math.min(1, Math.max(0, tx)) * dy }
@@ -180,20 +188,22 @@ export function exitBox(points: readonly Point[], box: Rect): { point: Point; ne
     // The pinned endpoint represents it, on either end of the edge.
     let next = i;
     while (next < points.length && Math.hypot(points[next]!.x - point.x, points[next]!.y - point.y) < 1e-6) next++;
-    return { point, next, left: true };
+    return { point, segment: i, next, left: true };
   }
-  return { point: points[0]!, next: 1, left: false };
+  return { point: points[0]!, segment: 0, next: 1, left: false };
 }
 
 /** A dot: an unnamed port or a group end. The connector paints it; it has no box. */
-export const isDot = (t: Terminal) => t.kind !== 'named';
+export const isDot = (t: Pick<Terminal, 'kind'>) => t.kind !== 'named';
+
+export type ClippingTerminal = Pick<Terminal, 'kind' | 'x' | 'y' | 'w' | 'h'>;
 
 /** The drawn part of wire `w` (or of `points`, its smoothed path) between its painted
  * terminals `from` and `to` (`visibleTerminal`). At a port box it starts where the path
  * leaves the box. At a dot, and at an outer end (`Wire.outerEnds`, the stored decision),
  * it starts at the stored end point. */
-export function visiblePath(points: readonly Point[], from: Terminal, to: Terminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
-  const leave = (p: readonly Point[], pin: Terminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
+export function visiblePath(points: readonly Point[], from: ClippingTerminal, to: ClippingTerminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
+  const leave = (p: readonly Point[], pin: ClippingTerminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
   const start = leave(points, from, 0);
   const reversed = [...points].reverse();
   const end = leave(reversed, to, 1);
