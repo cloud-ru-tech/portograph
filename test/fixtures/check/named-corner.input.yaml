@@ -1,0 +1,62 @@
+{
+ "portograph": 3,
+ "groups": {
+  "world": {},
+  "g2": {
+   "parent": "world",
+   "ports": [
+    {
+     "name": "backbone-east",
+     "class": "turny uplink"
+    },
+    "p2",
+    {
+     "name": "wan",
+     "class": "turny uplink"
+    }
+   ]
+  },
+  "c2": {
+   "parent": "g2"
+  }
+ },
+ "nodes": {
+  "n11": {
+   "group": "world"
+  },
+  "n12": {
+   "group": "world",
+   "ports": [
+    {
+     "name": "gate",
+     "meta": {
+      "zone": "green"
+     }
+    }
+   ]
+  },
+  "n44": {
+   "icon": "server",
+   "group": "c2",
+   "ports": [
+    "very-long-port-name-here"
+   ]
+  }
+ },
+ "links": [
+  [
+   "n44",
+   "g2.p2",
+   {
+    "class": "big",
+    "id": "L0"
+   }
+  ]
+ ],
+ "peers": [
+  [
+   "n11",
+   "n12"
+  ]
+ ]
+}

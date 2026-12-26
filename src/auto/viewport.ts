@@ -1,6 +1,6 @@
 import { hasScreenSizes, screenSizes } from '../class-style.js';
 import { endpointText } from '../link-id.js';
-import type { InputDocument } from '../schema.js';
+import type { InputDocument, Port } from '../schema.js';
 import { svgCanvas, type ExportOptions } from './render.js';
 import type { AutoTheme } from './snack.js';
 import type { Drawing } from './types.js';
@@ -64,17 +64,21 @@ export function viewportWarnings(drawing: Drawing, doc: InputDocument,
   const wanted = screenSizes(doc);
   const items = new Map(drawing.items.map(b => [b.id, b])), pins = new Map(drawing.pins.map(p => [p.id, p]));
   const found: Omit<Miss, 'names'>[] = [];
+  const ports = (owner: { node: string } | { group: string }, list: readonly Port[], holder: { class?: string }) => {
+    const seen = new Map<string, number>();
+    for (const port of list) {
+      const ordinal = (seen.get(port.name) ?? 0) + 1;
+      seen.set(port.name, ordinal);
+      const label = pins.get(endpointText({ ...owner, port: port.name, ordinal }))?.label, own = wanted.port(holder, port);
+      if (own && label?.text) found.push({ class: own.name, field: 'portLabel', min: own.min, font: label.font });
+    }
+  };
   for (const [id, node] of Object.entries(doc.nodes)) {
     const title = items.get(id)?.title, name = wanted.title(node);
     if (name && title?.text) found.push({ class: name.name, field: 'title', min: name.min, font: title.font });
-    const seen = new Map<string, number>();
-    for (const port of node.ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
-      const label = pins.get(endpointText({ node: id, port: port.name, ordinal }))?.label, own = wanted.port(node, port);
-      if (own && label?.text) found.push({ class: own.name, field: 'portLabel', min: own.min, font: label.font });
-    }
+    ports({ node: id }, node.ports, node);
   }
+  for (const [id, group] of Object.entries(doc.groups)) ports({ group: id }, group.ports ?? [], group);
   if (!found.length) return [];
 
   const { w, h } = svgCanvas(drawing, options.theme, options, doc);

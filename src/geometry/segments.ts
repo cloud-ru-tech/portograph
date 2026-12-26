@@ -56,7 +56,7 @@ export function sides(box: Box): Line[] {
   return corners.map((a, i) => ({ a, b: corners[(i + 1) % 4]! }));
 }
 
-function inBox(p: Point, box: Box): boolean {
+export function inBox(p: Point, box: Box): boolean {
   const [x, y] = box.rotation ? turnPoint(p, [box.x + box.w / 2, box.y + box.h / 2], -box.rotation) : p;
   return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
 }

@@ -5,11 +5,11 @@ import type { LocalMove } from './local.js';
 import type { Draft, RefusedRetry } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
-import { exhaustedText, type PlacementAttempts, type RefusalStage, type SlotCounts } from '../placement/attempts.js';
+import { exhaustedText, type PlacementAttempts, type RefusalStage, type SearchName, type SlotCounts } from '../placement/attempts.js';
 import type { CompiledPlacement } from '../placement/compile.js';
 import type { PlacementOutcome } from '../placement/report.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'free-align' | 'end-exit';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'port-lines' | 'direct-lines' | 'free-align' | 'passage-align' | 'end-exit';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -64,8 +64,8 @@ export interface LayoutSearch {
 export class NoValidLayout extends Error {
   /** `PLACEMENT_EXHAUSTED` when the sheet has required placement relations. */
   readonly code?: string;
-  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; slots: SlotCounts; fallback: boolean }) {
-    super(required ? exhaustedText(required.relations,refused,required.attempts,required.fallback,required.slots) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
+  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; slots: SlotCounts; searches: SearchName[]; last: Refusal[] }) {
+    super(required ? exhaustedText(required.relations,refused,required.attempts,required.searches,required.slots,required.last) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
     this.name = 'NoValidLayout';
     if (required) this.code = 'PLACEMENT_EXHAUSTED';
   }
@@ -76,6 +76,15 @@ export interface SearchWork {
   gridSearches: number;
   gridCacheHits: number;
   routes: number;
+  /** Orthogonal routes tried on a spread scene with an end on a frame (`routeProposal`). Not in `routes`: they
+   * take no proposal. Absent when there was none. */
+  frameRetries?: number;
+  /** The packs of the scenes that asked for inner room in a frame: at most five a scene (`PackWork`, `place.ts`).
+   * Absent on a sheet without such a scene. */
+  framePacks?: import('./place.js').PackWork;
+  /** The straight lines at the ends on a frame (`port-lines.ts`): the search families and the leader. Absent on a sheet
+   * without such an end that bends. */
+  portLines?: import('./port-lines.js').PortLineWork;
   refinements: number;
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */
@@ -84,9 +93,13 @@ export interface SearchWork {
   direct?: ReturnType<typeof import('./direct-lines.js').directLines>;
   /** Direct lines on other placements when the leader keeps a severe tour on a parallel companion or a single link with a clear detour. */
   placementTrial?: import('./placement-trial.js').PlacementWork;
-  /** The end correction of the recommended drawing (`end-exit.ts`). */
   /** Free alignment of the recommended drawing on its final seats (full layouts). */
   freeAlign?: import('./free-align.js').FreeAlignWork;
+  /** Checked slides through unshared group ports (fast and full layouts). */
+  passageAlign?: import('./passage-align.js').PassageWork;
+  /** At most one other search to check a previous straight passage on an unchanged topology. */
+  previousPassage?: { work?: Omit<SearchWork, 'previousPassage'>; refused: Refusal[] };
+  /** The end correction of the recommended drawing (`end-exit.ts`). */
   endExit?: import('./end-exit.js').EndExitWork;
   foreignTurn?: import('./foreign-turn.js').ForeignWork;
   blockChords?: import('./blocks.js').BlockWork;
@@ -96,9 +109,36 @@ export interface SearchWork {
   /** Slots and ordinary proposals. Only on a sheet with placement relations. */
   placement?: import('./relation-slots.js').PlacementWork;
   budget: 'fast' | 'full' | 'fallback';
+  /** Present when only a search with deeper loops for labelled self-links gave a drawing. */
+  labelLoops?: true;
 }
 
 const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;
+
+/** The first frame that holds an end or a declared port and has its title off the side that the input gives
+ * (`titleSide`). `clearExits` moves a title when the exits of the members close every place on its side. */
+const movedTitle = (d: Drawing) => d.items.find(b => b.kind === 'group' && !b.mesh && b.titleSide && b.title.text &&
+  d.pins.some(p => p.owner === b.id) && (b.titleBox.y + b.titleBox.h / 2 > b.y + b.h / 2) !== (b.titleSide === 'bottom'));
+
+/**
+ * A drawing that keeps the authored title side of each frame that holds an end or a declared port wins over a drawing
+ * that does not. This is decided for one set of drawings, before they are ranked: when some drawing of `candidates`
+ * keeps each side, the candidates that do not keep one leave with a named refusal. When no drawing keeps the sides,
+ * all stay: a title on the other side is better than no drawing. So the result is never empty. The ordinary and the
+ * landscape drawings of a search are one set (`select`, `index.ts`). A frame with no pin keeps the rule of
+ * `clearExits` alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing (ADR-0033).
+ */
+export function keepTitleSides(candidates: Candidate[], refused: Refusal[]): Candidate[] {
+  const moved = candidates.map(c => movedTitle(c.drawing));
+  if (!moved.some(Boolean) || moved.every(Boolean)) return candidates;
+  return candidates.filter((c, i) => {
+    const frame = moved[i];
+    if (!frame) return true;
+    refused.push({ engine: c.engine, variant: c.variant, ...(c.portOrientation ? { portOrientation: c.portOrientation } : {}), ...(c.strategy ? { strategy: c.strategy } : {}),
+      errors: [`The title of group ${frame.id} is not on its authored side, and another drawing keeps it there`] });
+    return false;
+  });
+}
 
 /** Compare against a fixed reference to keep the sort transitive. Clearing
  * a turn is worth up to a shallow crossing, but never trade more crossings

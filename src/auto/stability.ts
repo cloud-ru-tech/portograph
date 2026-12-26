@@ -1,230 +1,20 @@
-import { knownLabelStyle } from './port-label.js';
-import { knownOuterEnds, takesOuterEnd } from './terminal.js';
-import type { Body, Caption, Drawing, Face, Point, Rect, Terminal } from './types.js';
+import { FACES, isValidRect, structureFault } from './drawing-structure.js';
+import type { Body, Drawing, Face, Point, Rect, Terminal } from './types.js';
 
-const FACES = new Set<Face>(['N', 'E', 'S', 'W']);
 const FACE_INDEX: Record<Face, number> = { N: 0, E: 1, S: 2, W: 3 };
-const ITEM_KINDS = new Set<Body['kind']>(['node', 'group', 'mesh']);
-const PIN_KINDS = new Set<Terminal['kind']>(['named', 'anonymous', 'frame']);
 
 const SPREAD_EPS = 1e-9;
 const TIE_EPS = 1e-4;
 const ZERO_EPS = 1e-12;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function isValidRect(value: unknown): value is Rect {
-  if (!isRecord(value)) return false;
-  const { x, y, w, h } = value;
-  return isFiniteNumber(x) && isFiniteNumber(y) && isFiniteNumber(w) && isFiniteNumber(h) &&
-    w > 0 && h > 0 && Number.isFinite(x + w) && Number.isFinite(y + h);
-}
-
-function isValidPoint(value: unknown): value is Point {
-  return isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y);
-}
-
-function isValidCaption(value: unknown): value is Caption {
-  if (!isRecord(value)) return false;
-  const { text, w, h, font, weight, lineHeight } = value;
-  return typeof text === 'string' &&
-    isFiniteNumber(w) && w > 0 &&
-    isFiniteNumber(h) && h > 0 &&
-    isFiniteNumber(font) && font > 0 &&
-    (weight === 400 || weight === 700) &&
-    isFiniteNumber(lineHeight) && lineHeight > 0;
-}
-
-function assertOptionalString(value: unknown, label: string): void {
-  if (value !== undefined && typeof value !== 'string') {
-    throw new Error(`Invalid previous geometry: ${label} must be a string`);
-  }
-}
-
-function assertValidRect(value: unknown, label: string): asserts value is Rect {
-  if (!isValidRect(value)) {
-    throw new Error(`Invalid previous geometry: ${label} must have finite coordinates and positive dimensions`);
-  }
-}
-
-function assertValidCaption(value: unknown, label: string): asserts value is Caption {
-  if (!isValidCaption(value)) {
-    throw new Error(`Invalid previous geometry: ${label} must be a valid caption`);
-  }
-}
-
-/**
- * Validates that an untrusted value has the structural shape, finite positive
- * dimensions, unique identifiers, acyclic group nesting, and valid references
- * of a Portograf Drawing.
- */
+/** Refuses a previous drawing whose structure is damaged (`drawing-structure.ts`). */
 export function assertPreviousGeometry(value: unknown): asserts value is Drawing {
-  if (!isRecord(value)) {
-    throw new Error('Invalid previous geometry: expected a drawing object');
-  }
-  assertValidRect(value.canvas, 'canvas');
-  if (value.title !== undefined) assertValidCaption(value.title, 'title');
-  if (value.titleBox !== undefined) assertValidRect(value.titleBox, 'titleBox');
-
-  if (!Array.isArray(value.items)) {
-    throw new Error('Invalid previous geometry: items must be an array');
-  }
-  if (!Array.isArray(value.pins)) {
-    throw new Error('Invalid previous geometry: pins must be an array');
-  }
-  if (!Array.isArray(value.links)) {
-    throw new Error('Invalid previous geometry: links must be an array');
-  }
-
-  const itemsById = new Map<string, Body>();
-  for (let i = 0; i < value.items.length; i++) {
-    const raw: unknown = value.items[i];
-    const at = `items[${i}]`;
-    if (!isRecord(raw)) throw new Error(`Invalid previous geometry: ${at} must be an object`);
-    if (!isNonEmptyString(raw.id)) throw new Error(`Invalid previous geometry: ${at}.id must be a non-empty string`);
-    if (itemsById.has(raw.id)) throw new Error(`Invalid previous geometry: duplicate item id ${raw.id}`);
-    if (typeof raw.kind !== 'string' || !ITEM_KINDS.has(raw.kind as Body['kind'])) {
-      throw new Error(`Invalid previous geometry: ${at}.kind must be node, group or mesh`);
-    }
-    if (raw.parent !== undefined && !isNonEmptyString(raw.parent)) {
-      throw new Error(`Invalid previous geometry: ${at}.parent must be a non-empty string`);
-    }
-    assertValidRect(raw, at);
-    assertValidCaption(raw.title, `${at}.title`);
-    assertValidRect(raw.titleBox, `${at}.titleBox`);
-    if (!isFiniteNumber(raw.margin) || raw.margin < 0) {
-      throw new Error(`Invalid previous geometry: ${at}.margin must be a finite non-negative number`);
-    }
-    assertOptionalString(raw.role, `${at}.role`);
-    assertOptionalString(raw.class, `${at}.class`);
-    assertOptionalString(raw.icon, `${at}.icon`);
-    assertOptionalString(raw.cardIcon, `${at}.cardIcon`);
-    // Absent keeps the title clear of links; true lets a chord pass behind a group title.
-    if (raw.titleHalo !== undefined && (raw.titleHalo !== true || raw.kind !== 'group')) {
-      throw new Error(`Invalid previous geometry: ${at}.titleHalo must be true on a group or absent`);
-    }
-    if (raw.mesh !== undefined) {
-      if (!Array.isArray(raw.mesh)) {
-        throw new Error(`Invalid previous geometry: ${at}.mesh must be an array`);
-      }
-      for (let j = 0; j < raw.mesh.length; j++) {
-        const member: unknown = raw.mesh[j];
-        if (!Array.isArray(member) || member.length !== 3 ||
-            typeof member[0] !== 'string' || typeof member[1] !== 'string' || typeof member[2] !== 'string') {
-          throw new Error(`Invalid previous geometry: ${at}.mesh[${j}] must be a 3-string tuple`);
-        }
-      }
-    }
-    itemsById.set(raw.id, raw as unknown as Body);
-  }
-
-  // Validate item parent references and ensure parent hierarchy is acyclic.
-  const state = new Map<string, 1 | 2>();
-  for (const [id, item] of itemsById) {
-    if (item.parent !== undefined) {
-      const parent = itemsById.get(item.parent);
-      if (!parent) throw new Error(`Invalid previous geometry: item ${id} references unknown parent ${item.parent}`);
-      if (parent.kind !== 'group') throw new Error(`Invalid previous geometry: parent ${item.parent} of ${id} must be a group`);
-    }
-    if (state.get(id) === 2) continue;
-    const trail: string[] = [];
-    let cur: string | undefined = id;
-    while (cur !== undefined) {
-      const s = state.get(cur);
-      if (s === 2) break;
-      if (s === 1) throw new Error(`Invalid previous geometry: cyclic group nesting involving ${cur}`);
-      state.set(cur, 1);
-      trail.push(cur);
-      cur = itemsById.get(cur)?.parent;
-    }
-    for (const node of trail) state.set(node, 2);
-  }
-
-  const pinsById = new Map<string, Terminal>();
-  for (let i = 0; i < value.pins.length; i++) {
-    const raw: unknown = value.pins[i];
-    const at = `pins[${i}]`;
-    if (!isRecord(raw)) throw new Error(`Invalid previous geometry: ${at} must be an object`);
-    if (!isNonEmptyString(raw.id)) throw new Error(`Invalid previous geometry: ${at}.id must be a non-empty string`);
-    if (pinsById.has(raw.id)) throw new Error(`Invalid previous geometry: duplicate pin id ${raw.id}`);
-    if (!isNonEmptyString(raw.owner)) throw new Error(`Invalid previous geometry: ${at}.owner must be a non-empty string`);
-    const owner = itemsById.get(raw.owner);
-    if (!owner) throw new Error(`Invalid previous geometry: pin ${raw.id} references unknown owner ${raw.owner}`);
-    if (typeof raw.kind !== 'string' || !PIN_KINDS.has(raw.kind as Terminal['kind'])) {
-      throw new Error(`Invalid previous geometry: ${at}.kind must be named, anonymous or frame`);
-    }
-    if (raw.kind === 'frame' && owner.kind !== 'group') {
-      throw new Error(`Invalid previous geometry: frame pin ${raw.id} must belong to a group`);
-    }
-    if (typeof raw.active !== 'boolean') {
-      throw new Error(`Invalid previous geometry: ${at}.active must be a boolean`);
-    }
-    if (typeof raw.side !== 'string' || !FACES.has(raw.side as Face)) {
-      throw new Error(`Invalid previous geometry: ${at}.side must be N, E, S or W`);
-    }
-    assertValidRect(raw, at);
-    assertOptionalString(raw.class, `${at}.class`);
-    if (raw.textRotation !== undefined && raw.textRotation !== -90) {
-      throw new Error(`Invalid previous geometry: ${at}.textRotation must be -90`);
-    }
-    if (raw.fan !== undefined && (!isFiniteNumber(raw.fan) || raw.fan < 0)) {
-      throw new Error(`Invalid previous geometry: ${at}.fan must be a finite non-negative number`);
-    }
-    if (raw.label !== undefined) assertValidCaption(raw.label, `${at}.label`);
-    if (raw.turn !== undefined && raw.turn !== 'always') throw new Error(`Invalid previous geometry: ${at}.turn must be always or absent`);
-    if (!knownLabelStyle(raw.labelStyle)) throw new Error(`Invalid previous geometry: ${at}.labelStyle must be compact or absent`);
-    pinsById.set(raw.id, raw as unknown as Terminal);
-  }
-
-  const linkIds = new Set<string>();
-  for (let i = 0; i < value.links.length; i++) {
-    const raw: unknown = value.links[i];
-    const at = `links[${i}]`;
-    if (!isRecord(raw)) throw new Error(`Invalid previous geometry: ${at} must be an object`);
-    if (!isNonEmptyString(raw.id)) throw new Error(`Invalid previous geometry: ${at}.id must be a non-empty string`);
-    if (linkIds.has(raw.id)) throw new Error(`Invalid previous geometry: duplicate link id ${raw.id}`);
-    if (!isNonEmptyString(raw.from) || !pinsById.has(raw.from)) {
-      throw new Error(`Invalid previous geometry: link ${raw.id} references unknown from pin`);
-    }
-    if (!isNonEmptyString(raw.to) || !pinsById.has(raw.to)) {
-      throw new Error(`Invalid previous geometry: link ${raw.id} references unknown to pin`);
-    }
-    if (typeof raw.primary !== 'boolean') {
-      throw new Error(`Invalid previous geometry: ${at}.primary must be a boolean`);
-    }
-    if (!Array.isArray(raw.points) || raw.points.length < 2 || !raw.points.every(isValidPoint)) {
-      throw new Error(`Invalid previous geometry: ${at}.points must contain at least 2 finite points`);
-    }
-    if (raw.label !== undefined) assertValidCaption(raw.label, `${at}.label`);
-    if (raw.labelBox !== undefined) assertValidRect(raw.labelBox, `${at}.labelBox`);
-    assertOptionalString(raw.class, `${at}.class`);
-    assertOptionalString(raw.dash, `${at}.dash`);
-    if (raw.trace !== undefined && (!isFiniteNumber(raw.trace) || !Number.isInteger(raw.trace) || raw.trace < 0)) {
-      throw new Error(`Invalid previous geometry: ${at}.trace must be a non-negative integer`);
-    }
-    if (!knownOuterEnds(raw.outerEnds)) {
-      throw new Error(`Invalid previous geometry: ${at}.outerEnds must be from, to or both`);
-    }
-    for (const [end, id] of [['from', raw.from], ['to', raw.to]] as const) {
-      if (raw.outerEnds !== end && raw.outerEnds !== 'both') continue;
-      const pin = pinsById.get(id)!;
-      const uses = value.links.reduce((n: number, l) => n + (isRecord(l) ? Number(l.from === id) + Number(l.to === id) : 0), 0);
-      if (!takesOuterEnd(pin) || uses !== 1) {
-        throw new Error(`Invalid previous geometry: ${at}.outerEnds names port ${id}, which is not a named port with one link`);
-      }
-    }
-    linkIds.add(raw.id);
-  }
+  const fault = structureFault(value);
+  if (fault) throw new Error('Invalid previous geometry: ' + fault);
 }
 
 interface IndexedDrawing {
@@ -233,6 +23,7 @@ interface IndexedDrawing {
   childrenByParent: Map<string | undefined, Map<string, number>>;
   ancestorKey: Map<string, string | null>;
   uniqueNamedPins: Map<string, Terminal>;
+  uniquePinById: Map<string, Terminal>;
   repeatedPortKeys: Set<string>;
   namedPortsByOwner: Map<string, Map<string, number>>;
   incidentLinksByOwner: Map<string, Map<string, number>>;
@@ -404,10 +195,12 @@ function indexDrawing(drawing: Drawing): IndexedDrawing {
     }
   }
 
+  // The kind is part of the owner: after an edit a group can have the name that a node had, and a link to it is
+  // another link.
   const ownerSig = (ownerId: string): string => {
     const item = anyItemById.get(ownerId);
     if (item && item.kind === 'mesh') return meshSignature(item);
-    return `id:${ownerId}`;
+    return `${item?.kind ?? 'id'}:${ownerId}`;
   };
 
   const pinSig = (pin: Terminal): string => {
@@ -442,6 +235,7 @@ function indexDrawing(drawing: Drawing): IndexedDrawing {
     childrenByParent,
     ancestorKey,
     uniqueNamedPins,
+    uniquePinById,
     repeatedPortKeys,
     namedPortsByOwner,
     incidentLinksByOwner,
@@ -619,15 +413,7 @@ function clamp01(value: number): number {
   return value >= 1 ? 1 : value;
 }
 
-/**
- * Compares a candidate drawing against a previous drawing across a topology edit.
- * Returns a normalized stability cost in [0, 1] (lower is better), or `undefined`
- * when no comparable unaffected arrangements or unambiguous surviving ports exist.
- */
-export function stabilityCost(previous: Drawing, current: Drawing): number | undefined {
-  const prev = indexDrawing(previous);
-  const curr = indexDrawing(current);
-
+function survivingItems(prev: IndexedDrawing, curr: IndexedDrawing) {
   // Step 1: Identify surviving unambiguous authored items with unchanged kind and ownership.
   const surviving = new Map<string, { prev: Body; curr: Body }>();
   for (const [id, pItem] of prev.uniqueItems) {
@@ -640,6 +426,43 @@ export function stabilityCost(previous: Drawing, current: Drawing): number | und
     if (pAnc === undefined || pAnc === null || cAnc === undefined || cAnc === null || pAnc !== cAnc) continue;
     surviving.set(id, { prev: pItem, curr: cItem });
   }
+  return surviving;
+}
+
+/** Absolute places for a passage slide. Match owners as for the stability cost,
+ * but keep even a lone body and every pin, including dots and frame ports.
+ * A slide preserves array order and may move only places already changed or new. */
+export function heldPlaces(previous: Drawing, current: Drawing) {
+  const prev = indexDrawing(previous), curr = indexDrawing(current);
+  const surviving = survivingItems(prev, curr);
+  const sameCenter = (a: Rect, b: Rect) => {
+    const p = rectCenter(a), q = rectCenter(b);
+    return Math.abs(p.x - q.x) <= TIE_EPS && Math.abs(p.y - q.y) <= TIE_EPS;
+  };
+  const bodies = current.items.map(b => {
+    const pair = surviving.get(b.id);
+    return pair && sameCenter(pair.prev, b);
+  });
+  const pins = current.pins.map(p => {
+    const old = prev.uniquePinById.get(p.id);
+    return old && old.kind === p.kind && old.owner === p.owner && surviving.has(p.owner) &&
+      old.side === p.side && sameCenter(old, p);
+  });
+  return (copy: Drawing) =>
+    copy.items.every((b, i) => !bodies[i] || sameCenter(current.items[i]!, b)) &&
+    copy.pins.every((p, i) => !pins[i] || (p.side === current.pins[i]!.side && sameCenter(current.pins[i]!, p)));
+}
+
+/**
+ * Compares a candidate drawing against a previous drawing across a topology edit.
+ * Returns a normalized stability cost in [0, 1] (lower is better), or `undefined`
+ * when no comparable unaffected arrangements or unambiguous surviving ports exist.
+ */
+export function stabilityCost(previous: Drawing, current: Drawing): number | undefined {
+  const prev = indexDrawing(previous);
+  const curr = indexDrawing(current);
+
+  const surviving = survivingItems(prev, curr);
 
   // Step 2: Detect directly affected items and propagate upward through enclosing groups.
   const affected = new Set<string>();
@@ -727,9 +550,10 @@ export function stabilityCost(previous: Drawing, current: Drawing): number | und
       continue;
     }
 
-    // Owner must be an unambiguous surviving node with unchanged ownership.
+    // Owner must be an unambiguous surviving node or group with unchanged kind and ownership. A port on a frame
+    // counts as a port of a node does (ADR-0033).
     const ownerPair = surviving.get(pPin.owner);
-    if (!ownerPair || ownerPair.prev.kind !== 'node') continue;
+    if (!ownerPair) continue;
 
     survivingPortCount++;
     sidePenaltySum += faceDistance(pPin.side, cPin.side);

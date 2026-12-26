@@ -1,3 +1,4 @@
+import { hasFrameEnd } from '../attachment.js';
 import { detectBlocks, keepsChords } from './blocks.js';
 import { improveShape, shapeLimit, shapeWork } from './shape.js';
 import { improvePortOrder } from './port-order.js';
@@ -87,10 +88,19 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
   }
   const first=allocation(original);
   const choices: Candidate[]=[];
-  for (const kind of ['regional','joint','crossing','clearance','matrix','shortcuts','compact','port-order','frame-routes'] as const) {
+  // A placement that wins early can hide a clearer drawing, which only the crossing revision of the original
+  // reaches. The routers hold a link on a frame to one side of it, so more placements win there. On a sheet
+  // with such an end, that revision starts from the original too: one more run, with the probes of the original.
+  const twice=hasFrameEnd(original.drawing);
+  const steps=(['regional','joint','crossing','clearance','matrix','shortcuts','compact','port-order','frame-routes'] as const)
+    .flatMap(kind=>kind==='crossing' && twice ? [{kind,again:false},{kind,again:true}] : [{kind,again:false}]);
+  let crossed: Candidate|undefined; // the start of the first crossing revision
+  for (const {kind,again} of steps) {
+    if (again && crossed===original) continue;
     // Let competing placement methods start from the same geometry.
     // Reassess the wiring after the better placement has been chosen.
-    const base=kind==='joint' ? original : leader;
+    const base=kind==='joint' || again ? original : leader;
+    if (kind==='crossing') crossed=base;
     const n=base.drawing.links.length;
     let attempts=(base===original ? first : allocation(base))[kind];
     if (kind==='matrix' && base.metrics.crossings>n) {
@@ -103,7 +113,7 @@ export function adapt(net: Network, ranked: Candidate[], previous: Drawing | und
     if (kind==='frame-routes' && base.metrics.bends && base.drawing.items.some(b=>b.kind==='group')) attempts=1;
     const improve=moves[kind];
     if (!attempts || !improve) continue;
-    limits[kind]=attempts;
+    limits[kind]=attempts+(again ? limits[kind] ?? 0 : 0);
     const {engine,variant,portOrientation}=base;
     try {
       const result=improve(net,base,attempts,original.metrics.length);

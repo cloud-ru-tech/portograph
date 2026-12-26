@@ -39,7 +39,7 @@ A diagram element with zero or more ports. A node may belong to a group or stand
 _Avoid_: device, component outside their profile vocabulary.
 
 **Port**:
-A named attachment point on a node. `name#n` tells apart ports with the same name; `name` alone is `name#1`.
+A named attachment point on a node or group. `name#n` tells apart ports with the same name. `name` alone is `name#1`.
 _Avoid_: interface outside the network profile.
 
 **Unnamed port**:
@@ -48,8 +48,18 @@ The separate attachment point that a link end gets when it names only a node.
 **Group endpoint**:
 A link end on the frame of a group, with no implied member node.
 
+**Group port**:
+A named attachment point that a group declares on its frame.
+
+**Inward / outward**:
+An end on a frame leaves inward when the other end is on the same frame or within the group at any depth.
+It leaves outward otherwise.
+
+**Passage**:
+A group port with both an inward and an outward link.
+
 **Link**:
-A connection with two ends. Each end identifies a node port, a node (an unnamed port) or a group frame.
+A connection with two ends. Each end identifies a named port, a bare node or a bare group frame.
 _Avoid_: edge, connection, wire.
 
 **Group**:

@@ -1,0 +1,13 @@
+portograph: 3
+groups:
+  hall: {ports: [east01, east02, east03, feed, feed, feed, spare]}
+  yard: {}
+  "1": {ports: [idle]}
+nodes:
+  lamp: {group: hall, ports: [line]}
+  meter: {group: yard}
+links:
+  - [meter, hall.feed#2, {id: supply}]
+  - [hall.feed#2, lamp.line, {id: branch}]
+  - [hall.east02, meter, {id: reserve}]
+  - [meter, hall, {id: bare}]

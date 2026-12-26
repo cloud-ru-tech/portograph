@@ -1,0 +1,28 @@
+# Expected: the four modules of the rack stand in the order of their sites, so that no link crosses another one.
+# The trunk has a link to each module, so the links inside the rack do not tell the modules apart.
+portograph: 3
+sheet: { flow: TB }
+placement:
+  - { above: [trunk, rack] }
+  - { sameRow: [site-1, site-2, site-3, site-4] }
+groups:
+  rack: { label: Rack }
+nodes:
+  trunk: { label: Trunk, group: rack }
+  module-1: { label: Module 1, group: rack }
+  module-2: { label: Module 2, group: rack }
+  module-3: { label: Module 3, group: rack }
+  module-4: { label: Module 4, group: rack }
+  site-1: { label: Site 1 }
+  site-2: { label: Site 2 }
+  site-3: { label: Site 3 }
+  site-4: { label: Site 4 }
+links:
+  - [trunk, module-1]
+  - [trunk, module-2]
+  - [trunk, module-3]
+  - [trunk, module-4]
+  - [module-1, site-3]
+  - [module-2, site-1]
+  - [module-3, site-4]
+  - [module-4, site-2]

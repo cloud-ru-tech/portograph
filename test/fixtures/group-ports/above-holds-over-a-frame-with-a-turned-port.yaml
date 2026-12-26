@@ -1,0 +1,19 @@
+# Rule (ADR-0033, room; ADR-0031): a required `above` holds with the port of the group between the two items, and the
+# members stay clear of the turned name box, which reaches far into the frame.
+portograph: 3
+title: Above holds over a frame with a turned port
+classes:
+  tall: {portLabel: {turn: always}}
+groups:
+  hall: {label: Hall, class: tall, ports: [gate-of-the-long-road]}
+nodes:
+  lamp: {ports: [a]}
+  pine: {group: hall, ports: [a]}
+  oak: {group: hall, ports: [a]}
+placement:
+  - {above: [lamp, hall]}
+  - {sameRow: [pine, oak]}
+links:
+  - [lamp.a, hall.gate-of-the-long-road]
+  - [hall.gate-of-the-long-road, pine.a]
+  - [hall.gate-of-the-long-road, oak.a]

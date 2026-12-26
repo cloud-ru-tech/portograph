@@ -1,3 +1,4 @@
+import { enters } from './box.js';
 import { center } from './place.js';
 import { compactLabel } from './port-label.js';
 import type { Point, Rect, Terminal, Wire } from './types.js';
@@ -5,14 +6,16 @@ import type { Point, Rect, Terminal, Wire } from './types.js';
 /** Where a link end stands on its terminal, and where its ink starts (CODING_STANDARDS R1).
  *
  * A link ends at the centre of its terminal. The one exception is an *outer end*: the end
- * correction (`end-exit.ts`) can move a link end on a named port with one link to the middle
- * of the outer edge of the painted name box (`outerMidpoint`). The wire stores that decision
- * (`Wire.outerEnds`); stage 5, smoothing and every export read it from there. */
+ * correction (`end-exit.ts`) can move the end of the one link on its side of a named port to the middle
+ * of the outer edge of the painted name box (`outerMidpoint`): the edge through which that link leaves. An
+ * inward link leaves through the edge inside the frame (`onLinkSide`). The wire stores the decision
+ * (`Wire.outerEnds`), and the edge follows from the direction of the link (`attachment.ts`); stage 5,
+ * smoothing and every export read it from there. */
 
-/** The painted box of a terminal. A named port with one link sits inside a larger
+/** The painted box of a terminal. A named port without a fan sits inside a larger
  * routing reservation: keep the centre and use the box of the name (a compact label,
- * `port-label.ts`; an old 10 px bold label fills its reservation). A shared port
- * needs its whole reservation to hide its fan, and a dot or a frame end has no name. */
+ * `port-label.ts`; an old 10 px bold label fills its reservation). A port with a fan
+ * paints its whole reservation to hide the fan. A dot has no name. */
 export function visibleTerminal(t: Terminal): Terminal {
   const label = t.label;
   if (t.fan || !label || !compactLabel(t)) return t;
@@ -59,14 +62,22 @@ export function withOuterEnd(value: Wire['outerEnds'], end: End): OuterEnds {
   return value === other || value === 'both' ? 'both' : end ? 'to' : 'from';
 }
 
-/** Whether a terminal can take an outer end: a named port with one link. */
-export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'> | undefined) {
-  if (!t) return false;
-  return t.kind === 'named' && !t.fan;
+/** Whether a terminal can take an outer end: a named port without a fan. Such a port has one link, or on a frame at
+ * most one link on each side. No fan means an absent one: no version stores a zero. A reader that has no topology cannot trust the stored `fan` and also counts the lanes
+ * from the links (`laneCounts`, R5). */
+export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'>) {
+  return t.kind === 'named' && t.fan === undefined;
+}
+
+const opposite = { N: 'S', S: 'N', E: 'W', W: 'E' } as const;
+/** `t` with the face through which one of its links leaves. `inward` comes from `frameEnds` (`attachment.ts`): an
+ * inward link leaves to the inside of the frame. Every other link leaves through the face on which `t` stands. */
+export function onLinkSide(t: Terminal, inward: boolean): Terminal {
+  return inward ? { ...t, side: opposite[t.side] } : t;
 }
 
 /** The outer edge of the painted name box: its coordinate on the face normal and its
- * span along the face. */
+ * span along the face. For one link of a port on a frame, `t` comes from `onLinkSide`. */
 export function outerEdge(t: Terminal) {
   const box = visibleTerminal(t), row = t.side === 'N' || t.side === 'S';
   const depth = t.side === 'N' ? box.y : t.side === 'S' ? box.y + box.h : t.side === 'W' ? box.x : box.x + box.w;
@@ -81,7 +92,7 @@ export function outerMidpoint(t: Terminal): Point {
   return point;
 }
 
-/** The stored end point of end `end` of `w` on its terminal `t`. */
+/** The stored end point of end `end` of `w` on its terminal `t` (from `onLinkSide` on a frame). */
 export function endPoint(t: Terminal, w: Pick<Wire, 'outerEnds'>, end: End): Point {
   return isOuterEnd(w, end) ? outerMidpoint(t) : center(t);
 }
@@ -97,14 +108,19 @@ export function centredPoints(w: Pick<Wire, 'points' | 'outerEnds'>, a: Terminal
   return points;
 }
 
+/** How far, in px, a run from `at` to `next` goes outward from the face of `t`. Negative: inward. */
+export function awayFromFace(t: Pick<Terminal, 'side'>, at: Point, next: Point) {
+  switch (t.side) {
+    case 'N': return at.y - next.y;
+    case 'S': return next.y - at.y;
+    case 'W': return at.x - next.x;
+    case 'E': return next.x - at.x;
+  }
+}
+
 /** Whether a run from `at` toward `next` leaves the face of `t` outward. */
 export function leavesFace(t: Pick<Terminal, 'side'>, at: Point, next: Point) {
-  switch (t.side) {
-    case 'N': return next.y < at.y;
-    case 'S': return next.y > at.y;
-    case 'W': return next.x < at.x;
-    case 'E': return next.x > at.x;
-  }
+  return awayFromFace(t, at, next) > 0;
 }
 
 // Prototype screen from the visual review of short reversals, in px and degrees
@@ -121,31 +137,73 @@ export function reverses(a: Point, b: Point, c: Point) {
   return Math.hypot(x, y) < shortLead && turn > reversal + angleDrift;
 }
 
+/** Whether a path turns at `b`. A turn of at most `angleDrift` is roundoff: `b` is in the middle of a straight run. */
+function turnsAt(a: Point, b: Point, c: Point) {
+  const x = b.x - a.x, y = b.y - a.y, u = c.x - b.x, v = c.y - b.y;
+  return Math.atan2(Math.abs(x * v - y * u), x * u + y * v) * 180 / Math.PI > angleDrift;
+}
+
 /** The lead of a path from `z[0]`: its start, the point where it first turns and the
  * next point after the turn (undefined when the path never turns). A repeated point or a
- * point in the middle of a straight run (a turn of at most `angleDrift`) does not end
- * the lead, so stage 5 judges the turn that the ink shows. */
+ * point in the middle of a straight run (`turnsAt`) does not end the lead, so stage 5 judges the turn that the ink shows. */
 export function leadTurn(z: readonly Point[]): [Point, Point, Point] | undefined {
   const p = z.filter((q, i) => i === 0 || q.x !== z[i - 1]!.x || q.y !== z[i - 1]!.y);
   for (let k = 1; k + 1 < p.length; k++) {
     const a = p[k - 1]!, b = p[k]!, c = p[k + 1]!;
-    const x = b.x - a.x, y = b.y - a.y, u = c.x - b.x, v = c.y - b.y;
-    if (Math.atan2(Math.abs(x * v - y * u), x * u + y * v) * 180 / Math.PI > angleDrift) return [p[0]!, b, c];
+    if (turnsAt(a, b, c)) return [p[0]!, b, c];
   }
+}
+
+/** What is wrong with the line `z` from an outer end on `t` (from `onLinkSide`), in the order of the checks: its first run
+ * does not leave the outer edge, it turns back within a short lead, or it enters the painted name. The lead runs to the
+ * first turn that the ink shows. The one check of stage 5 and of the exports. */
+export function outerEndFaults(t: Terminal, z: readonly Point[]): ('departure' | 'reversal' | 'name')[] {
+  const lead = leadTurn(z), box = visibleTerminal(t);
+  const inside = z.some((v, i) => {
+    const u = z[i - 1];
+    return !!u && enters({ a: u, b: v, minX: Math.min(u.x, v.x), maxX: Math.max(u.x, v.x), minY: Math.min(u.y, v.y), maxY: Math.max(u.y, v.y) }, box);
+  });
+  return [
+    ...(leavesFace(t, z[0]!, z[1]!) ? [] : ['departure' as const]),
+    ...(lead && reverses(...lead) ? ['reversal' as const] : []),
+    ...(inside ? ['name' as const] : []),
+  ];
+}
+
+/** A path without exact repeats and without the points in the middle of a straight run. Each turn (`turnsAt`)
+ * stays, also a reversal. Do this before a clip: the clip rounds the start, and a run can then seem to turn at
+ * such a point. */
+export function withoutMidpoints(points: readonly Point[]): Point[] {
+  const path: Point[] = [];
+  for (const c of points) {
+    const b = path.at(-1), a = path.at(-2);
+    if (b && b.x === c.x && b.y === c.y) continue;
+    if (a && b && !turnsAt(a, b, c)) path.pop();
+    path.push(c);
+  }
+  return path;
 }
 
 /** Where a polyline leaves a box, walking from one end: the exit point and the index
  * of the next vertex. `left` is false when every later point is inside the box; then
  * the point is the first point. The one clip routine of the exports and the end
  * correction. */
-export function exitBox(points: readonly Point[], box: Rect): { point: Point; next: number; left: boolean } {
+export function exitBox(points: readonly Point[], box: Rect, coordinate: 'edge' | 'interpolated' = 'edge'): { point: Point; segment: number; next: number; left: boolean } {
   const inside = (p: Point) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    if (inside(b)) continue;
+    // A repeated point cannot cross a boundary, even on a displaced pin.
+    if ((coordinate === 'edge' && inside(b)) || (a.x === b.x && a.y === b.y)) continue;
     const dx = b.x - a.x, dy = b.y - a.y;
     const edgeX = dx > 0 ? box.x + box.w : box.x, edgeY = dy > 0 ? box.y + box.h : box.y;
     const tx = dx ? (edgeX - a.x) / dx : Infinity, ty = dy ? (edgeY - a.y) / dy : Infinity;
+    // Hand exports store interpolated coordinates (including the last bit of
+    // a draw.io pin). A displaced point may never reach the outgoing edge.
+    if (coordinate === 'interpolated') {
+      const t = Math.min(tx, ty);
+      if (t > 1) continue;
+      return { point: { x: a.x + t * dx, y: a.y + t * dy }, segment: i, next: t === 1 ? i + 1 : i, left: true };
+    }
     // The crossed edge coordinate is written exactly, so draw.io pins land on 0 or 1.
     const point = tx <= ty
       ? { x: edgeX, y: a.y + Math.min(1, Math.max(0, tx)) * dy }
@@ -154,20 +212,22 @@ export function exitBox(points: readonly Point[], box: Rect): { point: Point; ne
     // The pinned endpoint represents it, on either end of the edge.
     let next = i;
     while (next < points.length && Math.hypot(points[next]!.x - point.x, points[next]!.y - point.y) < 1e-6) next++;
-    return { point, next, left: true };
+    return { point, segment: i, next, left: true };
   }
-  return { point: points[0]!, next: 1, left: false };
+  return { point: points[0]!, segment: 0, next: 1, left: false };
 }
 
 /** A dot: an unnamed port or a group end. The connector paints it; it has no box. */
-export const isDot = (t: Terminal) => t.kind !== 'named';
+export const isDot = (t: Pick<Terminal, 'kind'>) => t.kind !== 'named';
+
+export type ClippingTerminal = Pick<Terminal, 'kind' | 'x' | 'y' | 'w' | 'h'>;
 
 /** The drawn part of wire `w` (or of `points`, its smoothed path) between its painted
  * terminals `from` and `to` (`visibleTerminal`). At a port box it starts where the path
  * leaves the box. At a dot, and at an outer end (`Wire.outerEnds`, the stored decision),
  * it starts at the stored end point. */
-export function visiblePath(points: readonly Point[], from: Terminal, to: Terminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
-  const leave = (p: readonly Point[], pin: Terminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
+export function visiblePath(points: readonly Point[], from: ClippingTerminal, to: ClippingTerminal, w?: Pick<Wire, 'outerEnds'>): Point[] {
+  const leave = (p: readonly Point[], pin: ClippingTerminal, end: End) => isDot(pin) || (w && isOuterEnd(w, end)) ? { point: p[0]!, next: 1 } : exitBox(p, pin);
   const start = leave(points, from, 0);
   const reversed = [...points].reverse();
   const end = leave(reversed, to, 1);

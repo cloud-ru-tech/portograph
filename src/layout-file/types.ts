@@ -18,7 +18,7 @@ export interface Channel { axis: Axis; index: number }
 export interface LinkEnd { side: Side; position?: number; port?: true }
 /** One slot of a port list: a port (`name`, `name#2`) or a gap (`-`). `ordinal` is 1 for `name`. */
 export type PortSlot = { name: string; ordinal: number } | { gap: true };
-/** The port list of one node: the slots of each side, in order (`sw: N up1 up2 S p1..p8 - p9..p12`). */
+/** The port list of one node or group: the slots of each side, in order (`sw: N up1 up2 S p1..p8 - p9..p12`). */
 /** `align`: the slots of this side line up with the other ends of their links (see "Ports" in the format). */
 export type PortsValue = { side: Side; slots: PortSlot[]; align?: true }[];
 /** `direct`: one straight line from port point to port point, with no channels (`S N direct`). */
@@ -40,7 +40,7 @@ export interface LayoutFile {
   /** Edge words after a group value (`N=<group>` ...), by group. */
   groupEdges?: Map<string, EdgeWords>;
   links: Map<string, LinkValue>;
-  /** `ports:` section in file order: the port list of each node. */
+  /** `ports:` section in file order: the port list of each node or group. */
   ports?: Map<string, PortsValue>;
   /** `buses:` section in file order (see "Bus" in the format). */
   buses?: Map<string, BusValue>;
@@ -97,10 +97,10 @@ export interface Segment { channel: Channel; range: Span2 }
 /** A straight part across parallel channels at the start or the end of a route. */
 export interface Jump { at: 'start' | 'end'; from: Channel; to: Channel }
 
-/** An attachment point of a link end. Named ports are shared; each bare end and group end is its own point. */
+/** An attachment point of a link end. Named ports are shared; each bare end is its own point. */
 export interface AttachEnd {
   owner: { kind: 'node' | 'group'; id: string };
-  /** `node.port#n` for a named port, `<link id>:from` or `<link id>:to` for other ends. */
+  /** `owner.port#n` for a named port, `<link id>:from` or `<link id>:to` for other ends. */
   point: string;
   side: Side;
   /** The position that the file gives (`N2`). */
@@ -111,9 +111,13 @@ export interface AttachEnd {
   placed?: true;
 }
 
-/** One slot of a port list after the check: a declared port, or a gap. `point` is the port key `node.port#n` or a gap key. */
-export interface ResolvedPortSlot {
-  node: string;
+/** One owner, shared by resolved slots, geometry and routes. */
+export type PortOwner =
+  | { node: string; group?: never }
+  | { group: string; node?: never };
+
+/** One slot after the check. `point` is the port key `owner.port#n` or a gap key. */
+export type ResolvedPortSlot = PortOwner & {
   side: Side;
   /** Position on the side, from 1, counting the gaps. */
   order: number;
@@ -122,9 +126,15 @@ export interface ResolvedPortSlot {
   port?: { name: string; ordinal: number };
   /** The side has `align`. */
   align?: true;
+};
+
+export function portSlotOwner(slot: PortOwner): AttachEnd['owner'] {
+  return slot.group === undefined ? { kind: 'node', id: slot.node } : { kind: 'group', id: slot.group };
 }
 
 export interface ResolvedLink {
+  /** End identities for auto and bus links, which have no AttachEnd records. */
+  ends?: { from: string; to: string };
   /** The id of the bus that draws this link. The link then has no `route`. */
   bus?: string;
   /** Label fraction on the longest segment, from its source end. Default 0.5. */
@@ -186,7 +196,7 @@ export interface ResolvedBus {
  */
 export interface ResolvedGroup { titleAnchor?: TitleAnchor; id: string; rect: CellRect; explicit: boolean; parent?: string; depth: number; edges?: EdgeWords }
 
-export interface ResolvedNode { id: string; rect: CellRect; fill?: true; height?: string; width?: string }
+export interface ResolvedNode { id: string; group?: string; rect: CellRect; fill?: true; height?: string; width?: string }
 
 /** A layout file that has no errors, joined with its input file. Lists are in input order. */
 export interface ResolvedLayout {
@@ -200,7 +210,7 @@ export interface ResolvedLayout {
   /** Only the groups that are drawn. */
   groups: ResolvedGroup[];
   links: ResolvedLink[];
-  /** Each slot of each port list, nodes in input order (absent when the file has no ports). */
+  /** Each slot of each port list, nodes then groups in input order (absent when the file has no ports). */
   ports?: ResolvedPortSlot[];
   /** Buses (absent or empty when the file has none). A member link has no `route` and is not an `auto` link. */
   buses?: ResolvedBus[];

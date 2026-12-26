@@ -1,0 +1,17 @@
+# Expected: each link of the port `trunk` leaves the box from its own lane and runs straight, in the order of its partners, inside and outside the group.
+portograph: 3
+title: Straight lines at a shared group port
+groups:
+  farm: {label: Farm, ports: [trunk]}
+nodes:
+  gate: {ports: [out]}
+  spare: {ports: [out]}
+  barn: {group: farm, ports: [in]}
+  mill: {group: farm, ports: [in]}
+  shed: {group: farm, ports: [in]}
+links:
+  - [gate.out, farm.trunk]
+  - [spare.out, farm.trunk]
+  - [farm.trunk, barn.in]
+  - [farm.trunk, mill.in]
+  - [farm.trunk, shed.in]

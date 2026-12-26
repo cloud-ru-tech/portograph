@@ -15,6 +15,26 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Added
+
+- Declare named group ports for links from inside and outside the frame in automatic and hand layouts. SVG, PNG and draw.io draw them, and `import-drawio` reads their positions from hand exports.
+- Both binding contracts stay at version 1. Read the group owner from SVG `data-owner` or draw.io `pg-group`, which replaces `pg-node` on group ports.
+
+### Changed
+
+- On a sheet with `placement`, the members of a group also follow their links to nodes outside the group. Many of these drawings have fewer crossings.
+- A group class sets the text size and turn of its ports, with overrides from the port class. Hand layouts apply the size to group ports and turn every top and bottom port label.
+- Frames make room on the sides that carry group ports. Automatic layout can bring members closer to the group ports they use.
+- Automatic layout can straighten passages and give shared links separate lanes. A slanted link can meet a group port at the midpoint of the name box edge on its side of the frame.
+- Drawings with an unnamed link end on a group can change, including links between ends on the same frame that now run inside it. Earlier saved layouts still replay.
+- `--previous` favors the old side and order of each group port. The search can still change either.
+- In TypeScript, `node` can be `undefined` on `ResolvedPortSlot` and on entries in `Geometry.ports` and `Routes.ports`, and `link` on `RouteIssue`. Group-owned ports use `group`.
+- Hand layouts can route `corner` links between group frames and their members. A collapsed corner or a parallel leg whose stroke touches the member's border gives `corner-sides`.
+
+### Fixed
+
+- Replay of a saved layout with an invalid field under a correct digest now names the field.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

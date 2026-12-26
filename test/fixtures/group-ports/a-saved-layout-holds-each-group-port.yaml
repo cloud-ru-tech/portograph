@@ -1,0 +1,22 @@
+# A saved layout holds each port of a group with its side, its size, its label and its fan. The sheet has a passage, a
+# port with a fan, a repeated name, an idle port, an inward-only port, a nested group, a labelled link and a self-link.
+portograph: 3
+classes: {big: {portLabel: {fontSize: 11}}}
+groups:
+  yard: {ports: [{name: up, class: uplink}, trunk, lan, lan, aux]}
+  shed: {parent: yard, class: big, ports: [door]}
+nodes:
+  lamp: {ports: [a, b, c]}
+  pine: {group: yard, ports: [a, b]}
+  oak: {group: yard, ports: [a]}
+  elm: {group: shed, ports: [a]}
+links:
+  - [lamp.a, yard.up]
+  - [yard.up, pine.a]
+  - [lamp.b, yard.trunk]
+  - [lamp.b, yard.trunk, {label: spare}]
+  - [yard.lan#2, oak.a, {class: mgmt}]
+  - [pine.b, shed.door]
+  - [shed.door, elm.a]
+  - [shed.door, shed.door]
+  - [lamp.c, yard]

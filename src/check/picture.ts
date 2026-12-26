@@ -1,8 +1,10 @@
 import type { Box, Geometry } from '../geometry/types.js';
 import { groupAncestors } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
+import { framePortBoxes } from '../geometry/port-box.js';
+import { frameFaults } from '../route/check-frame.js';
 import { onSide } from '../route/index.js';
-import { endpointKey } from '../route/fallback.js';
+import { endpointKey } from '../layout-file/ends.js';
 import type { RoutePoint, RouteResult, RoutedLink } from '../route/types.js';
 import { ownerId } from '../geometry/place-labels.js';
 import type { InputDocument } from '../schema.js';
@@ -64,7 +66,9 @@ function routeHint(route: RoutedLink, bus = false): string {
 export function checkLines(input: InputDocument, layout: ResolvedLayout, result: RouteResult, boxes: PictureObjects) {
   const defects: Defect[] = [];
   const { geometry } = result;
+  const framePorts = framePortBoxes(geometry);
   const failed = new Set(result.errors.filter(e =>
+    (e.code === 'route-attachment' && e.end) || e.code === 'corner-sides' ||
     e.code === 'fallback-end' || e.code === 'fallback-failed' || e.code === 'fallback-timeout').flatMap(e => e.links));
   const routes = new Map(result.routes.links.map(r => [r.id, r]));
   const paths: Path[] = [];
@@ -84,17 +88,24 @@ export function checkLines(input: InputDocument, layout: ResolvedLayout, result:
       defects.push({ code: 'link-missing', ids: [link.id, ...ends], location, message: 'Link has no drawn route.', hint });
       continue;
     }
+    const faults = frameFaults(input, framePorts, io, route, link.route ? 'authored' : 'auto');
     const keys = [endpointKey(io.from, link.id, 'from'), endpointKey(io.to, link.id, 'to')];
     for (const [i, which] of (['from', 'to'] as const).entries()) {
       const side = which === 'from' ? route.fromSide : route.toSide;
       const at = which === 'from' ? route.points[0] : route.points.at(-1);
       const key = keys[i]!, box = boxes.get(ends[i]!);
-      const expected = link.route?.[which].side ?? side;
+      const expected = link.route?.[which].side ?? framePorts.get(key)?.side ?? side;
       const end = io[which];
-      const named = 'node' in end && end.port !== undefined;
+      const named = end.port !== undefined;
       // libavoid nudges bare ends along their side. Named pins keep their identity, allowing the
       // same half pixel of numeric error as the router's box-side test (e.g. 167.99 for 168).
       const checkPin = named || !route.fallback;
+      const fault = faults.find(f => f.which === which);
+      if (fault) {
+        defects.push({ code: 'route-attachment', ids: [link.id, fault.group, fault.port], location,
+          message: fault.message, hint: routeHint(route) });
+        continue;
+      }
       if (at && box && side === expected && onSide(box.box, expected, at) && (!checkPin ||
           result.portPoints[key]?.some(p => p.side === side && Math.hypot(p.at[0] - at[0], p.at[1] - at[1]) <= 0.5))) continue;
       defects.push({ code: 'route-attachment', ids: [...new Set([link.id, ends[i]!, key])], location: box ? cell(box.cell) : location,

@@ -152,7 +152,8 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
   if (k === 0) { minA = 0; maxA = 0; }
   for (let l = 0; l < k; l++) pos[l] = pos[l]! - minA;
 
-  // Gutters between rows: base gap, label room and jogging cables.
+  // Gutters between rows: base gap, label room and jogging cables. A pair of neighbours through a port is no cable
+  // and has no track (`Intra.cables`).
   const nr = rows.length;
   const labelGap = new Array<number>(Math.max(0, nr - 1)).fill(0);
   const tracks = new Array<number>(Math.max(0, nr - 1)).fill(0);
@@ -165,12 +166,12 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
       const hi = Math.max(ra, rb);
       const jog = Math.abs(pos[t.a]! - pos[t.b]!) > 1 ? 1 : 0;
       for (let q = lo; q < hi; q++) {
-        tracks[q] = tracks[q]! + jog * Math.min(t.m, 4);
+        tracks[q] = tracks[q]! + jog * Math.min(t.cables, 4);
         if (lab > 0 && hi - lo === 1) labelGap[q] = Math.max(labelGap[q]!, lab + LABEL_CLEAR);
       }
     } else if (Math.abs(idxOf[t.a]! - idxOf[t.b]!) > 1 && nr > 1) {
       const q = ra < nr - 1 ? ra : ra - 1;
-      tracks[q] = tracks[q]! + Math.min(t.m, 4);
+      tracks[q] = tracks[q]! + Math.min(t.cables, 4);
     }
   }
   const rowNear = rows.map((r) => r.reduce((p, l) => Math.max(p, eb(l) / 2 + near[c.members[l]!]!), 0));
@@ -197,9 +198,18 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
   return { cx, cy, cw: rowsAlongX ? la : b, ch: rowsAlongX ? b : la, gutters: jogs.map((jog, ri) => labelGap[ri]! + jog) };
 }
 
-/** Group frame size and content offset for an arranged content box. */
+/** Group frame size and content offset for an arranged content box. The inner room of a side (`Network.room`) adds to
+ * the pad of that side. The title strip holds the room of the top up to its height; a title at the bottom leaves the
+ * top (`bottomRoom`, `direct.ts`), so the top then gets all its room. */
 export function frame(m: Model, gi: number, cw: number, ch: number): { w: number; h: number; ox: number; oy: number } {
   const top = m.titleH[gi]! + 16;
+  const room = m.room[gi];
+  if (room) {
+    const n = m.titleLow[gi] ? room.N : Math.max(0, room.N - top), s = room.S, l = room.W, r = room.E;
+    const w = Math.max(m.w[gi]!, cw + 2 * PAD + l + r, m.titleW[gi]! + 2 * PAD);
+    const h = Math.max(m.h[gi]!, top + ch + 2 * PAD + n + s);
+    return { w, h, ox: l + (w - l - r - cw) / 2, oy: top + n + PAD + (h - top - n - s - 2 * PAD - ch) / 2 };
+  }
   const w = Math.max(m.w[gi]!, cw + 2 * PAD, m.titleW[gi]! + 2 * PAD);
   const h = Math.max(m.h[gi]!, top + ch + 2 * PAD);
   return { w, h, ox: (w - cw) / 2, oy: top + PAD + (h - top - 2 * PAD - ch) / 2 };

@@ -1,0 +1,15 @@
+# Rule (ADR-0033, room): a frame gives room for the inner half of the name box of its port, on the side that
+# holds the port and on no other side. No body or port of a member stands under the box.
+portograph: 3
+title: A frame grows only on the side of its port
+sheet: {flow: LR}
+groups:
+  hall: {label: Hall, ports: [gate-of-the-long-road]}
+nodes:
+  lamp: {ports: [a]}
+  pine: {group: hall, ports: [a, b]}
+  oak: {group: hall, ports: [a]}
+links:
+  - [lamp.a, hall.gate-of-the-long-road]
+  - [hall.gate-of-the-long-road, pine.a]
+  - [pine.b, oak.a]

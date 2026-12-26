@@ -1,12 +1,16 @@
 /** Indexed view of a Network for grid search. Items are numbered in input order. */
-import type { Network } from '../types.js';
+import { roomOfFrame } from '../rooms.js';
+import type { Network, Rooms } from '../types.js';
 
 /** Aggregated connection between two distinct items (all parallel cables merged). */
 export interface Edge {
   u: number;
   v: number;
-  /** Cable count. */
+  /** The weight of the pair in the placement cost: its cables, and one more when the two items are neighbours through
+   * a port (`Network.pull`). */
   m: number;
+  /** The cables alone: what a gutter must hold. A pair of neighbours is no cable and is not in this count. */
+  cables: number;
   /** Primary cable count. */
   prim: number;
   /** Cables u→v minus cables v→u. */
@@ -21,7 +25,10 @@ export interface Edge {
 export interface Intra {
   a: number; // local member index
   b: number;
+  /** The weight, with the neighbours through a port (`Edge.m`). */
   m: number;
+  /** The cables alone (`Edge.cables`): the tracks of a gutter count these. */
+  cables: number;
   prim: number;
   dir: number; // >0: a→b
   labelW: number;
@@ -56,6 +63,8 @@ export interface Model {
   titleH: number[];
   /** The groups with their title at the bottom. */
   titleLow: boolean[];
+  /** The inner room of each group by side (`Network.room`). Absent for a node and for a frame that needs none. */
+  room: (Rooms[string] | undefined)[];
   containers: Container[];
   /** Container index per group item, -1 for nodes. */
   contOf: number[];
@@ -71,6 +80,9 @@ export interface Model {
   /** Consecutive peer pairs (item indices). */
   peerPairs: [number, number][];
 }
+
+/** How strongly the links of a pair pull its two ends toward each other. */
+export const pull = (e: Pick<Edge, 'm' | 'prim'>) => e.m + 3 * e.prim;
 
 const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -112,6 +124,7 @@ export function buildModel(net: Network): Model {
   const titleW = src.map((i) => Math.max(0, num(i.title?.w)));
   const titleH = src.map((i) => Math.max(0, num(i.title?.h)));
   const titleLow = src.map((i) => i.titleSide === 'bottom');
+  const room = src.map((i) => i.kind === 'group' ? roomOfFrame(net.room, i.id) : undefined);
 
   const containers: Container[] = [];
   const contOf = new Array<number>(n).fill(-1);
@@ -140,26 +153,39 @@ export function buildModel(net: Network): Model {
   const degree = new Array<number>(n).fill(0);
   const byKey = new Map<number, Edge>();
   const edges: Edge[] = [];
-  for (const l of net.links) {
-    const a = pinOwner.get(l.from);
-    const b = pinOwner.get(l.to);
-    if (a === undefined || b === undefined) continue;
-    for (const x of new Set([...chain[a]!, ...chain[b]!])) { linked[x] = true; degree[x]! += 1; }
-    if (a === b) continue; // loop: stays on one item
+  const edgeOf = (a: number, b: number): Edge => {
     const u = Math.min(a, b);
     const v = Math.max(a, b);
     const key = u * n + v;
     let e = byKey.get(key);
     if (!e) {
       const anc: -1 | 0 | 1 = chain[v]!.includes(u) ? 1 : chain[u]!.includes(v) ? -1 : 0;
-      e = { u, v, m: 0, prim: 0, dir: 0, labelW: 0, labelH: 0, anc };
+      e = { u, v, m: 0, cables: 0, prim: 0, dir: 0, labelW: 0, labelH: 0, anc };
       byKey.set(key, e);
       edges.push(e);
     }
+    return e;
+  };
+  for (const l of net.links) {
+    const a = pinOwner.get(l.from);
+    const b = pinOwner.get(l.to);
+    if (a === undefined || b === undefined) continue;
+    for (const x of new Set([...chain[a]!, ...chain[b]!])) { linked[x] = true; degree[x]! += 1; }
+    if (a === b) continue; // loop: stays on one item
+    const e = edgeOf(a, b);
+    const u = e.u;
     e.m += 1;
+    e.cables += 1;
     if (l.primary) e.prim += 1;
     e.dir += a === u ? 1 : -1;
     if (l.label) { e.labelW = Math.max(e.labelW, num(l.label.w)); e.labelH = Math.max(e.labelH, num(l.label.h)); }
+  }
+  // The neighbours through a port (`Network.pull`): each pair pulls like one more cable between the two items. It is
+  // no cable, so it has no direction and no label, and the cable counts of the items and of the pair stay. The two
+  // ids of a pair can stand either way: `edgeOf` orders them.
+  for (const [p, q] of net.pull ?? []) {
+    const a = index.get(p), b = index.get(q);
+    if (a !== undefined && b !== undefined && a !== b) edgeOf(a, b).m += 1;
   }
 
   // Project unrelated edges into the lowest common container.
@@ -178,8 +204,9 @@ export function buildModel(net: Network): Model {
     const b = c.local.get(lv)!;
     const sgn = e.dir;
     let t = c.intra.find((q) => (q.a === a && q.b === b) || (q.a === b && q.b === a));
-    if (!t) { t = { a, b, m: 0, prim: 0, dir: 0, labelW: 0, labelH: 0 }; c.intra.push(t); }
+    if (!t) { t = { a, b, m: 0, cables: 0, prim: 0, dir: 0, labelW: 0, labelH: 0 }; c.intra.push(t); }
     t.m += e.m;
+    t.cables += e.cables;
     t.prim += e.prim;
     t.dir += t.a === a ? sgn : -sgn;
     t.labelW = Math.max(t.labelW, e.labelW);
@@ -187,7 +214,7 @@ export function buildModel(net: Network): Model {
   }
   for (const c of containers) {
     for (const t of c.intra) {
-      const wgt = t.m + 3 * t.prim;
+      const wgt = pull(t);
       c.adj[t.a]!.push({ o: t.b, w: wgt });
       c.adj[t.b]!.push({ o: t.a, w: wgt });
     }
@@ -207,5 +234,5 @@ export function buildModel(net: Network): Model {
     for (const [ci, arr] of byCont) if (arr.length > 1) containers[ci]!.peers.push(arr);
   }
 
-  return { net, n, ids, isGroup, parent, chain, w, h, margin, titleW, titleH, titleLow, containers, contOf, memberOf, postOrder, edges, linked, degree, peerPairs };
+  return { net, n, ids, isGroup, parent, chain, w, h, margin, titleW, titleH, titleLow, room, containers, contOf, memberOf, postOrder, edges, linked, degree, peerPairs };
 }

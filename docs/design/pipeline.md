@@ -41,7 +41,13 @@ title strip, icon tile, name, description and link label has its size here, befo
   ([ADR-0032](../adr/0032-let-a-class-set-the-text-size-of-names.md)). The boxes grow with the text, so every
   later stage reads only boxes. It also resolves `portLabel.turn`: `always` is the field `turn` of the pin, `auto` is
   its absence.
-- A bare node end gets its own `anonymous` pin; a group end gets a `frame` pin.
+- A bare node end gets its own `anonymous` pin; a bare group end gets a `frame` pin.
+- Each declared port of a node or of a group gets one `named` pin, with links or without, and one code measures both
+  ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)). All links on the port share the pin. A port of a
+  group takes the text size and the turn from its own class, else from the class of the group.
+- A pin with more than one link on a side reserves a fan (`fan`): 4 px, and 5 px for each step between two lanes. On a
+  node all links are on one side. On a frame the larger set of links, inward or outward, sets the length, so a
+  port with one link on each side keeps the compact box of its name.
 - Peers merge `peers` with duo pairs. Same-parent pairs get a measured group with a reserved internal ID and an authored `duoId`. Before routing, top and bottom title slots are tested against children and projected port exits.
 - A complete, equivalent set of overlay links (`sync`, `signal`, `flow`) collapses into one `mesh`
   item (`mesh.ts`). An incomplete graph never collapses.
@@ -71,7 +77,8 @@ other:
 If the ordinary full search recommends a drawing taller than wide and the sheet specifies
 neither flow nor aspect, the engine can try a second set of grid or general placements with
 a 16:9 target. The original network supplies the measurements and scoring preferences for
-every routed candidate. Fast mode and free-only searches skip this pass.
+every routed candidate. Fast mode and free-only searches skip this pass. A [start with the pull](#neighbours-through-a-port)
+does not start it: with such starts among the candidates, the best drawing of the other starts decides (`tallJudge`).
 
 Each placement becomes a scene. A scene whose digest the search has already seen is skipped.
 A new scene that misses a required placement relation is refused before the router (`Budget.admit`), once for each
@@ -80,22 +87,206 @@ would hold the relation. A preference never refuses a scene. Fabric and
 shared-hub trials assign their routes with the placement, so stage 5 refuses their finished drawing.
 `Budget` counts complete proposals and refinements, never time (R4). `--fast` uses a smaller
 budget and retries the full budget only when every short-listed proposal fails.
+A sheet with a labelled self-link that still has no drawing gets one last full search (`loopJobs`, `work.labelLoops`). In it the
+slanted router makes such a loop as deep as its label needs, with a fixed number of depths, and the spread retry has five scales
+(1.5, 2.5, 4, 6 and 9) in place of three. The search starts again: it takes over no seen scene and has a budget of its own.
+`work` adds the counts of all searches.
+A sheet that has a drawing never gets this search, so its drawing does not change. The whole-drawing check is the same.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
+
+### Seats of the pins on a frame
+
+`orderPorts` and `assemble` (`place.ts`) seat a pin on a frame by these rules ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+They read the owner of a pin, never its kind: a dot and a name box of its size stand at one place.
+
+- **Side.** The pins on frames take their sides first. The outward links of a pin choose its side. With no outward link, the
+  inward links choose it: each member votes for the edge that it is near, by its offset from the centre in half extents of
+  the frame. Two pins on different frames that share a link are seated once from the centres and once more against
+  those frozen seats, so the order of the pins has no effect (R3).
+- **Aim.** The other end of a link to a pin on a frame aims at the seat of that pin, the point of its side at its order
+  coordinate, and not at the centre of the group. The search compares this rule and does not prefer it: each ordinary start
+  of `free`, `grid` and `general` has a twin without the rule, at variant + 300 (`TWIN`, `search.ts`). A twin is a proposal
+  of the same budget and comes after the ordinary starts. Only a sheet with a link end on a frame has twins.
+- **Line.** A pin on a frame lines up with its partners (`alignPassages`): the one far terminal on its inward side and the one on
+  its outward side, when the two ends face each other and the far end has one lane there. A port with a fan lines up its
+  side with one link. Partners form one unit: a passage of 1 + 1 is three terminals, a chain through nested frames is
+  longer. A unit takes one coordinate where all its slacks meet. Where they do not, its pairs line up one after the
+  other, outward pairs first, and a terminal that has lined up keeps its place. No body moves.
+- **Title.** On the side that holds the title of a group and a box of its own that meets the title band (`meetsTitle`: a
+  name box, not a dot), the title takes one end and the pins take the rest (`titleBeside`). The frame has the room of the
+  title at both ends, so the pins still reach the middle of the side, where a partner outside usually stands. `clearExits`
+  keeps the title on that side as it keeps an authored side.
+- **Authored side.** `clearExits` moves a title to the other side when the exits of the members close every place on
+  its side. For a frame that holds an end or a declared port (an idle port too), a drawing that keeps the authored side
+  (`titleSide`) wins over one that does not: `keepTitleSides` (`ranking.ts`) decides this for one set of drawings, before
+  they are ranked. When some drawing of the set keeps each side, each drawing that does not leaves with the refusal
+  `The title of group <id> is not on its authored side, and another drawing keeps it there`. When no drawing keeps the
+  sides, all stay, so the set is never empty. The ordinary and the landscape drawings of a search are one set: when a
+  landscape drawing is the first that keeps a side, the ordinary drawings leave too, and the rank, the landscape
+  preference and the winner come from the drawings that remain. A frame with no pin keeps the rule of `clearExits`
+  alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing.
+
+### Straight lines at the ends on a frame
+
+The `port-lines` revision (`port-lines.ts`) draws the links at the ends on a frame ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+A node link gets a chord from `direct-lines`; that pass has no lane for a shared port and no direction for an inward end.
+
+- **Links.** Each link with an end on a frame and two different ports, also between two ports of one group. The pass does not move a link at a shared port of a node.
+  The drawing of that port can still change, because another candidate can win with its straight lines.
+  A sheet with no end on a frame has no such link, so its drawing does not change.
+- **Lanes.** Each link of a shared port keeps its own lane on the edge of the box, at the pitch of the orthogonal router
+  (`laneStep`, `lanes.ts`). The lanes of one side stand in the order of the directions from the port to the partners. A link that goes
+  round something can leave on the other side of its neighbour, so each port also tries the order in which its links leave now.
+  When a link of the side does not move, the side keeps its lanes. Two moving links of a port that cross then try an exchange of their lanes at that port.
+  The one link of a side starts at the centre. It starts at the middle of the outer edge of the name box when the line from the centre would leave
+  the box through another edge (`settled`).
+- **Line.** From its lane the link runs straight to the other end, or with one square turn, when the line keeps the
+  clearance of a new chord from each body, name, label and foreign port and leaves both faces outward.
+- **Other end.** Its side comes from the seat rule of direct lines (`seatLinks`): the present seat, the side of the nearer axis, and
+  the facing side on each axis. A link alone also tries the two opposite sides, so it need not go round its own node. The
+  name of a node takes its place for the new sides (`seatedName`).
+- **No free line.** The link keeps its present route (`keep`), or that route without steps shorter than two lanes (`level`).
+  A step goes only when the run that takes it up keeps its direction, and stays at least a lane pitch long (8 px, measured from the edge of the painted name) or gets longer. On the leader
+  it can also take the shortest route or a route in the lanes of the detour search (`short`, `lanes`), which reads the port as a
+  small node with the link at its lane.
+- **Parallel links** at the same group ports become chords together or not at all, as in direct lines. The links of two
+  owners at different group ports are sets of their own (`parallelSets`): each port can get its line without the other.
+  When one link of a set has a label, the set waits for the leader.
+  Known limit: two links between the same two ports of one group are no set, so one can be straight and the other
+  bent. Such a set would wait for the leader and lose drawings with fewer crossings.
+
+Each copy is a whole drawing. It must pass every check, cost less, and add no shallow crossing, crowded bend, foreign frame
+pass, hairpin, hook or long run along a frame. No run may come closer beside another one (`approach`), also between two links of one port. The
+rounded turns, the preferred relations and the label borders stay. At both ends the line is read as the exports paint it (`leavesClear`): the copy brings no run along
+the outline of the name, no lead shorter than a lane pitch and no repeated point, but what the old route had can stay. A crossing is not free here, as it is in direct lines: the cost decides.
+
+The pass runs before the ranking, so the ranking compares placements with their straight lines (`straightenPorts`, `search.ts`). Each
+candidate of a family gets one attempt with all its links. The best six after it (`portShortlist`) also get one attempt for each
+port and each link that still turns. The [starts with the pull](#neighbours-through-a-port) are a list of their own with a shortlist of the same size,
+so no copy takes a place among the six. The leader gets the pass once more before `direct-lines`, with the detour search and
+the labelled links. All modes run it. `portLineBound` bounds the checks of one pass, and `probeLimit` the edges of one route. `work.portLines` counts drawings, checks,
+changes, searches and probes, the searches that stopped at a limit (`probeStops`, `scanStops`), and the passes that reached their limit of exchanges, one for each link of the pass, with a crossing pair left (`exchangeStops`).
+
+### Inner room of a frame
+
+The name box of a group port is centred on the frame line, so half of it stands inside the group. A frame gives room
+for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+
+- **Amount.** `roomOf` (`place.ts`): on each side the inner half of the deepest box, less the half of a dot (3 px), which
+  the pad of every frame already holds. A frame with dots alone needs no room, and its sheet packs as before. The box of
+  an idle port is drawn, so it gets its room like a port with a link: a declared group port is new input, and a sheet
+  with no unnamed end on a group and no declared group port keeps its drawing.
+- **Packers.** `placeScene` writes the room on its private copy of the network (`Network.room`); no drawing has it. The
+  grid frame (`frame`, `grid/layout.ts`: `grid`, `general`, the landscape pass, boundary order and reflections) and the free
+  frame (`computeGroupBoxes`, `free/overlap.ts`) add it to the pad of the side. The title strip holds the room of the top up
+  to its height, and the pad under the strip stays, because the pad holds the half of a dot that the amount leaves out.
+  With a title at the bottom the top gets all its room, and `bottomRoom` keeps it when it moves the
+  members up. The solved starts have the room through their depths (`grid/relations.ts`).
+- **Table.** The room table has an entry only for a frame that needs room. Each reader takes the entry of a frame
+  through `roomOfFrame` (`rooms.ts`), which reads own keys only: a group can have the ID `constructor` or `toString`.
+- **Starts without room.** Mesh rows, paired trials, fan, branches and dense cuts make their own frames. On a sheet whose
+  frames need room (`needsRoom`) they stay out, and each leaves a refusal `The <name> start has no inner room for the
+  ports of a group`. Such a refusal is no proposal: it uses nothing of the budget.
+- **Bound.** The room follows the seats from pass to pass, and a change of room is a new pack. Side and size can chase
+  each other: `grid` and `free` can mirror two frames after each change. `placeScene` runs its three passes with the exact
+  room of their seats. If the seats then ask for room that the last pack did not give, one more pack gives the union of
+  the room of the last and the new seats, and each item takes the newest seats that fit its box and its room. A scene has
+  at most 5 packs (`PACKS`), and its seats always have their room. The grid cache searches a network once for all its
+  rooms (`gridCache`): it keeps the slots of the first search, which has no room, and measures each room in them, so a
+  change of room alone moves no member to another row or place. `work.framePacks` counts the scenes with room, their packs, the union packs and the most packs of one scene.
+- **Check.** Stage 5 refuses a port that overlaps a child frame of its owner, as it refuses one over a sibling frame.
+
+### Neighbours through a port
+
+A packer sees a link from a node outside to a frame, and a link from the frame to a member. Neither says where in the
+frame the member stands. `pullPairs` (`pull.ts`) gives the missing relation ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)):
+the item beyond an outward end and the item beyond an inward end of one pin on a frame are placement neighbours.
+
+- **Pairs.** A far end on another frame passes the pull on to the items beyond that pin, so a chain through nested frames
+  and a link between two frames side by side reach the members. A far pin with nothing beyond it gives its own frame. A
+  link between two pins of one frame passes nothing on, and an item is never a neighbour of a frame that holds it. The
+  group tree and the links decide the pairs (`frameEnds`), each pair comes once, and the list is in the order of the ids
+  (R3). A dot holds one link, so only a port with links on both sides gives pairs.
+- **Work.** The items beyond a pin are one set for each pin and side, made once, and a pair of sets gives its products
+  once. The visits are counted (`work.visits`): at most twice the links plus the items that the sets hold, never the
+  count of the paths through a chain of ports (R4). One layout computes the pairs once (`prepare`), and every job, pass
+  and scene gets that list (`SearchJob.pull`, `SceneOptions.pull`).
+- **Edge models: a pair is no cable.** A start with the pull writes the pairs on its private copy of the network
+  (`Network.pull`). A pair attracts its two items and does nothing more. It has no direction, no label and no line, and
+  its two ids can stand either way.
+  - The grid model (`grid/model.ts`: `grid`, `general`) adds one to the weight of the edge (`Edge.m`) and nothing to its
+    cables (`Edge.cables`), its direction or the cable counts of the items. The tracks of a gutter count the cables
+    (`grid/layout.ts`), so a pair makes no gutter wider.
+  - The free graph (`free/graph.ts`) adds an edge that pulls like a cable. It is not in the sibling clearance, the count
+    of cables between two roots, the dense channel, the first directions of the flow, the orientation or the flow drift
+    (`free.ts`).
+  - Port sides, sizes, routes and checks never read the pairs.
+- **Compared, not preferred.** The ordinary starts and the twins stay, and the ranking of the whole drawings selects. The
+  copies with the pull are at variant + 600 (`PULL`, `search.ts`): `free` and `grid` variants 0 and 1, and in a full
+  search the starts of one more slot search of `general` on the network with the pairs, each with both port policies. A
+  copy has the aim rule and upright names. The outward pass, the twins and the landscape pass have no copy. A sheet with
+  no pair has no copy and keeps its search.
+- **Own allowance.** A copy takes nothing from an ordinary start (`Budget.copies`). The copies come after every ordinary
+  pass, count their proposals and refinement passes apart, are refined as a list of their own, and add nothing to the
+  seen scenes of the ordinary starts. So each candidate and refusal of the search without the pull is in the search
+  with it, the same. In a fast search the copies of `free` and `grid` get a quarter of the ordinary proposals and one
+  refinement pass, and `general` gets none. In a full search their count bounds them: four of `free` and `grid`, two for
+  each slot of `general`. The revision of the family leader stays with the ordinary leader; the copies get a second one
+  only when their leader comes first (`reviseCopies`). The frames and the [straight lines](#straight-lines-at-the-ends-on-a-frame)
+  are made for the copies as a list of their own, with their own shortlist (`portShortlist`); one list for all would
+  give a place of an ordinary candidate to a copy.
+- **Landscape pass.** A copy that is taller than wide does not start the landscape pass, and a copy that is wider does
+  not stop it. The pass starts when the best drawing of the other starts, ranked alone, is taller than wide
+  (`tallJudge`, `index.ts`), as in the search without the pull. The judge reads those drawings as the searches gave
+  them, with the filter of the authored title sides for their own set: when only a copy keeps a title on its authored
+  side, every ordinary drawing leaves the candidates, and they still decide the pass. The ranking then compares each
+  landscape drawing with the leader, also when the leader is a copy.
+- **Slot search with the pull.** Its work bound is 5 000 000 units (`PULL_WORK`), 5 of the 160 parts of the whole bound
+  (`TOTAL_WORK`). Its slots are that share of the ordinary slots: `floor(3750 / work)` in place of
+  `floor(120000 / work)`, one at least. A work bound of a slot search is a stop, not a ceiling: no step starts at or
+  after it, and the step that reaches it ends with its last evaluation (5 003 370 counted units on the dense sheet).
+- **Why this set.** A copy of every start (twins, outward names and landscape too) doubles the routes. On 60 random sheets
+  with group ports this set gives 5.9 of cost (2.2 %) in a full search for 27 % more routes: 30 sheets better and three
+  worse, 40 crossings to 33 and 461 visible bends to 397. In a fast search it gives 7.6 (2.7 %) for 16 % more routes: 21
+  better, one worse, 51 crossings to 38. Without the slot search of `general` the full search keeps 1.8 of 7.2 (measured
+  before the parallel sets of the group ports). The CPU time of a full search is 1.07 times that without the pull on the
+  seven sheets of the ticket and 1.20 to 1.25 times on ten random sheets. The gain is of the random sheets: the seven sheets
+  get 0.66 better in a fast search and 0.09 worse in a full one.
+- **Canvas.** Neighbours in front of their ports make a drawing with arms, and the corners between the arms are empty. The
+  area term of the ranking pays for them; the weight of a pair (one cable) is not tuned.
+- **Late revisions.** The revisions after the ranking (`adapt`) belong to the leader of the whole layout. When a copy
+  leads, the ordinary leader keeps its drawing and gets no late revision. So the drawing that the search without the
+  pull recommends is often not among the candidates (28 of 60 random sheets, full); its start is, without those
+  revisions.
+- **Known limit.** A copy can lead with a higher cost than the drawing without the pull: its late revisions do less
+  (three random sheets and two of the seven, full), or a landscape drawing with more bends than the copy cannot pass it
+  (`preferLandscape`; one random sheet, which gets a crossing). A copy also gives the leader one more close rival: after a
+  late revision moved the leader, the layout with that drawing as `--previous` can take the rival, which is nearer in
+  the stability band of the ranking (one random sheet with the pull; two sheets have this without it). The second
+  layout is then a fixed point.
 
 ### Solved starts for placement relations
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
 whole sheet. A requirement gets slots 200 and 201 in a fast search and all four in a full one; a fallback adds 202 and 203.
-Preferences alone get 200 and 201. A slot gives one scene. With a previous drawing it can give a second one, so the limits are
-4 scenes in a fast search or for preferences alone, and 8 in a full search or with a fallback. The scenes have their own count and their own set of seen
-scenes. The landscape pass and the outward pass do not repeat them.
+Preferences alone get 200 and 201, and none in a fallback. The last search with deeper loops starts again with the slots of a full search, also those that
+failed before. A slot gives one scene. With a previous drawing it can give a second one, so the limits in scenes are:
+
+| Input | Fast | Full | Fallback | Last search | All searches of one layout |
+|---|---|---|---|---|---|
+| Any requirement | 4 | 8 | 4 | 8 | 8, or 16 with the last search |
+| Preferences alone | 4 | 4 | 0 | 4 | 4, or 8 with the last search |
+
+Without a previous drawing each limit is half. The scenes have their own count and their own set of seen
+scenes, which a fallback takes over and the last search does not. The landscape pass and the outward pass do not repeat them.
 
 - The packer (`grid/relations.ts`) keeps the slots of the start. `seedSlots` (`grid/relation-seeds.ts`) makes them from the
   relations and the links: `above` gives the order of two layers, members that a row crosses share a layer, and a row gets
   shorter links by exchanges. An authored flow gives the axis. Without one the slots cover rows, columns, and columns only
   in the containers that a row crosses. In such a container the members of the row stand side by side, and a member with
-  links to more than one of them stands between them. The world y of a relation never turns.
+  links to more than one of them stands between them. Last, the members of each frame follow the links that leave it.
+  The world y of a relation never turns.
 - The room round a body is the overhang of the terminals that stand on that side (`Depths`), not the grid margin.
 - `Bounds` (`src/placement/bounds.ts`) holds lower bounds between the centres of nodes and the edges of frames: containment
   with title ledge, padding and terminal depth, then the statements. Those always hold after the proof. Each cut between two
@@ -127,11 +318,16 @@ family and batch.
   enter bodies, ports, titles or link labels.
 - When no free route exists, the router moves the wires in the way and queues them again, with a
   fixed limit a wire and a fixed expansion budget.
+- An end on a frame leaves to its side (`leavesInward`, `src/attachment.ts`), and the links of a shared port have
+  their own lanes on each side. The search of a wire is limited to that side of the frame: an inward wire stays in it,
+  and an outward wire does not enter it. The router for slanted runs (`angular.ts`) has the same two limits.
 - Each labelled cable then gets a label box beside its own wire (`routing/labels.ts`).
 
 A proposal can give two drafts (the normal route and a channel route); both stay candidates.
 The channel route and the spread retries move boxes. Each changed scene is checked for the required placement relations
 before the router. A refused one keeps its reason beside a good draft (the refusal names the `retry`), and uses no extra proposal.
+On a scene with an end on a frame, a spread retry whose angular route fails tries the orthogonal router too: at most once for each
+of the spread scales (three, or five in the last search), and not when the track grid is expensive. `work.frameRetries` counts these routes. They use no proposal.
 
 ## Stage 4 — refine
 
@@ -161,10 +357,11 @@ refusal keeps the errors. The checks:
 
 - counts and identities: every node, group, port and link once, the sheet title unchanged;
 - boxes: valid label boxes, bodies inside their parent frame, no overlap of siblings;
-- ports: attached to their owner face, inside the frame, clear of the owner's name and of
+- ports: attached to their owner face, inside the frame, clear of the child frames of a group that owns them, clear of the owner's name and of
   unrelated frames;
 - links: attached at both ends, no zero length, no link through a foreign body, no overlap of
-  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend;
+  strokes or segments, no self-crossing, no ambiguous junction, no label on a bend; an end on a frame leaves to its side, and its link does not
+  cross that frame elsewhere ([`quality.md`](quality.md));
 - placement relations: each required one holds on the actual boxes and terminals (`placementErrors`,
   `src/placement/measure.ts`). The error `PLACEMENT_VIOLATION` names the statement, the items and the
   measured range or gap. The check needs no routes, so it comes before the links, and a route draft is
@@ -183,9 +380,11 @@ one fixed order: `regional`, `joint`, `crossing`, `clearance`, `matrix`, `shortc
 name. A revision becomes the leader only when it wins the comparison. A valid result is never
 lost to a failed optional move. A replacement that no ranking decides also keeps every preferred placement relation
 that holds (`keepsPreferences`, `preferences.ts`): frame fitting, block chords, paid crossings, direct lines, the
-placement trial, free alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
+placement trial, free alignment, passage alignment, and the two rules of `wins` past the ranking. It compares the statements, because an
 equal cost can hide that one relation went for another. A successful `--fast` shortlist runs only
 `frame-routes`. If it fails, the full search and its revisions run.
+On a sheet with an end on a frame, `crossing` starts a second time from the original leader when `regional` or `joint` replaced it:
+an early win can hide a clearer drawing that only this start reaches. It is one more run, and `work.adaptive.crossing` counts its probes.
 
 The port order pass uses actual cable crossings to try moving one port past up to 24
 neighbours on the same face. It keeps measured gaps and port identities, skips fixed
@@ -386,7 +585,8 @@ pairs, and no new label collision with a frame border. Check the entire
 drawing. Among ordinary revision wins over the same incumbent, take the
 lowest cost, then probe order. Keep the previous winner as an alternative.
 
-After the near slot retry, the full search tries `direct-lines` on
+After the near slot retry, the leader gets the [straight lines at the ends on a frame](#straight-lines-at-the-ends-on-a-frame).
+Then the full search tries `direct-lines` on
 the winning placement. Keep the frames and bodies fixed.
 For the node-to-node wires with separate terminals, try every bent
 wire together at the current terminals, and seat their ends together
@@ -561,7 +761,7 @@ copies sorted by the geometry of the block (its box, the axis and the moves of i
 top to bottom), which breaks a last tie; no id decides (R3). The winner keeps the selection
 adjustment of the leader (selection cost less cost) on its own cost. The earlier drawing
 stays the first alternative; `work.duplicates` counts the aligned copy among the inputs of
-the last distinct set. The end correction then judges the aligned drawing; free alignment
+the last distinct set. Passage alignment and the end correction then judge the aligned drawing. Free alignment
 never sees an outer end (a drawing with one is refused, `outerEnds`).
 
 Work (`work.freeAlign`): `bound` bounds the copies, not the inspections: at most four rigid
@@ -579,18 +779,72 @@ gap between their peers, and the canvas does not grow. Two equal sibling frames 
 different heights after one of them slides: the links are what the input states, and the
 shared edge line of two frames is no relation of the input.
 
+### Passage alignment
+
+On the leader, port lines precede direct lines and free alignment. Both fast and
+full layouts then try passage alignment before end correction. Fast skips direct
+lines and free alignment. `passage-align.ts` tries a slide for each stepped passage
+with one link on each side.
+It follows a chain through nested or sibling frames as one unit. A group port with just
+one link can line up with its node too. A dot alone starts no slide. A chain touching
+a fan or changing axis between frames stays as it was.
+
+Keep the frame sides and the order and pitch of the ports. A node port that faces away takes
+the measured box for the facing side, clear of the node name and inside the placer's
+corner insets, or the slide is refused. Try each end in turn,
+sliding the node or an enclosing frame with its contents by at most the longer side
+of that node. Line up the frame ports with the fixed end. With just one node also
+try moving only the frame ports to its level. A single node aims at the nearest
+frame port level, then the smaller coordinate on a tie. Read straightness between
+the painted exits (`visiblePath`). A turn inside a name box is hidden.
+
+A straight link can follow one moving end if it stays straight and keeps any
+horizontal or vertical alignment. A shared port or a visible bend rules out that
+move. Every wire carried by both ends takes its lanes and caption along. Changed
+wires pass the port-line guards on painted exits, hooks and separation.
+
+The final copy passes the guards of free alignment (`accept`), including the full
+check, the old canvas, gaps, held preferences, stability and every ranked term.
+Here the whole chain must become straight in place of the test for fewer diagonals.
+Only turns replaced by those straight lines may go. No title changes sides.
+Prefer a copy that keeps the level rows and columns of sibling nodes. A slide
+that breaks one may only narrow gaps down to the placer's normal frame padding
+and sibling gap outside the body margins. The ordinary ranking compares the
+remaining copies together, with the original selection adjustment carried forward.
+When breaking slides tie, prefer fewer lost pairs of level siblings, then a shorter slide.
+The last tie goes by geometry of the moving block and seats, axis, target and shift.
+The original drawing stays among the alternatives.
+
+With `--previous`, each slide holds every node, frame and pin still at its previous
+centre. Match bodies by identity, kind and ancestry as in the stability term. Match
+pins on surviving owners by identity, kind and face. New or displaced parts can
+still slide if all guards pass. Stability ranks proposals before the slide, so a
+change of leader can hide the source of a previous straight passage.
+On the same topology, if the reference has a straight link at a named frame port
+and the guided winner differs, try one search without the reference. It wins only
+if a checked passage slide and end correction reproduce the entire previous drawing.
+`work.previousPassage` records the other search and its refusals.
+
+Each winning copy removes every chain it straightened from the next round. Stop when no copy wins or
+no chain remains. For C stepped chains and G groups, `work.passageAlign.tried` is at
+most `2 × (1 + G) × C²` copies, two ends and their ancestors per chain per round.
+`checks` counts at most one inspection per copy and one per round for the leader.
+Replay uses the saved drawing directly.
+
 ### End correction
 
 The last change of the recommended drawing, in every mode (full, `--fast`, `--previous`,
 `--parallel`), after the final labels (`end-exit.ts`, revision `end-exit`). It runs after the
-[placement trial](#placement-trial) and [free alignment](#free-alignment) too: the trial can replace the leader, and the correction
+[placement trial](#placement-trial), [free alignment](#free-alignment) and [passage alignment](#passage-alignment) too: the trial can replace the leader, and the correction
 must judge the drawing that is finally recommended. Before the trial it would correct a leader
 that the trial may then put among the alternatives, and the trial would compare a corrected
 leader with uncorrected challengers. The search is the
 same; a link still ends at the centre of its terminal there. The name of a port with one link is
 painted over the first part of its wire. When that wire leaves the painted name box through
-another edge than its outer edge (the edge that faces away from the node), the end correction
-tries the middle of the outer edge as the end of the link, on a copy: an *outer end*. The exports
+another edge than its outer edge, the end correction
+tries the middle of the outer edge as the end of the link, on a copy: an *outer end*.
+The outer edge is the edge through which the link leaves (`onLinkSide`, `terminal.ts`): the edge that faces away from
+the node or the group, and for an inward link of a group port the edge inside the frame. `frameEnds` (`attachment.ts`) gives the direction. The exports
 clip the path at the painted box with one routine (`exitBox` in `terminal.ts`); the pass reads
 the edge where that clip leaves the box. A corner of the outer edge is on the outer edge.
 
@@ -603,7 +857,12 @@ text stays where it is: the painted stroke of the moved wire (its visible path, 
 width on each side) may meet no label chip (`labelArea`), title box or halo (the title box grown
 by the widest cable stroke) that the stroke before the move did not meet (`meetsNewText`, with
 the one segment-to-box distance `segmentBoxGap` of `src/geometry/segment-box.ts`,
-refusal `text`); and each caption that held the place rule of the label stage before the move
+refusal `text`). When an end on a frame moves, the stroke may also meet no side of a group frame that it did not
+meet before (`meetsNewFrame`, refusal `frame`). The two links of a group port that look like one line through it keep
+that (`breaksPassage`, refusal `passage`): their first visible runs point in opposite directions, and the centre line of
+each, made longer, passes the exit of the other within the sum of the two half strokes. The rule holds at any angle and
+reads both ports of the moved link, since the far end turns with it or is carried. A passage that turns at the port can
+still get both of its edges. And each caption that held the place rule of the label stage before the move
 holds it after (`labelHolds`: `labelClear` with the caption padding on its run, and no bend
 inside it; the label stage places by the same `labelClear`; refusal `label`). The ranking record `alsoFoundBy` is dropped from a corrected winner. Keep
 the copy only when stage 5 passes the whole drawing (an outer end leaves its face outward, does
@@ -627,12 +886,23 @@ shared name there refuses the copy (`otherEnd`).
 Visit the ends once in the order of the solver links, `from` before `to`; an accepted copy is
 the incumbent of the next trial. Each wrong-edge end costs one checked drawing, so the work is
 at most two drawings for each link of the sheet. The wire stores the decision (`outerEnds`:
-`from`, `to` or `both`; absent means no outer end). Stage 5, the saved layout, replay,
+`from`, `to` or `both`; absent means no outer end). It does not name the edge: the direction of the link decides
+that, and nothing else can disagree with it. Stage 5, the saved layout, replay,
 smoothing and every export read that record. Every reader refuses an outer end on a dot, on a
-port with a fan or on a port that more than one link uses (R5). The draw.io export pins an outer
-end at the middle of the outer edge from its face, not from its coordinates. The length of a link still runs between
+port with a fan, on a port with more than one link on a side (`laneCounts`), or on the edge of the other side of the
+frame (R5). A port without a fan has no `fan` field; a zero is refused too. Stage 5 and the check before an export read the first
+run of an outer end with one function (`outerEndFaults`, `terminal.ts`), so no export paints a run that goes back through
+the name. The draw.io export pins an outer
+end at the middle of the outer edge from its face and its direction, not from its coordinates. The length of a link still runs between
 terminal centres. A shared name (a port with several links) keeps its ends: moving one of its
-lanes would move the whole bank. `work.endExit` counts wrong-edge ends, shared ends, trials,
+lanes would move the whole bank. A group port with one link on each side has no fan, so each of its two ends can move to its
+own edge. With two links on one side it is a shared name, and the single link on the other side stays too.
+
+The straight lines at the ends on a frame already start at the middle of the right edge when the line *to the centre of
+the other port* would leave through another one. What stays for the end correction is mostly a link between two group ports: it
+ends at the edge of the other name, so its angle is another one.
+
+`work.endExit` counts wrong-edge ends, shared ends, trials,
 corrections, carried ends and the refusals by their first reason. The alternatives keep the ends of the
 search.
 
@@ -645,7 +915,9 @@ search.
 2. Where the leader has crossings, a candidate with fewer crossings gains, discounted when the
    crossing is avoided by a detour outside a shared frame.
 3. With a previous drawing, the candidates within 0.10 of the winner sort by stability cost
-   (`stability.ts`). If one has no comparable arrangement, the order stays.
+   (`stability.ts`). If one has no comparable arrangement, the order stays. The cost reads the side and the order of the
+   named ports of nodes and of groups alike. It does not read an unnamed end or a repeated name, and it does not take a
+   node for a group of the same name.
 
 The cost of a missed preferred relation is part of the cost, so these steps and the landscape comparison below can outweigh it.
 
@@ -671,8 +943,8 @@ alternative. Replay uses the saved coordinates directly.
 and `placement` on a sheet with placement relations: the outcome of each statement on the final recommended drawing, after the
 end correction (`placementOutcomes`, `src/placement/report.ts`). `score` and the CLI measure it again from the drawing. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the scenes of the relation slots, the other proposals by what became of them, the first failure of each stage in
-proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
+and the message names the searches when more than one ran, and gives the scenes of the relation slots, the other proposals by what became of them, the first failure of each stage in
+proposal order, the first other cause of the last search with deeper loops at that stage and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
 relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing
@@ -681,7 +953,8 @@ records a refusal that starts with `Surviving routes:`. It uses no proposal of t
 search counts it as placed with routes.
 
 On a sheet with placement relations, a previous drawing can also give a relation slot a second scene, in which nodes
-keep their old form (`runRelationSlots`). It is one more candidate for the ordinary ranking, so the result can differ from
+keep their old form (`runRelationSlots`). When the old or the new sheet has a pin on a frame, the frame of a group is no old form
+for a node of the same name. Without such a pin the earlier behaviour stays (ADR-0033). It is one more candidate for the ordinary ranking, so the result can differ from
 a search without the previous drawing by more than the stability band.
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
@@ -892,9 +1165,41 @@ and the whole drawing, then returns it; it never routes or searches. A different
 geometry or an old format gives an actionable error. For a different topology it names the first input path that
 differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
 `PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
-the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
-message shows a value only when it is a number or a fixed word of the schema. A previous drawing (`--previous`) is checked
-the same way, but its topology may differ.
+the field (`inputDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
+message shows a value only when it is a number or a fixed word of the schema.
+
+Restore and save look in this order. Steps 1 to 4 stop at the first fault and give one message for it, whatever the order of the
+records in the file. Step 5 lists each rule that fails, so one cause can have several messages there: a port with a wrong side is
+detached, and its link also leaves to the wrong side.
+1. The shape (`shapeFault`, `drawing-structure.ts`): the type and the value of each field, an ID that is no text, and an ID that is there twice.
+2. The records: an item, a port or a link of the input that is absent, then one that is not in the input.
+3. The references (`referenceFault`): owners, parents, link ends and outer ends.
+4. The first measured field that differs.
+5. The rules of stage 5 for the whole drawing.
+
+The shape and the references are the structure of a drawing (`structureFault`). `score`, each export and `--previous` check it too before they
+read a field, so a lookup by a side or by a trace colour never gets a value of another type. `score` gives a damaged structure as its one
+error, with NaN for each metric.
+
+A file that is older than the first release can have no `solid` mark on a line. `restoreAutoLayout` and save permit that. `score` and
+`restoreFinalLayout`, and so each replay of the command line, refuse it. A direct export compares the mark only on a link that ends on a group port
+(`check-group-port-bindings.ts`); each other line is drawn as the drawing records it.
+
+A port of a group is saved as a port of a node is: its owner, side, box, label, class, active flag and `fan`, the room for
+its links. Restore measures all of them again except the side, for which the box must stand on that side of the frame.
+The file does not say whether a link leaves inward: the group tree decides it. The measures of old styles (bold port labels, no content
+style) do not apply to an input with group ports, because no version that drew those styles read group ports.
+
+Earlier versions drew an unnamed group end on either side of its frame, so a restore does not check that side. A new save
+does. `restoreAutoLayout` remembers the digests of the file for the drawing object that it returns (`replayed.ts`). While the
+geometry and the topology of that object still have these digests, `score` and `saveAutoLayout` excuse its unnamed ends too, so
+an old layout saves to the same bytes. There is no option for it. A new, edited or copied drawing gets the full check of the side,
+and a named group port gets it always.
+
+A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`structureFault`:
+fields of the right type, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
+its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full. It does not fix a
+seat: a port of a node or a group can change its side when no close candidate keeps it.
 
 ## Stage 9 — export
 
@@ -904,14 +1209,15 @@ quarter circles (`smooth.ts`). Paint comes from the theme (`snack.ts`); it never
 A group title flagged for a halo is drawn over the chords in SVG and PNG with a background stroke one primary cable width (2.5 px) on each side. Draw.io gives it a filled text cell.
 A cable label gets an opaque chip that differs from both the page and the group fills. The
 visible port pill may be smaller than its reserved routing box. Both SVG and draw.io use the
-same visible pill bounds and keep its centre on the device edge. An outer end starts its wire
-on the edge of the pill; smoothing measures its lead from there, and draw.io pins it at the
-middle of the edge (0.5).
+same visible pill bounds and keep its centre on the node edge or group frame. An outer end starts its wire
+on the edge of the pill on the side of its link; smoothing measures its lead from there, and draw.io pins it at the
+middle of that edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
-The exports read the drawing and not the topology: they refuse a port that does not stand as its own `turn` says, but
-they cannot find a `turn` that is missing. Save and replay compare it with the input.
+With a supplied or attached topology, export measures group ports again and checks the content, ends and
+frame directions of their links. A binding-only source gives the identities and any stated labels and classes.
+A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and replay check the full topology and measured geometry.
 
 ## Hand layout
 

@@ -1,5 +1,6 @@
-import { center } from './place.js';
-import type { Body, Drawing, Network, Rect, Scene, Terminal, Wire } from './types.js';
+import { frameEnds } from '../attachment.js';
+import { center, innerRoom, meetsTitle, titleBeside } from './place.js';
+import type { Body, Drawing, Face, Network, Rect, Scene, Terminal, Wire } from './types.js';
 
 /** Only before routing, swap the unused upper and lower insets to make
  * space for a bottom title. Preserve the relative geometry of the subtree. */
@@ -14,7 +15,9 @@ function bottomRoom(frame: Body, scene: Scene, items: Map<string,Body>) {
   if (!boxes.length) return;
   const above=Math.min(...boxes.map(b=>b.y))-frame.y;
   const below=frame.y+frame.h-Math.max(...boxes.map(b=>b.y+b.h));
-  const move=Math.min(above-8,frame.title.h+14-below);
+  // The boxes of the frame itself on its top side keep their inner room, as in the packers (`innerRoom`).
+  const room=scene.pins.reduce((n,p)=>p.owner===frame.id && p.side==='N' ? Math.max(n,innerRoom(p.h)) : n,0);
+  const move=Math.min(above-8-room,frame.title.h+14-below);
   if (move<=0) return;
   for (const b of boxes) {
     b.y-=move;
@@ -43,20 +46,15 @@ export function clearExits(scene: Scene, net?:Network) {
   }
   const feeds=new Map<string,number>();
   if (net && contents.size) {
-    const paths=new Map<string,Set<string>>();
-    for(const pin of scene.pins) {
-      const ancestors=new Set<string>();
-      for(let b=items.get(pin.owner);b;b=b.parent?items.get(b.parent):undefined)
-        if(b.kind==='group') ancestors.add(b.id);
-      paths.set(pin.id,ancestors);
-    }
+    const {within}=frameEnds(scene.items);
     const pinById=new Map(scene.pins.map(p=>[p.id,p]));
     for(const link of net.links) {
       for (const [a,b] of [[link.from,link.to],[link.to,link.from]] as const) {
-        const side=pinById.get(a)?.side;
-        if(side!=='N' && side!=='S') continue;
-        for(const id of paths.get(a)??[]) if(!paths.get(b)?.has(id))
-          feeds.set(id,(feeds.get(id)??0)+(side==='N'?1:-1));
+        const from=pinById.get(a), to=pinById.get(b), side=from?.side;
+        if(!from || !to || (side!=='N' && side!=='S')) continue;
+        // The link leaves each group round this end that does not hold the other end too.
+        for(let g=items.get(from.owner);g;g=g.parent?items.get(g.parent):undefined)
+          if(g.kind==='group' && !within(to.owner,g.id)) feeds.set(g.id,(feeds.get(g.id)??0)+(side==='N'?1:-1));
       }
     }
   }
@@ -65,7 +63,9 @@ export function clearExits(scene: Scene, net?:Network) {
     if(!body.title.text) continue;
     if (net && body.titleSide==='bottom') bottomRoom(body,scene,items);
     const x=body.x+(body.w-w)/2;
-    const preferBottom=body.titleSide ? body.titleSide==='bottom' : (feeds.get(id)??0)>0;
+    // A side with a box of the frame itself that meets the title holds it as an authored side does: `assemble` kept its room there.
+    const held=titleBeside(body,side=>scene.pins.some(p=>p.owner===id && p.side===side && meetsTitle(p)));
+    const preferBottom=held ? held==='S' : body.titleSide ? body.titleSide==='bottom' : (feeds.get(id)??0)>0;
     const edges=['N','S'] as const;
     let score=Infinity;
     for (const side of edges) {
@@ -77,9 +77,11 @@ export function clearExits(scene: Scene, net?:Network) {
         const at = center(p).x;
         blocked.push([at-w-4,at+4]);
       }
-      const best=nearestSlot(x,body.x+6,body.x+body.w-w-6,blocked);
-      const penalty=(side==='S')===preferBottom ? 0 : body.titleSide ? body.w+1 : 6;
-      const cost=Math.abs(best-x)+penalty;
+      // On the held side the title starts from the place that `assemble` gave it beside the boxes, not from the middle.
+      const place=side===held ? body.titleBox.x : x;
+      const best=nearestSlot(place,body.x+6,body.x+body.w-w-6,blocked);
+      const penalty=(side==='S')===preferBottom ? 0 : body.titleSide || held ? body.w+1 : 6;
+      const cost=Math.abs(best-place)+penalty;
       if (Number.isFinite(best) && cost<score) {
         body.titleBox={x:best,y:top,w,h};
         score=cost;
@@ -108,26 +110,30 @@ export function directCables(net: Network, scene: Scene, flush = false): Wire[] 
   if (!net.links.length || net.links.some(l=>l.label)) return;
   const items = new Map(scene.items.map(b => [b.id, b]));
   const pins = new Map(scene.pins.map(p => [p.id, p]));
-  const result: Wire[]=[];
+  const result: Wire[]=[], ends=frameEnds(scene.items);
+  const opposite={N:'S',S:'N',W:'E',E:'W'} as const;
   for (const link of net.links) {
     const a=pins.get(link.from)!, b=pins.get(link.to)!;
     // A single centre chord cannot reserve separate exits on a shared face.
     if (a.fan || b.fan) return;
     const u=center(a), v=center(b);
-    const vertical=a.side==='N'||a.side==='S';
-    const sign=a.side==='N'||a.side==='W'?-1:1;
-    const opposite={N:'S',S:'N',W:'E',E:'W'};
-    if (b.side!==opposite[a.side]) return;
+    // An inward end leaves its face toward the inside of its frame (attachment.ts).
+    const way=(p:Terminal,other:Terminal):Face=>ends.inward(p,other)?opposite[p.side]:p.side;
+    const heading=way(a,b);
+    const vertical=heading==='N'||heading==='S';
+    const sign=heading==='N'||heading==='W'?-1:1;
+    if (way(b,a)!==opposite[heading]) return;
     const gap=sign*(vertical?v.y-u.y:v.x-u.x);
     if (gap<=0) return;
     const points=[u];
     if (vertical?u.x!==v.x:u.y!==v.y) {
-      const lead=(p: Terminal,dir: number)=>{
+      const lead=(p: Terminal,other: Terminal,dir: number)=>{
         const c=center(p),owner=items.get(p.owner)!;
         const edge=(vertical?p.h:p.w)/2;
         if (flush) return {x:c.x+(vertical?0:edge*dir),y:c.y+(vertical?edge*dir:0)};
         let length=edge+6;
-        if (owner.parent) {
+        // An inward end goes away from the frames round its own frame.
+        if (owner.parent && !ends.inward(p,other)) {
           const frame=items.get(owner.parent)!;
           const extent=vertical?(dir>0?frame.y+frame.h-c.y:c.y-frame.y)
             :(dir>0?frame.x+frame.w-c.x:c.x-frame.x);
@@ -136,7 +142,7 @@ export function directCables(net: Network, scene: Scene, flush = false): Wire[] 
         const offset=dir*Math.min(length,gap*0.35);
         return {x:c.x+(vertical?0:offset),y:c.y+(vertical?offset:0)};
       };
-      points.push(lead(a,sign),lead(b,-sign));
+      points.push(lead(a,b,sign),lead(b,a,-sign));
     }
     points.push(v);
     result.push({...link,points});

@@ -1,0 +1,15 @@
+layout: 1
+nodes:
+  lamp: 1 3
+  meter: 1 1
+groups:
+  "1": 2 4
+ports:
+  lamp: W line
+  hall: E east01..east03 W feed#1..3 - spare
+  "1": E idle
+links:
+  supply: E P
+  branch: P P
+  reserve: auto
+  bare: E W6

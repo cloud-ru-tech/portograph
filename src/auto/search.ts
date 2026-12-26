@@ -1,5 +1,8 @@
+import { hasFrameEnd } from '../attachment.js';
+import { portLineWork, straightenPorts } from './port-lines.js';
 import { fitFrames } from './frames.js';
-import { placeScene, policyMatters, seatedOutward } from './place.js';
+import { needsRoom, placeScene, policyMatters, seatedOutward, type PackWork } from './place.js';
+import type { Pull } from './pull.js';
 import { finishDrawing, compose, evaluate, scoreRoutes } from './evaluate.js';
 import { placeMeshRows } from './mesh-rows.js';
 import { pairedTrials } from './pairs.js';
@@ -15,8 +18,8 @@ import { improvePlacement } from './local.js';
 import { gridCache } from './grid.js';
 import { placeFree } from './free.js';
 import { clearExits } from './direct.js';
-import { routeProposal, type RefusedRetry } from './route-proposal.js';
-import { generalPlacements } from './general.js';
+import { frameRetryCount, routeProposal, type RefusedRetry } from './route-proposal.js';
+import { generalPlacements, TOTAL_WORK } from './general.js';
 import { rankForRevision, type Candidate, type Refusal } from './ranking.js';
 import { digest } from './digest.js';
 import { survivingRoutes } from './surviving.js';
@@ -36,9 +39,49 @@ export interface SearchJob {
   /** A full search after a fast one without a candidate, with the scenes of its relation slots.
    * Only on a sheet with placement relations. */
   fallback?:{seen:SlotBatch['seen']};
+  /** The neighbours through the ports of the sheet (`pullPairs`), computed once for all the jobs of one network.
+   * With them the search has starts with the pull. Absent or empty: no such start. */
+  pull?:readonly Pull[];
 }
 
 const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b.metrics.refinementCost;
+
+/**
+ * The twin of an ordinary start: the same packer and variant without the aim rule of `orderPorts`, at variant + `TWIN`.
+ * Only a sheet with a link end on a frame has twins (ADR-0033): the rule moves nothing on another sheet. A twin takes
+ * a proposal of the same budget as every start and comes after the ordinary starts, so a small budget keeps both
+ * engines. The ranking compares the drawings; neither seat is preferred.
+ */
+const TWIN = 300;
+
+/**
+ * The copy of an ordinary start with the pull through a port, at variant + `PULL`: the packer gets the neighbours through
+ * the ports of the sheet (`pullPairs`), so a member stands at the side of its port and the item outside near it. The
+ * search compares the pull and does not prefer it (ADR-0033): the ordinary starts stay, and the ranking of the whole
+ * drawings selects. Only a sheet with a pin on a frame that has links on both sides has these copies.
+ *
+ * Not every start has one. Measured on the seven sheets and the 60 random sheets of the ticket, this is the smallest
+ * set that keeps three quarters of the cost gain of a full search, for about a quarter more routes
+ * (`docs/design/pipeline.md`):
+ * - `free` and `grid`, variants 0 and 1 (600 and 601, and 610 and 611 with a wider channel);
+ * - `general`, full search only: one more slot search, of the network with the neighbours, within `PULL_WORK`, and
+ *   each of its starts with both port policies (600 to 619).
+ * Each copy has the aim rule and upright names. The pass with outward names, the twins and the landscape pass have no
+ * copy with the pull.
+ *
+ * The copies take nothing from the ordinary starts: they have an allowance of their own (`Budget.copies`), their own
+ * refinement, their own set of seen scenes and their own list for the straight lines at the ports. So each candidate
+ * and each refusal of a search without the pull is in the search with it, the same.
+ */
+const PULL = 600;
+/** Whether a candidate or a refusal is of a start with the pull: the variants `PULL` to `PULL` + 19. */
+export const withPull = (c: { variant: number }) => c.variant >= PULL && c.variant < PULL + 20;
+/** The work bound of the slot search of `general` with the pull, in the work units of `generalPlacements`. A quarter
+ * of the bound of a fast search (`LANDSCAPE_WORK`): the search of a small sheet ends before it, and a dense sheet
+ * gets its best drawing with the pull from `grid`. The slots of this search are the same share of the ordinary slots
+ * that this bound is of the whole bound (`TOTAL_WORK`), and one at least. The bound is a stop, not a ceiling
+ * (`generalPlacements`). */
+const PULL_WORK = 5_000_000;
 
 /** Partition the sheet budget before starting either family. Both get a
  * chance to place, route and refine, independent of completion order.
@@ -52,12 +95,20 @@ class Budget {
   readonly tally:PlacementTally;
   readonly limit:number;
   readonly passes:number;
-  constructor(readonly fast:boolean, family:Family, net:Network) {
+  /** The allowance of the starts with the pull (`PULL`), apart from the ordinary one: no copy takes a proposal or a
+   * refinement pass from an ordinary start. A fast search gives the copies of `free` and `grid` a quarter of the
+   * ordinary proposals and one refinement pass, and the copies of `general` nothing: its slot search with the pull
+   * belongs to the full search. A full search bounds the copies by their count: four of `free` and `grid`, and two
+   * for each slot of the slot search with the pull. Both allowances count on one tally. */
+  readonly copies:Budget;
+  constructor(readonly fast:boolean, family:Family, net:Network, ordinary?:Budget) {
     const work=net.links.length*(net.items.length+net.pins.length);
     const perFamily=Math.max(2,Math.min(8,Math.floor(60000/Math.max(1,work))));
-    this.limit=fast ? perFamily*(family==='general'?1:2) : Infinity;
-    this.passes=fast ? Math.ceil(perFamily/4) : Infinity;
-    this.tally=new PlacementTally(net.relations);
+    const limit=fast ? perFamily*(family==='general'?1:2) : Infinity;
+    this.limit=!ordinary ? limit : !fast ? Infinity : family==='general' ? 0 : Math.ceil(limit/4);
+    this.passes=!fast ? Infinity : ordinary ? 1 : Math.ceil(perFamily/4);
+    this.tally=ordinary?.tally ?? new PlacementTally(net.relations);
+    this.copies=ordinary ? this : new Budget(fast,family,net,this);
   }
   get exhausted() { return this.routes+this.refused>=this.limit; }
   /** Take one proposal for a new ordinary placement. The errors of a missed requirement keep it from the router. */
@@ -83,20 +134,22 @@ class Budget {
 const at=(net:Network,stage:RefusalStage,strategy?:Refusal['strategy'])=>
   net.relations ? {stage,...(strategy ? {strategy} : {})} : {};
 
-export function searchFamily({net,family,only,fast,previous,landscape,fallback}:SearchJob) {
-  const budget=new Budget(fast,family,net);
+export function searchFamily({net,family,only,fast,previous,landscape,fallback,pull=[]}:SearchJob) {
+  const budget=new Budget(fast,family,net), retriesBefore=frameRetryCount();
+  const packs:PackWork={scenes:0,packs:0,union:0,most:0};
   const grid=gridCache(fast?5_000_000:undefined);
-  const candidates:Candidate[]=[], refused:Refusal[]=[];
+  // The candidates of the starts with the pull are a list of their own until the ordinary ones have their revision.
+  const candidates:Candidate[]=[], refused:Refusal[]=[], copies:Candidate[]=[];
   const mode:SearchMode=fast?'fast':fallback?'fallback':'full';
   let slots:SlotBatch|undefined, unrouted=0;
   if (landscape) {
     // Give the optional pass its own refinement budget. Never displace an
     // ordinary proposal before it has finished routing and local revision.
     const engine=family==='general'?'general':'grid';
-    candidates.push(...searchGeneral(net,refused,budget,true,engine==='grid'?grid.place:undefined));
+    candidates.push(...searchGeneral(net,refused,budget,packs,true,engine==='grid'?grid.place:undefined));
     revise(net,candidates);
   } else if (family==='general') {
-    const general=searchGeneral(net,refused,budget);
+    const general=searchGeneral(net,refused,budget,packs,false,undefined,pull,copies);
     if (!fast) revise(net,general);
     candidates.push(...general);
     if (previous) {
@@ -124,8 +177,14 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     const seen=new Set<string>();
     for (const outward of [false,true]) {
       if (outward && (budget.exhausted || !policyMatters(net.pins))) break;
-      const batch=search(net,only,outward,seen,grid.place,budget);
+      const batch=search(net,only,outward,seen,grid.place,budget,packs);
       candidates.push(...batch.candidates);
+      refused.push(...batch.refused);
+    }
+    // The starts with the pull come after every ordinary pass. They read the seen scenes and add none to them.
+    if (pull.length) {
+      const batch=search(net,only,false,seen,grid.place,budget.copies,packs,pull);
+      copies.push(...batch.candidates);
       refused.push(...batch.refused);
     }
     // These trials assign complete paths and hub colours together. Keep the
@@ -152,13 +211,23 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     }
     if (!fast) revise(net,candidates);
   }
-  for (const c of candidates) {
-    const fitted=fitFrames(net,c.drawing);
-    if (fitted) Object.assign(c,fitted);
+  if (copies.length && !fast) reviseCopies(net,candidates,copies);
+  const lines=portLineWork();
+  // The copies get their frames and their straight lines as a list of their own, with a shortlist of the same size:
+  // no copy takes a place in the shortlist of the ordinary candidates.
+  for (const list of [candidates,copies]) {
+    for (const c of list) {
+      const fitted=fitFrames(net,c.drawing);
+      if (fitted) Object.assign(c,fitted);
+    }
+    straightenPorts(net,list,lines);
   }
-  return {candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
+  candidates.push(...copies);
+  const frameRetries=frameRetryCount()-retriesBefore;
+  return {...(frameRetries ? {frameRetries} : {}),...(packs.scenes ? {framePacks:packs} : {}),...(lines.drawings ? {portLines:lines} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
     // The placement counts of a sheet with relations tell routed proposals from the others, so its routes do too.
-    routes:budget.routes-(net.relations ? unrouted : 0)+(slots?.attempts.routed ?? 0),refinements:budget.refinements,...budget.tally.result(),
+    routes:budget.routes+budget.copies.routes-(net.relations ? unrouted : 0)+(slots?.attempts.routed ?? 0),
+    refinements:budget.refinements+budget.copies.refinements,...budget.tally.result(),
     ...(net.relations ? {family,batch:landscape ? 'landscape' as const : mode} : {}),...(slots ? {slots} : {})};
 }
 export type SearchBatch=ReturnType<typeof searchFamily>;
@@ -178,14 +247,40 @@ function revise(net:Network,candidates:Candidate[]) {
   candidates.unshift({...recommended,drawing,metrics,localMoves:actions});
 }
 
-function search(net: Network, only: Engine | undefined, outward: boolean, seen: Set<string>, placeGrid:ReturnType<typeof gridCache>['place'], budget:Budget) {
+/** The revision of the starts with the pull, after the revision of the ordinary candidates, which stays as it is.
+ * Only the leader of a family has a revision. So the copies have one when their leader comes before the leader of
+ * the ordinary candidates in the order of the revision, or when no ordinary candidate is there. */
+function reviseCopies(net:Network,ordinary:readonly Candidate[],copies:Candidate[]) {
+  rankForRevision(copies);
+  const leaders=[copies[0]!,...ordinary].map(c=>({...c}));
+  rankForRevision(leaders);
+  if (leaders[0]!.drawing===copies[0]!.drawing) revise(net,copies);
+}
+
+/** The starts whose packers make their own frames, with no inner room (`Network.room`). On a sheet whose frames need
+ * room they stay out: a box of a group port would stand on a member. Each one leaves a refusal with this reason. */
+const noRoom=(start:string)=>'The '+start+' start has no inner room for the ports of a group';
+
+/** One pass of `free` and `grid`. With `neighbours` the pass has only the starts with the pull (`PULL`): `budget` is
+ * then the allowance of the copies, and the pass reads the seen scenes and adds none to them. */
+function search(net: Network, only: Engine | undefined, outward: boolean, seen: ReadonlySet<string>, placeGrid:ReturnType<typeof gridCache>['place'], budget:Budget, work:PackWork, neighbours?:readonly Pull[]) {
   const candidates: Candidate[] = [], refused: Refusal[] = [];
+  const own = neighbours ? new Set<string>() : seen as Set<string>;
+  const roomy = needsRoom(net);
+  // A start that stays out is no proposal: it uses nothing of the budget and gives no placement to count.
+  const out = (variant:number, start:string, strategy?:Candidate['strategy']) => {
+    refused.push({engine:'grid',variant,...(strategy ? {strategy} : {}),errors:[noRoom(start)]});
+  };
   const channels = new Set<Drawing>();
   const groups = net.items.filter(b => b.kind === 'group').length;
   // Bound the extra placement probes by the work for the group reflections.
   const orientWork = groups * net.links.length * (net.links.length + net.items.length);
   const probe = groups > 0 && orientWork <= 5_000_000;
-  for (const engine of ['free', 'grid'] as const) {
+  // The ordinary starts, then their twins without the aim rule. Or the starts with the pull alone.
+  const twins = hasFrameEnd(net) ? [['free', true, false], ['grid', true, false]] as const : [];
+  const stages: readonly (readonly ['free' | 'grid', boolean, boolean])[] = neighbours
+    ? [['free', false, true], ['grid', false, true]] : [['free', false, false], ['grid', false, false], ...twins];
+  for (const [engine, twin, pull] of stages) {
     if (budget.exhausted || (only && only !== engine)) continue;
     // Fabric trials assign every port and route as one operation. Keep
     // the common exit lines intact just as for openChannel candidates.
@@ -211,7 +306,8 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         refused.push({engine,variant,...at(net,stage),errors:[e instanceof Error ? e.message : String(e)]});
       }
     }
-    if (engine==='grid') {
+    const plain = !twin && !pull, offset = (twin ? TWIN : 0) + (pull ? PULL : 0);
+    if (engine==='grid' && plain) {
       // Try a packed stack for every primary arrangement. Explore sideways
       // shifts from the strongest stack on each axis to bound route checks.
       const best=new Map<boolean,{trial:FabricTrial;cost:number}>();
@@ -233,25 +329,34 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       }
     }
     if (budget.exhausted) break;
-    const variants = engine === 'grid' && net.items.some(b => b.mesh) ? [0,1,2,3] : [0,1];
-    if (!budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
-    const extra: {variant:number; scene:()=>Scene; leading:boolean; paired?:true; strategy?:Candidate['strategy']}[] =
-      engine === 'grid' ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
-    if (engine==='grid') {
+    const meshRows = plain && engine === 'grid' && net.items.some(b => b.mesh);
+    const variants = !plain ? [offset,offset+1] : meshRows && !roomy ? [0,1,2,3] : [0,1];
+    if (meshRows && roomy) for (const i of [2,3]) out(i,'mesh rows');
+    if (plain && !budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
+    const paired = engine === 'grid' && plain ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
+    const extra: {variant:number; scene:()=>Scene; leading:boolean; paired?:true; strategy?:Candidate['strategy']}[] = roomy ? [] : paired;
+    if (roomy) for (const t of paired) out(t.variant,'paired');
+    if (engine==='grid' && plain) {
       const fan=fanPlacement(net);
       const branches=branchPlacement(net);
       for (const i of [0,1]) {
-        if (fan) extra.push({variant:52+i,scene:()=>placeScene(net,fan,i,outward),leading:true,strategy:'fan'});
+        if (fan && roomy) out(52+i,'fan','fan');
+        else if (fan) extra.push({variant:52+i,scene:()=>placeScene(net,fan,i,outward),leading:true,strategy:'fan'});
+        // The boundary order moves whole children of a frame that the grid packed, so the room of the frame stays.
         if (probe && groups>=2 && !candidates.some(c=>c.fabric)) {
           extra.push({variant:50+i,leading:false,strategy:'boundary',
-            scene:()=>placeScene(net,n=>orderBoundaries(n,placeGrid(n,i)),i,outward)});
+            scene:()=>placeScene(net,n=>orderBoundaries(n,placeGrid(n,i)),i,outward,{work})});
         }
       }
-      if (branches) for (const i of [0,1])
-        extra.push({variant:54+i,scene:()=>placeScene(net,branches,i,outward),leading:false,strategy:'branches'});
+      if (branches) for (const i of [0,1]) {
+        if (roomy) out(54+i,'branches','branches');
+        else extra.push({variant:54+i,scene:()=>placeScene(net,branches,i,outward),leading:false,strategy:'branches'});
+      }
       const dense=groups>=2 && !candidates.some(c=>c.fabric) && densePlacement(net);
-      if (dense) for (const i of [0,1])
-        extra.push({variant:56+i,scene:()=>dense(i,outward),leading:false,strategy:'dense'});
+      if (dense) for (const i of [0,1]) {
+        if (roomy) out(56+i,'dense','dense');
+        else extra.push({variant:56+i,scene:()=>dense(i,outward),leading:false,strategy:'dense'});
+      }
     }
     variants.push(...extra.map(t=>t.variant));
     let skipReflections = false;
@@ -268,13 +373,15 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         refused.push({engine,variant:retry==='channel'?variant+10:variant,...at(net,failed,trial?.strategy),...(retry ? {retry} : {}),errors});
       try {
         const scene = trial ? trial.scene()
-          : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
+          : !plain ? placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant-offset, outward, {aim:!twin,pull:pull ? neighbours : undefined,work})
+          // A reflection mirrors the members of a frame inside their own extent, so the room of each side stays.
+          : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward, {work})
           : variant >= 2 ? placeScene(net, placeMeshRows, variant-2, outward)
-          : placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant, outward);
+          : placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant, outward, {work});
         clearExits(scene,net);
         const key = digest(scene);
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (seen.has(key) || own.has(key)) continue;
+        own.add(key);
         const errors=budget.admit(net,scene);
         if (errors.length) {
           refuse('place',errors);
@@ -329,15 +436,20 @@ const LANDSCAPE=16/9;
 const LANDSCAPE_WORK=20_000_000;
 
 /** Explore both port policies on the strongest diverse starts, then spend
- * the rotated-label budget on placements with good actual routes. */
-function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=false,
-  grid?:ReturnType<typeof gridCache>['place']):Candidate[] {
+ * the rotated-label budget on placements with good actual routes.
+ * With `neighbours` the starts with the pull (`PULL`) come after every ordinary start, on the allowance of the copies
+ * (`Budget.copies`), and their candidates go to `copies`: the list that the function returns is the list of the
+ * search without the pull. */
+function searchGeneral(net:Network, refused:Refusal[],budget:Budget,packs:PackWork,landscape=false,
+  grid?:ReturnType<typeof gridCache>['place'],neighbours:readonly Pull[]=[],copies:Candidate[]=[]):Candidate[] {
   const engine=grid?'grid':'general';
-  const seen=new Set<string>(), channels=new Set<Drawing>();
-  const upright:Candidate[]=[], turned:Candidate[]=[];
+  const seen=new Set<string>(), seenCopies=new Set<string>(), channels=new Set<Drawing>();
+  const upright:Candidate[]=[], turned:Candidate[]=[], pulledUpright:Candidate[]=[];
   const named=policyMatters(net.pins);
   const work=net.links.length*(net.items.length+net.pins.length);
-  const limit=Math.min(named?8:10,Math.max(1,Math.floor(120000/Math.max(1,work))));
+  // The slots of a slot search that has `share` of the whole work bound: one at least.
+  const slots=(share:number)=>Math.min(named?8:10,Math.max(1,Math.floor(120000*share/Math.max(1,work))));
+  const limit=slots(1), pullLimit=slots(PULL_WORK/TOTAL_WORK);
   let starts:ReturnType<typeof generalPlacements>;
   try {
     // The target guides slot generation only. Route and score on the original network.
@@ -349,22 +461,39 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
     refused.push({engine,variant:0,...at(net,'place'),errors:[e instanceof Error?e.message:String(e)]});
     return [];
   }
-  const probe=(index:number,outward:boolean)=>{
-    const target=outward?turned:upright;
+  // The starts of the network with the neighbours through its ports: one more slot search, made when the allowance
+  // of the copies reaches the first of them. The landscape pass gets no neighbours and has none.
+  let pulled:ReturnType<typeof generalPlacements>|undefined;
+  const pulledStarts=()=>{
+    if (pulled) return pulled;
+    try {
+      pulled=generalPlacements({...net,pull:neighbours},PULL_WORK).slice(0,pullLimit);
+    } catch (e) {
+      pulled=[];
+      budget.tally.unplaced();
+      refused.push({engine,variant:PULL,...at(net,'place'),errors:[e instanceof Error?e.message:String(e)]});
+    }
+    return pulled;
+  };
+  const probe=(index:number,outward:boolean,aim=true,pull=false)=>{
+    const target=pull?pulledUpright:outward?turned:upright;
     const portOrientation=outward?'outward' as const:undefined;
+    const allowance=pull?budget.copies:budget, own=pull?seenCopies:seen;
     for(const policy of [0,1]) {
-      if (budget.exhausted) break;
-      const variant=(landscape?160:0)+index*2+policy;
+      if (allowance.exhausted) break;
+      const start=(pull?pulledStarts():starts)[index];
+      if (!start) break;
+      const variant=(landscape?160:0)+index*2+policy+(aim?0:TWIN)+(pull?PULL:0);
       let stage:RefusalStage='place';
       const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
         refused.push({engine,variant,portOrientation,...at(net,failed,landscape?'landscape':undefined),...(retry ? {retry} : {}),errors});
       try {
-        const scene=placeScene(net,starts[index]!,policy,outward);
+        const scene=placeScene(net,start,policy,outward,{aim,pull:pull ? neighbours : undefined,work:packs});
         clearExits(scene,net);
         const key=digest(scene);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const errors=budget.admit(net,scene);
+        if (seen.has(key) || own.has(key)) continue;
+        own.add(key);
+        const errors=allowance.admit(net,scene);
         if (errors.length) {
           refuse('place',errors);
           continue;
@@ -383,19 +512,26 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
       }
     }
   };
-  const indices=starts.map((_,i)=>i);
+  const indices=starts.map((_,i)=>i), twins=hasFrameEnd(net);
   for (const i of indices) probe(i,false);
+  if (twins) for (const i of indices) probe(i,false,false);
   if (named) {
     const best=indices.map(()=>Infinity);
     for(const c of upright) {
-      const i=Math.floor((c.variant-(landscape?160:0))/2);
+      const i=Math.floor((c.variant%TWIN-(landscape?160:0))/2);
       best[i]=Math.min(best[i]!,c.metrics.refinementCost);
     }
     indices.sort((a,b)=>best[a]!-best[b]! || a-b);
     for (const i of indices.slice(0,4)) probe(i,true);
+    if (twins) for (const i of indices.slice(0,4)) probe(i,true,false);
   }
+  // The starts with the pull are another list: they give no rank to an ordinary start and take none of its work.
+  if (neighbours.length) for (let i=0;i<pullLimit;i++) probe(i,false,true,true);
   for(const list of [upright,turned]) refineCandidates(net,list,channels,budget);
-  return finishCandidates(net,upright.concat(turned),refused);
+  refineCandidates(net,pulledUpright,channels,budget.copies);
+  const ordinary=finishCandidates(net,upright.concat(turned),refused);
+  copies.push(...finishCandidates(net,pulledUpright,refused));
+  return ordinary;
 }
 
 function refineCandidates(net: Network, candidates: Candidate[], channels: Set<Drawing>, budget:Budget) {

@@ -5,7 +5,7 @@
  */
 import { xmlSafe } from '../render/xml.js';
 import { isMetaScalar, META_SCALAR, metaKeyFault, own } from '../validation.js';
-import { authoredPorts, drawingSource, engineLinkIds, type BindingDocument, type Meta } from './bind.js';
+import { authoredPorts, exportSource, engineLinkIds, type BindingDocument, type Meta } from './bind.js';
 import { isMeshTap } from './mesh.js';
 import type { Body, Drawing, Terminal, Wire } from './types.js';
 
@@ -68,13 +68,12 @@ function selected(meta: Meta | undefined, keys: readonly string[], owner: string
 const NONE: MetaAttributes = {};
 
 /**
- * The metadata attributes of a drawing, or `undefined` when no key is selected. The topology is `source`, else the
- * record of `bindDrawing`. With keys and no topology the export refuses: it cannot know the metadata.
+ * The metadata attributes of a drawing, or `undefined` when no key is selected. With keys and no topology the export
+ * refuses: it cannot know the metadata.
  */
-export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?: BindingDocument): SvgMeta | undefined {
+export function svgMeta(d: Drawing, keys: readonly string[] | undefined, doc?: BindingDocument): SvgMeta | undefined {
   const wanted = metaSelection(keys);
   if (!wanted.length) return undefined;
-  const doc = source ?? drawingSource(d);
   if (!doc) throw new Error('The SVG export needs the topology of the drawing to write meta. Use render(model, options), or give the document to renderAutoSvg');
   const attributes = (meta: Meta | undefined, owner: string): MetaAttributes =>
     Object.fromEntries(Object.entries(selected(meta, wanted, owner)).map(([key, value]) => [META_ATTRIBUTE_PREFIX + key, value]));
@@ -98,7 +97,7 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
     },
     port: pin => {
       const port = pin.kind === 'named' ? ports.get(pin.id) : undefined;
-      return port?.node === pin.owner ? attributes(port.meta, `port ${pin.id}`) : NONE;
+      return port?.owner === pin.owner ? attributes(port.meta, `port ${pin.id}`) : NONE;
     },
     link: wire => isMeshTap(wire, pins, items) ? NONE : attributes(links.get(wire.id), `link ${wire.id}`),
   };
@@ -110,8 +109,10 @@ export function svgMeta(d: Drawing, keys: readonly string[] | undefined, source?
  * messages name duo IDs and selected keys only: never a value, and never a key that the caller did not select.
  */
 export function autoSvgDiagnostics(d: Drawing, keys: readonly string[] | undefined, source?: BindingDocument): SvgDiagnostic[] {
-  const wanted = metaSelection(keys), doc = source ?? drawingSource(d);
-  if (!wanted.length || !doc) return [];
+  const wanted = metaSelection(keys);
+  if (!wanted.length) return [];
+  const doc = exportSource(d, source);
+  if (!doc) return [];
   const found: SvgDiagnostic[] = [];
   const drawn = new Set(d.items.map(item => item.duoId));
   const has = (meta: Meta | undefined, key: string) => meta !== undefined && Object.hasOwn(meta, key);
@@ -123,7 +124,8 @@ export function autoSvgDiagnostics(d: Drawing, keys: readonly string[] | undefin
       message: `these pairs have no common frame, so each has no element in the SVG and its selected meta is not written. Duos: ${dropped.join('; ')}` });
   }
   const maps = [doc.meta, ...Object.values(doc.groups).map(group => group.meta), ...Object.values(doc.duos ?? {}).map(duo => duo.meta),
-    ...Object.values(doc.nodes).flatMap(node => [node.meta, ...node.ports.map(port => port.meta)]), ...doc.links.map(link => link.meta)];
+    ...Object.values(doc.nodes).map(node => node.meta), ...Array.from(authoredPorts(doc).values(), port => port.meta),
+    ...doc.links.map(link => link.meta)];
   const unused = wanted.filter(key => !maps.some(meta => has(meta, key)));
   if (unused.length) {
     found.push({ code: 'SVG_META_KEY_UNUSED', severity: 'warning',

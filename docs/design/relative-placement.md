@@ -318,6 +318,22 @@ cost 1.8 more than the best known start, now 0.6. The rules:
   column while that shortens the links by more than `LEAST_GAIN`; an equal length changes
   nothing. The ordinary ordering does not read links
   between members of one row, and the nodes of an authored row often have them.
+- **Links that leave a frame.** The seed of a container knows only the links inside it. When all
+  containers have their rows, lay them out once and order the members of each frame again
+  (`orderByOutside`), with the same two steps. Now each link out of the frame counts too: it pulls its member
+  toward the centre of the body at its other end, with the weight of the links inside. A link that ends on the
+  frame itself, or that joins a member to a frame around it, moves no member. The root has no links out. A frame
+  without such a link keeps its order.
+  - One pass, outer frames first. Each frame sees the new order of the frames before it, so the order of the frames
+    changes the result and must be fixed. Neither order measures better: on 988 random sheets
+    outer first is better than no pass on 273 and worse on 89, inner first on 275 and 88.
+  - The pass keeps peers together in a row. In a column the order of `above` comes last, and it can put a member between two peers.
+  - The places are those of the seed layout, before the relations. A relation can move the other end later, and
+    then the order can be wrong.
+  - Limit: the rule does not read the peak. On the expanded core map the crossings fall by 8 to 10 % at each text size,
+    but the busiest link gets up to 12 crossings more.
+  - Limit: a far node beside the frame gives no order along the row, because it pulls all members to the same
+    side. Such links still count: without them half of the gain is lost.
 
 ### Count attempts independently of the ordinary shortlist
 
@@ -378,6 +394,7 @@ so a sheet without `placement` keeps its drawing.
 
 Add a **Relative placement attempts** row to the decisions table in `CONTEXT.md`
 (2 fast, 4 full or including fallback, 2 in every mode for preferences alone).
+The last search for labelled self-links repeats the full column ([pipeline](pipeline.md#solved-starts-for-placement-relations)).
 Pass the remaining slots and prior scene digests through `retryJobs`. Never
 repeat a slot for landscape or outward passes. Keep `strategy: relations` and
 the slot number even for channel drafts.

@@ -1,6 +1,6 @@
 import { sizeOnFace } from './place.js';
 import { knownLabelStyle } from './port-label.js';
-import type { Caption, Item, Pin, Terminal } from './types.js';
+import type { Cable, Caption, Item, Pin, Terminal } from './types.js';
 
 /** Whether a drawn body, port or caption is the one that the network measured (CODING_STANDARDS R1). Stage 5 asks
  * whether a field differs, and the message of a refused saved layout names that field. */
@@ -14,6 +14,15 @@ export function captionField(expected: Caption | undefined, drawn: Caption | und
   if (!expected || !drawn) return name;
   for (const field of captionFields) if (expected[field] !== drawn[field]) return `${name}.${field}`;
   return undefined;
+}
+
+/** A cable's content and measured line flags. Older snapshots can omit the explicit solid override. */
+export function cableField(expected: Cable, drawn: Cable, allowAbsentSolid = false): string | undefined {
+  if (drawn.primary !== expected.primary) return 'primary';
+  if (drawn.class !== expected.class) return 'class';
+  if (drawn.dash !== expected.dash) return 'dash';
+  if (drawn.solid !== expected.solid && (!allowAbsentSolid || drawn.solid !== undefined)) return 'solid';
+  return captionField(expected.label, drawn.label, 'label');
 }
 
 /** The first measured or authored field of a body that differs. */
@@ -47,6 +56,9 @@ export function pinField(expected: Pin, p: Terminal): string | undefined {
   if (caption) return caption;
   if (!knownLabelStyle(p.labelStyle) || p.labelStyle !== expected.labelStyle) return 'labelStyle';
   if (p.turn !== expected.turn) return 'turn';
+  // The fan is no part of the box in every case, but a port with a fan is painted in its whole reservation. Every
+  // released version stored the number that `makeNetwork` measures.
+  if (p.fan !== expected.fan) return 'fan';
   const size = placedSize(expected, p);
   if (p.textRotation !== size.textRotation) return 'textRotation';
   if (p.w !== size.w) return 'w';

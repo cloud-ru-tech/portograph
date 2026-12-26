@@ -4,9 +4,10 @@ import { checkLayout, isNotApplied } from '../layout-file/check.js';
 import type { ResolvedLayout } from '../layout-file/types.js';
 import { routeLayout } from '../route/index.js';
 import { ownerId } from '../geometry/place-labels.js';
-import { endpointKey } from '../route/fallback.js';
+import { endpointKey } from '../layout-file/ends.js';
 import type { RouteOptions, RouteResult } from '../route/types.js';
 import type { InputDocument } from '../schema.js';
+import { checkTopology } from '../layout-file/ends.js';
 import { checkBoxes, checkLines } from './picture.js';
 import { checkLabels } from './labels.js';
 import { cell, layoutDefect, locationAt, sortDefects } from './diagnostics.js';
@@ -18,6 +19,7 @@ export type { CheckResult, CheckInfo, Defect, DefectCode } from './diagnostics.j
 
 /** Check the final geometry, even when the router reported errors or drew only some links. */
 export function checkPicture(input: InputDocument, layout: ResolvedLayout, result: RouteResult): CheckResult {
+  checkTopology(input, layout);
   const boxes = new Map([...result.geometry.nodes, ...result.geometry.groups].map(b => [b.id, b]));
   const lines = checkLines(input, layout, result, boxes);
   // A split named port already explains a pin mismatch on that same link end.
@@ -42,6 +44,11 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
   const layouts = new Map(layout.links.map(l => [l.id, l]));
   const busIds = new Set((layout.buses ?? []).map(b => b.id));
   for (const issue of result.errors) {
+    if (issue.group !== undefined) {
+      defects.push({ code: issue.code, ids: [issue.group], location: `$.ports.${issue.group}`, message: issue.message,
+        hint: `Change the title or rectangle of ${issue.group}, or move ports from side ${issue.side}.` });
+      continue;
+    }
     const { code, link, links } = issue;
     const ids = issue.ids ?? links;
     if (links.some(id => busIds.has(id))) {
@@ -92,10 +99,19 @@ export function checkPicture(input: InputDocument, layout: ResolvedLayout, resul
     }
     defects.push({ code, ids, location, message: issue.message, hint });
   }
-  const labels = checkLabels(input, result.geometry, result.routes);
-  defects.push(...labels.defects);
+  const labels = checkLabels(input, result.geometry, result.routes, layout);
+  const attachments = checkAttachments(layout, result, labels.ports);
+  // A wrong departure or a displaced pill can put the same wire or its
+  // caption over that pill. Keep collisions with every other object.
+  const wrongEnds = new Set([...lineDefects, ...attachments]
+    .filter(d => d.code === 'route-attachment' && input.groups[d.ids[1]!])
+    .map(d => d.ids[0] + '\0' + d.ids.at(-1)));
+  for (const d of labels.defects) {
+    const [a, b] = d.ids;
+    if (!wrongEnds.has(a + '\0' + b) && !wrongEnds.has(b + '\0' + a)) defects.push(d);
+  }
   // One defect for one wrong end: the line check, or a router port-identity error, may already name it.
-  for (const d of checkAttachments(layout, result, labels.ports)) {
+  for (const d of attachments) {
     if (d.code === 'route-attachment' && (splitPins.has(d.ids[0] + '\0' + d.ids.at(-1))
       || defects.some(e => e.code === d.code && e.ids[0] === d.ids[0] && e.ids.includes(d.ids.at(-1)!)))) continue;
     defects.push(d);

@@ -198,8 +198,11 @@ function layoutComponent(
     if (rA === rB) continue;
     const iA = rootIdx.get(rA)!;
     const iB = rootIdx.get(rB)!;
-    qLinkCount[iA]!.set(iB, (qLinkCount[iA]!.get(iB) ?? 0) + 1);
-    qLinkCount[iB]!.set(iA, (qLinkCount[iB]!.get(iA) ?? 0) + 1);
+    // A pair of neighbours through a port makes the two roots adjacent and pulls them. It is no cable: it adds
+    // nothing to the count of the cables between them, and it has no direction for the flow.
+    const cable = e.pull ? 0 : 1;
+    qLinkCount[iA]!.set(iB, (qLinkCount[iA]!.get(iB) ?? 0) + cable);
+    qLinkCount[iB]!.set(iA, (qLinkCount[iB]!.get(iA) ?? 0) + cable);
 
     const w = e.primary ? 1.6 : 0.7;
     qPrimaryWeight[iA]!.set(iB, (qPrimaryWeight[iA]!.get(iB) ?? 0) + w);
@@ -210,7 +213,7 @@ function layoutComponent(
       qMaxLabel[iA]!.set(iB, lExtra);
       qMaxLabel[iB]!.set(iA, lExtra);
     }
-    qDirEdges.push({ from: iA, to: iB, weight: w });
+    if (!e.pull) qDirEdges.push({ from: iA, to: iB, weight: w });
   }
 
   for (const [a, b] of compPeers) {
@@ -312,7 +315,7 @@ function layoutComponent(
   // General bipolar hub-band unfolding:
   // If 2 high-degree hubs connect to >= 4 shared degree-2 intermediate items (e.g. multi-tier bipartite),
   // place the hubs cleanly on opposite sides of the intermediate frontier perpendicular to flow!
-  unfoldBipolarBand(g, compRoots, qPos, qLinkCount, degrees, compEdges.length, effectiveFlow, cfg);
+  unfoldBipolarBand(g, compRoots, qPos, qLinkCount, degrees, compEdges.filter(e => !e.pull).length, effectiveFlow, cfg);
 
   // Assign initial positions to every item in the component
   for (let i = 0; i < m; i++) {
@@ -713,17 +716,19 @@ function runCoupledRefinement(
     }
   }
 
-  // Compute incident degree per item
-  const itemDeg = new Map<string, number>();
+  // Compute incident degree per item: the springs at the item, and its cables alone. A pair of neighbours through a
+  // port is a spring and no cable, so no rule for the room of cables counts it.
+  const itemDeg = new Map<string, number>(), cableDeg = new Map<string, number>();
   for (const it of compItems) itemDeg.set(it.id, 0);
-  for (const e of compEdges) {
-    itemDeg.set(e.fromItem, (itemDeg.get(e.fromItem) ?? 0) + 1);
-    itemDeg.set(e.toItem, (itemDeg.get(e.toItem) ?? 0) + 1);
+  for (const e of compEdges) for (const id of [e.fromItem, e.toItem]) {
+    itemDeg.set(id, (itemDeg.get(id) ?? 0) + 1);
+    if (!e.pull) cableDeg.set(id, (cableDeg.get(id) ?? 0) + 1);
   }
+  const cableCount = compEdges.filter(e => !e.pull).length;
 
   // Dense multi-to-multi channel bonus
   const crossTopCount = compEdges.filter(
-    e => g.topAncestor.get(e.fromItem) !== g.topAncestor.get(e.toItem),
+    e => !e.pull && g.topAncestor.get(e.fromItem) !== g.topAncestor.get(e.toItem),
   ).length;
   const denseChannelBonus =
     crossTopCount > 50 ? Math.min(440, Math.sqrt(crossTopCount) * 24) * cfg.edgeScale : 0;
@@ -784,7 +789,8 @@ function runCoupledRefinement(
       const boxSpan =
         0.5 * (Math.hypot(na.w + 2 * na.margin, na.h + 2 * na.margin) +
                Math.hypot(nb.w + 2 * nb.margin, nb.h + 2 * nb.margin));
-      const denseBridge = Math.min(degA, degB) >= 4 && Math.max(degA, degB) >= 8;
+      const cablesA = cableDeg.get(e.fromItem) ?? 0, cablesB = cableDeg.get(e.toItem) ?? 0;
+      const denseBridge = Math.min(cablesA, cablesB) >= 4 && Math.max(cablesA, cablesB) >= 8;
 
       const ideal =
         (sameParent
@@ -802,8 +808,8 @@ function runCoupledRefinement(
       addForceToItem(e.fromItem, ux * diff * kA, uy * diff * kA);
       addForceToItem(e.toItem, -ux * diff * kB, -uy * diff * kB);
 
-      // Gentle directional flow drift when net.flow is requested
-      if (flowVec && (e.primary || !hasPrimaryEdges)) {
+      // Gentle directional flow drift when net.flow is requested. A pair of neighbours has no direction.
+      if (flowVec && !e.pull && (e.primary || !hasPrimaryEdges)) {
         const proj = dx * flowVec.x + dy * flowVec.y;
         const minFlowSep = Math.max(70, (flowVec.x !== 0 ? (na.w + nb.w) / 2 : (na.h + nb.h) / 2) + SIBLING_BASE_GAP);
         if (proj < minFlowSep) {
@@ -883,7 +889,7 @@ function runCoupledRefinement(
         const li = idxs[k]!;
         const lf = leaves[li]!;
         const deg = itemDeg.get(lf.id) ?? 0;
-        const kCoh = deg === 0 ? 0.26 : compEdges.length < 40 && deg <= 2 ? 0.05 : 0;
+        const kCoh = deg === 0 ? 0.26 : cableCount < 40 && deg <= 2 ? 0.05 : 0;
         if (kCoh === 0) continue;
         fx[li] = fx[li]! + (cx - lf.cx) * kCoh;
         fy[li] = fy[li]! + (cy - lf.cy) * kCoh;

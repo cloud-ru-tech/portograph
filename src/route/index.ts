@@ -1,10 +1,15 @@
 import type { InputDocument } from '../schema.js';
+import { endpointKey, within } from '../layout-file/ends.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import { framePortBoxes } from '../geometry/port-box.js';
+import { frameFaults } from './check-frame.js';
 import type { Box } from '../geometry/types.js';
-import { isDirect, routeChannels } from './channel.js';
-import { endpointKey, routeFallback } from './fallback.js';
+import { isDirect, routeChannels, simplify } from './channel.js';
+import { endKey, linkEnds } from './frame-pins.js';
+import { routeFallback } from './fallback.js';
 import type { FixedPoint } from './fallback.js';
-import { overlaps, throughNodes } from './validate.js';
+import { followsNodeBorder, overlaps, throughNodes } from './validate.js';
+import { HAND_STROKE_WIDTH } from '../render/paint.js';
 import { intersection, sides } from '../geometry/segments.js';
 import type { PathInfo } from './validate.js';
 import type { RouteIssue, RouteIssueCode, RouteOptions, RoutePoint, RouteResult, RoutedBus, RoutedLink } from './types.js';
@@ -15,6 +20,8 @@ export type { LaneEnd, LaneItem } from './lanes.js';
 export { FALLBACK_TIMEOUT_MS } from './fallback.js';
 
 const fmt = (p: RoutePoint) => `(${Math.round(p[0] * 10) / 10}, ${Math.round(p[1] * 10) / 10})`;
+/** Centreline distance in px at which the painted link and node border touch. */
+const NODE_BORDER_CLEARANCE = (HAND_STROKE_WIDTH.link + HAND_STROKE_WIDTH.node) / 2;
 
 /**
  * Route all links of a resolved layout (a layout file without errors).
@@ -28,13 +35,31 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     errors.push({ severity: 'error', code, link: links[0]!, links, message, ...details });
   const { pass, channelLanes, plans, points, buses: busPlans } = routeChannels(input, layout, options);
   const geo = pass.geometry;
+  for (const p of geo.portCapacity ?? []) errors.push({ severity: 'error', code: 'point-capacity', ...p, ids: [p.group], links: [] });
   for (const p of pass.problems) error(p.code ?? 'point-capacity', [p.link], p.message, { ids: [p.link, p.owner] });
   for (const p of geo.portAlign ?? []) error('port-align', [p.link], p.message, { ids: p.ids });
 
   const byId = new Map<string, RoutedLink>();
   const paths: PathInfo[] = [];
+  const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
   for (const plan of plans) {
     const pts = pass.polylines.get(plan.id)!;
+    const corner = pass.corners.get(plan.id);
+    if (corner) {
+      const { from, to } = plan.route;
+      const [frame, member] = from.owner.kind === 'group' ? [from, to] : [to, from];
+      // The measured legs apply to both a frame attachment point and a named port.
+      if (frame.owner.kind === 'group' && member.owner.kind === 'node' &&
+          within(input, frame.owner.id, member.owner.id)) {
+        const why = simplify(corner).length < 3 ? 'the port lines meet at a port point, so the route has no corner'
+          : followsNodeBorder(corner, nodeBox.get(member.owner.id)!, NODE_BORDER_CLEARANCE)
+            ? `a leg of the corner runs along or too close to the border of node ${member.owner.id}` : undefined;
+        if (why) {
+          error('corner-sides', [plan.id], `link ${plan.id}: ${why}; give it other sides or a coarse route`);
+          continue;
+        }
+      }
+    }
     byId.set(plan.id, { id: plan.id, points: pts, fromSide: plan.route.from.side, toSide: plan.route.to.side, fallback: false, direct: isDirect(plan.route) });
     const owners = [plan.from.owner, plan.to.owner].filter(o => o.kind === 'node').map(o => o.id);
     paths.push({ id: plan.id, points: pts, from: plan.from.name, to: plan.to.name, owners });
@@ -63,13 +88,16 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     if (p.owner.kind === 'node' && !p.name.includes(':')) fixed.set(p.name, { at, side: p.side });
   }
   const auto = layout.links.filter(l => !l.route && !l.bus).map(l => ({ id: l.id, from: input.links[l.index]!.from, to: input.links[l.index]!.to }));
-  const fallback = await routeFallback(geo, auto, used, fixed, options.fallbackTimeoutMs);
+  const fallback = await routeFallback(input, geo, auto, used, fixed, pass.autoPins, paths, options.fallbackTimeoutMs);
   const timedOut = fallback.failed.filter(f => f.code === 'fallback-timeout');
   if (timedOut.length) {
     const ids = timedOut.map(f => f.id);
     error('fallback-timeout', ids, `${timedOut[0]!.reason}; links ${ids.join(', ')}; give these links a coarse route (sides and channels) in place of auto, or give more time (option fallbackTimeoutMs, CLI --fallback-timeout <ms>)`);
   }
-  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`, f.owner ? { ids: [f.id, f.owner] } : undefined);
+  for (const f of fallback.failed) if (f.code !== 'fallback-timeout') {
+    error(f.code, [f.id], `link ${f.id}: the fallback router cannot route it: ${f.reason}; give it a coarse route in place of auto`,
+      f.ids ? { ids: [f.id, ...f.ids], ...(f.end && { end: f.end }) } : undefined);
+  }
   const fallbackIds = new Set<string>();
   for (const r of fallback.routes) {
     byId.set(r.id, { id: r.id, points: r.points, fromSide: r.fromSide, toSide: r.toSide, fallback: true, direct: false });
@@ -79,18 +107,21 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   }
 
   // Attachments: each route starts and ends on the box side of its ends, and a named port is one point on one side.
-  const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
   const groupBox = new Map(geo.groups.map(g => [g.id, g.box]));
+  const framePorts = framePortBoxes(geo);
   const identity = new Map<string, { at: RoutePoint; side: Side; link: string }>();
   for (const bus of buses) for (const t of bus.taps) {
     const box = nodeBox.get(t.node);
     if (!box || !onSide(box, t.side, t.from)) error('route-attachment', [bus.id], `bus ${bus.id}: the tap ${fmt(t.from)} is not on side ${t.side} of node ${t.node}`, { ids: [bus.id, t.node], where: t.from });
   }
-  for (const l of layout.links) {
+  // Use the same reference link for a split port even when its declarations are shuffled.
+  const attachmentOrder = pass.autoPins.size ? [...layout.links].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : layout.links;
+  for (const l of attachmentOrder) {
     const r = byId.get(l.id);
     if (!r) continue;
     const io = input.links[l.index]!;
     const pts = r.points;
+    const faults = l.route ? frameFaults(input, framePorts, io, r, 'authored') : [];
     const length = pts.slice(1).reduce((s, p, i) => s + Math.abs(p[0] - pts[i]![0]) + Math.abs(p[1] - pts[i]![1]), 0);
     for (const [e, which, side, at] of [[io.from, 'from', r.fromSide, pts[0]], [io.to, 'to', r.toSide, pts[pts.length - 1]]] as const) {
       const box = 'group' in e ? groupBox.get(e.group) : nodeBox.get(e.node);
@@ -100,6 +131,9 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
         continue;
       }
       const key = endpointKey(e, l.id, which);
+      const fault = faults.find(f => f.which === which);
+      if (fault) error('route-attachment', [l.id], `link ${l.id}: ${fault.message}; change the side or channels`,
+        { ids: [l.id, fault.group, key], end: which, where: at });
       if (key.includes(':')) continue;
       const prev = identity.get(key);
       if (!prev) identity.set(key, { at, side, link: l.id });
@@ -115,8 +149,10 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
     const auto = [o.a, o.b].filter(id => fallbackIds.has(id));
     const where = `from ${fmt(o.from)} to ${fmt(o.to)}`;
     const ends = (id: string) => { if (busIds.has(id)) return `bus ${id}`; const r = byId.get(id)!; return `${id} ${fmt(r.points[0]!)} to ${fmt(r.points[r.points.length - 1]!)}`; };
-    if (auto.length) error('fallback-overlap', [auto[0]!, auto[0] === o.a ? o.b : o.a], `links ${o.a} and ${o.b} share a line ${where} (${ends(o.a)}; ${ends(o.b)}); the fallback route of ${auto.join(' and ')} does not see other routes, so replace auto with a coarse route (sides and channels)`, { where: o.from });
-    else {
+    if (auto.length) {
+      const cause = auto.some(id => linkEnds.some(which => pass.autoPins.has(endKey(id, which)))) ? 'could not get clear of the other line' : 'does not see other routes';
+      error('fallback-overlap', [auto[0]!, auto[0] === o.a ? o.b : o.a], `links ${o.a} and ${o.b} share a line ${where} (${ends(o.a)}; ${ends(o.b)}); the fallback route of ${auto.join(' and ')} ${cause}, so replace auto with a coarse route (sides and channels)`, { where: o.from });
+    } else {
       // Declared ports have fixed places (the port list), so the repair is in the port list or in the route.
       const fixed = [o.a, o.b].flatMap(id => { const r = layout.links.find(l => l.id === id)?.route; return r ? [r.from, r.to].filter(e => e.placed).map(e => e.point.replace(/#1$/, '')) : []; });
       const nodes = [...new Set(fixed.map(p => p.split('.')[0]!))];
@@ -151,11 +187,11 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   const links = layout.links.filter(l => byId.has(l.id)).map(l => byId.get(l.id)!);
   const portPoints = fallback.portPoints;
   for (const p of points.values()) if (p.ends.length) portPoints.set(p.name, [{ side: p.side, at: [...pass.points.get(p.key)!] }]);
-  const ports = (layout.ports ?? []).flatMap(slot => {
-    if (!slot.port) return [];
-    const at = pass.points.get(`node:${slot.node}:${slot.side}:${slot.point}`)!;
-    return [{ id: slot.point, node: slot.node, side: slot.side, at: [...at] as RoutePoint }];
-  });
+  const ports = geo.ports?.map(p => {
+    const owner = p.group === undefined ? 'node:' + p.node : 'group:' + p.group;
+    const at = pass.points.get(`${owner}:${p.side}:${p.id}`)!;
+    return { ...p, at: [...at] as RoutePoint };
+  }) ?? [];
   return { portPoints: Object.fromEntries(portPoints), routes: { links, ...(buses.length ? { buses } : {}), ...(ports.length ? { ports } : {}) }, geometry: geo, channelLanes, errors, warnings };
 }
 

@@ -1,0 +1,22 @@
+# Rule (ADR-0033, neighbours): the node outside a group port and the member inside it are placement neighbours.
+# The members at the two ends of the chain stand at the sides of their ports, so the search has a drawing with no
+# crossing and a chain that does not turn back. The ranking compares it with the drawings without the pull.
+portograph: 3
+title: A member stands at the side of its port
+groups:
+  hall: {label: Hall, ports: [gate, door]}
+nodes:
+  lamp: {ports: [a]}
+  mast: {ports: [a]}
+  pine: {group: hall, ports: [in, next]}
+  oak: {group: hall, ports: [prev, next]}
+  elm: {group: hall, ports: [prev, next]}
+  fir: {group: hall, ports: [prev, out]}
+links:
+  - [lamp.a, hall.gate]
+  - [hall.gate, pine.in]
+  - [pine.next, oak.prev]
+  - [oak.next, elm.prev]
+  - [elm.next, fir.prev]
+  - [fir.out, hall.door]
+  - [hall.door, mast.a]
