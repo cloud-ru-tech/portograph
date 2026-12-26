@@ -155,8 +155,8 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   for (const p of points.values()) if (p.ends.length) portPoints.set(p.name, [{ side: p.side, at: [...pass.points.get(p.key)!] }]);
   const ports = (layout.ports ?? []).flatMap(slot => {
     if (!slot.port) return [];
-    const at = pass.points.get(`node:${slot.node}:${slot.side}:${slot.point}`)!;
-    return [{ id: slot.point, node: slot.node, side: slot.side, at: [...at] as RoutePoint }];
+    const at = pass.points.get(`${slot.owner.kind}:${slot.owner.id}:${slot.side}:${slot.point}`)!;
+    return [{ id: slot.point, node: slot.owner.id, side: slot.side, at: [...at] as RoutePoint }];
   });
   return { portPoints: Object.fromEntries(portPoints), routes: { links, ...(buses.length ? { buses } : {}), ...(ports.length ? { ports } : {}) }, geometry: geo, channelLanes, errors, warnings };
 }

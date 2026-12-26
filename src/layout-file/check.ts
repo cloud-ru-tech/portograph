@@ -1,6 +1,5 @@
 import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointText, linkIds } from '../link-id.js';
-import { HAND_GROUP_PORTS_UNSUPPORTED, groupPortsUnsupported, unsupportedGroupPortPath } from '../group-port-guard.js';
 import { sizesNotApplied } from '../class-style.js';
 import { parseLayout } from './parse.js';
 import { busMembers, resolveBuses } from './bus.js';
@@ -57,14 +56,9 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   const done = (resolved?: ResolvedLayout): LayoutCheck => {
     const errors = issues.filter(i => i.severity === 'error');
     const preview = resolved && errors.length && errors.every(e => e.code === 'port-align')
-      ? { ...resolved, ...(resolved.ports ? { ports: resolved.ports.map(({ align, ...s }) => alignOff.has(`${s.node} ${s.side}`) ? s : { ...s, ...(align ? { align } : {}) }) } : {}) } : undefined;
+      ? { ...resolved, ...(resolved.ports ? { ports: resolved.ports.map(({ align, ...s }) => alignOff.has(`${s.owner.id} ${s.side}`) ? s : { ...s, ...(align ? { align } : {}) }) } : {}) } : undefined;
     return { errors, warnings: issues.filter(i => i.severity === 'warning'), ...(errors.length || !resolved ? {} : { resolved }), ...(preview ? { preview } : {}) };
   };
-  const unsupported = unsupportedGroupPortPath(input);
-  if (unsupported !== undefined) {
-    error(HAND_GROUP_PORTS_UNSUPPORTED, unsupported, groupPortsUnsupported, []);
-    return done();
-  }
   const sizes = sizesNotApplied(input);
   if (sizes) issues.push(sizes);
   if (input.placement?.length) warning('placement-not-applied', '$.placement', 'Hand layout uses the supplied cells. Automatic placement was not applied.');
@@ -116,7 +110,11 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   for (const id of groupIds) {
     const rect = groupRect.get(id);
     const path = `$.groups.${id}`;
-    if (!rect) { warning('group-empty', path, `group ${id} has no members and no rectangle; it is not drawn`); continue; }
+    if (!rect) {
+      if (input.groups[id]!.ports?.length) error('group-empty', path, `group ${id} declares ports and has no default frame; give ${id} an explicit rectangle under groups`, [id]);
+      else warning('group-empty', path, `group ${id} has no members and no rectangle; it is not drawn`);
+      continue;
+    }
     const explicit = file.groups.has(id);
     // An explicit rectangle equal to the default frame is the same layout; the canonical writer omits it.
     const same = defaultRect.get(id) !== undefined && cellText(defaultRect.get(id)!) === cellText(rect);
@@ -166,8 +164,8 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     error('link-unknown', `$.links.${key}`, message, objects);
   }
 
-  // Ports: each declared port of each node is in the port list of its node one time (see "Ports" in the format).
-  const { placement, slots } = resolvePorts(input, file, parsed, nodeIds, error);
+  // Each declared port of a node or group has one place in its port list.
+  const { placement, slots } = resolvePorts(input, file, parsed, error);
 
   const shared = new Map<string, { side: Side; position?: number; path: string }>();
   const links: ResolvedLink[] = [];
@@ -180,6 +178,14 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     if (busOf.has(id)) { if (value === undefined) links.push({ id, index: i, bus: busOf.get(id)! }); continue; }
     if (value === undefined) continue;
     const link = input.links[i]!;
+    const invalidPorts = (['from', 'to'] as const).filter(which => {
+      const end = link[which];
+      if (!('group' in end) || end.port === undefined || placement.has(endpointPort(end)!)) return false;
+      // The input reader already checks the declaration. Keep the layout check safe for programmatic inputs too.
+      return !input.groups[end.group]?.ports?.filter(p => p.name === end.port)[(end.ordinal ?? 1) - 1];
+    });
+    for (const which of invalidPorts) error('port-unknown', `$.links[${i}].${which}`, `unknown group port ${endpointText(link[which])}`, [id, endpointText(link[which])]);
+    if (invalidPorts.length) continue;
     const undrawn = [link.from, link.to].filter(end => 'group' in end && !groupRect.get(end.group)).map(end => (end as { group: string }).group);
     for (const g of new Set(undrawn)) error('group-empty', path, `link ${id} ends at group ${g}, which has no members and no rectangle; give ${g} a rectangle under groups`, [id, g]);
     if (undrawn.length) continue;
@@ -192,11 +198,11 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     if (!fromRect || !toRect) continue; // a missing node is already an error
     // An end on a declared port is P: its side and position come from the port list.
     const placeEnd = (end: Endpoint, v: LinkEnd, which: 'from' | 'to'): LinkEnd | undefined => {
-      const key = 'node' in end && end.port !== undefined ? `${end.node}.${end.port}#${end.ordinal ?? 1}` : undefined;
+      const key = endpointPort(end);
       const place = key ? placement.get(key) : undefined;
-      if (place && !v.port) { error('port-side', path, `the ${which} end ${endpointText(end)} is a declared port, so its side comes from ports.${(end as { node: string }).node}; write P for this end, not ${v.side}${v.position ?? ''}`, [id, endpointText(end)]); return undefined; }
+      if (place && !v.port) { error('port-side', path, `the ${which} end ${endpointText(end)} is a declared port, so its side comes from ports.${place.owner.id}; write P for this end, not ${v.side}${v.position ?? ''}`, [id, endpointText(end)]); return undefined; }
       // A declared port without a place: the port list error (port-unplaced or a syntax error) names it; P is right.
-      if (!place && v.port && 'node' in end && end.port !== undefined && input.nodes[end.node]?.ports.some(p => p.name === end.port)) return undefined;
+      if (!place && v.port && end.port !== undefined && ('group' in end || input.nodes[end.node]?.ports.some(p => p.name === end.port))) return undefined;
       if (!place && v.port) { error('port-side', path, `the ${which} end ${endpointText(end)} is not on a placed declared port; write its side N, E, S or W in place of P`, [id, endpointText(end)]); return undefined; }
       return place ? { side: place.side, position: place.order, port: true } : v;
     };
@@ -266,7 +272,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     for (const [end, attachEnd] of [[link.from, from], [link.to, to]] as const) {
       ends.push(attachEnd);
       endPath.set(attachEnd, path);
-      if (!('node' in end) || end.port === undefined) continue;
+      if (end.port === undefined) continue;
       const prev = shared.get(attachEnd.point);
       if (!prev) { shared.set(attachEnd.point, { side: attachEnd.side, ...(attachEnd.position === undefined ? {} : { position: attachEnd.position }), path }); continue; }
       if (prev.side !== attachEnd.side) error('port-side', path, `port ${endpointText(end)} is on side ${prev.side} in ${prev.path.slice(8)} but on side ${attachEnd.side} here; a named port has one side, so use ${prev.side}`, [id, endpointText(end), prev.path.slice(8)]);
@@ -277,7 +283,7 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
   }
 
   // align: a straight link between two align sides has no one outcome (each end would follow the other).
-  const alignSide = new Set(slots.filter(x => x.align).map(x => `${x.node} ${x.side}`));
+  const alignSide = new Set(slots.filter(x => x.align).map(x => `${x.owner.id} ${x.side}`));
   for (const l of links) {
     const r = l.route;
     if (!r || !r.from.placed || !r.to.placed || !alignableRoute(r)) continue;
@@ -299,8 +305,9 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
     }
     const reported = new Set<string>();
     for (const id of bus.links) for (const end of [input.links[index.get(id)!]!.from, input.links[index.get(id)!]!.to]) {
-      if (!('node' in end) || end.port === undefined) continue;
-      const point = `${end.node}.${end.port}#${end.ordinal ?? 1}`, used = shared.get(point);
+      const point = endpointPort(end);
+      if (point === undefined) continue;
+      const used = shared.get(point);
       if (placement.has(point)) continue; // a placed port is drawn: the bus taps it, and other links may end on it too
       if (used && !reported.has(point)) { reported.add(point); error('bus-member', `$.buses.${bus.id}`, `port ${endpointText(end)} is used by bus ${bus.id} (link ${id}) and by ${used.path.slice(8)}; a bus draws its own tap, so give ${used.path.slice(8)} another port, or take ${id} out of the bus`, [bus.id, id, used.path.slice(8)]); }
     }
@@ -308,9 +315,9 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
 
   // Each slot of a port list (a port with or without a link, or a gap) holds its position on its side.
   for (const slot of slots) {
-    const end: AttachEnd = { owner: { kind: 'node', id: slot.node }, point: slot.point, side: slot.side, position: slot.order, placed: true, order: 0 };
+    const end: AttachEnd = { owner: slot.owner, point: slot.point, side: slot.side, position: slot.order, placed: true, order: 0 };
     ends.push(end);
-    endPath.set(end, `$.ports.${slot.node}`);
+    endPath.set(end, `$.ports.${slot.owner.id}`);
   }
 
   // Port positions: 1..k on each side of each owner, each number one time.
@@ -398,46 +405,67 @@ function endRect(end: Endpoint, nodes: Map<string, CellRect>, groups: Map<string
   return 'group' in end ? groups.get(end.group) : nodes.get(end.node);
 }
 
+const portPoint = (id: string, name: string, ordinal: number) => `${id}.${name}#${ordinal}`;
+const endpointPort = (end: Endpoint) => end.port === undefined ? undefined
+  : portPoint('group' in end ? end.group : end.node, end.port, end.ordinal ?? 1);
+
 function attach(end: Endpoint, value: LinkEnd, linkId: string, which: 'from' | 'to'): AttachEnd {
   const owner = 'group' in end ? { kind: 'group' as const, id: end.group } : { kind: 'node' as const, id: end.node };
-  const point = 'node' in end && end.port !== undefined ? `${end.node}.${end.port}#${end.ordinal ?? 1}` : `${linkId}:${which}`;
+  const point = endpointPort(end) ?? `${linkId}:${which}`;
   return { owner, point, side: value.side, ...(value.position === undefined ? {} : { position: value.position }), ...(value.port ? { placed: true as const } : {}), order: 0 };
 }
 
 const slotText = (name: string, ordinal: number) => ordinal === 1 ? name : `${name}#${ordinal}`;
 
-/** The port list of each node against its declared ports: one place for each declared port, and the gaps. */
-function resolvePorts(input: InputDocument, file: LayoutFile, parsed: ParseResult, nodeIds: string[],
+/** The port list of each owner against its declared ports: one place for each declared port, and the gaps. */
+function resolvePorts(input: InputDocument, file: LayoutFile, parsed: ParseResult,
   error: (code: IssueCode, path: string, message: string, ids?: string[]) => void) {
-  const placement = new Map<string, { side: Side; order: number }>();
+  const placement = new Map<string, ResolvedPortSlot>();
   const slots: ResolvedPortSlot[] = [];
-  for (const id of nodeIds) {
-    const declared = input.nodes[id]!.ports;
+  for (const id of parsed.keys.ports ?? file.ports?.keys() ?? []) {
+    if (!Object.hasOwn(input.nodes, id) && !Object.hasOwn(input.groups, id)) {
+      error('port-unknown', `$.ports.${id}`, `${id} is not a node or group of the input file; remove ports.${id}`, [id]);
+    }
+  }
+  const owners = [
+    ...Object.entries(input.nodes).map(([id, node]) => ({ owner: { kind: 'node' as const, id }, declared: node.ports })),
+    ...Object.entries(input.groups).map(([id, group]) => ({ owner: { kind: 'group' as const, id }, declared: group.ports ?? [] })),
+  ];
+  for (const { owner, declared } of owners) {
+    const { id, kind } = owner;
     const list = file.ports?.get(id), path = `$.ports.${id}`;
-    if (!declared.length) { if (list) error('port-unknown', path, `node ${id} declares no ports in the input file; remove ports.${id}`, [id]); continue; }
+    const name = `${kind} ${id}`;
+    if (!declared.length) { if (list) error('port-unknown', path, `${name} declares no ports in the input file; remove ports.${id}`, [id]); continue; }
     const counts = new Map<string, number>();
     const keys = declared.map(p => { const n = (counts.get(p.name) ?? 0) + 1; counts.set(p.name, n); return slotText(p.name, n); });
     if (!list) {
-      if (!parsed.keys.ports?.has(id)) error('port-unplaced', path, `node ${id} declares ${declared.length} port${declared.length === 1 ? '' : 's'} (${keys.slice(0, 6).join(' ')}${keys.length > 6 ? ' ...' : ''}), but ports has no entry for it; add "${id}: <side> <port> ...", with each port one time`, [id]);
+      if (!parsed.keys.ports?.has(id)) error('port-unplaced', path, `${name} declares ${declared.length} port${declared.length === 1 ? '' : 's'} (${keys.slice(0, 6).join(' ')}${keys.length > 6 ? ' ...' : ''}), but ports has no entry for it; add "${id}: <side> <port> ...", with each port one time`, [id]);
       continue;
     }
     const seen = new Set<string>();
-    for (const g of list) g.slots.forEach((slot, i) => {
-      const align = g.align ? { align: true as const } : {};
-      if ('gap' in slot) { slots.push({ node: id, side: g.side, order: i + 1, point: `${id}:gap:${g.side}:${i + 1}`, ...align }); return; }
-      const text = slotText(slot.name, slot.ordinal);
-      if (slot.ordinal > (counts.get(slot.name) ?? 0)) {
-        error('port-unknown', path, `${text} is not a declared port of node ${id}; its ports are ${keys.slice(0, 8).join(' ')}${keys.length > 8 ? ' ...' : ''}${counts.has(slot.name) ? `; ${slot.name} is declared ${counts.get(slot.name)} time${counts.get(slot.name) === 1 ? '' : 's'}` : ''}`, [id, text]);
-        return;
+    for (const g of list) {
+      if (kind === 'group' && g.align) {
+        error('group-port-align-unsupported', path, `align on side ${g.side} of ${name} is not supported yet; remove align from ports.${id} ${g.side}`, [id]);
       }
-      if (seen.has(text)) { error('port-repeat', path, `port ${text} of node ${id} is in the list two times; give each port one place`, [id, text]); return; }
-      seen.add(text);
-      const point = `${id}.${slot.name}#${slot.ordinal}`;
-      placement.set(point, { side: g.side, order: i + 1 });
-      slots.push({ node: id, side: g.side, order: i + 1, point, port: { name: slot.name, ordinal: slot.ordinal }, ...align });
-    });
+      const align = g.align ? { align: true as const } : {};
+      for (const [i, slot] of g.slots.entries()) {
+        const order = i + 1;
+        if ('gap' in slot) { slots.push({ owner, side: g.side, order, point: `${id}:gap:${g.side}:${order}`, ...align }); continue; }
+        const text = slotText(slot.name, slot.ordinal);
+        if (slot.ordinal > (counts.get(slot.name) ?? 0)) {
+          error('port-unknown', path, `${text} is not a declared port of ${name}; its ports are ${keys.slice(0, 8).join(' ')}${keys.length > 8 ? ' ...' : ''}${counts.has(slot.name) ? `; ${slot.name} is declared ${counts.get(slot.name)} time${counts.get(slot.name) === 1 ? '' : 's'}` : ''}`, [id, text]);
+          continue;
+        }
+        if (seen.has(text)) { error('port-repeat', path, `port ${text} of ${name} is in the list two times; give each port one place`, [id, text]); continue; }
+        seen.add(text);
+        const point = portPoint(id, slot.name, slot.ordinal);
+        const resolved: ResolvedPortSlot = { owner, side: g.side, order, point, port: { name: slot.name, ordinal: slot.ordinal }, ...align };
+        placement.set(point, resolved);
+        slots.push(resolved);
+      }
+    }
     const missing = keys.filter(k => !seen.has(k));
-    if (missing.length) error('port-unplaced', path, `node ${id} has ${missing.length} declared port${missing.length === 1 ? '' : 's'} without a place: ${missing.slice(0, 6).join(' ')}${missing.length > 6 ? ' ...' : ''}; add each one to a side in ports.${id}`, [id, ...missing.slice(0, 6)]);
+    if (missing.length) error('port-unplaced', path, `${name} has ${missing.length} declared port${missing.length === 1 ? '' : 's'} without a place: ${missing.slice(0, 6).join(' ')}${missing.length > 6 ? ' ...' : ''}; add each one to a side in ports.${id}`, [id, ...missing.slice(0, 6)]);
   }
   return { placement, slots };
 }
@@ -471,7 +499,7 @@ const OPPOSITE_SIDE: Record<Side, Side> = { N: 'S', S: 'N', E: 'W', W: 'E' };
 
 /** Why an inline link cannot be one straight line between its two sides (see "Inline link"), or undefined. */
 function inlineProblem(from: Endpoint, to: Endpoint, a: CellRect, b: CellRect, fs: Side, ts: Side): string | undefined {
-  if (!('node' in from) || !('node' in to)) return 'an inline link joins two node ends; a group end has no one place on its frame, so use direct or a coarse route';
+  if (!('node' in from) || !('node' in to)) return 'an inline link joins two node ends; use direct or a coarse route for a group end';
   if (ts !== OPPOSITE_SIDE[fs]) return `inline needs opposite sides (S N, N S, E W or W E); ${fs} ${ts} are not opposite, so use direct, corner or a coarse route`;
   const faces = fs === 'S' ? a.rows.end < b.rows.start : fs === 'N' ? a.rows.start > b.rows.end : fs === 'E' ? a.cols.end < b.cols.start : a.cols.start > b.cols.end;
   if (!faces) return `side ${fs} of the from end does not face the to end; the to end must be ${{ S: 'below', N: 'above', E: 'right of', W: 'left of' }[fs]} it`;

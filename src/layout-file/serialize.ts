@@ -11,7 +11,7 @@ export const cellText = (r: CellRect): string => {
 const key = (id: string): string => stringify(id).trimEnd();
 
 /**
- * Canonical writer: sections in the order layout, nodes, groups, buses, links; entries in input order;
+ * Canonical writer: sections in the order layout, nodes, groups, ports, buses, links; entries in input order;
  * groups only with a non-default rectangle or title anchor; via without the adjacent channels;
  * `a-a` as `a`. A position number is written one time for each attachment point, on its first end in input order,
  * and not on a side with one point. Keys get quotes when YAML would read them as another value. Comments are not kept.
@@ -22,7 +22,7 @@ export function stringifyLayout(layout: ResolvedLayout): string {
   const pointOf = (e: AttachEnd) => `${sideOf(e)} ${e.point}`;
   const pointsOnSide = new Map<string, Set<string>>();
   const fixed = new Map<string, number>();
-  const slotEnds: AttachEnd[] = (layout.ports ?? []).map(p => ({ owner: { kind: 'node', id: p.node }, point: p.point, side: p.side, position: p.order, order: 0 }));
+  const slotEnds: AttachEnd[] = (layout.ports ?? []).map(p => ({ owner: p.owner, point: p.point, side: p.side, position: p.order, order: 0 }));
   for (const e of [...ends, ...slotEnds]) {
     pointsOnSide.set(sideOf(e), (pointsOnSide.get(sideOf(e)) ?? new Set()).add(e.point));
     if (e.position !== undefined) fixed.set(pointOf(e), e.position);
@@ -51,11 +51,13 @@ export function stringifyLayout(layout: ResolvedLayout): string {
   }
   if (layout.ports?.length) {
     lines.push('ports:');
-    for (const n of layout.nodes) {
-      const own = layout.ports.filter(p => p.node === n.id);
-      if (!own.length) continue;
-      const groups = (['N', 'E', 'S', 'W'] as const).map(side => own.filter(p => p.side === side).sort((a, b) => a.order - b.order)).filter(g => g.length);
-      lines.push(`  ${key(n.id)}: ${groups.map(g => `${g[0]!.side}${g[0]!.align ? ' align' : ''} ${portRunsText(g)}`).join(' ')}`);
+    for (const [kind, owners] of [['node', layout.nodes], ['group', layout.groups]] as const) {
+      for (const { id } of owners) {
+        const own = layout.ports.filter(p => p.owner.kind === kind && p.owner.id === id);
+        if (!own.length) continue;
+        const sides = (['N', 'E', 'S', 'W'] as const).map(side => own.filter(p => p.side === side).sort((a, b) => a.order - b.order)).filter(g => g.length);
+        lines.push(`  ${key(id)}: ${sides.map(g => `${g[0]!.side}${g[0]!.align ? ' align' : ''} ${portRunsText(g)}`).join(' ')}`);
+      }
     }
   }
   if (layout.buses?.length) {

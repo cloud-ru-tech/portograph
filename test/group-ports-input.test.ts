@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as pg from '../src/index.js';
 import { topologyDigest, topologyMismatch } from '../src/auto/topology.js';
 
-const { autoLayout, autoLayoutParallel, checkLayoutText, convertV2, linkIds, parseInput, parseWithDiagnostics, stringifyInput } = pg;
+const { autoLayout, autoLayoutParallel, convertV2, linkIds, parseInput, parseWithDiagnostics, stringifyInput } = pg;
 const source = readFileSync(new URL('./fixtures/group-ports/named-frame-ends.yaml', import.meta.url), 'utf8');
 const header = `portograph: 3
 groups: {core: {ports: [uplink]}}
@@ -103,26 +103,26 @@ describe('named group ports in the input', () => {
   it.each([
     ['an idle group port', header, '$.groups.core.ports'],
     ['an attached group port', source, '$.groups.core.ports'],
-  ])('stops automatic and hand layout with %s', async (_name, text, path) => {
+  ])('stops automatic layout and picture checks with %s', async (_name, text, path) => {
     const doc = parseInput(text);
     const message = 'Layout does not support group ports yet';
     const autoError = expect.objectContaining({ code: 'GROUP_PORTS_UNSUPPORTED', path, message: expect.stringContaining(message) });
     expect(() => autoLayout(doc)).toThrow(autoError);
     await expect(autoLayoutParallel(doc)).rejects.toMatchObject(autoError);
-    const hand = checkLayoutText(doc, handLayout);
-    expect(hand.errors).toEqual([{ code: 'group-ports-unsupported', path, message, severity: 'error', ids: [] }]);
-    expect(hand.resolved).toBeUndefined();
+    expect((await pg.checkSheet(doc, handLayout)).defects).toMatchObject([
+      { code: 'group-ports-unsupported', location: path, message, ids: [] },
+    ]);
   });
 
-  it('refuses a programmatic group port end even when its declaration is missing', () => {
+  it('refuses a programmatic group port end even when its declaration is missing', async () => {
     const doc = parseInput(source);
     delete doc.groups.core!.ports;
     expect(() => autoLayout(doc)).toThrow(expect.objectContaining({
       code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].to',
     }));
-    expect(checkLayoutText(doc, handLayout).errors[0]).toMatchObject({
-      code: 'group-ports-unsupported', path: '$.links[0].to',
-    });
+    expect((await pg.checkSheet(doc, handLayout)).defects).toMatchObject([
+      { code: 'group-ports-unsupported', location: '$.links[0].to' },
+    ]);
     const from = { ...doc, links: [{ from: doc.links[0]!.to, to: doc.links[0]!.from }] };
     expect(() => autoLayout(from)).toThrow(expect.objectContaining({
       code: 'GROUP_PORTS_UNSUPPORTED', path: '$.links[0].from',

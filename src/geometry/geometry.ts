@@ -98,7 +98,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
   // A bus has one tap point on a side of a node, for all its member links there.
   for (const bus of layout.buses ?? []) for (const tap of bus.taps) points.get(tap.owner.id)![tap.side].set(tap.point, undefined);
   // Each slot of a port list is a point: a port with or without a link, or a gap (see "Ports" in the format).
-  for (const slot of layout.ports ?? []) points.get(slot.node)![slot.side].set(slot.point, undefined);
+  for (const slot of layout.ports ?? []) points.get(slot.owner.id)![slot.side].set(slot.point, undefined);
 
   // The measured pill is shared with the renderer, including its minimum size.
   const pillSizes = new Map<string, Record<string, { width: number; height: number }>>();
@@ -313,10 +313,10 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
   const aligned = alignPorts(layout, id => boxOf.get(id)!, (id, s) => points.get(id)![s].size, sidePitch, sideRoom);
   const ports = (layout.ports ?? []).flatMap(slot => {
     if (!slot.port) return [];
-    const b = boxOf.get(slot.node)!, k = points.get(slot.node)![slot.side].size, horizontal = slot.side === 'N' || slot.side === 'S';
-    const along = aligned.places.get(`node:${slot.node}:${slot.side}:${slot.point}`) ?? (horizontal ? b.x + slot.order * b.w / (k + 1) : b.y + slot.order * b.h / (k + 1));
+    const b = boxOf.get(slot.owner.id)!, k = points.get(slot.owner.id)![slot.side].size, horizontal = slot.side === 'N' || slot.side === 'S';
+    const along = aligned.places.get(`node:${slot.owner.id}:${slot.side}:${slot.point}`) ?? (horizontal ? b.x + slot.order * b.w / (k + 1) : b.y + slot.order * b.h / (k + 1));
     const across = slot.side === 'N' ? b.y : slot.side === 'S' ? b.y + b.h : slot.side === 'W' ? b.x : b.x + b.w;
-    return [{ id: slot.point, node: slot.node, side: slot.side, at: (horizontal ? [along, across] : [across, along]) as [number, number] }];
+    return [{ id: slot.point, node: slot.owner.id, side: slot.side, at: (horizontal ? [along, across] : [across, along]) as [number, number] }];
   });
   return { ...(ports.length ? { ports } : {}), ...(aligned.places.size ? { fixedPoints: Object.fromEntries(aligned.places) } : {}),
     ...(aligned.problems.length ? { portAlign: aligned.problems } : {}), version: 1, linkLabels: Object.fromEntries(layout.links.map(l => [l.id, { position: l.labelPosition ?? 0.5, direct: l.route?.direct === true }])), style: { ...style, nodeFont: { ...style.nodeFont }, portFont: { ...style.portFont }, groupFont: { ...style.groupFont } }, width, height, rows: ys.tracks, cols: xs.tracks, channels, nodes, groups };

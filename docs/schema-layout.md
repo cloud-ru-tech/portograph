@@ -39,7 +39,7 @@ Paths start at the repository root. Run `portograph migrate source.yaml -o input
 | `layout` | Integer, required | Must be `1`. |
 | `nodes` | Map, required | The cell of each node. Each node of the input file must have one entry. |
 | `groups` | Map | A rectangle for a group. Omit a group to get the default frame. |
-| `ports` | Map | The side and the order of each declared port of a node. Required for each node that declares ports. See [Ports](#ports). |
+| `ports` | Map | The side and order of each declared port. Required for each node or group that declares ports. See [Ports](#ports). |
 | `buses` | Map | Sets of links that are drawn as one trunk with taps. See [Buses](#buses). |
 | `links` | Map, required | The coarse route of each link. Each link of the input file must have one entry, except a member link of a bus. |
 
@@ -94,7 +94,7 @@ A group is a rectangle of cells. Nesting in the input file (`parent`) must agree
 - **Rectangle and title anchor**: `site: 1-3 1-4 bottom centre` gives both. The rectangle comes first. A rectangle alone keeps the default title anchor. An anchor alone does not create a frame for an empty group.
 - **Explicit rectangle**: `site: 1-3 1-3` uses the cell syntax. It must hold all members. Use it to make a group larger than its members, for example to align it with a neighbour or to keep empty space for links.
 - **Edge words**: `core: 1 1-9 W=west E=west` puts the `W` frame line of `core` and the `W` frame line of `west` at one line, and the same for `E`. The edge words come last, after the rectangle and the title anchor: `N=<group>`, `E=<group>`, `S=<group>`, `W=<group>`, each side at most one time. See [Edge sets](#edge-sets).
-- A group that has no members and no rectangle is not drawn. The parser gives a warning. A link that ends at this group is an error.
+- A group that has no members and no rectangle is skipped with a warning. A link that ends at this group is an error. An empty group that declares ports needs an explicit rectangle, even when its ports are idle.
 - A default frame is calculated from the inside out: a member group adds its own frame (default or explicit) to the frame of its parent.
 
 Rules for rectangles (default or explicit):
@@ -241,9 +241,9 @@ Link labels follow the longest segment. Diagonal text reads left to right and ve
 
 The side is `N`, `E`, `S` or `W`. The first side is for the `from` end, the second side is for the `to` end.
 
-- For an end on a declared port (`sw.p1`), write `P` in place of the side: the side and the order come from [Ports](#ports). `P` takes no position number. An end on a declared port with `N`, `E`, `S` or `W`, or an end without a port with `P`, is an error (`port-side`).
+- For an end on a declared node or group port (`sw.p1`, `site.uplink`), write `P` in place of the side: the side and the order come from [Ports](#ports). `P` takes no position number. An end on a declared port with `N`, `E`, `S` or `W`, or an end without a port with `P`, is an error (`port-side`).
 
-- For a group endpoint, the side is a side of the group frame. Each group end is a separate attachment point.
+- For a bare group endpoint, the side letter names a side of the frame. Each bare group end has its own attachment point.
 - A declared port is one attachment point. When several links use the same port, each of them writes `P`, and they share its one point.
 - Each bare node end (`r1` without a port) is a separate attachment point.
 
@@ -312,7 +312,7 @@ Rejected:
 - **An author label.** The layout file holds positions, not content, and an author label can claim a shape that the members do not have. The measured label cannot be wrong.
 - **Taps of the two bipartite sides on opposite sides of the trunk, checked by code.** It shows the two sides without words on a trunk in one channel. But on a trunk with turns (the 8 x 32 fabric runs `h2 v0 h8`, with leaves above and below), "the other side of the trunk" has no one meaning, and the eye still sees one shared line. The label says the shape in all cases. An author can still put the two sides on two sides of the trunk.
 - **A partial bus with a warning.** A warning still draws the false claim.
-- **A bus to a group end.** A group has no single tap point; draw such a link under `links`.
+- **A bus to a group end.** Buses tap nodes only. Draw links to bare group ends and group ports under `links`.
 
 ## Ports
 
@@ -321,22 +321,27 @@ ports:
   sw: N up1 up2 W mgmt S p1..p8 - p9..p12 E spare   # 12 access ports in two groups of 8 and 4, a gap between them
   rtr: N 100G#1..4 S 100G#5..8                       # eight ports that the input names 100G
   rail: E align p#1..12                              # each port in line with the other end of its link
+  site: W uplink - spare                            # two group ports, with an empty slot between them
 links:
   sw.p1~a.eth: P P direct                            # both ends on declared ports: P, no side, no position
   sw~mon: S N                                        # an end without a port keeps its side
+  site.uplink~gw: P E                                # a group port gets its side and slot from ports.site
 ```
 
-Ports are content: the input declares them, and the picture draws each declared port of each node as a pill on the side of the node, with its label, with or without a link. The layout file says where each one is.
+The input declares ports. The layout file gives each port a side and slot on its node or group, including idle ports.
 
-- **Spelling.** One string for each node that declares ports: groups of `<side> <slot> <slot> ...`. A side letter starts a group; the slots that follow are on that side, in order: from the left on `N` and `S`, from the top on `E` and `W`. A side can have one group only.
+`check-layout` can validate a file with group ports. Geometry, routing, picture checks and render still report `group-ports-unsupported` for these sheets.
+
+- **Spelling.** One string for each node or group that declares ports: groups of `<side> <slot> <slot> ...`. A side letter starts a group; the slots that follow are on that side, in order: from the left on `N` and `S`, from the top on `E` and `W`. A side can have one group only.
 - **A slot** is a port name, a range, or a gap:
   - `p1`: the port named `p1`. When a name is declared more than one time, `100G#2` is the second port with that name, as in a link endpoint; `100G` alone is `100G#1`.
   - `p1..p8`: the ports `p1`, `p2`, ..., `p8`: the same prefix, and the numbers at the end of the name from the first to the last, up by one. `100G#5..8` is `100G#5`, `100G#6`, `100G#7`, `100G#8`. The first and the last name must be the names that the range gives (so `p1..p03` is an error), with exact integers. `..` cannot be part of an ID, so a range is never a name. A range must not name a port that is not declared.
   - `-`: a gap, an empty slot of one port pitch. Use it to keep a physical gap, or to show port groups. A gap is not at the start or the end of a side.
+- **Each key names a node or group of the input file.** An unknown key is a `port-unknown` error at `$.ports.<id>`.
 - **Each declared port is in the list one time.** A missing port (`port-unplaced`), a name that is not declared (`port-unknown`) and a port two times (`port-repeat`) are errors.
 - **A link end on a declared port** writes `P` in the link value (see [Port side](#port-side)). The place comes only from the port list, so the file says it one time. Several links on one port share its one point.
-- **Other attachment points on the same side** (a link end without a port, a group end of a node, a bus tap without a port) come after the slots of the list, in the order of [Port order](#port-order).
-- **`align`.** The word `align` right after a side letter (`sw: E align p1..p8 W spare`) is per side. The writer keeps it in that place. A port named `align` is written `align#1`. On that side, the author asks that each slot is in line with the other end of its link:
+- **Other attachment points on the same side** (a bare node or group end, or a bus tap without a port) come after the slots of the list, in the order of [Port order](#port-order).
+- **`align`.** Group sides report `group-port-align-unsupported`. On node sides, the word `align` right after a side letter (`sw: E align p1..p8 W spare`) is per side. The writer keeps it in that place. A port named `align` is written `align#1`. On that side, the author asks that each slot is in line with the other end of its link:
   - *Target.* A slot has a target when it has a straight link: `direct`, or one channel segment without a jump or a corner, to a node end on the opposite side of the other node (`E` to `W`, `N` to `S`). The target is the place of that other end. On a side without `align`, that is its even place, and that end then does not move. On another side with `align` (a bare end there; two slots are the error *Both ends*), it is the place that the other side gets first by these rules. Two sides that wait for each other are an error. A bus tap on the slot has no target (a tap is straight to its trunk).
   - *Same place.* Two places are the same when they differ by at most 0.01 px (only float rounding is smaller). All the targets of one slot must be the same place, else it is an error that names each link and its place; a difference of 1/3 px is an error too. The slot takes the lowest of them, and each of the other ends gets that place. So the order of the links in the files does not change the result. The order, pitch and box rules below use the same 0.01 px.
   - *Slots without a target* (idle, a tap, a gap, no straight link) are evenly between the targeted slots before and after them, by slot count (gaps count). Before the first or after the last targeted slot, they are one pitch apart, from that slot outwards. The pitch is the port pitch of the side (at least the pill height and a gap).
@@ -348,7 +353,7 @@ Ports are content: the input declares them, and the picture draws each declared 
   - It is not a search and has no winner. When the places break a rule, the side keeps its even places (fixed), and the check reports `port-align`. `render --preview` draws them. The message names the ports and tells what to change: the order or a gap in the port list, the cell of the other node, a longer side, or remove `align`.
 - **Bus taps.** When the member links of a bus name a port of a node, the tap of that node is that port, on its side; all those member ends must name the same port. A tap side for that node in the bus value is an error (`bus-tap`): the side comes from the port list.
 
-What code does:
+How node slots are drawn
 
 - Each slot is one place on the side. The places are evenly spaced, as other attachment points ([Point places](#channel-router)). An idle port has its place and its pill like a linked port.
 - **A slot never moves.** Without `align`, its place comes only from the port list (side, order, gaps) and the even places of the side. No fill projection, jog removal or stub shift applies to it. So an authored gap and even physical spacing stay in the picture. A link to a declared port is straight only when its other end is at the same coordinate; else a direct link is diagonal and a channel route has a jog. When two crossing links cannot be drawn with the fixed slots, the router gives `route-overlap`; the message names both links and the port lists to change (order, gap, side), or tells to change the route.
@@ -438,7 +443,7 @@ The parser accepts any order. The canonical writer:
 - writes `groups` only for groups with a non-default rectangle or title anchor; omits a default rectangle and the default `top left` anchor,
 - removes adjacent channels from `via`,
 - writes a range `a-a` as `a`,
-- writes a port list for each node with ports, in input node order, with the sides in the order `N`, `E`, `S`, `W`; it writes a run of three or more ports as a range (`p1..p8`, `100G#5..8`) when the range reads back as the same ports, and the other ports one by one,
+- writes the port lists of nodes first, then groups, in input order within each kind, with the sides in the order `N`, `E`, `S`, `W`; it writes a run of three or more ports as a range (`p1..p8`, `100G#5..8`) when the range reads back as the same ports, and the other ports one by one,
 - writes `P` for each end on a declared port,
 - writes the size words after the cell and `fill`, and the edge words after the rectangle and the anchor, in the order `N E S W`; in each size set or edge set, the first member in input order has no word, and each other member names that first member (`b: 1 2 height=a`),
 - writes `inline` in place of `direct` for an inline link,
@@ -464,7 +469,7 @@ The parser checks the layout file against its input file. An error stops the ren
 | Group rectangle without all its members | Error |
 | A foreign node in a group rectangle | Error |
 | Two groups that are not nested share a cell | Error |
-| Group without members and without a rectangle | Warning, not drawn |
+| Group without members and without a rectangle (`group-empty`) | Error if it declares ports. Otherwise a warning, and the frame is skipped. |
 | The input has `placement` relations (`placement-not-applied`) | Warning: the cells of the layout file decide |
 | The input has text sizes or `turn: always` in `classes`, `sheet.viewport` or `minScreenPx` (`size-not-applied`) | Warning: a hand layout has fixed fonts, already turns each label on `N` and `S`, and has no viewport check |
 | A link ends at a group that is not drawn (also an `auto` link) | Error |
@@ -487,10 +492,11 @@ The parser checks the layout file against its input file. An error stops the ren
 | Two channels of the same letter next to each other, not at the start or end | Error |
 | A jump crosses a node | Error |
 | A segment goes through a blocked part of a channel | Error |
-| Port list syntax: a slot before a side, a side two times, a side without ports, a gap at the start or end, a bad range, a node two times (`port-syntax`) | Error |
-| A node with declared ports and no port list, or a declared port that is not in its list (`port-unplaced`) | Error |
-| A port list for a node without ports, or a slot that names no declared port (`port-unknown`) | Error |
+| Port list syntax: a slot before a side, a side two times, a side without ports, a gap at the start or end, a bad range, a node or group two times (`port-syntax`) | Error |
+| A node or group with declared ports and no port list, or a declared port that is not in its list (`port-unplaced`) | Error |
+| A port list for an unknown key or for a node or group without ports, or a slot that names no declared port (`port-unknown`) | Error |
 | A port two times in a port list (`port-repeat`) | Error |
+| `align` on a group side (`group-port-align-unsupported`) | Error |
 | An end on a placed declared port without `P`, or `P` on another end (`port-side`) | Error |
 | A straight link between two sides with `align`; `align` not right after a side letter, or two times (`port-align`, `port-syntax`) | Error |
 | On a side with `align`: two targets of one slot differ by more than 0.01 px; two sides that wait for each other; targets that break the written order or the pitch; a slot off the box side; no room for the other points after the slots (`port-align`, from the router; the check reports it) | Error |
@@ -581,7 +587,7 @@ A list of values in input order (`- S N`) uses fewer tokens (about 5 for each li
 
 ### A port list on the node, `P` on the link end
 
-The first format put the side on each link end and had no port list: "a port list on the node is a second place for the same information". That was true only while the picture drew only linked ports. Ports are content: each declared port is drawn, and a port without a link needs a place. So the place of a declared port is in one place, the port list of its node, with the physical order. A link end on that port writes `P`, which repeats nothing. An end without a declared port keeps its side on the link end, as before.
+The first format put the side on each link end and had no port list: "a port list on the node is a second place for the same information". That was true only while the picture drew only linked ports. Ports are content: each declared port is drawn, and a port without a link needs a place. So the place of a declared port is in one place, the port list of its node or group, with the physical order. A link end on that port writes `P`, which repeats nothing. An end without a declared port keeps its side on the link end, as before.
 
 ## Hand tests: awkward parts and changes
 
@@ -663,6 +669,8 @@ const check = checkLayoutText(input, layoutText); // { errors, warnings, resolve
 const geometry = computeGeometry(input, check.resolved!, { lanes }); // lanes is optional
 const canonical = stringifyLayout(check.resolved!);
 ```
+
+`checkLayoutText` returns the port and gap slots in `resolved.ports`. Each slot has an `owner` record with a `kind` (`node` or `group`) and an `id`, plus its side and order.
 
 The geometry step measures. It does not move a node and does not select a side or a route.
 - A node box gets its size from its label, icon, attachment points per side and port labels. It is centred in its cell or span.
