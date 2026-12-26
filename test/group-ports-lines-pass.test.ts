@@ -118,6 +118,30 @@ describe('one pass on one drawing', () => {
   });
 });
 
+describe('a link between two ports of one group', () => {
+  it('runs straight inside the group', () => {
+    const net = network(`groups: {hall: {label: Hall, ports: [west, east]}}
+nodes:
+  a: {ports: [p]}
+  b: {ports: [p]}
+  n: {group: hall}
+links: [[a.p, hall.west], [b.p, hall.east], [hall.west, hall.east]]
+`);
+    const base = routed(net, { hall: [200, 0, 240, 300], a: [0, 70], b: [600, 170], n: [290, 220] }), id = 'hall.west~hall.east';
+    expect(portLinks(net, base.drawing)).toContain(id);
+    const next = portLines(net, base, portLineWork(), 'bent')!;
+    expect(evaluate(net, next.drawing).errors).toEqual([]);
+    expect(bends(base.drawing).get(id)).toBeGreaterThan(0);
+    expect(bends(next.drawing).get(id)).toBe(0);
+  });
+
+  it('is not a link of a port to itself, which keeps its loop', () => {
+    const doc = pg.parse('portograph: 3\ngroups: {hall: {label: Hall, ports: [west]}}\nnodes: {n: {group: hall}, a: {}}\nlinks: [[a, hall.west], [hall.west, hall.west]]\n');
+    const { recommended } = pg.autoLayout(doc);
+    expect(portLinks(makeNetwork(doc), recommended.drawing)).toEqual(['a~hall.west']);
+  });
+});
+
 describe('the small steps of a square route', () => {
   it('go when the run beside them can move', () => {
     const net = network(`groups: {hall: {label: Hall, ports: [door]}}

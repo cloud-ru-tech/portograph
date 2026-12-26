@@ -73,12 +73,12 @@ export const portLineBound = (links: number, ports: number, mode: 'ports' | 'ben
 const pinsOf = (d: Pick<Drawing, 'pins'>) => new Map(d.pins.map(p => [p.id, p]));
 
 /** The links of this pass, in network order (the content rank of the solver, R3): an end on a frame, two different
- * owners, and no shared port of a node. `labels`: also the links with a label. */
+ * ports, and no shared port of a node. `labels`: also the links with a label. */
 export function portLinks(net: Network, d: Drawing, labels = true): string[] {
   const ends = frameEnds(d.items), pins = pinsOf(d);
   return net.links.filter(w => {
     const pair = [pins.get(w.from)!, pins.get(w.to)!];
-    return pair[0]!.owner !== pair[1]!.owner && (labels || !w.label) && pair.some(ends.onFrame) && pair.every(p => ends.onFrame(p) || !p.fan);
+    return w.from !== w.to && (labels || !w.label) && pair.some(ends.onFrame) && pair.every(p => ends.onFrame(p) || !p.fan);
   }).map(w => w.id);
 }
 

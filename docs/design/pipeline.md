@@ -131,7 +131,7 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
 The `port-lines` revision (`port-lines.ts`) draws the links at the ends on a frame ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
 A node link gets a chord from `direct-lines`; that pass has no lane for a shared port and no direction for an inward end.
 
-- **Links.** Each link with an end on a frame and two different owners. A link at a shared port of a node keeps its route.
+- **Links.** Each link with an end on a frame and two different ports, also between two ports of one group. A link at a shared port of a node keeps its route.
   A sheet with no end on a frame has no such link, so its drawing does not change.
 - **Lanes.** Each link of a shared port keeps its own lane on the edge of the box, at the pitch of the orthogonal router
   (`laneStep`, `lanes.ts`). The lanes of one side stand in the order of the directions from the port to the partners. A link that goes
