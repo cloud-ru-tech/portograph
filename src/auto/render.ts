@@ -3,8 +3,6 @@ import { labelArea, validLabelRun } from './link-labels.js';
 import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
-import {drawingSource} from './bind.js';
-import { refuseGroupPortExport } from '../group-port-guard.js';
 /**
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
@@ -29,7 +27,7 @@ import { drawioOrder, haloParents } from './halo.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
-import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
+import { cellId, drawingBindings, drawingSource, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
 import { linkLabelBinding } from '../drawio-binding.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
@@ -284,10 +282,11 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
  * The SVG file, with the native binding contract of schema 1 (docs/svg-binding-contract.md). `doc` is the topology of
  * the drawing. The `meta` option and the legend read it, and without it the record of `bindDrawing` is used.
  */
-export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, doc?: BindingDocument): string {
+export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, source?: BindingDocument): string {
+  const doc=exportSource(d,source);
   const palette=paint(theme,'svg');
   const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
-  const css=svgAppearance(drawingSource(d)?.css,theme);
+  const css=svgAppearance(doc?.css,theme);
   const ix = index(d), strip=footer(d,palette,options,css,doc), c=strip.canvas;
   // The root carries the document background: no element is drawn only to be a background (see mediaStyles).
   const parts: string[] = theme==='auto' ? [element('style',{},mediaStyles(d.pins.some(compactLabel)))] : [];
@@ -321,11 +320,11 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 
 // ---------------------------------------------------------------- PNG
 
-export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}): Buffer {
+export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}, source?: BindingDocument): Buffer {
   refuseMetaSelection(options.meta,'PNG');
-  const {canvas}=footer(d,paint(theme,'png'),options);
+  const {canvas}=footer(d,paint(theme,'png'),options,undefined,source ?? drawingSource(d));
   checkRasterSize(canvas.w,canvas.h,scale);
-  const svg = renderAutoSvg(d,theme==='auto'?'light':theme,options);
+  const svg = renderAutoSvg(d,theme==='auto'?'light':theme,options,source);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'zoom', value: scale },
     background: svgBackground(svg),
@@ -439,13 +438,13 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
  * `doc` is the topology of the drawing: it gives the author's `meta:`, link ids and node names. Without it the
  * record of `bindDrawing` is used, and without that the binding comes from the drawing alone.
  */
-export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: BindingDocument, options:ExportOptions={}): string {
-  refuseGroupPortExport('draw.io export', doc ?? drawingSource(d), d);
+export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: BindingDocument, options:ExportOptions={}): string {
+  const doc=exportSource(d,source);
   refuseMetaSelection(options.meta,'draw.io');
   const palette=paint(theme,'drawio');
   const ix = index(d);
   const bound = drawingBindings(d, doc);
-  const css=cellAppearance((doc??drawingSource(d))?.css,theme);
+  const css=cellAppearance(doc?.css,theme);
   const strip=footer(d,palette,options,css,doc);
   const world = { x: d.canvas.x, y: d.canvas.y };
   const claimed = new Set<string>();

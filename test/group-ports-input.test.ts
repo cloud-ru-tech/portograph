@@ -133,7 +133,7 @@ links: [[core, relay, {id: trunk}]]
   const old = parseInput(oldSource), document = parseInput(newSource);
   const hand = 'layout: 1\nnodes: {leaf: "1 1", relay: "3 1"}\nlinks: {trunk: S N}\n';
   const path = '$.groups.core.ports';
-  const autoError = { code: 'GROUP_PORTS_UNSUPPORTED', path };
+  const autoError = { code: 'GROUP_PORT_DRAWING_MISMATCH', path };
   const handError = { code: 'group-ports-unsupported', path };
   let drawing: pg.Drawing;
   let saved: string;
@@ -164,7 +164,7 @@ links: [[core, relay, {id: trunk}]]
     await expect(pg.routeLayout(document, auto)).rejects.toMatchObject(handError);
   });
 
-  it('refuses draw.io and metadata of an older automatic drawing with the supplied or bound topology in Node and browser exports', async () => {
+  it('refuses plain SVG, draw.io and metadata of an older automatic drawing with the supplied or bound topology in Node and browser exports', async () => {
     const node = await import(pathToFileURL('dist/index.js').href) as typeof pg;
     const browser = await import(pathToFileURL('dist/browser.js').href) as typeof pg;
     for (const lib of [node, browser]) {
@@ -172,7 +172,7 @@ links: [[core, relay, {id: trunk}]]
       const older = lib.layout(current, { fast: true }).drawing;
       const model = { document, drawing: older };
       for (const render of [
-        () => lib.render(model, { meta: ['zone'] }), () => lib.drawio(model),
+        () => lib.render(model), () => lib.render(model, { meta: ['zone'] }), () => lib.drawio(model),
         () => lib.renderAutoSvg(older, undefined, { meta: ['zone'] }, document),
         () => lib.renderAutoDrawio(older, undefined, document),
         () => lib.autoSvgDiagnostics(older, ['zone'], document), () => lib.autoDrawioDiagnostics(older, document),
@@ -217,7 +217,7 @@ links: [[core, relay, {id: trunk}]]
       writeFileSync(drawio, xml);
       const cli = (...args: string[]) => spawnSync(process.execPath, ['bin/portograph.mjs', ...args], { encoding: 'utf8' });
       for (const [args, error] of [
-        [['render', input, '--format', 'drawio'], autoError],
+        [['render', input, '--layout', previous, '--format', 'drawio'], { message: expect.stringContaining(path) }],
         [['render', input, '--layout', previous, '--format', 'svg'], { message: expect.stringContaining(path) }],
       ] as const) {
         const run = cli(...args, '-o', '-', '--diagnostics', 'json');

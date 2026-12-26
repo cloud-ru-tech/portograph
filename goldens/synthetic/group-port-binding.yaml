@@ -1,0 +1,13 @@
+# Expected: two links retain their own identities at one named group port, and the repeated idle port keeps its own binding.
+portograph: 3
+groups:
+  grove:
+    ports:
+      - {name: gate, class: uplink, meta: {channel: west}}
+      - {name: gate, meta: {channel: spare}}
+nodes:
+  fern: {group: grove, ports: [branch]}
+  ash: {ports: [root]}
+links:
+  - [ash.root, grove.gate, {id: approach}]
+  - [grove.gate, fern.branch, {id: branch}]

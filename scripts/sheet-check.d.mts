@@ -5,7 +5,7 @@ export function endText(end: object): string;
 export function drawingLinkIds(doc: { links: object[] }): string[];
 export function contractEnd(end: object): string;
 export function contractLinkIds(doc: { links: object[] }): string[];
-export function declaredPorts(doc: Doc): { node: string; port: string; ordinal: number; class?: string }[];
+export function declaredPorts(doc: Doc): (({ node: string } | { group: string }) & { port: string; ordinal: number; class?: string })[];
 export function framedDuos(doc: Doc): { id: string; nodes: [string, string]; label?: string; parent?: string }[];
 export function bendCount(points: { x: number; y: number }[]): number;
 export function crossingCount(links: { points: { x: number; y: number }[] }[]): number;

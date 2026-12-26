@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as api from '../../src/index.js';
 import {
   bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
@@ -64,6 +65,20 @@ describe('link ids', () => {
 });
 
 describe('wiringProblems', () => {
+  it('checks both occurrences of a group port and detects a wrong owner attribute or attachment', () => {
+    const text = readFileSync(new URL('../../goldens/synthetic/group-port-binding.yaml', import.meta.url), 'utf8');
+    const doc = api.parse(text), model = api.layout(doc, { fast: true });
+    const xml = api.drawio(model);
+    expect(wiringProblems(doc, model.drawing)).toEqual([]);
+    expect(drawioProblems(doc, xml, model.drawing)).toEqual([]);
+    expect(drawioProblems(doc, xml.replace('pg-group="grove"', 'pg-node="grove"'), model.drawing))
+      .toContain('port grove:gate must have pg-group=grove and no pg-node');
+    expect(drawioProblems(doc, xml.replace('target="pg-port~grove~gate~1"', 'target="pg-group~grove"'), model.drawing))
+      .toContain('link approach target binds to group grove, not to grove:gate');
+    const missingIdle = { ...model.drawing, pins: model.drawing.pins.filter(pin => pin.id !== 'grove.gate#2') };
+    expect(wiringProblems(doc, missingIdle)).toContain('port grove.gate#2 is not drawn');
+  });
+
   it('passes a drawing that carries every node, group, port and link once', () => {
     const { doc, drawing } = sheet();
     expect(wiringProblems(doc, drawing)).toEqual([]);

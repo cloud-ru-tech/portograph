@@ -56,7 +56,7 @@ keeps `pg-id`. The cell `id` follows from `pg-id` and is for convenience only.
 | Thing | `pg-id` | Cell `id` |
 | --- | --- | --- |
 | node | the YAML node id: `sw1` | `pg-node~sw1` |
-| port | `<node>:<port>`: `sw1:eth2`; `<node>:<port>#<n>` for the n-th port of one name, n > 1 | `pg-port~sw1~eth2~1` |
+| port | `<owner>:<port>`: `sw1:eth2` or `west:uplink`; `<owner>:<port>#<n>` for the n-th port of one name, n > 1 | `pg-port~sw1~eth2~1` or `pg-port~west~uplink~1` |
 | link | see section 2.1 | `pg-link~<link id>` |
 | group | the YAML group id: `west`. Every group is bound | `pg-group~west` |
 | group title | — (the cell has `pg-of`) | `pg-groupTitle~<group id>` |
@@ -68,7 +68,7 @@ keeps `pg-id`. The cell `id` follows from `pg-id` and is for convenience only.
 In a cell `id`, the separator is `~`. The export writes a `%` or a `~` inside a part as `%25` or
 `%7e`, so two different things cannot get the same cell `id`.
 
-A link with a group end is one link and one cell. Its `pg-from` or `pg-to` is the group id, and the
+A link with an unnamed group end is one link and one cell. Its `pg-from` or `pg-to` is the group id, and the
 edge attaches to the group cell (section 3.4). The export does not expand a group end into member links.
 
 The rows for a group title and a link label give the ids of the separate cells. Look for them when text is drawn separately (section 3.1). A reader must look for them first, because a later export
@@ -79,8 +79,9 @@ can write them without a change of the schema version.
 1. A link with `id:` in the YAML has that id.
 2. Any other link has `<from>-><to>`, in YAML direction. An end is:
    - `<node>:<port>` for a named port (`<node>:<port>#<n>` when n > 1),
+   - `<group>:<port>` for a named port of a group (`<group>:<port>#<n>` when n > 1),
    - `<node>` for an anonymous port (the YAML end names a node and no port),
-   - `<group>` for a group end.
+   - `<group>` for an unnamed group end.
 3. When that id is already used, the link gets `<from>-><to>@<k>`, with the smallest free k from 2.
    Rule 2 goes through the links in YAML order.
 
@@ -110,7 +111,8 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | `pg-schema` | root cell `id="0"` | `1` |
 | `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` and `duo-title` today |
 | `pg-id` | node, port, link, group | the id from section 2 |
-| `pg-node` | port | the node id |
+| `pg-node` | port on a node | the node id |
+| `pg-group` | port on a group | the group id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
 | `pg-from` | link | the `from` end, in the form of section 2.1, rule 2 |
 | `pg-to` | link | the `to` end, in the same form |
@@ -129,9 +131,8 @@ direction, for example the transmit counter of the `pg-from` port.
 reconnect of a link changes the mxCell `source` or `target` only, and `pg-from` and `pg-to` keep
 the old ends. A reader that must follow such edits compares them with `source` and `target`.
 
-`pg-from` and `pg-to` name a port cell only when the end is a named port. An anonymous port has no
-cell, and the link ends on the node cell. A group end has no cell of its own, and the link ends on
-the group cell.
+`pg-from` and `pg-to` name a port cell when the end is a named port of a node or group. An
+anonymous port or unnamed group end has no cell of its own. Its link ends on the owner cell.
 
 A link end is pinned to a point of the drawn path. On a named port this is the point where the path
 leaves the port box; an outer end (a corrected end, `outerEnds` in the saved layout) is pinned at the
@@ -204,11 +205,15 @@ the earlier engine.
 
 ### 3.4 Shared ports, anonymous ports and group ends
 
-Two or more links can end on one named port. Each link is one connector with its own `pg-id`, and
-each of them attaches to the port cell. There is no joint cell.
+Two or more links can end on one named port, including from both sides of a group frame. Each link
+is one connector with its own `pg-id` and attaches to the port cell.
 
-A link that ends on an anonymous port attaches to the node cell. A link that ends on a group
-attaches to the group cell. The connector paints the dot of that end, so no cell stands for the end.
+Every named port cell is a child of its owner cell, including idle ports. Exactly one owner
+attribute is present. Resolve `pg-node` to a node's `pg-id` or `pg-group` to a group's `pg-id`.
+Readers that expect `pg-node` on every named port must add support for `pg-group` in schema 1.
+
+A link that ends on an anonymous port attaches to the node cell. A link with an unnamed group
+end attaches to the group cell. The connector paints the dot of that end, so no cell stands for the end.
 The link keeps its YAML direction, `pg-id`, `pg-from`, `pg-to`, class, metadata and label.
 
 A dot that no link ends on is a locked mark, a child of its owner, with the id
@@ -285,9 +290,9 @@ thing that owns it:
 | port `meta:` | the identity of the interface on that host | `device`, `ifname` |
 | link `meta:` | a property of the link itself, and the exceptions below | `capacity`, `bind` |
 
-A link needs no copy of the identity. Its `pg-from` and `pg-to` name the two ports, and each port
-names its node with `pg-node`. A reader gets the identity of a link from the port and the node at
-one end. A copy on the link is a second value that can become different from the first.
+A link between named ports needs no copy of the identity. Its `pg-from` and `pg-to` name the two
+ports, and each port names its owner with `pg-node` or `pg-group`. A reader gets the identity from
+the port and owner at the relevant end. A copy on the link can become different from the first.
 
 Write the identity on the link only when the ends do not give it:
 
@@ -364,7 +369,7 @@ schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, 
 - the author stylesheet is unavailable,
 - an authored link id that has the form of a derived engine id is read as a derived id,
 - the declared classes are unknown, so a class that sets only text names its own legend row and
-  `pg-symbol`. `renderAutoPng` has no `document` argument, so the PNG of such a copy keeps those rows too.
+  `pg-symbol`. The PNG of such a copy keeps those rows too, unless the caller supplies the document.
 
 ## 6. Versioning
 
@@ -373,6 +378,7 @@ schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, 
   attribute or a kind that it does not know.
 - A change to an id format or to the meaning of an attribute increments the version. The cell ids of a
   hand layout (section 7) are not part of the binding.
+- Named ports on groups use the same schema 1 identity format as named ports on nodes.
 - `pg-rules` is reserved for binding rules on the root cell. The export does not write it yet, and
   `meta:` cannot set it, because all `pg-` keys are reserved. A reader must ignore it until a later
   version defines its content.

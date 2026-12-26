@@ -55,8 +55,8 @@ same `data-id`, so always select by the kind and the ID together:
 ### 2.1 Link IDs
 
 1. A link with `id:` in the YAML has that ID.
-2. Any other link has the generated ID `<from>~<to>`, in YAML direction. An end is `<node>.<port>`
-   for a named port (`<node>.<port>#<n>` for the n-th port of one name, n > 1), `<node>` for an
+2. Any other link has the generated ID `<from>~<to>`, in YAML direction. An end is `<owner>.<port>`
+   for a named port (`<owner>.<port>#<n>` for the n-th port of one name, n > 1), `<node>` for an
    unnamed port and `<group>` for a group endpoint.
 3. The second and each subsequent link with the same generated ID get `@2`, `@3`, and so on, in
    YAML order.
@@ -73,7 +73,7 @@ change their IDs. Give a link an `id:` when a reader must find it through such c
 
 | `data-kind` | Port | `data-id` |
 | --- | --- | --- |
-| `named` | a port that the node declares | `<node>.<port>`, or `<node>.<port>#<n>` for the n-th port of one name, n > 1. It follows from the YAML names only |
+| `named` | a port declared by a node or group | `<owner>.<port>`, or `<owner>.<port>#<n>` for the n-th port of one name, n > 1. The owner is the node or group ID |
 | `anonymous` | an unnamed port: the own point of a link end that names only a node. The two ends of a bus tap that are not named ports are also `anonymous`: the point on the member node, and the joint on the bus | generated. It can change when the links change |
 | `frame` | a group endpoint: a link end on the frame of a group | generated. It can change when the links change |
 
@@ -127,16 +127,16 @@ All attribute values are strings.
 
 ### 4.1 The owner of a port
 
-Read `data-owner` on the port element. It is the `data-id` of the node for a `named` or an
-`anonymous` port, and the `data-id` of the group for a `frame` port. The joint of a bus tap is an
-`anonymous` port that has the `data-id` of the bus as its owner. Thus the owner of an `anonymous`
-port is a node or a bus.
+Read `data-owner` on the port element. For a `named` port, resolve that ID to the element with
+that `data-id` and `data-pg-kind="node"` or `data-pg-kind="group"`. Readers that assume every
+`named` port belongs to a node must add support for group owners in schema 1. A `frame` port
+belongs to a group. An `anonymous` port belongs to a node, or to a bus for the joint of a bus tap.
 
 A port element is not a child of the element of its owner. Do not use the element tree.
 
 ### 4.2 The two ends of a link
 
-`data-from` and `data-to` name port elements. To find the node at an end, find the element
+`data-from` and `data-to` name port elements. To find the owner at an end, find the element
 `[data-pg-kind="port"]` with that `data-id` and read its `data-owner`. Each end of each link and of
 each bus tap has a port element.
 
@@ -312,8 +312,8 @@ To read the metadata of a link, find the link (section 4.3). On a `link` element
 
 - A link with a label has two elements. Only the `link` element carries the metadata. From a
   `link-label` element, follow `data-cable` to the link.
-- A node is one element. Its ports are separate elements, and each one carries only the `meta:` of
-  the port, not that of the node.
+- A node or group is one element. Each of its named ports is a separate element and carries its own
+  selected `meta:`. Read the owner's element for its metadata.
 - An unnamed port and a group endpoint have no `meta:` in the YAML and get no metadata attribute.
 - A duo whose two nodes have different parents has no frame and no element, so the export cannot
   write its `meta:`. When such a duo has a selected key, the CLI gives the warning
@@ -342,6 +342,7 @@ schema version:
 - A new attribute or a new `data-pg-kind` value does not change the version. A reader must ignore
   an attribute or a kind that it does not know.
 - A change to an ID format of section 2, or to the meaning of an attribute, increments the version.
+- Named ports on groups use the same schema 1 identity format as named ports on nodes.
 
 ### 7.1 A file from 0.6.0
 

@@ -43,24 +43,23 @@ const holds = (outer, inner) => inner.x >= outer.x - EPS && inner.y >= outer.y -
 const holdsPoint = (outer, p) => holds(outer, { x: p.x, y: p.y, w: 0, h: 0 });
 const visible = (text) => typeof text === 'string' && text.trim() !== '';
 
-/** The end text of a link end in the drawing's link ids (src/link-id.ts): `r1`, `r1.eth`, `r1.eth#2` or a group id. */
-export function endText(end) {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return (end.ordinal ?? 1) === 1 ? `${end.node}.${end.port}` : `${end.node}.${end.port}#${end.ordinal}`;
+function portText(end, separator) {
+  const owner = 'group' in end ? end.group : end.node;
+  if (end.port === undefined) return owner;
+  const name = `${owner}${separator}${end.port}`;
+  return (end.ordinal ?? 1) === 1 ? name : `${name}#${end.ordinal}`;
 }
+
+/** The end text in a drawing's link id: an owner id, or `owner.port` with `#n` for repeated names. */
+export const endText = (end) => portText(end, '.');
 
 /** The link ids of the drawing, in input order: the authored `id`, else `<from>~<to>`, then `@2`, `@3` for a repeat (src/link-id.ts). */
 export function drawingLinkIds(doc) {
   return derivedIds(doc, endText, '~');
 }
 
-/** The end of a link in the draw.io binding contract (section 2.1): `<node>:<port>`, `<node>:<port>#<n>` when n > 1, `<node>` or `<group>`. */
-export function contractEnd(end) {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return (end.ordinal ?? 1) === 1 ? `${end.node}:${end.port}` : `${end.node}:${end.port}#${end.ordinal}`;
-}
+/** The end of a link in the draw.io contract: an owner id, or `owner:port` with `#n` for repeated names. */
+export const contractEnd = (end) => portText(end, ':');
 
 /** The `pg-id` of each link in the draw.io binding contract (section 2.1), in input order: rule 1, else rule 2 and rule 3. */
 export function contractLinkIds(doc) {
@@ -78,16 +77,17 @@ function derivedIds(doc, text, separator) {
   });
 }
 
-/** Every declared port of the input, as `{ node, port, ordinal, class }`, with the ordinal of its name on its node. */
+/** Every declared port of a node or group, with the ordinal of its name on that owner. */
 export function declaredPorts(doc) {
-  return Object.entries(doc.nodes).flatMap(([node, value]) => {
+  const portsOf = (kind, owners) => Object.entries(owners).flatMap(([id, value]) => {
     const seen = new Map();
     return (value.ports ?? []).map((port) => {
       const ordinal = (seen.get(port.name) ?? 0) + 1;
       seen.set(port.name, ordinal);
-      return { node, port: port.name, ordinal, class: port.class };
+      return { [kind]: id, port: port.name, ordinal, class: port.class };
     });
   });
+  return [...portsOf('node', doc.nodes), ...portsOf('group', doc.groups)];
 }
 
 /**
@@ -153,7 +153,7 @@ function unique(list, key, name, found) {
 }
 
 /**
- * Whether the drawing carries the input: every node and group once with its parent, every declared port once on its node, every link once
+ * Whether the drawing carries the input: every node and group once with its parent, every declared port once on its owner, every link once
  * with its two ends, or once as a member of a complete mesh bus with one tap per member node. A framed duo (`framedDuos`) is one internal
  * group with `duoId`, in the former parent of its members, around exactly its two members. Nothing else is drawn.
  */
@@ -203,10 +203,11 @@ export function wiringProblems(doc, drawing) {
   const declared = new Set();
   for (const port of declaredPorts(doc)) {
     const id = endText(port);
+    const owner = 'group' in port ? port.group : port.node;
     declared.add(id);
     const pin = pins.get(id);
     if (pin === undefined) found.add(`port ${id} is not drawn`);
-    else if (pin.kind !== 'named' || pin.owner !== port.node) found.add(`port ${id} is drawn as a ${pin.kind} terminal of ${pin.owner}`);
+    else if (pin.kind !== 'named' || pin.owner !== owner) found.add(`port ${id} is drawn as a ${pin.kind} terminal of ${pin.owner}`);
   }
   for (const pin of drawing.pins) {
     if (!bodies.has(pin.owner)) found.add(`terminal ${pin.id} belongs to ${pin.owner}, which is not drawn`);
@@ -247,9 +248,13 @@ export function wiringProblems(doc, drawing) {
 /** Why a drawn terminal is not the authored end, or `undefined`. */
 function endProblem(end, pin, pinId) {
   if (pin === undefined) return `terminal ${pinId} is not drawn`;
+  if (end.port !== undefined) {
+    const owner = 'group' in end ? end.group : end.node;
+    return pin.kind === 'named' && pin.id === endText(end) && pin.owner === owner
+      ? undefined : `end ${endText(end)} is drawn on ${pin.kind} ${pin.id}`;
+  }
   if ('group' in end) return pin.kind === 'frame' && pin.owner === end.group ? undefined : `end ${end.group} is a frame, drawn on ${pin.kind} ${pin.id}`;
-  if (end.port === undefined) return pin.kind === 'anonymous' && pin.owner === end.node ? undefined : `end ${end.node} is unnamed, drawn on ${pin.kind} ${pin.id}`;
-  return pin.kind === 'named' && pin.id === endText(end) ? undefined : `end ${endText(end)} is drawn on ${pin.kind} ${pin.id}`;
+  return pin.kind === 'anonymous' && pin.owner === end.node ? undefined : `end ${end.node} is unnamed, drawn on ${pin.kind} ${pin.id}`;
 }
 
 /** A mesh bus is a complete graph of one overlay class on three or more nodes, with one tap from each member node to the bus. */
@@ -565,9 +570,14 @@ export function drawioProblems(doc, xml, drawing) {
     declared.add(id);
     const cell = one(ports, 'port', id);
     if (cell === undefined) continue;
-    if (cell.attr('pg-node') !== port.node || cell.attr('pg-port') !== port.port) found.add(`port ${id} has pg-node ${cell.attr('pg-node')} and pg-port ${cell.attr('pg-port')}`);
-    const owner = nodes.get(port.node)?.[0];
-    if (owner !== undefined && cell.parent !== owner.id) found.add(`port ${id} is a child of ${cell.parent}, not of its node cell ${owner.id}`);
+    const group = 'group' in port;
+    const kind = group ? 'group' : 'node', ownerId = group ? port.group : port.node;
+    const ownerKey = `pg-${kind}`, otherKey = group ? 'pg-node' : 'pg-group';
+    if (cell.attr(ownerKey) !== ownerId || cell.attr(otherKey) !== undefined)
+      found.add(`port ${id} must have ${ownerKey}=${ownerId} and no ${otherKey}`);
+    if (cell.attr('pg-port') !== port.port) found.add(`port ${id} has pg-port ${cell.attr('pg-port')}, expected ${port.port}`);
+    const owner = (group ? groups : nodes).get(ownerId)?.[0];
+    if (owner !== undefined && cell.parent !== owner.id) found.add(`port ${id} is a child of ${cell.parent}, not of its ${kind} cell ${owner.id}`);
     classProblem(`port ${id}`, cell, port.class);
     const face = pinSide.get(endText(port));
     if (cell.attr('pg-side') !== face) found.add(`port ${id} has pg-side ${cell.attr('pg-side') ?? '(none)'}, the drawing puts it on ${face ?? '(no face)'}`);
@@ -594,10 +604,11 @@ export function drawioProblems(doc, xml, drawing) {
       classProblem(`link ${id} cell ${run.id}`, run, link.class);
     }
     const ordered = [...runs].sort((a, b) => Number(a.attr('pg-run') ?? 0) - Number(b.attr('pg-run') ?? 0));
-    for (const [end, cell, which] of [[from, ordered[0], 'source'], [to, ordered.at(-1), 'target']]) {
+    for (const [end, authored, cell, which] of [[from, link.from, ordered[0], 'source'], [to, link.to, ordered.at(-1), 'target']]) {
+      const kind = authored.port !== undefined ? 'port' : 'group' in authored ? 'group' : 'node';
       const owner = boundOwner(cells, cell.inner.getAttribute(which) ?? undefined);
       if (owner === undefined) found.add(`link ${id} has no ${which} cell`);
-      else if (owner.attr('pg-id') !== end || !['port', 'node', 'group'].includes(owner.attr('pg-kind'))) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${end}`);
+      else if (owner.attr('pg-id') !== end || owner.attr('pg-kind') !== kind) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${end}`);
     }
     if (visible(link.label) && !runs.some((run) => visible(run.attr('label'))) && !bound('link-label').some((cell) => cell.attr('pg-of') === id)) found.add(`link ${id} lost its label`);
   }

@@ -29,13 +29,13 @@ export interface BindingDocument {
   css?: string;
   /** The declared classes: the legend and `pg-symbol` leave out those that set only text. */
   classes?: InputDocument['classes'];
-  groups: Readonly<Record<string, { meta?: Meta; ports?: readonly Pick<Port, 'name'>[] }>>;
-  nodes: Readonly<Record<string, { label?: string; meta?: Meta; ports: readonly { name: string; meta?: Meta }[] }>>;
+  groups: Readonly<Record<string, { meta?: Meta; ports?: readonly Pick<Port, 'name' | 'meta'>[] }>>;
+  nodes: Readonly<Record<string, { label?: string; meta?: Meta; ports: readonly Pick<Port, 'name' | 'meta'>[] }>>;
   links: readonly { id?: string; from: Endpoint; to: Endpoint; meta?: Meta }[];
   duos?: Readonly<Record<string, { nodes: readonly [string, string]; label?: string; meta?: Meta }>>;
 }
 
-export interface PortIdentity { node: string; port: string; ordinal: number; meta?: Meta | undefined }
+export interface PortIdentity { owner: string; ownerKind: 'node' | 'group'; port: string; ordinal: number; meta?: Meta | undefined }
 export interface LinkIdentity { id: string; from: string; to: string; meta?: Meta | undefined }
 /** The face of a node, in the letters of the engines. */
 export type Face = 'N' | 'S' | 'W' | 'E';
@@ -85,9 +85,9 @@ export function withTooltip(own: Binding, text: string | undefined): Binding {
 
 /** The name of one link end that does not depend on link order (contract section 2.1, rule 2). */
 export function endpointId(end: Endpoint): string {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return `${end.node}:${end.port}${(end.ordinal ?? 1) > 1 ? `#${end.ordinal}` : ''}`;
+  const owner = 'group' in end ? end.group : end.node;
+  if (end.port === undefined) return owner;
+  return portId({ owner, port: end.port, ordinal: end.ordinal ?? 1 });
 }
 
 /** One stable id per link, in document order (contract section 2.1). */
@@ -117,22 +117,26 @@ export function authoredLinks(doc: BindingDocument | undefined): Map<string, Lin
   return found;
 }
 
-/** Each declared port by the id of its pin (`<node>.<port>`, `#<n>` for a repeated name). Both exports find the `meta:` of a port here. */
-export function authoredPorts(doc: BindingDocument | undefined): Map<string, PortIdentity> {
+/** Each declared port by pin id. Both exports find the `meta:` of a port here. */
+export function authoredPorts(doc: Pick<BindingDocument, 'nodes' | 'groups'> | undefined): Map<string, PortIdentity> {
   const found = new Map<string, PortIdentity>();
-  for (const [node, entry] of Object.entries(doc?.nodes ?? {})) {
-    const seen = new Map<string, number>();
-    for (const port of entry.ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
-      found.set(endpointText({ node, port: port.name, ordinal }), { node, port: port.name, ordinal, meta: port.meta });
+  for (const [ownerKind, owners] of [['node', doc?.nodes], ['group', doc?.groups]] as const) {
+    for (const [owner, entry] of Object.entries(owners ?? {})) {
+      const seen = new Map<string, number>();
+      for (const port of entry.ports ?? []) {
+        const ordinal = (seen.get(port.name) ?? 0) + 1;
+        seen.set(port.name, ordinal);
+        const end = ownerKind === 'group' ? { group: owner } : { node: owner };
+        found.set(endpointText({ ...end, port: port.name, ordinal }), { owner, ownerKind, port: port.name, ordinal, meta: port.meta });
+      }
     }
   }
   return found;
 }
 
 /** The `pg-id` of a port (contract section 2). */
-export const portId = ({ node, port, ordinal }: PortIdentity): string => `${node}:${port}${ordinal > 1 ? `#${ordinal}` : ''}`;
+export const portId = ({ owner, port, ordinal }: Pick<PortIdentity, 'owner' | 'port' | 'ordinal'>): string =>
+  `${owner}:${port}${ordinal > 1 ? `#${ordinal}` : ''}`;
 
 /** The legend token of the old writer: `%` and `:` and every character XML cannot carry are spelled out. */
 function symbolToken(value: string): string {
@@ -199,7 +203,7 @@ export const linkLabelBinding = (link: string): Binding => ({ 'pg-kind': 'link-l
 /** A named port cell, with the face that holds it. */
 export function portBinding(identity: PortIdentity, portClass: string | undefined, side: Face): Binding {
   return binding({
-    'pg-kind': 'port', 'pg-id': portId(identity), 'pg-node': identity.node, 'pg-port': identity.port,
+    'pg-kind': 'port', 'pg-id': portId(identity), [`pg-${identity.ownerKind}`]: identity.owner, 'pg-port': identity.port,
     ...classBinding(portClass), 'pg-side': FACE[side],
   }, identity.meta, `port ${portId(identity)}`);
 }

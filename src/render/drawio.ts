@@ -79,7 +79,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const pp = paint.port(input.nodes[p.owner]!.class, p.port.class);
     // The scene names a drawn port `<node>.<port>#<n>`; n is its ordinal among the ports of that name.
     const ordinal = Number(/#(\d+)$/.exec(p.id)?.[1] ?? 1);
-    const binding = portBinding({ node: p.owner, port: p.port.name, ordinal, meta: p.port.meta }, p.port.class, p.side);
+    const binding = portBinding({ owner: p.owner, ownerKind: 'node', port: p.port.name, ordinal, meta: p.port.meta }, p.port.class, p.side);
     cells.push(bound(`pg:port:${p.id}`, p.port.label ?? p.port.name, binding, { vertex: 1, parent: p.owner,
       style: style({ ...font, fontSize: scene.style.portFont.fontSize, rounded: 1, absoluteArcSize: 1, arcSize: 4, fillColor: pp.fill, strokeColor: pp.stroke,
         fontColor: pp.text, opacity: pp.opacity * 100, dashed: pp.dash === 'none' ? 0 : 1, dashPattern: pp.dash, connectable: 0, ...(p.turned ? { horizontal: 0 } : {}) }) }, boxGeometry(p.box, origin(p.owner))));
