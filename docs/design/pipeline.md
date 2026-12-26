@@ -771,7 +771,9 @@ search.
 2. Where the leader has crossings, a candidate with fewer crossings gains, discounted when the
    crossing is avoided by a detour outside a shared frame.
 3. With a previous drawing, the candidates within 0.10 of the winner sort by stability cost
-   (`stability.ts`). If one has no comparable arrangement, the order stays.
+   (`stability.ts`). If one has no comparable arrangement, the order stays. The cost reads the side and the order of the
+   named ports of nodes and of groups alike. It does not read an unnamed end or a repeated name, and it does not take a
+   node for a group of the same name.
 
 The cost of a missed preferred relation is part of the cost, so these steps and the landscape comparison below can outweigh it.
 
@@ -1019,7 +1021,14 @@ geometry or an old format gives an actionable error. For a different topology it
 differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
 `PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
 the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
-message shows a value only when it is a number or a fixed word of the schema. 
+message shows a value only when it is a number or a fixed word of the schema. It also names a node, a group or a port
+that is in the drawing twice or is not in the input.
+
+A port of a group is saved as a port of a node is: its owner, side, box, label, class, active flag and `fan`, the room for
+its links. Restore measures all of them again except the side, for which the box must stand on that side of the frame.
+The file does not say whether a link leaves inward: the group tree decides it. The measures of old styles (bold port labels, no content
+style) do not apply to an input with group ports, because no version that drew those styles read group ports.
+
 Earlier versions drew an unnamed group end on either side of its frame, so a restore does not check that side. A new save
 does. `restoreAutoLayout` remembers the digests of the file for the drawing object that it returns (`replayed.ts`). While the
 geometry and the topology of that object still have these digests, `score` and `saveAutoLayout` excuse its unnamed ends too, so
@@ -1028,7 +1037,8 @@ and a named group port gets it always.
 
 A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`assertPreviousGeometry`:
 valid boxes, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
-its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full.
+its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full. It does not fix a
+seat: a port of a node or a group can change its side when no close candidate keeps it.
 
 ## Stage 9 — export
 

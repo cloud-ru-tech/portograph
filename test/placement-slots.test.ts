@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { digest } from '../src/auto/digest.js';
 import type { LayoutSearch } from '../src/index.js';
 
 type Fn = (...args: unknown[]) => unknown;
@@ -136,6 +137,14 @@ describe('slots of the relations strategy', () => {
       expect(placement!.slots.filter(s => s.towardPrevious).map(s => s.slot)).toEqual(second);
       if (fast) expect(routes).toBe(plain.routes);
     }
+  });
+
+  it('read no old form from a group that had the name of a node', () => {
+    const doc = parse(rows), copy = JSON.parse(saveAutoLayout(doc, autoLayout(doc, { fast: true }).recommended.drawing));
+    for (const b of copy.drawing.items) b.kind = 'group';
+    for (const w of copy.drawing.links) delete w.outerEnds;
+    const { placement } = autoLayout(doc, { previous: JSON.stringify({ ...copy, geometry: digest(copy.drawing) }) }).work!;
+    expect(placement!.slots.filter(s => s.towardPrevious)).toEqual([]);
   });
 
   it('do not route a second scene that repeats an earlier one', () => {

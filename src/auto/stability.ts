@@ -405,10 +405,12 @@ function indexDrawing(drawing: Drawing): IndexedDrawing {
     }
   }
 
+  // The kind is part of the owner: after an edit a group can have the name that a node had, and a link to it is
+  // another link.
   const ownerSig = (ownerId: string): string => {
     const item = anyItemById.get(ownerId);
     if (item && item.kind === 'mesh') return meshSignature(item);
-    return `id:${ownerId}`;
+    return `${item?.kind ?? 'id'}:${ownerId}`;
   };
 
   const pinSig = (pin: Terminal): string => {
@@ -728,9 +730,10 @@ export function stabilityCost(previous: Drawing, current: Drawing): number | und
       continue;
     }
 
-    // Owner must be an unambiguous surviving node with unchanged ownership.
+    // Owner must be an unambiguous surviving node or group with unchanged kind and ownership. A port on a frame
+    // counts as a port of a node does (ADR-0033).
     const ownerPair = surviving.get(pPin.owner);
-    if (!ownerPair || ownerPair.prev.kind !== 'node') continue;
+    if (!ownerPair) continue;
 
     survivingPortCount++;
     sidePenaltySum += faceDistance(pPin.side, cPin.side);

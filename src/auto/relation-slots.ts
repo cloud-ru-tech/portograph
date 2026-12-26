@@ -82,6 +82,9 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const turnable = policyMatters(net.pins);
   const second: RelationSlot[] = [];
+  // The old form of a node is the box of that node. After an edit, a node can have the name that a group had.
+  const kinds = new Map(net.items.map(b => [b.id, b.kind]));
+  const old = previous && { items: previous.items.filter(b => kinds.get(b.id) === b.kind) };
   const run = (slot: RelationSlot, toward: boolean) => {
     const { preferences, policy, outward: names, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0, ...(toward ? { towardPrevious: true } : {}) };
     const origin: Pick<Candidate, 'variant' | 'portOrientation'> & { engine: 'grid'; strategy: 'relations' } = { engine: 'grid', variant: slot, strategy: 'relations' };
@@ -91,7 +94,7 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
     let stage: RefusalStage = 'place';
     try {
       const pack = relationPacker(net, relations, seed, preferences, counts => { outcome.dropped = counts; });
-      const { scene, packs, outward, differs } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names, previous, toward);
+      const { scene, packs, outward, differs } = placeSolved(net, (sized, depths) => { outcome.packs++; return pack(sized, depths); }, policy, names, old, toward);
       if (differs && !toward) second.push(slot);
       turned(outward);
       outcome.packs = packs;
