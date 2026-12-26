@@ -84,7 +84,7 @@ export function declaredPorts(doc) {
     return (value.ports ?? []).map((port) => {
       const ordinal = (seen.get(port.name) ?? 0) + 1;
       seen.set(port.name, ordinal);
-      return { [kind]: id, port: port.name, ordinal, class: port.class };
+      return { [kind]: id, port: port.name, ordinal, class: port.class, meta: port.meta };
     });
   });
   return [...portsOf('node', doc.nodes), ...portsOf('group', doc.groups)];
@@ -485,8 +485,8 @@ function parseXml(text, type) {
   }
 }
 
-/** Whether `svg` is one well-formed SVG document with a finite, positive `viewBox`. */
-export function svgProblems(svg) {
+/** Check the native SVG file and, given the drawing, its port and cable bindings. */
+export function svgProblems(svg, drawing) {
   if (typeof svg !== 'string' || svg === '') return ['the SVG export is empty'];
   const { document, error } = parseXml(svg, 'image/svg+xml');
   if (error !== undefined) return [`the SVG is not well formed: ${error}`];
@@ -494,7 +494,34 @@ export function svgProblems(svg) {
   if (root?.localName !== 'svg') return [`the SVG root is <${root?.localName}>, not <svg>`];
   const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
   if (box.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) return [`the SVG viewBox is not a finite box: ${root.getAttribute('viewBox')}`];
-  return [];
+  if (drawing === undefined) return [];
+  const found = problems();
+  if (root.getAttribute('data-pg-schema') !== '1') found.add('the SVG root does not carry data-pg-schema="1"');
+  const elements = [...root.getElementsByTagName('*')];
+  const kind = element => element.getAttribute('data-pg-kind');
+  const id = element => element.getAttribute('data-id');
+  const ports = unique(elements.filter(element => kind(element) === 'port'), id, 'SVG port', found);
+  const cables = unique(elements.filter(element => ['link', 'bus-tap'].includes(kind(element))), id, 'SVG cable', found);
+  const owners = new Map(drawing.pins.map(pin => [pin.id, pin.owner]));
+  const buses = new Set(drawing.items.filter(item => item.kind === 'mesh').map(item => item.id));
+  const compare = (cells, key, name, attributes) => {
+    const element = cells.get(key);
+    if (!element) { found.add(`SVG ${name} ${key} is missing`); return; }
+    cells.delete(key);
+    for (const [attribute, value] of Object.entries(attributes)) {
+      if (element.getAttribute(attribute) !== value) found.add(`SVG ${name} ${key} has wrong ${attribute}, expected ${value}`);
+    }
+  };
+  for (const pin of drawing.pins) compare(ports, pin.id, 'port', {
+    'data-owner': pin.owner, 'data-kind': pin.kind, 'data-side': pin.side, 'data-active': String(pin.active),
+  });
+  for (const wire of drawing.links) compare(cables, wire.id, 'cable', {
+    'data-pg-kind': buses.has(owners.get(wire.from)) || buses.has(owners.get(wire.to)) ? 'bus-tap' : 'link',
+    'data-from': wire.from, 'data-to': wire.to,
+  });
+  for (const key of ports.keys()) found.add(`SVG port ${key} is absent from the drawing`);
+  for (const key of cables.keys()) found.add(`SVG cable ${key} is absent from the drawing`);
+  return found.list();
 }
 
 const SIDES = { N: 'top', S: 'bottom', W: 'left', E: 'right' };
@@ -505,6 +532,31 @@ export function classTokens(text) {
   const tokens = [...new Set(text.split(/\s+/).filter((token) => token !== '' && !token.startsWith('pg-')))];
   return tokens.length > 0 ? tokens.join(' ') : undefined;
 }
+
+/** A legacy split connector is indexed from zero. Its interior ends are free points at the breaks. */
+function connectorRuns(runs) {
+  const ordinary = runs.length === 1 && runs[0].attr('pg-run') === undefined && runs[0].attr('pg-runs') === undefined;
+  if (ordinary) return runs;
+  if (runs.length < 2) return undefined;
+  const ordered = [...runs].sort((a, b) => Number(a.attr('pg-run')) - Number(b.attr('pg-run')));
+  const free = (cell, which) => !cell.inner.hasAttribute(which) && [...cell.inner.getElementsByTagName('mxPoint')].some(point =>
+    point.getAttribute('as') === `${which}Point` && ['x', 'y'].every(axis => {
+      const coordinate = point.getAttribute(axis);
+      return visible(coordinate) && finite(Number(coordinate));
+    }));
+  return ordered.every((cell, index) => cell.attr('pg-runs') === String(runs.length) &&
+    cell.attr('pg-run') === String(index) &&
+    (index === 0 || free(cell, 'source')) && (index === runs.length - 1 || free(cell, 'target')))
+    ? ordered : undefined;
+}
+
+/** XML 1.0 allowed code points. A plain scalar uses U+FFFD for characters it cannot carry. */
+const xmlScalar = value => Array.from(String(value), character => {
+  const code = character.codePointAt(0);
+  const allowed = '\t\n\r'.includes(character) || code >= 0x20 && code <= 0xd7ff ||
+    code >= 0xe000 && code <= 0xfffd || code >= 0x10000;
+  return allowed ? character : '\uFFFD';
+}).join('');
 
 /**
  * Whether a draw.io export keeps the binding contract, schema 1 (docs/drawio-binding-contract.md): the root cell, one bound cell per node,
@@ -558,7 +610,7 @@ export function drawioProblems(doc, xml, drawing) {
     const want = classTokens(authored), have = cell.attr('pg-class');
     if (want !== have) found.add(`${what} has pg-class ${have ?? '(none)'}, the input gives ${want ?? '(none)'}`);
   };
-  for (const [id, group] of Object.entries(doc.groups)) { const cell = one(groups, 'group', id); if (cell) classProblem(`group ${id}`, cell, group.class); }
+  for (const id of Object.keys(doc.groups)) one(groups, 'group', id);
   for (const [id, node] of Object.entries(doc.nodes)) { const cell = one(nodes, 'node', id); if (cell) classProblem(`node ${id}`, cell, node.class); }
   for (const [map, kind, input] of [[nodes, 'node', doc.nodes], [groups, 'group', doc.groups]]) {
     for (const id of map.keys()) if (!(id in input)) found.add(`${kind} cell ${id} is no input ${kind}`);
@@ -579,6 +631,11 @@ export function drawioProblems(doc, xml, drawing) {
     const owner = (group ? groups : nodes).get(ownerId)?.[0];
     if (owner !== undefined && cell.parent !== owner.id) found.add(`port ${id} is a child of ${cell.parent}, not of its ${kind} cell ${owner.id}`);
     classProblem(`port ${id}`, cell, port.class);
+    if (group) for (const [key, value] of Object.entries(port.meta ?? {})) {
+      // Tooltip values are HTML and have their own escaping. Plain metadata is a scalar.
+      if (!/^tooltip(?:_|$)/i.test(key) && cell.attr(key) !== xmlScalar(value))
+        found.add(`port ${id} has wrong metadata attribute ${key}`);
+    }
     const face = pinSide.get(endText(port));
     if (cell.attr('pg-side') !== face) found.add(`port ${id} has pg-side ${cell.attr('pg-side') ?? '(none)'}, the drawing puts it on ${face ?? '(no face)'}`);
   }
@@ -603,7 +660,8 @@ export function drawioProblems(doc, xml, drawing) {
       if (run.inner.getAttribute('edge') !== '1') found.add(`link ${id} cell ${run.id} is not an edge`);
       classProblem(`link ${id} cell ${run.id}`, run, link.class);
     }
-    const ordered = [...runs].sort((a, b) => Number(a.attr('pg-run') ?? 0) - Number(b.attr('pg-run') ?? 0));
+    const ordered = connectorRuns(runs);
+    if (ordered === undefined) { found.add(`link ${id} must have one connector or a valid set of split runs`); continue; }
     for (const [end, authored, cell, which] of [[from, link.from, ordered[0], 'source'], [to, link.to, ordered.at(-1), 'target']]) {
       const kind = authored.port !== undefined ? 'port' : 'group' in authored ? 'group' : 'node';
       const owner = boundOwner(cells, cell.inner.getAttribute(which) ?? undefined);
@@ -773,7 +831,7 @@ export function measureSheet(api, text) {
   }
   const svg = attempt(() => api.renderAutoSvg(drawing));
   if (svg.error !== undefined) found.svg.push(`the SVG export fails: ${svg.error}`);
-  else { exports.svg = svg.value; found.svg.push(...svgProblems(svg.value)); }
+  else { exports.svg = svg.value; found.svg.push(...svgProblems(svg.value, drawing)); }
   const drawio = attempt(() => api.renderAutoDrawio(drawing, 'auto', doc));
   if (drawio.error !== undefined) found.drawio.push(`the draw.io export fails: ${drawio.error}`);
   else { exports.drawio = drawio.value; found.drawio.push(...drawioProblems(doc, drawio.value, drawing)); }

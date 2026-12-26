@@ -1,19 +1,56 @@
-import { onFrame } from '../attachment.js';
+import { frameEnds, onFrame } from '../attachment.js';
 import { authoredPorts, engineLinkIds, type BindingDocument } from '../drawio-binding.js';
 import { endpointText } from '../link-id.js';
-import type { Endpoint } from '../schema.js';
+import type { Endpoint, InputDocument } from '../schema.js';
+import { displayText } from '../text/index.js';
 import { fail } from '../validation.js';
+import { makeNetwork, portNames } from './network.js';
+import { captionField, pinField } from './network-match.js';
 import type { Drawing, Terminal } from './types.js';
 
 export const GROUP_PORT_DRAWING_MISMATCH = 'GROUP_PORT_DRAWING_MISMATCH';
 
 const isGroupPort = (end: Endpoint) => 'group' in end && end.port !== undefined;
 const usesGroupPort = (link: BindingDocument['links'][number]) => isGroupPort(link.from) || isGroupPort(link.to);
-const mismatch = (path: string, reason: string): never =>
+function mismatch(path: string, reason: string): never {
   fail(path, `${reason}. Lay out the supplied topology again before exporting`, GROUP_PORT_DRAWING_MISMATCH);
+}
 
-/** Match the group ports and the complete links that use them in either version (R6, R11).
- * Export callers can bind a drawing to updated metadata and CSS. Keep the existing rules for node-only bindings. */
+/** A normalized InputDocument marks its version and carries a group field even on root nodes. */
+const measurable = (doc: BindingDocument): doc is InputDocument =>
+  doc.portograf === 1 && Object.values(doc.nodes).every(node => 'group' in node && typeof node.group === 'string');
+
+function matchesCaption(text: string | undefined, names: ReturnType<typeof portNames>[number], partial: boolean): boolean {
+  if (text === undefined) return false;
+  let actual = displayText(text);
+  if (actual === displayText(names.text)) return true;
+  if (!partial) return false;
+  // An unspecified label can disambiguate another port's caption. In that case the
+  // exact qualifier is unknown, but the stated label still has to read correctly.
+  const suffix = ` [${names.reference}]`;
+  const stated = new Set([displayText(names.simple), displayText(names.qualified)]);
+  while (!stated.has(actual) && actual.endsWith(suffix)) actual = actual.slice(0, -suffix.length);
+  return stated.has(actual);
+}
+
+function checkStatedPorts(doc: BindingDocument, drawn: ReadonlyMap<string, Terminal>): void {
+  for (const [group, entry] of Object.entries(doc.groups)) {
+    const ports = entry.ports ?? [];
+    const partial = ports.some(port => port.label === undefined);
+    for (const [i, names] of portNames(ports).entries()) {
+      const { name, class: portClass, label } = ports[i]!;
+      const id = endpointText({ group, port: name, ordinal: names.ordinal }), pin = drawn.get(id)!;
+      const path = `$.groups.${group}.ports[${i}]`;
+      if (portClass !== undefined && portClass !== pin.class) mismatch(`${path}.class`, `Group port ${id} has a different class`);
+      if (label !== undefined && !matchesCaption(pin.label?.text, names, partial))
+        mismatch(`${path}.label`, `Group port ${id} has a different label`);
+    }
+  }
+}
+
+/** Match group ports and the links that use them (R6, R11). With a normalized topology, use the same
+ * measurement as layout and compute direction from both trees. A binding-only source gives identities
+ * and any labels and classes it states. Metadata and CSS may change in either form. */
 export function checkGroupPortBindings(doc: BindingDocument, drawing: Drawing): void {
   const frames = new Set(drawing.items.filter(onFrame).map(item => item.id));
   const declared = authoredPorts({ nodes: {}, groups: doc.groups });
@@ -30,7 +67,7 @@ export function checkGroupPortBindings(doc: BindingDocument, drawing: Drawing): 
 
   const pins = new Map(drawing.pins.map(pin => [pin.id, pin]));
   const wires = new Map(drawing.links.map(wire => [wire.id, wire]));
-  const expected = new Set<string>();
+  const affected = new Map<string, number>();
   const ids = engineLinkIds(doc);
   const matches = (pin: Terminal | undefined, end: Endpoint): boolean => {
     const group = 'group' in end;
@@ -42,7 +79,7 @@ export function checkGroupPortBindings(doc: BindingDocument, drawing: Drawing): 
   for (const [i, link] of doc.links.entries()) {
     if (!usesGroupPort(link)) continue;
     const id = ids[i]!, wire = wires.get(id);
-    expected.add(id);
+    affected.set(id, i);
     for (const side of ['from', 'to'] as const) {
       const end = link[side], text = endpointText(end);
       if (isGroupPort(end) && !declared.has(text))
@@ -52,8 +89,40 @@ export function checkGroupPortBindings(doc: BindingDocument, drawing: Drawing): 
     }
   }
   for (const wire of drawing.links) {
-    if (expected.has(wire.id)) continue;
+    if (affected.has(wire.id)) continue;
     const pin = drawn.get(wire.from) ?? drawn.get(wire.to);
     if (pin) mismatch('$.links', `Drawn link ${wire.id} at group port ${pin.id} is missing or changed in the topology`);
+  }
+  if (!measurable(doc)) {
+    checkStatedPorts(doc, drawn);
+    for (const [id, i] of affected) {
+      const link = doc.links[i]!, wire = wires.get(id)!;
+      if (link.class !== undefined && link.class !== wire.class) mismatch(`$.links[${i}].class`, `Link ${id} has a different class`);
+      if (link.label !== undefined && displayText(link.label) !== displayText(wire.label?.text ?? ''))
+        mismatch(`$.links[${i}].label`, `Link ${id} has a different label`);
+    }
+    return;
+  }
+
+  const network = makeNetwork(doc, { expandMeshes: true });
+  const measurePins = new Map(network.pins.map(pin => [pin.id, pin]));
+  const measureLinks = new Map(network.links.map(link => [link.id, link]));
+  const authoredEnds = frameEnds(network.items), drawnEnds = frameEnds(drawing.items);
+  for (const [id, i] of affected) {
+    const path = `$.links[${i}]`, wire = wires.get(id)!, link = measureLinks.get(id)!;
+    const from = pins.get(wire.from)!, to = pins.get(wire.to)!;
+    const expectedFrom = measurePins.get(link.from)!, expectedTo = measurePins.get(link.to)!;
+    for (const [side, pin, other, expected, expectedOther] of [
+      ['from', from, to, expectedFrom, expectedTo], ['to', to, from, expectedTo, expectedFrom],
+    ] as const) {
+      if (authoredEnds.inward(expected, expectedOther) !== drawnEnds.inward(pin, other))
+        mismatch(`${path}.${side}`, `Link ${id} has a different direction at frame ${pin.owner}`);
+    }
+    const field = link.class !== wire.class ? 'class' : captionField(link.label, wire.label, 'label');
+    if (field) mismatch(`${path}.${field}`, `Link ${id} has a different ${field}`);
+  }
+  for (const [id, terminal] of drawn) {
+    const field = pinField(measurePins.get(id)!, terminal);
+    if (field) mismatch(`$.groups.${terminal.owner}.ports`, `Group port ${id} has a different ${field}`);
   }
 }

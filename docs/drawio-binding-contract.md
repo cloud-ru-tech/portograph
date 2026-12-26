@@ -13,7 +13,7 @@ different, this document says what the file contains.
 ## 1. File format
 
 - The export is one plain, uncompressed XML file: `<mxfile host="portograph"><diagram id="pg-diagram" name="…"><mxGraphModel>…`.
-- The root cell (`id="0"`) is a draw.io `UserObject`. It carries `pg-schema="1"`.
+- Find the root cell by `id="0"` and read its `pg-schema="1"` attribute. The automatic export wraps it in an `<object>`.
 - A bound cell is an `<object>` element around an `<mxCell>`. The `<object>` holds the cell `id`,
   the `label` (the old `value`) and the binding attributes. The inner `<mxCell>` holds `style`,
   `vertex` or `edge`, `parent`, `source`, `target` and the geometry. It has no `id` and no `value`.
@@ -32,9 +32,9 @@ different, this document says what the file contains.
 </object>
 ```
 
-A pill, a node icon and a node description have `relative="1"` geometry: `x` and `y` are a
-fraction of the node's size and the offset is in px, so the cell stays on its face when a user
-resizes the node. Along its face a pill keeps a fixed px distance from the nearer corner; a pill
+A pill, a node icon and a node description have `relative="1"` geometry. The `x` and `y` are a
+fraction of the owner's size and the offset is in px, so the cell follows its owner on resize.
+Along its face a pill keeps a fixed px distance from the nearer corner. A pill
 centred on its face (within 1e-6 px, `portAnchor` in `src/auto/render.ts`) keeps the centre: fraction 0.5 and an offset of minus half its
 length. The geometry is not part of the binding.
 
@@ -97,8 +97,8 @@ Some ids can still move:
 
 - `@k` follows YAML order. When you move a parallel link before another link with the same ends,
   the two links exchange their ids.
-- The YAML ends `node.port` (a port name used more than once) and `node.*` select a port in link
-  order. A reorder can change the selected port, and with it the id.
+- An unqualified occurrence of a repeated name (`node.port` or `group.port`) selects occurrence
+  one in v3. Use `#n` to select another declaration. Reordering the links keeps that selection.
 
 Give a link an `id:` when a dashboard must bind to it through such changes.
 
@@ -118,7 +118,7 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | `pg-to` | link | the `to` end, in the same form |
 | `pg-class` | node, port, link, only when the YAML gives it a `class:` | the class tokens of the author, see section 3.2. Optional: it does not change the schema version |
 | `pg-run`, `pg-runs` | — | reserved for a link split into runs. The export does not write them: a link is one cell (section 3.3) |
-| `pg-side` | port | the face of the node that holds the port: `top`, `bottom`, `left` or `right`. Every port cell has it: it is the resolved face, and an anonymous port has no cell. The geometry of a pill that is off centre on a side face has `y=0` or `y=1` (or `x`) by design, so read the face here, not from the geometry. Optional: it does not change the schema version |
+| `pg-side` | port | the face of the owner that holds the port: `top`, `bottom`, `left` or `right`. Every port cell has it: it is the resolved face, and an anonymous port or unnamed group end has no port cell. The geometry of a pill that is off centre on a side face has `y=0` or `y=1` (or `x`) by design, so read the face here, not from the geometry. Optional: it does not change the schema version |
 | `pg-of` | link label, node icon, group title, duo title | the `pg-id` of the owner |
 | `pg-duo` | both members and their mutual links | the ID of the containing duo (section 3.5) |
 | `pg-symbol` | node, only when the node has a class that a legend shows: a declared class that sets [only text](schema-input.md#text-sizes) does not count | the text after `symbol:` in the id of the legend row of the node's class, with `%` and `~` escaped as `%25` and `%7e`. The legend cells of the class have the id `pg-legendRow~symbol:<value>`. A "symbol" is the class variant that a legend lists, not a drawn icon: a node of a class that has no icon cell has the attribute too. When one class is drawn with two icons, the value is `<class>:<icon>`. A symbol ID remains available with a hidden legend. |
@@ -136,7 +136,7 @@ anonymous port or unnamed group end has no cell of its own. Its link ends on the
 
 A link end is pinned to a point of the drawn path. On a named port this is the point where the path
 leaves the port box; an outer end (a corrected end, `outerEnds` in the saved layout) is pinned at the
-middle of the outer edge of the port cell (0.5 on that edge). On an anonymous port or a group end it is the centre of the dot on the edge of
+middle of the outer edge of the port cell (0.5 on that edge). On an anonymous port or an unnamed group end it is the centre of the dot on the edge of
 the node or the group, and the connector paints the dot (`startArrow=oval` or `endArrow=oval`). The
 interior waypoints are the drawn path: a square corner is a short arc of waypoints, and a bend with a
 diagonal is a curve of waypoints. `edgeStyle` is `none` for every link.
@@ -200,8 +200,9 @@ shares, so two nodes with `pg-class="router"` and `pg-class="router extra"` can 
 
 The export writes one cell for one link, and its path is one connected line. `pg-run`, `pg-runs` and
 the cell id `pg-link~<link id>~<i>` are reserved for a path with a break. A reader that binds a link
-must collect the cells by `pg-id` and give all of them one state, so that it also reads a file from
-the earlier engine.
+must collect the cells by `pg-id` and give all of them one state. In an earlier export the runs
+use indices from zero and each `pg-runs` gives the total. The first run binds the source, the last run
+binds the target and the ends at the breaks are points.
 
 ### 3.4 Shared ports, anonymous ports and group ends
 
@@ -265,7 +266,8 @@ Rules:
   the link), and the text of a mesh bus (on every piece of the bus; these pieces carry
   `tooltip` and no `pg-` attribute). draw.io shows `tooltip` as HTML: the generated text has `&`, `<`
   and `>` escaped, and author tooltips keep only attribute-free `b`, `strong`, `i`, `em`, `u` and `br` tags.
-  Other markup and entities are displayed as text. When a
+  The same author escaping applies to metadata keys beginning with `tooltip_`, case-insensitively.
+  After XML decoding, these values still contain HTML escapes. Other markup and entities are displayed as text. When a
   cell also has an author `meta.tooltip`, the author text comes first, then a new line, then the
   generated text. A reader that binds by `pg-kind` ignores a
   cell with no `pg-kind`.
@@ -304,7 +306,7 @@ When `pg-port` is the OS interface name, the port needs no `device` or `ifname`.
 where the name is different.
 
 No cell inherits a value in the file. A reader does the lookup, and this order is recommended:
-the cell itself, then for a port its node, then the root cell. A reader states its own rule for the
+the cell itself, then for a port its owner, then the root cell. A reader states its own rule for the
 end of a link that it reads.
 
 ```yaml
@@ -360,6 +362,11 @@ The geometry of a node with such a name has an `<mxPoint as="offset"/>`. It move
 The library call `renderAutoDrawio(drawing, theme, document)` gets the topology as its third argument.
 `autoLayout` and `restoreAutoLayout` also record the topology of each drawing they return
 (`bindDrawing`), so the call with two arguments writes the same file. The CLI uses the first form.
+
+With a normalized `InputDocument`, the exporter measures group ports again and checks the content,
+ends and frame directions of their links. With a binding-only `BindingDocument`, it checks identities
+and any labels or classes that the document states. Both forms allow updates to metadata and CSS.
+A mismatch concerning a group port raises `GROUP_PORT_DRAWING_MISMATCH`.
 
 A drawing with no topology (for example a copy from JSON, with no third argument) still gives a
 schema 1 file with the same `pg-kind`, `pg-id`, `pg-from`, `pg-to`, `pg-class`, `pg-side` and

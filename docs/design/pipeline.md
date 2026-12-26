@@ -946,9 +946,9 @@ middle of the edge (0.5).
 Draw.io follows the [binding contract](../drawio-binding-contract.md) (`bind.ts`). SVG follows the
 [native SVG binding contract](../svg-binding-contract.md) (`render.ts`). PNG export uses
 resvg and is Node only.
-When the drawing has a supplied or attached topology, export checks that all declared group ports and the
-links using them agree in both directions. A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and
-replay check the full topology and measured geometry, including the `turn` of each port.
+With a supplied or attached topology, export measures group ports again and checks the content, ends and
+frame directions of their links. A binding-only source gives the identities and any stated labels and classes.
+A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and replay check the full topology and measured geometry.
 
 ## Hand layout
 

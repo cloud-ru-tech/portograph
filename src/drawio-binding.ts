@@ -5,7 +5,7 @@
  * writer of a hand layout (`src/render/drawio.ts`). So one object gets the same `pg-kind`, `pg-id` and meta in
  * both files.
  */
-import type { Endpoint, InputDocument, Port } from './schema.js';
+import type { Content, Endpoint, InputDocument, Port } from './schema.js';
 import { metaKeyFault, metaValueFault, own, put } from './validation.js';
 import { escapeText } from './render/xml.js';
 import { endpointText, linkIds } from './link-id.js';
@@ -25,19 +25,21 @@ export type Binding = Readonly<Record<string, string>>;
  * Only a duo with a shared parent can own a frame.
  */
 export interface BindingDocument {
+  /** Present on a full normalized InputDocument. A binding-only source may omit it. */
+  portograf?: InputDocument['portograf'];
   meta?: Meta;
   css?: string;
   /** The declared classes: the legend and `pg-symbol` leave out those that set only text. */
   classes?: InputDocument['classes'];
-  groups: Readonly<Record<string, { meta?: Meta; ports?: readonly Pick<Port, 'name' | 'meta'>[] }>>;
+  groups: Readonly<Record<string, { meta?: Meta; ports?: readonly Port[] }>>;
   nodes: Readonly<Record<string, { label?: string; meta?: Meta; ports: readonly Pick<Port, 'name' | 'meta'>[] }>>;
-  links: readonly { id?: string; from: Endpoint; to: Endpoint; meta?: Meta }[];
+  links: readonly (Content & { id?: string; from: Endpoint; to: Endpoint })[];
   duos?: Readonly<Record<string, { nodes: readonly [string, string]; label?: string; meta?: Meta }>>;
 }
 
 export interface PortIdentity { owner: string; ownerKind: 'node' | 'group'; port: string; ordinal: number; meta?: Meta | undefined }
 export interface LinkIdentity { id: string; from: string; to: string; meta?: Meta | undefined }
-/** The face of a node, in the letters of the engines. */
+/** The face of a node or group, in the letters of the engines. */
 export type Face = 'N' | 'S' | 'W' | 'E';
 
 /**
