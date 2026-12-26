@@ -1,4 +1,4 @@
-import { onFrame } from '../attachment.js';
+import { laneCounts, onFrame } from '../attachment.js';
 import { safeText } from '../input-difference.js';
 import { knownLabelStyle } from './port-label.js';
 import { knownOuterEnds, takesOuterEnd } from './terminal.js';
@@ -148,13 +148,12 @@ export function referenceFault({ items, pins, links }: Drawing): string | undefi
     if (!owner) return `${portName(p.id)} references unknown owner ${safeText(p.owner)}`;
     if (p.kind === 'frame' && !onFrame(owner)) return `frame pin ${safeText(p.id)} must belong to a group`;
   }
-  const uses = new Map<string, number>();
-  for (const w of links) for (const id of [w.from, w.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
+  const lanes = laneCounts(items, pins, links);
   for (const w of byId(links)) for (const end of ['from', 'to'] as const) {
     const pin = ports.get(w[end]);
     if (!pin) return `${linkName(w.id)} references unknown ${end} pin`;
-    if (endIsOuter(w, end) && (!takesOuterEnd(pin, bodies.get(pin.owner)) || uses.get(pin.id) !== 1))
-      return `${linkName(w.id)} outerEnds names port ${safeText(pin.id)}, which is not a named port of a node with one link`;
+    if (endIsOuter(w, end) && !(takesOuterEnd(pin) && lanes.get(pin.id) === 1))
+      return `${linkName(w.id)} outerEnds names port ${safeText(pin.id)}, which is not a named port with at most one link on each side`;
   }
   return undefined;
 }

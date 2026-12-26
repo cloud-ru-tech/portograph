@@ -320,7 +320,7 @@ describe('the end correction on a sheet with carried ends', () => {
     }));
     expect(carriedEnds.size).toBe(2);
     const real = terminal.takesOuterEnd;
-    vi.spyOn(terminal, 'takesOuterEnd').mockImplementation((t, owner) => !!t && !carriedEnds.has((t as Terminal).id) && real(t, owner));
+    vi.spyOn(terminal, 'takesOuterEnd').mockImplementation(t => !carriedEnds.has((t as Terminal).id) && real(t));
     const out = correctEndExits(bothNet, base);
     expect(out.work).toMatchObject({ carried: 0, refused: { otherEnd: 2 } });
   });

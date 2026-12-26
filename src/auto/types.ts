@@ -114,7 +114,9 @@ export interface Wire extends Cable {
   /** Optional tracing colour assigned after checking actual crossings. */
   trace?: number;
   /** The outer ends of the wire: the ends that the end correction (`end-exit.ts`) moved
-   * from the terminal centre to the middle of the outer edge of the painted name box.
+   * from the terminal centre to the middle of the outer edge of the painted name box. On a
+   * frame that is the edge on the side of the link: the inner edge for an inward link
+   * (`attachment.ts`). The direction decides the edge, so no record names it.
    * Absent: both ends at their terminal centres, as in every drawing through 0.7.x. */
   outerEnds?: 'from' | 'to' | 'both';
 }

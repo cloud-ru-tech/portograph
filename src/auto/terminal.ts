@@ -1,4 +1,4 @@
-import { onFrame } from '../attachment.js';
+import { enters } from './box.js';
 import { center } from './place.js';
 import { compactLabel } from './port-label.js';
 import type { Point, Rect, Terminal, Wire } from './types.js';
@@ -6,9 +6,11 @@ import type { Point, Rect, Terminal, Wire } from './types.js';
 /** Where a link end stands on its terminal, and where its ink starts (CODING_STANDARDS R1).
  *
  * A link ends at the centre of its terminal. The one exception is an *outer end*: the end
- * correction (`end-exit.ts`) can move a link end on a named port of a node with one link to the middle
- * of the outer edge of the painted name box (`outerMidpoint`). The wire stores that decision
- * (`Wire.outerEnds`); stage 5, smoothing and every export read it from there. */
+ * correction (`end-exit.ts`) can move the end of the one link on its side of a named port to the middle
+ * of the outer edge of the painted name box (`outerMidpoint`): the edge through which that link leaves. An
+ * inward link leaves through the edge inside the frame (`onLinkSide`). The wire stores the decision
+ * (`Wire.outerEnds`), and the edge follows from the direction of the link (`attachment.ts`); stage 5,
+ * smoothing and every export read it from there. */
 
 /** The painted box of a terminal. A named port without a fan sits inside a larger
  * routing reservation: keep the centre and use the box of the name (a compact label,
@@ -60,16 +62,22 @@ export function withOuterEnd(value: Wire['outerEnds'], end: End): OuterEnds {
   return value === other || value === 'both' ? 'both' : end ? 'to' : 'from';
 }
 
-/** Whether a terminal can take an outer end: a named port of a node, with one link. `owner` is the item that holds
- * it. A port on a frame takes none: its links can leave on both sides of the frame (ADR-0033), and an inward link
- * never leaves through the outer edge. Without the owner the answer is no. */
-export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'> | undefined, owner: { kind: string } | undefined) {
-  if (!t || !owner || onFrame(owner)) return false;
-  return t.kind === 'named' && !t.fan;
+/** Whether a terminal can take an outer end: a named port without a fan. Such a port has one link, or on a frame at
+ * most one link on each side. No fan means an absent one: no version stores a zero. A reader that has no topology cannot trust the stored `fan` and also counts the lanes
+ * from the links (`laneCounts`, R5). */
+export function takesOuterEnd(t: Pick<Terminal, 'kind' | 'fan'>) {
+  return t.kind === 'named' && t.fan === undefined;
+}
+
+const opposite = { N: 'S', S: 'N', E: 'W', W: 'E' } as const;
+/** `t` with the face through which one of its links leaves. `inward` comes from `frameEnds` (`attachment.ts`): an
+ * inward link leaves to the inside of the frame. Every other link leaves through the face on which `t` stands. */
+export function onLinkSide(t: Terminal, inward: boolean): Terminal {
+  return inward ? { ...t, side: opposite[t.side] } : t;
 }
 
 /** The outer edge of the painted name box: its coordinate on the face normal and its
- * span along the face. */
+ * span along the face. For one link of a port on a frame, `t` comes from `onLinkSide`. */
 export function outerEdge(t: Terminal) {
   const box = visibleTerminal(t), row = t.side === 'N' || t.side === 'S';
   const depth = t.side === 'N' ? box.y : t.side === 'S' ? box.y + box.h : t.side === 'W' ? box.x : box.x + box.w;
@@ -84,7 +92,7 @@ export function outerMidpoint(t: Terminal): Point {
   return point;
 }
 
-/** The stored end point of end `end` of `w` on its terminal `t`. */
+/** The stored end point of end `end` of `w` on its terminal `t` (from `onLinkSide` on a frame). */
 export function endPoint(t: Terminal, w: Pick<Wire, 'outerEnds'>, end: End): Point {
   return isOuterEnd(w, end) ? outerMidpoint(t) : center(t);
 }
@@ -144,6 +152,22 @@ export function leadTurn(z: readonly Point[]): [Point, Point, Point] | undefined
     const a = p[k - 1]!, b = p[k]!, c = p[k + 1]!;
     if (turnsAt(a, b, c)) return [p[0]!, b, c];
   }
+}
+
+/** What is wrong with the line `z` from an outer end on `t` (from `onLinkSide`), in the order of the checks: its first run
+ * does not leave the outer edge, it turns back within a short lead, or it enters the painted name. The lead runs to the
+ * first turn that the ink shows. The one check of stage 5 and of the exports. */
+export function outerEndFaults(t: Terminal, z: readonly Point[]): ('departure' | 'reversal' | 'name')[] {
+  const lead = leadTurn(z), box = visibleTerminal(t);
+  const inside = z.some((v, i) => {
+    const u = z[i - 1];
+    return !!u && enters({ a: u, b: v, minX: Math.min(u.x, v.x), maxX: Math.max(u.x, v.x), minY: Math.min(u.y, v.y), maxY: Math.max(u.y, v.y) }, box);
+  });
+  return [
+    ...(leavesFace(t, z[0]!, z[1]!) ? [] : ['departure' as const]),
+    ...(lead && reverses(...lead) ? ['reversal' as const] : []),
+    ...(inside ? ['name' as const] : []),
+  ];
 }
 
 /** A path without exact repeats and without the points in the middle of a straight run. Each turn (`turnsAt`)

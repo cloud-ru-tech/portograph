@@ -1,6 +1,6 @@
 import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
-import { frameEnds } from '../attachment.js';
+import { laneCounts } from '../attachment.js';
 import { projectMeshes } from './mesh.js';
 import { hasNameStyles, textSizes } from '../class-style.js';
 import { compilePlacement } from '../placement/compile.js';
@@ -119,19 +119,6 @@ function sheetNames(doc:InputDocument,peers:string[][],legacy=false) {
   return captions;
 }
 
-/** The link ends on each pin, by the side on which they leave (`attachment.ts`). Every end on a node leaves
- * outward. A self-link has two ends on its pin. */
-function usesBySide(items: readonly Item[], pins: readonly Pin[], links: Network['links']) {
-  const ends = frameEnds(items), byId = new Map(pins.map(p => [p.id, p]));
-  const uses = new Map(pins.map(p => [p.id, { inward: 0, outward: 0 }]));
-  for (const link of links) {
-    const from = byId.get(link.from)!, to = byId.get(link.to)!;
-    uses.get(from.id)![ends.inward(from, to) ? 'inward' : 'outward']++;
-    uses.get(to.id)![ends.inward(to, from) ? 'inward' : 'outward']++;
-  }
-  return uses;
-}
-
 function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; legacyPills?: boolean; legacy?: boolean; savedNames?: Map<string,string> }): Network {
   let pins: Pin[] = [];
   const items: Item[] = [];
@@ -248,11 +235,9 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   links.sort((a,b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = new Map(items.map(item => [item.id, item]));
-  const uses = usesBySide(items, pins, links);
+  const counts = laneCounts(items, pins, links);
   for (const pin of pins) {
-    const { inward = 0, outward = 0 } = uses.get(pin.id) ?? {};
-    // The two sides of a frame use the same length of the box, so the larger side is enough.
-    const lanes = Math.max(inward, outward);
+    const lanes = counts.get(pin.id)!;
     if (lanes > 1) pin.fan = 4 + 5 * (lanes - 1);
     const item = byId.get(pin.owner)!;
     item.margin = Math.max(item.margin, Math.ceil(Math.max(pin.w, pin.h) / 2));
