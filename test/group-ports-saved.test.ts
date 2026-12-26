@@ -188,19 +188,33 @@ describe('a saved layout with a damaged record', () => {
     expect(entries(d => { port(d).fan = 9; }).restore).toBe('Invalid saved geometry: port g.s fan is 9 in the drawing and must be absent');
   });
 
-  it('is judged alike when the solid mark of a line is absent', () => {
-    // A version before the first release did not write the mark. Such a file has no group port.
-    const lines = 'classes: {sync: {line: solid}}\n', old = pg.parse(lines + 'nodes: {a: {}, b: {}}\nlinks: [[a, b, {class: sync}]]'), now = pg.parse(lines + 'groups: {g: {ports: [p]}}\nnodes: {n: {}}\nlinks: [[n, g.p, {class: sync}]]');
-    const file = (doc: typeof old) => forge(d => { expect(d.links[0]!.solid).toBe(true); delete d.links[0]!.solid; }, pg.saveAutoLayout(doc, pg.layout(doc, { fast: true }).drawing));
-    const replay = pg.restoreFinalLayout(file(old));
-    expect(digest(pg.restoreAutoLayout(old, file(old)))).toBe(digest(replay.drawing));
-    expect(pg.score(replay).errors).toEqual([]);
-    expect(pg.saveAutoLayout(old, replay.drawing)).not.toContain('"solid":');
-    expect(pg.render(replay)).toContain('<svg');
-    const forged = file(now), copy = JSON.parse(forged).drawing as Drawing;
-    for (const run of [() => pg.restoreAutoLayout(now, forged), () => pg.restoreFinalLayout(forged), () => pg.saveAutoLayout(now, copy)]) expect(run).toThrow('link n~g.p solid differs');
-    expect(pg.score({ document: now, drawing: copy }).errors).not.toEqual([]);
-    expect(() => pg.render({ document: now, drawing: copy })).toThrow('has a different solid');
+  it('is not replayed when a line of the input has lost its solid mark', () => {
+    // Only `restoreAutoLayout` and save permit the old form without the mark (`auto-ink.test.ts`). The replay of a file on its own does not.
+    const lines = 'classes: {sync: {line: solid}}\n';
+    const mixed = pg.parse(lines + 'nodes: {a: {}, b: {}, c: {}}\nlinks: [[a, b, {class: sync}], [b, c, {class: sync}]]');
+    const placed = pg.parse(lines + 'nodes: {a: {}, b: {}}\nlinks: [[a, b, {class: sync}]]\nplacement: [{sameRow: [a, b]}]');
+    for (const doc of [mixed, placed]) {
+      const file = forge(d => { const w = d.links.find(l => l.id === 'a~b')!; expect(w.solid).toBe(true); delete w.solid; }, pg.saveAutoLayout(doc, pg.layout(doc, { fast: true }).drawing));
+      expect(() => pg.restoreFinalLayout(file)).toThrow('Invalid saved layout: Missing or misattached link a~b');
+      const drawing = pg.restoreAutoLayout(doc, file);
+      expect(pg.score({ document: doc, drawing }).errors).toEqual(['Missing or misattached link a~b']);
+    }
+  });
+
+  it('is refused by name when a list has a hole', () => {
+    const holes: [(d: Any) => void, string][] = [
+      [d => { delete d.items[0]; }, 'an item must be an object'], [d => { delete d.pins[0]; }, 'a pin must be an object'], [d => { delete d.links[0]; }, 'a link must be an object'],
+      [d => { delete d.links[0].points[0]; }, `link ${link} points must contain at least 2 finite points`],
+      [d => { d.items[0].mesh = [['l', 'a', 'b']]; delete d.items[0].mesh[0]; }, 'group g mesh must be a list of three strings each'],
+      [d => { d.items[0].mesh = [['l', 'a', 'b']]; delete d.items[0].mesh[0][1]; }, 'group g mesh must be a list of three strings each'],
+    ];
+    for (const [edit, message] of holes) {
+      const drawing = structuredClone(JSON.parse(good).drawing) as Drawing;
+      edit(drawing);
+      expect(pg.score({ document: plain, drawing }).errors).toEqual([message]);
+      expect(() => pg.saveAutoLayout(plain, drawing)).toThrow(`Cannot save invalid drawing: ${message}`);
+      expect(() => pg.renderAutoSvg(drawing, 'light', {}, plain)).toThrow(`Cannot render drawing: ${message}`);
+    }
   });
 });
 

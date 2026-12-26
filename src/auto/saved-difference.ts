@@ -1,6 +1,6 @@
 import { showable, valueText } from '../input-difference.js';
 import { byId, itemName, linkName, portName, referenceFault } from './drawing-structure.js';
-import { bodyField, cableField, olderLines, pinField, placedSize } from './network-match.js';
+import { bodyField, cableField, pinField, placedSize } from './network-match.js';
 import type { Drawing, Network } from './types.js';
 
 /** The words of the drawing fields that a message can show. A caption text, a class or an icon is not shown. */
@@ -38,7 +38,7 @@ function measuredDifference(net: Network, drawing: Drawing): string | undefined 
   }
   for (const link of net.links) {
     const w = links.get(link.id)!;
-    const field = w.from !== link.from ? 'from' : w.to !== link.to ? 'to' : cableField(link, w, olderLines(net));
+    const field = w.from !== link.from ? 'from' : w.to !== link.to ? 'to' : cableField(link, w, true);
     if (field) return fieldText(linkName(link.id), field, w, link);
   }
   return undefined;

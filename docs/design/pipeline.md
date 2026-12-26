@@ -1024,7 +1024,9 @@ differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed rel
 the field (`inputDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
 message shows a value only when it is a number or a fixed word of the schema.
 
-One cause gives one message, whatever the order of the records in the file. Restore and save look in this order:
+Restore and save look in this order. Steps 1 to 4 stop at the first fault and give one message for it, whatever the order of the
+records in the file. Step 5 lists each rule that fails, so one cause can have several messages there: a port with a wrong side is
+detached, and its link also leaves to the wrong side.
 1. The shape (`shapeFault`, `drawing-structure.ts`): the type and the value of each field, an ID that is no text, and an ID that is there twice.
 2. The records: an item, a port or a link of the input that is absent, then one that is not in the input.
 3. The references (`referenceFault`): owners, parents, link ends and outer ends.
@@ -1035,8 +1037,9 @@ The shape and the references are the structure of a drawing (`structureFault`). 
 read a field, so a lookup by a side or by a trace colour never gets a value of another type. `score` gives a damaged structure as its one
 error, with NaN for each metric.
 
-A line can have no `solid` mark in a file that is older than the first release. Restore, save, `score` and the exports accept that alike, but not for an
-input with group ports (`olderLines`, `network-match.ts`), which no such version read.
+A file that is older than the first release can have no `solid` mark on a line. `restoreAutoLayout` and save permit that. `score` and
+`restoreFinalLayout`, and so each replay of the command line, refuse it. A direct export compares the mark only on a link that ends on a group port
+(`check-group-port-bindings.ts`); each other line is drawn as the drawing records it.
 
 A port of a group is saved as a port of a node is: its owner, side, box, label, class, active flag and `fan`, the room for
 its links. Restore measures all of them again except the side, for which the box must stand on that side of the frame.

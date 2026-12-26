@@ -34,10 +34,12 @@ export function isValidRect(value: unknown): value is Rect {
 const isPoint = (value: unknown): value is Point => isRecord(value) && isNumber(value.x) && isNumber(value.y);
 const isCaption = (value: unknown): value is Caption => isRecord(value) && isText(value.text) &&
   [value.w, value.h, value.font, value.lineHeight].every(n => isNumber(n) && n > 0) && (value.weight === 400 || value.weight === 700);
-const isMesh: Check = value => Array.isArray(value) && value.every(member => Array.isArray(member) && member.length === 3 && member.every(isText));
+const isMesh: Check = value => Array.isArray(value) && all(value, member => Array.isArray(member) && member.length === 3 && all(member, isText));
 
 const BOX = 'must have finite coordinates and positive dimensions', CAPTION = 'must be a valid caption', TEXT = 'must be a string';
 const oneOf = (...words: string[]): [Check, string] => [value => words.includes(value as string), `must be ${words.join(' or ')}`];
+/** Whether every index of a list passes. `Array.every` skips a hole, and a hole reads as undefined later. */
+const all = (list: readonly unknown[], check: Check): boolean => Array.from(list).every(value => check(value));
 /** A field, whether it can be absent, its check and what it must be. */
 type Rule = [field: string, need: 'required' | 'optional', check: Check, must: string];
 
@@ -61,7 +63,7 @@ const PIN: Rule[] = [
 const LINK: Rule[] = [
   ['from', 'required', isName, 'must be a non-empty string'], ['to', 'required', isName, 'must be a non-empty string'],
   ['primary', 'required', isFlag, 'must be a boolean'], ['solid', 'optional', isFlag, 'must be a boolean'],
-  ['points', 'required', value => Array.isArray(value) && value.length >= 2 && value.every(isPoint), 'must contain at least 2 finite points'],
+  ['points', 'required', value => Array.isArray(value) && value.length >= 2 && all(value, isPoint), 'must contain at least 2 finite points'],
   ['label', 'optional', isCaption, CAPTION], ['labelBox', 'optional', isValidRect, BOX],
   ['labelSegment', 'optional', isCount, 'must be a non-negative integer'],
   ['class', 'optional', isText, TEXT], ['dash', 'optional', isText, TEXT],
@@ -95,7 +97,7 @@ export function shapeFault(value: unknown): string | undefined {
   for (const [list, one] of lists) {
     const records = value[list];
     if (!Array.isArray(records)) return `${list} must be an array`;
-    if (!records.every(isRecord)) return `${one} must be an object`;
+    if (!all(records, isRecord)) return `${one} must be an object`;
     if (!records.every(record => isName(record.id))) return `${one} id must be a non-empty string`;
   }
   const { items, pins, links } = value as unknown as Drawing;

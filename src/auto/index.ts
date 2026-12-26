@@ -245,8 +245,8 @@ function invalid(prefix:string,errors:string[],advice='') {
   return errors.some(isViolation) ? new PlacementError(VIOLATION,message+advice) : new Error(message);
 }
 
-/** Why a drawing is no valid snapshot of `doc`. One cause gives one message: a damaged structure, else the first difference
- * from the measured input, else the rules of stage 5. */
+/** Why a drawing is no valid snapshot of `doc`. A damaged structure gives one message, else the first difference from the
+ * measured input gives one, else the rules of stage 5 list what they find: there one cause can have several messages. */
 function snapshotErrors(doc:InputDocument,drawing:Drawing,sides:()=>DotSides):string[] {
   const damaged=shapeFault(drawing);
   if (damaged) return [damaged];
