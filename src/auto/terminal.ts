@@ -97,14 +97,19 @@ export function centredPoints(w: Pick<Wire, 'points' | 'outerEnds'>, a: Terminal
   return points;
 }
 
+/** How far, in px, a run from `at` to `next` goes outward from the face of `t`. Negative: inward. */
+export function awayFromFace(t: Pick<Terminal, 'side'>, at: Point, next: Point) {
+  switch (t.side) {
+    case 'N': return at.y - next.y;
+    case 'S': return next.y - at.y;
+    case 'W': return at.x - next.x;
+    case 'E': return next.x - at.x;
+  }
+}
+
 /** Whether a run from `at` toward `next` leaves the face of `t` outward. */
 export function leavesFace(t: Pick<Terminal, 'side'>, at: Point, next: Point) {
-  switch (t.side) {
-    case 'N': return next.y < at.y;
-    case 'S': return next.y > at.y;
-    case 'W': return next.x < at.x;
-    case 'E': return next.x > at.x;
-  }
+  return awayFromFace(t, at, next) > 0;
 }
 
 // Prototype screen from the visual review of short reversals, in px and degrees

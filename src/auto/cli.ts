@@ -212,7 +212,7 @@ export async function autoMain(args:string[]):Promise<number> {
         }
       }
       status=3;
-      const evaluation=score(model,{saved:saved||replay!==undefined});
+      const evaluation=score(model);
       if(evaluation.errors.length)throw Error(evaluation.errors.join('; '));
       if(evaluation.placement) {
         // The input alone proves a conflict, so the reader has named it already, except for a saved file.

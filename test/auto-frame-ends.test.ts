@@ -187,7 +187,7 @@ describe('an old saved layout with unnamed group ends', () => {
     const document = parse(text), drawing = restoreAutoLayout(document, saved);
     expect(saveAutoLayout(document, drawing)).toBe(saved);
     const model = restoreFinalLayout(saved);
-    expect(score(model, { saved: true }).errors).toEqual([]);
+    expect(score(model).errors).toEqual([]);
     expect(model.drawing).toEqual(drawing);
     expect(render(model)).toContain('<svg');
     const next = layout(document, { previous: saved });
@@ -197,13 +197,13 @@ describe('an old saved layout with unnamed group ends', () => {
   it('is an exemption of the unnamed end alone', () => {
     // The same wrong side on a named port, which no old drawing can have, is refused in a saved drawing too.
     const named = check('outward', true, { to: ['W', 130] }, [[130, 130], [130, -30], [830, -30], [830, 40], [500, 40], [500, 130]]);
-    expect(evaluateSnapshot(named.net, named.drawing).errors.join()).toContain('to the wrong side of the frame of hall');
+    expect(evaluateSnapshot(named.net, named.drawing, 'replayed').errors.join()).toContain('to the wrong side of the frame of hall');
     const dot = check('outward', false, { to: ['W', 130] }, [[130, 130], [130, -30], [830, -30], [830, 40], [500, 40], [500, 130]]);
-    expect(evaluateSnapshot(dot.net, dot.drawing).errors).toEqual([]);
+    expect(evaluateSnapshot(dot.net, dot.drawing, 'replayed').errors).toEqual([]);
     // A record that calls the port unnamed does not match the topology.
     const forged = structuredClone(named.drawing);
     forged.pins.find(p => p.id === 'hall.door')!.kind = 'frame';
-    expect(evaluateSnapshot(named.net, forged).errors.join()).toContain('Missing or invalid port hall.door');
+    expect(evaluateSnapshot(named.net, forged, 'replayed').errors.join()).toContain('Missing or invalid port hall.door');
   });
 });
 

@@ -32,9 +32,10 @@ One style is exempt from the port name check, for the drawings of 0.7.3: the def
 An end on the frame of group G leaves inward when the owner of the other end is G or is in G at any depth, else
 outward (`leavesInward`, `src/attachment.ts`). The check reads the whole route: an inward link never leaves G, and an
 outward link never enters G. It reads only the frame of the end, so a link can cross other frames. A link between two
-ends on one frame stays inside. A link from a nested frame to its parent runs between the two frames. A saved layout
-is not refused for this at an unnamed group end, because earlier versions drew such ends on either side. A named group
-port is always checked.
+ends on one frame stays inside. A link from a nested frame to its parent runs between the two frames. The tolerance is
+`eps` (0.00001 px), one time, on each side of the frame line. The first run must go more than `eps` to its side, so a run
+along the line leaves to no side. A route that goes more than `eps` over the line elsewhere crosses it. A restored layout is
+not refused for this at an unnamed group end ([stage 8](pipeline.md#stage-8--save-and-replay)). A named group port is always checked.
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing
 (unique ids, group parents, port faces, attachments, tolerance 0.5 px). A saved layout is checked

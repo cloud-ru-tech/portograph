@@ -1,4 +1,4 @@
-# A link between two unnamed ends of one group runs inside the frame.
+# Expected: The link between two unnamed ends of one group runs inside the frame.
 # dots-on-one-group.saved-0.8.json is the layout of this sheet from main 10a57e60, which drew that link outside.
 portograph: 3
 groups: {g: {}}

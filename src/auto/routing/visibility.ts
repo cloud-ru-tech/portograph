@@ -64,6 +64,7 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
   function route(a:Point,b:Point,keep:Rect[]=[]) {
     own=keep;
     closed=undefined;
+    if(visible(a,b)) return [a,b];
     if(keep.length) {
       closed=new Uint8Array(w*h);
       for(const r of keep) {
@@ -71,7 +72,6 @@ export function navigator(bounds: Rect, blocks: Rect[]) {
         for(let i=top;i<bottom;i++) closed.fill(1,i*w+x,i*w+end);
       }
     }
-    if(visible(a,b)) return [a,b];
     const start=nearest(a), goal=nearest(b);
     stamp++;
     heap.clear(); heap.push(0,start);

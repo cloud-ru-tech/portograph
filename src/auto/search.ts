@@ -15,7 +15,7 @@ import { improvePlacement } from './local.js';
 import { gridCache } from './grid.js';
 import { placeFree } from './free.js';
 import { clearExits } from './direct.js';
-import { routeProposal, type RefusedRetry } from './route-proposal.js';
+import { frameRetryCount, routeProposal, type RefusedRetry } from './route-proposal.js';
 import { generalPlacements } from './general.js';
 import { rankForRevision, type Candidate, type Refusal } from './ranking.js';
 import { digest } from './digest.js';
@@ -84,7 +84,7 @@ const at=(net:Network,stage:RefusalStage,strategy?:Refusal['strategy'])=>
   net.relations ? {stage,...(strategy ? {strategy} : {})} : {};
 
 export function searchFamily({net,family,only,fast,previous,landscape,fallback}:SearchJob) {
-  const budget=new Budget(fast,family,net);
+  const budget=new Budget(fast,family,net), retriesBefore=frameRetryCount();
   const grid=gridCache(fast?5_000_000:undefined);
   const candidates:Candidate[]=[], refused:Refusal[]=[];
   const mode:SearchMode=fast?'fast':fallback?'fallback':'full';
@@ -156,7 +156,8 @@ export function searchFamily({net,family,only,fast,previous,landscape,fallback}:
     const fitted=fitFrames(net,c.drawing);
     if (fitted) Object.assign(c,fitted);
   }
-  return {candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
+  const frameRetries=frameRetryCount()-retriesBefore;
+  return {...(frameRetries ? {frameRetries} : {}),candidates,refused,gridSearches:grid.stats.searches,gridCacheHits:grid.stats.hits,
     // The placement counts of a sheet with relations tell routed proposals from the others, so its routes do too.
     routes:budget.routes-(net.relations ? unrouted : 0)+(slots?.attempts.routed ?? 0),refinements:budget.refinements,...budget.tally.result(),
     ...(net.relations ? {family,batch:landscape ? 'landscape' as const : mode} : {}),...(slots ? {slots} : {})};

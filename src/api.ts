@@ -2,7 +2,8 @@ import type { ExportOptions } from './auto/render.js';
 import { snapshotNetwork } from './auto/network.js';
 import { autoLayout, evaluate, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from './auto/index.js';
 import type { AutoTheme, Drawing, LayoutOptions } from './auto/index.js';
-import { evaluateSaved, type Evaluation } from './auto/evaluate.js';
+import { evaluateReplay, type Evaluation } from './auto/evaluate.js';
+import { isReplay } from './auto/replayed.js';
 import { placementOutcomes } from './placement/report.js';
 import type { PlacementOutcome } from './placement/report.js';
 import type { InputDocument } from './schema.js';
@@ -19,10 +20,10 @@ export function layout(document: InputDocument, options: LayoutOptions = {}): La
 }
 
 /** The check and the metrics of a drawing, and the outcome of each placement relation when the document has some.
- * `saved` is for a drawing that a file holds: an unnamed group end of an earlier version may leave to the other side of
- * its frame. Without it, each rule of a new drawing applies. */
-export function score({document,drawing}: LayoutModel, options: {saved?: boolean} = {}): Evaluation & {placement?: PlacementOutcome[]} {
-  const net=snapshotNetwork(document,drawing), result=(options.saved ? evaluateSaved : evaluate)(net,drawing);
+ * Each rule of a new drawing applies. A drawing that a restore returned, unchanged, can keep an unnamed group end of an
+ * earlier version on the other side of its frame. */
+export function score({document,drawing}: LayoutModel): Evaluation & {placement?: PlacementOutcome[]} {
+  const net=snapshotNetwork(document,drawing), result=(isReplay(document,drawing) ? evaluateReplay : evaluate)(net,drawing);
   return net.relations ? {...result,placement:placementOutcomes(net.relations,drawing)} : result;
 }
 
@@ -53,7 +54,7 @@ export function restoreFinalLayout(source: string): LayoutModel {
   const document=parseTopology(stringifyInput(saved.document));
   const drawing=restoreAutoLayout(document,source);
   const result={document,drawing};
-  const {errors}=score(result,{saved:true});
+  const {errors}=score(result);
   if (errors.length) throw new Error('Invalid saved layout: '+errors.join('; '));
   return result;
 }

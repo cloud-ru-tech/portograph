@@ -15,6 +15,7 @@ export { autoSvgDiagnostics } from './svg-meta.js';
 export type { SvgDiagnostic } from './svg-meta.js';
 import {orderForSearch} from './order.js';
 import {bindDrawing} from './bind.js';
+import {isReplay, rememberReplay} from './replayed.js';
 import { adapt, borderOnly } from './adaptive.js';
 import { detourWork } from './detour.js';
 import { Worker } from 'node:worker_threads';
@@ -159,13 +160,13 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     // No later step changes the recommended drawing, so the report reads it here.
     const placement=net.relations && placementOutcomes(net.relations,unique[0]!.drawing);
     // The aligned copy is one more input of the final `distinctDrawings`.
-    const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements')=>batches.reduce((n,b)=>n+b[key],0);
+    const sum=(key:'gridSearches'|'gridCacheHits'|'routes'|'refinements'|'frameRetries')=>batches.reduce((n,b)=>n+(b[key] ?? 0),0);
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
+      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
   }
   return {extra,finish};
@@ -211,8 +212,10 @@ function invalid(prefix:string,errors:string[],advice='') {
   return errors.some(isViolation) ? new PlacementError(VIOLATION,message+advice) : new Error(message);
 }
 
+/** Write a drawing with its topology and digests. The side of each end on a frame is checked, except for an
+ * unnamed end of a drawing that `restoreAutoLayout` returned and nothing changed (`isReplay`). */
 export function saveAutoLayout(doc: InputDocument, drawing: Drawing): string {
-  const { errors } = evaluateSnapshot(snapshotNetwork(doc,drawing), drawing);
+  const { errors } = evaluateSnapshot(snapshotNetwork(doc,drawing), drawing, isReplay(doc,drawing) ? 'replayed' : 'checked');
   if (errors.length) throw invalid('Cannot save invalid drawing: ',errors);
   // An empty relation list means none: the saved document omits it, as the readers do.
   const { placement, ...plain } = doc;
@@ -241,7 +244,8 @@ export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   if (!sameTopology(saved.topology, doc)) throw topologyMismatch(saved.document,doc);
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
   const net = snapshotNetwork(doc,saved.drawing);
-  const { errors } = evaluateSnapshot(net, saved.drawing);
+  const { errors } = evaluateSnapshot(net, saved.drawing, 'replayed');
   if (errors.length) throw invalid('Invalid saved geometry: ',[measuredDifference(net,saved.drawing) ?? [],errors].flat(),' Run portograph layout again.');
+  rememberReplay(saved.drawing,saved.topology,saved.geometry);
   return bindDrawing(saved.drawing,doc);
 }
