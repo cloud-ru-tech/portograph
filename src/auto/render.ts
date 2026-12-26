@@ -1,3 +1,4 @@
+import { svgPort, SVG_BINDING_SCHEMA } from '../render/svg-port.js';
 import { onFrame } from '../attachment.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
@@ -34,7 +35,7 @@ import { linkLabelBinding } from '../drawio-binding.js';
 const EPSILON = 0.5;
 
 /** The version of the native SVG binding contract (docs/svg-binding-contract.md) that the SVG export writes. */
-export const SVG_BINDING_SCHEMA = '1';
+export { SVG_BINDING_SCHEMA };
 
 export interface ExportOptions {
   legend?: boolean;
@@ -232,10 +233,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
 
 function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance, meta: MetaAttributes): string {
   const ink = palette.pin(t,owner), c = center(t);
-  const data = {
-    'data-pg-kind': 'port', 'data-id': t.id, 'data-owner': t.owner, 'data-side': t.side, 'data-kind': t.kind,
-    'data-active': t.active ? 'true' : 'false', ...meta,
-  };
+  const data = { ...svgPort(t), ...meta };
   if (isDot(t)) {
     return element('g', { class: 'pg-terminal pg-dot', ...data },
       element('circle', { cx: c.x, cy: c.y, r: Math.min(t.w, t.h) / 2, fill: ink.fill, stroke: ink.stroke, 'stroke-width': 1 })

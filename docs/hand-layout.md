@@ -21,10 +21,10 @@ node bin/portograph.mjs render <input.yaml> --layout <layout.yaml> -o <out.png> 
 - The last line is the info line: `info | canvas W x H px | aspect | bends | crossings | direct | channel | auto | corner | bus <n> (<m> links)`. Use it to compare rounds and variants. It is not a score. Fewer crossings is not always better.
 - `check` takes about 0.1 s on a mid sheet. Run it after each edit. It costs nothing.
 - A `placement` list in the input does not apply here: the cells of the layout file decide. Each command prints one warning, `placement-not-applied`. It is no defect.
-- The text sizes of `classes` do not apply here either: a hand layout has fixed fonts. `turn: always` has no effect, because a hand layout already turns each port label on `N` and `S`. The one warning for both is `size-not-applied`.
+- Group ports use the `portLabel` settings of the group class. The port class wins field by field. Node fonts stay fixed. All port labels turn on `N` and `S`. Unapplied sizes and `turn: always` give one `size-not-applied` warning.
 - `render` writes the picture even when a label collision exists, and warns. Do not trust a render that has defects.
 - An error of the layout check or of the router stops `render` (exit code 1, no file). With `--preview`, `render` writes the picture all the same, and the exit code stays 1. Use it to look at a `port-align` error: the sides of that error show their even places (a layout-check `port-align` removes `align` from its two sides for the picture only).
-- The renderer draws a legend of the node and link classes below the sheet (`--no-legend` hides it), and a small dot at each link end on a node. Nothing in the layout file controls them. Keep this in mind for the canvas size and the aspect.
+- The renderer draws a legend of the node, link and port classes below the sheet (`--no-legend` hides it), and a small dot at each bare node end. A bare group end has no dot. Nothing in the layout file controls them. Keep this in mind for the canvas size and the aspect.
 - To look at the PNG, open it with your image tool. The PNG is 2 px for each canvas px. For a big sheet, use `--scale 1`.
 
 ## 2. The loop
@@ -143,7 +143,7 @@ This is advice from the proof runs, not rules. Your eye decides.
 
 ### Ports
 
-- **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. For now use explicit routes and inspect with `geometry`, `route` and `check`. Hand render and draw.io import still refuse group ports.
+- **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. Use explicit routes and inspect with `check` and `render`. SVG, PNG and draw.io show even an idle port or one with only inward links. Draw.io import still refuses group ports.
 
 - Copy the physical order of the device: uplinks on one side, access ports in order on the opposite side, a gap (`-`) between port groups.
 - Put the side of a port towards the node at the other end of its link. Order the ports on a side in the order of their far ends, so that the links do not cross near the node.

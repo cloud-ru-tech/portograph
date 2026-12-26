@@ -1,5 +1,6 @@
 import { measureNodeContent, placeNodeContent } from './node-content.js';
 import { alignPorts } from './align.js';
+import { textSizes } from '../class-style.js';
 import { portPill } from '../text/index.js';
 import type { InputDocument } from '../schema.js';
 import { checkTopology, endpointPort, within, portPoint } from '../layout-file/ends.js';
@@ -105,7 +106,8 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
   }
 
   // The measured pill is shared with the renderer, including its minimum size.
-  const pillSizes = new Map<string, Record<string, { width: number; height: number }>>();
+  const sizes = textSizes(input);
+  const pillSizes = new Map<string, NonNullable<GroupGeometry['portPills']>>();
   for (const { id } of [...layout.nodes, ...layout.groups]) {
     const ordinals = new Map<string, number>();
     const ports = input.nodes[id]?.ports ?? input.groups[id]?.ports ?? [];
@@ -113,13 +115,24 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
       const ordinal = (ordinals.get(port.name) ?? 0) + 1;
       ordinals.set(port.name, ordinal);
       const key = portPoint(id, port.name, ordinal);
-      const pill = portPill(port.label ?? port.name, style.portFont, measure);
+      const group = input.groups[id];
+      const fontSize = group && sizes.port(group, port), turn = group && sizes.turn(group, port);
+      const text = port.label ?? port.name;
+      const pill = portPill(text, style.portFont, measure);
+      if (fontSize !== undefined) {
+        const sized = portPill(text, { ...style.portFont, fontSize }, measure);
+        pill.width = Math.max(pill.width, sized.width);
+        pill.height = Math.max(pill.height, sized.height);
+      }
       const fan = fans.get(key), k = fan ? Math.max(fan.inward, fan.outward) : 0;
-      return [key, k > 1 ? { ...pill, height: Math.max(pill.height, k * style.laneGap) } : pill];
+      if (k > 1) pill.height = Math.max(pill.height, k * style.laneGap);
+      // Preserve the authored turn even though the hand default already
+      // turns every label on a top or bottom side.
+      return [key, { ...pill, ...(fontSize === undefined ? {} : { fontSize }), ...(turn ? { turn } : {}) }];
     })));
   }
   const sidePills = (id: string, side: Side) => [...points.get(id)![side].keys()].map(key => pillSizes.get(id)![key]).filter(p => p !== undefined);
-  const labelSpace = straightLabelSpace(input, layout, style.portLabelGap, end => end.owner.kind === 'node' && end.placed ? (pillSizes.get(end.owner.id)?.[end.point]?.width ?? 0) / 2 : 0);
+  const labelSpace = straightLabelSpace(input, layout, style.portLabelGap, end => end.placed ? (pillSizes.get(end.owner.id)?.[end.point]?.width ?? 0) / 2 : 0);
   const widest = (id: string, side: Side) => Math.max(0, ...sidePills(id, side).map(p => p.width));
   const tallest = (id: string, side: Side) => Math.max(0, ...sidePills(id, side).map(p => p.height));
 
@@ -191,6 +204,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
       for (const g of groups) {
         const line = lines[slots.get(g.id)!]!;
         line.depth = Math.max(line.depth, half(g.id, side));
+        line.size = Math.max(line.size, labelSpace.inside.get(`${g.id} ${side}`) ?? 0);
         if (side === 'N' && g.titleAnchor?.vertical !== 'bottom' || side === 'S' && g.titleAnchor?.vertical === 'bottom') {
           line.title = Math.max(line.title, groupLabel.get(g.id)!.height);
         }
@@ -199,7 +213,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
       const shared = lines.some(l => l.depth) ? undefined : Math.max(0, ...lines.map(l => l.title));
       for (const [k, line] of lines.entries()) {
         line.title = shared ?? (line.title ? line.title + style.framePad / 2 : 0);
-        line.size = (lines[k - 1]?.depth ?? 0) + levelSize(lanes[k] ?? 0) + line.title + line.depth;
+        line.size = (lines[k - 1]?.depth ?? 0) + Math.max(line.size, levelSize(lanes[k] ?? 0)) + line.title + line.depth;
       }
       return lines;
     };
@@ -208,7 +222,8 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     const extent = (lines: LineRoom[]) => lines.reduce((n, l) => n + l.size, 0) + (lines.at(-1)?.depth ?? 0);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
     const total = counts.middle + sum(counts.near.slice(0, nearCount)) + sum(counts.far.slice(0, farCount));
-    const size = Math.max(style.minChannel, labelSpace.get(name) ?? 0, extent(nearRoom) + extent(farRoom) + style.laneGap * (counts.middle + 1));
+    const size = Math.max(style.minChannel, labelSpace.band.get(name) ?? 0, extent(nearRoom) + extent(farRoom)
+      + Math.max(labelSpace.middle.get(name) ?? 0, style.laneGap * (counts.middle + 1)));
     return { near, far, nearCount, farCount, nearRoom, farRoom, counts, lanes: total, size };
   };
   const hBands = Array.from({ length: rows + 1 }, (_, n) => band('h', n));

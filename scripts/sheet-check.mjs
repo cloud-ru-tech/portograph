@@ -485,6 +485,40 @@ function parseXml(text, type) {
   }
 }
 
+/** The hand writer uses the same port bindings on sheets with group ports.
+ * Derive active ports and ends from the input, faces from the measured slots. */
+export function handExportProblems(doc, geometry, routes, svg, xml) {
+  const members = new Set((routes.buses ?? []).flatMap(bus => bus.links));
+  const places = new Map((geometry.ports ?? []).map(p => [p.id.replace(/#1$/, ''), p]));
+  const pins = declaredPorts(doc).map(port => {
+    const id = endText(port);
+    return { id, owner: port.group ?? port.node, side: places.get(id)?.side, active: false, kind: 'named' };
+  });
+  const named = new Map(pins.map(pin => [pin.id, pin]));
+  const ids = drawingLinkIds(doc), wires = new Map(routes.links.map(w => [w.id, w]));
+  const links = [];
+  for (const [index, link] of doc.links.entries()) {
+    const id = ids[index];
+    const end = which => {
+      const item = link[which];
+      if (item.port !== undefined) {
+        const name = endText(item), pin = named.get(name);
+        if (pin) pin.active = true;
+        return name;
+      }
+      const key = `:${id}:${which}`;
+      if (!members.has(id)) pins.push({ id: key, owner: item.group ?? item.node, side: wires.get(id)?.[which + 'Side'],
+        active: true, kind: 'group' in item ? 'frame' : 'anonymous' });
+      return key;
+    };
+    const wire = { id, from: end('from'), to: end('to') };
+    if (!members.has(id)) links.push(wire);
+  }
+  const drawing = { pins, links, items: geometry.groups };
+  const framed = pins.some(pin => pin.kind === 'named' && Object.hasOwn(doc.groups, pin.owner));
+  return [...svgProblems(svg, framed ? drawing : undefined), ...drawioProblems(doc, xml, drawing, { members })];
+}
+
 /** Check the native SVG file and, given the drawing, its port and cable bindings. */
 export function svgProblems(svg, drawing) {
   if (typeof svg !== 'string' || svg === '') return ['the SVG export is empty'];
@@ -564,16 +598,17 @@ const xmlScalar = value => Array.from(String(value), character => {
  * authored ends, the authored classes, the face of every port as the drawing has it, and the duo cells (`duoProblems`). `meshMembers` holds
  * the drawing ids of the mesh bus members, which have no link cell (section 5).
  */
-export function drawioProblems(doc, xml, drawing) {
+export function drawioProblems(doc, xml, drawing, hand) {
   const found = problems();
   if (typeof xml !== 'string' || xml === '') return ['the draw.io export is empty'];
   const { document, error } = parseXml(xml, 'text/xml');
   if (error !== undefined) return [`the draw.io file is not well formed: ${error}`];
   const root = document.documentElement;
   if (root?.localName !== 'mxfile') return [`the draw.io root is <${root?.localName}>, not <mxfile>`];
-  if (root.getAttribute('host') !== 'portograph') found.add(`mxfile host is ${root.getAttribute('host')}, not portograph`);
+  const host = hand ? 'app.diagrams.net' : 'portograph', diagramId = hand ? 'pg:diagram' : 'pg-diagram';
+  if (root.getAttribute('host') !== host) found.add(`mxfile host is ${root.getAttribute('host')}, not ${host}`);
   const diagrams = [...root.getElementsByTagName('diagram')];
-  if (diagrams.length !== 1 || diagrams[0].getAttribute('id') !== 'pg-diagram') found.add('the file does not have exactly one diagram with id pg-diagram');
+  if (diagrams.length !== 1 || diagrams[0].getAttribute('id') !== diagramId) found.add(`the file does not have exactly one diagram with id ${diagramId}`);
   // A cell is an <mxCell> with an id, or an <object>/<UserObject> that holds the id around its <mxCell>.
   const cells = new Map();
   const all = [...document.getElementsByTagName('*')];
@@ -587,8 +622,8 @@ export function drawioProblems(doc, xml, drawing) {
     if (inner === undefined) { found.add(`object ${id} has no mxCell`); continue; }
     cells.set(id, { id, element, inner, parent: inner.getAttribute('parent') ?? undefined, attr: (name) => element.getAttribute(name) ?? undefined });
   }
-  const zero = cells.get('0');
-  if (zero === undefined || zero.attr('pg-schema') !== '1') found.add('the root cell 0 does not carry pg-schema="1"');
+  const rootId = hand ? 'pg:root' : '0', zero = cells.get(rootId);
+  if (zero === undefined || zero.attr('pg-schema') !== '1') found.add(`the root cell ${rootId} does not carry pg-schema="1"`);
   const bound = (kind) => [...cells.values()].filter((cell) => cell.attr('pg-kind') === kind);
   const byKindId = (kind) => {
     const map = new Map();
@@ -610,7 +645,7 @@ export function drawioProblems(doc, xml, drawing) {
     const want = classTokens(authored), have = cell.attr('pg-class');
     if (want !== have) found.add(`${what} has pg-class ${have ?? '(none)'}, the input gives ${want ?? '(none)'}`);
   };
-  for (const id of Object.keys(doc.groups)) one(groups, 'group', id);
+  for (const id of hand ? drawing.items.map(g => g.id) : Object.keys(doc.groups)) one(groups, 'group', id);
   for (const [id, node] of Object.entries(doc.nodes)) { const cell = one(nodes, 'node', id); if (cell) classProblem(`node ${id}`, cell, node.class); }
   for (const [map, kind, input] of [[nodes, 'node', doc.nodes], [groups, 'group', doc.groups]]) {
     for (const id of map.keys()) if (!(id in input)) found.add(`${kind} cell ${id} is no input ${kind}`);
@@ -640,7 +675,7 @@ export function drawioProblems(doc, xml, drawing) {
     if (cell.attr('pg-side') !== face) found.add(`port ${id} has pg-side ${cell.attr('pg-side') ?? '(none)'}, the drawing puts it on ${face ?? '(no face)'}`);
   }
   for (const id of ports.keys()) if (!declared.has(id)) found.add(`port cell ${id} is no declared port`);
-  const meshMembers = new Set((drawing?.items ?? []).filter((item) => item.kind === 'mesh').flatMap((item) => (item.mesh ?? []).map(([id]) => id)));
+  const meshMembers = hand?.members ?? new Set((drawing?.items ?? []).filter((item) => item.kind === 'mesh').flatMap((item) => (item.mesh ?? []).map(([id]) => id)));
   const drawingIds = drawingLinkIds(doc);
   const contractIds = contractLinkIds(doc);
   const expected = new Set();
@@ -663,16 +698,20 @@ export function drawioProblems(doc, xml, drawing) {
     const ordered = connectorRuns(runs);
     if (ordered === undefined) { found.add(`link ${id} must have one connector or a valid set of split runs`); continue; }
     for (const [end, authored, cell, which] of [[from, link.from, ordered[0], 'source'], [to, link.to, ordered.at(-1), 'target']]) {
-      const kind = authored.port !== undefined ? 'port' : 'group' in authored ? 'group' : 'node';
+      // A hand node end is pinned on the node itself. Its pg-from or pg-to
+      // still names the port. A group port has its own connected cell.
+      const nodePin = hand && 'node' in authored;
+      const expectedId = nodePin ? authored.node : end;
+      const kind = !nodePin && authored.port !== undefined ? 'port' : 'group' in authored ? 'group' : 'node';
       const owner = boundOwner(cells, cell.inner.getAttribute(which) ?? undefined);
       if (owner === undefined) found.add(`link ${id} has no ${which} cell`);
-      else if (owner.attr('pg-id') !== end || owner.attr('pg-kind') !== kind) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${end}`);
+      else if (owner.attr('pg-id') !== expectedId || owner.attr('pg-kind') !== kind) found.add(`link ${id} ${which} binds to ${owner.attr('pg-kind') ?? 'an unbound cell'} ${owner.attr('pg-id') ?? owner.id}, not to ${expectedId}`);
     }
     if (visible(link.label) && !runs.some((run) => visible(run.attr('label'))) && !bound('link-label').some((cell) => cell.attr('pg-of') === id)) found.add(`link ${id} lost its label`);
   }
   for (const id of links.keys()) if (!expected.has(id) && !meshContract.has(id)) found.add(`link cell ${id} is no input link`);
-  duoProblems(doc, cells, nodes, groups, links, byKindId('duo'), bound('duo-title'), contractIds, found);
-  groupTitleProblems(doc, cells, groups, links, bound('group-title'), drawing, drawingIds, contractIds, found);
+  if (!hand) duoProblems(doc, cells, nodes, groups, links, byKindId('duo'), bound('duo-title'), contractIds, found);
+  if (!hand) groupTitleProblems(doc, cells, groups, links, bound('group-title'), drawing, drawingIds, contractIds, found);
   for (const cell of cells.values()) {
     if (cell.inner.getAttribute('edge') !== '1') continue;
     for (const which of ['source', 'target']) {

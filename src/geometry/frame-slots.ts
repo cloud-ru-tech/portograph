@@ -38,6 +38,7 @@ export function growFrameTracks(sizes: number[], runs: FrameRun[]): void {
 export interface FramePlaces {
   even: number[];
   fits: (at: number) => boolean;
+  remaining: (at: number) => number;
   after: (at: number, count: number) => number[] | undefined;
 }
 
@@ -66,6 +67,7 @@ export function framePlaces(run: FrameRun, group: GroupGeometry, tracks: TrackGe
   return {
     even: spread(count) ?? [],
     fits: at => free.some(t => at >= t.lo + pitch / 2 - ALIGN_TOLERANCE && at <= t.hi - pitch / 2 + ALIGN_TOLERANCE),
+    remaining: at => free.reduce((n, t) => n + Math.max(0, t.hi - Math.max(t.lo, at)), 0),
     after: (at, n) => n ? spread(n, at + pitch / 2) : [],
   };
 }

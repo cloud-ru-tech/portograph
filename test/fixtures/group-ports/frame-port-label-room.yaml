@@ -1,0 +1,18 @@
+# Expected: both captions clear the name box. A spare port overrides its group font.
+portograph: 3
+classes:
+  large: {portLabel: {fontSize: 18, turn: always}}
+  small: {portLabel: {fontSize: 11, turn: auto}}
+groups:
+  field: {}
+  core:
+    class: large
+    ports:
+      - {name: a-long-uplink-name, class: uplink, meta: {zone: green}}
+      - {name: spare, class: small}
+nodes:
+  source: {group: field}
+  sink: {group: core}
+links:
+  - {id: supply, from: source, to: core.a-long-uplink-name, label: 100G trunk to the core}
+  - {id: branch, from: core.a-long-uplink-name, to: sink, label: inner feed}

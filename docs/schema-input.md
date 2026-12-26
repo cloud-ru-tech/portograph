@@ -142,11 +142,7 @@ groups:
     ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
 ```
 
-The v3 and v1 readers accept group ports. The [hand layout file](schema-layout.md#ports) can be checked and
-written with group ports. Automatic layout draws them in SVG and PNG, and saves and replays the drawing.
-The draw.io export and the `--meta` selection of the SVG export refuse these sheets with `GROUP_PORTS_UNSUPPORTED`.
-The hand geometry, route, picture check and render steps
-report “Layout does not support group ports yet”.
+The v3 and v1 readers accept group ports. Automatic and [hand layouts](schema-layout.md#ports) draw them in SVG, PNG and draw.io. Automatic layout also saves and replays the drawing. Draw.io import still refuses group ports.
 
 The port is a name box in the middle of the frame line. A link from outside the group ends on its outer side, and a link from a
 member ends on its inner side. A port without a link is drawn too. An end on the group without a port stays a dot.
@@ -317,8 +313,8 @@ side of a port.
 - A class stays in the legend as written when it is not declared, sets `line`, is a built-in class (for example
   `router` or `uplink`), or has a CSS rule. A node with a profile class (`provider`, `router`, `tbr`, `rr`)
   keeps its profile row.
-- Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
-  `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
+- A hand layout applies `portLabel` to group ports. Node fonts stay fixed. Both turn settings turn top and bottom port labels.
+  Hand commands report `size-not-applied` once for unapplied sizes and `turn: always`.
 - A changed `fontSize` or `turn` changes the topology: lay the sheet out again, if necessary with `--previous`.
 
 ### Screen size
@@ -439,7 +435,7 @@ Common diagnostic codes:
 - **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
-- The draw.io export and the `--meta` selection of the SVG export report `GROUP_PORTS_UNSUPPORTED` for a topology with group ports. Hand drawing commands report `group-ports-unsupported`. The `check-layout` command validates the layout file in cell space.
+- Draw.io import reports `group-ports-unsupported` for a topology with group ports. The `check-layout` command validates the layout file in cell space.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.
 

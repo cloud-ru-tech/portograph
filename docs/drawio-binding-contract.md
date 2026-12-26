@@ -401,7 +401,7 @@ and `pg-to`. One module decides these values for both writers (`src/drawio-bindi
 What is different:
 
 - The cell ids are different. The root cell is `pg:root` and the layer is `pg:sheet`. A node or a
-  group has its YAML id, a port has `pg:port:<node>.<port>#<n>`, a link has the link id of the engine
+  group has its YAML id, a port has `pg:port:<owner>.<port>#<n>`, a link has the link id of the engine
   (`<from>~<to>`, `@<n>` for a parallel link, or the YAML `id:`), a separate link label has
   `pg:label:<link>` and a node icon has `pg:icon:<node>`. `import-drawio` matches the cells by these ids.
   Bind to `pg-id`, never to the cell `id` (section 2).
@@ -410,6 +410,7 @@ What is different:
 - `pg-side` is the face that the drawing gives the port, so it can differ between the two files of one input: in
   `goldens/synthetic/drawio-hand-layout-binds-like-auto.yaml`, `router:eth0` is on the `bottom` face with the hand
   layout and on the `left` face in the automatic drawing. A reader that needs the face reads it from the file it binds.
+- A group port is a child of its group. A wire attaches to the port cell where the checked line leaves the box. A node port keeps its pin on the node. A bare group end has no dot. Draw.io import still refuses group ports.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
   rotated label or a label of a direct line. The writer adds no generated `tooltip`.
