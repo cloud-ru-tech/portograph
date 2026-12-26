@@ -53,6 +53,8 @@ export type RouteIssueCode =
   | 'route-through-node'
   /** A direct line goes through the box of a node. */
   | 'direct-through-node'
+  /** An inward corner at an unnamed group end has no turn or follows its own node border. */
+  | 'corner-sides'
   /** An inline link cannot have its two ends in line (off the box side, or against the order of a side). */
   | 'link-inline'
   /** An `auto` link ends at something that has no box. */

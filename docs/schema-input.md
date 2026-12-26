@@ -158,7 +158,7 @@ Automatic layout saves and replays the drawing. [Place a group port by hand](han
 or [read its position from a hand export](drawio-import.md#group-ports).
 
 The port is a name box centred on the frame line. A link from outside the group meets its outer edge.
-A link to the same group or to a member at any depth meets its inner edge. A port without a link is drawn too.
+A link to the same group, or to a node or group inside it at any depth, meets its inner edge. A port without a link is drawn too.
 Automatic layout draws an unnamed group end as a dot.
 
 Roles form a closed list. Both nodes and groups accept only these values:

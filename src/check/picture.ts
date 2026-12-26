@@ -68,7 +68,8 @@ export function checkLines(input: InputDocument, layout: ResolvedLayout, result:
   const { geometry } = result;
   const framePorts = framePortBoxes(geometry);
   const failed = new Set(result.errors.filter(e =>
-    (e.code === 'route-attachment' && e.end) || e.code === 'fallback-end' || e.code === 'fallback-failed' || e.code === 'fallback-timeout').flatMap(e => e.links));
+    (e.code === 'route-attachment' && e.end) || e.code === 'corner-sides' ||
+    e.code === 'fallback-end' || e.code === 'fallback-failed' || e.code === 'fallback-timeout').flatMap(e => e.links));
   const routes = new Map(result.routes.links.map(r => [r.id, r]));
   const paths: Path[] = [];
   let bends = 0, crossings = 0, undrawn = 0;

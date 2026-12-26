@@ -1,0 +1,7 @@
+portograph: 3
+groups: {g: {}}
+nodes:
+  n: {group: g}
+  m: {group: g}
+links:
+  - [g, n, {id: L}]

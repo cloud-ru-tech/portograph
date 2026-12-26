@@ -23,17 +23,17 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Changed
 
 - On a sheet with `placement`, the members of a group also follow their links to nodes outside the group. Many of these drawings have fewer crossings.
-- A group class sets the text size and turn of its ports, with overrides from the port class. Hand layouts apply these settings to group ports and turn top and bottom labels.
+- A group class sets the text size and turn of its ports, with overrides from the port class. Hand layouts apply the size to group ports and turn every top and bottom port label.
 - Frames make room on the sides that carry group ports. Automatic layout can bring members closer to the group ports they use.
-- Automatic layout can straighten passages and give shared links separate lanes. A slanted lead can move to the midpoint of its edge on the group port's name box.
+- Automatic layout can straighten passages and give shared links separate lanes. A slanted link can meet a group port at the midpoint of the name box edge on its side of the frame.
 - Drawings with an unnamed link end on a group can change, including links between ends on the same frame that now run inside it. Earlier saved layouts still replay.
 - `--previous` favors the old side and order of each group port. The search can still change either.
-- In TypeScript, check `slot.node`, `node` on entries in `Geometry.ports` and `Routes.ports`, and `RouteIssue.link` for `undefined`.
+- In TypeScript, `node` can be `undefined` on `ResolvedPortSlot` and on entries in `Geometry.ports` and `Routes.ports`, and `link` on `RouteIssue`. Group-owned ports use `group`.
+- Hand layouts can route `corner` links between unnamed group ends and their members. A collapsed corner or a leg along the member's border gives `corner-sides`.
 
 ### Fixed
 
-- When a saved layout passes its digest checks but contains an invalid field, replay refuses it and names the field.
-- When a hand-routed `auto` link misses its node port, the attachment error identifies the fault once.
+- Replay of a saved layout with an invalid field under a correct digest now names the field.
 
 ## [0.8.0] - 2026-12-25
 

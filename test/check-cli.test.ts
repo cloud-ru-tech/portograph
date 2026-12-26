@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
@@ -68,4 +68,19 @@ it('reports a missed node port as an attachment error without a second label col
   expect(defects.filter(d => d.ids.includes('L2'))).toEqual([
     expect.objectContaining({ code: 'route-attachment', message: 'The from end misses its port point on side S.' }),
   ]);
+});
+
+it('refuses an inward corner that runs along its own node border', () => {
+  const fixture = 'test/fixtures/check/an-inward-corner-runs-along-its-node';
+  const source = `${fixture}.input.yaml`, hand = `${fixture}.layout.yaml`;
+  const checked = run(source, hand, '--json');
+  const out = join(dir, 'collapsed-corner.svg');
+  const rendered = cli(['render', source, '--layout', hand, '-o', out]);
+  expect(checked.status).toBe(1);
+  expect(JSON.parse(checked.stdout)).toEqual([
+    expect.objectContaining({ code: 'corner-sides', ids: ['L'], message: expect.stringMatching(/^link L: /) }),
+  ]);
+  expect(rendered.status).toBe(1);
+  expect(rendered.stderr).toMatch(/corner-sides L: link L: /);
+  expect(existsSync(out)).toBe(false);
 });

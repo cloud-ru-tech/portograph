@@ -40,7 +40,7 @@ The first command writes the image, a self-contained `site.layout.json` and a `s
 
 Named ports have separate boxes, including unused ports. For repeated port names use `edge.wan#2` to select the second occurrence. A bare node endpoint gets its own anonymous terminal. Supplied groups keep their nesting. Optional peers, roles, primary paths, flow and aspect help the engine choose a placement.
 
-Declare a named connection on a group frame with `ports` in the group and reference it as `group.port` from either side of the frame. Automatic layout picks its side and order. To place it yourself, give the group a port list in a hand layout. You can import the edited positions from that layout's draw.io export. [Group port syntax](docs/schema-input.md#groups) · [Hand example](docs/hand-layout.md#group-port-example) · [Draw.io import](docs/drawio-import.md#group-ports)
+Declare a named connection on a group frame with `ports` in the group and reference it as `group.port` from either side of the frame. Automatic layout picks its side and order. To place it yourself, give the group a port list in a hand layout. You can import the edited positions from that layout's draw.io export. To end a link on the frame without a port, write the group ID alone. [Group port syntax](docs/schema-input.md#groups) · [Hand example](docs/hand-layout.md#group-port-example) · [Draw.io import](docs/drawio-import.md#group-ports)
 
 Each physical cable remains individual. A complete, equivalent logical mesh of class `sync`, `signal` or `flow` can appear as one labelled bus with a tap per member. The snapshot keeps the original connections. For large networks use the scalable SVG or draw.io file and zoom in to read port labels.
 

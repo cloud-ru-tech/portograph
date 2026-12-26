@@ -1,5 +1,5 @@
 import type { InputDocument } from '../schema.js';
-import { endpointKey } from '../layout-file/ends.js';
+import { endpointKey, within } from '../layout-file/ends.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { framePortBoxes } from '../geometry/port-box.js';
 import { frameFaults } from './check-frame.js';
@@ -38,8 +38,26 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
 
   const byId = new Map<string, RoutedLink>();
   const paths: PathInfo[] = [];
+  const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
   for (const plan of plans) {
     const pts = pass.polylines.get(plan.id)!;
+    if (plan.route.corner) {
+      const { from, to } = plan.route;
+      const [frame, member] = from.owner.kind === 'group' ? [from, to] : [to, from];
+      // The frame surrounds its member, so cell spans cannot decide this corner.
+      if (frame.owner.kind === 'group' && !frame.placed && member.owner.kind === 'node' &&
+          within(input, frame.owner.id, member.owner.id)) {
+        const border = sides(nodeBox.get(member.owner.id)!);
+        const alongBorder = pts.slice(1).some((b, i) =>
+          border.some(side => intersection({ a: pts[i]!, b }, side)?.kind === 'overlap'));
+        const why = pts.length < 3 ? 'the port lines meet at a port point, so the route has no corner'
+          : alongBorder ? `a leg of the corner runs along the border of node ${member.owner.id}` : undefined;
+        if (why) {
+          error('corner-sides', [plan.id], `link ${plan.id}: ${why}; give it other sides or a coarse route`);
+          continue;
+        }
+      }
+    }
     byId.set(plan.id, { id: plan.id, points: pts, fromSide: plan.route.from.side, toSide: plan.route.to.side, fallback: false, direct: isDirect(plan.route) });
     const owners = [plan.from.owner, plan.to.owner].filter(o => o.kind === 'node').map(o => o.id);
     paths.push({ id: plan.id, points: pts, from: plan.from.name, to: plan.to.name, owners });
@@ -87,7 +105,6 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   }
 
   // Attachments: each route starts and ends on the box side of its ends, and a named port is one point on one side.
-  const nodeBox = new Map(geo.nodes.map(n => [n.id, n.box]));
   const groupBox = new Map(geo.groups.map(g => [g.id, g.box]));
   const framePorts = framePortBoxes(geo);
   const identity = new Map<string, { at: RoutePoint; side: Side; link: string }>();
