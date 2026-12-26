@@ -22,6 +22,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 ### Changed
 
 - On a sheet with `placement`, the members of a group also follow their links to nodes outside the group. Many of these drawings have fewer crossings.
+- A link between two ends of one group now runs inside the group, and a link that ends on a group no longer crosses its frame a second time. Saved layouts from earlier versions still open unchanged.
 
 ## [0.8.0] - 2026-12-25
 
