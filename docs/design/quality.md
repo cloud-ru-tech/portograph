@@ -33,8 +33,15 @@ An end on the frame of group G leaves inward when the owner of the other end is 
 outward (`leavesInward`, `src/attachment.ts`). The check reads the whole route: an inward link never leaves G, and an
 outward link never enters G. It reads only the frame of the end, so a link can cross other frames. A link between two
 ends on one frame stays inside. A link from a nested frame to its parent runs between the two frames. The tolerance is
-`eps` (0.00001 px), one time, on each side of the frame line. The first run must go more than `eps` to its side, so a run
-along the line leaves to no side. A route that goes more than `eps` over the line elsewhere crosses it. A restored layout is
+`eps` (0.00001 px), one time, on each side of the frame line.
+
+- **Departure.** Walk the visible path of the link (`visiblePath`, the path that the exports draw) from the end. The first
+  straight run must end on the side of the end, more than `eps` from the frame line. The distance is from the side of the
+  frame, not from the stored start. A run along the line leaves to no side. What the name box hides does not count, in either
+  direction. A dot has no box, so its visible path is the stored path.
+- **Crossing.** The whole stored route counts, also under a name box. More than `eps` over the line is a crossing.
+
+A restored layout is
 not refused for this at an unnamed group end ([stage 8](pipeline.md#stage-8--save-and-replay)). A named group port is always checked.
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing

@@ -2,7 +2,7 @@ import { frameEnds } from '../attachment.js';
 import { haloParents } from './halo.js';
 import { checkPlacement } from '../placement/measure.js';
 import { eps, validBox as valid } from './box.js';
-import { awayFromFace, centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visibleTerminal } from './terminal.js';
+import { awayFromFace, centredPoints, endPoint, isOuterEnd, knownOuterEnds, leadTurn, leavesFace, reverses, takesOuterEnd, visiblePath, visibleTerminal } from './terminal.js';
 import { labelArea, validLabelRun } from './link-labels.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { segmentHitsBox } from '../geometry/label-check.js';
@@ -223,9 +223,16 @@ export function polylineMeets(points: readonly Point[], r: Rect) {
  * between two ends on one frame stays inside, and a link from a nested frame to its parent runs
  * between the two frames.
  *
- * `eps` is the width of the frame line on both sides. The first run counts as a departure only when it
- * goes more than `eps` to its side: a run along the line leaves to no side. Elsewhere a route that goes
- * at most `eps` over the line touches it, and one that goes farther crosses it.
+ * Departure. Take the visible path of the link, as the exports draw it (`visiblePath`), and walk it from
+ * the end. Repeated points (within `eps`) and points in the middle of a straight run do not count. The end
+ * point of the first straight run must lie on the side of the end, more than `eps` from the frame line,
+ * which is the side of the body that holds the port. The stored start point is not read: it can stand up
+ * to `eps` off the line. A run that ends within `eps` of the line, or on the other side, is a wrong
+ * departure. What the name box hides does not count, in either direction. A dot has no box, so its visible
+ * path is the stored path.
+ *
+ * Crossing. The whole stored route, hidden parts too: at most `eps` over the line is a touch, and more is a
+ * crossing.
  *
  * `replayed` excuses an unnamed end alone. A named group port is checked always: no version before this
  * check has one. */
@@ -236,10 +243,16 @@ function checkFrameSides(wire: Wire, ends: readonly [Pin, Pin], sides: ReturnTyp
     if (!sides.onFrame(pin) || (dots==='replayed' && pin.kind==='frame')) continue;
     const t=terminals.get(pin.id), frame=bodies.get(pin.owner);
     if (!t || !frame) continue; // Already refused by name as a missing port or body.
-    const inward=sides.inward(pin,other), points=end ? [...wire.points].reverse() : wire.points;
-    const at=points[0]!, next=points.find(p=>!same(p,at));
-    if (!next) continue; // Already refused as a zero-length link.
-    if (!(awayFromFace(t,at,next)*(inward ? -1 : 1)>eps)) {
+    const inward=sides.inward(pin,other), points=wire.points;
+    const seen=visiblePath(points,visibleTerminal(terminals.get(wire.from)!),visibleTerminal(terminals.get(wire.to)!),wire);
+    const path: Point[]=[];
+    for (const p of end ? seen.reverse() : seen) if (!path.length || !same(p,path.at(-1)!)) path.push(p);
+    const reached=leadTurn(path)?.[1] ?? path.at(-1)!;
+    // The far edge of the frame line. Compare places: the difference of two places near `eps` rounds.
+    const shift=inward ? -eps : eps;
+    const limit={x:t.side==='E' ? right(frame)+shift : frame.x-shift,y:t.side==='S' ? bottom(frame)+shift : frame.y-shift};
+    const away=awayFromFace(t,limit,reached);
+    if (!(inward ? away<0 : away>0)) {
       fail('Link '+wire.id+' leaves '+pin.id+' to the wrong side of the frame of '+pin.owner);
     } else if (inward ? !points.every(p=>contains(frame,{...p,w:0,h:0})) : polylineMeets(points,expand(frame,-eps))) {
       fail('Link '+wire.id+' crosses the frame of its own end on '+pin.owner);
