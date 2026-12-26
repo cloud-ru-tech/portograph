@@ -410,14 +410,24 @@ What is different:
 - `pg-side` is the face that the drawing gives the port, so it can differ between the two files of one input: in
   `goldens/synthetic/drawio-hand-layout-binds-like-auto.yaml`, `router:eth0` is on the `bottom` face with the hand
   layout and on the `left` face in the automatic drawing. A reader that needs the face reads it from the file it binds.
-- A group port is a child of its group. A wire attaches to the port cell where the checked line leaves the box. A node port keeps its pin on the node. A bare group end has no dot. Draw.io import still refuses group ports.
+- A group port is a child of its group. A wire attaches to the port cell where the checked line leaves the box. A node port keeps its pin on the node. A bare group end has no dot.
+- For a port on a frame, `import-drawio` checks `pg-group` against the input and requires `pg-node` to be absent.
+  The parent cell supplies a coordinate origin. A different parent gives a `parent` report. A missing, conflicting
+  or changed owner attribute gives a `data` report and the import ignores that drag.
+  The importer reads the edited side from the centre of the box on the frame. The exported `pg-side` can be stale.
+  A frame uses `recursiveResize=0`. When the centre stays at the same coordinates relative to the frame,
+  the port follows its carried side on the next render.
+  It compares `source` and `target` with the original cell ids to detect a reconnection, including a change
+  between two occurrences of one name. The input keeps the link ends and decides which end leaves inward.
+  The importer reports a reconnection and requests `auto` for that original link.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
   rotated label or a label of a direct line. The writer adds no generated `tooltip`.
 - A duo has no frame and no `duo` cell, and no cell has `pg-duo`.
 - The legend cells have the ids `pg:legend:<key>:swatch`, `pg:legend:<key>:icon` and `pg:legend:<key>:label`.
   `pg-symbol` on a node has the same value as in section 3, but it does not name these cells.
-- `import-drawio` reads a file as an export from before the binding when its root has no `pg-schema` and no cell is
+- The binding predates group ports. On a sheet with group ports, deleted binding attributes are always data edits.
+  On other sheets `import-drawio` reads a file as an export from before the binding when its root has no `pg-schema` and no cell is
   still bound. A cell is still bound when the reference export has a cell with the same id, the same bound `pg-kind`
   and the same owner key (`pg-id`, or `pg-of` for a link label or a node icon). A file with such a cell is read as new,
   and the missing `pg-schema` is a `data` report on the root.

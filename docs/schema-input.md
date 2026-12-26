@@ -142,7 +142,7 @@ groups:
     ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
 ```
 
-The v3 and v1 readers accept group ports. Automatic and [hand layouts](schema-layout.md#ports) draw them in SVG, PNG and draw.io. Automatic layout also saves and replays the drawing. Draw.io import still refuses group ports.
+The v3 and v1 readers accept group ports. Automatic and [hand layouts](schema-layout.md#ports) draw them in SVG, PNG and draw.io. Automatic layout also saves and replays the drawing. The [draw.io importer](drawio-import.md) reads group port positions from hand exports.
 
 The port is a name box in the middle of the frame line. A link from outside the group ends on its outer side, and a link from a
 member ends on its inner side. A port without a link is drawn too. An end on the group without a port stays a dot.
@@ -435,7 +435,6 @@ Common diagnostic codes:
 - **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
-- Draw.io import reports `group-ports-unsupported` for a topology with group ports. The `check-layout` command validates the layout file in cell space.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.
 
