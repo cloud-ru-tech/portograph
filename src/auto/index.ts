@@ -1,4 +1,5 @@
 import { directLines } from './direct-lines.js';
+import { portLines, portLineWork, type PortLineWork } from './port-lines.js';
 import { trialPlacements } from './placement-trial.js';
 import { correctEndExits } from './end-exit.js';
 import { freeAlign } from './free-align.js';
@@ -157,6 +158,9 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     if(blockChords) reviseBlockChords(net,candidates,refused,blockChords,align);
     const foreignTurn=limited ? undefined : retryForeignTurn(net,candidates,refused,previous,align);
     const nearSlot=limited ? undefined : retryNearSlot(net,candidates,refused,previous,align);
+    // The leader is known: its links on a frame also try the ways round the bodies. Direct lines then judge the result.
+    const lines=portLineWork(), ported=portLines(net,candidates[0]!,lines,'bent');
+    if (ported) candidates.unshift(ported);
     const lined=candidates[0]!.drawing;
     const direct=limited ? undefined : directLines(net,candidates,refused,align);
     // The final leader is known only now: a severe tour on a parallel
@@ -186,13 +190,17 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     const packed=batches.flatMap(b=>b.framePacks ?? []);
     const framePacks=packed.length ? {scenes:packed.reduce((n,p)=>n+p.scenes,0),packs:packed.reduce((n,p)=>n+p.packs,0),
       union:packed.reduce((n,p)=>n+p.union,0),most:Math.max(...packed.map(p=>p.most))} : undefined;
+    // The straight lines at the ends on a frame, in the searches and on the leader (`portLines`). Absent on a sheet without such an end.
+    const straightened=[lines,...batches.flatMap(b=>b.portLines ?? [])];
+    const portWork=portLineWork();
+    for(const w of straightened) for(const key of Object.keys(portWork) as (keyof PortLineWork)[]) portWork[key]+=w[key];
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(passages ? {passageAlign:passages.work} : {}),
       ...(net.relations ? {placement:placementWork(batches)} : {}),
       budget:fallback?'fallback':fast?'fast':'full',...(loops.length ? {labelLoops:true} : {}),
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
-      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),refinements:sum('refinements'),
+      routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),...(framePacks ? {framePacks} : {}),...(portWork.drawings ? {portLines:portWork} : {}),refinements:sum('refinements'),
       duplicates:candidates.length+(freeAlignment?.candidate?1:0)+(passages?.candidate?1:0)-unique.length,
     }};
   }

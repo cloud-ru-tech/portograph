@@ -1,0 +1,23 @@
+# Expected: no link of the port `fabric` goes round its own node. A leaf whose near side is taken shows its port on a side with a free way.
+portograph: 3
+title: No way round the own node
+groups:
+  pod: {label: Pod, ports: [fabric]}
+nodes:
+  north: {ports: [d]}
+  east: {ports: [d]}
+  south: {ports: [d]}
+  leaf1: {group: pod, ports: [u, d]}
+  leaf2: {group: pod, ports: [u, d]}
+  leaf3: {group: pod, ports: [u, d]}
+  store: {group: pod, ports: [a, b, c]}
+links:
+  - [north.d, pod.fabric]
+  - [east.d, pod.fabric]
+  - [south.d, pod.fabric]
+  - [pod.fabric, leaf1.u]
+  - [pod.fabric, leaf2.u]
+  - [pod.fabric, leaf3.u]
+  - [leaf1.d, store.a]
+  - [leaf2.d, store.b]
+  - [leaf3.d, store.c]

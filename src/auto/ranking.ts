@@ -9,7 +9,7 @@ import { exhaustedText, type PlacementAttempts, type RefusalStage, type SearchNa
 import type { CompiledPlacement } from '../placement/compile.js';
 import type { PlacementOutcome } from '../placement/report.js';
 
-export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'direct-lines' | 'free-align' | 'passage-align' | 'end-exit';
+export type Revision = 'regional' | 'joint' | 'crossing' | 'clearance' | 'matrix' | 'compact' | 'port-order' | 'shortcuts' | 'frame-routes' | 'block-chords' | 'detour' | 'shape' | 'orient' | 'foreign-turn' | 'near-slot' | 'port-lines' | 'direct-lines' | 'free-align' | 'passage-align' | 'end-exit';
 export interface Proposal {
   /** Applied in order to the original engine proposal. */
   revisions?: Revision[];
@@ -82,6 +82,9 @@ export interface SearchWork {
   /** The packs of the scenes that asked for inner room in a frame: at most five a scene (`PackWork`, `place.ts`).
    * Absent on a sheet without such a scene. */
   framePacks?: import('./place.js').PackWork;
+  /** The straight lines at the ends on a frame (`port-lines.ts`): the search families and the leader. Absent on a sheet
+   * without such an end that bends. */
+  portLines?: import('./port-lines.js').PortLineWork;
   refinements: number;
   duplicates: number;
   /** Probe limits allocated after comparing the complete routes. */

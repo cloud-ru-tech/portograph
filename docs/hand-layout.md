@@ -98,7 +98,7 @@ links:
 - **`corner`.** One side `N`/`S`, the other `E`/`W`, and each side faces the other end. One corner where the line of the `from` port meets the line of the `to` port. No channels. A node in the way is an error (`corner-blocked`); wrong sides give `corner-sides`.
 - **Labels.** A label is at `@fraction` of a direct line, or of the longest segment of other routes. The default `@0.5` on a link to a group port uses the longest visible segment. Labels follow the line and stay upright. Code does not move a label: change `@fraction` to correct a `label-collision`.
 - **Bus.** `<trunk channels> <tap side> [<node>=<side> ...] class <class>` or `... links <id> ...`, optional `@fraction`. A member link is not under `links`. One tap point for each node; the trunk takes one lane. Code measures the shape and makes a short label for the trunk: `sync mesh ×15` for a full mesh, `flow 4 × 3` for a complete bipartite set. The legend line gives the full sentence, for example `flow 4 × 3: each of 4 ntp-stratum2 to each of 3 ntp-client`. All member links must have one line style (see "One line style" under Bus in `docs/schema-layout.md`). Errors: `bus-member`, `bus-shape`, `bus-name`, `bus-style`, `bus-trunk`, `bus-tap`, `bus-blocked`.
-- **`auto`.** libavoid selects the sides and the route. Fast on a mid sheet, but it times out on a large sheet, and it does not see the channel routes.
+- **`auto`.** libavoid chooses the route and can choose a side for bare node ends. A declared port keeps its side and slot. The fallback can time out on large sheets.
 
 ### Traps that authors hit
 
@@ -143,7 +143,7 @@ This is advice from the proof runs, not rules. Your eye decides.
 
 ### Ports
 
-- **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. Use explicit routes and inspect with `check` and `render`. SVG, PNG and draw.io show even an idle port or one with only inward links. Draw.io import still refuses group ports.
+- **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. Use explicit routes or `auto` and inspect with `check` and `render`. SVG, PNG and draw.io show even an idle port or one with only inward links. Draw.io import still refuses group ports.
 
 - Copy the physical order of the device: uplinks on one side, access ports in order on the opposite side, a gap (`-`) between port groups.
 - Put the side of a port towards the node at the other end of its link. Order the ports on a side in the order of their far ends, so that the links do not cross near the node.
@@ -187,6 +187,8 @@ This is advice from the proof runs, not rules. Your eye decides.
 
 ### `auto`
 
+- A group port keeps the side and slot from its port list. The link leaves inward when its other end is on the same frame or within the group. Otherwise it leaves outward. Links sharing an edge of the same name box use separate places in peer order, including links with authored channels.
+- The router keeps an `auto` link on the correct side of each endpoint frame and routes around group titles and port name boxes for each link that uses a named group port. It tries once more if the route runs too close alongside an authored lane or an auto route from an earlier frame set. Adding a group port can move other auto links on the sheet because pins are assigned together. A blocked path reports `fallback-failed`. A wrong exit on the first visible run reports `route-attachment` with the link and port. Change its port side or give it a coarse route.
 - `auto` is for one or two awkward links on a small or mid sheet. On a mid sheet (26 links) it routes in about 0.1 s but gives many bends.
 - On a large sheet (`ntp`, 280 `auto` links) it does not finish in 10 s. Do not use `auto` for many links.
 

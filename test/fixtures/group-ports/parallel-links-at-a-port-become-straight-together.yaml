@@ -1,0 +1,18 @@
+# Expected: the two links between one node and the port `down` are both chords or both square, never one of each.
+portograph: 3
+title: Two links of one switch
+groups:
+  core: {label: Core, ports: [down]}
+nodes:
+  c1: {group: core, ports: [d1, d2, peer]}
+  c2: {group: core, ports: [d1, d2, peer]}
+  a1: {ports: [u]}
+  a2: {ports: [u]}
+links:
+  - [c1.peer, c2.peer]
+  - [c1.d1, core.down]
+  - [c1.d2, core.down]
+  - [c2.d1, core.down]
+  - [c2.d2, core.down]
+  - [core.down, a1.u]
+  - [core.down, a2.u]

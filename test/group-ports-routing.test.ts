@@ -267,6 +267,424 @@ describe('hand routes on a group frame', () => {
     expect(checkPicture(doc, resolved, result).defects).toContainEqual(expect.objectContaining({ code: 'route-attachment' }));
   });
 
+  it('routes auto to both edges of one port and checks an edited visible run', async () => {
+    const doc = parseInput(passage);
+    const text = layout.replaceAll('P P', 'auto');
+    const result = await draw(doc, text);
+    const [x, y] = result.routes.ports!.find(p => p.group === 'core')!.at;
+    const [outside, inside] = result.routes.links;
+    expect(outside!.points.at(-1)).toEqual([x, y]);
+    expect(inside!.points[0]).toEqual([x, y]);
+    expect(outside!.points.at(-2)![0]).toBeLessThan(x);
+    expect(inside!.points[1]![0]).toBeGreaterThan(x);
+
+    // Reach the correct edge under the name, then leave parallel to the frame.
+    inside!.points.splice(1, 0, [x + 18.5, y], [x + 18.5, y + 20]);
+    const resolved = checkLayoutText(doc, text).resolved!;
+    expect(checkPicture(doc, resolved, result).defects).toContainEqual(expect.objectContaining({
+      code: 'route-attachment', ids: [inside!.id, 'core', 'core.uplink#1'],
+    }));
+  });
+
+  it.each([
+    { frame: 'g2', edge: 'top',
+      input: 'groups: {world: {}, g1: {parent: world, ports: [backbone-east, uplink]}, g2: {parent: world, ports: [gate, wan]}}\nnodes: {n31: {group: world}}\nlinks: [[n31, g1.uplink, {id: L2}]]',
+      layout: 'nodes: {n31: 3 1}\ngroups: {g1: 2 3 top left, g2: 3 2-3}\nports: {g1: E backbone-east uplink, g2: W gate S wan}' },
+    { frame: 'c0', edge: 'bottom',
+      input: 'groups: {world: {}, c0: {parent: world}, g1: {parent: world, ports: [a, gate, very-long-port-name-here]}}\nnodes: {n41: {group: world}}\nlinks: [[g1.gate, n41, {id: L2}]]',
+      layout: 'nodes: {n41: 4 1}\ngroups: {c0: 3 1, g1: 4 2 top right}\nports: {g1: S a very-long-port-name-here E gate}' },
+  ])('clears the $edge line of $frame on an automatic detour', async ({ frame, edge, input, layout }) => {
+    const { geometry, routes } = await draw(parseInput('portograph: 3\n' + input), 'layout: 1\n' + layout + '\nlinks: {L2: auto}');
+    const box = geometry.groups.find(g => g.id === frame)!.box;
+    const line = edge === 'top' ? box.y : box.y + box.h;
+    const path = routes.links[0]!.points;
+    for (const [i, [x, y]] of path.entries()) {
+      const next = path[i + 1];
+      if (!next || y !== next[1] || Math.max(x, next[0]) <= box.x || Math.min(x, next[0]) >= box.x + box.w) continue;
+      expect(Math.abs(y - line)).toBeGreaterThanOrEqual(1.5);
+    }
+  });
+
+  it('shifts a bare frame point clear of a parallel frame on the way to a named port', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {a: {ports: [garden-router]}, b: {}, c: {}}\nnodes: {}\nlinks: [[a.garden-router, b, {id: wire}]]');
+    const { geometry, routes } = await draw(doc,
+      'layout: 1\ngroups: {a: 2 1, b: 1 1-3, c: 2 2-3}\nnodes: {}\nports: {a: E garden-router}\nlinks: {wire: auto}');
+    const line = geometry.groups.find(g => g.id === 'c')!.box.x;
+    expect(Math.abs(routes.links[0]!.points.at(-1)![0] - line)).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it('routes around the group title backdrop', async () => {
+    const { routes } = await draw(parseInput(fixture('auto-title')), fixture('auto-title.layout'));
+    expect(routes.links[0]!.points.length).toBeGreaterThan(2);
+  });
+
+  it('keeps auto between two ports of the same frame and routes a self-link', async () => {
+    const text = 'layout: 1\nnodes: {}\ngroups: {core: 1 1}\nports: {core: W input output}\nlinks: {traverse: auto}';
+    for (const to of ['output', 'input']) {
+      const doc = parseInput(`portograph: 3\ngroups: {core: {ports: [input, output]}}\nnodes: {}\nlinks: [[core.input, core.${to}, {id: traverse}]]`);
+      const result = await draw(doc, text);
+      const points = result.routes.links[0]!.points;
+      expect(points.length).toBeGreaterThanOrEqual(4);
+      expect(points.slice(1, -1).every(([x]) => x > points[0]![0])).toBe(true);
+      if (to === 'input') {
+        const pill = result.geometry.groups[0]!.portPills!['core.input#1']!;
+        expect(Math.max(...points.map(([x]) => x)) - points[0]![0] - pill.width / 2).toBeGreaterThanOrEqual(20);
+      }
+    }
+  });
+
+  it('names the blocked pin when there is no clear auto path', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {core: {ports: [input, output]}}\nnodes: {unit: {group: core}}\nlinks: [[core.input, core.output, {id: blocked}]]');
+    const text = 'layout: 1\nnodes: {unit: 1 1 fill}\nports: {core: W input output}\nlinks: {blocked: auto}';
+    const resolved = checkLayoutText(doc, text).resolved!;
+    const result = await routeLayout(doc, resolved, { style: { framePad: 0, laneGap: 0 } });
+    expect(result.routes.links).toEqual([]);
+    expect(result.errors).toEqual([expect.objectContaining({ code: 'fallback-failed', ids: ['blocked', 'core', 'core.input#1'] })]);
+    expect(checkPicture(doc, resolved, result).defects).toEqual([expect.objectContaining({ code: 'fallback-failed' })]);
+  });
+
+  it('routes around the named ports of an intervening node', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {west: {ports: [send]}, east: {ports: [receive]}, middle: {}}\nnodes: {one: {group: west}, two: {group: east}, shield: {group: middle, ports: [north-indicator, south-indicator]}}\nlinks: [[west.send, east.receive, {id: passage}]]');
+    const text = 'layout: 1\nnodes: {one: 1 1, two: 1 3, shield: 1 2}\nports: {west: E send, east: W receive, shield: N north-indicator S south-indicator}\nlinks: {passage: auto}';
+    const result = await draw(doc, text);
+    expect(result.routes.links[0]!.points.length).toBeGreaterThan(2);
+  });
+
+  it.each([
+    ['N', '2 1', '1 1'], ['E', '1 1', '1 2'], ['S', '1 1', '2 1'], ['W', '1 2', '1 1'],
+  ])('draws a straight auto line to the bare node beside side %s', async (side, inner, outer) => {
+    const doc = parseInput('portograph: 3\ngroups: {world: {}, core: {parent: world, ports: [up]}}\nnodes: {inner: {group: core}, outer: {group: world}}\nlinks: [[outer, core.up, {id: up}]]');
+    const result = await draw(doc, `layout: 1\nnodes: {inner: ${inner}, outer: ${outer}}\nports: {core: ${side} up}\nlinks: {up: auto}`);
+    expect(result.routes.links[0]!.points).toHaveLength(2);
+  });
+
+  it('routes when a third node is close to a long south-facing port', async () => {
+    const [input, text] = [`portograph: 3
+groups:
+  world:
+    label: world
+  g0:
+    label: g0
+    parent: world
+    ports:
+      - backbone-east
+nodes:
+  n21:
+    group: world
+  n33:
+    group: world
+links:
+  - id: L0
+    from: g0.backbone-east
+    to: n33`, `layout: 1
+nodes:
+  n21: 2 1
+  n33: 3 3
+groups:
+  g0: 1 1
+ports:
+  g0: S backbone-east
+links:
+  L0: auto`];
+    await draw(parseInput(input!), text!);
+  });
+
+  it('routes when a third node is close to a short south-facing port', async () => {
+    const [input, text] = [`portograph: 3
+groups:
+  world:
+    label: world
+  g1:
+    label: g1
+    parent: world
+    ports:
+      - p2
+nodes:
+  n11:
+    group: world
+  n22:
+    group: world
+links:
+  - id: L5
+    from: g1.p2
+    to: n11`, `layout: 1
+nodes:
+  n11: 1 1
+  n22: 2 2
+groups:
+  g1: 1 2
+ports:
+  g1: S p2
+links:
+  L5: auto`];
+    await draw(parseInput(input!), text!);
+  });
+
+  it('routes around a second name on the destination node', async () => {
+    const [input, text] = [`portograph: 3
+groups:
+  c0:
+    label: c0
+    ports:
+      - x1
+nodes:
+  n12:
+    group: c0
+    ports:
+      - x1
+      - a
+links:
+  - id: L2
+    from: c0.x1
+    to: n12.x1`, `layout: 1
+nodes:
+  n12: 1 2
+groups:
+  c0: 1 2
+ports:
+  n12: N x1 a
+  c0: E x1
+links:
+  L2: auto`];
+    await draw(parseInput(input!), text!);
+  });
+
+  it('separates auto links from a common node to different frames in either input order', async () => {
+    const [input, text] = [`portograph: 3
+groups:
+  world:
+    label: World
+  g1:
+    parent: world
+    ports:
+      - up
+  g2:
+    parent: world
+    ports:
+      - up
+nodes:
+  hub:
+    group: world
+  n1:
+    group: g1
+  n2:
+    group: g2
+links:
+  - id: x
+    from: hub
+    to: g1.up
+  - id: y
+    from: hub
+    to: g2.up`, `layout: 1
+nodes:
+  hub: 1 1
+  n1: 2 2
+  n2: 2 3
+ports:
+  g1: S up
+  g2: S up
+links:
+  x: auto
+  y: auto`];
+    await draw(parseInput(input!), text!);
+  });
+
+  it('separates an inward auto link from an auto link without a frame end', async () => {
+    const [input, text] = [`portograph: 3
+groups:
+  world:
+    label: world
+  g1:
+    label: g1
+    parent: world
+    ports:
+      - uplink
+      - x1
+nodes:
+  n11:
+    group: world
+  n22:
+    group: g1
+  n32:
+    group: g1
+links:
+  - id: L6
+    from: g1.x1
+    to: g1.uplink
+  - id: L9
+    from: n11
+    to: n32`, `layout: 1
+nodes:
+  n11: 1 1
+  n22: 2 2
+  n32: 3 2
+groups:
+  g1: 1-4 2
+ports:
+  g1: W uplink  E x1
+links:
+  L6: auto
+  L9: auto`];
+    const result = await draw(parseInput(input!), text!);
+    const inner = result.routes.links.find(l => l.id === 'L6')!;
+    const outer = result.routes.links.find(l => l.id === 'L9')!;
+    expect(Math.abs(inner.points.at(-2)![0] - outer.points.at(-2)![0])).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps the visible run away from an idle group port on a nested frame', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {a: {ports: [p]}, c: {parent: a, ports: [r]}}\nnodes: {n: {group: c}}\nlinks: [[a.p, n, {id: x}]]');
+    const result = await draw(doc, 'layout: 1\nnodes: {n: 1 1}\nports: {a: E p, c: E r}\nlinks: {x: auto}');
+    const port = result.geometry.ports!.find(p => p.id === 'c.r#1')!;
+    const pill = result.geometry.groups.find(g => g.id === 'c')!.portPills![port.id]!;
+    const [x, y] = port.at;
+    const points = result.routes.links[0]!.points;
+    for (const [i, b] of points.slice(1).entries()) {
+      const a = points[i]!;
+      if (a[1] !== b[1] || Math.min(a[0], b[0]) >= x + pill.width / 2 || Math.max(a[0], b[0]) <= x - pill.width / 2) continue;
+      expect(Math.abs(a[1] - y) - pill.height / 2).toBeGreaterThan(1);
+    }
+  });
+
+  it('routes outward from both ports of neighbouring groups', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {west: {ports: [send]}, east: {ports: [receive]}}\nnodes: {one: {group: west}, two: {group: east}}\nlinks: [[west.send, east.receive, {id: passage}]]');
+    const { routes } = await draw(doc, 'layout: 1\nnodes: {one: 1 1, two: 1 2}\nports: {west: E send, east: W receive}\nlinks: {passage: auto}');
+    const { points } = routes.links[0]!;
+    expect(points[1]![0]).toBeGreaterThan(points[0]![0]);
+    expect(points.at(-2)![0]).toBeLessThan(points.at(-1)![0]);
+  });
+
+  it('routes auto between nested group ports', async () => {
+    const text = fixture('nested-jog.layout').replace(/^ {2}(.*?): .*$/gm, (line, id: string) =>
+      id.includes('~') ? `  ${id}: auto` : line);
+    await draw(parseInput(fixture('nested-jog')), text);
+  });
+
+  it('routes a mixed fan in peer order and keeps the channel leads apart', async () => {
+    const doc = parseInput('portograph: 3\ngroups: {out: {}, core: {ports: [gate]}}\nnodes: {a: {group: out}, b: {group: out}, m: {group: core}}\nlinks: [[a, core.gate, {id: z1}], [b, core.gate, {id: a9}], [core.gate, m]]');
+    const { geometry, routes } = await draw(doc, 'layout: 1\nnodes: {a: 1 1, b: 2 1, m: 1 2}\ngroups: {core: 1-2 2}\nports: {core: W gate}\nlinks: {z1: E P, a9: auto, core.gate~m: P W}');
+    const [x, y] = geometry.ports![0]!.at;
+    const pill = geometry.groups.find(g => g.id === 'core')!.portPills!['core.gate#1']!;
+    expect(routes.links.slice(0, 2).map(l => l.points.at(-2))).toEqual([[x - pill.width / 2, y - 5], [x - pill.width / 2, y + 5]]);
+  });
+
+  it('clears parallel authored lanes beside a mixed fan', async () => {
+    const doc = parseInput(fixture('fan-1-4'));
+    const text = fixture('fan-1-4.layout').replace(/^( {2}(?:feed1~[^:]+|[^:]+~leaf[24])): .*$/gm, '$1: auto');
+    const { routes } = await draw(doc, text);
+    const authored = routes.links.find(l => l.id.endsWith('~leaf3'))!.points;
+    const fallback = routes.links.find(l => l.id.endsWith('~leaf4'))!.points;
+    const vertical = (p: typeof fallback) => p.slice(1).filter((q, i) => q[0] === p[i]![0] && Math.abs(q[1] - p[i]![1]) > 50);
+    expect(vertical(authored)).toHaveLength(1);
+    expect(vertical(fallback)).toHaveLength(1);
+    expect(Math.abs(vertical(authored)[0]![0] - vertical(fallback)[0]![0])).toBeGreaterThanOrEqual(3);
+  });
+
+  it('clears both authored lanes beside a named group port', async () => {
+    const doc = parseInput(`portograph: 3
+groups:
+  g1:
+    label: g1
+    ports:
+      - p1
+      - wan
+      - x1
+nodes:
+  n21:
+    group: g1
+    ports:
+      - a
+      - wan
+      - gate
+  n22:
+    group: g1
+links:
+  - id: L1
+    from: n21
+    to: g1.x1
+  - id: L3
+    from: n22
+    to: n21
+  - id: L5
+    from: n21.a
+    to: g1
+  - id: L7
+    from: g1.p1
+    to: g1.wan
+  - id: L8
+    from: n21
+    to: g1.x1`);
+    const text = `layout: 1
+nodes:
+  n21: 2 1
+  n22: 2 2
+groups:
+  g1: 2 1-2
+ports:
+  n21: N a wan S align gate
+  g1: E align p1 N align wan x1
+links:
+  L1: E P
+  L3: N W
+  L5: P N
+  L7: P P
+  L8: auto`;
+    const resolved = checkLayoutText(doc, text).resolved!;
+    const result = await routeLayout(doc, resolved);
+    expect(result.errors).toEqual([]);
+    expect(result.routes.links.some(l => l.id === 'L8')).toBe(true);
+  });
+
+  it('uses the same reference link in port identity errors after reversing declarations', async () => {
+    const doc = parseInput(fixture('fallback-diagnostics'));
+    const text = fixture('fallback-diagnostics.layout');
+    for (const links of [doc.links, [...doc.links].reverse()]) {
+      const input = { ...doc, links };
+      const resolved = checkLayoutText(input, text).resolved!;
+      const result = await routeLayout(input, resolved);
+      expect(result.errors.filter(e => e.code === 'port-identity').map(e => e.ids)).toEqual([
+        ['L6', 'L4', 'n21.gate#1'],
+      ]);
+    }
+  });
+
+  const recheck = JSON.parse(readFileSync('test/fixtures/group-ports/frame-fallback-recheck.json', 'utf8')) as
+    { name: string; input: unknown; layout: unknown }[];
+  it.each(recheck.filter(c => !c.name.startsWith('retry-')))('routes $name without a refusal', async ({ name, input, layout }) => {
+    const doc = parseInput(JSON.stringify(input));
+    const text = JSON.stringify(layout);
+    if (name === 'share2-N') {
+      // The old layout already had a shared line. Both connectors must still reach the shared node port.
+      const resolved = checkLayoutText(doc, text).resolved!;
+      const routed = await routeLayout(doc, resolved);
+      expect(routed.routes.links).toHaveLength(2);
+      expect(routed.errors.every(e => e.code === 'fallback-overlap')).toBe(true);
+      await checkOrder(doc, text, routed);
+      return;
+    }
+    const result = await draw(doc, text);
+    expect(result.routes.links).toHaveLength(doc.links.length);
+    if (name === 'foreign-frame-400319') {
+      const points = result.routes.links.find(l => l.id === 'L3')!.points;
+      const frame = result.geometry.groups.find(g => g.id === 'c0')!.box;
+      for (const [i, b] of points.slice(1).entries()) {
+        const a = points[i]!;
+        if (a[1] !== b[1] || Math.min(a[0], b[0]) >= frame.x + frame.w || Math.max(a[0], b[0]) <= frame.x) continue;
+        expect(Math.min(Math.abs(a[1] - frame.y), Math.abs(a[1] - frame.y - frame.h))).toBeGreaterThan(0.5);
+      }
+    }
+  });
+
+  it('reduces shared lines in the review retry fixture', async () => {
+    const repro = recheck.find(c => c.name === 'retry-500042')!;
+    const doc = parseInput(JSON.stringify(repro.input));
+    const text = JSON.stringify(repro.layout);
+    const resolved = checkLayoutText(doc, text).resolved!;
+    const result = await routeLayout(doc, resolved);
+    expect(result.routes.links).toHaveLength(doc.links.length);
+    expect(result.errors.filter(e => e.code === 'fallback-overlap').length).toBeLessThan(2);
+    await checkOrder(doc, text, result);
+  });
+
   it('refuses an edited explicit-id auto link even if it still names a declared port', async () => {
     const doc = parseInput(passage);
     doc.links[0]!.id = 'supply';

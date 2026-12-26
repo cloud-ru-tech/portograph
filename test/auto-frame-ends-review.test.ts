@@ -201,18 +201,18 @@ primaryPath: [l0, l1]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(recommended.metrics.crossings).toBe(0);
-  // Since the pins on frames take their seats first, a start reaches the clear path with no revision.
-  expect(recommended.revisions).toBeUndefined();
+  // Since the pins on frames take their seats first, a start reaches the clear path. Only the straight lines come after it.
+  expect(recommended.revisions).toEqual(['port-lines']);
   expect(work!.adaptive!.crossing ?? 0).toBeLessThanOrEqual(48); // two runs of at most 24 probes
 });
 
 it('bounds the crossing revision of a sheet with ports on a frame, and accepts a revision of its drawing', () => {
-  // The primary path above needs no revision now. Here the free search still crosses once, so the crossing
-  // revision runs, and the drawing that wins has a revision.
+  // The primary path above needs no crossing revision now. Here the free search still crosses once with its straight lines,
+  // so the crossing revision runs, and the drawing that wins has a revision of the adaptive search.
   const doc = parse(`portograph: 3
 groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
-nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, lamp: {ports: [a, b]}, pole: {ports: [a, b]}}
-links: [[yard.gate, ash], [yard.gate, elm.a], [lamp.a, yard.gate], [yard.door-to-the-yard, elm], [lamp.b, yard.door-to-the-yard], [pole, lamp], [elm, ash]]
+nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, lamp: {group: yard, ports: [a, b]}, pole: {ports: [a, b]}}
+links: [[lamp, elm.a], [ash.b, lamp.a], [ash, yard.door-to-the-yard], [lamp, yard.door-to-the-yard], [pole, yard.door-to-the-yard], [elm, yard.gate]]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(work!.adaptive!.crossing).toBeGreaterThan(0);
