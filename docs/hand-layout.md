@@ -143,7 +143,7 @@ This is advice from the proof runs, not rules. Your eye decides.
 
 ### Ports
 
-- **Group ports.** Write `site: W align uplink - spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. For now use explicit routes and inspect with `geometry`, `route` and `check`. Hand render and draw.io import still refuse group ports.
+- **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. For now use explicit routes and inspect with `geometry`, `route` and `check`. Hand render and draw.io import still refuse group ports.
 
 - Copy the physical order of the device: uplinks on one side, access ports in order on the opposite side, a gap (`-`) between port groups.
 - Put the side of a port towards the node at the other end of its link. Order the ports on a side in the order of their far ends, so that the links do not cross near the node.

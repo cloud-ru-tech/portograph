@@ -357,7 +357,7 @@ export function computeGeometry(input: InputDocument, layout: ResolvedLayout, op
     const tracks = side === 'N' || side === 'S' ? xs.tracks : ys.tracks;
     const places = framePlaces(run, group, tracks, style.portLabelGap);
     if (!places.even.length) {
-      portCapacity.push({ group: id, side, message: `side ${side} of group ${id} has no room for ${count} places on its tracks clear of the title; move the title or give the group more tracks` });
+      portCapacity.push({ group: id, side, message: `side ${side} of group ${id} has no room for ${count} place${count === 1 ? '' : 's'} on its tracks clear of the title; move the title or give the group more tracks` });
     }
     frame.set(`${id} ${side}`, places);
   }

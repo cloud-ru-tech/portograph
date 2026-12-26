@@ -21,8 +21,9 @@ interface Want { at: number; link: string; other: string; end: string; pin: bool
 /**
  * The places of all points on the sides with `align` (see "Ports" in the format). It is not a search:
  *
- * - A slot has a target when it has a straight link (`alignableRoute`) to an end whose exit faces the slot. The target is the place of that end. On a side without align, that is its even place, which does not move
- *   then (pinned). On another side with align (a bare end; two slots are an error of the layout check), it is the
+ * - A slot has a target when it has a straight link (`alignableRoute`) to a node end or frame port whose exit
+ *   faces the slot. The target is the place of that end. On a side without align, that is its even place (pinned).
+ *   On another side with align (a bare node end; two slots are an error of the layout check), it is the
  *   place that this function gives that side first. Sides that wait for each other are a problem.
  * - All the targets of one slot must be the same place (within `ALIGN_TOLERANCE`), else it is a problem; the slot
  *   takes the lowest of them, and each of their ends gets that place. The result does not depend on the link order.
@@ -129,7 +130,12 @@ export function alignPorts(input: InputDocument, layout: ResolvedLayout, box: (n
       if (before !== undefined && after !== undefined) return target.get(before)!.at + (i - before) * (target.get(after)!.at - target.get(before)!.at) / (after - before);
       return before !== undefined ? target.get(before)!.at + (i - before) * p : target.get(after!)!.at - (after! - i) * p;
     });
-    const off = own.flatMap((s, i) => (tracks ? !tracks.fits(at[i]!) : at[i]! < lo + r - ALIGN_TOLERANCE || at[i]! > hi - r + ALIGN_TOLERANCE) ? [i] : []);
+    const off = own.flatMap((slot, i) => {
+      // A frame gap counts for order and pitch, but has no box to keep off a channel.
+      const place = at[i]!;
+      const outside = tracks ? slot.port && !tracks.fits(place) : place < lo + r - ALIGN_TOLERANCE || place > hi - r + ALIGN_TOLERANCE;
+      return outside ? [i] : [];
+    });
     if (off.length) {
       const nearest = (i: number) => target.get(anchors.reduce((m, a) => Math.abs(a - i) < Math.abs(m - i) ? a : m))!;
       const first = off[0]!, t = nearest(first);

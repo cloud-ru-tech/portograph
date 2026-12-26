@@ -606,7 +606,10 @@ export function channelPass(geo: Geometry, links: LinkPlan[], points: Map<string
     // sheets with frame ports stable indices, including the return of a loop.
     if (namedFrames) list.sort((a, b) => a.lo - b.lo || (a.seg.link.id < b.seg.link.id ? -1
       : a.seg.link.id > b.seg.link.id ? 1 : a.seg.index - b.seg.index));
-    const items: LaneItem[] = list.map(g => ({ lo: g.lo, hi: g.hi, ends: g.ends, tie: g.seg.link.id }));
+    const items: LaneItem[] = list.map(({ lo, hi, ends, seg: { link } }) => {
+      const loop = link.from === link.to && link.from.owner.kind === 'group' && link.from.slot;
+      return { lo, hi, ends, tie: link.id, ...(loop ? { loop: link.id } : {}) };
+    });
     const { lanes, count } = assignLanes(items, style.laneGap, samePlace(style));
     list.forEach((g, i) => { g.lane = lanes[i]!; });
     const { name, level } = list[0]!.seg;

@@ -1,6 +1,7 @@
 import type { InputDocument } from '../schema.js';
 import { endpointKey, exitSide } from '../layout-file/ends.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import { ALIGN_TOLERANCE } from '../geometry/align.js';
 import type { Box } from '../geometry/types.js';
 import { isDirect, routeChannels } from './channel.js';
 import { routeFallback } from './fallback.js';
@@ -174,9 +175,11 @@ export async function routeLayout(input: InputDocument, layout: ResolvedLayout, 
   return { portPoints: Object.fromEntries(portPoints), routes: { links, ...(buses.length ? { buses } : {}), ...(ports.length ? { ports } : {}) }, geometry: geo, channelLanes, errors, warnings };
 }
 
-/** Strictly positive distance in the requested direction, also for diagonal direct links. */
+/** A departure beyond rounding error in the requested direction, also for diagonal direct links. */
 export function leavesSide(at: RoutePoint, next: RoutePoint, exit: Side): boolean {
-  return exit === 'N' ? next[1] < at[1] : exit === 'S' ? next[1] > at[1] : exit === 'E' ? next[0] > at[0] : next[0] < at[0];
+  const dx = next[0] - at[0], dy = next[1] - at[1];
+  const distance = exit === 'N' ? -dy : exit === 'S' ? dy : exit === 'E' ? dx : -dx;
+  return distance > ALIGN_TOLERANCE;
 }
 
 export function onSide(box: Box, side: Side, p: RoutePoint): boolean {

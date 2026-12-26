@@ -1,3 +1,4 @@
+import { ALIGN_TOLERANCE } from './align.js';
 import type { Side, TrackRange } from '../layout-file/types.js';
 import type { GroupGeometry, TrackGeometry } from './types.js';
 
@@ -64,7 +65,7 @@ export function framePlaces(run: FrameRun, group: GroupGeometry, tracks: TrackGe
   };
   return {
     even: spread(count) ?? [],
-    fits: at => free.some(t => at >= t.lo + pitch / 2 && at <= t.hi - pitch / 2),
+    fits: at => free.some(t => at >= t.lo + pitch / 2 - ALIGN_TOLERANCE && at <= t.hi - pitch / 2 + ALIGN_TOLERANCE),
     after: (at, n) => n ? spread(n, at + pitch / 2) : [],
   };
 }

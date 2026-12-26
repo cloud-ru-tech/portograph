@@ -1,3 +1,4 @@
+import { onFrame } from '../attachment.js';
 import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointText, linkIds } from '../link-id.js';
 import { sizesNotApplied } from '../class-style.js';
@@ -517,9 +518,11 @@ export function straightRoute(r: { direct?: true; corner?: true; segments: unkno
   return r.direct === true || (!r.corner && r.segments.length === 1 && r.jumps.length === 0);
 }
 
-/** A target for align has facing exits. Inward ends reverse the physical side. */
+/** A bare frame end uses the free tracks of its side and has no fixed target place. */
 export function alignableRoute(input: InputDocument, r: Parameters<typeof straightRoute>[0] & { from: AttachEnd; to: AttachEnd }): boolean {
-  return straightRoute(r) && exitSide(input, r.from, r.to) === opposite[exitSide(input, r.to, r.from)];
+  const target = (end: AttachEnd) => !onFrame(end.owner) || end.placed === true;
+  return straightRoute(r) && target(r.from) && target(r.to)
+    && exitSide(input, r.from, r.to) === opposite[exitSide(input, r.to, r.from)];
 }
 
 /** Why an inline link cannot be one straight line between its two sides (see "Inline link"), or undefined. */
