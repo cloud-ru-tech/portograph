@@ -15,7 +15,7 @@ import { segmentHitsBox } from '../geometry/label-check.js';
 import { COLLISION_EPSILON } from '../geometry/rotated-box.js';
 import { endKey, linkEnds, otherEnd } from './frame-pins.js';
 import type { FramePin, LinkEnd } from './frame-pins.js';
-import { autoFrameFaults } from './check-frame.js';
+import { frameFaults } from './check-frame.js';
 import { sides } from '../geometry/segments.js';
 import type { Line } from '../geometry/segments.js';
 import { edgePoint, edgeRoom, FRAME_LINE_CLEARANCE, padBox } from './fallback-shapes.js';
@@ -53,7 +53,7 @@ export interface FallbackLink { id: string; from: Endpoint; to: Endpoint }
 /** A named port that the channel router already placed: the fallback uses the same point and side. */
 export interface FixedPoint { at: RoutePoint; side: Side }
 export interface FallbackRoute { id: string; points: RoutePoint[]; fromSide: Side; toSide: Side; from: string; to: string }
-export interface FallbackFailure { id: string; ids?: string[]; code: 'fallback-end' | 'fallback-failed' | 'fallback-timeout'; reason: string }
+export interface FallbackFailure { id: string; ids?: string[]; code: 'fallback-end' | 'fallback-failed' | 'fallback-timeout' | 'route-attachment'; end?: LinkEnd; reason: string }
 export interface FallbackResult { portPoints: Map<string, FixedPoint[]>; routes: FallbackRoute[]; failed: FallbackFailure[] }
 
 interface Pin { classId: number; x: number; y: number; directions: number; exclusive: boolean }
@@ -420,7 +420,9 @@ export async function routeFallback(input: InputDocument, geo: Geometry, links: 
     }
     const points = [...(start ? [start.at] : []), ...pts, ...(finish ? [finish.at] : [])];
     if (groupPin) {
-      const fault = autoFrameFaults(input, portBoxes, l, { points })[0];
+      const fault = frameFaults(input, portBoxes, l, { points }, 'auto')[0];
+      if (fault?.kind === 'departure') return { id: l.id, code: 'route-attachment', end: fault.which,
+        ids: [fault.group, fault.port], reason: fault.message };
       if (fault) return failed(fault.message, [fault.group, fault.port]);
       // libavoid can return an intersecting or diagonal straight line when it finds no path.
       // Test its visible pieces, so the two hidden centre-to-pin leads can meet their boxes.

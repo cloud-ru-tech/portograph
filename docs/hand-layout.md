@@ -188,7 +188,7 @@ This is advice from the proof runs, not rules. Your eye decides.
 ### `auto`
 
 - A group port keeps the side and slot from its port list. The link leaves inward when its other end is on the same frame or within the group. Otherwise it leaves outward. Links sharing an edge of the same name box use separate places in peer order, including links with authored channels.
-- The router keeps an `auto` link on the correct side of each endpoint frame and routes around group titles and port name boxes for each link that uses a named group port. It tries once more if the route runs too close alongside an authored lane or an auto route from an earlier frame set. Adding a group port can move other auto links on the sheet because pins are assigned together. A blocked path or wrong exit reports `fallback-failed` with the link and port. Change its port side or give it a coarse route.
+- The router keeps an `auto` link on the correct side of each endpoint frame and routes around group titles and port name boxes for each link that uses a named group port. It tries once more if the route runs too close alongside an authored lane or an auto route from an earlier frame set. Adding a group port can move other auto links on the sheet because pins are assigned together. A blocked path reports `fallback-failed`. A wrong exit on the first visible run reports `route-attachment` with the link and port. Change its port side or give it a coarse route.
 - `auto` is for one or two awkward links on a small or mid sheet. On a mid sheet (26 links) it routes in about 0.1 s but gives many bends.
 - On a large sheet (`ntp`, 280 `auto` links) it does not finish in 10 s. Do not use `auto` for many links.
 

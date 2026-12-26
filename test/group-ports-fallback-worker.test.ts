@@ -1,6 +1,6 @@
 // @isolated-test
 import { expect, it, vi } from 'vitest';
-import { checkLayoutText, computeGeometry, parseInput, routeLayout } from '../src/index.js';
+import { checkLayoutText, checkPicture, computeGeometry, parseInput, routeLayout } from '../src/index.js';
 import type { RoutePoint } from '../src/index.js';
 
 type SentBatch = { shapes: { id: string; x: number }[] };
@@ -40,6 +40,22 @@ it('limits the loop lead before it reaches the inner frame in the worker batch',
   const strips = worker.posted[0]!.flatMap(b => b.shapes.filter(s => s.id.startsWith('port:a.p#1:')));
   expect(strips).toHaveLength(2);
   expect(Math.min(...strips.map(s => s.x))).toBeGreaterThan(inner.x + inner.w + 0.5);
+});
+
+it.each(['from', 'to'] as const)('names the %s end when an auto lead turns back into its name', async end => {
+  const { doc, layout } = resolved('portograph: 3\ngroups: {core: {ports: [input, output]}}\nnodes: {}\nlinks: [[core.input, core.output, {id: wire}]]',
+    'layout: 1\nnodes: {}\ngroups: {core: 1 1}\nports: {core: W input output}\nlinks: {wire: auto}');
+  const geo = computeGeometry(doc, layout), frame = geo.groups[0]!, [from, to] = geo.ports!;
+  const at = (p: typeof from): RoutePoint => [p!.at[0] + frame.portPills![p!.id]!.width / 2, p!.at[1]];
+  const a = at(from), b = at(to), x = Math.max(a[0], b[0]) + 8;
+  const points: RoutePoint[] = [a, [x, a[1]], [x, b[1]], b];
+  const pin = end === 'from' ? a : b;
+  points.splice(end === 'from' ? 1 : 3, 0, [pin[0] - 3, pin[1]]);
+  worker.answers = [[{ id: 'wire', points }]];
+  const result = await routeLayout(doc, layout);
+  const issue = { code: 'route-attachment', ids: ['wire', 'core', end === 'from' ? from!.id : to!.id] };
+  expect(result.errors).toMatchObject([{ ...issue, end }]);
+  expect(checkPicture(doc, layout, result).defects).toMatchObject([issue]);
 });
 
 it('refuses a worker path that crosses its own frame after leaving the right way', async () => {

@@ -358,7 +358,7 @@ How group slots are placed
 - The name box is centred on the frame. Its depth is the measured length of the name box, also on `N` and `S`, where the name turns. Each face reserves half of this depth. Coincident frame lines use the largest half-depth. Between separate lines the facing halves add. Lane intervals exclude these reservations and the title with its inset.
 - A frame side with slots uses whole pitches in its tracks. The tracks grow for gaps, idle ports and bare ends too. Each port or bare end stays at least half a pitch from a channel crossing and clear of the title. A gap between aligned ports counts for order and pitch but has no box, so it can fall on a channel. Bare ends follow the slots. If the title leaves too few places, `point-capacity` names the group and side, even when there is no link. An aligned slot outside these intervals gives `port-align`.
 - At a passage, one link on each face keeps the compact name box. With several ends on one face the box grows along the frame for the larger fan. The channel leads on each face are ordered by the other ends, then link ID. They join at the common centre inside the box.
-- A named frame end leaves inward when its other end belongs to that group, including nested members and the group itself. Otherwise it leaves outward. This also applies to `direct` and `corner`. The router checks the direction in pixels. An inward corner can turn within the span of the group, so its obstruction check also uses pixels.
+- A named frame end leaves inward when its other end belongs to that group, including nested members and the group itself. Otherwise it leaves outward. This also applies to `direct` and `corner`. The router checks the first visible run beyond the name box. A hidden fan lead can reach the correct edge and still turn back there, which gives one `route-attachment` error for that end. An inward corner can turn within the span of the group, so its obstruction check also uses pixels.
 - For compatibility, a hand layout accepts an unnamed group end that leaves on the wrong side without a warning.
 - A group port sits on the frame line. Its label takes `fontSize` and `turn` from the group class, with each field overridden by the port class when present. Both `auto` and `always` turn the label on `N` and `S`. The legend includes the port roles used on frames.
 
@@ -729,14 +729,14 @@ A route that cannot be drawn is an error with the link ids. The router does not 
 |---|---|
 | `route-overlap` | Two links share a part of a line, and no lane order separates them. The message names both links, the shared line and the end points of both links. Give other positions, sides or channels. |
 | `route-through-node` | A route goes through a node box. The layout check should prevent this; the router checks it again on the pixels. |
-| `route-attachment` | A route does not start or end on the box side of its end, or it has no length. A check after both routers. |
+| `route-attachment` | A route misses its attachment, leaves a named group port in the wrong direction or has no length. A check after both routers. |
 | `port-identity` | The links at one named port do not start at one point on one side. A check after both routers. |
 | `point-capacity` | A group side has no room for its points. Give the group more tracks with content, or put links on other sides. |
 | `link-inline` | The moved end of an inline link is off its box side, or it breaks the order or the distance of its side. The message names the link and the point in the way. Give an end a position number, move a node, or use `direct`. |
 | `direct-through-node` | A direct line goes through the box of a node. The message names the link and the node. Give the link a coarse route, or move the node. One rule for the router and the check: a route may not touch a foreign node box at all, and may not have a part of positive length inside the open box of its own end node (a line that leaves its side at a shallow angle into the box). |
 | `frame-line-overlap` | A route runs along a group frame line for a length (a crossing is valid). The router reports it, so `render` shows it too. Use another side, channel or route form, or change the rectangle. |
 | `fallback-end` | An `auto` link ends at an object without a box or a group port without a placed pin. |
-| `fallback-failed` | libavoid gave no usable route. At a group port the error can name a blocked pin, a wrong first visible run, or a route through a name box. |
+| `fallback-failed` | libavoid gave no usable route. At a group port the error can name a blocked pin or a route through a name box. |
 | `fallback-timeout` | libavoid did not finish before the deadline. Give the named links a coarse route in place of `auto`, or more time. |
 | `fallback-overlap` | An `auto` route shares a line with another link. The message names both links and the line. Replace `auto` with a coarse route. |
 

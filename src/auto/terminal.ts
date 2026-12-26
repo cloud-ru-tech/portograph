@@ -164,14 +164,22 @@ export function withoutMidpoints(points: readonly Point[]): Point[] {
  * of the next vertex. `left` is false when every later point is inside the box; then
  * the point is the first point. The one clip routine of the exports and the end
  * correction. */
-export function exitBox(points: readonly Point[], box: Rect): { point: Point; segment: number; next: number; left: boolean } {
+export function exitBox(points: readonly Point[], box: Rect, coordinate: 'edge' | 'interpolated' = 'edge'): { point: Point; segment: number; next: number; left: boolean } {
   const inside = (p: Point) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    if (inside(b)) continue;
+    // A repeated point cannot cross a boundary, even on a displaced pin.
+    if ((coordinate === 'edge' && inside(b)) || (a.x === b.x && a.y === b.y)) continue;
     const dx = b.x - a.x, dy = b.y - a.y;
     const edgeX = dx > 0 ? box.x + box.w : box.x, edgeY = dy > 0 ? box.y + box.h : box.y;
     const tx = dx ? (edgeX - a.x) / dx : Infinity, ty = dy ? (edgeY - a.y) / dy : Infinity;
+    // Hand exports store interpolated coordinates (including the last bit of
+    // a draw.io pin). A displaced point may never reach the outgoing edge.
+    if (coordinate === 'interpolated') {
+      const t = Math.min(tx, ty);
+      if (t > 1) continue;
+      return { point: { x: a.x + t * dx, y: a.y + t * dy }, segment: i, next: t === 1 ? i + 1 : i, left: true };
+    }
     // The crossed edge coordinate is written exactly, so draw.io pins land on 0 or 1.
     const point = tx <= ty
       ? { x: edgeX, y: a.y + Math.min(1, Math.max(0, tx)) * dy }

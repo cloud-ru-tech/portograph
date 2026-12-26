@@ -16,7 +16,7 @@ export function portBox([x, y]: Point, side: Side, size: { width: number; height
 export function pillExit(points: Point[], box: Box, from: boolean) {
   const path = points.map(([x, y]) => ({ x, y }));
   if (!from) path.reverse();
-  const { point, segment, next, left } = exitBox(path, box);
+  const { point, segment, next, left } = exitBox(path, box, 'interpolated');
   if (!left) return;
   let cut = 0;
   for (let i = 1; i <= segment; i++) {
