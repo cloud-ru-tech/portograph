@@ -9,11 +9,14 @@ import { digest } from './digest.js';
 type Fields = Record<string, unknown>;
 const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** `doc` as JSON holds it (an `undefined` field is no field), without `sheet.viewport` and `minScreenPx`: they
- * only warn, so a saved layout does not depend on them. The key order and the maps stay. */
-function unwarned(doc: InputDocument): InputDocument {
+/** `doc` as JSON holds it, without warning-only fields or empty group port lists.
+ * The key order and the maps stay. */
+function withoutIgnoredFields(doc: InputDocument): InputDocument {
   const plain = JSON.parse(JSON.stringify(doc)) as InputDocument;
   delete plain.sheet?.viewport;
+  for (const group of Object.values(plain.groups)) {
+    if (Array.isArray(group.ports) && group.ports.length === 0) delete group.ports;
+  }
   for (const style of Object.values(plain.classes ?? {})) {
     delete style.title?.minScreenPx;
     delete style.portLabel?.minScreenPx;
@@ -30,7 +33,7 @@ const filled = (map: object): Fields => Object.fromEntries(Object.entries(map).f
 /** The form that the digest reads. `sheet` and `classes` are gone when they had entries and lost all of them; a map
  * that was empty stays. */
 function normal(doc: InputDocument): InputDocument {
-  const plain = unwarned(doc);
+  const plain = withoutIgnoredFields(doc);
   if (doc.sheet?.viewport && !Object.keys(plain.sheet!).length) delete plain.sheet;
   if (plain.classes && Object.keys(plain.classes).length) {
     const classes = filled(plain.classes) as InputDocument['classes'];
@@ -50,7 +53,7 @@ function projection(doc: InputDocument): Fields {
   };
 }
 
-/** Equal to `digest(doc)` for a document without relations and without the warning fields. */
+/** Equal to `digest(doc)` without relations, warning fields, or empty group port lists. */
 export const topologyDigest = (doc: InputDocument): string => digest(projection(normal(doc)));
 
 /** Whether a saved digest belongs to `doc`. A `sheet` or `classes` with no entry left can stand in the saved
@@ -79,10 +82,10 @@ function aligned(value: unknown, other: unknown, path: readonly string[] = []): 
   }));
 }
 
-/** The first difference of the two documents without their warning fields, in the key order of `doc`. The maps stay,
+/** The first difference with ignored fields omitted, in the key order of `doc`. The maps stay,
  * so that a path reaches the field, and `aligned` makes what `sameTopology` takes as one show no difference. */
 function topologyDifference(before: InputDocument, doc: InputDocument): Difference | undefined {
-  const old = projection(unwarned(before)), now = projection(unwarned(doc));
+  const old = projection(withoutIgnoredFields(before)), now = projection(withoutIgnoredFields(doc));
   return firstDifference(aligned(old, now), aligned(now, old));
 }
 

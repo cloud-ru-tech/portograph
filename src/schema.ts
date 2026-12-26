@@ -6,7 +6,13 @@ export const TITLE_SIDES = ['top', 'bottom'] as const;
 export type TitleSide = typeof TITLE_SIDES[number];
 export type Meta = Record<string, string | number | boolean>;
 export interface Content { label?: string; class?: string; meta?: Meta }
-export interface Group extends Content { parent?: string; role?: Role; titleSide?: TitleSide }
+export interface Group extends Content {
+  parent?: string;
+  role?: Role;
+  titleSide?: TitleSide;
+  /** Named attachment points on the frame. An empty list is omitted. */
+  ports?: Port[];
+}
 export interface Port extends Content { name: string }
 export interface Node extends Content {
   group: string;
@@ -21,7 +27,7 @@ export interface Duo {
   titleSide?: TitleSide;
   meta?: Meta;
 }
-export type Endpoint = { group: string } | { node: string; port?: string; ordinal?: number };
+export type Endpoint = ({ group: string } | { node: string }) & { port?: string; ordinal?: number };
 export interface Link extends Content { id?: string; from: Endpoint; to: Endpoint }
 export type NodeContentStyle = 'stacked' | 'card';
 export const LINE_STYLES = ['solid', 'dotted', 'dashed', 'short-dashed', 'long-dashed'] as const;

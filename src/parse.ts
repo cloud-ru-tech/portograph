@@ -9,7 +9,7 @@ import { requirePossible } from './placement/compile.js';
 
 const contentStringKeys = ['label', 'class'] as const;
 const contentKeys = ['label', 'class', 'meta'] as const;
-const groupKeys = [...contentKeys, 'parent', 'role', 'titleSide'] as const;
+const groupKeys = [...contentKeys, 'parent', 'role', 'titleSide', 'ports'] as const;
 const nodeKeys = [...contentKeys, 'group', 'role', 'description', 'icon', 'ports'] as const;
 export const linkKeys = [...contentKeys, 'id'] as const;
 
@@ -34,48 +34,65 @@ export function readTitleSide(value: unknown, path: string): TitleSide {
   fail(path, `Expected a titleSide: ${TITLE_SIDES.join(', ')}`, 'INVALID_TYPE');
 }
 
-export function readEndpoint(value: unknown, path: string, groups: Record<string, Group>, wildcard = false): Endpoint {
+export function readEndpoint(value: unknown, path: string, groups: Record<string, Group>, version: 2 | 3 = 3): Endpoint {
   let fields: Map<string, unknown>;
   if (typeof value === 'string') {
     const match = /^([A-Za-z0-9][A-Za-z0-9_-]*)(?:\.([A-Za-z0-9][A-Za-z0-9_-]*|\*)(?:#([1-9][0-9]*))?)?$/.exec(value);
-    if (!match) fail(path, 'Invalid endpoint; use node, node.port, node.port#n or a group ID', 'BAD_ENDPOINT');
+    if (!match) fail(path, version === 2 ? 'Invalid endpoint; use node, node.port, node.port#n or a group ID'
+      : 'Invalid endpoint; use an owner ID, owner.port or owner.port#n', 'BAD_ENDPOINT');
     const [, id, port, ordinal] = match;
-    if (port === undefined && own(groups, id!)) return { group: id! };
-    fields = new Map<string, unknown>([['node', id!]]);
+    // V2 recognizes only a bare group ID. Qualified short ends go to its node-port allocator.
+    const kind = (version === 3 || port === undefined) && own(groups, id!) ? 'group' : 'node';
+    fields = new Map<string, unknown>([[kind, id!]]);
     if (port !== undefined) fields.set('port', port);
     if (ordinal !== undefined) fields.set('ordinal', Number(ordinal));
   } else fields = map(value, path);
   keys(fields, ['group', 'node', 'port', 'ordinal'], path);
-  if (fields.has('group')) {
-    if (fields.size !== 1) fail(path, 'A group endpoint has only group', 'BAD_ENDPOINT');
-    const group = identifier(fields.get('group'), `${path}.group`);
-    if (!own(groups, group)) fail(path, `Unknown group ${group}`, 'UNKNOWN_REFERENCE');
-    return { group };
-  }
-  const node = identifier(fields.get('node'), `${path}.node`);
+  const kind = fields.has('group') ? 'group' : 'node';
+  if (kind === 'group' && version === 2 && fields.size !== 1) fail(path, 'A group endpoint has only group', 'BAD_ENDPOINT');
+  if (kind === 'group' && fields.has('node')) fail(path, 'An endpoint cannot name both a group and a node', 'BAD_ENDPOINT');
+  const id = identifier(fields.get(kind), `${path}.${kind}`);
+  if (kind === 'group' && !own(groups, id)) fail(`${path}.group`, `Unknown group ${id}`, 'UNKNOWN_REFERENCE');
+  const owner = kind === 'group' ? { group: id } : { node: id };
   if (!fields.has('port')) {
     if (fields.has('ordinal')) fail(`${path}.ordinal`, 'ordinal requires a named port', 'BAD_ENDPOINT');
-    return { node };
+    return owner;
   }
-  const port = fields.get('port') === '*' && wildcard ? '*' : identifier(fields.get('port'), `${path}.port`);
+  const port = fields.get('port') === '*' && version === 2 ? '*' : identifier(fields.get('port'), `${path}.port`);
   let ordinal: number | undefined;
   if (fields.has('ordinal')) {
     const n = fields.get('ordinal');
     if (port === '*' || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) fail(`${path}.ordinal`, 'Expected a positive safe integer on a named port', 'BAD_ENDPOINT');
     ordinal = n;
   }
-  return { node, port, ...(ordinal === undefined ? {} : { ordinal }) };
+  return { ...owner, port, ...(ordinal === undefined ? {} : { ordinal }) };
 }
 
 function checkedEndpoint(value: unknown, path: string, doc: InputDocument): Endpoint {
   const end = readEndpoint(value, path, doc.groups);
-  if ('group' in end) return end;
-  const node = own(doc.nodes, end.node);
-  if (!node) fail(path, `Unknown node ${end.node}`, 'UNKNOWN_REFERENCE');
+  const id = 'group' in end ? end.group : end.node;
+  const owner = 'group' in end ? own(doc.groups, id) : own(doc.nodes, id);
+  if (!owner) fail(path, `Unknown node ${id}`, 'UNKNOWN_REFERENCE');
   if (end.port === undefined) return end;
   const ordinal = end.ordinal ?? 1;
-  if (node.ports.filter(p => p.name === end.port).length < ordinal) fail(path, `Unknown port ${end.node}.${end.port}#${ordinal}`, 'UNKNOWN_REFERENCE');
+  const matches = owner.ports?.filter(p => p.name === end.port).length ?? 0;
+  if (matches < ordinal) fail(path, `Unknown port ${id}.${end.port}#${ordinal}`, 'UNKNOWN_REFERENCE');
   return { ...end, ordinal };
+}
+
+function readPorts(value: unknown, path: string, onWarning?: WarningCollector): Port[] {
+  return list(value, path).map((value, i) => {
+    const at = `${path}[${i}]`;
+    if (typeof value === 'string') return { name: identifier(value, at) };
+    const port = map(value, at);
+    keys(port, ['name', ...contentKeys], at);
+    const meta = port.has('meta') ? readMeta(port.get('meta'), `${at}.meta`) : undefined;
+    return {
+      name: identifier(port.get('name'), `${at}.name`),
+      ...strings(port, contentStringKeys, at, onWarning),
+      ...(meta !== undefined ? { meta } : {}),
+    };
+  });
 }
 
 export interface LinkFields { from: unknown; to: unknown; options: Map<string, unknown>; optionsPath: string }
@@ -264,6 +281,10 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
     if (fields.has('parent')) group.parent = identifier(fields.get('parent'), `${path}.parent`);
     if (fields.has('role')) group.role = role(fields.get('role'), `${path}.role`);
     if (fields.has('titleSide')) group.titleSide = readTitleSide(fields.get('titleSide'), `${path}.titleSide`);
+    if (fields.has('ports')) {
+      const ports = readPorts(fields.get('ports'), `${path}.ports`, onWarning);
+      if (ports.length) group.ports = ports;
+    }
     put(doc.groups, id, group);
   }
   // Walk each ancestry once. Iteration also handles deep, valid group trees.
@@ -294,18 +315,7 @@ export function parseDocument(root: Map<string, unknown>, auto: boolean, onWarni
       if (meta !== undefined) node.meta = meta;
     }
     if (fields.has('role')) node.role = role(fields.get('role'), `${path}.role`);
-    if (fields.has('ports')) node.ports = list(fields.get('ports'), `${path}.ports`).map((value, i): Port => {
-      const at = `${path}.ports[${i}]`;
-      if (typeof value === 'string') return { name: identifier(value, at) };
-      const port = map(value, at);
-      keys(port, ['name', ...contentKeys], at);
-      const meta = port.has('meta') ? readMeta(port.get('meta'), `${at}.meta`) : undefined;
-      return {
-        name: identifier(port.get('name'), `${at}.name`),
-        ...strings(port, contentStringKeys, at, onWarning),
-        ...(meta !== undefined ? { meta } : {}),
-      };
-    });
+    if (fields.has('ports')) node.ports = readPorts(fields.get('ports'), `${path}.ports`, onWarning);
     put(doc.nodes, id, node);
   }
   if (root.has('duos')) {

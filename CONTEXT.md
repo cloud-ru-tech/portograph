@@ -21,10 +21,13 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 |---|---|---|
 | **topology** | Nodes, ports, links, groups and intent, with no coordinates. The input of the engine. | a *drawing* |
 | **node** | An element with zero or more ports. It may belong to one group or stand at the root. | *device* (network profile alias) |
-| **port** | A named attachment point on a node. Port occurrence order identifies repeated names (`eth#2`). A declared port with no link is idle and still drawn. | *interface* (alias) |
+| **port** | A named attachment point on a node or group. Port occurrence order identifies repeated names (`eth#2`). A declared port with no link is idle. | *interface* (alias) |
 | **unnamed port** | The own attachment point of a link end that names only a node. Two such ends never share one point. | a named port that two links reuse |
 | **group** | An optional container of nodes and groups, at most one parent, drawn as a **frame**. Nesting from the input is kept. | *tier* (previous engine) |
 | **group endpoint** | A link end on a frame. It implies no member node. | |
+| **group port** | A named attachment point that a group declares on its frame. | an unnamed group end |
+| **inward / outward** | An end on a frame leaves inward when the other end is on the same frame or within the group at any depth. It leaves outward otherwise. | *outer end* |
+| **passage** | A group port with both an inward and an outward link. | a single link |
 | **link** | A connection with two ends. `from` and `to` keep the author's direction; a consistent multistage path can guide the default reading direction. Self-links and parallel links are allowed. | *edge* |
 | **intent** | `role`, `peers`, `primaryPath`, `sheet.flow`, `sheet.aspect`: meaning and preferences, none fixes a position or a size. A `placement` relation is the one exception. | a layout rule |
 | **placement relation** | One authored statement of `placement` about relative heights: `sameRow` (one node centre height on the sheet) or `above` (all of the first item over all of the second, terminals included). `required` (the default) is a check of every drawing; `preferred` never refuses one, but a miss has a fixed cost in the ranking. The [design](docs/design/relative-placement.md) defines the boxes and the expansion. | a coordinate; a port side |

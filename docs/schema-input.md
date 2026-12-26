@@ -130,7 +130,20 @@ Groups can nest to any depth, and a group can contain both nodes and child group
 | `class` | String | Space-separated class tokens. |
 | `role` | Role | One of `core`, `aggregation`, `access`, or `external`. |
 | `titleSide` | `top` \| `bottom` | Optional side of the group's title band. Omit for automatic placement. |
+| `ports` | List | Named attachment points on the frame. See [Nodes and ports](#nodes-and-ports) for the full port form. |
 | `meta` | Map | Optional user metadata scalars; see [Metadata](#metadata). |
+
+Omitting `ports` and writing `ports: []` both give a group with no named attachment points.
+The readers and writer omit the empty list.
+
+```yaml
+groups:
+  core:
+    ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
+```
+
+The v3 and v1 readers accept group ports. Automatic and hand layout currently refuse a topology
+that declares any group ports, with the message “Layout does not support group ports yet”.
 
 Roles form a closed list. Both nodes and groups accept only these values:
 
@@ -158,7 +171,7 @@ A node does not inherit its group's role in the parsed data.
 | `ports` | List | Port names or maps. The default is an empty list. |
 | `meta` | Map | Optional user metadata scalars; see [Metadata](#metadata). |
 
-A port map accepts `name`, `label`, `class`, and `meta`. `name` is required and uses ID syntax.
+A node or group port map accepts `name`, `label`, `class`, and `meta`. `name` is required and uses ID syntax.
 The string `eth` is short for `{name: eth}`.
 A port name can repeat. Its ordinal is its occurrence among ports with that name, starting at one.
 For example, `[eth, wan, eth]` defines `eth#1`, `wan#1`, and `eth#2`.
@@ -332,16 +345,20 @@ Use an explicit ID for a link that appears in `primaryPath`.
 | `r1` | A link end on the node without a named port. |
 | `r1.eth` | The first port named `eth`. |
 | `r1.eth#2` | The second port named `eth`. |
-| `core` | A link end on the group with that ID. |
+| `core` | An unnamed link end on the frame of the group with that ID. |
+| `core.uplink` | The first group port named `uplink` on that frame. |
+| `core.uplink#2` | The second group port named `uplink` on that frame. |
 | `{node: r1, port: eth, ordinal: 2}` | Structured form of `r1.eth#2`. |
 | `{node: r1}` | Structured form of an unnamed node link end. |
-| `{group: core}` | Structured form of a group link end. |
+| `{group: core}` | Structured form of an unnamed group link end. |
+| `{group: core, port: uplink, ordinal: 2}` | Structured form of `core.uplink#2`. |
 
 A named endpoint can serve more than one link. Self-links and parallel links are allowed.
 An omitted ordinal always means one. Link list order does not allocate named ports.
-Wildcards (`*`) are not part of v3/v1; the v2 converter resolves them into explicit endpoints before output.
+Only the v2 converter accepts wildcards (`*`) and resolves them into explicit node endpoints before output.
 Each bare node endpoint represents a separate unnamed link end.
-A group endpoint cannot also specify a node, port, or ordinal.
+A structured endpoint names exactly one owner using `node` or `group`. An `ordinal` requires a `port`.
+Duos have no ports and cannot be link endpoints.
 `from` and `to` retain the author's endpoint direction. With no `sheet.flow`, the engine
 prefers left-to-right reading for a clear multistage pipeline when the same drawing can be
 reflected horizontally. Individual links can run in any direction. Use `sheet.flow: RL`
@@ -415,6 +432,7 @@ Common diagnostic codes:
 - **Placement relations**: `PLACEMENT_CONTRADICTION`, `PLACEMENT_VERSION`, `PLACEMENT_CONFLICT` (warning). The layout adds `PLACEMENT_ENGINE`, `PLACEMENT_EXHAUSTED`, `PLACEMENT_VIOLATION`, `PLACEMENT_MISMATCH`, `PLACEMENT_FILTERED` (warning), `PLACEMENT_MISSED` (warning) and `PLACEMENT_HELD` (information, JSON only). The CLI exits with 3 for `PLACEMENT_EXHAUSTED` and `PLACEMENT_VIOLATION`, and with 2 for the other errors.
 - **Screen size** (warnings): `VIEWPORT_MISSING`, `VIEWPORT_TEXT_SMALL`.
 - **Metadata and duos**: `BAD_META_KEY`, `RESERVED_META_KEY`, `DUO_NODES`, `DUO_MEMBER`.
+- Automatic layout reports `GROUP_PORTS_UNSUPPORTED` for a topology with group ports. Hand layout reports `group-ports-unsupported`.
 - **Coercion and conversion warnings**: `LABEL_COERCED`, `V2_FIELD_DROPPED`.
 - **Legacy `diagram:` migration**: `MIGRATION_IGNORED` (warning), `MIGRATION_DUPLICATE_ID`, `MIGRATION_ENDPOINT`, `MIGRATION_INTERFACE_EXHAUSTED`.
 

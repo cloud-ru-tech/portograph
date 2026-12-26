@@ -1,5 +1,6 @@
 import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointText, linkIds } from '../link-id.js';
+import { groupPortsUnsupported, unsupportedGroupPortPath } from '../group-port-guard.js';
 import { sizesNotApplied } from '../class-style.js';
 import { parseLayout } from './parse.js';
 import { busMembers, resolveBuses } from './bus.js';
@@ -59,6 +60,11 @@ export function checkLayout(input: InputDocument, parsed: ParseResult): LayoutCh
       ? { ...resolved, ...(resolved.ports ? { ports: resolved.ports.map(({ align, ...s }) => alignOff.has(`${s.node} ${s.side}`) ? s : { ...s, ...(align ? { align } : {}) }) } : {}) } : undefined;
     return { errors, warnings: issues.filter(i => i.severity === 'warning'), ...(errors.length || !resolved ? {} : { resolved }), ...(preview ? { preview } : {}) };
   };
+  const unsupported = unsupportedGroupPortPath(input);
+  if (unsupported !== undefined) {
+    error('group-ports-unsupported', unsupported, groupPortsUnsupported);
+    return done();
+  }
   const sizes = sizesNotApplied(input);
   if (sizes) issues.push(sizes);
   if (input.placement?.length) warning('placement-not-applied', '$.placement', 'Hand layout uses the supplied cells. Automatic placement was not applied.');

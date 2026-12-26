@@ -5,7 +5,8 @@ import {autoSvgDiagnostics, metaSelection} from './svg-meta.js';
 import { parseWithDiagnostics, migrateWithDiagnostics, warningToDiagnostic } from '../input.js';
 import { restoreFinalLayout, score, placementReport, incompatibleLayout, type LayoutModel } from '../api.js';
 import { publish } from '../publish.js';
-import { readYamlWithSource } from '../validation.js';
+import { InputError, readYamlWithSource } from '../validation.js';
+import { GROUP_PORTS_UNSUPPORTED, groupPortsUnsupported } from '../group-port-guard.js';
 import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
@@ -249,6 +250,10 @@ export async function autoMain(args:string[]):Promise<number> {
     if(output==='-') process.stdout.write(data);
     return 0;
   } catch(e) {
+    if (e instanceof InputError && e.code === GROUP_PORTS_UNSUPPORTED) {
+      report(json, source, { severity: 'error', code: e.code, path: e.path, message: groupPortsUnsupported });
+      return 2;
+    }
     const placed=placementFailure(e);
     if(placed) {
       report(json,source,{severity:'error',...placed.diagnostic});
