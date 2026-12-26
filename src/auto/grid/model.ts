@@ -6,8 +6,11 @@ import type { Network, Rooms } from '../types.js';
 export interface Edge {
   u: number;
   v: number;
-  /** Cable count. */
+  /** The weight of the pair in the placement cost: its cables, and one more when the two items are neighbours through
+   * a port (`Network.pull`). */
   m: number;
+  /** The cables alone: what a gutter must hold. A pair of neighbours is no cable and is not in this count. */
+  cables: number;
   /** Primary cable count. */
   prim: number;
   /** Cables u→v minus cables v→u. */
@@ -22,7 +25,10 @@ export interface Edge {
 export interface Intra {
   a: number; // local member index
   b: number;
+  /** The weight, with the neighbours through a port (`Edge.m`). */
   m: number;
+  /** The cables alone (`Edge.cables`): the tracks of a gutter count these. */
+  cables: number;
   prim: number;
   dir: number; // >0: a→b
   labelW: number;
@@ -154,7 +160,7 @@ export function buildModel(net: Network): Model {
     let e = byKey.get(key);
     if (!e) {
       const anc: -1 | 0 | 1 = chain[v]!.includes(u) ? 1 : chain[u]!.includes(v) ? -1 : 0;
-      e = { u, v, m: 0, prim: 0, dir: 0, labelW: 0, labelH: 0, anc };
+      e = { u, v, m: 0, cables: 0, prim: 0, dir: 0, labelW: 0, labelH: 0, anc };
       byKey.set(key, e);
       edges.push(e);
     }
@@ -169,12 +175,14 @@ export function buildModel(net: Network): Model {
     const e = edgeOf(a, b);
     const u = e.u;
     e.m += 1;
+    e.cables += 1;
     if (l.primary) e.prim += 1;
     e.dir += a === u ? 1 : -1;
     if (l.label) { e.labelW = Math.max(e.labelW, num(l.label.w)); e.labelH = Math.max(e.labelH, num(l.label.h)); }
   }
   // The neighbours through a port (`Network.pull`): each pair pulls like one more cable between the two items. It is
-  // no cable, so it has no direction and no label, and the cable counts of the items stay.
+  // no cable, so it has no direction and no label, and the cable counts of the items and of the pair stay. The two
+  // ids of a pair can stand either way: `edgeOf` orders them.
   for (const [p, q] of net.pull ?? []) {
     const a = index.get(p), b = index.get(q);
     if (a !== undefined && b !== undefined && a !== b) edgeOf(a, b).m += 1;
@@ -196,8 +204,9 @@ export function buildModel(net: Network): Model {
     const b = c.local.get(lv)!;
     const sgn = e.dir;
     let t = c.intra.find((q) => (q.a === a && q.b === b) || (q.a === b && q.b === a));
-    if (!t) { t = { a, b, m: 0, prim: 0, dir: 0, labelW: 0, labelH: 0 }; c.intra.push(t); }
+    if (!t) { t = { a, b, m: 0, cables: 0, prim: 0, dir: 0, labelW: 0, labelH: 0 }; c.intra.push(t); }
     t.m += e.m;
+    t.cables += e.cables;
     t.prim += e.prim;
     t.dir += t.a === a ? sgn : -sgn;
     t.labelW = Math.max(t.labelW, e.labelW);

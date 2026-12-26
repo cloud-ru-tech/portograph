@@ -152,7 +152,8 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
   if (k === 0) { minA = 0; maxA = 0; }
   for (let l = 0; l < k; l++) pos[l] = pos[l]! - minA;
 
-  // Gutters between rows: base gap, label room and jogging cables.
+  // Gutters between rows: base gap, label room and jogging cables. A pair of neighbours through a port is no cable
+  // and has no track (`Intra.cables`).
   const nr = rows.length;
   const labelGap = new Array<number>(Math.max(0, nr - 1)).fill(0);
   const tracks = new Array<number>(Math.max(0, nr - 1)).fill(0);
@@ -165,12 +166,12 @@ export function arrange(m: Model, ci: number, rows: number[][], rowsAlongX: bool
       const hi = Math.max(ra, rb);
       const jog = Math.abs(pos[t.a]! - pos[t.b]!) > 1 ? 1 : 0;
       for (let q = lo; q < hi; q++) {
-        tracks[q] = tracks[q]! + jog * Math.min(t.m, 4);
+        tracks[q] = tracks[q]! + jog * Math.min(t.cables, 4);
         if (lab > 0 && hi - lo === 1) labelGap[q] = Math.max(labelGap[q]!, lab + LABEL_CLEAR);
       }
     } else if (Math.abs(idxOf[t.a]! - idxOf[t.b]!) > 1 && nr > 1) {
       const q = ra < nr - 1 ? ra : ra - 1;
-      tracks[q] = tracks[q]! + Math.min(t.m, 4);
+      tracks[q] = tracks[q]! + Math.min(t.cables, 4);
     }
   }
   const rowNear = rows.map((r) => r.reduce((p, l) => Math.max(p, eb(l) / 2 + near[c.members[l]!]!), 0));

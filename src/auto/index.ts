@@ -32,6 +32,7 @@ import { isViolation, VIOLATION } from '../placement/measure.js';
 import { PlacementError } from '../placement/error.js';
 import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, type SearchJob, type SearchBatch } from './search.js';
+import { pullPairs } from './pull.js';
 import type { PlacementWork } from './relation-slots.js';
 import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine } from './types.js';
@@ -67,8 +68,10 @@ function prepare(doc:InputDocument, options:LayoutOptions) {
     engineAllowed(net.relations,only);
   }
   const jobs:SearchJob[]=[];
-  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established',...(net.relations && previous ? {previous} : {})});
-  if (!only || only==='general') jobs.push({net,only,fast:!!options.fast,family:'general',previous});
+  // The neighbours through the ports, once for every job, pass and scene of this network.
+  const neighbours=pullPairs(net), pull=neighbours.length ? {pull:neighbours} : {};
+  if (only!=='general') jobs.push({net,only,fast:!!options.fast,family:'established',...(net.relations && previous ? {previous} : {}),...pull});
+  if (!only || only==='general') jobs.push({net,only,fast:!!options.fast,family:'general',previous,...pull});
   return {jobs,previous,doc};
 }
 

@@ -19,30 +19,57 @@ export type Pull = readonly [string, string];
  * The group tree and the links decide the pairs, never a coordinate (`frameEnds`, the one owner of the direction).
  * Each pair comes once, also for parallel links, and the pairs are in the order of their ids, so the order of the
  * input has no effect (R3). The list is empty on a sheet with no pin on a frame that has links on both sides.
+ *
+ * The work is counted in `work.visits` (R4): the far pins of each pin and side are read once, and the items beyond
+ * them are one set for each pin and side. So the visits are at most twice the links plus the items that the sets
+ * hold, and never the count of the paths through a chain of ports. Each pair of sets gives its products once.
+ *
+ * One search computes the pairs once and gives them to each scene (`SearchJob.pull`, `SceneOptions.pull`).
  */
-export function pullPairs(net: Pick<Network, 'items' | 'pins' | 'links'>): Pull[] {
+export function pullPairs(net: Pick<Network, 'items' | 'pins' | 'links'>, work: { visits: number } = { visits: 0 }): Pull[] {
   const ends = frameEnds(net.items);
   const pins = new Map(net.pins.map(p => [p.id, p]));
-  // The far pins of each pin on a frame, by the side on which its link leaves.
-  const far = new Map<string, { inward: Pin[]; outward: Pin[] }>();
+  // The far pins of each pin on a frame, by the side on which its link leaves. Parallel links give one far pin.
+  const far = new Map<string, { inward: Set<Pin>; outward: Set<Pin> }>();
   for (const link of net.links) for (const [id, other] of [[link.from, link.to], [link.to, link.from]] as const) {
     const pin = pins.get(id)!, end = pins.get(other)!;
     if (!ends.onFrame(pin) || end.owner === pin.owner) continue;
-    if (!far.has(id)) far.set(id, { inward: [], outward: [] });
-    far.get(id)![ends.inward(pin, end) ? 'inward' : 'outward'].push(end);
+    if (!far.has(id)) far.set(id, { inward: new Set(), outward: new Set() });
+    far.get(id)![ends.inward(pin, end) ? 'inward' : 'outward'].add(end);
   }
   if (!far.size) return [];
+  // The items beyond a pin on one side: one set for each pin and side, made once.
   // A step through a far pin goes up to a frame that holds this one, across to a frame beside it, or down into a
   // frame, and after a step across or down every further step goes down. The group tree is finite, so this ends.
-  const beyond = (pin: Pin, inward: boolean): string[] => (far.get(pin.id)?.[inward ? 'inward' : 'outward'] ?? []).flatMap(end => {
-    if (!ends.onFrame(end)) return [end.owner];
-    const further = beyond(end, !ends.inward(end, pin));
-    return further.length ? further : [end.owner];
-  });
-  const pairs = new Map<string, Pull>();
+  const sets = new Map<string, ReadonlySet<string>>();
+  const none: ReadonlySet<string> = new Set();
+  const beyond = (pin: Pin, inward: boolean): ReadonlySet<string> => {
+    const key = (inward ? 'i' : 'o') + pin.id, known = sets.get(key);
+    if (known) return known;
+    const list = far.get(pin.id)?.[inward ? 'inward' : 'outward'];
+    let owners = none, own: Set<string> | undefined;
+    for (const end of list ?? []) {
+      work.visits++;
+      const further = ends.onFrame(end) ? beyond(end, !ends.inward(end, pin)) : none;
+      // The set of the one far pin of a link in a chain is the set of this pin too: no copy.
+      if (further.size && list!.size === 1) { owners = further; break; }
+      owners = own ??= new Set();
+      if (!further.size) own.add(end.owner);
+      else for (const id of further) { work.visits++; own.add(id); }
+    }
+    sets.set(key, owners);
+    return owners;
+  };
+  const pairs = new Map<string, Pull>(), done = new Map<ReadonlySet<string>, Set<ReadonlySet<string>>>();
   for (const id of far.keys()) {
     const pin = pins.get(id)!, inside = beyond(pin, true);
-    if (inside.length) for (const a of beyond(pin, false)) for (const b of inside) {
+    if (!inside.size) continue;
+    const outside = beyond(pin, false);
+    // The pins of a chain share their sets. Each pair of sets gives its products once.
+    if (done.get(outside)?.has(inside)) continue;
+    if (!done.has(outside)) done.set(outside, new Set());
+    done.get(outside)!.add(inside);
+    for (const a of outside) for (const b of inside) {
       if (ends.within(a, b) || ends.within(b, a)) continue;
       const pair: Pull = a < b ? [a, b] : [b, a];
       pairs.set(pair[0] + '\u0000' + pair[1], pair);

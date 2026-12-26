@@ -1,6 +1,6 @@
 import { frameEnds } from '../attachment.js';
 import { GAP } from './grid/layout.js';
-import { pullPairs } from './pull.js';
+import type { Pull } from './pull.js';
 import { roomOfFrame } from './rooms.js';
 import type { Body, Cable, Face, Item, Network, Pin, Placement, Point, Rect, Rooms, Scene, Size, Terminal } from './types.js';
 
@@ -522,9 +522,10 @@ export interface SceneOptions {
   aim?: boolean;
   /** Counts the packs of a scene with inner room. */
   work?: PackWork;
-  /** The pull through a port: the packer gets the neighbours of the network (`pullPairs`). Off unless `true`. The
+  /** The pull through a port: the neighbours of the network (`pullPairs`), which the packer gets. The search computes
+   * them once and gives the same list to each scene with the pull. Absent or empty: a scene without the pull. The
    * search compares a start with it and without it. */
-  pull?: boolean;
+  pull?: readonly Pull[];
 }
 
 /**
@@ -538,11 +539,10 @@ export interface SceneOptions {
  * the last and the new seats, and each item takes the newest seats that fit its box and its room. A scene has at most
  * `PACKS` packs, and its seats always have their room.
  */
-export function placeScene(network: Network, place: Placer, variant: number, outward = false, { paired, plan, aim = true, work, pull = false }: SceneOptions = {}): Scene {
+export function placeScene(network: Network, place: Placer, variant: number, outward = false, { paired, plan, aim = true, work, pull }: SceneOptions = {}): Scene {
   const net: Network = { ...network, items: network.items.map(item => ({ ...item })) };
   // Only the packer reads the neighbours. A network with no such pair is the network without the pull.
-  const pairs = pull ? pullPairs(network) : [];
-  if (pairs.length) net.pull = pairs;
+  if (pull?.length) net.pull = pull;
   let packs = 0, roomy = false, union = false;
   const pack = () => { packs++; roomy ||= !!net.room; return extendBars(net, place(net, variant)); };
   const give = (room: Rooms | undefined) => { if (room) net.room = room; else delete net.room; };

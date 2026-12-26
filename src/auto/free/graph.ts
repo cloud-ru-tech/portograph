@@ -37,7 +37,9 @@ export interface InternalEdge {
   readonly primary: boolean;
   readonly labelW: number;
   readonly labelH: number;
-  /** A pair of neighbours through a port (`Network.pull`), not a cable: it pulls like one, and needs no room for a line. */
+  /** A pair of neighbours through a port (`Network.pull`), not a cable: it pulls like one, needs no room for a line
+   * and has no direction. `fromItem` and `toItem` of a pair are its lesser and its greater id, so the two ids of a
+   * pair can come either way and no rule reads which is which. */
   readonly pull?: true;
 }
 
@@ -223,7 +225,8 @@ export function buildFreeGraph(net: Network): FreeGraph {
   }
   // The neighbours through a port pull like a cable between the two items. They are no cables: no pair count and no
   // sibling clearance reads them (`computeSiblingLinkStats`).
-  for (const [a, b] of net.pull ?? []) {
+  for (const [p, q] of net.pull ?? []) {
+    const [a, b] = p < q ? [p, q] : [q, p];
     if (a !== b && items.has(a) && items.has(b)) edges.push({ id: 'pull ' + a + ' ' + b, fromItem: a, toItem: b, primary: false, labelW: 0, labelH: 0, pull: true });
   }
 

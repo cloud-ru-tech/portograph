@@ -166,21 +166,44 @@ the item beyond an outward end and the item beyond an inward end of one pin on a
   link between two pins of one frame passes nothing on, and an item is never a neighbour of a frame that holds it. The
   group tree and the links decide the pairs (`frameEnds`), each pair comes once, and the list is in the order of the ids
   (R3). A dot holds one link, so only a port with links on both sides gives pairs.
-- **Edge models.** A start with the pull writes the pairs on its private copy of the network (`Network.pull`). The grid
-  model (`grid/model.ts`: `grid`, `general`) counts a pair as one more cable between the two items, with no direction and
-  no label, and the cable counts of the items stay. The free graph (`free/graph.ts`) adds an edge that pulls like a cable
-  and takes no sibling clearance. Port sides, sizes, routes and checks never read the pairs.
+- **Work.** The items beyond a pin are one set for each pin and side, made once, and a pair of sets gives its products
+  once. The visits are counted (`work.visits`): at most twice the links plus the items that the sets hold, never the
+  count of the paths through a chain of ports (R4). One layout computes the pairs once (`prepare`), and every job, pass
+  and scene gets that list (`SearchJob.pull`, `SceneOptions.pull`).
+- **Edge models: a pair is no cable.** A start with the pull writes the pairs on its private copy of the network
+  (`Network.pull`). A pair attracts its two items and does nothing more. It has no direction, no label and no line, and
+  its two ids can stand either way.
+  - The grid model (`grid/model.ts`: `grid`, `general`) adds one to the weight of the edge (`Edge.m`) and nothing to its
+    cables (`Edge.cables`), its direction or the cable counts of the items. The tracks of a gutter count the cables
+    (`grid/layout.ts`), so a pair makes no gutter wider.
+  - The free graph (`free/graph.ts`) adds an edge that pulls like a cable. It is not in the sibling clearance, the count
+    of cables between two roots, the dense channel, the first directions of the flow, the orientation or the flow drift
+    (`free.ts`).
+  - Port sides, sizes, routes and checks never read the pairs.
 - **Compared, not preferred.** The ordinary starts and the twins stay, and the ranking of the whole drawings selects. The
-  copies with the pull are at variant + 600 (`PULL`, `search.ts`): `free` and `grid` variants 0 and 1, after the twins and
-  in the same budget, and the starts of one more slot search of `general` on the network with the pairs, within 5 000 000
-  work units (`PULL_WORK`), each with both port policies. A copy has the aim rule and upright names. The outward pass, the
-  twins and the landscape pass have no copy. A sheet with no pair has no copy and keeps its search.
-- **Why this set.** A copy of every start (twins, outward names and landscape too) doubles the routes. On the seven sheets
-  of the ticket this set keeps the whole gain; on 60 random sheets with group ports it keeps 8.4 of 10.4 of cost in a full
-  search for 37 % more routes in place of 98 %, and all of it in a fast search, where `general` has no proposal left for a
-  copy. One `grid` search for all sizes of a scene, a smaller slot search and fewer `general` starts each lose more.
+  copies with the pull are at variant + 600 (`PULL`, `search.ts`): `free` and `grid` variants 0 and 1, and in a full
+  search the starts of one more slot search of `general` on the network with the pairs, each with both port policies. A
+  copy has the aim rule and upright names. The outward pass, the twins and the landscape pass have no copy. A sheet with
+  no pair has no copy and keeps its search.
+- **Own allowance.** A copy takes nothing from an ordinary start (`Budget.copies`). The copies come after every ordinary
+  pass, count their proposals and refinement passes apart, are refined as a list of their own, and add nothing to the
+  seen scenes of the ordinary starts. So each candidate and refusal of the search without the pull is in the search
+  with it, the same. In a fast search the copies of `free` and `grid` get a quarter of the ordinary proposals and one
+  refinement pass, and `general` gets none. In a full search their count bounds them: four of `free` and `grid`, two for
+  each slot of `general`. The revision of the family leader stays with the ordinary leader; the copies get a second one
+  only when their leader comes first (`reviseCopies`).
+- **Slot search with the pull.** Its work bound is 5 000 000 units (`PULL_WORK`), 5 of the 160 parts of the whole bound
+  (`TOTAL_WORK`). Its slots are that share of the ordinary slots: `floor(3750 / work)` in place of
+  `floor(120000 / work)`, one at least. A work bound of a slot search is a stop, not a ceiling: no step starts at or
+  after it, and the step that reaches it ends with its last evaluation (5 003 370 counted units on the dense sheet).
+- **Why this set.** A copy of every start (twins, outward names and landscape too) doubles the routes. On 60 random sheets
+  with group ports this set gives 8.7 of cost in a full search for 35 % more routes (28 sheets better, one worse by cost
+  and chosen for its lower count of crossings), and 9.5 in a fast search for 16 % more routes. One `grid` search for all
+  sizes of a scene, a smaller slot search and fewer `general` starts each lose more.
 - **Canvas.** Neighbours in front of their ports make a drawing with arms, and the corners between the arms are empty. The
   area term of the ranking pays for them; the weight of a pair (one cable) is not tuned.
+- **Late revisions.** The revisions after the ranking (`adapt`) belong to the leader of the whole layout. When a copy
+  leads, the ordinary leader keeps its drawing and gets no late revision.
 
 ### Solved starts for placement relations
 

@@ -222,6 +222,24 @@ links: [[elm.b, mast.a], [oak.a, ash.b], [elm.b, yard.gate], [ash, yard.door-to-
   expect(evaluate(makeNetwork(doc), recommended.drawing).errors).toEqual([]);
 });
 
+it('bounds the crossing revision of a sheet with a passage too, where a start with the pull wins', () => {
+  // The control of the test above for a port with links on both sides. The node outside and the member beyond the
+  // port are neighbours (`pull.ts`), and a start with the pull (variants 600 to 619) gives the drawing. The free
+  // search still crosses once, so the crossing revision runs on that drawing, within its bound.
+  const doc = parse(`portograph: 3
+groups: {yard: {label: Yard of the old mill, ports: [gate, door-to-the-yard]}}
+nodes: {ash: {group: yard, ports: [a, b]}, elm: {group: yard, ports: [a, b]}, oak: {group: yard, ports: [a, b]}, mast: {ports: [a, b]}, lamp: {ports: [a, b]}}
+links: [[elm.a, oak.b], [elm.b, yard.door-to-the-yard], [lamp.b, oak.b], [lamp.a, yard.door-to-the-yard], [yard.door-to-the-yard, yard.door-to-the-yard]]
+`);
+  const { recommended, work } = autoLayout(doc, { engine: 'free' });
+  expect(recommended.variant).toBeGreaterThanOrEqual(600);
+  expect(recommended.variant).toBeLessThan(620);
+  expect(work!.adaptive!.crossing).toBeGreaterThan(0);
+  expect(work!.adaptive!.crossing).toBeLessThanOrEqual(48); // two runs of at most 24 probes
+  expect(recommended.revisions).toContain('clearance');
+  expect(evaluate(makeNetwork(doc), recommended.drawing).errors).toEqual([]);
+});
+
 describe('the late passes and a named port on a frame', () => {
   // Two facing banks with one offset: `bankMoves` slides such a run of node ports together.
   function bank(kind: 'node' | 'group') {

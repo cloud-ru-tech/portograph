@@ -30,7 +30,9 @@ links:
   not at the centre of the group.
 - **Neighbours.** The item beyond an outward end and the item beyond an inward end of one group port are placement
   neighbours, also through nested frames, so a member can stand at the side of its port. This is a compared variant, not
-  a preference: the search keeps its starts without it, and the ranking of the whole drawings selects.
+  a preference: the search keeps its starts without it, and the ranking of the whole drawings selects. The starts
+  with the pull have an allowance of their own, so each candidate of the search without them stays. A pair of
+  neighbours attracts its two items and is no cable: it has no direction and asks for no room.
 - **Room.** A frame grows only on the sides that hold a port, by the inner half of the name box.
 - **Class.** The class of a group sets the text size and the turn of its own ports, as the class of a node does. The class of
   the port wins. Ports of the members do not change. This replaces the sentence of

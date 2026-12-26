@@ -86,9 +86,11 @@ export interface Network {
    * it: no measured network and no drawing has it. Absent when no frame needs room. */
   room?: Rooms;
   /** The pairs of items that a pin on a frame joins as placement neighbours (`pullPairs`, `pull.ts`). The edge model of
-   * each packer reads a pair as one more link between the two items. Only a start with the pull writes it, on its
-   * private copy of the network (`placeScene`, `searchGeneral`): no measured network and no drawing has it. Absent
-   * when the start has no pull or the sheet has no such pair. */
+   * each packer reads a pair as an attraction between the two items. A pair is no cable: it has no direction, no
+   * label and no line, so it asks for no track in a gutter and for no place in the order of a flow, and the two ids
+   * of a pair can stand either way. Only a start with the pull writes it, on its private copy of the network
+   * (`placeScene`, `searchGeneral`): no measured network and no drawing has it. Absent when the start has no pull or
+   * the sheet has no such pair. */
   pull?: readonly import('./pull.js').Pull[];
 }
 export type Placement = Record<string, Rect>
