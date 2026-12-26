@@ -109,7 +109,7 @@ export function visibleBends(pins: ReadonlyMap<string, Terminal>, w: Wire) {
 
 /** Whether no moved wire runs beside another wire for longer than before, below the clearance of two strokes
  * (`approach`). The wires of one port count too: their lanes stand side by side, so two near directions would merge. */
-function keepsApart(before: Drawing, after: Drawing, moved: ReadonlySet<string>) {
+export function keepsApart(before: Drawing, after: Drawing, moved: ReadonlySet<string>) {
   const runsOf = (d: Drawing) => {
     const pins = pinsOf(d);
     return new Map(d.links.map(w => [w.id, visibleRuns(w, pins.get(w.from), pins.get(w.to))]));
@@ -153,6 +153,15 @@ function leavesClear(old: Wire, was: ReadonlyMap<string, Terminal>, now: Wire, p
   });
 }
 
+/** Both port lines and later slides keep the painted leads, hairpins and hooks of each moved wire. */
+export function keepsPortExits(old: Wire, was: ReadonlyMap<string, Terminal>, now: Wire, pins: ReadonlyMap<string, Terminal>) {
+  const hooks = (at: typeof pins, w: Wire) => {
+    const shape = endShapes(w, at.get(w.from)!, at.get(w.to)!);
+    return shape ? defects(shape) : 0;
+  };
+  return leavesClear(old, was, now, pins) && hooks(pins, now) <= hooks(was, old);
+}
+
 /** One end of a link in a copy: where the visible line starts, and the side to which it leaves. `lane`: the start is a
  * lane on the edge of a shared port, not the centre of the pin. */
 interface Exit { pin: Terminal; side: Face; at: Point; lane: boolean }
@@ -165,6 +174,20 @@ function settled(e: Exit, next: Point, framed: boolean): Exit {
   const pin = { ...e.pin, side: e.side }, { point } = exitBox([e.at, next], visibleTerminal(pin)), edge = outerEdge(pin);
   return Math.abs(point[edge.normal] - edge.depth) <= pointTolerance ? e : { ...e, at: outerMidpoint(pin), lane: true };
 }
+
+/** A straight link following a slide of one end. Shared lanes move only with both
+ * ends. On a frame, keep the same direction and long-name exit rule as port lines. */
+export function followingChord(a: Terminal, b: Terminal, ends: ReturnType<typeof frameEnds>) {
+  if (a.fan || b.fan) return;
+  const exit = (pin: Terminal, far: Terminal) => {
+    const side = ends.inward(pin, far) ? opposite[pin.side] : pin.side;
+    return settled({ pin, side, at: center(pin), lane: false }, center(far), ends.onFrame(pin));
+  };
+  const from = exit(a, b), to = exit(b, a);
+  if (!outward({ ...a, side: from.side }, from.at, to.at) || !outward({ ...b, side: to.side }, to.at, from.at)) return;
+  return [...start(from), ...start(to).reverse()];
+}
+
 /** The order of the lanes of one side: by the directions to the partners (`bearing`), by the directions in which the links
  * leave now (`departure`), or the present lanes with an exchange at the port `swap` between the two links that move. */
 type Lanes = 'bearing' | 'departure' | { swap: string };
@@ -413,9 +436,7 @@ export function portLines(net: Network, base: Candidate, work: PortLineWork, mod
       const count = straight(now, pins);
       if (count < set.length && count > straight(new Map(d.links.map(w => [w.id, w])), was)) return;
     }
-    if (moved.some(w => !leavesClear(w, was, now.get(w.id)!, pins))) return;
-    const hooks = (at: typeof pins, w: Wire) => { const shape = endShapes(w, at.get(w.from)!, at.get(w.to)!); return shape ? defects(shape) : 0; };
-    if (moved.some(w => hooks(pins, now.get(w.id)!) > hooks(was, w)) || !keepsApart(d, drawing, ids)) return;
+    if (moved.some(w => !keepsPortExits(w, was, now.get(w.id)!, pins)) || !keepsApart(d, drawing, ids)) return;
     if (!keepsClearance(d, drawing, moved, undefined, w => visibleBends(pins, w) > 0)) return;
     if (drawing.links.some(w => w.labelBox) && !keepsLabelBorders(align(d), align(drawing))) return;
     const next: Candidate = { ...best, drawing, metrics: m, selectionCost: m.cost };

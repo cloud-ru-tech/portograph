@@ -706,8 +706,10 @@ shared edge line of two frames is no relation of the input.
 
 ### Passage alignment
 
-After free alignment and before the end correction, in both fast and full layouts,
-`passage-align.ts` tries a slide for each stepped passage with one link on each side.
+On the leader, port lines precede direct lines and free alignment. Both fast and
+full layouts then try passage alignment before end correction. Fast skips direct
+lines and free alignment. `passage-align.ts` tries a slide for each stepped passage
+with one link on each side.
 It follows a chain through nested or sibling frames as one unit. A group port with just
 one link can line up with its node too. A dot alone starts no slide. A chain touching
 a fan or changing axis between frames stays as it was.
@@ -718,8 +720,13 @@ corner insets, or the slide is refused. Try each end in turn,
 sliding the node or an enclosing frame with its contents by at most the longer side
 of that node. Line up the frame ports with the fixed end. With just one node also
 try moving only the frame ports to its level. A single node aims at the nearest
-frame port level, then the smaller coordinate on a tie. Only the chain takes new
-chords. Every wire carried by both ends takes its caption along.
+frame port level, then the smaller coordinate on a tie. Read straightness between
+the painted exits (`visiblePath`). A turn inside a name box is hidden.
+
+A straight link can follow one moving end if it stays straight and keeps any
+horizontal or vertical alignment. A shared port or a visible bend rules out that
+move. Every wire carried by both ends takes its lanes and caption along. Changed
+wires pass the port-line guards on painted exits, hooks and separation.
 
 The final copy passes the guards of free alignment (`accept`), including the full
 check, the old canvas, gaps, held preferences, stability and every ranked term.
@@ -743,7 +750,7 @@ and the guided winner differs, try one search without the reference. It wins onl
 if a checked passage slide and end correction reproduce the entire previous drawing.
 `work.previousPassage` records the other search and its refusals.
 
-Each winning copy removes one chain from the next round. Stop when no copy wins or
+Each winning copy removes every chain it straightened from the next round. Stop when no copy wins or
 no chain remains. For C stepped chains and G groups, `work.passageAlign.tried` is at
 most `2 × (1 + G) × C²` copies, two ends and their ancestors per chain per round.
 `checks` counts at most one inspection per copy and one per round for the leader.

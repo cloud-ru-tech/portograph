@@ -1,4 +1,5 @@
 import { frameEnds } from '../attachment.js';
+import { followingChord, visibleBends } from './port-lines.js';
 import { level } from './direct-lines.js';
 import { separation } from './frames.js';
 import { GAP, PAD } from './grid/layout.js';
@@ -57,7 +58,7 @@ function chains(d: Drawing) {
       for (const w of incident.get(t.id) ?? []) {
         const far = pins.get(w.from === t.id ? w.to : w.from)!;
         links.add(w.id);
-        if (!onLine(w, axis)) stepped = true;
+        if (!onLine(w, axis, pins)) stepped = true;
         if (far.fan) eligible = false;
         else if (ends.onFrame(far)) pending.push(far);
         else nodes.set(far.id, ends.inward(t, far) ? t.side : opposite[t.side]);
@@ -134,8 +135,8 @@ function moves(net: Network, base: Candidate, chain: Chain) {
   return plans;
 }
 
-/** The passage alone takes new chords. All other wires stay or travel rigidly,
- * including their captions. A link across the cut prevents that slide. */
+/** Carry whole wires with their captions. A wire across the cut can follow one
+ * end only if it stays straight and keeps any level or vertical alignment. */
 function build(d: Drawing, { axis, links, frames }: Chain, { block, delta, target, seats }: Move) {
   const ends = frameEnds(d.items);
   const moved = new Set(d.items.filter(b => block && ends.within(b.id, block.id)).map(b => b.id));
@@ -153,13 +154,24 @@ function build(d: Drawing, { axis, links, frames }: Chain, { block, delta, targe
       if (Math.abs(target - other) < (pitch(p, p.side) + pitch(q, q.side)) / 2) return 'pitch';
     }
   }
+  const was = new Map(d.pins.map(p => [p.id, p]));
   const wires: Wire[] = [];
   for (const w of d.links) {
     const a = byId.get(w.from)!, b = byId.get(w.to)!;
     if (links.has(w.id)) {
       wires.push({ ...w, points: [center(a), center(b)] });
-    } else if (moved.has(a.owner) !== moved.has(b.owner)) return 'route';
-    else if (moved.has(a.owner)) wires.push({ ...w, points: w.points.map(p => slid(p, axis, delta)) });
+    } else if (moved.has(a.owner) !== moved.has(b.owner)) {
+      if (visibleBends(was, w)) return 'route';
+      const points = followingChord(a, b, ends);
+      if (!points) return 'route';
+      const chord = { ...w, points };
+      // Even a subpixel move must not undo an earlier straight passage.
+      for (const k of ['x', 'y'] as const) {
+        if (onLine(w, k, was) ? !onLine(chord, k, byId) :
+          onLine(w, k, was, level) && !onLine(chord, k, byId, level)) return 'route';
+      }
+      wires.push(chord);
+    } else if (moved.has(a.owner)) wires.push({ ...w, points: w.points.map(p => slid(p, axis, delta)) });
     else wires.push(w);
   }
   return { ...d, items, pins, links: wires };
@@ -202,7 +214,7 @@ function key(d: Drawing, chain: Chain, { block, target, delta }: Move) {
 }
 
 /** All unfinished chains compete together. Each winning copy straightens one and
- * carries every other chain rigidly, so there are at most as many rounds as chains.
+ * can level another at the same time. A level wire stays level, so no chain returns.
  * Prefer intact rows and columns, then ordinary rank. Break ties by fewer lost
  * level pairs, then the shorter row-breaking slide, then move geometry. */
 export function straightenPassages(net: Network, base: Candidate, previous?: Drawing): { candidate?: Candidate; work: PassageWork } | undefined {
@@ -243,9 +255,14 @@ export function straightenPassages(net: Network, base: Candidate, previous?: Dra
     const intact = accepted.filter(c => !c.breaks);
     const ranked = (intact.length ? intact : accepted).sort((a, b) => compareKeys(a.key, b.key));
     leader = alignmentWinner(ranked.map(c => c.candidate), base, previous);
-    const i = pending.findIndex(c => leader.drawing.links.every(w => !c.links.has(w.id) || onLine(w, c.axis)));
-    pending.splice(i, 1);
-    work.straightened++;
+    const pins = new Map(leader.drawing.pins.map(p => [p.id, p]));
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const c = pending[i]!;
+      if (leader.drawing.links.every(w => !c.links.has(w.id) || onLine(w, c.axis, pins))) {
+        pending.splice(i, 1);
+        work.straightened++;
+      }
+    }
   }
   return leader === base ? { work } : { candidate: leader, work };
 }
@@ -255,5 +272,7 @@ export function straightenPassages(net: Network, base: Candidate, previous?: Dra
 export function hasStraightPassageEnd(net: Network, previous: Drawing) {
   const ends = frameEnds(net.items);
   const named = new Set(net.pins.filter(p => p.kind === 'named' && p.active && !p.fan && ends.onFrame(p)).map(p => p.id));
-  return named.size > 0 && previous.links.some(w => (named.has(w.from) || named.has(w.to)) && (onLine(w, 'x') || onLine(w, 'y')));
+  if (!named.size) return false;
+  const pins = new Map(previous.pins.map(p => [p.id, p]));
+  return previous.links.some(w => (named.has(w.from) || named.has(w.to)) && (onLine(w, 'x', pins) || onLine(w, 'y', pins)));
 }

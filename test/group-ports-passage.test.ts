@@ -6,6 +6,7 @@ import { straightenPassages } from '../src/auto/passage-align.js';
 import { rankedTerms } from '../src/auto/evaluate.js';
 import { correctEndExits } from '../src/auto/end-exit.js';
 import { center } from '../src/auto/place.js';
+import { visiblePath, visibleTerminal } from '../src/auto/terminal.js';
 
 const nested = readFileSync('goldens/synthetic/a-small-slide-lines-up-a-passage-through-two-frames.yaml', 'utf8');
 
@@ -130,6 +131,20 @@ it('leaves a straight wire with intermediate collinear points alone', () => {
   const { errors, metrics } = pg.evaluate(net, base.drawing);
   expect(errors).toEqual([]);
   expect(metrics.bends).toBe(0);
+  expect(straightenPassages(net, { ...base, metrics })).toBeUndefined();
+});
+
+it('does not slide a level visible run to remove a turn hidden in the name box', () => {
+  const { net, base } = oneSide();
+  const gate = base.drawing.pins.find(p => p.id === 'yard.gate')!;
+  const lamp = base.drawing.pins.find(p => p.id === 'lamp.a')!;
+  base.drawing.pins.find(p => p.id === 'yard.idle')!.y -= 30;
+  gate.y -= 22;
+  const wire = base.drawing.links.find(w => w.to === gate.id)!;
+  wire.points = [center(lamp), { x: visibleTerminal(gate).x, y: center(lamp).y }, center(gate)];
+  const { errors, metrics } = pg.evaluate(net, base.drawing);
+  expect(errors).toEqual([]);
+  expect(visiblePath(wire.points, visibleTerminal(lamp), visibleTerminal(gate)).map(p => p.y)).toEqual([120, 120]);
   expect(straightenPassages(net, { ...base, metrics })).toBeUndefined();
 });
 
@@ -317,7 +332,7 @@ it('slides an internal caption and drops the stale run of a turned one', () => {
   expect(links.find(w => w.id === outer.id)!.labelSegment).toBeUndefined();
 });
 
-it('keeps an oriented passage fixed even when stability changes the leader before orientation', () => {
+it('keeps a previous drawing with several shared and labelled group ends fixed', () => {
   const doc = pg.parse(`portograph: 3
 title: Sheet 171
 groups:
@@ -349,17 +364,25 @@ links:
   - [o2.a, shed.door]
   - [o1, o0]`);
   const result = pg.autoLayout(doc, { fast: true });
-  expect(result.recommended.revisions).toEqual(['orient', 'passage-align']);
   const previous = pg.saveAutoLayout(doc, result.recommended.drawing);
   const again = pg.autoLayout(doc, { fast: true, previous });
+  expect(pg.saveAutoLayout(doc, again.recommended.drawing) === previous).toBe(true);
+});
+
+it('takes the ordinary search only for an exact match of the previous passage', () => {
+  const doc = pg.parse(readFileSync('goldens/synthetic/a-carried-passage-keeps-its-caption.yaml', 'utf8'));
+  const result = pg.autoLayout(doc);
+  expect(result.recommended.revisions).toEqual(['port-lines', 'passage-align']);
+  const previous = pg.saveAutoLayout(doc, result.recommended.drawing);
+  const again = pg.autoLayout(doc, { previous });
   expect(again.work?.previousPassage).toBeDefined();
   expect(pg.saveAutoLayout(doc, again.recommended.drawing) === previous).toBe(true);
   // An extra pixel of canvas is enough to rule out the ordinary search.
   const larger = structuredClone(result.recommended.drawing);
   larger.canvas.w++;
-  const near = pg.autoLayout(doc, { fast: true, previous: pg.saveAutoLayout(doc, larger) });
+  const near = pg.autoLayout(doc, { previous: pg.saveAutoLayout(doc, larger) });
   expect(near.work?.previousPassage).toBeDefined();
-  expect(near.recommended.revisions).not.toContain('passage-align');
+  expect(pg.saveAutoLayout(doc, near.recommended.drawing) === previous).toBe(false);
 });
 
 it('holds the frame seat even when stability gives the same score to a slide', () => {
@@ -458,4 +481,51 @@ it('aims a one-ended nested passage at the closer frame seat, already level with
   expect(errors).toEqual([]);
   // The near level needs no node slide, leaving just the frame-port plan.
   expect(straightenPassages(net, { ...base, metrics })!.work.tried).toBe(1);
+});
+
+it('lets a straight wire follow one end when the passage levels and its frame is held', () => {
+  const { net, base } = oneSide();
+  const { drawing } = base, bulb = drawing.items.find(b => b.id === 'bulb')!;
+  bulb.y += 25;
+  bulb.titleBox.y += 25;
+  drawing.pins.find(p => p.id === 'bulb.b')!.y += 25;
+  drawing.links.find(w => w.from === 'bulb.b')!.points[0]!.y += 25;
+  const { errors, metrics } = pg.evaluate(net, drawing);
+  expect(errors).toEqual([]);
+  const previous = { canvas: drawing.canvas, items: drawing.items.filter(b => b.id === 'hall'), pins: [], links: [] };
+  const { candidate, work } = straightenPassages(net, { ...base, metrics }, previous)!;
+  expect(candidate?.metrics.bends, JSON.stringify(work)).toBe(0);
+  expect(candidate!.drawing.links.every(w => w.points.every(p => p.y === 145))).toBe(true);
+});
+
+it('carries both straight lanes at a shared frame port without moving either painted exit on its box', () => {
+  const net = pg.makeNetwork(pg.parse(`portograph: 3
+groups: {hall: {titleSide: bottom, ports: [hub]}, yard: {ports: [idle, gate]}}
+nodes: {lamp: {group: hall, ports: [a, b]}, bulb: {group: hall, ports: [b]}, mark: {}}
+links: [[hall.hub, bulb.b], [hall.hub, lamp.b], [lamp.a, yard.gate]]`));
+  const { base } = oneSide(), { drawing } = base;
+  const at = (id: string) => drawing.pins.find(p => p.id === id)!;
+  const hub = net.pins.find(p => p.id === 'hall.hub')!;
+  drawing.pins.push({ ...hub, x: 180 - hub.w / 2, y: 50 - hub.h / 2, side: 'N' });
+  for (const id of ['bulb.b', 'lamp.b']) {
+    const p = at(id), body = drawing.items.find(b => b.id === p.owner)!;
+    Object.assign(p, { side: 'N', x: center(body).x - p.w / 2, y: body.y - p.h / 2 });
+  }
+  drawing.links = net.links.map(w => w.from !== hub.id ? drawing.links.find(l => l.to === w.to)! :
+    { ...w, points: [center(at(hub.id)), { x: w.to === 'bulb.b' ? 176 : 184, y: 50 + hub.h / 2 }, center(at(w.to))] });
+  const { errors, metrics } = pg.evaluate(net, drawing);
+  expect(errors).toEqual([]);
+  const { candidate, work } = straightenPassages(net, { ...base, metrics })!;
+  expect(candidate, JSON.stringify(work)).toBeDefined();
+  // Moving the lamp alone would cut one lane of the bank.
+  expect(work.refused.route).toBe(1);
+  for (const wire of drawing.links.filter(w => w.from === hub.id)) {
+    const now = candidate!.drawing.links.find(w => w.id === wire.id)!;
+    expect(now.points).toEqual(wire.points.map(p => ({ ...p, y: p.y + 25 })));
+    const pins = candidate!.drawing.pins;
+    const painted = (id: string) => visibleTerminal(pins.find(p => p.id === id)!);
+    const path = visiblePath(now.points, painted(now.from), painted(now.to));
+    expect(path).toHaveLength(2);
+    expect(path[0]).toEqual(now.points[1]);
+  }
 });

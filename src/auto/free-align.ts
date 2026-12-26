@@ -4,6 +4,7 @@ import { detourScene } from './detour-scene.js';
 import { haloArea } from './end-exit.js';
 import { closeRuns, preservesGaps } from './end-shape.js';
 import { compose, evaluate, finishDrawing, rankedTerms, type Evaluation, type Metrics, type RankedTerm } from './evaluate.js';
+import { keepsApart, keepsPortExits, visibleBends } from './port-lines.js';
 import { keepsPreferences } from './preferences.js';
 import { foreignPairs } from './foreign-turn.js';
 import { frameRoom, keepsFramePlace, separation } from './frames.js';
@@ -295,10 +296,11 @@ export function alignmentRound(net:Network,base:Candidate,previous:Drawing|undef
 /** The links of a single passage or chain, and the coordinate they have to share. */
 interface Line { links:ReadonlySet<string>; axis:Axis }
 
-/** The routers can leave several collinear points on an already straight wire.
- * Removing those points alone would give a new copy with no straighter line. */
-export function onLine(w:Wire,axis:Axis) {
-  return w.points.length>=2 && w.points.every(p=>p[axis]===w.points[0]![axis]);
+/** A lane or the midpoint of a long name can hide a turn inside the box.
+ * Only the path between the painted exits needs to be level. */
+export function onLine(w:Wire,axis:Axis,pins:ReadonlyMap<string,Terminal>,tolerance=same) {
+  const path=visiblePath(w.points,visibleTerminal(pins.get(w.from)!),visibleTerminal(pins.get(w.to)!),w);
+  return path.every(p=>Math.abs(p[axis]-path[0]![axis])<tolerance);
 }
 
 /** No title turn for a passage. Keep every other guard of free alignment. */
@@ -318,21 +320,27 @@ export function checkPassage(round:Round,raw:Drawing,line:Line) {
 function accept(r:Round,next:Drawing,line?:Line):{drawing:Drawing;metrics:Metrics}|FreeAlignRefusal|{titles:string[]} {
   const {net,d,previous}=r,base=r.scene();
   // A level or vertical chord stays level or vertical.
-  if(next.links.some((w,i)=>!diagonal(d.links[i]!) && diagonal(w))) return 'tilt';
+  if(!line && next.links.some((w,i)=>!diagonal(d.links[i]!) && diagonal(w))) return 'tilt';
   // Not implied by the offsets of the proposals: in floating point a slide by the offset of
   // a chord can miss its peer (far from the origin, the sum rounds), and a title turn moves
   // the chords inside its frame. The pass promises strictly fewer diagonal chords.
   // A passage instead removes a step: its entire chain is now straight, and at least one
-  // of its wires was bent or off axis. No unrelated wire is redrawn.
+  // of its wires was bent or off axis. Other chords can follow without tilting a level link.
+  const {changed,turned,carried}=changes(d,next);
   if(line) {
-    if(next.links.some(w=>line.links.has(w.id) && !onLine(w,line.axis)) ||
-      !d.links.some(w=>line.links.has(w.id) && !onLine(w,line.axis))) return 'fewer';
+    const was=new Map(d.pins.map(p=>[p.id,p])), pins=new Map(next.pins.map(p=>[p.id,p]));
+    if(next.links.some(w=>line.links.has(w.id) && !onLine(w,line.axis,pins)) ||
+      !d.links.some(w=>line.links.has(w.id) && !onLine(w,line.axis,was))) return 'fewer';
+    for(const [i,w] of next.links.entries()) if(changed.has(w.id)) {
+      const old=d.links[i]!;
+      if(!keepsPortExits(old,was,w,pins) || visibleBends(pins,w)>visibleBends(was,old)) return 'route';
+    }
+    if(!keepsApart(d,next,changed)) return 'clearance';
   } else if(next.links.filter(diagonal).length>=base.diagonals) return 'fewer';
   // Keep the padding that stage 4 reserves: the padded extent of the copy, with its captions
   // placed, stays inside the old canvas, which the copy keeps. Containment alone would let a
   // body or a caption touch the edge of the exported drawing.
   if(!insideCanvas(compose(net,next,next.links).canvas,d.canvas)) return 'canvas';
-  const {changed,turned,carried}=changes(d,next);
   const bodies=new Map(next.items.map(b=>[b.id,b]));
   for(const [i,b] of next.items.entries()) {
     const old=d.items[i]!;
