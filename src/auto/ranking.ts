@@ -94,6 +94,8 @@ export interface SearchWork {
   freeAlign?: import('./free-align.js').FreeAlignWork;
   /** Checked slides through unshared group ports (fast and full layouts). */
   passageAlign?: import('./passage-align.js').PassageWork;
+  /** At most one other search to check a previous straight passage on an unchanged topology. */
+  previousPassage?: { work?: Omit<SearchWork, 'previousPassage'>; refused: Refusal[] };
   /** The end correction of the recommended drawing (`end-exit.ts`). */
   endExit?: import('./end-exit.js').EndExitWork;
   foreignTurn?: import('./foreign-turn.js').ForeignWork;

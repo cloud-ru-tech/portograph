@@ -52,6 +52,8 @@ links:
   // The end correction runs only on the winner. Compare the same stage on both drawings.
   const before = correctEndExits(pg.makeNetwork(doc), result.alternatives[0]!).candidate.drawing;
   expect(nodeLinks(drawing)).toEqual(nodeLinks(before));
+  const previous = pg.saveAutoLayout(doc, drawing);
+  expect(pg.saveAutoLayout(doc, pg.autoLayout(doc, { previous }).recommended.drawing) === previous).toBe(true);
 });
 
 // A single outward link. An idle port blocks the level of the lamp. The lamp has
@@ -129,4 +131,226 @@ it('leaves a straight wire with intermediate collinear points alone', () => {
   expect(errors).toEqual([]);
   expect(metrics.bends).toBe(0);
   expect(straightenPassages(net, { ...base, metrics })).toBeUndefined();
+});
+
+it('carries the caption when a straight part of the passage travels with both ends', () => {
+  const doc = pg.parse(readFileSync('goldens/synthetic/a-carried-passage-keeps-its-caption.yaml', 'utf8'));
+  const r = pg.autoLayout(doc, { fast: true });
+  expect(r.work?.passageAlign?.straightened).toBe(1);
+  const caption = (d: pg.Drawing) => d.links.find(w => w.labelBox)!;
+  const old = caption(r.alternatives[0]!.drawing), now = caption(r.recommended.drawing);
+  const dy = now.points[0]!.y - old.points[0]!.y;
+  expect(dy).not.toBe(0);
+  expect(now.labelBox).toEqual({ ...old.labelBox, y: old.labelBox!.y + dy });
+});
+
+it.each([['zed', 'LR'], ['ant', 'LR'], ['zed', 'RL']])('holds the members with outside node %s and flow %s', (outside, flow) => {
+  const member = outside === 'zed' ? 'ant' : 'zed';
+  const doc = pg.parse(`portograph: 3
+sheet: {flow: ${flow}}
+groups: {hall: {label: Hall, ports: [gate]}}
+nodes: {${outside}: {ports: [a]}, ${member}: {group: hall, ports: [a]}, rock: {group: hall}}
+links: [[${outside}.a, hall.gate], [hall.gate, ${member}.a]]`);
+  const result = pg.autoLayout(doc, flow === 'RL' ? { engine: 'general' } : {});
+  expect(result.work?.passageAlign?.straightened).toBe(1);
+  const members = (d: pg.Drawing) => d.items.filter(b => b.parent === 'hall');
+  expect(members(result.recommended.drawing)).toEqual(members(result.alternatives[0]!.drawing));
+});
+
+it('refuses a facing seat that cannot clear the node name inside the corner insets', () => {
+  const doc = pg.parse(`portograph: 3
+title: Sheet 4
+groups: {hall: {label: A, ports: [gate]}}
+nodes: {h0: {group: hall, ports: [a, b]}, h1: {group: hall, ports: [a, b]}, o0: {ports: [a, b]}}
+links: [[hall.gate, h0.a], [o0.a, hall.gate, {label: trunk to the yard}]]`);
+  const r = pg.autoLayout(doc, { fast: true });
+  expect(r.work?.passageAlign?.refused).toMatchObject({ seat: 1 });
+  expect(r.recommended.drawing.pins.find(p => p.id === 'h0.a')!.side).toBe('E');
+});
+
+it('keeps a previous drawing with a nested passage fixed', () => {
+  const doc = pg.parse(`portograph: 3
+title: Sheet 190
+groups:
+  hall: {label: A, titleSide: bottom, ports: [north-road]}
+  yard: {label: Shed, parent: hall, ports: [uplink]}
+nodes:
+  h0: {group: hall, ports: [a, b]}
+  h1: {group: hall, ports: [a, b]}
+  h2: {group: hall, ports: [a, b]}
+  y0: {group: yard, ports: [a, b]}
+  y1: {group: yard, ports: [a, b]}
+  o0: {ports: [a, b]}
+links: [[hall.north-road, h2], [o0.b, hall.north-road], [yard.uplink, y0.a], [yard.uplink, h2.b], [h2, h1]]
+sheet: {flow: RL}`);
+  const previous = pg.saveAutoLayout(doc, pg.autoLayout(doc).recommended.drawing);
+  expect(pg.saveAutoLayout(doc, pg.autoLayout(doc, { previous }).recommended.drawing) === previous).toBe(true);
+});
+
+it('straightens two separate chains in successive checked rounds', () => {
+  const doc = pg.parse(`portograph: 3
+title: Sheet 39
+groups: {hall: {label: Hall, titleSide: bottom, ports: [uplink, door]}}
+nodes: {h0: {group: hall, ports: [a, b]}, h1: {group: hall, ports: [a, b]}, o0: {ports: [a, b]}}
+links: [[hall.uplink, h0.a], [o0.a, hall.uplink], [hall.door, h1.a]]`);
+  const r = pg.autoLayout(doc);
+  expect(r.work?.passageAlign?.straightened).toBe(2);
+  expect(r.recommended.metrics.bends).toBe(0);
+  expect(pg.evaluate(pg.makeNetwork(doc), r.recommended.drawing).errors).toEqual([]);
+});
+
+it('uses a port alone when it can keep the row and its pitch', () => {
+  const { net, base } = oneSide();
+  base.drawing.pins.find(p => p.id === 'yard.idle')!.y -= 30;
+  const { candidate } = straightenPassages(net, base)!;
+  expect(candidate?.drawing.items).toEqual(base.drawing.items);
+  expect(center(candidate!.drawing.pins.find(p => p.id === 'yard.gate')!).y).toBe(120);
+});
+
+it.each([[10, 'order'], [-18, 'pitch']] as const)('protects bank %s (%s)', (offset, reason) => {
+  const { net, base } = oneSide();
+  base.drawing.pins.find(p => p.id === 'yard.idle')!.y += offset;
+  expect(straightenPassages(net, base)!.work.refused).toMatchObject({ [reason]: 1 });
+});
+
+it('counts and refuses slides longer than the moving node', () => {
+  const { net, base } = oneSide();
+  base.drawing.pins.find(p => p.id === 'yard.gate')!.y += 70;
+  expect(straightenPassages(net, base)!.work.refused.distance).toBe(2);
+});
+
+it('does not start at a dot or follow a fan, or revise outer ends', () => {
+  const { net, base } = oneSide();
+  const gate = base.drawing.pins.find(p => p.id === 'yard.gate')!;
+  gate.kind = 'frame';
+  expect(straightenPassages(net, base)).toBeUndefined();
+  gate.kind = 'named';
+  const lamp = base.drawing.pins.find(p => p.id === 'lamp.a')!;
+  lamp.fan = 30;
+  expect(straightenPassages(net, base)).toBeUndefined();
+  delete lamp.fan;
+  base.drawing.links[0]!.outerEnds = 'from';
+  expect(straightenPassages(net, base)!.work.refused.outerEnds).toBe(1);
+});
+
+it('does not follow a chain round a corner', () => {
+  const doc = pg.parse(nested), net = pg.makeNetwork(doc), base = pg.autoLayout(doc).alternatives[0]!;
+  const pin = base.drawing.pins.find(p => p.owner === net.items.find(b => b.kind === 'group')!.id)!;
+  pin.side = 'N';
+  expect(straightenPassages(net, base)).toBeUndefined();
+});
+
+it('never offers the garden enclosing both ends as a moving block', () => {
+  const doc = pg.parse(nested.replace('yard: {', 'garden: {}\n  yard: {parent: garden, ')
+    .replace('lamp: {', 'lamp: {group: garden, '));
+  const result = pg.autoLayout(doc);
+  // Two nodes, hall and yard. The garden must not be tried from either end.
+  expect(result.work?.passageAlign?.tried).toBe(4);
+});
+
+it('retains the selection adjustment and refuses a less stable slide', () => {
+  const { net, base } = oneSide();
+  base.selectionCost = base.metrics.cost - 0.1;
+  const { candidate } = straightenPassages(net, base)!;
+  expect(candidate!.selectionCost).toBeCloseTo(candidate!.metrics.cost - 0.1);
+  expect(straightenPassages(net, base, base.drawing)!.work.refused.stability).toBe(1);
+});
+
+it('keeps the normal frame padding when the only slide would break a row', () => {
+  const doc = pg.parse(`portograph: 3
+title: Sheet 92
+sheet: {flow: RL}
+groups:
+  hall: {label: Shed, ports: [door, gate, uplink]}
+  yard: {label: A, ports: [door]}
+  shed: {label: Hall, parent: yard, ports: [p, q, north-road]}
+nodes:
+  h0: {group: hall, ports: [a, b]}
+  h1: {group: hall, ports: [a, b]}
+  h2: {group: hall, ports: [a, b]}
+  y0: {group: yard, ports: [a, b]}
+  y1: {group: yard, ports: [a, b]}
+  s0: {group: shed, ports: [a, b]}
+  o0: {ports: [a, b]}
+  o1: {ports: [a, b]}
+  o2: {ports: [a, b]}
+  o3: {ports: [a, b]}
+links:
+  - [hall.door, h0.a]
+  - [o1.b, hall.door]
+  - [hall.gate, h1.a]
+  - [o0.a, hall.gate]
+  - [hall.uplink, h2.a]
+  - [yard.door, y1.a, {label: trunk to the yard}]
+  - [o0, yard.door]
+  - [shed.p, s0.a]
+  - [o2.a, shed.p, {label: trunk to the yard}]
+  - [shed.q, s0]
+  - [shed.q, y0.b]
+  - [shed.north-road, s0]
+  - [shed.north-road, y0]
+  - [h0, h1]`);
+  const result = pg.autoLayout(doc, { fast: true });
+  const y = (id: string) => center(result.recommended.drawing.items.find(b => b.id === id)!).y;
+  expect(y('h0')).toBe(y('h2'));
+  expect(result.work?.passageAlign?.refused.rowGap).toBeGreaterThan(0);
+});
+
+it('slides an internal caption and drops the stale run of a turned one', () => {
+  const { net, base } = oneSide();
+  const inner = base.drawing.links.find(w => w.from === 'bulb.b')!;
+  const outer = base.drawing.links.find(w => w.to === 'yard.gate')!;
+  const label = { text: 'a', w: 7, h: 11, lineHeight: 11, font: 9, weight: 400 as const };
+  for (const w of [inner, outer]) {
+    w.label = label;
+    net.links.find(c => c.id === w.id)!.label = label;
+  }
+  inner.labelBox = { x: 179, y: 106, w: 7, h: 11 };
+  outer.labelBox = { x: 364, y: 129, w: 11, h: 7 };
+  outer.labelSegment = 1;
+  const { errors, metrics } = pg.evaluate(net, base.drawing);
+  expect(errors).toEqual([]);
+  const { candidate, work } = straightenPassages(net, { ...base, metrics })!;
+  expect(candidate, JSON.stringify(work)).toBeDefined();
+  const links = candidate!.drawing.links;
+  expect(links.find(w => w.id === inner.id)!.labelBox).toEqual({ ...inner.labelBox, y: 131 });
+  expect(links.find(w => w.id === outer.id)!.labelSegment).toBeUndefined();
+});
+
+it('keeps an oriented passage fixed even when stability changes the leader before orientation', () => {
+  const doc = pg.parse(`portograph: 3
+title: Sheet 171
+groups:
+  hall: {label: Shed, ports: [door]}
+  yard: {label: Yard of the old mill, ports: [lane, north-road, uplink, spare]}
+  shed: {label: Yard of the old mill, titleSide: bottom, ports: [door]}
+nodes:
+  h0: {group: hall, ports: [a, b]}
+  h1: {group: hall, ports: [a, b]}
+  h2: {group: hall, ports: [a, b]}
+  y0: {group: yard, ports: [a, b]}
+  y1: {group: yard, ports: [a, b]}
+  s0: {group: shed, ports: [a, b]}
+  o0: {ports: [a, b]}
+  o1: {ports: [a, b]}
+  o2: {ports: [a, b]}
+  o3: {ports: [a, b]}
+links:
+  - [hall.door, h1, {label: trunk to the yard}]
+  - [hall.door, h2.a]
+  - [o1.b, hall.door]
+  - [yard.lane, y0.a]
+  - [o0.a, yard.lane, {label: trunk to the yard}]
+  - [yard.north-road, y0]
+  - [o2, yard.north-road]
+  - [yard.uplink, y1.a]
+  - [o1, yard.uplink, {label: trunk to the yard}]
+  - [shed.door, s0.a, {label: 10G}]
+  - [o2.a, shed.door]
+  - [o1, o0]`);
+  const result = pg.autoLayout(doc, { fast: true });
+  expect(result.recommended.revisions).toEqual(['orient', 'passage-align']);
+  const previous = pg.saveAutoLayout(doc, result.recommended.drawing);
+  const again = pg.autoLayout(doc, { fast: true, previous });
+  expect(pg.saveAutoLayout(doc, again.recommended.drawing) === previous).toBe(true);
 });

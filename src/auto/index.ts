@@ -2,7 +2,7 @@ import { directLines } from './direct-lines.js';
 import { trialPlacements } from './placement-trial.js';
 import { correctEndExits } from './end-exit.js';
 import { freeAlign } from './free-align.js';
-import { straightenPassages } from './passage-align.js';
+import { hasStraightPassageEnd, straightenPassages } from './passage-align.js';
 import { retryNearSlot } from './near-slots.js';
 import { retryForeignTurn } from './foreign-turn.js';
 import { reviseBlockChords } from './block-chords.js';
@@ -199,13 +199,43 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
   return {extra,finish};
 }
 
+/** Stability acts before the slide. It can change even the orientation of its
+ * source. Only on the same topology, and only if the guided winner differs,
+ * compare one ordinary search. Keep it only for an exact match of the entire
+ * checked passage drawing, including end correction. Both searches are counted. */
+function previousPassage(request:ReturnType<typeof prepare>,options:LayoutOptions,guided:LayoutSearch) {
+  const {previous,doc,jobs}=request;
+  if (!previous || !hasStraightPassageEnd(jobs[0]!.net,previous) ||
+      !sameTopology(JSON.parse(options.previous!).topology,doc)) return;
+  const geometry=digest(previous);
+  if (digest(guided.recommended.drawing)===geometry) return;
+  return {
+    choose(fresh:LayoutSearch) {
+      const match=fresh.recommended.revisions?.includes('passage-align') && digest(fresh.recommended.drawing)===geometry;
+      const [winner,other]=match ? [fresh,guided] : [guided,fresh];
+      winner.work!.previousPassage={work:other.work,refused:other.refused};
+      return winner;
+    },
+    failed(error:unknown) {
+      // A reference can make a proposal possible that the ordinary search lacks.
+      if (!(error instanceof NoValidLayout)) throw error;
+      guided.work!.previousPassage={refused:error.refused};
+      return guided;
+    },
+  };
+}
+
 export function autoLayout(doc:InputDocument, options:LayoutOptions={}):LayoutSearch {
   const request=prepare(doc,options);
   const batches=request.jobs.map(searchFamily);
   const retry=retryJobs(request.jobs,batches).map(searchFamily);
   const loops=loopJobs(request.jobs,[...batches,...retry]);
   const {extra,finish}=select(request,batches,retry,loops,loops.map(searchFamily));
-  return finish(extra.map(searchFamily));
+  const result=finish(extra.map(searchFamily));
+  const check=previousPassage(request,options,result);
+  if (!check) return result;
+  try { return check.choose(autoLayout(doc,{...options,previous:undefined})); }
+  catch (error) { return check.failed(error); }
 }
 
 /** Run independent families in local Node workers. Avoid nested workers
@@ -216,7 +246,11 @@ export async function autoLayoutParallel(doc:InputDocument,options:LayoutOptions
   const retry=await runWorkers(retryJobs(request.jobs,batches));
   const loops=loopJobs(request.jobs,[...batches,...retry]);
   const {extra,finish}=select(request,batches,retry,loops,await runWorkers(loops));
-  return finish(extra.length ? await runWorkers(extra) : []);
+  const result=finish(extra.length ? await runWorkers(extra) : []);
+  const check=previousPassage(request,options,result);
+  if (!check) return result;
+  try { return check.choose(await autoLayoutParallel(doc,{...options,previous:undefined})); }
+  catch (error) { return check.failed(error); }
 }
 
 async function runWorkers(jobs:SearchJob[]) {

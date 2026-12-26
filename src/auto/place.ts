@@ -41,7 +41,7 @@ export const seatedOutward = (pins: readonly Terminal[]) => pins.some(p => p.tex
 export const keepsTurn = (p: Terminal, side: Face) =>
   p.textRotation === sizeOnFace(p, side, p.textRotation === -90).textRotation;
 const span = (p: Pin, side: Face) => horizontal(side) ? p.w : p.h;
-const pitch = (p: Pin, side: Face) => span(p, side) + (p.kind === 'named' ? 4 : 9);
+export const pitch = (p: Pin, side: Face) => span(p, side) + (p.kind === 'named' ? 4 : 9);
 interface Slot { pin: Pin; order: number; tie: number }
 type Sides = Record<Face, Slot[]>;
 interface PairedAxis { owners: ReadonlyMap<string,object>; columns: boolean }
@@ -297,6 +297,28 @@ function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => 
   return best?.sides;
 }
 
+/** The length available for the pitches of one bank. A pitch includes the
+ * pin's share of the gap on both sides, inside the 4 px corner inset. */
+function bankSpace(b: Rect, row: boolean, left: number, right: number, top: number, bottom: number) {
+  return {
+    start: row ? b.x + left + 4 : b.y + top + 4,
+    space: (row ? b.w - left - right : b.h - top - bottom) - 8,
+  };
+}
+
+/** A terminal taking a new side has the same bounds as a single slot in
+ * assemble after using all its slack. Its neighbours retain their pitches. */
+export function seatRange(b: Body, seat: Terminal, pins: Terminal[]) {
+  const sides: Sides = { N: [], E: [], S: [], W: [] };
+  for (const p of pins) if (p.owner === b.id && p.id !== seat.id) {
+    sides[p.side].push({ pin: p, order: 0, tie: 0 });
+  }
+  const { left, right, top, bottom } = insets(sides);
+  const { start, space } = bankSpace(b, horizontal(seat.side), left, right, top, bottom);
+  const half = pitch(seat, seat.side) / 2;
+  return { first: start + half, last: start + space - half };
+}
+
 function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): Scene {
   const pins: Terminal[] = [];
   const slack = new Map<string, number>();
@@ -309,8 +331,7 @@ function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): S
     let titleX: number | undefined;
     for (const side of faces) {
       const row = horizontal(side);
-      let start = row ? b.x + left + 4 : b.y + top + 4;
-      let space = (row ? b.w - left - right : b.h - top - bottom) - 8;
+      let { start, space } = bankSpace(b, row, left, right, top, bottom);
       const slots = sides[side];
       if (side === titled) {
         // The title takes the end that is further from the places that the linked ports ask for: the left end on a tie.

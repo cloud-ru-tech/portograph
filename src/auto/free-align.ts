@@ -109,7 +109,7 @@ function geometryKey({block,members,axis,moves}:Proposal) {
   const placed=[...members].sort((a,b)=>a.y-b.y || a.x-b.x);
   return [block.x,block.y,block.w,block.h,axis==='x'?0:1,...placed.map(b=>moves.get(b.id)!)];
 }
-function compareKeys(a:number[],b:number[]) {
+export function compareKeys(a:number[],b:number[]) {
   for(let i=0;i<Math.max(a.length,b.length);i++) if((a[i]??-Infinity)!==(b[i]??-Infinity)) return (a[i]??-Infinity)-(b[i]??-Infinity);
   return 0;
 }
@@ -225,14 +225,7 @@ function build(d:Drawing,{block,members,axis,moves}:Proposal):Drawing|'route' {
     const a=moves.get(owners.get(w.from)!)??0,b=moves.get(owners.get(w.to)!)??0;
     if(!a && !b) { links.push(w); continue; }
     if(a!==b && w.points.length!==2) return 'route';
-    const next:Wire={...w,points:w.points.map((p,i)=>slid(p,axis,i===0?a:i===w.points.length-1?b:a))};
-    if(w.labelBox) {
-      // A carried caption keeps its place on its run; a chord that changes its angle
-      // loses its stored place (segment and envelope) and the label stage places it again.
-      if(a===b) next.labelBox=slid(w.labelBox,axis,a);
-      else delete next.labelSegment;
-    }
-    links.push(next);
+    links.push({ ...w, points:w.points.map((p,i)=>slid(p,axis,i===0?a:i===w.points.length-1?b:a)) });
   }
   return {...d,items,pins,links};
 }
@@ -255,7 +248,18 @@ function changes(d:Drawing,copy:Drawing) {
 /** The derived parts of a built copy: the title halos follow the chords (`chordHalos`) and
  * each turned caption is placed again; a carried caption keeps its place. */
 function derive(d:Drawing,raw:Drawing) {
-  return alignLinkLabels({...raw,items:chordHalos(raw)},changes(d,raw).turned);
+  const {turned,carried}=changes(d,raw);
+  const links=raw.links.map((w,i)=>{
+    const label=d.links[i]!.labelBox;
+    if(!label) return w;
+    const v=carried.get(w.id);
+    if(v) return {...w,labelBox:{...label,x:label.x+v.x,y:label.y+v.y}};
+    if(!turned.has(w.id)) return w;
+    // A changed run loses its stored segment. The label stage places it again.
+    const {labelSegment:_,...copy}=w;
+    return copy;
+  });
+  return alignLinkLabels({...raw,links,items:chordHalos(raw)},turned);
 }
 
 /** What one round shares: the recommended drawing, what the guards read from it (derived

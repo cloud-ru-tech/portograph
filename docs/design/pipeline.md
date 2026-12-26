@@ -675,20 +675,32 @@ It follows a chain through nested or sibling frames as one unit. A group port wi
 one link can line up with its node too. A dot alone starts no slide. A chain touching
 a fan or changing axis between frames stays as it was.
 
-Keep the frame sides and the order of the ports. A node port that faces away takes
-the measured box for the facing side, clear of the node name. Try each end in turn,
+Keep the frame sides and the order and pitch of the ports. A node port that faces away takes
+the measured box for the facing side, clear of the node name and inside the placer's
+corner insets, or the slide is refused. Try each end in turn,
 sliding the node or an enclosing frame with its contents by at most the longer side
 of that node. Line up the frame ports with the fixed end. With just one node also
-try moving only the frame port to its level. Only the chain takes new chords.
-Every other wire stays in place or travels with both ends and its caption.
+try moving only the frame ports to its level. A single node aims at the nearest
+frame port level, then the smaller coordinate on a tie. Only the chain takes new
+chords. Every wire carried by both ends takes its caption along.
 
 The final copy passes the guards of free alignment (`accept`), including the full
 check, the old canvas, gaps, held preferences, stability and every ranked term.
 Here the whole chain must become straight in place of the test for fewer diagonals.
 Only turns replaced by those straight lines may go. No title changes sides.
-The ordinary ranking compares all accepted copies together, with the original
-selection adjustment carried forward. The solver's pin order, then the node before
-its ancestors, breaks a final tie. The original drawing stays among the alternatives.
+Prefer a copy that keeps the level rows and columns of sibling nodes. A slide
+that breaks one may only narrow gaps down to the placer's normal frame padding
+and sibling gap outside the body margins. The ordinary ranking compares the
+remaining copies together, with the original selection adjustment carried forward.
+The last tie goes by geometry of the moving block and seats, axis, target and shift.
+The original drawing stays among the alternatives.
+
+A drawing held by `--previous` gets no new slide. Stability ranks proposals before
+the slide, so a change of leader can hide the source of a previous straight passage.
+On the same topology, if the reference has a straight link at a named frame port
+and the guided winner differs, try one search without the reference. It wins only
+if a checked passage slide and end correction reproduce the entire previous drawing.
+`work.previousPassage` records the other search and its refusals.
 
 Each winning copy removes one chain from the next round. Stop when no copy wins or
 no chain remains. For C stepped chains and G groups, `work.passageAlign.tried` is at

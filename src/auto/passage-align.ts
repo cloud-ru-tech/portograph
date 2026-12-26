@@ -1,7 +1,10 @@
 import { frameEnds } from '../attachment.js';
+import { level } from './direct-lines.js';
+import { separation } from './frames.js';
+import { GAP, PAD } from './grid/layout.js';
 import { nearestSlot } from './direct.js';
-import { alignmentRound, alignmentWinner, checkPassage, onLine, slid, type FreeAlignRefusal } from './free-align.js';
-import { center, sizeOnFace } from './place.js';
+import { alignmentRound, alignmentWinner, checkPassage, compareKeys, onLine, slid, type FreeAlignRefusal } from './free-align.js';
+import { center, pitch, seatRange, sizeOnFace } from './place.js';
 import type { Candidate } from './ranking.js';
 import type { Body, Drawing, Face, Network, Terminal, Wire } from './types.js';
 
@@ -22,7 +25,7 @@ export interface PassageWork {
   checks: number;
   accepted: number;
   straightened: number;
-  refused: Partial<Record<FreeAlignRefusal | 'distance' | 'order', number>>;
+  refused: Partial<Record<FreeAlignRefusal | 'distance' | 'order' | 'pitch' | 'seat' | 'rowGap', number>>;
 }
 
 /** Follow both links of a passage, including a chain through nested or sibling frames.
@@ -66,7 +69,7 @@ function chains(d: Drawing) {
 
 /** A node end that faced away from the passage takes the measured box of the facing
  * side. Keep its level on a parallel face, use the middle when changing axis. */
-function facing(t: Terminal, b: Body, side: Face, net: Network, outward: boolean): Terminal {
+function facing(t: Terminal, b: Body, side: Face, net: Network, outward: boolean, pins: Terminal[]): Terminal | undefined {
   if (side === t.side) return t;
   const measured = net.pins.find(p => p.id === t.id)!;
   const size = sizeOnFace(measured, side, outward);
@@ -76,12 +79,19 @@ function facing(t: Terminal, b: Body, side: Face, net: Network, outward: boolean
   const x = side === 'W' ? b.x : side === 'E' ? b.x + b.w : at.x;
   const y = side === 'N' ? b.y : side === 'S' ? b.y + b.h : at.y;
   const seat = { ...measured, ...size, side, x: x - size.w / 2, y: y - size.h / 2 };
-  const title = b.titleBox;
-  if (seat[across] < title[across] + title[depth] && seat[across] + size[depth] > title[across]) {
-    const slot = nearestSlot(seat[axis], b[axis], b[axis] + b[span] - size[span],
-      [[title[axis] - size[span], title[axis] + title[span]]]);
-    if (Number.isFinite(slot)) seat[axis] = slot;
+  const { first, last } = seatRange(b, seat, pins);
+  const blocked: [number, number][] = [];
+  for (const p of pins) if (p.owner === b.id && p.side === side) {
+    const gap = (pitch(seat, side) + pitch(p, side)) / 2;
+    blocked.push([center(p)[axis] - gap, center(p)[axis] + gap]);
   }
+  const title = b.titleBox, half = size[span] / 2;
+  if (seat[across] < title[across] + title[depth] && seat[across] + size[depth] > title[across]) {
+    blocked.push([title[axis] - half, title[axis] + title[span] + half]);
+  }
+  const slot = nearestSlot(at[axis], first, last, blocked);
+  if (!Number.isFinite(slot)) return;
+  seat[axis] = slot - half;
   return seat;
 }
 
@@ -94,7 +104,10 @@ function moves(net: Network, base: Candidate, chain: Chain) {
   const bodies = new Map(d.items.map(b => [b.id, b])), seats = new Map<string, Terminal>(), ends = frameEnds(d.items);
   for (const p of d.pins) {
     const side = nodes.get(p.id);
-    if (side) seats.set(p.id, facing(p, bodies.get(p.owner)!, side, net, base.portOrientation === 'outward'));
+    if (!side) continue;
+    const seat = facing(p, bodies.get(p.owner)!, side, net, base.portOrientation === 'outward', d.pins);
+    if (!seat) return;
+    seats.set(p.id, seat);
   }
   const plans: Move[] = [];
   for (const seat of seats.values()) {
@@ -104,7 +117,9 @@ function moves(net: Network, base: Candidate, chain: Chain) {
     // At most one node span in px, also when a frame carries the node.
     const limit = Math.max(node.w, node.h);
     if (!peer) plans.push({ seats, delta: 0, target: at, limit });
-    const target = center(peer ?? d.pins.find(p => chain.frames.has(p.id))!)[axis];
+    // For a one-ended chain aim at the nearest frame level, lower coordinate on a tie.
+    const target = peer ? center(peer)[axis] : d.pins.filter(p => chain.frames.has(p.id))
+      .map(p => center(p)[axis]).sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b)[0]!;
     const delta = target - at;
     if (!delta) {
       if (!plans.length) plans.push({ seats, delta, target, limit });
@@ -131,28 +146,61 @@ function build(d: Drawing, { axis, links, frames }: Chain, { block, delta, targe
   });
   const byId = new Map(pins.map(p => [p.id, p]));
   for (const p of d.pins) if (frames.has(p.id)) {
-    // Keep the order of the bank. Overlap and running off the face are stage 5 errors.
-    for (const q of d.pins) if (q.owner === p.owner && q.side === p.side && p !== q &&
-      (center(p)[axis] < center(q)[axis]) !== (target < center(byId.get(q.id)!)[axis])) return 'order';
+    for (const q of d.pins) if (q.owner === p.owner && q.side === p.side && p !== q) {
+      const other = center(byId.get(q.id)!)[axis];
+      if ((center(p)[axis] < center(q)[axis]) !== (target < other)) return 'order';
+      if (Math.abs(target - other) < (pitch(p, p.side) + pitch(q, q.side)) / 2) return 'pitch';
+    }
   }
   const wires: Wire[] = [];
   for (const w of d.links) {
     const a = byId.get(w.from)!, b = byId.get(w.to)!;
     if (links.has(w.id)) {
-      const copy = { ...w, points: [center(a), center(b)] };
-      delete copy.labelSegment;
-      wires.push(copy);
+      wires.push({ ...w, points: [center(a), center(b)] });
     } else if (moved.has(a.owner) !== moved.has(b.owner)) return 'route';
-    else if (moved.has(a.owner)) wires.push({ ...w, points: w.points.map(p => slid(p, axis, delta)),
-      ...(w.labelBox ? { labelBox: slid(w.labelBox, axis, delta) } : {}) });
+    else if (moved.has(a.owner)) wires.push({ ...w, points: w.points.map(p => slid(p, axis, delta)) });
     else wires.push(w);
   }
   return { ...d, items, pins, links: wires };
 }
 
+/** Only a node moving relative to its siblings can break their row or column.
+ * A frame carries all its members together. Use the level tolerance of direct lines. */
+function breaksLevel(d: Drawing, { block, delta }: Move, axis: Axis) {
+  if (block?.kind !== 'node') return false;
+  return d.items.some(b => {
+    if (b === block || b.kind !== 'node' || b.parent !== block.parent) return false;
+    const gap = center(block)[axis] - center(b)[axis];
+    return Math.abs(gap) < level && Math.abs(gap + delta) >= level;
+  });
+}
+
+/** Only the moved block changes the distances to its parent and siblings.
+ * Keep the placer's pad and gap outside the margins, or any tighter existing gap. */
+function normalRoom(d: Drawing, block: Body, axis: Axis, delta: number) {
+  const next = slid(block, axis, delta), span = axis === 'x' ? 'w' : 'h';
+  for (const b of d.items) {
+    if (b.id === block.parent) {
+      const gap = delta < 0 ? next[axis] - b[axis] : b[axis] + b[span] - next[axis] - next[span];
+      if (gap < PAD + block.margin) return false;
+    }
+    if (b !== block && b.parent === block.parent &&
+      separation(next, b) < Math.min(separation(block, b), GAP + block.margin + b.margin)) return false;
+  }
+  return true;
+}
+
+/** The block and the frame seats identify the move even if two chains move
+ * the same body. Equal keys produce the same geometry. */
+function key(d: Drawing, chain: Chain, { block, target, delta }: Move) {
+  const seats = d.pins.filter(p => chain.frames.has(p.id)).sort((a, b) => a.x - b.x || a.y - b.y);
+  return [block ? 1 : 0, ...[block ?? seats[0]!, ...seats].flatMap(b => [b.x, b.y, b.w, b.h]),
+    chain.axis === 'x' ? 0 : 1, target, delta];
+}
+
 /** All unfinished chains compete together. Each winning copy straightens one and
  * carries every other chain rigidly, so there are at most as many rounds as chains.
- * Stable last tie: pin order of the solver, then the node before its ancestors. */
+ * Prefer intact rows and columns, then ordinary rank, then move geometry. */
 export function straightenPassages(net: Network, base: Candidate, previous?: Drawing): { candidate?: Candidate; work: PassageWork } | undefined {
   const pending = chains(base.drawing);
   if (!pending.length) return;
@@ -166,23 +214,39 @@ export function straightenPassages(net: Network, base: Candidate, previous?: Dra
   let leader = base;
   while (pending.length) {
     const round = alignmentRound(net, leader, previous, work);
-    const accepted: Candidate[] = [];
-    for (const chain of pending) for (const move of moves(net, leader, chain)) {
-      work.tried++;
-      if (Math.abs(move.delta) > move.limit) { refuse('distance'); continue; }
-      const raw = build(leader.drawing, chain, move);
-      if (typeof raw === 'string') { refuse(raw); continue; }
-      const checked = checkPassage(round, raw, chain);
-      if (typeof checked === 'string') { refuse(checked); continue; }
-      const { alsoFoundBy: _, ...kept } = base;
-      accepted.push({ ...kept, ...checked, revisions: [...(base.revisions ?? []), 'passage-align'] });
-      work.accepted++;
+    const accepted: { candidate: Candidate; breaks: boolean; key: number[] }[] = [];
+    for (const chain of pending) {
+      const plans = moves(net, leader, chain);
+      if (!plans) { work.tried++; refuse('seat'); continue; }
+      for (const move of plans) {
+        work.tried++;
+        if (Math.abs(move.delta) > move.limit) { refuse('distance'); continue; }
+        const raw = build(leader.drawing, chain, move);
+        if (typeof raw === 'string') { refuse(raw); continue; }
+        const checked = checkPassage(round, raw, chain);
+        if (typeof checked === 'string') { refuse(checked); continue; }
+        const breaks = breaksLevel(leader.drawing, move, chain.axis);
+        if (breaks && !normalRoom(leader.drawing, move.block!, chain.axis, move.delta)) { refuse('rowGap'); continue; }
+        const { alsoFoundBy: _, ...kept } = base;
+        accepted.push({ breaks, key: key(leader.drawing, chain, move), candidate: { ...kept, ...checked, revisions: [...(base.revisions ?? []), 'passage-align'] } });
+        work.accepted++;
+      }
     }
     if (!accepted.length) break;
-    leader = alignmentWinner(accepted, base, previous);
+    const intact = accepted.filter(c => !c.breaks);
+    const ranked = (intact.length ? intact : accepted).sort((a, b) => compareKeys(a.key, b.key));
+    leader = alignmentWinner(ranked.map(c => c.candidate), base, previous);
     const i = pending.findIndex(c => leader.drawing.links.every(w => !c.links.has(w.id) || onLine(w, c.axis)));
     pending.splice(i, 1);
     work.straightened++;
   }
   return leader === base ? { work } : { candidate: leader, work };
+}
+
+/** A previously straightened chain has a straight wire at a named frame port.
+ * The reference is only a hint to check for a fixed point, never a source of geometry. */
+export function hasStraightPassageEnd(net: Network, previous: Drawing) {
+  const ends = frameEnds(net.items);
+  const named = new Set(net.pins.filter(p => p.kind === 'named' && p.active && !p.fan && ends.onFrame(p)).map(p => p.id));
+  return named.size > 0 && previous.links.some(w => (named.has(w.from) || named.has(w.to)) && (onLine(w, 'x') || onLine(w, 'y')));
 }
