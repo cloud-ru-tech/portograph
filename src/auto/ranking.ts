@@ -108,21 +108,22 @@ export interface SearchWork {
 
 const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;
 
-/** The first frame that holds an end and has its title off the side that the input gives (`titleSide`). `clearExits`
- * moves a title when the exits of the members close every place on its side. */
+/** The first frame that holds an end or a declared port and has its title off the side that the input gives
+ * (`titleSide`). `clearExits` moves a title when the exits of the members close every place on its side. */
 const movedTitle = (d: Drawing) => d.items.find(b => b.kind === 'group' && !b.mesh && b.titleSide && b.title.text &&
   d.pins.some(p => p.owner === b.id) && (b.titleBox.y + b.titleBox.h / 2 > b.y + b.h / 2) !== (b.titleSide === 'bottom'));
 
 /**
- * A drawing that keeps the authored title side of each frame with an end wins over a drawing that does not. This is
- * decided once, before any ranking: when some drawing of `candidates` or of `others` keeps each side, the candidates
- * that do not keep one leave with a named refusal. When no drawing keeps the sides, all stay: a title on the other
- * side is better than no drawing. A frame without an end keeps the rule of `clearExits` alone, so a sheet with no end
- * on a frame keeps its drawing (ADR-0033).
+ * A drawing that keeps the authored title side of each frame that holds an end or a declared port wins over a drawing
+ * that does not. This is decided for one set of drawings, before they are ranked: when some drawing of `candidates`
+ * keeps each side, the candidates that do not keep one leave with a named refusal. When no drawing keeps the sides,
+ * all stay: a title on the other side is better than no drawing. So the result is never empty. The ordinary and the
+ * landscape drawings of a search are one set (`select`, `index.ts`). A frame with no pin keeps the rule of
+ * `clearExits` alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing (ADR-0033).
  */
-export function keepTitleSides(candidates: Candidate[], refused: Refusal[], others: readonly Candidate[] = []): Candidate[] {
+export function keepTitleSides(candidates: Candidate[], refused: Refusal[]): Candidate[] {
   const moved = candidates.map(c => movedTitle(c.drawing));
-  if (!moved.some(Boolean) || (moved.every(Boolean) && others.every(c => movedTitle(c.drawing)))) return candidates;
+  if (!moved.some(Boolean) || moved.every(Boolean)) return candidates;
   return candidates.filter((c, i) => {
     const frame = moved[i];
     if (!frame) return true;

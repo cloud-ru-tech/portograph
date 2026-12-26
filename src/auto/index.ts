@@ -132,7 +132,13 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch
     if (trials.length) {
       batches.push(...trials);
       refused.push(...trials.flatMap(t=>t.refused));
-      const wide=keepTitleSides(trials.flatMap(t=>t.candidates),refused,candidates);
+      // The ordinary and the landscape drawings are one set for the authored title sides. When no ordinary drawing
+      // kept a side and a landscape drawing does, the ordinary drawings leave too, in their rank order. The rank,
+      // the landscape preference and the winner then come from the drawings that remain.
+      const landscape=trials.flatMap(t=>t.candidates);
+      const kept=new Set(keepTitleSides([...candidates,...landscape],refused));
+      const ordinary=candidates.filter(c=>kept.has(c)), wide=landscape.filter(c=>kept.has(c));
+      if (ordinary.length<candidates.length) candidates.splice(0,candidates.length,...ordinary);
       rankCandidates(wide,previous);
       candidates.push(...wide);
       preferLandscape(candidates,previous);

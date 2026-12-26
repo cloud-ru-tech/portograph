@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as pg from '../src/index.js';
 import { clearExits } from '../src/auto/direct.js';
@@ -242,10 +243,49 @@ links: [[yard.p, ash.a], [yard.p, elm.a], [yard.p, fir.a]]`);
     // No drawing keeps the side: the title at the top is better than no drawing.
     expect(keepTitleSides([top, moved(top)], refused)).toHaveLength(2);
     expect(refused).toHaveLength(1);
+    // One later drawing that keeps the side refuses each earlier one, and is never refused itself.
+    expect(keepTitleSides([top, moved(top), recommended], refused)).toEqual([recommended]);
+    expect(refused).toHaveLength(3);
+    expect(keepTitleSides([recommended], refused)).toEqual([recommended]);
+    expect(keepTitleSides([top], refused)).toEqual([top]);
+    expect(refused).toHaveLength(3);
     // A frame without an end keeps the rule that it had.
     const bare = (c: Candidate): Candidate => ({ ...c, drawing: { ...c.drawing, pins: c.drawing.pins.filter(p => p.owner !== 'yard') } });
     expect(keepTitleSides([bare(top), bare(recommended)], refused)).toHaveLength(2);
-    expect(refused).toHaveLength(1);
+    expect(refused).toHaveLength(3);
+  });
+});
+
+describe('the authored title side and the landscape drawings', () => {
+  // Group `g` with the bottom title: no ordinary drawing of the grid search keeps the bottom. The winner is tall, so
+  // the landscape pass runs, and one of its three drawings keeps it.
+  const doc = read(`
+groups: {g: {label: Cedar, titleSide: bottom, ports: [p]}}
+nodes: {a1: {group: g}, a2: {group: g}, m0: {label: "${Array(12).fill('X').join('\\n')}"}}
+links: [[a1, g.p], [a1, m0], [a2, m0], [m0, g.p]]`);
+  const low = (drawing: Drawing) => { const frame = drawing.items.find(b => b.id === 'g')!; return center(frame.titleBox).y > center(frame).y; };
+  const reason = 'The title of group g is not on its authored side, and another drawing keeps it there';
+
+  it('are one set with the ordinary drawings: the first drawing that keeps the side refuses all that do not', async () => {
+    const result = pg.autoLayout(doc, { engine: 'grid' }), { recommended, alternatives, refused } = result;
+    expect(recommended.strategy).toBe('landscape');
+    expect(low(recommended.drawing)).toBe(true);
+    expect(pg.evaluate(makeNetwork(doc), recommended.drawing).errors).toEqual([]);
+    // Only the landscape start 161 stays: the later passes work on it, so a copy of it with a revision can stand beside it.
+    for (const c of [recommended, ...alternatives]) expect([c.variant, low(c.drawing)]).toEqual([161, true]);
+    // The six ordinary drawings and two landscape drawings have the title at the top.
+    expect(refused.filter(r => r.errors.includes(reason))).toHaveLength(8);
+    expect(refused.filter(r => r.errors.includes(reason) && r.strategy !== 'landscape')).toHaveLength(6);
+    // The workers load the built files. They give the same drawing, refusals and work.
+    const built = await import(pathToFileURL('dist/index.js').href) as typeof pg;
+    expect(JSON.parse(JSON.stringify(await built.autoLayoutParallel(doc, { engine: 'grid' })))).toEqual(JSON.parse(JSON.stringify(result)));
+  });
+
+  it('keep every drawing of a search in which none keeps the side', () => {
+    // The fast search has no landscape pass.
+    const { recommended, alternatives, refused } = pg.autoLayout(doc, { engine: 'grid', fast: true });
+    expect([recommended, ...alternatives].map(c => low(c.drawing))).toEqual([false, false, false, false, false]);
+    expect(refused.filter(r => r.errors.includes(reason))).toEqual([]);
   });
 });
 

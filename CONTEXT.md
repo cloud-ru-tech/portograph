@@ -25,7 +25,7 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **unnamed port** | The own attachment point of a link end that names only a node. Two such ends never share one point. | a named port that two links reuse |
 | **group** | An optional container of nodes and groups, at most one parent, drawn as a **frame**. Nesting from the input is kept. | *tier* (previous engine) |
 | **group endpoint** | A link end on a frame. It implies no member node. | |
-| **group port** | A named attachment point that a group declares on its frame. | an unnamed group end |
+| **group port** | A named attachment point that a group declares on its frame. A declared group port is new input: with a link or idle, its box is drawn, its frame has room for it and keeps the rules of a frame that holds an end or a declared port. A sheet with no unnamed end on a group and no declared group port keeps its drawing. | an unnamed group end |
 | **inward / outward** | An end on a frame leaves inward when the other end is on the same frame or within the group at any depth. It leaves outward otherwise. | *outer end* |
 | **passage** | A group port with both an inward and an outward link. | a single link |
 | **link** | A connection with two ends. `from` and `to` keep the author's direction; a consistent multistage path can guide the default reading direction. Self-links and parallel links are allowed. | *edge* |

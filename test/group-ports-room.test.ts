@@ -169,6 +169,27 @@ describe('the room that a scene asks for', () => {
     expect(rooms.every(r => r === undefined)).toBe(true);
   });
 
+  it('gives room for the box of a declared port with no link, and its frame keeps the authored title side', () => {
+    // A declared group port is new input: its sheet may change though no link ends on the frame (ADR-0033).
+    const yaml = `
+groups: {yard: {label: Yard of the old mill, titleSide: bottom, ports: [gate-of-the-long-road]}}
+nodes: {lamp: {}, ash: {group: yard}}
+links: [[ash, lamp]]`;
+    const net = network(yaml), { rooms, packer } = spy(placeGrid);
+    const scene = placeScene(net, packer, 0), port = pin(scene, 'yard.gate-of-the-long-road');
+    expect(port.active).toBe(false);
+    expect(needsRoom(net)).toBe(true);
+    const depth = port.side === 'N' || port.side === 'S' ? port.h : port.w;
+    expect(depth / 2 - 3).toBeGreaterThan(0);
+    expect(rooms.at(-1)).toEqual({ yard: { ...none, [port.side]: depth / 2 - 3 } });
+    expect(overlap(port, body(scene, 'ash'))).toBe(false);
+    const low = (frame: Rect & { titleBox: Rect }) => frame.titleBox.y + frame.titleBox.h / 2 > frame.y + frame.h / 2;
+    for (const fast of [true, false]) {
+      const { recommended, alternatives } = pg.autoLayout(read(yaml), { fast });
+      for (const { drawing } of [recommended, ...alternatives]) expect(low(drawing.items.find(b => b.id === 'yard')!), `${fast}`).toBe(true);
+    }
+  });
+
   it('ends after five packs when side and size chase each other, with room for the seats that it keeps', () => {
     const net = network(sheet);
     // A packer that mirrors the node outside at each pack: the port wants the other side each time.

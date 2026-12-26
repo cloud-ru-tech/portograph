@@ -117,11 +117,14 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
   title at both ends, so the pins still reach the middle of the side, where a partner outside usually stands. `clearExits`
   keeps the title on that side as it keeps an authored side.
 - **Authored side.** `clearExits` moves a title to the other side when the exits of the members close every place on
-  its side. For a frame that holds an end, a drawing that keeps the authored side (`titleSide`) wins over one that does
-  not: `keepTitleSides` (`ranking.ts`) decides this once, before any ranking. When some drawing of the search keeps
-  each side, each drawing that does not leaves with the refusal `The title of group <id> is not on its authored side,
-  and another drawing keeps it there`. When no drawing keeps the sides, all stay. A frame without an end keeps the rule
-  of `clearExits` alone, so a sheet with no end on a frame keeps its drawing.
+  its side. For a frame that holds an end or a declared port (an idle port too), a drawing that keeps the authored side
+  (`titleSide`) wins over one that does not: `keepTitleSides` (`ranking.ts`) decides this for one set of drawings, before
+  they are ranked. When some drawing of the set keeps each side, each drawing that does not leaves with the refusal
+  `The title of group <id> is not on its authored side, and another drawing keeps it there`. When no drawing keeps the
+  sides, all stay, so the set is never empty. The ordinary and the landscape drawings of a search are one set: when a
+  landscape drawing is the first that keeps a side, the ordinary drawings leave too, and the rank, the landscape
+  preference and the winner come from the drawings that remain. A frame with no pin keeps the rule of `clearExits`
+  alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing.
 
 ### Inner room of a frame
 
@@ -129,7 +132,9 @@ The name box of a group port is centred on the frame line, so half of it stands 
 for that half only on the sides that hold a box (D11 of [ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
 
 - **Amount.** `roomOf` (`place.ts`): on each side the inner half of the deepest box, less the half of a dot (3 px), which
-  the pad of every frame already holds. A frame with dots alone needs no room, and its sheet packs as before.
+  the pad of every frame already holds. A frame with dots alone needs no room, and its sheet packs as before. The box of
+  an idle port is drawn, so it gets its room like a port with a link: a declared group port is new input, and a sheet
+  with no unnamed end on a group and no declared group port keeps its drawing.
 - **Packers.** `placeScene` writes the room on its private copy of the network (`Network.room`); no drawing has it. The
   grid frame (`frame`, `grid/layout.ts`: `grid`, `general`, the landscape pass, boundary order and reflections) and the free
   frame (`computeGroupBoxes`, `free/overlap.ts`) add it to the pad of the side. The title strip holds the room of the top up
