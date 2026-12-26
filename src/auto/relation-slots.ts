@@ -1,3 +1,4 @@
+import { hasFramePin } from '../attachment.js';
 import { placementErrors } from '../placement/measure.js';
 import { isRequired } from '../placement/statements.js';
 import { PlacementTally, type PlacementAttempts, type RefusalStage } from '../placement/attempts.js';
@@ -82,9 +83,10 @@ export function runRelationSlots(net: Network, relations: CompiledPlacement, slo
   const tally = new PlacementTally(relations), candidates: Candidate[] = [], outcomes: SlotOutcome[] = [];
   const turnable = policyMatters(net.pins);
   const second: RelationSlot[] = [];
-  // The old form of a node is the box of that node. After an edit, a node can have the name that a group had.
+  // The old form of a node is the box of that node. After an edit, a node can have the name that a group had, and the
+  // frame of the group is no old form. A sheet with no pin on a frame, now and before, keeps its earlier result (ADR-0033).
   const kinds = new Map(net.items.map(b => [b.id, b.kind]));
-  const old = previous && { items: previous.items.filter(b => kinds.get(b.id) === b.kind) };
+  const old = previous && (hasFramePin(net) || hasFramePin(previous)) ? { items: previous.items.filter(b => kinds.get(b.id) === b.kind) } : previous;
   const run = (slot: RelationSlot, toward: boolean) => {
     const { preferences, policy, outward: names, ...seed } = SLOTS[slot], outcome: SlotOutcome = { slot, mode, packs: 0, dropped: { cuts: 0, rows: 0, layers: 0 }, candidates: 0, ...(toward ? { towardPrevious: true } : {}) };
     const origin: Pick<Candidate, 'variant' | 'portOrientation'> & { engine: 'grid'; strategy: 'relations' } = { engine: 'grid', variant: slot, strategy: 'relations' };

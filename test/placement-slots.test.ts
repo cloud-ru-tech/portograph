@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { digest } from '../src/auto/digest.js';
 import type { LayoutSearch } from '../src/index.js';
 
 type Fn = (...args: unknown[]) => unknown;
@@ -139,12 +138,17 @@ describe('slots of the relations strategy', () => {
     }
   });
 
-  it('read no old form from a group that had the name of a node', () => {
-    const doc = parse(rows), copy = JSON.parse(saveAutoLayout(doc, autoLayout(doc, { fast: true }).recommended.drawing));
-    for (const b of copy.drawing.items) b.kind = 'group';
-    for (const w of copy.drawing.links) delete w.outerEnds;
-    const { placement } = autoLayout(doc, { previous: JSON.stringify({ ...copy, geometry: digest(copy.drawing) }) }).work!;
-    expect(placement!.slots.filter(s => s.towardPrevious)).toEqual([]);
+  it('read the old form of a group that had the name of a node only on a sheet with no pin on a frame', () => {
+    const names = Array.from({ length: 4 }, (_, i) => 'p'.repeat(13) + i), others = ['b', 'c', 'd', 'e'];
+    const doc = parse(JSON.stringify({ groups: { g: {} }, nodes: { a: { group: 'g', ports: names }, b: {}, c: {}, d: {}, e: {} },
+      links: names.map((name, i) => [`a.${name}`, others[i]]), placement: [{ sameRow: ['a', 'b'] }] }));
+    const second = (ports: string[]) => {
+      const before = parse(JSON.stringify({ groups: { a: { label: 'wide title wide title', ports } }, nodes: {}, links: [] }));
+      const previous = saveAutoLayout(before, autoLayout(before, { fast: true }).recommended.drawing);
+      return autoLayout(doc, { previous }).work!.placement!.slots.filter(s => s.towardPrevious).length;
+    };
+    // A sheet with no pin on a frame keeps its result, so the frame stays an old form there (ADR-0033).
+    expect([second([]), second(['p'])]).toEqual([1, 0]);
   });
 
   it('do not route a second scene that repeats an earlier one', () => {

@@ -22,10 +22,11 @@ import { detourWork } from './detour.js';
 import { Worker } from 'node:worker_threads';
 import type { InputDocument } from '../schema.js';
 import { makeNetwork, snapshotNetwork } from './network.js';
-import { evaluate, evaluateSnapshot } from './evaluate.js';
+import { evaluate, evaluateSnapshot, type DotSides } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
-import { measuredDifference } from './saved-difference.js';
+import { shapeFault } from './drawing-structure.js';
+import { inputDifference } from './saved-difference.js';
 import { omitEmptyGroupPorts, sameTopology, topologyDigest, topologyMismatch } from './topology.js';
 import { requirePossible } from '../placement/compile.js';
 import { engineAllowed } from '../placement/engine.js';
@@ -244,10 +245,19 @@ function invalid(prefix:string,errors:string[],advice='') {
   return errors.some(isViolation) ? new PlacementError(VIOLATION,message+advice) : new Error(message);
 }
 
+/** Why a drawing is no valid snapshot of `doc`. One cause gives one message: a damaged structure, else the first difference
+ * from the measured input, else the rules of stage 5. */
+function snapshotErrors(doc:InputDocument,drawing:Drawing,sides:()=>DotSides):string[] {
+  const damaged=shapeFault(drawing);
+  if (damaged) return [damaged];
+  const net=snapshotNetwork(doc,drawing), other=inputDifference(net,drawing);
+  return other ? [other] : evaluateSnapshot(net,drawing,sides()).errors;
+}
+
 /** Write a drawing with its topology and digests. The side of each end on a frame is checked, except for an
  * unnamed end of a drawing that `restoreAutoLayout` returned and nothing changed (`isReplay`). */
 export function saveAutoLayout(doc: InputDocument, drawing: Drawing): string {
-  const { errors } = evaluateSnapshot(snapshotNetwork(doc,drawing), drawing, isReplay(doc,drawing) ? 'replayed' : 'checked');
+  const errors = snapshotErrors(doc, drawing, () => isReplay(doc,drawing) ? 'replayed' : 'checked');
   if (errors.length) throw invalid('Cannot save invalid drawing: ',errors);
   // An empty relation list means none: the saved document omits it, as the readers do.
   const { placement, ...plain } = doc;
@@ -274,9 +284,8 @@ export function restoreAutoLayout(doc: InputDocument, source: string): Drawing {
   if (saved?.portografLayout !== 1 || !saved.drawing) throw new Error('Incompatible saved layout. Regenerate from the original YAML with portograph layout map.yaml --output map.layout.json.');
   if (!sameTopology(saved.topology, doc)) throw topologyMismatch(saved.document,doc);
   if (saved.geometry !== digest(saved.drawing)) throw new Error('Saved geometry is damaged or modified');
-  const net = snapshotNetwork(doc,saved.drawing);
-  const { errors } = evaluateSnapshot(net, saved.drawing, 'replayed');
-  if (errors.length) throw invalid('Invalid saved geometry: ',[measuredDifference(net,saved.drawing) ?? [],errors].flat(),' Run portograph layout again.');
+  const errors = snapshotErrors(doc, saved.drawing, () => 'replayed');
+  if (errors.length) throw invalid('Invalid saved geometry: ',errors,' Run portograph layout again.');
   rememberReplay(saved.drawing,saved.topology,saved.geometry);
   return bindDrawing(saved.drawing,doc);
 }

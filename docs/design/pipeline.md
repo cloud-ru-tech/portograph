@@ -809,7 +809,8 @@ records a refusal that starts with `Surviving routes:`. It uses no proposal of t
 search counts it as placed with routes.
 
 On a sheet with placement relations, a previous drawing can also give a relation slot a second scene, in which nodes
-keep their old form (`runRelationSlots`). It is one more candidate for the ordinary ranking, so the result can differ from
+keep their old form (`runRelationSlots`). When the old or the new sheet has a pin on a frame, the frame of a group is no old form
+for a node of the same name. Without such a pin the earlier behaviour stays (ADR-0033). It is one more candidate for the ordinary ranking, so the result can differ from
 a search without the previous drawing by more than the stability band.
 
 Apply [block chords, the foreign turn retry and direct lines](#stage-6--revise) on the winner.
@@ -1020,9 +1021,22 @@ and the whole drawing, then returns it; it never routes or searches. A different
 geometry or an old format gives an actionable error. For a different topology it names the first input path that
 differs in the canonical form (`topologyMismatch`, `topology.ts`): a changed relation has the code
 `PLACEMENT_MISMATCH`, and the order of the relations is no difference. For a measured value it names the object and
-the field (`measuredDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
-message shows a value only when it is a number or a fixed word of the schema. It also names a node, a group or a port
-that is in the drawing twice or is not in the input.
+the field (`inputDifference`, `saved-difference.ts`), with the field check of stage 5 (`network-match.ts`). A
+message shows a value only when it is a number or a fixed word of the schema.
+
+One cause gives one message, whatever the order of the records in the file. Restore and save look in this order:
+1. The shape (`shapeFault`, `drawing-structure.ts`): the type and the value of each field, an ID that is no text, and an ID that is there twice.
+2. The records: an item, a port or a link of the input that is absent, then one that is not in the input.
+3. The references (`referenceFault`): owners, parents, link ends and outer ends.
+4. The first measured field that differs.
+5. The rules of stage 5 for the whole drawing.
+
+The shape and the references are the structure of a drawing (`structureFault`). `score`, each export and `--previous` check it too before they
+read a field, so a lookup by a side or by a trace colour never gets a value of another type. `score` gives a damaged structure as its one
+error, with NaN for each metric.
+
+A line can have no `solid` mark in a file that is older than the first release. Restore, save, `score` and the exports accept that alike, but not for an
+input with group ports (`olderLines`, `network-match.ts`), which no such version read.
 
 A port of a group is saved as a port of a node is: its owner, side, box, label, class, active flag and `fan`, the room for
 its links. Restore measures all of them again except the side, for which the box must stand on that side of the frame.
@@ -1035,8 +1049,8 @@ geometry and the topology of that object still have these digests, `score` and `
 an old layout saves to the same bytes. There is no option for it. A new, edited or copied drawing gets the full check of the side,
 and a named group port gets it always.
 
-A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`assertPreviousGeometry`:
-valid boxes, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
+A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`structureFault`:
+fields of the right type, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
 its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full. It does not fix a
 seat: a port of a node or a group can change its side when no close candidate keeps it.
 

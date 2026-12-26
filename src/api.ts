@@ -2,7 +2,8 @@ import type { ExportOptions } from './auto/render.js';
 import { snapshotNetwork } from './auto/network.js';
 import { autoLayout, evaluate, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from './auto/index.js';
 import type { AutoTheme, Drawing, LayoutOptions } from './auto/index.js';
-import { evaluateReplay, type Evaluation } from './auto/evaluate.js';
+import { structureFault } from './auto/drawing-structure.js';
+import { evaluateReplay, unmeasured, type Evaluation } from './auto/evaluate.js';
 import { isReplay } from './auto/replayed.js';
 import { placementOutcomes } from './placement/report.js';
 import type { PlacementOutcome } from './placement/report.js';
@@ -21,8 +22,11 @@ export function layout(document: InputDocument, options: LayoutOptions = {}): La
 
 /** The check and the metrics of a drawing, and the outcome of each placement relation when the document has some.
  * Each rule of a new drawing applies. A drawing that a restore returned, unchanged, can keep an unnamed group end of an
- * earlier version on the other side of its frame. */
+ * earlier version on the other side of its frame. A drawing whose structure is damaged gives that one error, and each
+ * metric is then NaN. */
 export function score({document,drawing}: LayoutModel): Evaluation & {placement?: PlacementOutcome[]} {
+  const damaged=structureFault(drawing);
+  if (damaged) return {errors:[damaged],metrics:unmeasured()};
   const net=snapshotNetwork(document,drawing), result=(isReplay(document,drawing) ? evaluateReplay : evaluate)(net,drawing);
   return net.relations ? {...result,placement:placementOutcomes(net.relations,drawing)} : result;
 }

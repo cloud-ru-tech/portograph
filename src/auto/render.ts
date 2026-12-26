@@ -28,7 +28,7 @@ import { drawioOrder, haloParents } from './halo.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
-import { cellId, drawingBindings, drawingSource, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
+import { cellId, drawingBindings, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
 import { linkLabelBinding } from '../drawio-binding.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
@@ -320,7 +320,7 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 
 export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}, source?: BindingDocument): Buffer {
   refuseMetaSelection(options.meta,'PNG');
-  const {canvas}=footer(d,paint(theme,'png'),options,undefined,source ?? drawingSource(d));
+  const {canvas}=footer(d,paint(theme,'png'),options,undefined,exportSource(d,source));
   checkRasterSize(canvas.w,canvas.h,scale);
   const svg = renderAutoSvg(d,theme==='auto'?'light':theme,options,source);
   const resvg = new Resvg(svg, {

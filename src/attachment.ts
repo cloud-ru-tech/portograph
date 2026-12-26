@@ -54,3 +54,9 @@ export function hasFrameEnd({ items, pins }: { items: Iterable<{ id: string; kin
   const ends = frameEnds(items);
   return pins.some(p => p.active && ends.onFrame(p));
 }
+
+/** Whether an unnamed end or a declared port stands on a frame, also a port with no link. Without one, a sheet keeps
+ * its drawing (ADR-0033). */
+export function hasFramePin({ items, pins }: { items: Iterable<{ id: string; kind: string }>; pins: readonly { owner: string }[] }) {
+  return pins.some(frameEnds(items).onFrame);
+}

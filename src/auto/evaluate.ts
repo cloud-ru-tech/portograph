@@ -11,7 +11,7 @@ import type { Box } from '../geometry/types.js';
 import { center, onFace } from './place.js';
 import { coversBend, expand } from './routing/labels.js';
 import { cableWidth, clearance, mergedRun, sharePin, nearSegment, openBends, separateRuns, shallowSine, type Conflict } from './strokes.js';
-import { bodyField, cableField, captionField, pinField } from './network-match.js';
+import { bodyField, cableField, captionField, olderLines, pinField } from './network-match.js';
 import { nodeNameFits, portLinesFit, portNameFits } from './name-box.js';
 import type { Body, Caption, Drawing, Network, Pin, Point, Rect, Scene, Terminal, Wire } from './types.js';
 
@@ -117,6 +117,10 @@ export interface Metrics {
 }
 
 export interface Evaluation { errors: string[]; metrics: Metrics }
+
+/** The metrics of a drawing that nothing can measure. */
+export const unmeasured = (): Metrics => ({ crossings:NaN, maxCrossingsPerLink:NaN, shallowCrossings:NaN, crowdedBends:NaN, traceTurns:NaN,
+  bends:NaN, length:NaN, area:NaN, aspect:NaN, againstFlow:NaN, peerDistance:NaN, refinementCost:NaN, cost:NaN });
 
 /**
  * The measures of a drawing that the ranking reads, each a count or a size
@@ -378,10 +382,12 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
     crowded.add(s);
     if(close && close.length<64 && s.width && t.width) close.push([s,t]);
   };
+  // A drawing from a file can be older than the solid mark of a line, in each entry that reads such a file.
+  const unmarked = (mode === 'snapshot' || dots === 'replayed') && olderLines(net);
   for (const l of net.links) {
     const wire = cables.get(l.id), a = terminals.get(l.from), b = terminals.get(l.to);
     if (!a || !b || !wire || wire.from !== l.from || wire.to !== l.to ||
-        cableField(l, wire, mode === 'snapshot') || wire.points.length<2 ||
+        cableField(l, wire, unmarked) || wire.points.length<2 ||
         !wire.points.every(p=>finite(p)&&contains(canvas,{...p,w:0,h:0})) || !knownOuterEnds(wire.outerEnds) ||
         // An outer end needs a named port of a node with one link in the topology itself (R5): a
         // drawing that drops the fan of a shared port does not make it single.

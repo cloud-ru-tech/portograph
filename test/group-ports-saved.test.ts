@@ -68,7 +68,7 @@ describe('a forged port on a frame with a repaired digest', () => {
     ['another font', d => { pin(d, 'yard.up').label!.font = 10; }, 'port yard.up label.font is'],
     ['another class', d => { pin(d, 'yard.up').class = 'mgmt'; }, 'port yard.up class'],
     ['a fan that the links do not make', d => { pin(d, 'yard.up').fan = 9; }, 'port yard.up fan is 9 in the drawing and must be absent'],
-    ['a negative fan', d => { pin(d, 'yard.up').fan = -1; }, 'port yard.up fan is -1 in the drawing and must be absent'],
+    ['a negative fan', d => { pin(d, 'yard.up').fan = -1; }, 'port yard.up fan must be a finite non-negative number'],
     ['a fan that is no number', d => { pin(d, 'yard.up').fan = null as never; }, 'port yard.up fan'],
     ['no fan', d => { delete pin(d, 'yard.trunk').fan; }, 'port yard.trunk fan is absent in the drawing and must be 9'],
     ['a wider fan', d => { pin(d, 'yard.trunk').fan = 14; }, 'port yard.trunk fan is 14 in the drawing and must be 9'],
@@ -78,7 +78,7 @@ describe('a forged port on a frame with a repaired digest', () => {
     ['a used port that is idle', d => { pin(d, 'yard.up').active = false; }, 'port yard.up active'],
     ['a place off its frame', d => { const out = pin(d, 'yard.up').side; shift(d, 'yard.up', out === 'E' || out === 'W' ? 3 : 0, out === 'N' || out === 'S' ? 3 : 0); }, 'Detached port yard.up'],
     ['a missing port', d => { d.pins = d.pins.filter(p => p.id !== 'yard.aux'); }, 'port yard.aux is absent in the drawing'],
-    ['a doubled port', d => { d.pins.push(structuredClone(pin(d, 'yard.aux'))); }, 'port yard.aux is in the drawing more than once'],
+    ['a doubled port', d => { d.pins.push(structuredClone(pin(d, 'yard.aux'))); }, 'duplicate pin id yard.aux'],
     ['an unknown port', d => { d.pins.push({ ...structuredClone(pin(d, 'yard.aux')), id: 'yard.other' }); }, 'port yard.other is not in the input'],
     ['another occurrence of its name', d => { pin(d, 'yard.lan#2').id = 'yard.lan#3'; }, 'port yard.lan#2 is absent in the drawing'],
   ];
@@ -103,8 +103,104 @@ describe('a forged port on a frame with a repaired digest', () => {
   });
 
   it('names a doubled and an unknown node or group too', () => {
-    expect(() => pg.restoreAutoLayout(doc, forge(d => { d.items.push(structuredClone(d.items.find(b => b.id === 'pine')!)); }))).toThrow('node pine is in the drawing more than once');
+    expect(() => pg.restoreAutoLayout(doc, forge(d => { d.items.push(structuredClone(d.items.find(b => b.id === 'pine')!)); }))).toThrow('duplicate item id pine');
     expect(() => pg.restoreAutoLayout(doc, forge(d => { d.items.push({ ...structuredClone(d.items.find(b => b.id === 'yard')!), id: 'other' }); }))).toThrow('group other is not in the input');
+  });
+});
+
+describe('a saved layout with a damaged record', () => {
+  const plain = pg.parse('groups: {g: {ports: [p, q, r, s]}}\nnodes: {n: {}}\nlinks: [[n, g.p, {label: hello}]]');
+  const good = pg.saveAutoLayout(plain, pg.layout(plain, { fast: true }).drawing);
+  const link = 'n~g.p';
+  type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** What each entry says about one drawing. Each must refuse it, with one message that has no text of the runtime. */
+  const entries = (edit: (d: Any) => void) => {
+    const file = forge(edit, good), copy = JSON.parse(file).drawing as Drawing;
+    const said = (run: () => unknown) => { try { return `accepted ${JSON.stringify(run())?.slice(0, 40)}`; } catch (e) { return (e as Error).message; } };
+    return {
+      restore: said(() => pg.restoreAutoLayout(plain, file)), final: said(() => pg.restoreFinalLayout(file)),
+      save: said(() => pg.saveAutoLayout(plain, copy)), score: pg.score({ document: plain, drawing: copy }).errors.join('; '),
+      svg: said(() => pg.renderAutoSvg(copy, 'light', {}, plain)), drawio: said(() => pg.renderAutoDrawio(copy, 'light', plain)), png: said(() => pg.renderAutoPng(copy, 1, 'light', {}, plain)),
+      previous: said(() => pg.autoLayout(plain, { fast: true, previous: file })),
+    };
+  };
+  const port = (d: Any, id = 'g.s') => d.pins.find((p: Any) => p.id === id);
+  const damaged: [string, (d: Any) => void, string][] = [
+    ['a side in a list', d => { port(d).side = [port(d).side]; }, 'port g.s side must be N, E, S or W'],
+    ['a side with the name of a built-in field', d => { port(d).side = 'constructor'; }, 'port g.s side must be N, E, S or W'],
+    ['a trace colour that is a word', d => { d.links[0].trace = 'constructor'; }, `link ${link} trace must be a non-negative integer`],
+    ['a trace colour in a list', d => { d.links[0].trace = [1]; }, `link ${link} trace must be a non-negative integer`],
+    ['a negative margin', d => { d.items[0].margin = -1; }, 'group g margin must be a finite non-negative number'],
+    ['no title box', d => { delete d.items[0].titleBox; }, 'group g titleBox must have finite coordinates and positive dimensions'],
+    ['no points', d => { delete d.links[0].points; }, `link ${link} points must contain at least 2 finite points`],
+    ['a point that is null', d => { d.links[0].points[0] = null; }, `link ${link} points must contain at least 2 finite points`],
+    ['a coordinate that is text', d => { port(d).x = '3'; }, 'port g.s must have finite coordinates and positive dimensions'],
+    ['a caption without text', d => { delete port(d).label.text; }, 'port g.s label must be a valid caption'],
+    ['a font weight that is text', d => { d.links[0].label.weight = '400'; }, `link ${link} label must be a valid caption`],
+    ['a description that is text', d => { d.items[0].description = 'x'; }, 'group g description must be a valid caption'],
+    ['a class in a list', d => { port(d).class = ['uplink']; }, 'port g.s class must be a string'],
+    ['a dash that is a number', d => { d.links[0].dash = 4; }, `link ${link} dash must be a string`],
+    ['a solid flag that is text', d => { d.links[0].solid = 'no'; }, `link ${link} solid must be a boolean`],
+    ['a label segment that is text', d => { d.links[0].labelSegment = '0'; }, `link ${link} labelSegment must be a non-negative integer`],
+    ['an unknown content style', d => { d.items[0].contentStyle = 'toString'; }, 'group g contentStyle must be stacked or card'],
+    ['an unknown title side', d => { d.items[0].titleSide = 'left'; }, 'group g titleSide must be top or bottom'],
+    ['a record that is null', d => { d.pins.push(null); }, 'a pin must be an object'],
+    ['an id that is an object', d => { d.pins.push({ ...port(d), id: { toString: 'x' } }); }, 'a pin id must be a non-empty string'],
+    ['an empty id', d => { d.items.push({ ...d.items[0], id: '' }); }, 'an item id must be a non-empty string'],
+    ['no list of ports', d => { d.pins = {}; }, 'pins must be an array'],
+    ['no canvas', d => { delete d.canvas; }, 'canvas must have finite coordinates and positive dimensions'],
+  ];
+  it.each(damaged)('%s is refused by each entry alike', (_, edit, message) => {
+    const { score, ...said } = entries(edit);
+    expect(score).toBe(message);
+    expect(said).toEqual({
+      restore: `Invalid saved geometry: ${message}`, final: `Invalid saved geometry: ${message}`,
+      save: `Cannot save invalid drawing: ${message}`, svg: `Cannot render drawing: ${message}`, drawio: `Cannot render drawing: ${message}`, png: `Cannot render drawing: ${message}`,
+      previous: `Invalid previous geometry: ${message}`,
+    });
+  });
+
+  const lists: [string, 'items' | 'pins' | 'links', string, (r: Any) => void][] = [
+    ['item', 'items', 'g', r => { r.class = 'x'; }], ['pin', 'pins', 'g.p', r => { r.class = 'x'; }], ['link', 'links', link, r => { r.class = 'x'; }],
+  ];
+  it.each(lists)('names a doubled, an unknown and a missing %s, in each order of the records', (noun, list, id, change) => {
+    const name = { item: 'group g', pin: 'port g.p', link: `link ${link}` }[noun]!;
+    const at = (d: Any) => d[list].find((r: Any) => r.id === id);
+    const message = (edit: (d: Any) => void) => entries(edit).restore.replace('Invalid saved geometry: ', '');
+    for (const changed of [false, true]) for (const add of ['push', 'unshift'] as const) {
+      expect(message(d => { const r = structuredClone(at(d)); if (changed) change(r); d[list][add](r); })).toBe(`duplicate ${noun} id ${id}`);
+      expect(message(d => { const r = structuredClone(at(d)); if (changed) change(r); d[list][add]({ ...r, id: 'other\nline' }); }))
+        .toBe(`${name.split(' ')[0]} other\\u000aline is not in the input`);
+    }
+    expect(message(d => { d[list] = d[list].filter((r: Any) => r.id !== id); })).toBe(`${name} is absent in the drawing`);
+  });
+
+  it('names the link and its field', () => {
+    const message = (edit: (w: Any) => void) => entries(d => edit(d.links[0])).restore;
+    expect(message(w => { w.label.text = 'private words'; })).toBe(`Invalid saved geometry: link ${link} label.text differs`);
+    expect(message(w => { w.class = 'x'; })).toContain(`link ${link} class differs`);
+    expect(message(w => { w.primary = true; })).toContain(`link ${link} primary differs`);
+    expect(message(w => { [w.from, w.to] = [w.to, w.from]; })).toContain(`link ${link} from differs`);
+    expect(message(w => { w.points[0].x += 9; })).toContain(`Missing or misattached link ${link}`);
+  });
+
+  it('gives one message for a forged fan', () => {
+    expect(entries(d => { port(d).fan = 9; }).restore).toBe('Invalid saved geometry: port g.s fan is 9 in the drawing and must be absent');
+  });
+
+  it('is judged alike when the solid mark of a line is absent', () => {
+    // A version before the first release did not write the mark. Such a file has no group port.
+    const lines = 'classes: {sync: {line: solid}}\n', old = pg.parse(lines + 'nodes: {a: {}, b: {}}\nlinks: [[a, b, {class: sync}]]'), now = pg.parse(lines + 'groups: {g: {ports: [p]}}\nnodes: {n: {}}\nlinks: [[n, g.p, {class: sync}]]');
+    const file = (doc: typeof old) => forge(d => { expect(d.links[0]!.solid).toBe(true); delete d.links[0]!.solid; }, pg.saveAutoLayout(doc, pg.layout(doc, { fast: true }).drawing));
+    const replay = pg.restoreFinalLayout(file(old));
+    expect(digest(pg.restoreAutoLayout(old, file(old)))).toBe(digest(replay.drawing));
+    expect(pg.score(replay).errors).toEqual([]);
+    expect(pg.saveAutoLayout(old, replay.drawing)).not.toContain('"solid":');
+    expect(pg.render(replay)).toContain('<svg');
+    const forged = file(now), copy = JSON.parse(forged).drawing as Drawing;
+    for (const run of [() => pg.restoreAutoLayout(now, forged), () => pg.restoreFinalLayout(forged), () => pg.saveAutoLayout(now, copy)]) expect(run).toThrow('link n~g.p solid differs');
+    expect(pg.score({ document: now, drawing: copy }).errors).not.toEqual([]);
+    expect(() => pg.render({ document: now, drawing: copy })).toThrow('has a different solid');
   });
 });
 
@@ -138,6 +234,27 @@ describe('the stability cost of ports on a frame', () => {
     expect(stabilityCost(before, at(['p', 'N', 200], ['q', 'N', 60]))).toBeCloseTo(0.45, 9);
     expect(stabilityCost(before, at(['p', 'N', 40], ['q', 'E', 60]))).toBeCloseTo(0.25, 9);
     expect(stabilityCost(before, at(['p', 'S', 40], ['q', 'S', 100]))).toBeCloseTo(0.55, 9);
+  });
+
+  it('reads an idle port of a group', () => {
+    const idle = (side: Face) => {
+      const hall = body('hall', 'group', 100, 100, 300, 200);
+      return drawn([hall], [{ ...port(hall, 'p', side, 100), active: false }]);
+    };
+    expect(stabilityCost(idle('E'), idle('W'))).toBe(1);
+  });
+
+  it('is the same for a sheet with no pin on a frame, also when a node takes the name of a group', () => {
+    // `hall` has no link in one of the two drawings, because a group without a port takes none. So its kind decides nothing.
+    const scene = (kind: Body['kind'], shift: number) => {
+      const hall = body('hall', kind, 100, 100, 100, 60), pine = body('pine', 'node', 100 + shift, 400, 60, 40), oak = body('oak', 'node', 400, 100, 60, 40);
+      const a = port(pine, 'a', 'N', 30), b = port(oak, 'b', 'S', 30);
+      return drawn([hall, pine, oak], [a, b], [wire('l', a, b)]);
+    };
+    for (const [from, to] of [['node', 'group'], ['group', 'node']] as const) {
+      expect(stabilityCost(scene(from, 0), scene(to, 0))).toBe(0);
+      expect(stabilityCost(scene(from, 0), scene(to, 900))).toBeGreaterThan(0);
+    }
   });
 
   it('reads no unnamed end, no repeated name and no port of a frame in another group', () => {

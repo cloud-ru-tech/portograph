@@ -1,5 +1,6 @@
-import { safeText, showable, valueText } from '../input-difference.js';
-import { bodyField, pinField, placedSize } from './network-match.js';
+import { showable, valueText } from '../input-difference.js';
+import { byId, itemName, linkName, portName, referenceFault } from './drawing-structure.js';
+import { bodyField, cableField, olderLines, pinField, placedSize } from './network-match.js';
 import type { Drawing, Network } from './types.js';
 
 /** The words of the drawing fields that a message can show. A caption text, a class or an icon is not shown. */
@@ -15,36 +16,36 @@ function fieldText(what: string, path: string, drawn: object, expected: object):
     ? `${what} ${path} is ${valueText(before)} in the drawing and must be ${valueText(after)}` : `${what} ${path} differs`;
 }
 
-/** The first record that is in the drawing twice, or that the input does not have (CODING_STANDARDS R11). */
-function extraRecord<T extends { id: string }>(expected: readonly T[], drawn: readonly T[], what: (record: T) => string): string | undefined {
-  const known = new Set(expected.map(r => r.id)), seen = new Set<string>();
-  for (const record of drawn) {
-    if (!known.has(record.id)) return `${what(record)} is not in the input`;
-    if (seen.has(record.id)) return `${what(record)} is in the drawing more than once`;
-    seen.add(record.id);
+/** The first record of the input that the drawing does not have, then the first one that only the drawing has
+ * (CODING_STANDARDS R11). `shapeFault` refuses a doubled id before. */
+function recordDifference<T extends { id: string }, D extends { id: string }>(expected: readonly T[], drawn: readonly D[], name: (record: T | D) => string): string | undefined {
+  const known = new Set(expected.map(r => r.id)), present = new Set(drawn.map(r => r.id));
+  const absent = expected.find(r => !present.has(r.id)), extra = byId(drawn).find(r => !known.has(r.id));
+  return absent ? `${name(absent)} is absent in the drawing` : extra && `${name(extra)} is not in the input`;
+}
+
+/** The first field that the input measures or decides and that the drawing holds with another value, with the name of its
+ * object. Undefined when these fields agree; then the geometry alone is wrong. */
+function measuredDifference(net: Network, drawing: Drawing): string | undefined {
+  const items = new Map(drawing.items.map(b => [b.id, b])), pins = new Map(drawing.pins.map(p => [p.id, p])), links = new Map(drawing.links.map(w => [w.id, w]));
+  for (const item of net.items) {
+    const b = items.get(item.id)!, field = bodyField(item, b);
+    if (field) return fieldText(itemName(item), field, b, item);
+  }
+  for (const pin of net.pins) {
+    const p = pins.get(pin.id)!, field = pinField(pin, p);
+    if (field) return fieldText(portName(pin.id), field, p, { ...pin, ...placedSize(pin, p) });
+  }
+  for (const link of net.links) {
+    const w = links.get(link.id)!;
+    const field = w.from !== link.from ? 'from' : w.to !== link.to ? 'to' : cableField(link, w, olderLines(net));
+    if (field) return fieldText(linkName(link.id), field, w, link);
   }
   return undefined;
 }
 
-/** The first field that the input measures or decides and that the drawing holds with another value,
- * with the name of its object, else the first record that is too many. Undefined when these agree; then the
- * geometry alone is wrong. */
-export function measuredDifference(net: Network, drawing: Drawing): string | undefined {
-  const items = new Map(drawing.items.map(b => [b.id, b]));
-  for (const item of net.items) {
-    const b = items.get(item.id), what = `${item.kind} ${safeText(item.id)}`;
-    if (!b) return `${what} is absent in the drawing`;
-    const field = bodyField(item, b);
-    if (field) return fieldText(what, field, b, item);
-  }
-  const pins = new Map(drawing.pins.map(p => [p.id, p]));
-  for (const pin of net.pins) {
-    const p = pins.get(pin.id), what = `port ${safeText(pin.id)}`;
-    if (!p) return `${what} is absent in the drawing`;
-    const field = pinField(pin, p);
-    if (field) return fieldText(what, field, p, { ...pin, ...placedSize(pin, p) });
-  }
-  const kinds = new Set(['node', 'group', 'mesh']);
-  return extraRecord(net.items, drawing.items, b => `${kinds.has(b.kind) ? b.kind : 'item'} ${safeText(String(b.id))}`)
-    ?? extraRecord(net.pins, drawing.pins, p => `port ${safeText(String(p.id))}`);
-}
+/** The one cause to name when a drawing with a sound shape does not belong to the measured input: a record that is
+ * missing or too many, a broken reference, or a field. Undefined when only the rules of stage 5 can judge it. */
+export const inputDifference = (net: Network, drawing: Drawing): string | undefined =>
+  recordDifference(net.items, drawing.items, itemName) ?? recordDifference(net.pins, drawing.pins, p => portName(p.id)) ??
+  recordDifference(net.links, drawing.links, w => linkName(w.id)) ?? referenceFault(drawing) ?? measuredDifference(net, drawing);

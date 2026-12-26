@@ -1,6 +1,7 @@
+import { frameEnds } from '../attachment.js';
 import { sizeOnFace } from './place.js';
 import { knownLabelStyle } from './port-label.js';
-import type { Cable, Caption, Item, Pin, Terminal } from './types.js';
+import type { Cable, Caption, Item, Network, Pin, Terminal } from './types.js';
 
 /** Whether a drawn body, port or caption is the one that the network measured (CODING_STANDARDS R1). Stage 5 asks
  * whether a field differs, and the message of a refused saved layout names that field. */
@@ -16,7 +17,14 @@ export function captionField(expected: Caption | undefined, drawn: Caption | und
   return undefined;
 }
 
-/** A cable's content and measured line flags. Older snapshots can omit the explicit solid override. */
+/** Whether a saved drawing of this input can be older than the explicit solid override (`Cable.solid`), so that the
+ * mark is absent. An input with a group port is newer. */
+export const olderLines = (net: Pick<Network, 'items' | 'pins'>): boolean => {
+  const { onFrame } = frameEnds(net.items);
+  return !net.pins.some(p => p.kind === 'named' && onFrame(p));
+};
+
+/** A cable's content and measured line flags. Older snapshots can omit the explicit solid override (`olderLines`). */
 export function cableField(expected: Cable, drawn: Cable, allowAbsentSolid = false): string | undefined {
   if (drawn.primary !== expected.primary) return 'primary';
   if (drawn.class !== expected.class) return 'class';
