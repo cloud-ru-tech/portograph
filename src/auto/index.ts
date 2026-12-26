@@ -79,6 +79,16 @@ function retryJobs(jobs:SearchJob[],batches:SearchBatch[]) {
     ? jobs.map((job,i)=>({...job,fast:false,...(job.net.relations ? {fallback:{seen:batches[i]!.slots?.seen ?? []}} : {})})) : [];
 }
 
+/** The last search: a sheet with a labelled self-link and still no drawing gets one more full search, in which such
+ * a link makes a loop as deep as its label needs. A sheet that has a drawing never comes here, so it keeps it.
+ * It starts again: it runs all slots of a full search (`relationSlots`) and knows no scene of an earlier search, because the
+ * deeper loops can route a scene that failed. Its spread retry has five scales in place of three (`routeProposal`). */
+function loopJobs(jobs:SearchJob[],batches:SearchBatch[]):SearchJob[] {
+  const {net}=jobs[0]!;
+  if (batches.some(b=>b.candidates.length) || !net.links.some(l=>l.label && l.from===l.to)) return [];
+  return jobs.map(job=>({...job,fast:false,net:{...job.net,labelLoops:true}}));
+}
+
 const slotCounts=(batches:SearchBatch[])=>{
   const slots=batches.flatMap(b=>b.slots ?? []);
   return {attempted:slots.reduce((n,s)=>n+s.outcomes.length,0),attempts:slots.map(s=>s.attempts)};
@@ -93,15 +103,18 @@ function placementWork(batches:SearchBatch[]):PlacementWork {
 }
 
 /** Both runners merge in proposal order. A tie can never depend on which
- * worker returned first. Keep unsuccessful attempts for diagnostics. */
-function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBatch[]) {
+ * worker returned first. Keep unsuccessful attempts for diagnostics.
+ * `retry` is the full search after a fast one, `last` the search of `loops`. Each is empty when it did not run. */
+function select({jobs,previous,doc}:ReturnType<typeof prepare>,first:SearchBatch[],retry:SearchBatch[],loops:SearchJob[],last:SearchBatch[]) {
+  const batches=[...first,...retry,...last];
   const fast=jobs[0]!.fast;
-  const fallback=batches.length>jobs.length;
+  const fallback=retry.length>0;
   const candidates=batches.flatMap(b=>b.candidates), refused=batches.flatMap(b=>b.refused);
   if (!candidates.length) {
     const {relations}=jobs[0]!.net;
     throw new NoValidLayout(refused,relations?.requirements.length
-      ? {relations,attempts:batches.flatMap(b=>b.placement??[]),slots:slotCounts(batches),fallback} : undefined);
+      ? {relations,attempts:batches.flatMap(b=>b.placement??[]),slots:slotCounts(batches),
+        searches:[fast?'fast':'full',...(fallback ? ['fallback' as const] : []),...(last.length ? ['loops' as const] : [])],last:last.flatMap(b=>b.refused)} : undefined);
   }
   rankCandidates(candidates,previous);
   const limited=fast && !fallback;
@@ -114,7 +127,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
   // Leave authored intent, the fast budget and an explicit free search alone.
   const compare=!fast && !net.flow && !net.aspect && only!=='free' &&
     net.items.length>1 && candidates[0]!.metrics.aspect<1;
-  const extra=compare?jobs.map(job=>({...job,landscape:true,previous:undefined})):[];
+  const extra=compare?(loops.length?loops:jobs).map(job=>({...job,landscape:true,previous:undefined})):[];
   function finish(trials:SearchBatch[]):LayoutSearch {
     if (trials.length) {
       batches.push(...trials);
@@ -163,7 +176,7 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
     return {recommended:unique[0]!,alternatives:unique.slice(1),refused,...(placement ? {placement} : {}),work:{
       adaptive,detour,shape,blockChords,foreignTurn,nearSlot,direct,placementTrial,freeAlign:freeAlignment?.work,endExit:ends.work,
       ...(net.relations ? {placement:placementWork(batches)} : {}),
-      budget:fallback?'fallback':fast?'fast':'full',
+      budget:fallback?'fallback':fast?'fast':'full',...(loops.length ? {labelLoops:true} : {}),
       gridSearches:sum('gridSearches'),gridCacheHits:sum('gridCacheHits'),
       routes:sum('routes'),...(sum('frameRetries') ? {frameRetries:sum('frameRetries')} : {}),refinements:sum('refinements'),duplicates:candidates.length+(freeAlignment?.candidate?1:0)-unique.length,
     }};
@@ -174,8 +187,9 @@ function select({jobs,previous,doc}:ReturnType<typeof prepare>,batches:SearchBat
 export function autoLayout(doc:InputDocument, options:LayoutOptions={}):LayoutSearch {
   const request=prepare(doc,options);
   const batches=request.jobs.map(searchFamily);
-  const retry=retryJobs(request.jobs,batches);
-  const {extra,finish}=select(request,batches.concat(retry.map(searchFamily)));
+  const retry=retryJobs(request.jobs,batches).map(searchFamily);
+  const loops=loopJobs(request.jobs,[...batches,...retry]);
+  const {extra,finish}=select(request,batches,retry,loops,loops.map(searchFamily));
   return finish(extra.map(searchFamily));
 }
 
@@ -184,8 +198,9 @@ export function autoLayout(doc:InputDocument, options:LayoutOptions={}):LayoutSe
 export async function autoLayoutParallel(doc:InputDocument,options:LayoutOptions={}):Promise<LayoutSearch> {
   const request=prepare(doc,options);
   const batches=await runWorkers(request.jobs);
-  const retry=retryJobs(request.jobs,batches);
-  const {extra,finish}=select(request,retry.length ? batches.concat(await runWorkers(retry)) : batches);
+  const retry=await runWorkers(retryJobs(request.jobs,batches));
+  const loops=loopJobs(request.jobs,[...batches,...retry]);
+  const {extra,finish}=select(request,batches,retry,loops,await runWorkers(loops));
   return finish(extra.length ? await runWorkers(extra) : []);
 }
 

@@ -86,6 +86,11 @@ would hold the relation. A preference never refuses a scene. Fabric and
 shared-hub trials assign their routes with the placement, so stage 5 refuses their finished drawing.
 `Budget` counts complete proposals and refinements, never time (R4). `--fast` uses a smaller
 budget and retries the full budget only when every short-listed proposal fails.
+A sheet with a labelled self-link that still has no drawing gets one last full search (`loopJobs`, `work.labelLoops`). In it the
+slanted router makes such a loop as deep as its label needs, with a fixed number of depths, and the spread retry has five scales
+(1.5, 2.5, 4, 6 and 9) in place of three. The search starts again: it takes over no seen scene and has a budget of its own.
+`work` adds the counts of all searches.
+A sheet that has a drawing never gets this search, so its drawing does not change. The whole-drawing check is the same.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
 
@@ -116,9 +121,16 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the
 whole sheet. A requirement gets slots 200 and 201 in a fast search and all four in a full one; a fallback adds 202 and 203.
-Preferences alone get 200 and 201. A slot gives one scene. With a previous drawing it can give a second one, so the limits are
-4 scenes in a fast search or for preferences alone, and 8 in a full search or with a fallback. The scenes have their own count and their own set of seen
-scenes. The landscape pass and the outward pass do not repeat them.
+Preferences alone get 200 and 201, and none in a fallback. The last search with deeper loops starts again with the slots of a full search, also those that
+failed before. A slot gives one scene. With a previous drawing it can give a second one, so the limits in scenes are:
+
+| Input | Fast | Full | Fallback | Last search | All searches of one layout |
+|---|---|---|---|---|---|
+| Any requirement | 4 | 8 | 4 | 8 | 8, or 16 with the last search |
+| Preferences alone | 4 | 4 | 0 | 4 | 4, or 8 with the last search |
+
+Without a previous drawing each limit is half. The scenes have their own count and their own set of seen
+scenes, which a fallback takes over and the last search does not. The landscape pass and the outward pass do not repeat them.
 
 - The packer (`grid/relations.ts`) keeps the slots of the start. `seedSlots` (`grid/relation-seeds.ts`) makes them from the
   relations and the links: `above` gives the order of two layers, members that a row crosses share a layer, and a row gets
@@ -166,7 +178,7 @@ A proposal can give two drafts (the normal route and a channel route); both stay
 The channel route and the spread retries move boxes. Each changed scene is checked for the required placement relations
 before the router. A refused one keeps its reason beside a good draft (the refusal names the `retry`), and uses no extra proposal.
 On a scene with an end on a frame, a spread retry whose angular route fails tries the orthogonal router too: at most once for each
-of the three scales, and not when the track grid is expensive. `work.frameRetries` counts these routes. They use no proposal.
+of the spread scales (three, or five in the last search), and not when the track grid is expensive. `work.frameRetries` counts these routes. They use no proposal.
 
 ## Stage 4 — refine
 
@@ -710,8 +722,8 @@ alternative. Replay uses the saved coordinates directly.
 and `placement` on a sheet with placement relations: the outcome of each statement on the final recommended drawing, after the
 end correction (`placementOutcomes`, `src/placement/report.ts`). `score` and the CLI measure it again from the drawing. No valid candidate
 throws `NoValidLayout` with every refusal. With required placement relations its code is `PLACEMENT_EXHAUSTED`,
-and the message gives the scenes of the relation slots, the other proposals by what became of them, the first failure of each stage in
-proposal order and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
+and the message names the searches when more than one ran, and gives the scenes of the relation slots, the other proposals by what became of them, the first failure of each stage in
+proposal order, the first other cause of the last search with deeper loops at that stage and, for each requirement, the placements in which it held. Required rows that share a node are one requirement (`src/placement/attempts.ts`). On a sheet with
 relations a refusal records its `stage` (`place`, `route` or `check`) and the strategy of its start; a revision is its own stage.
 
 With a previous drawing, the general family also tries the surviving routes of that drawing

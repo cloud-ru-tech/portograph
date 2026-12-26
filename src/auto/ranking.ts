@@ -5,7 +5,7 @@ import type { LocalMove } from './local.js';
 import type { Draft, RefusedRetry } from './route-proposal.js';
 import { stabilityCost } from './stability.js';
 import { digest } from './digest.js';
-import { exhaustedText, type PlacementAttempts, type RefusalStage, type SlotCounts } from '../placement/attempts.js';
+import { exhaustedText, type PlacementAttempts, type RefusalStage, type SearchName, type SlotCounts } from '../placement/attempts.js';
 import type { CompiledPlacement } from '../placement/compile.js';
 import type { PlacementOutcome } from '../placement/report.js';
 
@@ -64,8 +64,8 @@ export interface LayoutSearch {
 export class NoValidLayout extends Error {
   /** `PLACEMENT_EXHAUSTED` when the sheet has required placement relations. */
   readonly code?: string;
-  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; slots: SlotCounts; fallback: boolean }) {
-    super(required ? exhaustedText(required.relations,refused,required.attempts,required.fallback,required.slots) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
+  constructor(readonly refused: Refusal[], required?: { relations: CompiledPlacement; attempts: PlacementAttempts[]; slots: SlotCounts; searches: SearchName[]; last: Refusal[] }) {
+    super(required ? exhaustedText(required.relations,refused,required.attempts,required.searches,required.slots,required.last) : 'No valid local layout. ' + refused.map(r => r.engine + '/' + r.variant + ': ' + r.errors.join('; ')).join('\n'));
     this.name = 'NoValidLayout';
     if (required) this.code = 'PLACEMENT_EXHAUSTED';
   }
@@ -99,6 +99,8 @@ export interface SearchWork {
   /** Slots and ordinary proposals. Only on a sheet with placement relations. */
   placement?: import('./relation-slots.js').PlacementWork;
   budget: 'fast' | 'full' | 'fallback';
+  /** Present when only a search with deeper loops for labelled self-links gave a drawing. */
+  labelLoops?: true;
 }
 
 const selectionOrder = (a: Candidate, b: Candidate) => a.selectionCost! - b.selectionCost!;

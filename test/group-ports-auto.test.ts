@@ -34,6 +34,26 @@ links: [[hall.p, hall.p], [lamp, hall.p], [hall.p, pine]]`,
 groups: {hall: {ports: [p]}}
 nodes: {pine: {group: hall}}
 links: [[hall.p, hall.p]]`,
+  'a labelled self-link alone': `
+groups: {hall: {ports: [p]}}
+links: [[hall.p, hall.p, {label: x}]]
+nodes: {}`,
+  'a labelled self-link beside a member': `
+groups: {hall: {ports: [p]}}
+nodes: {lamp: {}, pine: {group: hall}}
+links: [[hall.p, hall.p, {label: x}], [lamp, hall.p], [hall.p, pine]]`,
+  'a long label on a self-link': `
+groups: {hall: {ports: [p]}}
+nodes: {pine: {group: hall}}
+links: [[hall.p, hall.p, {label: a long label on the loop inside the hall}]]`,
+  'three labelled self-links on one port': `
+groups: {hall: {ports: [p]}}
+nodes: {pine: {group: hall}}
+links: [[hall.p, hall.p, {label: one}], [hall.p, hall.p, {label: two}], [hall.p, hall.p, {label: three}]]`,
+  'labelled self-links on the port of a node': `
+groups: {}
+nodes: {pine: {ports: [p]}, oak: {}}
+links: [[pine.p, pine.p, {label: one}], [pine.p, pine.p, {label: two}], [pine.p, oak]]`,
   'two ports of one group': `
 groups: {hall: {ports: [p, q]}}
 nodes: {lamp: {}, mast: {}, pine: {group: hall}}
@@ -100,8 +120,33 @@ describe('a sheet with ports on a frame, laid out', () => {
     });
   });
 
+  it('widens the loop of a labelled self-link only when no search gives a drawing', () => {
+    const wide = pg.autoLayout(read('a labelled self-link alone'));
+    expect(wide.work).toMatchObject({ budget: 'full', labelLoops: true });
+    expect(pg.autoLayout(read('a labelled self-link alone'), { fast: true }).work).toMatchObject({ budget: 'fallback', labelLoops: true });
+    expect(wide.recommended.drawing.links[0]!.labelBox).toBeDefined();
+    // One label fits beside the short loop on the port of a node, so that sheet keeps its drawing.
+    const short = pg.autoLayout(pg.parse('nodes: {pine: {ports: [p]}}\nlinks: [[pine.p, pine.p, {label: one}]]\n'));
+    expect(short.work!.budget).toBe('full');
+    expect(short.work).not.toHaveProperty('labelLoops');
+    // No other sheet pays for the last search.
+    expect(pg.autoLayout(read('a self-link')).work).not.toHaveProperty('labelLoops');
+  });
+
+  it('keeps the label of a deep loop off the lane of another link', () => {
+    const { drawing } = pg.autoLayout(read('labelled self-links on the port of a node')).recommended;
+    const pin = drawing.pins.find(p => p.id === 'pine.p')!, row = pin.side === 'W' || pin.side === 'E';
+    const across = (p: { x: number; y: number }) => row ? p.y : p.x;
+    const other = across(drawing.links.find(w => w.id === 'pine.p~oak')!.points[1]!);
+    for (const w of drawing.links.filter(l => l.label)) {
+      const box = w.labelBox!, start = across(box), end = start + (row ? box.h : box.w), leg = across(w.points[1]!);
+      // The label and its loop are on one side of the lane.
+      expect(leg < other ? end < other : start > other).toBe(true);
+    }
+  });
+
   it('is the same drawing for each order of the records, and in workers', async () => {
-    for (const name of ['nested groups', 'two ports of one group']) {
+    for (const name of ['nested groups', 'two ports of one group', 'a labelled self-link beside a member']) {
       const doc = read(name), reversed = <T>(v: Record<string, T>) => Object.fromEntries(Object.entries(v).reverse());
       const { drawing } = pg.autoLayout(doc, { fast: true }).recommended;
       const other = { ...doc, groups: reversed(doc.groups), nodes: reversed(doc.nodes), links: [...doc.links].reverse() };
@@ -184,6 +229,31 @@ describe('the exports of a sheet with ports on a frame', () => {
       expect(cli('render', join(dir, 'a.layout.json'), '-o', again).status).toBe(0);
       expect(cli('render', join(dir, 'a.layout.json'), '-o', join(dir, 'c.png')).status).toBe(0);
       expect(cli('score', join(dir, 'a.layout.json')).status).toBe(0);
+    });
+
+    it.each([
+      ['full', 'the full search and ', 2, 6], ['fast', 'the fast search, the full search after it and ', 3, 7],
+    ] as const)('names every search that failed, and the cause of the last one: %s, serial and parallel', (mode, searches, tried, placements) => {
+      const sheet = join(dir, 'five-loops.yaml'), out = join(dir, 'five-loops.svg');
+      writeFileSync(sheet, `portograph: 3
+nodes: {lamp: {}}
+groups: {hall: {ports: [p]}}
+links: [${[0, 1, 2, 3, 4].map(i => `[hall.p, hall.p, {label: x, id: l${i}}]`).join(', ')}]
+placement: [{above: [lamp, hall]}]
+`);
+      for (const parallel of [[], ['--parallel']]) {
+        const run = cli('render', sheet, '--engine', 'grid', ...mode === 'fast' ? ['--fast'] : [], ...parallel, '-o', out);
+        expect(run.status).toBe(3);
+        expect(codes(run.stderr)).toEqual(['PLACEMENT_EXHAUSTED']);
+        expect(JSON.parse(run.stderr).message.split('\n')).toEqual([
+          `No valid drawing found. Relation scenes tried: 8, routed: 4. Other proposals tried: ${tried}. Refused before routing: ${tried}. Without a placement: 0. Routed, or placed with routes: 0. The counts add ${searches}a last full search with deeper loops for the labelled self-links, which can repeat a proposal.`,
+          'Placement failed on grid/0: PLACEMENT_VIOLATION: $.placement[0] above [lamp, hall] failed. Gap −50 px.',
+          expect.stringMatching(/^Routing failed on grid\/200: (?!.*l3)/),
+          expect.stringMatching(/^Routing failed in the last search on grid\/200: .*Cable l3: No clear label position/),
+          `Required above [lamp, hall] held in 4 of ${placements} placements.`,
+        ]);
+        expect(existsSync(out)).toBe(false);
+      }
     });
 
     it.each([['draw.io', ['--format', 'drawio']], ['metadata', ['--format', 'svg', '--meta', 'zone']]])('refuses %s before it searches, and writes no file', (_name, flags) => {

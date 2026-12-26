@@ -12,7 +12,7 @@ import type { Point, Rect, Terminal, Wire } from './types.js';
 
 /** The painted box of a terminal. A named port without a fan sits inside a larger
  * routing reservation: keep the centre and use the box of the name (a compact label,
- * `port-label.ts`; an old 10 px bold label fills its reservation). A shared port
+ * `port-label.ts`; an old 10 px bold label fills its reservation). A port with a fan
  * needs its whole reservation to hide its fan, and a dot has no name. */
 export function visibleTerminal(t: Terminal): Terminal {
   const label = t.label;
