@@ -38,6 +38,12 @@ links: [[lamp.up, hall.up], [hall.up#2, pine], [lamp.up#2, hall], [hall, pine]]
     for (const dot of dots) expect(dot).toEqual({ id: dot.id, owner: 'hall', kind: 'frame', w: 6, h: 6, active: true });
   });
 
+  it('measures more ports than one call can take as arguments', () => {
+    const list = 'p, '.repeat(130000);
+    for (const source of [`nodes: {lamp: {ports: [${list}]}}`, `groups: {hall: {ports: [${list}]}}\nnodes: {}`])
+      expect(makeNetwork(parse(source)).pins).toHaveLength(130000);
+  });
+
   it('refuses an end on a group port that the document does not declare', () => {
     const doc = parse('groups: {hall: {ports: [up]}}\nnodes: {lamp: {}}\nlinks: [[lamp, hall.up]]\n');
     delete doc.groups.hall!.ports;
@@ -59,7 +65,7 @@ links: [${[...out.map(n => `[${n}, hall.p]`), ...within.map(n => `[hall.p, ${n}]
   // A fan is 4 px and 5 px for each step between two lanes.
   it.each([
     [0, 0, undefined], [1, 0, undefined], [0, 1, undefined], [1, 1, undefined],
-    [2, 0, 9], [0, 2, 9], [2, 1, 9], [1, 4, 19], [4, 1, 19], [3, 3, 14], [3, 5, 24],
+    [2, 0, 9], [0, 2, 9], [2, 1, 9], [1, 4, 19], [4, 1, 19], [3, 3, 14], [3, 5, 24], [6, 0, 29], [2, 9, 44],
   ])('%i outward and %i inward links reserve %s', (outward, inward, expected) => {
     expect(fan(outward, inward)).toBe(expected);
   });
@@ -124,6 +130,15 @@ links: [[oak.a, hall.north], [hall.north, pine.a], [oak.b, hall.south], [hall.so
     const { drawing } = layout(doc, { fast: true });
     const found = viewportWarnings(drawing, doc);
     expect(found).toMatchObject([{ code: 'VIEWPORT_TEXT_SMALL', class: 'big', field: 'portLabel', names: 2, fontSize: 8, minScreenPx: 10 }]);
+    // The second port of one name is measured by itself, not as the first.
+    const repeated = parse(`portograph: 3
+sheet: {viewport: {width: 100, height: 100}}
+classes: {big: {portLabel: {minScreenPx: 10}}, small: {portLabel: {fontSize: 6}}}
+groups: {hall: {class: big, ports: [p, {name: p, class: small}]}}
+nodes: {pine: {group: hall}}
+links: [[hall.p, pine], [hall.p#2, pine]]
+`);
+    expect(viewportWarnings(layout(repeated, { fast: true }).drawing, repeated)).toMatchObject([{ class: 'big', names: 2, fontSize: 6 }]);
     const screen = parse(`portograph: 3
 sheet: {viewport: {width: 100, height: 100}}
 classes: {big: {title: {minScreenPx: 12}}}
@@ -160,6 +175,26 @@ links: [[oak, hall.p], [hall.p, pine], [oak, hall.q], [hall.q, pine]]
 `);
     const svg = render(layout(roles, { fast: true }));
     expect([...svg.matchAll(/class="pg-legend-row" data-id="([^"]+)"/g)].map(m => m[1])).toEqual(['port:uplink', 'port:mgmt', 'line:default']);
+  });
+
+  it('gives the legend sample of a role the paint path of an owner that uses it, a node first', () => {
+    const sample = (ports: string, nodePorts: string, reversed = false) => {
+      const source = parse(`portograph: 3
+groups: {hall: {ports: [${ports}]}}
+nodes: {pine: {group: hall, ports: [${nodePorts}]}, oak: {}}
+css: |
+  .group .pill.uplink {fill: #123456}
+  .node .pill.uplink {fill: #abcdef}
+`);
+      const { drawing } = layout(source, { fast: true });
+      if (reversed) drawing.pins.reverse();
+      const svg = render({ document: source, drawing }, { theme: 'light' });
+      return /data-id="port:uplink".*?<rect[^>]*? fill="([^"]+)"/.exec(svg)![1];
+    };
+    const role = '{name: p, class: uplink}', other = '{name: q, class: mgmt}';
+    expect(sample(`${role}, ${other}`, '')).toBe('#123456');
+    expect(sample('', `${role}, ${other}`)).toBe('#abcdef');
+    for (const reversed of [false, true]) expect(sample(`${role}, ${other}`, role, reversed)).toBe('#abcdef');
   });
 });
 

@@ -7,7 +7,7 @@ import { snapshotNetwork } from '../src/auto/network.js';
 import type { Body, Drawing, Scene, Terminal } from '../src/auto/types.js';
 import { compilePlacement } from '../src/placement/compile.js';
 import { measurePlacement, placementErrors, placementText, rowTolerance } from '../src/placement/measure.js';
-import { exhaustedText, PlacementTally } from '../src/placement/attempts.js';
+import { exhaustedText, PlacementTally, type SearchName } from '../src/placement/attempts.js';
 import { draw } from './placement-scene.js';
 import type { Seat } from './placement-scene.js';
 
@@ -60,25 +60,41 @@ describe('merged rows', () => {
     tally.unplaced();
     const { placement } = tally.result();
     expect(placement).toEqual({ tried: 4, refused: 1, routed: 2, held: [2, 2] });
-    const text = (fallback: boolean) => exhaustedText(compiled, [], [placement!, placement!], fallback, { attempted: 3, attempts: [{ tried: 2, refused: 0, routed: 2, held: [2, 1] }] }).split('\n');
-    expect(text(false)).toEqual([
+    const text = (...searches: SearchName[]) => exhaustedText(compiled, [], [placement!, placement!], searches, { attempted: 3, attempts: [{ tried: 2, refused: 0, routed: 2, held: [2, 1] }] }).split('\n');
+    expect(text('full')).toEqual([
       'No valid drawing found. Relation scenes tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4.',
       'Required above [a, e] held in 6 of 8 placements.',
       'Required sameRow [a, d] and sameRow [c, d] held as one row in 5 of 8 placements.',
     ]);
-    expect(text(true)[0]).toBe('No valid drawing found. Relation scenes tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4. The counts add the fast search and the full search after it, which can repeat a proposal.');
+    expect(text('fast', 'fallback')[0]).toBe('No valid drawing found. Relation scenes tried: 3, routed: 2. Other proposals tried: 8. Refused before routing: 2. Without a placement: 2. Routed, or placed with routes: 4. The counts add the fast search and the full search after it, which can repeat a proposal.');
+    expect(text('full', 'loops')[0]).toContain(' The counts add the full search and a last full search with deeper loops for the labelled self-links, which can repeat a proposal.');
+    expect(text('fast', 'fallback', 'loops')[0]).toContain(' The counts add the fast search, the full search after it and a last full search with deeper loops for the labelled self-links, which can repeat a proposal.');
     expect(new PlacementTally(undefined).result()).toEqual({});
   });
 
   it('keeps a routing failure apart from the refused retry after it', () => {
     const failure = (variant: number, ...errors: string[]) => ({ engine: 'free', variant, stage: 'route' as const, errors });
-    const lines = exhaustedText(compiled, [failure(0, 'No clear path; PLACEMENT_VIOLATION: retry'), failure(1, 'Overlap', 'PLACEMENT_VIOLATION: drawing')], [], false, { attempted: 0, attempts: [] }).split('\n');
+    const lines = exhaustedText(compiled, [failure(0, 'No clear path; PLACEMENT_VIOLATION: retry'), failure(1, 'Overlap', 'PLACEMENT_VIOLATION: drawing')], [], ['full'], { attempted: 0, attempts: [] }).split('\n');
     expect(lines.slice(1, 3)).toEqual(['Placement failed on free/1: PLACEMENT_VIOLATION: drawing', 'Routing failed on free/0: No clear path; PLACEMENT_VIOLATION: retry']);
+  });
+
+  it('adds the first cause of the last search that the text does not show yet', () => {
+    const failure = (variant: number, stage: 'place' | 'route', error: string) => ({ engine: 'grid', variant, stage, errors: [error] });
+    const before = [failure(0, 'place', 'No room'), failure(200, 'route', 'No clear exit')];
+    const lines = (...last: ReturnType<typeof failure>[]) =>
+      exhaustedText(compiled, [...before, ...last], [], ['full', 'loops'], { attempted: 0, attempts: [] }, last).split('\n').slice(1, -2);
+    const shown = ['Placement failed on grid/0: No room', 'Routing failed on grid/200: No clear exit'];
+    expect(lines(failure(0, 'place', 'No room'), failure(200, 'route', 'No clear exit'))).toEqual(shown);
+    expect(lines(failure(200, 'route', 'No clear exit'), failure(203, 'route', 'No label'), failure(1, 'route', 'No path')))
+      .toEqual([...shown, 'Routing failed in the last search on grid/203: No label']);
+    // Without an earlier failure of the stage, its first line has the cause already.
+    before.pop();
+    expect(lines(failure(203, 'route', 'No label'), failure(1, 'route', 'No path'))).toEqual([shown[0], 'Routing failed on grid/203: No label']);
   });
 
   it('names the surviving routes with every error in the final check', () => {
     const errors = ['Surviving routes: PLACEMENT_VIOLATION: one', 'PLACEMENT_VIOLATION: two'];
-    const lines = exhaustedText(compiled, [{ engine: 'general', variant: -1, stage: 'check', strategy: 'surviving-routes', errors }], [], false, { attempted: 0, attempts: [] }).split('\n');
+    const lines = exhaustedText(compiled, [{ engine: 'general', variant: -1, stage: 'check', strategy: 'surviving-routes', errors }], [], ['full'], { attempted: 0, attempts: [] }).split('\n');
     expect(lines[1]).toBe('The final check failed on general/-1: ' + errors.join('; '));
   });
 });

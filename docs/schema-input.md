@@ -229,7 +229,7 @@ css: |
   .link-line.backup { stroke-dasharray: 6 3 }
 ```
 
-The box of a group port is a `.pill` in `.group`, as the box of a node port is a `.pill` in `.node`. Other paint targets include `.group-box`, `.group-label`, `.duo-box`, `.node-label`, `.node-description`, `.pill-label` and `.link-label`. A legend appears for multiple symbol, line or port variants, or for a port role alongside a symbol or line. The legend occupies an extra strip below the drawing. `--no-legend` and `--no-title` suppress those elements on automatic export.
+The box of a group port is a `.pill` in `.group`, as the box of a node port is a `.pill` in `.node`. Other paint targets include `.group-box`, `.group-label`, `.duo-box`, `.node-label`, `.node-description`, `.pill-label` and `.link-label`. A legend appears for multiple symbol, line or port variants, or for a port role alongside a symbol or line. The sample of a port role is in `.node` when a node uses the role, else in `.group`. The legend occupies an extra strip below the drawing. `--no-legend` and `--no-title` suppress those elements on automatic export.
 
 ### Hand layout text
 
