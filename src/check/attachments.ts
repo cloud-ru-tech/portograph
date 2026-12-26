@@ -57,8 +57,8 @@ export function checkAttachments(layout: ResolvedLayout, result: RouteResult, dr
     for (const id of seen.keys()) if (!expected.has(id)) defects.push({ code: 'port-place', ids: [id], location: '$.ports', message: `A port ${id} is drawn in the ${name}, but no port list holds it.`, hint: 'Route the sheet again.' });
   }
 
-  // A pill on the body of another node.
-  for (const p of drawn) for (const n of geometry.nodes) if (n.id !== p.owner && overlaps(p.box, n.box)) {
+  // Frame ports are checked against bodies with frame lines in pictureLabelCollisions.
+  for (const p of drawn) if (nodes.has(p.owner)) for (const n of geometry.nodes) if (n.id !== p.owner && overlaps(p.box, n.box)) {
     defects.push({ code: 'label-collision', ids: [p.id, n.id], location: cell(n.cell), message: `Port ${p.id} overlaps node ${n.id}.`, hint: `Edit ports.${p.owner} (order or side) or nodes.${n.id}.` });
   }
 

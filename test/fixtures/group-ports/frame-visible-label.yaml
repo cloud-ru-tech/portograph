@@ -1,0 +1,9 @@
+# A turned frame port must leave its caption on the visible wire.
+portograph: 3
+classes: {big: {portLabel: {fontSize: 20, turn: always}}, auto9: {portLabel: {turn: auto}}}
+groups:
+  core: {class: big, ports: [{name: north-facing-long-name, class: uplink}, {name: s, class: auto9, label: "South label"}, {name: e, class: access admin-down}]}
+  ext: {}
+  ext2: {}
+nodes: {a: {group: core}, top: {group: ext}, bot: {group: ext2}, r: {group: ext}}
+links: [[top, core.north-facing-long-name, {label: up}], [core.north-facing-long-name, a], [core.s, a], [bot, core.s], [core.e, a]]
