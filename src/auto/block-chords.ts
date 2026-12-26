@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { finalLabels } from './final-labels.js';
 import { bent, bentMembers, detectBlocks, keepsChords, type Block, type BlockWork, type Protection } from './blocks.js';
 import { keepsClearance, keepsFinalCurves } from './detour.js';
@@ -11,7 +12,7 @@ import type { Candidate, Proposal, Refusal } from './ranking.js';
 import { expand, overlaps } from './routing/labels.js';
 import { hits } from './routing/visibility.js';
 import { clearance } from './strokes.js';
-import type { Body, Drawing, Face, Network, Point, Terminal, Wire } from './types.js';
+import type { Body, Drawing, Face, Network, Point, Rect, Terminal, Wire } from './types.js';
 
 // Heuristic: at most three joint strategies and two axes per fallback.
 // Share twice the complete budget of the length pass across all blocks.
@@ -26,12 +27,14 @@ type Axis='x'|'y';
  * left body on the first axis and the end on the right body on the other,
  * for two bodies that stand apart on both axes (else as `near`). The faces
  * come from the geometry, not from the direction of the link (R3), so
- * parallel companions take the same faces. */
-export type SeatStrategy=Axis|'near'|'fixed'|'xy'|'yx';
+ * parallel companions take the same faces. `-x` and `-y` take the faces
+ * that look away on that axis: only a link at a port on a frame asks for
+ * them (`port-lines.ts`), and such a port keeps its own seat. */
+export type SeatStrategy=Axis|'near'|'fixed'|'xy'|'yx'|'-x'|'-y';
 const facingAxis=(dx:number,dy:number):Axis=>Math.abs(dx)>=Math.abs(dy)?'x':'y';
 // Two bodies apart on both axes: a chord between them leaves a side face
 // of one and a top or bottom face of the other outward.
-const diagonal=(u:Body,v:Body)=>(u.x+u.w<v.x || v.x+v.w<u.x) && (u.y+u.h<v.y || v.y+v.h<u.y);
+const diagonal=(u:Rect,v:Rect)=>(u.x+u.w<v.x || v.x+v.w<u.x) && (u.y+u.h<v.y || v.y+v.h<u.y);
 
 /** The point a fixed terminal's route goes toward: its first point off
  * the terminal centre along the face axis, or, for a route square to the
@@ -167,6 +170,7 @@ export function seatChords(d:Drawing,members:string[],ids:Set<string>,axis:SeatS
 export function seatLinks(d:Drawing,members:string[],ids:Set<string>,axis:SeatStrategy,named?:NamedEnds) {
   const items=new Map(d.items.map(b=>[b.id,b])),pins=new Map(d.pins.map(p=>[p.id,{...p}]));
   const links=new Map(d.links.map(w=>[w.id,w]));
+  const {onFrame}=frameEnds(d.items);
   const banks=new Map<Body,Map<Face,Seat[]>>();
   const terminals=new Set<string>();
   // The route of each terminal with exactly one link, from the terminal.
@@ -179,7 +183,7 @@ export function seatLinks(d:Drawing,members:string[],ids:Set<string>,axis:SeatSt
   const ports=named && new Map(named.net.pins.map(p=>[p.id,p]));
   const movable=(pin:Terminal)=>pin.kind==='anonymous' ||
     (!!ports && pin.kind==='named' && !pin.fan && count.get(pin.id)===1);
-  function add(pin:Terminal,body:Body,far:Body,side:Face,change:boolean,rank:number) {
+  function add(pin:Terminal,body:Body,far:Rect,side:Face,change:boolean,rank:number) {
     terminals.add(pin.id);
     if(!banks.has(body)) banks.set(body,new Map());
     const faces=banks.get(body)!;
@@ -196,19 +200,22 @@ export function seatLinks(d:Drawing,members:string[],ids:Set<string>,axis:SeatSt
   }
   for(const [rank,id] of members.entries()) {
     const w=links.get(id)!,a=pins.get(w.from)!,b=pins.get(w.to)!;
-    const u=items.get(a.owner)!,v=items.get(b.owner)!;
+    // A port on a frame keeps its seat, and the other end aims at that seat (ADR-0033).
+    const held=[a,b].map(onFrame) as [boolean,boolean];
+    const u:Rect=held[0] ? a : items.get(a.owner)!,v:Rect=held[1] ? b : items.get(b.owner)!;
     const dx=center(v).x-center(u).x,dy=center(v).y-center(u).y;
     const mixed=(axis==='xy' || axis==='yx') && diagonal(u,v);
     // `xy`, `yx`: the first axis for the end on the left body (`u` when dx > 0).
     const [lead,trail]=mixed ? (dx>0 ? [axis[0],axis[1]] : [axis[1],axis[0]]) as [Axis,Axis] : [undefined,undefined];
-    const first:Axis=lead ?? (axis==='x' || axis==='y' ? axis : facingAxis(dx,dy));
+    const back=axis==='-x' || axis==='-y';
+    const first:Axis=lead ?? (back ? axis[1] as Axis : axis==='x' || axis==='y' ? axis : facingAxis(dx,dy));
     const second:Axis=trail ?? first;
-    const side:Face=first==='x'?(dx>0?'E':'W'):(dy>0?'S':'N');
-    const other:Face=second==='x'?(dx>0?'W':'E'):(dy>0?'N':'S');
+    const side:Face=first==='x'?(dx>0!==back?'E':'W'):(dy>0!==back?'S':'N');
+    const other:Face=second==='x'?(dx>0!==back?'W':'E'):(dy>0!==back?'N':'S');
     const change=axis!=='fixed' && ids.has(id);
-    if(change && ((!movable(a) && a.kind==='named' && a.side!==side) || (!movable(b) && b.kind==='named' && b.side!==other))) return;
-    add(a,u,v,side,change,rank);
-    add(b,v,u,other,change,rank);
+    if(change && ((!held[0] && !movable(a) && a.kind==='named' && a.side!==side) || (!held[1] && !movable(b) && b.kind==='named' && b.side!==other))) return;
+    if(!held[0]) add(a,items.get(a.owner)!,v,side,change,rank);
+    if(!held[1]) add(b,items.get(b.owner)!,u,other,change,rank);
   }
   const others=new Map<string,Terminal[]>();
   for(const p of d.pins) if(!terminals.has(p.id)) {

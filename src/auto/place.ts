@@ -297,6 +297,19 @@ function slimSides(item: Item, sides: Sides, box: Rect, endsOf: (id: string) => 
   return best?.sides;
 }
 
+/** The name of an item in the middle of its box, less the inner halves of the ports on each side. */
+function nameBox({ title: { w, h } }: Pick<Item, 'title'>, b: Rect, { left, right, top, bottom }: ReturnType<typeof insets>): Rect {
+  return { x: b.x + left + (b.w - left - right - w) / 2, y: b.y + top + (b.h - top - bottom - h) / 2, w, h };
+}
+
+/** The name of a placed node for the ports that it has now: the place that `assemble` gives it for these sides. A pass
+ * that moves a port to another side reads it, because the name still stands beside the old side. */
+export function seatedName(node: Body, pins: readonly Terminal[]): Rect {
+  const sides: Sides = { N: [], S: [], W: [], E: [] };
+  for (const pin of pins) if (pin.owner === node.id) sides[pin.side].push({ pin, order: 0, tie: 0 });
+  return nameBox(node, node, insets(sides));
+}
+
 function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): Scene {
   const pins: Terminal[] = [];
   const slack = new Map<string, number>();
@@ -334,10 +347,11 @@ function assemble(net: Network, boxes: Placement, orders: Map<string, Sides>): S
         cursor += step + gap;
       }
     }
-    const { w, h } = item.title;
+    const middle = nameBox(item, b, insets(sides));
     const titleBox = {
-      x: item.mesh ? b.x + 2 : titleX ?? b.x + left + (b.w - left - right - w) / 2,
-      y: b.y + top + (item.kind === 'group' ? 6 : (b.h - top - bottom - h) / 2), w, h,
+      ...middle,
+      x: item.mesh ? b.x + 2 : titleX ?? middle.x,
+      y: item.kind === 'group' ? b.y + top + 6 : middle.y,
     };
     return { ...item, x: b.x, y: b.y, w: b.w, h: b.h, titleBox };
   });

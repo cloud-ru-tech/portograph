@@ -126,6 +126,36 @@ They read the owner of a pin, never its kind: a dot and a name box of its size s
   preference and the winner come from the drawings that remain. A frame with no pin keeps the rule of `clearExits`
   alone, so a sheet with no unnamed end on a group and no declared group port keeps its drawing.
 
+### Straight lines at the ends on a frame
+
+The `port-lines` revision (`port-lines.ts`) draws the links at the ends on a frame ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+A node link gets a chord from `direct-lines`; that pass has no lane for a shared port and no direction for an inward end.
+
+- **Links.** Each link with an end on a frame and two different owners. A link at a shared port of a node keeps its route.
+  A sheet with no end on a frame has no such link, so its drawing does not change.
+- **Lanes.** Each link of a shared port keeps its own lane on the edge of the box, at the pitch of the orthogonal router
+  (`laneStep`, `lanes.ts`). The lanes of one side stand in the order of the directions from the port to the partners. A link that goes
+  round something can leave on the other side of its neighbour, so each port also tries the order in which its links leave now.
+- **Line.** From its lane the link runs straight to the other end, or with one square turn, when the line keeps the
+  clearance of a new chord from each body, name, label and foreign port and leaves both faces outward.
+- **Other end.** Its side comes from the seat rule of direct lines (`seatLinks`): the present seat, the side of the nearer axis, and
+  the facing side on each axis. A link alone also tries the two opposite sides, so it need not go round its own node. The
+  name of a node takes its place for the new sides (`seatedName`).
+- **No free line.** The link keeps its present route (`keep`), or that route without steps shorter than two lanes (`level`). On the leader
+  it can also take the shortest route or a route in the lanes of the detour search (`short`, `lanes`), which reads the port as a
+  small node with the link at its lane.
+- **Parallel links** become chords together or not at all, as in direct lines.
+
+Each copy is a whole drawing. It must pass every check, cost less, and add no shallow crossing, crowded bend, foreign frame
+pass, hairpin, hook or long run along a frame. No run may come closer beside another one (`approach`), also between two links of one port. The
+rounded turns, the preferred relations and the label borders stay. A crossing is not free here, as it is in direct lines: the cost decides.
+
+The pass runs before the ranking, so the ranking compares placements with their straight lines (`straightenPorts`, `search.ts`). Each
+candidate of a family gets one attempt with all its links. The best six after it (`portShortlist`) also get one attempt for each
+port and each link that still turns. The leader gets the pass once more before `direct-lines`, with the detour search and
+the labelled links. All modes run it. `portLineBound` bounds the checks of one pass, and `probeLimit` the edges of one route. `work.portLines` counts drawings, checks,
+changes and probes.
+
 ### Inner room of a frame
 
 The name box of a group port is centred on the frame line, so half of it stands inside the group. A frame gives room
@@ -474,7 +504,8 @@ pairs, and no new label collision with a frame border. Check the entire
 drawing. Among ordinary revision wins over the same incumbent, take the
 lowest cost, then probe order. Keep the previous winner as an alternative.
 
-After the near slot retry, the full search tries `direct-lines` on
+After the near slot retry, the leader gets the [straight lines at the ends on a frame](#straight-lines-at-the-ends-on-a-frame).
+Then the full search tries `direct-lines` on
 the winning placement. Keep the frames and bodies fixed.
 For the node-to-node wires with separate terminals, try every bent
 wire together at the current terminals, and seat their ends together
