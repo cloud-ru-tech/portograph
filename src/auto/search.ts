@@ -1,3 +1,4 @@
+import { hasFrameEnd } from '../attachment.js';
 import { fitFrames } from './frames.js';
 import { placeScene, policyMatters, seatedOutward } from './place.js';
 import { finishDrawing, compose, evaluate, scoreRoutes } from './evaluate.js';
@@ -39,6 +40,14 @@ export interface SearchJob {
 }
 
 const refineOrder = (a: Candidate, b: Candidate) => a.metrics.refinementCost - b.metrics.refinementCost;
+
+/**
+ * The twin of an ordinary start: the same packer and variant without the aim rule of `orderPorts`, at variant + `TWIN`.
+ * Only a sheet with a link end on a frame has twins (ADR-0033): the rule moves nothing on another sheet. A twin takes
+ * a proposal of the same budget as every start and comes after the ordinary starts, so a small budget keeps both
+ * engines. The ranking compares the drawings; neither seat is preferred.
+ */
+const TWIN = 300;
 
 /** Partition the sheet budget before starting either family. Both get a
  * chance to place, route and refine, independent of completion order.
@@ -186,7 +195,8 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
   // Bound the extra placement probes by the work for the group reflections.
   const orientWork = groups * net.links.length * (net.links.length + net.items.length);
   const probe = groups > 0 && orientWork <= 5_000_000;
-  for (const engine of ['free', 'grid'] as const) {
+  const stages = [['free', false], ['grid', false], ...(hasFrameEnd(net) ? [['free', true], ['grid', true]] as const : [])] as const;
+  for (const [engine, twin] of stages) {
     if (budget.exhausted || (only && only !== engine)) continue;
     // Fabric trials assign every port and route as one operation. Keep
     // the common exit lines intact just as for openChannel candidates.
@@ -212,7 +222,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         refused.push({engine,variant,...at(net,stage),errors:[e instanceof Error ? e.message : String(e)]});
       }
     }
-    if (engine==='grid') {
+    if (engine==='grid' && !twin) {
       // Try a packed stack for every primary arrangement. Explore sideways
       // shifts from the strongest stack on each axis to bound route checks.
       const best=new Map<boolean,{trial:FabricTrial;cost:number}>();
@@ -234,11 +244,11 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
       }
     }
     if (budget.exhausted) break;
-    const variants = engine === 'grid' && net.items.some(b => b.mesh) ? [0,1,2,3] : [0,1];
-    if (!budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
+    const variants = twin ? [TWIN,TWIN+1] : engine === 'grid' && net.items.some(b => b.mesh) ? [0,1,2,3] : [0,1];
+    if (!twin && !budget.fast && engine === 'grid' && probe) variants.push(4,5,6,7,8,9);
     const extra: {variant:number; scene:()=>Scene; leading:boolean; paired?:true; strategy?:Candidate['strategy']}[] =
-      engine === 'grid' ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
-    if (engine==='grid') {
+      engine === 'grid' && !twin ? pairedTrials(net,probe,outward,placeGrid,budget.fast?2:16) : [];
+    if (engine==='grid' && !twin) {
       const fan=fanPlacement(net);
       const branches=branchPlacement(net);
       for (const i of [0,1]) {
@@ -269,6 +279,7 @@ function search(net: Network, only: Engine | undefined, outward: boolean, seen: 
         refused.push({engine,variant:retry==='channel'?variant+10:variant,...at(net,failed,trial?.strategy),...(retry ? {retry} : {}),errors});
       try {
         const scene = trial ? trial.scene()
+          : twin ? placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant-TWIN, outward, {aim:false})
           : variant >= 4 ? placeScene(net, n => orientGroups(n,placeGrid(n,variant-4)), variant % 2, outward)
           : variant >= 2 ? placeScene(net, placeMeshRows, variant-2, outward)
           : placeScene(net, engine === 'grid' ? placeGrid : placeFree, variant, outward);
@@ -350,17 +361,17 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
     refused.push({engine,variant:0,...at(net,'place'),errors:[e instanceof Error?e.message:String(e)]});
     return [];
   }
-  const probe=(index:number,outward:boolean)=>{
+  const probe=(index:number,outward:boolean,aim=true)=>{
     const target=outward?turned:upright;
     const portOrientation=outward?'outward' as const:undefined;
     for(const policy of [0,1]) {
       if (budget.exhausted) break;
-      const variant=(landscape?160:0)+index*2+policy;
+      const variant=(landscape?160:0)+index*2+policy+(aim?0:TWIN);
       let stage:RefusalStage='place';
       const refuse=(failed:RefusalStage,errors:string[],retry?:RefusedRetry['retry'])=>
         refused.push({engine,variant,portOrientation,...at(net,failed,landscape?'landscape':undefined),...(retry ? {retry} : {}),errors});
       try {
-        const scene=placeScene(net,starts[index]!,policy,outward);
+        const scene=placeScene(net,starts[index]!,policy,outward,{aim});
         clearExits(scene,net);
         const key=digest(scene);
         if (seen.has(key)) continue;
@@ -384,16 +395,18 @@ function searchGeneral(net:Network, refused:Refusal[],budget:Budget,landscape=fa
       }
     }
   };
-  const indices=starts.map((_,i)=>i);
+  const indices=starts.map((_,i)=>i), twins=hasFrameEnd(net);
   for (const i of indices) probe(i,false);
+  if (twins) for (const i of indices) probe(i,false,false);
   if (named) {
     const best=indices.map(()=>Infinity);
     for(const c of upright) {
-      const i=Math.floor((c.variant-(landscape?160:0))/2);
+      const i=Math.floor((c.variant%TWIN-(landscape?160:0))/2);
       best[i]=Math.min(best[i]!,c.metrics.refinementCost);
     }
     indices.sort((a,b)=>best[a]!-best[b]! || a-b);
     for (const i of indices.slice(0,4)) probe(i,true);
+    if (twins) for (const i of indices.slice(0,4)) probe(i,true,false);
   }
   for(const list of [upright,turned]) refineCandidates(net,list,channels,budget);
   return finishCandidates(net,upright.concat(turned),refused);

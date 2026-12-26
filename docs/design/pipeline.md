@@ -89,6 +89,29 @@ budget and retries the full budget only when every short-listed proposal fails.
 `autoLayoutParallel` (`--parallel`) runs the two families in Node worker threads
 (`search-worker.ts`); results merge in proposal order, so they equal the serial run (R3).
 
+### Seats of the pins on a frame
+
+`orderPorts` and `assemble` (`place.ts`) seat a pin on a frame by these rules ([ADR-0033](../adr/0033-a-group-declares-ports-on-its-frame.md)).
+They read the owner of a pin, never its kind: a dot and a name box of its size stand at one place.
+
+- **Side.** The pins on frames take their sides first. The outward links of a pin choose its side. With no outward link, the
+  inward links choose it: each member votes for the edge that it is near, by its offset from the centre in half extents of
+  the frame. Two pins on different frames that share a link are seated once from the centres and once more against
+  those frozen seats, so the order of the pins has no effect (R3).
+- **Aim.** The other end of a link to a pin on a frame aims at the seat of that pin, the point of its side at its order
+  coordinate, and not at the centre of the group. The search compares this rule and does not prefer it: each ordinary start
+  of `free`, `grid` and `general` has a twin without the rule, at variant + 300 (`TWIN`, `search.ts`). A twin is a proposal
+  of the same budget and comes after the ordinary starts. Only a sheet with a link end on a frame has twins.
+- **Line.** A pin on a frame lines up with its partners (`alignPassages`): the one far terminal on its inward side and the one on
+  its outward side, when the two ends face each other and the far end has one lane there. A port with a fan lines up its
+  side with one link. Partners form one unit: a passage of 1 + 1 is three terminals, a chain through nested frames is
+  longer. A unit takes one coordinate where all its slacks meet. Where they do not, its pairs line up one after the
+  other, outward pairs first, and a terminal that has lined up keeps its place. No body moves.
+- **Title.** On the side that holds the title of a group and a box of its own that meets the title band (`meetsTitle`: a
+  name box, not a dot), the title takes one end and the pins take the rest (`titleBeside`). The frame has the room of the
+  title at both ends, so the pins still reach the middle of the side, where a partner outside usually stands. `clearExits`
+  keeps the title on that side as it keeps an authored side.
+
 ### Solved starts for placement relations
 
 The `relations` strategy (`relation-slots.ts`, variants 200 to 203) takes the heights of a grid start from one solve of the

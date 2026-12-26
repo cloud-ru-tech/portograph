@@ -201,8 +201,9 @@ primaryPath: [l0, l1]
 `);
   const { recommended, work } = autoLayout(doc, { engine: 'free' });
   expect(recommended.metrics.crossings).toBe(0);
-  expect(recommended.revisions).toEqual(['crossing']);
-  expect(work!.adaptive!.crossing).toBeLessThanOrEqual(48); // two runs of at most 24 probes
+  // Since the pins on frames take their seats first, a start reaches the clear path with no revision.
+  expect(recommended.revisions).toBeUndefined();
+  expect(work!.adaptive!.crossing ?? 0).toBeLessThanOrEqual(48); // two runs of at most 24 probes
 });
 
 describe('the late passes and a named port on a frame', () => {
@@ -294,7 +295,8 @@ describe('the late passes and a named port on a frame', () => {
       adapt(net, candidates, undefined, refused);
       retryForeignTurn(net, candidates, refused);
       expect(candidates.length).toBeGreaterThan(3);
-      expect(candidates.some(c => c.revisions?.length)).toBe(true);
+      // Since the pins on frames take their seats first, the starts of these sheets need no revision. Each pass
+      // still runs on each start in the cases above.
       for (const { drawing } of candidates) expect(evaluate(net, drawing).errors).toEqual([]);
       expect(refused.flatMap(r => r.errors).filter(e => /undefined|not a function|not iterable/.test(e))).toEqual([]);
     }

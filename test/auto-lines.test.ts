@@ -82,7 +82,7 @@ it('never passes a chord behind the label of another link',()=>{
   const {items,pins}=placeScene(net,n=>Object.fromEntries(n.items.map(b=>{
     const [x,y]=positions[b.id]!;
     return [b.id,{x:x-b.w/2,y:y-b.h/2,w:b.w,h:b.h}];
-  })),0,false,undefined,plan);
+  })),0,false,{plan});
   const point=(id:string)=>center(pins.find(t=>t.id===id)!);
   const links=net.links.map(l=>({...l,points:[point(l.from),...(l.label?[]:[{x:100,y:60},{x:-100,y:60}]),point(l.to)],
     labelBox:l.label?{x:-l.label.w/2,y:-l.label.h/2,w:l.label.w,h:l.label.h}:undefined}));
