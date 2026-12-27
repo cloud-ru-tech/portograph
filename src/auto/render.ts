@@ -8,7 +8,7 @@ import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearanc
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
  */
-import { namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
+import { centredBaseline, namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
 import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
@@ -555,12 +555,15 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
           fillColor:'none',strokeColor:'none',fontColor:palette.secondary,...css([...bodyPath(b).slice(0,2),'node-description'],true),...PART})},
         anchoredGeometry(subtitle,b,at)));
     } else if (named < lines.length) {
-      const top = b.titleBox.y + (b.titleBox.h - b.title.lineHeight * lines.length) / 2 + named * b.title.lineHeight;
+      // A drawing from before `contentStyle` has name and description in one caption. The rest of it is centred on the
+      // middle of its SVG lines, as the name is, so the two keep their distance.
+      const rest = textLines(b.title, center(box).y, false).baselines.slice(named);
+      const h = (lines.length - named) * b.title.lineHeight;
       cells.push(element('mxCell', {
         id: claim(cellId('nodeDescription', b.id)), value: lines.slice(named).join('\n'), vertex: 1, parent: id,
-        style: style({ ...fontStyle(b.title), text: 1, align: 'center', verticalAlign: 'top', spacing: 0,
+        style: style({ ...fontStyle(b.title), text: 1, align: 'center', verticalAlign: 'middle', spacing: 0,
           fillColor: 'none', strokeColor: 'none', fontColor: palette.title, ...PART }),
-      }, anchoredGeometry({ x: box.x, y: top, w: box.w, h: (lines.length - named) * b.title.lineHeight }, b, at)));
+      }, anchoredGeometry({ x: box.x, y: meanLine(rest) - centredBaseline(b.title.font) - h / 2, w: box.w, h }, b, at)));
     }
     if(tile){
       const key=b.cardIcon??b.stackedIcon!;

@@ -346,7 +346,9 @@ A visible automatic legend has the container `pg-legend`. Each label uses `pg-le
 
 A decoration (a mark, a bar of a bus) is locked to its owner: no move, resize, edit or connect on its own.
 A node description and a node icon do not move, resize or take a connector on their own, and a person can edit their text and
-colour. A drag on one of them, or on a mark, moves the node. A reader can ignore a decoration with no `pg-kind`.
+colour. A drag that draw.io takes as a move, on one of them or on a mark, moves the node. Near a connection point of the
+node, for example on a mark at its edge, a drag can start a new link instead. A reader can ignore a decoration with no
+`pg-kind`.
 
 Known difference: draw.io draws plain text at its own line pitch, `round(size × 1.2)`, and has no
 style to change it. When the measured pitch of a multi-line label differs,
@@ -355,8 +357,8 @@ A node name, or a port label with an authored size (`classes`), has the middle o
 lines. One line is at most 0.5 px off. In a label of `n` lines, a line is at most
 `0.5 px + (n - 1) / 2 × (measured pitch - draw.io pitch)` off. The pitch of draw.io can be up to 2 px smaller, so two
 lines can touch in draw.io, for example `g` above `Ù`. They do not touch in the SVG.
-The geometry of a node whose name has an authored size has an `<mxPoint as="offset"/>`. It moves the text only, by less
-than 1 px, not the node.
+The geometry of a node has an `<mxPoint as="offset"/>` when its name is not empty and has a size other than the default
+11 px (a drawing saved before `contentStyle` has none). It moves the text only, by less than 1 px, not the node.
 
 ### 5.1 An export without the topology
 

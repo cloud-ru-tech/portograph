@@ -7,8 +7,17 @@ import { readFileSync } from 'node:fs';
 import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
-import { autoLayout, renderAutoDrawio, renderAutoSvg } from '../src/auto/index.js';
+import { compose } from '../src/auto/evaluate.js';
+import { placeGrid } from '../src/auto/grid.js';
+import { autoLayout, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/auto/index.js';
+import { snapshotNetwork } from '../src/auto/network.js';
+import { placeScene } from '../src/auto/place.js';
+import { routeCables } from '../src/auto/route.js';
 import { parse } from '../src/input.js';
+
+/** px. The test builds the depth of a pill again from the fraction and the offset in the file, so a whole depth can come
+ * back this much above itself, and rounding up would add 1 px. */
+const DEPTH_ROUNDING = 1e-6;
 
 const elements = (e: XmlElement, name: string) => Array.from(e.getElementsByTagName(name)) as XmlElement[];
 const read = (text: string) => new DOMParser().parseFromString(text, 'text/xml').documentElement as XmlElement;
@@ -146,6 +155,34 @@ describe('draw.io nodes and pills under an edit', () => {
     expect(checked).toBeGreaterThan(10);
   });
 
+  it('keeps the description of an older drawing at its distance from the name', () => {
+    // A drawing saved before `contentStyle` has the name and the description in one caption of the node.
+    const doc = parse('nodes: {a: {label: Alder, description: "One\\nTwo"}, b: []}\nlinks: [[a, b]]\n');
+    const fresh = autoLayout(doc, { fast: true }).recommended.drawing;
+    const network = snapshotNetwork(doc, { ...fresh, items: [] }), scene = placeScene(network, placeGrid, 0);
+    const older = compose(network, scene, routeCables(network, scene));
+    const drawing = restoreAutoLayout(doc, saveAutoLayout(doc, older));
+    expect(drawing.items.every(b => b.contentStyle === undefined)).toBe(true);
+
+    const cells = vertices(renderAutoDrawio(drawing, 'light', doc));
+    const node = cells.find(c => c.id === 'pg-node~a')!, rest = cells.find(c => c.id === 'pg-nodeDescription~a')!;
+    expect([node.label, rest.label.replaceAll('&#10;', '\n')]).toEqual(['Alder', 'One\nTwo']);
+    const svg = read(renderAutoSvg(drawing, 'light', {}, doc));
+    const g = elements(svg, 'g').find(g => g.getAttribute('data-pg-kind') === 'node' && g.getAttribute('data-id') === 'a')!;
+    const top = Number(elements(g, 'rect')[0]!.getAttribute('y'));
+    const [name, ...further] = elements(g, 'tspan').map(t => Number(t.getAttribute('y')) - top);
+    expect(further).toHaveLength(2);
+
+    expect([rest.style.verticalAlign, rest.geometry.relative, rest.geometry.x, rest.geometry.y]).toEqual(['middle', true, 0.5, 0.5]);
+    const centred = (size: string, h: number) => h / 2 + Number(size) / 2 - 1;
+    const cut = (key: string) => Math.trunc(Number(node.style[key] ?? 0));
+    const paintedName = centred(node.style.fontSize!, node.geometry.h) + (cut('spacingTop') - cut('spacingBottom')) / 2;
+    const paintedRest = node.geometry.h * rest.geometry.y + rest.geometry.offset.y + centred(rest.style.fontSize!, rest.geometry.h);
+    const middle = (further[0]! + further[1]!) / 2;
+    expect(Math.abs(paintedRest - middle)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((paintedRest - paintedName) - (middle - name!))).toBeLessThanOrEqual(0.5);
+  });
+
   it('gives a node name no side spacing that its ports do not need', () => {
     let withPorts = 0;
     for (const s of sheets) for (const node of ofKind(s.cells, 'node')) {
@@ -153,7 +190,7 @@ describe('draw.io nodes and pills under an edit', () => {
       const left = (p: Cell) => p.geometry.x * node.geometry.w + p.geometry.offset.x;
       // The room of a side: the depth of its pills and 2 px, and 4 px where it has none.
       const room = (side: string) => Math.max(4, ...pills.filter(p => p.attributes['pg-side'] === side)
-        .map(p => Math.ceil((side === 'left' ? left(p) + p.geometry.w : node.geometry.w - left(p)) + 2 - 1e-6)));
+        .map(p => Math.ceil((side === 'left' ? left(p) + p.geometry.w : node.geometry.w - left(p)) + 2 - DEPTH_ROUNDING)));
       withPorts += Number(room('left') > 4 || room('right') > 4);
       const over = [Number(node.style.spacingLeft) - room('left'), Number(node.style.spacingRight) - room('right')];
       // A card starts its name after the icon. A centred name needs the larger side to stay at its place.

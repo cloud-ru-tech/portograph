@@ -79,7 +79,9 @@ describe('compact port labels', () => {
     expect(xml).toMatch(/width="27" height="11" relative="1"|width="11" height="27" relative="1"/);
     expect(xml).toContain('fontSize=9;fontStyle=0;');
     // The SVG baseline asks for 0.097 px. draw.io cuts a spacing to a whole number, so the file has none.
-    expect(xml).not.toMatch(/pg-kind="port"[^>]*><mxCell style="[^"]*spacingTop/);
+    const pill = xml.match(/pg-kind="port"[^>]*><mxCell [^>]*style="([^"]*)"/)?.[1];
+    expect(pill).toContain('fontSize=9;');
+    expect(pill).not.toContain('spacingTop');
     expect(xml).toContain('arcSize=4;fillColor=light-dark(#e6dcf3,#e6dcf3);strokeColor=light-dark(#787b8a,#787b8a);');
     const saved = serializeLayoutModel(model);
     expect(renderAutoSvg(restoreFinalLayout(saved).drawing, 'light')).toEqual(svg);

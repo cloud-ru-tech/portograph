@@ -5,6 +5,8 @@ import { FONT_FAMILY, measureText, type FontWeight } from '../text/index.js';
  * bottom spacing. So the mean baseline of its lines is `size / 2 - 1` under the middle, for any number of lines. Its
  * export also moves each shape, and no text, by 0.5 px. */
 const step = (size: number) => Math.round(size * 1.2);
+/** How far under the middle of its cell the mean baseline of a middle-aligned text stands, with no spacing. */
+export const centredBaseline = (size: number) => size / 2 - 1;
 /** The text of a node name with an authored size stands this far right of and below its place in the SVG. That is the
  * middle between the two views, with and without the 0.5 px of the shapes. */
 const MIDDLE = 0.25;
@@ -34,7 +36,7 @@ export const portSpacing = (size: number, middle: number): number => Math.ceil(2
  * the ports need on the left and on the right: the larger side spacing that holds the name at its place. The spacings are
  * whole. `offset` moves the text by the part that they cannot hold, and by `MIDDLE`. */
 export function namePlace(size: number, middle: number, at: { aside: number } | { left: number }, room: readonly [left: number, right: number]) {
-  const down = 2 * (middle + 1) - size, v = Math.round(down);
+  const down = 2 * (middle - centredBaseline(size)), v = Math.round(down);
   const x = 'left' in at ? at.left : 2 * at.aside, h = Math.round(x);
   const spacingLeft = 'left' in at ? h : Math.max(room[0], room[1] + h);
   return {
