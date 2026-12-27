@@ -1,3 +1,12 @@
+/** Shared 24-unit tile geometry for automatic SVG and draw.io profile icons (R1). */
+export const ICON_TILE = {
+  size: 24,
+  radius: 4,
+  inset: 3,
+  scale: 0.75,
+  strokeWidth: 1.7,
+} as const;
+
 /** Network glyph paths, stroked on a 24-unit grid (no fill). Each silhouette stays distinct at a 12 px glyph:
  * keep features at least 3 units apart, because a 16 px tile draws one unit as half a pixel. */
 export const NETWORK_ICON_PATHS: Readonly<Record<string, string>> = {

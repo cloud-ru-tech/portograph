@@ -1,3 +1,5 @@
+# draw.io today: each link is one connector with `edgeStyle=none` and its corners as waypoints. The path of the overlay, its square
+# connector and the Q below describe the previous engine.
 # Expected: One small diagram carrying every construct the draw.io exporter has to translate that
 # the golden does not exercise together: a group whose title band the pipeline puts at the bottom,
 # a port role and a port status on one pill, a dotted and a dashed link class, a labelled link, and

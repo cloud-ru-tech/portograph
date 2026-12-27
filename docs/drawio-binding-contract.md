@@ -109,7 +109,7 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` and `duo-title` today |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes all of them but `group-title` today |
 | `pg-id` | node, port, link, group | the id from section 2 |
 | `pg-node` | port on a node | the node id |
 | `pg-group` | port on a group | the group id |
@@ -138,8 +138,16 @@ A link end is pinned to a point of the drawn path. On a named port this is the p
 leaves the port box; an outer end (a corrected end, `outerEnds` in the saved layout) is pinned at the
 middle of the outer edge of the port cell (0.5 on that edge). For a link that runs inside the group of a group port, that is the edge inside the frame. On an anonymous port or an unnamed group end it is the centre of the dot on the edge of
 the node or the group, and the connector paints the dot (`startArrow=oval` or `endArrow=oval`). The
-interior waypoints are the drawn path: a square corner is a short arc of waypoints, and a bend with a
-diagonal is a curve of waypoints. `edgeStyle` is `none` for every link.
+interior waypoints are the corners of the drawn path, and only the corners. draw.io rounds them with `rounded=1` and one
+`arcSize` for the link. A link has `rounded=0` when a rounded corner has no room, when the SVG draws no curve on it, and
+in the `classic` theme. So a corner can differ from the SVG, but the route and the two ends are the same. `edgeStyle` is
+`none` for every link.
+
+The `parent` of a link is the nearest group or duo that holds both ends: an end on a frame is inside it when the other end is inside too.
+A link from a node to itself is a child of that node. A link whose line runs outside the frame of its two ends is still a child of that frame,
+so its bends move, copy and fold with the frame. The parent is a cell further out only when a frame that draw.io paints later would hide the line
+or its label, and the layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
+The waypoints are relative to the origin of that parent. To get sheet coordinates, add the positions of all parents.
 
 ### 3.1 Labels
 
@@ -161,12 +169,9 @@ shows a `%name%` in a label as it is.
 A group title has two forms: the `label` of the group `<object>` itself, or a separate text cell, a
 child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a
 group, look for a `group-title` cell with its `pg-of` first. If there is none, use the `label` of the
-group object. A title over a chord gets the separate cell with the fill of its group box behind the
-text. That cell is the last child of its group, and each straight link that passes behind the title
-is an edge child of a group that paints before the title (draw.io paints a parent, then its children in
-order), so the title paints above the link in draw.io as in SVG and PNG. Such an edge keeps its
-`source`, `target` and binding; only its `parent` differs from the diagram layer. The label is the drawn title: the group label
-or the group ID when the label is omitted.
+group object. The export writes only the first form today; an earlier export gave a title that a link crosses the separate
+cell. A link that crosses a title paints over the text: SVG and PNG have a halo there, draw.io has none.
+The label is the drawn title: the group label or the group ID when the label is omitted.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 
@@ -222,7 +227,7 @@ A dot that no link ends on is a locked mark, a child of its owner, with the id
 
 ### 3.5 A duo
 
-A pair inside the same parent gets a dashed `duo` container carrying its ID and metadata. Its named title is a child with `pg-kind="duo-title"` and `pg-of` set to the duo ID. Both member nodes are children of the frame. The members and every link between them carry `pg-duo`. Links to other devices and self-links do not.
+A pair inside the same parent gets a dashed `duo` container carrying its ID and metadata. Its named title is a child with `pg-kind="duo-title"` and `pg-of` set to the duo ID. A person can edit its text; a drag of it moves the duo. Both member nodes are children of the frame. The members and every link between them carry `pg-duo`. Links to other devices and self-links do not.
 
 Pairs across different parents keep the original nesting. For an absent frame, `autoDrawioDiagnostics` reports `DRAWIO_DUO_DROPPED` and the affected IDs.
 

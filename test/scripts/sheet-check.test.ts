@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as api from '../../src/index.js';
+import type { Drawing } from '../../src/auto/index.js';
 import {
   bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
   replayProblems, svgProblems, wiringProblems,
@@ -36,13 +37,31 @@ function sheet() {
   return { doc, drawing };
 }
 
+/** Where the parts of `sheet` and `duoSheet` stand in draw.io: the drawing less the origin (-16, -16) of its canvas. */
+const places: Record<string, [x: number, y: number, w: number, h: number]> = {
+  '1': [0, 0, 0, 0], 'pg-group~g': [16, 16, 200, 100], 'pg-duo~pair': [21, 41, 190, 50],
+  'pg-node~a': [26, 46, 50, 40], 'pg-node~b': [156, 46, 50, 40], 'pg-port~a~eth~1': [66, 61, 20, 10],
+};
+/** The file with the edge of a link as a child of the frame `to`: its waypoints lose the origin of that frame, so the line stays. */
+const inFrame = (xml: string, link: string, to: string, drawing: Drawing) => {
+  const frame = drawing.items.find((b) => b.id === to)!, x0 = frame.x - drawing.canvas.x, y0 = frame.y - drawing.canvas.y;
+  return xml.replace(new RegExp(`(pg-id="${link}"[^>]*><mxCell edge="1" parent=")[^"]*("[^]*?</mxCell>)`), (_, head: string, rest: string) =>
+    `${head}pg-group~${to}${rest.replace(/<mxPoint x="([^"]*)" y="([^"]*)"/g, (_: string, x: string, y: string) => `<mxPoint x="${Number(x) - x0}" y="${Number(y) - y0}"`)}`);
+};
+/** The `<mxCell>` of a part as a child of `parent`. */
+const vertex = (id: string, parent: string) => {
+  const [x, y, w, h] = places[id]!, [left, top] = places[parent]!;
+  return `<mxCell vertex="1" parent="${parent}"><mxGeometry x="${x - left}" y="${y - top}" width="${w}" height="${h}"/></mxCell>`;
+};
+const pinned = 'exitX=1;exitY=0.5;entryX=0;entryY=0.5;';
+
 const contract = (edge = 'source="pg-port~a~eth~1" target="pg-node~b"', extra = '') => `<mxfile host="portograph"><diagram id="pg-diagram" name="t"><mxGraphModel><root>
 <object id="0" pg-schema="1"><mxCell/></object><mxCell id="1" parent="0"/>
-<object id="pg-group~g" label="g" pg-kind="group" pg-id="g"><mxCell vertex="1" parent="1"/></object>
-<object id="pg-node~a" label="a" pg-kind="node" pg-id="a"><mxCell vertex="1" parent="pg-group~g"/></object>
-<object id="pg-node~b" label="b" pg-kind="node" pg-id="b"><mxCell vertex="1" parent="pg-group~g"/></object>
-<object id="pg-port~a~eth~1" label="eth" pg-kind="port" pg-id="a:eth" pg-node="a" pg-port="eth" pg-side="right"><mxCell vertex="1" parent="pg-node~a"/></object>
-<object id="pg-link~a:eth-&gt;b" label="" pg-kind="link" pg-id="a:eth-&gt;b" pg-from="a:eth" pg-to="b"><mxCell edge="1" parent="1" ${edge}/></object>
+<object id="pg-group~g" label="g" pg-kind="group" pg-id="g">${vertex('pg-group~g', '1')}</object>
+<object id="pg-node~a" label="a" pg-kind="node" pg-id="a">${vertex('pg-node~a', 'pg-group~g')}</object>
+<object id="pg-node~b" label="b" pg-kind="node" pg-id="b">${vertex('pg-node~b', 'pg-group~g')}</object>
+<object id="pg-port~a~eth~1" label="eth" pg-kind="port" pg-id="a:eth" pg-node="a" pg-port="eth" pg-side="right">${vertex('pg-port~a~eth~1', 'pg-node~a')}</object>
+<object id="pg-link~a:eth-&gt;b" label="" pg-kind="link" pg-id="a:eth-&gt;b" pg-from="a:eth" pg-to="b"><mxCell edge="1" parent="1" style="${pinned}" ${edge}/></object>
 ${extra}</root></mxGraphModel></diagram></mxfile>`;
 
 describe('link ids', () => {
@@ -218,7 +237,7 @@ describe('drawioProblems', () => {
 
   it('accepts an end bound through a junction joint, a child of the port', () => {
     const { doc, drawing } = sheet();
-    const joint = '<mxCell id="joint" vertex="1" parent="pg-port~a~eth~1"/>';
+    const joint = '<mxCell id="joint" vertex="1" parent="pg-port~a~eth~1"><mxGeometry x="0" y="0" width="20" height="10"/></mxCell>';
     expect(drawioProblems(doc, contract('source="joint" target="pg-node~b"', joint), drawing)).toEqual([]);
   });
 
@@ -226,11 +245,11 @@ describe('drawioProblems', () => {
     const { doc, drawing } = sheet();
     const xml = contract().replace(/<object id="pg-link[^\n]+/, ordinary => {
       const first = ordinary.replace('label=""', 'label="" pg-run="0" pg-runs="2"')
-        .replace(' target="pg-node~b"/>', '><mxGeometry><mxPoint as="targetPoint" x="80" y="50"/></mxGeometry></mxCell>');
+        .replace(' target="pg-node~b"/>', '><mxGeometry><mxPoint as="targetPoint" x="96" y="66"/></mxGeometry></mxCell>');
       const last = ordinary.replace('label=""', 'label="" pg-run="1" pg-runs="2"')
         .replace('id="pg-link', 'id="second~pg-link')
         .replace(' source="pg-port~a~eth~1"', '')
-        .replace(' target="pg-node~b"/>', ' target="pg-node~b"><mxGeometry><mxPoint as="sourcePoint" x="100" y="50"/></mxGeometry></mxCell>');
+        .replace(' target="pg-node~b"/>', ' target="pg-node~b"><mxGeometry><mxPoint as="sourcePoint" x="116" y="66"/></mxGeometry></mxCell>');
       return last + first;
     });
     expect(drawioProblems(doc, xml, drawing)).toEqual([]);
@@ -241,8 +260,8 @@ describe('drawioProblems', () => {
   it('names an end bound to the wrong cell, a missing end and an edge to no cell', () => {
     const { doc, drawing } = sheet();
     expect(drawioProblems(doc, contract('source="pg-node~a" target="pg-node~b"'), drawing)).toEqual(['link a:eth->b source binds to node a, not to a:eth']);
-    expect(drawioProblems(doc, contract('target="pg-node~b"'), drawing)).toEqual(['link a:eth->b has no source cell']);
-    expect(drawioProblems(doc, contract('source="pg-port~a~eth~1" target="gone"'), drawing)).toEqual(['link a:eth->b has no target cell', 'edge pg-link~a:eth->b has target gone, which is no cell']);
+    expect(drawioProblems(doc, contract('target="pg-node~b"'), drawing)).toEqual(['link a:eth->b has no source cell', 'link a:eth->b has an end without a place in draw.io']);
+    expect(drawioProblems(doc, contract('source="pg-port~a~eth~1" target="gone"'), drawing)).toEqual(['link a:eth->b has no target cell', 'link a:eth->b has an end without a place in draw.io', 'edge pg-link~a:eth->b has target gone, which is no cell']);
   });
 
   it('names a port without its cell, a port on another face, a class that is not the authored one and the wrong file header', () => {
@@ -371,13 +390,13 @@ function duoSheet(label: string | null = 'HA') {
 function duoContract({ duoParent = 'pg-group~g', nodeParent = 'pg-duo~pair', nodeDuo = ' pg-duo="pair"', linkDuo = ' pg-duo="pair"', title = '<object id="pg-duoTitle~pair" label="HA" pg-kind="duo-title" pg-of="pair"><mxCell vertex="1" parent="pg-duo~pair"/></object>' } = {}) {
   return `<mxfile host="portograph"><diagram id="pg-diagram" name="t"><mxGraphModel><root>
 <object id="0" pg-schema="1"><mxCell/></object><mxCell id="1" parent="0"/>
-<object id="pg-group~g" label="g" pg-kind="group" pg-id="g"><mxCell vertex="1" parent="1"/></object>
-<object id="pg-duo~pair" label="" pg-kind="duo" pg-id="pair"><mxCell vertex="1" parent="${duoParent}"/></object>
+<object id="pg-group~g" label="g" pg-kind="group" pg-id="g">${vertex('pg-group~g', '1')}</object>
+<object id="pg-duo~pair" label="" pg-kind="duo" pg-id="pair">${vertex('pg-duo~pair', duoParent)}</object>
 ${title}
-<object id="pg-node~a" label="a" pg-kind="node" pg-id="a"${nodeDuo}><mxCell vertex="1" parent="${nodeParent}"/></object>
-<object id="pg-node~b" label="b" pg-kind="node" pg-id="b"${nodeDuo}><mxCell vertex="1" parent="${nodeParent}"/></object>
-<object id="pg-port~a~eth~1" label="eth" pg-kind="port" pg-id="a:eth" pg-node="a" pg-port="eth" pg-side="right"><mxCell vertex="1" parent="pg-node~a"/></object>
-<object id="pg-link~a:eth-&gt;b" label="" pg-kind="link" pg-id="a:eth-&gt;b" pg-from="a:eth" pg-to="b"${linkDuo}><mxCell edge="1" parent="1" source="pg-port~a~eth~1" target="pg-node~b"/></object>
+<object id="pg-node~a" label="a" pg-kind="node" pg-id="a"${nodeDuo}>${vertex('pg-node~a', nodeParent)}</object>
+<object id="pg-node~b" label="b" pg-kind="node" pg-id="b"${nodeDuo}>${vertex('pg-node~b', nodeParent)}</object>
+<object id="pg-port~a~eth~1" label="eth" pg-kind="port" pg-id="a:eth" pg-node="a" pg-port="eth" pg-side="right">${vertex('pg-port~a~eth~1', 'pg-node~a')}</object>
+<object id="pg-link~a:eth-&gt;b" label="" pg-kind="link" pg-id="a:eth-&gt;b" pg-from="a:eth" pg-to="b"${linkDuo}><mxCell edge="1" parent="1" style="${pinned}" source="pg-port~a~eth~1" target="pg-node~b"/></object>
 </root></mxGraphModel></diagram></mxfile>`;
 }
 
@@ -449,7 +468,7 @@ describe('duo frames', () => {
 });
 
 describe('group titles in draw.io', () => {
-  it('requires a haloed title to paint after each chord behind it and to stay a child of its group', async () => {
+  it('refuses a separate title cell and a wrong title, also where a link crosses the title', async () => {
     const { readFileSync } = await import('node:fs');
     const { parse } = await import('../../src/input.js');
     const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
@@ -458,13 +477,24 @@ describe('group titles in draw.io', () => {
     expect(drawing.items.find((b) => b.id === 'access')!.titleHalo).toBe(true);
     const xml = renderAutoDrawio(drawing);
     expect(drawioProblems(doc, xml, drawing)).toEqual([]);
-    const layer = xml.replace(/parent="pg-group~access"( source)/g, 'parent="pg-layer~diagram"$1');
-    expect(drawioProblems(doc, layer, drawing)).toContainEqual(expect.stringMatching(/^link .* paints over the title of group access in draw.io$/));
-    const loose = xml.replace(/(pg-of="access"><mxCell [^>]*)parent="pg-group~access"/, '$1parent="pg-layer~diagram"');
-    expect(drawioProblems(doc, loose, drawing)).toContain('group-title cell pg-groupTitle~access is a child of pg-layer~diagram, not of its group cell pg-group~access');
-    const wrong = xml.replace(/(id="pg-groupTitle~access" label=")[^"]*"/, '$1Some other words"');
+    const cell = '<object id="pg-groupTitle~access" label="Access" pg-kind="group-title" pg-of="access"><mxCell vertex="1" parent="pg-group~access"/></object>';
+    expect(drawioProblems(doc, xml.replace('</root>', cell + '</root>'), drawing)).toEqual(['group-title cell pg-groupTitle~access: the title of a group is the label of its cell']);
+    const wrong = xml.replace(/(id="pg-group~access" label=")[^"]*"/, '$1Some other words"');
     expect(wrong).not.toBe(xml);
     expect(drawioProblems(doc, wrong, drawing)).toContainEqual(expect.stringMatching(/^group access shows the title "Some other words"/));
+  });
+
+  it('names a body that paints over a link', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    // Two links of this sheet join members of `core` and go through a frame that paints after `core`.
+    const doc = parse(readFileSync('goldens/synthetic/two-rank-rows-of-one-frame-are-ordered-together.yaml', 'utf8'));
+    const drawing = autoLayout(doc).recommended.drawing, xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const hidden = inFrame(xml, 'hub-1-&gt;rr-1', 'core', drawing);
+    expect(hidden).not.toBe(xml);
+    expect(drawioProblems(doc, hidden, drawing)).toContainEqual(expect.stringMatching(/^group .* paints over link .* in draw.io$/));
   });
 
   it('requires the title text of a plain group on its cell', async () => {
@@ -478,6 +508,12 @@ describe('group titles in draw.io', () => {
     const blank = xml.replace('<object id="pg-group~upper" label="upper"', '<object id="pg-group~upper" label=""');
     expect(blank).not.toBe(xml);
     expect(drawioProblems(doc, blank, drawing)).toContain('group upper shows the title "", not "upper"');
+    // A lost line break is a wrong title.
+    const lines = structuredClone(drawing), upper = lines.items.find((b) => b.id === 'upper')!;
+    upper.title.text = 'upper\nrow';
+    const broken = xml.replace('<object id="pg-group~upper" label="upper"', '<object id="pg-group~upper" label="upper&#10;row"');
+    expect(drawioProblems(doc, broken, lines)).toEqual([]);
+    expect(drawioProblems(doc, broken.replace('upper&#10;row', 'upper row'), lines)).toEqual(['group upper shows the title "upper row", not "upper\\nrow"']);
   });
 });
 
@@ -534,5 +570,101 @@ links: [[p.a_long_provider_name, r.e1]]
 
   it('skips the check for a build without viewportWarnings', () => {
     expect(measured(screen(''), { ...api, viewportWarnings: undefined }).cells.checks).toBe('-');
+  });
+});
+
+describe('the lines and labels of a draw.io file', () => {
+  const link = 'link a->b';
+
+  it('names a hidden line, a hidden label and a moved bend, from the file alone', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    // The two bends at x = 80 go under `z`. The edge moves into `g`, so its points lose the origin of `g`.
+    const g = drawing.items.find((b) => b.id === 'g')!, origin = { x: g.x - drawing.canvas.x, y: g.y - drawing.canvas.y };
+    const inner = inFrame(xml, 'a-&gt;b', 'g', drawing);
+    expect(inner).not.toBe(xml);
+    // In `g` the line is free, and its label is under `z`.
+    expect(drawioProblems(doc, inner, drawing)).toEqual([`group z paints over the label of ${link} in draw.io`]);
+    const bent = inner.replaceAll(`<mxPoint x="${80 - drawing.canvas.x - origin.x}"`, `<mxPoint x="${92 - drawing.canvas.x - origin.x}"`);
+    expect(bent).not.toBe(inner);
+    expect(drawioProblems(doc, bent, drawing)).toEqual(expect.arrayContaining([`${link} has another line in draw.io than in the drawing`, `group z paints over ${link} in draw.io`]));
+  });
+
+  it('names a cell with a missing parent or a loop of parents, and a label at another place', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing);
+    const parent = (to: string) => xml.replace(/(pg-id="a-&gt;b"[^>]*><mxCell edge="1" parent=")[^"]*"/, `$1${to}"`);
+    expect(drawioProblems(doc, parent('missing'), drawing)).toContain('cell pg-link~a->b is not under the root cell: its parent is missing, which is no cell');
+    expect(drawioProblems(doc, parent('pg-linkLabel~a-&gt;b'), drawing)).toContain('cell pg-link~a->b is not under the root cell: its parent is pg-linkLabel~a->b');
+    const moved = xml.replace(/(id="pg-linkLabel~a-&gt;b"[^]*?<mxGeometry x=")[^"]*"/, '$10.9"');
+    expect(moved).not.toBe(xml);
+    expect(drawioProblems(doc, moved, drawing)).toEqual([`the label of ${link} has another place in draw.io than in the drawing`]);
+  });
+
+  it('names a lost corner', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { readFileSync } = await import('node:fs');
+    const doc = parse(readFileSync('goldens/synthetic/drawio-constructs.yaml', 'utf8')), drawing = autoLayout(doc).recommended.drawing, xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const lost = xml.replace(/<Array as="points"><mxPoint [^>]*>/, '<Array as="points">');
+    expect(lost).not.toBe(xml);
+    expect(drawioProblems(doc, lost, drawing)).toContainEqual(expect.stringMatching(/^link .* has another line in draw.io than in the drawing$/));
+  });
+
+  it('needs the label as text on its own edge, relative and with no distance from the line', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing), chip = xml.match(/<object id="pg-linkLabel~[^]*?<\/object>/)![0];
+    for (const [key, value] of [['parent', 'pg-layer~diagram'], ['label', ''], ['label', 'Other'], ['relative', '0'], ['y', '45']]) {
+      const wrong = chip.replace(new RegExp(` ${key}="[^"]*"`), ` ${key}="${value}"`);
+      expect(wrong).not.toBe(chip);
+      expect(drawioProblems(doc, xml.replace(chip, wrong), drawing), `${key}=${value}`).toEqual([`the label of ${link} is not its text on its own edge, relative and with y=0`]);
+    }
+  });
+
+  it('follows a line in the order of travel, and lets a straight run have more points', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse(readFileSync('goldens/synthetic/drawio-constructs.yaml', 'utf8')), drawing = autoLayout(doc).recommended.drawing, xml = renderAutoDrawio(drawing);
+    const bends = /(<object id="pg-link~b:alt-&gt;c:up"[^]*?<Array as="points">)<mxPoint x="([^"]*)" y="([^"]*)"\/><mxPoint x="([^"]*)" y="([^"]*)"\/>/;
+    const [, head, ...at] = xml.match(bends)!, [x1, y1, x2, y2] = at.map(Number) as [number, number, number, number];
+    const run = (...points: [number, number][]) => xml.replace(bends, () => head + points.map(([x, y]) => `<mxPoint x="${x}" y="${y}"/>`).join(''));
+    const middle: [number, number] = [(x1 + x2) / 2, (y1 + y2) / 2], wrong = ['link b:alt->c:up has another line in draw.io than in the drawing'];
+    expect(drawioProblems(doc, run([x1, y1], middle, middle, [x2, y2]), drawing)).toEqual([]);
+    expect(drawioProblems(doc, run([x2, y2], [x1, y1]), drawing)).toEqual(expect.arrayContaining(wrong));
+    // There and back again on one straight run: each point is on the line, and the order is wrong.
+    expect(drawioProblems(doc, run([x1, y1], [x2, y2], middle, [x2, y2]), drawing)).toEqual(expect.arrayContaining(wrong));
+  });
+
+  it('refuses a parent on the root cell, also one that closes a loop', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing);
+    for (const parent of ['missing', 'pg-layer~diagram', '0']) {
+      const wrong = xml.replace('pg-schema="1"><mxCell/>', `pg-schema="1"><mxCell parent="${parent}"/>`);
+      expect(wrong).not.toBe(xml);
+      expect(drawioProblems(doc, wrong, drawing)).toEqual([`the root cell 0 has parent ${parent}, not (none)`]);
+    }
+  });
+
+  it('covers the taps of a bus', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse(['groups: {hall: {}}', 'nodes: {a: {group: hall}, b: {group: hall}, c: {group: hall}}',
+      'links: [{from: a, to: b, class: sync}, {from: b, to: c, class: sync}, {from: a, to: c, class: sync}]'].join('\n'));
+    const drawing = autoLayout(doc, { fast: true }).recommended.drawing, xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const first = xml.match(/<object id="pg-busStub~[^]*?<\/object>/)![0], id = first.match(/id="([^"]*)"/)![1]!, tap = `bus tap ${id.slice('pg-busStub~'.length)}`;
+    expect(drawioProblems(doc, xml.replace(first, ''), drawing)).toEqual([`${tap} has no cell`]);
+    expect(drawioProblems(doc, xml.replace(first, first.replace(/parent="[^"]*"/, 'parent="missing"')), drawing)).toEqual([`cell ${id} is not under the root cell: its parent is missing, which is no cell`]);
+    expect(drawioProblems(doc, xml.replace(first, first.replace('edge="1"', 'edge="0"')), drawing)).toEqual([`${tap} is not an edge`]);
+    expect(drawioProblems(doc, xml.replace(first, first.replace(/exitX=[^;]*/, 'exitX=0.03')), drawing)).toEqual([`${tap} has another line in draw.io than in the drawing`]);
+    // The tap paints before the nodes of its frame, so the node that it ends on hides a line that goes through it.
+    const early = xml.replace(first, '').replace(/<object id="pg-node~a"/, first + '$&').replace(/exitX=[^;]*;exitY=[^;]*;(?=exitPerimeter=0;entryX)/, 'exitX=0.5;exitY=0.5;');
+    expect(drawioProblems(doc, early, drawing)).toContainEqual(expect.stringMatching(/^node . paints over bus tap .* in draw.io$/));
   });
 });
