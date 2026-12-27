@@ -84,9 +84,9 @@ describe('profile icon stencil source of truth', () => {
         expect(shape.getAttribute('aspect')).toBe('fixed');
         const outerWidth = Number(shape.getAttribute('strokewidth'));
         expect(outerWidth).toBe(OUTER_STROKE_WIDTH);
-        expect(outerWidth).toBe(4);
+        expect(outerWidth).toBe(8);
         // draw.io getSvgScreenOffset/getSvgShapeOffset shift by 0.5 px iff round(outerWidth * scale) is odd.
-        for (const scale of [1, 1.5, 2, 3]) {
+        for (const scale of [0.5, 0.75, 1, 1.25, 1.5, 2, 3]) {
           expect(Math.max(1, Math.round(outerWidth * scale)) % 2, `${key}:${cap}@${scale}x`).toBe(0);
         }
 
