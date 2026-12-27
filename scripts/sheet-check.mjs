@@ -807,7 +807,7 @@ function turnedOverlap(c, w, h, degrees, r) {
  * pinned ends and its waypoints. Every cell must be under the root cell. A line must follow the line of the drawing in the order of travel,
  * a label must be a relative child of its own edge with its centre where the drawing has it, and no node, group or duo that draw.io paints
  * later may cover either. draw.io paints cells in model preorder: each parent, then its children in document order. The taps of a mesh bus
- * are checked as the links are.
+ * are checked as the links are. A node or a frame can also not leave the frame around it, except by as much as it does in the drawing.
  */
 function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractIds, found) {
   const children = new Map();
@@ -852,6 +852,17 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
   const bodies = [...cells.values()].filter((cell) => ['node', 'group', 'duo'].includes(cell.attr('pg-kind')) && order.has(cell.id));
   const later = (cell) => bodies.filter((body) => order.get(body.id) > order.get(cell.id));
   const name = (body) => `${body.attr('pg-kind')} ${body.attr('pg-id')}`;
+  // draw.io paints a child outside its frame and still moves it with the frame, so only the layout can put it there.
+  const cellOf = new Map(bodies.map((body) => [name(body), body])), items = new Map(drawing.items.map((item) => [item.id, item]));
+  const nameOf = (item) => item?.duoId ? `duo ${item.duoId}` : item?.mesh ? `bus ${item.id}` : `${item?.kind} ${item?.id}`;
+  const cellFor = (item) => item?.mesh ? cells.get(`pg-bus~${idPart(item.id)}`) : cellOf.get(nameOf(item));
+  const over = (r, f) => [f.x - r.x, f.y - r.y, r.x + r.w - f.x - f.w, r.y + r.h - f.y - f.h].map((out) => Math.max(0, out));
+  for (const item of drawing.items) {
+    const frame = items.get(item.parent), own = cellFor(item), around = cellFor(frame);
+    if (own === undefined || around === undefined) continue; // The top level, or a lost cell, which has its own problem.
+    const allowed = over(item, frame);
+    if (over(box(own.id), box(around.id)).some((out, side) => out > allowed[side] + EPS)) found.add(`${nameOf(item)} is outside its frame ${nameOf(frame)} in draw.io`);
+  }
   const pins = new Map(drawing.pins.map((pin) => [pin.id, pin])), index = new Map(drawingIds.map((id, i) => [id, i]));
 
   for (const wire of drawing.links) {

@@ -29,6 +29,7 @@ import { keepsTurn, onFace } from './place.js';
 import { drawioTree } from './link-parents.js';
 import { fadedColour } from '../render/drawio-colour.js';
 import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
+import { editorBoxes } from './editor-boxes.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
@@ -434,7 +435,7 @@ function titleHold(b: Body, box: Rect): 0 | 0.5 | 1 {
   const left = box.x - b.x, right = b.x + b.w - box.x - box.w;
   return Math.abs(left - right) / 2 <= Math.min(left, right) ? 0.5 : left < right ? 0 : 1;
 }
-/** The offset that keeps the title of a frame in its place when `editorBox` moves the frame to `now`. */
+/** The offset that keeps the title of a frame in its place when its box in the file is `now`. */
 function titleOffset(b: Body, now: Rect): Point | undefined {
   const { box } = content(b), x = (b.x - now.x) * (1 - titleHold(b, box)), y = center(box).y > b.y + b.h / 2 ? 0 : b.y - now.y;
   return x || y ? { x, y } : undefined;
@@ -499,21 +500,6 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
   return { relative: total ? 2 * best.along / total - 1 : 0, offset: { x: target.x - best.at.x, y: target.y - best.at.y } };
 }
 
-/** Whether draw.io folds a body: a group, and not a duo, whose title is a child cell that a fold would hide. */
-const folds = (b: Body) => b.kind === 'group' && !b.duoId;
-
-/**
- * The box of a body in draw.io. The top left corner of a frame that folds is on a whole pixel of the sheet, whose corner is
- * `world`: at 0.5 px or more beside one, a corner handle of the editor covers the middle of the fold icon. The other two sides
- * stay, so the sides of two frames that line up still do. All that stands in or on the frame keeps its place.
- */
-function editorBox(b: Body, world: Point): Body {
-  if (!folds(b)) return b;
-  const whole = (value: number, from: number) => { const by = Math.round(value - from) - (value - from); return Math.abs(by) < 1e-6 ? 0 : by; };
-  const x = whole(b.x, world.x), y = whole(b.y, world.y);
-  return x || y ? { ...b, x: b.x + x, y: b.y + y, w: b.w - x, h: b.h - y } : b;
-}
-
 /**
  * The editable draw.io file, with the binding contract of schema 1 (docs/drawio-binding-contract.md).
  * `doc` is the topology of the drawing: it gives the author's `meta:`, link ids and node names. Without it the
@@ -528,7 +514,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const css=cellAppearance(doc?.css,theme);
   const strip=footer(d,palette,options,css,doc);
   const world = { x: d.canvas.x, y: d.canvas.y };
-  const boxes = new Map(d.items.map(b => [b.id, editorBox(b, world)]));
+  const { boxes, corner } = editorBoxes(d);
   const claimed = new Set<string>();
   /** draw.io keeps one of two cells with the same id and reports nothing, so a collision is refused here. */
   const claim = (id: string): string => {
@@ -555,7 +541,9 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  const paths = storedLines(d, ix.pins), { order, parents } = drawioTree(d, paths), ends = frameEnds(d.items);
+  const paths = storedLines(d, ix.pins), ends = frameEnds(d.items);
+  // The boxes of the file decide what can hide a link. The title and the parts of a body keep their place in the drawing.
+  const tree = drawioTree({ ...d, items: [...boxes.values()] }, paths), { parents } = tree, order = tree.order.map(b => ix.items.get(b.id)!);
   /** The place of end `k` of a link, as fractions of the box of the cell that it attaches to: the port, or the owner of a dot. */
   const endPlace = (w: Wire, k: 0 | 1): readonly [number, number] => {
     const [pin, far] = (k ? [w.to, w.from] : [w.from, w.to]).map(id => ix.pins.get(id)!) as [Terminal, Terminal];
@@ -593,7 +581,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     // A node's label is its name. The further lines of its caption are a text cell of their own, as the contract says.
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
-    const now = boxes.get(b.id)!, origin = originOf(b.parent);
+    const now = boxes.get(b.id)!;
     const title: ReturnType<typeof nodePlace> = group ? { spacing: frameTitlePlace(b), offset: titleOffset(b, now) } : nodePlace(b, named, ix.pins.values());
     cells.push(object(claim(id), b.duoId ? '' : lines.slice(0, named).join('\n'), group ? attributes : withTags(attributes), {
       vertex: 1, parent: parentOf(b.parent),
@@ -610,8 +598,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         // its node stays there.
         ...(group ? { container: 1, recursiveResize: 0, collapsible: b.duoId ? 0 : 1, points: '[]' } : { dropTarget: 0, shape: 'rectangle', points: JSON.stringify((attached.get(b.id) ?? []).map(at => [...at, 0])) }),
       }),
-      // A frame that folds is a whole number of px from the frame around it, without the float noise of the subtraction.
-    }, folds(b) ? rectGeometry({ ...now, x: Math.round(now.x - origin.x), y: Math.round(now.y - origin.y) }, { x: 0, y: 0 }, title.offset) : rectGeometry(now, origin, title.offset)));
+    }, rectGeometry({ ...now, ...corner(b) }, { x: 0, y: 0 }, title.offset)));
     const {box,tile,subtitle}=content(b);
     // Icon and description hang from the middle of the node, as the name does; a card hangs them from the left side.
     const hang={x:b.contentStyle==='card'?0:0.5,y:0.5};

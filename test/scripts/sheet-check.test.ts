@@ -228,6 +228,21 @@ describe('the independent counts', () => {
 });
 
 describe('drawioProblems', () => {
+  it('finds a child that the file puts outside its frame, and accepts one that the layout puts there', async () => {
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = api.parse('groups: {g: {}}\nnodes: {a: {group: g}}\nlinks: []'), drawing = autoLayout(doc, { fast: true }).recommended.drawing;
+    const xml = renderAutoDrawio(drawing, 'auto', doc), a = drawing.items.find(b => b.id === 'a')!, g = drawing.items.find(b => b.id === 'g')!;
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const at = `<mxGeometry x="${a.x - g.x}" y="${a.y - g.y}" width="${a.w}"`;
+    expect(xml).toContain(at);
+    for (const [x, y] of [[-0.4, a.y - g.y], [a.x - g.x, -0.4], [g.w - a.w + 0.4, a.y - g.y], [a.x - g.x, g.h - a.h + 0.4]] as const) {
+      const moved = xml.replace(at, `<mxGeometry x="${x}" y="${y}" width="${a.w}"`);
+      expect(drawioProblems(doc, moved, drawing)).toEqual(['node a is outside its frame group g in draw.io']);
+      const outside = { ...drawing, items: drawing.items.map(b => b === a ? { ...a, x: g.x + x, y: g.y + y } : b) };
+      expect(drawioProblems(doc, moved, outside)).toEqual([]);
+    }
+  });
+
   it('passes a file that keeps the binding contract', () => {
     const { doc, drawing } = sheet();
     expect(drawioProblems(doc, contract(), drawing)).toEqual([]);

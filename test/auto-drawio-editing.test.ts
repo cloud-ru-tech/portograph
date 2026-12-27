@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
-import { autoLayout } from '../src/auto/index.js';
+import { drawioProblems } from '../scripts/sheet-check.mjs';
+import { autoLayout, evaluate, makeNetwork } from '../src/auto/index.js';
 import { labelArea } from '../src/auto/link-labels.js';
 import { renderAutoDrawio } from '../src/auto/render.js';
 import type { Body, Drawing, Point, Rect, Terminal, Wire } from '../src/auto/types.js';
@@ -491,5 +492,80 @@ describe('the place of a frame in draw.io', () => {
     d.items.find(b => b.id === 'rack')!.duoId = 'pair';
     const all = exported(d);
     close(placed(all, all.get('pg-duo~pair')!, d), { x: 40.4, y: 60.1 });
+  });
+
+  /** A frame g with a node a, `inset` px from its left side, on a sheet that puts the frame at `left`. The document is a real one. */
+  function lone(left: number, inset: number) {
+    const doc = parse('groups: {g: {}}\nnodes: {a: {group: g}}\nlinks: []'), d = autoLayout(doc, { fast: true }).recommended.drawing;
+    const g = d.items.find(b => b.id === 'g')!, a = d.items.find(b => b.id === 'a')!, by = g.x + inset - a.x;
+    a.x += by; a.titleBox.x += by;
+    d.canvas.x = g.x - left; d.canvas.w += 2;
+    expect(evaluate(makeNetwork(doc), d).errors).toEqual([]);
+    return { doc, d };
+  }
+
+  it('is the whole pixel before it when the nearest one would leave a child outside', () => {
+    for (const [left, inset, place] of [[16.5, 0, 16], [16.5, 0.1, 16], [16.7, 0.2, 16], [16.7, 0.4, 17], [16.5, 0.5, 17], [16.2, 0, 16]] as const) {
+      const { doc, d } = lone(left, inset), xml = renderAutoDrawio(d, 'auto', doc), all = cells(xml), g = all.get('pg-group~g')!, a = all.get('pg-node~a')!;
+      expect(number(g.geometry, 'x')).toBe(place);
+      expect(number(a.geometry, 'x')).toBeCloseTo(left + inset - place, 9);
+      expect(number(g.geometry, 'width') + place).toBeCloseTo(left + 80, 9);
+      expect(drawioProblems(doc, xml, d)).toEqual([]);
+    }
+  });
+
+  it('is on whole pixels and still around each child, for nested frames at any place', () => {
+    let seed = 7;
+    const part = () => (seed = seed * 48271 % 2147483647) % 21 / 20;
+    for (let run = 0; run < 300; run++) {
+      const d = site(), chain = ['f0', 'f1', 'f2', 'f3'];
+      d.canvas = { x: -part(), y: -part(), w: 700, h: 400 };
+      d.items = []; d.pins = [];
+      let x = part(), y = part();
+      chain.forEach((id, i) => { d.items.push(box(id, 'group', x, y, 400 - x, 300 - y, i ? { parent: chain[i - 1]! } : {})); x += part(); y += part(); });
+      d.items.push(box('n', 'node', x, y, 60, 40, { parent: 'f3' }));
+      const all = exported(d);
+      for (const [i, b] of d.items.entries()) {
+        const c = all.get((b.kind === 'group' ? 'pg-group~' : 'pg-node~') + b.id)!, r = placed(all, c, d);
+        if (b.kind === 'group') expect([number(c.geometry, 'x'), number(c.geometry, 'y')].map(Number.isInteger)).toEqual([true, true]);
+        else close(r, b);
+        expect(Math.max(Math.abs(r.x - b.x), Math.abs(r.y - b.y))).toBeLessThan(1);
+        if (i) expect(Math.min(number(c.geometry, 'x'), number(c.geometry, 'y'))).toBeGreaterThanOrEqual(-1e-9);
+      }
+    }
+  });
+
+  it('decides which body can hide a link: the frame that comes nearer paints before the link', () => {
+    for (const part of ['label', 'bend']) {
+      const { doc, drawing: d } = hiddenLabelSheet(), w = d.links[0]!;
+      // The label, or the bend, ends 0.1 px before the frame z, which then goes 0.45 px back.
+      if (part === 'bend') { w.points[2]!.x = w.points[3]!.x = 95; w.labelBox!.x = 80; }
+      for (const b of d.items.filter(b => ['z', 'c'].includes(b.id))) { b.x += 13.1; b.titleBox.x += 13.1; }
+      d.canvas.x = -16.35; d.canvas.w += 20;
+      expect(evaluate(makeNetwork(doc), d).errors).toEqual([]);
+      for (const items of [d.items, [...d.items].reverse()]) {
+        const xml = renderAutoDrawio({ ...d, items }, 'auto', doc), all = cells(xml);
+        expect(drawioProblems(doc, xml, d)).toEqual([]);
+        expect([...all.values()].find(c => c.source)!.parent).toBe('pg-group~g');
+      }
+    }
+  });
+
+  it('changes nothing on a sheet where each frame is on whole pixels, digit for digit', () => {
+    const doc = parse('groups: {g: {}, z: {parent: g}}\nnodes: {a: {group: z}}\nlinks: []'), d = autoLayout(doc, { fast: true }).recommended.drawing;
+    d.canvas.x += 0.06;
+    for (const b of d.items) { b.x += 0.06; b.titleBox.x += 0.06; }
+    const [g, z, a] = ['g', 'z', 'a'].map(id => d.items.find(b => b.id === id)!) as [Body, Body, Body], all = exported(d);
+    expect([g, z, a].map(b => b.x - d.canvas.x)).toEqual([16, 32, 48]);
+    // The subtraction has float noise, as it always had in the file.
+    expect(z.x - g.x).not.toBe(16);
+    expect(['pg-group~g', 'pg-group~z', 'pg-node~a'].map(id => number(all.get(id)!.geometry, 'x'))).toEqual([16, z.x - g.x, a.x - z.x]);
+  });
+
+  it('takes the size and the children along however small the distance is', () => {
+    const { d } = lone(16.0000008, 6), all = exported(d), g = all.get('pg-group~g')!.geometry, a = all.get('pg-node~a')!.geometry;
+    expect(number(g, 'x')).toBe(16);
+    expect(number(g, 'width')).toBeCloseTo(80.0000008, 10);
+    expect(number(a, 'x')).toBeCloseTo(6.0000008, 10);
   });
 });
