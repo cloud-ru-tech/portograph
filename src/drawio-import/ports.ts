@@ -71,32 +71,98 @@ function touches(box: Box, pill: Box) {
 
 interface Place extends PillPlace { slot: ResolvedPortSlot; dragged: boolean }
 
-/** A gap has no cell. On a frame the geometry records all slot positions,
- * gaps included. If each pill lands on a distinct old slot, the empty
- * interior slots give the new gaps. The layout has no leading or trailing gap.
- * On a side of another length a slot holds on to its corner or the middle, as the relative pill in it does. */
-function frameSlots(template: ResolvedPortSlot[], places: Place[], geometry: Geometry) {
-  const first = template[0];
-  if (first?.group === undefined || !places.length) return undefined;
-  const frame = geometry.groups.find(g => g.id === first.group)!.box;
-  const [start, size] = horizontal(first.side) ? [frame.x, frame.w] : [frame.y, frame.h];
-  const used = new Map<number, ResolvedPortSlot>();
-  for (const { slot, along, length, relative, same } of places) {
-    const index = template.findIndex(s => {
-      const at = geometry.fixedPoints?.[`group:${s.group}:${s.side}:${s.point}`];
-      return at !== undefined && Math.abs((relative ? alongAfter(at - start, size, length) : at - start) - along) <= same;
-    });
-    if (index < 0 || used.has(index)) return undefined;
-    used.set(index, slot);
+/** The slots of one side after the edit: a port, or a gap (undefined). `slotted` says that each port that came or moved is in a slot
+ * of the exported side. */
+interface SideList { slots: (ResolvedPortSlot | undefined)[]; slotted: boolean }
+
+/** The list is read again only for a port that a person dragged on this side, or that came to it. On a side with no such port,
+ * and with each of its ports, the exported list stays as it is, also when a new size of the owner makes two ports cross.
+ * A port that is here without an accepted place (`missing`) keeps its slot, as each port that nobody touched does. */
+function readSide(side: Side, template: ResolvedPortSlot[], places: Place[], missing: ResolvedPortSlot[], frame: boolean, geometry: Geometry, before: (a: Place, b: Place) => boolean): SideList {
+  const placeOf = new Map(places.map(p => [p.slot, p]));
+  const movers = places.filter(p => p.dragged || p.slot.side !== side);
+  const kept = template.filter(s => s.port && (placeOf.has(s) || missing.includes(s)));
+  const complete = kept.length === template.filter(s => s.port).length;
+  if (!movers.length && complete) return { slots: template, slotted: false };
+  const fixed = kept.filter(s => !movers.some(p => p.slot === s));
+  /** How many ports of `list` are on the wrong side of a port that goes in before index `at`. */
+  const crossed = (p: Place, list: (ResolvedPortSlot | undefined)[], at: number) => list.filter((s, i) => {
+    const other = s && placeOf.get(s);
+    return other && (i < at ? before(p, other) : before(other, p));
+  }).length;
+
+  const inSlots = frame ? frameSlots(template, fixed, movers, geometry, crossed) : undefined;
+  if (inSlots) {
+    // The layout has no gap at the start or the end of a list. Without these the list has other places.
+    const slots = trimmed(inSlots);
+    return { slots, slotted: slots.length === inSlots.length };
   }
-  const slots = template.map((_, i) => used.get(i));
-  const firstUsed = slots.findIndex(Boolean);
-  while (slots.length && !slots.at(-1)) slots.pop();
-  return slots.slice(firstUsed);
+  const order = [...fixed];
+  for (const p of movers) {
+    const cost = Array.from({ length: order.length + 1 }, (_, at) => crossed(p, order, at));
+    order.splice(cost.lastIndexOf(Math.min(...cost)), 0, p.slot);
+  }
+  // The same ports in another order: the gaps stay at their indices.
+  if (complete && !movers.some(p => p.slot.side !== side)) return { slots: template.map(s => s.port ? order.shift()! : undefined), slotted: false };
+  return { slots: betweenFixed(template, order, fixed, placeOf), slotted: false };
 }
 
-/** Read the port list of each declared owner. A missing pill keeps its
- * place after its last surviving predecessor. The comparison reports changes
+const trimmed = (slots: (ResolvedPortSlot | undefined)[]) => { const used = slots.flatMap((s, i) => s ? [i] : []); return used.length ? slots.slice(used[0], used.at(-1)! + 1) : []; };
+
+/** A gap has no cell. On a frame the geometry records the place of each slot, gaps included. A port that nobody touched keeps its
+ * slot. A port that came or moved takes a free slot at its place, and the free slots that are left are gaps. On a side of another
+ * length a slot holds on to its corner or the middle, as the relative pill in it does, so two slots can come to one place: then
+ * the port takes the one that agrees with the order on the drawing. */
+function frameSlots(template: ResolvedPortSlot[], fixed: ResolvedPortSlot[], movers: Place[], geometry: Geometry, crossed: (p: Place, list: (ResolvedPortSlot | undefined)[], at: number) => number) {
+  const first = template[0];
+  if (first?.group === undefined) return undefined;
+  const frame = geometry.groups.find(g => g.id === first.group)!.box;
+  const [start, size] = horizontal(first.side) ? [frame.x, frame.w] : [frame.y, frame.h];
+  const slots = template.map(s => fixed.includes(s) ? s : undefined);
+  for (const mover of movers) {
+    const { slot, along, length, relative, same } = mover;
+    const [best] = template.flatMap((s, i) => {
+      const at = geometry.fixedPoints?.[`group:${s.group}:${s.side}:${s.point}`];
+      if (at === undefined || slots[i]) return [];
+      const off = Math.abs((relative ? alongAfter(at - start, size, length) : at - start) - along);
+      return off <= same ? [{ i, off, wrong: crossed(mover, slots, i) }] : [];
+    }).sort((a, b) => a.wrong - b.wrong || a.off - b.off);
+    if (!best) return undefined;
+    slots[best.i] = slot;
+  }
+  return slots;
+}
+
+/** Ports came to the side or left it, and one has no slot of its own. The gaps between two ports that nobody touched stay. A port
+ * that came between them takes the nearest of these gaps. The other gaps go with the ports beside them. */
+function betweenFixed(template: ResolvedPortSlot[], order: ResolvedPortSlot[], fixed: ResolvedPortSlot[], placeOf: Map<ResolvedPortSlot, Place>) {
+  const out: (ResolvedPortSlot | undefined)[] = [];
+  let last: ResolvedPortSlot | undefined, came: ResolvedPortSlot[] = [];
+  const flush = (next?: ResolvedPortSlot) => {
+    const gaps = last && next ? template.slice(template.indexOf(last) + 1, template.indexOf(next)).filter(s => !s.port).length : 0;
+    const from = last && placeOf.get(last)?.along, to = next && placeOf.get(next)?.along;
+    const run: (ResolvedPortSlot | undefined)[] = came.length < gaps ? Array.from({ length: gaps }, () => undefined) : came;
+    let free = 0;
+    if (run !== came) came.forEach((slot, k) => {
+      const part = from === undefined || to === undefined || to <= from ? 0 : (placeOf.get(slot)!.along - from) / (to - from);
+      const at = Math.min(Math.max(Math.round(part * (gaps + 1)) - 1, free), gaps - came.length + k);
+      run[at] = slot;
+      free = at + 1;
+    });
+    out.push(...run);
+    came = [];
+  };
+  for (const slot of order) {
+    if (!fixed.includes(slot)) { came.push(slot); continue; }
+    flush(slot);
+    out.push(slot);
+    last = slot;
+  }
+  flush();
+  return out;
+}
+
+/** Read the port list of each declared owner. The comparison reports changes
  * of parent, binding data, text and missing or extra cells independently. */
 export function readPorts(original: ResolvedLayout, geometry: Geometry, reference: Map<string, DrawioCell>, edited: Map<string, DrawioCell>) {
   const changed = new Set<string>(), reports: string[] = [];
@@ -142,24 +208,13 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
     const result: ResolvedPortSlot[] = [];
     for (const side of SIDES) {
       const template = own.filter(s => s.side === side).sort((a, b) => a.order - b.order);
-      const carried = template.filter(s => s.port);
       // At a tie keep the carried order (also for coincident node pills).
-      const places = seen.filter(s => s.side === side).sort((a, b) => a.along - b.along || own.indexOf(a.slot) - own.indexOf(b.slot));
-      // A new size of a frame is no edit of its ports, also when it makes two of them cross.
-      if (frame && !places.some(p => p.dragged)) places.sort((a, b) => a.slot.order - b.slot.order);
-      const list = places.map(s => s.slot);
-      for (const slot of carried.filter(s => missing.includes(s))) {
-        const prev = carried.slice(0, carried.indexOf(slot)).reverse().find(s => list.includes(s));
-        list.splice(prev ? list.indexOf(prev) + 1 : 0, 0, slot);
-      }
-      if (!list.length) continue;
+      const before = (a: Place, b: Place) => (a.along - b.along || own.indexOf(a.slot) - own.indexOf(b.slot)) < 0;
+      const places = seen.filter(s => s.side === side).sort((a, b) => before(a, b) ? -1 : 1);
+      if (!places.length && !template.some(s => missing.includes(s))) continue;
+      const { slots, slotted } = readSide(side, template, places, missing, frame, geometry, before);
+      if (slotted) for (const { slot } of places) pillEdits.get(`pg:port:${slot.point}`)!.slotted = true;
       const align = template.some(s => s.align) ? { align: true as const } : {};
-      // Without a complete match to the measured slots, use the node rule:
-      // keep the gap indices when the number of pills stays the same.
-      const measured = list.length === places.length && frame ? frameSlots(template, places, geometry) : undefined;
-      // Without the gaps at its ends the list has other places.
-      if (measured?.length === template.length) for (const s of list) pillEdits.get(`pg:port:${s.point}`)!.slotted = true;
-      const slots = measured ?? (carried.length === list.length ? template.map(s => s.port ? list.shift()! : undefined) : list);
       slots.forEach((s, i) => result.push(s
         ? { ...owner, side, order: i + 1, point: s.point, port: s.port, ...align }
         : { ...owner, side, order: i + 1, point: `${id}:gap:${side}:${i + 1}`, ...align }));

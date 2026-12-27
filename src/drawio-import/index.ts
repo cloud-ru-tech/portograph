@@ -443,12 +443,14 @@ function formOfCells(cells: Map<string, DrawioCell>): 'older' | 'present' | unde
     const [node, port] = c.attrs[`pg-${end}`]?.split(':') ?? [];
     return port === undefined || cells.get(node!)?.attrs['pg-kind'] !== 'node' ? [] : [(end === 'from' ? c.source : c.target) ?? ''];
   }));
+  // A bus is a cell with its trunk pieces in it, and each tap ends on it. In the older form it is a line, and its taps end in the air.
+  const buses = kind('bus'), taps = all.filter(c => /^pg:bus:.*:tap:/.test(c.id));
   const present = [
-    cells.has('pg:legend'), some(bodies, c => c.style.has('points')), some(parts, c => c.geometry?.relative === true),
+    cells.has('pg:legend'), some(buses, c => c.vertex) && some(taps, c => cells.get(c.target ?? '')?.attrs['pg-kind'] === 'bus'), some(bodies, c => c.style.has('points')), some(parts, c => c.geometry?.relative === true),
     some(links, c => c.attrs.tags !== undefined), onPort.length > 1 && onPort.every(id => id.startsWith('pg:port:')),
   ].filter(Boolean).length;
   const older = [
-    legend && !cells.has('pg:legend'), some(bodies, c => !c.style.has('points')), some(parts, c => c.geometry?.relative === false),
+    legend && !cells.has('pg:legend'), some(buses, c => c.edge) && some(taps, c => c.target === undefined), some(bodies, c => !c.style.has('points')), some(parts, c => c.geometry?.relative === false),
     some(links, c => c.attrs.tags === undefined), onPort.length > 1 && !onPort.some(id => id.startsWith('pg:port:')), all.some(c => c.id.startsWith('pg:dot:')),
   ].filter(Boolean).length;
   return present > 1 && present > older ? 'present' : older > 1 && older > present ? 'older' : undefined;

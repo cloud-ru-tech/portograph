@@ -425,10 +425,12 @@ export function compareRenders(c: CompareInput) {
       }
       if (!te || !to || (near(te.rel[0], to.rel[0], 0.5) && near(te.rel[1], to.rel[1], 0.5))) continue;
       ends_changed = true;
-      if (onPort && (!tr || !near(te.rel[0], tr.rel[0]) || !near(te.rel[1], tr.rel[1]))) {
+      // The pin of the result counts on the edited box too, or a new size of the port can hide a new pin.
+      const kept = onPort && r ? terminal(c.E, r, k) : undefined;
+      if (onPort && (!kept || !near(te.rel[0], kept.rel[0]) || !near(te.rel[1], kept.rel[1]))) {
         const end = ends[k]!, other = ends[1 - k]!, port = anchors[k]!.replace('pg:port:', '');
-        const kept = 'node' in end ? `the end on the port ${port}` : `the ${within(c.input, end.group, 'group' in other ? other.group : other.node) ? 'inward' : 'outward'} end on ${port}`;
-        say('end', id, `the ${k === 0 ? 'from' : 'to'} pin moved in drawio; the layout keeps ${kept}`);
+        const stays = 'node' in end ? `the end on the port ${port}` : `the ${within(c.input, end.group, 'group' in other ? other.group : other.node) ? 'inward' : 'outward'} end on ${port}`;
+        say('end', id, `the ${k === 0 ? 'from' : 'to'} pin moved in drawio; the layout keeps ${stays}`);
       }
       if (onPort || ports[k]) continue;
       if (te.off > PX) say('end', id, `the ${k === 0 ? 'from' : 'to'} end is ${round(te.off)} px off the side of its node in drawio; a link end is on the side`);

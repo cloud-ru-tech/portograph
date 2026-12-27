@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
 import { parseInput } from '../src/parse.js';
 import { checkLayoutText } from '../src/layout-file/check.js';
 import { stringifyLayout } from '../src/layout-file/serialize.js';
@@ -15,7 +16,9 @@ import { Edit, fold } from './drawio-editor.js';
 
 const FILES = 'test/fixtures/drawio-import/edited', FORMS = 'test/fixtures/drawio-import/form-1', GROUP_PORTS = 'test/fixtures/group-ports/import-keeps-frame-slots';
 const text = (path: string) => readFileSync(path, 'utf8');
-const saved = (name: string) => importDrawio(parseInput(text(`${FILES}/${name}.yaml`)), text(`${FILES}/${name}.drawio`));
+const saved = (name: string, sheet = name) => importDrawio(parseInput(text(`${FILES}/${sheet}.yaml`)), text(`${FILES}/${name}.drawio`));
+/** The draw.io file with its diagram as plain text. The editor saves it compressed. */
+const inflated = (path: string) => text(path).replace(/<diagram>([^<]+)<\/diagram>/, (_, data: string) => `<diagram>${decodeURIComponent(inflateRawSync(Buffer.from(data, 'base64')).toString())}</diagram>`);
 /** The ports of an owner in a layout file: in one line for a small file, else one line for each owner. */
 const portLine = (layout: string, owner: string) => new RegExp(`^ports: \\{(?:.*, )?${owner}: ([^,}]*)`, 'm').exec(layout)?.[1]
   ?? new RegExp(`^ports:\\n(?: {2}.*\\n)*? {2}${owner}: (.*)$`, 'm').exec(layout)?.[1];
@@ -63,6 +66,67 @@ describe('a port that a person drags in a frame of another size', () => {
     const read = await gap.read();
     expect(read.reports.filter(r => r.startsWith('port '))).toEqual([]);
     expect(portLine(read.layout, 'rack')).toBe('E jack jack#2 - spare W align feed');
+  });
+});
+
+describe('a side whose ports a person did not touch', () => {
+  const gaps = 'E jack - - - - jack#2 spare W align feed';
+  it.each(['shorter-frame-with-gaps', 'shorter-frame-with-gaps-undo'])('keeps its gaps in %s', async name => {
+    const { layout, reports, errors } = await saved(name, 'drag-after-taller-frame');
+    expect(portLine(layout, 'rack')).toBe(gaps);
+    expect({ reports, errors }).toEqual({ reports: [], errors: [] });
+  });
+
+  it('keeps the slots of the other ports when a person drags one port in that frame', async () => {
+    const drag = async (port: string, dy: number) => {
+      const edit = new Edit(inflated(`${FILES}/shorter-frame-with-gaps.drawio`)).move(`pg:port:rack.${port}`, 0, dy);
+      return importDrawio(parseInput(text(`${FILES}/drag-after-taller-frame.yaml`)), edit.text());
+    };
+    const nudged = await drag('spare#1', 6);
+    expect(portLine(nudged.layout, 'rack')).toBe(gaps);
+    expect(nudged.reports).toEqual([expect.stringMatching(/^port pg:port:rack\.spare#1: the pill moved along side E/)]);
+    // The third gap and jack#2 are at one place in the shorter frame. The gap is free, and jack#2 keeps its slot.
+    const taken = await drag('jack#1', 21);
+    expect(portLine(taken.layout, 'rack')).toBe('E jack - - - jack#2 spare W align feed');
+  });
+
+  it('does not change the side of a port that a person made wider than its node', async () => {
+    const { layout, reports } = await saved('port-wider-than-its-node', 'pin-off-its-port');
+    expect(portLine(layout, 'a')).toBe('E p p#2');
+    expect(reports).toEqual([]);
+  });
+
+  it('keeps the gap between two ports of a node when a third one goes to another side', async () => {
+    const s = await open('portograph: 3\ngroups: {out: {}}\nnodes: {box: {group: out, ports: [p, q, r, s]}}\nlinks: []\n', 'layout: 1\nnodes: {box: 1-2 1-2 fill}\nports: {box: E p - q r s}\nlinks: {}\n');
+    s.edit.move('pg:port:box.r#1', -s.edit.box('box').w, 0);
+    expect(portLine((await s.read()).layout, 'box')).toBe('E p - q s W r');
+  });
+});
+
+describe('a port that comes to a side with gaps', () => {
+  // `s` comes from the side W to a place between two of the ports of E.
+  it.each([
+    ['node', 'p - q r', 'p', 'q', 'p s q r'], ['node', 'p - - - q r', 'p', 'q', 'p - s - q r'], ['node', 'p - q r', 'q', 'r', 'p - q s r'],
+    ['group', 'p - q r', 'p', 'q', 'p s q r'], ['group', 'p - - - q r', 'p', 'q', 'p - s - q r'], ['group', 'p - q r', 'q', 'r', 'p - q s r'],
+  ])('on a %s with E %s, between %s and %s: E %s', async (kind, list, above, below, expected) => {
+    const s = await open(kind === 'group'
+      ? 'portograph: 3\ngroups: {box: {ports: [p, q, r, s]}}\nnodes: {m: {group: box}}\nlinks: []\n'
+      : 'portograph: 3\ngroups: {out: {}}\nnodes: {box: {group: out, ports: [p, q, r, s]}}\nlinks: []\n', `layout: 1\nnodes: {${kind === 'group' ? 'm' : 'box'}: 1-4 1-2 fill}\nports: {box: E ${list} W s}\nlinks: {}\n`);
+    const at = (port: string) => centre(s.edit.box(`pg:port:box.${port}#1`));
+    s.edit.centreAt('pg:port:box.s#1', at(above)[0], (at(above)[1] + at(below)[1]) / 2);
+    const { layout, reports } = await s.read();
+    expect(portLine(layout, 'box')).toBe(`E ${expected}`);
+    expect(reports).toEqual([]);
+  });
+});
+
+describe('the limit of a slot', () => {
+  it.each([[0.9, 'E jack jack#2 - spare W align feed'], [1.1, 'E jack - jack#2 spare W align feed']])('reads a drop %s px beside a gap as %s', async (off, list) => {
+    const s = await open(text(`${FILES}/drag-after-taller-frame.yaml`), text(`${FILES}/drag-after-taller-frame.layout.yaml`)), y = (port: string) => centre(s.edit.box(`pg:port:rack.${port}`))[1];
+    s.edit.move('pg:port:rack.jack#2', 0, y('jack#2') - y('spare#1') + off);
+    const { layout, reports } = await s.read();
+    expect(portLine(layout, 'rack')).toBe(list);
+    expect(reports).toHaveLength(off < 1 ? 0 : 1);
   });
 });
 
@@ -150,6 +214,29 @@ describe.each(['group', 'node'] as const)('two edits on a %s with ports', kind =
   });
 });
 
+describe.each(['group', 'node'] as const)('one edit of a %s with gaps between its ports', kind => {
+  const yaml = kind === 'group'
+    ? 'portograph: 3\ngroups: {box: {ports: [p, q, r]}, near: {}, far: {}}\nnodes: {m: {group: box}, n: {group: near}, o: {group: far}}\nlinks: [[n, o]]\n'
+    : 'portograph: 3\ngroups: {out: {}}\nnodes: {box: {group: out, ports: [p, q, r]}, n: {group: out}, o: {group: out}}\nlinks: [[n, o]]\n';
+  // A gap is only between two ports: next to the first one, in the middle, and next to the last one.
+  const lists = ['p - - - q r', 'p - q - r', 'p q - - - r', 'p - - q - - r'];
+  it.each(SIDES.flatMap(side => lists.map(list => [side, list] as const)))('%s %s: a new size or place keeps the ports, the links and the other nodes', async (side, list) => {
+    const layout = `layout: 1\nnodes: {${kind === 'group' ? 'm' : 'box'}: 3-5 3-5 fill, n: 1 1, o: 1 7}\nports: {box: ${side} ${list}}\nlinks: {n~o: N N}\n`;
+    const input = parseInput(yaml), checked = checkLayoutText(input, layout).resolved!, { geometry, routes } = await routeLayout(input, checked), xml = renderDrawio(input, geometry, routes, { layout });
+    const rest = (l: typeof checked) => ({ ports: l.ports, links: l.links.map(x => x.route ?? 'auto'), nodes: l.nodes.filter(n => n.id !== 'box' && n.id !== 'm') });
+    const edits = [...SIDES.flatMap(edge => [-61, -44, -23, -9, 12, 40].map(by => [`${edge} ${by}`, (e: Edit) => grow(e, 'box', edge, by)] as const)),
+      ...[[7, 0], [0, 7], [-9, 11], [60, 0], [0, -60]].map(([x, y]) => [`move ${x} ${y}`, (e: Edit) => e.move('box', x!, y!)] as const)];
+    for (const [name, change] of edits) {
+      const edit = new Edit(xml);
+      change(edit);
+      const read = await importDrawio(input, edit.text()), after = checkLayoutText(input, read.layout);
+      expect(after.errors, name).toEqual([]);
+      expect(rest(after.resolved!), `${name} ${read.layout}`).toEqual(rest(checked));
+      expect(read.reports.filter(x => x.startsWith('port ')), name).toEqual([]);
+    }
+  });
+});
+
 describe('the absolute ports of an older file', () => {
   it('keeps the present reading of a drag in a taller frame', async () => {
     const s = await open(text(`${FILES}/drag-after-taller-frame.yaml`), text(`${FILES}/drag-after-taller-frame.layout.yaml`), renderFormOne);
@@ -165,6 +252,11 @@ describe('the end of a link on a port', () => {
     expect(reports).toEqual([expect.stringMatching(/^end a\.p~b: the from pin moved in drawio; the layout keeps the end on the port a\.p#1/)]);
   });
 
+  it('names the pin also when the port has another size, and not the size alone', async () => {
+    expect((await saved('narrower-port', 'pin-off-its-port')).reports).toEqual([]);
+    expect((await saved('narrower-port-and-pin-off', 'pin-off-its-port')).reports).toEqual([expect.stringMatching(/^end a\.p~b: the from pin moved in drawio; the layout keeps the end on the port a\.p#1/)]);
+  });
+
   it.each([['exitDx', 12], ['exitDy', -9], ['exitX', 0.5], ['exitY', 0]])('names a new %s', async (key, value) => {
     const s = await open(text(`${FILES}/pin-off-its-port.yaml`), text(`${FILES}/pin-off-its-port.layout.yaml`));
     s.edit.style('a.p~b', { [key]: value });
@@ -176,6 +268,16 @@ describe('the end of a link on a port', () => {
     const { layout, reports } = await importDrawio(input, text(`${FILES}/wider-port-of-every-route.drawio`));
     expect(reports).toEqual([]);
     expect(layout).toBe(stringifyLayout(checkLayoutText(input, text(`${FORMS}/every-route.layout.yaml`)).resolved!));
+  });
+
+  it('compares the channels of a dragged line without the part that a wider port covers', async () => {
+    const plain = await open(text(`${FORMS}/every-route.yaml`), text(`${FORMS}/every-route.layout.yaml`)), wide = await open(text(`${FORMS}/every-route.yaml`), text(`${FORMS}/every-route.layout.yaml`));
+    const g = wide.edit.geometry('pg:port:sw.p2#1');
+    g.setAttribute('width', String(Number(g.getAttribute('width')) + 38));
+    for (const s of [plain, wide]) s.edit.waypoints('trunk', s.edit.points('trunk').map(([x, y]) => [x + 2, y]));
+    const a = await plain.read(), b = await wide.read();
+    expect(a.reports).toEqual([]);
+    expect(b).toEqual(a);
   });
 
   it('reads a run that a person dragged on a link whose port is wider', async () => {
@@ -190,6 +292,18 @@ describe('the end of a link on a port', () => {
 });
 
 describe('a file whose form does not fit its cells', () => {
+  it('finds each form by its bus, in a file without a legend and a port', async () => {
+    const stem = 'test/fixtures/review-08/bus-check', layout = text(`${stem}.layout.yaml`), input = parseInput(text(`${stem}.input.yaml`)), checked = checkLayoutText(input, layout).resolved!;
+    const { geometry, routes } = await routeLayout(input, checked), options = { layout, legend: false };
+    const present = renderDrawio(input, geometry, routes, options), older = renderFormOne(input, geometry, routes, options);
+    for (const file of [present.replace(' pg-form="2"', ''), older.replace('pg-schema="1"', 'pg-schema="1" pg-form="2"')]) {
+      const read = await importDrawio(input, file);
+      expect(read.reports).toEqual([expect.stringMatching(/^origin pg:root: /)]);
+      expect(read.layout).toBe(stringifyLayout(checked));
+    }
+    for (const file of [present, older]) expect((await importDrawio(input, file)).reports).toEqual([]);
+  });
+
   const REFUSED = /^(?:auto|ends) /;
   it.each(['every-route', 'every-class'])('reads %s of the present form without its pg-form', async name => {
     const s = await open(text(`${FORMS}/${name}.yaml`), text(`${FORMS}/${name}.layout.yaml`));
