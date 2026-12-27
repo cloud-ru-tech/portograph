@@ -55,18 +55,29 @@ export function drawioTree(d: Pick<Drawing, 'items' | 'links' | 'pins'>, lines: 
   const visit = (b: Body) => { order.push(b); siblings(children.get(b.id) ?? []).forEach(visit); };
   siblings(children.get(undefined) ?? []).forEach(visit);
 
-  /** `list` with each body after the siblings that must paint first. A contradiction costs as few links as the next step can.
-   * `list` is in the order of `haloOrder`, which is total and decides the rest. */
+  /** `list` with each body after the siblings that must paint first. When each body waits for another one, there is a
+   * contradiction. Then only a body of a contradiction that waits for nothing outside it can be next, so no other link pays for it.
+   * Among these, the next one costs the fewest links, and then `list` decides, which is in the total order of `haloOrder`. */
   function siblings(list: Body[]) {
     const left = [...list], done: Body[] = [], unmet = new Map(list.map(b => [b.id, 0]));
     const change = (b: Body, sign: 1 | -1) => { for (const [id, n] of before.get(b.id) ?? []) if (unmet.has(id)) unmet.set(id, unmet.get(id)! + sign * n); };
+    /** The bodies of `left` that wait for `b`, directly or through others. */
+    const waiting = (b: Body) => {
+      const found = new Set<string>(), todo = [b.id];
+      for (const at of todo) for (const id of before.get(at)?.keys() ?? []) if (unmet.has(id) && !found.has(id)) { found.add(id); todo.push(id); }
+      return found;
+    };
+    const contradicting = () => {
+      const after = new Map(left.map(b => [b.id, waiting(b)]));
+      return left.filter(b => left.every(a => !after.get(a.id)!.has(b.id) || after.get(b.id)!.has(a.id)));
+    };
     for (const b of list) change(b, 1);
     while (left.length) {
-      let best = 0;
-      for (let i = 1; i < left.length && unmet.get(left[best]!.id)!; i++) if (unmet.get(left[i]!.id)! < unmet.get(left[best]!.id)!) best = i;
-      const [next] = left.splice(best, 1);
-      done.push(next!);
-      change(next!, -1);
+      const next = left.find(b => !unmet.get(b.id)) ?? contradicting().reduce((a, b) => unmet.get(b.id)! < unmet.get(a.id)! ? b : a);
+      done.push(next);
+      left.splice(left.indexOf(next), 1);
+      unmet.delete(next.id);
+      change(next, -1);
     }
     return done;
   }

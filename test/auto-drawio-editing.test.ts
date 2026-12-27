@@ -140,6 +140,26 @@ describe('the parent of a link in draw.io', () => {
     expect([...exported(turned).keys()].filter(id => /^pg-(group|node)~/.test(id))).toEqual([...exported(d).keys()].filter(id => /^pg-(group|node)~/.test(id)));
   });
 
+  it('is that frame for each link outside a contradiction', () => {
+    // The two links of `b` go through `z` and the two links of `z` through `b`. The one link of `c` goes through `b`, so `c` waits
+    // for one link only, less than `b` and `z`. But `c` is in no contradiction: `b` can still paint before it.
+    const d: Drawing = { canvas: { x: 0, y: 0, w: 980, h: 680 }, items: [], pins: [], links: [] };
+    for (const [group, x, y, side, lane, count] of [['z', 40, 100, 'E', 385, 4], ['b', 350, 145, 'W', 265, 4], ['c', 660, 190, 'W', 575, 2]] as const) {
+      d.items.push(box(group, 'group', x, 30, 260, 600));
+      const at = (i: number) => p(x + (side === 'E' ? 170 : 90), y + i * 135);
+      for (let i = 0; i < count; i++) {
+        d.items.push(box(group + i, 'node', x + 90, at(i).y - 20, 80, 40, { parent: group }));
+        d.pins.push(dot(`${group}${i}.p`, group + i, side, at(i)));
+        if (i % 2) d.links.push(wire(group + i, `${group}${i - 1}.p`, `${group}${i}.p`, at(i - 1), p(lane, at(i - 1).y), p(lane, at(i).y), at(i)));
+      }
+    }
+    for (const drawing of [d, { ...d, items: [...d.items].reverse(), links: [...d.links].reverse(), pins: [...d.pins].reverse() }]) {
+      const all = exported(drawing);
+      expect(['c1', 'z1', 'z3', 'b1', 'b3'].map(id => link(all, id).parent)).toEqual(['pg-group~c', 'pg-group~z', 'pg-group~z', 'pg-layer~diagram', 'pg-layer~diagram']);
+      expect(painted(all, 'pg-group~b', 'pg-group~c', 'pg-group~z')).toEqual(['pg-group~b', 'pg-group~c', 'pg-group~z']);
+    }
+  });
+
   it('is the frame for each inner link of two frames with detours, with the full and the fast search', () => {
     const doc = parse(readFileSync('goldens/synthetic/two-rank-rows-of-one-frame-are-ordered-together.yaml', 'utf8'));
     for (const fast of [false, true]) {
