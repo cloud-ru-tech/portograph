@@ -18,7 +18,8 @@ import { element, escapeText, num } from '../render/xml.js';
 import type { Body, Caption, Drawing, Point, Rect, Terminal, Wire } from './types.js';
 
 import { paint, mediaStyles, type Paint, type AutoTheme } from './snack.js';
-import { iconPath } from '../render/icons.js';
+import { ICON_TILE, iconPath } from '../render/icons.js';
+import { profileIconStyle } from '../render/icon-stencil.js';
 import { legend } from './legend.js';
 import { content, sizedName, startInset, textLines } from './name-box.js';
 import { NOTE_FONT } from './network.js';
@@ -195,9 +196,9 @@ function textBlock(caption: Caption, box: Rect, fill: string, extra: Record<stri
 const tooltip = (text: string | undefined) => text === undefined ? '' : element('title', {}, escapeText(text));
 
 function glyph(b:Body,ink:Paint) {
-  return element('rect',{width:24,height:24,rx:4,fill:ink.tile(b)})+
-    element('path',{d:iconPath((b.cardIcon??b.stackedIcon)!),transform:'translate(3 3) scale(0.75)',
-      fill:'none',stroke:ink.glyph,'stroke-width':1.7,'stroke-linejoin':'round'});
+  return element('rect',{width:ICON_TILE.size,height:ICON_TILE.size,rx:ICON_TILE.radius,fill:ink.tile(b)})+
+    element('path',{d:iconPath((b.cardIcon??b.stackedIcon)!),transform:`translate(${ICON_TILE.inset} ${ICON_TILE.inset}) scale(${ICON_TILE.scale})`,
+      fill:'none',stroke:ink.glyph,'stroke-width':ICON_TILE.strokeWidth,'stroke-linejoin':'round'});
 }
 
 /** The reserved strip keeps unrelated cables clear of the label and bar.
@@ -223,7 +224,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
   const group = b.kind === 'group';
   const {box,tile,subtitle}=content(b);
   const alignment=b.contentStyle==='card' ? {'text-anchor':'start'} : {};
-  const icon=tile?element('g',{class:'pg-tile',transform:'translate('+tile.x+' '+tile.y+') scale('+num(tile.w/24)+')'},glyph(b,palette)):'';
+  const icon=tile?element('g',{class:'pg-tile',transform:'translate('+tile.x+' '+tile.y+') scale('+num(tile.w/ICON_TILE.size)+')'},glyph(b,palette)):'';
   const face=palette.box(group,depth);
   const shape = element('rect', {
     x: b.x, y: b.y, width: b.w, height: b.h, rx: face.radius,
@@ -579,11 +580,9 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
           style:style({...native.shape,...FIXED})},anchoredGeometry(native.box,b,{x:0.5,y:0})));
         continue;
       }
-      const icon=element('svg',{xmlns:'http://www.w3.org/2000/svg',width:24,height:24,viewBox:'0 0 24 24'},
-        glyph(b,paint(theme,'svg')));
       const mark=bound.icon(b);
       cells.push(object(claim(mark.cell),'',mark.attributes,{parent:id,vertex:1,
-        style:style({shape:'image',image:'data:image/svg+xml,'+encodeURIComponent(icon),imageAspect:0,...FIXED})},
+        style:style({...profileIconStyle(key,palette.tile(b),palette.glyph),...FIXED})},
         anchoredGeometry(tile,b,{x:0.5,y:0})));
     }
   }

@@ -3,6 +3,7 @@ import { autoLayout, makeNetwork, parseTopology, renderAutoDrawio, renderAutoSvg
 import { compose, finishDrawing } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
 import { iconPath } from '../src/render/icons.js';
+import { iconStencilShape } from '../src/render/icon-stencil.js';
 
 function replay(source:string) {
   const doc=parseTopology(source);
@@ -64,6 +65,6 @@ primaryPath: [across,join,down]`);
     const d=replay('sheet: {nodeContent: card}\nnodes: {a: {icon: '+name+'}}\nlinks: []');
     const star=iconPath('default');
     expect(renderAutoSvg(d)).toContain('d="'+star+'"');
-    expect(renderAutoDrawio(d)).toContain(encodeURIComponent(star));
+    expect(renderAutoDrawio(d)).toContain('shape='+iconStencilShape('default')+';');
   });
 });
