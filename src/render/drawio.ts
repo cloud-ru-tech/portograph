@@ -211,6 +211,8 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   for (const { bus, taps } of buses) {
     const lp = paint.link(bus.link.class), holder = tree.parents.get(bus.id), box = busBox(bus), { labelBox } = bus;
     const line = { strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100, dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1 };
+    // The pointer finds a trunk piece or the caption, and not the bus, so these have the tooltip.
+    const tooltip = escapeText(bus.full);
     // Each tap one time, from its node or its port to its place on the trunk.
     for (const { tap, from } of taps) {
       const dot = bus.dots.find(d => d.id === `${bus.id}:${tap.node}`);
@@ -225,12 +227,12 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       // draw.io draws `shape=line` through the middle of the cell. A new size of the bus changes only the length of a piece.
       const flat = a[1] === b[1], x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]), thick = 6;
       const piece = flat ? { x, y: y - thick / 2, w: Math.abs(b[0] - a[0]), h: thick } : { x: x - thick / 2, y, w: thick, h: Math.abs(b[1] - a[1]) };
-      cells.push(element('mxCell', { id: `pg:bus:${bus.id}:trunk:${i}`, vertex: 1, parent: bus.id,
+      cells.push(object(`pg:bus:${bus.id}:trunk:${i}`, '', { tooltip }, { vertex: 1, parent: bus.id,
         style: style({ shape: 'line', ...(flat ? {} : { direction: 'south' }), ...line, ...PART, resizable: undefined, [flat ? 'resizeWidth' : 'resizeHeight']: 1 }) },
         anchoredGeometry(piece, box, { x: fraction(x, box.x, box.w), y: fraction(y, box.y, box.h) })));
     });
-    // The caption keeps its place on the trunk when a person changes the size of the bus. The pointer finds it and not the bus, so it has the tooltip.
-    cells.push(object(`pg:bus:${bus.id}:caption`, bus.text, { tooltip: escapeText(bus.full) }, { vertex: 1, parent: bus.id,
+    // The caption keeps its place on the trunk when a person changes the size of the bus.
+    cells.push(object(`pg:bus:${bus.id}:caption`, bus.text, { tooltip }, { vertex: 1, parent: bus.id,
       style: style({ ...font, fontSize: RENDER_FONTS.link.fontSize, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, align: 'center', verticalAlign: 'middle', fillColor: 'none', strokeColor: 'none', ...PART }) },
       anchoredGeometry(labelBox, box, { x: fraction(labelBox.x + labelBox.w / 2, box.x, box.w), y: fraction(labelBox.y + labelBox.h / 2, box.y, box.h) })));
   }

@@ -195,7 +195,8 @@ describe('a bus and the legend of a hand layout in draw.io', () => {
     const wrapper = edit.cell('mesh').parentNode as Element;
     // The caption is a part, so a click on it takes the bus, and a double-click edits its text.
     expect(cell('pg:bus:mesh:caption')).toMatchObject({ parent: 'mesh', label: bus.text, style: { part: '1', movable: '0' } });
-    expect((edit.cell('pg:bus:mesh:caption').parentNode as Element).getAttribute('tooltip')).toBe(bus.full);
+    // The pointer finds the caption or a trunk piece, and not the bus, so these have the tooltip.
+    for (const id of ['pg:bus:mesh:caption', ...bus.trunk.map((_, i) => `pg:bus:mesh:trunk:${i}`)]) expect(cell(id).attributes.tooltip).toBe(bus.full);
     expect(['pg-kind', 'links'].map(k => wrapper.getAttribute(k))).toEqual(['bus', bus.links.join(' ')]);
     expect(edit.cell('mesh').getAttribute('parent')).toBe('east');
     // Nodes can stand inside the box of a bent trunk, so only the trunk and the caption take a click.
