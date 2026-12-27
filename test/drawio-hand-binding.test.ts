@@ -38,8 +38,9 @@ function wrappers(text: string): XmlElement[] {
 }
 const attributes = (e: XmlElement): Record<string, string> =>
   Object.fromEntries(Array.from({ length: e.attributes.length }, (_, i) => [e.attributes.item(i)!.name, e.attributes.item(i)!.value]));
-/** The keys that are not meta: the cell id, its text, the `pg-*` keys and the generated tooltip. */
-const NOT_META = /^(?:id|label|tooltip|pg-.*)$/;
+/** The keys that are not meta: the cell id, its text, the `pg-*` keys, the generated tooltip and the generated tags, which
+ * only the automatic export writes. */
+const NOT_META = /^(?:id|label|tooltip|tags|pg-.*)$/;
 const meta = (e: XmlElement) => Object.fromEntries(Object.entries(attributes(e)).filter(([key]) => !NOT_META.test(key)));
 /** What a reader binds to: the kind, the id and the meta of each cell with a `pg-id`, sorted. */
 const identities = (text: string) => wrappers(text).filter(e => e.hasAttribute('pg-id'))
