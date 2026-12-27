@@ -11,6 +11,8 @@ export interface DrawioCell {
   parent?: string;
   vertex: boolean;
   edge: boolean;
+  /** True for a frame that is folded. */
+  collapsed: boolean;
   source?: string;
   target?: string;
   style: Map<string, string>;
@@ -38,9 +40,9 @@ export function readDrawio(text: string): Map<string, DrawioCell> {
     if (id === undefined) continue;
     if (cells.has(id)) throw new Error('Duplicate draw.io cell identifier');
     cells.set(id, {
-      id, parent: cell.attrs.parent, vertex: cell.attrs.vertex === '1', edge: cell.attrs.edge === '1',
+      id, parent: cell.attrs.parent, vertex: cell.attrs.vertex === '1', edge: cell.attrs.edge === '1', collapsed: cell.attrs.collapsed === '1',
       source: cell.attrs.source, target: cell.attrs.target, style: parseStyle(cell.attrs.style ?? ''),
-      attrs: wrapped ? element.attrs : {}, value: (wrapped ? element.attrs.label : cell.attrs.value) ?? '', geometry: geometryOf(cell.children.find(c => c.name === 'mxGeometry')),
+      attrs: wrapped ? element.attrs : {}, value: (wrapped ? element.attrs.label : cell.attrs.value) ?? '', geometry: geometryOf(cell.children.find(c => c.name === 'mxGeometry'), cell.attrs.collapsed === '1'),
     });
   }
   checkParents(cells);
@@ -93,15 +95,18 @@ export function parseStyle(style: string): Map<string, string> {
   return map;
 }
 
-function geometryOf(element: XmlElement | undefined): DrawioCell['geometry'] {
+/** The geometry of a cell. A folded frame has the size of its title, and its open size in `alternateBounds`: its place is the
+ * one that it was dragged to, and its size is the open one. */
+function geometryOf(element: XmlElement | undefined, collapsed: boolean): DrawioCell['geometry'] {
   if (!element) return undefined;
   const n = (v: string | undefined) => v === undefined ? 0 : Number(v);
   const array = element.children.find(c => c.name === 'Array' && c.attrs.as === 'points');
   const points = (array?.children ?? []).filter(c => c.name === 'mxPoint').map(p => [n(p.attrs.x), n(p.attrs.y)] as Point);
   const offset = element.children.find(c => c.name === 'mxPoint' && c.attrs.as === 'offset');
   const point = (as: string): Point | undefined => { const p = element.children.find(c => c.name === 'mxPoint' && c.attrs.as === as); return p ? [n(p.attrs.x), n(p.attrs.y)] : undefined; };
+  const size = (collapsed ? element.children.find(c => c.name === 'mxRectangle' && c.attrs.as === 'alternateBounds') : undefined) ?? element;
   const sourcePoint = point('sourcePoint'), targetPoint = point('targetPoint');
-  return { x: n(element.attrs.x), y: n(element.attrs.y), w: n(element.attrs.width), h: n(element.attrs.height), relative: element.attrs.relative === '1', points,
+  return { x: n(element.attrs.x), y: n(element.attrs.y), w: n(size.attrs.width), h: n(size.attrs.height), relative: element.attrs.relative === '1', points,
     offset: offset ? [n(offset.attrs.x), n(offset.attrs.y)] : [0, 0], ...(sourcePoint ? { sourcePoint } : {}), ...(targetPoint ? { targetPoint } : {}) };
 }
 

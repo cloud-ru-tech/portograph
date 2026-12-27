@@ -100,6 +100,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     return cells;
   }
   const reference = renderCells(routed);
+  keepEndsOfDeletedPorts(reference, edited);
   // A vertex without geometry has lost its coordinate system. Report
   // that cell and keep the original origin for the children and pins.
   const missingGeometry: string[] = [];
@@ -427,6 +428,17 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
 }
 
 const issueText = (e: LayoutIssue) => `${e.severity} ${e.code} ${e.path}: ${e.message}`;
+
+/** draw.io takes a link end off a port that a person deletes. The edit is the port, which has its own report, and the link keeps
+ * its end. An end that leaves a port that is still there, or goes to another cell, is a reconnection. */
+function keepEndsOfDeletedPorts(reference: Map<string, DrawioCell>, edited: Map<string, DrawioCell>) {
+  for (const [id, { source, target }] of reference) {
+    const cell = edited.get(id), gone = (end?: string) => end !== undefined && end.startsWith('pg:port:') && !edited.has(end);
+    if (!cell?.edge) continue;
+    if (cell.source === undefined && gone(source)) cell.source = source;
+    if (cell.target === undefined && gone(target)) cell.target = target;
+  }
+}
 
 /** An edge changed when its ends, its pinned points, its style or its line in absolute pixels changed. */
 function edgeChanged(refCells: Map<string, DrawioCell>, a: DrawioCell, curCells: Map<string, DrawioCell>, b: DrawioCell): boolean {

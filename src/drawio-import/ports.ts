@@ -7,6 +7,8 @@ import type { Box, DrawioCell, Point } from './model.js';
 /** In px, a centre within half a pixel of the frame line or a measured slot
  * still occupies it after draw.io rounds the coordinates. */
 const SAME = 0.5;
+/** In px, the same for a relative cell: draw.io writes its offset in whole px after each move, which adds up to 0.5. */
+const SAME_RELATIVE = 1;
 const horizontal = (side: Side) => side === 'N' || side === 'S';
 
 export function sideOf(box: Box, p: Point): { side: Side; off: number } {
@@ -15,21 +17,31 @@ export function sideOf(box: Box, p: Point): { side: Side; off: number } {
   return { side, off };
 }
 
-/** Measure a pill in its owner's coordinates, independently of the XML parent. */
+/** Measure a pill in its owner's coordinates, independently of the XML parent. `same` is how near in px two places are one.
+ * A relative pill that a person drops in another cell jumps, because draw.io then takes its fraction of that cell. Where it
+ * lands says nothing about its node, so a node pill has a place in another cell only while it touches a side of its node. */
 export function pillPlace(cells: Map<string, DrawioCell>, owner: string, key: string, frame: boolean) {
   const box = absoluteBox(cells, owner), pill = absoluteBox(cells, key);
   if (!box || !pill) return undefined;
   const x = pill.x + pill.w / 2, y = pill.y + pill.h / 2;
-  const { side, off } = sideOf(box, [x, y]);
+  const { side, off } = sideOf(box, [x, y]), cell = cells.get(key)!, relative = cell.geometry!.relative;
+  if (!frame && relative && cell.parent !== owner && !touches(box, pill)) return undefined;
   const along = horizontal(side) ? x - box.x : y - box.y;
   const length = horizontal(side) ? box.w : box.h;
   const rel: Point = frame ? [x - box.x, y - box.y] : [pill.x - box.x, pill.y - box.y];
-  return { side, off, along, length, rel };
+  return { side, off, along, length, rel, same: relative ? SAME_RELATIVE : SAME };
+}
+
+/** A pill lies over a part of the outline of its owner: it meets the box and is not wholly inside it. */
+function touches(box: Box, pill: Box) {
+  const meets = (inset: number) => pill.x < box.x + box.w - inset && pill.x + pill.w > box.x + inset && pill.y < box.y + box.h - inset && pill.y + pill.h > box.y + inset;
+  const inside = pill.x > box.x && pill.x + pill.w < box.x + box.w && pill.y > box.y && pill.y + pill.h < box.y + box.h;
+  return meets(0) && !inside;
 }
 
 export type PillPlace = NonNullable<ReturnType<typeof pillPlace>>;
 
-interface Place { slot: ResolvedPortSlot; side: Side; along: number }
+interface Place { slot: ResolvedPortSlot; side: Side; along: number; same: number }
 
 /** A gap has no cell. On a frame the geometry records all slot positions,
  * gaps included. If each pill lands on a distinct old slot, the empty
@@ -40,10 +52,10 @@ function frameSlots(template: ResolvedPortSlot[], places: Place[], geometry: Geo
   const frame = geometry.groups.find(g => g.id === first.group)!.box;
   const start = horizontal(first.side) ? frame.x : frame.y;
   const used = new Map<number, ResolvedPortSlot>();
-  for (const { slot, along } of places) {
+  for (const { slot, along, same } of places) {
     const index = template.findIndex(s => {
       const at = geometry.fixedPoints?.[`group:${s.group}:${s.side}:${s.point}`];
-      return at !== undefined && Math.abs(at - start - along) <= SAME;
+      return at !== undefined && Math.abs(at - start - along) <= same;
     });
     if (index < 0 || used.has(index)) return undefined;
     used.set(index, slot);
@@ -81,25 +93,25 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
         missing.push(slot);
         continue;
       }
-      const { side, off, along, length } = place;
+      const { side, off, along, length, same } = place;
       if (frame) {
         // recursiveResize=0 leaves children at their old coordinates. Only
         // a drag of the centre relative to the frame edits the port.
         const before = pillPlace(reference, id, key, true)!;
-        if (before.rel.every((v, i) => Math.abs(v - place.rel[i]!) <= SAME)) {
+        if (before.rel.every((v, i) => Math.abs(v - place.rel[i]!) <= same)) {
           framePlaces.set(key, before);
-          seen.push({ slot, side: slot.side, along: before.along });
+          seen.push({ slot, side: slot.side, along: before.along, same });
           continue;
         }
-        if (!Number.isFinite(along + off) || off > SAME || along <= SAME || along >= length - SAME) {
-          const reason = off > SAME ? 'off the frame line' : 'at or beyond a frame corner';
+        if (!Number.isFinite(along + off) || off > same || along <= same || along >= length - same) {
+          const reason = off > same ? 'off the frame line' : 'at or beyond a frame corner';
           reports.push(`port ${key}: the centre is ${reason} in drawio, so the port keeps its carried side ${slot.side}`);
           missing.push(slot);
           continue;
         }
         framePlaces.set(key, place);
       }
-      seen.push({ slot, side, along });
+      seen.push({ slot, side, along, same });
     }
     const result: ResolvedPortSlot[] = [];
     for (const side of SIDES) {

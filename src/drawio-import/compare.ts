@@ -229,6 +229,7 @@ export function compareRenders(c: CompareInput) {
       && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k))));
     if (keys.length) say('style', id, `${keys.map(k => `${k}=${e.style.get(k) ?? '(none)'}`).join(', ')} in drawio; the layout file holds no style, edit the input file`);
     data(id, e, o, r, CELL_TEXT);
+    if (e.collapsed && !o.collapsed) say('folded', id, 'the frame is folded in drawio; the layout file holds no fold state, so the next export opens it');
     if (!r) {
       // A refused automatic route has no edge in the preview. Its absence
       // must not suppress a moved label or a floating pin on the edited edge.
@@ -344,7 +345,7 @@ export function compareRenders(c: CompareInput) {
       return { ...me, rank };
     };
     const o = place(c.O), e = place(c.E), r = place(c.R);
-    if (!o || !e || !r || (near(o.rel[0], e.rel[0], 0.5) && near(o.rel[1], e.rel[1], 0.5))) return;
+    if (!o || !e || !r || (near(o.rel[0], e.rel[0], e.same) && near(o.rel[1], e.rel[1], e.same))) return;
     if (frame) {
       const box = absoluteBox(c.E, id)!;
       const hit = [...pills].find(k => {
@@ -357,7 +358,7 @@ export function compareRenders(c: CompareInput) {
       // A drag within one rank can exchange a port with a gap. If the
       // slot did not follow it, the layout cannot express that distance.
       if (e.side === o.side && e.rank === o.rank && e.side === r.side && e.rank === r.rank &&
-          !near(e.along, o.along, 0.5) && !near(e.along, r.along)) {
+          !near(e.along, o.along, e.same) && !near(e.along, r.along)) {
         say('port', id, `the pill moved along side ${e.side} in drawio, but the layout places it at its slot`);
         return;
       }

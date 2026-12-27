@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { deflateRawSync } from 'node:zlib';
-import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { parseInput } from '../src/parse.js';
 import { checkLayoutText } from '../src/layout-file/check.js';
 import { stringifyLayout } from '../src/layout-file/serialize.js';
@@ -13,6 +12,7 @@ import { routeLayout } from '../src/route/index.js';
 import { renderDrawio } from '../src/render/drawio.js';
 import { importDrawio } from '../src/drawio-import/index.js';
 import type { InputDocument } from '../src/schema.js';
+import { Edit } from './drawio-editor.js';
 
 const FIXTURE = 'test/fixtures/drawio-import';
 const fixtureInput = () => parseInput(readFileSync(`${FIXTURE}/input.yaml`, 'utf8'));
@@ -34,68 +34,6 @@ async function channelAt(input: InputDocument, layoutText: string, edit: Edit, n
   const offset = name.startsWith('h') ? box.y - node.box.y : box.x - node.box.x;
   const channel = routed.geometry.channels.find(c => c.name === name)!;
   return channel.start + channel.size / 2 + offset;
-}
-
-/** A small drawio editor for the tests: the owner's edits are changes of cell attributes. */
-class Edit {
-  readonly doc: Document;
-  constructor(xml: string) { this.doc = new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document; }
-  /** The mxCell of an id; the id can be on a UserObject wrapper. */
-  cell(id: string): Element {
-    const all = Array.from(this.doc.getElementsByTagName('*'));
-    const owner = all.find(e => e.getAttribute('id') === id);
-    if (!owner) throw new Error(`no cell ${id}`);
-    return owner.tagName === 'mxCell' ? owner : owner.getElementsByTagName('mxCell')[0]!;
-  }
-  geometry(id: string): Element { return this.cell(id).getElementsByTagName('mxGeometry')[0]!; }
-  /** The text of a cell: the `label` of an object wrapper, or the `value` of a bare mxCell. */
-  textOf(id: string): string | null { const o = this.owner(id); return o.getAttribute(o.tagName === 'mxCell' ? 'value' : 'label'); }
-  setText(id: string, value: string): this { const o = this.owner(id); o.setAttribute(o.tagName === 'mxCell' ? 'value' : 'label', value); return this; }
-  private owner(id: string): Element {
-    const found = Array.from(this.doc.getElementsByTagName('*')).find(e => e.getAttribute('id') === id);
-    if (!found) throw new Error(`no cell ${id}`);
-    return found;
-  }
-  /** The absolute box of a vertex: the parent vertices add their x and y. */
-  box(id: string): { x: number; y: number; w: number; h: number } {
-    const g = this.geometry(id);
-    let x = Number(g.getAttribute('x') ?? 0), y = Number(g.getAttribute('y') ?? 0);
-    for (let p = this.cell(id).getAttribute('parent'); p && p !== 'pg:sheet' && p !== 'pg:root';) {
-      const pg = this.geometry(p); x += Number(pg.getAttribute('x') ?? 0); y += Number(pg.getAttribute('y') ?? 0);
-      p = this.cell(p).getAttribute('parent');
-    }
-    return { x, y, w: Number(g.getAttribute('width')), h: Number(g.getAttribute('height')) };
-  }
-  move(id: string, dx: number, dy: number): this {
-    const g = this.geometry(id);
-    g.setAttribute('x', String(Number(g.getAttribute('x') ?? 0) + dx));
-    g.setAttribute('y', String(Number(g.getAttribute('y') ?? 0) + dy));
-    return this;
-  }
-  /** Move a vertex so that its centre is at an absolute point. */
-  centreAt(id: string, cx: number, cy: number): this {
-    const b = this.box(id);
-    return this.move(id, cx - (b.x + b.w / 2), cy - (b.y + b.h / 2));
-  }
-  style(id: string, values: Record<string, string | number>): this {
-    const cell = this.cell(id);
-    const map = new Map((cell.getAttribute('style') ?? '').split(';').filter(Boolean).map(kv => kv.split('=') as [string, string]));
-    for (const [k, v] of Object.entries(values)) map.set(k, String(v));
-    cell.setAttribute('style', [...map].map(([k, v]) => `${k}=${v}`).join(';') + ';');
-    return this;
-  }
-  /** Replace the waypoints of an edge (absolute points). */
-  waypoints(id: string, points: [number, number][]): this {
-    const g = this.geometry(id);
-    for (const a of Array.from(g.getElementsByTagName('Array'))) g.removeChild(a);
-    if (points.length) {
-      const array = this.doc.createElement('Array'); array.setAttribute('as', 'points');
-      for (const [x, y] of points) { const p = this.doc.createElement('mxPoint'); p.setAttribute('x', String(x)); p.setAttribute('y', String(y)); array.appendChild(p); }
-      g.appendChild(array);
-    }
-    return this;
-  }
-  text(): string { return new XMLSerializer().serializeToString(this.doc as never); }
 }
 
 const centre = (b: { x: number; y: number; w: number; h: number }) => [b.x + b.w / 2, b.y + b.h / 2] as const;
@@ -765,10 +703,10 @@ describe('import-drawio edits', () => {
   it('reads the waypoints of an edge that drawio moved into a group', async () => {
     const input = fixtureInput(), edit = new Edit(await exportDrawio(input, fixtureLayout()));
     // sw.p2~d goes up from p2 into h2 and to d. drawio keeps the edge in lan: the points are relative to lan.
-    const p2 = edit.box('pg:port:sw.p2#1'), d = edit.box('d'), lan = edit.box('lan'), h2 = await channelAt(input, fixtureLayout(), edit, 'h2');
+    const p2 = edit.box('pg:port:sw.p2#1'), d = edit.box('d'), h2 = await channelAt(input, fixtureLayout(), edit, 'h2');
     edit.cell('sw.p2~d').setAttribute('parent', 'lan');
     edit.style('sw.p2~d', { edgeStyle: 'orthogonalEdgeStyle' })
-      .waypoints('sw.p2~d', [[centre(p2)[0] - lan.x, h2 - lan.y], [centre(d)[0] - lan.x, h2 - lan.y]]);
+      .waypoints('sw.p2~d', [[centre(p2)[0], h2], [centre(d)[0], h2]]);
     const result = await importDrawio(input, edit.text());
     expect(line(result.layout, 'sw.p2~d')).toBe('P S');
     expect(result.reports).toEqual([]);
@@ -945,12 +883,11 @@ describe('review 13: an owner edit is never lost in silence', () => {
     valid(input, result.layout);
   });
 
-  it('8: an edge that drawio moved into a group with the same line keeps its route', async () => {
+  it('8: an edge that drawio moved to another cell with the same line keeps its route', async () => {
     const input = fixtureInput(), layout = fixtureLayout().replace('a~b: E W', 'a~b: auto');
     const edit = new Edit(await exportDrawio(input, layout));
-    const g = edit.box('g'), points = Array.from(edit.geometry('a~b').getElementsByTagName('mxPoint')).filter(p => !p.getAttribute('as'))
-      .map(p => [Number(p.getAttribute('x')) - g.x, Number(p.getAttribute('y')) - g.y] as [number, number]);
-    edit.cell('a~b').setAttribute('parent', 'g');
+    const points = edit.points('a~b'), cell = edit.cell('a~b');
+    cell.setAttribute('parent', cell.getAttribute('parent') === 'g' ? 'pg:sheet' : 'g');
     edit.waypoints('a~b', points);
     const result = await importDrawio(input, edit.text());
     expect(line(result.layout, 'a~b')).toBe('auto');
