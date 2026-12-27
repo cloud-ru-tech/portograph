@@ -615,6 +615,42 @@ describe('the lines and labels of a draw.io file', () => {
     expect(drawioProblems(doc, lost, drawing)).toContainEqual(expect.stringMatching(/^link .* has another line in draw.io than in the drawing$/));
   });
 
+  it('needs the label as text on its own edge, relative and with no distance from the line', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing), chip = xml.match(/<object id="pg-linkLabel~[^]*?<\/object>/)![0];
+    for (const [key, value] of [['parent', 'pg-layer~diagram'], ['label', ''], ['label', 'Other'], ['relative', '0'], ['y', '45']]) {
+      const wrong = chip.replace(new RegExp(` ${key}="[^"]*"`), ` ${key}="${value}"`);
+      expect(wrong).not.toBe(chip);
+      expect(drawioProblems(doc, xml.replace(chip, wrong), drawing), `${key}=${value}`).toEqual([`the label of ${link} is not its text on its own edge, relative and with y=0`]);
+    }
+  });
+
+  it('follows a line in the order of travel, and lets a straight run have more points', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse(readFileSync('goldens/synthetic/drawio-constructs.yaml', 'utf8')), drawing = autoLayout(doc).recommended.drawing, xml = renderAutoDrawio(drawing);
+    const bends = /(<object id="pg-link~b:alt-&gt;c:up"[^]*?<Array as="points">)<mxPoint x="([^"]*)" y="([^"]*)"\/><mxPoint x="([^"]*)" y="([^"]*)"\/>/;
+    const [, head, ...at] = xml.match(bends)!, [x1, y1, x2, y2] = at.map(Number) as [number, number, number, number];
+    const run = (...points: [number, number][]) => xml.replace(bends, () => head + points.map(([x, y]) => `<mxPoint x="${x}" y="${y}"/>`).join(''));
+    const middle: [number, number] = [(x1 + x2) / 2, (y1 + y2) / 2], wrong = ['link b:alt->c:up has another line in draw.io than in the drawing'];
+    expect(drawioProblems(doc, run([x1, y1], middle, middle, [x2, y2]), drawing)).toEqual([]);
+    expect(drawioProblems(doc, run([x2, y2], [x1, y1]), drawing)).toEqual(expect.arrayContaining(wrong));
+    // There and back again on one straight run: each point is on the line, and the order is wrong.
+    expect(drawioProblems(doc, run([x1, y1], [x2, y2], middle, [x2, y2]), drawing)).toEqual(expect.arrayContaining(wrong));
+  });
+
+  it('refuses a parent on the root cell, also one that closes a loop', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing);
+    for (const parent of ['missing', 'pg-layer~diagram', '0']) {
+      const wrong = xml.replace('pg-schema="1"><mxCell/>', `pg-schema="1"><mxCell parent="${parent}"/>`);
+      expect(wrong).not.toBe(xml);
+      expect(drawioProblems(doc, wrong, drawing)).toEqual([`the root cell 0 has parent ${parent}, not (none)`]);
+    }
+  });
+
   it('covers the taps of a bus', async () => {
     const { parse } = await import('../../src/input.js');
     const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
@@ -625,6 +661,7 @@ describe('the lines and labels of a draw.io file', () => {
     const first = xml.match(/<object id="pg-busStub~[^]*?<\/object>/)![0], id = first.match(/id="([^"]*)"/)![1]!, tap = `bus tap ${id.slice('pg-busStub~'.length)}`;
     expect(drawioProblems(doc, xml.replace(first, ''), drawing)).toEqual([`${tap} has no cell`]);
     expect(drawioProblems(doc, xml.replace(first, first.replace(/parent="[^"]*"/, 'parent="missing"')), drawing)).toEqual([`cell ${id} is not under the root cell: its parent is missing, which is no cell`]);
+    expect(drawioProblems(doc, xml.replace(first, first.replace('edge="1"', 'edge="0"')), drawing)).toEqual([`${tap} is not an edge`]);
     expect(drawioProblems(doc, xml.replace(first, first.replace(/exitX=[^;]*/, 'exitX=0.03')), drawing)).toEqual([`${tap} has another line in draw.io than in the drawing`]);
     // The tap paints before the nodes of its frame, so the node that it ends on hides a line that goes through it.
     const early = xml.replace(first, '').replace(/<object id="pg-node~a"/, first + '$&').replace(/exitX=[^;]*;exitY=[^;]*;(?=exitPerimeter=0;entryX)/, 'exitX=0.5;exitY=0.5;');
