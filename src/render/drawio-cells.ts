@@ -40,15 +40,20 @@ export function anchoredGeometry(r: Rect, owner: Rect, at: Point): string {
  * centre, and any other box keeps its px distance from the nearer corner.
  */
 export function portAnchor(t: Rect & { side: Face }, owner: Rect): Point {
-  const along = (value: number, start: number, size: number) => {
-    const offset = value - (start + size / 2);
-    return Math.abs(offset) < 1e-6 ? 0.5 : offset < 0 ? 0 : 1;
-  };
   const c = center(t);
   return t.side === 'N' || t.side === 'S'
-    ? { x: along(c.x, owner.x, owner.w), y: t.side === 'N' ? 0 : 1 }
-    : { x: t.side === 'W' ? 0 : 1, y: along(c.y, owner.y, owner.h) };
+    ? { x: alongAnchor(c.x - owner.x, owner.w), y: t.side === 'N' ? 0 : 1 }
+    : { x: t.side === 'W' ? 0 : 1, y: alongAnchor(c.y - owner.y, owner.h) };
 }
+
+/** Along a face of `length` px: the fraction on which a place `at` px from its start holds on, 0 or 1 for the nearer corner and
+ * 0.5 for the middle. */
+function alongAnchor(at: number, length: number): number {
+  const offset = at - length / 2;
+  return Math.abs(offset) < 1e-6 ? 0.5 : offset < 0 ? 0 : 1;
+}
+/** Where a place on a face is after a person changed the length of the face from `length` to `now`. */
+export const alongAfter = (at: number, length: number, now: number): number => at + alongAnchor(at, length) * (now - length);
 
 /** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
 export function fraction(value: number, start: number, size: number): number {

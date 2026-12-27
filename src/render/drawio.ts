@@ -1,5 +1,5 @@
 import { endpointPort } from '../layout-file/ends.js';
-import { pillExit } from '../geometry/port-box.js';
+import { clipWire, pillExit } from '../geometry/port-box.js';
 import { LEGEND_STYLE as LS } from '../geometry/style.js';
 /** Adapted from portograph drawio.ts: editable cells, relative children and pinned link ends. */
 import type { Box, Geometry } from '../geometry/types.js';
@@ -104,8 +104,11 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const place: Place = [fraction(x, box.x, box.w), fraction(y, box.y, box.h)];
     return { cell: pill ? `pg:port:${pill.id}` : owner, owner, pill, place };
   };
-  const links = scene.links.map(link => {
-    const { from, to } = link.link;
+  const links = scene.links.map(placed => {
+    const { from, to } = placed.link, box = (end: typeof from) => pills.get(endpointPort(end) ?? '')?.box;
+    // The scene clips a sheet with no group port at its first and last segment, as its SVG draws it under the pills. The
+    // connector ends on the pill, so it starts where the whole line leaves that, and a corner under the pill is not in it.
+    const link = { ...placed, ...(scene.groupPorts.length ? undefined : clipWire(placed.points, box(from), box(to))) };
     return { link, from: attach(ownerId(from), endpointPort(from), link.visible[0]!), to: attach(ownerId(to), endpointPort(to), link.visible.at(-1)!) };
   });
   const buses = scene.buses.map(bus => ({ bus, taps: bus.taps.map(tap => {
@@ -114,7 +117,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   }) }));
   const ends = [...links.flatMap(({ from, to }) => [from, to]), ...buses.flatMap(({ taps }) => taps.map(({ from }) => from))];
   const pointsOf = connectionPoints(ends.flatMap(end => end.pill ? [] : [[end.owner, end.place] as const]));
-  const tree = cellTree(input, geometry, scene);
+  const tree = cellTree(input, geometry, { ...scene, links: links.map(({ link }) => link) });
 
   const group = (group: Geometry['groups'][number]) => {
     // The import reads the authored anchor from `align` and `verticalAlign`, so they come from the layout file and not from the place.
