@@ -146,7 +146,7 @@ in the `classic` theme. So a corner can differ from the SVG, but the route and t
 The `parent` of a link is the nearest group or duo that holds both ends: an end on a frame is inside it when the other end is inside too.
 A link from a node to itself is a child of that node. A link whose line runs outside the frame of its two ends is still a child of that frame,
 so its bends move, copy and fold with the frame. When the line or its label runs through a frame beside it, the file has that frame first,
-so draw.io paints the link over it. The parent is a cell further out only when two frames each have such a link through the other, and the
+so draw.io paints the link over it. The parent is a cell further out only when such links of two or more frames need opposite orders, and the
 layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
 The waypoints are relative to the origin of that parent. To get sheet coordinates, add the positions of all parents.
 

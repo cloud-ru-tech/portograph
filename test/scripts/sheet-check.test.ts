@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as api from '../../src/index.js';
-import type { Drawing } from '../../src/auto/index.js';
 import {
   bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
   replayProblems, svgProblems, wiringProblems,
@@ -42,11 +41,10 @@ const places: Record<string, [x: number, y: number, w: number, h: number]> = {
   '1': [0, 0, 0, 0], 'pg-group~g': [16, 16, 200, 100], 'pg-duo~pair': [21, 41, 190, 50],
   'pg-node~a': [26, 46, 50, 40], 'pg-node~b': [156, 46, 50, 40], 'pg-port~a~eth~1': [66, 61, 20, 10],
 };
-/** The file with the edge of a link as a child of the frame `to`: its waypoints lose the origin of that frame, so the line stays. */
-const inFrame = (xml: string, link: string, to: string, drawing: Drawing) => {
-  const frame = drawing.items.find((b) => b.id === to)!, x0 = frame.x - drawing.canvas.x, y0 = frame.y - drawing.canvas.y;
-  return xml.replace(new RegExp(`(pg-id="${link}"[^>]*><mxCell edge="1" parent=")[^"]*("[^]*?</mxCell>)`), (_, head: string, rest: string) =>
-    `${head}pg-group~${to}${rest.replace(/<mxPoint x="([^"]*)" y="([^"]*)"/g, (_: string, x: string, y: string) => `<mxPoint x="${Number(x) - x0}" y="${Number(y) - y0}"`)}`);
+/** The file with the frame `id` after its sibling `before`, so draw.io paints it over the links of `before`. The export writes it first. */
+const paintedAfter = (xml: string, id: string, before: string) => {
+  const cell = (group: string) => xml.match(new RegExp(`<object id="pg-group~${group}"[^]*?</object>`))![0];
+  return xml.replace(cell(id), '').replace(cell(before), (first) => first + cell(id));
 };
 /** The `<mxCell>` of a part as a child of `parent`. */
 const vertex = (id: string, parent: string) => {
@@ -488,13 +486,13 @@ describe('group titles in draw.io', () => {
     const { readFileSync } = await import('node:fs');
     const { parse } = await import('../../src/input.js');
     const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
-    // Two links of this sheet join members of `core` and go through a frame that paints after `core`.
+    // Two links of this sheet join members of `core` and go through `site`, which paints first.
     const doc = parse(readFileSync('goldens/synthetic/two-rank-rows-of-one-frame-are-ordered-together.yaml', 'utf8'));
     const drawing = autoLayout(doc).recommended.drawing, xml = renderAutoDrawio(drawing);
     expect(drawioProblems(doc, xml, drawing)).toEqual([]);
-    const hidden = inFrame(xml, 'hub-1-&gt;rr-1', 'core', drawing);
+    const hidden = paintedAfter(xml, 'site', 'core');
     expect(hidden).not.toBe(xml);
-    expect(drawioProblems(doc, hidden, drawing)).toContainEqual(expect.stringMatching(/^group .* paints over link .* in draw.io$/));
+    expect(drawioProblems(doc, hidden, drawing)).toEqual(expect.arrayContaining(['group site paints over link hub-1->rr-1 in draw.io', 'group site paints over link hub-2->pe-3 in draw.io']));
   });
 
   it('requires the title text of a plain group on its cell', async () => {
@@ -581,11 +579,11 @@ describe('the lines and labels of a draw.io file', () => {
     const { renderAutoDrawio } = await import('../../src/auto/index.js');
     const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing);
     expect(drawioProblems(doc, xml, drawing)).toEqual([]);
-    // The two bends at x = 80 go under `z`. The edge moves into `g`, so its points lose the origin of `g`.
+    // The points of the edge lose the origin of `g`, its frame. Two of them go under `z`.
     const g = drawing.items.find((b) => b.id === 'g')!, origin = { x: g.x - drawing.canvas.x, y: g.y - drawing.canvas.y };
-    const inner = inFrame(xml, 'a-&gt;b', 'g', drawing);
+    const inner = paintedAfter(xml, 'z', 'g');
     expect(inner).not.toBe(xml);
-    // In `g` the line is free, and its label is under `z`.
+    // The line is free, and its label is under `z`.
     expect(drawioProblems(doc, inner, drawing)).toEqual([`group z paints over the label of ${link} in draw.io`]);
     const bent = inner.replaceAll(`<mxPoint x="${80 - drawing.canvas.x - origin.x}"`, `<mxPoint x="${92 - drawing.canvas.x - origin.x}"`);
     expect(bent).not.toBe(inner);
