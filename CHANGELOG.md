@@ -15,6 +15,8 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-27
+
 ### Added
 
 - Declare named group ports for links from inside and outside the frame in automatic and hand layouts. SVG, PNG and draw.io draw them, and `import-drawio` reads their positions from hand exports.
@@ -267,7 +269,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: `pg-*` attributes, stable ids, and the author's `meta:` as attributes. Themes (light, dark, print) and the draw.io Cisco glyphs are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.3...v0.8.0
 [0.7.3]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.1...v0.7.2
