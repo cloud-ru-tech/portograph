@@ -472,5 +472,6 @@ What is different:
   only its `added` report. The file can be an old export or a new file with deleted binding data, so the comparison
   can report false edits and can miss real ones.
 - The cells of a mesh bus are outside this contract: one `UserObject` with the id of the bus and `pg-kind="bus"`, with a `links`
-  list and a generated `tooltip`, the pieces of its trunk in it (`pg:bus:<bus>:trunk:<i>`), and the taps (`pg:bus:<bus>:tap:<node>`).
+  list, the pieces of its trunk in it (`pg:bus:<bus>:trunk:<i>`), its caption in it, with a generated `tooltip` (`pg:bus:<bus>:caption`),
+  and the taps (`pg:bus:<bus>:tap:<node>`).
   A reader must not depend on them. The member links of a bus have no link cell, as in section 5.

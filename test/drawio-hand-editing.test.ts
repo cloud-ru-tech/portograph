@@ -26,6 +26,14 @@ async function sheet(source: string, input = parseInput(readFileSync(`${source}.
   return { input, geometry, scene: makeScene(input, geometry, routes), xml, edit: new Edit(xml), cell: (id: string) => cells.get(id)!, cells: [...cells.values()] };
 }
 const at = (s: string) => JSON.parse(s) as [number, number, number][];
+const MESH = 'portograph: 3\ngroups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}, c: {group: g}, d: {group: g}, in: {group: g}}\nlinks:\n'
+  + [['a', 'b'], ['a', 'c'], ['a', 'd'], ['b', 'c'], ['b', 'd'], ['c', 'd']].map(ends => `  - [${ends}, {class: sync}]\n`).join('');
+/** The ids of the cells in the order in which draw.io paints them: a cell with its own label, then the cells in it. */
+function paintOrder(xml: string, from = 'pg:sheet'): string[] {
+  const cells = elements(read(xml), 'mxCell').map(c => ({ id: c.getAttribute('id') ?? (c.parentNode as unknown as typeof c).getAttribute('id')!, parent: c.getAttribute('parent') }));
+  const under = (id: string): string[] => cells.filter(c => c.parent === id).flatMap(c => [c.id, ...under(c.id)]);
+  return under(from);
+}
 
 describe('the links of a hand layout in draw.io', () => {
   it('belong to the nearest frame that holds both ends, and keep their line', async () => {
@@ -154,11 +162,40 @@ describe('the nodes and frames of a hand layout in draw.io', () => {
   });
 });
 
+describe('the picture of a hand layout in draw.io', () => {
+  it('has the caption of a bus over the trunk and the taps', async () => {
+    // A straight trunk, and one with a corner.
+    const bent = 'layout: 1\nnodes: {a: 1 1, b: 1 4, c: 3 6, d: 6 6, in: 4 2}\nbuses: {mesh: h1 v5 S c=W d=W class sync}\nlinks: {}\n';
+    for (const { scene, xml, cells } of [await sheet(`${FORMS}/every-route`), await sheet('', parseInput(MESH), bent)]) {
+      const order = paintOrder(xml);
+      expect(scene.buses).not.toHaveLength(0);
+      for (const bus of scene.buses) {
+        const own = order.filter(id => id === bus.id || id.startsWith(`pg:bus:${bus.id}:`));
+        expect(own).toHaveLength(2 + bus.trunk.length + bus.taps.length);
+        expect(cells.filter(c => c.label === bus.text && own.includes(c.id)).map(c => c.id)).toEqual([own.at(-1)]);
+      }
+    }
+  });
+
+  it('has the dots of the SVG: the same radius for each width of the line, and no outline', async () => {
+    const { scene, cell } = await sheet(`${FORMS}/every-route`);
+    const radius = (id: string, end: 'start' | 'end') => {
+      const { style } = cell(id), outline = style[`${end}StrokeColor`] === 'transparent' ? 0 : Number(style.strokeWidth);
+      return style[`${end}Arrow`] === 'oval' ? (Number(style[`${end}Size`]) + outline) / 2 : 0;
+    };
+    const ends = [...scene.links.flatMap(l => [[`${l.id}:from`, radius(l.id, 'start')], [`${l.id}:to`, radius(l.id, 'end')]]),
+      ...scene.buses.flatMap(b => b.taps.map(t => [`${b.id}:${t.node}`, radius(`pg:bus:${b.id}:tap:${t.node}`, 'start')]))];
+    expect(ends.filter(([, r]) => r)).toEqual([...scene.dots, ...scene.buses.flatMap(b => b.dots)].map(d => [d.id, d.radius]));
+  });
+});
+
 describe('a bus and the legend of a hand layout in draw.io', () => {
   it('make a bus one cell in the frame of its nodes, with the taps on it', async () => {
     const { cell, edit, scene } = await sheet(`${FORMS}/every-route`), bus = scene.buses[0]!;
     const wrapper = edit.cell('mesh').parentNode as Element;
-    expect(wrapper.getAttribute('label')).toBe(bus.text);
+    // The caption is a part, so a click on it takes the bus, and a double-click edits its text.
+    expect(cell('pg:bus:mesh:caption')).toMatchObject({ parent: 'mesh', label: bus.text, style: { part: '1', movable: '0' } });
+    expect((edit.cell('pg:bus:mesh:caption').parentNode as Element).getAttribute('tooltip')).toBe(bus.full);
     expect(['pg-kind', 'links'].map(k => wrapper.getAttribute(k))).toEqual(['bus', bus.links.join(' ')]);
     expect(edit.cell('mesh').getAttribute('parent')).toBe('east');
     // Nodes can stand inside the box of a bent trunk, so only the trunk and the caption take a click.
@@ -172,8 +209,9 @@ describe('a bus and the legend of a hand layout in draw.io', () => {
 
   it('keep the trunk, the caption and the taps together when a person moves the bus', async () => {
     const { edit, scene } = await sheet(`${FORMS}/every-route`), ends = scene.buses[0]!.taps.map(t => `pg:bus:mesh:tap:${t.node}`);
-    const before = ends.map(id => edit.end(id, 'entry')), trunk = edit.box('pg:bus:mesh:trunk:0');
+    const before = ends.map(id => edit.end(id, 'entry')), trunk = edit.box('pg:bus:mesh:trunk:0'), caption = edit.box('pg:bus:mesh:caption');
     edit.move('mesh', 0, 25);
+    expect(edit.box('pg:bus:mesh:caption')).toEqual({ ...caption, y: caption.y + 25 });
     expect(edit.box('pg:bus:mesh:trunk:0')).toEqual({ ...trunk, y: trunk.y + 25 });
     ends.forEach((id, i) => { expect(edit.end(id, 'entry')).toEqual([before[i]![0], before[i]![1] + 25]); });
   });

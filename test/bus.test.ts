@@ -247,7 +247,8 @@ describe('bus route and picture', () => {
     expect(svg).toContain('sync mesh ×4: a link between each two of the 4 nodes');
     expect(svg).not.toContain('id="a~b"');
     const drawio = renderDrawio(input, r.geometry, r.routes);
-    expect(drawio).toMatch(/<UserObject id="mesh" label="sync mesh ×4" tooltip="sync mesh \(4 nodes\)" links="a~b a~c a~d b~c b~d c~d"/);
+    expect(drawio).toMatch(/<UserObject id="mesh" label="" links="a~b a~c a~d b~c b~d c~d"/);
+    expect(drawio).toContain('<object id="pg:bus:mesh:caption" label="sync mesh ×4" tooltip="sync mesh (4 nodes)">');
     expect(drawio).toContain('id="pg:legend:bus:mesh:label" value="sync mesh ×4: a link between each two of the 4 nodes"');
     for (const n of ['a', 'b', 'c', 'd']) expect(drawio).toContain(`id="pg:bus:mesh:tap:${n}"`);
     expect(renderPng(input, r.geometry, r.routes).length).toBeGreaterThan(100);

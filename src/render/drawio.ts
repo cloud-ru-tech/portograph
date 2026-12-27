@@ -12,7 +12,7 @@ import { HAND_STROKE_WIDTH, PAINT, sheetPaint } from './paint.js';
 import { drawioColour } from './drawio-colour.js';
 import { profileIconStyle } from './icon-stencil.js';
 import { boxBaselines, namePlace, titleBottom, titleTop } from './port-text.js';
-import { anchoredGeometry, connectionPoints, EDITOR, endMark, fraction, frame, NODE, object, PART, pinned, portAnchor, portTarget, rectGeometry, type Place } from './drawio-cells.js';
+import { anchoredGeometry, connectionPoints, EDITOR, endMark, fraction, frame, NODE, object, PART, pinned, portAnchor, portTarget, type Place } from './drawio-cells.js';
 import { drawioTree } from '../auto/link-parents.js';
 import type { TreeBody } from '../auto/types.js';
 import {
@@ -34,6 +34,9 @@ const font = { fontFamily: FONT_FAMILY.split(',')[0]!, fontSize: 12, html: 0, wh
 const boxGeometry = (box: Box, origin: Point = [0, 0]) => element('mxGeometry', { x: box.x - origin[0], y: box.y - origin[1], width: box.w, height: box.h, as: 'geometry' });
 /** The group of a node. The reader gives a node without one an empty group id. */
 const groupOf = (input: InputDocument, node: string) => input.nodes[node]!.group || undefined;
+/** The dot at an end of a line, as in the SVG: a disc with no outline. draw.io draws the outline of a mark as wide as the line, half
+ * outside the disc, and it shows as a ring on a line with an opacity. */
+const linkEnd = (dot: { radius: number } | undefined, side: 'start' | 'end') => dot ? { ...endMark(2 * dot.radius, side), [`${side}StrokeColor`]: 'transparent' } : endMark(undefined, side);
 /** The cells of the frames and the nodes in their paint order, and the parent of each link and bus (`drawioTree`), from the
  * drawn lines and labels of the scene. */
 function cellTree(input: InputDocument, geometry: Geometry, scene: Scene) {
@@ -182,13 +185,13 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     // The scene takes its link ids from the same document, so a miss is a defect of the writer, not of the input.
     if (!identity) throw new Error(`A draw.io export found no binding for link ${link.id}`);
     // A pill marks the end of its link. At any other end of a node the connector paints the dot, in its own colour.
-    const dot = (which: 'from' | 'to') => { const mark = scene.dots.find(d => d.id === `${link.id}:${which}`); return mark && 2 * mark.radius; };
+    const dot = (which: 'from' | 'to') => scene.dots.find(d => d.id === `${link.id}:${which}`);
     // A link with no class has the tag `default`, so a person can select and hide these links as one set.
     cells.push(object(link.id, rotated ? '' : link.link.label ?? '', withTags(linkBinding(identity, link.link.class), 'default'), { edge: 1, parent: holder ?? LAYER,
       source: from.cell, target: to.cell,
       // An edge label has no width in draw.io; with wrap it breaks after each word. Geometry measured one line.
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
-        rounded: 0, ...endMark(dot('from'), 'start'), ...endMark(dot('to'), 'end'), strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100,
+        rounded: 0, ...linkEnd(dot('from'), 'start'), ...linkEnd(dot('to'), 'end'), strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100,
         dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background,
         ...pinned('exit', from.place), ...pinned('entry', to.place) }) },
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
@@ -202,16 +205,22 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
           element('mxPoint', { x: -box.w / 2, y: -box.h / 2, as: 'offset' }))));
     }
   }
-  // A bus is one cell around its trunk and its caption, which is its label: it moves as a whole, and the taps stay on it. The
-  // trunk pieces are parts of it. No part of the cell between them takes a click, since nodes can stand there.
+  // A bus is one cell around its trunk and its caption: it moves as a whole, and the taps stay on it. The trunk pieces and the
+  // caption are parts of it. No part of the cell between them takes a click, since nodes can stand there. draw.io paints a cell,
+  // then the cells in it, so the taps come before the bus and the caption is the last part: its background covers the lines.
   for (const { bus, taps } of buses) {
     const lp = paint.link(bus.link.class), holder = tree.parents.get(bus.id), box = busBox(bus), { labelBox } = bus;
     const line = { strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100, dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1 };
-    const corner = origin(holder);
-    cells.push(element('UserObject', { id: bus.id, label: bus.text, tooltip: escapeText(bus.full), links: bus.links.join(' '), 'pg-kind': 'bus' },
-      element('mxCell', { vertex: 1, parent: holder ?? LAYER, style: style({ ...font, fontSize: RENDER_FONTS.link.fontSize, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background,
-        align: 'center', verticalAlign: 'middle', fillColor: 'none', strokeColor: 'none', pointerEvents: 0, dropTarget: 0, collapsible: 0, points: '[]' }) },
-      rectGeometry(box, { x: corner[0], y: corner[1] }, { x: labelBox.x + (labelBox.w - box.w) / 2 - box.x, y: labelBox.y + (labelBox.h - box.h) / 2 - box.y }))));
+    // Each tap one time, from its node or its port to its place on the trunk.
+    for (const { tap, from } of taps) {
+      const dot = bus.dots.find(d => d.id === `${bus.id}:${tap.node}`);
+      cells.push(element('mxCell', { id: `pg:bus:${bus.id}:tap:${tap.node}`, edge: 1, parent: holder ?? LAYER, source: from.cell, target: bus.id,
+        style: style({ edgeStyle: 'none', rounded: 0, ...linkEnd(dot, 'start'), ...linkEnd(undefined, 'end'), ...line,
+          ...pinned('exit', from.place), ...pinned('entry', [fraction(tap.to[0], box.x, box.w), fraction(tap.to[1], box.y, box.h)]) }) },
+        element('mxGeometry', { relative: 1, as: 'geometry' })));
+    }
+    cells.push(element('UserObject', { id: bus.id, label: '', links: bus.links.join(' '), 'pg-kind': 'bus' },
+      element('mxCell', { vertex: 1, parent: holder ?? LAYER, style: style({ fillColor: 'none', strokeColor: 'none', pointerEvents: 0, dropTarget: 0, collapsible: 0, points: '[]' }) }, boxGeometry(box, origin(holder)))));
     bus.trunk.forEach(([a, b], i) => {
       // draw.io draws `shape=line` through the middle of the cell. A new size of the bus changes only the length of a piece.
       const flat = a[1] === b[1], x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]), thick = 6;
@@ -220,14 +229,10 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
         style: style({ shape: 'line', ...(flat ? {} : { direction: 'south' }), ...line, ...PART, resizable: undefined, [flat ? 'resizeWidth' : 'resizeHeight']: 1 }) },
         anchoredGeometry(piece, box, { x: fraction(x, box.x, box.w), y: fraction(y, box.y, box.h) })));
     });
-    // Each tap one time, from its node or its port to its place on the trunk.
-    for (const { tap, from } of taps) {
-      const dot = bus.dots.find(d => d.id === `${bus.id}:${tap.node}`);
-      cells.push(element('mxCell', { id: `pg:bus:${bus.id}:tap:${tap.node}`, edge: 1, parent: holder ?? LAYER, source: from.cell, target: bus.id,
-        style: style({ edgeStyle: 'none', rounded: 0, ...endMark(dot && 2 * dot.radius, 'start'), ...endMark(undefined, 'end'), ...line,
-          ...pinned('exit', from.place), ...pinned('entry', [fraction(tap.to[0], box.x, box.w), fraction(tap.to[1], box.y, box.h)]) }) },
-        element('mxGeometry', { relative: 1, as: 'geometry' })));
-    }
+    // The caption keeps its place on the trunk when a person changes the size of the bus. The pointer finds it and not the bus, so it has the tooltip.
+    cells.push(object(`pg:bus:${bus.id}:caption`, bus.text, { tooltip: escapeText(bus.full) }, { vertex: 1, parent: bus.id,
+      style: style({ ...font, fontSize: RENDER_FONTS.link.fontSize, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, align: 'center', verticalAlign: 'middle', fillColor: 'none', strokeColor: 'none', ...PART }) },
+      anchoredGeometry(labelBox, box, { x: fraction(labelBox.x + labelBox.w / 2, box.x, box.w), y: fraction(labelBox.y + labelBox.h / 2, box.y, box.h) })));
   }
   if (scene.legend) cells.push(...legendCells(scene.legend.entries, paint));
   if (input.title && scene.title) cells.push(element('mxCell', { id: 'pg:title', value: input.title, vertex: 1, parent: LAYER,
