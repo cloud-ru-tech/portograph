@@ -238,6 +238,15 @@ describe.each(['group', 'node'] as const)('one edit of a %s with gaps between it
 });
 
 describe('the absolute ports of an older file', () => {
+  it.each(['N', 'E', 'S', 'W'] as const)('keeps the sides and the order of the ports of a node with a new size at %s', async edge => {
+    const s = await open(text(`${FORMS}/every-route.yaml`), text(`${FORMS}/every-route.layout.yaml`), renderFormOne), list = portLine(s.canonical, 'sw');
+    for (const by of [-30, 24, 60]) {
+      const t = await open(text(`${FORMS}/every-route.yaml`), text(`${FORMS}/every-route.layout.yaml`), renderFormOne);
+      grow(t.edit, 'sw', edge, by);
+      expect(portLine((await t.read()).layout, 'sw'), `${by}`).toBe(list);
+    }
+  });
+
   it('keeps the present reading of a drag in a taller frame', async () => {
     const s = await open(text(`${FILES}/drag-after-taller-frame.yaml`), text(`${FILES}/drag-after-taller-frame.layout.yaml`), renderFormOne);
     grow(s.edit, 'rack', 'S', 90);

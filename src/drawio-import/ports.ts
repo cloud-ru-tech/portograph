@@ -200,8 +200,8 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
         }
       }
       // A pill that a person did not drag keeps its side. An absolute pill of an older file does not follow a new size of its
-      // owner: on a frame its exported place counts, and on a node the side that is the nearest now.
-      const counted = dragged || (!frame && !relative) ? place : pillPlace(relative ? edited : reference, id, key, frame, slot.side)!;
+      // owner, so its exported place counts.
+      const counted = dragged ? place : pillPlace(relative ? edited : reference, id, key, frame, slot.side)!;
       pillEdits.set(key, { place: counted, dragged, slotted: false });
       seen.push({ ...counted, slot, dragged });
     }
