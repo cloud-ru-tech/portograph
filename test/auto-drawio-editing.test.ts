@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { autoLayout } from '../src/auto/index.js';
 import { labelArea } from '../src/auto/link-labels.js';
 import { renderAutoDrawio } from '../src/auto/render.js';
-import type { Body, Drawing, Point, Terminal, Wire } from '../src/auto/types.js';
+import type { Body, Drawing, Point, Rect, Terminal, Wire } from '../src/auto/types.js';
 import { boxBounds } from '../src/geometry/rotated-box.js';
 import { parse } from '../src/input.js';
 import { textLines } from '../src/auto/name-box.js';
@@ -403,5 +403,93 @@ describe('the title of a frame in draw.io', () => {
     expect(mutual.length).toBeGreaterThan(0);
     const parents = [...all.values()].filter(c => c.id.startsWith('pg-link~')).map(c => c.parent);
     expect(parents.filter(id => id === 'pg-duo~' + duo.duoId)).toHaveLength(mutual.length);
+  });
+});
+
+describe('the place of a frame in draw.io', () => {
+  /** The site at a place that is not on whole pixels, on a sheet whose corner is not on whole pixels either. The rack has a named port on each of two sides. */
+  function shifted(dx: number, dy: number): Drawing {
+    const d = site(
+      wire('inward', 'b.w', 'rack.w', p(60, 290), p(40, 290)),
+      wire('outward', 'c.w', 'rack.e', p(300, 130), p(250, 130), p(250, 290), p(200, 290)),
+      { ...wire('named', 'a.n', 'rack.up', p(100, 100), p(120, 60)), label: title('one'), labelBox: { x: 110, y: 72, w: 30, h: 15 } },
+      wire('over', 'd.w', 'site.n', p(560, 130), p(500, 130), p(500, 5), p(300, 5), p(300, 20)),
+    );
+    const port = (id: string, side: Terminal['side'], x: number, y: number): Terminal =>
+      ({ id, owner: 'rack', side, kind: 'named', active: true, label: { text: id.slice(5), font: 9, weight: 400, lineHeight: 11, w: 20, h: 11 }, x, y, w: 30, h: 16 });
+    d.pins.push(dot('rack.w', 'rack', 'W', p(40, 290), 'frame'), dot('a.n', 'a', 'N', p(100, 100)), dot('site.n', 'site', 'N', p(300, 20), 'frame'),
+      port('rack.up', 'N', 105, 52), port('rack.down', 'S', 85, 352));
+    const move = (r: Point) => { r.x += dx; r.y += dy; };
+    for (const b of d.items) { move(b); move(b.titleBox); }
+    for (const t of d.pins) move(t);
+    for (const w of d.links) { w.points.forEach(move); if (w.labelBox) move(w.labelBox); }
+    d.canvas = { x: 0.1, y: -0.3, w: 700, h: 400 };
+    return d;
+  }
+  const number = (e: XmlElement | undefined, key: string) => Number(e?.getAttribute(key) || 0);
+  const offset = (c: Cell) => Array.from(c.geometry.getElementsByTagName('mxPoint')).find(e => e.getAttribute('as') === 'offset');
+  /** The box of a cell on the sheet, in the coordinates of the drawing, as draw.io places it. */
+  function placed(all: Map<string, Cell>, c: Cell, d: Drawing): Rect {
+    const holder = all.get(c.parent), at = holder ? placed(all, holder, d) : { ...d.canvas, w: 0, h: 0 };
+    const g = c.geometry, [x, y, w, h] = ['x', 'y', 'width', 'height'].map(k => number(g, k)) as [number, number, number, number];
+    return g.getAttribute('relative') === '1' ? { x: at.x + x * at.w + number(offset(c), 'x'), y: at.y + y * at.h + number(offset(c), 'y'), w, h } : { x: at.x + x, y: at.y + y, w, h };
+  }
+  const close = (a: Point, b: Point) => { expect(a.x).toBeCloseTo(b.x, 6); expect(a.y).toBeCloseTo(b.y, 6); };
+  const far = (r: Rect): Point => ({ x: r.x + r.w, y: r.y + r.h });
+  const at = (r: Rect, style: Record<string, string>, end: 'exit' | 'entry'): Point => ({ x: r.x + r.w * Number(style[end + 'X']), y: r.y + r.h * Number(style[end + 'Y']) });
+
+  // The rack is at 40, 60: with these shifts it goes back, forward, or in one direction only, against the corner of the sheet.
+  for (const [dx, dy] of [[0.4, 0.1], [-0.35, 0.45], [0.1, 0.3]] as const) {
+    it(`is on whole pixels, also in another frame, while all else keeps its place (${dx}, ${dy})`, () => {
+      const d = shifted(dx, dy), all = exported(d);
+      for (const id of ['site', 'rack']) {
+        const cell = all.get('pg-group~' + id)!, body = d.items.find(b => b.id === id)!, now = placed(all, cell, d);
+        expect([number(cell.geometry, 'x'), number(cell.geometry, 'y')].map(Number.isInteger)).toEqual([true, true]);
+        expect(Math.max(Math.abs(now.x - body.x), Math.abs(now.y - body.y))).toBeLessThanOrEqual(0.5 + 1e-9);
+        close(far(now), far(body));
+      }
+      for (const b of d.items.filter(b => b.kind === 'node')) {
+        const now = placed(all, all.get('pg-node~' + b.id)!, d);
+        close(now, b);
+        close(far(now), far(b));
+      }
+      // A bend and a label keep their place.
+      const bends = link(all, 'outward'), holder = placed(all, all.get(bends.parent)!, d);
+      bends.points.forEach(([x, y], i) => close({ x: x + holder.x, y: y + holder.y }, d.links.find(w => w.id === 'outward')!.points[i + 1]!));
+    });
+
+    it(`leaves the ends of its links and its ports where they were, and a centred port still holds on to the middle (${dx}, ${dy})`, () => {
+      const d = shifted(dx, dy), all = exported(d), rack = placed(all, all.get('pg-group~rack')!, d), whole = placed(all, all.get('pg-group~site')!, d);
+      close(at(rack, link(all, 'inward').style, 'entry'), { x: 40 + dx, y: 290 + dy });
+      close(at(rack, link(all, 'outward').style, 'entry'), { x: 200 + dx, y: 290 + dy });
+      close(at(whole, link(all, 'over').style, 'entry'), { x: 300 + dx, y: 20 + dy });
+      for (const [name, x, y, hold] of [['up', 120, 60, 0.5], ['down', 100, 360, 0]] as const) {
+        const port = all.get(`pg-port~rack~${name}~1`)!, now = placed(all, port, d);
+        close({ x: now.x + now.w / 2, y: now.y + now.h / 2 }, { x: x + dx, y: y + dy });
+        expect(number(port.geometry, 'x')).toBe(hold);
+      }
+    });
+
+    it(`leaves its title where it was, at the middle and at a corner, at the top and at the bottom (${dx}, ${dy})`, () => {
+      for (const [tx, ty] of [[0, 0], [-50, 0], [50, 0], [0, 270]] as const) {
+        const titled = (d: Drawing) => { const rack = d.items.find(b => b.id === 'rack')!; rack.titleBox.x += tx; rack.titleBox.y += ty; return d; };
+        const d = titled(shifted(dx, dy)), now = exported(d).get('pg-group~rack')!, old = exported(titled(site())).get('pg-group~rack')!;
+        expect(now.style).toEqual({ ...old.style, points: now.style.points });
+        // The place that the text hangs on, with the offset of the text.
+        const hold = { left: 0, center: 0.5, right: 1 }[now.style.align!]!, low = now.style.verticalAlign === 'bottom' ? 1 : 0;
+        const box = placed(exported(d), now, d), body = d.items.find(b => b.id === 'rack')!;
+        close({ x: box.x + hold * box.w + number(offset(now), 'x'), y: box.y + low * box.h + number(offset(now), 'y') }, { x: body.x + hold * body.w, y: body.y + low * body.h });
+      }
+    });
+  }
+
+  it('is the place of the layout for a frame on whole pixels, and for a duo, which does not fold', () => {
+    const whole = exported(site()).get('pg-group~rack')!;
+    expect(offset(whole)).toBeUndefined();
+    expect(['x', 'y', 'width', 'height'].map(k => number(whole.geometry, k))).toEqual([20, 40, 160, 300]);
+    const d = shifted(0.4, 0.1);
+    d.items.find(b => b.id === 'rack')!.duoId = 'pair';
+    const all = exported(d);
+    close(placed(all, all.get('pg-duo~pair')!, d), { x: 40.4, y: 60.1 });
   });
 });

@@ -434,6 +434,11 @@ function titleHold(b: Body, box: Rect): 0 | 0.5 | 1 {
   const left = box.x - b.x, right = b.x + b.w - box.x - box.w;
   return Math.abs(left - right) / 2 <= Math.min(left, right) ? 0.5 : left < right ? 0 : 1;
 }
+/** The offset that keeps the title of a frame in its place when `editorBox` moves the frame to `now`. */
+function titleOffset(b: Body, now: Rect): Point | undefined {
+  const { box } = content(b), x = (b.x - now.x) * (1 - titleHold(b, box)), y = center(box).y > b.y + b.h / 2 ? 0 : b.y - now.y;
+  return x || y ? { x, y } : undefined;
+}
 /** The margin in px of a centred frame title at each side: the room that the layout keeps at the ends of its ledge. */
 const titleMargin = 6;
 
@@ -494,6 +499,21 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
   return { relative: total ? 2 * best.along / total - 1 : 0, offset: { x: target.x - best.at.x, y: target.y - best.at.y } };
 }
 
+/** Whether draw.io folds a body: a group, and not a duo, whose title is a child cell that a fold would hide. */
+const folds = (b: Body) => b.kind === 'group' && !b.duoId;
+
+/**
+ * The box of a body in draw.io. The top left corner of a frame that folds is on a whole pixel of the sheet, whose corner is
+ * `world`: at 0.5 px or more beside one, a corner handle of the editor covers the middle of the fold icon. The other two sides
+ * stay, so the sides of two frames that line up still do. All that stands in or on the frame keeps its place.
+ */
+function editorBox(b: Body, world: Point): Body {
+  if (!folds(b)) return b;
+  const whole = (value: number, from: number) => { const by = Math.round(value - from) - (value - from); return Math.abs(by) < 1e-6 ? 0 : by; };
+  const x = whole(b.x, world.x), y = whole(b.y, world.y);
+  return x || y ? { ...b, x: b.x + x, y: b.y + y, w: b.w - x, h: b.h - y } : b;
+}
+
 /**
  * The editable draw.io file, with the binding contract of schema 1 (docs/drawio-binding-contract.md).
  * `doc` is the topology of the drawing: it gives the author's `meta:`, link ids and node names. Without it the
@@ -508,6 +528,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const css=cellAppearance(doc?.css,theme);
   const strip=footer(d,palette,options,css,doc);
   const world = { x: d.canvas.x, y: d.canvas.y };
+  const boxes = new Map(d.items.map(b => [b.id, editorBox(b, world)]));
   const claimed = new Set<string>();
   /** draw.io keeps one of two cells with the same id and reports nothing, so a collision is refused here. */
   const claim = (id: string): string => {
@@ -516,7 +537,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     return id;
   };
   const itemCell = (b: Body): string => b.mesh ? cellId('bus', b.id) : b.kind === 'group' ? bound.group(b).cell : bound.node(b).cell;
-  const originOf = (owner: string | undefined): Point => owner === undefined ? world : ix.items.get(owner)!;
+  const originOf = (owner: string | undefined): Point => owner === undefined ? world : boxes.get(owner)!;
   const parentOf = (owner: string | undefined) => owner === undefined ? LAYER : itemCell(ix.items.get(owner)!);
   const cells: string[] = [
     object(claim(ROOT), '', bound.root, {}),
@@ -539,7 +560,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const endPlace = (w: Wire, k: 0 | 1): readonly [number, number] => {
     const [pin, far] = (k ? [w.to, w.from] : [w.from, w.to]).map(id => ix.pins.get(id)!) as [Terminal, Terminal];
     if (isOuterEnd(w, k)) return outerPin[onLinkSide(pin, ends.inward(pin, far)).side];
-    const p = paths.get(w.id)!.at(-k)!, box: Rect = isDot(pin) ? ix.items.get(pin.owner)! : pin;
+    const p = paths.get(w.id)!.at(-k)!, box: Rect = isDot(pin) ? boxes.get(pin.owner)! : pin;
     return [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
   };
   /** The places on each body where a link attaches, each one time, from the top to the bottom and from the left to the right. */
@@ -572,7 +593,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     // A node's label is its name. The further lines of its caption are a text cell of their own, as the contract says.
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
-    const title: ReturnType<typeof nodePlace> = group ? { spacing: frameTitlePlace(b) } : nodePlace(b, named, ix.pins.values());
+    const now = boxes.get(b.id)!, origin = originOf(b.parent);
+    const title: ReturnType<typeof nodePlace> = group ? { spacing: frameTitlePlace(b), offset: titleOffset(b, now) } : nodePlace(b, named, ix.pins.values());
     cells.push(object(claim(id), b.duoId ? '' : lines.slice(0, named).join('\n'), group ? attributes : withTags(attributes), {
       vertex: 1, parent: parentOf(b.parent),
       style: style({
@@ -588,7 +610,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         // its node stays there.
         ...(group ? { container: 1, recursiveResize: 0, collapsible: b.duoId ? 0 : 1, points: '[]' } : { dropTarget: 0, shape: 'rectangle', points: JSON.stringify((attached.get(b.id) ?? []).map(at => [...at, 0])) }),
       }),
-    }, rectGeometry(b, originOf(b.parent), title.offset)));
+      // A frame that folds is a whole number of px from the frame around it, without the float noise of the subtraction.
+    }, folds(b) ? rectGeometry({ ...now, x: Math.round(now.x - origin.x), y: Math.round(now.y - origin.y) }, { x: 0, y: 0 }, title.offset) : rectGeometry(now, origin, title.offset)));
     const {box,tile,subtitle}=content(b);
     // Icon and description hang from the middle of the node, as the name does; a card hangs them from the left side.
     const hang={x:b.contentStyle==='card'?0:0.5,y:0.5};
@@ -641,7 +664,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       if (ended.has(t.id)) continue;
       const mark = { vertex: 1, parent: parentOf(t.owner),
         style: style({ shape: 'ellipse', fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: 1, ...FIXED, part: 1 }) };
-      const id = claim(cellId('mark', t.owner, t.id)), place = anchoredGeometry(dotBox(t), owner, portAnchor(t, owner));
+      const id = claim(cellId('mark', t.owner, t.id)), place = anchoredGeometry(dotBox(t), boxes.get(t.owner)!, portAnchor(t, owner));
       cells.push(t.label ? object(id, '', withTooltip({}, t.label.text), mark, place) : element('mxCell', { id, ...mark }, place));
       continue;
     }
@@ -664,7 +687,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         ...css(pinPath(t,owner)), ...css(pinPath(t,owner,true),true),
         ...(turnedLabel(t) ? { horizontal: 0 } : {}),
       }),
-    }, anchoredGeometry(t, owner, portAnchor(t, owner))));
+    }, anchoredGeometry(t, boxes.get(t.owner)!, portAnchor(t, owner))));
   }
 
   /** The cell a link end attaches to: the port cell of a named port, else the cell of the owner, where the dot stands. */

@@ -37,6 +37,8 @@ fraction of the owner's size and the offset is in px, so the cell follows its ow
 Along its face a pill keeps a fixed px distance from the nearer corner. A pill
 centred on its face (within 1e-6 px, `portAnchor` in `src/auto/render.ts`) keeps the centre: fraction 0.5 and an offset of minus half its
 length. The geometry is not part of the binding.
+The top left corner of a group frame is on a whole pixel of the sheet, at most 0.5 px from its place in the SVG. All that stands in or on
+the frame keeps its exact place, so the offset of a pill on such a frame includes the difference.
 
 draw.io keeps the attributes when a user edits the diagram. Its *Edit Data* dialog shows them. An
 SVG or PNG export from draw.io keeps them only when it embeds the diagram XML.
