@@ -1,6 +1,7 @@
 import type { Box } from '../geometry/types.js';
 import type { RoutePoint } from './types.js';
-import { intersection, nodeHit } from '../geometry/segments.js';
+import { intersection, nodeHit, sides } from '../geometry/segments.js';
+import { COLLISION_EPSILON } from '../geometry/rotated-box.js';
 
 /** One straight piece of a route. `points` are the attachment points that the piece starts or ends at. */
 interface Piece { link: string; a: RoutePoint; b: RoutePoint; points: string[] }
@@ -9,6 +10,21 @@ interface Piece { link: string; a: RoutePoint; b: RoutePoint; points: string[] }
 export interface PathInfo { id: string; points: RoutePoint[]; from: string; to: string; owners?: string[] }
 
 const EPS = 0.5;
+
+/** Whether a parallel leg shares a positive length with a border within the given centreline clearance in px. */
+export function followsNodeBorder(points: RoutePoint[], box: Box, clearance: number): boolean {
+  return sides(box).some(({ a, b }) => {
+    const along = a[1] === b[1] ? 0 : 1, across = along === 0 ? 1 : 0;
+    const lo = Math.min(a[along], b[along]), hi = Math.max(a[along], b[along]);
+    return points.slice(1).some((end, i) => {
+      const start = points[i]!;
+      return Math.abs(start[across] - end[across]) <= COLLISION_EPSILON &&
+        Math.abs(start[across] - a[across]) <= clearance + COLLISION_EPSILON &&
+        Math.min(hi, Math.max(start[along], end[along])) -
+          Math.max(lo, Math.min(start[along], end[along])) > COLLISION_EPSILON;
+    });
+  });
+}
 
 function pieces(paths: PathInfo[]): Piece[] {
   const result: Piece[] = [];

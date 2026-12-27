@@ -42,7 +42,7 @@ export interface Pin extends Size {
   class?: string;
   /** Placed boxes store the readable heading. Omitted on upright and legacy pins. */
   textRotation?: -90;
-  /** Minimum span along the face for separate cable attachments. */
+  /** Minimum span along the face for separate cable attachments, on the side of the frame with more of them. */
   fan?: number;
   label?: Caption;
   /** `compact`: the label is painted in a box of its own size inside this reservation.
@@ -66,6 +66,8 @@ export interface Cable {
   /** Explicit class override. Earlier snapshots omitted this distinction. */
   solid?: boolean;
 }
+/** The inner room of frames, by group and by side, in px. */
+export type Rooms = Readonly<Record<string, Readonly<Record<Face, number>>>>;
 export interface Network {
   title?: Caption;
   items: Item[];
@@ -74,8 +76,22 @@ export interface Network {
   peers: string[][];
   flow?: 'TB' | 'BT' | 'LR' | 'RL';
   aspect?: number;
+  /** Route a labelled self-link as a loop as deep as its label needs (`angular.ts`). Only the last search of a sheet
+   * without a drawing sets it, so that no other sheet changes. `makeNetwork` never does. */
+  labelLoops?: true;
   /** The authored placement relations and the terminals they measure. Absent on a sheet without them. */
   relations?: CompiledPlacement;
+  /** The room inside a frame for the boxes of its own pins, on the sides that hold them (ADR-0033). A packer adds it
+   * to the pad of that side. Only `placeScene` writes it, on its private copy of the network, and only packers read
+   * it: no measured network and no drawing has it. Absent when no frame needs room. */
+  room?: Rooms;
+  /** The pairs of items that a pin on a frame joins as placement neighbours (`pullPairs`, `pull.ts`). The edge model of
+   * each packer reads a pair as an attraction between the two items. A pair is no cable: it has no direction, no
+   * label and no line, so it asks for no track in a gutter and for no place in the order of a flow, and the two ids
+   * of a pair can stand either way. Only a start with the pull writes it, on its private copy of the network
+   * (`placeScene`, `searchGeneral`): no measured network and no drawing has it. Absent when the start has no pull or
+   * the sheet has no such pair. */
+  pull?: readonly import('./pull.js').Pull[];
 }
 export type Placement = Record<string, Rect>
 export interface Body extends Item, Rect {
@@ -98,7 +114,9 @@ export interface Wire extends Cable {
   /** Optional tracing colour assigned after checking actual crossings. */
   trace?: number;
   /** The outer ends of the wire: the ends that the end correction (`end-exit.ts`) moved
-   * from the terminal centre to the middle of the outer edge of the painted name box.
+   * from the terminal centre to the middle of the outer edge of the painted name box. On a
+   * frame that is the edge on the side of the link: the inner edge for an inward link
+   * (`attachment.ts`). The direction decides the edge, so no record names it.
    * Absent: both ends at their terminal centres, as in every drawing through 0.7.x. */
   outerEnds?: 'from' | 'to' | 'both';
 }

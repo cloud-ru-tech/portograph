@@ -154,5 +154,5 @@ export function densePlacement(net:Network) {
     }
     pack();
     return out;
-  },0,outward,undefined,plan);
+  },0,outward,{plan});
 }

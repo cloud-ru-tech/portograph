@@ -78,13 +78,19 @@ export async function renderMain(args: string[]): Promise<number> {
     const failed = !check.resolved || routed.errors.length > 0;
     if (failed && !preview) return 1;
     if (failed) process.stderr.write('preview: the layout has errors; the picture shows the even places of the sides with a port-align error, and exit code 1 stays\n');
-    const placed = placeLabels(input, routed.geometry, routed.routes);
+    const partial = failed && Object.values(input.groups).some(g => g.ports?.length);
+    const placed = placeLabels(input, routed.geometry, routed.routes, { layout, preview: partial });
+    if (partial) {
+      const drawn = new Set(placed.links.map(link => link.id));
+      for (const link of layout.links) if (!link.bus && !drawn.has(link.id))
+        process.stderr.write(`preview: link ${link.id} has no drawable route and was omitted\n`);
+    }
     for (const collision of placed.collisions) process.stderr.write(`warning ${collision.message}\n`);
     const render = extension === '.svg' ? renderSvg : extension === '.drawio' ? renderDrawio : renderPng;
     // A drawio file carries the layout file text only when the layout check and the router give no errors:
     // import-drawio starts from it. The text as given keeps the order of the buses, so the legend is the same.
     const carried = extension === '.drawio' && !failed ? layoutText : undefined;
-    const result = render(input, routed.geometry, routed.routes, { scale, legend, placed, ...(carried === undefined ? {} : { layout: carried }) });
+    const result = render(input, routed.geometry, routed.routes, { scale, legend, placed, preview: partial, ...(carried === undefined ? {} : { layout: carried }) });
     await writeFile(outputPath!, result);
     return failed ? 1 : 0;
   } catch (error) {

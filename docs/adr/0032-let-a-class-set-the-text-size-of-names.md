@@ -34,7 +34,8 @@ classes:
 - A size is a whole number of pixels from 6 to 72.
 - A size that equals the default gives the drawing without the field, byte for byte.
 
-A size on a class of a group or a link has no effect. A hand layout has fixed fonts: its commands give one
+A size on a class of a link has no effect, and a title size on a class of a group has none. The `portLabel` of a class of a
+group applies to the ports that this group declares ([ADR-0033](0033-a-group-declares-ports-on-its-frame.md)). A hand layout has fixed fonts: its commands give one
 warning, `size-not-applied`.
 
 `portLabel` can also hold `turn: auto | always`, with or without a size. It resolves as a size does.

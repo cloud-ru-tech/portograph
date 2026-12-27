@@ -1,0 +1,7 @@
+# Expected: Both links run straight from down to c1, and the label stands beside its link.
+portograph: 3
+groups: {core: {ports: [down]}}
+nodes: {c1: {group: core, ports: [d1, d2]}}
+links:
+  - [c1.d1, core.down]
+  - [c1.d2, core.down, {label: x}]

@@ -1,0 +1,19 @@
+portograph: 3
+groups:
+  core:
+    ports:
+      - uplink
+      - idle
+      - {name: uplink, label: Transit, class: boundary, meta: {channel: 2, spare: false, note: lab}}
+  edge: {}
+nodes:
+  leaf: {group: core, ports: [lan]}
+  relay: {group: edge}
+links:
+  - [relay, core.uplink, {id: outside}]
+  - {from: {group: core, port: uplink, ordinal: 2}, to: leaf.lan, id: inside}
+  - [core.uplink#2, leaf.lan]
+  - [core.uplink#2, leaf.lan]
+  - ["core.uplink#1", core.uplink]
+  - [leaf, core]
+primaryPath: [outside, inside]

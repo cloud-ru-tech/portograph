@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { center } from './place.js';
 import type { Body, Drawing, Face, Terminal } from './types.js';
 
@@ -12,11 +13,12 @@ export function* bankMoves(d: Drawing) {
   const pins=new Map(d.pins.map(p=>[p.id,p]));
   const ports=new Map(d.items.map(b=>[b.id,[] as Terminal[]]));
   for(const p of d.pins) ports.get(p.owner)!.push(p);
+  const {onFrame}=frameEnds(d.items);
   const runs=new Map<string,[Terminal,Terminal][]>();
   for(const w of d.links) {
     let a=pins.get(w.from)!, b=pins.get(w.to)!;
     if(a.side==='N'||a.side==='W') [a,b]=[b,a];
-    if(a.fan || b.fan || a.kind!=='named' || b.kind!=='named' ||
+    if(a.fan || b.fan || onFrame(a) || onFrame(b) || a.kind!=='named' || b.kind!=='named' ||
        a.owner===b.owner || opposite[a.side]!==b.side) continue;
     const key=JSON.stringify([a.owner,b.owner,a.side]);
     if(!runs.has(key)) runs.set(key,[]);

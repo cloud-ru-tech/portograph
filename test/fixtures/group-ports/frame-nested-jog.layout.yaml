@@ -1,0 +1,9 @@
+layout: 1
+nodes:
+  unit: 1 1
+ports:
+  campus: W backbone
+  zone: W ingress idle
+links:
+  campus.backbone~zone.ingress: P P
+  zone.ingress~unit: P W

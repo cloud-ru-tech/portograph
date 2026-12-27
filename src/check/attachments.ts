@@ -1,5 +1,6 @@
-import type { Box } from '../geometry/types.js';
+import type { Box, PortGeometry } from '../geometry/types.js';
 import type { DrawnPort } from '../geometry/place-labels.js';
+import { portSlotOwner } from '../layout-file/types.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
 import { onSide } from '../route/index.js';
 import type { RouteResult, RoutePoint } from '../route/types.js';
@@ -28,10 +29,11 @@ export function checkAttachments(layout: ResolvedLayout, result: RouteResult, dr
   const defects: Defect[] = [];
   const { geometry } = result;
   const nodes = new Map(geometry.nodes.map(n => [n.id, n]));
+  const groups = new Map(geometry.groups.map(g => [g.id, g]));
   const slots = (layout.ports ?? []).filter(s => s.port);
   const expected = new Map(slots.map(s => [s.point, s]));
   const hint = (node: string) => `Edit ports.${node}.`;
-  const sources: [string, { id: string; node: string; side: Side; at: RoutePoint }[] | undefined][] = [['geometry', geometry.ports], ['routes', result.routes.ports]];
+  const sources: [string, PortGeometry[] | undefined][] = [['geometry', geometry.ports], ['routes', result.routes.ports]];
   const placeOf = new Map<string, RoutePoint>();
   for (const [name, list] of sources) {
     if (!slots.length && !list?.length) continue;
@@ -39,23 +41,24 @@ export function checkAttachments(layout: ResolvedLayout, result: RouteResult, dr
     const seen = new Map<string, number>();
     for (const p of list) seen.set(p.id, (seen.get(p.id) ?? 0) + 1);
     for (const [id, slot] of expected) {
-      const n = seen.get(id) ?? 0, node = nodes.get(slot.node);
-      const location = node ? cell(node.cell) : `$.ports.${slot.node}`;
-      if (n !== 1) { defects.push({ code: 'port-place', ids: [id, slot.node], location, message: n ? `Port is drawn ${n} times in the ${name}.` : `Port is not drawn in the ${name}.`, hint: hint(slot.node) }); continue; }
+      const { id: owner, kind } = portSlotOwner(slot);
+      const n = seen.get(id) ?? 0, node = (kind === 'node' ? nodes : groups).get(owner);
+      const location = node ? cell(node.cell) : `$.ports.${owner}`;
+      if (n !== 1) { defects.push({ code: 'port-place', ids: [id, owner], location, message: n ? `Port is drawn ${n} times in the ${name}.` : `Port is not drawn in the ${name}.`, hint: hint(owner) }); continue; }
       const p = list.find(x => x.id === id)!;
-      if (p.node !== slot.node || p.side !== slot.side || !node || !onSide(node.box, slot.side, p.at)) {
-        defects.push({ code: 'port-place', ids: [id, slot.node], location, message: `Port is at ${fmt(p.at)} in the ${name}, not on side ${slot.side} of node ${slot.node}.`, hint: hint(slot.node) });
+      if (p[kind] !== owner || p.side !== slot.side || !node || !onSide(node.box, slot.side, p.at)) {
+        defects.push({ code: 'port-place', ids: [id, owner], location, message: `Port is at ${fmt(p.at)} in the ${name}, not on side ${slot.side} of ${kind} ${owner}.`, hint: hint(owner) });
         continue;
       }
       const other = placeOf.get(id);
-      if (other && !near(other, p.at)) defects.push({ code: 'port-place', ids: [id, slot.node], location, message: `Port is at ${fmt(other)} in the geometry but at ${fmt(p.at)} in the routes.`, hint: hint(slot.node) });
+      if (other && !near(other, p.at)) defects.push({ code: 'port-place', ids: [id, owner], location, message: `Port is at ${fmt(other)} in the geometry but at ${fmt(p.at)} in the routes.`, hint: hint(owner) });
       if (!other) placeOf.set(id, p.at);
     }
     for (const id of seen.keys()) if (!expected.has(id)) defects.push({ code: 'port-place', ids: [id], location: '$.ports', message: `A port ${id} is drawn in the ${name}, but no port list holds it.`, hint: 'Route the sheet again.' });
   }
 
-  // A pill on the body of another node.
-  for (const p of drawn) for (const n of geometry.nodes) if (n.id !== p.owner && overlaps(p.box, n.box)) {
+  // Frame ports are checked against bodies with frame lines in pictureLabelCollisions.
+  for (const p of drawn) if (nodes.has(p.owner)) for (const n of geometry.nodes) if (n.id !== p.owner && overlaps(p.box, n.box)) {
     defects.push({ code: 'label-collision', ids: [p.id, n.id], location: cell(n.cell), message: `Port ${p.id} overlaps node ${n.id}.`, hint: `Edit ports.${p.owner} (order or side) or nodes.${n.id}.` });
   }
 

@@ -1,5 +1,6 @@
+import type { LabelTurn } from '../schema.js';
 import type { GeometryStyle } from './style.js';
-import type { CellRect, Side, TitleAnchor } from '../layout-file/types.js';
+import type { CellRect, PortOwner, Side, TitleAnchor } from '../layout-file/types.js';
 
 /** A rectangle in pixels. `x`, `y` is the top-left corner. */
 export interface Box { x: number; y: number; w: number; h: number; /** Degrees about the box centre; omitted for unrotated boxes. */ rotation?: number }
@@ -64,7 +65,11 @@ export interface NodeGeometry {
   points: Record<Side, number>;
 }
 
+export type PortGeometry = PortOwner & { id: string; side: Side; at: [number, number] };
+
 export interface GroupGeometry {
+  /** Measured before channel sizing. Width is across the frame, height along it. */
+  portPills?: Record<string, { width: number; height: number; fontSize?: number; turn?: LabelTurn }>;
   titleAnchor?: TitleAnchor;
   id: string;
   cell: CellRect;
@@ -92,13 +97,15 @@ export interface Geometry {
   nodes: NodeGeometry[];
   groups: GroupGeometry[];
   /**
-   * The place of each declared port of the port lists, in list order (`id` is `node.port#n`). A slot never moves:
-   * its place is the even place of its order on its side. Absent when the sheet has no port lists.
+   * The place of each declared port of the port lists, in list order (`id` is `owner.port#n`). A slot never moves:
+   * its place comes from its side and order or align. Absent when the sheet has no port lists.
    */
-  ports?: { id: string; node: string; side: Side; at: [number, number] }[];
+  ports?: PortGeometry[];
+  /** A frame side with too few whole places, even if all its ports are idle. */
+  portCapacity?: { group: string; side: Side; message: string }[];
   /**
-   * The places along the side of the points on sides with `align`, and of the other ends that they line up with,
-   * by router point key `node:<id>:<side>:<point>`. The router keeps them.
+   * Fixed places on frame sides with slots, sides with `align` and the ends they line up with,
+   * by router point key `<kind>:<id>:<side>:<point>`. The router keeps them.
    */
   fixedPoints?: Record<string, number>;
   /** `port-align` problems; the router reports them as errors. */

@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import type { Body, Drawing, Face, Network, Point, Rect, Size, Terminal } from './types.js';
 import { GAP } from './grid/layout.js';
 import { nearestSlot } from './direct.js';
@@ -94,25 +95,20 @@ export interface FrameRoom {
   inside:Terminal[];
   labels:Rect[];
   runs:Run[];
-  member:(id:string)=>boolean;
+  /** Whether both ends of a link, given by their owners, are on or in the frame: the link runs inside it. */
+  internal:(from:string,to:string)=>boolean;
 }
 export function frameRoom(net:Network,d:Drawing,bodies:Map<string,Body>,frame:Body):FrameRoom {
-  function member(id:string) {
-    let b=bodies.get(id);
-    while (b && b.parent!==undefined) {
-      if (b.parent===frame.id) return true;
-      b=bodies.get(b.parent);
-    }
-    return false;
-  }
+  const ends=frameEnds(bodies.values());
+  // An end on the frame itself belongs to the link, not to the content that the frame holds.
+  const within=(id:string)=>ends.within(id,frame.id), member=(id:string)=>id!==frame.id && within(id);
+  const internal=(from:string,to:string)=>within(from) && within(to);
   const owners=new Map(d.pins.map(p=>[p.id,p.owner]));
   const runs:Run[]=[];
   for (const w of d.links) {
     const from=owners.get(w.from)!, to=owners.get(w.to)!;
-    const startsInside=member(from), endsInside=member(to);
-    const internal=startsInside && endsInside;
-    const unrelated=!startsInside && !endsInside && from!==frame.id && to!==frame.id;
-    for (let i=1;i<w.points.length;i++) runs.push({a:w.points[i-1]!,b:w.points[i]!,internal,unrelated,
+    const inside=internal(from,to), unrelated=!within(from) && !within(to);
+    for (let i=1;i<w.points.length;i++) runs.push({a:w.points[i-1]!,b:w.points[i]!,internal:inside,unrelated,
       anchoredA:i===1 && from===frame.id,anchoredB:i===w.points.length-1 && to===frame.id});
   }
   return {
@@ -125,7 +121,7 @@ export function frameRoom(net:Network,d:Drawing,bodies:Map<string,Body>,frame:Bo
     inside:d.pins.filter(p=>member(p.owner)),
     labels:d.links.flatMap(w=>w.labelBox?[w.labelBox]:[]),
     runs,
-    member,
+    internal,
   };
 }
 
@@ -179,7 +175,7 @@ export function keepsFramePlace(room:FrameRoom,d:Drawing,r:Body) {
   }
   const owners=new Map(d.pins.map(p=>[p.id,p.owner]));
   for (const w of d.links) {
-    if (!w.labelBox || (room.member(owners.get(w.from)!) && room.member(owners.get(w.to)!))) continue;
+    if (!w.labelBox || room.internal(owners.get(w.from)!,owners.get(w.to)!)) continue;
     if (overlaps(expand(r,3),w.labelBox) && !overlaps(expand(room.frame,3),w.labelBox)) return false;
   }
   const title=expand(r.titleBox,3),was=expand(room.frame.titleBox,3);
@@ -198,13 +194,13 @@ export function fitFrames(net:Network,d:Drawing, mode:'routes'|'captions'='route
   const labels=d.links.flatMap(w=>w.labelBox?[w.labelBox]:[]);
   let changed=false;
   for (const frame of frames) {
-    const room=frameRoom(net,d,bodies,frame),{member,runs}=room;
+    const room=frameRoom(net,d,bodies,frame),{runs}=room;
     const extent={N:0,S:0,W:0,E:0};
     // A returning cable can leave its caption outside the frame. Moving
     // just the border up to the nearest turn could cut through that text.
     const caption={N:0,S:0,W:0,E:0};
     for (const w of d.links) {
-      const internal=member(owners.get(w.from)!) && member(owners.get(w.to)!);
+      const internal=room.internal(owners.get(w.from)!,owners.get(w.to)!);
       if (mode==='captions' && internal && w.labelBox &&
           w.points.slice(1,-1).some(p=>Math.abs(depth(frame,p))<gap)) {
         const r=w.labelBox;

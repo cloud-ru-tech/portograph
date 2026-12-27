@@ -1,4 +1,5 @@
-import type { Cable, Item, Network } from '../types.js';
+import { roomOfFrame } from '../rooms.js';
+import type { Cable, Item, Network, Rooms } from '../types.js';
 
 export const SIBLING_BASE_GAP = 36;
 export const GROUP_SIDE_PAD = 16;
@@ -15,6 +16,8 @@ export interface InternalItem {
   readonly minW: number;
   readonly minH: number;
   readonly titleStripH: number;
+  /** The inner room of a group by side (`Network.room`). Absent for a node and for a frame that needs none. */
+  readonly room: Rooms[string] | undefined;
   readonly margin: number;
   readonly childIds: string[];
   readonly descendants: string[]; // all descendant item IDs (excluding self)
@@ -34,6 +37,10 @@ export interface InternalEdge {
   readonly primary: boolean;
   readonly labelW: number;
   readonly labelH: number;
+  /** A pair of neighbours through a port (`Network.pull`), not a cable: it pulls like one, needs no room for a line
+   * and has no direction. `fromItem` and `toItem` of a pair are its lesser and its greater id, so the two ids of a
+   * pair can come either way and no rule reads which is which. */
+  readonly pull?: true;
 }
 
 export interface PairStats {
@@ -122,6 +129,7 @@ export function buildFreeGraph(net: Network): FreeGraph {
       minW,
       minH,
       titleStripH,
+      room: isGroup ? roomOfFrame(net.room, item.id) : undefined,
       margin: Math.max(0, item.margin),
       childIds: [],
       descendants: [],
@@ -215,6 +223,12 @@ export function buildFreeGraph(net: Network): FreeGraph {
     if (!a || !b) continue;
     recordEdge(link, a, b);
   }
+  // The neighbours through a port pull like a cable between the two items. They are no cables: no pair count and no
+  // sibling clearance reads them (`computeSiblingLinkStats`).
+  for (const [p, q] of net.pull ?? []) {
+    const [a, b] = p < q ? [p, q] : [q, p];
+    if (a !== b && items.has(a) && items.has(b)) edges.push({ id: 'pull ' + a + ' ' + b, fromItem: a, toItem: b, primary: false, labelW: 0, labelH: 0, pull: true });
+  }
 
   // Normalize peer groups into unique unordered item pairs
   const peerPairs: Array<[string, string]> = [];
@@ -306,7 +320,7 @@ export function lcaSiblingPair(g: FreeGraph, u: string, v: string): [string, str
 export function computeSiblingLinkStats(g: FreeGraph): Map<string, PairStats> {
   const stats = new Map<string, PairStats>();
   for (const e of g.edges) {
-    const pair = lcaSiblingPair(g, e.fromItem, e.toItem);
+    const pair = e.pull ? undefined : lcaSiblingPair(g, e.fromItem, e.toItem);
     if (!pair) continue;
     const key = pairKey(pair[0], pair[1]);
     let st = stats.get(key);

@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { labelSpot } from './angular.js';
 import { bankMoves } from './banks.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
@@ -149,6 +150,7 @@ function trial(net: Network, d: Drawing, change: Change): State | undefined {
   const touched: Wire[]=[];
   const solids=items.map(b=>b.kind==='group'?b.titleBox:b);
   const links: Wire[]=[];
+  const {onFrame}=frameEnds(items);
   for(const wire of d.links) {
     const w={...wire};
     delete w.trace;
@@ -161,7 +163,7 @@ function trial(net: Network, d: Drawing, change: Change): State | undefined {
     }
     const a=byId.get(w.from)!, b=byId.get(w.to)!;
     const x=center(a), y=center(b);
-    if(a.fan || b.fan || a.kind==='frame' || b.kind==='frame' || a.owner===b.owner) return;
+    if(a.fan || b.fan || onFrame(a) || onFrame(b) || a.owner===b.owner) return;
     const clear=(u:Point,v:Point)=>!items.some((o,i)=>o.id!==a.owner && o.id!==b.owner &&
       hits(u,v,expand(solids[i]!,2))) && !pins.some(p=>p!==a && p!==b && hits(u,v,expand(p,2)));
     if(faces(a,y) && faces(b,x) && clear(x,y)) w.points=[x,y];

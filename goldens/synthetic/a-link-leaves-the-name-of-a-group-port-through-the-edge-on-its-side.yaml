@@ -1,0 +1,11 @@
+# Expected: The link between the two group ports is slanted. From the centre of `q` it would leave the short name through the top edge, so it starts at the middle of the right edge, the edge on its side of the frame (the end correction, `outerEnds`). It enters the long name through the middle of the inner edge.
+portograph: 3
+groups:
+  hall: {ports: [long-road-to-the-old-mill-on-the-hill, road-to-the-old-mill]}
+  yard: {parent: hall, ports: [q]}
+nodes:
+  lamp: {ports: [a]}
+links:
+  - [yard.q, hall.long-road-to-the-old-mill-on-the-hill]
+  - [lamp.a, hall.long-road-to-the-old-mill-on-the-hill]
+  - [lamp.a, hall.road-to-the-old-mill]

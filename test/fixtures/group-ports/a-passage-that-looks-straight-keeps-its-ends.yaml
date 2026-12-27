@@ -1,0 +1,28 @@
+# Expected with --fast: the two lines at `barn.north-door` look like one line through the name. The end correction would break it, so both ends stay.
+portograph: 3
+sheet: {flow: TB}
+classes: {tall: {portLabel: {turn: always}}}
+groups:
+  hall: {label: Shed, ports: [lane], class: tall}
+  yard: {label: Shed, ports: [p], parent: hall, class: tall}
+  shed: {label: Shed, ports: [lane, long-road-to-the-old-mill-on-the-hill, road-to-the-old-mill], class: tall}
+  barn: {label: Hall, ports: [q, north-door, lane], class: tall}
+nodes:
+  hall0: {group: hall, ports: [a, b]}
+  hall1: {group: hall, ports: [a, b]}
+  yard0: {group: yard, ports: [a, b]}
+  yard1: {group: yard, ports: [a, b]}
+  shed0: {group: shed, ports: [a, b]}
+  shed1: {group: shed, ports: [a, b]}
+  barn0: {group: barn, ports: [a, b]}
+  lamp0: {ports: [a, b]}
+  lamp1: {ports: [a, b]}
+  lamp2: {ports: [a, b]}
+links:
+  - [shed.long-road-to-the-old-mill-on-the-hill, barn.north-door]
+  - [barn.lane, shed.lane]
+  - [hall.lane, hall1]
+  - [yard.p, yard0.b]
+  - [shed.lane, shed0.b]
+  - [shed.long-road-to-the-old-mill-on-the-hill, shed0.b]
+  - [barn.north-door, barn0.b]

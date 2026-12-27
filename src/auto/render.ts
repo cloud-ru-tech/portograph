@@ -1,8 +1,9 @@
+import { svgPort, SVG_BINDING_SCHEMA } from '../render/svg-port.js';
+import { frameEnds, laneCounts, onFrame } from '../attachment.js';
 import { labelArea, validLabelRun } from './link-labels.js';
-import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
+import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, onLinkSide, outerEndFaults, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
-import {drawingSource} from './bind.js';
 /**
  * All local layout methods share this renderer. Objects keep their measured
  * positions. SVG, PNG and draw.io share clearance-checked bends.
@@ -27,14 +28,14 @@ import { drawioOrder, haloParents } from './halo.js';
 import { smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
-import { cellId, drawingBindings, withTooltip, type Binding, type BindingDocument } from './bind.js';
+import { cellId, drawingBindings, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
 import { linkLabelBinding } from '../drawio-binding.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
 const EPSILON = 0.5;
 
 /** The version of the native SVG binding contract (docs/svg-binding-contract.md) that the SVG export writes. */
-export const SVG_BINDING_SCHEMA = '1';
+export { SVG_BINDING_SCHEMA };
 
 export interface ExportOptions {
   legend?: boolean;
@@ -88,10 +89,11 @@ export function drawingProblems(d: Drawing): string[] {
     if (!parent) problems.push(`item ${item.id} has unknown parent ${item.parent}`);
     else if (parent.kind !== 'group') problems.push(`item ${item.id} has parent ${item.parent} that is not a group`);
   }
+  let cycle = false;
   for (const item of d.items) {
     const path = new Set<string>([item.id]);
     for (let p = item.parent; p !== undefined; p = items.get(p)?.parent) {
-      if (path.has(p)) { problems.push(`item ${item.id} is in a parent cycle`); break; }
+      if (path.has(p)) { problems.push(`item ${item.id} is in a parent cycle`); cycle = true; break; }
       path.add(p);
     }
   }
@@ -103,22 +105,26 @@ export function drawingProblems(d: Drawing): string[] {
       problems.push(`terminal ${pin.id} does not keep the turn of its class`);
     if (!knownLabelStyle(pin.labelStyle)) problems.push(`unknown label style for terminal ${pin.id}`);
     if (!owner) { problems.push(`terminal ${pin.id} has unknown owner ${pin.owner}`); continue; }
-    if (pin.kind === 'frame' && owner.kind !== 'group') problems.push(`frame terminal ${pin.id} is not on a group`);
+    if (pin.kind === 'frame' && !onFrame(owner)) problems.push(`frame terminal ${pin.id} is not on a group`);
     if (!onFace(pin, owner, EPSILON)) problems.push(`terminal ${pin.id} is not on the ${pin.side} edge of ${pin.owner}`);
   }
-  // The link ends on each terminal, counted from the cables themselves: an outer end
-  // needs a named port with one link, whatever its `fan` says (R5).
-  const uses = new Map<string, number>();
-  for (const wire of d.links) for (const id of [wire.from, wire.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
+  // No link has a direction in a loop of groups, so nothing can say where its ends stand.
+  if (cycle) return problems;
+  // The lanes of each terminal, counted from the cables themselves: an outer end needs a
+  // named port with at most one link on each side, whatever its `fan` says (R5).
+  const lanes = laneCounts(d.items, d.pins, d.links), ends = frameEnds(d.items);
   for (const wire of d.links) {
     if (wire.points.length < 2) { problems.push(`cable ${wire.id} has fewer than two points`); continue; }
     if (!knownOuterEnds(wire.outerEnds)) problems.push(`cable ${wire.id} has unknown outer ends`);
-    for (const [end, id, k] of [[wire.points[0]!, wire.from, 0], [wire.points.at(-1)!, wire.to, 1]] as const) {
+    for (const [end, id, far, k] of [[wire.points[0]!, wire.from, wire.to, 0], [wire.points.at(-1)!, wire.to, wire.from, 1]] as const) {
       const pin = pins.get(id);
       if (!pin) { problems.push(`cable ${wire.id} has unknown terminal ${id}`); continue; }
-      const outer = isOuterEnd(wire, k), c = endPoint(pin, wire, k);
-      if (outer && (!takesOuterEnd(pin) || uses.get(id) !== 1)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with one link`);
+      const other = pins.get(far);
+      const t = onLinkSide(pin, !!other && ends.inward(pin, other)), outer = isOuterEnd(wire, k), c = endPoint(t, wire, k);
+      if (outer && !(takesOuterEnd(pin) && lanes.get(id) === 1)) problems.push(`cable ${wire.id} has an outer end on terminal ${id}, which is not a named port with at most one link on each side`);
       if (!near(end.x, c.x) || !near(end.y, c.y)) problems.push(`cable ${wire.id} does not end at the ${outer ? 'outer midpoint' : 'centre'} of terminal ${id}`);
+      else if (outer) for (const fault of outerEndFaults(t, k ? [...wire.points].reverse() : wire.points))
+        problems.push(`cable ${wire.id} ${{ departure: 'does not leave the outer edge of', reversal: 'reverses within its lead from', name: 'enters the name of' }[fault]} terminal ${id}`);
     }
     if (wire.labelSegment!==undefined) {
       const area=labelArea(wire);
@@ -232,10 +238,7 @@ function svgBody(b: Body, depth: number, pins: Terminal[], palette: Paint, css:S
 
 function svgTerminal(t: Terminal, owner: Body, palette: Paint, css:SvgAppearance, meta: MetaAttributes): string {
   const ink = palette.pin(t,owner), c = center(t);
-  const data = {
-    'data-pg-kind': 'port', 'data-id': t.id, 'data-owner': t.owner, 'data-side': t.side, 'data-kind': t.kind,
-    'data-active': t.active ? 'true' : 'false', ...meta,
-  };
+  const data = { ...svgPort(t), ...meta };
   if (isDot(t)) {
     return element('g', { class: 'pg-terminal pg-dot', ...data },
       element('circle', { cx: c.x, cy: c.y, r: Math.min(t.w, t.h) / 2, fill: ink.fill, stroke: ink.stroke, 'stroke-width': 1 })
@@ -282,10 +285,11 @@ function svgWireLabel(w: Wire, palette: Paint, css:SvgAppearance): string {
  * The SVG file, with the native binding contract of schema 1 (docs/svg-binding-contract.md). `doc` is the topology of
  * the drawing. The `meta` option and the legend read it, and without it the record of `bindDrawing` is used.
  */
-export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, doc?: BindingDocument): string {
+export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:ExportOptions={}, source?: BindingDocument): string {
+  const doc=exportSource(d,source);
   const palette=paint(theme,'svg');
   const meta=svgMeta(d,options.meta,doc), none:MetaAttributes={};
-  const css=svgAppearance(drawingSource(d)?.css,theme);
+  const css=svgAppearance(doc?.css,theme);
   const ix = index(d), strip=footer(d,palette,options,css,doc), c=strip.canvas;
   // The root carries the document background: no element is drawn only to be a background (see mediaStyles).
   const parts: string[] = theme==='auto' ? [element('style',{},mediaStyles(d.pins.some(compactLabel)))] : [];
@@ -319,11 +323,11 @@ export function renderAutoSvg(d: Drawing, theme: AutoTheme='auto', options:Expor
 
 // ---------------------------------------------------------------- PNG
 
-export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}): Buffer {
+export function renderAutoPng(d: Drawing, scale = 2, theme: AutoTheme = 'auto', options:ExportOptions={}, source?: BindingDocument): Buffer {
   refuseMetaSelection(options.meta,'PNG');
-  const {canvas}=footer(d,paint(theme,'png'),options);
+  const {canvas}=footer(d,paint(theme,'png'),options,undefined,exportSource(d,source));
   checkRasterSize(canvas.w,canvas.h,scale);
-  const svg = renderAutoSvg(d,theme==='auto'?'light':theme,options);
+  const svg = renderAutoSvg(d,theme==='auto'?'light':theme,options,source);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'zoom', value: scale },
     background: svgBackground(svg),
@@ -415,8 +419,8 @@ export function drawnPaths(d: Drawing): Map<string, Point[]> {
   return new Map(d.links.map(w => [w.id, visiblePath(w.points, pins.get(w.from)!, pins.get(w.to)!, w)]));
 }
 
-/** The pin of an outer end (`Wire.outerEnds`): the middle of the outer edge of the port
- * cell, read from the stored decision and the face, never from the path (R1). */
+/** The pin of an outer end (`Wire.outerEnds`): the middle of the edge of the port cell on the face through which the
+ * link leaves (`onLinkSide`), read from the stored decision and the direction, never from the path (R1). */
 const outerPin = { N: [0.5, 0], S: [0.5, 1], W: [0, 0.5], E: [1, 0.5] } as const;
 
 /** Arc-length position (-1..1) and offset of a point relative to the nearest place on a path. */
@@ -437,12 +441,13 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
  * `doc` is the topology of the drawing: it gives the author's `meta:`, link ids and node names. Without it the
  * record of `bindDrawing` is used, and without that the binding comes from the drawing alone.
  */
-export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: BindingDocument, options:ExportOptions={}): string {
+export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: BindingDocument, options:ExportOptions={}): string {
+  const doc=exportSource(d,source);
   refuseMetaSelection(options.meta,'draw.io');
   const palette=paint(theme,'drawio');
   const ix = index(d);
   const bound = drawingBindings(d, doc);
-  const css=cellAppearance((doc??drawingSource(d))?.css,theme);
+  const css=cellAppearance(doc?.css,theme);
   const strip=footer(d,palette,options,css,doc);
   const world = { x: d.canvas.x, y: d.canvas.y };
   const claimed = new Set<string>();
@@ -589,7 +594,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
   const terminal = (t: Terminal) => isDot(t)
     ? { cell: itemCell(ix.items.get(t.owner)!), box: ix.items.get(t.owner)! as Rect, dot: Math.min(t.w, t.h), caption: t.label?.text }
     : { cell: portCell.get(t.id)!, box: t as Rect, dot: undefined, caption: undefined };
-  const curves = palette.classic ? undefined : smoothCables(d);
+  const curves = palette.classic ? undefined : smoothCables(d), ends = frameEnds(d.items);
   for (const w of [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary))) {
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;
@@ -597,8 +602,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', doc?: Bind
     const path = visiblePath(curves?.get(w)?.waypoints ?? w.points, fromPin, toPin, w);
     const first = path[0]!, last = path.at(-1)!;
     const pinned = (p: Point, box: Rect, prefix: 'exit' | 'entry') => {
-      const pin = prefix === 'exit' ? fromPin : toPin;
-      const [x, y] = isOuterEnd(w, prefix === 'exit' ? 0 : 1) ? outerPin[pin.side] : [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
+      const [pin, far] = prefix === 'exit' ? [fromPin, toPin] : [toPin, fromPin];
+      const [x, y] = isOuterEnd(w, prefix === 'exit' ? 0 : 1) ? outerPin[onLinkSide(pin, ends.inward(pin, far)).side] : [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
       return { [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 };
     };
     const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }

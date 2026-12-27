@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { labelSpot } from './angular.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
 import { center } from './place.js';
@@ -35,6 +36,7 @@ function feedback(d:Drawing, paths:Map<string,Body[]>, pins:Map<string,Terminal>
     }
   }
   const moves:Move[]=[];
+  const {onFrame}=frameEnds(d.items);
   const path=(p:Terminal)=>paths.get(p.owner)!;
   // Exchange the first distinct branches under the common parent. A frame
   // carries its entire subtree, including internal routes and captions.
@@ -43,7 +45,7 @@ function feedback(d:Drawing, paths:Map<string,Body[]>, pins:Map<string,Terminal>
     for(const a of ends(w)) for(const b of ends(t)) {
       const p=pins.get(a)!, q=pins.get(b)!;
       if(p.owner===q.owner) {
-        if(p!==q && p.kind!=='frame' && q.kind!=='frame' && !p.fan && !q.fan &&
+        if(p!==q && !onFrame(p) && !onFrame(q) && !p.fan && !q.fan &&
             p.side===q.side && p.w===q.w && p.h===q.h)
           moves.push({exchange:[p,q],shifts:[],reopen,priority:priority+2});
         continue;
@@ -131,6 +133,7 @@ function probe(net:Network,d:Drawing,paths:Map<string,Body[]>,move:Move):State|u
   const byId=new Map(pins.map(p=>[p.id,p]));
   const solids=items.map(b=>b.kind==='group'?b.titleBox:b);
   const links:Wire[]=[], relabel:Wire[]=[];
+  const {onFrame}=frameEnds(items);
   for(const original of d.links) {
     // finishDrawing assigns new traces in place, even on unchanged wires.
     const {trace,...w}=original;
@@ -144,7 +147,7 @@ function probe(net:Network,d:Drawing,paths:Map<string,Body[]>,move:Move):State|u
     }
     const moved=u || v || move.exchange?.some(t=>t.id===p.id || t.id===q.id);
     if(!moved && !move.reopen.includes(original)) continue;
-    if(p.fan || q.fan || p.kind==='frame' || q.kind==='frame') {
+    if(p.fan || q.fan || onFrame(p) || onFrame(q)) {
       if(moved) return;
       continue;
     }

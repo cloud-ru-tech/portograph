@@ -93,7 +93,7 @@ it('keeps straight links and measured lines through replay on the long-name fan'
   expect(restoreFinalLayout(saved).drawing).toEqual(drawing);
   const east = drawing.items.find(b => b.id === 'east')!;
   east.title.text = east.title.text.replace('ridge', 'river');
-  expect(() => saveAutoLayout(doc, drawing)).toThrow(/invalid body/);
+  expect(() => saveAutoLayout(doc, drawing)).toThrow(/^Cannot save invalid drawing: node \S+ title\.\w+ /);
 });
 
 it('takes recorded breaks by node ID and checks them against authored lines', () => {
@@ -103,10 +103,10 @@ it('takes recorded breaks by node ID and checks them against authored lines', ()
   const saved = saveAutoLayout(doc, narrow);
   const model = restoreFinalLayout(saved);
   expect(model.drawing.items.map(b => b.title.text)).toEqual(narrow.items.map(b => b.title.text));
-  expect(() => saveAutoLayout({...doc, sheet: {nodeLabelWrap: 0}}, narrow)).toThrow(/invalid body/);
+  expect(() => saveAutoLayout({...doc, sheet: {nodeLabelWrap: 0}}, narrow)).toThrow(/^Cannot save invalid drawing: node \S+ title\.\w+ /);
   const unbroken = autoLayout(doc).recommended.drawing;
   doc.nodes.a!.label = 'North\nSouth';
-  expect(() => saveAutoLayout(doc, unbroken)).toThrow(/invalid body/);
+  expect(() => saveAutoLayout(doc, unbroken)).toThrow(/^Cannot save invalid drawing: node \S+ title\.\w+ /);
 });
 
 it('fits equality inside a packed line and breaks only at the last interior space', () => {
@@ -155,8 +155,8 @@ it.each([
   const doc = document(source);
   saved.document = doc;
   saved.topology = digest(doc);
-  expect(() => restoreFinalLayout(JSON.stringify(saved))).toThrow(/invalid body a/);
-  expect(() => saveAutoLayout(doc, drawing)).toThrow(/invalid body a/);
+  expect(() => restoreFinalLayout(JSON.stringify(saved))).toThrow(/^Invalid saved geometry: node a title\.\w+ /);
+  expect(() => saveAutoLayout(doc, drawing)).toThrow(/^Cannot save invalid drawing: node a title\.\w+ /);
 });
 
 it('locates legal breaks after tabs, CRLF and spare spaces without replay reflow', () => {

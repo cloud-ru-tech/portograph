@@ -1,0 +1,24 @@
+# Expected: In the fast search, no link has a repeated point and each link leaves its lane by a run before it turns.
+portograph: 3
+sheet: {"flow": "RL"}
+classes: {"tall": {"portLabel": {"turn": "always", "fontSize": 16}}}
+groups:
+  hall: {"label": "A", "ports": ["p"], "class": "tall"}
+  yard: {"label": "A", "parent": "hall", "titleSide": "bottom", "ports": ["q"]}
+nodes:
+  h0: {"group": "hall", "ports": ["a", "b"]}
+  h1: {"group": "hall", "ports": ["a", "b"]}
+  h2: {"group": "hall", "ports": ["a", "b"]}
+  y0: {"group": "yard", "ports": ["a", "b"]}
+  y1: {"group": "yard", "ports": ["a", "b"]}
+  o0: {"ports": ["a", "b"]}
+  o1: {"ports": ["a", "b"]}
+  o2: {"ports": ["a", "b"]}
+links:
+  - ["hall.p", "h1"]
+  - ["hall.p", "h0.a"]
+  - ["hall.p", "yard.q"]
+  - ["o2.a", "hall.p"]
+  - ["yard.q", "y1.a"]
+  - ["o0.b", "yard.q"]
+  - ["hall.p", "yard.q"]

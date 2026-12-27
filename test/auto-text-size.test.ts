@@ -294,17 +294,17 @@ describe('replay with text sizes', () => {
   });
   it('names the object and the field that the input sizes in another way', () => {
     const message = (edit: (d: Drawing) => void) => { try { restoreAutoLayout(doc, resign(saved, s => edit(s.drawing))); return 'restored'; } catch (e) { return (e as Error).message; } };
-    expect(message(d => { pin(d, 'Ash.spare').label!.font = 9; })).toContain('Invalid saved geometry: port Ash.spare label.font is 9 in the drawing and must be 16; Missing or invalid port Ash.spare');
+    expect(message(d => { pin(d, 'Ash.spare').label!.font = 9; })).toContain('Invalid saved geometry: port Ash.spare label.font is 9 in the drawing and must be 16');
     expect(message(d => { delete pin(d, 'Elm.north').labelStyle; })).toContain('port Elm.north labelStyle is absent in the drawing and must be compact');
     expect(message(d => { body(d, 'Elm').title.font = 11; })).toContain('node Elm title.font is 11 in the drawing and must be 22');
     expect(message(d => { pin(d, 'Ash.spare').w++; })).toMatch(/port Ash\.spare w is \d+ in the drawing and must be \d+/);
-    expect(message(d => { pin(d, 'Ash.spare').label!.text = 'private words'; })).toMatch(/port Ash\.spare label\.text differs; /);
-    expect(message(d => { pin(d, 'Ash.spare').class = 'private words'; })).toMatch(/port Ash\.spare class differs; /);
-    expect(message(d => { pin(d, 'Ash.spare').label!.font = 'private words' as unknown as number; })).toMatch(/port Ash\.spare label\.font differs; /);
-    expect(message(d => { body(d, 'Ash').description!.text = 'private words'; })).toMatch(/node Ash description\.text differs; /);
-    expect(message(d => { body(d, 'Ash').icon = 'private words'; })).toMatch(/node Ash icon differs; /);
-    expect(message(d => { d.pins.splice(d.pins.findIndex(p => p.id === 'Ash.spare'), 1); })).toMatch(/port Ash\.spare is absent in the drawing; /);
-    expect(message(d => { d.items.splice(d.items.findIndex(p => p.id === 'Ash'), 1); })).toMatch(/node Ash is absent in the drawing; /);
+    expect(message(d => { pin(d, 'Ash.spare').label!.text = 'private words'; })).toMatch(/port Ash\.spare label\.text differs$/);
+    expect(message(d => { pin(d, 'Ash.spare').class = 'private words'; })).toMatch(/port Ash\.spare class differs$/);
+    expect(message(d => { pin(d, 'Ash.spare').label!.font = 'private words' as unknown as number; })).toMatch(/port Ash\.spare label must be a valid caption$/);
+    expect(message(d => { body(d, 'Ash').description!.text = 'private words'; })).toMatch(/node Ash description\.text differs$/);
+    expect(message(d => { body(d, 'Ash').icon = 'private words'; })).toMatch(/node Ash icon differs$/);
+    expect(message(d => { d.pins.splice(d.pins.findIndex(p => p.id === 'Ash.spare'), 1); })).toMatch(/port Ash\.spare is absent in the drawing$/);
+    expect(message(d => { d.items.splice(d.items.findIndex(p => p.id === 'Ash'), 1); })).toMatch(/node Ash is absent in the drawing$/);
     // Damage that no measured field shows keeps the plain error.
     expect(message(d => { d.links[0]!.points[0]!.x += 9; })).toMatch(/^Invalid saved geometry: Missing or misattached link/);
   });
@@ -316,8 +316,8 @@ describe('replay with text sizes', () => {
     };
     const wrong = (p: Terminal) => { (p as { textRotation?: number }).textRotation = 90; };
     const upright = (p: Terminal) => p.kind === 'named' && !!p.labelStyle && p.textRotation === undefined && (p.side === 'E' || p.side === 'W');
-    expect(message(drawing, upright, wrong)).toContain('port P textRotation is 90 in the drawing and must be absent');
-    expect(message(turned, p => p.labelStyle !== undefined && p.textRotation === -90, wrong)).toContain('port P textRotation is 90 in the drawing and must be absent');
+    expect(message(drawing, upright, wrong)).toContain('port P textRotation must be -90 or absent');
+    expect(message(turned, p => p.labelStyle !== undefined && p.textRotation === -90, wrong)).toContain('port P textRotation must be -90 or absent');
     // A right turn is not a difference: another damaged field is named.
     expect(message(turned, p => p.labelStyle !== undefined && p.textRotation === -90, p => { p.label!.font = 9; })).toContain('port P label.font is 9 in the drawing and must be 16');
     expect(message(turned, p => p.labelStyle !== undefined && p.textRotation === -90, p => { p.h++; })).toMatch(/port P h is \d+ in the drawing/);

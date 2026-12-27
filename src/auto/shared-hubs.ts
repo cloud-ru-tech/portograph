@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { labelSpot } from './angular.js';
 import { compose } from './evaluate.js';
 import { frameScene } from './fabric.js';
@@ -20,7 +21,9 @@ interface Pattern {
 /** Split the graph by connectivity. Counting links alone misclassifies a
  * hub when a few leaves have no connection to it. */
 function detect(net:Network): Pattern | undefined {
-  if(net.items.some(b=>b.mesh) || net.pins.some(p=>p.fan || p.kind==='frame')) return;
+  // A port on a frame belongs to no node: neither pattern has a place for it.
+  const {onFrame}=frameEnds(net.items);
+  if(net.items.some(b=>b.mesh) || net.pins.some(p=>p.fan || onFrame(p))) return;
   const nodes=net.items.filter(b=>b.kind==='node');
   const ports:Ports=new Map(nodes.map(b=>[b.id,new Map()]));
   const pins=new Map(net.pins.map(p=>[p.id,p]));

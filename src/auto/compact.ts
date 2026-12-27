@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { clearanceDebt, improveClearance } from './clearance.js';
 import { labelSpot } from './angular.js';
 import { expand, overlaps } from './routing/labels.js';
@@ -16,10 +17,11 @@ function bankMatrix(d:Drawing) {
   const obstacles=[...d.items.map(b=>b.kind==='group'?b.titleBox:b),...d.pins];
   const blocks=obstacles.map(b=>({box:expand(b,-0.001),owner:b}));
   const vertical=(p:Terminal)=>p.side==='N' || p.side==='S';
+  const {onFrame}=frameEnds(d.items);
   let changed=0;
   for (const w of d.links) {
     const a=pins.get(w.from)!, b=pins.get(w.to)!;
-    if (vertical(a)===vertical(b) || a.fan || b.fan || a.kind==='frame' || b.kind==='frame') continue;
+    if (vertical(a)===vertical(b) || a.fan || b.fan || onFrame(a) || onFrame(b)) continue;
     const u=w.points[0]!,v=w.points.at(-1)!;
     const turn=vertical(a)?{x:u.x,y:v.y}:{x:v.x,y:u.y};
     if (![a,b].every(t=>({N:turn.y<t.y,S:turn.y>t.y+t.h,E:turn.x>t.x+t.w,W:turn.x<t.x})[t.side])) continue;

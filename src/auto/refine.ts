@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { labelSpot } from './angular.js';
 import { center } from './place.js';
 import { shallowSine } from './evaluate.js';
@@ -316,6 +317,7 @@ export function refine(d:Drawing, only?: ReadonlySet<string>): Drawing {
   const bodies=new Map(result.items.map(b=>[b.id,b]));
   const obstacles = result.items.map(b=>({id:b.id,r:b.kind==='group'?b.titleBox:b}));
   const frames=result.items.filter(b=>b.kind==='group');
+  const {onFrame}=frameEnds(result.items);
   const lines=new Map(result.links.map(w=>[w,segments(w)]));
   for (let pass=0;pass<3 && budget.remaining>0;pass++) {
     const all=[...lines.values()].flat();
@@ -324,7 +326,7 @@ export function refine(d:Drawing, only?: ReadonlySet<string>): Drawing {
       const others=all.filter(s=>s.wire!==w);
       const load=lines.get(w)!.reduce((sum,s)=>sum+penalty(s.a,s.b,others),0);
       return {w,a,b,load};
-    }).filter(({w,a,b,load})=>!a.fan&&!b.fan&&a.kind!=='frame'&&b.kind!=='frame'&&
+    }).filter(({w,a,b,load})=>!a.fan&&!b.fan&&!onFrame(a)&&!onFrame(b)&&
       (load>0 || w.points.length>2)).sort((a,b)=>b.load-a.load);
     for(const {w,a,b} of priority){
       if (budget.remaining<=0) break;

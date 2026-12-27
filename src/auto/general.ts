@@ -25,7 +25,11 @@ const MAX_PLACEMENTS = 14;
 const MIN_DISTANCE = 0.08;
 const SEED_WORK = 5_000_000;
 const POLISH_WORK = 2_500_000;
-const TOTAL_WORK = 160_000_000;
+/** The work bound of one slot search, in the units that `scoreOf` and `search` count. It is a stop, not a ceiling: no
+ * step starts at or after the bound, and the step that reaches it ends with its last evaluation and the record of its
+ * result. So the counted work can pass the bound by that evaluation (5,003,370 for a bound of 5,000,000 on a dense
+ * sheet). The ranking of the seeds is before the count. The work is a count, so the result is the same on each run. */
+export const TOTAL_WORK = 160_000_000;
 const POLISH_PASSES = 4;
 const ROW_SWAP_MAX = 24;
 const ROW_STACK_MAX = 12;
@@ -473,6 +477,7 @@ function fits(m: Model, slots: Slots): boolean {
  * Ranked placers for the network, best first with the two row axes alternating. There is
  * always at least one. Each placer keeps its slots and lays them out with the sizes of
  * the network it receives, which must have the same items as the searched one.
+ * `budget` is the work bound of the slot search: a stop after the last evaluation (`TOTAL_WORK`).
  */
 export function generalPlacements(net: Network, budget=TOTAL_WORK): Array<(sizedNet: Network) => Placement> {
   const model = buildModel(net);

@@ -21,11 +21,25 @@ node bin/portograph.mjs render <input.yaml> --layout <layout.yaml> -o <out.png> 
 - The last line is the info line: `info | canvas W x H px | aspect | bends | crossings | direct | channel | auto | corner | bus <n> (<m> links)`. Use it to compare rounds and variants. It is not a score. Fewer crossings is not always better.
 - `check` takes about 0.1 s on a mid sheet. Run it after each edit. It costs nothing.
 - A `placement` list in the input does not apply here: the cells of the layout file decide. Each command prints one warning, `placement-not-applied`. It is no defect.
-- The text sizes of `classes` do not apply here either: a hand layout has fixed fonts. `turn: always` has no effect, because a hand layout already turns each port label on `N` and `S`. The one warning for both is `size-not-applied`.
+- Group ports use the `portLabel` settings of the group class. The port class wins field by field. Node fonts stay fixed. All port labels turn on `N` and `S`. Unapplied sizes and `turn: always` give one `size-not-applied` warning.
 - `render` writes the picture even when a label collision exists, and warns. Do not trust a render that has defects.
-- An error of the layout check or of the router stops `render` (exit code 1, no file). With `--preview`, `render` writes the picture all the same, and the exit code stays 1. Use it to look at a `port-align` error: the sides of that error show their even places (a layout-check `port-align` removes `align` from its two sides for the picture only).
-- The renderer draws a legend of the node and link classes below the sheet (`--no-legend` hides it), and a small dot at each link end on a node. Nothing in the layout file controls them. Keep this in mind for the canvas size and the aspect.
+- An error of the layout check or of the router stops `render` (exit code 1, no file). With `--preview`, `render` writes the picture all the same, and the exit code stays 1. On sheets with group ports the preview names and omits each link without a route or with zero length. Use it to look at a `port-align` error: the sides of that error show their even places (a layout-check `port-align` removes `align` from its two sides for the picture only).
+- The renderer draws a legend of the node, link and port classes below the sheet (`--no-legend` hides it), and a small dot at each bare node end. A bare group end has no dot. Nothing in the layout file controls them. Keep this in mind for the canvas size and the aspect.
 - To look at the PNG, open it with your image tool. The PNG is 2 px for each canvas px. For a big sheet, use `--scale 1`.
+
+### Group port example
+
+Under `ports:` in the layout file, `core: W a-long-uplink-name S spare` places the active port on the
+west side and the idle port on the south. The outside link uses `E P` and the inside link uses `P W`.
+The `P` in each route takes its side from the group's port list.
+
+```sh
+node bin/portograph.mjs render test/fixtures/group-ports/frame-port-label-room.yaml \
+  --layout test/fixtures/group-ports/frame-port-label-room.layout.yaml -o core.drawio
+```
+
+The port list also accepts `align`. For `auto` links, the router uses the side and slot from the list.
+To bring edits back to the hand layout, follow the [group port import example](drawio-import.md#group-ports).
 
 ## 2. The loop
 
@@ -89,23 +103,23 @@ links:
 - **Title anchor.** `top|bottom` then `left|centre|right` (spell `centre`). The anchor moves only the title. Code reserves room for it inside the frame, above the top row or below the bottom row. It does not move a link. A link through a title is a defect (`label-collision`).
 - **Channels.** `h<n>` is below row n, `v<n>` is right of column n. `h0` and `v0` are the outer channels at the top and the left.
 - **Link key.** The input `id`, or `<from>~<to>` in input order, with the port (`r1.eth`, `r1.eth#2`). A repeated pair gets `@2`, `@3`. A reversed key is an error. The error names the correct key.
-- **Ports.** Each node that declares ports in the input has a port list: `<side> <slot> ...` groups. A slot is a name, `name#n` for a repeated name, a range `p1..p8` or `100G#5..8`, or a gap `-` between ports. Each declared port is in the list one time (`port-unplaced`, `port-unknown`, `port-repeat`). Every declared port is drawn, also without a link. An end on a declared port is `P` in the link value, with no number; any other end keeps its side. Other points of a side come after its slots. **Port slots are fixed:** without `align`, a slot is at its even place on the side and never moves to line up with a link (no fill projection, no jog removal for a port). With `align` after the side letter, each slot with a straight link is in line with the other end: `sw: E align p1..p8` gives eight straight drops to nodes in the next column (see "Ports" in section 4).
+- **Ports.** Each node or group that declares ports in the input has a port list: `<side> <slot> ...` groups. A slot is a name, `name#n` for a repeated name, a range `p1..p8` or `100G#5..8`, or a gap `-` between ports. Each declared port is in the list one time (`port-unplaced`, `port-unknown`, `port-repeat`). Every declared port is drawn, also without a link. An end on a declared port is `P` in the link value, with no number; any other end keeps its side. Other points of a side come after its slots. **Port slots are fixed:** without `align`, a slot is at its even place on the side and never moves to line up with a link (no fill projection, no jog removal for a port). With `align` after the side letter, each slot with a straight link is in line with the other end: `sw: E align p1..p8` gives eight straight drops to nodes in the next column (see "Ports" in section 4).
 - **Link value.** `<from side> <to side> [via ...]`, `<from side> <to side> direct`, `<from side> <to side> corner`, or `auto`. Sides: `N E S W`. A number fixes the position on a side: `N2`. A last word `@fraction` (0 to 1, from the source) moves the label: `S N direct @0.3`. The default is `@0.5`.
 - **Default route** (no via). The two adjacent channels: one channel (a straight line or one jog), an L, or a jump across empty cells.
 - **Via.** The channels between the two adjacent channels. The letters alternate (`h`, `v`, `h`). A corner of a channel route is always at the crossing of two channels.
 - **Jump.** A straight part across empty cells, only as the first or the last step, at the port coordinate.
 - **`direct`.** A straight line from port point to port point. It ignores channels and lanes. It must not cross a node box, including its own node.
-- **`corner`.** One side `N`/`S`, the other `E`/`W`, and each side faces the other end. One corner where the line of the `from` port meets the line of the `to` port. No channels. A node in the way is an error (`corner-blocked`); wrong sides give `corner-sides`.
-- **Labels.** A label is at `@fraction` of a direct line, or of the longest segment of other routes. Labels on direct lines rotate along the line and stay upright; other labels are horizontal. Code does not move a label: change `@fraction` to correct a `label-collision`.
+- **`corner`.** One side `N`/`S` and the other `E`/`W`. The two port lines meet at a corner without using channels. Wrong sides give `corner-sides`. Between a frame and a member node, a collapsed corner or a parallel leg whose stroke touches the node border also gives `corner-sides`. A node in the way can give `corner-blocked`.
+- **Labels.** A label is at `@fraction` of a direct line, or of the longest segment of other routes. The default `@0.5` on a link to a group port uses the longest visible segment. Labels follow the line and stay upright. Code does not move a label: change `@fraction` to correct a `label-collision`.
 - **Bus.** `<trunk channels> <tap side> [<node>=<side> ...] class <class>` or `... links <id> ...`, optional `@fraction`. A member link is not under `links`. One tap point for each node; the trunk takes one lane. Code measures the shape and makes a short label for the trunk: `sync mesh ×15` for a full mesh, `flow 4 × 3` for a complete bipartite set. The legend line gives the full sentence, for example `flow 4 × 3: each of 4 ntp-stratum2 to each of 3 ntp-client`. All member links must have one line style (see "One line style" under Bus in `docs/schema-layout.md`). Errors: `bus-member`, `bus-shape`, `bus-name`, `bus-style`, `bus-trunk`, `bus-tap`, `bus-blocked`.
-- **`auto`.** libavoid selects the sides and the route. Fast on a mid sheet, but it times out on a large sheet, and it does not see the channel routes.
+- **`auto`.** libavoid chooses the route and can choose a side for bare node ends. A declared port keeps its side and slot. The fallback can time out on large sheets.
 
 ### Traps that authors hit
 
 - **A link into the top of a node crosses the title of its group.** The default title is at the top left. Move the anchor, or make the frame wider than its nodes, before you render.
 - **A wide span blocks routes.** A node at `7 1-6` blocks `v1`–`v5` in row 7. Use the smallest span that gives the centre you want.
 - **The adjacent channel comes from the side.** Do not write it in the via. `W` of a node in column 3 is `v2`, `E` is `v3`, `N` of row 4 is `h3`, `S` is `h4`.
-- **A channel can appear one time only in a route.** A route that goes out and comes back through the same channel is an error.
+- **Use each channel once.** A self-link on one group port returns through its starting channel. Give it a turn, for example `P P h1` at a `W` port in row 1.
 - **A jump must cross empty cells only,** over the full span of the end node.
 - **A declared port is `P`.** Its side is in the port list, not in the link value. To move the port, edit the port list; all its links follow.
 - **A pill at a corner or a busy side makes the node larger.** Put many ports on the long side of a node; spread a 48-port switch over `N` and `S`.
@@ -142,6 +156,9 @@ This is advice from the proof runs, not rules. Your eye decides.
 - Put the label with `@fraction` in a part of the trunk without taps.
 
 ### Ports
+
+- **Group ports.** Write `site: W align uplink E spare` under `ports` and use `P` for each link end on `site.uplink`. An outside link and a link to a member meet at the same place. To align the inward link, use the same physical side on the member, here `W`. Keep the title clear of the slots. Use explicit routes or `auto` and inspect with `check` and `render`. SVG, PNG and draw.io show even an idle port or one with only inward links.
+- **Editing in draw.io.** Drag the centre of a group port onto the frame line, clear of the corners and other ports. To swap ports, exchange their places. To move a gap, drag a port into the empty slot. Keep the `pg-group` attribute. You can resize a frame without dragging its ports. A reconnect gives the original link an `auto` route and a report. Run [`import-drawio`](drawio-import.md) and check the reports. Change membership, names and link ends in the input file.
 
 - Copy the physical order of the device: uplinks on one side, access ports in order on the opposite side, a gap (`-`) between port groups.
 - Put the side of a port towards the node at the other end of its link. Order the ports on a side in the order of their far ends, so that the links do not cross near the node.
@@ -185,6 +202,8 @@ This is advice from the proof runs, not rules. Your eye decides.
 
 ### `auto`
 
+- A group port keeps the side and slot from its port list. The link leaves inward when its other end is on the same frame or within the group. Otherwise it leaves outward. Links sharing an edge of the same name box use separate places in peer order, including links with authored channels.
+- The router keeps an `auto` link on the correct side of each endpoint frame and routes around group titles and port name boxes for each link that uses a named group port. It tries once more if the route runs too close alongside an authored lane or an auto route from an earlier frame set. Adding a group port can move other auto links on the sheet because pins are assigned together. A blocked path reports `fallback-failed`. A wrong exit on the first visible run reports `route-attachment` with the link and port. Change its port side or give it a coarse route.
 - `auto` is for one or two awkward links on a small or mid sheet. On a mid sheet (26 links) it routes in about 0.1 s but gives many bends.
 - On a large sheet (`ntp`, 280 `auto` links) it does not finish in 10 s. Do not use `auto` for many links.
 

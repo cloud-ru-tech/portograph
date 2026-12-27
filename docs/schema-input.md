@@ -130,7 +130,36 @@ Groups can nest to any depth, and a group can contain both nodes and child group
 | `class` | String | Space-separated class tokens. |
 | `role` | Role | One of `core`, `aggregation`, `access`, or `external`. |
 | `titleSide` | `top` \| `bottom` | Optional side of the group's title band. Omit for automatic placement. |
+| `ports` | List | Named attachment points on the frame. See [Nodes and ports](#nodes-and-ports) for the full port form. |
 | `meta` | Map | Optional user metadata scalars; see [Metadata](#metadata). |
+
+Omitting `ports` and writing `ports: []` both give a group with no named attachment points.
+The readers and writer omit the empty list.
+
+```yaml
+portograph: 3
+groups:
+  core:
+    ports: [uplink, {name: uplink, label: Transit, class: boundary, meta: {channel: 2}}]
+nodes:
+  street: [out]
+  relay: {group: core, ports: [in]}
+links:
+  - [street.out, core.uplink]
+  - [core.uplink, relay.in]
+```
+
+Both links use the first `uplink`. The idle second occurrence can be addressed as `core.uplink#2`.
+Automatic layout chooses the side and order. When you edit the topology, `--previous` favors the old side
+and order and can change either.
+
+The v3 and v1 readers accept group ports. Automatic and hand layouts draw them in SVG, PNG and draw.io.
+Automatic layout saves and replays the drawing. [Place a group port by hand](hand-layout.md#group-port-example)
+or [read its position from a hand export](drawio-import.md#group-ports).
+
+The port is a name box centred on the frame line. A link from outside the group meets its outer edge.
+A link to the same group, or to a node or group inside it at any depth, meets its inner edge. A port without a link is drawn too.
+Automatic layout draws an unnamed group end as a dot.
 
 Roles form a closed list. Both nodes and groups accept only these values:
 
@@ -158,7 +187,7 @@ A node does not inherit its group's role in the parsed data.
 | `ports` | List | Port names or maps. The default is an empty list. |
 | `meta` | Map | Optional user metadata scalars; see [Metadata](#metadata). |
 
-A port map accepts `name`, `label`, `class`, and `meta`. `name` is required and uses ID syntax.
+A node or group port map accepts `name`, `label`, `class`, and `meta`. `name` is required and uses ID syntax.
 The string `eth` is short for `{name: eth}`.
 A port name can repeat. Its ordinal is its occurrence among ports with that name, starting at one.
 For example, `[eth, wan, eth]` defines `eth#1`, `wan#1`, and `eth#2`.
@@ -210,7 +239,7 @@ css: |
   .link-line.backup { stroke-dasharray: 6 3 }
 ```
 
-Other paint targets include `.group-box`, `.group-label`, `.duo-box`, `.node-label`, `.node-description`, `.pill-label` and `.link-label`. A legend appears for multiple symbol, line or port variants, or for a port role alongside a symbol or line. The legend occupies an extra strip below the drawing. `--no-legend` and `--no-title` suppress those elements on automatic export.
+The box of a group port is a `.pill` in `.group`, as the box of a node port is a `.pill` in `.node`. Other paint targets include `.group-box`, `.group-label`, `.duo-box`, `.node-label`, `.node-description`, `.pill-label` and `.link-label`. A legend appears for multiple symbol, line or port variants, or for a port role alongside a symbol or line. The sample of a port role is in `.node` when a node uses the role, else in `.group`. The legend occupies an extra strip below the drawing. `--no-legend` and `--no-title` suppress those elements on automatic export.
 
 ### Hand layout text
 
@@ -273,7 +302,7 @@ nodes:
 | Field | Applies to | Default |
 |---|---|---|
 | `title.fontSize` | The name of a node with this class | 11 px bold |
-| `portLabel.fontSize` | The label of a port with this class, or of each port of a node with this class | 9 px regular |
+| `portLabel.fontSize` | The label of a port with this class, or of each port of a node or group with this class | 9 px regular |
 | `portLabel.turn` | The turn of the same labels: `auto` or `always` | `auto` |
 
 `fontSize` is a whole number of pixels from 6 to 72. The weight and the padding are fixed. `portLabel` has at least one of its three
@@ -287,9 +316,10 @@ side of a port.
 - When several classes of one element set the same field, the last such token in its `class` text wins:
   with `class: provider big`, a size in `big` wins. The order in `classes` has no meaning here.
   A `turn: auto` in the last token or in the class of a port puts back the default.
-- The class of a port wins over the class of its node.
+- The class of a port wins over the class of its node or group. The class of a group applies to its own ports only,
+  not to the ports of its members.
 - The boxes grow with the text before placement. They never become smaller than for the default size.
-- A size or a turn in a class of a group or a link has no effect. Group titles, descriptions and link labels keep their size.
+- `title` in a class of a group, and each text field in a class of a link, has no effect. Group titles, descriptions and link labels keep their size.
 - A declared class that sets only text (`title`, `portLabel`, no `line`) does not show in a legend: `dc` and
   `dc big` are one row `dc`, and a node with only `big` is in the row of a node without a class. In draw.io,
   `pg-symbol` follows the row. Its `pg-class` and the CSS classes stay as written. Such a class
@@ -297,8 +327,8 @@ side of a port.
 - A class stays in the legend as written when it is not declared, sets `line`, is a built-in class (for example
   `router` or `uplink`), or has a CSS rule. A node with a profile class (`provider`, `router`, `tbr`, `rr`)
   keeps its profile row.
-- Automatic layout only. A hand layout has fixed fonts and already turns each port label on a top or bottom side, so
-  `turn: always` has no effect there. Its commands report `size-not-applied`, one time for sizes and `turn: always`.
+- A hand layout applies `portLabel` to group ports. Node fonts stay fixed. Both turn settings turn top and bottom port labels.
+  Hand commands report `size-not-applied` once for unapplied sizes and `turn: always`.
 - A changed `fontSize` or `turn` changes the topology: lay the sheet out again, if necessary with `--previous`.
 
 ### Screen size
@@ -312,7 +342,7 @@ classes:
 
 `sheet.viewport` is the screen that shows the drawing, in CSS px: whole numbers from 100 to 16384.
 `title.minScreenPx` and `portLabel.minScreenPx` are the smallest size of the name on that screen, from 1 to 72, with at most three decimals.
-They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node.
+They resolve as `fontSize` does: the last class token that sets the field, and the class of a port before the class of its node or group.
 
 - The fields only give warnings. The drawing is the same with and without them, and adding, changing or removing one keeps a saved layout valid.
 - The scale is the smaller of viewport width / SVG width and viewport height / SVG height, with the legend. It is at most 1: the SVG has its own size, so a viewer need not enlarge it. A PNG `--scale` has no effect.
@@ -332,16 +362,20 @@ Use an explicit ID for a link that appears in `primaryPath`.
 | `r1` | A link end on the node without a named port. |
 | `r1.eth` | The first port named `eth`. |
 | `r1.eth#2` | The second port named `eth`. |
-| `core` | A link end on the group with that ID. |
+| `core` | An unnamed link end on the frame of the group with that ID. |
+| `core.uplink` | The first group port named `uplink` on that frame. |
+| `core.uplink#2` | The second group port named `uplink` on that frame. |
 | `{node: r1, port: eth, ordinal: 2}` | Structured form of `r1.eth#2`. |
 | `{node: r1}` | Structured form of an unnamed node link end. |
-| `{group: core}` | Structured form of a group link end. |
+| `{group: core}` | Structured form of an unnamed group link end. |
+| `{group: core, port: uplink, ordinal: 2}` | Structured form of `core.uplink#2`. |
 
 A named endpoint can serve more than one link. Self-links and parallel links are allowed.
 An omitted ordinal always means one. Link list order does not allocate named ports.
-Wildcards (`*`) are not part of v3/v1; the v2 converter resolves them into explicit endpoints before output.
+Only the v2 converter accepts wildcards (`*`) and resolves them into explicit node endpoints before output.
 Each bare node endpoint represents a separate unnamed link end.
-A group endpoint cannot also specify a node, port, or ordinal.
+A structured endpoint names exactly one owner using `node` or `group`. An `ordinal` requires a `port`.
+Duos have no ports and cannot be link endpoints.
 `from` and `to` retain the author's endpoint direction. With no `sheet.flow`, the engine
 prefers left-to-right reading for a clear multistage pipeline when the same drawing can be
 reflected horizontally. Individual links can run in any direction. Use `sheet.flow: RL`

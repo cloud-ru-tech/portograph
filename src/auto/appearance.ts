@@ -1,4 +1,5 @@
 import { customPaint } from './custom.js';
+import { onFrame } from '../attachment.js';
 import { OVERLAY_CLASSES } from '../render/network-theme.js';
 import { authorClass, classes, type Attributes } from '../render/xml.js';
 import type { Body, Terminal, Wire } from './types.js';
@@ -10,8 +11,10 @@ export function bodyPath(b:Body, label=false) {
   return [name==='node'?'nodes':'groups',part(name,b.class),
     part(name+(label?'-label':name==='node'?'-body':'-box'),b.class)];
 }
+/** A port hangs on its owner: `.node` or `.group`, with the class of that owner. */
 export function pinPath(t:Terminal,owner:Body,label=false) {
-  return ['nodes',part('node',owner.class),'ports',part('port',t.class),part(label?'pill-label':'pill',t.class)];
+  const name=onFrame(owner)?'group':'node';
+  return [name+'s',part(name,owner.class),'ports',part('port',t.class),part(label?'pill-label':'pill',t.class)];
 }
 export function wirePath(w:Wire,label=false) {
   const overlay=w.class?.split(/\s+/).some(t=>OVERLAY_CLASSES.includes(t));

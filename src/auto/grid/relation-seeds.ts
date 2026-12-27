@@ -1,8 +1,8 @@
 /** The slots of a solved start. The seed reads the relations, so that fewer of its suggestions give way to them. */
 import type { CompiledStatement } from '../../placement/compile.js';
-import { initContainer, lengths, orderRows, shortenRows, wrap, type Order, type Strategy } from './init.js';
-import { layout, newGeometry, type Slots } from './layout.js';
-import type { Container, Model } from './model.js';
+import { initContainer, lengths, orderRows, shortenRows, wrap, type Anchor, type Order, type Strategy } from './init.js';
+import { layout, newGeometry, type Geometry, type Slots } from './layout.js';
+import { pull, type Container, type Model } from './model.js';
 
 /**
  * How a start puts the members of each container into slots. Without a flow no axis is authored, so `axis` gives it: rows
@@ -98,6 +98,42 @@ function sorted(column: readonly number[], over: Order['over']): number[] {
 }
 
 /**
+ * For each member of a frame the centres of the bodies outside that it has links to, in the layout of the seed. A link that ends on
+ * the frame itself, or that joins a member to a frame around it, moves no member.
+ */
+function outside(m: Model, ci: number, alongX: boolean, g: Geometry): Anchor[][] {
+  const { group, members, local } = m.containers[ci]!, [from, size] = alongX ? [g.x, g.w] : [g.y, g.h];
+  const anchors = members.map((): Anchor[] => []);
+  for (const e of m.edges) {
+    const within = [e.u, e.v].filter(i => m.chain[i]!.includes(group)), near = within[0]!;
+    if (within.length !== 1 || near === group || e.anc) continue;
+    const far = near === e.u ? e.v : e.u, member = m.chain[near]!.find(i => m.memberOf[i] === ci)!;
+    anchors[local.get(member)!]!.push({ at: (from[far]! + size[far]! / 2 - from[group]!) / size[group]!, w: pull(e) });
+  }
+  return anchors;
+}
+
+/**
+ * Order the members of each frame again, now also by the links that leave it: the seed of a container knows only the links
+ * inside it. One pass, where each frame sees the new order of those before it. The order of the frames changes the result, so
+ * it must be fixed. Outer first has no measured gain over inner first. The places are those of the seed layout: the relations
+ * have not moved a body yet. In a column `sorted` comes last, so the order of `above` can put a member between two peers.
+ */
+function orderByOutside(m: Model, slots: Slots, axes: readonly boolean[], orders: readonly Said[], g: Geometry): void {
+  layout(m, slots, axes, g);
+  for (const ci of [...m.postOrder].reverse()) {
+    const c = m.containers[ci]!;
+    if (c.group < 0) continue;
+    const anchors = outside(m, ci, axes[ci]!, g);
+    if (!anchors.some(a => a.length)) continue;
+    orderRows(c, slots[ci]!, anchors);
+    shortenRows(c, slots[ci]!, anchors);
+    if (!axes[ci]) slots[ci] = slots[ci]!.map(column => sorted(column, orders[ci]!.over));
+    layout(m, slots, axes, g);
+  }
+}
+
+/**
  * Children first, so that a container knows the sizes of its frames. An authored flow gives one axis to the whole sheet.
  * `left` counts the rows that no layer keeps, see `layerRows`.
  */
@@ -120,5 +156,6 @@ export function seedSlots(m: Model, statements: readonly CompiledStatement[], { 
     }
     if (m.containers[ci]!.group >= 0) layout(m, slots, axes, g);
   }
+  orderByOutside(m, slots, axes, orders, g);
   return { slots, axes, left };
 }

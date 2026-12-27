@@ -11,7 +11,7 @@ export interface LaneEnd {
   /** The attachment point for a port end or a jump end. Absent for a turn into another channel. */
   point?: string;
 }
-export interface LaneItem { lo: number; hi: number; ends: LaneEnd[]; tie: string }
+export interface LaneItem { lo: number; hi: number; ends: LaneEnd[]; tie: string; loop?: string }
 
 const HARD = 1_000_000;
 
@@ -60,7 +60,9 @@ export function assignLanes(items: LaneItem[], gap: number, sep: number): { lane
     let min = 1;
     for (const b of placed) {
       if (!linked[a * n + b]) continue;
-      if (cost[b * n + a] !== cost[a * n + b]) min = Math.max(min, lanes[b]! + 1);
+      // Keep the two runs of the same loop at least two lane gaps apart.
+      if (items[a]!.loop !== undefined && items[a]!.loop === items[b]!.loop) min = Math.max(min, lanes[b]! + 2);
+      else if (cost[b * n + a] !== cost[a * n + b]) min = Math.max(min, lanes[b]! + 1);
     }
     let lane = min;
     while ((used[lane] ?? []).some(s => overlap(s, items[a]!))) lane++;

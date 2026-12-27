@@ -1,0 +1,16 @@
+# Expected: No link runs along the outline of the name box at its own end, in each candidate of each search.
+portograph: 3
+groups:
+  hall: {"ports": ["q", "north-road-of-the-long-valley"]}
+  yard: {"parent": "hall", "ports": ["q", "p"]}
+  shed: {"ports": ["p"]}
+nodes:
+  h0: {"group": "hall", "ports": ["a", "b"]}
+  h1: {"group": "hall", "ports": ["a"]}
+  y0: {"group": "yard", "ports": []}
+  o0: {"ports": ["a"]}
+links:
+  - ["hall.q", "h0.a"]
+  - ["hall.q", "yard.q"]
+  - ["hall.north-road-of-the-long-valley", "h1.a"]
+  - ["yard.p", "h0.b"]

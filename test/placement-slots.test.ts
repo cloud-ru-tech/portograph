@@ -138,6 +138,19 @@ describe('slots of the relations strategy', () => {
     }
   });
 
+  it('read the old form of a group that had the name of a node only on a sheet with no pin on a frame', () => {
+    const names = Array.from({ length: 4 }, (_, i) => 'p'.repeat(13) + i), others = ['b', 'c', 'd', 'e'];
+    const doc = parse(JSON.stringify({ groups: { g: {} }, nodes: { a: { group: 'g', ports: names }, b: {}, c: {}, d: {}, e: {} },
+      links: names.map((name, i) => [`a.${name}`, others[i]]), placement: [{ sameRow: ['a', 'b'] }] }));
+    const second = (ports: string[]) => {
+      const before = parse(JSON.stringify({ groups: { a: { label: 'wide title wide title', ports } }, nodes: {}, links: [] }));
+      const previous = saveAutoLayout(before, autoLayout(before, { fast: true }).recommended.drawing);
+      return autoLayout(doc, { previous }).work!.placement!.slots.filter(s => s.towardPrevious).length;
+    };
+    // A sheet with no pin on a frame keeps its result, so the frame stays an old form there (ADR-0033).
+    expect([second([]), second(['p'])]).toEqual([1, 0]);
+  });
+
   it('do not route a second scene that repeats an earlier one', () => {
     const doc = parse(rows), plain = autoLayout(doc, { fast: true }), previous = saveAutoLayout(doc, plain.recommended.drawing);
     let first: unknown;

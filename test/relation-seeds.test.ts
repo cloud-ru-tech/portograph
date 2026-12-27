@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { initialSlots } from '../src/auto/grid/init.js';
+import { initialSlots, orderRows } from '../src/auto/grid/init.js';
 import { arrange, GAP, newGeometry } from '../src/auto/grid/layout.js';
 import { buildModel } from '../src/auto/grid/model.js';
 import { seedSlots, type Seed } from '../src/auto/grid/relation-seeds.js';
 import { orderForSearch } from '../src/auto/order.js';
-import { makeNetwork, parse } from '../src/index.js';
+import { autoLayout, makeNetwork, parse } from '../src/index.js';
 import { requirePossible } from '../src/placement/compile.js';
 
 /** The slots of each container by ID, the root as `''`, with an arrow for the axis: `>` rows along x, `v` columns. */
@@ -180,6 +181,96 @@ describe('columns of a container that a row crosses', () => {
     const columns = nodes(['a', 'b', ...many].join(' '), many.map(m => `[a, ${m}], [${m}, b]`).join(', '), '{sameRow: [a, b]}')!.split(' | ');
     expect(columns.length).toBeGreaterThan(3);
     expect([columns[0], columns.at(-1)]).toEqual(['v a', 'b']);
+  });
+});
+
+describe('members that have links out of their frame', () => {
+  /** Members `a`, `b` and `c` of a frame, and `x`, `y` and `z` outside, which stand in this order. */
+  const frame = (links: string, { head = '', groups = 'g: {}', nodes = '', relations = '{above: [g, x]}' } = {}) =>
+    `${head}groups: {${groups}}\nnodes: {a: {group: g}, b: {group: g}, c: {group: g}, x: {}, y: {}, z: {}${nodes}}\nlinks: [${links}]\nplacement: [${relations}]`;
+  const rows = (text: string) => seeded(text, { axis: 'rows' });
+  it('stand in the order of the other ends', () => {
+    expect(rows(frame('[a, z], [b, y], [c, x]'))).toEqual({ '': '> g | x y z', g: '> c b a' });
+    expect(rows(frame('[a, y], [b, z], [c, x]'))).toEqual({ '': '> g | x y z', g: '> c a b' });
+    // The direction of a link and the axis make no difference.
+    expect(rows(frame('[z, a], [y, b], [x, c]', { relations: '{above: [x, g]}, {above: [y, g]}, {above: [z, g]}' })).g).toBe('> c b a');
+    expect(seeded(frame('[a, z], [b, y], [c, x]', { head: 'sheet: {flow: LR}\n' }), { axis: 'rows' })).toEqual({ '': 'v g | x y z', g: 'v c b a' });
+  });
+  it('count each link, and a primary one more', () => {
+    // The relations fix the order outside. The mean of `a` lies near `x`, or near `z`; `b` hangs on `y`, and `c` on the other side of it.
+    const column = (links: string, head = '') => seeded(frame(links, { head: `sheet: {flow: LR}\n${head}`, relations: '{above: [x, y]}, {above: [y, z]}' }));
+    expect(column('[a, x], [a, x], [a, x], [a, z], [b, y], [c, z]')).toEqual({ '': 'v g | x y z', g: 'v a b c' });
+    expect(column('[a, x], [a, z], [a, z], [a, z], [b, y], [c, x]')).toEqual({ '': 'v g | x y z', g: 'v c b a' });
+    expect(column('[a, x], [a, x], [a, x], {id: main, from: a, to: z}, [b, y], [c, x]').g).toBe('v c a b');
+    expect(column('[a, x], [a, x], [a, x], {id: main, from: a, to: z}, [b, y], [c, x]', 'primaryPath: [main]\n').g).toBe('v c b a');
+  });
+  it('count the links inside the frame too', () => {
+    // `a` and `b` hang on `r`, and only the link of `a` to the far right tells them apart. `c` has no link out and stays under `r`.
+    const text = frame('[r, a], [r, b], [r, c], [a, z], [b, x]', { nodes: ', r: {group: g}' });
+    expect(rows(text).g).toBe('> r | b c a');
+  });
+  it('keep their order without such a link, also beside a frame that has some', () => {
+    const text = frame('[a, z], [b, y], [c, x], [d, e], [d, f]', { groups: 'g: {}, k: {}', nodes: ', d: {group: k}, e: {group: k}, f: {group: k}' });
+    expect(rows(text)).toMatchObject({ g: '> c b a', k: '> d | e f' });
+    // A link on the frame itself, or from a member to its own frame, says nothing about the members.
+    expect(rows(frame('[g, x], [g, z], [a, b]')).g).toBe(rows(frame('[a, b]')).g);
+    expect(rows(frame('[c, g], [a, x], [b, y]')).g).toBe('> a c b');
+  });
+  it('follow a frame that holds the other end, and take a member frame along', () => {
+    // `x1` and `y1` stand in frames, and `a` itself in the frame `h` inside `g`.
+    const text = `groups: {g: {}, h: {parent: g}, p: {}, q: {}}\nnodes: {a: {group: h}, a2: {group: h}, b: {group: g}, x1: {group: p}, y1: {group: q}, t: {}}
+links: [[a, y1], [a2, x1], [b, x1], [b, x1], [t, p], [t, q]]\nplacement: [{above: [g, p]}, {above: [g, q]}, {above: [t, p]}]`;
+    const all = rows(text), place = (id: string, row: string) => row.replace(/^> |\|/g, '').split(/ +/).indexOf(id);
+    const order = all['']!, [first, second] = place('p', order) < place('q', order) ? ['b h', 'a2 a'] : ['h b', 'a a2'];
+    expect([all.g, all.h]).toEqual([`> ${first}`, `> ${second}`]);
+  });
+  it('leave the links without a crossing on the sheet of the rule', () => {
+    const text = readFileSync('goldens/synthetic/members-of-a-group-stand-in-the-order-of-their-links-out.yaml', 'utf8');
+    expect(rows(text).rack).toBe('> trunk | module-2 module-4 module-1 module-3');
+    const { recommended, alternatives } = autoLayout(parse(text), { fast: true });
+    const own = [recommended, ...alternatives].flatMap(c => [c, ...c.alsoFoundBy ?? []].some(q => q.strategy === 'relations') ? [c.metrics.crossings] : []);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.every(n => n === 0)).toBe(true);
+  });
+  /** Nodes with their group after a slash, or none. */
+  const small = (nodes: string, links: string, relation: string, groups = 'g: {}', head = '') =>
+    `${head}groups: {${groups}}\nnodes: {${nodes.split(' ').map(n => n.split('/')).map(([id, g]) => `${id}: {${g ? `group: ${g}` : ''}}`).join(', ')}}\nlinks: [${links}]\nplacement: [${relation}]`;
+  it('are sorted by their links out before the exchanges in a row', () => {
+    // The link out pulls `a` to the middle and the link inside pulls `d` there. The tie goes to `a`. An exchange alone gains nothing and leaves `d a`.
+    expect(seeded(small('a/g d/g e/g x', '[d, e], [a, x]', '{above: [a, x]}'), { layers: 'hub', axis: 'rows' })).toEqual({ '': '> g | x', g: '> a d | e' });
+  });
+  it('divide by the weight of a link out', () => {
+    // `y` is over the middle, left of the place of `b`, which has no link out. Without the weight in the sum the mean of `a` lies far to the right.
+    expect(rows(small('a/g b/g y', '[y, a], {from: b, to: {group: g}}', '{above: [a, y]}'))).toEqual({ '': '> y | g', g: '> a b' });
+  });
+  it('have the weighted mean of their links out as their place', () => {
+    // Three links to the left edge and one to the right edge give 0.25, before the 0.4 of the other member. The plain mean is 0.5.
+    const c = buildModel(makeNetwork(parse('nodes: {a: {}, b: {}}\nlinks: []'))).containers[0]!, rows = [[1, 0]];
+    orderRows(c, rows, [[{ at: 0, w: 3 }, { at: 1, w: 1 }], [{ at: 0.4, w: 1 }]]);
+    expect(rows).toEqual([[0, 1]]);
+  });
+  it('count a link out as much as one inside', () => {
+    // Each time one link inside and one link out pull two members. With twice or half the weight of the link out they change places.
+    expect(rows(small('a/g b/g c/g d/g z', '[c, b], [d, z]', '{above: [a, b]}'))).toEqual({ '': '> g | z', g: '> a c d | b' });
+    expect(rows(small('a/g b/g c/g d/g x', '[x, c], [d, a]', '{above: [b, a]}'))).toEqual({ '': '> x | g', g: '> b c d | a' });
+  });
+  it('are ordered in the outer frames first, and each frame sees the new order of the ones before it', () => {
+    // Each frame can follow the other one. The order of the frames decides which one stays, so this fixes it: `h` follows `g` here.
+    expect(seeded(small('a/h b/h c/g d/g', '[b, c], [d, a]', '{above: [a, c]}', 'g: {}, h: {}'), { layers: 'hub' })).toEqual({ '': '> g | h', g: '> c d', h: '> b a' });
+    // Here `h` stands in `g`. It gets its place beside `d` before its own members get theirs.
+    expect(seeded(small('a/h b/h d/g x y', '[a, x], [b, y], [x, d], [x, a]', '{above: [a, y]}', 'g: {}, h: {parent: g}'), { layers: 'hub', axis: 'rows' })).toEqual({ '': '> g | x y', g: '> d h', h: '> a b' });
+  });
+  it('keep their order in a frame with no link out, and do not count a link inside it or to a frame around it', () => {
+    const hub = { layers: 'hub', axis: 'relations' } as const;
+    expect(seeded(small('a/g b/g c/g d/h e/g', '[b, e], [d, a], [a, b]', '{sameRow: [a, c, d]}, {above: [e, b]}', 'g: {}, h: {parent: g}'), hub)).toEqual({ '': '> g', g: 'v a e b | h | c', h: '> d' });
+    const LR = 'sheet: {flow: LR}\n';
+    expect(seeded(small('a/g b/g c/g', '[c, b], [b, a]', '{above: [a, b]}', 'g: {}', LR), { layers: 'hub' }).g).toBe('v b | a c');
+    expect(seeded(small('a/h c/h d/h', '{from: c, to: {group: g}}, [d, a]', '{above: [a, d]}', 'g: {}, h: {parent: g}', LR), { layers: 'hub' }).h).toBe('v a c | d');
+  });
+  it('keep peers together, except where the relations order a column between them', () => {
+    expect(rows(frame('[a, x], [a, x], [b, z], [b, z], [c, y], [c, y]', { head: 'peers: [[a, b]]\n' })).g).toMatch(/a b|b a/);
+    expect(seeded(frame('[a, z], [b, y], [c, x]', { head: 'sheet: {flow: LR}\n', relations: '{above: [a, b]}' }), { axis: 'rows' }).g).toBe('v c a b');
+    expect(seeded(frame('[a, x], [b, y], [c, z]', { head: 'sheet: {flow: LR}\npeers: [[a, b]]\n', relations: '{above: [a, c]}, {above: [c, b]}' }), { axis: 'rows' }).g).toBe('v a c b');
   });
 });
 

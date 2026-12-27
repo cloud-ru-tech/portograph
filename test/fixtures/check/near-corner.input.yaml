@@ -1,0 +1,55 @@
+{
+ "portograph": 3,
+ "groups": {
+  "world": {},
+  "g1": {
+   "parent": "world"
+  }
+ },
+ "nodes": {
+  "n11": {
+   "group": "world",
+   "ports": [
+    "wan",
+    "p2"
+   ]
+  },
+  "n13": {
+   "group": "world"
+  },
+  "n25": {
+   "group": "world",
+   "ports": [
+    "p2",
+    {
+     "name": "very-long-port-name-here",
+     "class": "tiny"
+    }
+   ]
+  },
+  "n33": {
+   "description": "second line",
+   "group": "g1",
+   "ports": [
+    "uplink",
+    "backbone-east"
+   ]
+  }
+ },
+ "links": [
+  [
+   "g1",
+   "n33.uplink",
+   {
+    "class": "uplink",
+    "id": "L5"
+   }
+  ]
+ ],
+ "peers": [
+  [
+   "n11",
+   "n13"
+  ]
+ ]
+}

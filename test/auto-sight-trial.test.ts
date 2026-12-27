@@ -383,9 +383,13 @@ it('counts every whole-drawing inspection of the trial at its owner and stays wi
 
 it('refuses an excursion whose open chord only grazes a body inside the clearance band, which stage 5 alone would pass',()=>{
   const doc=parse('portograph: 3\ngroups: {g: {label: Group}}\nnodes: {a: {}, b: {}, c: {group: g}, f: {}}\nlinks: [[a,b], [g,f]]');
-  const net=orderForSearch(makeNetwork(doc)),d=autoLayout(doc).recommended.drawing;
-  const delta:Record<string,[number,number]>={a:[807,365],b:[0,365],g:[200,369],c:[200,369],f:[200,369]};
-  const shift=<T extends {x:number;y:number}>(p:T,id:string)=>({...p,x:p.x+delta[id]![0],y:p.y+delta[id]![1]});
+  const net=orderForSearch(makeNetwork(doc)),found=autoLayout(doc);
+  // One of the compared drawings: the row b, a, g with f below g. The bodies then go to fixed places.
+  const side=(c:Drawing,id:string)=>c.pins.find(p=>p.owner===id)!.side;
+  const d=[found.recommended,...found.alternatives].map(c=>c.drawing).find(c=>side(c,'a')==='W' && side(c,'b')==='E' && side(c,'g')==='S')!;
+  const place:Record<string,[number,number]>={a:[900,400],b:[3,400],g:[383,372],c:[399,419],f:[399,513]};
+  const delta=Object.fromEntries(d.items.map(i=>[i.id,[place[i.id]![0]-i.x,place[i.id]![1]-i.y]]));
+  const shift=<T extends {x:number;y:number}>(p:T,id:string)=>({...p,x:p.x+delta[id]![0]!,y:p.y+delta[id]![1]!});
   const owner=(pin:string)=>d.pins.find(q=>q.id===pin)!.owner;
   const drawing:Drawing={...d,canvas:{...d.canvas,x:-100,y:-100,w:1300,h:1200},
     items:d.items.map(i=>({...shift(i,i.id),titleBox:shift(i.titleBox,i.id)})),pins:d.pins.map(p=>shift(p,p.owner)),

@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import type { Drawing, Network, Point, Rect, Wire } from './types.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
 import { fitFrames, frameGap, frameInterior } from './frames.js';
@@ -210,7 +211,8 @@ export function improveFrameRoutes(net:Network,base:State):State|undefined {
   const blocks=d.items.map(b=>expand(b.kind==='group'?b.titleBox:b,-0.001));
   for (const w of d.links) if (w.labelBox) blocks.push(expand(w.labelBox,1));
   const links=d.links.map(w=>({...w}));
-  const locked=(w:Wire)=>[w.from,w.to].some(id=>pins.get(id)?.fan || pins.get(id)?.kind==='frame');
+  const {onFrame}=frameEnds(d.items);
+  const locked=(w:Wire)=>[w.from,w.to].some(id=>pins.get(id)!.fan || onFrame(pins.get(id)!));
   // A shorter path through a neighboring group can suggest a connection
   // there. Preserve both wholly external and wholly internal runs.
   const constraints=new Map<Point[],{outside:Rect[]; inside:Rect[]}>();

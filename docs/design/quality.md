@@ -19,7 +19,7 @@ texts name the object:
 | Identity | wrong number of distinct nodes or groups, links or ports; changed sheet title; invalid canvas |
 | Boxes | invalid label box; missing or invalid body; broken nesting; overlapping bodies; a node name that does not fit its place in the title block |
 | Ports | missing or invalid port; detached port; invalid bus joint; port obscures name; port outside frame; port overlaps unrelated frame; a port name that does not fit its painted box; lines of a port name that leave its box |
-| Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend; an outer end that does not leave the outer edge of its name, turns back within its lead or enters its painted name; an outer end on a dot or a shared port |
+| Links | missing or misattached link; zero-length link; link crosses a body; collision; overlapping cable strokes or segments; self-crossing cable; ambiguous cable junction; label covers a bend; an outer end that does not leave the outer edge of its name, turns back within its lead or enters its painted name; an outer end on a dot or a shared port; an end on a frame that leaves to the wrong side; a link that crosses the frame of its own end elsewhere |
 | Placement relations | `PLACEMENT_VIOLATION`: a required `sameRow` or `above` that does not hold; a duplicate body, a duplicate port or an unexpected port on an item that a relation compares ([design](relative-placement.md)) |
 | Metrics | invalid layout metrics (a cost that is not finite) |
 
@@ -28,6 +28,21 @@ font: advance and line height, along the turn of the text, against the box that 
 ask for no padding. They do not trust the network, so a reservation that is too small for its text is an error.
 One style is exempt from the port name check, for the drawings of 0.7.3: the default 9 px regular label
 ([text measurement](text-measurement.md)). The painted lines of every port name are checked (`portLinesFit`).
+
+An end on the frame of group G leaves inward when the owner of the other end is G or is in G at any depth, else
+outward (`leavesInward`, `src/attachment.ts`). The check reads the whole route: an inward link never leaves G, and an
+outward link never enters G. It reads only the frame of the end, so a link can cross other frames. A link between two
+ends on one frame stays inside. A link from a nested frame to its parent runs between the two frames. The tolerance is
+`eps` (0.00001 px), one time, on each side of the frame line.
+
+- **Departure.** Walk the visible path of the link (`visiblePath`, the path that the exports draw) from the end. The first
+  straight run must end on the side of the end, more than `eps` from the frame line. The distance is from the side of the
+  frame, not from the stored start. A run along the line leaves to no side. What the name box hides does not count, in either
+  direction. A dot has no box, so its visible path is the stored path.
+- **Crossing.** The whole stored route counts, also under a name box. More than `eps` over the line is a crossing.
+
+A restored layout is
+not refused for this at an unnamed group end ([stage 8](pipeline.md#stage-8--save-and-replay)). A named group port is always checked.
 
 Before an export, `drawingProblems` (`src/auto/render.ts`) checks the contract of the drawing
 (unique ids, group parents, port faces, attachments, tolerance 0.5 px). A saved layout is checked
@@ -117,6 +132,9 @@ group the text names. A link label never stands over another link, because
 only its place shows its owner. A turn, a sheet title, a link label, a port
 or a node remains an obstacle. Check that the wire can be followed across the text
 and through any new crossings, especially on ordered runs and dense sheets.
+
+A link with an end on a frame gets its line from the [port lines revision](pipeline.md#straight-lines-at-the-ends-on-a-frame)
+and not from this pass. There the cost of the whole drawing decides, so a crossing is not free, and a line of a shared port never passes a title.
 
 ## Severe detours
 

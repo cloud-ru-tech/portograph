@@ -1,0 +1,18 @@
+# Rule (ADR-0033, seats): on the side that holds the title of a group and a port of its own, the title takes
+# one end and the ports take the rest. The title keeps that side, and it never meets the name box.
+portograph: 3
+title: The title stands beside the port of its side
+sheet: {flow: TB}
+groups:
+  hall: {label: Hall of the tall trees, ports: [door-to-the-garden]}
+nodes:
+  lamp: {ports: [down]}
+  pine: {group: hall, ports: [east, low]}
+  oak: {group: hall, ports: [west, low]}
+  moss: {ports: [a, b]}
+links:
+  - [lamp.down, hall.door-to-the-garden]
+  - [hall.door-to-the-garden, pine.east]
+  - [hall.door-to-the-garden, oak.west]
+  - [pine.low, moss.a]
+  - [oak.low, moss.b]

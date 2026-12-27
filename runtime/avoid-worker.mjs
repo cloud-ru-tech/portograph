@@ -2,7 +2,7 @@
  * portograf libavoid worker. Adapted from `../portograph/runtime/avoid-worker.mjs` (`routeBatch`).
  *
  * `Router.processTransaction()` is synchronous WASM work. It runs here, in a worker thread, so that the host can
- * terminate the thread when its deadline ends. One message routes one batch with its own Router.
+ * terminate the thread when its deadline ends. One message routes each batch in its own Router.
  * The host gives every shape, pin and endpoint in absolute pixels; this file decides nothing.
  */
 import { parentPort } from 'node:worker_threads';
@@ -67,9 +67,10 @@ export function routeBatch(Avoid, batch) {
   }
 }
 
-parentPort?.on('message', async batch => {
+parentPort?.on('message', async batches => {
   try {
-    parentPort.postMessage({ ok: true, routes: routeBatch(await loadAvoid(), batch) });
+    const avoid = await loadAvoid();
+    parentPort.postMessage({ ok: true, routes: batches.flatMap(batch => routeBatch(avoid, batch)) });
   } catch (error) {
     parentPort.postMessage({ ok: false, error: String(error && error.message ? error.message : error) });
   }

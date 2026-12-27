@@ -1,0 +1,62 @@
+portograph: 3
+groups:
+  world:
+    label: World
+  g1:
+    label: A long title of group 1
+    parent: world
+    ports:
+      - up
+  c1:
+    label: Child 1
+    parent: g1
+    ports:
+      - p1
+      - uplink
+nodes:
+  n11:
+    group: world
+    ports:
+      - p2
+      - wan
+  n12:
+    group: world
+    ports:
+      - up
+      - p1
+      - a
+      - very-long-port-name-here
+  n21:
+    group: world
+    ports:
+      - a
+      - uplink
+      - gate
+      - p1
+  n32:
+    group: world
+links:
+  - id: L0
+    from: g1
+    to: n11.p2
+  - id: L1
+    from: c1.uplink
+    to: c1.uplink
+  - id: L2
+    from: n12.a
+    to: n12.p1
+  - id: L3
+    from: n12.p1
+    to: g1
+  - id: L4
+    from: c1
+    to: n21.gate
+  - id: L5
+    from: c1
+    to: n21.gate
+  - id: L6
+    from: n21.p1
+    to: n21.gate
+  - id: L7
+    from: c1.p1
+    to: c1.p1

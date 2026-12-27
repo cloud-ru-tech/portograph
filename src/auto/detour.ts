@@ -109,7 +109,8 @@ function shortlist(net:Network,d:Drawing,unit:number,work:DetourWork,scene:Detou
 
 // Do not turn a smoothed cable into a sharp polyline. Straight runs
 // need no sweep. Otherwise the exporter decides which turns are safe.
-export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],curves=smoothCables(before)) {
+export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],curves=smoothCables(before),
+  turns=(w:Wire)=>w.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p))) {
   const byId=new Map(after.links.map(l=>[l.id,l]));
   // Each frame as it is after the change. A frame that moved or resized
   // is compared with every cable near it, also those that did not move.
@@ -127,7 +128,7 @@ export function keepsClearance(before:Drawing,after:Drawing,changed:Wire|Wire[],
   const smooth=smoothCables(after);
   for(const prior of curves.keys()) {
     const link=byId.get(prior.id)!;
-    if(!smooth.has(link) && link.points.some((p,i,ps)=>i>1 && isBend(ps[i-2]!,ps[i-1]!,p))) return false;
+    if(!smooth.has(link) && turns(link)) return false;
   }
   return true;
 }

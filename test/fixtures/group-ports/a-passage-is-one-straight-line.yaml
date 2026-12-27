@@ -1,0 +1,13 @@
+# Rule (ADR-0033, seats): the port of a group takes the side of its outward link, the member aims at the
+# seat of the port, and the three terminals of the passage take one coordinate. Both links are straight.
+portograph: 3
+title: A passage is one straight line
+sheet: {flow: TB}
+groups:
+  hall: {label: Hall, ports: [door]}
+nodes:
+  lamp: {ports: [down]}
+  pine: {group: hall, ports: [up]}
+links:
+  - [lamp.down, hall.door]
+  - [hall.door, pine.up]

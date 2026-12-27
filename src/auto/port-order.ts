@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { encounters, outward } from './crossing.js';
 import { compose, finishDrawing, type Metrics } from './evaluate.js';
 import { nearestSlot } from './direct.js';
@@ -22,7 +23,8 @@ function movable(d: Drawing) {
   const single=new Map<string,Wire|undefined>();
   for (const w of d.links) for (const id of [w.from,w.to])
     single.set(id,single.has(id)?undefined:w);
-  const fixed=new Set(d.pins.filter(p=>p.kind==='frame' || p.fan || !single.get(p.id)).map(p=>p.id));
+  const {onFrame}=frameEnds(d.items);
+  const fixed=new Set(d.pins.filter(p=>onFrame(p) || p.fan || !single.get(p.id)).map(p=>p.id));
   for (const w of d.links) {
     if (fixed.has(w.from) || fixed.has(w.to) || w.labelBox || w.points.length>9) {
       single.delete(w.from);

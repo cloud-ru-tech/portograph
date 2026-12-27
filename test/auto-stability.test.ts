@@ -119,7 +119,7 @@ links:
     expect(() => assertPreviousGeometry({ ...base, links: {} })).toThrow(/links/);
     expect(() => assertPreviousGeometry(makeDrawing([
       makeBody('n1', 'node', { x: 10, y: 10, w: -5, h: 40 }),
-    ]))).toThrow(/items\[0\]/);
+    ]))).toThrow(/node n1 must have finite coordinates/);
     expect(() => assertPreviousGeometry(makeDrawing([
       makeBody('n1', 'node', { x: 10, y: 10, w: 60, h: 40 }, { margin: -1 }),
     ]))).toThrow(/margin/);

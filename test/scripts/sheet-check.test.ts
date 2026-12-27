@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as api from '../../src/index.js';
 import {
   bendCount, classTokens, contractLinkIds, crossingCount, drawingLinkIds, drawioProblems, framedDuos, geometryProblems, measureSheet, metricProblems, placementProblems,
@@ -64,6 +65,22 @@ describe('link ids', () => {
 });
 
 describe('wiringProblems', () => {
+  it('checks both occurrences of a group port and detects a wrong owner attribute or attachment', () => {
+    const text = readFileSync(new URL('../../goldens/synthetic/group-port-binding.yaml', import.meta.url), 'utf8');
+    const doc = api.parse(text), model = api.layout(doc, { fast: true });
+    const xml = api.drawio(model);
+    expect(wiringProblems(doc, model.drawing)).toEqual([]);
+    expect(drawioProblems(doc, xml, model.drawing)).toEqual([]);
+    // The cell of the first port by its own ID: the order of the cells follows the seats of the ports.
+    expect(xml).toContain('pg-id="grove:gate" pg-group="grove"');
+    expect(drawioProblems(doc, xml.replace('pg-id="grove:gate" pg-group="grove"', 'pg-id="grove:gate" pg-node="grove"'), model.drawing))
+      .toContain('port grove:gate must have pg-group=grove and no pg-node');
+    expect(drawioProblems(doc, xml.replace('target="pg-port~grove~gate~1"', 'target="pg-group~grove"'), model.drawing))
+      .toContain('link approach target binds to group grove, not to grove:gate');
+    const missingIdle = { ...model.drawing, pins: model.drawing.pins.filter(pin => pin.id !== 'grove.gate#2') };
+    expect(wiringProblems(doc, missingIdle)).toContain('port grove.gate#2 is not drawn');
+  });
+
   it('passes a drawing that carries every node, group, port and link once', () => {
     const { doc, drawing } = sheet();
     expect(wiringProblems(doc, drawing)).toEqual([]);
@@ -107,6 +124,48 @@ describe('wiringProblems', () => {
     expect(wiringProblems(doc, lost)).toEqual(['mesh :mesh:0 has 0 taps from a, not one']);
     const partial = { ...drawing, items: drawing.items.map((item) => ('mesh' in item ? { ...item, mesh: item.mesh.slice(0, 2) } : item)) };
     expect(wiringProblems(doc, partial)).toEqual(expect.arrayContaining(['mesh :mesh:0 has 2 pairs on 3 nodes, not a complete graph on three or more', 'link b~c is not drawn']));
+  });
+});
+
+describe('checks of exported group ports', () => {
+  const text = readFileSync(new URL('../../goldens/synthetic/group-port-binding.yaml', import.meta.url), 'utf8');
+
+  it('accepts a group class without pg-class on the group cell', () => {
+    const result = measureSheet(api, text.replace('  grove:\n', '  grove:\n    class: tall\n'));
+    expect(result.problems).toEqual({});
+  });
+
+  it.each([
+    ['missing port', (xml: string) => xml.replace(/<object id="pg-port~grove~gate~2".*?<\/object>/, '')],
+    ['wrong parent', (xml: string) => xml.replace(/(id="pg-port~grove~gate~1".*?parent=")pg-group~grove"/, '$1pg-node~fern"')],
+    ['wrong owner kind', (xml: string) => xml.replace('pg-group="grove"', 'pg-node="grove"')],
+    ['two owner kinds', (xml: string) => xml.replace('pg-group="grove"', 'pg-group="grove" pg-node="grove"')],
+    ['wrong target', (xml: string) => xml.replace('target="pg-port~grove~gate~1"', 'target="pg-port~grove~gate~2"')],
+    ['wrong endpoint ID', (xml: string) => xml.replace('pg-to="grove:gate"', 'pg-to="grove:gate#2"')],
+    ['wrong face', (xml: string) => xml.replace(/(id="pg-port~grove~gate~1".*?pg-side=")[a-z]+/, '$1unknown')],
+    ['wrong scalar metadata', (xml: string) => xml.replace('channel="west"', 'channel="spare"')],
+    ['duplicate connector with wrong source', (xml: string) => xml.replace(/<object id="pg-link~approach".*?<\/object>/, edge =>
+      edge + edge.replace('id="pg-link~approach"', 'id="duplicate"').replace('source="pg-port~ash~root~1"', 'source="pg-port~grove~gate~2"'))],
+  ])('reports %s in draw.io', (_name, fault) => {
+    const doc = api.parse(text), model = api.layout(doc, { fast: true }), xml = api.drawio(model);
+    const changed = fault(xml);
+    expect(changed).not.toBe(xml);
+    expect(drawioProblems(doc, changed, model.drawing).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    (svg: string) => svg.replace(/<g [^>]*data-id="grove.gate#2".*?<\/g>/, ''),
+    (svg: string) => svg.replace('data-owner="grove"', 'data-owner="fern"'),
+    (svg: string) => svg.replace('data-to="grove.gate"', 'data-to="grove.gate#2"'),
+  ])('reports a dropped port or wrong link end in SVG', fault => {
+    const result = measureSheet({
+      ...api, renderAutoSvg: (...args: Parameters<typeof api.renderAutoSvg>) => {
+        const svg = api.renderAutoSvg(...args), changed = fault(svg);
+        expect(changed).not.toBe(svg);
+        return changed;
+      },
+    }, text);
+    expect(result.problems.svg?.length).toBeGreaterThan(0);
   });
 });
 
@@ -161,6 +220,22 @@ describe('drawioProblems', () => {
     const { doc, drawing } = sheet();
     const joint = '<mxCell id="joint" vertex="1" parent="pg-port~a~eth~1"/>';
     expect(drawioProblems(doc, contract('source="joint" target="pg-node~b"', joint), drawing)).toEqual([]);
+  });
+
+  it('accepts ordered legacy split runs with free points at the break', () => {
+    const { doc, drawing } = sheet();
+    const xml = contract().replace(/<object id="pg-link[^\n]+/, ordinary => {
+      const first = ordinary.replace('label=""', 'label="" pg-run="0" pg-runs="2"')
+        .replace(' target="pg-node~b"/>', '><mxGeometry><mxPoint as="targetPoint" x="80" y="50"/></mxGeometry></mxCell>');
+      const last = ordinary.replace('label=""', 'label="" pg-run="1" pg-runs="2"')
+        .replace('id="pg-link', 'id="second~pg-link')
+        .replace(' source="pg-port~a~eth~1"', '')
+        .replace(' target="pg-node~b"/>', ' target="pg-node~b"><mxGeometry><mxPoint as="sourcePoint" x="100" y="50"/></mxGeometry></mxCell>');
+      return last + first;
+    });
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    expect(drawioProblems(doc, xml.replace('pg-run="1"', 'pg-run="0"'), drawing))
+      .toContain('link a:eth->b must have one connector or a valid set of split runs');
   });
 
   it('names an end bound to the wrong cell, a missing end and an edge to no cell', () => {
@@ -260,7 +335,13 @@ describe('replay', () => {
 describe('measureSheet', () => {
   it('gives the corpus cells and passes every check for a correct sheet', () => {
     const { doc, drawing } = sheet();
-    const result = measureSheet(fakeApi(doc, drawing, { xml: contract() }), '');
+    const active = { ...drawing, pins: drawing.pins.map(pin => ({ ...pin, active: true })) };
+    const svg = `<svg viewBox="0 0 232 132" data-pg-schema="1">
+      <g data-pg-kind="port" data-id="a.eth" data-kind="named" data-owner="a" data-side="E" data-active="true"/>
+      <g data-pg-kind="port" data-id="b:0:to" data-kind="anonymous" data-owner="b" data-side="W" data-active="true"/>
+      <path data-pg-kind="link" data-id="a.eth~b" data-from="a.eth" data-to="b:0:to"/>
+    </svg>`;
+    const result = measureSheet(fakeApi(doc, active, { xml: contract(), svg }), '');
     expect(result.problems).toEqual({});
     expect(result.cells).toEqual({ nodes: '2', links: '1', crossings: '0', maxPerLink: '0', shallow: '0', crowded: '0', bends: '0', length: '80.0', canvas: '232x132', checks: '-', hash: expect.stringMatching(/^[0-9a-f]{12}$/) });
   });

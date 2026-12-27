@@ -239,7 +239,7 @@ export function pairedTrials(net: Network, probe: boolean, outward = false, grid
           if (!first) return placePaired(n,patterns,columns,start,probe,grid).boxes;
           first = false;
           return boxes;
-        },start%2,outward,{owners,columns});
+        },start%2,outward,{paired:{owners,columns}});
       },
     }));
   });

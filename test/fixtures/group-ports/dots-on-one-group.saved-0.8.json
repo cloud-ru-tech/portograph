@@ -1,0 +1,214 @@
+{
+  "portografLayout": 1,
+  "document": {
+    "portograf": 1,
+    "groups": {
+      "g": {}
+    },
+    "nodes": {
+      "a": {
+        "group": "g",
+        "ports": []
+      },
+      "b": {
+        "group": "g",
+        "ports": []
+      }
+    },
+    "links": [
+      {
+        "from": {
+          "node": "a"
+        },
+        "to": {
+          "node": "b"
+        }
+      },
+      {
+        "from": {
+          "group": "g"
+        },
+        "to": {
+          "group": "g"
+        }
+      }
+    ]
+  },
+  "topology": "074501341d1c8fd1c879e69acecb040aa0de3eaf6d6e948c465617905d20ab5d",
+  "geometry": "2c15871d1428e64b8d4b934611c0c4db9b55685d0d336d2b5c73b096806f9b7d",
+  "drawing": {
+    "items": [
+      {
+        "id": "g",
+        "kind": "group",
+        "title": {
+          "text": "g",
+          "font": 12,
+          "weight": 700,
+          "lineHeight": 15,
+          "w": 13,
+          "h": 15
+        },
+        "w": 86,
+        "h": 179.00416323988364,
+        "margin": 3,
+        "x": 3,
+        "y": 3,
+        "titleBox": {
+          "x": 39.5,
+          "y": 9,
+          "w": 13,
+          "h": 15
+        }
+      },
+      {
+        "id": "a",
+        "kind": "node",
+        "parent": "g",
+        "title": {
+          "text": "a",
+          "font": 11,
+          "weight": 700,
+          "lineHeight": 14,
+          "w": 13,
+          "h": 15
+        },
+        "contentStyle": "stacked",
+        "w": 48,
+        "h": 36,
+        "margin": 3,
+        "x": 22,
+        "y": 49,
+        "titleBox": {
+          "x": 39.5,
+          "y": 58,
+          "w": 13,
+          "h": 15
+        }
+      },
+      {
+        "id": "b",
+        "kind": "node",
+        "parent": "g",
+        "title": {
+          "text": "b",
+          "font": 11,
+          "weight": 700,
+          "lineHeight": 14,
+          "w": 13,
+          "h": 15
+        },
+        "contentStyle": "stacked",
+        "w": 48,
+        "h": 36,
+        "margin": 3,
+        "x": 22,
+        "y": 127.00416323988364,
+        "titleBox": {
+          "x": 39.5,
+          "y": 139.00416323988364,
+          "w": 13,
+          "h": 15
+        }
+      }
+    ],
+    "pins": [
+      {
+        "id": "g:1:from",
+        "owner": "g",
+        "kind": "frame",
+        "w": 6,
+        "h": 6,
+        "active": true,
+        "side": "E",
+        "x": 86,
+        "y": 88.00208161994182
+      },
+      {
+        "id": "g:1:to",
+        "owner": "g",
+        "kind": "frame",
+        "w": 6,
+        "h": 6,
+        "active": true,
+        "side": "S",
+        "x": 41.5,
+        "y": 179.00416323988364
+      },
+      {
+        "id": "a:0:from",
+        "owner": "a",
+        "kind": "anonymous",
+        "w": 6,
+        "h": 6,
+        "active": true,
+        "side": "S",
+        "x": 43,
+        "y": 82
+      },
+      {
+        "id": "b:0:to",
+        "owner": "b",
+        "kind": "anonymous",
+        "w": 6,
+        "h": 6,
+        "active": true,
+        "side": "N",
+        "x": 43,
+        "y": 124.00416323988364
+      }
+    ],
+    "links": [
+      {
+        "id": "a~b",
+        "from": "a:0:from",
+        "to": "b:0:to",
+        "primary": false,
+        "points": [
+          {
+            "x": 46,
+            "y": 85
+          },
+          {
+            "x": 46,
+            "y": 127.00416323988364
+          }
+        ]
+      },
+      {
+        "id": "g~g",
+        "from": "g:1:from",
+        "to": "g:1:to",
+        "primary": false,
+        "points": [
+          {
+            "x": 89,
+            "y": 91.00208161994182
+          },
+          {
+            "x": 98,
+            "y": 91.00208161994182
+          },
+          {
+            "x": 98,
+            "y": 191.00416323988364
+          },
+          {
+            "x": 44.5,
+            "y": 191.00416323988364
+          },
+          {
+            "x": 44.5,
+            "y": 182.00416323988364
+          }
+        ]
+      }
+    ],
+    "canvas": {
+      "x": -13,
+      "y": -13,
+      "w": 127,
+      "h": 220.00416323988364
+    }
+  }
+}

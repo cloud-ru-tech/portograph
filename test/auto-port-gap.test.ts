@@ -366,7 +366,7 @@ links:
     const scene = placeScene(net, n => ({
       a: { x: 0, y: 0, w: n.items[0]!.w, h: 160 },
       b: { x: 260, y: 36, w: n.items[1]!.w, h: n.items[1]!.h },
-    }), 0, false, undefined, plan);
+    }), 0, false, { plan });
     const ends = new Map(scene.pins.map(p => [p.id, center(p)]));
     const initial = compose(net, scene, net.links.map(l => ({ ...l, points: [ends.get(l.from)!, ends.get(l.to)!] })));
     const seed = { drawing: initial, ...evaluate(net, initial) };

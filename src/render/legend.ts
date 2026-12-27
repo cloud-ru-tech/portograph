@@ -10,15 +10,17 @@ export interface LegendEntry { key:string; kind:'node'|'port'|'link'|'bus'; valu
 const STATUS_TOKENS=new Set(NETWORK_PORT_STATUS.map(([name])=>name));
 /**
  * Port classes as in the older tool: one entry for each role token of a port class (a token that is not a status
- * such as admin-down), known roles in profile order first, then the others in input order. A port without a class
+ * such as admin-down), known roles in profile order first. A port without a class
  * has no entry.
  */
 function portRoleEntries(input: InputDocument, shown: ReturnType<typeof legendClasses>): LegendEntry[] {
   const seen:string[]=[];
-  for(const node of Object.values(input.nodes))for(const port of node.ports)for(const token of (shown(port.class)??'').split(/\s+/))
+  for(const owner of [...Object.values(input.nodes), ...Object.values(input.groups)])for(const port of owner.ports ?? [])for(const token of (shown(port.class)??'').split(/\s+/))
     if(token&&!STATUS_TOKENS.has(token)&&!seen.includes(token))seen.push(token);
   const order=(t:string)=>{const i=NETWORK_PORT_ROLES.findIndex(([name])=>name===t);return i<0?NETWORK_PORT_ROLES.length:i;};
-  return [...seen].sort((a,b)=>order(a)-order(b)||seen.indexOf(a)-seen.indexOf(b))
+  // Group declarations have no order. Keep the existing node legend on old sheets.
+  const framed = Object.values(input.groups).some(g => g.ports?.length);
+  return [...seen].sort((a,b)=>order(a)-order(b)||(framed ? (a < b ? -1 : a > b ? 1 : 0) : seen.indexOf(a)-seen.indexOf(b)))
     .map(role=>({key:`port:${encodeURIComponent(role)}`,kind:'port' as const,value:role,label:titleCase(role),x:0,y:0,w:0}));
 }
 const NODE_NAMES:Record<string,string>={provider:'Provider',router:'Router',tbr:'Transit border router',rr:'Route reflector'};

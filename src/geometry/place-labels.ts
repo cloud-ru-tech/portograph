@@ -2,7 +2,10 @@ import type { Box, Geometry } from './types.js';
 import { DEFAULT_STYLE } from './style.js';
 import { pictureLabelCollisions } from './picture-collisions.js';
 import type { Endpoint, InputDocument, Port } from '../schema.js';
-import type { Side } from '../layout-file/types.js';
+import { checkFramePorts } from './frame-port-check.js';
+import { clipWire, portBox } from './port-box.js';
+import type { ResolvedLayout, Side } from '../layout-file/types.js';
+import { checkTopology, endpointPort } from '../layout-file/ends.js';
 import { linkIds } from '../link-id.js';
 import { measureText, portPill, RENDER_FONTS } from '../text/index.js';
 import { linkLabelBox, labelPosition } from './link-label.js';
@@ -17,56 +20,68 @@ export const longestSegment = labelPosition;
  * A port pill, centred on the box side at its point. `box` is the drawn extent: on N and S the pill is turned
  * (`turned`), so `box.w` is the pill height and `box.h` its length. `ends` are the links and buses that end on it.
  */
-export interface DrawnPort { id: string; owner: string; port: Port; point: Point; side: Side; box: Box; turned: boolean; ends: string[] }
-export function placeLabels(input: InputDocument, geometry: Geometry, routes: RenderRoutes = { links: [] }, options: { partial?: boolean } = {}) {
+export interface DrawnPort { id: string; owner: string; port: Port; point: Point; side: Side; box: Box; turned: boolean; fontSize?: number; ends: string[] }
+export function placeLabels(input: InputDocument, geometry: Geometry, supplied?: RenderRoutes, options: { preview?: boolean | undefined; partial?: boolean; layout?: ResolvedLayout | Pick<ResolvedLayout, 'ports'> } = {}) {
+  if (options.layout && 'links' in options.layout) checkTopology(input, options.layout);
+  if (!options.partial) checkFramePorts(input, geometry, supplied, options.preview);
+  const routes = supplied ?? { links: [] };
   const ids = linkIds(input);
   const contentIds = [...geometry.groups.map(g => g.id), ...geometry.nodes.map(n => n.id), ...ids];
   if (new Set(contentIds).size !== contentIds.length) throw new Error('Render requires distinct node, group and link ids for editable cells');
   const boxes = new Map([...geometry.groups, ...geometry.nodes].map(item => [item.id, item.box]));
-  const nodes = new Map(geometry.nodes.map(n => [n.id, n]));
+  const owners = new Map([...geometry.nodes, ...geometry.groups].map(n => [n.id, n]));
   const style = geometry.style ?? DEFAULT_STYLE;
   const byRoute = new Map(routes.links.map(r => [r.id, r]));
   const ports = new Map<string, DrawnPort>();
   const declared = (node: string, pid: string): Port | undefined => {
     const m = /^[^.]+\.([^#]+)#(\d+)$/.exec(pid);
-    return m ? input.nodes[node]?.ports.filter(p => p.name === m[1])[Number(m[2]) - 1] : undefined;
+    return m ? (input.nodes[node]?.ports ?? input.groups[node]?.ports)?.filter(p => p.name === m[1])[Number(m[2]) - 1] : undefined;
   };
   const addPort = (node: string, pid: string, side: Side, point: Point, end?: string) => {
     const port = declared(node, pid);
     if (!port) return false;
     const old = ports.get(pid);
     if (old) { if (end && !old.ends.includes(end)) old.ends.push(end); return true; }
-    const { width: w, height: h } = nodes.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
-    const turned = side === 'N' || side === 'S';
-    const box: Box = turned ? { x: point[0] - h / 2, y: point[1] - w / 2, w: h, h: w } : { x: point[0] - w / 2, y: point[1] - h / 2, w, h };
-    ports.set(pid, { id: pid, owner: node, port, point, side, box, turned, ends: end ? [end] : [] });
+    const size: { width: number; height: number; fontSize?: number } =
+      owners.get(node)?.portPills?.[pid] ?? portPill(port.label ?? port.name, style.portFont);
+    const { fontSize } = size;
+    ports.set(pid, { id: pid, owner: node, port, point, side, ...portBox(point, side, size),
+      ...(fontSize === undefined ? {} : { fontSize }), ends: end ? [end] : [] });
     return true;
   };
   // Each declared port of a port list is drawn, with or without a link.
   // The geometry holds the places of the declared ports, so a render without routes still draws them all.
-  for (const p of geometry.ports ?? routes.ports ?? []) addPort(p.node, p.id, p.side, p.at);
+  for (const p of geometry.ports ?? routes.ports ?? []) addPort(p.node ?? p.group, p.id, p.side, p.at);
   // A member link of a routed bus is drawn by its bus, not on its own.
   const busOf = new Map((routes.buses ?? []).flatMap(b => b.links.map(id => [id, b] as const)));
   const links = input.links.flatMap((link, index) => {
     const id = ids[index]!, route = byRoute.get(id);
     if (busOf.has(id)) return [];
-    if (!route && options.partial) return [];
+    if (!route && (options.partial || options.preview)) return [];
     if (!route) throw new Error(`Link ${id} has no route`);
     const from = boxes.get(ownerId(link.from)), to = boxes.get(ownerId(link.to));
     if ((!from || !to) && options.partial) return [];
     if (!from || !to) throw new Error(`Link ${id} has an endpoint without geometry`);
     const { points, fromSide, toSide, fallback } = route;
+    if (options.preview && !points.some(p => p[0] !== points[0]![0] || p[1] !== points[0]![1])) return [];
     if (options.partial && (points.length < 2 || points.some(p => p.length !== 2 || !p.every(Number.isFinite)))) return [];
     if (points.length < 2 || points.some(p => p.length !== 2 || !p.every(Number.isFinite))) throw new Error(`Link ${id} has invalid route points`);
     for (const [which, side, point] of [['from', fromSide, points[0]!], ['to', toSide, points.at(-1)!]] as const) {
       const end = link[which];
-      if (!('node' in end) || end.port === undefined) continue;
-      const pid = `${end.node}.${end.port}#${end.ordinal ?? 1}`;
-      if (!addPort(end.node, pid, side, point, id)) throw new Error(`Link ${id} has an unknown port`);
+      const pid = endpointPort(end);
+      if (!pid) continue;
+      if (!addPort(ownerId(end), pid, side, point, id)) throw new Error(`Link ${id} has an unknown port`);
     }
-    const label = labelPosition(points, geometry.linkLabels?.[id]?.position ?? 0.5);
+    const position = geometry.linkLabels?.[id]?.position ?? 0.5;
+    const frame = (end: Endpoint) => 'group' in end && end.port !== undefined;
+    const box = (end: Endpoint) => ports.get(endpointPort(end) ?? '')?.box;
+    // The longest visible run can differ from the longest stored segment.
+    // Keep an explicit fraction on its authored segment.
+    const clipped = link.label && position === 0.5 && (frame(link.from) || frame(link.to))
+      ? clipWire(points, box(link.from), box(link.to)) : undefined;
+    const label = labelPosition(clipped?.visible ?? points, position);
     const direct = route.direct ?? geometry.linkLabels?.[id]?.direct ?? false;
-    return { id, link, from, to, fromSide, toSide, points, label, fallback, direct,
+    return { id, link, from, to, fromSide, toSide, points, label, fallback, direct, ...(clipped ? { labelPath: clipped } : {}),
       labelBox: link.label ? linkLabelBox(link.label, label.middle, label.angle) : undefined };
   });
   const labelBoxes = links.flatMap(link => link.labelBox ? [{ id: link.id, box: link.labelBox }] : []);
@@ -96,7 +111,7 @@ export function placeLabels(input: InputDocument, geometry: Geometry, routes: Re
     const host = b.host;
     return b.pieces.map((points, i) => ({ id: b.id, link: b.link, points: [...points], fallback: false, direct: false, bus: true,
       ...(i === 0 ? { labelBox: b.labelBox } : {}), ...(i === host ? { host: true } : {}),
-      ...(i >= b.trunk.length ? { tap: b.taps[i - b.trunk.length]!.node } : {}) }));
+      ...(i >= b.trunk.length ? { tap: b.taps[i - b.trunk.length]!.node, tapPort: b.taps[i - b.trunk.length]!.port } : {}) }));
   });
   const defects = pictureLabelCollisions(input, geometry, {links: [...links, ...busEntries],ports:[...ports.values()],dots: [...dots, ...buses.flatMap(b => b.dots)]});
   const title = input.title ? measureText(input.title, { ...RENDER_FONTS.title, weight: 700 }) : undefined;

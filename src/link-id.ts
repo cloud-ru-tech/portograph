@@ -1,10 +1,10 @@
 import type { Endpoint, InputDocument } from './schema.js';
 
-/** The short text of a link end: `r1`, `r1.eth`, `r1.eth#2` or a group ID. `#1` is omitted. */
+/** The owner ID, optionally followed by the port name and its ordinal. `#1` is omitted. */
 export function endpointText(end: Endpoint): string {
-  if ('group' in end) return end.group;
-  if (end.port === undefined) return end.node;
-  return (end.ordinal ?? 1) === 1 ? `${end.node}.${end.port}` : `${end.node}.${end.port}#${end.ordinal}`;
+  const owner = 'group' in end ? end.group : end.node;
+  if (end.port === undefined) return owner;
+  return (end.ordinal ?? 1) === 1 ? `${owner}.${end.port}` : `${owner}.${end.port}#${end.ordinal}`;
 }
 
 /**

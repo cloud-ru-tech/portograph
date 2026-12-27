@@ -1,0 +1,34 @@
+portograph: 3
+groups:
+  field:
+    label: Field
+  core:
+    label: Core
+    ports:
+      - uplink
+nodes:
+  feed1:
+    group: field
+  feed2:
+    group: field
+  feed3:
+    group: field
+  leaf1:
+    group: core
+  leaf2:
+    group: core
+  leaf3:
+    group: core
+links:
+  - - feed1
+    - core.uplink
+  - - feed2
+    - core.uplink
+  - - feed3
+    - core.uplink
+  - - core.uplink
+    - leaf1
+  - - core.uplink
+    - leaf2
+  - - core.uplink
+    - leaf3

@@ -1,0 +1,21 @@
+# Expected: the two lines at `barn.x` make a V. Each leaves the short name through the middle of the edge on its side.
+portograph: 3
+sheet: {flow: TB}
+groups:
+  hall: {ports: [{name: road-to-the-red-hall-on-the-hill, label: north-door}, gate, extra]}
+  barn: {ports: [{name: x, label: x}, door, extra]}
+  shed: {parent: barn, ports: [{name: road-to-the-mill, label: road-to-the-millaaaaaa}, main]}
+nodes:
+  lamp: {ports: [a], group: hall}
+  pine: {group: shed, ports: [a]}
+  oak: {group: barn, ports: [b]}
+links:
+  - [hall.road-to-the-red-hall-on-the-hill, barn.x]
+  - [barn.x, shed.road-to-the-mill]
+  - [hall.road-to-the-red-hall-on-the-hill, lamp.a]
+  - [barn.door, hall.gate]
+  - [barn.door, oak.b]
+  - [shed.main, oak.b]
+  - [shed.road-to-the-mill, pine.a]
+  - [hall.extra, barn.extra]
+  - [barn.door, oak.b]

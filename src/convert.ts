@@ -282,8 +282,8 @@ export function convertV2Root(root: Map<string, unknown>): { document: InputDocu
       ...(textFields.label !== undefined ? { label: textFields.label } : {}),
       ...(meta !== undefined ? { meta } : {}),
       path,
-      from: readEndpoint(fields.from, `${path}.from`, doc.groups, true),
-      to: readEndpoint(fields.to, `${path}.to`, doc.groups, true),
+      from: readEndpoint(fields.from, `${path}.from`, doc.groups, 2),
+      to: readEndpoint(fields.to, `${path}.to`, doc.groups, 2),
     };
   }) : [];
   const ordered = orderV2(records, sourceGroups, sourceNodes, doc);

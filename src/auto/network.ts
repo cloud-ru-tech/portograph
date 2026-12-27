@@ -1,9 +1,10 @@
 import { savedName, wrapNodeLabel } from '../text/node-label.js';
 import {linkRanks} from './order.js';
+import { laneCounts } from '../attachment.js';
 import { projectMeshes } from './mesh.js';
 import { hasNameStyles, textSizes } from '../class-style.js';
 import { compilePlacement } from '../placement/compile.js';
-import type { Endpoint, InputDocument } from '../schema.js';
+import type { Endpoint, InputDocument, Port } from '../schema.js';
 import { linkIds, endpointText } from '../link-id.js';
 import { sheetPaint } from '../render/paint.js';
 import { resolveNodeIcon } from '../node-style.js';
@@ -58,17 +59,35 @@ function uniqueNames() {
   };
 }
 
+/** Display names for one owner's port list. Occurrences and disambiguators follow declaration order. */
+export function portNames(ports: readonly Port[]) {
+  const names = counts(ports.map(p => p.name));
+  const display = counts(ports.map(p => visible(p.label) ?? p.name));
+  const seen = new Map<string, number>();
+  const distinct = uniqueNames();
+  return ports.map(port => {
+    const ordinal = (seen.get(port.name) ?? 0) + 1;
+    seen.set(port.name, ordinal);
+    const base = visible(port.label) ?? port.name;
+    const suffix = names.get(port.name)! > 1 ? '#' + ordinal : '';
+    const reference = port.name + suffix;
+    const simple = base + suffix, qualified = base === port.name ? simple : base + ' (' + reference + ')';
+    const text = distinct(display.get(base)! > 1 ? qualified : simple, reference);
+    return { ordinal, text, simple, qualified, reference };
+  });
+}
+
 // Earlier snapshots draw each overlay independently. Preserve their exact
 // geometry when reopened, including when re-saving an old snapshot.
 export function snapshotNetwork(doc: InputDocument, drawing: Drawing) {
   // Snapshots predating tile measurement have text-only title boxes.
-  // A topology with text sizes or label turns is newer than both old styles.
-  const sized = hasNameStyles(doc);
-  const legacy = !sized && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
+  // A topology with text sizes, label turns or group ports is newer than both old styles.
+  const newer = hasNameStyles(doc) || Object.values(doc.groups).some(g => g.ports?.length);
+  const legacy = !newer && !drawing.items.some(b=>b.contentStyle || b.duoId || b.titleSide);
   const source = legacy && doc.sheet?.nodeContent==='card' && !drawing.items.some(b=>b.cardIcon)
     ? {...doc,sheet:{...doc.sheet,nodeContent:undefined}} : doc;
   // Re-measure earlier 10 px bold pills for validation. Never change a saved box.
-  const legacyPills = !sized && boldLabels(drawing);
+  const legacyPills = !newer && boldLabels(drawing);
   const savedNames = new Map(drawing.items.map(b => [b.id, b.title?.text]));
   return buildNetwork(source, { savedNames, legacy, legacyPills, expandMeshes: !drawing.items.some(b => b.kind === 'mesh') });
 }
@@ -106,11 +125,39 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   const peers = effectivePeers(doc);
   const captions = sheetNames(doc,peers,options.legacy);
   const sizes = textSizes(doc);
+  /** The pins of one port list. A node and a group declare ports in the same way (ADR-0033): one pin for each
+   * port, with links or without, that every link on the port shares. Append them one at a time: a list can be
+   * longer than the arguments of one call. */
+  const namedPins = (owner: { node: string } | { group: string }, ports: readonly Port[], holder: { class?: string }): Pin[] => {
+    const id = 'group' in owner ? owner.group : owner.node, found: Pin[] = [];
+    for (const [i, { ordinal, text: name }] of portNames(ports).entries()) {
+      const port = ports[i]!;
+      const key = endpointText({ ...owner, port: port.name, ordinal });
+      // Keep the 0.6 routing clearance even for lighter labels. Shrinking
+      // the obstacle here also changes the face pitch and can add crossings.
+      const reserve = caption(name, 10);
+      const label = options.legacyPills ? reserve : caption(name, sizes.port(holder, port) ?? PORT_FONT.fontSize, 400);
+      const mark = options.legacyPills ? {} : labelMark(label);
+      // A label of another size also reserves its own text, with the same clearance.
+      const room = mark.labelStyle ? { w: Math.max(reserve.w, label.w), h: Math.max(reserve.h, label.h) } : reserve;
+      const w = Math.max(19, room.w + 5), h = room.h + 3;
+      if (!options.legacyPills) {
+        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
+        // A very short name may have less than 24 px of reserved room.
+        label.w = Math.min(w, pill.width);
+        label.h = Math.min(h, pill.height);
+      }
+      found.push({ id: key, owner: id, active: false, kind: 'named', label,
+        ...mark, ...(sizes.turn(holder, port) === 'always' ? { turn: 'always' as const } : {}), class: port.class, w, h });
+    }
+    return found;
+  };
   const framesOnly=!options.legacy && !Object.keys(doc.nodes).length;
   for (const [id, g] of Object.entries(doc.groups)) {
     const title = caption(captions.get(id)!);
     items.push({ id, kind: 'group', parent: g.parent, title, titleSide: g.titleSide, contentStyle: framesOnly ? 'stacked' : undefined, role: g.role, class: g.class,
       w: title.w + 28, h: title.h + 32, margin: 0 });
+    for (const pin of namedPins({ group: id }, g.ports ?? [], g)) pins.push(pin);
   }
   for (const [id, n] of Object.entries(doc.nodes)) {
     const contentStyle=options.legacy ? undefined : doc.sheet?.nodeContent ?? 'stacked';
@@ -138,36 +185,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
       title.w+=card.tile+card.gap;
       title.h=Math.max(title.h,card.tile);
     }
-    const names = counts(n.ports.map(p => p.name));
-    const display = counts(n.ports.map(p => visible(p.label) ?? p.name));
-    const seen = new Map<string, number>();
-    const distinctPort = uniqueNames();
-    for (const port of n.ports) {
-      const ordinal = (seen.get(port.name) ?? 0) + 1;
-      seen.set(port.name, ordinal);
-      const key = endpointText({ node: id, port: port.name, ordinal });
-      const base = visible(port.label) ?? port.name;
-      const suffix = names.get(port.name)! > 1 ? '#' + ordinal : '';
-      const text = display.get(base)! > 1 && base !== port.name
-        ? base + ' (' + port.name + suffix + ')' : base + suffix;
-      const name = distinctPort(text, port.name + suffix);
-      // Keep the 0.6 routing clearance even for lighter labels. Shrinking
-      // the obstacle here also changes the face pitch and can add crossings.
-      const reserve = caption(name, 10);
-      const label = options.legacyPills ? reserve : caption(name, sizes.port(n, port) ?? PORT_FONT.fontSize, 400);
-      const mark = options.legacyPills ? {} : labelMark(label);
-      // A label of another size also reserves its own text, with the same clearance.
-      const room = mark.labelStyle ? { w: Math.max(reserve.w, label.w), h: Math.max(reserve.h, label.h) } : reserve;
-      const w = Math.max(19, room.w + 5), h = room.h + 3;
-      if (!options.legacyPills) {
-        const pill = portPill(label.text, { fontSize: label.font, lineHeight: label.lineHeight });
-        // A very short name may have less than 24 px of reserved room.
-        label.w = Math.min(w, pill.width);
-        label.h = Math.min(h, pill.height);
-      }
-      pins.push({ id: key, owner: id, active: false, kind: 'named', label,
-        ...mark, ...(sizes.turn(n, port) === 'always' ? { turn: 'always' as const } : {}), class: port.class, w, h });
-    }
+    for (const pin of namedPins({ node: id }, n.ports, n)) pins.push(pin);
     items.push({ id, kind: 'node', parent: n.group || undefined, title, class: n.class,
       role: n.role, icon: n.icon, cardIcon, stackedIcon, description, contentStyle, w: Math.max(48, title.w + 20), h: Math.max(36, title.h + 16), margin: 0 });
   }
@@ -189,7 +207,7 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   if (!items.length) throw new Error('The topology has no nodes or groups to draw');
   const named = new Map(pins.map(p => [p.id, p]));
   const attach = (end: Endpoint, i: number, part: string) => {
-    if ('node' in end && end.port !== undefined) {
+    if (end.port !== undefined) {
       const key = endpointText(end);
       const pin = named.get(key);
       if (!pin) throw new Error('Unknown terminal ' + key);
@@ -217,10 +235,10 @@ function buildNetwork(doc: InputDocument, options: { expandMeshes?: boolean; leg
   links.sort((a,b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = new Map(items.map(item => [item.id, item]));
-  const degree = counts(links.flatMap(link => [link.from,link.to]));
+  const counts = laneCounts(items, pins, links);
   for (const pin of pins) {
-    const uses = degree.get(pin.id) ?? 0;
-    if (uses > 1) pin.fan = 4 + 5 * (uses - 1);
+    const lanes = counts.get(pin.id)!;
+    if (lanes > 1) pin.fan = 4 + 5 * (lanes - 1);
     const item = byId.get(pin.owner)!;
     item.margin = Math.max(item.margin, Math.ceil(Math.max(pin.w, pin.h) / 2));
   }

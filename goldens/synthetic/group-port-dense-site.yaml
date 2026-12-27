@@ -1,0 +1,77 @@
+# Expected: named ports retain their passages across the nested site, including the shared rack and distribution ports.
+portograph: 3
+title: Juniper Vale site network
+groups:
+  carriers: {label: Carriers}
+  visitor: {label: Visitor access}
+  dc: {label: Data centre, ports: [wan1, wan2, office]}
+  core: {label: Core, parent: dc, ports: [down]}
+  dist: {label: Distribution, parent: dc}
+  srv: {label: Servers, parent: dc, ports: [up]}
+  mgmt: {label: Management, parent: dc, ports: [oob]}
+  office: {label: Office, ports: [uplink, guest]}
+  branch: {label: Branch, ports: [wan]}
+nodes:
+  isp1: {group: carriers, ports: [ce, b]}
+  isp2: {group: carriers, ports: [ce]}
+  fwa: {group: dc, ports: [out, in]}
+  fwb: {group: dc, ports: [out, in]}
+  c1: {group: core, ports: [wan, d1, d2, peer]}
+  c2: {group: core, ports: [wan, d1, d2, peer]}
+  d1: {group: dist, ports: [u1, srv, off, m]}
+  d2: {group: dist, ports: [u1, srv, off]}
+  s1: {group: srv, ports: [nic]}
+  s2: {group: srv, ports: [nic]}
+  s3: {group: srv, ports: [nic]}
+  s4: {group: srv, ports: [nic]}
+  s5: {group: srv, ports: [nic]}
+  m1: {group: mgmt, ports: [eth, c]}
+  m2: {group: mgmt, ports: [eth]}
+  nms: {group: mgmt, ports: [a]}
+  a1: {group: office, ports: [up, wifi]}
+  a2: {group: office, ports: [up]}
+  a3: {group: office, ports: [up]}
+  ap: {group: office, ports: [eth, g]}
+  guest: {group: visitor, ports: [gw]}
+  br1: {group: branch, ports: [wan, lan]}
+  br2: {group: branch, ports: [wan, lan]}
+  brsw: {group: branch, ports: [u1, u2]}
+links:
+  - [isp1.ce, dc.wan1]
+  - [isp2.ce, dc.wan2]
+  - [dc.wan1, fwa.out]
+  - [dc.wan2, fwb.out]
+  - [fwa.in, c1.wan]
+  - [fwb.in, c2.wan]
+  - [c1.peer, c2.peer]
+  - [c1.d1, core.down]
+  - [c1.d2, core.down]
+  - [c2.d1, core.down]
+  - [c2.d2, core.down]
+  - [core.down, d1.u1]
+  - [core.down, d2.u1]
+  - [d1.srv, srv.up]
+  - [d2.srv, srv.up]
+  - [srv.up, s1.nic]
+  - [srv.up, s2.nic]
+  - [srv.up, s3.nic]
+  - [srv.up, s4.nic]
+  - [srv.up, s5.nic]
+  - [d1.m, mgmt.oob]
+  - [mgmt.oob, m1.eth]
+  - [mgmt.oob, m2.eth]
+  - [m1.c, nms.a]
+  - [d1.off, dc.office]
+  - [d2.off, dc.office]
+  - [dc.office, office.uplink]
+  - [office.uplink, a1.up]
+  - [office.uplink, a2.up]
+  - [office.uplink, a3.up]
+  - [a1.wifi, ap.eth]
+  - [office.guest, guest.gw]
+  - [office.guest, ap.g]
+  - [isp1.b, branch.wan]
+  - [branch.wan, br1.wan]
+  - [branch.wan, br2.wan]
+  - [br1.lan, brsw.u1]
+  - [br2.lan, brsw.u2]

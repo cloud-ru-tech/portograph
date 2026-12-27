@@ -329,13 +329,13 @@ export function parseLayout(text: string): ParseResult {
       if (group.edges) (file.groupEdges ??= new Map()).set(id, group.edges);
     }
   }
-  const portList = entries(issues, fields.get('ports'), '$.ports', 'node', false);
+  const portList = entries(issues, fields.get('ports'), '$.ports', 'node or group', false);
   if (portList) {
     const seen = keys.ports = new Set<string>();
     file.ports = new Map();
     for (const [id, value, path] of portList) {
       // Two entries: neither is used, so no follow-up error comes from the one that the author removes.
-      if (seen.has(id)) { issues.error('port-syntax', path, `the ports of node ${id} are given two times; keep one entry`); file.ports.delete(id); continue; }
+      if (seen.has(id)) { issues.error('port-syntax', path, `the ports of ${id} are given two times; keep one entry`); file.ports.delete(id); continue; }
       seen.add(id);
       const ports = parsePortsValue(value);
       if ('error' in ports) issues.error('port-syntax', path, ports.error);

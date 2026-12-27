@@ -1,0 +1,11 @@
+portograph: 3
+groups:
+  rack: {ports: [feed, jack, jack, spare]}
+  tray: {parent: rack}
+  yard: {}
+nodes:
+  fan: {group: tray, ports: [feed]}
+  relay: {group: yard}
+links:
+  - [relay, rack.feed, {id: supply}]
+  - [rack.feed, fan.feed, {id: branch}]

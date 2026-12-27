@@ -1,3 +1,5 @@
+import { endpointPort } from '../layout-file/ends.js';
+import { pillExit } from '../geometry/port-box.js';
 import { LEGEND_STYLE as LS } from '../geometry/style.js';
 /** Adapted from portograph drawio.ts: editable cells, relative children and pinned link ends. */
 import type { Box, Geometry } from '../geometry/types.js';
@@ -5,11 +7,11 @@ import type { InputDocument } from '../schema.js';
 import { FONT_FAMILY, RENDER_FONTS } from '../text/index.js';
 import { element, escapeText } from './xml.js';
 import { makeScene, ownerId } from './scene.js';
-import { PAINT, sheetPaint } from './paint.js';
+import { HAND_STROKE_WIDTH, PAINT, sheetPaint } from './paint.js';
 import { drawioColour } from './drawio-colour.js';
 import { iconPath } from './icons.js';
 import {
-  BINDING_SCHEMA, authoredLinks, groupBinding, iconBinding, linkBinding, linkLabelBinding, nodeBinding, nodeSymbols,
+  BINDING_SCHEMA, authoredLinks, authoredPorts, groupBinding, iconBinding, linkBinding, linkLabelBinding, nodeBinding, nodeSymbols,
   portBinding, rootBinding, type Binding,
 } from '../drawio-binding.js';
 import { legendClasses } from '../class-style.js';
@@ -58,7 +60,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     // The node owns the editable name. Explicit spacing places it in the same band as the SVG name.
     const middle = placed.label.y + placed.label.h / 2 - (node.box.y + node.box.h / 2);
     cells.push(bound(node.id, node.label.text, nodeBinding(input, { id: node.id, class: content.class, symbol: symbols.get(node.id) }), { vertex: 1, parent: content.group,
-      style: style({ ...font, whiteSpace: NODE_WHITE_SPACE, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: 1.5,
+      style: style({ ...font, whiteSpace: NODE_WHITE_SPACE, fontSize: scene.style.nodeFont.fontSize, fontStyle: scene.style.nodeFont.weight === 700 ? 1 : 0, rounded: 1, absoluteArcSize: 1, arcSize: 8, fillColor: np.fill, strokeColor: np.stroke, strokeWidth: HAND_STROKE_WIDTH.node,
         fontColor: np.text, align: node.textAlign === 'start' ? 'left' : 'center', verticalAlign: 'middle', spacingTop: 2 * middle,
         spacingLeft: node.textAlign === 'start' ? placed.label.x - node.box.x : 2 * (placed.label.x + placed.label.w / 2 - node.box.x - node.box.w / 2) }) }, boxGeometry(node.box, origin(content.group))));
     if (node.description) cells.push(element('mxCell', { id: `pg:description:${node.id}`, value: node.description.text, vertex: 1, parent: node.id, connectable: 0,
@@ -73,49 +75,47 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
         style: style({ shape: 'image', image: `data:image/svg+xml,${encodeURIComponent(svg)}`, imageAspect: 0, connectable: 0 }) }, boxGeometry(placed.icon, origin(node.id))));
     }
   }
+  const identities = authoredPorts(input);
   for (const p of scene.ports) {
-    const pp = paint.port(input.nodes[p.owner]!.class, p.port.class);
-    // The scene names a drawn port `<node>.<port>#<n>`; n is its ordinal among the ports of that name.
-    const ordinal = Number(/#(\d+)$/.exec(p.id)?.[1] ?? 1);
-    const binding = portBinding({ node: p.owner, port: p.port.name, ordinal, meta: p.port.meta }, p.port.class, p.side);
+    const pp = paint.port((input.groups[p.owner] ?? input.nodes[p.owner])!.class, p.port.class);
+    const identity = identities.get(p.id.replace(/#1$/, ''));
+    if (!identity) throw new Error(`A draw.io export found no binding for port ${p.id}`);
+    const binding = portBinding(identity, p.port.class, p.side);
     cells.push(bound(`pg:port:${p.id}`, p.port.label ?? p.port.name, binding, { vertex: 1, parent: p.owner,
-      style: style({ ...font, fontSize: scene.style.portFont.fontSize, rounded: 1, absoluteArcSize: 1, arcSize: 4, fillColor: pp.fill, strokeColor: pp.stroke,
+      style: style({ ...font, whiteSpace: input.groups[p.owner] ? NODE_WHITE_SPACE : font.whiteSpace, fontSize: p.fontSize ?? scene.style.portFont.fontSize, rounded: 1, absoluteArcSize: 1, arcSize: 4, fillColor: pp.fill, strokeColor: pp.stroke,
         fontColor: pp.text, opacity: pp.opacity * 100, dashed: pp.dash === 'none' ? 0 : 1, dashPattern: pp.dash, connectable: 0, ...(p.turned ? { horizontal: 0 } : {}) }) }, boxGeometry(p.box, origin(p.owner))));
   }
-  // draw.io draws every edge above every vertex. A wire to a pill therefore stops at the outer edge of the pill, so that it
-  // does not cross the port name; the end stays pinned to the node, so it moves with the node. The end moves along the
-  // checked segment (from `point` toward `toward`) to where it leaves the pill box, so a diagonal line keeps its course.
+  // Edges paint above vertices. Pin a frame wire to the edge of its own
+  // port cell, including both ends of a loop. Retain the old node pins.
   const pills = new Map(scene.ports.map(p => [p.id, p]));
-  const outside = (point: Point, toward: Point, pid: string | undefined): Point => {
-    const p = pid === undefined ? undefined : pills.get(pid);
-    if (!p) return point;
-    const d = [toward[0] - point[0], toward[1] - point[1]], low = [p.box.x, p.box.y], high = [p.box.x + p.box.w, p.box.y + p.box.h];
-    let t = 1;
-    for (const i of [0, 1]) if (d[i]) t = Math.min(t, ((d[i]! > 0 ? high[i]! : low[i]!) - point[i]!) / d[i]!);
-    return [point[0] + t * d[0]!, point[1] + t * d[1]!];
-  };
   const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const pillId = (end: InputDocument['links'][number]['from']) => 'node' in end && end.port !== undefined ? `${end.node}.${end.port}#${end.ordinal ?? 1}` : undefined;
   for (const link of scene.links) {
-    const lp = paint.link(link.link.class), first = outside(link.points[0]!, link.points[1]!, pillId(link.link.from)), last = outside(link.points.at(-1)!, link.points.at(-2)!, pillId(link.link.to));
+    const lp = paint.link(link.link.class), first = link.visible[0]!, last = link.visible.at(-1)!;
+    const anchor = (which: 'from' | 'to') => {
+      const end = link.link[which];
+      const id = endpointPort(end);
+      if (id && 'group' in end) return { id: `pg:port:${id}`, box: pills.get(id)!.box };
+      return { id: ownerId(end), box: link[which] };
+    };
+    const source = anchor('from'), target = anchor('to');
     // draw.io places the label at a fraction of the drawn edge; the clipped ends make it shorter, so the fraction is
     // measured again for the same checked label point.
     const total = link.points.slice(1).reduce((sum, p, i) => sum + distance(link.points[i]!, p), 0);
-    const cut = distance(link.points[0]!, first), drawn = total - cut - distance(link.points.at(-1)!, last);
-    const relative = link.link.label && drawn > 0 ? 2 * ((link.label.relative + 1) / 2 * total - cut) / drawn - 1 : link.label.relative;
+    const cut = link.startCut, drawn = total - cut - link.endCut;
+    const relative = !link.labelPath && link.link.label && drawn > 0 ? 2 * ((link.label.relative + 1) / 2 * total - cut) / drawn - 1 : link.label.relative;
     const pinned = (point: Point, box: Box, prefix: string) => ({ [`${prefix}X`]: (point[0] - box.x) / box.w, [`${prefix}Y`]: (point[1] - box.y) / box.h, [`${prefix}Perimeter`]: 0 });
-    const square = link.points.length > 2 && link.points.slice(1).every((p, i) => p[0] === link.points[i]![0] || p[1] === link.points[i]![1]);
-    const waypoints = element('Array', { as: 'points' }, link.points.slice(1, -1).map(([x, y]) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1] })).join(''));
+    const square = !scene.groupPorts.length && link.points.length > 2 && link.points.slice(1).every((p, i) => p[0] === link.points[i]![0] || p[1] === link.points[i]![1]);
+    const waypoints = element('Array', { as: 'points' }, link.visible.slice(1, -1).map(([x, y]) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1] })).join(''));
     const identity = links.get(link.id);
     // The scene takes its link ids from the same document, so a miss is a defect of the writer, not of the input.
     if (!identity) throw new Error(`A draw.io export found no binding for link ${link.id}`);
     cells.push(bound(link.id, link.direct || link.labelBox?.rotation ? '' : link.link.label ?? '', linkBinding(identity, link.link.class), { edge: 1, parent: LAYER,
-      source: ownerId(link.link.from), target: ownerId(link.link.to),
+      source: source.id, target: target.id,
       // An edge label has no width in draw.io; with wrap it breaks after each word. Geometry measured one line.
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
-        rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: 1.5, opacity: lp.opacity * 100,
+        rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100,
         dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background,
-        ...pinned(first, link.from, 'exit'), ...pinned(last, link.to, 'entry') }) },
+        ...pinned(first, source.box, 'exit'), ...pinned(last, target.box, 'entry') }) },
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
     if (link.labelBox && (link.direct || link.labelBox.rotation)) {
       const box=link.labelBox;
@@ -133,7 +133,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   // taps are plain edges. A tap starts at its node, so it moves with the node.
   for (const bus of scene.buses) {
     const lp = paint.link(bus.link.class);
-    const line = { ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: 'none', rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: 1.5,
+    const line = { ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: 'none', rounded: 0, startArrow: 'none', endArrow: 'none', strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link,
       opacity: lp.opacity * 100, dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background };
     const at = ([x, y]: Point, as: string) => element('mxPoint', { x: x + scene.offset[0], y: y + scene.offset[1], as });
     const ends = (a: Point, b: Point, relative = 0) => element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, at(a, 'sourcePoint') + at(b, 'targetPoint'));
@@ -147,7 +147,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     });
     // Each tap one time, from its node (at its port point, or at its bare point) to the trunk.
     for (const tap of bus.taps) {
-      const box = scene.boxes.get(tap.node)!, from = outside(tap.from, tap.to, tap.port);
+      const box = scene.boxes.get(tap.node)!, from = tap.port ? pillExit([tap.from, tap.to], pills.get(tap.port)!.box, true)?.edge ?? tap.to : tap.from;
       cells.push(element('mxCell', { id: `pg:bus:${bus.id}:tap:${tap.node}`, value: '', edge: 1, parent: LAYER, source: tap.node,
         ...(tap.port ? { 'pg-port': tap.port } : {}),
         style: style({ ...line, exitX: (from[0] - box.x) / box.w, exitY: (from[1] - box.y) / box.h, exitPerimeter: 0 }) },
@@ -172,7 +172,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       cells.push(element('mxCell',{id:`${key}:swatch`,vertex:1,parent:LAYER,style:style({rounded:1,absoluteArcSize:1,arcSize:4,fillColor:pp.fill,strokeColor:pp.stroke,opacity:pp.opacity*100,dashed:pp.dash==='none'?0:1,dashPattern:pp.dash})},boxGeometry({x:box.x,y:box.y+LS.swatch/2-5,w:LS.swatch,h:10})));
     } else {
       const lp=paint.link(entry.value);
-      cells.push(element('mxCell',{id:`${key}:swatch`,vertex:1,parent:LAYER,style:style({shape:'line',strokeColor:lp.stroke,opacity:lp.opacity*100,dashed:lp.dash?1:0,dashPattern:lp.dash,fixDash:1,strokeWidth:1.5})},boxGeometry(box)));
+      cells.push(element('mxCell',{id:`${key}:swatch`,vertex:1,parent:LAYER,style:style({shape:'line',strokeColor:lp.stroke,opacity:lp.opacity*100,dashed:lp.dash?1:0,dashPattern:lp.dash,fixDash:1,strokeWidth:HAND_STROKE_WIDTH.link})},boxGeometry(box)));
     }
     cells.push(element('mxCell',{id:`${key}:label`,value:entry.label,vertex:1,parent:LAYER,
       style:style({...font,fontSize:LS.fontSize,fillColor:'none',strokeColor:'none',align:'left',fontColor:PAINT.legend.text})},

@@ -1,0 +1,23 @@
+# Expected: the box of a group port is as long as its larger set of links needs, outside or inside the frame.
+# `through` has one link on each side and keeps the compact box of its name.
+portograph: 3
+title: Fan of a group port by side
+groups:
+  hall: {label: Hall, ports: [through, comb, busy, spare]}
+nodes:
+  lamp: {ports: [a]}
+  mast: {ports: [a, b, c]}
+  pine: {group: hall, ports: [a, b, c]}
+  oak: {group: hall, ports: [a, b, c]}
+  elm: {group: hall, ports: [a, b]}
+links:
+  - [lamp.a, hall.through]
+  - [hall.through, pine.a]
+  - [mast.a, hall.comb]
+  - [hall.comb, pine.b]
+  - [hall.comb, oak.a]
+  - [hall.comb, elm.a]
+  - [mast.b, hall.busy]
+  - [mast.c, hall.busy]
+  - [hall.busy, oak.b]
+  - [hall.busy, elm.b]

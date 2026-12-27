@@ -1,0 +1,4 @@
+layout: 1
+nodes: {source: 1 1, sink: 1 2}
+ports: {core: W a-long-uplink-name S spare}
+links: {supply: E P, branch: P W}

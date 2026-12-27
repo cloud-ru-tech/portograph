@@ -49,6 +49,11 @@ export class PlacementTally {
   result(): { placement?: PlacementAttempts } { return this.relations ? { placement: this.attempts() } : {}; }
 }
 
+/** The searches of one layout, in the order in which they run: `fast` or `full`, then `fallback` after a fast one, then `loops`. */
+export type SearchName = 'fast' | 'full' | 'fallback' | 'loops';
+const searchText: Record<SearchName, string> = { fast: 'the fast search', full: 'the full search', fallback: 'the full search after it',
+  loops: 'a last full search with deeper loops for the labelled self-links' };
+
 const stages = [['Placement', 'place'], ['Routing', 'route'], ['The final check', 'check']] as const;
 
 /** A router joins the errors of its attempts in one text. A refused retry comes after the routing errors there: that is a routing failure.
@@ -57,19 +62,25 @@ const violation = (r: Failure) => r.strategy === 'surviving-routes' ? undefined 
 
 /**
  * What an exhausted search tried, the first failure of each stage in proposal order, and one line for each requirement.
- * It says only what was tried: a contradiction is proven and reported before the search. After a `fallback` the counts
- * add both searches.
+ * It says only what was tried: a contradiction is proven and reported before the search. `searches` are the searches that ran,
+ * and the counts add them all. `last` holds the failures of the search with deeper loops, which are also in `refused`: its first
+ * cause that a stage does not show yet gets a line of its own.
  */
-export function exhaustedText(relations: CompiledPlacement, refused: readonly Failure[], attempts: readonly PlacementAttempts[], fallback: boolean, slots: SlotCounts): string {
+export function exhaustedText(relations: CompiledPlacement, refused: readonly Failure[], attempts: readonly PlacementAttempts[], searches: readonly SearchName[], slots: SlotCounts, last: readonly Failure[] = []): string {
   const sum = (count: (a: PlacementAttempts) => number, of = attempts) => of.reduce((n, a) => n + count(a), 0);
   const early = sum(a => a.refused), routed = sum(a => a.routed), tried = sum(a => a.tried), all = [...attempts, ...slots.attempts];
+  const names = searches.map(s => searchText[s]), final = names.pop(), cause = (r: Failure) => violation(r) ?? r.errors.join('; ');
   const lines = [`No valid drawing found. Relation scenes tried: ${slots.attempted}, routed: ${sum(a => a.routed, slots.attempts)}. Other proposals tried: ${tried}. `
     + `Refused before routing: ${early}. Without a placement: ${tried - early - routed}. Routed, or placed with routes: ${routed}.`
-    + (fallback ? ' The counts add the fast search and the full search after it, which can repeat a proposal.' : '')];
+    + (names.length ? ` The counts add ${names.join(', ')} and ${final}, which can repeat a proposal.` : '')];
   for (const [name, stage] of stages) {
     // A missed requirement is a failure of the placement, wherever the check found it.
-    const first = refused.find(r => (violation(r) ? 'place' : r.stage) === stage);
-    if (first) lines.push(`${name} failed on ${first.engine}/${first.variant}: ${violation(first) ?? first.errors.join('; ')}`);
+    const failed = (r: Failure) => (violation(r) ? 'place' : r.stage) === stage;
+    const first = refused.find(failed);
+    if (!first) continue;
+    lines.push(`${name} failed on ${first.engine}/${first.variant}: ${cause(first)}`);
+    const other = last.includes(first) ? undefined : last.find(r => failed(r) && cause(r) !== cause(first));
+    if (other) lines.push(`${name} failed in the last search on ${other.engine}/${other.variant}: ${cause(other)}`);
   }
   for (const [i, { statements }] of relations.requirements.entries()) {
     const text = relations.statements.filter(s => statements.includes(s.key)).map(statementText).join(' and ');

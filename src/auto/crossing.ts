@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { strokeDebt } from './clearance.js';
 import { nearSegment } from './strokes.js';
 import { compose, crossingSine, finishDrawing, shallowSine, type Metrics } from './evaluate.js';
@@ -60,8 +61,9 @@ export function improveCrossings(net: Network, base: Result, attempts: number): 
   const ends=links.map(w=>[byPin.get(w.from)!,byPin.get(w.to)!]);
   const uses=new Map<Terminal,number>();
   for (const p of ends.flat()) uses.set(p,(uses.get(p)??0)+1);
+  const {onFrame}=frameEnds(items);
   const movable=links.map((w,i)=>!w.labelBox && w.points.length<=9 &&
-    ends[i]!.every(p=>!p.fan && p.kind!=='frame' && uses.get(p)===1));
+    ends[i]!.every(p=>!p.fan && !onFrame(p) && uses.get(p)===1));
   const neighbors=links.map(()=>[] as number[]);
   const shallow=new Int32Array(links.length);
   for (let i=0;i<links.length;i++) for (let j=0;j<i;j++) {
@@ -225,11 +227,12 @@ export function improveShortcuts(net:Network, base:Result):Result|undefined {
   for (const l of d.links) if (l.labelBox) blocks.push(expand(l.labelBox,2));
   const fixed=d.pins.map(p=>({...expand(p,1),id:p.id}));
   const links=d.links.map(w=>({...w,points:w.points.slice()}));
+  const {onFrame}=frameEnds(d.items);
   let changed=false;
   for (const l of links) {
     delete l.trace;
     const u=pins.get(l.from)!,v=pins.get(l.to)!,ps=l.points;
-    if (l.labelBox || u.fan || v.fan || u.kind==='frame' || v.kind==='frame' || ps.length>9) continue;
+    if (l.labelBox || u.fan || v.fan || onFrame(u) || onFrame(v) || ps.length>9) continue;
     search: for (let gap=ps.length-1;gap>1;gap--) for (let i=0;i+gap<ps.length;i++) {
       const a=ps[i]!, b=ps[i+gap]!;
       if ((!i && !outward(u,a,b)) || (i+gap===ps.length-1 && !outward(v,b,a))) continue;

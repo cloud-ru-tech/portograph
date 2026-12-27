@@ -1,0 +1,14 @@
+portograph: 3
+groups:
+  core:
+    label: North garden
+    ports:
+      - uplink
+nodes:
+  unit:
+    group: core
+    ports:
+      - in
+links:
+  - - core.uplink
+    - unit.in

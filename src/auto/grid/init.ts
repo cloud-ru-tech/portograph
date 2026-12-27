@@ -12,6 +12,9 @@ export interface Order {
   level: readonly (readonly number[])[];
 }
 
+/** The other end of links that leave the container: its place along the rows, where 0 and 1 are the edges of the frame, and their weight. */
+export interface Anchor { at: number; w: number }
+
 /** An exchange in a row must shorten its links by more than this, else it is a tie and does not happen. In row widths times links. */
 const LEAST_GAIN = 1e-9;
 const DEFAULT_ASPECT = 1.5;
@@ -107,7 +110,8 @@ function flowLayers(c: Container, comp: number[], layer: number[], { over }: Ord
   }
 }
 
-export function orderRows(c: Container, rows: number[][]): void {
+/** Sort each row by the mean place of its links to other rows, and to the `anchors` of each member. */
+export function orderRows(c: Container, rows: number[][], anchors: readonly (readonly Anchor[])[] = []): void {
   const posOf = new Map<number, number>();
   const refresh = () => rows.forEach((r) => r.forEach((l, i) => posOf.set(l, (i + 0.5) / r.length)));
   refresh();
@@ -120,6 +124,7 @@ export function orderRows(c: Container, rows: number[][]): void {
       for (const l of r) {
         let sw = 0, sp = 0;
         for (const { o, w } of c.adj[l]!) if (!inRow.has(o)) { sw += w; sp += w * posOf.get(o)!; }
+        for (const { at, w } of anchors[l] ?? []) { sw += w; sp += w * at; }
         key.set(l, sw > 0 ? sp / sw : posOf.get(l)!);
       }
       r.sort((a, b) => key.get(a)! - key.get(b)! || a - b);
@@ -143,12 +148,13 @@ export function orderRows(c: Container, rows: number[][]): void {
  * Exchange two members of a row while that shortens the links along the rows. `orderRows` reads the links between rows only,
  * but the members of an authored row are often linked to each other.
  */
-export function shortenRows(c: Container, rows: number[][]): void {
+export function shortenRows(c: Container, rows: number[][], anchors: readonly (readonly Anchor[])[] = []): void {
   const at = new Map<number, number>(), pull = c.adj.map(list => [...list]), k = c.members.length;
   rows.forEach(r => r.forEach((l, i) => at.set(l, (i + 0.5) / r.length)));
-  const strong = 1 + c.intra.reduce((n, t) => n + 4 * t.m, 0);
+  const strong = 1 + c.intra.reduce((n, t) => n + 4 * t.m, 0) + anchors.flat().reduce((n, a) => n + a.w, 0);
   for (const p of c.peers) for (let i = 1; i < p.length; i++) { pull[p[i - 1]!]!.push({ o: p[i]!, w: strong }); pull[p[i]!]!.push({ o: p[i - 1]!, w: strong }); }
-  const length = (l: number, x: number, other: number) => pull[l]!.reduce((n, { o, w }) => o === other || !at.has(o) ? n : n + w * Math.abs(x - at.get(o)!), 0);
+  const length = (l: number, x: number, other: number) => pull[l]!.reduce((n, { o, w }) => o === other || !at.has(o) ? n : n + w * Math.abs(x - at.get(o)!), 0)
+    + (anchors[l] ?? []).reduce((n, a) => n + a.w * Math.abs(x - a.at), 0);
   for (let pass = 0, moved = true; moved && pass < k; pass++) {
     moved = false;
     for (const r of rows) for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {

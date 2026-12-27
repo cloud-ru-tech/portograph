@@ -6,7 +6,7 @@ import type { ClassFields, ClassStyle, InputDocument, Node, Port, PortLabelField
 import { fail, identifier, keys, map, own, put } from './validation.js';
 
 /** The declared `classes` of an input: how one entry is read, and which entry gives a text size or a
- * label turn to a node or a port (ADR-0032). Every reader asks `textSizes` (CODING_STANDARDS R1). */
+ * label turn to a node or a port, also a port of a group (ADR-0032, ADR-0033). Every reader asks `textSizes` (CODING_STANDARDS R1). */
 
 /** The limits of an authored text size, in whole px of the drawing. Below 6 px a lower-case letter
  * is about 3 px high and no reader can read it at native size. 72 px is eight times the default
@@ -89,11 +89,12 @@ export function classField<T>(doc: Classes, text: string | undefined, read: (sty
 }
 
 /** The authored text sizes in px, and the turn of a port label. `undefined` means that no class sets
- * one: the default applies. The class of a port wins over the class of its node, field by field. */
+ * one: the default applies. The class of a port wins over the class of its owner, a node or a group (ADR-0033),
+ * field by field. A title size is for nodes only: a group title keeps its size. */
 export function textSizes(doc: Classes) {
-  const ofPort = <K extends keyof PortLabelStyle>(field: K) => (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => {
+  const ofPort = <K extends keyof PortLabelStyle>(field: K) => (owner: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => {
     const read = (style: ClassStyle) => style.portLabel?.[field];
-    return classField(doc, port.class, read) ?? classField(doc, node.class, read);
+    return classField(doc, port.class, read) ?? classField(doc, owner.class, read);
   };
   return {
     title: (node: Pick<Node, 'class'>) => classField(doc, node.class, style => style.title?.fontSize),
@@ -103,7 +104,7 @@ export function textSizes(doc: Classes) {
 }
 
 /** The `minScreenPx` that holds for a node name or a port label, with the class that sets it. Resolved as
- * `textSizes` resolves `fontSize`: field by field, and the class of a port before the class of its node. */
+ * `textSizes` resolves `fontSize`: field by field, and the class of a port before the class of its owner. */
 export function screenSizes(doc: Classes) {
   const pick = (field: 'title' | 'portLabel', text: string | undefined) => classField(doc, text, (style, name) => {
     const min = style[field]?.minScreenPx;
@@ -111,7 +112,7 @@ export function screenSizes(doc: Classes) {
   });
   return {
     title: (node: Pick<Node, 'class'>) => pick('title', node.class),
-    port: (node: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => pick('portLabel', port.class) ?? pick('portLabel', node.class),
+    port: (owner: Pick<Node, 'class'>, port: Pick<Port, 'class'>) => pick('portLabel', port.class) ?? pick('portLabel', owner.class),
   };
 }
 
@@ -147,18 +148,25 @@ export const hasScreenSizes = (doc: Classes) => setBy(doc, minimum).length > 0;
 /** Whether any declared class sets a text size or a label turn. `minScreenPx` is neither: it never changes a drawing. */
 export const hasNameStyles = (doc: Classes) => setBy(doc, style => size(style) ?? turn(style)).length > 0;
 
-/** The one warning of the hand layout commands: their fonts are fixed, they already turn each label on a top or
- * bottom side, and they make no viewport check. Absent when the input asks for none of these; `turn: auto` asks
- * for nothing. */
-export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'>) {
-  const sizes = setBy(doc, size), turns = setBy(doc, style => turn(style) === 'always' ? true : undefined);
+/** Hand node fonts stay fixed. Group ports apply their own class fields.
+ * A class shared with a node must still warn for that node. */
+export function sizesNotApplied(doc: Classes & Pick<InputDocument, 'sheet'> & Partial<Pick<InputDocument, 'groups' | 'nodes'>>) {
+  const tokens = (item: { class?: string }) => item.class?.split(/\s+/) ?? [];
+  const groupStyles = new Set(Object.values(doc.groups ?? {}).flatMap(g =>
+    g.ports?.length ? [...tokens(g), ...g.ports.flatMap(tokens)] : []));
+  const nodeStyles = new Set(Object.values(doc.nodes ?? {}).flatMap(n => [...tokens(n), ...(n.ports ?? []).flatMap(tokens)]));
+  const fixed = (name: string) => !groupStyles.has(name) || nodeStyles.has(name);
+  const sizes = setBy(doc, size).filter(name => fixed(name) || doc.classes?.[name]?.title?.fontSize !== undefined);
+  const turns = setBy(doc, style => turn(style) === 'always' ? true : undefined).filter(fixed);
   const minima = setBy(doc, minimum);
   const screen = [
     ...(doc.sheet?.viewport ? ['sheet.viewport'] : []),
     ...(minima.length ? [`minScreenPx of the input classes ${minima.join(', ')}`] : []),
   ];
   const parts = [
-    ...(sizes.length ? [`the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
+    ...(sizes.length ? [groupStyles.size
+      ? `hand node and group title fonts stay fixed for ${sizes.join(', ')}. Class sizes apply only to group ports`
+      : `the text sizes of the input classes ${sizes.join(', ')} are not applied: a hand layout has fixed fonts`] : []),
     ...(turns.length ? [`turn: always of the input classes ${turns.join(', ')} has no effect: a hand layout already turns each port label on a top or bottom side`] : []),
     ...(screen.length ? [`a hand layout has no viewport check: ${screen.join(' and ')} ${screen.length > 1 || minima.length > 1 ? 'have' : 'has'} no effect`] : []),
   ];

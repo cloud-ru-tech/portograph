@@ -44,7 +44,8 @@ export type Conflict = [Run,Run];
 
 export const sharePin = (a:Wire,b:Wire) =>
   a.from===b.from || a.from===b.to || a.to===b.from || a.to===b.to;
-const combinedRadius = (a:Wire,b:Wire) => (cableWidth(a.primary)+cableWidth(b.primary))/2;
+/** The distance in px between the centre lines of two cables whose strokes touch: the sum of the two half widths. */
+export const combinedRadius = (a:Pick<Wire,'primary'>,b:Pick<Wire,'primary'>) => (cableWidth(a.primary)+cableWidth(b.primary))/2;
 const side=(a:Point,b:Point,q:Point)=>(b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x);
 
 /** When a diagonal approaches another cable at a shallow angle, slide

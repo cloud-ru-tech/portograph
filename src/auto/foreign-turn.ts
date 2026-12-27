@@ -1,3 +1,4 @@
+import { frameEnds } from '../attachment.js';
 import { wins } from './adaptive.js';
 import { orderedRoutes, seatChords } from './block-chords.js';
 import { blockWork, detectBlocks, keepsChords } from './blocks.js';
@@ -215,13 +216,14 @@ function reconnect(net:Network,d:Drawing,items:Map<string,Body>,paths:Branches['
   });
   const byId=new Map(pins.map(p=>[p.id,p]));
   const reseat=new Set<string>(),changed=new Set<string>();
+  const {onFrame}=frameEnds(d.items);
   const links:Wire[]=[];
   for(const w of d.links) {
     const a=byId.get(w.from)!,b=byId.get(w.to)!;
     const copy={...w};
     links.push(copy);
     if(moved.has(a.owner)||moved.has(b.owner)) {
-      if(w.label || a.fan || b.fan || a.kind==='frame' || b.kind==='frame') return 'fixed-route';
+      if(w.label || a.fan || b.fan || onFrame(a) || onFrame(b)) return 'fixed-route';
       reseat.add(w.id);
       changed.add(w.id);
     } else if(delta && (translated.has(a.owner)||translated.has(b.owner))) {

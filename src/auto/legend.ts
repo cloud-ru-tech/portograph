@@ -129,11 +129,16 @@ function variants(d: Drawing, palette: Paint, doc: BindingDocument | undefined):
   }
   const plain = { id: '', kind: 'node', title: { text: '', font: 12, weight: 700, lineHeight: 0, w: 0, h: 0 }, margin: 0,
     x: 0, y: 0, w: 0, h: 0, titleBox: { x: 0, y: 0, w: 0, h: 0 } } as Body;
+  const tokens = (t: Terminal) => new Set((t.class ?? '').split(/\s+/));
+  const nodes = new Set(d.items.filter(b => b.kind === 'node').map(b => b.id));
+  // One row stands for a role on every owner. Its sample takes the paint path of a node when a node uses the role, else
+  // of a group, so the order of the ports does not matter.
+  const onNode = new Set(d.pins.flatMap(t => t.kind === 'named' && nodes.has(t.owner) ? [...tokens(t)] : []));
   for (const t of d.pins) {
     if (t.kind !== 'named') continue;
-    for (const role of new Set((t.class ?? '').split(/\s+/))) {
+    for (const role of tokens(t)) {
       if (!Object.hasOwn(NAMES.port, role)) continue;
-      add('port', `port:${token(role)}`, role, { swatch: { w: LEGEND.portWidth, h: LEGEND.portHeight }, ink: samplePort(role, plain), path:pinPath({...t,class:role},plain) });
+      add('port', `port:${token(role)}`, role, { swatch: { w: LEGEND.portWidth, h: LEGEND.portHeight }, ink: samplePort(role, plain), path:pinPath({...t,class:role},onNode.has(role) ? plain : {...plain,kind:'group'}) });
     }
   }
   for (const w of d.links) {
