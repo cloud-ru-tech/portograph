@@ -52,7 +52,7 @@ A named `duos` pair inside one parent gets a dashed frame. Groups and duos can u
 
 Cable labels use a solid background in every theme so they remain visible both inside and outside groups. The default router, switch and server icons use a circular routing symbol, opposing arrows and an upright chassis, respectively.
 
-The automatic legend explains device symbols, port roles and line styles when the diagram uses several. For dashboard embeds, hide the legend or sheet heading without changing any coordinates. Draw.io uses profile glyphs by default. Choose Cisco shapes for editable router, switch and server icons.
+The automatic legend explains device symbols, port roles and line styles when the diagram uses several. For dashboard embeds, hide the legend or sheet heading without changing any coordinates. In draw.io the icons are vector shapes that you can recolour. Use `--icons cisco19` for the Cisco shapes of draw.io.
 
 ```sh
 portograph render site.yaml --icons cisco19 -o site.drawio
@@ -122,7 +122,7 @@ Automatic SVG exports use [SVG binding schema 1](docs/svg-binding-contract.md). 
 
 Automatic draw.io exports use [binding schema 1](docs/drawio-binding-contract.md). Bind by `pg-kind` and `pg-id`. A draw.io export of a hand layout has the same binding with other cell ids ([section 7](docs/drawio-binding-contract.md#7-a-hand-layout)). User `meta` travels with the corresponding cells. A bus member or a duo with no frame has no individual cell. The CLI reports those limitations. In the library use `autoDrawioDiagnostics(model.drawing, model.document)`.
 
-For explicit placement use a [hand layout](docs/hand-layout.md) with a [layout YAML](docs/schema-layout.md). A hand export embeds the information needed to [import edits](docs/drawio-import.md). Automatic exports can be edited in draw.io but do not carry that hand-authored grid.
+For explicit placement use a [hand layout](docs/hand-layout.md) with a [layout YAML](docs/schema-layout.md). A hand export embeds the information needed to [import edits](docs/drawio-import.md). You can edit an automatic export in draw.io too, but portograph cannot import those edits. [Edit the export in draw.io](docs/drawio-editing.md) tells you how to move, fold, connect and restyle its parts.
 
 ```sh
 portograph check input.yaml --layout sheet.layout.yaml

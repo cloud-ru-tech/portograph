@@ -15,6 +15,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- Draw.io exports are easier to edit: links follow their groups, groups fold, class names are tags, and icons take new colours. `import-drawio` of 0.8.1 and older cannot read a new hand-layout file; see `docs/drawio-editing.md`.
+
 ## [0.8.1] - 2026-12-27
 
 ### Added

@@ -225,7 +225,7 @@ In `site.yaml`, set `sheet.nodeLabelWrap` to `0`. If there is no `sheet` section
 
 `sheet.nodeContent` accepts `stacked` (default) or `card`. It is a sheet field, not a render option, because it changes node sizes: the check, the geometry, and all exports must use the same value. In stacked drawing, the icon, label, and description form a centred column. In card drawing, the icon sits to the left of a left-aligned label and description block; the icon and text block are centred together in the available node body. Both measurement and drawing use the same boxes.
 
-Automatic diagrams use bold 12 px group headings, bold 11 px device names and regular 9 px descriptions, port labels and cable labels. A class can change the size of device names and port labels ([Text sizes](#text-sizes)). The stacked tile measures 16 px and the card tile 24 px. The draw.io option `--icons cisco19` uses native router, switch and server badges plus the editor's solid cloud. Other glyphs use embedded SVG. The option changes only the exported shapes.
+Automatic diagrams use bold 12 px group headings, bold 11 px device names and regular 9 px descriptions, port labels and cable labels. A class can change the size of device names and port labels ([Text sizes](#text-sizes)). The stacked tile measures 16 px and the card tile 24 px. The draw.io option `--icons cisco19` uses native router, switch and server badges plus the editor's solid cloud. Every other glyph is a vector shape that a person can recolour, as without the option. The option changes only the shapes of the icons.
 
 ### Author paint
 

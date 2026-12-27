@@ -1,6 +1,8 @@
 # Drawio import
 
-The owner can edit a layout in drawio. `import-drawio` reads the edited file and writes a layout file. This command needs a draw.io export of a hand-authored YAML layout. An automatic draw.io export is editable too, but has no hand layout to import.
+The owner can edit a layout in drawio. `import-drawio` reads the edited file and writes a layout file. This command needs a draw.io export of a hand-authored YAML layout. An automatic draw.io export is editable too, but it has no hand layout, so its edits cannot come back.
+
+[Edit the export in draw.io](drawio-editing.md) tells you how to do the edits in the editor. This page tells you what the import reads.
 
 Terms are from `GLOSSARY.md`. The layout file format is in `docs/schema-layout.md`.
 
@@ -46,7 +48,7 @@ The import reads the edits in this list, and only these. The guarantee: every ed
 
 Each other edit stays out of the layout file. The final comparison names these edits: text, style, a moved decoration (icon, description, legend, sheet title), a moved bus or tap, a link label, an end offset (`exitDx`), a line that doubles back, an added or a deleted cell, a cell in another parent group, and other ends of an edge. The input file holds the content: edit it there.
 
-A click on a port selects its node or its frame first. Hold Alt (Option on a Mac) and click the port to select it. Then drag it.
+A click on a port selects its node or its frame first. Hold Alt (Option on a Mac) and click the port to select it. Then drag it. Keep the pointer on the node until you release the button, or the port leaves its node. For more steps in the editor, see [Edit the export in draw.io](drawio-editing.md).
 
 ### Group ports
 
